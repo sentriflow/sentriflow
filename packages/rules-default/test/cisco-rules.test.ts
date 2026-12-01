@@ -538,7 +538,7 @@ line vty 0 4
             expect(failures).toHaveLength(1);
         });
 
-        test('should fail when VTY has no transport input configured', () => {
+        test('should warn when VTY has no transport input configured', () => {
             const config = `
 line vty 0 4
  password cisco
@@ -548,7 +548,8 @@ line vty 0 4
             const failures = results.filter(r => !r.passed);
 
             expect(failures).toHaveLength(1);
-            expect(failures[0]?.message).toContain('missing transport input');
+            expect(failures[0]?.message).toContain('no transport input');
+            expect(failures[0]?.level).toBe('warning');
         });
 
         test('should pass when VTY uses SSH only', () => {
@@ -567,7 +568,7 @@ line vty 0 4
     describe('NET-MGMT-003: Exec Timeout', () => {
         const rules = [VtyExecTimeout];
 
-        test('should fail when VTY has no exec-timeout', () => {
+        test('should pass when VTY has no exec-timeout (IOS default is 10 minutes)', () => {
             const config = `
 line vty 0 4
  transport input ssh
@@ -576,8 +577,7 @@ line vty 0 4
             const results = engine.run(nodes, rules);
             const failures = results.filter(r => !r.passed);
 
-            expect(failures).toHaveLength(1);
-            expect(failures[0]?.ruleId).toBe('NET-MGMT-003');
+            expect(failures).toHaveLength(0);
         });
 
         test('should fail when exec-timeout is disabled (0)', () => {

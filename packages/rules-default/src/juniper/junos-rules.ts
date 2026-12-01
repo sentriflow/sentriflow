@@ -245,7 +245,14 @@ export const JunosInterfaceDescription: IRule = {
     owner: 'NetOps',
     remediation: 'Add "description" to each physical interface.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    // Only the top-level "interfaces" stanza defines interfaces; nested ones
+    // (security zones, protocols) only reference them.
+    const ast = context.getAst?.();
+    if (ast && !ast.includes(node)) {
+      return { passed: true, message: 'Interface references, not definitions.', ruleId: 'JUN-IF-001', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
     const issues: string[] = [];
 
     for (const child of node.children) {
@@ -489,9 +496,9 @@ export const JunosPolicyAction: IRule = {
 
       // Check if policy has any terms
       if (terms.length === 0) {
-        // Policy without terms - check for direct then action
-        const thenStanza = findStanza(policy, 'then');
-        if (!thenStanza) {
+        // Policy without terms - check for a direct "then" (stanza or "then accept" command)
+        const hasThen = policy.children.some((c) => /^then(\s|;|$)/i.test(c.id.trim()));
+        if (!hasThen) {
           issues.push(`Policy "${policy.id}" has no terms and no default action.`);
         }
         continue;

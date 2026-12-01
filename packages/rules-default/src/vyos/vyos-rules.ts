@@ -77,10 +77,13 @@ export const VyosNtpRequired: IRule = {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure NTP servers under "system ntp server <address>".',
+    remediation: 'Configure NTP servers under "service ntp server <address>" (VyOS 1.4+) or "system ntp server <address>" (1.3 and earlier).',
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (!hasNtpConfig(node)) {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    // VyOS 1.4 moved NTP from "system ntp" to "service ntp".
+    const service = (context.getAst?.() ?? []).find((n) => n.id.toLowerCase() === 'service');
+    const serviceNtp = service ? findStanza(service, 'ntp') : undefined;
+    if (!hasNtpConfig(node) && !serviceNtp) {
       return {
         passed: false,
         message: 'System missing NTP configuration.',
@@ -91,7 +94,7 @@ export const VyosNtpRequired: IRule = {
       };
     }
 
-    const ntp = findStanza(node, 'ntp');
+    const ntp = findStanza(node, 'ntp') ?? serviceNtp;
     if (ntp) {
       // Check for at least one server
       const hasServer = hasChildCommand(ntp, 'server');
@@ -559,9 +562,30 @@ export const VyosInterfaceAddress: IRule = {
     const issues: string[] = [];
     const ethernetInterfaces = getEthernetInterfaces(node);
 
+    // Ports enslaved to a bond or bridge ("member { interface ethX }") carry no
+    // address of their own.
+    const members = new Set<string>();
+    for (const group of node.children) {
+      const member = findStanza(group, 'member');
+      for (const m of member?.children ?? []) {
+        const name = /^interface\s+(\S+)/i.exec(m.id)?.[1];
+        if (name) members.add(name.toLowerCase());
+      }
+    }
+
     for (const iface of ethernetInterfaces) {
       // Skip disabled interfaces
       if (isDisabled(iface)) {
+        continue;
+      }
+
+      // Addressed on VLAN sub-interfaces (vif, vif-s), or a bond member (1.3 "bond-group").
+      const name = (iface.id.split(/\s+/).pop() ?? iface.id).toLowerCase();
+      if (
+        members.has(name) ||
+        hasChildCommand(iface, 'bond-group') ||
+        iface.children.some((c) => /^vif(-s)?\s/i.test(c.id))
+      ) {
         continue;
       }
 

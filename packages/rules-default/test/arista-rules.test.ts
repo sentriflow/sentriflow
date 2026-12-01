@@ -222,8 +222,10 @@ describe('Arista BGP Rules', () => {
   });
 
   describe('ARI-BGP-002: EVPN Configured', () => {
-    test('should report when EVPN is not configured', () => {
-      const config = `router bgp 65001
+    test('should report when VXLAN is configured without EVPN', () => {
+      const config = `interface Vxlan1
+   vxlan source-interface Loopback1
+router bgp 65001
    router-id 192.168.255.1
    address-family ipv4
       neighbor SPINE activate`;

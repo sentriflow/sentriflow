@@ -35,6 +35,40 @@ import {
   hasEvpnAddressFamily,
 } from '@sentriflow/core/helpers/arista';
 
+/**
+ * For a rule about one global setting whose selector also matches unrelated
+ * lines (e.g. "ntp local-interface" for an NTP-server rule): only top-level
+ * lines are considered, and a missing setting is reported once per
+ * configuration, on the first such line.
+ */
+const checkGlobalSetting = (
+  node: ConfigNode,
+  context: Context,
+  opts: { ruleId: string; prefix: RegExp; present: RegExp; ok: string; missing: string; level: RuleResult['level'] }
+): RuleResult => {
+  const pass = (message: string): RuleResult => ({
+    passed: true,
+    message,
+    ruleId: opts.ruleId,
+    nodeId: node.id,
+    level: 'info',
+    loc: node.loc,
+  });
+  const ast = context.getAst?.() ?? [node];
+  const lines = ast.filter((n) => opts.prefix.test(n.id));
+  if (!lines.includes(node)) return pass('Not a global command.');
+  if (lines.some((n) => opts.present.test(n.id))) return pass(opts.ok);
+  if (lines[0] !== node) return pass('Already reported for this configuration.');
+  return {
+    passed: false,
+    message: opts.missing,
+    ruleId: opts.ruleId,
+    nodeId: node.id,
+    level: opts.level,
+    loc: node.loc,
+  };
+};
+
 // ============================================================================
 // System Configuration Rules
 // ============================================================================
@@ -94,27 +128,15 @@ export const NtpRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure NTP server: ntp server <ip-address>',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (startsWithIgnoreCase(node.id, 'ntp server ')) {
-      return {
-        passed: true,
-        message: 'NTP server is configured.',
-        ruleId: 'ARI-SYS-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: false,
-      message: 'NTP server is not configured. Time synchronization is critical for logging and certificates.',
+  check: (node: ConfigNode, context: Context): RuleResult =>
+    checkGlobalSetting(node, context, {
       ruleId: 'ARI-SYS-002',
-      nodeId: node.id,
+      prefix: /^ntp\s/i,
+      present: /^ntp\s+server\s/i,
+      ok: 'NTP server is configured.',
+      missing: 'NTP server is not configured. Time synchronization is critical for logging and certificates.',
       level: 'warning',
-      loc: node.loc,
-    };
-  },
+    }),
 };
 
 /**
@@ -131,27 +153,16 @@ export const LoggingRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure logging host: logging host <ip-address>',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (startsWithIgnoreCase(node.id, 'logging host ')) {
-      return {
-        passed: true,
-        message: 'Logging host is configured.',
-        ruleId: 'ARI-SYS-003',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: false,
-      message: 'Remote logging host is not configured. Centralized logging is recommended.',
+  check: (node: ConfigNode, context: Context): RuleResult =>
+    checkGlobalSetting(node, context, {
       ruleId: 'ARI-SYS-003',
-      nodeId: node.id,
+      prefix: /^logging\s/i,
+      // "logging host <ip>" or "logging vrf <name> host <ip>"
+      present: /^logging\s+(vrf\s+\S+\s+)?host\s/i,
+      ok: 'Logging host is configured.',
+      missing: 'Remote logging host is not configured. Centralized logging is recommended.',
       level: 'warning',
-      loc: node.loc,
-    };
-  },
+    }),
 };
 
 /**
@@ -326,7 +337,12 @@ export const VxlanVniMappings: IRule = {
       };
     }
 
-    const mappings = getVxlanVniMappings(node);
+    // "vxlan vni <vni> vlan <vlan>" (getVxlanVniMappings), plus the forms EOS
+    // writes itself: "vxlan vlan <vlan> vni <vni>" and "vxlan vrf <vrf> vni <vni>".
+    const otherForms = node.children.filter((child) =>
+      /^vxlan\s+(vlan|vrf)\s+\S+\s+vni\s/i.test(child.id)
+    );
+    const mappings = [...getVxlanVniMappings(node), ...otherForms];
     if (mappings.length === 0) {
       return {
         passed: false,
@@ -398,12 +414,13 @@ export const ManagementApiHttps: IRule = {
     }
 
     if (!hasHttp && !hasHttps) {
+      // No "protocol" line: eAPI uses its default transport, HTTPS.
       return {
-        passed: false,
-        message: 'Management API has no transport protocol configured.',
+        passed: true,
+        message: 'Management API uses the default HTTPS transport.',
         ruleId: 'ARI-API-001',
         nodeId: node.id,
-        level: 'warning',
+        level: 'info',
         loc: node.loc,
       };
     }
@@ -518,7 +535,13 @@ export const L3InterfaceIpAddress: IRule = {
     }
 
     // Check for IP address or virtual-router address
-    const hasIp = hasIpAddress(node);
+    // Also: "ip address virtual <ip>" (anycast gateway of an EVPN SVI),
+    // "ip address unnumbered <intf>" and IPv6-only interfaces.
+    const hasIp =
+      hasIpAddress(node) ||
+      hasChildCommand(node, 'ip address virtual ') ||
+      hasChildCommand(node, 'ip address unnumbered ') ||
+      hasChildCommand(node, 'ipv6 address ');
     const hasVarp = hasVirtualRouterAddress(node);
 
     if (!hasIp && !hasVarp) {
@@ -601,8 +624,25 @@ export const EvpnConfigured: IRule = {
     remediation: 'Configure EVPN address-family for VXLAN control-plane: address-family evpn',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    // Check if EVPN address-family is configured
-    const hasEvpn = hasEvpnAddressFamily(node);
+    // EVPN is the control plane for VXLAN; BGP without VXLAN does not need it.
+    const ast = context.getAst?.() ?? [];
+    const hasVxlan = ast.some((n) => isVxlanInterface(n));
+    if (!hasVxlan) {
+      return {
+        passed: true,
+        message: 'No VXLAN interface configured; EVPN not required.',
+        ruleId: 'ARI-BGP-002',
+        nodeId: node.id,
+        level: 'info',
+        loc: node.loc,
+      };
+    }
+
+    // Also search the whole tree: the parser can lift BGP sub-blocks to top level
+    // after a "vlan" line inside "vlan-aware-bundle".
+    const containsEvpn = (n: ConfigNode): boolean =>
+      /^address-family\s+evpn/i.test(n.id) || n.children.some(containsEvpn);
+    const hasEvpn = hasEvpnAddressFamily(node) || ast.some(containsEvpn);
 
     if (!hasEvpn) {
       return {

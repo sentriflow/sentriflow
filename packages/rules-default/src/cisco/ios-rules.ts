@@ -363,12 +363,14 @@ export const VtyNoTelnet: IRule = {
   check: (node: ConfigNode): RuleResult => {
     const transportCmd = getChildCommand(node, 'transport input');
     if (!transportCmd) {
+      // The default depends on the IOS release (older releases allow Telnet), so a
+      // missing line is a warning; an explicit Telnet/all transport is an error.
       return {
         passed: false,
-        message: 'VTY lines missing transport input configuration. Configure "transport input ssh".',
+        message: 'VTY lines have no transport input; the default allows Telnet on some IOS releases. Configure "transport input ssh".',
         ruleId: 'NET-MGMT-001',
         nodeId: node.id,
-        level: 'error',
+        level: 'warning',
         loc: node.loc,
       };
     }
@@ -417,14 +419,8 @@ export const VtyExecTimeout: IRule = {
   check: (node: ConfigNode): RuleResult => {
     const timeoutCmd = getChildCommand(node, 'exec-timeout');
     if (!timeoutCmd) {
-      return {
-        passed: false,
-        message: 'VTY lines missing exec-timeout. Configure timeout (max 15 minutes).',
-        ruleId: 'NET-MGMT-003',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+      // Not shown in the running config when left at the IOS default of 10 minutes.
+      return { passed: true, message: 'Exec-timeout at the default (10 minutes).', ruleId: 'NET-MGMT-003', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
     const timeoutMatch = timeoutCmd.id.match(/exec-timeout\s+(\d+)/i);
@@ -642,7 +638,7 @@ export const BgpAllNeighborsShutdown: IRule = {
 };
 
 /**
- * NET-OSPF-001: Validate OSPF network statements
+ * NET-OSPF-001: OSPF network statements must match a configured interface
  */
 export const OspfNetworkBestPractice: IRule = {
   id: 'NET-OSPF-001',
@@ -654,7 +650,7 @@ export const OspfNetworkBestPractice: IRule = {
     obu: 'Network Engineering',
     owner: 'NetOps',
     remediation:
-      'Use specific interface IP addresses with 0.0.0.0 wildcard mask (e.g., "network 10.0.0.1 0.0.0.0 area 0").',
+      'Remove or correct network statements that match no interface address. A 0.0.0.0 wildcard on the interface IP (e.g., "network 10.0.0.1 0.0.0.0 area 0") makes the intent explicit.',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     const interfaceIps = new Set<number>();
@@ -725,13 +721,8 @@ export const OspfNetworkBestPractice: IRule = {
         continue;
       }
 
-      if (wildcard !== 0) {
-        issues.push(
-          `Line ${netStmt.loc.startLine}: Network statement "${networkIpStr} ${wildcardStr}" uses a broad wildcard. ` +
-            `Best practice: use interface IP with 0.0.0.0 wildcard for precise matching.`
-        );
-      }
-
+      // A wildcard wider than 0.0.0.0 is a normal design choice and is not
+      // reported; only statements that match no interface are.
       if (wildcard === 0 && interfaceIps.size > 0) {
         if (!interfaceIps.has(networkIp)) {
           issues.push(

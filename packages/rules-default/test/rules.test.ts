@@ -190,7 +190,7 @@ router ospf 1
         expect(failures).toHaveLength(0);
     });
 
-    test('should warn when using broad wildcard instead of exact match', () => {
+    test('should pass when a broad wildcard covers an interface subnet', () => {
         const config = `
 interface GigabitEthernet0/0
  ip address 192.168.0.1 255.255.255.0
@@ -201,9 +201,7 @@ router ospf 1
         const results = engine.run(nodes, ospfRules);
 
         const failures = results.filter(r => !r.passed);
-        expect(failures).toHaveLength(1);
-        expect(failures[0]?.message).toContain('broad wildcard');
-        expect(failures[0]?.ruleId).toBe('NET-OSPF-001');
+        expect(failures).toHaveLength(0);
     });
 
     test('should warn when network IP does not match any interface', () => {
@@ -233,8 +231,7 @@ router ospf 1
 
         const failures = results.filter(r => !r.passed);
         expect(failures).toHaveLength(1);
-        // Should warn about both: broad wildcard AND no matching interface subnet
-        expect(failures[0]?.message).toContain('broad wildcard');
+        expect(failures[0]?.ruleId).toBe('NET-OSPF-001');
         expect(failures[0]?.message).toContain('does not match any configured interface subnet');
     });
 
