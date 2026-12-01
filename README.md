@@ -199,7 +199,7 @@ See the **[Rule Authoring Guide](docs/RULE_AUTHORING_GUIDE.md)** for complete do
 
 All rule logic is open source. The engine, CLI, VS Code extension and every built-in rule are licensed under Apache-2.0; each check ships with its severity, description, remediation text and security metadata in `@sentriflow/rules-default`.
 
-Only three things are kept outside this repository: framework control mappings (which rule maps to which NIST CSF, PCI DSS or CIS control), evidence and report generation built on those mappings, and services such as custom rules, configuration audits and support. See [LICENSING.md](LICENSING.md).
+Rules do not carry framework control mappings (which rule maps to which NIST CSF, PCI DSS or CIS control); the project does not ship them. See [LICENSING.md](LICENSING.md).
 
 ---
 

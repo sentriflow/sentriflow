@@ -598,7 +598,7 @@
             "type": "string"
           },
           "default": [],
-          "description": "List of rule pack names to block from loading (e.g., [\"sf-essentials\"])"
+          "description": "List of rule pack names to block from loading (e.g., [\"acme-security\"])"
         },
         "sentriflow.packVendorOverrides": {
           "type": "object",

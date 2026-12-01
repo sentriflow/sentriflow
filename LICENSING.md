@@ -26,7 +26,6 @@ See [LICENSE](LICENSE) for the full text.
 | `@sentriflow/cli` | Apache-2.0 | Command-line interface |
 | `@sentriflow/rules-default` | Apache-2.0 | Default validation rules |
 | `sentriflow-vscode` | Apache-2.0 | VS Code extension |
-| `@sentriflow/licensing` | Proprietary | Cloud licensing (not in this repo) |
 
 ## Rules
 
@@ -34,15 +33,10 @@ See [LICENSE](LICENSE) for the full text.
 |------|---------|-------|
 | Built-in rules (`packages/rules-default`) | Apache-2.0 | Every check, with its severity, description, remediation and security metadata |
 | Custom JSON/TypeScript rules | Your choice | You own your rules |
-| Encrypted rule packs (`.grx2`, `.grpx`) | Set by the pack author | A delivery format for private content, such as customer-specific rules |
 
-## Open Core
+## Scope
 
-All rule logic is open source. Kept outside this repository, and not open source, are only:
-
-- framework control mappings (which rule maps to which NIST CSF, PCI DSS or CIS control), kept as a data overlay keyed by rule ID;
-- evidence and report generation built on those mappings;
-- services, such as customer-specific rules, configuration audits and support.
+All rule logic is open source and everything in this repository is Apache-2.0. Rules do not carry framework control mappings (NIST CSF, PCI DSS, CIS); the project does not ship them.
 
 ## Contributions
 
@@ -54,4 +48,4 @@ This project uses third-party open-source libraries. See `package.json` files in
 
 ## Questions
 
-For licensing questions, open an issue with the `licensing` label or contact us at the commercial site.
+For licensing questions, open an issue with the `licensing` label.
