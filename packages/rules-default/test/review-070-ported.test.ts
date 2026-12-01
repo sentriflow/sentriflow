@@ -16,6 +16,7 @@ import {
     CiscoWanUrpf,
     LldpDisabledOnExternal,
 } from '../src/cisco/ios-rules';
+import { EosBgpLogNeighborChanges } from '../src/arista/eos-rules';
 
 const run = (rule: IRule, config: string, vendor?: VendorSchema): RuleResult[] => {
     const nodes = (vendor ? new SchemaAwareParser({ vendor }) : new SchemaAwareParser()).parse(config);
@@ -87,5 +88,16 @@ describe('Cisco IOS external/WAN interface detection', () => {
         for (const rule of rules) expect(failures(rule, lan)).toEqual([]);
         const wan = lan.replace('DISPLAY-WALL controller (knowledge base lan)', 'ISP-A');
         for (const rule of rules) expect(failures(rule, wan)).toHaveLength(1);
+    });
+});
+
+describe('Arista EOS defaults', () => {
+    test('ARISTA-BGP-005: neighbor-change logging is on by default; only "no bgp log-neighbor-changes" fails', () => {
+        const base = 'router bgp 65101\n   router-id 10.255.0.1\n   neighbor 198.51.100.3 remote-as 3356\n';
+        expect(failures(EosBgpLogNeighborChanges, base, AristaEOSSchema)).toEqual([]);
+        expect(failures(EosBgpLogNeighborChanges, `${base}   bgp log-neighbor-changes\n`, AristaEOSSchema)).toEqual([]);
+        const off = failures(EosBgpLogNeighborChanges, `${base}   no bgp log-neighbor-changes\n`, AristaEOSSchema);
+        expect(off).toHaveLength(1);
+        expect(off[0]?.level).toBe('info');
     });
 });

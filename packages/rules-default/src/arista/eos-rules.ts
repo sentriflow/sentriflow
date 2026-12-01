@@ -43,7 +43,6 @@ import {
   isAccessPort,
   getStormControlStatus,
   hasPortSecurity,
-  hasBgpLogNeighborChanges,
   hasBgpGracefulRestart,
   hasRpkiConfiguration,
   hasRpkiOriginValidation,
@@ -1877,17 +1876,24 @@ export const EosBgpLogNeighborChanges: IRule = {
     level: 'info',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Enable neighbor change logging: bgp log-neighbor-changes',
+    remediation: 'Remove "no bgp log-neighbor-changes" (EOS logs BGP neighbor changes by default) or configure "bgp log-neighbor-changes".',
     security: {
       cwe: ['CWE-778'],
     },
     tags: generalTags('logging', 'bgp'),
   },
   check: (node: ConfigNode): RuleResult => {
-    if (!hasBgpLogNeighborChanges(node)) {
-      return failResult('ARISTA-BGP-005', node, 'Enable BGP neighbor change logging for visibility.', 'info');
+    // EOS logs neighbor changes by default and leaves the default out of
+    // running-config, so only an explicit "no bgp log-neighbor-changes" turns it off.
+    if (node.children.some((child) => /^no\s+bgp\s+log-neighbor-changes\b/i.test(child.id))) {
+      return failResult(
+        'ARISTA-BGP-005',
+        node,
+        'BGP neighbor change logging is disabled ("no bgp log-neighbor-changes"). Re-enable it for visibility.',
+        'info'
+      );
     }
-    return passResult('ARISTA-BGP-005', node, 'BGP log-neighbor-changes is enabled.');
+    return passResult('ARISTA-BGP-005', node, 'BGP log-neighbor-changes is enabled (EOS default).');
   },
 };
 

@@ -1259,10 +1259,11 @@ router ospf 1
         vendor: 'arista',
         fail: `router bgp 65000
    router-id 10.255.0.1
+   no bgp log-neighbor-changes
 `,
+        // EOS logs neighbor changes by default and omits the line from running-config.
         pass: `router bgp 65000
    router-id 10.255.0.1
-   bgp log-neighbor-changes
 `,
     },
     'ARISTA-BGP-006': {
