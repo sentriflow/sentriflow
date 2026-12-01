@@ -16,7 +16,6 @@
     "noEmit": true,
     "types": ["bun"],
     "paths": {
-      "@sentriflow/core/grx2-loader": ["./packages/core/src/grx2-loader/index.ts"],
       "@sentriflow/core/helpers": ["./packages/core/src/helpers/index.ts"],
       "@sentriflow/core/helpers/common": ["./packages/core/src/helpers/common/index.ts"],
       "@sentriflow/core/helpers/arista": ["./packages/core/src/helpers/arista/index.ts"],

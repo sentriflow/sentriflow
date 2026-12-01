@@ -12,14 +12,8 @@ export * from './parser/Sanitizer';
 export * from './constants';
 export * from './errors';
 
-// SEC-012: Encrypted rule pack loader
-export * from './pack-loader';
-
-// Pack Provider abstraction for cloud licensing extension
+// Pack Provider interface: hosts plug in pack loading from outside core
 export * from './pack-provider';
-
-// GRX2 Extended Pack Loader - for CLI and VS Code extension
-export * from './grx2-loader';
 
 // SEC-001: Declarative rules (native evaluation; `custom` uses the restricted expression language)
 export * from './types/DeclarativeRule';
