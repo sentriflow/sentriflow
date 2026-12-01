@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **CLI: a plugin that fails to load exits 2.** A module named in `SENTRIFLOW_PLUGINS`, or the default `@sentriflow/licensing/cli` plugin when it is installed but throws on load, used to print a warning and continue without it. An absent default plugin stays silent.
+- **CLI: `--rules` with an invalid entry exits 2** (it skipped the entry with a warning), like `--pack` and `--json-rules`. Config `rules` entries were already rejected.
+
 ### Added
 
 - **Fortinet FortiGate: 17 rules ported from the former commercial set** (decision 0001 S3b): `FGT-HARD-002`, `FGT-HARD-004`, `FGT-HARD-006`, `FGT-MGMT-004`, `FGT-MGMT-005`, `FGT-MGMT-006`, `FGT-MGMT-009`, `FGT-MGMT-009B`, `FGT-SSL-002`, `FGT-DOS-001`, `FGT-SDW-002`, `FGT-VPN-003`..`FGT-VPN-006`, `FGT-NET-003`, `FGT-POL-006`. They keep their original ids; framework control mappings are not included. Settings that plain `show` omits are judged by their FortiOS default; where the default differs between FortiOS releases (SSL inspection minimum TLS version, IPsec DH groups) an unset value is reported at `info` level. With `--fail-on error`, the new `error`-level rules (`FGT-HARD-002`, `FGT-MGMT-004`, `FGT-MGMT-005`, `FGT-MGMT-009`, `FGT-SSL-002`, `FGT-VPN-004`, `FGT-VPN-006`, `FGT-NET-003`) can fail a CI job that passed before.
@@ -30,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Core: `@sentriflow/core/grx2-loader` export removed** (decision 0004), together with the legacy `.grpx` loader, `detectPackFormat` and `LocalPackProvider`. Core now has zero runtime dependencies (`node-machine-id` dropped); the `IPackProvider` interface and registry stay. To restore: pin `@sentriflow/core@0.6.x`.
 - **CLI: licensing moved behind the plugin hook** (decision 0004). `--license-key`, `SENTRIFLOW_LICENSE_KEY` and `--show-machine-id` are removed, as are the `activate`, `update`, `offline` and `license` stub commands and their upsell text. Without a plugin, a `.grx2` or `.grpx` file passed to `--pack` stops the run with `unsupported pack format (encrypted packs need the SentriFlow licensing plugin)` and exit code 2. To restore: install a plugin that registers a loader for those packs (`@sentriflow/licensing/cli` is picked up automatically; others via `SENTRIFLOW_PLUGINS`).
 - **VS Code extension: licence and cloud pack features removed** (decision 0004). The License view, the licence, update and pack-reload commands and the `sentriflow.packs.*` settings are gone, along with encrypted pack loading. The extension makes no network calls. The `registerRulePack` API is unchanged.
+
+- **CLI: explicit rule sources that fail to load exit 2.** `--json-rules`, config `jsonRules` and `--pack` no longer skip a file that is missing, invalid or unsafe with a warning; the run stops with exit code 2.
+- **CLI: `--strict-packs` is a no-op.** Failing closed is now the default for packs; the flag is still accepted for compatibility.
 
 ### Added
 
