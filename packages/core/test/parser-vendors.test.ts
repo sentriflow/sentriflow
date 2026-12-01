@@ -3,6 +3,7 @@
 import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import type { ConfigNode } from '../src/types/ConfigNode';
 import {
   SchemaAwareParser,
   detectVendor,
@@ -1827,5 +1828,81 @@ describe('Huawei VRP Vendor Registry', () => {
   test('should list Huawei VRP in available vendors', () => {
     const vendors = getAvailableVendors();
     expect(vendors).toContain('huawei-vrp');
+  });
+});
+
+describe('Block starters scoped to their parent section', () => {
+  /** `type id` of every node, in line order. */
+  const nodes = (vendorId: string, lines: string[]): string[] => {
+    const out: Array<[number, string]> = [];
+    const walk = (list: readonly ConfigNode[]): void => {
+      for (const n of list) {
+        if (n.type !== 'virtual_root') out.push([n.loc.startLine, `${n.type} ${n.id}`]);
+        walk(n.children);
+      }
+    };
+    walk(new SchemaAwareParser({ vendor: getVendor(vendorId) }).parse(lines.join('\n')));
+    return out.sort((a, b) => a[0] - b[0]).map(([, text]) => text);
+  };
+
+  test('Nokia: a port is a block under configure, a reference under an interface or LAG', () => {
+    expect(
+      nodes('nokia-sros', [
+        'configure',
+        '    router "Base"',
+        '        interface "to-peer-1"',
+        '            port 1/1/1',
+        '        exit',
+        '    exit',
+        '    lag 1',
+        '        port 1/1/5',
+        '    exit',
+        '    port 1/1/1',
+        '        description "To PE-2"',
+        '    exit',
+        'exit',
+      ]).filter((n) => n.includes('port'))
+    ).toEqual(['command port 1/1/1', 'command port 1/1/5', 'section port 1/1/1']);
+  });
+
+  test('Huawei: acl and local-user under a view are commands; schemes are blocks only under aaa', () => {
+    expect(
+      nodes('huawei-vrp', [
+        'aaa',
+        ' authentication-scheme RADIUS-AUTH',
+        '  authentication-mode radius',
+        ' domain default',
+        '  authentication-scheme RADIUS-AUTH',
+        ' local-user admin password irreversible-cipher X',
+        'acl number 2000',
+        ' rule 5 permit source 10.0.0.0 0.0.0.255',
+        'user-interface vty 0 4',
+        ' acl 2000 inbound',
+      ]).filter((n) => /(acl|local-user|scheme)/.test(n))
+    ).toEqual([
+      'section authentication-scheme RADIUS-AUTH',
+      'command authentication-scheme RADIUS-AUTH',
+      'command local-user admin password irreversible-cipher X',
+      'section acl number 2000',
+      'command acl 2000 inbound',
+    ]);
+  });
+
+  test('VOSS: lacp under an interface is a command', () => {
+    expect(
+      nodes('extreme-voss', [
+        'interface GigabitEthernet 1/49',
+        '   lacp key 1',
+        '   lacp aggregation enable',
+        '   no shutdown',
+        'exit',
+      ])
+    ).toEqual([
+      'section interface GigabitEthernet 1/49',
+      'command lacp key 1',
+      'command lacp aggregation enable',
+      'command no shutdown',
+      'command exit',
+    ]);
   });
 });

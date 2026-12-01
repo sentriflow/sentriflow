@@ -569,6 +569,16 @@ export class SchemaAwareParser {
       let isBlockStarter = currentLine.isBlockStarter;
       let blockStarterDepth = currentLine.blockStarterDepth;
 
+      // Block starters scoped to some parents are commands elsewhere
+      if (
+        isBlockStarter &&
+        currentLine.indent > 0 &&
+        !this.startsBlockUnder(currentLine.sanitized, enclosingSection(parentStack, currentLine.indent))
+      ) {
+        isBlockStarter = false;
+        blockStarterDepth = -1;
+      }
+
       if (isBlockStarter && currentLine.indent > 0) {
         let sectionParent: ConfigNode | undefined;
         for (let i = parentStack.length - 1; i >= 0; i--) {
@@ -791,6 +801,24 @@ export class SchemaAwareParser {
   }
 
   /**
+   * Whether a block starter line opens a block under `parent` (the section it
+   * is indented under; undefined at the top level): some matching definition
+   * is not scoped by `parents` or allows that parent (see
+   * BlockStarterDef.parents).
+   */
+  private startsBlockUnder(sanitizedLine: string, parent: ConfigNode | undefined): boolean {
+    if (!parent) return true;
+    let matched = false;
+    for (const def of this.vendor.blockStarters) {
+      if (!def.pattern.test(sanitizedLine)) continue;
+      if (!def.parents) return true;
+      matched = true;
+      if (def.parents.some((re) => re.test(parent.id))) return true;
+    }
+    return !matched;
+  }
+
+  /**
    * Returns ALL matching block starter depths for a line.
    * Used for context-aware parsing where multiple depths may match.
    */
@@ -913,6 +941,17 @@ export class SchemaAwareParser {
     }
     return processedNodes;
   }
+}
+
+/**
+ * The innermost open section that a line at `indent` is indented under.
+ */
+function enclosingSection(parentStack: readonly ConfigNode[], indent: number): ConfigNode | undefined {
+  for (let i = parentStack.length - 1; i >= 0; i--) {
+    const node = parentStack[i];
+    if (node?.type === 'section' && node.indent < indent) return node;
+  }
+  return undefined;
 }
 
 /** Longest indentation kept when a line has to be shortened. */

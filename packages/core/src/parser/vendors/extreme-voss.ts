@@ -82,7 +82,8 @@ export const ExtremeVOSSSchema: VendorSchema = {
     { pattern: /^mlt\s+\d+/i, depth: 0 },
 
     // LACP
-    { pattern: /^lacp\s+\S+/i, depth: 0 },
+    // `lacp key 1`, `lacp enable` under an interface are commands
+    { pattern: /^lacp\s+\S+/i, depth: 0, parents: [] },
 
     // SPBM (Shortest Path Bridging MAC)
     { pattern: /^spbm\s+\d+/i, depth: 0 },

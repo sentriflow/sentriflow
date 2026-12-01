@@ -82,9 +82,10 @@ export const NokiaSROSSchema: VendorSchema = {
     { pattern: /^router\s+"?[^"]*"?$/i, depth: 0 },
     { pattern: /^router$/i, depth: 0 },
 
-    // Port configuration (physical ports)
-    { pattern: /^port\s+\d+\/\d+\/\d+/i, depth: 0 },
-    { pattern: /^port\s+\S+/i, depth: 0 },
+    // Port configuration (physical ports). Under a router interface or a LAG
+    // `port 1/1/1` only references a port, so it is a command there.
+    { pattern: /^port\s+\d+\/\d+\/\d+/i, depth: 0, parents: [/^configure\b/i] },
+    { pattern: /^port\s+\S+/i, depth: 0, parents: [/^configure\b/i] },
 
     // LAG (Link Aggregation Group)
     { pattern: /^lag\s+\d+/i, depth: 0 },

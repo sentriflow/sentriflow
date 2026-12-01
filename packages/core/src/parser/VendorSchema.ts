@@ -11,6 +11,16 @@
 export interface BlockStarterDef {
   pattern: RegExp;
   depth: number;
+  /**
+   * Restricts where an indented line matching `pattern` starts a block
+   * (indentation-based vendors). The line starts a block only when the
+   * section it is indented under matches one of these patterns; under any
+   * other section it is an ordinary command (e.g. Nokia `port 1/1/1` defines
+   * a port under `configure` but only references one under a router
+   * interface). An empty list allows the block only at the top level. Lines
+   * that are not indented under any section are not restricted.
+   */
+  parents?: RegExp[];
 }
 
 /**

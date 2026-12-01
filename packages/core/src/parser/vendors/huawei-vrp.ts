@@ -64,16 +64,19 @@ export const HuaweiVRPSchema: VendorSchema = {
 
     // AAA and security
     { pattern: /^aaa$/i, depth: 0 },
-    { pattern: /^acl\s+\d+/i, depth: 0 },
-    { pattern: /^acl\s+name\s+\S+/i, depth: 0 },
-    { pattern: /^acl\s+(number\s+)?\d+/i, depth: 0 },
+    // ACLs are defined at the top level; `acl 2000 inbound` under a
+    // user-interface only applies one
+    { pattern: /^acl\s+\d+/i, depth: 0, parents: [] },
+    { pattern: /^acl\s+name\s+\S+/i, depth: 0, parents: [] },
+    { pattern: /^acl\s+(number\s+)?\d+/i, depth: 0, parents: [] },
     { pattern: /^traffic\s+classifier\s+\S+/i, depth: 0 },
     { pattern: /^traffic\s+behavior\s+\S+/i, depth: 0 },
     { pattern: /^traffic\s+policy\s+\S+/i, depth: 0 },
 
     // User and line configuration
     { pattern: /^user-interface\s+\S+/i, depth: 0 },
-    { pattern: /^local-user\s+\S+/i, depth: 0 },
+    // `local-user ...` lines in the aaa view are single-line commands
+    { pattern: /^local-user\s+\S+/i, depth: 0, parents: [] },
 
     // RADIUS and TACACS
     { pattern: /^radius-server\s+group\s+\S+/i, depth: 0 },
@@ -162,9 +165,10 @@ export const HuaweiVRPSchema: VendorSchema = {
     { pattern: /^group\s+\S+/i, depth: 1 },
 
     // AAA schemes
-    { pattern: /^authentication-scheme\s+\S+/i, depth: 1 },
-    { pattern: /^authorization-scheme\s+\S+/i, depth: 1 },
-    { pattern: /^accounting-scheme\s+\S+/i, depth: 1 },
+    // Schemes are defined in the aaa view; a domain only references them
+    { pattern: /^authentication-scheme\s+\S+/i, depth: 1, parents: [/^aaa$/i] },
+    { pattern: /^authorization-scheme\s+\S+/i, depth: 1, parents: [/^aaa$/i] },
+    { pattern: /^accounting-scheme\s+\S+/i, depth: 1, parents: [/^aaa$/i] },
     { pattern: /^domain\s+\S+/i, depth: 1 },
     { pattern: /^recording-scheme\s+\S+/i, depth: 1 },
 

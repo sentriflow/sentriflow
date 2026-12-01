@@ -156,6 +156,22 @@ describe('Nokia Port Rules', () => {
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    test('does not check port references under a router interface or LAG', () => {
+      const config = `configure
+    router "Base"
+        interface "to-peer-1"
+            port 1/1/1
+            description "Link to PE-2"
+        exit
+    exit
+    lag 1
+        port 1/1/5
+    exit
+`;
+      const results = runRule(PortDescriptionRequired, config);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+    });
   });
 
   describe('NOKIA-PORT-002: Port Admin-State', () => {
