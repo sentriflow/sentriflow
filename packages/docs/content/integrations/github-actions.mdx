@@ -37,10 +37,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: sentriflow/sentriflow@v1
+      - uses: sentriflow/sentriflow@v0
         with:
           path: configs/
 ```
+
+<Callout type="info">
+  `@v0` is a moving tag that follows the latest 0.x release; it stays `v0` until the CLI reaches 1.0. For a fixed version use an immutable `@vX.Y.Z` tag, and for security-sensitive pipelines pin to a full commit SHA.
+</Callout>
 
 The action runs `@sentriflow/cli` through `npx`, writes SARIF, uploads it to GitHub Code Scanning (even when findings fail the job), and then exits with the CLI exit code.
 
@@ -60,7 +64,7 @@ The action runs `@sentriflow/cli` through `npx`, writes SARIF, uploads it to Git
 The action also exposes an `exit-code` output (`0` ok, `1` findings, `2` error).
 
 ```yaml filename="Pinned version, warnings fail the build"
-- uses: sentriflow/sentriflow@v1
+- uses: sentriflow/sentriflow@v0
   with:
     path: configs/routers
     version: 0.5.1
