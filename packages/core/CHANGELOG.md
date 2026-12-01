@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.6.0-rc.1] - 2026-12-01
 
+### Security
+
+- **JSON rule expressions no longer execute code (High).** `expr` checks in JSON rules and `custom` checks in declarative rules were evaluated in a Node.js `vm` context that exposed host built-ins, so a crafted rule file could run arbitrary code with the scanner's privileges. They now run in a restricted expression interpreter (no `vm`, `eval` or `Function`; no host objects reachable) with per-evaluation resource limits. An evaluation that hits a limit produces an error-level "rule evaluation aborted" finding instead of passing; invalid or unsafe rules (bad expressions, unknown helpers, unsafe regexes, `g`/`y` flags) are rejected when the rule loads. Helper functions now escape arguments they put in regular expressions and clamp port-range expansion. Affects `@sentriflow/core` and `@sentriflow/cli` <= 0.5.1 and the VS Code extension <= 0.5.6. Rule packs, TypeScript/JavaScript rules and JS config files remain trusted code; see SECURITY.md.
+
 ### Added
 - **Suppressions** - Pure functions shared by the CLI and the VS Code extension: `parseInlineDirectives(configText, vendor)` finds `sentriflow-disable*` directives in every vendor's comment syntax, `loadSuppressionFile(jsonText)` validates `.sentriflow-suppressions.json` (reason required, expiry dates), and `applySuppressions(results, options)` splits results into kept and suppressed ones with a SARIF-ready `suppression` (`inSource`/`external`, `justification`). The JSON schema is exported as `@sentriflow/core/suppressions/schema.json`.
 
