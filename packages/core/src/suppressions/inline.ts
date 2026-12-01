@@ -153,11 +153,13 @@ export function parseInlineDirectives(
 
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i] ?? '';
-    if (raw.length > MAX_LINE_LENGTH) continue;
     const sanitized = sanitizeText(raw);
     if (sanitized.length === 0) continue;
     const comment = isCommentLine(vendor, sanitized);
     isContent[i] = !comment;
+    // The parser keeps over-long lines (shortened), so findings can land on
+    // them; directives are not read from them.
+    if (raw.length > MAX_LINE_LENGTH) continue;
     if (!sanitized.toLowerCase().includes(INLINE_DIRECTIVE_PREFIX)) continue;
 
     if (comment) {

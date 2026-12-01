@@ -91,16 +91,18 @@ describe('Security: ReDoS Protection (M-2)', () => {
         expect(() => parser.parse(oversizedConfig)).toThrow(SentriflowSizeLimitError);
     });
 
-    test('parser skips excessively long lines', () => {
+    test('parser bounds excessively long lines instead of dropping them', () => {
         const parser = new SchemaAwareParser();
         const longLine = 'interface ' + 'x'.repeat(MAX_LINE_LENGTH + 100);
         const normalLine = 'interface GigabitEthernet1';
         const config = `${longLine}\n${normalLine}`;
 
         const nodes = parser.parse(config);
-        // Should only parse the normal line, skipping the long one
-        expect(nodes.length).toBe(1);
-        expect(nodes[0]?.id).toBe('interface GigabitEthernet1');
+        // The long line is kept, cut at the limit, and reported
+        expect(nodes.length).toBe(2);
+        expect(nodes[0]?.id.length).toBe(MAX_LINE_LENGTH);
+        expect(nodes[1]?.id).toBe('interface GigabitEthernet1');
+        expect(parser.getWarnings().map((w) => w.code)).toEqual(['LINE_TOO_LONG']);
     });
 
     test('parser handles many lines efficiently', () => {

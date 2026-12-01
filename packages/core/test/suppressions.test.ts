@@ -186,7 +186,19 @@ describe('parseInlineDirectives details', () => {
     expect(out.kept).toEqual([]);
   });
 
-  test('handles CRLF line endings', () => {
+  test('next-line targets an over-long line (the parser keeps it)', () => {
+    const text = [
+      '! sentriflow-disable-next-line NET-1',
+      'description ' + 'x'.repeat(3000),
+      'hostname r1',
+    ].join('\n');
+    const out = applySuppressions([fail('NET-1', 1), fail('NET-1', 2)], {
+      inline: parseInlineDirectives(text, cisco),
+    });
+    expect(out.kept.map((r) => r.loc?.startLine)).toEqual([2]);
+  });
+
+    test('handles CRLF line endings', () => {
     const text = '! sentriflow-disable-next-line NET-1\r\nhostname r1\r\n';
     const out = applySuppressions([fail('NET-1', 1)], {
       inline: parseInlineDirectives(text, cisco),

@@ -64,12 +64,16 @@ export interface ParseWarning {
    *   a `}` that closes nothing (e.g. a truncated configuration).
    * - UNTERMINATED_BLOCK: a free-text block (e.g. a delimited banner) has no
    *   end delimiter; the lines after its first line were parsed as configuration.
+   * - LINE_TOO_LONG: configuration lines were longer than MAX_LINE_LENGTH even
+   *   without trailing whitespace; they were kept, but shortened (see
+   *   boundLine()), so rules may not see their end.
    */
   code:
     | 'SET_FORMAT_UNSTRUCTURED_LINES'
     | 'SET_LINES_IN_BRACE_FORMAT'
     | 'UNBALANCED_BRACES'
-    | 'UNTERMINATED_BLOCK';
+    | 'UNTERMINATED_BLOCK'
+    | 'LINE_TOO_LONG';
   message: string;
   /** Affected line numbers (same numbering as ConfigNode.loc). */
   lines: number[];
@@ -106,6 +110,8 @@ export class SchemaAwareParser {
   private readonly options: Required<Omit<ParserOptions, 'vendor'>>;
   private readonly vendor: VendorSchema;
   private warnings: ParseWarning[] = [];
+  /** Shortened configuration lines seen by the current parse (see boundLine()). */
+  private longLines: number[] = [];
   private inputFormat: ParseInputFormat | undefined;
 
   constructor(options?: ParserOptions) {
@@ -146,7 +152,8 @@ export class SchemaAwareParser {
    * are rebuilt into the same hierarchy (see setFormat.ts).
    * For indentation-based vendors (Cisco), uses schema-defined block starters and depth.
    *
-   * Security: Validates input size and line lengths to prevent DoS attacks.
+   * Security: Validates input size and bounds line lengths to prevent DoS
+   * attacks. Over-long lines are shortened (see boundLine()), never dropped.
    *
    * @param configText The raw configuration text to parse.
    * @returns An array of top-level ConfigNodes representing the parsed configuration.
@@ -161,21 +168,58 @@ export class SchemaAwareParser {
       );
     }
 
-    const lines = configText.split('\n');
+    const rawLines = configText.split('\n');
 
-    if (lines.length > MAX_LINE_COUNT) {
+    if (rawLines.length > MAX_LINE_COUNT) {
       throw new SentriflowSizeLimitError(
         `Configuration exceeds maximum line count of ${MAX_LINE_COUNT}`
       );
     }
 
     this.warnings = [];
+    this.longLines = [];
 
+    // Over-long lines are shortened, never dropped: dropping them would hide
+    // them from every rule (e.g. a line padded with trailing spaces).
+    const shortened = new Set<number>();
+    const lines = rawLines.map((line, i) => {
+      const bounded = boundLine(line);
+      if (bounded.shortened) shortened.add(i);
+      return bounded.text;
+    });
+
+    const nodes = this.parseLines(lines, rawLines, shortened);
+
+    if (this.longLines.length > 0) {
+      const lineNumbers = this.longLines;
+      this.warnings.push({
+        code: 'LINE_TOO_LONG',
+        message:
+          `${lineNumbers.length} line(s) longer than ${MAX_LINE_LENGTH} characters were ` +
+          `shortened to that length; rules do not see the rest of them (${formatLineList(lineNumbers)})`,
+        lines: lineNumbers,
+      });
+    }
+
+    return nodes;
+  }
+
+  /**
+   * Dispatches to the parser for the input's layout. `lines` are the bounded
+   * lines; `rawLines` the original ones; `shortened` the indices of lines cut
+   * at MAX_LINE_LENGTH.
+   */
+  private parseLines(
+    lines: string[],
+    rawLines: string[],
+    shortened: ReadonlySet<number>
+  ): ConfigNode[] {
     // Use brace-based parsing for Juniper-style configs
     if (this.vendor.useBraceHierarchy) {
-      const setFormat = this.scanSetCommands(lines);
+      const setFormat = this.scanSetCommands(lines, shortened);
       if (setFormat.isSetFormat) {
         this.inputFormat = 'set';
+        this.longLines.push(...setFormat.longLines);
         return this.parseSetFormat(lines, setFormat.setLines, setFormat.otherLines);
       }
       this.inputFormat = 'brace';
@@ -189,35 +233,42 @@ export class SchemaAwareParser {
           lines: lineNumbers,
         });
       }
-      return this.parseBraceHierarchy(lines);
+      return this.parseBraceHierarchy(lines, shortened);
     }
 
     // Use indentation-based parsing for Cisco-style configs
     this.inputFormat = 'indent';
-    return this.parseIndentationHierarchy(lines);
+    return this.parseIndentationHierarchy(lines, rawLines, shortened);
   }
 
   /**
    * Classifies the meaningful lines of a brace-vendor configuration to decide
    * whether it is in set format.
    */
-  private scanSetCommands(lines: string[]): {
+  private scanSetCommands(
+    lines: string[],
+    shortened: ReadonlySet<number>
+  ): {
     isSetFormat: boolean;
     setLines: SetSourceLine[];
     otherLines: number[];
+    /** Shortened lines among the meaningful ones (line numbers). */
+    longLines: number[];
   } {
     const setLines: SetSourceLine[] = [];
     const otherLines: number[] = [];
+    const longLines: number[] = [];
     let operations = 0;
     let total = 0;
 
     for (let i = 0; i < lines.length; i++) {
       const originalLine = lines[i];
-      if (!originalLine || originalLine.length > MAX_LINE_LENGTH) continue;
+      if (!originalLine) continue;
 
       const sanitizedLine = sanitizeText(originalLine);
       if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) continue;
 
+      if (shortened.has(i)) longLines.push(this.options.startLine + i);
       total++;
       const kind = classifySetLine(sanitizedLine);
       if (kind === 'set') {
@@ -232,6 +283,7 @@ export class SchemaAwareParser {
       isSetFormat: isSetFormat({ set: setLines.length, operation: operations, total }),
       setLines,
       otherLines,
+      longLines,
     };
   }
 
@@ -318,7 +370,7 @@ export class SchemaAwareParser {
    * Parses configuration using brace-based hierarchy (Juniper JunOS style).
    * Tracks opening and closing braces to determine block depth.
    */
-  private parseBraceHierarchy(lines: string[]): ConfigNode[] {
+  private parseBraceHierarchy(lines: string[], shortened: ReadonlySet<number>): ConfigNode[] {
     const rootNodes: ConfigNode[] = [];
     // One frame per open brace, so braces stay balanced whatever they open
     const frames: BraceFrame[] = [];
@@ -331,10 +383,6 @@ export class SchemaAwareParser {
     for (let i = 0; i < lines.length; i++) {
       const originalLine = lines[i];
       if (!originalLine) continue;
-
-      if (originalLine.length > MAX_LINE_LENGTH) {
-        continue;
-      }
 
       const sanitizedLine = sanitizeText(originalLine);
       if (sanitizedLine.length === 0) continue;
@@ -355,6 +403,7 @@ export class SchemaAwareParser {
 
       const lineNumber = this.options.startLine + i;
       const indent = originalLine.search(/\S|$/);
+      if (shortened.has(i) && !discardLine) this.longLines.push(lineNumber);
 
       for (const token of tokenizeBraceLine(sanitizedLine, scan)) {
         if (token.kind === 'close') {
@@ -437,18 +486,20 @@ export class SchemaAwareParser {
    * Parses configuration using indentation-based hierarchy (Cisco IOS style).
    * Uses schema-defined block starters and depth for nesting.
    */
-  private parseIndentationHierarchy(lines: string[]): ConfigNode[] {
+  private parseIndentationHierarchy(
+    lines: string[],
+    rawLines: string[],
+    shortened: ReadonlySet<number>
+  ): ConfigNode[] {
     const lineContexts: ParsedLine[] = [];
-    const search = new LineSearch(lines);
+    // Free-text blocks are delimited on the original lines, so shortening a
+    // line cannot move where a banner ends
+    const search = new LineSearch(rawLines);
     const unterminated: number[] = [];
 
     for (let i = 0; i < lines.length; i++) {
       const originalLine = lines[i];
       if (!originalLine) continue;
-
-      if (originalLine.length > MAX_LINE_LENGTH) {
-        continue;
-      }
 
       const sanitizedLine = sanitizeText(originalLine);
 
@@ -457,8 +508,9 @@ export class SchemaAwareParser {
         continue;
       }
 
+      if (shortened.has(i)) this.longLines.push(this.options.startLine + i);
       const indent = originalLine.search(/\S|$/);
-      const opaque = this.findOpaqueBlock(lines, i, indent, search);
+      const opaque = this.findOpaqueBlock(rawLines, i, indent, search);
       if (opaque?.terminated === false) {
         unterminated.push(this.options.startLine + i);
       }
@@ -466,7 +518,7 @@ export class SchemaAwareParser {
 
       const blockStarterDepth = this.getBlockStarterDepth(sanitizedLine);
       lineContexts.push({
-        original: lines.slice(i, endIndex + 1).join('\n'),
+        original: [originalLine, ...rawLines.slice(i + 1, endIndex + 1)].join('\n'),
         sanitized: sanitizedLine,
         lineNumber: this.options.startLine + i,
         endLineNumber: this.options.startLine + endIndex,
@@ -848,6 +900,30 @@ export class SchemaAwareParser {
     }
     return processedNodes;
   }
+}
+
+/** Longest indentation kept when a line has to be shortened. */
+const MAX_BOUNDED_INDENT = MAX_LINE_LENGTH / 2;
+
+/**
+ * Bounds a line to MAX_LINE_LENGTH characters without losing what it says.
+ * Lines within the limit are returned unchanged. Otherwise trailing
+ * whitespace is dropped; if the line is still too long, its indentation is
+ * capped, runs of whitespace in its content are collapsed, and the content
+ * is cut at the limit (`shortened: true`).
+ */
+function boundLine(line: string): { text: string; shortened: boolean } {
+  if (line.length <= MAX_LINE_LENGTH) return { text: line, shortened: false };
+  const trimmed = line.trimEnd();
+  if (trimmed.length <= MAX_LINE_LENGTH) return { text: trimmed, shortened: false };
+
+  const indent = trimmed.search(/\S/);
+  const lead = trimmed.slice(0, Math.min(indent, MAX_BOUNDED_INDENT));
+  const content = trimmed.slice(indent).replace(/\s{2,}/g, ' ');
+  return {
+    text: lead + content.slice(0, MAX_LINE_LENGTH - lead.length),
+    shortened: true,
+  };
 }
 
 /**
