@@ -219,6 +219,77 @@ describe('Set-format warnings (never silently unstructured)', () => {
     expect(warnings[0]?.lines).toEqual([3]);
   });
 
+  describe('`set` as a block keyword is not a set command (gecko#80)', () => {
+    const VYOS_ROUTE_MAP = [
+      'policy {',
+      '    route-map EXPORT {',
+      '        rule 10 {',
+      '            action permit',
+      '            set {',
+      '                local-preference 200',
+      '                community "65000:100"',
+      '            }',
+      '        }',
+      '        rule 20 {',
+      '            action permit',
+      '            set { metric 50 }',
+      '        }',
+      '    }',
+      '}',
+    ].join('\n');
+
+    it('VyOS route-map `set { }` blocks raise no warning and stay structured', () => {
+      const parser = new SchemaAwareParser({ vendor: getVendor('vyos') });
+      const ast = parser.parse(VYOS_ROUTE_MAP);
+      expect(parser.getInputFormat()).toBe('brace');
+      expect(parser.getWarnings()).toEqual([]);
+      const rule10 = path(ast, 'policy', 'route-map EXPORT', 'rule 10', 'set');
+      expect(rule10?.children.map((c) => c.id)).toEqual([
+        'local-preference 200',
+        'community "65000:100"',
+      ]);
+      const rule20 = path(ast, 'policy', 'route-map EXPORT', 'rule 20', 'set');
+      expect(rule20?.children.map((c) => c.id)).toEqual(['metric 50']);
+    });
+
+    it('a brace config made mostly of `set {` blocks is not taken for set format', () => {
+      const parser = new SchemaAwareParser({ vendor: getVendor('vyos') });
+      parser.parse(['set {', '    a 1', '}', 'set {', '    b 2', '}'].join('\n'));
+      expect(parser.getInputFormat()).toBe('brace');
+      expect(parser.getWarnings()).toEqual([]);
+    });
+
+    it('`set` lines nested inside a brace block are structured, not reported', () => {
+      const parser = new SchemaAwareParser({ vendor: getVendor('vyos') });
+      const ast = parser.parse(
+        ['policy {', '    route-map X {', '        set local-preference 200', '    }', '}'].join('\n')
+      );
+      expect(parser.getWarnings()).toEqual([]);
+      expect(path(ast, 'policy', 'route-map X')?.children.map((c) => c.id)).toEqual([
+        'set local-preference 200',
+      ]);
+    });
+
+    it('top-level set commands in a brace config are still reported', () => {
+      const parser = new SchemaAwareParser({ vendor: getVendor('vyos') });
+      parser.parse(`${VYOS_ROUTE_MAP}\nset system host-name R1`);
+      const warnings = parser.getWarnings();
+      expect(warnings.map((w) => w.code)).toEqual(['SET_LINES_IN_BRACE_FORMAT']);
+      expect(warnings[0]?.lines).toEqual([15]);
+    });
+
+    it('JunOS and PAN-OS brace configs with `then { }` / action blocks raise no warning', () => {
+      const junos = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
+      junos.parse(
+        readFileSync(join(FIXTURES, 'juniper-junos', 'firewall-filter.txt'), 'utf-8')
+      );
+      expect(junos.getWarnings()).toEqual([]);
+      const panos = new SchemaAwareParser({ vendor: getVendor('paloalto-panos') });
+      panos.parse(readFileSync(join(FIXTURES, 'paloalto-panos', 'security-policy.txt'), 'utf-8'));
+      expect(panos.getWarnings()).toEqual([]);
+    });
+  });
+
   it('clears warnings between parses', () => {
     const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
     parser.parse('set system host-name R1\ndelete system services');

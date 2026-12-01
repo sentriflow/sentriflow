@@ -60,8 +60,9 @@ export interface ParseWarning {
    *   that could be applied (e.g. `rename`, or a `deactivate` of a path that
    *   is not configured); they were kept as top-level commands and are not
    *   evaluated as configuration hierarchy.
-   * - SET_LINES_IN_BRACE_FORMAT: brace-format input contained `set` commands;
-   *   they were kept as flat top-level commands.
+   * - SET_LINES_IN_BRACE_FORMAT: brace-format input contained top-level `set`
+   *   commands (`set` followed by a path, outside any block; a `set { }` block
+   *   is not one); they were kept as flat top-level commands.
    * - UNBALANCED_BRACES: brace-format input has a `{` that is never closed or
    *   a `}` that closes nothing (e.g. a truncated configuration).
    * - UNTERMINATED_BLOCK: a free-text block (e.g. a delimited banner) has no
@@ -229,17 +230,11 @@ export class SchemaAwareParser {
         );
       }
       this.inputFormat = 'brace';
-      if (setFormat.setLines.length > 0) {
-        const lineNumbers = setFormat.setLines.map((l) => this.options.startLine + l.lineIndex);
-        this.warnings.push({
-          code: 'SET_LINES_IN_BRACE_FORMAT',
-          message:
-            `brace-format configuration contains ${lineNumbers.length} set command line(s) ` +
-            `that could not be structured (${formatLineList(lineNumbers)})`,
-          lines: lineNumbers,
-        });
-      }
-      return this.parseBraceHierarchy(lines, shortened);
+      return this.parseBraceHierarchy(
+        lines,
+        shortened,
+        new Set(setFormat.setLines.map((l) => l.lineIndex))
+      );
     }
 
     // Use indentation-based parsing for Cisco-style configs
@@ -382,9 +377,18 @@ export class SchemaAwareParser {
   /**
    * Parses configuration using brace-based hierarchy (Juniper JunOS style).
    * Tracks opening and closing braces to determine block depth.
+   *
+   * `setLineIndices` are the lines that look like set commands. Those that
+   * start a top-level statement are reported (SET_LINES_IN_BRACE_FORMAT); one
+   * inside a block is an ordinary statement of that block.
    */
-  private parseBraceHierarchy(lines: string[], shortened: ReadonlySet<number>): ConfigNode[] {
+  private parseBraceHierarchy(
+    lines: string[],
+    shortened: ReadonlySet<number>,
+    setLineIndices: ReadonlySet<number> = new Set()
+  ): ConfigNode[] {
     const rootNodes: ConfigNode[] = [];
+    const topLevelSetLines: number[] = [];
     // One frame per open brace, so braces stay balanced whatever they open
     const frames: BraceFrame[] = [];
     const unmatchedCloses: number[] = [];
@@ -417,6 +421,14 @@ export class SchemaAwareParser {
       const lineNumber = this.options.startLine + i;
       const indent = originalLine.search(/\S|$/);
       if (shortened.has(i) && !discardLine) this.longLines.push(lineNumber);
+      if (
+        setLineIndices.has(i) &&
+        frames.length === 0 &&
+        !discardLine &&
+        !scan.inBlockComment
+      ) {
+        topLevelSetLines.push(lineNumber);
+      }
 
       for (const token of tokenizeBraceLine(sanitizedLine, scan)) {
         if (token.kind === 'close') {
@@ -478,6 +490,16 @@ export class SchemaAwareParser {
           });
         }
       }
+    }
+
+    if (topLevelSetLines.length > 0) {
+      this.warnings.push({
+        code: 'SET_LINES_IN_BRACE_FORMAT',
+        message:
+          `brace-format configuration contains ${topLevelSetLines.length} set command line(s) ` +
+          `that could not be structured (${formatLineList(topLevelSetLines)})`,
+        lines: topLevelSetLines,
+      });
     }
 
     const unbalanced = [...unmatchedCloses, ...frames.map((frame) => frame.line)];

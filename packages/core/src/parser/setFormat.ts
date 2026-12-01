@@ -63,7 +63,11 @@ export interface SetSourceLine {
 /** Kind of a sanitized, non-comment configuration line. */
 export type SetLineKind = 'set' | 'operation' | 'other';
 
-const SET_COMMAND = /^set\s+\S/i;
+/**
+ * A `set` command: `set` followed by a path. `set {` is a block keyword (the
+ * action block of a VyOS route-map rule), never a set command.
+ */
+const SET_COMMAND = /^set\s+[^\s{};]/i;
 
 /**
  * Other configuration-mode commands that can appear in set-format exports
