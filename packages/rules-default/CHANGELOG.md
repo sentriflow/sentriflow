@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Fortinet FortiGate: 17 rules ported from the former commercial set (decision 0001 S3b), keeping their ids: `FGT-HARD-002`, `FGT-HARD-004`, `FGT-HARD-006`, `FGT-MGMT-004`, `FGT-MGMT-005`, `FGT-MGMT-006`, `FGT-MGMT-009`, `FGT-MGMT-009B`, `FGT-SSL-002`, `FGT-DOS-001`, `FGT-SDW-002`, `FGT-VPN-003`..`FGT-VPN-006`, `FGT-NET-003`, `FGT-POL-006`. Absent settings are judged by their FortiOS default (plain `show` omits defaults); release-dependent defaults give an `info` finding with a hint. Each has fail and pass fixtures
+
 ## [0.7.0] - 2026-12-01
 
 ### Added

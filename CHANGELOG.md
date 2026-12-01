@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Fortinet FortiGate: 17 rules ported from the former commercial set** (decision 0001 S3b): `FGT-HARD-002`, `FGT-HARD-004`, `FGT-HARD-006`, `FGT-MGMT-004`, `FGT-MGMT-005`, `FGT-MGMT-006`, `FGT-MGMT-009`, `FGT-MGMT-009B`, `FGT-SSL-002`, `FGT-DOS-001`, `FGT-SDW-002`, `FGT-VPN-003`..`FGT-VPN-006`, `FGT-NET-003`, `FGT-POL-006`. They keep their original ids; framework control mappings are not included. Settings that plain `show` omits are judged by their FortiOS default; where the default differs between FortiOS releases (SSL inspection minimum TLS version, IPsec DH groups) an unset value is reported at `info` level. With `--fail-on error`, the new `error`-level rules (`FGT-HARD-002`, `FGT-MGMT-004`, `FGT-MGMT-005`, `FGT-MGMT-009`, `FGT-SSL-002`, `FGT-VPN-004`, `FGT-VPN-006`, `FGT-NET-003`) can fail a CI job that passed before.
+- **Core: more FortiOS defaults** in `FORTINET_VENDOR_DEFAULTS` (system global, auto-install, password policy, admin, SNMP, interface, SD-WAN, DoS policy, IPsec, SSL VPN), read with `getEffectiveSetting(node, key, undefined, path)`.
+
+### Fixed
+
+- **Core: `fortinet.isPfsEnabled`** treats an absent `set pfs` as enabled, the FortiOS default; it reported PFS as disabled on every plain `show` export.
+
 ## [0.7.0] - 2026-12-01
 
 ### Breaking

@@ -30,6 +30,10 @@ import {
   hasAdminTrustedHosts,
   isSuperAdmin,
   getAdminTrustedHosts,
+  isAdminMaintainerEnabled,
+  hasWeakSnmpCommunity,
+  isWeakSslVersion,
+  isPfsEnabled,
 } from '@sentriflow/core/helpers/fortinet';
 
 // ============================================================================
@@ -1351,6 +1355,905 @@ export const ApplicationListRequired: IRule = {
 };
 
 // ============================================================================
+// Rules ported from the former commercial set (decision 0001 S3b)
+//
+// Plain `show` output omits settings that are at their default value (only
+// `show full-configuration` prints them), so an absent setting is judged by
+// its FortiOS default (FORTINET_VENDOR_DEFAULTS). Where the default changed
+// between FortiOS releases, an absent setting is reported at info level with
+// a hint to set the value explicitly.
+// ============================================================================
+
+type FgtLevel = 'error' | 'warning' | 'info';
+
+const fgtResult = (
+  ruleId: string,
+  node: ConfigNode,
+  passed: boolean,
+  message: string,
+  level: FgtLevel
+): RuleResult => ({
+  passed,
+  message,
+  ruleId,
+  nodeId: node.id,
+  level: passed ? 'info' : level,
+  loc: node.loc,
+});
+
+/** Effective value of a setting: explicit `set` value or the FortiOS default for that config path. */
+const effective = (node: ConfigNode, key: string, configPath: string): string | undefined =>
+  getEffectiveSetting(node, key, undefined, configPath).value;
+
+/** Integer value of a setting, falling back to its FortiOS default. */
+const effectiveInteger = (node: ConfigNode, key: string, configPath: string): number | null => {
+  const value = effective(node, key, configPath);
+  return value === undefined ? null : parseInteger(value);
+};
+
+/** The selector matched this exact section, not a longer one sharing its prefix. */
+const isSection = (node: ConfigNode, section: string): boolean =>
+  equalsIgnoreCase(node.id.trim().replace(/\s+/g, ' '), section);
+
+/** Management protocols that should not be reachable on an internet-facing interface. */
+const WAN_MANAGEMENT_PROTOCOLS: ReadonlySet<string> = new Set(['https', 'http', 'ssh', 'telnet', 'snmp']);
+
+/** SSL inspection subsections that carry their own min-allowed-ssl-version. */
+const SSL_INSPECTION_SECTIONS = ['ssl', 'https', 'ftps', 'imaps', 'pop3s', 'smtps', 'dot'] as const;
+
+const WEAK_DH_GROUPS: ReadonlySet<number> = new Set([1, 2, 5]);
+const WEAK_SSL_VPN_VERSIONS: ReadonlySet<string> = new Set(['ssl-3.0', 'tls1-0', 'tls1-1']);
+
+/**
+ * FGT-HARD-002: USB auto-install must be disabled
+ * FortiOS reads USB auto-install from "config system auto-install"
+ * (auto-install-config, auto-install-image); both default to enable.
+ */
+export const UsbAutoInstallDisabled: IRule = {
+  id: 'FGT-HARD-002',
+  selector: 'config system auto-install',
+  vendor: 'fortinet-fortigate',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Disable USB auto-install under "config system auto-install" using "set auto-install-config disable" and "set auto-install-image disable".',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'physical-security' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const enabled = ['auto-install-config', 'auto-install-image'].filter((key) =>
+      isFeatureEnabled(effective(node, key, 'system auto-install'))
+    );
+    if (enabled.length > 0) {
+      const defaulted = enabled.filter((key) => !hasSetValue(node, key));
+      const note = defaulted.length > 0 ? ` (${defaulted.join(', ')}: FortiOS default when not set)` : '';
+      return fgtResult(
+        'FGT-HARD-002',
+        node,
+        false,
+        `USB auto-install is enabled: ${enabled.join(', ')}${note}. This allows firmware/config installation via USB which is a security risk.`,
+        'error'
+      );
+    }
+    return fgtResult('FGT-HARD-002', node, true, 'USB auto-install is disabled.', 'info');
+  },
+};
+
+/**
+ * FGT-HARD-004: Admin maintainer account should be disabled
+ * FortiOS default is enable, so an absent setting fails.
+ */
+export const AdminMaintainerDisabled: IRule = {
+  id: 'FGT-HARD-004',
+  selector: 'config system global',
+  vendor: 'fortinet-fortigate',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Disable maintainer account under "config system global" using "set admin-maintainer disable".',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'access-control' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    if (isAdminMaintainerEnabled(node)) {
+      const note = hasSetValue(node, 'admin-maintainer') ? '' : ' (FortiOS default when not set)';
+      return fgtResult(
+        'FGT-HARD-004',
+        node,
+        false,
+        `Admin maintainer account is enabled${note}. Consider disabling for enhanced security in compliance-sensitive environments.`,
+        'warning'
+      );
+    }
+    return fgtResult('FGT-HARD-004', node, true, 'Admin maintainer account is disabled.', 'info');
+  },
+};
+
+/**
+ * FGT-HARD-006: Private data encryption should be enabled
+ * FortiOS default is disable.
+ */
+export const PrivateDataEncryptionEnabled: IRule = {
+  id: 'FGT-HARD-006',
+  selector: 'config system global',
+  vendor: 'fortinet-fortigate',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable private data encryption under "config system global" using "set private-data-encryption enable".',
+    security: {
+      cwe: ['CWE-311'],
+    },
+    tags: [
+      { type: 'general', label: 'encryption' },
+      { type: 'general', label: 'data-protection' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    if (!isFeatureEnabled(effective(node, 'private-data-encryption', 'system global'))) {
+      return fgtResult(
+        'FGT-HARD-006',
+        node,
+        false,
+        'Private data encryption is not enabled. Passwords and keys stored on device may be at risk.',
+        'warning'
+      );
+    }
+    return fgtResult('FGT-HARD-006', node, true, 'Private data encryption is enabled.', 'info');
+  },
+};
+
+/**
+ * FGT-MGMT-004: Password policy must be enabled and properly configured
+ * Defaults: status disable, minimum-length 8, character-class minimums 0.
+ */
+export const PasswordPolicyEnabled: IRule = {
+  id: 'FGT-MGMT-004',
+  selector: 'config system password-policy',
+  vendor: 'fortinet-fortigate',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure strong password policy with minimum length 12, complexity requirements, and expiration.',
+    security: {
+      cwe: ['CWE-521'],
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'password-policy' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    // `config system password-policy-guest-admin` shares the selector prefix
+    if (!isSection(node, 'config system password-policy')) {
+      return fgtResult('FGT-MGMT-004', node, true, 'Not applicable.', 'info');
+    }
+
+    const path = 'system password-policy';
+    if (!isFeatureEnabled(effective(node, 'status', path))) {
+      return fgtResult(
+        'FGT-MGMT-004',
+        node,
+        false,
+        'Password policy is not enabled. Enable under "config system password-policy" with "set status enable".',
+        'error'
+      );
+    }
+
+    const issues: string[] = [];
+    const minimumLength = effectiveInteger(node, 'minimum-length', path);
+    if (minimumLength !== null && minimumLength < 12) {
+      const note = hasSetValue(node, 'minimum-length') ? '' : ' (FortiOS default)';
+      issues.push(`Minimum password length is ${minimumLength}${note}. Should be at least 12 characters.`);
+    }
+
+    const classes: ReadonlyArray<readonly [string, string]> = [
+      ['min-upper-case-letter', 'uppercase letter'],
+      ['min-lower-case-letter', 'lowercase letter'],
+      ['min-number', 'number'],
+      ['min-non-alphanumeric', 'special character'],
+    ];
+    for (const [key, label] of classes) {
+      const value = effectiveInteger(node, key, path);
+      if (value === null || value < 1) {
+        issues.push(`Password policy should require at least 1 ${label}.`);
+      }
+    }
+
+    if (issues.length > 0) {
+      return fgtResult('FGT-MGMT-004', node, false, issues.join('\n'), 'warning');
+    }
+    return fgtResult('FGT-MGMT-004', node, true, 'Password policy is properly configured.', 'info');
+  },
+};
+
+/**
+ * FGT-MGMT-005: Admin lockout duration must not be too short
+ * The lockout threshold is checked by FGT-SYS-005. Default duration is 60 s.
+ */
+export const AdminLockoutConfigured: IRule = {
+  id: 'FGT-MGMT-005',
+  selector: 'config system global',
+  vendor: 'fortinet-fortigate',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure admin lockout under "config system global" with "set admin-lockout-threshold 3" and "set admin-lockout-duration 300".',
+    security: {
+      cwe: ['CWE-307'],
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'brute-force-protection' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const duration = effectiveInteger(node, 'admin-lockout-duration', 'system global');
+    if (duration === null || duration < 60) {
+      return fgtResult(
+        'FGT-MGMT-005',
+        node,
+        false,
+        `Admin lockout duration is ${duration ?? 'invalid'} seconds. Should be at least 60 seconds.`,
+        'error'
+      );
+    }
+    return fgtResult('FGT-MGMT-005', node, true, `Admin lockout duration is ${duration} seconds.`, 'info');
+  },
+};
+
+/**
+ * FGT-MGMT-006: Two-factor authentication should be enabled for admins
+ * Default two-factor is disable. Remote-auth admins are not judged: their
+ * second factor may be enforced by the RADIUS/LDAP/TACACS+ server.
+ */
+export const Admin2FARequired: IRule = {
+  id: 'FGT-MGMT-006',
+  selector: 'config system admin',
+  vendor: 'fortinet-fortigate',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable two-factor authentication for all admin accounts using "set two-factor fortitoken" or "set two-factor email".',
+    security: {
+      cwe: ['CWE-308'],
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'mfa' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const admins = getEditEntries(node);
+    if (admins.length === 0) {
+      return fgtResult('FGT-MGMT-006', node, true, 'No admin users configured.', 'info');
+    }
+
+    const without2FA: string[] = [];
+    const remote: string[] = [];
+    for (const admin of admins) {
+      const name = getEditEntryName(admin);
+      if (isFeatureEnabled(effective(admin, 'remote-auth', 'system admin'))) {
+        remote.push(name);
+        continue;
+      }
+      if (isFeatureDisabled(effective(admin, 'two-factor', 'system admin'))) {
+        without2FA.push(isSuperAdmin(admin) ? `${name} (super_admin)` : name);
+      }
+    }
+
+    if (without2FA.length > 0) {
+      return fgtResult(
+        'FGT-MGMT-006',
+        node,
+        false,
+        `Admin accounts without 2FA: ${without2FA.join(', ')}. Enable MFA for enhanced security.`,
+        'warning'
+      );
+    }
+    const note =
+      remote.length > 0 ? ` Remote-auth admins (${remote.join(', ')}) rely on the authentication server for MFA.` : '';
+    return fgtResult('FGT-MGMT-006', node, true, `All local admin accounts have two-factor authentication enabled.${note}`, 'info');
+  },
+};
+
+/**
+ * FGT-MGMT-009: SNMP community strings must not use default/weak values
+ */
+export const SnmpSecurityRequired: IRule = {
+  id: 'FGT-MGMT-009',
+  selector: 'config system snmp community',
+  vendor: 'fortinet-fortigate',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Use SNMPv3 with auth-priv security level. If SNMPv2c is required, use strong non-default community strings.',
+    security: {
+      cwe: ['CWE-798'],
+      cvssScore: 7.5,
+    },
+    tags: [
+      { type: 'general', label: 'snmp' },
+      { type: 'general', label: 'default-credentials' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const communities = getEditEntries(node);
+    if (communities.length === 0) {
+      return fgtResult('FGT-MGMT-009', node, true, 'No SNMPv2c communities configured (consider using SNMPv3).', 'info');
+    }
+
+    const weak: string[] = [];
+    for (const community of communities) {
+      if (isFeatureDisabled(effective(community, 'status', 'system snmp community'))) continue;
+      if (hasWeakSnmpCommunity(community)) {
+        weak.push(getSetValue(community, 'name') ?? getEditEntryName(community));
+      }
+    }
+
+    if (weak.length > 0) {
+      return fgtResult(
+        'FGT-MGMT-009',
+        node,
+        false,
+        `Weak/default SNMP community strings found: ${weak.join(', ')}. Use strong unique community strings or upgrade to SNMPv3.`,
+        'error'
+      );
+    }
+    return fgtResult('FGT-MGMT-009', node, true, 'SNMP community strings do not use default/weak values.', 'info');
+  },
+};
+
+/**
+ * FGT-MGMT-009B: SNMPv3 users should use auth-priv security level
+ * Default security-level is no-auth-no-priv.
+ */
+export const Snmpv3SecurityLevel: IRule = {
+  id: 'FGT-MGMT-009B',
+  selector: 'config system snmp user',
+  vendor: 'fortinet-fortigate',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure SNMPv3 users with "set security-level auth-priv" for authentication and encryption.',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: [
+      { type: 'general', label: 'snmp' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const users = getEditEntries(node);
+    if (users.length === 0) {
+      return fgtResult('FGT-MGMT-009B', node, true, 'No SNMPv3 users configured.', 'info');
+    }
+
+    const insecure: string[] = [];
+    for (const user of users) {
+      if (isFeatureDisabled(effective(user, 'status', 'system snmp user'))) continue;
+      const level = effective(user, 'security-level', 'system snmp user');
+      if (!equalsIgnoreCase(level ?? '', 'auth-priv')) {
+        insecure.push(`${getEditEntryName(user)} (${level ?? 'unknown'})`);
+      }
+    }
+
+    if (insecure.length > 0) {
+      return fgtResult(
+        'FGT-MGMT-009B',
+        node,
+        false,
+        `SNMPv3 users without auth-priv security level: ${insecure.join(', ')}. Use auth-priv for authentication and encryption.`,
+        'warning'
+      );
+    }
+    return fgtResult('FGT-MGMT-009B', node, true, 'All SNMPv3 users have auth-priv security level.', 'info');
+  },
+};
+
+/**
+ * FGT-SSL-002: SSL inspection profile must use strong protocol settings
+ * The default min-allowed-ssl-version depends on the FortiOS release (tls-1.1
+ * on recent ones), so an absent value is an info-level hint, not an error.
+ */
+export const SslProfileStrongProtocol: IRule = {
+  id: 'FGT-SSL-002',
+  selector: 'config firewall ssl-ssh-profile',
+  vendor: 'fortinet-fortigate',
+  category: 'Security-Profiles',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure SSL profiles with "set min-allowed-ssl-version tls-1.2". Block weak ciphers and expired/revoked certificates.',
+    security: {
+      cwe: ['CWE-326'],
+    },
+    tags: [
+      { type: 'general', label: 'ssl' },
+      { type: 'general', label: 'encryption' },
+      { type: 'general', label: 'tls' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const profiles = getEditEntries(node);
+    if (profiles.length === 0) {
+      return fgtResult('FGT-SSL-002', node, true, 'No SSL-SSH profiles configured.', 'info');
+    }
+
+    const weak: string[] = [];
+    const unset: string[] = [];
+    for (const profile of profiles) {
+      const name = getEditEntryName(profile);
+      if (equalsIgnoreCase(name, 'no-inspection')) continue;
+
+      const sections = SSL_INSPECTION_SECTIONS.map((s) => findConfigSection(profile, s)).filter(
+        (s): s is ConfigNode => s !== undefined && !isFeatureDisabled(getSetValue(s, 'status'))
+      );
+      const versions = sections.map((s) => getSetValue(s, 'min-allowed-ssl-version'));
+      const weakVersions = [...new Set(versions.filter((v): v is string => isWeakSslVersion(v)))];
+      if (weakVersions.length > 0) {
+        weak.push(`SSL profile "${name}" allows weak TLS version: ${weakVersions.join(', ')}. Use tls-1.2 or higher.`);
+      } else if (sections.length === 0 || versions.some((v) => v === undefined)) {
+        unset.push(name);
+      }
+    }
+
+    const hint =
+      unset.length > 0
+        ? `SSL profile(s) ${unset.map((n) => `"${n}"`).join(', ')} do not set min-allowed-ssl-version; the FortiOS default (tls-1.1 on recent releases, check "show full-configuration") allows TLS 1.1. Set "min-allowed-ssl-version tls-1.2".`
+        : '';
+    if (weak.length > 0) {
+      return fgtResult('FGT-SSL-002', node, false, [...weak, ...(hint ? [hint] : [])].join('\n'), 'error');
+    }
+    if (hint) {
+      return fgtResult('FGT-SSL-002', node, false, hint, 'info');
+    }
+    return fgtResult('FGT-SSL-002', node, true, 'All SSL profiles use strong protocol settings.', 'info');
+  },
+};
+
+/**
+ * FGT-DOS-001: DoS policies should be configured for WAN interfaces
+ * Anomaly defaults: status disable, action pass.
+ */
+export const DosPolicyRequired: IRule = {
+  id: 'FGT-DOS-001',
+  selector: 'config firewall DoS-policy',
+  vendor: 'fortinet-fortigate',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure DoS policies with anomaly detection for internet-facing interfaces.',
+    security: {
+      cwe: ['CWE-400'],
+    },
+    tags: [
+      { type: 'general', label: 'dos' },
+      { type: 'general', label: 'ddos' },
+      { type: 'general', label: 'availability' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const policies = getEditEntries(node);
+    if (policies.length === 0) {
+      return fgtResult(
+        'FGT-DOS-001',
+        node,
+        false,
+        'No DoS policies are configured. Configure DoS protection for internet-facing interfaces.',
+        'warning'
+      );
+    }
+
+    const anomalyPath = 'firewall DoS-policy anomaly';
+    const critical: ReadonlySet<string> = new Set(['tcp_syn_flood', 'udp_flood', 'icmp_flood']);
+    const issues: string[] = [];
+    for (const policy of policies) {
+      if (isFeatureDisabled(effective(policy, 'status', 'firewall DoS-policy'))) continue;
+      const policyName = getEditEntryName(policy);
+      const section = findConfigSection(policy, 'anomaly');
+      const anomalies = section ? getEditEntries(section) : [];
+      const enabled = anomalies.filter((a) => isFeatureEnabled(effective(a, 'status', anomalyPath)));
+      if (enabled.length === 0) {
+        issues.push(`DoS policy "${policyName}" has no anomaly detection enabled.`);
+        continue;
+      }
+      for (const anomaly of enabled) {
+        const anomalyName = getEditEntryName(anomaly).toLowerCase();
+        if (!critical.has(anomalyName)) continue;
+        const action = effective(anomaly, 'action', anomalyPath) ?? 'pass';
+        if (!equalsIgnoreCase(action, 'block')) {
+          issues.push(`DoS policy "${policyName}": ${anomalyName} is set to ${action}. Consider blocking.`);
+        }
+      }
+    }
+
+    if (issues.length > 0) {
+      return fgtResult('FGT-DOS-001', node, false, issues.join('\n'), 'warning');
+    }
+    return fgtResult(
+      'FGT-DOS-001',
+      node,
+      true,
+      `${policies.length} DoS policy(ies) configured with anomaly detection.`,
+      'info'
+    );
+  },
+};
+
+/**
+ * FGT-SDW-002: SD-WAN should have health checks configured
+ * SD-WAN status defaults to disable.
+ */
+export const SdwanHealthCheckRequired: IRule = {
+  id: 'FGT-SDW-002',
+  selector: 'config system sdwan',
+  vendor: 'fortinet-fortigate',
+  category: 'High-Availability',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Configure SD-WAN health checks for each member to monitor link quality.',
+  },
+  check: (node: ConfigNode): RuleResult => {
+    if (!isFeatureEnabled(effective(node, 'status', 'system sdwan'))) {
+      return fgtResult('FGT-SDW-002', node, true, 'SD-WAN is not enabled.', 'info');
+    }
+
+    const membersSection = findConfigSection(node, 'members');
+    const healthSection = findConfigSection(node, 'health-check');
+    const members = membersSection ? getEditEntries(membersSection) : [];
+    const healthChecks = healthSection ? getEditEntries(healthSection) : [];
+
+    if (members.length > 0 && healthChecks.length === 0) {
+      return fgtResult(
+        'FGT-SDW-002',
+        node,
+        false,
+        'SD-WAN has members configured but no health checks. Configure health checks for link monitoring.',
+        'warning'
+      );
+    }
+    return fgtResult(
+      'FGT-SDW-002',
+      node,
+      true,
+      `SD-WAN configured with ${healthChecks.length} health check(s) and ${members.length} member(s).`,
+      'info'
+    );
+  },
+};
+
+/**
+ * FGT-VPN-003: IPsec VPN should use IKEv2
+ * Default ike-version is 1.
+ */
+export const VpnIkeVersion2: IRule = {
+  id: 'FGT-VPN-003',
+  selector: 'config vpn ipsec phase1-interface',
+  vendor: 'fortinet-fortigate',
+  category: 'VPN',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure IPsec tunnels with "set ike-version 2" for improved security and performance.',
+    security: {
+      cwe: ['CWE-327'],
+    },
+    tags: [
+      { type: 'general', label: 'vpn' },
+      { type: 'general', label: 'ipsec' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const tunnels = getEditEntries(node);
+    if (tunnels.length === 0) {
+      return fgtResult('FGT-VPN-003', node, true, 'No IPsec tunnels configured.', 'info');
+    }
+
+    const ikev1: string[] = [];
+    for (const tunnel of tunnels) {
+      if (effectiveInteger(tunnel, 'ike-version', 'vpn ipsec phase1-interface') !== 2) {
+        ikev1.push(getEditEntryName(tunnel));
+      }
+    }
+
+    if (ikev1.length > 0) {
+      return fgtResult(
+        'FGT-VPN-003',
+        node,
+        false,
+        `IPsec tunnels using IKEv1: ${ikev1.join(', ')}. Upgrade to IKEv2 for better security.`,
+        'warning'
+      );
+    }
+    return fgtResult('FGT-VPN-003', node, true, 'All IPsec tunnels use IKEv2.', 'info');
+  },
+};
+
+/**
+ * FGT-VPN-004: IPsec VPN should use strong DH groups
+ * The default dhgrp depends on the FortiOS release ("14 5" on many), so an
+ * absent value is an info-level hint, not an error.
+ */
+export const VpnStrongDhGroup: IRule = {
+  id: 'FGT-VPN-004',
+  selector: 'config vpn ipsec phase1-interface',
+  vendor: 'fortinet-fortigate',
+  category: 'VPN',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure IPsec tunnels with DH groups 14, 20, or 21. Avoid DH groups 1, 2, and 5.',
+    security: {
+      cwe: ['CWE-327'],
+      cvssScore: 7.4,
+    },
+    tags: [
+      { type: 'general', label: 'vpn' },
+      { type: 'general', label: 'ipsec' },
+      { type: 'general', label: 'cryptography' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const tunnels = getEditEntries(node);
+    if (tunnels.length === 0) {
+      return fgtResult('FGT-VPN-004', node, true, 'No IPsec tunnels configured.', 'info');
+    }
+
+    const issues: string[] = [];
+    const unset: string[] = [];
+    for (const tunnel of tunnels) {
+      const name = getEditEntryName(tunnel);
+      const groups = getSetValues(tunnel, 'dhgrp')
+        .map((g) => parseInteger(g))
+        .filter((g): g is number => g !== null);
+      if (groups.length === 0) {
+        unset.push(name);
+        continue;
+      }
+      const weak = groups.filter((g) => WEAK_DH_GROUPS.has(g));
+      if (weak.length > 0) {
+        issues.push(`IPsec tunnel "${name}" uses weak DH group(s): ${weak.join(', ')}. Use groups 14, 20, or 21.`);
+      }
+    }
+
+    const hint =
+      unset.length > 0
+        ? `IPsec tunnel(s) ${unset.map((n) => `"${n}"`).join(', ')} do not set dhgrp; the FortiOS default on many releases is "14 5", which includes weak group 5. Set "dhgrp 14 20 21" explicitly.`
+        : '';
+    if (issues.length > 0) {
+      return fgtResult('FGT-VPN-004', node, false, [...issues, ...(hint ? [hint] : [])].join('\n'), 'error');
+    }
+    if (hint) {
+      return fgtResult('FGT-VPN-004', node, false, hint, 'info');
+    }
+    return fgtResult('FGT-VPN-004', node, true, 'All IPsec tunnels use strong DH groups.', 'info');
+  },
+};
+
+/**
+ * FGT-VPN-005: IPsec Phase 2 should have PFS enabled
+ * Default pfs is enable, so only an explicit "set pfs disable" fails.
+ */
+export const VpnPfsEnabled: IRule = {
+  id: 'FGT-VPN-005',
+  selector: 'config vpn ipsec phase2-interface',
+  vendor: 'fortinet-fortigate',
+  category: 'VPN',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable Perfect Forward Secrecy (PFS) in Phase 2 using "set pfs enable".',
+    security: {
+      cwe: ['CWE-326'],
+    },
+    tags: [
+      { type: 'general', label: 'vpn' },
+      { type: 'general', label: 'ipsec' },
+      { type: 'general', label: 'pfs' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const tunnels = getEditEntries(node);
+    if (tunnels.length === 0) {
+      return fgtResult('FGT-VPN-005', node, true, 'No IPsec Phase 2 tunnels configured.', 'info');
+    }
+
+    const noPfs = tunnels.filter((t) => !isPfsEnabled(t)).map((t) => getEditEntryName(t));
+    if (noPfs.length > 0) {
+      return fgtResult(
+        'FGT-VPN-005',
+        node,
+        false,
+        `IPsec Phase 2 tunnels without PFS: ${noPfs.join(', ')}. Enable PFS for better security.`,
+        'warning'
+      );
+    }
+    return fgtResult('FGT-VPN-005', node, true, 'All IPsec Phase 2 tunnels have PFS enabled.', 'info');
+  },
+};
+
+/**
+ * FGT-VPN-006: SSL VPN should use strong protocol settings
+ * Only judged when SSL VPN listens on an interface (source-interface set).
+ * Defaults: login-attempt-limit 2, idle-timeout 300 s.
+ */
+export const SslVpnStrongSettings: IRule = {
+  id: 'FGT-VPN-006',
+  selector: 'config vpn ssl settings',
+  vendor: 'fortinet-fortigate',
+  category: 'VPN',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure SSL VPN with "set ssl-min-proto-ver tls1-2" and enable login attempt limits.',
+    security: {
+      cwe: ['CWE-326', 'CWE-307'],
+    },
+    tags: [
+      { type: 'general', label: 'vpn' },
+      { type: 'general', label: 'ssl' },
+      { type: 'general', label: 'remote-access' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const path = 'vpn ssl settings';
+    if (isFeatureDisabled(effective(node, 'status', path)) || getSetValues(node, 'source-interface').length === 0) {
+      return fgtResult('FGT-VPN-006', node, true, 'SSL VPN is not listening on any interface.', 'info');
+    }
+
+    const issues: string[] = [];
+    const minProto = getSetValue(node, 'ssl-min-proto-ver');
+    if (minProto && WEAK_SSL_VPN_VERSIONS.has(minProto.toLowerCase())) {
+      issues.push(`SSL VPN minimum protocol version is ${minProto}. Use tls1-2 or higher.`);
+    }
+
+    const attempts = effectiveInteger(node, 'login-attempt-limit', path);
+    if (attempts === null || attempts === 0 || attempts > 5) {
+      issues.push(`SSL VPN login attempt limit is ${attempts === 0 ? '0 (unlimited)' : String(attempts)}. Configure 5 or fewer attempts.`);
+    }
+
+    const idle = effectiveInteger(node, 'idle-timeout', path);
+    if (idle === 0) {
+      issues.push('SSL VPN idle timeout is disabled (0). Configure 300-600 seconds.');
+    } else if (idle !== null && idle > 600) {
+      issues.push(`SSL VPN idle timeout is ${idle} seconds. Consider reducing to 300-600 seconds.`);
+    }
+
+    if (issues.length > 0) {
+      return fgtResult('FGT-VPN-006', node, false, issues.join('\n'), 'error');
+    }
+    const note = minProto ? '' : ' ssl-min-proto-ver is not set; recent FortiOS releases default to tls1-2.';
+    return fgtResult('FGT-VPN-006', node, true, `SSL VPN settings are properly configured.${note}`, 'info');
+  },
+};
+
+/**
+ * FGT-NET-003: WAN interfaces should not have management access enabled
+ */
+export const NoWanManagementAccess: IRule = {
+  id: 'FGT-NET-003',
+  selector: 'config system interface',
+  vendor: 'fortinet-fortigate',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Remove HTTPS, SSH, and other management protocols from WAN interface allowaccess.',
+    security: {
+      cwe: ['CWE-284'],
+      cvssScore: 8.6,
+    },
+    tags: [
+      { type: 'general', label: 'management' },
+      { type: 'general', label: 'access-control' },
+      { type: 'general', label: 'wan' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const issues: string[] = [];
+    for (const iface of getEditEntries(node)) {
+      if (!equalsIgnoreCase(effective(iface, 'role', 'system interface') ?? '', 'wan')) continue;
+      const mgmt = getInterfaceAllowAccess(iface).filter((a) => WAN_MANAGEMENT_PROTOCOLS.has(a.toLowerCase()));
+      if (mgmt.length > 0) {
+        issues.push(`WAN interface "${getEditEntryName(iface)}" has management protocols enabled: ${mgmt.join(', ')}`);
+      }
+    }
+
+    if (issues.length > 0) {
+      return fgtResult('FGT-NET-003', node, false, issues.join('\n'), 'error');
+    }
+    return fgtResult('FGT-NET-003', node, true, 'No WAN interfaces have management access enabled.', 'info');
+  },
+};
+
+/**
+ * FGT-POL-006: Accept policies with security profiles should have SSL inspection
+ * Default ssl-ssh-profile is "no-inspection".
+ */
+export const PolicySslInspectionRequired: IRule = {
+  id: 'FGT-POL-006',
+  selector: 'config firewall policy',
+  vendor: 'fortinet-fortigate',
+  category: 'Security-Profiles',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Attach SSL-SSH inspection profile to policies for encrypted traffic visibility.',
+    security: {
+      cwe: ['CWE-693'],
+    },
+    tags: [
+      { type: 'general', label: 'ssl-inspection' },
+      { type: 'general', label: 'visibility' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const policies = getEditEntries(node);
+    if (policies.length === 0) {
+      return fgtResult('FGT-POL-006', node, true, 'No firewall policies configured.', 'info');
+    }
+
+    const issues: string[] = [];
+    for (const policy of policies) {
+      if (isPolicyDisabled(policy)) continue;
+      if (!isPolicyAccept(policy)) continue;
+      // Only policies with other security profiles (security inspection is intended)
+      if (!hasSecurityProfile(policy)) continue;
+
+      const profile = effective(policy, 'ssl-ssh-profile', 'firewall policy');
+      if (!profile || equalsIgnoreCase(profile, 'no-inspection')) {
+        issues.push(`Accept policy ${getEditEntryName(policy)} has security profiles but no SSL inspection profile.`);
+      }
+    }
+
+    if (issues.length > 0) {
+      return fgtResult('FGT-POL-006', node, false, issues.join('\n'), 'warning');
+    }
+    return fgtResult('FGT-POL-006', node, true, 'Policies with security profiles have SSL inspection attached.', 'info');
+  },
+};
+
+// ============================================================================
 // Export all FortiGate rules
 // ============================================================================
 
@@ -1380,4 +2283,21 @@ export const allFortinetRules: IRule[] = [
   IpsSensorRequired,
   WebFilterProfileRequired,
   ApplicationListRequired,
+  UsbAutoInstallDisabled,
+  AdminMaintainerDisabled,
+  PrivateDataEncryptionEnabled,
+  PasswordPolicyEnabled,
+  AdminLockoutConfigured,
+  Admin2FARequired,
+  SnmpSecurityRequired,
+  Snmpv3SecurityLevel,
+  SslProfileStrongProtocol,
+  DosPolicyRequired,
+  SdwanHealthCheckRequired,
+  VpnIkeVersion2,
+  VpnStrongDhGroup,
+  VpnPfsEnabled,
+  SslVpnStrongSettings,
+  NoWanManagementAccess,
+  PolicySslInspectionRequired,
 ];

@@ -189,12 +189,71 @@ export const isPolicyDisabled = (policyNode: ConfigNode): boolean => {
  * (only `show full-configuration` prints defaults), keyed by config path.
  * `logtraffic` defaults to `utm` per the FortiOS CLI Reference
  * (config firewall policy: set logtraffic {all | utm | disable}).
+ *
+ * Only defaults that are stable across FortiOS 6.x and 7.x releases are
+ * listed. Release-dependent defaults (SSL inspection `min-allowed-ssl-version`,
+ * IPsec phase1 `dhgrp`, SSL VPN `ssl-min-proto-ver`) are deliberately absent:
+ * rules report those at info level with a hint to set the value explicitly.
  */
 export const FORTINET_VENDOR_DEFAULTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'firewall policy': {
     logtraffic: 'utm',
     'logtraffic-start': 'disable',
     status: 'enable',
+    'ssl-ssh-profile': 'no-inspection',
+  },
+  'system global': {
+    'admin-maintainer': 'enable',
+    'private-data-encryption': 'disable',
+    'admin-lockout-threshold': '3',
+    'admin-lockout-duration': '60',
+  },
+  'system auto-install': {
+    'auto-install-config': 'enable',
+    'auto-install-image': 'enable',
+  },
+  'system password-policy': {
+    status: 'disable',
+    'minimum-length': '8',
+    'min-lower-case-letter': '0',
+    'min-upper-case-letter': '0',
+    'min-non-alphanumeric': '0',
+    'min-number': '0',
+  },
+  'system admin': {
+    'two-factor': 'disable',
+    'remote-auth': 'disable',
+  },
+  'system snmp community': {
+    status: 'enable',
+  },
+  'system snmp user': {
+    status: 'enable',
+    'security-level': 'no-auth-no-priv',
+  },
+  'system interface': {
+    role: 'undefined',
+  },
+  'system sdwan': {
+    status: 'disable',
+  },
+  'firewall DoS-policy': {
+    status: 'enable',
+  },
+  'firewall DoS-policy anomaly': {
+    status: 'disable',
+    action: 'pass',
+  },
+  'vpn ipsec phase1-interface': {
+    'ike-version': '1',
+  },
+  'vpn ipsec phase2-interface': {
+    pfs: 'enable',
+  },
+  'vpn ssl settings': {
+    status: 'enable',
+    'login-attempt-limit': '2',
+    'idle-timeout': '300',
   },
 };
 
@@ -832,7 +891,8 @@ export const hasWeakDhGroup = (dhGroups: number[]): boolean => {
  * @returns true if PFS is enabled
  */
 export const isPfsEnabled = (phase2Node: ConfigNode): boolean => {
-  const pfs = getSetValue(phase2Node, 'pfs');
+  // FortiOS default is enable, so an absent setting means enabled
+  const pfs = getEffectiveSetting(phase2Node, 'pfs', undefined, 'vpn ipsec phase2-interface').value;
   return pfs?.toLowerCase() === 'enable';
 };
 

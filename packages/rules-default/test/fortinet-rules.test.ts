@@ -29,6 +29,23 @@ import {
   IpsSensorRequired,
   WebFilterProfileRequired,
   ApplicationListRequired,
+  UsbAutoInstallDisabled,
+  AdminMaintainerDisabled,
+  PrivateDataEncryptionEnabled,
+  PasswordPolicyEnabled,
+  AdminLockoutConfigured,
+  Admin2FARequired,
+  SnmpSecurityRequired,
+  Snmpv3SecurityLevel,
+  SslProfileStrongProtocol,
+  DosPolicyRequired,
+  SdwanHealthCheckRequired,
+  VpnIkeVersion2,
+  VpnStrongDhGroup,
+  VpnPfsEnabled,
+  SslVpnStrongSettings,
+  NoWanManagementAccess,
+  PolicySslInspectionRequired,
 } from '../src/fortinet/fortigate-rules';
 
 const parseFortigate = (config: string) => {
@@ -833,5 +850,196 @@ describe('FortiGate Rules Export', () => {
       expect(rule.metadata.owner).toBeDefined();
       expect(rule.check).toBeDefined();
     }
+  });
+});
+
+// ============================================================================
+// Rules ported from the former commercial set (decision 0001 S3b)
+// A plain `show` omits default values, so an absent setting is judged by its
+// FortiOS default.
+// ============================================================================
+
+const failuresOf = (rule: typeof HostnameRequired, config: string) =>
+  runRule(rule, config).filter((r) => r.ruleId === rule.id && !r.passed);
+
+describe('FortiGate ported rules (defaults from plain show)', () => {
+  test('FGT-HARD-002: auto-install-config and auto-install-image default to enable', () => {
+    const failures = failuresOf(UsbAutoInstallDisabled, `config system auto-install\n    set auto-install-config disable\nend`);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain('auto-install-image');
+    expect(failures[0]?.message).not.toContain('auto-install-config,');
+    expect(
+      failuresOf(UsbAutoInstallDisabled, `config system auto-install\n    set auto-install-config disable\n    set auto-install-image disable\nend`)
+    ).toEqual([]);
+  });
+
+  test('FGT-HARD-004: admin-maintainer defaults to enable', () => {
+    expect(failuresOf(AdminMaintainerDisabled, `config system global\n    set hostname "fw"\nend`)).toHaveLength(1);
+    expect(failuresOf(AdminMaintainerDisabled, `config system global\n    set admin-maintainer disable\nend`)).toEqual([]);
+  });
+
+  test('FGT-HARD-006: private-data-encryption defaults to disable', () => {
+    expect(failuresOf(PrivateDataEncryptionEnabled, `config system global\n    set hostname "fw"\nend`)).toHaveLength(1);
+    expect(failuresOf(PrivateDataEncryptionEnabled, `config system global\n    set private-data-encryption enable\nend`)).toEqual([]);
+  });
+
+  test('FGT-MGMT-004: an enabled policy without minimum-length uses the default 8', () => {
+    const config = `config system password-policy
+    set status enable
+    set min-lower-case-letter 1
+    set min-upper-case-letter 1
+    set min-non-alphanumeric 1
+    set min-number 1
+end`;
+    const failures = failuresOf(PasswordPolicyEnabled, config);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain('8');
+    expect(failuresOf(PasswordPolicyEnabled, config.replace('set status enable', 'set status enable\n    set minimum-length 12'))).toEqual([]);
+  });
+
+  test('FGT-MGMT-004: an empty password-policy block is disabled (default); the guest-admin policy is not this rule', () => {
+    expect(failuresOf(PasswordPolicyEnabled, `config system password-policy\nend`)[0]?.level).toBe('error');
+    expect(failuresOf(PasswordPolicyEnabled, `config system password-policy-guest-admin\n    set status disable\nend`)).toEqual([]);
+  });
+
+  test('FGT-MGMT-005: absent lockout duration is the default 60 s and passes; a shorter one fails', () => {
+    expect(failuresOf(AdminLockoutConfigured, `config system global\n    set hostname "fw"\nend`)).toEqual([]);
+    expect(failuresOf(AdminLockoutConfigured, `config system global\n    set admin-lockout-duration 30\nend`)).toHaveLength(1);
+  });
+
+  test('FGT-MGMT-006: admins without two-factor fail; remote-auth admins are not judged', () => {
+    const config = `config system admin
+    edit "admin"
+        set accprofile "super_admin"
+    next
+    edit "radius-admins"
+        set remote-auth enable
+        set wildcard enable
+        set remote-group "ADMINS"
+    next
+    edit "ops"
+        set two-factor fortitoken
+    next
+end`;
+    const failures = failuresOf(Admin2FARequired, config);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain('admin (super_admin)');
+    expect(failures[0]?.message).not.toContain('radius-admins');
+  });
+
+  test('FGT-MGMT-009: default community names fail; disabled communities are ignored', () => {
+    const config = (status: string) => `config system snmp community
+    edit 1
+        set name "public"${status}
+    next
+end`;
+    expect(failuresOf(SnmpSecurityRequired, config(''))).toHaveLength(1);
+    expect(failuresOf(SnmpSecurityRequired, config('\n        set status disable'))).toEqual([]);
+  });
+
+  test('FGT-MGMT-009B: absent security-level is the default no-auth-no-priv', () => {
+    expect(failuresOf(Snmpv3SecurityLevel, `config system snmp user\n    edit "mon"\n        set notify-hosts 10.0.0.5\n    next\nend`)).toHaveLength(1);
+    expect(failuresOf(Snmpv3SecurityLevel, `config system snmp user\n    edit "mon"\n        set security-level auth-priv\n    next\nend`)).toEqual([]);
+  });
+
+  test('FGT-SSL-002: an explicit weak version is an error, an absent one is an info hint', () => {
+    const weak = `config firewall ssl-ssh-profile
+    edit "deep"
+        config https
+            set ports 443
+            set min-allowed-ssl-version tls-1.0
+        end
+    next
+end`;
+    expect(failuresOf(SslProfileStrongProtocol, weak)[0]?.level).toBe('error');
+    const absent = weak.replace('            set min-allowed-ssl-version tls-1.0\n', '');
+    expect(failuresOf(SslProfileStrongProtocol, absent)[0]?.level).toBe('info');
+    expect(failuresOf(SslProfileStrongProtocol, weak.replace('tls-1.0', 'tls-1.2'))).toEqual([]);
+  });
+
+  test('FGT-DOS-001: an enabled flood anomaly without action uses the default pass', () => {
+    const config = `config firewall DoS-policy
+    edit 1
+        set interface "wan1"
+        config anomaly
+            edit "tcp_syn_flood"
+                set status enable
+                set log enable
+            next
+        end
+    next
+end`;
+    expect(failuresOf(DosPolicyRequired, config)[0]?.message).toContain('tcp_syn_flood');
+    expect(failuresOf(DosPolicyRequired, config.replace('set log enable', 'set log enable\n                set action block'))).toEqual([]);
+  });
+
+  test('FGT-SDW-002: SD-WAN is disabled by default', () => {
+    const config = `config system sdwan
+    config members
+        edit 1
+            set interface "wan1"
+        next
+    end
+end`;
+    expect(failuresOf(SdwanHealthCheckRequired, config)).toEqual([]);
+    expect(failuresOf(SdwanHealthCheckRequired, config.replace('config system sdwan', 'config system sdwan\n    set status enable'))).toHaveLength(1);
+  });
+
+  test('FGT-VPN-003: absent ike-version is IKEv1 (default)', () => {
+    expect(failuresOf(VpnIkeVersion2, `config vpn ipsec phase1-interface\n    edit "t1"\n        set interface "wan1"\n    next\nend`)).toHaveLength(1);
+    expect(failuresOf(VpnIkeVersion2, `config vpn ipsec phase1-interface\n    edit "t1"\n        set ike-version 2\n    next\nend`)).toEqual([]);
+  });
+
+  test('FGT-VPN-004: an explicit weak group is an error, an absent dhgrp is an info hint', () => {
+    expect(failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set dhgrp 14 5\n    next\nend`)[0]?.level).toBe('error');
+    expect(failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set interface "wan1"\n    next\nend`)[0]?.level).toBe('info');
+    expect(failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set dhgrp 20 21\n    next\nend`)).toEqual([]);
+  });
+
+  test('FGT-VPN-005: PFS is enabled by default; only "set pfs disable" fails', () => {
+    expect(failuresOf(VpnPfsEnabled, `config vpn ipsec phase2-interface\n    edit "t1-p2"\n        set phase1name "t1"\n    next\nend`)).toEqual([]);
+    expect(failuresOf(VpnPfsEnabled, `config vpn ipsec phase2-interface\n    edit "t1-p2"\n        set pfs disable\n    next\nend`)).toHaveLength(1);
+  });
+
+  test('FGT-VPN-006: defaults pass; SSL VPN not listening on any interface is not judged', () => {
+    expect(failuresOf(SslVpnStrongSettings, `config vpn ssl settings\n    set servercert "Fortinet_Factory"\n    set source-interface "wan1"\nend`)).toEqual([]);
+    expect(failuresOf(SslVpnStrongSettings, `config vpn ssl settings\n    set ssl-min-proto-ver tls1-0\n    set login-attempt-limit 10\nend`)).toEqual([]);
+    const failures = failuresOf(SslVpnStrongSettings, `config vpn ssl settings\n    set ssl-min-proto-ver tls1-0\n    set login-attempt-limit 10\n    set source-interface "wan1"\nend`);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain('tls1-0');
+    expect(failures[0]?.message).toContain('login attempt');
+  });
+
+  test('FGT-NET-003: management protocols on a WAN-role interface fail', () => {
+    const config = `config system interface
+    edit "wan1"
+        set role wan
+        set allowaccess ping https ssh
+    next
+    edit "internal"
+        set role lan
+        set allowaccess ping https ssh
+    next
+end`;
+    const failures = failuresOf(NoWanManagementAccess, config);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain('wan1');
+    expect(failures[0]?.message).toContain('https, ssh');
+    expect(failuresOf(NoWanManagementAccess, config.replace('ping https ssh', 'ping'))).toEqual([]);
+  });
+
+  test('FGT-POL-006: an absent or "no-inspection" ssl-ssh-profile is no inspection', () => {
+    const policy = (extra: string) => `config firewall policy
+    edit 1
+        set srcintf "lan"
+        set dstintf "wan1"
+        set action accept
+        set utm-status enable
+        set av-profile "default"${extra}
+    next
+end`;
+    expect(failuresOf(PolicySslInspectionRequired, policy(''))).toHaveLength(1);
+    expect(failuresOf(PolicySslInspectionRequired, policy('\n        set ssl-ssh-profile "no-inspection"'))).toHaveLength(1);
+    expect(failuresOf(PolicySslInspectionRequired, policy('\n        set ssl-ssh-profile "certificate-inspection"'))).toEqual([]);
   });
 });

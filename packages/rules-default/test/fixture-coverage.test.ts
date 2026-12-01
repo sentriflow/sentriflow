@@ -798,6 +798,331 @@ end
 end
 `,
     },
+    // ---- FortiGate rules ported from the former commercial set (0001 S3b) --
+    // Plain `show` omits defaults: absent settings are judged by their FortiOS default.
+    'FGT-HARD-002': {
+        vendor: 'fortinet',
+        // auto-install-image is not set: its default is enable
+        fail: `config system auto-install
+    set auto-install-config disable
+end
+`,
+        pass: `config system auto-install
+    set auto-install-config disable
+    set auto-install-image disable
+end
+`,
+    },
+    'FGT-HARD-004': {
+        vendor: 'fortinet',
+        // default admin-maintainer is enable
+        fail: `config system global
+    set hostname "fw01"
+end
+`,
+        pass: `config system global
+    set admin-maintainer disable
+end
+`,
+    },
+    'FGT-HARD-006': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set hostname "fw01"
+end
+`,
+        pass: `config system global
+    set private-data-encryption enable
+end
+`,
+    },
+    'FGT-MGMT-004': {
+        vendor: 'fortinet',
+        // status enabled, but minimum-length is the default 8
+        fail: `config system password-policy
+    set status enable
+    set min-lower-case-letter 1
+    set min-upper-case-letter 1
+    set min-non-alphanumeric 1
+    set min-number 1
+end
+`,
+        pass: `config system password-policy
+    set status enable
+    set minimum-length 12
+    set min-lower-case-letter 1
+    set min-upper-case-letter 1
+    set min-non-alphanumeric 1
+    set min-number 1
+end
+`,
+    },
+    'FGT-MGMT-005': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set admin-lockout-threshold 3
+    set admin-lockout-duration 10
+end
+`,
+        // default admin-lockout-duration is 60 seconds
+        pass: `config system global
+    set hostname "fw01"
+end
+`,
+    },
+    'FGT-MGMT-006': {
+        vendor: 'fortinet',
+        fail: `config system admin
+    edit "admin"
+        set accprofile "super_admin"
+        set trusthost1 10.0.0.0 255.0.0.0
+    next
+end
+`,
+        pass: `config system admin
+    edit "admin"
+        set accprofile "super_admin"
+        set two-factor fortitoken
+        set fortitoken "FTKMOB0000000001"
+    next
+end
+`,
+    },
+    'FGT-MGMT-009': {
+        vendor: 'fortinet',
+        fail: `config system snmp community
+    edit 1
+        set name "public"
+    next
+end
+`,
+        pass: `config system snmp community
+    edit 1
+        set name "x7-mon-ro"
+    next
+end
+`,
+    },
+    'FGT-MGMT-009B': {
+        vendor: 'fortinet',
+        // default security-level is no-auth-no-priv
+        fail: `config system snmp user
+    edit "nms"
+        set notify-hosts 10.0.0.5
+    next
+end
+`,
+        pass: `config system snmp user
+    edit "nms"
+        set notify-hosts 10.0.0.5
+        set security-level auth-priv
+        set auth-proto sha256
+        set priv-proto aes256
+    next
+end
+`,
+    },
+    'FGT-SSL-002': {
+        vendor: 'fortinet',
+        fail: `config firewall ssl-ssh-profile
+    edit "custom-deep"
+        config https
+            set ports 443
+            set status deep-inspection
+            set min-allowed-ssl-version tls-1.0
+        end
+    next
+end
+`,
+        pass: `config firewall ssl-ssh-profile
+    edit "custom-deep"
+        config https
+            set ports 443
+            set status deep-inspection
+            set min-allowed-ssl-version tls-1.2
+        end
+    next
+end
+`,
+    },
+    'FGT-DOS-001': {
+        vendor: 'fortinet',
+        // default anomaly action is pass
+        fail: `config firewall DoS-policy
+    edit 1
+        set interface "wan1"
+        set srcaddr "all"
+        set dstaddr "all"
+        set service "ALL"
+        config anomaly
+            edit "tcp_syn_flood"
+                set status enable
+                set log enable
+            next
+        end
+    next
+end
+`,
+        pass: `config firewall DoS-policy
+    edit 1
+        set interface "wan1"
+        set srcaddr "all"
+        set dstaddr "all"
+        set service "ALL"
+        config anomaly
+            edit "tcp_syn_flood"
+                set status enable
+                set log enable
+                set action block
+            next
+        end
+    next
+end
+`,
+    },
+    'FGT-SDW-002': {
+        vendor: 'fortinet',
+        fail: `config system sdwan
+    set status enable
+    config members
+        edit 1
+            set interface "wan1"
+        next
+        edit 2
+            set interface "wan2"
+        next
+    end
+end
+`,
+        pass: `config system sdwan
+    set status enable
+    config members
+        edit 1
+            set interface "wan1"
+        next
+    end
+    config health-check
+        edit "ping-check"
+            set server "192.0.2.10"
+            set members 1
+        next
+    end
+end
+`,
+    },
+    'FGT-VPN-003': {
+        vendor: 'fortinet',
+        // default ike-version is 1
+        fail: `config vpn ipsec phase1-interface
+    edit "to-branch"
+        set interface "wan1"
+        set remote-gw 198.51.100.7
+    next
+end
+`,
+        pass: `config vpn ipsec phase1-interface
+    edit "to-branch"
+        set interface "wan1"
+        set ike-version 2
+        set remote-gw 198.51.100.7
+    next
+end
+`,
+    },
+    'FGT-VPN-004': {
+        vendor: 'fortinet',
+        fail: `config vpn ipsec phase1-interface
+    edit "to-branch"
+        set interface "wan1"
+        set dhgrp 14 5
+    next
+end
+`,
+        pass: `config vpn ipsec phase1-interface
+    edit "to-branch"
+        set interface "wan1"
+        set dhgrp 20 21
+    next
+end
+`,
+    },
+    'FGT-VPN-005': {
+        vendor: 'fortinet',
+        fail: `config vpn ipsec phase2-interface
+    edit "to-branch-p2"
+        set phase1name "to-branch"
+        set pfs disable
+    next
+end
+`,
+        // default pfs is enable
+        pass: `config vpn ipsec phase2-interface
+    edit "to-branch-p2"
+        set phase1name "to-branch"
+    next
+end
+`,
+    },
+    'FGT-VPN-006': {
+        vendor: 'fortinet',
+        fail: `config vpn ssl settings
+    set servercert "Fortinet_Factory"
+    set ssl-min-proto-ver tls1-0
+    set source-interface "wan1"
+end
+`,
+        // defaults: login-attempt-limit 2, idle-timeout 300
+        pass: `config vpn ssl settings
+    set servercert "Fortinet_Factory"
+    set ssl-min-proto-ver tls1-2
+    set source-interface "wan1"
+end
+`,
+    },
+    'FGT-NET-003': {
+        vendor: 'fortinet',
+        fail: `config system interface
+    edit "wan1"
+        set ip 203.0.113.2 255.255.255.252
+        set allowaccess ping https ssh
+        set role wan
+    next
+end
+`,
+        pass: `config system interface
+    edit "wan1"
+        set ip 203.0.113.2 255.255.255.252
+        set allowaccess ping
+        set role wan
+    next
+end
+`,
+    },
+    'FGT-POL-006': {
+        vendor: 'fortinet',
+        // default ssl-ssh-profile is no-inspection
+        fail: `config firewall policy
+    edit 1
+        set srcintf "lan"
+        set dstintf "wan1"
+        set action accept
+        set utm-status enable
+        set av-profile "default"
+    next
+end
+`,
+        pass: `config firewall policy
+    edit 1
+        set srcintf "lan"
+        set dstintf "wan1"
+        set action accept
+        set utm-status enable
+        set ssl-ssh-profile "certificate-inspection"
+        set av-profile "default"
+    next
+end
+`,
+    },
     // ---- TS: MikroTik RouterOS (S3a port, decision 0001) -------------------
     // Compact `/export` omits default values, so a missing property means the
     // RouterOS default. Some pass fixtures use `/export terse` or wrapped lines.

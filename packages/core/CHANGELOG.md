@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `FORTINET_VENDOR_DEFAULTS` (Fortinet helpers) lists more FortiOS defaults that plain `show` omits: system global, auto-install, password policy, admin, SNMP community and user, interface role, SD-WAN, DoS policy and anomaly, IPsec phase 1/2 and SSL VPN settings. Read them with `getEffectiveSetting(node, key, undefined, path)`.
+
+### Fixed
+- Fortinet `isPfsEnabled` treats an absent `set pfs` as enabled (the FortiOS default); it reported PFS as disabled on every plain `show` export.
+
 ## [0.7.0] - 2026-12-01
 
 ### Breaking
