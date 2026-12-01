@@ -22,6 +22,7 @@ import { join } from 'path';
 import {
     AristaEOSSchema,
     FortinetFortiGateSchema,
+    HuaweiVRPSchema,
     JuniperJunOSSchema,
     MikroTikRouterOSSchema,
     PaloAltoPANOSSchema,
@@ -34,7 +35,7 @@ import { allJsonRules } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
 import { braceAstToSet } from '../../core/test/helpers/brace-to-set';
 
-type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista' | 'mikrotik' | 'paloalto' | 'vyos';
+type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista' | 'mikrotik' | 'paloalto' | 'vyos' | 'huawei';
 
 interface Fixture {
     vendor: FixtureVendor;
@@ -56,6 +57,7 @@ const SCHEMAS = {
     mikrotik: MikroTikRouterOSSchema,
     paloalto: PaloAltoPANOSSchema,
     vyos: VyOSSchema,
+    huawei: HuaweiVRPSchema,
 } as const;
 
 const parse = (vendor: FixtureVendor, config: string) =>
@@ -3090,6 +3092,34 @@ end
         }
     }
 }`,
+    },
+    // ---- Huawei VRP (one finding per offending entry, gecko#62) -----------
+    'HUAWEI-SYS-003': {
+        vendor: 'huawei',
+        fail: `snmp-agent
+ community read public
+ community write private
+`,
+        failCount: 2,
+        pass: `snmp-agent
+ sys-info version v3
+`,
+    },
+    'HUAWEI-BGP-002': {
+        vendor: 'huawei',
+        fail: `bgp 65000
+ router-id 10.255.0.1
+ peer 192.0.2.1 as-number 65001
+ peer 192.0.2.1 description ISP-A
+ peer 192.0.2.5 as-number 65002
+ peer 192.0.2.9 as-number 65003
+`,
+        failCount: 2,
+        pass: `bgp 65000
+ router-id 10.255.0.1
+ peer 192.0.2.1 as-number 65001
+ peer 192.0.2.1 description ISP-A
+`,
     },
     // ---- PAN-OS (one finding per offending entry, gecko#62) ---------------
     'PAN-SEC-001': {
