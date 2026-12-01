@@ -7,7 +7,9 @@
 //   hostname r1 ! sentriflow-disable-line NET-DOC-001
 
 import type { VendorSchema } from '../parser/VendorSchema';
+import type { ConfigNode } from '../types/ConfigNode';
 import { sanitizeText } from '../parser/Sanitizer';
+import { SchemaAwareParser } from '../parser/SchemaAwareParser';
 import { MAX_LINE_LENGTH } from '../constants';
 import type {
   CommentLeader,
@@ -88,6 +90,37 @@ function stripLeader(sanitized: string, leaders: CommentLeader[]): string | null
   return null;
 }
 
+/** Options for {@link parseInlineDirectives}. */
+export interface ParseInlineDirectivesOptions {
+  /**
+   * The parser's output for the same text and vendor. Directives are only
+   * honoured where the parser treats them as comments; pass the AST you
+   * already have to avoid parsing twice (it is parsed here otherwise).
+   */
+  ast?: readonly ConfigNode[];
+}
+
+/**
+ * Lines inside free-text blocks (banners, certificates): the parser keeps
+ * them as the text of a single multi-line leaf node, so a comment leader
+ * there is text, not a comment.
+ */
+function freeTextLines(ast: readonly ConfigNode[]): { lines: Set<number>; starts: Set<number> } {
+  const lines = new Set<number>();
+  const starts = new Set<number>();
+  const visit = (nodes: readonly ConfigNode[]): void => {
+    for (const node of nodes) {
+      if (node.children.length === 0 && node.loc.endLine > node.loc.startLine) {
+        starts.add(node.loc.startLine);
+        for (let l = node.loc.startLine; l <= node.loc.endLine; l++) lines.add(l);
+      }
+      visit(node.children);
+    }
+  };
+  visit(ast);
+  return { lines, starts };
+}
+
 type DirectiveParse =
   | { ok: true; kind: InlineDirectiveKind; ruleIds: string[]; reason?: string }
   | { ok: false; error: string };
@@ -133,9 +166,15 @@ function parseDirectiveBody(body: string): DirectiveParse {
  */
 export function parseInlineDirectives(
   configText: string,
-  vendor: VendorSchema
+  vendor: VendorSchema,
+  options: ParseInlineDirectivesOptions = {}
 ): ParsedInlineDirectives {
   const lines = configText.split('\n');
+  if (!configText.toLowerCase().includes(INLINE_DIRECTIVE_PREFIX)) {
+    return { directives: [], warnings: [], lineCount: lines.length, nextLineTargets: new Map() };
+  }
+  const ast = options.ast ?? new SchemaAwareParser({ vendor }).parse(configText);
+  const freeText = freeTextLines(ast);
   const leaders = getCommentLeaders(vendor);
   const trailingRes = leaders.map(
     (l) =>
@@ -155,12 +194,21 @@ export function parseInlineDirectives(
     const raw = lines[i] ?? '';
     const sanitized = sanitizeText(raw);
     if (sanitized.length === 0) continue;
-    const comment = isCommentLine(vendor, sanitized);
-    isContent[i] = !comment;
+    const inFreeText = freeText.lines.has(i);
+    const comment = !inFreeText && isCommentLine(vendor, sanitized);
+    // Of a free-text block, only its first line is where findings are reported.
+    isContent[i] = inFreeText ? freeText.starts.has(i) : !comment;
     // The parser keeps over-long lines (shortened), so findings can land on
     // them; directives are not read from them.
     if (raw.length > MAX_LINE_LENGTH) continue;
     if (!sanitized.toLowerCase().includes(INLINE_DIRECTIVE_PREFIX)) continue;
+
+    if (inFreeText) {
+      if (/(?:^|\s)sentriflow-\S/i.test(sanitized)) {
+        warnings.push(`line ${i + 1}: directive inside a banner or other free-text block is ignored`);
+      }
+      continue;
+    }
 
     if (comment) {
       const body = stripLeader(sanitized, leaders);

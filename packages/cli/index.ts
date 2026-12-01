@@ -686,6 +686,7 @@ program
               content,
               vendor,
               filePath,
+              ast: nodes,
             });
             let results = kept;
             totalSuppressed += suppressed.length;
@@ -898,7 +899,7 @@ program
         const engine = new RuleEngine();
         const { kept: stdinKept, suppressed: stdinSuppressed } = suppressor.apply(
           engine.run(nodes, stdinRules),
-          { content, vendor }
+          { content, vendor, ast: nodes }
         );
         let results = stdinKept;
 
@@ -1043,6 +1044,7 @@ program
               content,
               vendor,
               filePath,
+              ast: nodes,
             });
             let results = kept;
             totalSuppressed += suppressed.length;
@@ -1260,6 +1262,7 @@ program
         content,
         vendor,
         filePath,
+        ast: nodes,
       });
       let results = kept;
 

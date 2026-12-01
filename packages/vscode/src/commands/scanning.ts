@@ -332,7 +332,8 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkScanFileResult> {
     uri,
     text,
     state.engine.run(nodes),
-    vendor
+    vendor,
+    nodes
   );
 
   // Build diagnostics

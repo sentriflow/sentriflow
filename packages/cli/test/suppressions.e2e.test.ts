@@ -287,3 +287,18 @@ describe('--fail-on and set-format input', () => {
     expect(out.results.map((x: { ruleId: string }) => x.ruleId)).toEqual(['JUN-FW-001']);
   });
 });
+
+describe('directives inside banners (review)', () => {
+  test('a directive in banner text is ignored and reported', () => {
+    const dir = makeProject('banner', {
+      'r1.cfg': CONFIG.replace(
+        'hostname r1\n',
+        'hostname r1\nbanner motd ^C\nAuthorized access only\n! sentriflow-disable-file NET-AAA-003\n^C\n'
+      ),
+    });
+    const r = run(dir, ['r1.cfg', '-q', '-f', 'json']);
+    expect(r.code).toBe(1);
+    expect(JSON.parse(r.stdout).suppressed).toEqual([]);
+    expect(r.stderr).toContain('directive inside a banner or other free-text block is ignored');
+  });
+});

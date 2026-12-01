@@ -233,7 +233,8 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
       document.uri,
       text,
       state.engine.run(nodes),
-      usedVendor ?? state.currentVendor ?? undefined
+      usedVendor ?? state.currentVendor ?? undefined,
+      nodes
     );
 
     // Check if this scan is still current (not superseded by newer scan)

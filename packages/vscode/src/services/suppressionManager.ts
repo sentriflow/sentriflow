@@ -17,6 +17,7 @@ import { existsSync } from 'fs';
 import { SUPPRESSION_FILE_NAME } from '@sentriflow/core';
 import type {
   ApplySuppressionsResult,
+  ConfigNode,
   RuleResult,
   SuppressionFileEntry,
   VendorSchema,
@@ -212,11 +213,13 @@ export class SuppressionManager implements vscode.Disposable {
     uri: vscode.Uri,
     text: string,
     results: RuleResult[],
-    vendor: VendorSchema | undefined
+    vendor: VendorSchema | undefined,
+    ast?: readonly ConfigNode[]
   ): ApplySuppressionsResult {
     return this._store.apply(results, {
       text,
       vendor,
+      ast,
       absPath: uri.fsPath,
       suppressionFile: this.getSuppressionFileFor(uri),
     });

@@ -15,6 +15,7 @@ import {
 } from '@sentriflow/core';
 import type {
   ApplySuppressionsResult,
+  ConfigNode,
   RuleResult,
   SuppressedResult,
   SuppressionFileEntry,
@@ -31,6 +32,8 @@ interface ApplyCliSuppressionsInput {
   vendor: VendorSchema;
   /** Path of the scanned file (absolute or CWD-relative); omit for stdin. */
   filePath?: string;
+  /** Parsed AST of `content` (directives are only honoured where it has comments). */
+  ast?: readonly ConfigNode[];
 }
 
 /** Loaded suppression state for one CLI run. */
@@ -153,7 +156,7 @@ export function loadCliSuppressions(options: LoadCliSuppressionsOptions): {
       apply(results, input) {
         const filePath =
           baseDir && input.filePath ? relativeTo(baseDir, input.filePath) : undefined;
-        const inline = parseInlineDirectives(input.content, input.vendor);
+        const inline = parseInlineDirectives(input.content, input.vendor, { ast: input.ast });
         for (const w of inline.warnings) {
           options.onWarning?.(`${input.filePath ?? '<stdin>'} ${w}`);
         }

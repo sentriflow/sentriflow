@@ -19,6 +19,7 @@ import {
 } from '@sentriflow/core';
 import type {
   ApplySuppressionsResult,
+  ConfigNode,
   RuleResult,
   SuppressionFileEntry,
   VendorSchema,
@@ -155,9 +156,18 @@ export class SuppressionFileStore {
    */
   apply(
     results: RuleResult[],
-    doc: { text: string; vendor?: VendorSchema; absPath?: string; suppressionFile?: string }
+    doc: {
+      text: string;
+      vendor?: VendorSchema;
+      /** Parsed AST of `text`, when already available. */
+      ast?: readonly ConfigNode[];
+      absPath?: string;
+      suppressionFile?: string;
+    }
   ): ApplySuppressionsResult {
-    const inline = doc.vendor ? parseInlineDirectives(doc.text, doc.vendor) : undefined;
+    const inline = doc.vendor
+      ? parseInlineDirectives(doc.text, doc.vendor, { ast: doc.ast })
+      : undefined;
     let file: SuppressionFileEntry[] | undefined;
     let filePath: string | undefined;
     if (doc.suppressionFile && doc.absPath) {

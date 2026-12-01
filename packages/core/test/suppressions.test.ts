@@ -510,3 +510,63 @@ describe('JSON schema agrees with loadSuppressionFile', () => {
     }
   });
 });
+
+describe('directives inside banners and other free-text blocks', () => {
+  const cisco = getVendor('cisco-ios');
+
+  test('a directive line inside a delimited banner is banner text, not a directive', () => {
+    const text = [
+      'hostname r1',
+      'banner motd ^C',
+      'Authorized access only',
+      '! sentriflow-disable-file JSON-CISCO-005',
+      '^C',
+      'line vty 0 4',
+      ' transport input telnet',
+    ].join('\n');
+    const inline = parseInlineDirectives(text, cisco);
+    expect(inline.directives).toEqual([]);
+    expect(inline.warnings).toEqual([
+      'line 4: directive inside a banner or other free-text block is ignored',
+    ]);
+    const out = applySuppressions([fail('JSON-CISCO-005', 6)], { inline });
+    expect(out.suppressed).toEqual([]);
+  });
+
+  test('banners with other delimiters and Arista EOF blocks are covered too', () => {
+    const hash = ['banner login #', '! sentriflow-disable-file NET-1', '#', 'hostname r1'].join('\n');
+    expect(parseInlineDirectives(hash, cisco).directives).toEqual([]);
+    const eos = [
+      'banner login',
+      '! sentriflow-disable-file NET-1',
+      'EOF',
+      'hostname r1',
+    ].join('\n');
+    expect(parseInlineDirectives(eos, getVendor('arista-eos')).directives).toEqual([]);
+  });
+
+  test('disable-next-line above a banner targets the banner line, not its text', () => {
+    const text = [
+      '! sentriflow-disable-next-line NET-1 -- legal text approved',
+      'banner motd ^C',
+      '! not a directive target',
+      '^C',
+    ].join('\n');
+    const inline = parseInlineDirectives(text, cisco);
+    expect(inline.nextLineTargets.get(0)).toBe(1);
+  });
+
+  test('a directive after the banner still works', () => {
+    const text = [
+      'banner motd ^C',
+      'text',
+      '^C',
+      '! sentriflow-disable-next-line NET-1',
+      'hostname r1',
+    ].join('\n');
+    const out = applySuppressions([fail('NET-1', 4)], {
+      inline: parseInlineDirectives(text, cisco),
+    });
+    expect(out.kept).toEqual([]);
+  });
+});
