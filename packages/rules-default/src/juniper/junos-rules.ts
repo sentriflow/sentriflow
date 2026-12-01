@@ -2,7 +2,7 @@
 // Juniper JunOS specific rules
 
 import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
-import { equalsIgnoreCase, startsWithIgnoreCase, includesIgnoreCase } from '@sentriflow/core';
+import { equalsIgnoreCase, startsWithIgnoreCase, includesIgnoreCase, locOf } from '@sentriflow/core';
 import {
   hasChildCommand,
   findStanza,
@@ -58,7 +58,7 @@ export const RootAuthRequired: IRule = {
         ruleId: 'JUN-SYS-001',
         nodeId: node.id,
         level: 'error',
-        loc: node.loc,
+        loc: locOf(rootAuth),
       };
     }
 

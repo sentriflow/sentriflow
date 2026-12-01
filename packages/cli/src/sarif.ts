@@ -2,8 +2,22 @@
 
 declare const __VERSION__: string;
 
-import type { RuleResult, IRule, IPSummary, Tag } from '@sentriflow/core';
+import type {
+  RuleResult,
+  IRule,
+  IPSummary,
+  Tag,
+  SuppressedResult,
+  SuppressionInfo,
+} from '@sentriflow/core';
 import { relative } from 'path';
+import { createHash } from 'crypto';
+import { resolveVersion } from './cliOptions';
+
+/** Tool version; falls back when the build-time define is absent (running from source). */
+const TOOL_VERSION = resolveVersion(
+  typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined
+);
 
 /**
  * SARIF rule definition with SEC-007 security metadata support.
@@ -37,6 +51,22 @@ export interface SarifOptions {
   relativePaths?: boolean;
   /** Base directory for relative path calculation */
   baseDir?: string;
+  /**
+   * Include passed results (emitted with kind "pass"). Default false: SARIF
+   * consumers such as GitHub Code Scanning only want findings.
+   */
+  includePassed?: boolean;
+  /**
+   * Source text of the scanned file (single-file generation). Used to derive
+   * stable partial fingerprints from the reported line.
+   */
+  sourceText?: string;
+  /**
+   * Suppressed findings of the scanned file (single-file generation). Emitted
+   * as results carrying a SARIF `suppressions` array, which GitHub Code
+   * Scanning shows as dismissed instead of open alerts.
+   */
+  suppressed?: SuppressedResult[];
 }
 
 /**
@@ -48,32 +78,108 @@ export interface FileResults {
   vendor?: { id: string; name: string };
   /** IP/subnet summary extracted from the file */
   ipSummary?: IPSummary;
+  /** Set when the file was not scanned (e.g. vendor could not be auto-detected) */
+  skipped?: { reason: string };
+  /** Source text of the file, used for stable partial fingerprints */
+  content?: string;
+  /** Findings suppressed by inline directives or the suppression file */
+  suppressed?: SuppressedResult[];
+}
+
+const CWE_GUID = '1A0F2A4E-3B93-4C4E-8CC7-9A4E3A5B9A3A';
+
+/** Strips a leading "CWE-" (case-insensitive) so "CWE-798" becomes "798". */
+function cweNumber(cweId: string): string {
+  return cweId.replace(/^cwe-/i, '').trim();
+}
+
+/** Display path used in artifactLocation.uri. */
+function toUri(filePath: string, options: SarifOptions): string {
+  return options.relativePaths
+    ? relative(options.baseDir ?? process.cwd(), filePath)
+    : filePath;
 }
 
 /**
- * Generates a SARIF report from the given rule results.
- *
- * @param results The array of RuleResult objects.
- * @param filePath The path to the scanned file.
- * @param rules Optional array of rules to include metadata in report.
- * @param options Optional SARIF generation options.
- * @param ipSummary Optional IP/subnet summary to include in properties.
- * @returns A string containing the JSON-formatted SARIF report.
+ * Path used for fingerprinting. Always relative to the base directory (never
+ * absolute) so the same repository yields the same fingerprints on any machine.
  */
-export function generateSarif(
+function fingerprintPath(filePath: string, options: SarifOptions): string {
+  if (filePath.startsWith('<')) return filePath; // e.g. <stdin>
+  return relative(options.baseDir ?? process.cwd(), filePath).replace(
+    /\\/g,
+    '/'
+  );
+}
+
+function normaliseText(text: string): string {
+  return text.trim().replace(/\s+/g, ' ');
+}
+
+/**
+ * Builds SARIF results for one file. Each result carries a
+ * `primaryLocationLineHash` partial fingerprint derived from the rule id, the
+ * normalised text of the reported line and the relative file path, so alerts
+ * survive line shifts and absolute-path differences. Identical hashes within
+ * a file get an ":N" occurrence suffix. Suppressed findings are appended
+ * with a SARIF `suppressions` entry (kind inSource/external, status
+ * accepted, justification).
+ */
+function buildSarifResults(
   results: RuleResult[],
   filePath: string,
-  rules?: IRule[],
-  options: SarifOptions = {},
-  ipSummary?: IPSummary
-): string {
-  // Determine the URI to use in the report (L-3 fix: path disclosure)
-  const fileUri = options.relativePaths
-    ? relative(options.baseDir ?? process.cwd(), filePath)
-    : filePath;
-  const sarifResults = results.map((result) => {
+  sourceText: string | undefined,
+  ruleIndexById: Map<string, number>,
+  options: SarifOptions,
+  suppressed: SuppressedResult[] = []
+) {
+  const uri = toUri(filePath, options);
+  const fpPath = fingerprintPath(filePath, options);
+  const lines = sourceText?.split(/\r\n|\r|\n/);
+  const occurrences = new Map<string, number>();
+
+  const items: Array<{ result: RuleResult; suppression?: SuppressionInfo }> = [
+    ...results
+      .filter((result) => options.includePassed || !result.passed)
+      .map((result) => ({ result })),
+    ...suppressed,
+  ];
+
+  const hashes = items.map(({ result }) => {
+    const lineText = result.loc ? lines?.[result.loc.startLine] : undefined;
+    const basis = normaliseText(
+      lineText !== undefined && lineText.trim() !== ''
+        ? lineText
+        : result.nodeId || result.message
+    );
+    return createHash('sha256')
+      .update(`${result.ruleId}\n${basis}\n${fpPath}`)
+      .digest('hex')
+      .slice(0, 32);
+  });
+
+  // Occurrence suffixes are numbered in line order (not output order), so
+  // suppressing one of several identical findings does not renumber the rest.
+  const occurrenceOf = new Array<number>(items.length).fill(1);
+  const byLine = items
+    .map((item, i) => ({ i, line: item.result.loc?.startLine ?? Number.POSITIVE_INFINITY }))
+    .sort((a, b) => a.line - b.line || a.i - b.i);
+  for (const { i } of byLine) {
+    const hash = hashes[i] ?? '';
+    const occurrence = (occurrences.get(hash) ?? 0) + 1;
+    occurrences.set(hash, occurrence);
+    occurrenceOf[i] = occurrence;
+  }
+
+  return items.map(({ result, suppression }, i) => {
+    const hash = hashes[i] ?? '';
+    const occurrence = occurrenceOf[i] ?? 1;
+
+    const ruleIndex = ruleIndexById.get(result.ruleId);
     return {
       ruleId: result.ruleId,
+      ...(ruleIndex !== undefined && { ruleIndex }),
+      ...(result.passed && { kind: 'pass' }),
       level: result.level === 'info' ? 'note' : result.level,
       message: {
         text: result.message,
@@ -82,9 +188,7 @@ export function generateSarif(
         ? [
             {
               physicalLocation: {
-                artifactLocation: {
-                  uri: fileUri, // Use relative or absolute based on options
-                },
+                artifactLocation: { uri },
                 region: {
                   startLine: result.loc.startLine + 1, // SARIF is 1-based
                   endLine: result.loc.endLine + 1,
@@ -93,11 +197,29 @@ export function generateSarif(
             },
           ]
         : [],
+      partialFingerprints: {
+        primaryLocationLineHash: `${hash}:${occurrence}`,
+      },
+      ...(suppression && {
+        suppressions: [
+          {
+            kind: suppression.kind,
+            status: 'accepted',
+            justification: suppression.justification,
+          },
+        ],
+      }),
     };
   });
+}
 
-  // Build rule definitions from provided rules
-  // SEC-007: Include security metadata (CWE, CVSS) when available
+/**
+ * Builds rule definitions plus the CWE taxonomy component (if referenced).
+ * SEC-007: includes security metadata (CWE, CVSS) when available.
+ */
+function buildRulesAndTaxonomy(rules: IRule[] | undefined) {
+  const cweIds = new Set<string>();
+
   const sarifRules: SarifRule[] =
     rules?.map((rule) => {
       const base: SarifRule = {
@@ -111,15 +233,17 @@ export function generateSarif(
 
       const secMeta = rule.metadata.security;
 
-      // SEC-007: Add CWE relationships if present
       if (secMeta?.cwe && secMeta.cwe.length > 0) {
-        base.relationships = secMeta.cwe.map((cweId) => ({
-          target: { id: cweId, toolComponent: { name: 'CWE' } },
-          kinds: ['superset'],
-        }));
+        base.relationships = secMeta.cwe.map((cweId) => {
+          const id = cweNumber(cweId);
+          cweIds.add(id);
+          return {
+            target: { id, toolComponent: { name: 'CWE' } },
+            kinds: ['relevant'],
+          };
+        });
       }
 
-      // SEC-007: Add CVSS, tags, and category if present
       const hasCvss = secMeta?.cvssScore !== undefined || secMeta?.cvssVector;
       const hasTags = rule.metadata.tags && rule.metadata.tags.length > 0;
       const hasCategory = rule.category !== undefined;
@@ -143,9 +267,61 @@ export function generateSarif(
       return base;
     }) ?? [];
 
-  // SEC-007: Add CWE taxonomy reference if any rules have CWE mappings
-  const hasCweRelationships = sarifRules.some(
-    (r) => r.relationships && r.relationships.length > 0
+  const ruleIndexById = new Map<string, number>();
+  sarifRules.forEach((r, i) => {
+    if (!ruleIndexById.has(r.id)) ruleIndexById.set(r.id, i);
+  });
+
+  const hasCwe = cweIds.size > 0;
+  const cweTaxonomy = hasCwe
+    ? {
+        name: 'CWE',
+        version: '4.13',
+        guid: CWE_GUID,
+        informationUri: 'https://cwe.mitre.org/',
+        organization: 'MITRE',
+        shortDescription: { text: 'Common Weakness Enumeration' },
+        taxa: [...cweIds]
+          .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b))
+          .map((id) => ({ id, name: `CWE-${id}` })),
+      }
+    : undefined;
+
+  const supportedTaxonomies = hasCwe
+    ? [{ name: 'CWE', index: 0, guid: CWE_GUID }]
+    : undefined;
+
+  return { sarifRules, ruleIndexById, cweTaxonomy, supportedTaxonomies };
+}
+
+/**
+ * Generates a SARIF report from the given rule results.
+ *
+ * Passed results are omitted unless `options.includePassed` is set.
+ *
+ * @param results The array of RuleResult objects.
+ * @param filePath The path to the scanned file.
+ * @param rules Optional array of rules to include metadata in report.
+ * @param options Optional SARIF generation options.
+ * @param ipSummary Optional IP/subnet summary to include in properties.
+ * @returns A string containing the JSON-formatted SARIF report.
+ */
+export function generateSarif(
+  results: RuleResult[],
+  filePath: string,
+  rules?: IRule[],
+  options: SarifOptions = {},
+  ipSummary?: IPSummary
+): string {
+  const { sarifRules, ruleIndexById, cweTaxonomy, supportedTaxonomies } =
+    buildRulesAndTaxonomy(rules);
+  const sarifResults = buildSarifResults(
+    results,
+    filePath,
+    options.sourceText,
+    ruleIndexById,
+    options,
+    options.suppressed
   );
 
   const report = {
@@ -156,34 +332,13 @@ export function generateSarif(
         tool: {
           driver: {
             name: 'Sentriflow',
-            version: __VERSION__,
+            version: TOOL_VERSION,
             informationUri: 'https://github.com/sentriflow/sentriflow',
             rules: sarifRules,
-            // SEC-007: Include CWE taxonomy when rules reference it
-            ...(hasCweRelationships && {
-              supportedTaxonomies: [
-                {
-                  name: 'CWE',
-                  index: 0,
-                  guid: '1A0F2A4E-3B93-4C4E-8CC7-9A4E3A5B9A3A',
-                },
-              ],
-            }),
+            ...(supportedTaxonomies && { supportedTaxonomies }),
           },
         },
-        // SEC-007: Include CWE taxonomy definition when needed
-        ...(hasCweRelationships && {
-          taxonomies: [
-            {
-              name: 'CWE',
-              version: '4.13',
-              informationUri:
-                'https://cwe.mitre.org/data/published/cwe_v4.13.pdf',
-              organization: 'MITRE',
-              shortDescription: { text: 'Common Weakness Enumeration' },
-            },
-          ],
-        }),
+        ...(cweTaxonomy && { taxonomies: [cweTaxonomy] }),
         results: sarifResults,
         // Include IP summary in properties if available
         ...(ipSummary && {
@@ -269,87 +424,27 @@ export function generateMultiFileSarif(
     fileResults.map((fr) => fr.ipSummary).filter((s): s is IPSummary => !!s)
   );
 
+  const { sarifRules, ruleIndexById, cweTaxonomy, supportedTaxonomies } =
+    buildRulesAndTaxonomy(rules);
+
   // Aggregate all results from all files
-  const allSarifResults = fileResults.flatMap(({ filePath, results }) => {
-    const fileUri = options.relativePaths
-      ? relative(options.baseDir ?? process.cwd(), filePath)
-      : filePath;
-
-    return results.map((result) => ({
-      ruleId: result.ruleId,
-      level: result.level === 'info' ? 'note' : result.level,
-      message: {
-        text: result.message,
-      },
-      locations: result.loc
-        ? [
-            {
-              physicalLocation: {
-                artifactLocation: {
-                  uri: fileUri,
-                },
-                region: {
-                  startLine: result.loc.startLine + 1, // SARIF is 1-based
-                  endLine: result.loc.endLine + 1,
-                },
-              },
-            },
-          ]
-        : [],
-    }));
-  });
-
-  // Build rule definitions from provided rules
-  // SEC-007: Include security metadata (CWE, CVSS) when available
-  const sarifRules: SarifRule[] =
-    rules?.map((rule) => {
-      const base: SarifRule = {
-        id: rule.id,
-        name: rule.id,
-        shortDescription: { text: rule.metadata.remediation ?? rule.id },
-        defaultConfiguration: {
-          level: rule.metadata.level === 'info' ? 'note' : rule.metadata.level,
-        },
-      };
-
-      const secMeta = rule.metadata.security;
-
-      // SEC-007: Add CWE relationships if present
-      if (secMeta?.cwe && secMeta.cwe.length > 0) {
-        base.relationships = secMeta.cwe.map((cweId) => ({
-          target: { id: cweId, toolComponent: { name: 'CWE' } },
-          kinds: ['superset'],
-        }));
-      }
-
-      // SEC-007: Add CVSS, tags, and category if present
-      const hasCvss = secMeta?.cvssScore !== undefined || secMeta?.cvssVector;
-      const hasTags = rule.metadata.tags && rule.metadata.tags.length > 0;
-      const hasCategory = rule.category !== undefined;
-
-      if (hasCvss || hasTags || hasCategory) {
-        base.properties = {};
-        if (hasCategory) {
-          base.properties.category = rule.category;
-        }
-        if (secMeta?.cvssScore !== undefined) {
-          base.properties['security-severity'] = String(secMeta.cvssScore);
-        }
-        if (secMeta?.cvssVector) {
-          base.properties['cvss-vector'] = secMeta.cvssVector;
-        }
-        if (hasTags) {
-          base.properties.tags = rule.metadata.tags!.map((t) => t.label);
-        }
-      }
-
-      return base;
-    }) ?? [];
-
-  // SEC-007: Add CWE taxonomy reference if any rules have CWE mappings
-  const hasCweRelationships = sarifRules.some(
-    (r) => r.relationships && r.relationships.length > 0
+  const allSarifResults = fileResults.flatMap(({ filePath, results, content, suppressed }) =>
+    buildSarifResults(results, filePath, content, ruleIndexById, options, suppressed)
   );
+
+  // Files that were not scanned are reported as tool execution notifications
+  const skippedNotifications = fileResults
+    .filter((fr) => fr.skipped)
+    .map((fr) => ({
+      level: 'error',
+      message: {
+        text: `Skipped ${
+          options.relativePaths
+            ? relative(options.baseDir ?? process.cwd(), fr.filePath)
+            : fr.filePath
+        }: ${fr.skipped?.reason ?? 'not scanned'}. Re-run with --vendor <vendor>.`,
+      },
+    }));
 
   // Collect all unique artifact URIs for the artifacts array
   const artifactUris = [
@@ -370,39 +465,26 @@ export function generateMultiFileSarif(
         tool: {
           driver: {
             name: 'Sentriflow',
-            version: __VERSION__,
+            version: TOOL_VERSION,
             informationUri: 'https://github.com/sentriflow/sentriflow',
             rules: sarifRules,
-            // SEC-007: Include CWE taxonomy when rules reference it
-            ...(hasCweRelationships && {
-              supportedTaxonomies: [
-                {
-                  name: 'CWE',
-                  index: 0,
-                  guid: '1A0F2A4E-3B93-4C4E-8CC7-9A4E3A5B9A3A',
-                },
-              ],
-            }),
+            ...(supportedTaxonomies && { supportedTaxonomies }),
           },
         },
         // Include artifacts array for multi-file reports
         artifacts: artifactUris.map((uri) => ({
           location: { uri },
         })),
-        // SEC-007: Include CWE taxonomy definition when needed
-        ...(hasCweRelationships && {
-          taxonomies: [
+        ...(cweTaxonomy && { taxonomies: [cweTaxonomy] }),
+        results: allSarifResults,
+        ...(skippedNotifications.length > 0 && {
+          invocations: [
             {
-              name: 'CWE',
-              version: '4.13',
-              informationUri:
-                'https://cwe.mitre.org/data/published/cwe_v4.13.pdf',
-              organization: 'MITRE',
-              shortDescription: { text: 'Common Weakness Enumeration' },
+              executionSuccessful: false,
+              toolExecutionNotifications: skippedNotifications,
             },
           ],
         }),
-        results: allSarifResults,
         // Include aggregated IP summary in properties if available
         ...(aggregatedIpSummary && {
           properties: {

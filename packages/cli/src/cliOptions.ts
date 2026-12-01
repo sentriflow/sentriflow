@@ -1,0 +1,55 @@
+import { readFileSync } from 'fs';
+import type { RuleResult } from '@sentriflow/core';
+
+/** Severity thresholds accepted by --fail-on. */
+export const FAIL_ON_LEVELS = ['error', 'warning', 'info', 'never'] as const;
+export type FailOnLevel = (typeof FAIL_ON_LEVELS)[number];
+
+const SEVERITY_RANK: Record<RuleResult['level'], number> = {
+  info: 0,
+  warning: 1,
+  error: 2,
+};
+
+/** Parse and validate a --fail-on value (case-insensitive). */
+export function parseFailOn(value: string): FailOnLevel {
+  const v = value.trim().toLowerCase();
+  const match = FAIL_ON_LEVELS.find((l) => l === v);
+  if (!match) {
+    throw new Error(
+      `Invalid --fail-on value '${value}'. Expected one of: ${FAIL_ON_LEVELS.join(', ')}`
+    );
+  }
+  return match;
+}
+
+/** True when any failed result is at or above the threshold. */
+export function shouldFail(results: readonly RuleResult[], threshold: FailOnLevel): boolean {
+  if (threshold === 'never') return false;
+  const min = SEVERITY_RANK[threshold];
+  return results.some((r) => !r.passed && SEVERITY_RANK[r.level] >= min);
+}
+
+/** Parse comma-separated extensions; accepts leading dots and any case. */
+export function normalizeExtensions(value: string): string[] {
+  return value
+    .split(',')
+    .map((e) => e.trim().replace(/^\.+/, '').toLowerCase())
+    .filter((e) => e.length > 0);
+}
+
+/** Use the build-injected version, else read it from package.json (source runs). */
+export function resolveVersion(injected: string | undefined): string {
+  if (injected !== undefined) return injected;
+  try {
+    const pkg: unknown = JSON.parse(
+      readFileSync(new URL('../package.json', import.meta.url), 'utf-8')
+    );
+    if (pkg && typeof pkg === 'object' && 'version' in pkg && typeof pkg.version === 'string') {
+      return pkg.version;
+    }
+  } catch {
+    // fall through
+  }
+  return 'unknown';
+}

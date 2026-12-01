@@ -13,6 +13,7 @@ Automate network configuration validation in your continuous integration and dep
 - **[GitLab CI](/integrations/gitlab-ci/)** - Pipeline configuration with SAST reports
 - **[Azure DevOps](/integrations/azure-devops/)** - Azure Pipelines with security scanning
 - **[Jenkins](/integrations/jenkins/)** - Declarative pipelines with Warnings NG plugin
+- **[Docker and pre-commit](/integrations/docker-pre-commit/)** - `ghcr.io/sentriflow/cli` image and local git hook
 
 ## Quick Start
 
@@ -25,7 +26,7 @@ All CI/CD integrations follow a similar pattern:
 
 ```bash
 # Basic CI/CD command
-sentriflow -f sarif configs/ > results.sarif
+sentriflow -f sarif -D configs/ -R > results.sarif
 ```
 
 ## Exit Codes
@@ -35,7 +36,7 @@ SentriFlow uses standard exit codes for CI/CD integration:
 | Code | Meaning |
 |------|---------|
 | `0` | All checks passed |
-| `1` | One or more rule failures detected |
+| `1` | Rule failures at or above `--fail-on` severity (default `error`) |
 | `2` | Error (invalid input, file not found, etc.) |
 
 Choose your platform from the sidebar to get started.

@@ -1,0 +1,35 @@
+name: New vendor request
+description: Ask for parser and rule support for a new vendor or platform.
+labels: ["vendor-request"]
+body:
+  - type: input
+    id: vendor
+    attributes:
+      label: Vendor and platform / OS
+      placeholder: e.g. Dell OS10
+    validations:
+      required: true
+  - type: textarea
+    id: syntax
+    attributes:
+      label: Configuration syntax
+      description: Hierarchical, flat set-style, indented, JSON/XML? Link to vendor docs.
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sample configuration (redacted)
+      description: Redact all secrets before pasting.
+      render: text
+  - type: textarea
+    id: usecase
+    attributes:
+      label: Use case
+      description: Which checks matter most to you?
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: I can help by contributing sample configs or a parser/rules PR.

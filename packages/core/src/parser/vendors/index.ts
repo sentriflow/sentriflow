@@ -613,9 +613,9 @@ export function getAvailableVendorInfo(): VendorInfo[] {
  * - Replaced dangerous [\s\S]*? patterns with safe helper functions
  *
  * @param configText The configuration text to analyze
- * @returns The detected VendorSchema (defaults to Cisco IOS)
+ * @returns The matching VendorSchema, or null when no vendor pattern matched
  */
-export function detectVendor(configText: string): VendorSchema {
+function matchVendorPatterns(configText: string): VendorSchema | null {
   // SEC-002: Analyze first portion of config for detection patterns
   // Reduced from 4000 to 2000 chars for better ReDoS protection
   const sampleText = configText.slice(0, 2000);
@@ -623,6 +623,14 @@ export function detectVendor(configText: string): VendorSchema {
   // SEC-002: Pre-split lines for safe helper functions
   // This is done once and reused by multiple detection functions
   const lines = sampleText.split('\n');
+
+  // ============ Nokia SR OS markers no other vendor uses ============
+  // MD-CLI full-context flat lines (`/configure system name "pe1"`) and the
+  // TiMOS version header. Checked first: the rest of an SR OS file can look
+  // like other CLIs. The main SR OS checks come later.
+  if (/^\/configure\s+\S/m.test(sampleText) || /^#\s*TiMOS-/m.test(sampleText)) {
+    return NokiaSROSSchema;
+  }
 
   // ============ NVIDIA Cumulus Linux Detection ============
   // Cumulus uses NCLU (net add/del), NVUE (nv set/unset), or Debian-style ifupdown2
@@ -676,6 +684,11 @@ export function detectVendor(configText: string): VendorSchema {
 
   // Cumulus vlan-raw-device directive
   if (/^\s+vlan-raw-device\s+/m.test(sampleText)) {
+    return CumulusLinuxSchema;
+  }
+
+  // FRR configuration (frr.conf) used by Cumulus Linux
+  if (/^frr\s+(version|defaults)\b/m.test(sampleText) || /^service\s+integrated-vtysh-config/m.test(sampleText)) {
     return CumulusLinuxSchema;
   }
 
@@ -826,6 +839,11 @@ export function detectVendor(configText: string): VendorSchema {
     return PaloAltoPANOSSchema;
   }
 
+  // Palo Alto set commands for profiles, management and Panorama constructs
+  if (/^set\s+(profiles|mgt-config|vsys\d*|device-group|template|template-stack|shared)\s+/m.test(sampleText)) {
+    return PaloAltoPANOSSchema;
+  }
+
   // Palo Alto security rules format
   // SEC-002: Use safe line-by-line helper instead of dangerous [\s\S]*? regex
   if (hasPaloAltoRulesBlock(lines)) {
@@ -890,6 +908,11 @@ export function detectVendor(configText: string): VendorSchema {
 
   // VyOS zone-based firewall
   if (/^set\s+firewall\s+zone\s+/m.test(sampleText)) {
+    return VyOSSchema;
+  }
+
+  // VyOS routing set commands (JunOS uses routing-options / policy-options)
+  if (/^set\s+(protocols\s+static\s+route6?|protocols\s+bgp\s+system-as|policy\s+(route-map|prefix-list6?|access-list6?|as-path-list|community-list|large-community-list))\s+/m.test(sampleText)) {
     return VyOSSchema;
   }
 
@@ -1134,6 +1157,19 @@ export function detectVendor(configText: string): VendorSchema {
     return AristaEOSSchema;
   }
 
+  // Arista-specific management interface, roles and platform markers
+  if (
+    /^interface\s+Management\d+\s*$/m.test(sampleText) ||
+    /^interface\s+Ethernet\d+\s*$/m.test(sampleText) ||
+    /^username\s+\S+.*\brole\s+network-(admin|operator)/m.test(sampleText) ||
+    /^ip\s+virtual-router\s+mac-address/m.test(sampleText) ||
+    /^transceiver\s+qsfp\s+default-mode/m.test(sampleText) ||
+    /^no\s+aaa\s+root\s*$/m.test(sampleText) ||
+    /^!\s*device:\s+\S+\s+\(.*EOS/m.test(sampleText)
+  ) {
+    return AristaEOSSchema;
+  }
+
   // Arista version string in show commands output or config
   if (/Arista\s+(DCS|vEOS|CCS)/m.test(sampleText)) {
     return AristaEOSSchema;
@@ -1363,7 +1399,7 @@ export function detectVendor(configText: string): VendorSchema {
   }
 
   // Nokia SR OS filter configuration
-  if (/^filter$/m.test(sampleText) && /^\s+ip-filter\s+\d+/m.test(sampleText)) {
+  if (/^\s*filter\s*$/m.test(sampleText) && /^\s+ip-filter\s+\d+/m.test(sampleText)) {
     return NokiaSROSSchema;
   }
 
@@ -1497,9 +1533,148 @@ export function detectVendor(configText: string): VendorSchema {
     return HuaweiVRPSchema;
   }
 
-  // ============ Default: Cisco IOS ============
-  // Most common format, used as fallback
-  return CiscoIOSSchema;
+  return null;
+}
+
+/** Confidence level of a vendor detection result */
+export type DetectionConfidence = 'high' | 'low' | 'none';
+
+/** Result of {@link detectVendorWithConfidence} */
+export interface VendorDetectionResult {
+  /** Detected schema, or null when nothing matched (or the vendor is unsupported) */
+  vendor: VendorSchema | null;
+  /** 'high' = vendor-specific syntax; 'low' = only generic IOS-like signals; 'none' = no match */
+  confidence: DetectionConfidence;
+  /** Human-readable explanation of the result */
+  reason: string;
+}
+
+/**
+ * Platforms that are recognised but have no schema yet. They must never be
+ * silently parsed as Cisco IOS.
+ */
+const UNSUPPORTED_PLATFORMS: ReadonlyArray<{ name: string; patterns: readonly RegExp[] }> = [
+  {
+    name: 'Cisco ASA',
+    patterns: [
+      /^:?\s*ASA\s+Version\s+\d/m,
+      /^\s*nameif\s+\S+\s*$/m,
+      /^\s*security-level\s+\d+\s*$/m,
+      /^\s*(same-security-traffic|object-group\s+(network|service|protocol|icmp-type)\s+\S+)/m,
+    ],
+  },
+  {
+    name: 'Cisco IOS-XR',
+    patterns: [
+      /^!!\s*IOS\s+XR/m,
+      /^\s*interface\s+(Hu|Te|Fo|TenGigE|HundredGigE|FortyGigE|TwentyFiveGigE|GigabitEthernet|MgmtEth|Bundle-Ether)\S*\d+\/\d+\/\d+\/\d+/m,
+      /^\s*end-policy\s*$/m,
+      /^\s*end-set\s*$/m,
+      /^\s*(xml agent|netconf-yang agent)\b/m,
+      // Headers and prompts: RANCID content type, `!!` change header, RP/0/RSP0/CPU0: prompt
+      /^!RANCID-CONTENT-TYPE:\s*cisco-xr\b/im,
+      /^!!\s*Last configuration change\b/m,
+      /^RP\/\d+\/R?S?P\d+\/CPU\d+:/m,
+      // Statements IOS spells differently (`ip route`, `ip access-list`, `ip address`)
+      /^router\s+static\s*$/m,
+      /^ipv4\s+access-list\s+\S+/m,
+      /^\s+ipv4\s+address\s+\d/m,
+      // Routing policy language: a route-policy has no permit/deny (unlike Huawei VRP)
+      /^route-policy\s+[^\s(]+(\(.*\))?\s*$/m,
+      /^\s+route-policy\s+\S+\s+(in|out)\s*$/m,
+      /^((prefix|community|large-community|as-path|rd)-set|extcommunity-set\s+(rt|soo|opaque))\s+\S+\s*$/m,
+      /^interface\s+(MgmtEth\d+\/R?S?P\d+\/CPU\d+\/\d+|Bundle-Ether\d+)/m,
+      /^ssh\s+server\s+v2\b/m, // not `ssh server vrf` (also AOS-CX)
+      /^\s+group\s+(root-lr|root-system|cisco-support)\s*$/m,
+    ],
+  },
+];
+
+/** Strong Cisco IOS / IOS-XE markers (not shared with other supported vendors) */
+const IOS_STRONG_PATTERNS: readonly RegExp[] = [
+  /^Building configuration\.\.\./m,
+  /^Current configuration\s*:/m,
+  /^service\s+(timestamps|password-encryption|call-home|compress-config)\b/m,
+  /^version\s+1[0-7]\.\d+/m,
+  /^boot-start-marker/m,
+  /^license\s+(udi|boot)\b/m,
+  /^line\s+(vty|con|aux)\s+\d+/m,
+  /^interface\s+(GigabitEthernet|FastEthernet|TenGigabitEthernet|Loopback|Serial|Port-channel)\d+/m,
+  /^router\s+(ospf|eigrp|bgp|rip)\s+\d+/m,
+];
+
+/** Weak, generic IOS-like markers (also common in other CLIs) */
+const IOS_WEAK_PATTERNS: readonly RegExp[] = [
+  /^hostname\s+\S+/m,
+  /^interface\s+\S+/m,
+  /^ip\s+(route|address|routing|access-list|domain|name-server)\b/m,
+  /^(enable\s+(secret|password)|no\s+ip\s+domain|access-list\s+\d+)/m,
+  /^\s*(switchport|no\s+shutdown|shutdown)\s*$/m,
+];
+
+/**
+ * Auto-detect vendor and report how trustworthy the answer is.
+ *
+ * Unlike {@link detectVendor}, this never falls back silently: when nothing
+ * matches (or only an unsupported platform such as Cisco ASA / IOS-XR is
+ * recognised) the result has `vendor: null` and `confidence: 'none'`.
+ */
+export function detectVendorWithConfidence(configText: string): VendorDetectionResult {
+  const sampleText = configText.slice(0, 2000);
+
+  for (const platform of UNSUPPORTED_PLATFORMS) {
+    if (platform.patterns.some((re) => re.test(sampleText))) {
+      return {
+        vendor: null,
+        confidence: 'none',
+        reason: `Looks like ${platform.name}, which is not yet supported`,
+      };
+    }
+  }
+
+  const matched = matchVendorPatterns(configText);
+  if (matched) {
+    return {
+      vendor: matched,
+      confidence: 'high',
+      reason: `Matched ${matched.name} syntax patterns`,
+    };
+  }
+
+  if (IOS_STRONG_PATTERNS.some((re) => re.test(sampleText))) {
+    return {
+      vendor: CiscoIOSSchema,
+      confidence: 'high',
+      reason: 'Matched Cisco IOS syntax patterns',
+    };
+  }
+
+  if (IOS_WEAK_PATTERNS.some((re) => re.test(sampleText))) {
+    return {
+      vendor: CiscoIOSSchema,
+      confidence: 'low',
+      reason: 'Only generic IOS-like commands found; vendor may be wrong',
+    };
+  }
+
+  return {
+    vendor: null,
+    confidence: 'none',
+    reason: 'No vendor-specific syntax recognised',
+  };
+}
+
+/**
+ * Auto-detect vendor, falling back to Cisco IOS when nothing matches.
+ *
+ * Kept for backward compatibility; prefer {@link detectVendorWithConfidence},
+ * which reports when the fallback would have been a guess.
+ *
+ * @param configText The configuration text to analyze
+ * @returns The detected VendorSchema (defaults to Cisco IOS)
+ */
+export function detectVendor(configText: string): VendorSchema {
+  return matchVendorPatterns(configText) ?? CiscoIOSSchema;
 }
 
 // Re-export all vendor schemas for direct access

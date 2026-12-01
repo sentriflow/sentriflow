@@ -1,0 +1,12 @@
+- id: sentriflow
+  name: SentriFlow network config validation
+  description: Validate network device configurations against SentriFlow rules.
+  # language: system (not node): pre-commit's node language installs this repo
+  # via npm, but the root package.json is a private workspace without a "bin".
+  # Running the published CLI through npx works with any Node.js 18+ install.
+  language: system
+  entry: npx -y @sentriflow/cli
+  args: [--fail-on, error]
+  files: \.(cfg|conf|config|ios|rsc|set|junos|txt)$
+  pass_filenames: true
+  require_serial: true

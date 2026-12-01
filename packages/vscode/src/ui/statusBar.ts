@@ -8,6 +8,7 @@
 import * as vscode from 'vscode';
 import { getState } from '../state/context';
 import { getDisabledRulesSet } from '../services/ruleManager';
+import { getVendorUndetectedReason } from '../services/vendorDetection';
 
 // ============================================================================
 // Configuration Helpers
@@ -152,7 +153,15 @@ export function updateVendorStatusBar(): void {
   tooltip.isTrusted = true;
   tooltip.supportThemeIcons = true;
 
-  if (hasOverride) {
+  const undetectedReason = uri && !hasOverride ? getVendorUndetectedReason(uri) : undefined;
+
+  if (undetectedReason !== undefined) {
+    // Auto-detection failed: no rules run until the user picks a vendor
+    vendorStatusBarItem.text = '$(question) Vendor: undetected';
+    tooltip.appendMarkdown('**Vendor:** not detected\n\n');
+    tooltip.appendMarkdown(`$(warning) *${undetectedReason}*\n\n`);
+    tooltip.appendMarkdown('No rules are run on this file until you choose a vendor.\n\n');
+  } else if (hasOverride) {
     // Per-document override is active
     const vendorName = currentVendor?.name ?? 'Unknown';
     vendorStatusBarItem.text = `$(server) ${vendorName} (override)`;

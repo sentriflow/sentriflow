@@ -1,0 +1,8 @@
+hostname xr-static
+!
+router static
+ address-family ipv4 unicast
+  0.0.0.0/0 198.51.100.1
+  203.0.113.0/24 Null0
+ !
+!

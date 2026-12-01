@@ -70,7 +70,7 @@ export type { JsonRuleFile, JsonRule, JsonCheck } from './json';
  * - MikroTik RouterOS rules (MIK-SYS-*, MIK-FW-*, MIK-SEC-*, etc.)
  * - Nokia SR OS rules (NOKIA-SYS-*, NOKIA-PORT-*, NOKIA-BGP-*, etc.)
  * - NVIDIA Cumulus Linux rules (CUM-IF-*, CUM-BR-*, CUM-BGP-*, etc.)
- * - JSON-defined rules (JSON-CISCO-*, JSON-JUNOS-*, JSON-COMMON-*)
+ * - JSON-defined rules (JSON-CISCO-*, JSON-JUNOS-*)
  */
 export const allRules: IRule[] = [
   // Common vendor-agnostic rules

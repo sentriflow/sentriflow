@@ -10,6 +10,7 @@ import {
   VyosUserAuthRequired,
   VyosNameServersRequired,
   VyosSshRequired,
+  VyosNoPlaintextPassword,
   VyosSshKeyAuth,
   VyosSshNonDefaultPort,
   VyosInterfaceDescription,
@@ -821,5 +822,38 @@ describe('VyOS Rules Export', () => {
       expect(rule.metadata.owner).toBeDefined();
       expect(rule.vendor).toBe('vyos');
     }
+  });
+});
+
+describe('VYOS-SEC-001 plaintext password (gecko#77)', () => {
+  const failures = (config: string) =>
+    runRule(VyosNoPlaintextPassword, config).filter((r) => !r.passed);
+  const user = (line: string) => `system {
+    login {
+        user vyos {
+            authentication {
+                encrypted-password $6$abc$hash
+                ${line}
+            }
+        }
+    }
+}
+`;
+
+  test('does not flag an empty quoted plaintext-password', () => {
+    expect(failures(user('plaintext-password ""'))).toHaveLength(0);
+  });
+
+  test('does not flag an empty single-quoted plaintext-password', () => {
+    expect(failures(user("plaintext-password ''"))).toHaveLength(0);
+  });
+
+  test('does not flag a bare plaintext-password with no value', () => {
+    expect(failures(user('plaintext-password'))).toHaveLength(0);
+  });
+
+  test('flags a non-empty plaintext-password', () => {
+    expect(failures(user('plaintext-password "hunter2"'))).toHaveLength(1);
+    expect(failures(user('plaintext-password hunter2'))).toHaveLength(1);
   });
 });

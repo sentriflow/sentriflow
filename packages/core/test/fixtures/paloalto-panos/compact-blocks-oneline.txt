@@ -1,0 +1,2 @@
+deviceconfig { system { hostname fw1; login-banner "Authorized { only }"; dns-setting { servers { primary 8.8.8.8; } } } }
+rulebase { security { rules { allow-web { from trust; to untrust; application [ web-browsing ssl ]; action allow; } } } }

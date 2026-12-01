@@ -2,7 +2,7 @@
 
 import type { ConfigNode } from '../types/ConfigNode';
 import { SchemaAwareParser } from './SchemaAwareParser';
-import type { ParserOptions } from './SchemaAwareParser';
+import type { ParseWarning, ParserOptions } from './SchemaAwareParser';
 import type { VendorSchema } from './VendorSchema';
 import { defaultVendor, detectVendor } from './vendors';
 import { INCREMENTAL_PARSE_THRESHOLD } from '../constants';
@@ -34,6 +34,8 @@ interface DocumentCache {
   lineCount: number;
   /** Vendor used for parsing this document */
   vendor: VendorSchema;
+  /** Parser warnings from the last parse (empty when the config parsed cleanly) */
+  warnings: readonly ParseWarning[];
 }
 
 /**
@@ -129,8 +131,8 @@ export class IncrementalParser {
 
     // Full parse if no cache
     if (!cached) {
-      const ast = this.fullParse(content, resolvedVendor);
-      this.cache.set(uri, { ast, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor });
+      const { ast, warnings } = this.fullParse(content, resolvedVendor);
+      this.cache.set(uri, { ast, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor, warnings });
       this.lastStats = {
         fullParse: true,
         changedRanges: 0,
@@ -144,8 +146,8 @@ export class IncrementalParser {
 
     // Full parse if vendor changed
     if (cached.vendor.id !== resolvedVendor.id) {
-      const ast = this.fullParse(content, resolvedVendor);
-      this.cache.set(uri, { ast, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor });
+      const { ast, warnings } = this.fullParse(content, resolvedVendor);
+      this.cache.set(uri, { ast, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor, warnings });
       this.lastStats = {
         fullParse: true,
         changedRanges: 0,
@@ -179,16 +181,33 @@ export class IncrementalParser {
     );
     const changeRatio = totalChangedLines / Math.max(lines.length, cached.lineCount);
 
-    // Full parse if too many changes or structural changes detected
-    if (changeRatio > INCREMENTAL_PARSE_THRESHOLD || this.hasStructuralChanges(changedRanges, cached, lines)) {
-      const ast = this.fullParse(content, resolvedVendor);
-      this.cache.set(uri, { ast, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor });
+    // Full parse if too many changes or structural changes detected.
+    // Set-format configs are always fully re-parsed: one top-level section
+    // is assembled from set lines spread across the whole document.
+    const hasSetCommands = changedRanges.length > 0 && this.hasSetCommands(resolvedVendor, lines);
+    // A document with parser warnings is never self-contained, so it is also
+    // re-parsed in full: warnings are only reported from full parses.
+    if (
+      changeRatio > INCREMENTAL_PARSE_THRESHOLD ||
+      hasSetCommands ||
+      cached.warnings.length > 0 ||
+      this.hasStructuralChanges(changedRanges, cached, lines)
+    ) {
+      const { ast, warnings } = this.fullParse(content, resolvedVendor);
+      this.cache.set(uri, { ast, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor, warnings });
       this.lastStats = {
         fullParse: true,
         changedRanges: changedRanges.length,
         sectionsReparsed: 0,
         parseTimeMs: performance.now() - startTime,
-        fullParseReason: changeRatio > INCREMENTAL_PARSE_THRESHOLD ? 'too_many_changes' : 'structural_changes',
+        fullParseReason:
+          changeRatio > INCREMENTAL_PARSE_THRESHOLD
+            ? 'too_many_changes'
+            : hasSetCommands
+              ? 'set_format'
+              : cached.warnings.length > 0
+                ? 'parser_warnings'
+                : 'structural_changes',
         vendorId: resolvedVendor.id,
       };
       return ast;
@@ -208,14 +227,22 @@ export class IncrementalParser {
     }
 
     // Incremental update
-    const { ast: updatedAst, sectionsReparsed } = this.incrementalUpdate(
+    const { ast: updatedAst, sectionsReparsed, warnings: updatedWarnings } = this.incrementalUpdate(
       cached.ast,
       lines,
       changedRanges,
-      resolvedVendor
+      resolvedVendor,
+      cached.lineCount
     );
 
-    this.cache.set(uri, { ast: updatedAst, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor });
+    this.cache.set(uri, {
+      ast: updatedAst,
+      lineHashes,
+      version,
+      lineCount: lines.length,
+      vendor: resolvedVendor,
+      warnings: updatedWarnings,
+    });
     this.lastStats = {
       fullParse: false,
       changedRanges: changedRanges.length,
@@ -254,9 +281,13 @@ export class IncrementalParser {
   /**
    * Perform a full parse using SchemaAwareParser.
    */
-  private fullParse(content: string, vendor: VendorSchema): ConfigNode[] {
+  private fullParse(
+    content: string,
+    vendor: VendorSchema
+  ): { ast: ConfigNode[]; warnings: readonly ParseWarning[] } {
     const parser = new SchemaAwareParser({ vendor });
-    return parser.parse(content);
+    const ast = parser.parse(content);
+    return { ast, warnings: [...parser.getWarnings()] };
   }
 
   /**
@@ -308,6 +339,14 @@ export class IncrementalParser {
   }
 
   /**
+   * Whether a brace-hierarchy document contains `set` commands, which the
+   * parser assembles across the whole document (see setFormat.ts).
+   */
+  private hasSetCommands(vendor: VendorSchema, lines: string[]): boolean {
+    return vendor.useBraceHierarchy && lines.some((line) => /^\s*set\s+\S/i.test(line));
+  }
+
+  /**
    * Detect structural changes that require full re-parse.
    * Examples: Line count changed significantly, changes span multiple sections.
    */
@@ -349,13 +388,29 @@ export class IncrementalParser {
 
   /**
    * Incrementally update AST by re-parsing only affected sections.
+   *
+   * Section boundaries are taken from the old AST, so a section is only
+   * re-parsed on its own when no lines were inserted or removed before the
+   * next section, and when the re-parsed lines are self-contained (balanced
+   * braces, terminated banners: no parser warnings). Otherwise the whole
+   * document is re-parsed.
    */
   private incrementalUpdate(
     oldAst: ConfigNode[],
     lines: string[],
     changedRanges: ChangeRange[],
-    vendor: VendorSchema
-  ): { ast: ConfigNode[]; sectionsReparsed: number } {
+    vendor: VendorSchema,
+    oldLineCount: number
+  ): { ast: ConfigNode[]; sectionsReparsed: number; warnings: readonly ParseWarning[] } {
+    const fullReparse = (): {
+      ast: ConfigNode[];
+      sectionsReparsed: number;
+      warnings: readonly ParseWarning[];
+    } => {
+      const { ast, warnings } = this.fullParse(lines.join('\n'), vendor);
+      return { ast, sectionsReparsed: oldAst.length, warnings };
+    };
+
     // Find which top-level sections are affected by changes
     const affectedSectionIndices = new Set<number>();
 
@@ -371,53 +426,50 @@ export class IncrementalParser {
     // If no sections affected but we have changes, changes are in gaps between sections
     // or at the end of file - do full re-parse to be safe
     if (affectedSectionIndices.size === 0 && changedRanges.length > 0) {
-      const parser = new SchemaAwareParser({ vendor });
-      return { ast: parser.parse(lines.join('\n')), sectionsReparsed: oldAst.length };
+      return fullReparse();
     }
 
-    // Calculate line offset caused by insertions/deletions
-    // For simplicity, we'll re-parse affected sections with adjusted line numbers
+    const lineCountChanged = lines.length !== oldLineCount;
     const newAst: ConfigNode[] = [];
-    let lineOffset = 0;
 
     for (let i = 0; i < oldAst.length; i++) {
       const node = oldAst[i];
       if (!node) continue;
 
-      if (affectedSectionIndices.has(i)) {
-        // Find the section boundaries in the new content
-        const sectionStart = node.loc.startLine + lineOffset;
-        const nextNode = i < oldAst.length - 1 ? oldAst[i + 1] : null;
-        const sectionEnd = this.findSectionEnd(lines, sectionStart, nextNode ?? null, lineOffset);
-
-        if (sectionStart < lines.length) {
-          // Extract and re-parse this section
-          const sectionLines = lines.slice(sectionStart, sectionEnd + 1);
-          const sectionContent = sectionLines.join('\n');
-
-          const sectionParser = new SchemaAwareParser({
-            startLine: sectionStart,
-            vendor,
-          });
-
-          const reparsedNodes = sectionParser.parse(sectionContent);
-
-          // Add re-parsed nodes
-          newAst.push(...reparsedNodes);
-
-          // Update line offset based on size change
-          const oldSectionSize = node.loc.endLine - node.loc.startLine + 1;
-          const newSectionSize = sectionEnd - sectionStart + 1;
-          lineOffset += newSectionSize - oldSectionSize;
-        }
-      } else {
-        // Keep existing node but adjust line numbers
-        const adjustedNode = this.adjustNodeLineNumbers(node, lineOffset);
-        newAst.push(adjustedNode);
+      if (!affectedSectionIndices.has(i)) {
+        newAst.push(node);
+        continue;
       }
+
+      const nextNode = oldAst[i + 1] ?? null;
+      // Where the next section now starts is unknown after an insertion or deletion
+      if (lineCountChanged && nextNode) {
+        return fullReparse();
+      }
+
+      const sectionStart = node.loc.startLine;
+      if (sectionStart >= lines.length) continue;
+      const sectionEnd = this.findSectionEnd(lines, sectionStart, nextNode);
+
+      // Extract and re-parse this section
+      const sectionContent = lines.slice(sectionStart, sectionEnd + 1).join('\n');
+      const sectionParser = new SchemaAwareParser({
+        startLine: sectionStart,
+        vendor,
+      });
+      const reparsedNodes = sectionParser.parse(sectionContent);
+
+      // A warning (unbalanced braces, unterminated banner) means the section
+      // is not self-contained: its meaning depends on the rest of the document
+      if (sectionParser.getWarnings().length > 0) {
+        return fullReparse();
+      }
+
+      newAst.push(...reparsedNodes);
     }
 
-    return { ast: newAst, sectionsReparsed: affectedSectionIndices.size };
+    // Every re-parsed section was warning-free, and the cached document had none
+    return { ast: newAst, sectionsReparsed: affectedSectionIndices.size, warnings: [] };
   }
 
   /**
@@ -426,12 +478,11 @@ export class IncrementalParser {
   private findSectionEnd(
     lines: string[],
     sectionStart: number,
-    nextSection: ConfigNode | null,
-    lineOffset: number
+    nextSection: ConfigNode | null
   ): number {
     // If there's a next section, the current section ends just before it
     if (nextSection) {
-      const nextStart = nextSection.loc.startLine + lineOffset;
+      const nextStart = nextSection.loc.startLine;
       // Find the last non-empty line before the next section
       let end = nextStart - 1;
       while (end > sectionStart && lines[end]?.trim() === '') {
@@ -449,24 +500,6 @@ export class IncrementalParser {
   }
 
   /**
-   * Recursively adjust line numbers in a node and its children.
-   */
-  private adjustNodeLineNumbers(node: ConfigNode, offset: number): ConfigNode {
-    if (offset === 0) {
-      return node;
-    }
-
-    return {
-      ...node,
-      loc: {
-        startLine: node.loc.startLine + offset,
-        endLine: node.loc.endLine + offset,
-      },
-      children: node.children.map((child) => this.adjustNodeLineNumbers(child, offset)),
-    };
-  }
-
-  /**
    * Get statistics about the last parse operation.
    */
   public getLastStats(): ParseStats | null {
@@ -481,6 +514,16 @@ export class IncrementalParser {
    */
   public getCachedVendor(uri: string): VendorSchema | undefined {
     return this.cache.get(uri)?.vendor;
+  }
+
+  /**
+   * Get the parser warnings for a cached document (e.g. unbalanced braces,
+   * unterminated banners). Empty when the document parsed cleanly or is not cached.
+   *
+   * @param uri The document URI
+   */
+  public getWarnings(uri: string): readonly ParseWarning[] {
+    return this.cache.get(uri)?.warnings ?? [];
   }
 
   /**

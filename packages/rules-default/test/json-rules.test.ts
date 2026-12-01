@@ -1,7 +1,7 @@
 // packages/rules-default/test/json-rules.test.ts
 
 import { describe, expect, test } from 'bun:test';
-import { SchemaAwareParser, RuleEngine, validateJsonRuleFile } from '@sentriflow/core';
+import { SchemaAwareParser, JuniperJunOSSchema, RuleEngine, validateJsonRuleFile } from '@sentriflow/core';
 import {
     allJsonRules,
     ciscoJsonRules,
@@ -41,9 +41,14 @@ describe('JSON Rules - Compilation', () => {
         expect(ciscoJsonRules[0]?.id).toMatch(/^JSON-CISCO-/);
     });
 
-    test('commonJsonRules is compiled', () => {
-        expect(commonJsonRules.length).toBeGreaterThan(0);
-        expect(commonJsonRules[0]?.id).toMatch(/^JSON-COMMON-/);
+    test('commonJsonRules ships no rules (concerns are owned by TS rules)', () => {
+        expect(commonJsonRules).toHaveLength(0);
+    });
+
+    test('JSON rules do not duplicate TS rule concerns (gecko#78)', () => {
+        const ids = allJsonRules.map(r => r.id);
+        expect(ids).not.toContain('JSON-CISCO-003');
+        expect(ids).not.toContain('JSON-COMMON-001');
     });
 
     test('juniperJsonRules is compiled', () => {
@@ -63,20 +68,18 @@ describe('JSON Rules - getJsonRulesByVendor', () => {
         const rules = getJsonRulesByVendor('cisco-ios');
         expect(rules.length).toBeGreaterThan(0);
         expect(rules.some(r => r.id.startsWith('JSON-CISCO-'))).toBe(true);
-        expect(rules.some(r => r.id.startsWith('JSON-COMMON-'))).toBe(true);
     });
 
     test('returns juniper rules for juniper-junos', () => {
         const rules = getJsonRulesByVendor('juniper-junos');
         expect(rules.length).toBeGreaterThan(0);
         expect(rules.some(r => r.id.startsWith('JSON-JUNOS-'))).toBe(true);
-        expect(rules.some(r => r.id.startsWith('JSON-COMMON-'))).toBe(true);
     });
 
-    test('returns common rules for unknown vendor', () => {
+    test('returns no vendor-specific rules for unknown vendor', () => {
         const rules = getJsonRulesByVendor('some-unknown');
-        expect(rules.length).toBeGreaterThan(0);
-        expect(rules.some(r => r.id.startsWith('JSON-COMMON-'))).toBe(true);
+        expect(rules.some(r => r.id.startsWith('JSON-CISCO-'))).toBe(false);
+        expect(rules.some(r => r.id.startsWith('JSON-JUNOS-'))).toBe(false);
     });
 });
 
@@ -85,33 +88,6 @@ describe('JSON Rules - Execution', () => {
     const engine = new RuleEngine();
 
     describe('Cisco JSON Rules', () => {
-        test('JSON-CISCO-003: Interface description required', () => {
-            const config = `
-interface GigabitEthernet0/1
- switchport mode access
- switchport access vlan 10
-interface GigabitEthernet0/2
- description Uplink to core
- switchport mode trunk
-            `;
-            const nodes = parser.parse(config);
-
-            // Get only the description rule
-            const descRule = ciscoJsonRules.find(r => r.id === 'JSON-CISCO-003');
-            expect(descRule).toBeDefined();
-
-            const results = engine.run(nodes, [descRule!]);
-
-            // Check semantics: check defines failure condition
-            // Gi0/1 has no description - failure condition met - passed=false
-            // Gi0/2 has description - failure condition NOT met - passed=true
-            const gi1Result = results.find(r => r.nodeId.includes('0/1'));
-            const gi2Result = results.find(r => r.nodeId.includes('0/2'));
-
-            expect(gi1Result?.passed).toBe(false); // Violation: no description
-            expect(gi2Result?.passed).toBe(true); // No violation: has description
-        });
-
         test('JSON-CISCO-005: VTY access-class required', () => {
             const config = `
 line vty 0 4
@@ -135,29 +111,6 @@ line vty 5 15
 
             expect(vty04Result?.passed).toBe(false); // Violation: no access-class
             expect(vty515Result?.passed).toBe(true); // No violation: has access-class
-        });
-    });
-
-    describe('Common JSON Rules', () => {
-        test('JSON-COMMON-001: Interface description for active interfaces', () => {
-            const config = `
-interface Ethernet1
- no shutdown
-interface Ethernet2
- description Server port
- no shutdown
-            `;
-            const nodes = parser.parse(config);
-
-            const descRule = commonJsonRules.find(r => r.id === 'JSON-COMMON-001');
-            expect(descRule).toBeDefined();
-
-            const results = engine.run(nodes, [descRule!]);
-
-            // Both are active (no shutdown command means active by default for common check)
-            // Eth1 has no description
-            // Eth2 has description
-            expect(results.length).toBeGreaterThanOrEqual(2);
         });
     });
 });
@@ -201,5 +154,32 @@ describe('JSON Rules - Rule Properties', () => {
         for (const rule of commonJsonRules) {
             expect(rule.vendor).toBe('common');
         }
+    });
+});
+
+describe('JSON Rules - JunOS nested matching', () => {
+    const run = (ruleId: string, config: string) => {
+        const rule = juniperJsonRules.find((r) => r.id === ruleId);
+        if (!rule) throw new Error(`missing rule ${ruleId}`);
+        const ast = new SchemaAwareParser({ vendor: JuniperJunOSSchema }).parse(config);
+        return new RuleEngine().run(ast, [rule]);
+    };
+
+    test('SSH/telnet rules do not fire on a system block without services', () => {
+        const config = 'system {\n    host-name r1;\n}';
+        expect(run('JSON-JUNOS-001', config).filter((r) => !r.passed)).toHaveLength(0);
+        expect(run('JSON-JUNOS-002', config).filter((r) => !r.passed)).toHaveLength(0);
+    });
+
+    test('OSPF auth rule ignores ospf3 and fires once for an unauthenticated ospf block', () => {
+        const ospf3 = 'protocols {\n    ospf3 {\n        area 0.0.0.0 {\n            interface ge-0/0/0.0;\n        }\n    }\n}';
+        expect(run('JSON-JUNOS-004', ospf3)).toHaveLength(0);
+        const ospf = 'protocols {\n    ospf {\n        area 0.0.0.0 {\n            interface ge-0/0/0.0 {\n                passive;\n            }\n        }\n    }\n}';
+        expect(run('JSON-JUNOS-004', ospf).filter((r) => !r.passed)).toHaveLength(1);
+    });
+
+    test('syslog rule fires when system has no syslog at all', () => {
+        const failures = run('JSON-JUNOS-005', 'system {\n    host-name r1;\n}').filter((r) => !r.passed);
+        expect(failures).toHaveLength(1);
     });
 });

@@ -1,0 +1,12 @@
+hostname xr-agg
+username netops
+ group root-lr
+ group cisco-support
+!
+interface Bundle-Ether10
+ description uplink
+ ipv4 address 198.51.100.9 255.255.255.252
+!
+interface Loopback0
+ shutdown
+!

@@ -1,0 +1,121 @@
+// packages/core/src/suppressions/types.ts
+
+import type { RuleResult } from '../types/IRule';
+
+/** Inline directive keywords (`sentriflow-<kind> <IDs> [-- reason]`). */
+export type InlineDirectiveKind =
+  | 'disable-next-line'
+  | 'disable-line'
+  | 'disable'
+  | 'enable'
+  | 'disable-file';
+
+/** One inline suppression directive found in a configuration comment. */
+export interface InlineDirective {
+  kind: InlineDirectiveKind;
+  /** Upper-cased rule IDs. Empty only for a bare `sentriflow-enable` (re-enables all). */
+  ruleIds: string[];
+  /** Text after ` -- `, if any. */
+  reason?: string;
+  /** 0-based line of the comment carrying the directive. */
+  line: number;
+}
+
+/** Result of scanning a configuration for inline directives. */
+export interface ParsedInlineDirectives {
+  directives: InlineDirective[];
+  /** Malformed directives (e.g. missing rule IDs, unknown keyword), 1-based line numbers. */
+  warnings: string[];
+  /** Number of lines in the scanned text. */
+  lineCount: number;
+  /**
+   * 0-based line → line its `disable-next-line` directives apply to.
+   * Precomputed so applySuppressions does not need the source text.
+   */
+  nextLineTargets: Map<number, number>;
+}
+
+/** A vendor comment syntax recognised for inline directives. */
+export interface CommentLeader {
+  /** Opening token, e.g. `!`, `#`, `//`, `/*`. */
+  open: string;
+  /** Closing token for block comments, e.g. `*\/`. */
+  close?: string;
+}
+
+/** One entry of `.sentriflow-suppressions.json`. */
+export interface SuppressionFileEntry {
+  /** Rule ID to suppress (case-insensitive). */
+  ruleId: string;
+  /** Path or glob relative to the suppression file's directory (`/` separators). */
+  file: string;
+  /**
+   * 1-based line number. With `match`, the entry applies to the one matching
+   * line nearest to this line (within 20 lines), so it survives small shifts
+   * without covering identical lines elsewhere.
+   */
+  line?: number;
+  /**
+   * Text of the reported line (substring, not splitting words: `Gi0/1` does
+   * not match `Gi0/10`). Alone, it applies to every matching line.
+   */
+  match?: string;
+  /** Why the finding is accepted. Required, non-empty. */
+  reason: string;
+  author?: string;
+  /** ISO date (YYYY-MM-DD or full ISO timestamp). */
+  created?: string;
+  /** ISO date. The entry is ignored (with a warning) after this date. */
+  expires?: string;
+}
+
+/** Top-level shape of `.sentriflow-suppressions.json`. */
+export interface SuppressionFile {
+  version: 1;
+  suppressions: SuppressionFileEntry[];
+}
+
+/** Validated contents of a suppression file. */
+export interface LoadedSuppressionFile {
+  /** Active (non-expired) entries. */
+  entries: SuppressionFileEntry[];
+  /** Entries whose `expires` date has passed. */
+  expired: SuppressionFileEntry[];
+  warnings: string[];
+}
+
+/** Why a result was suppressed (maps onto SARIF `suppression` objects). */
+export interface SuppressionInfo {
+  /** SARIF suppression kind: inline comment vs. external suppression file. */
+  kind: 'inSource' | 'external';
+  justification: string;
+  source: 'inline' | 'file';
+  /** Inline directive that matched. */
+  directive?: InlineDirective;
+  /** Suppression-file entry that matched. */
+  entry?: SuppressionFileEntry;
+}
+
+export interface SuppressedResult {
+  result: RuleResult;
+  suppression: SuppressionInfo;
+}
+
+export interface ApplySuppressionsOptions {
+  /** Output of parseInlineDirectives for the scanned text. */
+  inline?: ParsedInlineDirectives;
+  /** Active entries from loadSuppressionFile. */
+  file?: SuppressionFileEntry[];
+  /**
+   * Path of the scanned file relative to the suppression file's directory.
+   * File entries are only applied when this is set.
+   */
+  filePath?: string;
+  /** Source text of the scanned file; needed for entries using `match`. */
+  sourceText?: string;
+}
+
+export interface ApplySuppressionsResult {
+  kept: RuleResult[];
+  suppressed: SuppressedResult[];
+}

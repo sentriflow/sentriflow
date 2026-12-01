@@ -5,6 +5,29 @@ All notable changes to @sentriflow/cli will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- **Config discovery hardened**: a config file is code. The CLI no longer walks up parent directories looking for `sentriflow.config.*` / `.sentriflowrc.*`, and never looks relative to the scanned path. It auto-loads a config only from the current working directory and prints `Using config: <path>` to stderr when it does. The GitHub Action and the Docker image now run with `--no-config` by default.
+
+### Breaking
+- **Config in a parent directory is no longer loaded.** Restore the old behaviour for a project by passing `--config <path>` (for example `--config ../sentriflow.config.ts`). Action users with a repository config must set the new `config` input; Docker users pass `--config <path>` (it overrides the image default).
+
+### Added
+- GitHub Action `config` input (empty by default, passed as `--config`).
+- **`--fail-on <level>`** - Choose the severity at which the CLI exits with code 1: `error` (default), `warning`, `info`, or `never`. Exit codes: 0 = no failed rules at/above the threshold, 1 = failed rules at/above the threshold, 2 = error.
+- **`--include-passed`** - Opt back in to passed results in SARIF output.
+- **Suppressions** ([docs](https://docs.sentriflow.com.au/cli/suppressions)) - Inline `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable`/`sentriflow-enable` and `sentriflow-disable-file` comments (in each vendor's comment syntax, optional `-- reason`) and a committed `.sentriflow-suppressions.json` (required `reason`, optional `match`/`line`/`expires`), loaded from the working directory only (like the config file, ADR 0008; `Using suppressions: <path>` is printed to stderr) and shared with the VS Code extension. Applied in single-file, multi-file, directory and stdin modes; `--suppressions <path>` picks a file and `--no-suppressions` ignores all suppressions. Suppressed findings do not affect the exit code, are omitted from human output, are counted on stderr in every format (inline vs suppression file), are listed in a per-file `suppressed` array in JSON, and carry SARIF `suppressions` (`inSource`/`external`, `justification`) so Code Scanning shows them as dismissed. An invalid suppression file exits 2.
+
+### Changed
+- **SARIF output is ready for GitHub Code Scanning**: passed results are omitted by default (regardless of `-q`); each result has `partialFingerprints.primaryLocationLineHash` (stable across line shifts and absolute paths, so re-runs do not create duplicate alerts) and a `ruleIndex`; CWE references use `run.taxonomies` with `taxa` (ids are bare CWE numbers) and relationship kind `relevant` instead of `superset`. Output is validated against the SARIF 2.1.0 schema in tests.
+- **Default exit behaviour**: the CLI now exits 1 only for `error`-level failures. Previously any failed rule, including `warning` and `info`, caused exit 1. Use `--fail-on info` to restore the old behaviour.
+
+### Fixed
+- `-f sarif` no longer crashes with `ReferenceError: __VERSION__ is not defined` when running from source.
+- `--extensions` accepts extensions with or without a leading dot and is case-insensitive (`.cfg`, `cfg`, `.CFG`).
+- Running the CLI from source (`bun packages/cli/index.ts --version`) no longer crashes with `ReferenceError: __VERSION__ is not defined`.
+
 ## [0.2.0] - 2025-12-26
 
 ### Added

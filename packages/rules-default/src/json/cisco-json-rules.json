@@ -87,40 +87,6 @@
       "failureMessage": "Access port {nodeId} should have spanning-tree portfast enabled"
     },
     {
-      "id": "JSON-CISCO-003",
-      "selector": "interface",
-      "vendor": "cisco-ios",
-      "category": "Documentation",
-      "metadata": {
-        "level": "warning",
-        "obu": "Network Engineering",
-        "owner": "NetOps",
-        "description": "All interfaces should have a description",
-        "remediation": "Add 'description <text>' to document interface purpose"
-      },
-      "check": {
-        "type": "and",
-        "conditions": [
-          {
-            "type": "helper",
-            "helper": "cisco.isPhysicalPort",
-            "args": [{ "$ref": "node.id" }]
-          },
-          {
-            "type": "helper",
-            "helper": "isShutdown",
-            "args": [{ "$ref": "node" }],
-            "negate": true
-          },
-          {
-            "type": "child_not_exists",
-            "selector": "description"
-          }
-        ]
-      },
-      "failureMessage": "Interface {nodeId} is missing a description"
-    },
-    {
       "id": "JSON-CISCO-004",
       "selector": "interface",
       "vendor": "cisco-ios",

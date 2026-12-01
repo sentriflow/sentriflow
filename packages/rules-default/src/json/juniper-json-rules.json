@@ -10,7 +10,7 @@
   "rules": [
     {
       "id": "JSON-JUNOS-001",
-      "selector": "system services",
+      "selector": "system",
       "vendor": "juniper-junos",
       "category": "Session-Management",
       "metadata": {
@@ -28,25 +28,14 @@
         ]
       },
       "check": {
-        "type": "and",
-        "conditions": [
-          {
-            "type": "child_exists",
-            "selector": "ssh"
-          },
-          {
-            "type": "helper",
-            "helper": "juniper.isSshV2Only",
-            "args": [{ "$ref": "node" }],
-            "negate": true
-          }
-        ]
+        "type": "expr",
+        "expr": "!!juniper.findStanza(juniper.findStanza(node, 'services'), 'ssh') && !juniper.isSshV2Only(juniper.findStanza(node, 'services'))"
       },
       "failureMessage": "SSH is not configured for protocol version 2 only"
     },
     {
       "id": "JSON-JUNOS-002",
-      "selector": "system services",
+      "selector": "system",
       "vendor": "juniper-junos",
       "category": "Service-Hardening",
       "metadata": {
@@ -64,9 +53,8 @@
         ]
       },
       "check": {
-        "type": "helper",
-        "helper": "juniper.hasTelnetService",
-        "args": [{ "$ref": "node" }]
+        "type": "expr",
+        "expr": "juniper.hasTelnetService(juniper.findStanza(node, 'services'))"
       },
       "failureMessage": "Telnet service is enabled - use SSH instead"
     },
@@ -92,7 +80,7 @@
     },
     {
       "id": "JSON-JUNOS-004",
-      "selector": "protocols ospf area",
+      "selector": "ospf",
       "vendor": "juniper-junos",
       "category": "Routing",
       "metadata": {
@@ -103,16 +91,26 @@
         "remediation": "Configure OSPF area authentication using MD5 or SHA"
       },
       "check": {
-        "type": "helper",
-        "helper": "juniper.hasOspfAreaAuth",
-        "args": [{ "$ref": "node" }],
-        "negate": true
+        "type": "and",
+        "conditions": [
+          {
+            "type": "match",
+            "pattern": "^ospf$",
+            "flags": "i"
+          },
+          {
+            "type": "helper",
+            "helper": "juniper.allOspfAreasAuthenticated",
+            "args": [{ "$ref": "node" }],
+            "negate": true
+          }
+        ]
       },
-      "failureMessage": "OSPF area {nodeId} does not have authentication configured"
+      "failureMessage": "One or more OSPF areas under {nodeId} do not have authentication configured"
     },
     {
       "id": "JSON-JUNOS-005",
-      "selector": "system syslog",
+      "selector": "system",
       "vendor": "juniper-junos",
       "category": "Logging",
       "metadata": {
@@ -123,10 +121,8 @@
         "remediation": "Configure 'set system syslog host <server>' for centralized logging"
       },
       "check": {
-        "type": "helper",
-        "helper": "juniper.hasRemoteSyslog",
-        "args": [{ "$ref": "node" }],
-        "negate": true
+        "type": "expr",
+        "expr": "!juniper.hasRemoteSyslog(juniper.findStanza(node, 'syslog'))"
       },
       "failureMessage": "Remote syslog server is not configured"
     }

@@ -5,6 +5,11 @@ All notable changes to @sentriflow/core will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Suppressions** - Pure functions shared by the CLI and the VS Code extension: `parseInlineDirectives(configText, vendor)` finds `sentriflow-disable*` directives in every vendor's comment syntax, `loadSuppressionFile(jsonText)` validates `.sentriflow-suppressions.json` (reason required, expiry dates), and `applySuppressions(results, options)` splits results into kept and suppressed ones with a SARIF-ready `suppression` (`inSource`/`external`, `justification`). The JSON schema is exported as `@sentriflow/core/suppressions/schema.json`.
+
 ## [0.2.0] - 2025-12-26
 
 ### Added

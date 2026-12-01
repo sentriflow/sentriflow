@@ -176,6 +176,19 @@ export const PortDescriptionRequired: IRule = {
   check: (node: ConfigNode): RuleResult => {
     const portName = node.id.replace(/^port\s+/i, '').trim();
 
+    // `port 1/1/1` under a router interface or LAG references a port; only
+    // the port's own configuration block can carry its description
+    if (node.type !== 'section') {
+      return {
+        passed: true,
+        message: 'Port reference, not a port configuration block.',
+        ruleId: 'NOKIA-PORT-001',
+        nodeId: node.id,
+        level: 'info',
+        loc: node.loc,
+      };
+    }
+
     // Only check physical ports
     if (!isPhysicalPort(portName)) {
       return {

@@ -9,6 +9,8 @@ globalThis.__VERSION__ = '0.0.0-test';
 import { describe, expect, test } from 'bun:test';
 import { generateSarif, generateMultiFileSarif } from '../src/sarif';
 import type { IRule, RuleResult, Tag } from '@sentriflow/core';
+import { PaloAltoPANOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
+import { SecurityRuleLogging } from '../../rules-default/src/paloalto/panos-rules';
 
 describe('SARIF Formatter', () => {
   const mockRule: IRule = {
@@ -150,5 +152,30 @@ describe('SARIF Formatter', () => {
       expect(sarifRule.properties.category).toBe('authentication');
       expect(sarifRule.properties.tags).toContain('credential-exposure');
     });
+  });
+});
+
+describe('SARIF regions for fixed rules', () => {
+  test('PAN-SEC-001 yields a single-line region on the offending rule entry', () => {
+    const config = [
+      'rulebase {',
+      '    security {',
+      '        rules {',
+      '            ok-rule {',
+      '                log-end yes;',
+      '            }',
+      '            no-log-rule {',
+      '                action allow;',
+      '            }',
+      '        }',
+      '    }',
+      '}',
+      '',
+    ].join('\n');
+    const ast = new SchemaAwareParser({ vendor: PaloAltoPANOSSchema }).parse(config);
+    const results = new RuleEngine().run(ast, [SecurityRuleLogging]).filter((r) => !r.passed);
+    const sarif = JSON.parse(generateSarif(results, 'fw.conf', [SecurityRuleLogging], { sourceText: config }));
+    const region = sarif.runs[0].results[0].locations[0].physicalLocation.region;
+    expect(region).toEqual({ startLine: 7, endLine: 7 });
   });
 });

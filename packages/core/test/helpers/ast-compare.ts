@@ -107,6 +107,64 @@ export function compareAstStructure(
 }
 
 /**
+ * Re-shapes an indentation-format AST the way flattened text (the same lines
+ * without indentation) is parsed: without indentation, the parser cannot tell
+ * where a section ends, so the commands that follow a section are attached
+ * to the most recently opened section that a block ender has not closed.
+ *
+ * Indented input does not need that guess (a command indented no deeper than
+ * a section header is outside it), so the flat and indented ASTs of a fixture
+ * pair are equal only after this projection.
+ *
+ * @param nodes - AST parsed from the indented text (not modified)
+ * @param isBlockEnder - The vendor's block ender test (e.g. `exit`)
+ */
+export function projectFlattened(
+  nodes: readonly ConfigNode[],
+  isBlockEnder: (id: string) => boolean
+): ConfigNode[] {
+  const out: ConfigNode[] = [];
+  let open: ConfigNode | null = null;
+
+  for (const node of nodes) {
+    if (node.type === 'section') {
+      const copy: ConfigNode = { ...node, children: projectFlattened(node.children, isBlockEnder) };
+      out.push(copy);
+      open = openSection(copy, isBlockEnder);
+      continue;
+    }
+    if (node.type === 'virtual_root') {
+      const kept = node.children.filter((child) => !attach(child));
+      if (kept.length > 0) out.push({ ...node, children: kept });
+    } else if (!attach(node)) {
+      out.push(node);
+    }
+  }
+  return out;
+
+  // Moves a command into the open section; a block ender closes it instead
+  function attach(command: ConfigNode): boolean {
+    if (isBlockEnder(command.id)) {
+      open = null;
+      return false;
+    }
+    open?.children.push(command);
+    return open !== null;
+  }
+}
+
+/** The deepest section still open at the end of `section`, or null if a block ender closed it. */
+function openSection(
+  section: ConfigNode,
+  isBlockEnder: (id: string) => boolean
+): ConfigNode | null {
+  const last = section.children.at(-1);
+  if (last?.type === 'section') return openSection(last, isBlockEnder) ?? section;
+  if (last && isBlockEnder(last.id)) return null;
+  return section;
+}
+
+/**
  * Deep array equality check for params comparison.
  * Handles null/undefined arrays safely.
  */

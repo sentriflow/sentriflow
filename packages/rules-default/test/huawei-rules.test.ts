@@ -275,6 +275,14 @@ describe('Huawei VTY Rules', () => {
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    test('sees the protocol line after an applied ACL', () => {
+      const config = `user-interface vty 0 4
+ acl 2000 inbound
+ protocol inbound ssh`;
+      const results = runRule(VtySshRequired, config);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+    });
   });
 
   describe('HUAWEI-VTY-003: VTY Idle Timeout Required', () => {

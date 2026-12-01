@@ -4,6 +4,7 @@
 import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
 import {
   parseIp,
+  parseCidr,
   isMulticastAddress,
   isBroadcastAddress,
   isShutdown,
@@ -63,7 +64,30 @@ export const NoMulticastBroadcastIp: IRule = {
       };
     }
 
-    const ipNum = parseIp(ipStr);
+    // Address forms: "A.B.C.D" + dotted mask (IOS), or "A.B.C.D/N" (CIDR: EOS,
+    // NX-OS, JunOS-style). For CIDR the prefix supplies the mask.
+    let ipNum: number | null;
+    let maskNum: number | null = null;
+    let maskLabel = maskStr ?? '';
+    let maskInvalid = false;
+
+    if (ipStr.includes('/')) {
+      const cidr = parseCidr(ipStr);
+      ipNum = cidr ? parseIp(ipStr.slice(0, ipStr.indexOf('/'))) : null;
+      if (cidr) {
+        maskNum = cidr.mask;
+        maskLabel = `/${cidr.prefix}`;
+      }
+    } else {
+      ipNum = parseIp(ipStr);
+      // Only a dotted-quad token is a mask; later tokens may be keywords (e.g. "secondary").
+      if (maskStr && /^\d+(\.\d+){3}$/.test(maskStr)) {
+        maskNum = parseIp(maskStr);
+        // Masks must be contiguous 1-bits followed by 0-bits.
+        maskInvalid =
+          maskNum === null || (((~maskNum >>> 0) + 1) & (~maskNum >>> 0)) !== 0;
+      }
+    }
 
     if (ipNum === null) {
       return {
@@ -100,46 +124,57 @@ export const NoMulticastBroadcastIp: IRule = {
       };
     }
 
-    // Check Subnet Validity if Mask is provided
-    if (maskStr) {
-      const maskNum = parseIp(maskStr);
-      if (maskNum !== null) {
-        // Skip /32 masks (255.255.255.255) - valid for loopbacks and host routes
-        if (maskNum === 0xffffffff) {
-          return {
-            passed: true,
-            message: `IP address ${ipStr} with /32 mask is valid (host route/loopback).`,
-            ruleId: 'NET-IP-001',
-            nodeId: node.id,
-            level: 'info',
-            loc: node.loc,
-          };
-        }
+    if (maskInvalid) {
+      return {
+        passed: false,
+        message: `Invalid subnet mask: ${maskStr}`,
+        ruleId: 'NET-IP-001',
+        nodeId: node.id,
+        level: 'error',
+        loc: node.loc,
+      };
+    }
 
-        const networkAddr = (ipNum & maskNum) >>> 0;
-        const broadcastAddr = (networkAddr | (~maskNum >>> 0)) >>> 0;
+    // Check Subnet Validity if a mask or prefix is provided
+    if (maskNum !== null) {
+      // /32 (host route/loopback) and /31 (RFC 3021 point-to-point) have no
+      // network or broadcast address, so both addresses are valid hosts.
+      if (maskNum >>> 0 >= 0xfffffffe) {
+        return {
+          passed: true,
+          message: `IP address ${ipStr} with ${maskNum === 0xffffffff ? '/32' : '/31'} mask is valid (${
+            maskNum === 0xffffffff ? 'host route/loopback' : 'RFC 3021 point-to-point'
+          }).`,
+          ruleId: 'NET-IP-001',
+          nodeId: node.id,
+          level: 'info',
+          loc: node.loc,
+        };
+      }
 
-        if (ipNum === networkAddr) {
-          return {
-            passed: false,
-            message: `Invalid assignment: ${ipStr} is the Network ID for subnet ${maskStr}.`,
-            ruleId: 'NET-IP-001',
-            nodeId: node.id,
-            level: 'error',
-            loc: node.loc,
-          };
-        }
+      const networkAddr = (ipNum & maskNum) >>> 0;
+      const broadcastAddr = (networkAddr | (~maskNum >>> 0)) >>> 0;
 
-        if (ipNum === broadcastAddr) {
-          return {
-            passed: false,
-            message: `Invalid assignment: ${ipStr} is the Broadcast address for subnet ${maskStr}.`,
-            ruleId: 'NET-IP-001',
-            nodeId: node.id,
-            level: 'error',
-            loc: node.loc,
-          };
-        }
+      if (ipNum === networkAddr) {
+        return {
+          passed: false,
+          message: `Invalid assignment: ${ipStr} is the Network ID for subnet ${maskLabel}.`,
+          ruleId: 'NET-IP-001',
+          nodeId: node.id,
+          level: 'error',
+          loc: node.loc,
+        };
+      }
+
+      if (ipNum === broadcastAddr) {
+        return {
+          passed: false,
+          message: `Invalid assignment: ${ipStr} is the Broadcast address for subnet ${maskLabel}.`,
+          ruleId: 'NET-IP-001',
+          nodeId: node.id,
+          level: 'error',
+          loc: node.loc,
+        };
       }
     }
 

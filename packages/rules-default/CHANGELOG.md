@@ -5,6 +5,16 @@ All notable changes to @sentriflow/rules-default will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- NET-IP-001 accepts CIDR notation and RFC 3021 /31 addresses, and rejects non-contiguous masks
+- VYOS-SEC-001 no longer flags an empty `plaintext-password ""`
+
+### Removed
+- JSON-CISCO-003 and JSON-COMMON-001: duplicates of NET-DOC-001 (one finding per undocumented interface)
+- ARI-INT-001: duplicate of NET-DOC-001 on Arista EOS interfaces
+
 ## [0.2.0] - 2025-12-26
 
 ### Added

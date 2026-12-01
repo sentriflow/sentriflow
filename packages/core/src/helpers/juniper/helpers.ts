@@ -391,6 +391,17 @@ export const hasOspfAreaAuth = (areaNode: ConfigNode): boolean => {
 };
 
 /**
+ * Check that every area under an OSPF node has authentication configured.
+ * Intended for a node whose id is exactly "ospf" (OSPFv3 uses IPsec, not this
+ * interface-level authentication, so "ospf3" is not evaluated). Vacuously true
+ * when the node has no areas.
+ */
+export const allOspfAreasAuthenticated = (ospfNode: ConfigNode): boolean => {
+  const areas = findStanzas(ospfNode, /^area\b/i);
+  return areas.every((area) => hasOspfAreaAuth(area));
+};
+
+/**
  * Check if IS-IS interface has hello authentication
  * JUNOS-CTRL-001: IS-IS authentication
  */

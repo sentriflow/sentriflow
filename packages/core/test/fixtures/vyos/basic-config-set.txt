@@ -1,0 +1,28 @@
+set interfaces ethernet eth0 address 192.168.1.1/24
+set interfaces ethernet eth0 description "WAN Interface"
+set interfaces ethernet eth0 hw-id 00:0c:29:aa:bb:cc
+set interfaces ethernet eth1 address 10.0.0.1/24
+set interfaces ethernet eth1 description "LAN Interface"
+set interfaces ethernet eth1 hw-id 00:0c:29:dd:ee:ff
+set interfaces loopback lo
+set system host-name vyos-router
+set system login user vyos authentication encrypted-password "$6$rounds=656000$..."
+set system login user vyos authentication public-keys admin@example.com key "AAAAB3NzaC1yc2EAAAADAQABAAABAQDe..."
+set system login user vyos authentication public-keys admin@example.com type ssh-rsa
+set system login user vyos full-name "VyOS Admin"
+set system name-server 8.8.8.8
+set system name-server 8.8.4.4
+set system ntp server 0.pool.ntp.org
+set system ntp server 1.pool.ntp.org
+set system syslog global facility all level info
+set system syslog host 10.0.0.100 facility all level warning
+set system time-zone America/New_York
+set service ssh port 22
+set service dhcp-server shared-network-name LAN subnet 10.0.0.0/24 default-router 10.0.0.1
+set service dhcp-server shared-network-name LAN subnet 10.0.0.0/24 dns-server 8.8.8.8
+set service dhcp-server shared-network-name LAN subnet 10.0.0.0/24 domain-name example.local
+set service dhcp-server shared-network-name LAN subnet 10.0.0.0/24 lease 86400
+set service dhcp-server shared-network-name LAN subnet 10.0.0.0/24 range 0 start 10.0.0.100
+set service dhcp-server shared-network-name LAN subnet 10.0.0.0/24 range 0 stop 10.0.0.200
+set service dns forwarding cache-size 150
+set service dns forwarding listen-address 10.0.0.1

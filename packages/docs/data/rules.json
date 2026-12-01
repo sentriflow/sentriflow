@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-02-11T02:34:35.590Z",
-  "totalRules": 59,
+  "generatedAt": "2026-12-01T15:25:36.306Z",
+  "totalRules": 57,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -65,7 +65,22 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Use \"secret\" instead of \"password\", or encrypt with type 7/8/9."
+        "remediation": "Replace line passwords with \"login local\" and \"username <name> algorithm-type scrypt secret <password>\" (or AAA). Where a password command must remain, avoid type 0 and type 7; \"service password-encryption\" only produces reversible type 7. \"enable password\" is covered by NET-AAA-003."
+      }
+    },
+    {
+      "id": "NET-SEC-004",
+      "selector": "username",
+      "vendor": [
+        "cisco-ios",
+        "cisco-nxos"
+      ],
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use \"username <name> algorithm-type scrypt secret <password>\" (type 9) or \"algorithm-type sha256 secret\" (type 8) instead of \"username <name> password\". \"service password-encryption\" only produces reversible type 7 and is not a fix."
       }
     },
     {
@@ -269,18 +284,6 @@
       }
     },
     {
-      "id": "ARI-INT-001",
-      "selector": "interface Ethernet",
-      "vendor": "arista-eos",
-      "category": "Documentation",
-      "metadata": {
-        "level": "info",
-        "obu": "Network Engineering",
-        "owner": "NetOps",
-        "remediation": "Add description to interface: description <text>"
-      }
-    },
-    {
       "id": "ARI-MLAG-001",
       "selector": "mlag configuration",
       "vendor": "arista-eos",
@@ -361,7 +364,7 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable logging on all firewall policies using \"set logtraffic all\" or \"set logtraffic utm\"."
+        "remediation": "Remove \"set logtraffic disable\" from firewall policies, or set \"set logtraffic all\" (all sessions) or \"set logtraffic utm\" (security events only)."
       }
     },
     {
@@ -619,19 +622,6 @@
       }
     },
     {
-      "id": "JSON-CISCO-003",
-      "selector": "interface",
-      "vendor": "cisco-ios",
-      "category": "Documentation",
-      "metadata": {
-        "level": "warning",
-        "obu": "Network Engineering",
-        "owner": "NetOps",
-        "description": "All interfaces should have a description",
-        "remediation": "Add 'description <text>' to document interface purpose"
-      }
-    },
-    {
       "id": "JSON-CISCO-004",
       "selector": "interface",
       "vendor": "cisco-ios",
@@ -688,21 +678,8 @@
       }
     },
     {
-      "id": "JSON-COMMON-001",
-      "selector": "interface",
-      "vendor": "common",
-      "category": "Documentation",
-      "metadata": {
-        "level": "info",
-        "obu": "Network Engineering",
-        "owner": "NetOps",
-        "description": "Interfaces should have a description for documentation",
-        "remediation": "Add a description to document the interface purpose and connection"
-      }
-    },
-    {
       "id": "JSON-JUNOS-001",
-      "selector": "system services",
+      "selector": "system",
       "vendor": "juniper-junos",
       "category": "Session-Management",
       "metadata": {
@@ -730,7 +707,7 @@
     },
     {
       "id": "JSON-JUNOS-002",
-      "selector": "system services",
+      "selector": "system",
       "vendor": "juniper-junos",
       "category": "Service-Hardening",
       "metadata": {
@@ -771,7 +748,7 @@
     },
     {
       "id": "JSON-JUNOS-004",
-      "selector": "protocols ospf area",
+      "selector": "ospf",
       "vendor": "juniper-junos",
       "category": "Routing",
       "metadata": {
@@ -784,7 +761,7 @@
     },
     {
       "id": "JSON-JUNOS-005",
-      "selector": "system syslog",
+      "selector": "system",
       "vendor": "juniper-junos",
       "category": "Logging",
       "metadata": {
@@ -798,15 +775,15 @@
   ],
   "summary": {
     "byVendor": {
-      "common": 3,
+      "common": 2,
       "cisco-ios": 9,
-      "cisco-nxos": 1,
+      "cisco-nxos": 2,
       "juniper-junos": 8,
       "aruba-aoscx": 4,
       "aruba-aosswitch": 4,
       "aruba-wlc": 4,
       "paloalto-panos": 3,
-      "arista-eos": 3,
+      "arista-eos": 2,
       "vyos": 4,
       "fortinet-fortigate": 3,
       "extreme-exos": 3,
@@ -817,15 +794,15 @@
       "cumulus-linux": 3
     },
     "bySeverity": {
-      "error": 18,
-      "warning": 35,
-      "info": 6
+      "error": 19,
+      "warning": 34,
+      "info": 4
     },
     "byCategory": {
       "IP-Addressing": 1,
-      "Documentation": 20,
+      "Documentation": 17,
       "Network-Segmentation": 12,
-      "Authentication": 7,
+      "Authentication": 8,
       "Routing": 4,
       "Session-Management": 6,
       "Time-Synchronization": 1,

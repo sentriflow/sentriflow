@@ -66,7 +66,7 @@ sentriflow --ast router.conf
 
 ```bash
 # Explicitly specify the vendor
-sentriflow -v cisco router.conf
+sentriflow -v cisco-ios router.conf
 
 # Check supported vendors
 sentriflow --list-vendors
@@ -222,7 +222,7 @@ Verify your custom rule file:
 sentriflow --json-rules ./my-rule.json --list-rules
 
 # Run with custom rules
-sentriflow --json-rules ./my-rule.json router.conf
+sentriflow router.conf --json-rules ./my-rule.json
 ```
 
 **Common JSON rule errors:**

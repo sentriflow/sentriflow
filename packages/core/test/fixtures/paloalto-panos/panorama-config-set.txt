@@ -1,0 +1,48 @@
+set device-group enterprise-firewalls description "Production enterprise firewalls"
+set device-group enterprise-firewalls devices 012345678901234
+set device-group enterprise-firewalls devices 012345678901235
+set device-group enterprise-firewalls pre-rulebase security rules global-block-malware description "Block known malware globally"
+set device-group enterprise-firewalls pre-rulebase security rules global-block-malware from any
+set device-group enterprise-firewalls pre-rulebase security rules global-block-malware to any
+set device-group enterprise-firewalls pre-rulebase security rules global-block-malware source any
+set device-group enterprise-firewalls pre-rulebase security rules global-block-malware destination any
+set device-group enterprise-firewalls pre-rulebase security rules global-block-malware application apt1
+set device-group enterprise-firewalls pre-rulebase security rules global-block-malware application apt-backdoor
+set device-group enterprise-firewalls pre-rulebase security rules global-block-malware action deny
+set device-group enterprise-firewalls pre-rulebase security rules global-block-malware log-end yes
+set device-group enterprise-firewalls post-rulebase security rules default-deny description "Global default deny"
+set device-group enterprise-firewalls post-rulebase security rules default-deny from any
+set device-group enterprise-firewalls post-rulebase security rules default-deny to any
+set device-group enterprise-firewalls post-rulebase security rules default-deny source any
+set device-group enterprise-firewalls post-rulebase security rules default-deny destination any
+set device-group enterprise-firewalls post-rulebase security rules default-deny application any
+set device-group enterprise-firewalls post-rulebase security rules default-deny service any
+set device-group enterprise-firewalls post-rulebase security rules default-deny action deny
+set device-group enterprise-firewalls post-rulebase security rules default-deny log-end yes
+set device-group enterprise-firewalls address corporate-network ip-netmask 10.0.0.0/8
+set device-group enterprise-firewalls address cloud-network ip-netmask 172.16.0.0/12
+set device-group branch-firewalls description "Branch office firewalls"
+set template enterprise-template description "Standard enterprise firewall template"
+set template enterprise-template settings default-vsys vsys1
+set template enterprise-template config deviceconfig system timezone UTC
+set template enterprise-template config deviceconfig system dns-setting servers primary 10.0.0.53
+set template enterprise-template config deviceconfig system ntp-servers primary-ntp-server ntp-server-address 10.0.0.123
+set template-stack enterprise-stack templates enterprise-template
+set template-stack enterprise-stack devices 012345678901234
+set template-stack enterprise-stack devices 012345678901235
+set shared address rfc1918-10 ip-netmask 10.0.0.0/8
+set shared address rfc1918-10 description "RFC1918 Class A private"
+set shared address rfc1918-172 ip-netmask 172.16.0.0/12
+set shared address rfc1918-172 description "RFC1918 Class B private"
+set shared address rfc1918-192 ip-netmask 192.168.0.0/16
+set shared address rfc1918-192 description "RFC1918 Class C private"
+set shared address-group all-rfc1918 static rfc1918-10
+set shared address-group all-rfc1918 static rfc1918-172
+set shared address-group all-rfc1918 static rfc1918-192
+set shared address-group all-rfc1918 description "All RFC1918 private address space"
+set shared service custom-rdp protocol tcp
+set shared service custom-rdp port 3389
+set shared service custom-rdp description "Remote Desktop Protocol"
+set shared service custom-ssh protocol tcp
+set shared service custom-ssh port 22
+set shared service custom-ssh description "Secure Shell"

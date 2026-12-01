@@ -4,7 +4,6 @@
  */
 import {
   SentriflowConfigError,
-  MAX_TRAVERSAL_DEPTH,
   RULE_ID_PATTERN,
   VALID_VENDOR_IDS,
   isValidVendorId,
@@ -108,31 +107,21 @@ const CONFIG_FILES = [
 ];
 
 /**
- * Find config file starting from given directory, walking up to root.
- * Limited traversal depth to prevent unbounded directory walking.
+ * Find a config file in the given directory only (ADR 0008).
+ * Parent directories are never searched: a config file is code, and a file
+ * planted in a shared ancestor must not be executed.
  */
-export function findConfigFile(startDir: string): string | null {
-  let currentDir = resolve(startDir);
-  let depth = 0;
-
-  while (depth < MAX_TRAVERSAL_DEPTH) {
-    for (const configFile of CONFIG_FILES) {
-      const configPath = resolve(currentDir, configFile);
-      if (existsSync(configPath)) {
-        // Validate the found config path
-        const validation = validateConfigPath(configPath);
-        if (validation.valid) {
-          return validation.canonicalPath!;
-        }
-        // If validation fails, continue searching
+export function findConfigFile(dir: string): string | null {
+  const currentDir = resolve(dir);
+  for (const configFile of CONFIG_FILES) {
+    const configPath = resolve(currentDir, configFile);
+    if (existsSync(configPath)) {
+      const validation = validateConfigPath(configPath);
+      if (validation.valid) {
+        return validation.canonicalPath!;
       }
     }
-    const parentDir = dirname(currentDir);
-    if (parentDir === currentDir) break;
-    currentDir = parentDir;
-    depth++;
   }
-
   return null;
 }
 
@@ -622,6 +611,10 @@ export async function resolveRules(
   if (!noConfig) {
     const foundConfigPath = configPath ?? findConfigFile(cwd);
     if (foundConfigPath) {
+      if (!configPath) {
+        // ADR 0008: always tell the user an auto-discovered config (code) was loaded
+        console.error(`Using config: ${foundConfigPath}`);
+      }
       config = await loadConfigFile(foundConfigPath, allowedBaseDirs);
     }
   }

@@ -3,5 +3,6 @@
   "github-actions": "GitHub Actions",
   "gitlab-ci": "GitLab CI",
   "azure-devops": "Azure DevOps",
-  "jenkins": "Jenkins"
+  "jenkins": "Jenkins",
+  "docker-pre-commit": "Docker & pre-commit"
 }

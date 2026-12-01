@@ -203,4 +203,9 @@ export const AristaEOSSchema: VendorSchema = {
     /^exit$/i,
     /^end$/i,
   ],
+
+  opaqueBlocks: [
+    // banner login / banner motd: text lines up to a line holding only EOF
+    { pattern: /^banner\s+(?:login|motd)\s*$/i, end: /^EOF$/ },
+  ],
 };

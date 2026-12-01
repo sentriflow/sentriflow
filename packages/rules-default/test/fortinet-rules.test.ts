@@ -356,7 +356,25 @@ end`;
 
 describe('FortiGate Firewall Policy Rules', () => {
   describe('FGT-POL-001: Policy Logging Required', () => {
-    test('should fail when policy has no logging', () => {
+    test('should fail when logtraffic is explicitly disabled', () => {
+      const config = `config firewall policy
+    edit 1
+        set srcintf "lan"
+        set dstintf "wan"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set logtraffic disable
+    next
+end`;
+      const failures = runRule(PolicyLoggingRequired, config).filter((r) => !r.passed);
+      expect(failures.length).toBe(1);
+      expect(failures[0]?.message).toContain('logging');
+    });
+
+    test('should pass when logtraffic is omitted (FortiOS default is utm)', () => {
       const config = `config firewall policy
     edit 1
         set srcintf "lan"
@@ -369,9 +387,8 @@ describe('FortiGate Firewall Policy Rules', () => {
     next
 end`;
       const results = runRule(PolicyLoggingRequired, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('logging');
+      expect(results.filter((r) => !r.passed).length).toBe(0);
+      expect(results[0]?.message).toContain('default is utm');
     });
 
     test('should pass when logging is enabled', () => {

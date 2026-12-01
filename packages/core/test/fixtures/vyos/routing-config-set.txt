@@ -1,0 +1,36 @@
+set protocols bgp address-family ipv4-unicast network 10.0.0.0/24
+set protocols bgp address-family ipv4-unicast redistribute connected
+set protocols bgp address-family ipv4-unicast redistribute static
+set protocols bgp neighbor 192.168.1.2 address-family ipv4-unicast soft-reconfiguration inbound
+set protocols bgp neighbor 192.168.1.2 description "ISP Peer"
+set protocols bgp neighbor 192.168.1.2 remote-as 65001
+set protocols bgp neighbor 10.0.0.2 address-family ipv4-unicast soft-reconfiguration inbound
+set protocols bgp neighbor 10.0.0.2 description "iBGP Peer"
+set protocols bgp neighbor 10.0.0.2 remote-as 65000
+set protocols bgp neighbor 10.0.0.2 update-source 10.0.0.1
+set protocols bgp parameters router-id 10.0.0.1
+set protocols bgp system-as 65000
+set protocols ospf area 0 network 10.0.0.0/24
+set protocols ospf area 0 network 192.168.1.0/24
+set protocols ospf interface eth1 authentication md5 key-id 1 md5-key "OspfSecret123"
+set protocols ospf interface eth1 cost 10
+set protocols ospf interface eth1 dead-interval 40
+set protocols ospf interface eth1 hello-interval 10
+set protocols ospf interface eth1 priority 100
+set protocols ospf interface eth1 retransmit-interval 5
+set protocols ospf interface eth1 transmit-delay 1
+set protocols ospf parameters router-id 10.0.0.1
+set protocols ospf passive-interface eth0
+set protocols ospf redistribute bgp
+set protocols ospf redistribute connected
+set protocols static route 0.0.0.0/0 next-hop 192.168.1.254 distance 1
+set protocols static route 10.100.0.0/16 next-hop 10.0.0.254
+set protocols static route 172.16.0.0/12 blackhole distance 254
+set policy prefix-list EXPORT-PREFIXES rule 10 action permit
+set policy prefix-list EXPORT-PREFIXES rule 10 prefix 10.0.0.0/24
+set policy prefix-list EXPORT-PREFIXES rule 20 action deny
+set policy prefix-list EXPORT-PREFIXES rule 20 prefix 0.0.0.0/0
+set policy prefix-list EXPORT-PREFIXES rule 20 le 32
+set policy route-map EXPORT-MAP rule 10 action permit
+set policy route-map EXPORT-MAP rule 10 match ip address prefix-list EXPORT-PREFIXES
+set policy route-map EXPORT-MAP rule 100 action deny

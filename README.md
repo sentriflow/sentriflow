@@ -46,6 +46,8 @@ line vty 0 4                           ← No access-class (unrestricted access)
 
 *Output formats: JSON (default), human-readable for terminal, or SARIF for CI/CD integration.*
 
+**CI/CD:** use the GitHub Action (`uses: sentriflow/sentriflow@v0`), the Docker image (`docker run -v "$PWD:/work" ghcr.io/sentriflow/cli -D . -R`) or the pre-commit hook (`id: sentriflow`). See the [integration docs](https://docs.sentriflow.com.au/integrations/).
+
 **Use cases:**
 - Pre-deployment validation in CI/CD pipelines
 - Security audits and compliance checks
@@ -91,7 +93,7 @@ sentriflow -f sarif router.conf
 
 | Vendor | Platforms |
 |--------|-----------|
-| Cisco | IOS, IOS-XE, NX-OS, ASA |
+| Cisco | IOS, IOS-XE, NX-OS |
 | Juniper | JunOS |
 | Arista | EOS |
 | Palo Alto | PAN-OS |
@@ -102,7 +104,9 @@ sentriflow -f sarif router.conf
 | MikroTik | RouterOS |
 | VyOS | VyOS |
 | Cumulus | Linux |
-| Extreme | EXOS |
+| Extreme | EXOS, VOSS |
+
+Cisco ASA and Cisco IOS-XR are not yet supported. Vendor auto-detection reports these as unrecognised (it will not silently treat them as Cisco IOS); the CLI skips such files with a warning and exits with code 2.
 
 ---
 
@@ -218,7 +222,7 @@ SentriFlow uses an **open core** model. The engine, CLI, VS Code extension, and 
 sentriflow --pack security-baseline.grx2 --license-key $KEY router.conf
 
 # Mix packs and custom rules
-sentriflow --pack baseline.grx2 --pack custom.js --license-key $KEY configs/
+sentriflow --pack baseline.grx2 --pack custom.js --license-key $KEY -D configs/ -R
 ```
 
 Packs work fully offline. License validates once at activation.

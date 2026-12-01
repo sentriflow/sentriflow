@@ -1,0 +1,322 @@
+// packages/core/src/suppressions/inline.ts
+//
+// Inline suppression directives written as vendor comments, e.g.
+//   ! sentriflow-disable-next-line NET-DOC-001 -- documented elsewhere
+//   # sentriflow-disable NET-IP-001,NET-IP-002
+//   /* sentriflow-disable-file JUN-SYS-003 */
+//   hostname r1 ! sentriflow-disable-line NET-DOC-001
+
+import type { VendorSchema } from '../parser/VendorSchema';
+import type { ConfigNode } from '../types/ConfigNode';
+import { sanitizeText } from '../parser/Sanitizer';
+import { SchemaAwareParser } from '../parser/SchemaAwareParser';
+import { MAX_LINE_LENGTH } from '../constants';
+import type {
+  CommentLeader,
+  InlineDirective,
+  InlineDirectiveKind,
+  ParsedInlineDirectives,
+} from './types';
+
+/** Prefix shared by all inline directives. */
+export const INLINE_DIRECTIVE_PREFIX = 'sentriflow-';
+
+const DIRECTIVE_KINDS: ReadonlySet<string> = new Set<InlineDirectiveKind>([
+  'disable-next-line',
+  'disable-line',
+  'disable',
+  'enable',
+  'disable-file',
+]);
+
+/** Comment syntaxes we know how to strip. Order: longest opening token first. */
+const CANDIDATE_LEADERS: readonly CommentLeader[] = [
+  { open: '/*', close: '*/' },
+  { open: '//' },
+  { open: '!' },
+  { open: '#' },
+  { open: ';' },
+];
+
+const RULE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/;
+
+const leaderCache = new WeakMap<VendorSchema, CommentLeader[]>();
+
+/**
+ * Comment syntaxes usable for inline directives with this vendor. Derived from
+ * `vendor.commentPatterns`: a syntax qualifies when the vendor's parser would
+ * treat `<open> sentriflow-... [close]` as a comment line, so a directive never
+ * changes how the configuration itself is parsed.
+ */
+export function getCommentLeaders(vendor: VendorSchema): CommentLeader[] {
+  const cached = leaderCache.get(vendor);
+  if (cached) return cached;
+  const leaders = CANDIDATE_LEADERS.filter((leader) => {
+    const sample = `${leader.open} ${INLINE_DIRECTIVE_PREFIX}disable-next-line X${
+      leader.close ? ` ${leader.close}` : ''
+    }`;
+    return vendor.commentPatterns.some((p) => {
+      p.lastIndex = 0;
+      return p.test(sample);
+    });
+  });
+  leaderCache.set(vendor, leaders);
+  return leaders;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+}
+
+function isCommentLine(vendor: VendorSchema, sanitized: string): boolean {
+  return vendor.commentPatterns.some((p) => {
+    p.lastIndex = 0;
+    return p.test(sanitized);
+  });
+}
+
+/** Strips the comment leader (and block-comment closer) from a comment line. */
+function stripLeader(sanitized: string, leaders: CommentLeader[]): string | null {
+  for (const leader of leaders) {
+    if (!sanitized.startsWith(leader.open)) continue;
+    let body = sanitized;
+    while (body.startsWith(leader.open)) body = body.slice(leader.open.length);
+    body = body.trim();
+    if (leader.close && body.endsWith(leader.close)) {
+      body = body.slice(0, -leader.close.length).trim();
+    }
+    return body;
+  }
+  return null;
+}
+
+/** Options for {@link parseInlineDirectives}. */
+export interface ParseInlineDirectivesOptions {
+  /**
+   * The parser's output for the same text and vendor. Directives are only
+   * honoured where the parser treats them as comments; pass the AST you
+   * already have to avoid parsing twice (it is parsed here otherwise).
+   */
+  ast?: readonly ConfigNode[];
+}
+
+/**
+ * Lines inside free-text blocks (banners, certificates): the parser keeps
+ * them as the text of a single multi-line leaf node, so a comment leader
+ * there is text, not a comment.
+ */
+interface AstFacts {
+  /** Lines inside free-text blocks. */
+  freeText: Set<number>;
+  /** First lines of free-text blocks. */
+  freeTextStarts: Set<number>;
+  /** Lines whose parsed command still contains directive text (no trailing comment). */
+  directiveInCommand: Set<number>;
+}
+
+function astFacts(ast: readonly ConfigNode[]): AstFacts {
+  const facts: AstFacts = {
+    freeText: new Set(),
+    freeTextStarts: new Set(),
+    directiveInCommand: new Set(),
+  };
+  const visit = (nodes: readonly ConfigNode[]): void => {
+    for (const node of nodes) {
+      if (node.children.length === 0 && node.loc.endLine > node.loc.startLine) {
+        facts.freeTextStarts.add(node.loc.startLine);
+        for (let l = node.loc.startLine; l <= node.loc.endLine; l++) facts.freeText.add(l);
+      } else if (node.id.toLowerCase().includes(INLINE_DIRECTIVE_PREFIX)) {
+        facts.directiveInCommand.add(node.loc.startLine);
+      }
+      visit(node.children);
+    }
+  };
+  visit(ast);
+  return facts;
+}
+
+type DirectiveParse =
+  | { ok: true; kind: InlineDirectiveKind; ruleIds: string[]; reason?: string }
+  | { ok: false; error: string };
+
+/** Parses `sentriflow-<kind> <IDs> [-- reason]` (comment leader already removed). */
+function parseDirectiveBody(body: string): DirectiveParse {
+  const m = /^sentriflow-(\S+)(.*)$/i.exec(body);
+  if (!m?.[1]) return { ok: false, error: 'not a directive' };
+  const kind = m[1].toLowerCase();
+  if (!DIRECTIVE_KINDS.has(kind)) {
+    return { ok: false, error: `unknown directive "sentriflow-${m[1]}"` };
+  }
+  const rest = m[2] ?? '';
+  const sep = /(?:^|\s)--(?:\s|$)/.exec(rest);
+  const idPart = sep ? rest.slice(0, sep.index) : rest;
+  const reasonText = sep ? rest.slice(sep.index + sep[0].length).trim() : '';
+  const ruleIds = idPart
+    .split(/[\s,]+/)
+    .filter((s) => s.length > 0)
+    .map((s) => s.toUpperCase());
+  const bad = ruleIds.find((id) => !RULE_ID_RE.test(id));
+  if (bad !== undefined) {
+    return { ok: false, error: `invalid rule ID "${bad}" in sentriflow-${kind}` };
+  }
+  if (ruleIds.length === 0 && kind !== 'enable') {
+    return { ok: false, error: `sentriflow-${kind} needs at least one rule ID` };
+  }
+  return {
+    ok: true,
+    kind: kind as InlineDirectiveKind,
+    ruleIds,
+    ...(reasonText && { reason: reasonText }),
+  };
+}
+
+/** Warns about `sentriflow-disable` without `sentriflow-enable` and vice versa. */
+function rangeWarnings(directives: readonly InlineDirective[]): string[] {
+  const warnings: string[] = [];
+  const open = new Map<string, InlineDirective>();
+  for (const d of directives) {
+    if (d.kind === 'disable') {
+      for (const id of d.ruleIds) if (!open.has(id)) open.set(id, d);
+    } else if (d.kind === 'enable') {
+      const ids = d.ruleIds.length > 0 ? d.ruleIds : [...open.keys()];
+      const unmatched = d.ruleIds.length > 0 ? ids.filter((id) => !open.has(id)) : [];
+      if (ids.length === 0 || unmatched.length > 0) {
+        const what = unmatched.length > 0 ? ` ${unmatched.join(', ')}` : '';
+        warnings.push(`line ${d.line + 1}: sentriflow-enable${what} has no matching sentriflow-disable`);
+      }
+      for (const id of ids) open.delete(id);
+    }
+  }
+  const unclosed = new Map<InlineDirective, string[]>();
+  for (const [id, d] of open) unclosed.set(d, [...(unclosed.get(d) ?? []), id]);
+  for (const [d, ids] of unclosed) {
+    warnings.push(
+      `line ${d.line + 1}: sentriflow-disable ${ids.join(', ')} has no matching sentriflow-enable; it applies to the end of the file`
+    );
+  }
+  return warnings;
+}
+
+/**
+ * Finds inline suppression directives in a configuration.
+ *
+ * A directive is only recognised inside one of the vendor's comment syntaxes
+ * (see {@link getCommentLeaders}) that the parser treats as a comment:
+ * not inside banners or other free-text blocks. `sentriflow-disable-line` may
+ * also trail a configuration line, but only where the vendor's parser drops
+ * trailing comments (brace-format JunOS, PAN-OS and VyOS after `;`); elsewhere
+ * the text is part of the command, so it is reported and not honoured.
+ * Line numbers match the parser (`configText.split('\n')`, 0-based).
+ */
+export function parseInlineDirectives(
+  configText: string,
+  vendor: VendorSchema,
+  options: ParseInlineDirectivesOptions = {}
+): ParsedInlineDirectives {
+  const lines = configText.split('\n');
+  if (!configText.toLowerCase().includes(INLINE_DIRECTIVE_PREFIX)) {
+    return { directives: [], warnings: [], lineCount: lines.length, nextLineTargets: new Map() };
+  }
+  const ast = options.ast ?? new SchemaAwareParser({ vendor }).parse(configText);
+  const facts = astFacts(ast);
+  const leaders = getCommentLeaders(vendor);
+  const trailingRes = leaders.map(
+    (l) =>
+      new RegExp(
+        `^(.*\\S)\\s+(?:${escapeRegExp(l.open)})+\\s*(sentriflow-\\S+.*?)\\s*${
+          l.close ? `(?:${escapeRegExp(l.close)})?` : ''
+        }$`,
+        'i'
+      )
+  );
+  const directives: InlineDirective[] = [];
+  const warnings: string[] = [];
+  // Lines that carry content findings can be reported on (not blank / comment).
+  const isContent: boolean[] = new Array<boolean>(lines.length).fill(false);
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? '';
+    const sanitized = sanitizeText(raw);
+    if (sanitized.length === 0) continue;
+    const inFreeText = facts.freeText.has(i);
+    const comment = !inFreeText && isCommentLine(vendor, sanitized);
+    // Of a free-text block, only its first line is where findings are reported.
+    isContent[i] = inFreeText ? facts.freeTextStarts.has(i) : !comment;
+    // The parser keeps over-long lines (shortened), so findings can land on
+    // them; directives are not read from them.
+    if (raw.length > MAX_LINE_LENGTH) continue;
+    if (!sanitized.toLowerCase().includes(INLINE_DIRECTIVE_PREFIX)) continue;
+
+    if (inFreeText) {
+      if (/(?:^|\s)sentriflow-\S/i.test(sanitized)) {
+        warnings.push(`line ${i + 1}: directive inside a banner or other free-text block is ignored`);
+      }
+      continue;
+    }
+
+    if (comment) {
+      const body = stripLeader(sanitized, leaders);
+      if (body === null || !/^sentriflow-/i.test(body)) continue;
+      const parsed = parseDirectiveBody(body);
+      if (!parsed.ok) {
+        warnings.push(`line ${i + 1}: ${parsed.error}`);
+        continue;
+      }
+      if (parsed.kind === 'disable-line') {
+        warnings.push(
+          `line ${i + 1}: sentriflow-disable-line must trail a configuration line; use sentriflow-disable-next-line on a comment line`
+        );
+        continue;
+      }
+      if (parsed.kind === 'disable-file' && isContent.slice(0, i).includes(true)) {
+        // A file-wide directive buried after the configuration is easy to miss
+        // in review; it must sit in the header.
+        warnings.push(
+          `line ${i + 1}: sentriflow-disable-file must come before the first configuration line; ignored`
+        );
+        continue;
+      }
+      directives.push({ kind: parsed.kind, ruleIds: parsed.ruleIds, reason: parsed.reason, line: i });
+      continue;
+    }
+
+    for (const re of trailingRes) {
+      const m = re.exec(sanitized);
+      if (!m?.[2]) continue;
+      const parsed = parseDirectiveBody(m[2]);
+      if (!parsed.ok) {
+        warnings.push(`line ${i + 1}: ${parsed.error}`);
+      } else if (facts.directiveInCommand.has(i)) {
+        // The parser kept the "comment" as part of the command: honouring it
+        // would hide a finding on a command that now has extra parameters.
+        warnings.push(
+          `line ${i + 1}: trailing sentriflow-${parsed.kind} is not a comment for this vendor (it is part of the command); put sentriflow-disable-next-line on the line above`
+        );
+      } else if (parsed.kind !== 'disable-line') {
+        warnings.push(
+          `line ${i + 1}: only sentriflow-disable-line may trail a configuration line (found sentriflow-${parsed.kind})`
+        );
+      } else {
+        directives.push({ kind: 'disable-line', ruleIds: parsed.ruleIds, reason: parsed.reason, line: i });
+      }
+      break;
+    }
+  }
+
+  warnings.push(...rangeWarnings(directives));
+
+  const nextLineTargets = new Map<number, number>();
+  for (const d of directives) {
+    if (d.kind !== 'disable-next-line') continue;
+    let target = -1;
+    for (let j = d.line + 1; j < lines.length; j++) {
+      if (isContent[j]) {
+        target = j;
+        break;
+      }
+    }
+    nextLineTargets.set(d.line, target);
+  }
+
+  return { directives, warnings, lineCount: lines.length, nextLineTargets };
+}

@@ -162,36 +162,54 @@ export class SuppressionsTreeProvider
     filePath: string,
     index: number
   ): SuppressionTreeItem {
-    const isFileSuppression = suppression.type === 'file';
+    const tooltip = new vscode.MarkdownString();
+    tooltip.appendMarkdown(`**Rule:** \`${suppression.ruleId}\`\n\n`);
 
-    // Build label: Rule ID
-    const label = suppression.ruleId;
-
-    // Build description based on type
     let description: string;
-    if (isFileSuppression) {
-      description = 'entire file';
+    let isFileWide: boolean;
+    let key: string;
+    if (suppression.source === 'file') {
+      const { entry } = suppression;
+      isFileWide = entry.match === undefined && entry.line === undefined;
+      description = isFileWide
+        ? 'entire file'
+        : entry.match !== undefined
+          ? entry.match
+          : `line ${entry.line}`;
+      if (suppression.expired) description = `(expired) ${description}`;
+      key = `${entry.match ?? ''}:${entry.line ?? ''}`;
+      tooltip.appendMarkdown(`**Scope:** ${isFileWide ? 'File' : 'Line'}\n\n`);
+      if (entry.match !== undefined) tooltip.appendMarkdown(`**Match:** \`${entry.match}\`\n\n`);
+      if (entry.line !== undefined) tooltip.appendMarkdown(`**Line:** ${entry.line}\n\n`);
+      tooltip.appendMarkdown(`**Reason:** ${escapeMarkdown(entry.reason)}\n\n`);
+      if (entry.author) tooltip.appendMarkdown(`**Author:** ${escapeMarkdown(entry.author)}\n\n`);
+      if (entry.created) tooltip.appendMarkdown(`**Added:** ${entry.created}\n\n`);
+      if (entry.expires) {
+        tooltip.appendMarkdown(
+          `**Expires:** ${entry.expires}${suppression.expired ? ' (expired, no longer applied)' : ''}\n\n`
+        );
+      }
+      tooltip.appendMarkdown(`**Stored in:** \`${suppression.suppressionFile}\``);
     } else {
-      description = suppression.lineText || 'line suppression';
+      const { legacy } = suppression;
+      isFileWide = legacy.type === 'file';
+      description = `${isFileWide ? 'entire file' : legacy.lineText || 'line suppression'} (workspace only)`;
+      key = legacy.contentHash || 'file';
+      tooltip.appendMarkdown(`**Scope:** ${isFileWide ? 'File' : 'Line'}\n\n`);
+      if (legacy.lineText) tooltip.appendMarkdown(`**Content:** \`${legacy.lineText}\`\n\n`);
+      tooltip.appendMarkdown(`**Added:** ${new Date(legacy.timestamp).toLocaleString()}\n\n`);
+      tooltip.appendMarkdown(
+        'Stored only in this VS Code workspace (not used by the CLI). Run **SENTRIFLOW: Migrate Suppressions to Shared File** to move it to `.sentriflow-suppressions.json`.'
+      );
     }
 
-    // Icon based on type
-    const icon = isFileSuppression
+    const icon = isFileWide
       ? new vscode.ThemeIcon('file-code', new vscode.ThemeColor('foreground'))
       : new vscode.ThemeIcon('circle-slash', new vscode.ThemeColor('foreground'));
 
-    // Tooltip with full details
-    const tooltip = new vscode.MarkdownString();
-    tooltip.appendMarkdown(`**Rule:** \`${suppression.ruleId}\`\n\n`);
-    tooltip.appendMarkdown(`**Type:** ${isFileSuppression ? 'File' : 'Line'}\n\n`);
-    if (suppression.lineText) {
-      tooltip.appendMarkdown(`**Content:** \`${suppression.lineText}\`\n\n`);
-    }
-    tooltip.appendMarkdown(`**Added:** ${new Date(suppression.timestamp).toLocaleString()}`);
-
     const item = new SuppressionTreeItem(
-      `suppression-${filePath}-${index}-${suppression.ruleId}-${suppression.contentHash || 'file'}`,
-      label,
+      `suppression-${suppression.source}-${filePath}-${index}-${suppression.ruleId}-${key}`,
+      suppression.ruleId,
       vscode.TreeItemCollapsibleState.None,
       'suppression',
       description,
@@ -205,4 +223,9 @@ export class SuppressionsTreeProvider
 
     return item;
   }
+}
+
+/** Escapes Markdown control characters in user-provided text. */
+function escapeMarkdown(text: string): string {
+  return text.replace(/[\\`*_{}[\]()#+\-.!|<>]/g, '\\$&');
 }

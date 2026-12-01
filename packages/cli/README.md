@@ -69,6 +69,9 @@ Options:
 |--------|-------------|
 | `-f, --format <format>` | Output format: `json` (default), `sarif` |
 | `-q, --quiet` | Only output failures (suppress passed results) |
+| `--fail-on <level>` | Exit 1 only if a failed rule is at/above this severity: `error` (default), `warning`, `info`, `never` |
+| `--suppressions <path>` | Suppression file (default: `.sentriflow-suppressions.json` in the current directory, never parent directories) |
+| `--no-suppressions` | Ignore inline `sentriflow-disable` comments and the suppression file |
 | `--ast` | Output the parsed AST instead of rule results |
 | `--relative-paths` | Use relative paths in SARIF output |
 
@@ -85,7 +88,7 @@ Supported vendors: `cisco-ios`, `juniper-junos`, `palo-alto`, `fortinet`, `arist
 
 | Option | Description |
 |--------|-------------|
-| `-c, --config <path>` | Path to config file (default: auto-detect `.sentriflowrc`) |
+| `-c, --config <path>` | Path to config file (default: auto-detect in the current directory only) |
 | `--no-config` | Ignore config file |
 | `-d, --disable <ids>` | Comma-separated rule IDs to disable |
 | `--list-rules` | List all active rules and exit |
@@ -193,7 +196,7 @@ If `@sentriflow/licensing` is not installed, these commands display a message wi
 | `-D, --directory <path>` | Scan all config files in a directory |
 | `-R, --recursive` | Scan directories recursively |
 | `--glob <pattern>` | Glob pattern for file matching (e.g., `"*.cfg"`) |
-| `--extensions <exts>` | File extensions to include (comma-separated) |
+| `--extensions <exts>` | File extensions to include (comma-separated; leading dot optional) |
 | `--exclude <patterns>` | Exclude patterns (comma-separated glob patterns) |
 | `--progress` | Show progress during directory scanning |
 
@@ -306,7 +309,9 @@ sentriflow --list-rules --category encryption --list-format json
 
 ## Configuration File
 
-SentriFlow automatically looks for `.sentriflowrc` or `.sentriflowrc.json` in the config file directory and its parents.
+SentriFlow automatically loads a config file (`sentriflow.config.ts`, `sentriflow.config.js`, `.sentriflowrc.ts` or `.sentriflowrc.js`) from the **current working directory only** and prints `Using config: <path>` to stderr. Parent directories and the scanned path are never searched; use `--config <path>` for any other location.
+
+> A config file is trusted code. Do not run the tool from inside a directory you do not trust without `--no-config`. The GitHub Action and the Docker image run with `--no-config` unless you opt in (`config` input / `--config <path>`).
 
 ```json
 {

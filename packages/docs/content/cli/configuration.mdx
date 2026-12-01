@@ -15,11 +15,11 @@ SentriFlow can be configured via:
 
 ## Configuration File
 
-SentriFlow automatically discovers and loads configuration files from the current directory and parent directories.
+SentriFlow automatically loads a configuration file from the current working directory. Use `--config <path>` for any other location.
 
 ### File Locations
 
-Configuration files are searched in order of priority (first found wins):
+Configuration files are looked for in the current working directory, in order of priority (first found wins):
 
 1. `sentriflow.config.ts`
 2. `sentriflow.config.js`
@@ -27,7 +27,7 @@ Configuration files are searched in order of priority (first found wins):
 4. `.sentriflowrc.js`
 
 <Callout type="info">
-SentriFlow starts searching from the directory containing your configuration file(s) and walks up to the filesystem root, stopping at the first config file found.
+SentriFlow does not search parent directories and never looks relative to the file or directory you scan. When a config is loaded automatically, `Using config: <path>` is printed to stderr. Running from a subdirectory of a project needs `--config ../sentriflow.config.ts`.
 </Callout>
 
 ### Recommended Project Structure
@@ -398,7 +398,8 @@ sentriflow --license-key eyJhbGciOiJIUzI1Ni... --pack enterprise.grx2 router.con
 Configuration files can execute arbitrary code (TypeScript/JavaScript). Only use configuration files from trusted sources:
 
 - Review configuration files before running SentriFlow
-- Use `--no-config` when validating untrusted configurations
+- Use `--no-config` when validating untrusted configurations, and do not run SentriFlow from inside a directory you do not trust without it
+- The GitHub Action and the Docker image run with `--no-config` by default; opt in with the Action's `config` input or `--config <path>`
 - In CI/CD, commit your configuration file to the repository
 
 ## Troubleshooting
@@ -417,7 +418,7 @@ sentriflow --list-rules
 
 If no config file is shown, check:
 1. File name matches exactly (`sentriflow.config.ts`, not `sentriflow.config.json`)
-2. File is in the current directory or a parent directory
+2. File is in the current working directory (parent directories are not searched), or pass `--config <path>`
 3. File has valid TypeScript/JavaScript syntax
 
 ### Regex Patterns Not Matching

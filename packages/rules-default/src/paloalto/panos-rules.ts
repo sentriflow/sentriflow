@@ -2,6 +2,7 @@
 // Palo Alto PAN-OS specific rules
 
 import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
+import { locOf } from '@sentriflow/core';
 import {
   hasChildCommand,
   findStanza,
@@ -63,7 +64,7 @@ export const HostnameRequired: IRule = {
         ruleId: 'PAN-SYS-001',
         nodeId: node.id,
         level: 'warning',
-        loc: node.loc,
+        loc: locOf(system),
       };
     }
 
@@ -322,12 +323,14 @@ export const SecurityRuleLogging: IRule = {
     }
 
     const issues: string[] = [];
+    const offenders: ConfigNode[] = [];
 
     for (const rule of rules) {
       if (isRuleDisabled(rule)) continue;
 
       const logging = hasLogging(rule);
       if (!logging.logEnd) {
+        offenders.push(rule);
         issues.push(`Rule "${rule.id}" does not have log-end enabled.`);
       }
     }
@@ -339,7 +342,7 @@ export const SecurityRuleLogging: IRule = {
         ruleId: 'PAN-SEC-001',
         nodeId: node.id,
         level: 'warning',
-        loc: node.loc,
+        loc: locOf(offenders[0] ?? node),
       };
     }
 
@@ -382,12 +385,14 @@ export const SecurityProfileRequired: IRule = {
     }
 
     const issues: string[] = [];
+    const offenders: ConfigNode[] = [];
 
     for (const rule of rules) {
       if (isRuleDisabled(rule)) continue;
       if (!isAllowRule(rule)) continue;
 
       if (!hasSecurityProfile(rule)) {
+        offenders.push(rule);
         issues.push(`Allow rule "${rule.id}" does not have security profiles attached.`);
       }
     }
@@ -399,7 +404,7 @@ export const SecurityProfileRequired: IRule = {
         ruleId: 'PAN-SEC-002',
         nodeId: node.id,
         level: 'error',
-        loc: node.loc,
+        loc: locOf(offenders[0] ?? node),
       };
     }
 
@@ -442,12 +447,14 @@ export const NoAnyApplication: IRule = {
     }
 
     const issues: string[] = [];
+    const offenders: ConfigNode[] = [];
 
     for (const rule of rules) {
       if (isRuleDisabled(rule)) continue;
       if (!isAllowRule(rule)) continue;
 
       if (hasAnyApplication(rule)) {
+        offenders.push(rule);
         issues.push(`Allow rule "${rule.id}" uses "any" application. Consider specifying applications for better security posture.`);
       }
     }
@@ -459,7 +466,7 @@ export const NoAnyApplication: IRule = {
         ruleId: 'PAN-SEC-003',
         nodeId: node.id,
         level: 'warning',
-        loc: node.loc,
+        loc: locOf(offenders[0] ?? node),
       };
     }
 
@@ -502,6 +509,7 @@ export const NoOverlyPermissiveRules: IRule = {
     }
 
     const issues: string[] = [];
+    const offenders: ConfigNode[] = [];
 
     for (const rule of rules) {
       if (isRuleDisabled(rule)) continue;
@@ -512,8 +520,10 @@ export const NoOverlyPermissiveRules: IRule = {
       const anyService = hasAnyService(rule);
 
       if (anySource && anyDest && anyService) {
+        offenders.push(rule);
         issues.push(`Rule "${rule.id}" is overly permissive: any source, any destination, any service.`);
       } else if (anySource && anyDest) {
+        offenders.push(rule);
         issues.push(`Rule "${rule.id}" allows any source to any destination. Consider restricting.`);
       }
     }
@@ -525,7 +535,7 @@ export const NoOverlyPermissiveRules: IRule = {
         ruleId: 'PAN-SEC-004',
         nodeId: node.id,
         level: 'error',
-        loc: node.loc,
+        loc: locOf(offenders[0] ?? node),
       };
     }
 
@@ -568,11 +578,13 @@ export const SecurityRuleDescription: IRule = {
     }
 
     const issues: string[] = [];
+    const offenders: ConfigNode[] = [];
 
     for (const rule of rules) {
       if (isRuleDisabled(rule)) continue;
 
       if (!hasChildCommand(rule, 'description')) {
+        offenders.push(rule);
         issues.push(`Rule "${rule.id}" does not have a description.`);
       }
     }
@@ -584,7 +596,7 @@ export const SecurityRuleDescription: IRule = {
         ruleId: 'PAN-SEC-005',
         nodeId: node.id,
         level: 'info',
-        loc: node.loc,
+        loc: locOf(offenders[0] ?? node),
       };
     }
 
@@ -619,10 +631,12 @@ export const ZoneProtectionRequired: IRule = {
   },
   check: (node: ConfigNode): RuleResult => {
     const issues: string[] = [];
+    const offenders: ConfigNode[] = [];
 
     // Iterate through all zone definitions
     for (const zone of node.children) {
       if (!hasZoneProtectionProfile(zone)) {
+        offenders.push(zone);
         issues.push(`Zone "${zone.id}" does not have a Zone Protection Profile applied.`);
       }
     }
@@ -634,7 +648,7 @@ export const ZoneProtectionRequired: IRule = {
         ruleId: 'PAN-ZONE-001',
         nodeId: node.id,
         level: 'error',
-        loc: node.loc,
+        loc: locOf(offenders[0] ?? node),
       };
     }
 
@@ -881,9 +895,11 @@ export const NatRuleDescription: IRule = {
     }
 
     const issues: string[] = [];
+    const offenders: ConfigNode[] = [];
 
     for (const rule of rules) {
       if (!hasChildCommand(rule, 'description')) {
+        offenders.push(rule);
         issues.push(`NAT rule "${rule.id}" does not have a description.`);
       }
     }
@@ -895,7 +911,7 @@ export const NatRuleDescription: IRule = {
         ruleId: 'PAN-NAT-001',
         nodeId: node.id,
         level: 'info',
-        loc: node.loc,
+        loc: locOf(offenders[0] ?? node),
       };
     }
 
@@ -984,10 +1000,12 @@ export const VirtualRouterDefaultRoute: IRule = {
     }
 
     const issues: string[] = [];
+    const offenders: ConfigNode[] = [];
 
     for (const vr of virtualRouter.children) {
       const routingTable = findStanza(vr, 'routing-table');
       if (!routingTable) {
+        offenders.push(vr);
         issues.push(`Virtual router "${vr.id}" has no routing table configured.`);
         continue;
       }
@@ -1016,6 +1034,7 @@ export const VirtualRouterDefaultRoute: IRule = {
         }
       }
 
+      offenders.push(vr);
       issues.push(`Virtual router "${vr.id}" may not have a default route configured.`);
     }
 
@@ -1026,7 +1045,7 @@ export const VirtualRouterDefaultRoute: IRule = {
         ruleId: 'PAN-NET-001',
         nodeId: node.id,
         level: 'warning',
-        loc: node.loc,
+        loc: locOf(offenders[0] ?? node),
       };
     }
 

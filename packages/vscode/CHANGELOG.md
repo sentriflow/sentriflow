@@ -5,6 +5,18 @@ All notable changes to SentriFlow Compliance Validator will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **Undetected vendors are reported instead of guessed** - When auto-detection finds no vendor, SentriFlow no longer scans the file as Cisco IOS. It shows an Information hint at line 1 (with a "Choose vendor for this file..." quick fix) and a "Vendor: undetected" status bar item; low-confidence detections show a hint too.
+- **Parser warnings are visible** - Unbalanced braces, unterminated banners and set/brace format mixes now appear as Information diagnostics (source `sentriflow-parser`) at the affected lines.
+- **Suppressions are shared with the CLI** - "Suppress This Occurrence" and "Suppress Rule in This File" now ask for a reason and write to `.sentriflow-suppressions.json` at the root of the workspace folder, which the CLI and CI honour when run from that folder. Commit the file to share suppressions with your team.
+
+### Added
+- **Inline suppressions** - `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable`/`sentriflow-enable` and `sentriflow-disable-file` comments in configurations hide the matching diagnostics, exactly as in the CLI.
+- **Migrate Suppressions to Shared File** command - Moves suppressions stored only in VS Code workspace state by earlier versions to `.sentriflow-suppressions.json` (offered once per workspace). Until migrated they still apply and are shown as "workspace only".
+- JSON schema validation for `.sentriflow-suppressions.json`.
+
 ## [0.5.6] - 2026-01-17
 
 ### Fixed

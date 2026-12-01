@@ -8,13 +8,14 @@
 import * as vscode from 'vscode';
 import {
   SchemaAwareParser,
-  detectVendor,
+  detectVendorWithConfidence,
   getVendor,
   isValidVendor,
 } from '@sentriflow/core';
 import type { VendorSchema } from '@sentriflow/core';
 import { getState } from '../state/context';
-import { runScan, scheduleScan, mapSeverity } from '../services/scanner';
+import { runScan, scheduleScan, mapSeverity, noticeToDiagnostic } from '../services/scanner';
+import { vendorNotice } from '../services/vendorDetection';
 import { getAllRules, getRuleById } from '../services/ruleManager';
 import {
   formatCategory,
@@ -106,7 +107,16 @@ export function cmdScanSelection(): void {
   try {
     // Determine vendor for selection parsing
     const vendorOption = getConfiguredVendor();
-    const vendor = vendorOption === 'auto' ? detectVendor(text) : vendorOption;
+    const detection = vendorOption === 'auto' ? detectVendorWithConfidence(text) : null;
+    const vendor = vendorOption === 'auto' ? detection?.vendor : vendorOption;
+    if (!vendor) {
+      // Do not guess Cisco IOS for a selection we cannot identify (gecko#65)
+      updateStatusBar('ready');
+      vscode.window.showWarningMessage(
+        `SENTRIFLOW: Couldn't detect the vendor of the selection (${detection?.reason ?? 'unknown'}). Choose one with "SENTRIFLOW: Select Vendor" or the sentriflow.defaultVendor setting.`
+      );
+      return;
+    }
 
     // Use SchemaAwareParser for selections (snippets don't benefit from incremental caching)
     const snippetParser = new SchemaAwareParser({
@@ -288,7 +298,17 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkScanFileResult> {
 
   // Get configured vendor option
   const vendorOption = getConfiguredVendor();
-  const vendor = vendorOption === 'auto' ? detectVendor(text) : vendorOption;
+  const detection = vendorOption === 'auto' ? detectVendorWithConfidence(text) : null;
+  const vendor = vendorOption === 'auto' ? detection?.vendor : vendorOption;
+  if (!vendor) {
+    // Do not guess Cisco IOS: show a hint instead of running rules (gecko#65)
+    const reason = detection?.reason ?? 'unknown';
+    log(`Vendor not detected, skipped: ${uri.fsPath} (${reason})`);
+    const notice = vendorNotice({ kind: 'undetected', reason });
+    const hint = notice ? noticeToDiagnostic(document, notice) : null;
+    state.diagnosticCollection.set(uri, hint ? [hint] : []);
+    return { errors: 0, warnings: 0 };
+  }
 
   // Parse using SchemaAwareParser (better for batch - no incremental caching needed)
   const parser = new SchemaAwareParser({ vendor });
@@ -306,8 +326,15 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkScanFileResult> {
     state.lastIndexedVendorId = vendorId;
   }
 
-  // Run rules
-  const results = state.engine.run(nodes);
+  // Run rules, then drop findings suppressed by inline sentriflow-disable
+  // comments or .sentriflow-suppressions.json (gecko#41)
+  const { kept: results } = state.suppressionManager.applyToResults(
+    uri,
+    text,
+    state.engine.run(nodes),
+    vendor,
+    nodes
+  );
 
   // Build diagnostics
   const diagnostics: vscode.Diagnostic[] = [];
@@ -346,7 +373,7 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkScanFileResult> {
     }
   }
 
-  // Filter out suppressed diagnostics
+  // Filter out legacy (workspace-only) suppressions
   const filteredDiagnostics = diagnostics.filter(
     (d) => !state.suppressionManager.isSuppressed(document, d)
   );

@@ -37,7 +37,7 @@ cat router.conf | sentriflow - --format sarif > results.sarif
 |--------|-------------|
 | `-f sarif`, `--format sarif` | Generate SARIF 2.1.0 output |
 | `--relative-paths` | Use relative paths instead of absolute paths in artifact locations |
-| `-q`, `--quiet` | Only include failed results (suppress passed checks) |
+| `--include-passed` | Include passed checks in the SARIF output (emitted with `kind: "pass"`). Omitted by default, whether or not `-q` is set |
 
 <Callout type="warning">
 By default, SARIF output includes absolute file paths. Use `--relative-paths` when sharing reports or uploading to CI/CD systems to avoid exposing local directory structures.
@@ -108,10 +108,10 @@ Each rule that triggered a result is defined in `tool.driver.rules`:
       "relationships": [
         {
           "target": {
-            "id": "CWE-327",
+            "id": "327",
             "toolComponent": { "name": "CWE" }
           },
-          "kinds": ["superset"]
+          "kinds": ["relevant"]
         }
       ],
       "properties": {
@@ -134,6 +134,7 @@ Each finding is represented as a result object:
   "results": [
     {
       "ruleId": "NET-SSH-001",
+      "ruleIndex": 0,
       "level": "error",
       "message": {
         "text": "SSH version 1 is deprecated and insecure."
@@ -150,11 +151,16 @@ Each finding is represented as a result object:
             }
           }
         }
-      ]
+      ],
+      "partialFingerprints": {
+        "primaryLocationLineHash": "5f0c1d7e9a3b4c2d8e6f1a0b9c8d7e6f:1"
+      }
     }
   ]
 }
 ```
+
+`ruleIndex` is the position of the rule in `tool.driver.rules`. `partialFingerprints.primaryLocationLineHash` is a stable hash of the rule ID, the whitespace-normalised text of the reported line and the file path relative to the working directory (a `:N` suffix distinguishes identical lines in the same file). It does not depend on absolute paths or line numbers, so GitHub Code Scanning does not create duplicate alerts when you re-run the scan or when lines shift.
 
 <Callout type="info">
 **Line Numbers:** SARIF uses 1-based line numbers. SentriFlow automatically converts from its internal 0-based representation.
@@ -166,7 +172,7 @@ SentriFlow enriches SARIF output with security metadata when rules include it:
 
 | Property | Description | Example |
 |----------|-------------|---------|
-| `relationships` | CWE taxonomy mappings | `CWE-798` (Hardcoded Credentials) |
+| `relationships` | CWE taxonomy mappings (kind `relevant`, target id is the CWE number, resolved via `taxonomies`) | `798` (Hardcoded Credentials) |
 | `security-severity` | CVSS v3.1 base score (0.0-10.0) | `9.8` |
 | `cvss-vector` | Full CVSS v3.1 vector string | `CVSS:3.1/AV:N/AC:L/...` |
 | `category` | Rule category for grouping | `authentication` |
@@ -180,11 +186,12 @@ When rules have CWE mappings, SentriFlow includes the CWE taxonomy definition:
     {
       "name": "CWE",
       "version": "4.13",
-      "informationUri": "https://cwe.mitre.org/data/published/cwe_v4.13.pdf",
+      "informationUri": "https://cwe.mitre.org/",
       "organization": "MITRE",
       "shortDescription": {
         "text": "Common Weakness Enumeration"
-      }
+      },
+      "taxa": [{ "id": "327", "name": "CWE-327" }]
     }
   ]
 }
@@ -402,10 +409,10 @@ Here is a complete example of SentriFlow SARIF output for a single configuration
               "relationships": [
                 {
                   "target": {
-                    "id": "CWE-327",
+                    "id": "327",
                     "toolComponent": { "name": "CWE" }
                   },
-                  "kinds": ["superset"]
+                  "kinds": ["relevant"]
                 }
               ],
               "properties": {
@@ -426,10 +433,10 @@ Here is a complete example of SentriFlow SARIF output for a single configuration
               "relationships": [
                 {
                   "target": {
-                    "id": "CWE-798",
+                    "id": "798",
                     "toolComponent": { "name": "CWE" }
                   },
-                  "kinds": ["superset"]
+                  "kinds": ["relevant"]
                 }
               ],
               "properties": {
@@ -452,11 +459,15 @@ Here is a complete example of SentriFlow SARIF output for a single configuration
         {
           "name": "CWE",
           "version": "4.13",
-          "informationUri": "https://cwe.mitre.org/data/published/cwe_v4.13.pdf",
+          "informationUri": "https://cwe.mitre.org/",
           "organization": "MITRE",
           "shortDescription": {
             "text": "Common Weakness Enumeration"
-          }
+          },
+          "taxa": [
+            { "id": "327", "name": "CWE-327" },
+            { "id": "798", "name": "CWE-798" }
+          ]
         }
       ],
       "results": [
@@ -568,7 +579,7 @@ This extension enables network inventory tooling to extract addressing informati
 **Error:** GitHub rejects the SARIF file
 
 Common causes:
-- SARIF file exceeds 10MB size limit (use `--quiet` to reduce size)
+- SARIF file exceeds 10MB size limit (passed results are omitted by default; split the scan into several runs if it is still too large)
 - Invalid JSON syntax (validate with a JSON parser)
 - Schema version mismatch (SentriFlow uses 2.1.0)
 </Callout>

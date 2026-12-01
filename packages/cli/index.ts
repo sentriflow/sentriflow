@@ -6,7 +6,7 @@ import {
   RuleEngine,
   SentriflowError,
   MAX_CONFIG_SIZE,
-  detectVendor,
+  detectVendorWithConfidence,
   getVendor,
   getAvailableVendors,
   extractIPSummary,
@@ -19,10 +19,11 @@ import type { VendorSchema } from '@sentriflow/core';
 import type { IRule, RuleResult, Tag } from '@sentriflow/core';
 import { readFile } from 'fs/promises';
 import { statSync } from 'fs';
-import { resolve, dirname, basename } from 'path';
+import { resolve, basename } from 'path';
 import { generateSarif, generateMultiFileSarif } from './src/sarif';
 import type { FileResults } from './src/sarif';
 import { formatHuman, formatMultiFileHuman } from './src/human';
+import { formatParseWarnings } from './src/parseWarnings';
 import {
   resolveRules,
   findConfigFile,
@@ -32,6 +33,8 @@ import {
   type DirectoryConfig,
 } from './src/config';
 import { validateInputFilePath } from './src/security/pathValidator';
+import { normalizeExtensions, resolveVersion, parseFailOn, shouldFail } from './src/cliOptions';
+import type { FailOnLevel } from './src/cliOptions';
 import {
   scanDirectory,
   validateDirectoryPath,
@@ -43,6 +46,7 @@ import {
   validateStdinArgument,
   isStdinRequested,
 } from './src/loaders/stdin';
+import { loadCliSuppressions, printSuppressionSummary, suppressedToJson } from './src/suppressions';
 
 /**
  * Enriched rule result with category and tags from the rule definition.
@@ -76,16 +80,71 @@ function enrichResultsWithRuleMetadata(
   });
 }
 
+/** Number of files skipped because auto-detection found no supported vendor. */
+let undetectedVendorFiles = 0;
+
+/**
+ * Auto-detect the vendor for a file. Never falls back silently to Cisco IOS:
+ * when nothing matches, warns on stderr (naming the file), counts the file as
+ * skipped (the run then exits with code 2) and returns a null vendor.
+ */
+function autoDetectVendor(
+  content: string,
+  label: string,
+  quiet: boolean
+): { vendor: VendorSchema | null; reason: string } {
+  const detection = detectVendorWithConfidence(content);
+  if (!detection.vendor) {
+    undetectedVendorFiles++;
+    console.error(
+      `Warning: could not auto-detect vendor for ${label} (${detection.reason}). ` +
+        `Skipping file; re-run with -v <vendor> (${getAvailableVendors().join(', ')}).`
+    );
+    return { vendor: null, reason: detection.reason };
+  }
+  if (detection.confidence === 'low' && !quiet) {
+    console.error(
+      `Warning: low-confidence vendor detection for ${label}: ${detection.vendor.name} ` +
+        `(${detection.reason}). Use -v <vendor> to set it explicitly.`
+    );
+  }
+  return { vendor: detection.vendor, reason: detection.reason };
+}
+
+/** Exit with code 2 if any file was skipped for undetectable vendor. */
+function exitIfVendorUndetected(): void {
+  if (undetectedVendorFiles > 0) {
+    process.exit(2);
+  }
+}
+
 const program = new Command();
 
 program
   .name('sentriflow')
   .description('SentriFlow Network Configuration Validator')
-  .version(__VERSION__)
+  .version(resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined))
   .argument('[files...]', 'Path(s) to configuration file(s) (supports multiple files)')
   .option('--ast', 'Output the AST instead of rule results')
   .option('-f, --format <format>', 'Output format (json, human, sarif)', 'json')
+  .option(
+    '--fail-on <level>',
+    'Exit 1 only if a failed rule is at or above this severity: error, warning, info, never (exit codes: 0 ok, 1 findings, 2 error)',
+    (val: string): FailOnLevel => {
+      try {
+        return parseFailOn(val);
+      } catch (e) {
+        console.error(`Error: ${e instanceof Error ? e.message : String(e)}`);
+        process.exit(2);
+      }
+    },
+    'error' as FailOnLevel
+  )
   .option('-q, --quiet', 'Only output failures (suppress passed results)')
+  .option(
+    '--include-passed',
+    'Include passed results in SARIF output (omitted by default)'
+  )
   .option('-c, --config <path>', 'Path to config file (default: auto-detect)')
   .option('--no-config', 'Ignore config file')
   .option('-r, --rules <path>', 'Additional rules file to load (legacy)')
@@ -112,6 +171,11 @@ program
   .option('-d, --disable <ids>', 'Comma-separated rule IDs to disable', (val) =>
     val.split(',')
   )
+  .option(
+    '--suppressions <path>',
+    'Suppression file (default: .sentriflow-suppressions.json in the current directory)'
+  )
+  .option('--no-suppressions', 'Ignore inline sentriflow-disable comments and the suppression file')
   .option('--list-rules', 'List all active rules and exit')
   .option('--list-categories', 'List all rule categories with counts and exit')
   .option(
@@ -130,7 +194,7 @@ program
   )
   .option(
     '-v, --vendor <vendor>',
-    `Vendor type (${getAvailableVendors().join(', ')}, auto)`,
+    `Vendor type (${getAvailableVendors().join(', ')}, auto). With auto, files whose vendor cannot be detected are skipped (exit code 2)`,
     'auto'
   )
   .option('--list-vendors', 'List all supported vendors and exit')
@@ -149,8 +213,8 @@ program
     `File extensions to include (comma-separated, default: ${DEFAULT_CONFIG_EXTENSIONS.slice(
       0,
       5
-    ).join(',')},...)`,
-    (val) => val.split(',')
+    ).join(',')},...; leading dot optional)`,
+    normalizeExtensions
   )
   .option(
     '--exclude <patterns>',
@@ -198,7 +262,10 @@ program
           console.log(`  ${vendorId.padEnd(16)} - ${vendor.name} ${braceInfo}`);
         }
         console.log(
-          `\n  auto             - Auto-detect vendor from config content`
+          `\n  auto             - Auto-detect vendor from config content (default).\n` +
+            `                     If no vendor is recognised the file is skipped with a warning\n` +
+            `                     and the run exits with code 2; pass -v <vendor> to force one.\n` +
+            `                     Cisco ASA and IOS-XR are not yet supported.`
         );
         console.log(`\nUse: sentriflow --vendor <vendor> <file>`);
         return;
@@ -238,8 +305,9 @@ program
         options.licenseKey || process.env.SENTRIFLOW_LICENSE_KEY;
 
       // Resolve rules from config + CLI options
-      const firstFile = files.length > 0 ? files[0] : undefined;
-      const configSearchDir = firstFile ? dirname(resolve(firstFile)) : workingDir;
+      // ADR 0008: config is only auto-loaded from the working directory,
+      // never relative to the scanned path.
+      const configSearchDir = workingDir;
       const rules = await resolveRules({
         configPath: options.config,
         noConfig: options.config === false, // --no-config sets this to false
@@ -368,6 +436,21 @@ program
         return;
       }
 
+      // gecko#41: inline + file-based suppressions (shared with VS Code)
+      // ADR 0008: the default file is only looked up in the working directory.
+      const {
+        suppressor,
+        warnings: suppressionWarnings,
+        notice: suppressionNotice,
+      } = loadCliSuppressions({
+        option: options.ast ? false : options.suppressions,
+        cwd: workingDir,
+        allowedBaseDirs,
+        onWarning: (w) => console.error(`Warning: ${w}`),
+      });
+      if (suppressionNotice) console.error(suppressionNotice);
+      for (const w of suppressionWarnings) console.error(`Warning: ${w}`);
+
       // Directory scanning mode
       if (options.directory) {
         // Validate directory path
@@ -392,7 +475,7 @@ program
         // FR-005: Load directory config from config file
         let directoryConfig: DirectoryConfig | undefined;
         if (options.config !== false) {
-          const configPath = options.config ?? findConfigFile(canonicalDir);
+          const configPath = options.config ?? findConfigFile(process.cwd());
           if (configPath) {
             try {
               const config = await loadConfigFile(configPath, allowedBaseDirs);
@@ -491,15 +574,29 @@ program
               const content = await readFile(filePath, 'utf-8');
 
               // Resolve vendor per file
-              let vendor: VendorSchema;
+              let vendor: VendorSchema | null;
+              let skipReason = '';
               if (options.vendor === 'auto') {
-                vendor = detectVendor(content);
+                const detected = autoDetectVendor(content, filePath, !!options.quiet);
+                vendor = detected.vendor;
+                skipReason = detected.reason;
               } else {
                 vendor = getVendor(options.vendor);
+              }
+              if (!vendor) {
+                allAsts.push({
+                  file: filePath,
+                  vendor: { id: 'unknown', name: 'Unknown' },
+                  ast: null,
+                });
+                continue;
               }
 
               const parser = new SchemaAwareParser({ vendor });
               const nodes = parser.parse(content);
+              for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
+                console.error(warning);
+              }
 
               allAsts.push({
                 file: filePath,
@@ -530,6 +627,7 @@ program
           if (options.progress) {
             console.error(`\nParsing complete: ${allAsts.length} files`);
           }
+          exitIfVendorUndetected();
           return;
         }
 
@@ -537,6 +635,7 @@ program
         const allFileResults: FileResults[] = [];
         let totalFailures = 0;
         let totalPassed = 0;
+        let totalSuppressed = 0;
         const engine = new RuleEngine();
 
         for (let i = 0; i < scanResult.files.length; i++) {
@@ -555,11 +654,22 @@ program
             const content = await readFile(filePath, 'utf-8');
 
             // Resolve vendor per file
-            let vendor: VendorSchema;
+            let vendor: VendorSchema | null;
+            let skipReason = '';
             if (options.vendor === 'auto') {
-              vendor = detectVendor(content);
+              const detected = autoDetectVendor(content, filePath, !!options.quiet);
+              vendor = detected.vendor;
+              skipReason = detected.reason;
             } else {
               vendor = getVendor(options.vendor);
+            }
+            if (!vendor) {
+              allFileResults.push({
+                filePath,
+                results: [],
+                skipped: { reason: skipReason },
+              });
+              continue;
             }
 
             // Filter rules by vendor for this file
@@ -569,7 +679,17 @@ program
 
             const parser = new SchemaAwareParser({ vendor });
             const nodes = parser.parse(content);
-            let results = engine.run(nodes, fileRules);
+            for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
+              console.error(warning);
+            }
+            const { kept, suppressed } = suppressor.apply(engine.run(nodes, fileRules), {
+              content,
+              vendor,
+              filePath,
+              ast: nodes,
+            });
+            let results = kept;
+            totalSuppressed += suppressed.length;
 
             // Filter to failures only if quiet mode
             if (options.quiet) {
@@ -606,6 +726,8 @@ program
               results,
               vendor: { id: vendor.id, name: vendor.name },
               ipSummary: fileIpSummary,
+              content,
+              suppressed,
             });
           } catch (err) {
             // Report per-file errors but continue scanning
@@ -625,6 +747,7 @@ program
           const sarifOptions = {
             relativePaths: options.relativePaths,
             baseDir: process.cwd(),
+            includePassed: !!options.includePassed,
           };
           console.log(
             generateMultiFileSarif(allFileResults, rules, sarifOptions)
@@ -645,11 +768,18 @@ program
               totalResults: totalFailures + totalPassed,
               failures: totalFailures,
               passed: totalPassed,
+              suppressed: totalSuppressed,
             },
             files: allFileResults.map((fr) => ({
               file: fr.filePath,
-              vendor: fr.vendor,
+              vendor: fr.vendor ?? null,
+              ...(fr.skipped && { skipped: true, skipReason: fr.skipped.reason }),
               results: enrichResultsWithRuleMetadata(fr.results, rules),
+              ...(fr.suppressed && {
+                suppressed: suppressedToJson(fr.suppressed, (r) =>
+                  enrichResultsWithRuleMetadata(r, rules)
+                ),
+              }),
               ipSummary: fr.ipSummary,
             })),
           };
@@ -664,7 +794,9 @@ program
         }
 
         // Exit with error code if there are failures
-        if (totalFailures > 0) {
+        printSuppressionSummary(suppressor);
+        exitIfVendorUndetected();
+        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
           process.exit(1);
         }
         return;
@@ -697,7 +829,30 @@ program
         // Resolve vendor (FR-018: auto-detect unless --vendor specified)
         let vendor: VendorSchema;
         if (options.vendor === 'auto') {
-          vendor = detectVendor(content);
+          const detected = autoDetectVendor(content, '<stdin>', !!options.quiet);
+          if (!detected.vendor) {
+            if (!options.ast) {
+              if (options.format === 'sarif') {
+                console.log(
+                  generateMultiFileSarif(
+                    [{ filePath: '<stdin>', results: [], skipped: { reason: detected.reason } }],
+                    [],
+                    { relativePaths: options.relativePaths, baseDir: process.cwd() }
+                  )
+                );
+              } else if (options.format !== 'human') {
+                console.log(
+                  JSON.stringify(
+                    { file: '<stdin>', vendor: null, skipped: true, skipReason: detected.reason, results: [] },
+                    null,
+                    2
+                  )
+                );
+              }
+            }
+            process.exit(2);
+          }
+          vendor = detected.vendor;
           if (!options.quiet && !options.ast) {
             console.error(`Detected vendor: ${vendor.name} (${vendor.id})`);
           }
@@ -728,6 +883,9 @@ program
 
         const parser = new SchemaAwareParser({ vendor });
         const nodes = parser.parse(content);
+        for (const warning of formatParseWarnings(parser.getWarnings(), '<stdin>')) {
+          console.error(warning);
+        }
 
         if (options.ast) {
           const output = {
@@ -739,7 +897,11 @@ program
         }
 
         const engine = new RuleEngine();
-        let results = engine.run(nodes, stdinRules);
+        const { kept: stdinKept, suppressed: stdinSuppressed } = suppressor.apply(
+          engine.run(nodes, stdinRules),
+          { content, vendor, ast: nodes }
+        );
+        let results = stdinKept;
 
         if (options.quiet) {
           results = results.filter((r) => !r.passed);
@@ -778,6 +940,9 @@ program
           const sarifOptions = {
             relativePaths: options.relativePaths,
             baseDir: process.cwd(),
+            includePassed: !!options.includePassed,
+            sourceText: content,
+            suppressed: stdinSuppressed,
           };
           console.log(generateSarif(results, '<stdin>', stdinRules, sarifOptions, stdinIpSummary));
         } else if (options.format === 'human') {
@@ -790,13 +955,16 @@ program
             file: '<stdin>',
             vendor: { id: vendor.id, name: vendor.name },
             results: enrichResultsWithRuleMetadata(results, stdinRules),
+            suppressed: suppressedToJson(stdinSuppressed, (r) =>
+              enrichResultsWithRuleMetadata(r, stdinRules)
+            ),
             ipSummary: stdinIpSummary,
           };
           console.log(JSON.stringify(output, null, 2));
         }
 
-        const hasFailures = results.some((r) => !r.passed);
-        if (hasFailures) {
+        printSuppressionSummary(suppressor);
+        if (shouldFail(results, options.failOn)) {
           process.exit(1);
         }
         return;
@@ -807,6 +975,7 @@ program
         const allFileResults: FileResults[] = [];
         let totalFailures = 0;
         let totalPassed = 0;
+        let totalSuppressed = 0;
         const engine = new RuleEngine();
 
         for (let i = 0; i < files.length; i++) {
@@ -843,11 +1012,22 @@ program
             const content = await readFile(filePath, 'utf-8');
 
             // Resolve vendor per file
-            let vendor: VendorSchema;
+            let vendor: VendorSchema | null;
+            let skipReason = '';
             if (options.vendor === 'auto') {
-              vendor = detectVendor(content);
+              const detected = autoDetectVendor(content, filePath, !!options.quiet);
+              vendor = detected.vendor;
+              skipReason = detected.reason;
             } else {
               vendor = getVendor(options.vendor);
+            }
+            if (!vendor) {
+              allFileResults.push({
+                filePath,
+                results: [],
+                skipped: { reason: skipReason },
+              });
+              continue;
             }
 
             // Filter rules by vendor for this file
@@ -857,7 +1037,17 @@ program
 
             const parser = new SchemaAwareParser({ vendor });
             const nodes = parser.parse(content);
-            let results = engine.run(nodes, fileRules);
+            for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
+              console.error(warning);
+            }
+            const { kept, suppressed } = suppressor.apply(engine.run(nodes, fileRules), {
+              content,
+              vendor,
+              filePath,
+              ast: nodes,
+            });
+            let results = kept;
+            totalSuppressed += suppressed.length;
 
             // Filter to failures only if quiet mode
             if (options.quiet) {
@@ -893,6 +1083,8 @@ program
               results,
               vendor: { id: vendor.id, name: vendor.name },
               ipSummary: fileIpSummary,
+              content,
+              suppressed,
             });
           } catch (err) {
             // FR-016: Continue processing remaining files
@@ -907,6 +1099,7 @@ program
           const sarifOptions = {
             relativePaths: options.relativePaths,
             baseDir: process.cwd(),
+            includePassed: !!options.includePassed,
           };
           console.log(
             generateMultiFileSarif(allFileResults, rules, sarifOptions)
@@ -927,18 +1120,27 @@ program
               totalResults: totalFailures + totalPassed,
               failures: totalFailures,
               passed: totalPassed,
+              suppressed: totalSuppressed,
             },
             files: allFileResults.map((fr) => ({
               file: fr.filePath,
-              vendor: fr.vendor,
+              vendor: fr.vendor ?? null,
+              ...(fr.skipped && { skipped: true, skipReason: fr.skipped.reason }),
               results: enrichResultsWithRuleMetadata(fr.results, rules),
+              ...(fr.suppressed && {
+                suppressed: suppressedToJson(fr.suppressed, (r) =>
+                  enrichResultsWithRuleMetadata(r, rules)
+                ),
+              }),
               ipSummary: fr.ipSummary,
             })),
           };
           console.log(JSON.stringify(output, null, 2));
         }
 
-        if (totalFailures > 0) {
+        printSuppressionSummary(suppressor);
+        exitIfVendorUndetected();
+        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
           process.exit(1);
         }
         return;
@@ -981,7 +1183,30 @@ program
       // Resolve vendor BEFORE rule resolution (so vendor filter is applied)
       let vendor: VendorSchema;
       if (options.vendor === 'auto') {
-        vendor = detectVendor(content);
+        const detected = autoDetectVendor(content, file, !!options.quiet);
+        if (!detected.vendor) {
+          if (!options.ast) {
+            if (options.format === 'sarif') {
+              console.log(
+                generateMultiFileSarif(
+                  [{ filePath, results: [], skipped: { reason: detected.reason } }],
+                  [],
+                  { relativePaths: options.relativePaths, baseDir: process.cwd() }
+                )
+              );
+            } else if (options.format !== 'human') {
+              console.log(
+                JSON.stringify(
+                  { file: filePath, vendor: null, skipped: true, skipReason: detected.reason, results: [] },
+                  null,
+                  2
+                )
+              );
+            }
+          }
+          process.exit(2);
+        }
+        vendor = detected.vendor;
         // Show detected vendor in non-quiet mode
         if (!options.quiet && !options.ast) {
           console.error(`Detected vendor: ${vendor.name} (${vendor.id})`);
@@ -1015,6 +1240,9 @@ program
 
       const parser = new SchemaAwareParser({ vendor });
       const nodes = parser.parse(content);
+      for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
+        console.error(warning);
+      }
 
       if (options.ast) {
         // Include vendor info in AST output
@@ -1030,7 +1258,13 @@ program
       }
 
       const engine = new RuleEngine();
-      let results = engine.run(nodes, singleFileRules);
+      const { kept, suppressed } = suppressor.apply(engine.run(nodes, singleFileRules), {
+        content,
+        vendor,
+        filePath,
+        ast: nodes,
+      });
+      let results = kept;
 
       // Filter to failures only if quiet mode
       if (options.quiet) {
@@ -1061,6 +1295,9 @@ program
         const sarifOptions = {
           relativePaths: options.relativePaths,
           baseDir: process.cwd(),
+          includePassed: !!options.includePassed,
+          sourceText: content,
+          suppressed,
         };
         console.log(
           generateSarif(results, filePath, singleFileRules, sarifOptions, ipSummary)
@@ -1077,14 +1314,17 @@ program
             name: vendor.name,
           },
           results: enrichResultsWithRuleMetadata(results, singleFileRules),
+          suppressed: suppressedToJson(suppressed, (r) =>
+            enrichResultsWithRuleMetadata(r, singleFileRules)
+          ),
           ipSummary,
         };
         console.log(JSON.stringify(output, null, 2));
       }
 
       // Exit with error code if there are failures
-      const hasFailures = results.some((r) => !r.passed);
-      if (hasFailures) {
+      printSuppressionSummary(suppressor);
+      if (shouldFail(results, options.failOn)) {
         process.exit(1);
       }
     } catch (error) {
@@ -1124,7 +1364,7 @@ async function loadLicensingExtension(): Promise<void> {
 
     // Register licensing commands with the CLI, passing version for API reporting
     if (licensing.registerCommands) {
-      licensing.registerCommands(program, { cliVersion: __VERSION__ });
+      licensing.registerCommands(program, { cliVersion: resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined) });
     }
   } catch {
     // @sentriflow/licensing not installed - register fallback commands with helpful message

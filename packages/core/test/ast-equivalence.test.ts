@@ -5,12 +5,22 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { SchemaAwareParser, getVendor } from '../src';
 import type { ConfigNode } from '../src/types/ConfigNode';
-import { compareAstStructure, countNodes, findBlockStarters } from './helpers/ast-compare';
+import {
+  compareAstStructure,
+  countNodes,
+  findBlockStarters,
+  projectFlattened,
+} from './helpers/ast-compare';
 import {
   CISCO_IOS_FIXTURE_PAIRS,
   CISCO_NXOS_FIXTURE_PAIRS,
   CISCO_ASA_FIXTURE_PAIRS,
+  JUNIPER_JUNOS_FIXTURE_PAIRS,
+  VYOS_FIXTURE_PAIRS,
+  PALOALTO_PANOS_FIXTURE_PAIRS,
+  BRACE_COMPACT_FIXTURE_PAIRS,
   getAllFixturePairs,
+  type FixtureVendorId,
   type TestFixturePair,
 } from './helpers/fixture-pairs';
 
@@ -20,7 +30,7 @@ const PACKAGES_CORE = join(__dirname, '..');
  * Helper to load and parse a fixture file.
  * Validates path to prevent directory traversal attacks.
  */
-function parseFixture(relativePath: string, vendorId: 'cisco-ios' | 'cisco-nxos'): ConfigNode[] {
+function parseFixture(relativePath: string, vendorId: FixtureVendorId): ConfigNode[] {
   // Security: Prevent path traversal by rejecting paths with ".."
   if (relativePath.includes('..')) {
     throw new Error(`Invalid path: path traversal not allowed: ${relativePath}`);
@@ -56,7 +66,12 @@ function testFixturePair(pair: TestFixturePair) {
 
   // For strict equivalence fixtures, also verify AST structure matches exactly
   if (pair.strictEquivalence) {
-    const comparison = compareAstStructure(indentedAst, flatAst);
+    // Flattened text cannot show where a section ends (see projectFlattened)
+    const vendor = getVendor(pair.vendor);
+    const expectedAst = vendor.useBraceHierarchy
+      ? indentedAst
+      : projectFlattened(indentedAst, (id) => vendor.blockEnders.some((re) => re.test(id)));
+    const comparison = compareAstStructure(expectedAst, flatAst);
 
     if (!comparison.equivalent) {
       console.error(`AST differences for ${pair.name}:`);
@@ -108,6 +123,30 @@ describe('AST Equivalence Tests', () => {
     if (CISCO_ASA_FIXTURE_PAIRS.length === 0) {
       it.skip('No Cisco ASA fixture pairs registered yet', () => {});
     }
+  });
+
+  // Brace-hierarchy vendors: brace display vs `set` command format
+  const braceVendors: Array<[string, TestFixturePair[]]> = [
+    ['Juniper JunOS Fixtures (brace vs set)', JUNIPER_JUNOS_FIXTURE_PAIRS],
+    ['VyOS Fixtures (brace vs set)', VYOS_FIXTURE_PAIRS],
+    ['Palo Alto PAN-OS Fixtures (brace vs set)', PALOALTO_PANOS_FIXTURE_PAIRS],
+  ];
+  for (const [title, pairs] of braceVendors) {
+    describe(title, () => {
+      pairs.forEach(pair => {
+        it(`${pair.name}: brace and set versions produce equivalent AST`, () => {
+          testFixturePair(pair);
+        });
+      });
+    });
+  }
+
+  describe('Brace Fixtures (one statement per line vs several per line)', () => {
+    BRACE_COMPACT_FIXTURE_PAIRS.forEach(pair => {
+      it(`${pair.name}: expanded and compact versions produce equivalent AST`, () => {
+        testFixturePair(pair);
+      });
+    });
   });
 });
 

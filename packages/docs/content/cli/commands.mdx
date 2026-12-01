@@ -31,6 +31,10 @@ These options are available for all commands and modes.
 |--------|-------------|---------|
 | `-f, --format <format>` | Output format: `json` or `sarif` | `json` |
 | `-q, --quiet` | Only output failures (suppress passed results) | `false` |
+| `--include-passed` | Include passed checks in SARIF output. SARIF omits passed results by default, with or without `-q` | `false` |
+| `--fail-on <level>` | Exit with code 1 only when a failed rule is at or above this severity: `error`, `warning`, `info`, or `never` | `error` |
+| `--suppressions <path>` | Suppression file to use (see [Suppressions](/cli/suppressions)) | `.sentriflow-suppressions.json` in the current directory |
+| `--no-suppressions` | Ignore inline `sentriflow-disable` comments and the suppression file | |
 | `--ast` | Output the parsed AST instead of rule results | `false` |
 | `--relative-paths` | Use relative paths in SARIF output | `false` |
 | `--progress` | Show progress during directory scanning | `false` |
@@ -147,15 +151,21 @@ By default, SentriFlow auto-detects the vendor from configuration content:
 
 ```bash
 sentriflow router.conf
-# Output: Detected vendor: Cisco IOS (cisco)
+# Output: Detected vendor: Cisco IOS (cisco-ios)
 ```
+
+If the vendor cannot be recognised (or the config is for an unsupported platform such as
+Cisco ASA or IOS-XR), the file is **not** scanned as Cisco IOS. SentriFlow prints a warning
+naming the file to stderr, skips it, and exits with code `2` (error). JSON output marks the
+file with `"skipped": true` and a `skipReason`; SARIF output records a tool execution
+notification. Pass `--vendor <vendor>` to scan it explicitly.
 
 ### Explicit Vendor
 
 Force a specific vendor:
 
 ```bash
-sentriflow --vendor juniper router.conf
+sentriflow --vendor juniper-junos router.conf
 ```
 
 ## Rule Management Options
@@ -244,7 +254,7 @@ sentriflow --pack pack1.js --pack pack2.grpx router.conf
 Load rules defined in JSON format:
 
 ```bash
-sentriflow --json-rules ./rules.json router.conf
+sentriflow router.conf --json-rules ./rules.json
 ```
 
 #### Disable Specific Rules
@@ -273,7 +283,7 @@ Rules are loaded with the following priority (higher number wins):
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `-c, --config <path>` | Path to config file | Auto-detect |
+| `-c, --config <path>` | Path to config file | Auto-detect (current directory only) |
 | `--no-config` | Ignore config file | - |
 
 SentriFlow searches for configuration files in this order:
@@ -283,7 +293,7 @@ SentriFlow searches for configuration files in this order:
 3. `.sentriflowrc.ts`
 4. `.sentriflowrc.js`
 
-The search starts from the directory containing the input file and walks up to the filesystem root.
+Only the current working directory is searched; parent directories and the scanned path are not. A config file is trusted code.
 
 ## Licensing Options
 
@@ -323,7 +333,7 @@ Use this ID when requesting a machine-bound license.
 | `-D, --directory <path>` | Scan all config files in a directory | - |
 | `-R, --recursive` | Scan directories recursively | `false` |
 | `--glob <pattern>` | Glob pattern for file matching | - |
-| `--extensions <exts>` | File extensions to include (comma-separated) | See below |
+| `--extensions <exts>` | File extensions to include (comma-separated; leading dot optional, case-insensitive) | See below |
 | `--exclude <patterns>` | Exclude patterns (comma-separated glob patterns) | - |
 | `--exclude-pattern <pattern...>` | Regex pattern(s) to exclude files | - |
 | `--max-depth <number>` | Maximum recursion depth (use with `-R`) | `100` |
@@ -428,9 +438,18 @@ These commands require the `@sentriflow/licensing` package (provided with commer
 
 | Code | Meaning |
 |------|---------|
-| `0` | Success - No violations found |
-| `1` | Violations found - At least one rule failed |
+| `0` | Success - No failed rules at or above the `--fail-on` severity |
+| `1` | Violations found - At least one failed rule at or above the `--fail-on` severity (default `error`) |
 | `2` | Error occurred - Invalid input, file not found, or configuration error |
+
+By default only `error`-level findings produce exit code `1`; `warning` and `info` findings are still reported but do not fail the run. Use `--fail-on` to change the threshold:
+
+| `--fail-on` | Exit 1 when a failed rule is... |
+|-------------|---------------------------------|
+| `error` (default) | `error` |
+| `warning` | `warning` or `error` |
+| `info` | any severity |
+| `never` | never (always exit 0 unless an error occurs) |
 
 ### Examples
 
@@ -619,7 +638,7 @@ sentriflow --list-rules --list-format csv > rules.csv
 Pipe directly from a device:
 
 ```bash
-ssh admin@router "show running-config" | sentriflow --vendor cisco -
+ssh admin@router "show running-config" | sentriflow --vendor cisco-ios -
 ```
 
 ### Filter Results

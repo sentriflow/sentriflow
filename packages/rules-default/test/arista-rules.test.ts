@@ -10,7 +10,6 @@ import {
   VxlanVniMappings,
   ManagementApiHttps,
   ManagementApiEnabled,
-  InterfaceDescription,
   L3InterfaceIpAddress,
   BgpRouterId,
   EvpnConfigured,
@@ -190,35 +189,6 @@ describe('Arista Management API Rules', () => {
 // ============================================================================
 
 describe('Arista Interface Rules', () => {
-  describe('ARI-INT-001: Interface Description', () => {
-    test('should warn when active interface has no description', () => {
-      const config = `interface Ethernet1
-   no switchport
-   ip address 10.0.0.1/30`;
-      const results = runRule(InterfaceDescription, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(1);
-    });
-
-    test('should pass when interface has description', () => {
-      const config = `interface Ethernet1
-   description Uplink to Spine
-   no switchport
-   ip address 10.0.0.1/30`;
-      const results = runRule(InterfaceDescription, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
-    });
-
-    test('should skip shutdown interfaces', () => {
-      const config = `interface Ethernet1
-   shutdown`;
-      const results = runRule(InterfaceDescription, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
-    });
-  });
-
   describe('ARI-INT-002: L3 Interface IP Address', () => {
     test('should warn when SVI has no IP', () => {
       const config = `interface Vlan10

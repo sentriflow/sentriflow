@@ -11,6 +11,16 @@
 export interface BlockStarterDef {
   pattern: RegExp;
   depth: number;
+  /**
+   * Restricts where an indented line matching `pattern` starts a block
+   * (indentation-based vendors). The line starts a block only when the
+   * section it is indented under matches one of these patterns; under any
+   * other section it is an ordinary command (e.g. Nokia `port 1/1/1` defines
+   * a port under `configure` but only references one under a router
+   * interface). An empty list allows the block only at the top level. Lines
+   * that are not indented under any section are not restricted.
+   */
+  parents?: RegExp[];
 }
 
 /**
@@ -69,4 +79,133 @@ export interface VendorSchema {
    * - false: Cisco style with indentation-based blocks
    */
   useBraceHierarchy: boolean;
+
+  /**
+   * Optional hints for converting flat `set` command configurations
+   * (e.g. JunOS `show configuration | display set`) into the same hierarchy
+   * the brace format produces. Only used when `useBraceHierarchy` is true.
+   * See parser/setFormat.ts.
+   */
+  setFormat?: SetFormatHints;
+
+  /**
+   * Statements whose following lines are free text, not configuration
+   * (delimited banners, certificate hex dumps). Each one becomes a single
+   * node with no children: its rawText holds all of its lines and its loc
+   * spans them. Only used when `useBraceHierarchy` is false.
+   */
+  opaqueBlocks?: OpaqueBlockDef[];
+
+  /**
+   * Lines in a flat, full-path form that this schema does not rebuild into
+   * the hierarchy (Nokia SR OS MD-CLI `/configure system name "pe1"`). They
+   * are kept as top-level commands and reported as
+   * FLAT_FORMAT_UNSTRUCTURED_LINES, because rules that select hierarchy nodes
+   * do not see them. Matched against sanitized, non-comment lines. Only used
+   * when `useBraceHierarchy` is false.
+   */
+  flatFormatLine?: RegExp;
+}
+
+/**
+ * A statement that starts a block of free text.
+ */
+export interface OpaqueBlockDef {
+  /** Matched against the sanitized first line. */
+  pattern: RegExp;
+
+  /**
+   * How the block ends:
+   * - 'delimiter': the first non-space character after the pattern match is
+   *   a delimiter (`^C`, the way IOS displays Ctrl-C, counts as one), and the
+   *   block ends on the line holding its next occurrence, which may be the
+   *   first line (IOS `banner motd ^C ... ^C`). A letter or digit directly
+   *   followed by more text is not a delimiter: the line is a one-line
+   *   statement (ASA `banner motd Authorized access only`).
+   * - a RegExp: the block ends with the first following line that matches it,
+   *   sanitized (Arista `EOF`, certificate `quit`).
+   */
+  end: 'delimiter' | RegExp;
+
+  /**
+   * The text lines are indented deeper than the first line, so the block
+   * also ends, without a warning, before the first line that is not.
+   * @default false
+   */
+  indentedBody?: boolean;
+}
+
+/**
+ * How a keyword in a `set` command path is grouped into hierarchy levels.
+ *
+ * - 'tag': the keyword takes a name/value argument that is part of the node
+ *   label (`unit 0`, `family inet`, `rule 10`).
+ * - 'tag-oneliner': like 'tag', but when the named entry holds a single
+ *   statement it is displayed on one line (JunOS `route 0.0.0.0/0 next-hop X;`).
+ * - 'container': always a block, even with a single statement or none
+ *   (`root-authentication { ... }`, VyOS `connected { }`).
+ * - 'container-oneliner': a block, unless it holds a single statement, which
+ *   is then displayed on one line (JunOS `then accept;`).
+ * - 'collection': a block whose children are named entries, each a block of
+ *   its own (JunOS `interfaces`, PAN-OS `rules`).
+ * - 'values-block': a single value is a `keyword value` statement, several
+ *   values are displayed as a block of values (`file-type { exe; dll; }`).
+ * - 'list': several values are displayed as a bracket list (`members [ a b ];`).
+ * - 'leaf': everything after the keyword is the statement value, one
+ *   statement per set line (JunOS `route-filter 10.0.0.0/8 orlonger;`).
+ * - 'auto': no special handling; use the generic grouping rules (useful to
+ *   override a keyword that the vendor's block starters mark as a block).
+ */
+export type SetKeywordKind =
+  | 'tag'
+  | 'tag-oneliner'
+  | 'container'
+  | 'container-oneliner'
+  | 'collection'
+  | 'values-block'
+  | 'list'
+  | 'leaf'
+  | 'auto';
+
+/**
+ * A keyword rule: a kind, or a kind plus the number of argument tokens
+ * a tag consumes (JunOS `from-zone A to-zone B` is a tag with 3 arguments).
+ */
+export type SetKeywordRule =
+  | SetKeywordKind
+  | { readonly kind: SetKeywordKind; readonly args: number };
+
+/**
+ * Vendor knowledge used to rebuild hierarchy from `set` commands.
+ */
+export interface SetFormatHints {
+  /**
+   * Keyword grouping rules. Keys are a keyword (`unit`) or a parent keyword
+   * and keyword separated by a space (`from address`) for context-specific
+   * rules; the contextual key wins. Keywords not listed fall back to the
+   * vendor's block starters, then to the generic rules.
+   */
+  keywords: Readonly<Record<string, SetKeywordRule>>;
+
+  /**
+   * How several plain values of the same keyword are displayed:
+   * - 'block': `name-server { 8.8.8.8; 8.8.4.4; }` (JunOS)
+   * - 'repeat': `name-server 8.8.8.8` on one line per value (VyOS, PAN-OS)
+   */
+  multiValue: 'block' | 'repeat';
+
+  /**
+   * Statement terminator used by the brace display (`;` for JunOS/PAN-OS).
+   * Needed so block-starter matching sees statements exactly as it does
+   * when parsing the brace format.
+   * @default ''
+   */
+  statementTerminator?: string;
+
+  /**
+   * Whether single-quoted strings (`'WAN link'`) are value quotes (VyOS).
+   * They are unquoted, and re-quoted with double quotes when needed.
+   * @default false
+   */
+  singleQuoteStrings?: boolean;
 }

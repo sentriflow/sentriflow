@@ -6,7 +6,7 @@
  */
 
 import * as vscode from 'vscode';
-import { detectVendor, getVendor, isValidVendor } from '@sentriflow/core';
+import { detectVendorWithConfidence, getVendor, isValidVendor } from '@sentriflow/core';
 import { getState } from '../state/context';
 import { scheduleScan, rescanActiveEditor } from '../services/scanner';
 import { loadPacks } from '../services/packManager';
@@ -106,7 +106,7 @@ export function onActiveEditorChange(
         if (vendorSetting === 'auto') {
           const text = editor.document.getText();
           if (text.length > 0) {
-            state.currentVendor = detectVendor(text);
+            state.currentVendor = detectVendorWithConfidence(text).vendor;
           }
         } else if (isValidVendor(vendorSetting)) {
           state.currentVendor = getVendor(vendorSetting);

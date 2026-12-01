@@ -1,0 +1,127 @@
+{
+  "$comment": "Real-world configuration corpus for gecko#43. Each source is a public git repository pinned to a commit. Files are fetched into .corpus-cache/ at run time and are never committed to this repository. kind: 'device' = complete device configurations (used for parse, detection and rule-noise statistics); 'syntax' = parser test snippets (used for parse and detection statistics only). vendor 'unsupported' = platforms SentriFlow does not support; only vendor detection is measured (it must return no vendor).",
+  "sources": [
+    {
+      "id": "batfish",
+      "repo": "https://github.com/batfish/batfish",
+      "commit": "478baed74936ddbf32c8bd033c9ce4bf3bccf51f",
+      "license": "Apache-2.0",
+      "description": "Batfish example networks and per-vendor grammar test configurations",
+      "sets": [
+        { "name": "example-network", "kind": "device", "vendor": "cisco-ios", "include": ["networks/example/live/configs/*.cfg"] },
+        { "name": "example-juniper", "kind": "device", "vendor": "juniper-junos", "include": ["tests/parsing-tests/networks/example-juniper/configs/as1border*.cfg"] },
+        { "name": "srx-testbed", "kind": "device", "vendor": "juniper-junos", "include": ["tests/parsing-tests/networks/srx-testbed/configs/*.cfg"] },
+        { "name": "grammar-cisco", "kind": "syntax", "vendor": "cisco-ios", "include": ["projects/batfish/src/test/resources/org/batfish/grammar/cisco/testconfigs/*"], "exclude": ["**/BUILD.bazel"] },
+        { "name": "grammar-nxos", "kind": "syntax", "vendor": "cisco-nxos", "include": ["projects/batfish/src/test/resources/org/batfish/vendor/cisco_nxos/grammar/testconfigs/*"], "exclude": ["**/BUILD.bazel"] },
+        { "name": "grammar-juniper", "kind": "syntax", "vendor": "juniper-junos", "include": ["projects/batfish/src/test/resources/org/batfish/grammar/juniper/testconfigs/*"], "exclude": ["**/BUILD.bazel"] },
+        { "name": "grammar-arista", "kind": "syntax", "vendor": "arista-eos", "include": ["projects/batfish/src/test/resources/org/batfish/vendor/arista/grammar/testconfigs/*"], "exclude": ["**/BUILD.bazel"] },
+        { "name": "grammar-palo-alto", "kind": "syntax", "vendor": "paloalto-panos", "include": ["projects/batfish/src/test/resources/org/batfish/grammar/palo_alto/testconfigs/*"], "exclude": ["**/BUILD.bazel"] },
+        { "name": "grammar-fortios", "kind": "syntax", "vendor": "fortinet-fortigate", "include": ["projects/batfish/src/test/resources/org/batfish/grammar/fortios/testconfigs/*"], "exclude": ["**/BUILD.bazel"] },
+        { "name": "grammar-sros", "kind": "syntax", "vendor": "nokia-sros", "include": ["projects/batfish/src/test/resources/org/batfish/vendor/sros/grammar/testconfigs/*"], "exclude": ["**/BUILD.bazel"] },
+        { "name": "grammar-cumulus-concatenated", "kind": "syntax", "vendor": "cumulus-linux", "include": ["projects/batfish/src/test/resources/org/batfish/grammar/cumulus_concatenated/testconfigs/*"], "exclude": ["**/BUILD.bazel"] },
+        { "name": "grammar-cumulus-nclu", "kind": "syntax", "vendor": "cumulus-linux", "include": ["projects/batfish/src/test/resources/org/batfish/grammar/cumulus_nclu/testconfigs/*"], "exclude": ["**/BUILD.bazel"] },
+        { "name": "grammar-asa", "kind": "syntax", "vendor": "unsupported", "include": ["projects/batfish/src/test/resources/org/batfish/grammar/cisco_asa/testconfigs/*"], "exclude": ["**/BUILD.bazel"] },
+        { "name": "grammar-ios-xr", "kind": "syntax", "vendor": "unsupported", "include": ["projects/batfish/src/test/resources/org/batfish/grammar/cisco_xr/testconfigs/*"], "exclude": ["**/BUILD.bazel"] }
+      ]
+    },
+    {
+      "id": "pybatfish",
+      "repo": "https://github.com/batfish/pybatfish",
+      "commit": "b289ed268bc6c6d82900912c50f30cb6c6e58e84",
+      "license": "Apache-2.0",
+      "description": "pybatfish documentation example networks (the 'example' and 'example-bgp' networks are skipped: they duplicate batfish/example-network)",
+      "sets": [
+        { "name": "ios", "kind": "device", "vendor": "cisco-ios", "include": ["docs/networks/failure-analysis/configs/*.cfg", "docs/networks/ios_basic_hsrp/configs/*/show_running-config.txt", "docs/networks/ios_basic_vrrp/configs/*/show_running-config.txt", "docs/networks/hybrid-cloud/configs/exitgw.cfg", "docs/networks/snmp_communities_clients/configs/ios"] },
+        { "name": "eos", "kind": "device", "vendor": "arista-eos", "include": ["docs/networks/aristaevpn/configs/*.cfg", "docs/networks/hybrid-cloud/configs/Leaf*.cfg", "docs/networks/hybrid-cloud/configs/Spine*.cfg", "docs/networks/snmp_communities_clients/configs/arista"] },
+        { "name": "junos", "kind": "device", "vendor": "juniper-junos", "include": ["docs/networks/snmp_communities_clients/configs/juniper"] },
+        { "name": "nxos", "kind": "device", "vendor": "cisco-nxos", "include": ["docs/networks/snmp_communities_clients/configs/nxos"] }
+      ]
+    },
+    {
+      "id": "arista-avd",
+      "repo": "https://github.com/aristanetworks/avd",
+      "commit": "5a86054f0c3b9deb3ac7e618eab27efc6f7a5368",
+      "license": "Apache-2.0",
+      "description": "Arista AVD example fabrics: generated intended EOS configurations",
+      "sets": [
+        { "name": "examples", "kind": "device", "vendor": "arista-eos", "include": ["ansible_collections/arista/avd/examples/*/intended/configs/*.cfg"] }
+      ]
+    },
+    {
+      "id": "netutils",
+      "repo": "https://github.com/networktocode/netutils",
+      "commit": "d19142bde1761779538a949ee1b3df62f92743fd",
+      "license": "Apache-2.0",
+      "description": "Network to Code netutils parser test configurations",
+      "sets": [
+        { "name": "cisco-ios", "kind": "device", "vendor": "cisco-ios", "include": ["tests/unit/mock/config/parser/base/cisco_ios/ios_full_sent.txt"] },
+        { "name": "cisco-ios-banners", "kind": "syntax", "vendor": "cisco-ios", "include": ["tests/unit/mock/config/parser/base/cisco_ios/*banner*_sent.txt"] },
+        { "name": "cisco-nxos", "kind": "device", "vendor": "cisco-nxos", "include": ["tests/unit/mock/config/parser/base/cisco_nxos/*_sent.txt"] },
+        { "name": "juniper-junos", "kind": "device", "vendor": "juniper-junos", "include": ["tests/unit/mock/config/parser/base/juniper_junos/*_sent.txt"] },
+        { "name": "arista-eos", "kind": "device", "vendor": "arista-eos", "include": ["tests/unit/mock/config/parser/base/arista_eos/*_sent.txt"] },
+        { "name": "aruba-aoscx", "kind": "device", "vendor": "aruba-aoscx", "include": ["tests/unit/mock/config/parser/base/aruba_aoscx/*_sent.txt"] },
+        { "name": "fortinet-fortigate", "kind": "device", "vendor": "fortinet-fortigate", "include": ["tests/unit/mock/config/parser/base/fortinet_fortios/*_sent.txt"] },
+        { "name": "paloalto-panos", "kind": "device", "vendor": "paloalto-panos", "include": ["tests/unit/mock/config/parser/base/paloalto_panos/panos_*_sent.txt"] },
+        { "name": "paloalto-panos-banners", "kind": "syntax", "vendor": "paloalto-panos", "include": ["tests/unit/mock/config/parser/base/paloalto_panos/paloalto_*banner*_sent.txt"] },
+        { "name": "mikrotik-routeros", "kind": "device", "vendor": "mikrotik-routeros", "include": ["tests/unit/mock/config/parser/base/mikrotik_routeros/*_sent.txt"] },
+        { "name": "nokia-sros", "kind": "device", "vendor": "nokia-sros", "include": ["tests/unit/mock/config/parser/base/nokia_sros/*_sent.txt"] },
+        { "name": "unsupported", "kind": "device", "vendor": "unsupported", "include": ["tests/unit/mock/config/parser/base/cisco_asa/*_sent.txt", "tests/unit/mock/config/parser/base/cisco_iosxr/*_sent.txt"] }
+      ]
+    },
+    {
+      "id": "napalm",
+      "repo": "https://github.com/napalm-automation/napalm",
+      "commit": "691d5a7b7d976db666e73002397e8710b30e4cc1",
+      "license": "Apache-2.0",
+      "description": "NAPALM driver test fixtures: captured running configurations",
+      "sets": [
+        { "name": "ios", "kind": "device", "vendor": "cisco-ios", "include": ["test/ios/mocked_data/test_get_config/normal/show_running_config.txt", "test/ios/mocked_data/test_get_bgp_config/*/show_running_config.txt"] },
+        { "name": "eos", "kind": "device", "vendor": "arista-eos", "include": ["test/eos/mocked_data/test_get_config/normal/show_running_config.text"] },
+        { "name": "nxos", "kind": "device", "vendor": "cisco-nxos", "include": ["test/nxos_ssh/mocked_data/test_get_config/normal/show_running_config.txt"] },
+        { "name": "iosxr", "kind": "device", "vendor": "unsupported", "include": ["test/iosxr/mocked_data/test_get_config/normal/_CLI__Configuration_show_running_config__Configuration___CLI_.txt"] }
+      ]
+    },
+    {
+      "id": "napalm-huawei-vrp",
+      "repo": "https://github.com/napalm-automation-community/napalm-huawei-vrp",
+      "commit": "8b752b17b8df5a5fcaaead903aabcc21f2b0d683",
+      "license": "Apache-2.0",
+      "description": "NAPALM Huawei VRP driver test fixtures",
+      "sets": [
+        { "name": "vrp", "kind": "device", "vendor": "huawei-vrp", "include": ["test/unit/huawei_vrp/initial.conf", "test/unit/huawei_vrp/new_good.conf", "test/unit/huawei_vrp/merge_good.conf"] }
+      ]
+    },
+    {
+      "id": "napalm-vyos",
+      "repo": "https://github.com/napalm-automation-community/napalm-vyos",
+      "commit": "a5d3b946637f536879c33a758f94b133dc2e67bd",
+      "license": "Apache-2.0",
+      "description": "NAPALM VyOS driver test fixtures",
+      "sets": [
+        { "name": "config-boot", "kind": "device", "vendor": "vyos", "include": ["test/unit/mocked_data/test_get_config/normal/cat__config_config_boot.text"] }
+      ]
+    },
+    {
+      "id": "vyos-1x",
+      "repo": "https://github.com/vyos/vyos-1x",
+      "commit": "dcc7f48de2ad50f74b4df80f3d5cf1e4140be5e3",
+      "license": "LGPL-2.1-or-later",
+      "description": "VyOS smoketest configurations (public sample configs; fetched at run time, never redistributed)",
+      "sets": [
+        { "name": "smoketest", "kind": "device", "vendor": "vyos", "include": ["smoketest/configs/*"] }
+      ]
+    },
+    {
+      "id": "containerlab",
+      "repo": "https://github.com/srl-labs/containerlab",
+      "commit": "bd33b2c2791b67fed61f7e5c7150a0faa5018279",
+      "license": "BSD-3-Clause",
+      "description": "containerlab lab-example startup configurations",
+      "sets": [
+        { "name": "junos", "kind": "device", "vendor": "juniper-junos", "include": ["lab-examples/*/vjunos.cfg", "lab-examples/*/cjunosevo.cfg", "lab-examples/*/vmx.cfg", "lab-examples/*/srx1.cfg"] },
+        { "name": "sros", "kind": "device", "vendor": "nokia-sros", "include": ["lab-examples/vr01/sros.cfg", "lab-examples/sr-sim/configs/*.cfg"] },
+        { "name": "ios-xr", "kind": "device", "vendor": "unsupported", "include": ["lab-examples/*/xrd.cfg", "lab-examples/*/xrv.cfg", "lab-examples/*/xrv9k.cfg"] }
+      ]
+    }
+  ]
+}

@@ -184,6 +184,39 @@ export const isPolicyDisabled = (policyNode: ConfigNode): boolean => {
 };
 
 /**
+ * FortiOS default values for settings that plain `show` output omits
+ * (only `show full-configuration` prints defaults), keyed by config path.
+ * `logtraffic` defaults to `utm` per the FortiOS CLI Reference
+ * (config firewall policy: set logtraffic {all | utm | disable}).
+ */
+export const FORTINET_VENDOR_DEFAULTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  'firewall policy': {
+    logtraffic: 'utm',
+    'logtraffic-start': 'disable',
+    status: 'enable',
+  },
+};
+
+/**
+ * Get a setting's effective value: the explicit `set` value if present,
+ * otherwise the supplied default (or the vendor default for the given path).
+ * @returns the effective value and whether it was explicitly configured
+ */
+export const getEffectiveSetting = (
+  node: ConfigNode,
+  key: string,
+  defaultValue: string | undefined = undefined,
+  configPath: string = 'firewall policy'
+): { value: string | undefined; explicit: boolean } => {
+  const explicit = getSetValue(node, key);
+  if (explicit !== undefined) return { value: explicit, explicit: true };
+  return {
+    value: defaultValue ?? FORTINET_VENDOR_DEFAULTS[configPath]?.[key],
+    explicit: false,
+  };
+};
+
+/**
  * Check if a firewall policy has logging enabled
  * @param policyNode The firewall policy ConfigNode
  * @returns Object indicating logtraffic status
