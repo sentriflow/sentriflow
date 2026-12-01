@@ -11,6 +11,14 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import Ajv from 'ajv';
 import { generateSarif, generateMultiFileSarif } from '../src/sarif';
+import {
+  RuleEngine,
+  SchemaAwareParser,
+  applySuppressions,
+  getVendor,
+  locOf,
+  parseInlineDirectives,
+} from '@sentriflow/core';
 import type { IRule, RuleResult } from '@sentriflow/core';
 
 const schema = JSON.parse(
@@ -246,6 +254,65 @@ describe('SARIF Code Scanning readiness', () => {
       })
     );
     expect(after).toEqual(before);
+  });
+
+  // gecko#62: one check, several findings (one per offending entry).
+  test('a rule reporting several findings from one node gets one SARIF result each', () => {
+    const perNeighbor: IRule = {
+      id: 'NET-B',
+      selector: 'router bgp',
+      metadata: { level: 'warning', obu: 'Ops', owner: 'Test' },
+      check: (node) =>
+        node.children.map((c) => ({
+          passed: false,
+          message: `${c.id} has no password`,
+          ruleId: 'NET-B',
+          nodeId: c.id,
+          level: 'warning' as const,
+          loc: locOf(c),
+        })),
+    };
+    const text = [
+      'router bgp 65000',
+      ' neighbor 192.0.2.1 remote-as 65001',
+      ' neighbor 192.0.2.2 remote-as 65002',
+      ' neighbor 192.0.2.3 remote-as 65003',
+    ].join('\n');
+    const results = new RuleEngine().run(new SchemaAwareParser().parse(text), [perNeighbor]);
+    type SarifResult = {
+      locations: Array<{ physicalLocation: { region: { startLine: number } } }>;
+      partialFingerprints: { primaryLocationLineHash: string };
+      suppressions?: unknown[];
+    };
+    const run = (out: string): SarifResult[] => JSON.parse(out).runs[0].results;
+    const byLine = (rs: SarifResult[]) =>
+      new Map(rs.map((r) => [r.locations[0]?.physicalLocation.region.startLine, r.partialFingerprints.primaryLocationLineHash]));
+
+    const all = generateSarif(results, 'r1.cfg', [perNeighbor], { sourceText: text });
+    expectValidSarif(all);
+    const before = byLine(run(all));
+    expect([...before.keys()]).toEqual([2, 3, 4]);
+    expect(new Set(before.values()).size).toBe(3);
+    for (const hash of before.values()) expect(hash.endsWith(':1')).toBe(true);
+
+    // Suppressing the middle finding leaves the other fingerprints unchanged.
+    const withDirective = [
+      'router bgp 65000',
+      ' neighbor 192.0.2.1 remote-as 65001',
+      ' ! sentriflow-disable-next-line NET-B',
+      ' neighbor 192.0.2.2 remote-as 65002',
+      ' neighbor 192.0.2.3 remote-as 65003',
+    ].join('\n');
+    const shifted = new RuleEngine().run(new SchemaAwareParser().parse(withDirective), [perNeighbor]);
+    const { kept, suppressed } = applySuppressions(shifted, {
+      inline: parseInlineDirectives(withDirective, getVendor('cisco-ios')),
+    });
+    expect(kept).toHaveLength(2);
+    const after = run(generateSarif(kept, 'r1.cfg', [perNeighbor], { sourceText: withDirective, suppressed }));
+    expect(after.filter((r) => r.suppressions)).toHaveLength(1);
+    expect(new Set(after.map((r) => r.partialFingerprints.primaryLocationLineHash))).toEqual(
+      new Set(before.values())
+    );
   });
 
   test('no taxonomies when no rule has a CWE', () => {

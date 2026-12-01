@@ -17,8 +17,10 @@ import {
   applySuppressions,
   matchSuppressionGlob,
   SuppressionFileError,
+  RuleEngine,
+  locOf,
 } from '../src';
-import type { RuleResult, ConfigNode } from '../src';
+import type { RuleResult, ConfigNode, IRule } from '../src';
 
 function fail(ruleId: string, line: number): RuleResult {
   return {
@@ -719,5 +721,55 @@ describe('suppression file dates (review)', () => {
       if (tz === undefined) delete process.env.TZ;
       else process.env.TZ = tz;
     }
+  });
+});
+
+// gecko#62: a rule can report several findings from one node; each one is
+// suppressed (or kept) on its own line.
+describe('suppressions with several results from one rule check', () => {
+  const cisco = getVendor('cisco-ios');
+  const perNeighbor: IRule = {
+    id: 'TEST-BGP-AUTH',
+    selector: 'router bgp',
+    metadata: { level: 'warning', obu: 'test', owner: 'test' },
+    check: (node) =>
+      node.children
+        .filter((c) => /^neighbor \S+ remote-as/i.test(c.id))
+        .map((c) => ({
+          passed: false,
+          message: `${c.id} has no password`,
+          ruleId: 'TEST-BGP-AUTH',
+          nodeId: c.id,
+          level: 'warning' as const,
+          loc: locOf(c),
+        })),
+  };
+  const text = [
+    'router bgp 65000',
+    ' neighbor 192.0.2.1 remote-as 65001',
+    ' ! sentriflow-disable-next-line TEST-BGP-AUTH -- lab peer',
+    ' neighbor 192.0.2.2 remote-as 65002',
+    ' neighbor 192.0.2.3 remote-as 65003',
+  ].join('\n');
+  const results = new RuleEngine().run(new SchemaAwareParser().parse(text), [perNeighbor]);
+
+  test('the rule reports one result per neighbor from a single node', () => {
+    expect(results.map((r) => r.loc?.startLine)).toEqual([1, 3, 4]);
+  });
+
+  test('an inline directive suppresses only the result on its target line', () => {
+    const out = applySuppressions(results, { inline: parseInlineDirectives(text, cisco) });
+    expect(out.kept.map((r) => r.loc?.startLine)).toEqual([1, 4]);
+    expect(out.suppressed.map((s) => s.result.loc?.startLine)).toEqual([3]);
+  });
+
+  test('a suppression-file entry with match suppresses only the matching result', () => {
+    const out = applySuppressions(results, {
+      file: [{ ruleId: 'TEST-BGP-AUTH', file: 'r1.cfg', match: '192.0.2.3', reason: 'IXP' }],
+      filePath: 'r1.cfg',
+      sourceText: text,
+    });
+    expect(out.kept.map((r) => r.loc?.startLine)).toEqual([1, 3]);
+    expect(out.suppressed.map((s) => s.result.nodeId)).toEqual(['neighbor 192.0.2.3 remote-as 65003']);
   });
 });
