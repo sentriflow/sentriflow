@@ -21,11 +21,9 @@ import {
   hasVxlanSourceInterface,
   getVxlanVniMappings,
   isPortChannel,
-  getMlagId,
   hasVirtualRouterAddress,
   hasIpAddress,
   isShutdown,
-  getInterfaceDescription,
   hasNtpServer,
   hasLoggingHost,
   hasAaa,
@@ -243,58 +241,6 @@ export const MlagConfigComplete: IRule = {
       passed: true,
       message: 'MLAG configuration is complete.',
       ruleId: 'ARI-MLAG-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
-};
-
-/**
- * ARI-MLAG-002: Port-Channel with MLAG should have description
- */
-export const MlagPortChannelDescription: IRule = {
-  id: 'ARI-MLAG-002',
-  selector: 'interface Port-Channel',
-  vendor: 'arista-eos',
-  category: 'High-Availability',
-  metadata: {
-    level: 'info',
-    obu: 'Network Engineering',
-    owner: 'NetOps',
-    remediation: 'Add description to Port-Channel interfaces with MLAG.',
-  },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    // Check if this Port-Channel has MLAG configured
-    const mlagId = getMlagId(node);
-    if (!mlagId) {
-      // Not an MLAG Port-Channel, skip
-      return {
-        passed: true,
-        message: 'Not an MLAG Port-Channel.',
-        ruleId: 'ARI-MLAG-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    const description = getInterfaceDescription(node);
-    if (!description) {
-      return {
-        passed: false,
-        message: `MLAG Port-Channel (mlag ${mlagId}) is missing description.`,
-        ruleId: 'ARI-MLAG-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: `MLAG Port-Channel has description: ${description}`,
-      ruleId: 'ARI-MLAG-002',
       nodeId: node.id,
       level: 'info',
       loc: node.loc,

@@ -5,7 +5,6 @@ import { SchemaAwareParser, AristaEOSSchema, RuleEngine } from '@sentriflow/core
 import {
   allAristaRules,
   MlagConfigComplete,
-  MlagPortChannelDescription,
   VxlanSourceInterface,
   VxlanVniMappings,
   ManagementApiHttps,
@@ -52,37 +51,6 @@ describe('Arista MLAG Rules', () => {
    peer-address 10.255.255.2
    peer-link Port-Channel1`;
       const results = runRule(MlagConfigComplete, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
-    });
-  });
-
-  describe('ARI-MLAG-002: MLAG Port-Channel Description', () => {
-    test('should warn when MLAG Port-Channel has no description', () => {
-      const config = `interface Port-Channel10
-   switchport mode trunk
-   mlag 10`;
-      const results = runRule(MlagPortChannelDescription, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('description');
-    });
-
-    test('should pass when MLAG Port-Channel has description', () => {
-      const config = `interface Port-Channel10
-   description Server Connection via MLAG
-   switchport mode trunk
-   mlag 10`;
-      const results = runRule(MlagPortChannelDescription, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
-    });
-
-    test('should skip non-MLAG Port-Channels', () => {
-      const config = `interface Port-Channel1
-   description Regular LAG
-   switchport mode trunk`;
-      const results = runRule(MlagPortChannelDescription, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
