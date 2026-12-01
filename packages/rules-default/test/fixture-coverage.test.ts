@@ -27,13 +27,14 @@ import {
     PaloAltoPANOSSchema,
     RuleEngine,
     SchemaAwareParser,
+    VyOSSchema,
 } from '@sentriflow/core';
 import type { IRule, RuleResult } from '@sentriflow/core';
 import { allJsonRules } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
 import { braceAstToSet } from '../../core/test/helpers/brace-to-set';
 
-type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista' | 'mikrotik' | 'paloalto';
+type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista' | 'mikrotik' | 'paloalto' | 'vyos';
 
 interface Fixture {
     vendor: FixtureVendor;
@@ -54,6 +55,7 @@ const SCHEMAS = {
     arista: AristaEOSSchema,
     mikrotik: MikroTikRouterOSSchema,
     paloalto: PaloAltoPANOSSchema,
+    vyos: VyOSSchema,
 } as const;
 
 const parse = (vendor: FixtureVendor, config: string) =>
@@ -2633,6 +2635,343 @@ end
         pass: `snmp {
     community s3cr3t-ro {
         authorization read-only;
+    }
+}`,
+    },
+    // ---- VyOS (one finding per offending entry, gecko#62) -----------------
+    'VYOS-SYS-004': {
+        vendor: 'vyos',
+        fail: `system {
+    login {
+        user vyos {
+            authentication {
+                encrypted-password $6$abc
+            }
+        }
+        user ops {
+            full-name "Operations"
+        }
+        user dev {
+            authentication {
+                otp-key ABC
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `system {
+    login {
+        user vyos {
+            authentication {
+                public-keys admin@host {
+                    type ssh-ed25519
+                }
+            }
+        }
+    }
+}`,
+    },
+    'VYOS-IF-001': {
+        vendor: 'vyos',
+        fail: `interfaces {
+    ethernet eth0 {
+        address 192.0.2.1/24
+        description "WAN"
+    }
+    ethernet eth1 {
+        address 10.0.1.1/24
+    }
+    ethernet eth2 {
+        address 10.0.2.1/24
+    }
+}`,
+        failCount: 2,
+        pass: `interfaces {
+    ethernet eth0 {
+        address 192.0.2.1/24
+        description "WAN"
+    }
+}`,
+    },
+    'VYOS-IF-002': {
+        vendor: 'vyos',
+        fail: `interfaces {
+    ethernet eth0 {
+        address 192.0.2.1/24
+        description "WAN"
+    }
+    ethernet eth1 {
+        description "spare one"
+    }
+    ethernet eth2 {
+        description "spare two"
+    }
+}`,
+        failCount: 2,
+        pass: `interfaces {
+    ethernet eth0 {
+        address 192.0.2.1/24
+        description "WAN"
+    }
+}`,
+    },
+    'VYOS-FW-001': {
+        vendor: 'vyos',
+        fail: `firewall {
+    name WAN_IN {
+        default-action drop
+    }
+    name LAN_IN {
+        rule 10 {
+            action accept
+        }
+    }
+    name DMZ_IN {
+        rule 10 {
+            action accept
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `firewall {
+    name WAN_IN {
+        default-action drop
+    }
+}`,
+    },
+    'VYOS-FW-002': {
+        vendor: 'vyos',
+        fail: `firewall {
+    name WAN_IN {
+        default-action drop
+        rule 10 {
+            action accept
+            state established enable
+        }
+        rule 20 {
+            protocol icmp
+        }
+        rule 30 {
+            protocol tcp
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `firewall {
+    name WAN_IN {
+        default-action drop
+        rule 10 {
+            action accept
+            state established enable
+        }
+    }
+}`,
+    },
+    'VYOS-NAT-001': {
+        vendor: 'vyos',
+        fail: `nat {
+    source {
+        rule 100 {
+            outbound-interface eth0
+            translation {
+                address masquerade
+            }
+        }
+        rule 110 {
+            translation {
+                address masquerade
+            }
+        }
+        rule 120 {
+            translation {
+                address 192.0.2.10
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `nat {
+    source {
+        rule 100 {
+            outbound-interface eth0
+            translation {
+                address masquerade
+            }
+        }
+    }
+}`,
+    },
+    'VYOS-NAT-002': {
+        vendor: 'vyos',
+        fail: `nat {
+    source {
+        rule 100 {
+            outbound-interface eth0
+            translation {
+                address masquerade
+            }
+        }
+        rule 110 {
+            outbound-interface eth0
+        }
+    }
+    destination {
+        rule 10 {
+            inbound-interface eth0
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `nat {
+    source {
+        rule 100 {
+            outbound-interface eth0
+            translation {
+                address masquerade
+            }
+        }
+    }
+}`,
+    },
+    'VYOS-VPN-001': {
+        vendor: 'vyos',
+        fail: `vpn {
+    ipsec {
+        ike-group IKE-OK {
+            proposal 1 {
+                encryption aes256
+            }
+        }
+        ike-group IKE-OLD {
+            proposal 1 {
+                encryption 3des
+            }
+        }
+        esp-group ESP-OLD {
+            proposal 1 {
+                encryption des
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `vpn {
+    ipsec {
+        ike-group IKE-OK {
+            proposal 1 {
+                encryption aes256
+            }
+        }
+    }
+}`,
+    },
+    'VYOS-VPN-002': {
+        vendor: 'vyos',
+        fail: `interfaces {
+    wireguard wg0 {
+        address 10.10.0.1/24
+        description "VPN"
+        peer site-a {
+            allowed-ips 10.20.0.0/24
+        }
+        peer site-b {
+            public-key abc
+        }
+        peer site-c {
+            public-key def
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `interfaces {
+    wireguard wg0 {
+        address 10.10.0.1/24
+        description "VPN"
+        peer site-a {
+            allowed-ips 10.20.0.0/24
+        }
+    }
+}`,
+    },
+    'VYOS-BGP-002': {
+        vendor: 'vyos',
+        fail: `protocols {
+    bgp {
+        system-as 65000
+        neighbor 192.0.2.1 {
+            description "ISP A"
+            remote-as 64500
+        }
+        neighbor 192.0.2.2 {
+            remote-as 64501
+        }
+        neighbor 192.0.2.3 {
+            remote-as 64502
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `protocols {
+    bgp {
+        system-as 65000
+        neighbor 192.0.2.1 {
+            description "ISP A"
+            remote-as 64500
+        }
+    }
+}`,
+    },
+    'VYOS-OSPF-001': {
+        vendor: 'vyos',
+        fail: `protocols {
+    ospf {
+        area 0 {
+            network 10.0.0.0/24
+        }
+        area 1 {
+            area-type stub
+        }
+        area 2 {
+            area-type nssa
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `protocols {
+    ospf {
+        area 0 {
+            network 10.0.0.0/24
+        }
+    }
+}`,
+    },
+    'VYOS-HA-001': {
+        vendor: 'vyos',
+        fail: `high-availability {
+    vrrp {
+        group LAN {
+            interface eth1
+            preempt-delay 180
+            vrid 10
+        }
+        group DMZ {
+            interface eth2
+            vrid 20
+        }
+        group MGMT {
+            interface eth3
+            vrid 30
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `high-availability {
+    vrrp {
+        group LAN {
+            interface eth1
+            preempt-delay 180
+            vrid 10
+        }
     }
 }`,
     },

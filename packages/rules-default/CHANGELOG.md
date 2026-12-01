@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - PAN-OS: `PAN-SEC-001`..`PAN-SEC-005`, `PAN-ZONE-001`, `PAN-NAT-001`, `PAN-NET-001`
   - FortiGate: `FGT-ADMIN-001`, `FGT-IF-001`..`FGT-IF-003`, `FGT-POL-001`..`FGT-POL-005`, `FGT-VPN-001` (one finding per tunnel, listing its weak proposals), `FGT-VPN-002`. These used to point at the whole `config` block
   - JunOS: `JUN-IF-001`, `JUN-OSPF-001`, `JUN-POL-001` (at the policy, or at each term without an action), `JUN-FW-001`, `JUN-SNMP-001`. These used to point at the whole stanza
+  - VyOS: `VYOS-SYS-004`, `VYOS-IF-001`, `VYOS-IF-002`, `VYOS-FW-001`, `VYOS-FW-002`, `VYOS-NAT-001`, `VYOS-NAT-002`, `VYOS-VPN-001` (at each weak `encryption` line), `VYOS-VPN-002`, `VYOS-BGP-002`, `VYOS-OSPF-001`, `VYOS-HA-001`. These used to point at the whole stanza
 
 ## [0.7.0] - 2026-12-01
 
