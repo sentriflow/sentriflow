@@ -1585,7 +1585,7 @@ export const CiscoSnmpv3AuthPriv: IRule = {
  */
 export const CiscoNoDangerousServices: IRule = {
   id: 'CISCO-SVC-002',
-  selector: 'service',
+  // No selector: the services checked start with "service", "ip" or "boot".
   vendor: 'cisco-ios',
   category: 'Service-Hardening',
   metadata: {
@@ -1601,7 +1601,9 @@ export const CiscoNoDangerousServices: IRule = {
       { type: 'general', label: 'services' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
+    // "ip http server" is reported by NET-MGMT-005 (one rule per concern).
+    if (/^ip\s+http\s/i.test(node.id)) return [];
     if (isDangerousService(node)) {
       return {
         passed: false,
@@ -1612,6 +1614,8 @@ export const CiscoNoDangerousServices: IRule = {
         loc: node.loc,
       };
     }
+    // Other lines are not services: no result, as with a selector that does not match.
+    if (!/^service\s/i.test(node.id)) return [];
     return passResult('CISCO-SVC-002', node, 'Service check passed.');
   },
 };

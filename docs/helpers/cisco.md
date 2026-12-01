@@ -1219,6 +1219,8 @@ function isDangerousService(node: ConfigNode): boolean
 - boot network
 - service call-home
 
+A command matches when it is one of these or one of these followed by arguments (`boot network tftp://...`, `ip finger rfc-compliant`).
+
 **Example:**
 ```typescript
 import { isDangerousService } from '@sentriflow/core/helpers/cisco';

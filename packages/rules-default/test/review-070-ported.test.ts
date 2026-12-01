@@ -11,6 +11,7 @@ import {
     CiscoBgpNeighborAuthentication,
     CiscoBgpTtlSecurity,
     CiscoLoginBannerNoDisclosure,
+    CiscoNoDangerousServices,
     CiscoSnmpv3AuthPriv,
     CiscoWanNoIpRedirects,
     CiscoWanNoIpUnreachables,
@@ -130,5 +131,25 @@ describe('Cisco IOS login banner', () => {
         expect(failures(CiscoLoginBannerNoDisclosure, banner('Running version 15.2(4)M3'))).toHaveLength(1);
         expect(failures(CiscoLoginBannerNoDisclosure, banner('Software Version 17.3.4a'))).toHaveLength(1);
         expect(failures(CiscoLoginBannerNoDisclosure, banner('Cisco router, authorized use only'))).toHaveLength(1);
+    });
+});
+
+describe('Cisco IOS dangerous services', () => {
+    test('CISCO-SVC-002 reaches services that do not start with "service"', () => {
+        const config = `service tcp-small-servers
+service password-encryption
+ip finger rfc-compliant
+ip bootp server
+boot network tftp://192.0.2.1/net.cfg
+ip http server
+`;
+        const ids = failures(CiscoNoDangerousServices, config).map((r) => r.nodeId);
+        // "ip http server" is reported by NET-MGMT-005 only (one rule per concern).
+        expect(ids).toEqual([
+            'service tcp-small-servers',
+            'ip finger rfc-compliant',
+            'ip bootp server',
+            'boot network tftp://192.0.2.1/net.cfg',
+        ]);
     });
 });

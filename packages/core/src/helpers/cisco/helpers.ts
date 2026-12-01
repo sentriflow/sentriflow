@@ -539,7 +539,11 @@ export const isDangerousService = (node: ConfigNode): boolean => {
     'boot network',
     'service call-home',
   ];
-  return dangerousServices.some((svc) => equalsIgnoreCase(cmd, svc));
+  // The command itself or followed by its arguments ("boot network tftp://...",
+  // "ip finger rfc-compliant"); "service padding" is not "service pad".
+  return dangerousServices.some(
+    (svc) => equalsIgnoreCase(cmd, svc) || startsWithIgnoreCase(cmd, `${svc} `)
+  );
 };
 
 /**
