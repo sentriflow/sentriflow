@@ -1914,7 +1914,10 @@ set allow-remote-requests=yes
 set telnet disabled=no
 set ssh port=2222
 set ftp disabled=no
+set www disabled=yes
+set api disabled=yes
 `,
+        // a service without a line keeps its default (enabled): see mikrotik-rules.test.ts
         failCount: 2,
         // api-ssl and www-ssl are separate services from api and www
         pass: `/ip service

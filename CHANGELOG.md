@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **JunOS set format**: `internet-options`, `ports console`/`auxiliary`, `web-management`, `chassis redundancy`, `tacplus-server` and `radius-server` holding a single statement are rebuilt as blocks, and NTP `server` options and `authentication-key` stay one statement, as in the brace display.
 - `JUN-SYS-001` accepts a root `ssh-ed25519` key.
+- **MikroTik: defaults of missing paths are judged.** Rules that judge a RouterOS default (services, SSH strong-crypto, MAC server, bandwidth server, NTP, identity, login banner, neighbor discovery, filter rules, remote syslog, the default SNMP community) also run when the whole path is absent from a compact `/export`, reporting once at the first path line. `MIK-SEC-001` reports telnet, ftp, www and api left at their default (enabled). A factory configuration now gets these findings; with `--fail-on warning` a CI job can fail that passed before.
+- **MikroTik: quoted values are not properties.** `comment="note disabled=yes"` no longer disables a firewall rule for the rules (a false `MIK-FW-001` error), and a property named in a comment no longer narrows a drop rule.
 
 ### Changed
 

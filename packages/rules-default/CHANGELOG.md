@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - JUN-SYS-001 accepts a root `ssh-ed25519` key
 - HUAWEI-SYS-003 treated the keyword `community` as a default community name, so every community line failed; it now compares the community name (`read`/`write`, optional `cipher`) with `public` and `private` whole, and also reads flat `snmp-agent community ...` lines (gecko#62)
+- MikroTik: rules that judge a setting by its RouterOS default now also run when the whole path is missing from the export (compact `/export` prints no `/ip service`, `/ip ssh`, `/tool mac-server` or `/tool bandwidth-server` while they keep their defaults). They report once, at the first path line, noting that the path is not configured: `MIK-SYS-001`..`MIK-SYS-003`, `MIK-SEC-001`..`MIK-SEC-003`, `MIK-SEC-005`..`MIK-SEC-009`, `MIK-SEC-015`, `MIK-FW-001`, `MIK-FW-002`, `MIK-FW-005`, `MIK-TOOL-001`, `MIK-TOOL-002`, `MIK-LOG-001`. These rules have no selector any more. Before, a router that never touched these paths (a factory configuration) got none of these findings
+- MIK-SEC-001 reports telnet, ftp, www and api when they have no `set` line: they are enabled by default on RouterOS 6 and 7. It accepts `set telnet,ftp disabled=yes`, and its remediation now uses that form
+- MIK-SEC-006 reports the factory community `public` (SNMPv1/v2c, any address) while SNMP is enabled, unless a command disables or changes it; it was only reported when the export named it
+- MikroTik rules no longer read properties written inside a quoted value: `comment="note disabled=yes"` made an active drop look disabled (`MIK-FW-001` error), `comment="was protocol=tcp"` hid a default drop, and `comment="not passive"` made an OSPF template passive (`MIK-HA-002`)
 
 ### Changed
 - Rules that inspect many entries at once now report one finding per offending entry, at that entry's line, instead of one finding at the first offender listing the rest in its message (gecko#62). Each finding can be suppressed on its own; finding counts go up for configurations with several offenders. Migrated rules:

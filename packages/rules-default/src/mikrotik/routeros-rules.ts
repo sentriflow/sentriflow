@@ -6,10 +6,12 @@ import {
   equalsIgnoreCase,
   isFeatureDisabled,
   locOf,
+  toRuleResults,
 } from '@sentriflow/core';
 import {
   parseProperty,
   getCommandText,
+  maskQuotedValues,
 } from '@sentriflow/core/helpers/mikrotik';
 
 // ============================================================================
@@ -24,7 +26,10 @@ import {
 //   (`/ip service set telnet disabled=yes`).
 // Long commands are wrapped with a trailing backslash; getCommandText joins
 // them. A property that is absent therefore means "RouterOS default", and the
-// rules judge it by that default rather than by its absence.
+// rules judge it by that default rather than by its absence. A whole path can
+// be absent too (no `/ip service` when no service was changed): the rules that
+// judge such defaults (judgedByDefaults) then report once, at the first path
+// line of the configuration.
 // ============================================================================
 
 type Level = RuleResult['level'];
@@ -65,6 +70,8 @@ interface PathIndex {
   commands: Map<string, RosCommand[]>;
   /** First node of each path, which reports for the whole path. */
   owners: Map<string, ConfigNode>;
+  /** First path line of the configuration, which reports for absent paths. */
+  first: ConfigNode | undefined;
 }
 
 const indexCache = new WeakMap<ConfigNode[], PathIndex>();
@@ -72,6 +79,7 @@ const indexCache = new WeakMap<ConfigNode[], PathIndex>();
 const buildIndex = (ast: ConfigNode[]): PathIndex => {
   const commands = new Map<string, RosCommand[]>();
   const owners = new Map<string, ConfigNode>();
+  let first: ConfigNode | undefined;
   const push = (path: string, cmd: RosCommand): void => {
     const list = commands.get(path);
     if (list) list.push(cmd);
@@ -83,6 +91,7 @@ const buildIndex = (ast: ConfigNode[]): PathIndex => {
       for (const child of node.children) visit(child);
       return;
     }
+    first ??= node;
     if (!owners.has(split.path)) owners.set(split.path, node);
     if (split.command !== '') {
       // Terse line; its children are wrapped continuation lines.
@@ -98,7 +107,7 @@ const buildIndex = (ast: ConfigNode[]): PathIndex => {
     }
   };
   for (const node of ast) visit(node);
-  return { commands, owners };
+  return { commands, owners, first };
 };
 
 const indexOf = (context: Context): PathIndex | undefined => {
@@ -217,6 +226,31 @@ const failAt = (ruleId: string, cmd: RosCommand, message: string, level: Level):
 const notApplicable = (ruleId: string, node: ConfigNode): RuleResult =>
   result(ruleId, node, true, 'Not applicable.', 'info');
 
+type Judge = (node: ConfigNode, cmds: RosCommand[], context: Context) => RuleCheckResult;
+
+/**
+ * Check of a rule that judges `path` by its RouterOS defaults, so it must also
+ * run when the path is not in the configuration at all (compact `/export`
+ * prints no `/ip service` when no service was changed). Such rules have no
+ * selector and see every node: the first node of `path` judges every command
+ * of the path; when the path is absent, the first path line of the
+ * configuration judges no commands (all defaults) and says so in its failures.
+ * Every other node gets no result, so the rule reports once per configuration.
+ */
+const judgedByDefaults = (path: string, judge: Judge) =>
+  (node: ConfigNode, context: Context): RuleCheckResult => {
+    const index = indexOf(context);
+    if (index && !index.owners.has(path)) {
+      if (index.first !== node) return [];
+      const note = `(${path} is not configured; RouterOS defaults apply.)`;
+      return toRuleResults(judge(node, [], context)).map((r) =>
+        r.passed ? r : { ...r, message: `${r.message}\n${note}` }
+      );
+    }
+    const cmds = scopedCommands(node, context, path);
+    return cmds ? judge(node, cmds, context) : [];
+  };
+
 /** Enabled firewall rules (add commands without disabled=yes). */
 const activeRules = (cmds: RosCommand[]): RosCommand[] => cmds.filter((c) => isAdd(c) && !isDisabledCmd(c));
 
@@ -270,7 +304,6 @@ const RULE_PATH = {
  */
 export const MikrotikSystemIdentity: IRule = {
   id: 'MIK-SYS-001',
-  selector: '/system identity',
   vendor: 'mikrotik-routeros',
   category: 'Documentation',
   metadata: {
@@ -279,9 +312,7 @@ export const MikrotikSystemIdentity: IRule = {
     owner: 'NetOps',
     remediation: 'Configure system identity: /system identity set name=MyRouter',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, '/system identity');
-    if (!cmds) return notApplicable('MIK-SYS-001', node);
+  check: judgedByDefaults('/system identity', (node, cmds) => {
     const identity = lastSet(cmds, 'name');
 
     if (!identity || equalsIgnoreCase(identity, 'mikrotik') || equalsIgnoreCase(identity, 'routerboard')) {
@@ -303,7 +334,7 @@ export const MikrotikSystemIdentity: IRule = {
       level: 'info',
       loc: node.loc,
     };
-  },
+  }),
 };
 
 /**
@@ -312,7 +343,6 @@ export const MikrotikSystemIdentity: IRule = {
  */
 export const MikrotikNtpRequired: IRule = {
   id: 'MIK-SYS-002',
-  selector: '/system ntp client',
   vendor: 'mikrotik-routeros',
   category: 'Time-Synchronization',
   metadata: {
@@ -322,10 +352,7 @@ export const MikrotikNtpRequired: IRule = {
     description: 'The NTP client should be enabled so logs and certificates use the correct time.',
     remediation: 'Enable the NTP client: /system ntp client set enabled=yes (RouterOS 7: add servers under /system ntp client servers).',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, '/system ntp client');
-    if (!cmds) return notApplicable('MIK-SYS-002', node);
-
+  check: judgedByDefaults('/system ntp client', (node, cmds) => {
     if (is(lastSet(cmds, 'enabled'), 'yes')) {
       return result('MIK-SYS-002', node, true, 'NTP client is enabled.', 'info');
     }
@@ -336,7 +363,7 @@ export const MikrotikNtpRequired: IRule = {
       'NTP client is not enabled. Time synchronization is important for logging and certificates.',
       'warning'
     );
-  },
+  }),
 };
 
 /**
@@ -345,7 +372,6 @@ export const MikrotikNtpRequired: IRule = {
  */
 export const MikrotikDnsRequired: IRule = {
   id: 'MIK-SYS-003',
-  selector: '/ip dns',
   vendor: 'mikrotik-routeros',
   category: 'IP-Addressing',
   metadata: {
@@ -355,10 +381,7 @@ export const MikrotikDnsRequired: IRule = {
     description: 'The router should have DNS servers, configured or learned from a DHCP or PPPoE client.',
     remediation: 'Configure DNS servers: /ip dns set servers=192.0.2.53,198.51.100.53',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, '/ip dns');
-    if (!cmds) return notApplicable('MIK-SYS-003', node);
-
+  check: judgedByDefaults('/ip dns', (node, cmds, context) => {
     const servers = lastSet(cmds, 'servers');
     if (servers !== undefined && servers.trim() !== '') {
       return result('MIK-SYS-003', node, true, `DNS servers configured: ${servers}`, 'info');
@@ -376,39 +399,37 @@ export const MikrotikDnsRequired: IRule = {
     }
 
     return result('MIK-SYS-003', node, false, 'No DNS servers configured.', 'info');
-  },
+  }),
 };
 
 // ============================================================================
 // Security Rules (MIK-SEC-*)
 // ============================================================================
 
-/** `/ip service` commands for one service, e.g. `set ssh port=2222`. */
+/** `/ip service` commands for one service: `set ssh port=2222`, `set telnet,ftp disabled=yes`. */
 const serviceCommands = (cmds: RosCommand[], service: string): RosCommand[] =>
-  cmds.filter((c) => isSet(c) && is(setTarget(c), service));
+  cmds.filter((c) => isSet(c) && listOf(setTarget(c)).includes(service));
 
 /**
  * MIK-SEC-001: Disable unused services
- * Basic security rule to check for dangerous enabled services
+ * telnet, ftp, www and api are enabled by default on RouterOS 6 and 7, so a
+ * service without a `set` line (compact export) is enabled; it is reported at
+ * the path line.
  */
 export const MikrotikDisableUnusedServices: IRule = {
   id: 'MIK-SEC-001',
-  selector: '/ip service',
   vendor: 'mikrotik-routeros',
   category: 'Service-Hardening',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Disable unused services: /ip service disable telnet,ftp,www,api,api-ssl',
+    remediation: 'Disable unused services: /ip service set telnet,ftp,www,api disabled=yes',
     security: {
       cwe: ['CWE-319'],
     },
   },
-  check: (node: ConfigNode, context: Context): RuleCheckResult => {
-    const cmds = scopedCommands(node, context, '/ip service');
-    if (!cmds) return notApplicable('MIK-SEC-001', node);
-
+  check: judgedByDefaults('/ip service', (node, cmds) => {
     const findings: RuleResult[] = [];
     const dangerousServices = ['telnet', 'ftp', 'api', 'www'];
 
@@ -416,7 +437,11 @@ export const MikrotikDisableUnusedServices: IRule = {
     for (const service of dangerousServices) {
       const lines = serviceCommands(cmds, service);
       const last = lines[lines.length - 1];
-      if (last && !is(lastSet(lines, 'disabled'), 'yes')) {
+      if (!last) {
+        findings.push(
+          result('MIK-SEC-001', node, false, `Service '${service}' is enabled (RouterOS default). Consider disabling it.`, 'warning')
+        );
+      } else if (!is(lastSet(lines, 'disabled'), 'yes')) {
         findings.push(failAt('MIK-SEC-001', last, `Service '${service}' is enabled. Consider disabling it.`, 'warning'));
       }
     }
@@ -431,7 +456,7 @@ export const MikrotikDisableUnusedServices: IRule = {
       level: 'info',
       loc: node.loc,
     };
-  },
+  }),
 };
 
 /**
@@ -440,7 +465,6 @@ export const MikrotikDisableUnusedServices: IRule = {
  */
 export const MikrotikSshNonDefaultPort: IRule = {
   id: 'MIK-SEC-002',
-  selector: '/ip service',
   vendor: 'mikrotik-routeros',
   category: 'Documentation',
   metadata: {
@@ -450,10 +474,7 @@ export const MikrotikSshNonDefaultPort: IRule = {
     description: 'SSH on a non-standard port reduces automated login attempts.',
     remediation: 'Change SSH port: /ip service set ssh port=2222',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, '/ip service');
-    if (!cmds) return notApplicable('MIK-SEC-002', node);
-
+  check: judgedByDefaults('/ip service', (node, cmds) => {
     const ssh = serviceCommands(cmds, 'ssh');
     if (is(lastSet(ssh, 'disabled'), 'yes')) {
       return result('MIK-SEC-002', node, true, 'SSH service is disabled.', 'info');
@@ -469,7 +490,7 @@ export const MikrotikSshNonDefaultPort: IRule = {
       );
     }
     return result('MIK-SEC-002', node, true, `SSH uses port ${port}.`, 'info');
-  },
+  }),
 };
 
 /**
@@ -478,7 +499,6 @@ export const MikrotikSshNonDefaultPort: IRule = {
  */
 export const MikrotikWinboxRestricted: IRule = {
   id: 'MIK-SEC-003',
-  selector: '/ip service',
   vendor: 'mikrotik-routeros',
   category: 'Session-Management',
   metadata: {
@@ -495,10 +515,7 @@ export const MikrotikWinboxRestricted: IRule = {
       { type: 'general', label: 'management' },
     ],
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, '/ip service');
-    if (!cmds) return notApplicable('MIK-SEC-003', node);
-
+  check: judgedByDefaults('/ip service', (node, cmds) => {
     const winbox = serviceCommands(cmds, 'winbox');
     if (is(lastSet(winbox, 'disabled'), 'yes')) {
       return result('MIK-SEC-003', node, true, 'Winbox service is disabled.', 'info');
@@ -514,7 +531,7 @@ export const MikrotikWinboxRestricted: IRule = {
       );
     }
     return result('MIK-SEC-003', node, true, `Winbox is restricted to ${addresses.join(',')}.`, 'info');
-  },
+  }),
 };
 
 /**
@@ -567,7 +584,6 @@ export const MikrotikAdminUser: IRule = {
  */
 export const MikrotikSshStrongCrypto: IRule = {
   id: 'MIK-SEC-005',
-  selector: '/ip ssh',
   vendor: 'mikrotik-routeros',
   category: 'Protocol-Security',
   metadata: {
@@ -586,10 +602,7 @@ export const MikrotikSshStrongCrypto: IRule = {
       { type: 'general', label: 'ssh' },
     ],
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, '/ip ssh');
-    if (!cmds) return notApplicable('MIK-SEC-005', node);
-
+  check: judgedByDefaults('/ip ssh', (node, cmds) => {
     if (is(lastSet(cmds, 'strong-crypto'), 'yes')) {
       return result('MIK-SEC-005', node, true, 'SSH strong-crypto is enabled.', 'info');
     }
@@ -600,16 +613,16 @@ export const MikrotikSshStrongCrypto: IRule = {
       'SSH strong-crypto is not enabled. Enable with: /ip ssh set strong-crypto=yes',
       'warning'
     );
-  },
+  }),
 };
 
 /**
  * MIK-SEC-006: SNMP communities should use SNMPv3 with encryption
- * Only judged when SNMP is enabled (it is disabled by default).
+ * Only judged when SNMP is enabled (it is disabled by default). The factory
+ * community "public" counts until a command disables or changes it.
  */
 export const MikrotikSnmpV3Required: IRule = {
   id: 'MIK-SEC-006',
-  selector: '/snmp community',
   vendor: 'mikrotik-routeros',
   category: 'Protocol-Security',
   metadata: {
@@ -628,10 +641,7 @@ export const MikrotikSnmpV3Required: IRule = {
       { type: 'general', label: 'authentication' },
     ],
   },
-  check: (node: ConfigNode, context: Context): RuleCheckResult => {
-    const cmds = ownCommands(node, '/snmp community');
-    if (!cmds) return notApplicable('MIK-SEC-006', node);
-
+  check: judgedByDefaults('/snmp community', (node, cmds, context) => {
     // Without the full configuration, assume SNMP may be enabled.
     const snmpEnabled = context.getAst ? is(lastSet(commandsAt(context, '/snmp'), 'enabled'), 'yes') : true;
     if (!snmpEnabled) {
@@ -658,10 +668,26 @@ export const MikrotikSnmpV3Required: IRule = {
       }
       if (issues.length > 0) findings.push(failAt('MIK-SEC-006', cmd, issues.join(' '), 'error'));
     }
+    // The factory community "public" (v1/v2c, any address) is not exported
+    // until it is changed: it is active unless a command sets or names it.
+    const factoryTouched = cmds.some(
+      (c) => (isSet(c) && (targetsDefault(c) || is(setTarget(c), 'public'))) || is(prop(c, 'name'), 'public')
+    );
+    if (!factoryTouched && context.getAst) {
+      findings.push(
+        result(
+          'MIK-SEC-006',
+          node,
+          false,
+          'SNMP community "public" uses default community string. SNMP community "public" uses insecure SNMPv1/v2c (RouterOS default community; disable it with set [ find default=yes ] disabled=yes).',
+          'error'
+        )
+      );
+    }
 
     if (findings.length > 0) return findings;
     return result('MIK-SEC-006', node, true, 'SNMP communities use secure configurations.', 'info');
-  },
+  }),
 };
 
 /**
@@ -670,7 +696,6 @@ export const MikrotikSnmpV3Required: IRule = {
  */
 export const MikrotikMacWinboxDisabled: IRule = {
   id: 'MIK-SEC-007',
-  selector: '/tool mac-server mac-winbox',
   vendor: 'mikrotik-routeros',
   category: 'Service-Hardening',
   metadata: {
@@ -689,10 +714,7 @@ export const MikrotikMacWinboxDisabled: IRule = {
       { type: 'general', label: 'management' },
     ],
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, '/tool mac-server mac-winbox');
-    if (!cmds) return notApplicable('MIK-SEC-007', node);
-
+  check: judgedByDefaults('/tool mac-server mac-winbox', (node, cmds) => {
     const allowed = lastSet(cmds, 'allowed-interface-list');
     if (allowed === undefined || allowed === '' || is(allowed, 'all')) {
       return result(
@@ -707,7 +729,7 @@ export const MikrotikMacWinboxDisabled: IRule = {
       return result('MIK-SEC-007', node, true, 'MAC-WinBox is disabled.', 'info');
     }
     return result('MIK-SEC-007', node, true, `MAC-WinBox is restricted to interface list "${allowed}".`, 'info');
-  },
+  }),
 };
 
 /**
@@ -716,7 +738,6 @@ export const MikrotikMacWinboxDisabled: IRule = {
  */
 export const MikrotikMacPingDisabled: IRule = {
   id: 'MIK-SEC-008',
-  selector: '/tool mac-server ping',
   vendor: 'mikrotik-routeros',
   category: 'Service-Hardening',
   metadata: {
@@ -729,10 +750,7 @@ export const MikrotikMacPingDisabled: IRule = {
       cwe: ['CWE-200'],
     },
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, '/tool mac-server ping');
-    if (!cmds) return notApplicable('MIK-SEC-008', node);
-
+  check: judgedByDefaults('/tool mac-server ping', (node, cmds) => {
     if (is(lastSet(cmds, 'enabled'), 'no')) {
       return result('MIK-SEC-008', node, true, 'MAC-Ping is disabled.', 'info');
     }
@@ -743,7 +761,7 @@ export const MikrotikMacPingDisabled: IRule = {
       'MAC-Ping should be disabled for security. Disable with: /tool mac-server ping set enabled=no',
       'info'
     );
-  },
+  }),
 };
 
 /**
@@ -752,7 +770,6 @@ export const MikrotikMacPingDisabled: IRule = {
  */
 export const MikrotikNeighborDiscoveryRestricted: IRule = {
   id: 'MIK-SEC-009',
-  selector: '/ip neighbor discovery-settings',
   vendor: 'mikrotik-routeros',
   category: 'Service-Hardening',
   metadata: {
@@ -770,10 +787,7 @@ export const MikrotikNeighborDiscoveryRestricted: IRule = {
       { type: 'general', label: 'information-disclosure' },
     ],
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, '/ip neighbor discovery-settings');
-    if (!cmds) return notApplicable('MIK-SEC-009', node);
-
+  check: judgedByDefaults('/ip neighbor discovery-settings', (node, cmds) => {
     const list = lastSet(cmds, 'discover-interface-list');
     if (list !== undefined && list !== '' && !is(list, 'all')) {
       return result('MIK-SEC-009', node, true, `Neighbor discovery restricted to: ${list}`, 'info');
@@ -785,7 +799,7 @@ export const MikrotikNeighborDiscoveryRestricted: IRule = {
       'Neighbor discovery is enabled on all interfaces. Restrict to management interfaces only.',
       'warning'
     );
-  },
+  }),
 };
 
 /** A singleton service that is disabled by default; flag it when enabled. */
@@ -979,7 +993,6 @@ export const MikrotikDnsRemoteRequests: IRule = {
  */
 export const MikrotikLoginBanner: IRule = {
   id: 'MIK-SEC-015',
-  selector: '/system note',
   vendor: 'mikrotik-routeros',
   category: 'Documentation',
   metadata: {
@@ -989,10 +1002,7 @@ export const MikrotikLoginBanner: IRule = {
     description: 'A login banner should warn against unauthorized use without revealing the platform or version.',
     remediation: 'Configure login banner: /system note set show-at-login=yes note="AUTHORIZED ACCESS ONLY..."',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, '/system note');
-    if (!cmds) return notApplicable('MIK-SEC-015', node);
-
+  check: judgedByDefaults('/system note', (node, cmds) => {
     const note = lastSet(cmds, 'note');
     const shown = !is(lastSet(cmds, 'show-at-login'), 'no');
     if (note === undefined || note.trim() === '' || !shown) {
@@ -1016,7 +1026,7 @@ export const MikrotikLoginBanner: IRule = {
       );
     }
     return result('MIK-SEC-015', node, true, 'Login banner is configured.', 'info');
-  },
+  }),
 };
 
 // ============================================================================
@@ -1029,7 +1039,6 @@ export const MikrotikLoginBanner: IRule = {
  */
 export const MikrotikInputChainDrop: IRule = {
   id: 'MIK-FW-001',
-  selector: '/ip firewall filter',
   vendor: 'mikrotik-routeros',
   category: 'Network-Segmentation',
   metadata: {
@@ -1038,10 +1047,7 @@ export const MikrotikInputChainDrop: IRule = {
     owner: 'SecOps',
     remediation: 'Add drop rule for input chain: add chain=input action=drop',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, RULE_PATH.filter);
-    if (!cmds) return notApplicable('MIK-FW-001', node);
-
+  check: judgedByDefaults(RULE_PATH.filter, (node, cmds) => {
     const hasInputDrop = activeRules(cmds).some(
       (c) => is(prop(c, 'chain'), 'input') && is(prop(c, 'action'), 'drop')
     );
@@ -1065,7 +1071,7 @@ export const MikrotikInputChainDrop: IRule = {
       level: 'info',
       loc: node.loc,
     };
-  },
+  }),
 };
 
 /**
@@ -1073,7 +1079,6 @@ export const MikrotikInputChainDrop: IRule = {
  */
 export const MikrotikForwardChain: IRule = {
   id: 'MIK-FW-002',
-  selector: '/ip firewall filter',
   vendor: 'mikrotik-routeros',
   category: 'Network-Segmentation',
   metadata: {
@@ -1083,10 +1088,7 @@ export const MikrotikForwardChain: IRule = {
     description: 'A router with a firewall should also filter forwarded traffic.',
     remediation: 'Configure forward chain rules: add chain=forward action=accept connection-state=established,related',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, RULE_PATH.filter);
-    if (!cmds) return notApplicable('MIK-FW-002', node);
-
+  check: judgedByDefaults(RULE_PATH.filter, (node, cmds) => {
     if (activeRules(cmds).some((c) => is(prop(c, 'chain'), 'forward'))) {
       return result('MIK-FW-002', node, true, 'Forward chain rules are configured.', 'info');
     }
@@ -1097,7 +1099,7 @@ export const MikrotikForwardChain: IRule = {
       'No forward chain rules configured. Traffic forwarding may be uncontrolled.',
       'warning'
     );
-  },
+  }),
 };
 
 /**
@@ -1194,7 +1196,6 @@ export const MikrotikStatefulFirst: IRule = {
  */
 export const MikrotikDropInvalidState: IRule = {
   id: 'MIK-FW-005',
-  selector: '/ip firewall filter',
   vendor: 'mikrotik-routeros',
   category: 'Network-Segmentation',
   metadata: {
@@ -1213,10 +1214,7 @@ export const MikrotikDropInvalidState: IRule = {
       { type: 'general', label: 'state-tracking' },
     ],
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, RULE_PATH.filter);
-    if (!cmds) return notApplicable('MIK-FW-005', node);
-
+  check: judgedByDefaults(RULE_PATH.filter, (node, cmds) => {
     if (activeRules(cmds).some((c) => isDropAction(c) && connectionStates(c).includes('invalid'))) {
       return result('MIK-FW-005', node, true, 'Invalid connection states are dropped.', 'info');
     }
@@ -1227,7 +1225,7 @@ export const MikrotikDropInvalidState: IRule = {
       'No rule to drop invalid connection states. Add: add chain=input action=drop connection-state=invalid',
       'warning'
     );
-  },
+  }),
 };
 
 /**
@@ -1635,7 +1633,6 @@ export const MikrotikAddressComments: IRule = {
  */
 export const MikrotikBandwidthServer: IRule = {
   id: 'MIK-TOOL-001',
-  selector: '/tool bandwidth-server',
   vendor: 'mikrotik-routeros',
   category: 'Service-Hardening',
   metadata: {
@@ -1648,10 +1645,7 @@ export const MikrotikBandwidthServer: IRule = {
       cwe: ['CWE-400'],
     },
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, '/tool bandwidth-server');
-    if (!cmds) return notApplicable('MIK-TOOL-001', node);
-
+  check: judgedByDefaults('/tool bandwidth-server', (node, cmds) => {
     if (is(lastSet(cmds, 'enabled'), 'no')) {
       return result('MIK-TOOL-001', node, true, 'Bandwidth server is disabled.', 'info');
     }
@@ -1662,7 +1656,7 @@ export const MikrotikBandwidthServer: IRule = {
       'Bandwidth server is enabled. This can be used for reconnaissance.',
       'warning'
     );
-  },
+  }),
 };
 
 /**
@@ -1671,7 +1665,6 @@ export const MikrotikBandwidthServer: IRule = {
  */
 export const MikrotikMacServer: IRule = {
   id: 'MIK-TOOL-002',
-  selector: '/tool mac-server',
   vendor: 'mikrotik-routeros',
   category: 'Service-Hardening',
   metadata: {
@@ -1684,10 +1677,7 @@ export const MikrotikMacServer: IRule = {
       cwe: ['CWE-284'],
     },
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, '/tool mac-server');
-    if (!cmds) return notApplicable('MIK-TOOL-002', node);
-
+  check: judgedByDefaults('/tool mac-server', (node, cmds) => {
     const allowed = lastSet(cmds, 'allowed-interface-list');
     // RouterOS before 6.41: set [ find default=yes ] disabled=yes turns off the all-interfaces entry.
     const legacyDisabled = cmds.some((c) => isSet(c) && targetsDefault(c) && isDisabledCmd(c));
@@ -1701,7 +1691,7 @@ export const MikrotikMacServer: IRule = {
       'MAC server is accessible on all interfaces. Restrict to management interfaces.',
       'warning'
     );
-  },
+  }),
 };
 
 // ============================================================================
@@ -2060,7 +2050,8 @@ export const MikrotikVrrpAuthentication: IRule = {
 };
 
 /** RouterOS 7 prints the passive flag as a bare word; RouterOS 6 as passive=yes. */
-const isPassive = (cmd: RosCommand): boolean => /(?:^|\s)passive(?:\s|$|=yes(?:\s|$))/i.test(withoutFind(cmd.text));
+const isPassive = (cmd: RosCommand): boolean =>
+  /(?:^|\s)passive(?:\s|$|=yes(?:\s|$))/i.test(maskQuotedValues(withoutFind(cmd.text)));
 
 /**
  * MIK-HA-002: OSPF interfaces should authenticate
@@ -2115,7 +2106,6 @@ export const MikrotikOspfAuthentication: IRule = {
  */
 export const MikrotikRemoteSyslog: IRule = {
   id: 'MIK-LOG-001',
-  selector: '/system logging action',
   vendor: 'mikrotik-routeros',
   category: 'Logging',
   metadata: {
@@ -2128,10 +2118,7 @@ export const MikrotikRemoteSyslog: IRule = {
       cwe: ['CWE-778'],
     },
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const cmds = scopedCommands(node, context, '/system logging action');
-    if (!cmds) return notApplicable('MIK-LOG-001', node);
-
+  check: judgedByDefaults('/system logging action', (node, cmds) => {
     for (const cmd of cmds) {
       const remote = prop(cmd, 'remote');
       if (!remote || remote === '0.0.0.0' || remote === '::') continue;
@@ -2147,7 +2134,7 @@ export const MikrotikRemoteSyslog: IRule = {
       'No remote syslog configured. Logs should be sent to a central logging server.',
       'warning'
     );
-  },
+  }),
 };
 
 // ============================================================================
