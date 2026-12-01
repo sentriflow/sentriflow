@@ -80,7 +80,7 @@ export const CiscoIOSSchema: VendorSchema = {
     { pattern: /^tacacs\s+server\s+\S+/i, depth: 0 },
     { pattern: /^radius\s+server\s+\S+/i, depth: 0 },
     { pattern: /^snmp-server\s+view\s+\S+/i, depth: 0 },
-    { pattern: /^banner\s+(motd|login|exec)/i, depth: 0 },
+    { pattern: /^banner\s+(motd|login|exec|incoming|slip-ppp|prompt-timeout|config-save)\b/i, depth: 0 },
     { pattern: /^control-plane/i, depth: 0 },
     { pattern: /^ip\s+ips\s+signature-category/i, depth: 0 },
 
@@ -120,5 +120,15 @@ export const CiscoIOSSchema: VendorSchema = {
     /^exit-sf-topology$/i,
     /^exit-vrf$/i,
     /^exit$/i,
+  ],
+
+  opaqueBlocks: [
+    // banner motd ^C ... ^C: the text between the delimiters is not configuration
+    {
+      pattern: /^banner\s+(?:motd|login|exec|incoming|slip-ppp|prompt-timeout|config-save)\b/i,
+      end: 'delimiter',
+    },
+    // crypto pki certificate chain: each certificate is a hex dump ended by `quit`
+    { pattern: /^certificate\s+\S+/i, end: /^quit$/i, indentedBody: true },
   ],
 };

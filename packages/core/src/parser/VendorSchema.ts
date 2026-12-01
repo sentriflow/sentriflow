@@ -77,6 +77,42 @@ export interface VendorSchema {
    * See parser/setFormat.ts.
    */
   setFormat?: SetFormatHints;
+
+  /**
+   * Statements whose following lines are free text, not configuration
+   * (delimited banners, certificate hex dumps). Each one becomes a single
+   * node with no children: its rawText holds all of its lines and its loc
+   * spans them. Only used when `useBraceHierarchy` is false.
+   */
+  opaqueBlocks?: OpaqueBlockDef[];
+}
+
+/**
+ * A statement that starts a block of free text.
+ */
+export interface OpaqueBlockDef {
+  /** Matched against the sanitized first line. */
+  pattern: RegExp;
+
+  /**
+   * How the block ends:
+   * - 'delimiter': the first non-space character after the pattern match is
+   *   a delimiter (`^C`, the way IOS displays Ctrl-C, counts as one), and the
+   *   block ends on the line holding its next occurrence, which may be the
+   *   first line (IOS `banner motd ^C ... ^C`). A letter or digit directly
+   *   followed by more text is not a delimiter: the line is a one-line
+   *   statement (ASA `banner motd Authorized access only`).
+   * - a RegExp: the block ends with the first following line that matches it,
+   *   sanitized (Arista `EOF`, certificate `quit`).
+   */
+  end: 'delimiter' | RegExp;
+
+  /**
+   * The text lines are indented deeper than the first line, so the block
+   * also ends, without a warning, before the first line that is not.
+   * @default false
+   */
+  indentedBody?: boolean;
 }
 
 /**

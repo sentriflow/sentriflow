@@ -1,7 +1,7 @@
 // packages/core/src/parser/SchemaAwareParser.ts
 
 import type { ConfigNode, NodeType } from '../types/ConfigNode';
-import type { VendorSchema, BlockStarterDef } from './VendorSchema';
+import type { VendorSchema, BlockStarterDef, OpaqueBlockDef } from './VendorSchema';
 import { defaultVendor } from './vendors';
 import { sanitizeText, parseParameters } from './Sanitizer';
 import {
@@ -62,8 +62,14 @@ export interface ParseWarning {
    *   they were kept as flat top-level commands.
    * - UNBALANCED_BRACES: brace-format input has a `{` that is never closed or
    *   a `}` that closes nothing (e.g. a truncated configuration).
+   * - UNTERMINATED_BLOCK: a free-text block (e.g. a delimited banner) has no
+   *   end delimiter; the lines after its first line were parsed as configuration.
    */
-  code: 'SET_FORMAT_UNSTRUCTURED_LINES' | 'SET_LINES_IN_BRACE_FORMAT' | 'UNBALANCED_BRACES';
+  code:
+    | 'SET_FORMAT_UNSTRUCTURED_LINES'
+    | 'SET_LINES_IN_BRACE_FORMAT'
+    | 'UNBALANCED_BRACES'
+    | 'UNTERMINATED_BLOCK';
   message: string;
   /** Affected line numbers (same numbering as ConfigNode.loc). */
   lines: number[];
@@ -82,6 +88,10 @@ interface ParsedLine {
   isBlockEnder: boolean;
   hasBraceOpen: boolean;
   hasBraceClose: boolean;
+  /** Last line of a multi-line node (defaults to lineNumber). */
+  endLineNumber?: number;
+  /** A free-text block (see VendorSchema.opaqueBlocks): it never has children. */
+  opaque?: boolean;
 }
 
 /**
@@ -429,6 +439,8 @@ export class SchemaAwareParser {
    */
   private parseIndentationHierarchy(lines: string[]): ConfigNode[] {
     const lineContexts: ParsedLine[] = [];
+    const search = new LineSearch(lines);
+    const unterminated: number[] = [];
 
     for (let i = 0; i < lines.length; i++) {
       const originalLine = lines[i];
@@ -445,17 +457,38 @@ export class SchemaAwareParser {
         continue;
       }
 
+      const indent = originalLine.search(/\S|$/);
+      const opaque = this.findOpaqueBlock(lines, i, indent, search);
+      if (opaque?.terminated === false) {
+        unterminated.push(this.options.startLine + i);
+      }
+      const endIndex = opaque?.terminated ? opaque.endIndex : i;
+
       const blockStarterDepth = this.getBlockStarterDepth(sanitizedLine);
       lineContexts.push({
-        original: originalLine,
+        original: lines.slice(i, endIndex + 1).join('\n'),
         sanitized: sanitizedLine,
         lineNumber: this.options.startLine + i,
-        indent: originalLine.search(/\S|$/),
+        endLineNumber: this.options.startLine + endIndex,
+        indent,
         isBlockStarter: blockStarterDepth >= 0,
         blockStarterDepth,
         isBlockEnder: this.isSchemaBlockEnder(sanitizedLine),
         hasBraceOpen: false,
         hasBraceClose: false,
+        opaque: opaque !== undefined,
+      });
+      // The text of the block is not configuration
+      i = endIndex;
+    }
+
+    if (unterminated.length > 0) {
+      this.warnings.push({
+        code: 'UNTERMINATED_BLOCK',
+        message:
+          `${unterminated.length} banner or other free-text block(s) have no end delimiter; ` +
+          `the lines after them were parsed as configuration (${formatLineList(unterminated)})`,
+        lines: unterminated,
       });
     }
 
@@ -629,10 +662,42 @@ export class SchemaAwareParser {
         rootNodes.push(newNode);
       }
 
-      parentStack.push(newNode);
+      // A free-text block has no children: following lines go to its parent
+      if (!currentLine.opaque) {
+        parentStack.push(newNode);
+      }
     }
 
     return this.applyVirtualContext(rootNodes);
+  }
+
+  /**
+   * Matches the vendor's free-text blocks (banners, certificates) at line
+   * `start` and finds where the block ends. Returns undefined when the line
+   * does not start one. An unterminated block is reported with
+   * `terminated: false` and must be treated as a single line.
+   */
+  private findOpaqueBlock(
+    lines: string[],
+    start: number,
+    indent: number,
+    search: LineSearch
+  ): { endIndex: number; terminated: boolean } | undefined {
+    const defs = this.vendor.opaqueBlocks;
+    if (!defs) return undefined;
+
+    // IOS writes Ctrl-C delimiters as `^C`; a raw Ctrl-C is the same delimiter
+    const firstLine = sanitizeText(withCaretC(lines[start] ?? ''));
+    for (const def of defs) {
+      const match = def.pattern.exec(firstLine);
+      if (!match) continue;
+      if (def.end === 'delimiter') {
+        const rest = firstLine.slice(match.index + match[0].length);
+        return findDelimitedEnd(lines, start, rest, search);
+      }
+      return findTerminatedEnd(lines, start, def, indent, search);
+    }
+    return undefined;
   }
 
   /**
@@ -734,7 +799,7 @@ export class SchemaAwareParser {
       source: this.options.source,
       loc: {
         startLine: parsedLine.lineNumber,
-        endLine: parsedLine.lineNumber,
+        endLine: parsedLine.endLineNumber ?? parsedLine.lineNumber,
       },
       indent: parsedLine.indent,
     };
@@ -793,6 +858,113 @@ function formatLineList(lineNumbers: number[]): string {
   const shown = lineNumbers.slice(0, MAX_LISTED).map((n) => n + 1).join(', ');
   const more = lineNumbers.length > MAX_LISTED ? `, +${lineNumbers.length - MAX_LISTED} more` : '';
   return `line${lineNumbers.length === 1 ? '' : 's'} ${shown}${more}`;
+}
+
+/**
+ * Replaces raw Ctrl-C characters with `^C`, the way IOS displays them.
+ */
+function withCaretC(line: string): string {
+  return line.replace(/\x03/g, '^C');
+}
+
+/**
+ * Finds the line that closes a delimited block (IOS `banner motd ^C ... ^C`).
+ * `rest` is the first line's text after the statement keywords.
+ */
+function findDelimitedEnd(
+  lines: string[],
+  start: number,
+  rest: string,
+  search: LineSearch
+): { endIndex: number; terminated: boolean } {
+  const text = rest.trimStart();
+  const first = text[0];
+  const single = { endIndex: start, terminated: true };
+  if (first === undefined) return single;
+
+  // A word is one-line text, not a delimiter (ASA `banner motd Authorized ...`)
+  const second = text[1];
+  if (/[A-Za-z0-9]/.test(first) && second !== undefined && !/\s/.test(second)) {
+    return single;
+  }
+
+  // `^C` is IOS's display of Ctrl-C; `^Text` is a caret delimiter
+  const candidates = text.startsWith('^C') ? ['^C', '^'] : [first];
+  for (const delimiter of candidates) {
+    if (text.slice(delimiter.length).includes(delimiter)) return single;
+    const endIndex = search.next(`delimiter:${delimiter}`, start + 1, (line) =>
+      withCaretC(line).includes(delimiter)
+    );
+    if (endIndex >= 0) return { endIndex, terminated: true };
+  }
+  return { endIndex: start, terminated: false };
+}
+
+/**
+ * Finds the line that ends a block closed by a terminator line (Arista
+ * `EOF`, certificate `quit`).
+ */
+function findTerminatedEnd(
+  lines: string[],
+  start: number,
+  def: OpaqueBlockDef,
+  indent: number,
+  search: LineSearch
+): { endIndex: number; terminated: boolean } {
+  const end = def.end;
+  if (end === 'delimiter') return { endIndex: start, terminated: false };
+
+  if (!def.indentedBody) {
+    const endIndex = search.next(`terminator:${end.source}/${end.flags}`, start + 1, (line) =>
+      end.test(sanitizeText(line))
+    );
+    return endIndex >= 0
+      ? { endIndex, terminated: true }
+      : { endIndex: start, terminated: false };
+  }
+
+  // The body is the following lines indented deeper than the first line
+  let last = start;
+  for (let j = start + 1; j < lines.length; j++) {
+    const line = lines[j] ?? '';
+    const sanitized = sanitizeText(line);
+    if (sanitized.length === 0) continue;
+    if (end.test(sanitized)) return { endIndex: j, terminated: true };
+    if (line.search(/\S|$/) <= indent) break;
+    last = j;
+  }
+  return { endIndex: last, terminated: true };
+}
+
+/**
+ * Forward searches over the lines of one parse. Searches with the same key
+ * reuse earlier scans, so looking for the end of many unterminated blocks
+ * stays linear in the number of lines.
+ */
+class LineSearch {
+  private readonly scans = new Map<string, { from: number; hit: number }>();
+
+  constructor(private readonly lines: readonly string[]) {}
+
+  /**
+   * Index of the first line at or after `from` that satisfies `test`, or -1.
+   * `key` must identify `test`.
+   */
+  next(key: string, from: number, test: (line: string) => boolean): number {
+    const scan = this.scans.get(key);
+    if (scan && from >= scan.from && (scan.hit === -1 || scan.hit >= from)) {
+      return scan.hit;
+    }
+    let hit = -1;
+    for (let j = from; j < this.lines.length; j++) {
+      if (test(this.lines[j] ?? '')) {
+        hit = j;
+        break;
+      }
+    }
+    this.scans.set(key, { from, hit });
+    return hit;
+  }
 }
 
 /**

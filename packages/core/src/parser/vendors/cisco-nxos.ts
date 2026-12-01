@@ -39,6 +39,9 @@ export const CiscoNXOSSchema: VendorSchema = {
     // OTV (Overlay Transport Virtualization)
     { pattern: /^otv\s+site-identifier\s+\S+/i, depth: 0 },
 
+    // Banners (text between delimiters, see opaqueBlocks)
+    { pattern: /^banner\s+(motd|exec)\b/i, depth: 0 },
+
     // Interface blocks (same as IOS)
     { pattern: /^interface\s+\S+/i, depth: 0 },
 
@@ -111,5 +114,10 @@ export const CiscoNXOSSchema: VendorSchema = {
     /^exit-address-family$/i,
     /^exit-vrf$/i,
     /^exit$/i,
+  ],
+
+  opaqueBlocks: [
+    // banner motd #...#: the text between the delimiters is not configuration
+    { pattern: /^banner\s+(?:motd|exec)\b/i, end: 'delimiter' },
   ],
 };
