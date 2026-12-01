@@ -1,6 +1,6 @@
 ---
 title: "JSON Rule Authoring: Custom Network Validation Rules"
-description: "Create custom network configuration validation rules in JSON without writing code. Learn the rule schema, condition types (hasChild, hasParam, matchesPattern), vendor targeting, severity levels, and deployment."
+description: "Create custom network configuration validation rules in JSON without writing code. Learn the rule schema, check types (match, child_exists, helper, expr), vendor targeting, severity levels, and deployment."
 ---
 
 import { Callout, Steps, Tabs } from 'nextra/components'
@@ -13,28 +13,43 @@ JSON rules provide a declarative way to create custom validation rules without w
   For comprehensive rule authoring documentation including advanced patterns, all vendor-specific helpers, and complete API reference, see the [Rule Authoring Guide](https://github.com/sentriflow/sentriflow/blob/main/docs/RULE_AUTHORING_GUIDE.md) on GitHub.
 </Callout>
 
-## JSON Rule Schema
+## Rule File Structure
 
-```json filename="Example JSON Rule"
+A JSON rules file contains a `version` and an array of `rules`. Run `sentriflow --list-rules` to confirm your rules loaded.
+
+```json rule filename="org-rules.json"
 {
-  "id": "ORG-SEC-001",
-  "selector": "interface",
-  "vendor": "cisco-ios",
-  "category": "Organization-Security",
-  "metadata": {
-    "level": "warning",
-    "obu": "Network Security",
-    "owner": "security-team@example.com",
-    "description": "All interfaces must have a description",
-    "remediation": "Add 'description <text>' to the interface configuration"
+  "version": "1.0",
+  "meta": {
+    "name": "Organization Rules",
+    "author": "Network Operations"
   },
-  "check": {
-    "type": "hasChild",
-    "command": "description",
-    "negate": false
-  }
+  "rules": [
+    {
+      "id": "ORG-IF-001",
+      "selector": "interface",
+      "vendor": "cisco-ios",
+      "category": "Documentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Operations",
+        "owner": "netops@example.com",
+        "description": "All interfaces must have a description",
+        "remediation": "Add 'description <purpose>' to the interface"
+      },
+      "check": {
+        "type": "child_not_exists",
+        "selector": "description"
+      },
+      "failureMessage": "{nodeId} has no description"
+    }
+  ]
 }
 ```
+
+<Callout type="info">
+  A check describes a **failure**: when the check evaluates to `true` for a node, the rule fails for that node. `child_not_exists` above fails when no `description` child is present.
+</Callout>
 
 ## Schema Reference
 
@@ -42,96 +57,136 @@ JSON rules provide a declarative way to create custom validation rules without w
 
 | Property | Type | Required | Description |
 |----------|------|----------|-------------|
+| `version` | `"1.0"` | Yes | Schema version |
+| `meta` | object | No | `name`, `description`, `author`, `license` |
+| `rules` | array | Yes | Rule definitions |
+
+### Rule Properties
+
+| Property | Type | Required | Description |
+|----------|------|----------|-------------|
 | `id` | string | Yes | Unique rule identifier (e.g., `ORG-SEC-001`) |
-| `selector` | string | Yes | Command prefix to match (e.g., `interface`, `router bgp`) |
-| `vendor` | string \| string[] | No | Target vendor(s). Omit for vendor-agnostic rules |
-| `category` | string \| string[] | No | Compliance framework or category |
-| `metadata` | object | Yes | Rule metadata and descriptions |
-| `check` | object | Yes | The validation logic |
+| `selector` | string | No | Case-insensitive prefix of the node to check (e.g., `interface`, `router bgp`). Omit to check every node |
+| `vendor` | string \| string[] | No | Target vendor id(s) such as `cisco-ios`. Omit or use `common` for all vendors |
+| `category` | string \| string[] | No | Category used for grouping |
+| `metadata` | object | Yes | Rule metadata (below) |
+| `check` | object | Yes | The check to evaluate (below) |
+| `failureMessage` | string | No | Message on failure. Supports `{nodeId}` and `{ruleId}` |
+| `successMessage` | string | No | Message on pass. Supports `{nodeId}` and `{ruleId}` |
 
 ### Metadata Object
 
 | Property | Type | Required | Description |
 |----------|------|----------|-------------|
 | `level` | `"error"` \| `"warning"` \| `"info"` | Yes | Severity level |
-| `obu` | string | Yes | Organizational Business Unit |
+| `obu` | string | Yes | Organizational business unit |
 | `owner` | string | Yes | Rule owner contact |
 | `description` | string | No | Human-readable description |
 | `remediation` | string | No | How to fix violations |
 | `security` | object | No | CWE/CVSS metadata |
+| `tags` | array | No | Typed tags (`security`, `operational`, `compliance`, `general`) |
 
-### Check Object
+## Check Types
 
-The `check` object defines the validation logic. SentriFlow supports several check types:
+Every check object has a `type`. All text matching is performed on the node's `id`, which is the command line with its leading keyword(s), for example `interface GigabitEthernet0/1`.
 
-#### hasChild
+### Pattern checks
 
-Checks if a node has a specific child command.
+`match` is true when the regular expression matches the node id. `not_match` is true when it does not.
 
-```json
+```json check
 {
-  "type": "hasChild",
-  "command": "description",
+  "type": "match",
+  "pattern": "^interface gigabit",
+  "flags": "i"
+}
+```
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `pattern` | string | Regular expression |
+| `flags` | string | Optional. Supported flags: `i`, `m`, `s`, `u` |
+
+### Text checks
+
+`contains` and `not_contains` perform a case-insensitive substring test on the node id.
+
+```json check
+{
+  "type": "contains",
+  "text": "shutdown"
+}
+```
+
+### Child checks
+
+Child checks look at the node's direct children. `selector` is a case-insensitive prefix.
+
+| Type | True when |
+|------|-----------|
+| `child_exists` | A child starts with `selector` |
+| `child_not_exists` | No child starts with `selector` |
+| `child_matches` | A child starting with `selector` matches `pattern` (optional `flags`) |
+| `child_contains` | A child starting with `selector` contains `text` |
+
+```json check
+{
+  "type": "child_matches",
+  "selector": "ip address",
+  "pattern": "^ip address 10\\.",
+  "flags": "i"
+}
+```
+
+### Helper checks
+
+`helper` calls one of the built-in helper functions. Vendor helpers are namespaced (`cisco.isTrunkPort`); common helpers are not (`hasChildCommand`). See [Helper Functions](/authoring/helpers).
+
+```json check
+{
+  "type": "helper",
+  "helper": "cisco.isTrunkPort",
+  "args": [{ "$ref": "node" }],
   "negate": false
 }
 ```
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `command` | string | Command prefix to look for |
-| `negate` | boolean | If true, fails when command IS present |
+| `helper` | string | Helper name, optionally namespaced |
+| `args` | array | Literals (string, number, boolean, `null`) or references |
+| `negate` | boolean | Invert the helper's result |
 
-#### hasParam
+Supported references are `{ "$ref": "node" }`, `node.id`, `node.type`, `node.children`, `node.params` and `node.rawText`.
 
-Checks if a command parameter matches a pattern.
+### Expressions
 
-```json
+`expr` evaluates a single expression against the current node and its result decides the check. Expressions use a restricted expression language; no JavaScript is executed as part of a rule file. They can read the `node` and call the helper functions, and may be subject to length and complexity limits. Prefer the other check types where they are sufficient.
+
+```json check
 {
-  "type": "hasParam",
-  "index": 1,
-  "pattern": "^(?!1$).*$",
-  "message": "Native VLAN should not be 1"
+  "type": "expr",
+  "expr": "node.id.includes('Gigabit') && node.params.length > 2"
 }
 ```
 
-| Property | Type | Description |
-|----------|------|-------------|
-| `index` | number | Parameter index (0-based) |
-| `pattern` | string | Regex pattern to match |
-| `message` | string | Error message when pattern doesn't match |
+### Combining checks
 
-#### matchesPattern
+`and` and `or` take a `conditions` array; `not` takes a single `condition`.
 
-Checks if the full command line matches a regex pattern.
-
-```json
+```json check
 {
-  "type": "matchesPattern",
-  "pattern": "no ip source-route",
-  "message": "IP source routing should be disabled"
+  "type": "and",
+  "conditions": [
+    { "type": "helper", "helper": "cisco.isTrunkPort", "args": [{ "$ref": "node" }] },
+    { "type": "child_not_exists", "selector": "switchport trunk allowed vlan" }
+  ]
 }
 ```
-
-#### custom
-
-For complex logic, use the custom type with a JavaScript expression.
-
-```json
-{
-  "type": "custom",
-  "expression": "node.children.some(c => c.id.startsWith('switchport mode'))"
-}
-```
-
-<Callout type="warning">
-  Custom expressions run in a sandboxed environment with limited access. Only `node` (current ConfigNode) is available.
-</Callout>
 
 ## Complete Example
 
-Here's a comprehensive example rule file:
-
-```json filename="org-rules.json"
+```json rule filename="org-rules.json"
 {
   "version": "1.0",
   "rules": [
@@ -144,34 +199,12 @@ Here's a comprehensive example rule file:
         "level": "warning",
         "obu": "Network Operations",
         "owner": "netops@example.com",
-        "description": "All physical interfaces must have a description",
+        "description": "Interfaces must have a description",
         "remediation": "Add 'description <purpose>' to the interface"
       },
       "check": {
-        "type": "hasChild",
-        "command": "description",
-        "negate": false
-      }
-    },
-    {
-      "id": "ORG-IF-002",
-      "selector": "interface",
-      "vendor": "cisco-ios",
-      "category": "Security",
-      "metadata": {
-        "level": "error",
-        "obu": "Security",
-        "owner": "security@example.com",
-        "description": "Unused interfaces must be shutdown",
-        "remediation": "Add 'shutdown' to unused interfaces",
-        "security": {
-          "cwe": ["CWE-1188"],
-          "cvssScore": 5.3
-        }
-      },
-      "check": {
-        "type": "custom",
-        "expression": "node.children.some(c => c.id === 'shutdown') || node.children.some(c => c.id.startsWith('ip address'))"
+        "type": "child_not_exists",
+        "selector": "description"
       }
     },
     {
@@ -183,13 +216,21 @@ Here's a comprehensive example rule file:
         "level": "error",
         "obu": "Network Engineering",
         "owner": "neteng@example.com",
-        "description": "Trunk ports must have explicit allowed VLANs",
-        "remediation": "Add 'switchport trunk allowed vlan <list>'"
+        "description": "Trunk ports must have an explicit allowed VLAN list",
+        "remediation": "Add 'switchport trunk allowed vlan <list>'",
+        "security": {
+          "cwe": ["CWE-1188"],
+          "cvssScore": 5.3
+        }
       },
       "check": {
-        "type": "custom",
-        "expression": "!node.children.some(c => c.id.includes('switchport mode trunk')) || node.children.some(c => c.id.includes('switchport trunk allowed vlan'))"
-      }
+        "type": "and",
+        "conditions": [
+          { "type": "child_exists", "selector": "switchport mode trunk" },
+          { "type": "child_not_exists", "selector": "switchport trunk allowed vlan" }
+        ]
+      },
+      "failureMessage": "Trunk {nodeId} allows all VLANs"
     }
   ]
 }
@@ -201,38 +242,27 @@ Here's a comprehensive example rule file:
 
 ```bash
 # Validate with custom JSON rules
-sentriflow --json-rules ./org-rules.json configs/
+sentriflow router.conf --json-rules ./org-rules.json
 
 # Multiple rule files
-sentriflow --json-rules ./security-rules.json --json-rules ./compliance-rules.json configs/
+sentriflow -D configs/ -R --json-rules ./security-rules.json ./compliance-rules.json
 ```
 
 ### Configuration File
 
-Add to `.sentriflow.yml`:
+Add the files to `jsonRules` in `sentriflow.config.ts`. Paths are relative to the config file.
 
-```yaml filename=".sentriflow.yml"
-rules:
-  - ./rules/org-security.json
-  - ./rules/pci-compliance.json
-
-# Optionally disable default rules
-disableDefaultRules:
-  rules:
-    - NET-DOC-001  # We have our own documentation rule
+```typescript filename="sentriflow.config.ts"
+export default {
+  jsonRules: ['./rules/org-security.json', './rules/pci-compliance.json'],
+  // Disable a default rule that your own rules replace
+  disable: ['NET-DOC-001'],
+};
 ```
 
 ### VS Code Extension
 
-Configure in VS Code settings:
-
-```json filename="settings.json"
-{
-  "sentriflow.customRules": [
-    "${workspaceFolder}/rules/org-rules.json"
-  ]
-}
-```
+The extension loads every `*.json` rules file from the `~/.sentriflow/rules/` directory and reloads them when they change. Use the `sentriflow.customRules.enabled` and `sentriflow.customRules.disabledRules` settings to switch them off or disable individual rules.
 
 ## Rule Development Workflow
 
@@ -256,7 +286,7 @@ Add rules following the schema above.
 Run validation against test configurations:
 
 ```bash
-sentriflow --json-rules ./rules/org-security.json test-configs/
+sentriflow -D test-configs/ -R --json-rules ./rules/org-security.json
 ```
 
 ### Iterate
@@ -313,7 +343,7 @@ Write clear, actionable remediation text:
 
 1. Verify the selector matches your config using AST output:
    ```bash
-   sentriflow --ast configs/router.conf | grep -A5 "interface"
+   sentriflow --ast router.conf | grep -A5 "interface"
    ```
 
 2. Check vendor matches your config file vendor
@@ -323,13 +353,13 @@ Write clear, actionable remediation text:
    sentriflow --json-rules ./rules.json --list-rules
    ```
 
-### Custom Expression Errors
+### Expression Errors
 
-Common issues with custom expressions:
+Common issues with `expr` checks:
 
-- Expression timeout (>100ms) - simplify logic
-- Undefined variable - only `node` is available
-- Syntax error - validate JSON and JavaScript syntax
+- The expression is rejected - simplify it, or split it into several checks combined with `and` / `or`
+- A name is not recognized - expressions can use `node` and the helper functions only
+- Syntax error - check JSON quoting and the expression syntax
 
 ## Next Steps
 

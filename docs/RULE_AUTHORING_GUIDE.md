@@ -28,7 +28,7 @@ SentriFlow rules are validation checks that run against parsed network device co
 | You need portable, shareable rules | You need complex logic or loops |
 | Non-developers will author rules | You want full IDE support |
 | Rules should work without compilation | You need custom helper functions |
-| You want sandboxed, safe execution | You need access to external data |
+| You want declarative, data-only rules | You need access to external data |
 
 **Recommendation:** Start with JSON rules for most use cases. Move to TypeScript when you hit JSON's limitations.
 
@@ -149,10 +149,10 @@ export const InterfaceDescription: IRule = {
 
 ```bash
 # With JSON rules (JSON output, default)
-sentriflow --rules my-rules.json router.conf
+sentriflow router.conf --json-rules my-rules.json
 
 # Human-readable output for terminal
-sentriflow --rules my-rules.json -f human router.conf
+sentriflow --json-rules my-rules.json -f human router.conf
 # Output:
 #   /path/to/router.conf
 #     3:1   warning  Interface GigabitEthernet0/0 is missing a description  MY-001
@@ -165,7 +165,7 @@ sentriflow --rules my-rules.json -f human router.conf
 sentriflow --rules ./dist/my-rules.js router.conf
 
 # SARIF output for CI/CD integration
-sentriflow --rules my-rules.json -f sarif router.conf
+sentriflow --json-rules my-rules.json -f sarif router.conf
 ```
 
 ---
@@ -473,7 +473,7 @@ When omitted, rules are grouped under "Uncategorized" if category grouping is en
 
 #### Expressions
 
-**`expr`** - Sandboxed JavaScript expression
+**`expr`** - Expression evaluated against the node
 ```json
 {
   "type": "expr",
@@ -481,10 +481,11 @@ When omitted, rules are grouped under "Uncategorized" if category grouping is en
 }
 ```
 
-Available in expressions:
+Expressions use a restricted expression language; no JavaScript is executed as part of a rule file. Available in expressions:
 - `node` - The current ConfigNode (read-only)
-- `Math`, `JSON`, `String`, `Number`, `Array`, `Object`, `RegExp`
-- All helper functions
+- The helper functions
+
+Prefer the other check types where they are sufficient.
 
 #### Logical Combinators
 
@@ -544,7 +545,7 @@ Common helpers: `hasChildCommand`, `getChildCommand`, `isShutdown`, `parseIp`, `
 
 Namespaces: `cisco.`, `juniper.`, `arista.`, `aruba.`, `fortinet.`, `paloalto.`, `nokia.`, `huawei.`, `vyos.`, `mikrotik.`, `extreme.`, `cumulus.`
 
-### Expression Security Constraints
+### Expression Limits
 
 | Constraint | Limit |
 |------------|-------|
@@ -552,7 +553,7 @@ Namespaces: `cisco.`, `juniper.`, `arista.`, `aruba.`, `fortinet.`, `paloalto.`,
 | Max regex pattern length | 500 characters |
 | Execution timeout | 50 milliseconds |
 
-**Blocked patterns:** Dynamic code execution functions, `require`, `import`, `Function`, `process`, `global`, `__proto__`, `constructor`, `prototype`, `setTimeout`, `fetch`, and similar dangerous constructs.
+Expressions that use constructs outside the restricted expression language are rejected.
 
 ### Complete JSON Examples
 
@@ -1157,7 +1158,7 @@ Check the helper namespace and spelling:
 
 #### "Expression security violation"
 
-Remove blocked patterns from expressions. Dynamic code execution and access to global objects are not allowed:
+Remove unsupported constructs from the expression. Only `node` and the helper functions are available:
 
 ```json
 // Bad - uses blocked patterns

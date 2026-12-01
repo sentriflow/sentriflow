@@ -128,28 +128,29 @@ Delay in milliseconds before validation runs after typing stops.
 
 ## Rule Configuration
 
-### sentriflow.customRules
+### sentriflow.customRules.enabled
 
-Paths to custom rule files or directories.
+Load custom JSON rule files from the `~/.sentriflow/rules/` directory.
+
+| Property | Value |
+|----------|-------|
+| Type | `boolean` |
+| Default | `true` |
+
+### sentriflow.customRules.disabledRules
+
+IDs of custom rules to disable.
 
 | Property | Value |
 |----------|-------|
 | Type | `array` |
 | Default | `[]` |
-| Scope | Resource |
 
 ```json
 {
-  "sentriflow.customRules": [
-    "${workspaceFolder}/rules/org-security.json",
-    "${workspaceFolder}/rules/compliance/"
-  ]
+  "sentriflow.customRules.disabledRules": ["ORG-IF-001"]
 }
 ```
-
-<Callout type="info">
-  Supports `${workspaceFolder}` variable for relative paths.
-</Callout>
 
 ### sentriflow.disabledRules
 
@@ -470,9 +471,6 @@ Extension log level.
 ```json filename=".vscode/settings.json"
 {
   "sentriflow.minimumSeverity": "warning",
-  "sentriflow.customRules": [
-    "${workspaceFolder}/rules/security-policies.json"
-  ],
   "sentriflow.disabledCategories": ["Documentation"],
   "sentriflow.showQuickFixes": true
 }
@@ -498,10 +496,6 @@ Extension log level.
 ```json filename=".vscode/settings.json"
 {
   "sentriflow.minimumSeverity": "info",
-  "sentriflow.customRules": [
-    "${workspaceFolder}/rules/pci-dss.json",
-    "${workspaceFolder}/rules/hipaa.json"
-  ],
   "sentriflow.groupIssuesBy": "category",
   "sentriflow.showSidebarPanel": true
 }
