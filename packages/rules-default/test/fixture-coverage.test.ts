@@ -810,11 +810,33 @@ interface Loopback0
  ip ospf network point-to-point
 `,
     },
+    'NET-OSPF-001': {
+        vendor: 'cisco',
+        fail: `interface Loopback0
+ ip address 1.1.1.1 255.255.255.255
+router ospf 1
+ network 1.1.1.1 0.0.0.0 area 0
+ network 2.2.2.2 0.0.0.0 area 0
+ network 10.0.0.0 0.0.0.7 area 1
+`,
+        failCount: 2,
+        pass: `interface Loopback0
+ ip address 1.1.1.1 255.255.255.255
+router ospf 1
+ network 1.1.1.1 0.0.0.0 area 0
+`,
+    },
     'CISCO-BGP-002': {
         vendor: 'cisco',
         fail: `router bgp 65000
- neighbor 192.0.2.1 remote-as 65001
+ neighbor EBGP peer-group
+ neighbor EBGP remote-as 65001
+ neighbor 192.0.2.1 peer-group EBGP
+ neighbor 192.0.2.5 remote-as 65002
+ neighbor 192.0.2.5 password BgpKey2
+ neighbor 192.0.2.9 remote-as 65003
 `,
+        failCount: 2,
         // The member inherits the password of its peer-group.
         pass: `router bgp 65000
  neighbor EBGP peer-group
@@ -827,7 +849,11 @@ interface Loopback0
         vendor: 'cisco',
         fail: `router bgp 65000
  neighbor 192.0.2.1 remote-as 65001
+ neighbor 192.0.2.5 remote-as 65002
+ neighbor 192.0.2.5 ttl-security hops 1
+ neighbor 192.0.2.9 remote-as 65003
 `,
+        failCount: 2,
         // iBGP peers (same AS) need no GTSM.
         pass: `router bgp 65000
  neighbor 192.0.2.1 remote-as 65001
@@ -839,7 +865,13 @@ interface Loopback0
         vendor: 'cisco',
         fail: `router bgp 65000
  neighbor 192.0.2.1 remote-as 65001
+ neighbor 192.0.2.5 remote-as 65002
+ neighbor 192.0.2.9 remote-as 65003
+ address-family ipv4
+  neighbor 192.0.2.5 maximum-prefix 1000 80 restart 5
+ exit-address-family
 `,
+        failCount: 2,
         // maximum-prefix is set under the address family.
         pass: `router bgp 65000
  neighbor 192.0.2.1 remote-as 65001

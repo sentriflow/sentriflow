@@ -1,13 +1,14 @@
 // packages/rules-default/src/cisco/ios-rules.ts
 // Cisco IOS/IOS-XE specific rules
 
-import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import {
   parseIp,
   parseInteger,
   isDefaultVlan,
   includesIgnoreCase,
   startsWithIgnoreCase,
+  locOf,
 } from '@sentriflow/core';
 import {
   hasChildCommand,
@@ -35,6 +36,24 @@ import {
   resolveBgpNeighbors,
   findBgpNeighborCommand,
 } from '@sentriflow/core/helpers/cisco';
+
+/**
+ * A failed result for one offending entry, anchored on its header line.
+ * Aggregate rules return one of these per offender (gecko#62).
+ */
+const offenderResult = (
+  ruleId: string,
+  offender: ConfigNode,
+  message: string,
+  level: RuleResult['level']
+): RuleResult => ({
+  passed: false,
+  message,
+  ruleId,
+  nodeId: offender.id,
+  level,
+  loc: locOf(offender),
+});
 
 // ============================================================================
 // Layer 2 Trunk Port Rules
@@ -690,7 +709,7 @@ export const OspfNetworkBestPractice: IRule = {
     remediation:
       'Remove or correct network statements that match no interface address. A 0.0.0.0 wildcard on the interface IP (e.g., "network 10.0.0.1 0.0.0.0 area 0") makes the intent explicit.',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const interfaceIps = new Set<number>();
     const collectInterfaceIps = (nodes: ConfigNode[]) => {
       for (const n of nodes) {
@@ -734,7 +753,7 @@ export const OspfNetworkBestPractice: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     for (const netStmt of networkStatements) {
       const params = netStmt.params;
@@ -742,7 +761,7 @@ export const OspfNetworkBestPractice: IRule = {
       const wildcardStr = params[2];
 
       if (!networkIpStr || !wildcardStr) {
-        issues.push(`Line ${netStmt.loc.startLine}: Incomplete network statement "${netStmt.rawText.trim()}".`);
+        findings.push(offenderResult('NET-OSPF-001', netStmt, `Incomplete network statement "${netStmt.rawText.trim()}".`, 'warning'));
         continue;
       }
 
@@ -750,12 +769,12 @@ export const OspfNetworkBestPractice: IRule = {
       const wildcard = parseIp(wildcardStr);
 
       if (networkIp === null) {
-        issues.push(`Line ${netStmt.loc.startLine}: Invalid IP address "${networkIpStr}".`);
+        findings.push(offenderResult('NET-OSPF-001', netStmt, `Invalid IP address "${networkIpStr}".`, 'warning'));
         continue;
       }
 
       if (wildcard === null) {
-        issues.push(`Line ${netStmt.loc.startLine}: Invalid wildcard mask "${wildcardStr}".`);
+        findings.push(offenderResult('NET-OSPF-001', netStmt, `Invalid wildcard mask "${wildcardStr}".`, 'warning'));
         continue;
       }
 
@@ -763,9 +782,7 @@ export const OspfNetworkBestPractice: IRule = {
       // reported; only statements that match no interface are.
       if (wildcard === 0 && interfaceIps.size > 0) {
         if (!interfaceIps.has(networkIp)) {
-          issues.push(
-            `Line ${netStmt.loc.startLine}: Network IP "${networkIpStr}" does not match any configured interface IP address.`
-          );
+          findings.push(offenderResult('NET-OSPF-001', netStmt, `Network IP "${networkIpStr}" does not match any configured interface IP address.`, 'warning'));
         }
       }
 
@@ -782,23 +799,12 @@ export const OspfNetworkBestPractice: IRule = {
         }
 
         if (!matchesAnyInterface) {
-          issues.push(
-            `Line ${netStmt.loc.startLine}: Network "${networkIpStr} ${wildcardStr}" does not match any configured interface subnet.`
-          );
+          findings.push(offenderResult('NET-OSPF-001', netStmt, `Network "${networkIpStr} ${wildcardStr}" does not match any configured interface subnet.`, 'warning'));
         }
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: `OSPF network statement issues:\n${issues.join('\n')}`,
-        ruleId: 'NET-OSPF-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -1449,6 +1455,10 @@ const bgpPeers = (node: ConfigNode): Array<{ id: string; lines: ConfigNode[]; re
   return peers;
 };
 
+/** The line a BGP neighbor finding points at: the neighbor's own first line (not its peer group's). */
+const peerLine = (peer: { id: string; lines: ConfigNode[] }, fallback: ConfigNode): ConfigNode =>
+  peer.lines.find((l) => l.params[1] === peer.id) ?? peer.lines[0] ?? fallback;
+
 /**
  * CISCO-MGMT-004: SSH must be version 2
  */
@@ -1665,22 +1675,22 @@ export const CiscoBgpNeighborAuthentication: IRule = {
       { type: 'general', label: 'routing' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const peers = bgpPeers(node);
     if (peers.length === 0) {
       return passResult('CISCO-BGP-002', node, 'No BGP neighbors configured.');
     }
-    const unauth = peers.filter((p) => !findBgpNeighborCommand(p.lines, 'password')).map((p) => p.id);
-    if (unauth.length > 0) {
-      return {
-        passed: false,
-        message: `BGP neighbors without MD5 authentication: ${unauth.join(', ')}. Configure password for each peer.`,
-        ruleId: 'CISCO-BGP-002',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
+    const findings = peers
+      .filter((p) => !findBgpNeighborCommand(p.lines, 'password'))
+      .map((p) =>
+        offenderResult(
+          'CISCO-BGP-002',
+          peerLine(p, node),
+          `BGP neighbor ${p.id} has no MD5 authentication. Configure a password for this peer.`,
+          'error'
+        )
+      );
+    if (findings.length > 0) return findings;
     return passResult('CISCO-BGP-002', node, 'All BGP neighbors have authentication.');
   },
 };
@@ -1706,7 +1716,7 @@ export const CiscoBgpTtlSecurity: IRule = {
       { type: 'general', label: 'spoofing-protection' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const localAs = node.params[2];
     // GTSM protects single-hop eBGP sessions: iBGP peers (same AS) are not checked, nor
     // multihop peers ("ttl-security" and "ebgp-multihop" are mutually exclusive on IOS).
@@ -1716,17 +1726,17 @@ export const CiscoBgpTtlSecurity: IRule = {
     if (ebgp.length === 0) {
       return passResult('CISCO-BGP-003', node, 'No eBGP neighbors configured.');
     }
-    const missing = ebgp.filter((p) => !findBgpNeighborCommand(p.lines, 'ttl-security')).map((p) => p.id);
-    if (missing.length > 0) {
-      return {
-        passed: false,
-        message: `eBGP peers without TTL security (GTSM): ${missing.join(', ')}. Configure "neighbor <ip> ttl-security hops 1".`,
-        ruleId: 'CISCO-BGP-003',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    const findings = ebgp
+      .filter((p) => !findBgpNeighborCommand(p.lines, 'ttl-security'))
+      .map((p) =>
+        offenderResult(
+          'CISCO-BGP-003',
+          peerLine(p, node),
+          `eBGP peer ${p.id} has no TTL security (GTSM). Configure "neighbor ${p.id} ttl-security hops 1".`,
+          'warning'
+        )
+      );
+    if (findings.length > 0) return findings;
     return passResult('CISCO-BGP-003', node, 'eBGP peers have TTL security configured.');
   },
 };
@@ -1746,23 +1756,23 @@ export const CiscoBgpMaxPrefix: IRule = {
     remediation:
       'Configure "neighbor <ip> maximum-prefix <limit> <threshold> restart <minutes>" to prevent route table exhaustion.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const peers = bgpPeers(node);
     if (peers.length === 0) {
       return passResult('CISCO-BGP-004', node, 'No BGP neighbors configured.');
     }
     // maximum-prefix is usually set under "address-family"; resolveBgpNeighbors includes those lines.
-    const missing = peers.filter((p) => !findBgpNeighborCommand(p.lines, 'maximum-prefix')).map((p) => p.id);
-    if (missing.length > 0) {
-      return {
-        passed: false,
-        message: `BGP peers without maximum-prefix limits: ${missing.join(', ')}. Configure to prevent route table exhaustion.`,
-        ruleId: 'CISCO-BGP-004',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    const findings = peers
+      .filter((p) => !findBgpNeighborCommand(p.lines, 'maximum-prefix'))
+      .map((p) =>
+        offenderResult(
+          'CISCO-BGP-004',
+          peerLine(p, node),
+          `BGP peer ${p.id} has no maximum-prefix limit. Configure one to prevent route table exhaustion.`,
+          'warning'
+        )
+      );
+    if (findings.length > 0) return findings;
     return passResult('CISCO-BGP-004', node, 'BGP peers have maximum-prefix configured.');
   },
 };
