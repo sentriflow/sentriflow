@@ -544,13 +544,19 @@ export const AosCxLagLacp: IRule = {
 };
 
 // =============================================================================
-// Export all AOS-CX rules - proof-of-concept subset
+// Export all AOS-CX rules
 // NOTE: Additional rules available in sf-essentials
 // =============================================================================
 
 export const allAosCxRules: IRule[] = [
-  // Interface
   AosCxInterfaceDescription,
-  // Layer 2
   AosCxTrunkAllowedVlans,
+  AosCxAccessVlanAssigned,
+  AosCxNativeVlanNotDefault,
+  AosCxBpduGuardOnEdge,
+  AosCxAccessPortEdge,
+  AosCxVlanName,
+  AosCxOspfRouterId,
+  AosCxBgpRouterId,
+  AosCxLagLacp,
 ];

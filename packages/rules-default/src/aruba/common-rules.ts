@@ -414,13 +414,18 @@ export const TacacsKeyConfigured: IRule = {
 };
 
 // =============================================================================
-// Export all common Aruba rules - proof-of-concept subset
+// Export all common Aruba rules
 // NOTE: Additional rules available in sf-essentials
 // =============================================================================
 
 export const allArubaCommonRules: IRule[] = [
-  // Security
   SshEnabled,
-  // NTP
+  SnmpNotDefault,
+  TelnetDisabled,
   NtpConfigured,
+  SntpConfigured,
+  LoggingConfigured,
+  AaaConfigured,
+  RadiusKeyConfigured,
+  TacacsKeyConfigured,
 ];

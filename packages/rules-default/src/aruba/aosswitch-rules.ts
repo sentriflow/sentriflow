@@ -464,13 +464,19 @@ export const AosSwitchTimesync: IRule = {
 };
 
 // =============================================================================
-// Export all AOS-Switch rules - proof-of-concept subset
+// Export all AOS-Switch rules
 // NOTE: Additional rules available in sf-essentials
 // =============================================================================
 
 export const allAosSwitchRules: IRule[] = [
-  // VLAN/L2
   AosSwitchVlanName,
-  // Security
+  AosSwitchVlanHasPorts,
   AosSwitchManagerPassword,
+  AosSwitchOperatorPassword,
+  AosSwitchSshEnabled,
+  AosSwitchSpanningTree,
+  AosSwitchTrunkLacp,
+  AosSwitchMgmtVlanIp,
+  AosSwitchConsoleTimeout,
+  AosSwitchTimesync,
 ];

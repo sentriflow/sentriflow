@@ -577,13 +577,22 @@ export const WlcRadioArmProfile: IRule = {
 };
 
 // =============================================================================
-// Export all WLC rules - proof-of-concept subset
+// Export all WLC rules
 // NOTE: Additional rules available in sf-essentials
 // =============================================================================
 
 export const allWlcRules: IRule[] = [
-  // WLAN Security
   WlcSsidEncryption,
-  // AAA
+  WlcOpenSsidCaptivePortal,
+  WlcSsidEssid,
+  WlcVapAaaProfile,
+  WlcVapSsidProfile,
+  WlcVapVlan,
   WlcRadiusHost,
+  WlcRadiusKey,
+  WlcServerGroupHasServers,
+  WlcApGroupVaps,
+  WlcApGroupRegDomain,
+  WlcArmProfile,
+  WlcRadioArmProfile,
 ];
