@@ -2019,4 +2019,27 @@ describe('Arista EOS: indented lines stay in the block above them (gecko#83)', (
       'section redistribute learned',
     ]);
   });
+
+  test('address-family lines after "neighbor X encapsulation path-selection" stay in the address family', () => {
+    const ast = parseFixture('evpn-path-selection.txt');
+    expect(misplaced(ast)).toEqual([]);
+
+    const bgp = ast.find((n) => n.id === 'router bgp 65000');
+    const evpn = bgp?.children.find((n) => n.id === 'address-family evpn');
+    expect(children(evpn)).toEqual([
+      'command neighbor WAN-OVERLAY-PEERS activate',
+      'command neighbor WAN-OVERLAY-PEERS route-map RM-EVPN-SOO-IN in',
+      'command neighbor WAN-OVERLAY-PEERS encapsulation path-selection',
+      'command neighbor 198.51.100.22 activate',
+      'command neighbor 198.51.100.22 encapsulation path-selection',
+      'command neighbor default next-hop-self received-evpn-routes route-type ip-prefix',
+    ]);
+    // EOS has no neighbor sub-mode: neighbor lines are commands at every level
+    expect(bgp?.children.filter((n) => n.type === 'section').map((n) => n.id)).toEqual([
+      'address-family evpn',
+      'address-family ipv4',
+      'address-family path-selection',
+      'vrf BLUE',
+    ]);
+  });
 });

@@ -184,21 +184,17 @@ export const AristaEOSSchema: VendorSchema = {
     { pattern: /^ntp\s+\S+/i, depth: 0 },
 
     // ============ DEPTH 1: Inside routing protocols ============
+    // EOS has no neighbor sub-mode: "neighbor X ..." lines are commands at
+    // every level, so they must not close an address family (gecko#83)
 
     { pattern: /^address-family\s+\S+/i, depth: 1 },
     { pattern: /^vrf\s+\S+/i, depth: 1 },
-    { pattern: /^neighbor\s+\S+/i, depth: 1 },
     { pattern: /^network\s+\S+/i, depth: 1 },
     { pattern: /^class\s+\S+/i, depth: 1 },
     { pattern: /^redistribute\s+\S+/i, depth: 1 },
 
     // EVPN address family
     { pattern: /^address-family\s+evpn/i, depth: 1 },
-
-    // ============ DEPTH 2: Inside address-family ============
-
-    { pattern: /^neighbor\s+\S+\s+activate/i, depth: 2 },
-    { pattern: /^neighbor\s+\S+\s+\S+/i, depth: 2 },
   ],
 
   blockEnders: [
