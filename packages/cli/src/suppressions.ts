@@ -43,7 +43,14 @@ export interface CliSuppressor {
   /** Canonical path of the suppression file in use, if any. */
   path: string | null;
   entries: SuppressionFileEntry[];
+  /** Findings suppressed so far in this run, by source. */
+  stats: SuppressionStats;
   apply(results: RuleResult[], input: ApplyCliSuppressionsInput): ApplySuppressionsResult;
+}
+
+export interface SuppressionStats {
+  inline: number;
+  file: number;
 }
 
 export interface LoadCliSuppressionsOptions {
@@ -92,6 +99,7 @@ const DISABLED: CliSuppressor = {
   enabled: false,
   path: null,
   entries: [],
+  stats: { inline: 0, file: 0 },
   apply: (results) => ({ kept: results, suppressed: [] }),
 };
 
@@ -148,11 +156,13 @@ export function loadCliSuppressions(options: LoadCliSuppressionsOptions): {
   }
   const baseDir = path ? dirname(path) : null;
 
+  const stats: SuppressionStats = { inline: 0, file: 0 };
   return {
     suppressor: {
       enabled: true,
       path,
       entries,
+      stats,
       apply(results, input) {
         const filePath =
           baseDir && input.filePath ? relativeTo(baseDir, input.filePath) : undefined;
@@ -160,12 +170,17 @@ export function loadCliSuppressions(options: LoadCliSuppressionsOptions): {
         for (const w of inline.warnings) {
           options.onWarning?.(`${input.filePath ?? '<stdin>'} ${w}`);
         }
-        return applySuppressions(results, {
+        const out = applySuppressions(results, {
           inline,
           file: entries,
           filePath,
           sourceText: input.content,
         });
+        for (const s of out.suppressed) {
+          if (s.suppression.source === 'inline') stats.inline++;
+          else stats.file++;
+        }
+        return out;
       },
     },
     warnings,
@@ -198,12 +213,20 @@ export function suppressedToJson<T extends object>(
 }
 
 /**
- * Human output omits suppressed findings; this note keeps them from being
- * invisible (JSON and SARIF list them).
+ * One stderr line when anything was suppressed, in every output format, so
+ * suppressions are never silent (JSON and SARIF also list them).
  */
-export function printSuppressedNote(count: number): void {
-  if (count === 0) return;
-  console.log(
-    `${count} suppressed finding${count === 1 ? '' : 's'} not shown (use -f json or -f sarif to list them)`
+export function formatSuppressionSummary(stats: SuppressionStats): string | undefined {
+  const total = stats.inline + stats.file;
+  if (total === 0) return undefined;
+  return (
+    `SentriFlow: ${total} finding${total === 1 ? '' : 's'} suppressed ` +
+    `(${stats.inline} by inline comments, ${stats.file} by suppression file); ` +
+    'run with --no-suppressions to see all'
   );
+}
+
+export function printSuppressionSummary(suppressor: CliSuppressor): void {
+  const line = formatSuppressionSummary(suppressor.stats);
+  if (line) console.error(line);
 }

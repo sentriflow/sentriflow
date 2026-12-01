@@ -24,7 +24,9 @@ There are two ways to suppress a finding:
 Suppressed findings:
 
 - do **not** count towards the exit code (`--fail-on`),
-- are omitted from human output (a count is printed instead),
+- are omitted from human output,
+- are counted on stderr in every output format whenever any were suppressed:
+  `SentriFlow: 3 findings suppressed (2 by inline comments, 1 by suppression file); run with --no-suppressions to see all`,
 - are listed in JSON output in a per-file `suppressed` array (with a `suppression` object giving `kind`, `source` and `justification`), and counted in `summary.suppressed` for multi-file and directory scans,
 - are kept in SARIF output with a [`suppressions`](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) array (`status: "accepted"`, `justification`), so GitHub Code Scanning shows them as dismissed rather than open alerts. Their fingerprints are unchanged, so an existing alert is dismissed instead of a new one being created.
 

@@ -46,7 +46,7 @@ import {
   validateStdinArgument,
   isStdinRequested,
 } from './src/loaders/stdin';
-import { loadCliSuppressions, printSuppressedNote, suppressedToJson } from './src/suppressions';
+import { loadCliSuppressions, printSuppressionSummary, suppressedToJson } from './src/suppressions';
 
 /**
  * Enriched rule result with category and tags from the rule definition.
@@ -760,7 +760,6 @@ program
             results: fr.results,
           }));
           console.log(formatMultiFileHuman(humanFiles, { color: isColorEnabled }));
-          printSuppressedNote(totalSuppressed);
         } else {
           // Combined JSON output with summary (default)
           const output = {
@@ -795,6 +794,7 @@ program
         }
 
         // Exit with error code if there are failures
+        printSuppressionSummary(suppressor);
         exitIfVendorUndetected();
         if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
           process.exit(1);
@@ -949,7 +949,6 @@ program
           // Human-readable output with TTY color detection
           const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
           console.log(formatHuman(results, '<stdin>', { color: isColorEnabled }));
-          printSuppressedNote(stdinSuppressed.length);
         } else {
           // JSON output (default)
           const output = {
@@ -964,6 +963,7 @@ program
           console.log(JSON.stringify(output, null, 2));
         }
 
+        printSuppressionSummary(suppressor);
         if (shouldFail(results, options.failOn)) {
           process.exit(1);
         }
@@ -1112,7 +1112,6 @@ program
             results: fr.results,
           }));
           console.log(formatMultiFileHuman(humanFiles, { color: isColorEnabled }));
-          printSuppressedNote(totalSuppressed);
         } else {
           // JSON output (default)
           const output = {
@@ -1139,6 +1138,7 @@ program
           console.log(JSON.stringify(output, null, 2));
         }
 
+        printSuppressionSummary(suppressor);
         exitIfVendorUndetected();
         if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
           process.exit(1);
@@ -1306,7 +1306,6 @@ program
         // Human-readable output with TTY color detection
         const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
         console.log(formatHuman(results, filePath, { color: isColorEnabled }));
-        printSuppressedNote(suppressed.length);
       } else {
         // Include vendor info and IP summary in JSON output (default)
         const output = {
@@ -1324,6 +1323,7 @@ program
       }
 
       // Exit with error code if there are failures
+      printSuppressionSummary(suppressor);
       if (shouldFail(results, options.failOn)) {
         process.exit(1);
       }

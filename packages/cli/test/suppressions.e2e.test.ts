@@ -89,7 +89,11 @@ describe('inline directives', () => {
     const r = run(dir, ['r1.cfg', '-q', '-f', 'human']);
     expect(r.code).toBe(0);
     expect(r.stdout).not.toContain('NET-AAA-003');
-    expect(r.stdout).toContain('1 suppressed finding not shown');
+    // The summary goes to stderr, so stdout stays clean.
+    expect(r.stdout).not.toContain('uppressed');
+    expect(r.stderr).toContain(
+      'SentriFlow: 1 finding suppressed (1 by inline comments, 0 by suppression file); run with --no-suppressions to see all'
+    );
   });
 
   test('SARIF marks suppressed findings with an inSource suppression', () => {
@@ -300,5 +304,42 @@ describe('directives inside banners (review)', () => {
     expect(r.code).toBe(1);
     expect(JSON.parse(r.stdout).suppressed).toEqual([]);
     expect(r.stderr).toContain('directive inside a banner or other free-text block is ignored');
+  });
+});
+
+describe('suppression summary on stderr (review)', () => {
+  const dir = makeProject('summary', {
+    '.sentriflow-suppressions.json': suppressionFile([
+      { ruleId: 'NET-AAA-003', file: 'r2.cfg', match: 'enable password', reason: 'lab' },
+    ]),
+    'r1.cfg': CONFIG.replace(
+      'enable password',
+      '! sentriflow-disable-next-line NET-AAA-003 -- lab only\nenable password'
+    ),
+    'r2.cfg': CONFIG,
+    'clean.cfg': 'hostname r1\n',
+  });
+
+  for (const format of ['json', 'sarif', 'human']) {
+    test(`printed for -f ${format} with inline and file counts`, () => {
+      const r = run(dir, ['r1.cfg', 'r2.cfg', '-q', '-f', format]);
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain(
+        'SentriFlow: 2 findings suppressed (1 by inline comments, 1 by suppression file); run with --no-suppressions to see all'
+      );
+    });
+  }
+
+  test('directory mode and stdin print it too', () => {
+    expect(run(dir, ['-D', '.', '-q', '-f', 'json']).stderr).toContain('SentriFlow: 2 findings suppressed');
+    const stdin = run(dir, ['-', '-q', '-v', 'cisco-ios', '-f', 'json'], CONFIG.replace(
+      'enable password',
+      '! sentriflow-disable-next-line NET-AAA-003\nenable password'
+    ));
+    expect(stdin.stderr).toContain('SentriFlow: 1 finding suppressed (1 by inline comments, 0 by suppression file)');
+  });
+
+  test('nothing is printed when nothing was suppressed', () => {
+    expect(run(dir, ['clean.cfg', '-q']).stderr).not.toContain('suppressed');
   });
 });
