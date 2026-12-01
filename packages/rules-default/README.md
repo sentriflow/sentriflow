@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->368<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->391<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -102,6 +102,29 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `JUN-FW-001` | juniper-junos | warning | Network-Segmentation | - |
 | `JUN-SNMP-001` | juniper-junos | error | Protocol-Security | - |
 | `JUN-SEC-001` | juniper-junos | info | Protocol-Security | - |
+| `JUN-MGMT-002` | juniper-junos | error | Service-Hardening | - |
+| `JUN-MGMT-003` | juniper-junos | error | Authentication | - |
+| `JUN-MGMT-004` | juniper-junos | warning | Authentication | - |
+| `JUN-MGMT-005` | juniper-junos | warning | Protocol-Security | - |
+| `JUN-MGMT-006` | juniper-junos | warning | Time-Synchronization | - |
+| `JUN-MGMT-008` | juniper-junos | info | Session-Management | - |
+| `JUN-MGMT-009` | juniper-junos | warning | Authentication | - |
+| `JUN-CTRL-002` | juniper-junos | warning | Routing | - |
+| `JUN-CTRL-003` | juniper-junos | info | High-Availability | - |
+| `JUN-DATA-002` | juniper-junos | info | Protocol-Security | - |
+| `JUN-DATA-003` | juniper-junos | warning | Protocol-Security | - |
+| `JUN-BGP-003` | juniper-junos | warning | Routing | - |
+| `JUN-BGP-005` | juniper-junos | warning | Routing | - |
+| `JUN-BGP-006` | juniper-junos | warning | Routing | - |
+| `JUN-BGP-007` | juniper-junos | info | Routing | - |
+| `JUN-BGP-008` | juniper-junos | info | Routing | - |
+| `JUN-RE-001` | juniper-junos | warning | Service-Hardening | - |
+| `JUN-ZONE-003` | juniper-junos | warning | Network-Segmentation | - |
+| `JUN-VPN-001` | juniper-junos | warning | VPN | - |
+| `JUN-VPN-002` | juniper-junos | warning | VPN | - |
+| `JUN-VPN-003` | juniper-junos | info | High-Availability | - |
+| `JUN-LOG-003` | juniper-junos | info | Logging | - |
+| `JUN-HA-001` | juniper-junos | info | High-Availability | - |
 | `ARU-SEC-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Session-Management | - |
 | `ARU-SEC-002` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Protocol-Security | - |
 | `ARU-SEC-003` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Service-Hardening | - |
