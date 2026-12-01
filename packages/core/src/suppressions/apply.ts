@@ -1,0 +1,180 @@
+// packages/core/src/suppressions/apply.ts
+
+import type { RuleResult } from '../types/IRule';
+import { matchSuppressionGlob } from './glob';
+import type {
+  ApplySuppressionsOptions,
+  ApplySuppressionsResult,
+  InlineDirective,
+  ParsedInlineDirectives,
+  SuppressedResult,
+  SuppressionFileEntry,
+  SuppressionInfo,
+} from './types';
+
+interface Range {
+  start: number;
+  end: number;
+  directive: InlineDirective;
+}
+
+interface InlineIndex {
+  fileWide: Map<string, InlineDirective>;
+  /** `${line}\u0000${RULE}` → directive */
+  byLine: Map<string, InlineDirective>;
+  ranges: Map<string, Range[]>;
+}
+
+function lineKey(line: number, ruleId: string): string {
+  return `${line}\u0000${ruleId}`;
+}
+
+function buildInlineIndex(inline: ParsedInlineDirectives): InlineIndex {
+  const fileWide = new Map<string, InlineDirective>();
+  const byLine = new Map<string, InlineDirective>();
+  const ranges = new Map<string, Range[]>();
+  const open = new Map<string, { start: number; directive: InlineDirective }>();
+
+  const close = (ruleId: string, end: number): void => {
+    const o = open.get(ruleId);
+    if (!o) return;
+    const list = ranges.get(ruleId) ?? [];
+    list.push({ start: o.start, end, directive: o.directive });
+    ranges.set(ruleId, list);
+    open.delete(ruleId);
+  };
+
+  const sorted = [...inline.directives].sort((a, b) => a.line - b.line);
+  for (const d of sorted) {
+    switch (d.kind) {
+      case 'disable-file':
+        for (const id of d.ruleIds) if (!fileWide.has(id)) fileWide.set(id, d);
+        break;
+      case 'disable-line':
+        for (const id of d.ruleIds) byLine.set(lineKey(d.line, id), d);
+        break;
+      case 'disable-next-line': {
+        const target = inline.nextLineTargets.get(d.line) ?? -1;
+        if (target >= 0) for (const id of d.ruleIds) byLine.set(lineKey(target, id), d);
+        break;
+      }
+      case 'disable':
+        for (const id of d.ruleIds) if (!open.has(id)) open.set(id, { start: d.line, directive: d });
+        break;
+      case 'enable': {
+        const ids = d.ruleIds.length > 0 ? d.ruleIds : [...open.keys()];
+        for (const id of ids) close(id, d.line);
+        break;
+      }
+    }
+  }
+  for (const id of [...open.keys()]) close(id, Number.POSITIVE_INFINITY);
+  return { fileWide, byLine, ranges };
+}
+
+function inlineInfo(d: InlineDirective): SuppressionInfo {
+  return {
+    kind: 'inSource',
+    source: 'inline',
+    justification:
+      d.reason ?? `Suppressed by inline sentriflow-${d.kind} comment on line ${d.line + 1}`,
+    directive: d,
+  };
+}
+
+function matchInline(result: RuleResult, index: InlineIndex): InlineDirective | undefined {
+  const id = result.ruleId.toUpperCase();
+  const fileWide = index.fileWide.get(id);
+  if (fileWide) return fileWide;
+  if (!result.loc) return undefined;
+  const line = result.loc.startLine;
+  const onLine = index.byLine.get(lineKey(line, id));
+  if (onLine) return onLine;
+  return index.ranges.get(id)?.find((r) => line > r.start && line < r.end)?.directive;
+}
+
+const WORD_CHAR = /[A-Za-z0-9_]/;
+
+function isWordChar(c: string | undefined): boolean {
+  return c !== undefined && WORD_CHAR.test(c);
+}
+
+/**
+ * Substring test that does not split a word: `interface Gi0/1` does not match
+ * `interface Gi0/10`. A boundary is only required where the needle itself
+ * starts or ends with a word character, so `uplink` matches `"uplink"`.
+ */
+function containsAtWordBoundary(line: string, needle: string): boolean {
+  if (needle.length === 0) return false;
+  const first = needle[0];
+  const last = needle[needle.length - 1];
+  for (let idx = line.indexOf(needle); idx !== -1; idx = line.indexOf(needle, idx + 1)) {
+    const startOk = !(isWordChar(first) && isWordChar(line[idx - 1]));
+    const endOk = !(isWordChar(last) && isWordChar(line[idx + needle.length]));
+    if (startOk && endOk) return true;
+  }
+  return false;
+}
+
+function matchFileEntry(
+  result: RuleResult,
+  entries: SuppressionFileEntry[],
+  lines: string[] | undefined
+): SuppressionFileEntry | undefined {
+  const id = result.ruleId.toUpperCase();
+  return entries.find((e) => {
+    if (e.ruleId.toUpperCase() !== id) return false;
+    if (e.match !== undefined) {
+      if (!result.loc || !lines) return false;
+      return containsAtWordBoundary(lines[result.loc.startLine] ?? '', e.match);
+    }
+    if (e.line !== undefined) {
+      return !!result.loc && result.loc.startLine + 1 === e.line;
+    }
+    return true;
+  });
+}
+
+/**
+ * Splits rule results into kept and suppressed ones. Only failed results can
+ * be suppressed; passed results are always kept. Inline directives are checked
+ * before suppression-file entries. Relative order is preserved in both lists.
+ */
+export function applySuppressions(
+  results: RuleResult[],
+  options: ApplySuppressionsOptions
+): ApplySuppressionsResult {
+  const index = options.inline && options.inline.directives.length > 0
+    ? buildInlineIndex(options.inline)
+    : undefined;
+  const entries =
+    options.filePath !== undefined && options.file
+      ? options.file.filter((e) => matchSuppressionGlob(e.file, options.filePath ?? ''))
+      : [];
+  if (!index && entries.length === 0) return { kept: results, suppressed: [] };
+
+  const lines = options.sourceText?.split('\n');
+  const kept: RuleResult[] = [];
+  const suppressed: SuppressedResult[] = [];
+  for (const result of results) {
+    if (result.passed) {
+      kept.push(result);
+      continue;
+    }
+    const directive = index ? matchInline(result, index) : undefined;
+    if (directive) {
+      suppressed.push({ result, suppression: inlineInfo(directive) });
+      continue;
+    }
+    const entry = entries.length > 0 ? matchFileEntry(result, entries, lines) : undefined;
+    if (entry) {
+      suppressed.push({
+        result,
+        suppression: { kind: 'external', source: 'file', justification: entry.reason, entry },
+      });
+      continue;
+    }
+    kept.push(result);
+  }
+  return { kept, suppressed };
+}

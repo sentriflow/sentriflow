@@ -1,0 +1,73 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://sentriflow.com.au/schemas/suppressions/v1.json",
+  "title": "SentriFlow Suppressions",
+  "description": "Accepted findings for SentriFlow (.sentriflow-suppressions.json). Shared by the CLI and the VS Code extension; commit it so CI and reviewers see every suppression.",
+  "type": "object",
+  "required": ["version", "suppressions"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON schema reference for editor validation"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Schema version"
+    },
+    "suppressions": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/suppression" }
+    }
+  },
+  "definitions": {
+    "suppression": {
+      "type": "object",
+      "required": ["ruleId", "file", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "ruleId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Rule ID to suppress (case-insensitive), e.g. NET-DOC-001"
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Path or glob relative to the directory containing this file, using '/' separators. Supports **, * and ?."
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "1-based line number of the finding. Ignored when 'match' is set. Omit both 'line' and 'match' to suppress the rule for the whole file."
+        },
+        "match": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Text of the reported line, matched as a substring that does not split words ('Gi0/1' does not match 'Gi0/10'). Survives line shifts; preferred over 'line'."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "Why this finding is accepted (required)"
+        },
+        "author": {
+          "type": "string",
+          "description": "Who added the suppression"
+        },
+        "created": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}(T[0-9:.]+(Z|[+-]\\d{2}:?\\d{2})?)?$",
+          "description": "ISO date the suppression was added"
+        },
+        "expires": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}(T[0-9:.]+(Z|[+-]\\d{2}:?\\d{2})?)?$",
+          "description": "ISO date after which the suppression is ignored (with a warning)"
+        }
+      }
+    }
+  }
+}

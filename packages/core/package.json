@@ -21,7 +21,8 @@
     "./helpers/mikrotik": "./src/helpers/mikrotik/index.ts",
     "./helpers/nokia": "./src/helpers/nokia/index.ts",
     "./helpers/paloalto": "./src/helpers/paloalto/index.ts",
-    "./helpers/vyos": "./src/helpers/vyos/index.ts"
+    "./helpers/vyos": "./src/helpers/vyos/index.ts",
+    "./suppressions/schema.json": "./src/suppressions/schema.json"
   },
   "repository": {
     "type": "git",

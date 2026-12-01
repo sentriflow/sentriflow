@@ -40,3 +40,6 @@ export * from './ip';
 
 // Validation utilities (shared with CLI and VS Code)
 export * from './validation';
+
+// Inline and file-based suppressions (shared by CLI and VS Code)
+export * from './suppressions';
