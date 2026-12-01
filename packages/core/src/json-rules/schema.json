@@ -218,7 +218,7 @@
       "properties": {
         "type": { "const": "match" },
         "pattern": { "type": "string" },
-        "flags": { "type": "string" }
+        "flags": { "type": "string", "pattern": "^[imsu]*$", "description": "Regex flags: any of i, m, s, u (g and y are not supported)" }
       }
     },
     "NotMatchCheck": {
@@ -228,7 +228,7 @@
       "properties": {
         "type": { "const": "not_match" },
         "pattern": { "type": "string" },
-        "flags": { "type": "string" }
+        "flags": { "type": "string", "pattern": "^[imsu]*$", "description": "Regex flags: any of i, m, s, u (g and y are not supported)" }
       }
     },
     "ContainsCheck": {
@@ -275,7 +275,7 @@
         "type": { "const": "child_matches" },
         "selector": { "type": "string" },
         "pattern": { "type": "string" },
-        "flags": { "type": "string" }
+        "flags": { "type": "string", "pattern": "^[imsu]*$", "description": "Regex flags: any of i, m, s, u (g and y are not supported)" }
       }
     },
     "ChildContainsCheck": {

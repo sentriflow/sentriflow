@@ -42,12 +42,19 @@ export type HelperRegistry = {
 };
 
 /**
+ * Exports of the helpers module that are infrastructure, not rule helpers.
+ * They return module objects rather than data and must not be callable from
+ * JSON rules.
+ */
+const NON_HELPER_EXPORTS: ReadonlySet<string> = new Set(['getVendorModule', 'getAllVendorModules']);
+
+/**
  * Extract only function exports from a module object.
  */
 function extractFunctions(module: Record<string, unknown>): VendorHelpers {
     const result: VendorHelpers = {};
     for (const [key, value] of Object.entries(module)) {
-        if (typeof value === 'function') {
+        if (typeof value === 'function' && !NON_HELPER_EXPORTS.has(key)) {
             result[key] = value as HelperFunction;
         }
     }

@@ -8,7 +8,7 @@
 import * as vscode from 'vscode';
 import {
   ruleAppliesToVendor,
-  compileJsonRules,
+  compileJsonRule,
 } from '@sentriflow/core';
 import type { IRule, RuleVendor } from '@sentriflow/core';
 import { allRules, getRulesByVendor } from '@sentriflow/rules-default';
@@ -193,7 +193,17 @@ export function getAllRules(vendorId?: string): IRule[] {
     try {
       const jsonRules = state.customRulesLoader.getRules();
       if (jsonRules.length > 0) {
-        const compiledRules = compileJsonRules(jsonRules);
+        // Compile rule by rule, so one invalid rule does not drop the others
+        const compiledRules: IRule[] = [];
+        for (const jsonRule of jsonRules) {
+          try {
+            compiledRules.push(compileJsonRule(jsonRule));
+          } catch (error) {
+            state.outputChannel.appendLine(
+              `[Custom Rules] Skipped rule: ${error instanceof Error ? error.message : String(error)}`
+            );
+          }
+        }
         for (const rule of compiledRules) {
           // Filter by vendor if specified
           if (vendorId && !ruleAppliesToVendor(rule, vendorId)) {

@@ -3,6 +3,7 @@
 
 import type { ConfigNode } from '../../types/ConfigNode';
 import { hasChildCommand } from '../common/helpers';
+import { escapeRegExp } from '../common/internal';
 
 // =============================================================================
 // EXOS-specific helpers
@@ -250,9 +251,8 @@ export const hasVossIsis = (ast: ConfigNode[]): boolean => {
  * @returns true if I-SID is configured for the VLAN
  */
 export const hasVossVlanIsid = (ast: ConfigNode[], vlanId: number): boolean => {
-  return ast.some((node) =>
-    new RegExp(`^vlan\\s+i-sid\\s+${vlanId}\\s+\\d+`, 'i').test(node.id)
-  );
+  const regex = new RegExp(`^vlan\\s+i-sid\\s+${escapeRegExp(String(vlanId))}\\s+\\d+`, 'i');
+  return ast.some((node) => regex.test(node.id));
 };
 
 /**
@@ -262,9 +262,8 @@ export const hasVossVlanIsid = (ast: ConfigNode[], vlanId: number): boolean => {
  * @returns The I-SID or undefined
  */
 export const getVossVlanIsid = (ast: ConfigNode[], vlanId: number): number | undefined => {
-  const node = ast.find((n) =>
-    new RegExp(`^vlan\\s+i-sid\\s+${vlanId}\\s+\\d+`, 'i').test(n.id)
-  );
+  const regex = new RegExp(`^vlan\\s+i-sid\\s+${escapeRegExp(String(vlanId))}\\s+\\d+`, 'i');
+  const node = ast.find((n) => regex.test(n.id));
   if (!node) return undefined;
   const match = node.id.match(/i-sid\s+\d+\s+(\d+)/i);
   const isid = match?.[1];

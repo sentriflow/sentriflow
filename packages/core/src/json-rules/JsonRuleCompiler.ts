@@ -18,6 +18,8 @@ import {
 } from './HelperRegistry';
 import { ExpressionEvaluator, createExpressionEvaluator } from './ExpressionEvaluator';
 import { locOf } from '../helpers/common/locations';
+import { compileRulePattern, testRulePattern } from './SafeRegex';
+import { RuleCompileError, abortedRuleResult } from './RuleErrors';
 
 /**
  * Options for the JSON rule compiler.
@@ -25,7 +27,11 @@ import { locOf } from '../helpers/common/locations';
 export interface JsonRuleCompilerOptions {
     /** Custom helper registry (uses default if not provided) */
     registry?: HelperRegistry;
-    /** Pre-compile expressions at rule load time (default: true) */
+    /**
+     * Parse and validate expressions at rule load time (default: true).
+     * When false, an invalid expression is only detected when it runs, and
+     * its result is reported as an aborted evaluation.
+     */
     precompileExpressions?: boolean;
 }
 
@@ -36,7 +42,8 @@ export class JsonRuleCompiler {
     private readonly registry: HelperRegistry;
     private readonly evaluator: ExpressionEvaluator;
     private readonly precompileExpressions: boolean;
-    private readonly regexCache: Map<string, RegExp> = new Map();
+    /** Compiled patterns; an Error marks an invalid or unsafe pattern. */
+    private readonly regexCache: Map<string, RegExp | Error> = new Map();
 
     constructor(options: JsonRuleCompilerOptions = {}) {
         this.registry = options.registry ?? getHelperRegistry();
@@ -46,13 +53,21 @@ export class JsonRuleCompiler {
 
     /**
      * Get a cached regex or create and cache a new one.
+     * @throws for invalid or unsafe patterns (the rejection is cached too)
      */
     private getRegex(pattern: string, flags?: string): RegExp {
         const key = `${pattern}::${flags ?? ''}`;
         let regex = this.regexCache.get(key);
-        if (!regex) {
-            regex = new RegExp(pattern, flags);
+        if (regex === undefined) {
+            try {
+                regex = compileRulePattern(pattern, flags);
+            } catch (error) {
+                regex = error instanceof Error ? error : new Error(String(error));
+            }
             this.regexCache.set(key, regex);
+        }
+        if (regex instanceof Error) {
+            throw regex;
         }
         return regex;
     }
@@ -79,12 +94,11 @@ export class JsonRuleCompiler {
      *
      * @param jsonRule The JSON rule definition
      * @returns An executable IRule object
+     * @throws RuleCompileError if the rule uses an invalid or unsafe regex,
+     *         an unknown helper, an invalid expression or an unknown check type
      */
     compile(jsonRule: JsonRule): IRule {
-        // Pre-compile expressions if enabled
-        if (this.precompileExpressions) {
-            this.precompileCheckExpressions(jsonRule.check);
-        }
+        this.prepareCheck(jsonRule.check, jsonRule.id, '/check');
 
         return {
             id: jsonRule.id,
@@ -93,8 +107,15 @@ export class JsonRuleCompiler {
             category: jsonRule.category,
             metadata: jsonRule.metadata,
             check: (node: ConfigNode, _ctx: Context): RuleResult => {
-                // Check defines failure conditions - invert to get pass status
-                const passed = !this.evaluateCheck(jsonRule.check, node);
+                // Check defines failure conditions - invert to get pass status.
+                // A failed evaluation has no pass/fail answer: report it as
+                // aborted, whatever the polarity of the enclosing conditions.
+                let passed: boolean;
+                try {
+                    passed = !this.evaluateCheck(jsonRule.check, node);
+                } catch (error) {
+                    return abortedRuleResult(jsonRule.id, node, error, locOf(node));
+                }
 
                 // Format message with placeholders
                 const template = passed
@@ -126,23 +147,56 @@ export class JsonRuleCompiler {
     }
 
     /**
-     * Pre-compile all expressions in a check tree.
+     * Compile and validate everything in a check tree that can be checked
+     * without a node: regex patterns, helper names, expressions (when
+     * precompileExpressions is set) and check types.
+     * @throws RuleCompileError naming the rule and the failing check
      */
-    private precompileCheckExpressions(check: JsonCheck): void {
+    private prepareCheck(check: JsonCheck, ruleId: string, path: string): void {
+        const fail = (detail: string): never => {
+            throw new RuleCompileError(ruleId, path, detail);
+        };
         switch (check.type) {
+            case 'match':
+            case 'not_match':
+            case 'child_matches':
+                try {
+                    this.getRegex(check.pattern, check.flags);
+                } catch (error) {
+                    fail(`invalid or unsafe regex: ${error instanceof Error ? error.message : String(error)}`);
+                }
+                return;
+            case 'helper':
+                if (!resolveHelper(this.registry, check.helper)) {
+                    fail(`unknown helper '${check.helper}'`);
+                }
+                return;
             case 'expr':
-                this.evaluator.precompile(check.expr);
-                break;
+                if (this.precompileExpressions) {
+                    try {
+                        this.evaluator.validate(check.expr);
+                    } catch (error) {
+                        fail(`invalid expression: ${error instanceof Error ? error.message : String(error)}`);
+                    }
+                }
+                return;
             case 'and':
             case 'or':
-                for (const condition of check.conditions) {
-                    this.precompileCheckExpressions(condition);
-                }
-                break;
+                check.conditions.forEach((condition, i) => {
+                    this.prepareCheck(condition, ruleId, `${path}/conditions/${i}`);
+                });
+                return;
             case 'not':
-                this.precompileCheckExpressions(check.condition);
-                break;
-            // Other types don't have expressions to pre-compile
+                this.prepareCheck(check.condition, ruleId, `${path}/condition`);
+                return;
+            case 'contains':
+            case 'not_contains':
+            case 'child_exists':
+            case 'child_not_exists':
+            case 'child_contains':
+                return;
+            default:
+                fail(`unknown check type '${String((check as { type?: unknown }).type)}'`);
         }
     }
 
@@ -191,8 +245,8 @@ export class JsonRuleCompiler {
                 return !this.evaluateCheck(check.condition, node);
 
             default:
-                // Unknown check type - fail closed
-                return false;
+                // Rejected at load time; reaching this means the rule was altered
+                throw new Error(`Unknown check type '${String((check as { type?: unknown }).type)}'`);
         }
     }
 
@@ -200,12 +254,7 @@ export class JsonRuleCompiler {
      * Evaluate a regex match on node.id.
      */
     private evaluateMatch(pattern: string, flags: string | undefined, node: ConfigNode): boolean {
-        try {
-            const regex = this.getRegex(pattern, flags);
-            return regex.test(node.id);
-        } catch {
-            return false; // Invalid regex
-        }
+        return testRulePattern(this.getRegex(pattern, flags), node.id);
     }
 
     /**
@@ -225,12 +274,8 @@ export class JsonRuleCompiler {
         flags?: string
     ): boolean {
         const matchingChildren = this.getMatchingChildren(node, selector);
-        try {
-            const regex = this.getRegex(pattern, flags);
-            return matchingChildren.some((child) => regex.test(child.id));
-        } catch {
-            return false; // Invalid regex
-        }
+        const regex = this.getRegex(pattern, flags);
+        return matchingChildren.some((child) => testRulePattern(regex, child.id));
     }
 
     /**
@@ -253,20 +298,17 @@ export class JsonRuleCompiler {
     ): boolean {
         const helperFn = resolveHelper(this.registry, check.helper);
         if (!helperFn) {
-            // Unknown helper - fail closed
-            return false;
+            // Rejected at load time; reaching this means the registry changed
+            throw new Error(`Unknown helper '${check.helper}'`);
         }
 
         // Resolve arguments
         const args = (check.args ?? []).map((arg) => this.resolveArg(arg, node));
 
-        try {
-            const result = (helperFn as HelperFunction)(...args);
-            const boolResult = Boolean(result);
-            return check.negate ? !boolResult : boolResult;
-        } catch {
-            return false; // Helper execution error
-        }
+        // A throwing helper propagates: the rule's result is then unknown
+        const result = (helperFn as HelperFunction)(...args);
+        const boolResult = Boolean(result);
+        return check.negate ? !boolResult : boolResult;
     }
 
     /**

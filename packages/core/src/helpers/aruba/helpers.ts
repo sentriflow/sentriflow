@@ -3,6 +3,8 @@
 
 import type { ConfigNode } from '../../types/ConfigNode';
 import { hasChildCommand, getChildCommand, getChildCommands } from '../common/helpers';
+import { parsePortRange as parseCommonPortRange } from '../common/validation';
+import { MAX_PORT_RANGE_EXPANSION } from '../common/internal';
 
 /**
  * Extract the interface name from an interface stanza id.
@@ -239,40 +241,12 @@ export const hasAosCxMacsec = (node: ConfigNode): boolean => {
 /**
  * Parse port range string to array of port numbers.
  * Handles formats like "1-24", "25,26,27", "1-24,48"
+ * Same bounds as the common parsePortRange: values clamped to 0-65535 and at
+ * most MAX_PORT_RANGE_EXPANSION ports returned.
  * @param portStr The port range string
  * @returns Array of individual port numbers
  */
-export const parsePortRange = (portStr: string): number[] => {
-  const ports: number[] = [];
-  const parts = portStr.split(',');
-
-  for (const part of parts) {
-    const trimmed = part.trim();
-    if (trimmed.includes('-')) {
-      const [startRaw, endRaw] = trimmed
-        .split('-')
-        .map((n) => parseInt(n.trim(), 10));
-      if (
-        startRaw === undefined ||
-        endRaw === undefined ||
-        isNaN(startRaw) ||
-        isNaN(endRaw)
-      ) {
-        continue;
-      }
-      for (let i = startRaw; i <= endRaw; i++) {
-        ports.push(i);
-      }
-    } else {
-      const num = parseInt(trimmed, 10);
-      if (!isNaN(num)) {
-        ports.push(num);
-      }
-    }
-  }
-
-  return ports;
-};
+export const parsePortRange = (portStr: string): number[] => parseCommonPortRange(portStr);
 
 /**
  * Get tagged ports from an AOS-Switch VLAN node.
@@ -290,11 +264,16 @@ export const getVlanTaggedPorts = (node: ConfigNode): (number | string)[] => {
   const parts = taggedList.split(',');
 
   for (const part of parts) {
+    // Bound the total expansion across all comma-separated parts
+    if (result.length >= MAX_PORT_RANGE_EXPANSION) break;
     const trimmed = part.trim();
     if (/^trk\d+$/i.test(trimmed)) {
       result.push(trimmed.toLowerCase());
     } else if (trimmed.includes('-')) {
-      result.push(...parsePortRange(trimmed));
+      for (const port of parsePortRange(trimmed)) {
+        if (result.length >= MAX_PORT_RANGE_EXPANSION) break;
+        result.push(port);
+      }
     } else {
       const num = parseInt(trimmed, 10);
       if (!isNaN(num)) {
@@ -322,11 +301,16 @@ export const getVlanUntaggedPorts = (node: ConfigNode): (number | string)[] => {
   const parts = untaggedList.split(',');
 
   for (const part of parts) {
+    // Bound the total expansion across all comma-separated parts
+    if (result.length >= MAX_PORT_RANGE_EXPANSION) break;
     const trimmed = part.trim();
     if (/^trk\d+$/i.test(trimmed)) {
       result.push(trimmed.toLowerCase());
     } else if (trimmed.includes('-')) {
-      result.push(...parsePortRange(trimmed));
+      for (const port of parsePortRange(trimmed)) {
+        if (result.length >= MAX_PORT_RANGE_EXPANSION) break;
+        result.push(port);
+      }
     } else {
       const num = parseInt(trimmed, 10);
       if (!isNaN(num)) {

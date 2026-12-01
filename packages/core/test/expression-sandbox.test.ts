@@ -14,6 +14,8 @@ import {
     clearExpressionEvaluator,
 } from '../src/json-rules/ExpressionEvaluator';
 import { createSandboxedExecutor } from '../src/engine/SandboxedExecutor';
+import { ExpressionError } from '../src/json-rules/ExpressionInterpreter';
+import { RuleCompileError } from '../src/json-rules/RuleErrors';
 import { compileJsonRule } from '../src/json-rules/JsonRuleCompiler';
 import { validateJsonRule } from '../src/json-rules/JsonRuleValidator';
 import { resolveHelper, createHelperRegistry } from '../src/json-rules/HelperRegistry';
@@ -23,6 +25,12 @@ const parser = new SchemaAwareParser();
 function firstNode(config: string): ConfigNode {
     const node = parser.parse(config)[0];
     if (!node) throw new Error('parser returned no nodes');
+    // Top-level commands are wrapped in a virtual root
+    if (node.type === 'virtual_root') {
+        const command = node.children[0];
+        if (!command) throw new Error('virtual root has no children');
+        return command;
+    }
     return node;
 }
 
@@ -96,7 +104,7 @@ describe('Expression sandbox: escape attempts', () => {
 
             const evaluator = createExpressionEvaluator();
             expect(evaluator.precompile(expr)).toBe(false);
-            expect(evaluator.evaluate(expr, node)).toBe(false);
+            expect(() => evaluator.evaluate(expr, node)).toThrow(ExpressionError);
             expect(probeReached()).toBe(false);
         });
     }
@@ -104,7 +112,8 @@ describe('Expression sandbox: escape attempts', () => {
     test('original PoC no longer reaches the host realm', () => {
         const poc = "String['constr'+'uctor']('return typeof proc'+'ess.versions.bun')() === 'string'";
         const evaluator = createExpressionEvaluator();
-        expect(evaluator.evaluate(poc, node)).toBe(false);
+        expect(() => evaluator.evaluate(poc, node)).toThrow(ExpressionError);
+        expect(probeReached()).toBe(false);
     });
 
     test('runtime guard blocks forbidden keys built from data (not only statically)', () => {
@@ -112,8 +121,8 @@ describe('Expression sandbox: escape attempts', () => {
         const n = firstNode('constructor x');
         const evaluator = createExpressionEvaluator();
         expect(isValidExpression('node[node.params[0]]')).toBe(true);
-        expect(evaluator.evaluate('node[node.params[0]]', n)).toBe(false);
-        expect(evaluator.evaluate('node.id[node.params[0]] !== undefined', n)).toBe(false);
+        expect(() => evaluator.evaluate('node[node.params[0]]', n)).toThrow(/not allowed/);
+        expect(() => evaluator.evaluate('node.id[node.params[0]] !== undefined', n)).toThrow(/not allowed/);
     });
 
     test('JSON rule using an escape attempt is rejected by the validator', () => {
@@ -125,13 +134,24 @@ describe('Expression sandbox: escape attempts', () => {
         expect(result.valid).toBe(false);
     });
 
-    test('compiled JSON rule with an escape attempt never reaches the host', () => {
-        const rule = compileJsonRule({
+    test('JSON rule with an escape attempt is rejected at load time', () => {
+        expect(() => compileJsonRule({
             id: 'TEST-ESCAPE-RUN',
             metadata: { level: 'warning', obu: 'Net', owner: 'Me' },
             check: { type: 'expr', expr: `String['constr'+'uctor']('globalThis.${HOST_PROBE} = 1')()` },
+        })).toThrow(RuleCompileError);
+        expect(probeReached()).toBe(false);
+    });
+
+    test('JSON rule whose escape attempt only fails at run time never reaches the host', () => {
+        const rule = compileJsonRule({
+            id: 'TEST-ESCAPE-RUNTIME',
+            metadata: { level: 'warning', obu: 'Net', owner: 'Me' },
+            check: { type: 'expr', expr: 'node[node.params[0]] !== undefined' },
         });
-        rule.check(node, {} as Context);
+        const result = rule.check(firstNode(`constructor globalThis.${HOST_PROBE}=1`), {} as Context);
+        expect(result).toMatchObject({ passed: false, level: 'error' });
+        expect(result.message).toContain('rule evaluation aborted');
         expect(probeReached()).toBe(false);
     });
 });
@@ -237,11 +257,11 @@ describe('Expression grammar: supported features', () => {
         expect(run('getChildCommand(node, "description").id === "description Uplink"')).toBe(true);
     });
 
-    test('runtime errors fail closed', () => {
-        expect(run('node.missing.x')).toBe(false);
-        expect(run('null.x')).toBe(false);
-        expect(run('node.children + 1')).toBe(false);
-        expect(run('node.id.repeat(2)')).toBe(false);
+    test('runtime errors are raised, never turned into true or false', () => {
+        expect(() => run('node.missing.x')).toThrow(ExpressionError);
+        expect(() => run('null.x')).toThrow(ExpressionError);
+        expect(() => run('node.children + 1')).toThrow(ExpressionError);
+        expect(() => run('node.id.repeat(2)')).toThrow(ExpressionError);
     });
 
     test('rejects malformed input', () => {
@@ -297,14 +317,22 @@ describe('Declarative custom checks (SandboxedExecutor)', () => {
             `String['constr'+'uctor']('globalThis.${HOST_PROBE} = 1')()`,
             `node.id['constr'+'uctor']['constr'+'uctor']('globalThis.${HOST_PROBE} = 1')()`,
         ]) {
-            const rule = executor.compileRule({
+            expect(() => executor.compileRule({
                 id: 'TEST-CUSTOM-ESCAPE',
                 metadata,
                 check: { type: 'custom', code },
-            });
-            expect(rule.check(node, ctx)).toMatchObject({ passed: false });
+            })).toThrow(RuleCompileError);
             expect(probeReached()).toBe(false);
         }
+
+        const runtime = executor.compileRule({
+            id: 'TEST-CUSTOM-ESCAPE-RUNTIME',
+            metadata,
+            check: { type: 'custom', code: 'node[node.params[0]] !== undefined' },
+        });
+        expect(runtime.check(firstNode(`constructor globalThis.${HOST_PROBE}=1`), ctx))
+            .toMatchObject({ passed: false, level: 'error' });
+        expect(probeReached()).toBe(false);
     });
 });
 

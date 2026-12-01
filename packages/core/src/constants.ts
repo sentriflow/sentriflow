@@ -80,7 +80,10 @@ export const MAX_PATTERN_LENGTH = 500;
 export const MAX_METADATA_LENGTH = 10_000;
 
 /**
- * ReDoS detection pattern - matches nested quantifiers that cause exponential backtracking.
- * Detects patterns like (a+)+, (a*)+, (a+)*, (a|b+)+, etc.
+ * ReDoS detection heuristic - matches a group containing an unbounded
+ * quantifier (`+`, `*`, `{n,}`) that is itself repeated (`+`, `*`, `{n,m}`).
+ * Detects patterns like (a+)+, (a*)*, (?:a+)+, ((a+))+, (a+){2,}, (a|b+)+.
+ * It is a heuristic: it does not catch every catastrophic pattern (for example
+ * overlapping alternation such as (a|aa)+). See SECURITY.md.
  */
-export const REDOS_PATTERN = /\([^)]*[+*][^)]*\)[+*]|\(\?:[^)]*[+*][^)]*\)[+*]/;
+export const REDOS_PATTERN = /\([^)]*(?:[+*]|\{\d+,\})[^)]*\)+(?:[+*]|\{\d+,\d*\})/;

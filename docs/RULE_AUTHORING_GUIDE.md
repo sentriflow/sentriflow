@@ -560,9 +560,15 @@ Namespaces: `cisco.`, `juniper.`, `arista.`, `aruba.`, `fortinet.`, `paloalto.`,
 |------------|-------|
 | Max expression length | 1,000 characters |
 | Max nesting depth | 64 levels |
+| Max evaluation steps (AST nodes evaluated) | 10,000 per evaluation |
+| Max length of a string the expression builds | 65,536 characters |
+| Max length of an array the expression builds (`split`, `slice`) | 10,000 items |
+| Max work (string building, method and helper calls, charged by input and result size) | 10,000,000 units per evaluation |
 | Max regex pattern length | 500 characters |
+| Nested quantifiers in regex patterns (`(a+)+`, `(a+){2,}`) | Rejected |
+| Regex flags | `i`, `m`, `s`, `u` only (`g` and `y` are rejected) |
 
-An expression is valid only if it parses under the grammar above and every name it uses is `node`, a registered helper, or an allowlisted method. `__proto__`, `constructor` and `prototype` can never be read. Invalid expressions are reported by the validator; runtime errors (e.g. reading a property of `undefined`) make the check evaluate to `false`.
+An expression is valid only if it parses under the grammar above and every name it uses is `node`, a registered helper, or an allowlisted method. `__proto__`, `constructor` and `prototype` can never be read. Invalid expressions are reported by the validator and rejected when the rule is loaded. If an evaluation fails at run time (e.g. reading a property of `undefined`, a helper that throws, or exceeding an evaluation limit), the rule's result is unknown: it is reported as an error-level finding, `<rule id>: rule evaluation aborted (<reason>); result unknown`, whatever `and`/`or`/`not` conditions surround the check. Guard optional data explicitly, e.g. `node.children.length > 0 && node.children[0].id.includes("x")`.
 
 JSON rules cannot run arbitrary code. TypeScript/JavaScript rules and rule packs, by contrast, are trusted code that runs with full privileges; see [SECURITY.md](../SECURITY.md).
 
@@ -1203,7 +1209,8 @@ Remember: check defines **failure** condition, not success.
 If your expression is rejected:
 - Max length: 1,000 characters
 - Max nesting depth: 64
-- Max regex pattern: 500 characters
+- Max regex pattern: 500 characters, no nested quantifiers such as `(a+)+`
+- Evaluation limits: 10,000 steps, 65,536-character strings, 10,000-item arrays (see [Expression Limits](#expression-limits))
 - Only the grammar, helpers and methods listed under [Expressions](#expressions) are supported
 
 Break complex logic into multiple conditions using `and`/`or`.

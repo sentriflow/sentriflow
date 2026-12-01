@@ -3,6 +3,7 @@
 
 import type { ConfigNode } from '../../types/ConfigNode';
 import { parseIp } from '../common/helpers';
+import { escapeRegExp } from '../common/internal';
 
 /**
  * Find a config section by name within a node's children.
@@ -100,11 +101,11 @@ export const getEditEntryName = (editEntry: ConfigNode): string => {
  */
 export const getSetValue = (node: ConfigNode, paramName: string): string | undefined => {
   if (!node?.children) return undefined;
-  const normalizedParam = paramName.toLowerCase();
+  const regex = new RegExp(`^set\\s+${escapeRegExp(String(paramName).toLowerCase())}\\s+(.+)$`, 'i');
   for (const child of node.children) {
     const childId = child?.id?.toLowerCase();
     if (!childId) continue;
-    const match = childId.match(new RegExp(`^set\\s+${normalizedParam}\\s+(.+)$`, 'i'));
+    const match = childId.match(regex);
     const value = match?.[1];
     if (value) {
       // Remove quotes if present
@@ -133,12 +134,12 @@ export const hasSetValue = (node: ConfigNode, paramName: string): boolean => {
  */
 export const getSetValues = (node: ConfigNode, paramName: string): string[] => {
   if (!node?.children) return [];
-  const normalizedParam = paramName.toLowerCase();
+  const regex = new RegExp(`^set\\s+${escapeRegExp(String(paramName).toLowerCase())}\\s+(.+)$`, 'i');
   const values: string[] = [];
   for (const child of node.children) {
     const childId = child?.id?.toLowerCase();
     if (!childId) continue;
-    const match = childId.match(new RegExp(`^set\\s+${normalizedParam}\\s+(.+)$`, 'i'));
+    const match = childId.match(regex);
     const matchValue = match?.[1];
     if (matchValue) {
       // Handle space-separated values (e.g., set allowaccess ping https ssh)

@@ -2,6 +2,7 @@
 // Centralized validation helpers for network configuration rules
 
 import { parseIp, prefixToMask } from './helpers';
+import { MAX_PORT_NUMBER, MAX_PORT_RANGE_EXPANSION } from './internal';
 
 // ============================================================================
 // String Comparison Helpers
@@ -79,27 +80,32 @@ export const isValidPort = (port: number): boolean =>
 
 /**
  * Parse a port range string (e.g., "1-24", "80,443", "1-10,20,30-32").
+ * Values are clamped to 0-65535 and the result is capped at
+ * MAX_PORT_RANGE_EXPANSION entries, so hostile input cannot exhaust memory.
  * @param portStr Port range string
  * @returns Array of individual port numbers (empty array if no valid ports found)
  */
 export const parsePortRange = (portStr: string): number[] => {
   const ports: number[] = [];
-  const parts = portStr.split(',');
+  const parts = String(portStr).split(',');
 
   for (const part of parts) {
+    if (ports.length >= MAX_PORT_RANGE_EXPANSION) break;
     const trimmed = part.trim();
     if (trimmed.includes('-')) {
       const rangeParts = trimmed.split('-').map((p) => parseInt(p.trim(), 10));
       const start = rangeParts[0];
       const end = rangeParts[1];
       if (start !== undefined && end !== undefined && !isNaN(start) && !isNaN(end)) {
-        for (let i = start; i <= end; i++) {
+        // Clamp to the port space so hostile input cannot force a huge expansion
+        const last = Math.min(end, MAX_PORT_NUMBER);
+        for (let i = Math.max(start, 0); i <= last && ports.length < MAX_PORT_RANGE_EXPANSION; i++) {
           ports.push(i);
         }
       }
     } else {
       const num = parseInt(trimmed, 10);
-      if (!isNaN(num)) {
+      if (!isNaN(num) && num >= 0 && num <= MAX_PORT_NUMBER) {
         ports.push(num);
       }
     }

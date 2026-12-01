@@ -65,6 +65,12 @@ export {
     isValidExpression,
 } from './ExpressionEvaluator';
 
+// Expression errors
+export { ExpressionError, ExpressionLimitError } from './ExpressionInterpreter';
+
+// Rule compilation errors
+export { RuleCompileError, isAbortedRuleResult } from './RuleErrors';
+
 // JSON Rule Compiler
 export type {
     JsonRuleCompilerOptions,

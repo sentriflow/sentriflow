@@ -33,6 +33,14 @@
  * `prototype` are always rejected. Function-valued properties are never
  * returned. Method calls are limited to an allowlist of non-mutating String and
  * Array methods with primitive arguments.
+ *
+ * Helpers receive only primitives and plain data (node-derived objects and
+ * arrays), and may return only primitives and plain data.
+ *
+ * Every evaluation runs under a budget: at most MAX_EVAL_STEPS AST node
+ * evaluations and MAX_EVAL_WORK work units, and no string or array it builds
+ * may exceed MAX_STRING_LENGTH / MAX_ARRAY_LENGTH. Sizes are checked before
+ * the allocation where possible. Exceeding the budget raises ExpressionError.
  */
 
 import type { HelperFunction, HelperRegistry } from './HelperRegistry';
@@ -44,14 +52,50 @@ export const MAX_EXPR_LENGTH = 1000;
 /** Maximum syntactic nesting depth (parentheses, calls, unary chains, ...) */
 export const MAX_EXPR_DEPTH = 64;
 
+/** Maximum AST node evaluations per expression evaluation */
+export const MAX_EVAL_STEPS = 10_000;
+
+/** Maximum length of any string an expression builds (`+`, join, case changes, ...) */
+export const MAX_STRING_LENGTH = 64 * 1024;
+
+/** Maximum length of any array an expression builds (split, slice) */
+export const MAX_ARRAY_LENGTH = 10_000;
+
+/**
+ * Maximum work units per expression evaluation. String concatenation and
+ * native method calls are charged before they run: by the size of the
+ * receiver, and for searches (includes, indexOf, lastIndexOf, split) by
+ * receiver length times needle length, the worst case of a naive search.
+ */
+export const MAX_EVAL_WORK = 10_000_000;
+
+/**
+ * Fixed work units charged for every helper call, on top of the size of its
+ * string arguments and of its result.
+ */
+export const HELPER_CALL_COST = 100;
+
 /**
  * Error raised for any expression that fails to tokenize, parse, validate or
- * evaluate. Callers treat it as "check fails closed".
+ * evaluate. Invalid expressions are rejected when a rule is loaded; at run
+ * time the rule's result is unknown and is reported as aborted.
  */
 export class ExpressionError extends Error {
     constructor(message: string) {
         super(message);
         this.name = 'ExpressionError';
+    }
+}
+
+/**
+ * Raised when an evaluation exceeds its budget (steps, work, string or array
+ * size). The expression's result is unknown, so callers must not treat this
+ * as either `true` or `false`.
+ */
+export class ExpressionLimitError extends ExpressionError {
+    constructor(message: string) {
+        super(message);
+        this.name = 'ExpressionLimitError';
     }
 }
 
@@ -457,11 +501,23 @@ function isPrimitive(value: unknown): value is Primitive {
         typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 }
 
+/**
+ * True for plain data: arrays and objects whose prototype is Object.prototype
+ * or null. The built-in prototypes themselves, module namespace objects and
+ * class instances (Map, RegExp, ...) are not plain data.
+ */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
     if (typeof value !== 'object' || value === null) return false;
+    if (value === Object.prototype || value === Array.prototype) return false;
     if (Array.isArray(value)) return true;
     const proto: unknown = Object.getPrototypeOf(value);
-    return proto === Object.prototype || proto === null;
+    if (proto !== Object.prototype && proto !== null) return false;
+    return Object.prototype.toString.call(value) === '[object Object]';
+}
+
+/** Values that may cross the helper boundary: primitives and plain data. */
+function isDataValue(value: unknown): boolean {
+    return isPrimitive(value) || isPlainObject(value);
 }
 
 function isVendorNamespace(name: string): boolean {
@@ -613,54 +669,28 @@ export interface ExpressionScope {
 
 /**
  * Evaluate a parsed expression. Throws ExpressionError on any policy
- * violation or runtime error. Callers should validate the AST first; the
- * evaluator re-checks every policy at runtime regardless.
+ * violation, runtime error or exceeded budget (steps, string length, array
+ * length). Callers should validate the AST first; the evaluator re-checks
+ * every policy at runtime regardless.
  */
 export function evaluateExpressionAst(ast: ExprNode, scope: ExpressionScope): unknown {
-    switch (ast.type) {
-        case 'literal':
-            return ast.value;
+    return new Evaluation(scope).run(ast);
+}
 
-        case 'identifier':
-            if (ast.name === 'node') return scope.node;
-            throw new ExpressionError(`Unknown identifier '${ast.name}'`);
-
-        case 'member': {
-            const target = evaluateExpressionAst(ast.object, scope);
-            const key = evaluateExpressionAst(ast.property, scope);
-            return getProperty(target, key);
-        }
-
-        case 'call':
-            return evaluateCall(ast, scope);
-
-        case 'unary': {
-            const value = evaluateExpressionAst(ast.argument, scope);
-            if (ast.op === '!') return !value;
-            if (!isPrimitive(value)) {
-                throw new ExpressionError(`Operator '${ast.op}' requires a primitive operand`);
-            }
-            return ast.op === '-' ? -Number(value) : Number(value);
-        }
-
-        case 'logical': {
-            const left = evaluateExpressionAst(ast.left, scope);
-            if (ast.op === '&&') return left ? evaluateExpressionAst(ast.right, scope) : left;
-            return left ? left : evaluateExpressionAst(ast.right, scope);
-        }
-
-        case 'conditional':
-            return evaluateExpressionAst(ast.test, scope)
-                ? evaluateExpressionAst(ast.consequent, scope)
-                : evaluateExpressionAst(ast.alternate, scope);
-
-        case 'binary':
-            return evaluateBinary(
-                ast.op,
-                evaluateExpressionAst(ast.left, scope),
-                evaluateExpressionAst(ast.right, scope)
-            );
+function checkStringLength(length: number): void {
+    if (length > MAX_STRING_LENGTH) {
+        throw new ExpressionLimitError(`String result exceeds ${MAX_STRING_LENGTH} characters`);
     }
+}
+
+/** Enforce size limits on a value the expression itself produced. */
+function checkBuiltValue(value: unknown): unknown {
+    if (typeof value === 'string') {
+        checkStringLength(value.length);
+    } else if (Array.isArray(value) && value.length > MAX_ARRAY_LENGTH) {
+        throw new ExpressionLimitError(`Array result exceeds ${MAX_ARRAY_LENGTH} items`);
+    }
+    return value;
 }
 
 function evaluateBinary(op: BinaryOp, left: unknown, right: unknown): unknown {
@@ -679,10 +709,15 @@ function evaluateBinary(op: BinaryOp, left: unknown, right: unknown): unknown {
     }
 
     switch (op) {
-        case '+':
-            return typeof left === 'string' || typeof right === 'string'
-                ? String(left) + String(right)
-                : Number(left) + Number(right);
+        case '+': {
+            if (typeof left !== 'string' && typeof right !== 'string') {
+                return Number(left) + Number(right);
+            }
+            const a = String(left);
+            const b = String(right);
+            checkStringLength(a.length + b.length);
+            return a + b;
+        }
         case '-': return Number(left) - Number(right);
         case '*': return Number(left) * Number(right);
         case '/': return Number(left) / Number(right);
@@ -708,48 +743,195 @@ function compare<T extends string | number>(op: '<' | '<=' | '>' | '>=', a: T, b
     }
 }
 
-function evaluateArgs(args: readonly ExprNode[], scope: ExpressionScope): unknown[] {
-    return args.map(arg => evaluateExpressionAst(arg, scope));
+/** Methods whose native implementation searches the receiver for the first argument. */
+const SEARCH_METHODS: ReadonlySet<string> = new Set(['includes', 'indexOf', 'lastIndexOf', 'split']);
+
+interface PreparedCall {
+    readonly args: Primitive[];
+    /** Work units charged for the call */
+    readonly cost: number;
 }
 
-function evaluateCall(ast: Extract<ExprNode, { type: 'call' }>, scope: ExpressionScope): unknown {
-    const callee = ast.callee;
+/**
+ * Bound and price a native method call before it runs, so that no call can
+ * allocate past the size limits or run past the work budget.
+ */
+function prepareMethodCall(name: string, receiver: string | readonly unknown[], args: Primitive[]): PreparedCall {
+    const size = Math.max(1, receiver.length);
 
-    if (callee.type === 'identifier') {
-        const helper = lookupHelper(scope.registry, callee.name);
-        if (!helper) throw new ExpressionError(`Unknown helper '${callee.name}'`);
-        return Reflect.apply(helper, undefined, evaluateArgs(ast.args, scope));
-    }
-
-    if (callee.type !== 'member' || callee.computed) {
-        throw new ExpressionError('Only helpers and allowlisted methods can be called');
-    }
-
-    const name = staticKey(callee.property) ?? '';
-
-    // Vendor-namespaced helper: cisco.isTrunkPort(node)
-    if (callee.object.type === 'identifier' && callee.object.name !== 'node') {
-        const helper = lookupNamespacedHelper(scope.registry, callee.object.name, name);
-        if (!helper) throw new ExpressionError(`Unknown helper '${callee.object.name}.${name}'`);
-        return Reflect.apply(helper, undefined, evaluateArgs(ast.args, scope));
-    }
-
-    // Allowlisted method on a string or array value
-    const receiver = evaluateExpressionAst(callee.object, scope);
-    const method = typeof receiver === 'string'
-        ? STRING_METHODS.get(name)
-        : Array.isArray(receiver) ? ARRAY_METHODS.get(name) : undefined;
-    if (!method) {
-        throw new ExpressionError(`Method '${name}' is not allowed on this value`);
-    }
-
-    const args = evaluateArgs(ast.args, scope);
-    const primitiveArgs: Primitive[] = [];
-    for (const arg of args) {
-        if (!isPrimitive(arg)) {
-            throw new ExpressionError(`Method '${name}' only accepts primitive arguments`);
+    if (typeof receiver !== 'string' && name === 'join') {
+        // Compute the joined length up front; only primitives are joined
+        // (objects would be converted through their own toString).
+        const separator = args[0] === undefined ? ',' : String(args[0]);
+        let length = receiver.length > 0 ? separator.length * (receiver.length - 1) : 0;
+        checkStringLength(length);
+        for (const item of receiver) {
+            if (!isPrimitive(item)) {
+                throw new ExpressionError('join only accepts arrays of primitive values');
+            }
+            length += item === null || item === undefined ? 0 : String(item).length;
+            checkStringLength(length);
         }
-        primitiveArgs.push(arg);
+        return { args: [separator], cost: size + length };
     }
-    return Reflect.apply(method, receiver, primitiveArgs);
+
+    let cost = size;
+    if (SEARCH_METHODS.has(name)) {
+        // Non-string needles are searched for as their string form
+        cost = size * Math.max(1, String(args[0]).length);
+    }
+
+    if (typeof receiver === 'string' && name === 'split') {
+        // Never let split build more than MAX_ARRAY_LENGTH + 1 items; the
+        // result check then rejects anything over MAX_ARRAY_LENGTH.
+        const requested = args[1] === undefined ? Infinity : Number(args[1]) >>> 0;
+        return { args: [args[0], Math.min(requested, MAX_ARRAY_LENGTH + 1)], cost };
+    }
+
+    return { args, cost };
+}
+
+/** One evaluation of one expression, with its own step and work budget. */
+class Evaluation {
+    private steps = 0;
+    private work = 0;
+
+    constructor(private readonly scope: ExpressionScope) {}
+
+    run(ast: ExprNode): unknown {
+        return this.eval(ast);
+    }
+
+    private charge(units: number): void {
+        this.work += units;
+        if (this.work > MAX_EVAL_WORK) {
+            throw new ExpressionLimitError(`Expression exceeded its work budget of ${MAX_EVAL_WORK} units`);
+        }
+    }
+
+    private eval(ast: ExprNode): unknown {
+        if (++this.steps > MAX_EVAL_STEPS) {
+            throw new ExpressionLimitError(`Expression exceeded ${MAX_EVAL_STEPS} evaluation steps`);
+        }
+
+        switch (ast.type) {
+            case 'literal':
+                return ast.value;
+
+            case 'identifier':
+                if (ast.name === 'node') return this.scope.node;
+                throw new ExpressionError(`Unknown identifier '${ast.name}'`);
+
+            case 'member': {
+                const target = this.eval(ast.object);
+                const key = this.eval(ast.property);
+                return getProperty(target, key);
+            }
+
+            case 'call':
+                return this.evalCall(ast);
+
+            case 'unary': {
+                const value = this.eval(ast.argument);
+                if (ast.op === '!') return !value;
+                if (!isPrimitive(value)) {
+                    throw new ExpressionError(`Operator '${ast.op}' requires a primitive operand`);
+                }
+                return ast.op === '-' ? -Number(value) : Number(value);
+            }
+
+            case 'logical': {
+                const left = this.eval(ast.left);
+                if (ast.op === '&&') return left ? this.eval(ast.right) : left;
+                return left ? left : this.eval(ast.right);
+            }
+
+            case 'conditional':
+                return this.eval(ast.test)
+                    ? this.eval(ast.consequent)
+                    : this.eval(ast.alternate);
+
+            case 'binary': {
+                const result = evaluateBinary(ast.op, this.eval(ast.left), this.eval(ast.right));
+                if (typeof result === 'string') this.charge(result.length);
+                return result;
+            }
+        }
+    }
+
+    /**
+     * Call a registry helper with plain-data arguments; only plain data may
+     * come back. Each call is charged a fixed cost plus the length of its
+     * string arguments, and then the size of its result.
+     */
+    private callHelper(helper: HelperFunction, label: string, argNodes: readonly ExprNode[]): unknown {
+        const args = argNodes.map(arg => this.eval(arg));
+        let cost = HELPER_CALL_COST;
+        for (const arg of args) {
+            if (!isDataValue(arg)) {
+                throw new ExpressionError(`Helper '${label}' only accepts primitives and plain data`);
+            }
+            if (typeof arg === 'string') cost += arg.length;
+        }
+        this.charge(cost);
+        const result: unknown = Reflect.apply(helper, undefined, args);
+        if (!isDataValue(result)) {
+            throw new ExpressionError(`Helper '${label}' returned a value that is not plain data`);
+        }
+        if (typeof result === 'string' || Array.isArray(result)) {
+            this.charge(result.length);
+        }
+        return result;
+    }
+
+    private evalCall(ast: Extract<ExprNode, { type: 'call' }>): unknown {
+        const callee = ast.callee;
+
+        if (callee.type === 'identifier') {
+            const helper = lookupHelper(this.scope.registry, callee.name);
+            if (!helper) throw new ExpressionError(`Unknown helper '${callee.name}'`);
+            return this.callHelper(helper, callee.name, ast.args);
+        }
+
+        if (callee.type !== 'member' || callee.computed) {
+            throw new ExpressionError('Only helpers and allowlisted methods can be called');
+        }
+
+        const name = staticKey(callee.property) ?? '';
+
+        // Vendor-namespaced helper: cisco.isTrunkPort(node)
+        if (callee.object.type === 'identifier' && callee.object.name !== 'node') {
+            const label = `${callee.object.name}.${name}`;
+            const helper = lookupNamespacedHelper(this.scope.registry, callee.object.name, name);
+            if (!helper) throw new ExpressionError(`Unknown helper '${label}'`);
+            return this.callHelper(helper, label, ast.args);
+        }
+
+        // Allowlisted method on a string or array value
+        const receiver = this.eval(callee.object);
+        let method: NativeMethod | undefined;
+        let target: string | unknown[] | undefined;
+        if (typeof receiver === 'string') {
+            method = STRING_METHODS.get(name);
+            target = receiver;
+        } else if (Array.isArray(receiver) && isPlainObject(receiver)) {
+            method = ARRAY_METHODS.get(name);
+            target = receiver;
+        }
+        if (!method || target === undefined) {
+            throw new ExpressionError(`Method '${name}' is not allowed on this value`);
+        }
+
+        const primitiveArgs: Primitive[] = [];
+        for (const argNode of ast.args) {
+            const arg = this.eval(argNode);
+            if (!isPrimitive(arg)) {
+                throw new ExpressionError(`Method '${name}' only accepts primitive arguments`);
+            }
+            primitiveArgs.push(arg);
+        }
+        const call = prepareMethodCall(name, target, primitiveArgs);
+        this.charge(call.cost);
+        return checkBuiltValue(Reflect.apply(method, target, call.args));
+    }
 }
