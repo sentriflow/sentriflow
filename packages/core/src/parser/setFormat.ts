@@ -17,10 +17,15 @@
  *    starters, then generic rules (a keyword with a single value is a
  *    statement, a keyword with nested content is a block).
  *
+ * `delete`, `deactivate` and `activate` lines are applied to the trie in file
+ * order: `delete` removes a path, `deactivate` hides it (like an `inactive:`
+ * statement in the brace display, which the brace parser drops) until a
+ * later `activate`.
+ *
  * The result mirrors the brace format closely enough that the brace and set
  * forms of the same configuration produce the same AST for the test fixtures.
- * Exotic constructs fall back to the generic rules; every set line is always
- * placed somewhere in the tree, so nothing is dropped.
+ * Exotic constructs fall back to the generic rules; every active set line is
+ * always placed somewhere in the tree.
  */
 
 import type {
@@ -45,10 +50,11 @@ export interface SetFormatStatement {
 }
 
 /**
- * A `set` command line to convert.
+ * A `set` command line to convert, or a `delete` / `deactivate` / `activate`
+ * line to apply.
  */
 export interface SetSourceLine {
-  /** Sanitized line text, including the leading `set` keyword. */
+  /** Sanitized line text, including the leading `set` (or operation) keyword. */
   text: string;
   /** Index of the line in the parsed text. */
   lineIndex: number;
@@ -61,10 +67,14 @@ const SET_COMMAND = /^set\s+\S/i;
 
 /**
  * Other configuration-mode commands that can appear in set-format exports
- * (`delete`, `deactivate`, ...). They carry no configuration to structure.
+ * (`delete`, `deactivate`, ...). Only APPLIED_OPERATIONS change the
+ * configuration that is evaluated; the others carry nothing to structure.
  */
 const OTHER_OPERATION =
   /^(delete|deactivate|activate|annotate|protect|unprotect|insert|rename|copy|replace|edit|top|up|exit|commit)(\s|$)/i;
+
+/** Operations applied to the rebuilt hierarchy (see SetHierarchyBuilder.apply). */
+const APPLIED_OPERATIONS = new Set(['delete', 'deactivate', 'activate']);
 
 const DEFAULT_HINTS: SetFormatHints = {
   keywords: {},
@@ -167,6 +177,12 @@ interface TrieNode {
   children: Map<string, TrieNode>;
   /** Index of the first set line that reached this node. */
   lineIndex: number;
+  /** A set line ends here (the node is configured on its own, not only as a prefix). */
+  explicit?: boolean;
+  /** Deactivated: left out of the hierarchy with everything below it. */
+  inactive?: boolean;
+  /** Had children, all of them deactivated: displayed as an empty block. */
+  emptied?: boolean;
 }
 
 function newTrieNode(lineIndex: number): TrieNode {
@@ -202,14 +218,18 @@ class SetHierarchyBuilder {
     this.terminator = this.hints.statementTerminator ?? '';
   }
 
-  build(lines: readonly SetSourceLine[]): SetFormatStatement[] {
+  build(lines: readonly SetSourceLine[]): SetHierarchy {
     const root = newTrieNode(lines[0]?.lineIndex ?? 0);
     const singleQuotes = this.hints.singleQuoteStrings ?? false;
+    const unapplied: number[] = [];
 
     for (const line of lines) {
       const tokens = tokenizeSetCommand(line.text, singleQuotes);
-      // Drop the leading `set` keyword
-      tokens.shift();
+      const operation = (tokens.shift() ?? '').toLowerCase();
+      if (operation !== 'set') {
+        if (!applyOperation(root, operation, tokens)) unapplied.push(line.lineIndex);
+        continue;
+      }
       let node = root;
       for (const token of tokens) {
         let child = node.children.get(token);
@@ -219,9 +239,10 @@ class SetHierarchyBuilder {
         }
         node = child;
       }
+      node.explicit = true;
     }
 
-    return this.renderChildren(root, '', 0);
+    return { statements: this.renderChildren(activeTrie(root), '', 0), unapplied };
   }
 
   private renderChildren(node: TrieNode, parentKw: string, depth: number): SetFormatStatement[] {
@@ -414,7 +435,7 @@ class SetHierarchyBuilder {
    * URL categories) must not turn `action allow` into a block.
    */
   private isPlainValue(parentKw: string, token: string, node: TrieNode): boolean {
-    if (node.children.size > 0) return false;
+    if (node.children.size > 0 || node.emptied) return false;
     const rule = ownRule(this.hints.keywords, `${parentKw} ${token}`);
     const kind = typeof rule === 'object' ? rule.kind : rule;
     return kind !== 'container' && kind !== 'collection';
@@ -488,6 +509,54 @@ class SetHierarchyBuilder {
   }
 }
 
+/**
+ * Applies a `delete`, `deactivate` or `activate` line (keyword removed) to the
+ * trie. Returns false when the line cannot be applied: another operation, no
+ * path, or a path that is not configured.
+ */
+function applyOperation(root: TrieNode, operation: string, path: readonly string[]): boolean {
+  if (!APPLIED_OPERATIONS.has(operation) || path.length === 0) return false;
+
+  const ancestors: TrieNode[] = [root];
+  let node = root;
+  for (const token of path) {
+    const child = node.children.get(token);
+    if (!child) return false;
+    ancestors.push(child);
+    node = child;
+  }
+
+  if (operation === 'deactivate') {
+    node.inactive = true;
+  } else if (operation === 'activate') {
+    node.inactive = false;
+  } else {
+    // delete: remove the path, then the containers that only existed for it
+    for (let i = path.length - 1; i >= 0; i--) {
+      const parent = ancestors[i];
+      const token = path[i];
+      if (!parent || token === undefined) break;
+      parent.children.delete(token);
+      if (i === 0 || parent.children.size > 0 || parent.explicit) break;
+    }
+  }
+  return true;
+}
+
+/**
+ * Copy of the trie without deactivated nodes. A node whose children are all
+ * deactivated stays, as the empty block the brace display shows around
+ * `inactive:` statements.
+ */
+function activeTrie(node: TrieNode): TrieNode {
+  const copy: TrieNode = { ...node, children: new Map() };
+  for (const [token, child] of node.children) {
+    if (!child.inactive) copy.children.set(token, activeTrie(child));
+  }
+  if (node.children.size > 0 && copy.children.size === 0) copy.emptied = true;
+  return copy;
+}
+
 function ownRule(
   table: Readonly<Record<string, SetKeywordRule>>,
   key: string
@@ -546,11 +615,21 @@ function tagEntries(node: TrieNode, args: number): Array<{ tokens: string[]; nod
 }
 
 /**
- * Rebuilds the brace-display statements for a list of set commands.
+ * Statements rebuilt from set-format lines.
+ */
+export interface SetHierarchy {
+  statements: SetFormatStatement[];
+  /** Line indices of operation lines that could not be applied (see applyOperation). */
+  unapplied: number[];
+}
+
+/**
+ * Rebuilds the brace-display statements for set commands, applying the
+ * `delete` / `deactivate` / `activate` lines among them in order.
  */
 export function buildSetHierarchy(
   lines: readonly SetSourceLine[],
   vendor: VendorSchema
-): SetFormatStatement[] {
+): SetHierarchy {
   return new SetHierarchyBuilder(vendor).build(lines);
 }

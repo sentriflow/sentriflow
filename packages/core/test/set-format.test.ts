@@ -188,13 +188,13 @@ describe('Set-format detection and structure', () => {
 });
 
 describe('Set-format warnings (never silently unstructured)', () => {
-  it('reports lines that are not set commands and keeps them as top-level commands', () => {
+  it('reports lines that cannot be applied and keeps them as top-level commands', () => {
     const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
     const ast = parser.parse(
       [
         'set system host-name R1',
         'set system services telnet',
-        'deactivate system services telnet',
+        'rename system services telnet to ssh',
         'set system services ssh',
       ].join('\n')
     );
@@ -206,7 +206,7 @@ describe('Set-format warnings (never silently unstructured)', () => {
     expect(warnings[0]?.message).toContain('set-format detected; 1 line(s) could not be structured');
 
     const orphan = ast.find((n) => n.type === 'virtual_root');
-    expect(orphan?.children.map((c) => c.id)).toEqual(['deactivate system services telnet']);
+    expect(orphan?.children.map((c) => c.id)).toEqual(['rename system services telnet to ssh']);
   });
 
   it('reports set commands mixed into a brace-format configuration', () => {
@@ -271,5 +271,153 @@ describe('tokenizeSetCommand', () => {
       '"two words"',
     ]);
     expect(tokenizeSetCommand("set a b 'x'", false)).toEqual(['set', 'a', 'b', "'x'"]);
+  });
+});
+
+describe('Set-format delete / deactivate / activate (gecko#64)', () => {
+  const junos = (...lines: string[]): { ast: ConfigNode[]; parser: SchemaAwareParser } => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
+    return { ast: parser.parse(lines.join('\n')), parser };
+  };
+  const ids = (node: ConfigNode | undefined): string[] | undefined => node?.children.map((c) => c.id);
+
+  it('deactivate drops the statement, like brace `inactive:`', () => {
+    const { ast, parser } = junos(
+      'set system host-name R1',
+      'set system services telnet',
+      'set system services ssh',
+      'deactivate system services telnet'
+    );
+    expect(ids(path(ast, 'system', 'services'))).toEqual(['ssh']);
+    expect(parser.getWarnings()).toEqual([]);
+  });
+
+  it('deactivate drops a whole subtree, including later set lines inside it', () => {
+    const { ast } = junos(
+      'set system host-name R1',
+      'set system syslog file messages any any',
+      'deactivate system syslog',
+      'set system syslog host 10.0.0.1 any any'
+    );
+    expect(ids(find(ast, 'system'))).toEqual(['host-name R1']);
+  });
+
+  it('activate re-enables a deactivated statement', () => {
+    const { ast, parser } = junos(
+      'set system services telnet',
+      'deactivate system services telnet',
+      'activate system services telnet'
+    );
+    expect(ids(path(ast, 'system', 'services'))).toEqual(['telnet']);
+    expect(parser.getWarnings()).toEqual([]);
+  });
+
+  it('delete removes a statement or subtree; containers it empties go too', () => {
+    const { ast, parser } = junos(
+      'set system host-name R1',
+      'set system services telnet',
+      'set system syslog file messages any any',
+      'delete system services telnet',
+      'delete system syslog'
+    );
+    expect(ids(find(ast, 'system'))).toEqual(['host-name R1']);
+    expect(parser.getWarnings()).toEqual([]);
+  });
+
+  it('applies operations in file order relative to set lines', () => {
+    const { ast } = junos(
+      'set system services telnet',
+      'delete system services telnet',
+      'set system services ssh',
+      'set system services telnet'
+    );
+    expect(ids(path(ast, 'system', 'services'))).toEqual(['ssh', 'telnet']);
+  });
+
+  it('warns about operations on paths that are not configured', () => {
+    const { ast, parser } = junos(
+      'deactivate system services telnet',
+      'set system services ssh',
+      'delete system syslog',
+      'activate system services ftp'
+    );
+    expect(ids(path(ast, 'system', 'services'))).toEqual(['ssh']);
+    expect(parser.getWarnings().map((w) => [w.code, w.lines])).toEqual([
+      ['SET_FORMAT_UNSTRUCTURED_LINES', [0, 2, 3]],
+    ]);
+  });
+
+  it('VyOS delete removes the statement', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('vyos') });
+    const ast = parser.parse(
+      [
+        "set system host-name 'r1'",
+        "set service ssh port '22'",
+        'set service telnet',
+        'delete service telnet',
+      ].join('\n')
+    );
+    expect(ids(find(ast, 'service'))).toEqual(['ssh']);
+    expect(parser.getWarnings()).toEqual([]);
+  });
+
+  it('brace `inactive:` and set `deactivate` produce equivalent ASTs', () => {
+    const brace = parse(
+      [
+        'system {',
+        '    host-name R1;',
+        '    services {',
+        '        inactive: telnet;',
+        '        ssh;',
+        '    }',
+        '    inactive: syslog {',
+        '        file messages {',
+        '            any any;',
+        '        }',
+        '    }',
+        '}',
+        'interfaces {',
+        '    inactive: ge-0/0/1 {',
+        '        unit 0 {',
+        '            family inet {',
+        '                address 10.0.1.1/24;',
+        '            }',
+        '        }',
+        '    }',
+        '    ge-0/0/0 {',
+        '        unit 0 {',
+        '            family inet {',
+        '                address 10.0.0.1/24;',
+        '            }',
+        '        }',
+        '    }',
+        '}',
+      ].join('\n'),
+      'juniper-junos'
+    );
+    const set = parse(
+      [
+        'set system host-name R1',
+        'set system services telnet',
+        'set system services ssh',
+        'set system syslog file messages any any',
+        'set interfaces ge-0/0/1 unit 0 family inet address 10.0.1.1/24',
+        'set interfaces ge-0/0/0 unit 0 family inet address 10.0.0.1/24',
+        'deactivate system services telnet',
+        'deactivate system syslog',
+        'deactivate interfaces ge-0/0/1',
+      ].join('\n'),
+      'juniper-junos'
+    );
+    const comparison = compareAstStructure(brace, set);
+    expect(comparison.differences).toEqual([]);
+    expect(ids(path(set, 'interfaces'))).toEqual(['ge-0/0/0']);
+  });
+
+  it('a deactivated last statement leaves an empty block, as in the brace display', () => {
+    const brace = parse('system {\n    services {\n        inactive: telnet;\n    }\n}', 'juniper-junos');
+    const set = parse('set system services telnet\ndeactivate system services telnet', 'juniper-junos');
+    expect(compareAstStructure(brace, set).differences).toEqual([]);
+    expect(path(set, 'system', 'services')?.type).toBe('section');
   });
 });

@@ -215,8 +215,12 @@ rebuilt into the same hierarchy as the brace format, so rules that select
 `system`, `interfaces` or `rulebase` match either format. Nodes keep the line
 number and text of the `set` command that introduced them.
 
-Lines that cannot be structured (such as `delete` or `deactivate` commands)
-are kept as top-level commands and reported through `getWarnings()`:
+`delete`, `deactivate` and `activate` lines are applied in file order:
+a deleted or deactivated statement or subtree is left out of the hierarchy,
+like an `inactive:` statement in the brace format, so it is not evaluated.
+Lines that cannot be structured (such as `rename`, or a `deactivate` of a
+path that is not configured) are kept as top-level commands and reported
+through `getWarnings()`:
 
 ```typescript
 const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });

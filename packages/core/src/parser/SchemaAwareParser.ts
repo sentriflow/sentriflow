@@ -56,8 +56,10 @@ export type ParseInputFormat = 'indent' | 'brace' | 'set';
 export interface ParseWarning {
   /**
    * - SET_FORMAT_UNSTRUCTURED_LINES: set-format input contained lines that are
-   *   not `set` commands (e.g. `delete`, `deactivate`); they were kept as
-   *   top-level commands and are not evaluated as configuration hierarchy.
+   *   neither `set` commands nor `delete` / `deactivate` / `activate` lines
+   *   that could be applied (e.g. `rename`, or a `deactivate` of a path that
+   *   is not configured); they were kept as top-level commands and are not
+   *   evaluated as configuration hierarchy.
    * - SET_LINES_IN_BRACE_FORMAT: brace-format input contained `set` commands;
    *   they were kept as flat top-level commands.
    * - UNBALANCED_BRACES: brace-format input has a `{` that is never closed or
@@ -220,7 +222,11 @@ export class SchemaAwareParser {
       if (setFormat.isSetFormat) {
         this.inputFormat = 'set';
         this.longLines.push(...setFormat.longLines);
-        return this.parseSetFormat(lines, setFormat.setLines, setFormat.otherLines);
+        return this.parseSetFormat(
+          lines,
+          mergeByLine(setFormat.setLines, setFormat.operationLines),
+          setFormat.otherLines
+        );
       }
       this.inputFormat = 'brace';
       if (setFormat.setLines.length > 0) {
@@ -251,14 +257,17 @@ export class SchemaAwareParser {
   ): {
     isSetFormat: boolean;
     setLines: SetSourceLine[];
+    /** `delete`, `deactivate`, ... lines */
+    operationLines: SetSourceLine[];
+    /** Indices of the remaining meaningful lines */
     otherLines: number[];
     /** Shortened lines among the meaningful ones (line numbers). */
     longLines: number[];
   } {
     const setLines: SetSourceLine[] = [];
+    const operationLines: SetSourceLine[] = [];
     const otherLines: number[] = [];
     const longLines: number[] = [];
-    let operations = 0;
     let total = 0;
 
     for (let i = 0; i < lines.length; i++) {
@@ -273,15 +282,17 @@ export class SchemaAwareParser {
       const kind = classifySetLine(sanitizedLine);
       if (kind === 'set') {
         setLines.push({ text: sanitizedLine, lineIndex: i });
+      } else if (kind === 'operation') {
+        operationLines.push({ text: sanitizedLine, lineIndex: i });
       } else {
-        if (kind === 'operation') operations++;
         otherLines.push(i);
       }
     }
 
     return {
-      isSetFormat: isSetFormat({ set: setLines.length, operation: operations, total }),
+      isSetFormat: isSetFormat({ set: setLines.length, operation: operationLines.length, total }),
       setLines,
+      operationLines,
       otherLines,
       longLines,
     };
@@ -289,17 +300,19 @@ export class SchemaAwareParser {
 
   /**
    * Parses a set-format configuration: set commands are rebuilt into the
-   * brace hierarchy, then turned into nodes exactly as parseBraceHierarchy
-   * would for the brace display. Nodes keep the line number and text of the
-   * set command that introduced them. Lines that are not set commands are
-   * kept as top-level commands and reported as a warning.
+   * brace hierarchy (applying `delete` / `deactivate` / `activate` lines in
+   * file order), then turned into nodes exactly as parseBraceHierarchy would
+   * for the brace display. Nodes keep the line number and text of the set
+   * command that introduced them. Other lines, and operations that cannot be
+   * applied, are kept as top-level commands and reported as a warning.
    */
   private parseSetFormat(
     lines: string[],
-    setLines: SetSourceLine[],
+    commandLines: SetSourceLine[],
     otherLines: number[]
   ): ConfigNode[] {
-    const statements = buildSetHierarchy(setLines, this.vendor);
+    const { statements, unapplied } = buildSetHierarchy(commandLines, this.vendor);
+    const unstructured = [...unapplied, ...otherLines].sort((a, b) => a - b);
     const terminator = this.vendor.setFormat?.statementTerminator ?? '';
 
     const toNode = (statement: SetFormatStatement, depth: number): ConfigNode => {
@@ -330,8 +343,8 @@ export class SchemaAwareParser {
 
     const nodes = statements.map((statement) => toNode(statement, 0));
 
-    if (otherLines.length > 0) {
-      for (const lineIndex of otherLines) {
+    if (unstructured.length > 0) {
+      for (const lineIndex of unstructured) {
         const originalLine = lines[lineIndex] ?? '';
         nodes.push(
           this.createConfigNode(
@@ -353,7 +366,7 @@ export class SchemaAwareParser {
       // Keep top-level nodes in source order
       nodes.sort((a, b) => a.loc.startLine - b.loc.startLine);
 
-      const lineNumbers = otherLines.map((i) => this.options.startLine + i);
+      const lineNumbers = unstructured.map((i) => this.options.startLine + i);
       this.warnings.push({
         code: 'SET_FORMAT_UNSTRUCTURED_LINES',
         message:
@@ -924,6 +937,13 @@ function boundLine(line: string): { text: string; shortened: boolean } {
     text: lead + content.slice(0, MAX_LINE_LENGTH - lead.length),
     shortened: true,
   };
+}
+
+/**
+ * Merges two lists of lines, each in file order, into one in file order.
+ */
+function mergeByLine(a: SetSourceLine[], b: SetSourceLine[]): SetSourceLine[] {
+  return [...a, ...b].sort((x, y) => x.lineIndex - y.lineIndex);
 }
 
 /**

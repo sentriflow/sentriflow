@@ -44,3 +44,38 @@ describe('Over-long lines are still evaluated', () => {
     expect(failures(config(pad), 'cisco-ios', cisco)).toEqual(plain);
   });
 });
+
+describe('Set-format delete / deactivate are applied (gecko#64)', () => {
+  const telnet = (findings: string[]): string[] =>
+    findings.filter((f) => f.startsWith('JSON-JUNOS-002 '));
+  const base = ['set system host-name R1', 'set system services ssh', 'set system services telnet'];
+
+  test('active telnet is flagged', () => {
+    expect(telnet(failures(base.join('\n'), 'juniper-junos'))).toHaveLength(1);
+  });
+
+  test('deactivated or deleted telnet produces no finding', () => {
+    for (const operation of ['deactivate', 'delete']) {
+      const config = [...base, `${operation} system services telnet`].join('\n');
+      expect(telnet(failures(config, 'juniper-junos'))).toEqual([]);
+    }
+  });
+
+  test('a deactivated subtree produces no findings in either format', () => {
+    const set = [...base, 'deactivate system services'].join('\n');
+    const brace = [
+      'system {',
+      '    host-name R1;',
+      '    inactive: services {',
+      '        ssh;',
+      '        telnet;',
+      '    }',
+      '}',
+    ].join('\n');
+    expect(telnet(failures(set, 'juniper-junos'))).toEqual([]);
+    expect(telnet(failures(brace, 'juniper-junos'))).toEqual([]);
+    expect(failures(set, 'juniper-junos').map((f) => f.replace(/ \d+ /, ' '))).toEqual(
+      failures(brace, 'juniper-junos').map((f) => f.replace(/ \d+ /, ' '))
+    );
+  });
+});
