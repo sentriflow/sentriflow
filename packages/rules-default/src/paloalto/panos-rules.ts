@@ -18,11 +18,6 @@ import {
   hasAnyService,
   isRuleDisabled,
   hasZoneProtectionProfile,
-  hasWildfireProfile,
-  hasUrlFilteringProfile,
-  hasAntiVirusProfile,
-  hasAntiSpywareProfile,
-  hasVulnerabilityProfile,
 } from '@sentriflow/core/helpers/paloalto';
 
 /**
@@ -42,6 +37,74 @@ const offenderResult = (
   level,
   loc: locOf(offender),
 });
+
+const generalTags = (...labels: string[]) => labels.map((label) => ({ type: 'general' as const, label }));
+
+const passResult = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
+  passed: true,
+  message,
+  ruleId,
+  nodeId: node.id,
+  level: 'info',
+  loc: node.loc,
+});
+
+/** First word of a statement or block name, lower-cased and unquoted. */
+const keywordOf = (node: ConfigNode): string => (node.params[0] ?? node.id).toLowerCase();
+
+/** Direct child block or statement whose first word is `name`. */
+const childNamed = (node: ConfigNode | undefined, name: string): ConfigNode | undefined =>
+  node?.children.find((child) => keywordOf(child) === name);
+
+/**
+ * Values of a statement, with PAN-OS list brackets removed:
+ * `hash [ sha1 sha256 ];` gives ['sha1', 'sha256'].
+ */
+const valuesOf = (statement: ConfigNode): string[] =>
+  statement.params
+    .slice(1)
+    .join(' ')
+    .replace(/[[\]]/g, ' ')
+    .split(/\s+/)
+    .filter((value) => value.length > 0)
+    .map((value) => value.toLowerCase());
+
+/** First value of the child statement `name`, lower-cased. */
+const valueOf = (node: ConfigNode | undefined, name: string): string | undefined => {
+  const statement = childNamed(node, name);
+  return statement ? valuesOf(statement)[0] : undefined;
+};
+
+/** All descendants of `nodes` (depth first). */
+const descendantsOf = (nodes: ConfigNode[]): ConfigNode[] => {
+  const out: ConfigNode[] = [];
+  const visit = (list: ConfigNode[]): void => {
+    for (const child of list) {
+      out.push(child);
+      visit(child.children);
+    }
+  };
+  visit(nodes);
+  return out;
+};
+
+/** The blocks enclosing `target`, outermost first ([] at the top level or when not found). */
+const ancestorsOf = (nodes: ConfigNode[], target: ConfigNode): ConfigNode[] => {
+  for (const node of nodes) {
+    if (node === target) return [];
+    if (node.children.includes(target)) return [node];
+    const path = ancestorsOf(node.children, target);
+    if (path.length > 0) return [node, ...path];
+  }
+  return [];
+};
+
+/**
+ * True inside a Panorama template. A template holds only the settings it
+ * pushes; anything it leaves out stays as configured on the firewall.
+ */
+const inTemplate = (node: ConfigNode, context: Context): boolean =>
+  ancestorsOf(context.getAst?.() ?? [], node).some((a) => ['template', 'template-stack'].includes(keywordOf(a)));
 
 // ============================================================================
 // System Security Rules
@@ -642,6 +705,77 @@ export const ZoneProtectionRequired: IRule = {
 // ============================================================================
 
 /**
+ * `profiles` blocks that are not security profile containers: interface,
+ * zone protection and monitor profiles (network), log forwarding profiles
+ * (log-settings), and the profile list of a security rule (profile-setting).
+ */
+const NON_SECURITY_PROFILE_PARENTS = new Set(['network', 'log-settings', 'profile-setting']);
+
+/** True for a security profiles container (in shared, a vsys, a device group, or at the top level). */
+const isSecurityProfilesBlock = (ast: ConfigNode[], node: ConfigNode): boolean => {
+  const parent = ancestorsOf(ast, node).at(-1);
+  return !parent || !NON_SECURITY_PROFILE_PARENTS.has(keywordOf(parent));
+};
+
+/** A statement or block naming at least one profile (`virus [ default ];` or `virus { corp-av {...} }`). */
+const namesProfile = (node: ConfigNode | undefined): boolean =>
+  node !== undefined && (node.children.length > 0 || valuesOf(node).length > 0);
+
+/**
+ * Whether a security profile of `type` (virus, spyware, vulnerability,
+ * url-filtering, wildfire-analysis, file-blocking) is available: defined in a
+ * security profiles container, or referenced from a security rule or a
+ * profile group. References count because the predefined profiles
+ * ("default", "strict", "basic file blocking", ...) are not in the
+ * configuration.
+ */
+const securityProfileAvailable = (ast: ConfigNode[], type: string): boolean =>
+  descendantsOf(ast).some((n) => {
+    const keyword = keywordOf(n);
+    if (keyword === 'profiles' && n.children.length > 0 && isSecurityProfilesBlock(ast, n)) {
+      return namesProfile(childNamed(n, type));
+    }
+    if (keyword === 'profile-group') {
+      return n.children.some((group) => namesProfile(childNamed(group, type)));
+    }
+    if (keyword === 'profile-setting') {
+      return namesProfile(childNamed(childNamed(n, 'profiles'), type));
+    }
+    return false;
+  });
+
+/**
+ * Shared check for "at least one <type> profile": judged once per security
+ * profiles container, so `profiles` blocks under network, log-settings or a
+ * rule are not reported.
+ */
+const checkProfileType = (
+  ruleId: string,
+  type: string,
+  node: ConfigNode,
+  context: Context,
+  failMessage: string,
+  passMessage: string
+): RuleResult => {
+  const ast = context.getAst?.() ?? [node];
+  if (!isSecurityProfilesBlock(ast, node)) {
+    return passResult(ruleId, node, 'Not a security profiles block.');
+  }
+  if (securityProfileAvailable(ast, type)) {
+    return passResult(ruleId, node, passMessage);
+  }
+  return {
+    passed: false,
+    message: failMessage,
+    ruleId,
+    nodeId: node.id,
+    level: 'warning',
+    loc: node.loc,
+  };
+};
+
+
+/**
  * PAN-PROF-001: WildFire analysis profile should be configured
  */
 export const WildfireRequired: IRule = {
@@ -658,27 +792,15 @@ export const WildfireRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (!hasWildfireProfile(node)) {
-      return {
-        passed: false,
-        message: 'No WildFire Analysis profile is configured. WildFire provides cloud-based malware analysis.',
-        ruleId: 'PAN-PROF-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'WildFire Analysis profile is configured.',
-      ruleId: 'PAN-PROF-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: (node: ConfigNode, context: Context): RuleResult =>
+    checkProfileType(
+      'PAN-PROF-001',
+      'wildfire-analysis',
+      node,
+      context,
+      'No WildFire Analysis profile is configured. WildFire provides cloud-based malware analysis.',
+      'WildFire Analysis profile is configured.'
+    ),
 };
 
 /**
@@ -698,27 +820,15 @@ export const UrlFilteringRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (!hasUrlFilteringProfile(node)) {
-      return {
-        passed: false,
-        message: 'No URL Filtering profile is configured.',
-        ruleId: 'PAN-PROF-002',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'URL Filtering profile is configured.',
-      ruleId: 'PAN-PROF-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: (node: ConfigNode, context: Context): RuleResult =>
+    checkProfileType(
+      'PAN-PROF-002',
+      'url-filtering',
+      node,
+      context,
+      'No URL Filtering profile is configured.',
+      'URL Filtering profile is configured.'
+    ),
 };
 
 /**
@@ -738,27 +848,15 @@ export const AntiVirusRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (!hasAntiVirusProfile(node)) {
-      return {
-        passed: false,
-        message: 'No Anti-Virus profile is configured.',
-        ruleId: 'PAN-PROF-003',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'Anti-Virus profile is configured.',
-      ruleId: 'PAN-PROF-003',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: (node: ConfigNode, context: Context): RuleResult =>
+    checkProfileType(
+      'PAN-PROF-003',
+      'virus',
+      node,
+      context,
+      'No Anti-Virus profile is configured.',
+      'Anti-Virus profile is configured.'
+    ),
 };
 
 /**
@@ -778,27 +876,15 @@ export const AntiSpywareRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (!hasAntiSpywareProfile(node)) {
-      return {
-        passed: false,
-        message: 'No Anti-Spyware profile is configured.',
-        ruleId: 'PAN-PROF-004',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'Anti-Spyware profile is configured.',
-      ruleId: 'PAN-PROF-004',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: (node: ConfigNode, context: Context): RuleResult =>
+    checkProfileType(
+      'PAN-PROF-004',
+      'spyware',
+      node,
+      context,
+      'No Anti-Spyware profile is configured.',
+      'Anti-Spyware profile is configured.'
+    ),
 };
 
 /**
@@ -818,27 +904,15 @@ export const VulnerabilityProtectionRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (!hasVulnerabilityProfile(node)) {
-      return {
-        passed: false,
-        message: 'No Vulnerability Protection profile is configured.',
-        ruleId: 'PAN-PROF-005',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'Vulnerability Protection profile is configured.',
-      ruleId: 'PAN-PROF-005',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: (node: ConfigNode, context: Context): RuleResult =>
+    checkProfileType(
+      'PAN-PROF-005',
+      'vulnerability',
+      node,
+      context,
+      'No Vulnerability Protection profile is configured.',
+      'Vulnerability Protection profile is configured.'
+    ),
 };
 
 // ============================================================================
@@ -1021,74 +1095,6 @@ export const VirtualRouterDefaultRoute: IRule = {
 //
 // Absent settings are judged by their PAN-OS default: `show config running`
 // and the set display only list what was configured.
-
-const generalTags = (...labels: string[]) => labels.map((label) => ({ type: 'general' as const, label }));
-
-const passResult = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
-  passed: true,
-  message,
-  ruleId,
-  nodeId: node.id,
-  level: 'info',
-  loc: node.loc,
-});
-
-/** First word of a statement or block name, lower-cased and unquoted. */
-const keywordOf = (node: ConfigNode): string => (node.params[0] ?? node.id).toLowerCase();
-
-/** Direct child block or statement whose first word is `name`. */
-const childNamed = (node: ConfigNode | undefined, name: string): ConfigNode | undefined =>
-  node?.children.find((child) => keywordOf(child) === name);
-
-/**
- * Values of a statement, with PAN-OS list brackets removed:
- * `hash [ sha1 sha256 ];` gives ['sha1', 'sha256'].
- */
-const valuesOf = (statement: ConfigNode): string[] =>
-  statement.params
-    .slice(1)
-    .join(' ')
-    .replace(/[[\]]/g, ' ')
-    .split(/\s+/)
-    .filter((value) => value.length > 0)
-    .map((value) => value.toLowerCase());
-
-/** First value of the child statement `name`, lower-cased. */
-const valueOf = (node: ConfigNode | undefined, name: string): string | undefined => {
-  const statement = childNamed(node, name);
-  return statement ? valuesOf(statement)[0] : undefined;
-};
-
-/** All descendants of `nodes` (depth first). */
-const descendantsOf = (nodes: ConfigNode[]): ConfigNode[] => {
-  const out: ConfigNode[] = [];
-  const visit = (list: ConfigNode[]): void => {
-    for (const child of list) {
-      out.push(child);
-      visit(child.children);
-    }
-  };
-  visit(nodes);
-  return out;
-};
-
-/** The blocks enclosing `target`, outermost first ([] at the top level or when not found). */
-const ancestorsOf = (nodes: ConfigNode[], target: ConfigNode): ConfigNode[] => {
-  for (const node of nodes) {
-    if (node === target) return [];
-    if (node.children.includes(target)) return [node];
-    const path = ancestorsOf(node.children, target);
-    if (path.length > 0) return [node, ...path];
-  }
-  return [];
-};
-
-/**
- * True inside a Panorama template. A template holds only the settings it
- * pushes; anything it leaves out stays as configured on the firewall.
- */
-const inTemplate = (node: ConfigNode, context: Context): boolean =>
-  ancestorsOf(context.getAst?.() ?? [], node).some((a) => ['template', 'template-stack'].includes(keywordOf(a)));
 
 /**
  * PAN-MGMT-001: Password complexity should be enabled
@@ -1898,9 +1904,6 @@ export const ContentUpdatesScheduled: IRule = {
 // Additional Profile Rules
 // ============================================================================
 
-/** `profiles` blocks that hold interface/zone/monitor profiles, log forwarding profiles, or a rule's profile list. */
-const NON_SECURITY_PROFILE_PARENTS = new Set(['network', 'log-settings', 'profile-setting']);
-
 /**
  * PAN-PROF-006: File Blocking profile should be configured
  *
@@ -1922,29 +1925,15 @@ export const FileBlockingRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    const ast = context.getAst?.() ?? [node];
-    const parent = ancestorsOf(ast, node).at(-1);
-    if (parent && NON_SECURITY_PROFILE_PARENTS.has(keywordOf(parent))) {
-      return passResult('PAN-PROF-006', node, 'Not a security profiles block.');
-    }
-
-    const fileBlocking = descendantsOf(ast).some(
-      (n) => keywordOf(n) === 'file-blocking' && (n.children.length > 0 || valuesOf(n).length > 0)
-    );
-    if (fileBlocking) {
-      return passResult('PAN-PROF-006', node, 'File Blocking profile is configured.');
-    }
-
-    return {
-      passed: false,
-      message: 'No File Blocking profile is configured. Consider blocking dangerous file types (exe, dll, bat, etc.).',
-      ruleId: 'PAN-PROF-006',
-      nodeId: node.id,
-      level: 'warning',
-      loc: node.loc,
-    };
-  },
+  check: (node: ConfigNode, context: Context): RuleResult =>
+    checkProfileType(
+      'PAN-PROF-006',
+      'file-blocking',
+      node,
+      context,
+      'No File Blocking profile is configured. Consider blocking dangerous file types (exe, dll, bat, etc.).',
+      'File Blocking profile is configured.'
+    ),
 };
 
 // ============================================================================

@@ -887,3 +887,80 @@ profile-group {
     expect(failuresOf(FileBlockingRequired, config)).toEqual([]);
   });
 });
+
+describe('Palo Alto profile rules: where profiles live (PAN-PROF-001..006)', () => {
+  const profileRules = [
+    WildfireRequired,
+    UrlFilteringRequired,
+    AntiVirusRequired,
+    AntiSpywareRequired,
+    VulnerabilityProtectionRequired,
+    FileBlockingRequired,
+  ];
+  const failuresOf = (config: string) =>
+    profileRules.flatMap((rule) => runRule(rule, config)).filter((r) => !r.passed);
+
+  test('network, log-settings and rule profiles blocks are not security profile blocks', () => {
+    const config = `network {
+    profiles {
+        interface-management-profile { mgmt { https yes; } }
+        zone-protection-profile { strict { scan { 8001 { action { alert; } } } } }
+    }
+}
+shared {
+    log-settings {
+        profiles { fwd { match-list { traffic { log-type traffic; send-syslog siem; } } } }
+    }
+}
+rulebase {
+    security {
+        rules {
+            web {
+                action allow;
+                profile-setting { profiles { url-filtering [ default ]; } }
+            }
+        }
+    }
+}`;
+    expect(failuresOf(config)).toEqual([]);
+  });
+
+  test('references to built-in profiles count, from a rule or a profile group', () => {
+    const config = `profiles {
+    data-filtering { pci { rules { cc { data-object credit-card; } } } }
+}
+profile-group {
+    best-practice {
+        virus [ default ];
+        spyware [ strict ];
+        vulnerability [ strict ];
+        wildfire-analysis [ default ];
+    }
+}
+rulebase {
+    security {
+        rules {
+            web {
+                action allow;
+                profile-setting { profiles { url-filtering [ default ]; file-blocking [ "strict file blocking" ]; } }
+            }
+        }
+    }
+}`;
+    expect(failuresOf(config)).toEqual([]);
+  });
+
+  test('a security profiles block with no profile of a type, used nowhere, fails', () => {
+    const config = `profiles {
+    data-filtering { pci { rules { cc { data-object credit-card; } } } }
+}`;
+    expect(failuresOf(config).map((r) => r.ruleId).sort()).toEqual([
+      'PAN-PROF-001',
+      'PAN-PROF-002',
+      'PAN-PROF-003',
+      'PAN-PROF-004',
+      'PAN-PROF-005',
+      'PAN-PROF-006',
+    ]);
+  });
+});

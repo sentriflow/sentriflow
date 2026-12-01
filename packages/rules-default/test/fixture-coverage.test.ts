@@ -3401,6 +3401,106 @@ end
     }
 }`,
     },
+    'PAN-PROF-001': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        interface-management-profile { mgmt { https yes; } }
+    }
+}
+profiles {
+    data-filtering { pci { rules { cc { data-object credit-card; } } } }
+}`,
+        failCount: 1,
+        pass: `profiles {
+    wildfire-analysis {
+        wf-forward { rules { all { application any; file-type any; direction both; analysis public-cloud; } } }
+    }
+}
+profile-group {
+    builtin { wildfire-analysis [ default ]; }
+}`,
+    },
+    'PAN-PROF-002': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        interface-management-profile { mgmt { https yes; } }
+    }
+}
+profiles {
+    data-filtering { pci { rules { cc { data-object credit-card; } } } }
+}`,
+        failCount: 1,
+        pass: `profiles {
+    url-filtering {
+        corp-web { block [ malware phishing command-and-control ]; }
+    }
+}
+profile-group {
+    builtin { url-filtering [ default ]; }
+}`,
+    },
+    'PAN-PROF-003': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        interface-management-profile { mgmt { https yes; } }
+    }
+}
+profiles {
+    data-filtering { pci { rules { cc { data-object credit-card; } } } }
+}`,
+        failCount: 1,
+        pass: `profiles {
+    virus {
+        corp-av { decoder { http { action reset-both; wildfire-action reset-both; } } }
+    }
+}
+profile-group {
+    builtin { virus [ default ]; }
+}`,
+    },
+    'PAN-PROF-004': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        interface-management-profile { mgmt { https yes; } }
+    }
+}
+profiles {
+    data-filtering { pci { rules { cc { data-object credit-card; } } } }
+}`,
+        failCount: 1,
+        pass: `profiles {
+    spyware {
+        corp-as { rules { critical { severity [ critical high ]; action { reset-both; } } } }
+    }
+}
+profile-group {
+    builtin { spyware [ strict ]; }
+}`,
+    },
+    'PAN-PROF-005': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        interface-management-profile { mgmt { https yes; } }
+    }
+}
+profiles {
+    data-filtering { pci { rules { cc { data-object credit-card; } } } }
+}`,
+        failCount: 1,
+        pass: `profiles {
+    vulnerability {
+        corp-vp { rules { critical { severity [ critical high ]; action { reset-both; } } } }
+    }
+}
+profile-group {
+    builtin { vulnerability [ strict ]; }
+}`,
+    },
     // ---- PAN-OS rules ported from the former commercial set (decision 0001 S3b)
     'PAN-MGMT-001': {
         vendor: 'paloalto',
