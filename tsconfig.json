@@ -1,5 +1,5 @@
 {
-  "exclude": ["packages/docs", "node_modules", "specs"],
+  "exclude": ["./packages/docs", "node_modules", "specs"],
   "compilerOptions": {
     // Environment setup & latest features
     "lib": ["ESNext"],
@@ -14,9 +14,24 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,
-    "baseUrl": ".",
+    "types": ["bun"],
     "paths": {
-      "@sentriflow/*": ["packages/*/src/index.ts"]
+      "@sentriflow/core/grx2-loader": ["./packages/core/src/grx2-loader/index.ts"],
+      "@sentriflow/core/helpers": ["./packages/core/src/helpers/index.ts"],
+      "@sentriflow/core/helpers/common": ["./packages/core/src/helpers/common/index.ts"],
+      "@sentriflow/core/helpers/arista": ["./packages/core/src/helpers/arista/index.ts"],
+      "@sentriflow/core/helpers/aruba": ["./packages/core/src/helpers/aruba/index.ts"],
+      "@sentriflow/core/helpers/cisco": ["./packages/core/src/helpers/cisco/index.ts"],
+      "@sentriflow/core/helpers/cumulus": ["./packages/core/src/helpers/cumulus/index.ts"],
+      "@sentriflow/core/helpers/extreme": ["./packages/core/src/helpers/extreme/index.ts"],
+      "@sentriflow/core/helpers/fortinet": ["./packages/core/src/helpers/fortinet/index.ts"],
+      "@sentriflow/core/helpers/huawei": ["./packages/core/src/helpers/huawei/index.ts"],
+      "@sentriflow/core/helpers/juniper": ["./packages/core/src/helpers/juniper/index.ts"],
+      "@sentriflow/core/helpers/mikrotik": ["./packages/core/src/helpers/mikrotik/index.ts"],
+      "@sentriflow/core/helpers/nokia": ["./packages/core/src/helpers/nokia/index.ts"],
+      "@sentriflow/core/helpers/paloalto": ["./packages/core/src/helpers/paloalto/index.ts"],
+      "@sentriflow/core/helpers/vyos": ["./packages/core/src/helpers/vyos/index.ts"],
+      "@sentriflow/*": ["./packages/*/src/index.ts"]
     },
 
     // Best practices (SEC-010: TypeScript Strict Mode)
