@@ -1,0 +1,56 @@
+name: Bug report
+description: Something is broken in the CLI, core engine, or VS Code extension.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. For wrong rule results (false positives or negatives) please use the "False positive / false negative" form instead.
+        **Never paste real passwords, keys, SNMP communities or other secrets. Redact them first.**
+  - type: input
+    id: version
+    attributes:
+      label: SentriFlow version
+      placeholder: e.g. 0.5.1
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - CLI
+        - Core engine
+        - Default rules
+        - VS Code extension
+        - Docs
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Bun/Node version, and how you installed SentriFlow.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the exact command you ran.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: Include error output or stack traces.
+    validations:
+      required: true

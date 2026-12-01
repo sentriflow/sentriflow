@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Community chat (Discord)
+    url: https://discord.gg/ZWsEfUW5
+    about: Ask questions and discuss SentriFlow with the community.
+  - name: Documentation
+    url: https://docs.sentriflow.com.au
+    about: Read the docs before opening an issue.

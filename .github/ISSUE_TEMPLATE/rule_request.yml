@@ -1,0 +1,52 @@
+name: New rule request
+description: Suggest a new compliance or security rule.
+labels: ["rule-request"]
+body:
+  - type: dropdown
+    id: vendor
+    attributes:
+      label: Vendor
+      options:
+        - Arista EOS
+        - Aruba
+        - Cisco (IOS / IOS-XE / NX-OS / ASA)
+        - Cumulus
+        - Extreme
+        - Fortinet
+        - Huawei
+        - Juniper
+        - MikroTik
+        - Nokia
+        - Palo Alto
+        - VyOS
+        - Vendor-neutral
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What should the rule detect?
+    validations:
+      required: true
+  - type: textarea
+    id: rationale
+    attributes:
+      label: Rationale and references
+      description: Benchmark, vendor hardening guide, CWE or CVE links.
+  - type: textarea
+    id: example
+    attributes:
+      label: Example configs (redacted)
+      description: One config that should fail and one that should pass. Redact secrets first.
+      render: text
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Suggested severity
+      options:
+        - Critical
+        - High
+        - Medium
+        - Low
+        - Info
