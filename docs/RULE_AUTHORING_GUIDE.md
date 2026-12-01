@@ -249,6 +249,8 @@ const ipAddresses = node.children.filter(c =>
 
 ---
 
+> **Note:** the interface-description rule above is an authoring example only. The shipped description check is the TypeScript rule `NET-DOC-001`; do not ship a second rule for the same concern, or each finding is reported twice.
+
 ## JSON Rules Guide
 
 ### File Structure

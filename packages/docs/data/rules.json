@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-01T12:40:55.711Z",
-  "totalRules": 60,
+  "generatedAt": "2026-12-01T15:14:36.689Z",
+  "totalRules": 58,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -634,19 +634,6 @@
       }
     },
     {
-      "id": "JSON-CISCO-003",
-      "selector": "interface",
-      "vendor": "cisco-ios",
-      "category": "Documentation",
-      "metadata": {
-        "level": "warning",
-        "obu": "Network Engineering",
-        "owner": "NetOps",
-        "description": "All interfaces should have a description",
-        "remediation": "Add 'description <text>' to document interface purpose"
-      }
-    },
-    {
       "id": "JSON-CISCO-004",
       "selector": "interface",
       "vendor": "cisco-ios",
@@ -700,19 +687,6 @@
             "label": "remote-access"
           }
         ]
-      }
-    },
-    {
-      "id": "JSON-COMMON-001",
-      "selector": "interface",
-      "vendor": "common",
-      "category": "Documentation",
-      "metadata": {
-        "level": "info",
-        "obu": "Network Engineering",
-        "owner": "NetOps",
-        "description": "Interfaces should have a description for documentation",
-        "remediation": "Add a description to document the interface purpose and connection"
       }
     },
     {
@@ -813,8 +787,8 @@
   ],
   "summary": {
     "byVendor": {
-      "common": 3,
-      "cisco-ios": 10,
+      "common": 2,
+      "cisco-ios": 9,
       "cisco-nxos": 2,
       "juniper-junos": 8,
       "aruba-aoscx": 4,
@@ -833,12 +807,12 @@
     },
     "bySeverity": {
       "error": 19,
-      "warning": 35,
-      "info": 6
+      "warning": 34,
+      "info": 5
     },
     "byCategory": {
       "IP-Addressing": 1,
-      "Documentation": 20,
+      "Documentation": 18,
       "Network-Segmentation": 12,
       "Authentication": 8,
       "Routing": 4,

@@ -70,16 +70,6 @@ const FIXTURES: Record<string, Fixture> = {
  spanning-tree portfast
 `,
     },
-    'JSON-CISCO-003': {
-        vendor: 'cisco',
-        fail: `interface GigabitEthernet1/0/3
- switchport mode access
-`,
-        pass: `interface GigabitEthernet1/0/3
- description uplink
- switchport mode access
-`,
-    },
     'JSON-CISCO-004': {
         vendor: 'cisco',
         fail: `interface GigabitEthernet1/0/4
@@ -98,17 +88,6 @@ const FIXTURES: Record<string, Fixture> = {
         pass: `line vty 0 4
  access-class MGMT in
  transport input ssh
-`,
-    },
-    // ---- JSON: common -----------------------------------------------------
-    'JSON-COMMON-001': {
-        vendor: 'cisco',
-        fail: `interface GigabitEthernet1/0/5
- ip address 10.0.0.1 255.255.255.0
-`,
-        pass: `interface GigabitEthernet1/0/5
- description core link
- ip address 10.0.0.1 255.255.255.0
 `,
     },
     // ---- JSON: JunOS ------------------------------------------------------
