@@ -8,6 +8,7 @@ import {
   SchemaAwareParser,
   detectVendorWithConfidence,
   getVendor,
+  isAbortedRuleResult,
   type ConfigNode,
   type IRule,
 } from '@sentriflow/core';
@@ -37,7 +38,7 @@ export interface RulesRecord {
   ms: number;
   /** Rule id -> number of failed results. */
   findings: Record<string, number>;
-  /** Rule id -> number of times check() threw. */
+  /** Rule id -> number of times check() threw or a JSON rule's evaluation aborted. */
   errors: Record<string, number>;
 }
 
@@ -166,7 +167,7 @@ export function analyzeFile(meta: FileMeta, text: string, rules: IRule[]): FileR
   const t1 = performance.now();
   for (const result of new RuleEngine().run(nodes, rules)) {
     if (result.passed) continue;
-    if (result.message.startsWith(RULE_ERROR_PREFIX)) bump(errors, result.ruleId);
+    if (result.message.startsWith(RULE_ERROR_PREFIX) || isAbortedRuleResult(result)) bump(errors, result.ruleId);
     else bump(findings, result.ruleId);
   }
   record.rules = { ms: performance.now() - t1, findings, errors };
@@ -498,7 +499,7 @@ export function renderMarkdown(report: CorpusReport): string {
   const crashing = ruleStats.filter((r) => r.errors > 0);
   out.push('', '### Rule execution errors', '');
   if (crashing.length === 0) out.push('None.');
-  else for (const r of crashing) out.push(`- ${r.id}: threw ${r.errors} time(s)`);
+  else for (const r of crashing) out.push(`- ${r.id}: threw or aborted ${r.errors} time(s)`);
 
   const crashes = report.files.filter((r) => r.parse?.crashed);
   out.push('', '### Parser crashes', '');

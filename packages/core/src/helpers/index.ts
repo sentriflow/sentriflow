@@ -40,8 +40,13 @@ export type VendorNamespace = keyof typeof vendorModules;
 
 /**
  * Get a vendor module by name.
+ * @throws Error if `name` is not a known vendor namespace (own property only,
+ *         so inherited names such as "constructor" are rejected).
  */
 export function getVendorModule(name: VendorNamespace): typeof vendorModules[typeof name] {
+    if (!Object.hasOwn(vendorModules, name)) {
+        throw new Error(`Unknown vendor namespace: ${String(name)}`);
+    }
     return vendorModules[name];
 }
 

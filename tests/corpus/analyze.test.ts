@@ -10,7 +10,7 @@ import {
   type CorpusReport,
   type FileRecord,
 } from '../../scripts/corpus/analyze';
-import type { IRule } from '@sentriflow/core';
+import { compileJsonRule, type IRule } from '@sentriflow/core';
 
 const ruleNoHostname: IRule = {
   id: 'T-HOST-001',
@@ -82,6 +82,20 @@ describe('analyzeFile', () => {
     expect(rec.rules?.findings).toEqual({ 'T-HOST-001': 2 });
     expect(rec.rules?.errors).toEqual({ 'T-CRASH-001': 1 });
     expect(rec.features).toEqual({ banner: false, oneLineBrace: false, inactive: false });
+  });
+
+  test('counts an aborted JSON rule evaluation as an error, not a finding', () => {
+    const ruleAborts = compileJsonRule({
+      id: 'T-ABORT-001',
+      selector: 'hostname',
+      vendor: 'cisco-ios',
+      metadata: { level: 'warning', obu: 'x', owner: 'x' },
+      // params[5] is undefined on `hostname r1`: a runtime error, so the result is unknown.
+      check: { type: 'expr', expr: 'node.params[5].length > 0' },
+    });
+    const rec = analyzeFile({ ...base, vendor: 'cisco-ios' }, iosText, [ruleAborts]);
+    expect(rec.rules?.findings).toEqual({});
+    expect(rec.rules?.errors).toEqual({ 'T-ABORT-001': 1 });
   });
 
   test('counts parser warnings by code', () => {

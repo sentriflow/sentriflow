@@ -107,6 +107,8 @@ Every check object has a `type`. All text matching is performed on the node's `i
 | `pattern` | string | Regular expression |
 | `flags` | string | Optional. Supported flags: `i`, `m`, `s`, `u` |
 
+Patterns are checked when the rule is loaded. A pattern longer than 500 characters, a pattern with an obvious nested quantifier such as `(a+)+` or `(a+){2,}`, and any flag other than `i`, `m`, `s` and `u` are rejected (see [Limits and errors](#limits-and-errors)). The nested-quantifier check is a heuristic, so review patterns in rules from other sources.
+
 ### Text checks
 
 `contains` and `not_contains` perform a case-insensitive substring test on the node id.
@@ -161,7 +163,14 @@ Supported references are `{ "$ref": "node" }`, `node.id`, `node.type`, `node.chi
 
 ### Expressions
 
-`expr` evaluates a single expression against the current node and its result decides the check. Expressions use a restricted expression language; no JavaScript is executed as part of a rule file. They can read the `node` and call the helper functions, and may be subject to length and complexity limits. Prefer the other check types where they are sufficient.
+`expr` evaluates a single expression against the current node and its result decides the check. Expressions use a restricted expression language with JavaScript-like syntax; no JavaScript is executed as part of a rule file. An expression can use:
+
+- `node`, read-only: `node.id`, `node.type`, `node.params[0]`, `node.children.length`, ...
+- helper function calls: `hasChildCommand(node, 'shutdown')`, `cisco.isTrunkPort(node)`
+- the string methods `includes`, `startsWith`, `endsWith`, `indexOf`, `lastIndexOf`, `toLowerCase`, `toUpperCase`, `trim`, `trimStart`, `trimEnd`, `split`, `slice`, `substring` and `charAt`, and the array methods `includes`, `indexOf`, `lastIndexOf`, `join` and `slice`, plus `.length` and `[index]`
+- literals (numbers, strings, `true`, `false`, `null`, `undefined`) and the operators `!`, `&&`, `||`, `? :`, `===`, `!==`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, `%`
+
+Assignment, callbacks (`some`, `map`, ...), regex literals, template literals, `new`, `typeof` and globals such as `Math` or `JSON` are not available; use the pattern checks for regular expressions. Prefer the other check types where they are sufficient.
 
 ```json check
 {
@@ -169,6 +178,26 @@ Supported references are `{ "$ref": "node" }`, `node.id`, `node.type`, `node.chi
   "expr": "node.id.includes('Gigabit') && node.params.length > 2"
 }
 ```
+
+### Limits and errors
+
+Each evaluation of an expression runs under a fixed budget:
+
+| Limit | Value |
+|-------|-------|
+| Expression length | 1,000 characters |
+| Nesting depth | 64 levels |
+| Evaluation steps (expression nodes evaluated) | 10,000 per evaluation |
+| Length of a string the expression builds | 65,536 characters |
+| Length of an array the expression builds (`split`, `slice`) | 10,000 items |
+| Work (string building, method and helper calls, charged by input and result size) | 10,000,000 units per evaluation |
+| Regex pattern length | 500 characters |
+
+Errors that do not depend on the configuration are reported once, when the rule is loaded: an invalid or unsafe regex, an unsupported regex flag, an unknown helper, an invalid expression or an unknown check type. The validator reports them, and compiling such a rule raises `RuleCompileError` naming the rule and the failing check.
+
+If an evaluation fails at run time (reading a property of `undefined`, a helper that throws, or exceeding a limit), the rule's result is unknown. It is never treated as passed or failed, whatever `and` / `or` / `not` conditions surround the check: SentriFlow reports an error-level finding, `<rule id>: rule evaluation aborted (<reason>); result unknown`. Guard optional data explicitly, for example `node.params.length > 1 && node.params[1].startsWith('Gi')`.
+
+JSON rules cannot run arbitrary code; the limits on time and memory are best-effort. See [SECURITY.md](https://github.com/sentriflow/sentriflow/blob/main/SECURITY.md) for the trust model.
 
 ### Combining checks
 
@@ -357,9 +386,11 @@ Write clear, actionable remediation text:
 
 Common issues with `expr` checks:
 
+- The rule fails to load with `RuleCompileError` - the message names the rule and the failing check (invalid expression, unknown helper, invalid or unsafe regex, unsupported flag)
 - The expression is rejected - simplify it, or split it into several checks combined with `and` / `or`
-- A name is not recognized - expressions can use `node` and the helper functions only
+- A name is not recognized - expressions can use `node`, the helper functions and the string and array methods listed under [Expressions](#expressions) only
 - Syntax error - check JSON quoting and the expression syntax
+- A finding reads `rule evaluation aborted (...); result unknown` - the expression hit a runtime error or a [limit](#limits-and-errors) on that node; guard optional data such as `node.params[1]` or simplify the expression
 
 ## Next Steps
 

@@ -3,6 +3,7 @@
 
 import type { ConfigNode } from '../../types/ConfigNode';
 import { parseIp, prefixToMask } from '../common/helpers';
+import { escapeRegExp } from '../common/internal';
 
 /**
  * Check if a MikroTik resource is disabled (has disabled=yes property)
@@ -94,7 +95,7 @@ export const isTunnelInterface = (interfaceName: string): boolean => {
  */
 export const parseProperty = (commandStr: string, propertyName: string): string | undefined => {
   // Match property=value or property="value" or property='value'
-  const regex = new RegExp(`\\b${propertyName}=(?:"([^"]+)"|'([^']+)'|(\\S+))`, 'i');
+  const regex = new RegExp(`\\b${escapeRegExp(String(propertyName))}=(?:"([^"]+)"|'([^']+)'|(\\S+))`, 'i');
   const match = commandStr.match(regex);
   if (match) {
     return match[1] || match[2] || match[3];
@@ -107,7 +108,7 @@ export const parseProperty = (commandStr: string, propertyName: string): string 
  */
 export const hasProperty = (nodeOrCommand: ConfigNode | string, propertyName: string): boolean => {
   const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
-  const regex = new RegExp(`\\b${propertyName}=`, 'i');
+  const regex = new RegExp(`\\b${escapeRegExp(String(propertyName))}=`, 'i');
   return regex.test(str);
 };
 

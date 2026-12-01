@@ -148,7 +148,9 @@ console.log(results);
 
 ## Writing Custom Rules
 
-SentriFlow supports **JSON rules** (portable, sandboxed) and **TypeScript rules** (full flexibility).
+SentriFlow supports **JSON rules** (portable, no code execution) and **TypeScript rules** (full flexibility).
+
+> TypeScript/JavaScript rules, rule packs and JS config files run as ordinary code with full privileges. Only load them from sources you trust. See [SECURITY.md](SECURITY.md).
 
 ### JSON Example
 

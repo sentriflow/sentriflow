@@ -37,6 +37,10 @@ export interface ExecutionStats {
 /**
  * Handles rule execution with timeout protection and auto-disabling of slow rules.
  *
+ * Note: rules run synchronously on the calling thread. The timeout is checked
+ * after a rule returns, so it cannot interrupt a rule that runs forever; it is
+ * a performance guard, not a security boundary. Rules are trusted code.
+ *
  * Features:
  * - Tracks execution time per rule
  * - Auto-disables rules that repeatedly timeout

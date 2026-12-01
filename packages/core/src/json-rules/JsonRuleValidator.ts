@@ -12,6 +12,7 @@ import { RULE_ID_PATTERN, MAX_PATTERN_LENGTH, REDOS_PATTERN } from '../constants
 import { isJsonRule, isJsonRuleFile, isJsonCheck, type JsonRule, type JsonRuleFile, type JsonCheck } from './types';
 import { getHelperRegistry, hasHelper, type HelperRegistry } from './HelperRegistry';
 import { isValidExpression } from './ExpressionEvaluator';
+import { compileRulePattern } from './SafeRegex';
 
 /**
  * A validation error with path and message.
@@ -331,7 +332,8 @@ function validateRegex(
     }
 
     try {
-        new RegExp(pattern, flags);
+        // Same rules as the compiler applies at load time (incl. the flag allowlist)
+        compileRulePattern(pattern, flags);
     } catch (e) {
         ctx.errors.push({
             path,

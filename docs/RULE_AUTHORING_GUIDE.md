@@ -473,7 +473,7 @@ When omitted, rules are grouped under "Uncategorized" if category grouping is en
 
 #### Expressions
 
-**`expr`** - Expression evaluated against the node
+**`expr`** - Restricted expression (JavaScript-like syntax, but not JavaScript)
 ```json
 {
   "type": "expr",
@@ -481,9 +481,18 @@ When omitted, rules are grouped under "Uncategorized" if category grouping is en
 }
 ```
 
-Expressions use a restricted expression language; no JavaScript is executed as part of a rule file. Available in expressions:
-- `node` - The current ConfigNode (read-only)
-- The helper functions
+Expressions are evaluated by a small interpreter; no JavaScript is executed.
+Available in expressions:
+- `node` - The current ConfigNode (read-only): `node.id`, `node.type`, `node.params[0]`, `node.children.length`, ...
+- Helper function calls: `hasChildCommand(node, "shutdown")`, `cisco.isTrunkPort(node)`
+- String methods: `includes`, `startsWith`, `endsWith`, `indexOf`, `lastIndexOf`, `toLowerCase`, `toUpperCase`, `trim`, `trimStart`, `trimEnd`, `split`, `slice`, `substring`, `charAt`, plus `.length` and `[index]`
+- Array methods: `includes`, `indexOf`, `lastIndexOf`, `join`, `slice`, plus `.length` and `[index]`
+- Literals: numbers, `'strings'`/`"strings"`, `true`, `false`, `null`, `undefined`
+- Operators: `!`, `&&`, `||`, `? :`, `===`, `!==`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, `%`, parentheses
+
+Not available: assignment, arrow functions/callbacks (`some`, `map`, ...), regex literals,
+template literals, `new`, `typeof`, globals and built-ins (`Math`, `JSON`, `String`, `Object`, ...).
+Use the `match`/`child_matches` check types for regular expressions.
 
 Prefer the other check types where they are sufficient.
 
@@ -550,10 +559,18 @@ Namespaces: `cisco.`, `juniper.`, `arista.`, `aruba.`, `fortinet.`, `paloalto.`,
 | Constraint | Limit |
 |------------|-------|
 | Max expression length | 1,000 characters |
+| Max nesting depth | 64 levels |
+| Max evaluation steps (AST nodes evaluated) | 10,000 per evaluation |
+| Max length of a string the expression builds | 65,536 characters |
+| Max length of an array the expression builds (`split`, `slice`) | 10,000 items |
+| Max work (string building, method and helper calls, charged by input and result size) | 10,000,000 units per evaluation |
 | Max regex pattern length | 500 characters |
-| Execution timeout | 50 milliseconds |
+| Nested quantifiers in regex patterns (`(a+)+`, `(a+){2,}`) | Rejected |
+| Regex flags | `i`, `m`, `s`, `u` only (`g` and `y` are rejected) |
 
-Expressions that use constructs outside the restricted expression language are rejected.
+An expression is valid only if it parses under the grammar above and every name it uses is `node`, a registered helper, or an allowlisted method. `__proto__`, `constructor` and `prototype` can never be read. Invalid expressions are reported by the validator and rejected when the rule is loaded. If an evaluation fails at run time (e.g. reading a property of `undefined`, a helper that throws, or exceeding an evaluation limit), the rule's result is unknown: it is reported as an error-level finding, `<rule id>: rule evaluation aborted (<reason>); result unknown`, whatever `and`/`or`/`not` conditions surround the check. Guard optional data explicitly, e.g. `node.children.length > 0 && node.children[0].id.includes("x")`.
+
+JSON rules cannot run arbitrary code. TypeScript/JavaScript rules and rule packs, by contrast, are trusted code that runs with full privileges; see [SECURITY.md](../SECURITY.md).
 
 ### Complete JSON Examples
 
@@ -1156,13 +1173,17 @@ Check the helper namespace and spelling:
 "helper": "hasChildCommand"
 ```
 
-#### "Expression security violation"
+#### "Invalid or unsafe expression"
 
-Remove unsupported constructs from the expression. Only `node` and the helper functions are available:
+The expression uses syntax or names outside the expression language. Only `node`, helper functions and allowlisted string/array methods are available:
 
 ```json
-// Bad - uses blocked patterns
+// Bad - unknown identifier / not part of the grammar
 "expr": "require('fs').readFileSync(...)"
+"expr": "node.children.some(c => c.id.startsWith('shutdown'))"
+
+// Good - use a helper instead of a callback
+"expr": "hasChildCommand(node, 'shutdown')"
 
 // Good - use allowed methods
 "expr": "node.id.includes('Gigabit')"
@@ -1187,8 +1208,10 @@ Remember: check defines **failure** condition, not success.
 
 If your expression is rejected:
 - Max length: 1,000 characters
-- Max regex pattern: 500 characters
-- Timeout: 50ms
+- Max nesting depth: 64
+- Max regex pattern: 500 characters, no nested quantifiers such as `(a+)+`
+- Evaluation limits: 10,000 steps, 65,536-character strings, 10,000-item arrays (see [Expression Limits](#expression-limits))
+- Only the grammar, helpers and methods listed under [Expressions](#expressions) are supported
 
 Break complex logic into multiple conditions using `and`/`or`.
 

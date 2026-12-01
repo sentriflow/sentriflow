@@ -1,42 +1,44 @@
 // packages/core/src/engine/SandboxedExecutor.ts
 
 /**
- * SEC-001: Sandboxed Executor for Declarative Rules
+ * SEC-001: Executor for Declarative Rules
  *
- * Provides safe evaluation of declarative rules without executing
- * arbitrary JavaScript. Custom code blocks run in a VM sandbox
- * with strict timeouts and limited API access.
+ * Evaluates declarative rules natively, without executing arbitrary
+ * JavaScript. `custom` checks are evaluated with the restricted JSON-rule
+ * expression language (see json-rules/ExpressionInterpreter.ts): no `vm`,
+ * `eval` or `Function`, and no access to host built-ins.
  */
 
-import { createContext, Script, type Context as VMContext } from 'vm';
 import type { ConfigNode } from '../types/ConfigNode';
 import type { Context } from '../types/IRule';
 import type { IRule, RuleResult, RuleVendor } from '../types/IRule';
 import type { DeclarativeRule, DeclarativeCheck } from '../types/DeclarativeRule';
-
-/** Timeout for custom code execution in milliseconds */
-const CUSTOM_CODE_TIMEOUT_MS = 100;
+import { type ExpressionEvaluator, createExpressionEvaluator } from '../json-rules/ExpressionEvaluator';
+import { compileRulePattern, testRulePattern } from '../json-rules/SafeRegex';
+import { RuleCompileError, abortedRuleResult } from '../json-rules/RuleErrors';
 
 /**
  * Compiles a DeclarativeRule into an IRule with a safe check function.
  *
- * For most declarative checks, this produces a native function that
- * executes without any sandboxing overhead. Only 'custom' type checks
- * require VM sandboxing.
+ * All check types execute as native functions. `custom` checks are
+ * interpreted by the restricted expression evaluator.
  */
 export class SandboxedExecutor {
-    private readonly sandbox: Record<string, unknown>;
-    private readonly vmContext: VMContext;
+    private readonly evaluator: ExpressionEvaluator;
+    /** Compiled patterns; an Error marks an invalid or unsafe pattern. */
+    private readonly regexCache = new Map<string, RegExp | Error>();
 
     constructor() {
-        this.sandbox = this.createSandbox();
-        this.vmContext = createContext(this.sandbox);
+        this.evaluator = createExpressionEvaluator();
     }
 
     /**
      * Compiles a declarative rule into an executable IRule.
+     * @throws RuleCompileError if the rule uses an invalid or unsafe regex,
+     *         an invalid `custom` expression or an unknown check type
      */
     compileRule(decl: DeclarativeRule): IRule {
+        this.prepareCondition(decl.check, decl.id, '/check');
         return {
             id: decl.id,
             selector: decl.selector,
@@ -50,6 +52,8 @@ export class SandboxedExecutor {
 
     /**
      * Evaluates a declarative check condition against a node.
+     * A failed evaluation has no pass/fail answer: it is reported as aborted,
+     * whatever the polarity of the enclosing conditions.
      */
     private evaluate(
         check: DeclarativeCheck,
@@ -57,7 +61,12 @@ export class SandboxedExecutor {
         ctx: Context,
         rule: DeclarativeRule
     ): RuleResult {
-        const passed = this.evaluateCondition(check, node);
+        let passed: boolean;
+        try {
+            passed = this.evaluateCondition(check, node);
+        } catch (error) {
+            return abortedRuleResult(rule.id, node, error, node.loc);
+        }
         return {
             passed,
             message: passed
@@ -71,16 +80,84 @@ export class SandboxedExecutor {
     }
 
     /**
+     * Get a compiled rule pattern.
+     * @throws for invalid or unsafe patterns (the rejection is cached too)
+     */
+    private getRegex(pattern: string, flags: string | undefined): RegExp {
+        const key = `${pattern}::${flags ?? ''}`;
+        let regex = this.regexCache.get(key);
+        if (regex === undefined) {
+            try {
+                regex = compileRulePattern(pattern, flags);
+            } catch (error) {
+                regex = error instanceof Error ? error : new Error(String(error));
+            }
+            this.regexCache.set(key, regex);
+        }
+        if (regex instanceof Error) {
+            throw regex;
+        }
+        return regex;
+    }
+
+    /**
+     * Validate everything in a condition tree that can be checked without a
+     * node: regex patterns, `custom` expressions and check types.
+     * @throws RuleCompileError naming the rule and the failing condition
+     */
+    private prepareCondition(check: DeclarativeCheck, ruleId: string, path: string): void {
+        const fail = (detail: string): never => {
+            throw new RuleCompileError(ruleId, path, detail);
+        };
+        switch (check.type) {
+            case 'match':
+            case 'not_match':
+            case 'child_matches':
+                try {
+                    this.getRegex(check.pattern, check.flags);
+                } catch (error) {
+                    fail(`invalid or unsafe regex: ${error instanceof Error ? error.message : String(error)}`);
+                }
+                return;
+            case 'custom':
+                try {
+                    this.evaluator.validate(check.code);
+                } catch (error) {
+                    fail(`invalid expression: ${error instanceof Error ? error.message : String(error)}`);
+                }
+                return;
+            case 'and':
+            case 'or':
+                check.conditions.forEach((condition, i) => {
+                    this.prepareCondition(condition, ruleId, `${path}/conditions/${i}`);
+                });
+                return;
+            case 'not':
+                this.prepareCondition(check.condition, ruleId, `${path}/condition`);
+                return;
+            case 'contains':
+            case 'not_contains':
+            case 'child_exists':
+            case 'child_not_exists':
+            case 'child_contains':
+                return;
+            default:
+                fail(`unknown check type '${String((check as { type?: unknown }).type)}'`);
+        }
+    }
+
+    /**
      * Recursively evaluates a declarative check condition.
      * Returns true if the condition is satisfied.
+     * @throws if the evaluation fails (runtime error or resource limit)
      */
     private evaluateCondition(check: DeclarativeCheck, node: ConfigNode): boolean {
         switch (check.type) {
             case 'match':
-                return new RegExp(check.pattern, check.flags).test(node.id);
+                return testRulePattern(this.getRegex(check.pattern, check.flags), node.id);
 
             case 'not_match':
-                return !new RegExp(check.pattern, check.flags).test(node.id);
+                return !testRulePattern(this.getRegex(check.pattern, check.flags), node.id);
 
             case 'contains':
                 return node.id.includes(check.text);
@@ -99,11 +176,11 @@ export class SandboxedExecutor {
                 );
 
             case 'child_matches': {
+                const regex = this.getRegex(check.pattern, check.flags);
                 const matchingChildren = node.children.filter(c =>
                     c.id.toLowerCase().startsWith(check.selector.toLowerCase())
                 );
-                const regex = new RegExp(check.pattern, check.flags);
-                return matchingChildren.some(c => regex.test(c.id));
+                return matchingChildren.some(c => testRulePattern(regex, c.id));
             }
 
             case 'child_contains': {
@@ -123,79 +200,12 @@ export class SandboxedExecutor {
                 return !this.evaluateCondition(check.condition, node);
 
             case 'custom':
-                return this.executeCustomCode(check.code, node);
+                return this.evaluator.evaluate(check.code, node);
 
             default:
-                // Unknown check type - fail closed for safety
-                return false;
+                // Rejected at compile time; reaching this means the rule was altered
+                throw new Error(`Unknown check type '${String((check as { type?: unknown }).type)}'`);
         }
-    }
-
-    /**
-     * Executes custom code in a VM sandbox.
-     * Returns the boolean result of the code execution.
-     */
-    private executeCustomCode(code: string, node: ConfigNode): boolean {
-        // Prepare a frozen copy of the node for the sandbox
-        this.sandbox.node = Object.freeze({
-            id: node.id,
-            type: node.type,
-            children: node.children.map(c => Object.freeze({
-                id: c.id,
-                type: c.type,
-            })),
-        });
-
-        try {
-            const wrappedCode = `(function() { ${code} })()`;
-            const script = new Script(wrappedCode, {
-                filename: 'custom-check.js',
-                timeout: CUSTOM_CODE_TIMEOUT_MS,
-            } as { filename: string; timeout: number });
-            const result = script.runInContext(this.vmContext);
-            return Boolean(result);
-        } catch {
-            // Any error (timeout, syntax, runtime) = fail closed
-            return false;
-        }
-    }
-
-    /**
-     * Creates a minimal sandbox for custom code execution.
-     * Only provides safe, read-only access to basic JavaScript features.
-     */
-    private createSandbox(): Record<string, unknown> {
-        return Object.freeze({
-            // The node being checked (set dynamically)
-            node: null,
-
-            // Safe built-ins (frozen)
-            Boolean,
-            Number,
-            String,
-            Array,
-            Object,
-            RegExp,
-
-            // Safe JSON access
-            JSON: Object.freeze({
-                parse: JSON.parse,
-                stringify: JSON.stringify,
-            }),
-
-            // Safe Math access
-            Math: Object.freeze(Math),
-
-            // Primitives
-            true: true,
-            false: false,
-            undefined,
-            null: null,
-            NaN,
-            Infinity,
-
-            // No console, no require, no import, no process, no global
-        });
     }
 }
 

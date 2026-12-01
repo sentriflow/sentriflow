@@ -57,7 +57,7 @@ export type JsonCheck =
     // Simple expression evaluation (NEW)
     | {
           type: 'expr';
-          /** JavaScript expression to evaluate (sandboxed) */
+          /** Expression in the restricted JSON-rule expression language (not JavaScript) */
           expr: string;
       }
 

@@ -21,7 +21,7 @@ export * from './pack-provider';
 // GRX2 Extended Pack Loader - for CLI and VS Code extension
 export * from './grx2-loader';
 
-// SEC-001: Declarative rules and sandboxed execution
+// SEC-001: Declarative rules (native evaluation; `custom` uses the restricted expression language)
 export * from './types/DeclarativeRule';
 export * from './engine/SandboxedExecutor';
 

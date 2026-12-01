@@ -54,7 +54,13 @@ export const MAX_RULES_WITHOUT_INDEX = 50;
 /** Percentage of lines changed to trigger full reparse (0.3 = 30%) */
 export const INCREMENTAL_PARSE_THRESHOLD = 0.3;
 
-/** Maximum time per rule per node in milliseconds */
+/**
+ * Maximum time per rule per node in milliseconds.
+ *
+ * Measured after the rule returns: RuleExecutor cannot pre-empt a synchronous
+ * rule, so this flags and eventually disables slow rules but does not stop a
+ * rule that never returns.
+ */
 export const RULE_PER_NODE_TIMEOUT_MS = 100;
 
 /** Maximum total scan time in milliseconds */
@@ -74,7 +80,10 @@ export const MAX_PATTERN_LENGTH = 500;
 export const MAX_METADATA_LENGTH = 10_000;
 
 /**
- * ReDoS detection pattern - matches nested quantifiers that cause exponential backtracking.
- * Detects patterns like (a+)+, (a*)+, (a+)*, (a|b+)+, etc.
+ * ReDoS detection heuristic - matches a group containing an unbounded
+ * quantifier (`+`, `*`, `{n,}`) that is itself repeated (`+`, `*`, `{n,m}`).
+ * Detects patterns like (a+)+, (a*)*, (?:a+)+, ((a+))+, (a+){2,}, (a|b+)+.
+ * It is a heuristic: it does not catch every catastrophic pattern (for example
+ * overlapping alternation such as (a|aa)+). See SECURITY.md.
  */
-export const REDOS_PATTERN = /\([^)]*[+*][^)]*\)[+*]|\(\?:[^)]*[+*][^)]*\)[+*]/;
+export const REDOS_PATTERN = /\([^)]*(?:[+*]|\{\d+,\})[^)]*\)+(?:[+*]|\{\d+,\d*\})/;

@@ -329,14 +329,14 @@ interface GigabitEthernet1
             expect(exprEval.precompile('require("fs")')).toBe(false);
         });
 
-        test('returns false for invalid expressions', () => {
+        test('throws for invalid expressions', () => {
             const config = 'interface GigabitEthernet1';
             const nodes = parser.parse(config);
             const node = nodes[0]!;
 
             const exprEval = createExpressionEvaluator();
-            expect(exprEval.evaluate('invalid syntax {{', node)).toBe(false);
-            expect(exprEval.evaluate('require("fs")', node)).toBe(false);
+            expect(() => exprEval.evaluate('invalid syntax {{', node)).toThrow();
+            expect(() => exprEval.evaluate('require("fs")', node)).toThrow();
         });
     });
 });
@@ -498,8 +498,7 @@ interface GigabitEthernet1
             expect(results[0]?.passed).toBe(false);
         });
 
-        test('returns false for unknown helper', () => {
-            // Unknown helper → check returns false → no failure → passed = true
+        test('rejects an unknown helper at load time', () => {
             const jsonRule: JsonRule = {
                 id: 'TEST-UNKNOWN',
                 selector: 'interface',
@@ -511,16 +510,7 @@ interface GigabitEthernet1
                 }
             };
 
-            const rule = compileJsonRule(jsonRule);
-            const config = 'interface GigabitEthernet1';
-            const nodes = parser.parse(config);
-
-            const engine = new RuleEngine();
-            const results = engine.run(nodes, [rule]);
-
-            expect(results).toHaveLength(1);
-            // Unknown helper → check returns false → no failure → passed = true
-            expect(results[0]?.passed).toBe(true);
+            expect(() => compileJsonRule(jsonRule)).toThrow(/TEST-UNKNOWN.*unknown helper 'unknownHelper'/);
         });
     });
 
