@@ -542,10 +542,10 @@ export const OspfRouterId: IRule = {
 };
 
 /**
- * NET-ROUTE-001B: BGP must have router-id configured
+ * NET-ROUTE-006: BGP must have router-id configured
  */
 export const BgpRouterId: IRule = {
-  id: 'NET-ROUTE-001',
+  id: 'NET-ROUTE-006',
   selector: 'router bgp',
   vendor: 'cisco-ios',
   category: 'Routing',
@@ -560,14 +560,14 @@ export const BgpRouterId: IRule = {
       return {
         passed: false,
         message: `BGP AS "${node.params.slice(2).join(' ')}" missing explicit router-id.`,
-        ruleId: 'NET-ROUTE-001',
+        ruleId: 'NET-ROUTE-006',
         nodeId: node.id,
         level: 'warning',
         loc: node.loc,
       };
     }
 
-    return { passed: true, message: 'BGP router-id is configured.', ruleId: 'NET-ROUTE-001', nodeId: node.id, level: 'info', loc: node.loc };
+    return { passed: true, message: 'BGP router-id is configured.', ruleId: 'NET-ROUTE-006', nodeId: node.id, level: 'info', loc: node.loc };
   },
 };
 

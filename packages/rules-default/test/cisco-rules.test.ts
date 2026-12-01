@@ -667,7 +667,7 @@ describe('Routing Protocol Rules', () => {
     const parser = new SchemaAwareParser();
     const engine = new RuleEngine();
 
-    describe('NET-ROUTE-001: Router-ID Required', () => {
+    describe('NET-ROUTE-001 / NET-ROUTE-006: Router-ID Required', () => {
         test('should fail when OSPF has no router-id', () => {
             const config = `
 router ospf 1
@@ -705,6 +705,7 @@ router bgp 65000
             const failures = results.filter(r => !r.passed);
 
             expect(failures).toHaveLength(1);
+            expect(failures[0]?.ruleId).toBe('NET-ROUTE-006');
             expect(failures[0]?.message).toContain('missing explicit router-id');
         });
 
