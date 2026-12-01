@@ -1100,7 +1100,8 @@ export const VirtualRouterDefaultRoute: IRule = {
  * PAN-MGMT-001: Password complexity should be enabled
  *
  * Minimum password complexity lives under `mgt-config password-complexity`.
- * It is off unless `enabled yes` is set, and the minimum length defaults to 8.
+ * It is off unless `enabled yes` is set (see docs/vendor-defaults.md).
+ * PAN-OS documents no default minimum length, so an unset one is an info hint.
  */
 export const PasswordComplexityRequired: IRule = {
   id: 'PAN-MGMT-001',
@@ -1135,12 +1136,21 @@ export const PasswordComplexityRequired: IRule = {
     }
 
     const lengthValue = valueOf(complexity, 'minimum-length');
-    const minLength = lengthValue === undefined ? 8 : Number.parseInt(lengthValue, 10);
-    if (Number.isNaN(minLength) || minLength < 12) {
-      const shown = lengthValue === undefined ? '8 (the default)' : lengthValue;
+    if (lengthValue === undefined) {
       return {
         passed: false,
-        message: `Password minimum length is ${shown}. Best practice recommends at least 12 characters.`,
+        message: 'Password complexity does not set minimum-length. Set "minimum-length 12" or more.',
+        ruleId: 'PAN-MGMT-001',
+        nodeId: node.id,
+        level: 'info',
+        loc: locOf(complexity),
+      };
+    }
+    const minLength = Number.parseInt(lengthValue, 10);
+    if (Number.isNaN(minLength) || minLength < 12) {
+      return {
+        passed: false,
+        message: `Password minimum length is ${lengthValue}. Best practice recommends at least 12 characters.`,
         ruleId: 'PAN-MGMT-001',
         nodeId: node.id,
         level: 'warning',
@@ -1255,9 +1265,10 @@ const WEAK_TLS_VERSIONS = new Set(['sslv3', 'tls1-0', 'tls1-1']);
 /**
  * PAN-DEC-001: Decryption profiles should enforce TLS 1.2 minimum
  *
- * An unset min-version means the PAN-OS default (tls1-0), reported at info
- * level since it is not written to the configuration. RC4 and 3DES are
- * reported when explicitly enabled.
+ * An unset min-version is the PAN-OS default, tls1-0. RC4 and 3DES are
+ * allowed unless set to no, but the firewall blocks both itself when the
+ * minimum version is TLS 1.2 or later, so they are reported only below that
+ * (see docs/vendor-defaults.md).
  */
 export const DecryptionTlsMinVersion: IRule = {
   id: 'PAN-DEC-001',
@@ -1284,29 +1295,21 @@ export const DecryptionTlsMinVersion: IRule = {
     const findings: RuleResult[] = [];
     for (const profile of decryption.children) {
       const settings = childNamed(profile, 'ssl-protocol-settings');
-      const minVersion = valueOf(settings, 'min-version');
-      const weakCiphers = ['enc-algo-rc4', 'enc-algo-3des'].filter((key) => valueOf(settings, key) === 'yes');
+      const setVersion = valueOf(settings, 'min-version');
+      const minVersion = setVersion ?? 'tls1-0';
+      if (!WEAK_TLS_VERSIONS.has(minVersion)) continue;
 
-      const issues: string[] = [];
-      if (minVersion !== undefined && WEAK_TLS_VERSIONS.has(minVersion)) {
-        issues.push(`allows ${minVersion} (min-version)`);
-      }
-      if (weakCiphers.length > 0) {
-        issues.push(`enables weak ciphers (${weakCiphers.join(', ')})`);
-      }
-
-      if (issues.length > 0) {
-        findings.push(offenderResult('PAN-DEC-001', profile, `Decryption profile "${profile.id}" ${issues.join(' and ')}. Use TLS 1.2 minimum and AES ciphers.`, 'error'));
-      } else if (minVersion === undefined) {
-        findings.push(
-          offenderResult(
-            'PAN-DEC-001',
-            profile,
-            `Decryption profile "${profile.id}" does not set ssl-protocol-settings min-version; the PAN-OS default is tls1-0. Set "min-version tls1-2".`,
-            'info'
-          )
-        );
-      }
+      const shown = setVersion === undefined ? 'tls1-0 (min-version not set; the default)' : `${minVersion} (min-version)`;
+      const weakCiphers = ['enc-algo-rc4', 'enc-algo-3des'].filter((key) => valueOf(settings, key) !== 'no');
+      const ciphers = weakCiphers.length > 0 ? ` and weak ciphers (${weakCiphers.join(', ')})` : '';
+      findings.push(
+        offenderResult(
+          'PAN-DEC-001',
+          profile,
+          `Decryption profile "${profile.id}" allows ${shown}${ciphers}. Set "min-version tls1-2" or later.`,
+          'error'
+        )
+      );
     }
 
     if (findings.length > 0) return findings;
@@ -1510,8 +1513,9 @@ const zoneProtectionProfiles = (node: ConfigNode): ConfigNode[] =>
 /**
  * PAN-DOS-001: Zone protection profiles should have flood protection enabled
  *
- * SYN flood protection is on by default in a zone protection profile; only an
- * explicit `flood tcp-syn enable no` turns it off.
+ * `flood tcp-syn enable no` is a warning. PAN-OS documents no default for
+ * `enable`, and the web interface writes it explicitly, so a profile that
+ * leaves it unset gets an info hint (see docs/vendor-defaults.md).
  */
 export const ZoneFloodProtection: IRule = {
   id: 'PAN-DOS-001',
@@ -1536,16 +1540,25 @@ export const ZoneFloodProtection: IRule = {
 
     const findings: RuleResult[] = [];
     for (const profile of profiles) {
-      const flood = childNamed(profile, 'flood');
-      if (valueOf(childNamed(flood, 'tcp-syn'), 'enable') === 'no') {
+      const synEnable = valueOf(childNamed(childNamed(profile, 'flood'), 'tcp-syn'), 'enable');
+      if (synEnable === 'no') {
         findings.push(
           offenderResult('PAN-DOS-001', profile, `Zone Protection Profile "${profile.id}" disables SYN flood protection.`, 'warning')
+        );
+      } else if (synEnable !== 'yes') {
+        findings.push(
+          offenderResult(
+            'PAN-DOS-001',
+            profile,
+            `Zone Protection Profile "${profile.id}" does not set SYN flood protection; set "flood tcp-syn enable yes" explicitly.`,
+            'info'
+          )
         );
       }
     }
 
     if (findings.length > 0) return findings;
-    return passResult('PAN-DOS-001', node, 'Zone protection profiles keep SYN flood protection enabled.');
+    return passResult('PAN-DOS-001', node, 'Zone protection profiles enable SYN flood protection.');
   },
 };
 
@@ -1663,10 +1676,14 @@ export const UserIdUntrustZone: IRule = {
 // High Availability Detailed Rules
 // ============================================================================
 
-/** `deviceconfig high-availability` when HA is enabled (`enabled yes`; off by default). */
+/**
+ * `deviceconfig high-availability` when HA is configured and on: it has a
+ * group, and `enabled` (default yes) is not set to no.
+ */
 const enabledHa = (deviceconfig: ConfigNode): ConfigNode | undefined => {
   const ha = childNamed(deviceconfig, 'high-availability');
-  return valueOf(ha, 'enabled') === 'yes' ? ha : undefined;
+  if (!ha || valueOf(ha, 'enabled') === 'no') return undefined;
+  return childNamed(ha, 'group') ? ha : undefined;
 };
 
 /**
@@ -1719,9 +1736,13 @@ export const HABackupLinks: IRule = {
   },
 };
 
-/** A monitoring block that is not switched off (`enabled` defaults to yes). */
+/** A link or path group that is not switched off (`enabled` defaults to yes). */
 const isOn = (block: ConfigNode | undefined): block is ConfigNode =>
   block !== undefined && valueOf(block, 'enabled') !== 'no';
+
+/** Link and path monitoring are off unless `enabled yes`. */
+const isEnabled = (block: ConfigNode | undefined): block is ConfigNode =>
+  block !== undefined && valueOf(block, 'enabled') === 'yes';
 
 /**
  * PAN-HA-003: HA should have link or path monitoring configured
@@ -1750,12 +1771,12 @@ export const HAMonitoring: IRule = {
     const linkMonitoring = childNamed(monitoring, 'link-monitoring');
     const pathMonitoring = childNamed(monitoring, 'path-monitoring');
     const hasLinks =
-      isOn(linkMonitoring) &&
+      isEnabled(linkMonitoring) &&
       (childNamed(linkMonitoring, 'link-group')?.children ?? []).some(
         (group) => isOn(group) && childNamed(group, 'interface') !== undefined
       );
     const hasPaths =
-      isOn(pathMonitoring) && (childNamed(pathMonitoring, 'path-group')?.children ?? []).some((group) => group.children.length > 0);
+      isEnabled(pathMonitoring) && (childNamed(pathMonitoring, 'path-group')?.children ?? []).some((group) => group.children.length > 0);
 
     if (hasLinks || hasPaths) {
       return passResult('PAN-HA-003', node, 'HA link or path monitoring is configured.');

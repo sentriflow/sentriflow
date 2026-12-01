@@ -3506,7 +3506,8 @@ profile-group {
         vendor: 'paloalto',
         fail: `mgt-config {
     password-complexity {
-        enabled yes;
+        enabled no;
+        minimum-length 12;
     }
 }`,
         pass: `mgt-config {
@@ -3574,14 +3575,16 @@ profile-group {
         fail: `profiles {
     decryption {
         strict { ssl-protocol-settings { min-version tls1-2; max-version max; } }
-        legacy-tls { ssl-protocol-settings { min-version tls1-0; } }
-        legacy-ciphers { ssl-protocol-settings { min-version tls1-2; enc-algo-rc4 yes; enc-algo-3des yes; } }
+        legacy-tls { ssl-protocol-settings { min-version tls1-0; enc-algo-rc4 no; enc-algo-3des no; } }
+        cli-made { ssl-forward-proxy { block-expired-certificate yes; } }
     }
 }`,
         failCount: 2,
         pass: `profiles {
     decryption {
         strict { ssl-protocol-settings { min-version tls1-2; max-version max; enc-algo-rc4 no; enc-algo-3des no; } }
+        gui-made { ssl-protocol-settings { min-version tls1-2; max-version max; enc-algo-rc4 yes; enc-algo-3des yes; } }
+        tls13 { ssl-protocol-settings { min-version tls1-3; } }
     }
 }`,
     },
@@ -3692,7 +3695,7 @@ profile-group {
     profiles {
         zone-protection-profile {
             strict { flood { tcp-syn { enable yes; syn-cookies { alarm-rate 10000; activate-rate 0; maximal-rate 1000000; } } } }
-            defaults { description "Flood settings left at their defaults"; }
+            red { flood { tcp-syn { enable yes; red { alarm-rate 10000; activate-rate 10000; maximal-rate 40000; } } udp { enable yes; } } }
         }
     }
 }`,
@@ -3796,7 +3799,7 @@ profile-group {
             group-id 1;
             peer-ip 10.255.0.2;
             monitoring {
-                link-monitoring { link-group { uplinks { interface [ ethernet1/1 ethernet1/2 ]; failure-condition any; } } }
+                link-monitoring { enabled yes; link-group { uplinks { interface [ ethernet1/1 ethernet1/2 ]; failure-condition any; } } }
             }
         }
     }

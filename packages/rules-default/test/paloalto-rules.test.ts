@@ -23,6 +23,7 @@ import {
   VulnerabilityProtectionRequired,
   NatRuleDescription,
   HARecommended,
+  ZoneFloodProtection,
   PasswordComplexityRequired,
   DecryptionTlsMinVersion,
   IkeCryptoStrong,
@@ -754,14 +755,47 @@ describe('Palo Alto ported rules: PAN-OS defaults', () => {
 }`).map((r) => r.level)).toEqual(['error']);
   });
 
-  test('PAN-DEC-001: an unset min-version is an info hint (default tls1-0)', () => {
+  test('PAN-DEC-001: an unset min-version is the default tls1-0, with RC4 and 3DES allowed', () => {
     const failures = failuresOf(DecryptionTlsMinVersion, `profiles {
     decryption {
         cli-made { ssl-forward-proxy { block-expired-certificate yes; } }
     }
 }`);
-    expect(failures.map((r) => r.level)).toEqual(['info']);
+    expect(failures.map((r) => r.level)).toEqual(['error']);
     expect(failures[0]?.message).toContain('tls1-0');
+    expect(failures[0]?.message).toContain('enc-algo-rc4');
+  });
+
+  test('PAN-DEC-001: RC4 and 3DES are blocked by the firewall from a TLS 1.2 minimum', () => {
+    expect(failuresOf(DecryptionTlsMinVersion, `profiles {
+    decryption {
+        gui-made { ssl-protocol-settings { min-version tls1-2; max-version max; enc-algo-rc4 yes; enc-algo-3des yes; } }
+    }
+}`)).toEqual([]);
+    expect(failuresOf(DecryptionTlsMinVersion, `profiles {
+    decryption {
+        legacy { ssl-protocol-settings { min-version tls1-1; enc-algo-rc4 no; enc-algo-3des yes; } }
+    }
+}`)[0]?.message).toContain('enc-algo-3des');
+  });
+
+  test('PAN-MGMT-001: an unset minimum length is an info hint (no documented default)', () => {
+    expect(failuresOf(PasswordComplexityRequired, `mgt-config {
+    password-complexity { enabled yes; }
+}`).map((r) => r.level)).toEqual(['info']);
+  });
+
+  test('PAN-DOS-001: an unset SYN flood setting is an info hint; enable no is a warning', () => {
+    const failures = failuresOf(ZoneFloodProtection, `network {
+    profiles {
+        zone-protection-profile {
+            cli-made { scan { 8001 { action { alert; } } } }
+            red-only { flood { tcp-syn { red { alarm-rate 10000; activate-rate 10000; maximal-rate 40000; } } } }
+            syn-off { flood { tcp-syn { enable no; } } }
+        }
+    }
+}`);
+    expect(failures.map((r) => `${r.nodeId} ${r.level}`)).toEqual(['cli-made info', 'red-only info', 'syn-off warning']);
   });
 
   test('PAN-VPN-001: weak profiles no gateway uses are not judged', () => {
@@ -805,6 +839,32 @@ describe('Palo Alto ported rules: PAN-OS defaults', () => {
     expect(failuresOf(HAMonitoring, config)).toEqual([]);
   });
 
+  test('PAN-HA-002/003: a configured HA group without "enabled" is judged (enabled defaults to yes)', () => {
+    const config = `deviceconfig {
+    high-availability {
+        group { group-id 1; peer-ip 10.255.0.2; }
+    }
+}`;
+    expect(failuresOf(HABackupLinks, config)).toHaveLength(1);
+    expect(failuresOf(HAMonitoring, config)).toHaveLength(1);
+  });
+
+  test('PAN-HA-003: link and path monitoring are off unless enabled', () => {
+    const config = `deviceconfig {
+    high-availability {
+        enabled yes;
+        group {
+            group-id 1;
+            monitoring {
+                link-monitoring { link-group { uplinks { interface [ ethernet1/1 ]; } } }
+                path-monitoring { path-group { virtual-router { default { destination-ip-group { isp { destination-ip [ 192.0.2.1 ]; } } } } } }
+            }
+        }
+    }
+}`;
+    expect(failuresOf(HAMonitoring, config)).toHaveLength(1);
+  });
+
   test('PAN-HA-002/003: pre-9.0 group entries are read', () => {
     const config = `deviceconfig {
     high-availability {
@@ -812,7 +872,7 @@ describe('Palo Alto ported rules: PAN-OS defaults', () => {
         group {
             1 {
                 election-option { heartbeat-backup yes; }
-                monitoring { path-monitoring { path-group { virtual-router { default { destination-ip-group { isp { destination-ip [ 192.0.2.1 ]; } } } } } } }
+                monitoring { path-monitoring { enabled yes; path-group { virtual-router { default { destination-ip-group { isp { destination-ip [ 192.0.2.1 ]; } } } } } } }
             }
         }
     }
