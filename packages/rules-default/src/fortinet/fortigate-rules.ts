@@ -1315,15 +1315,34 @@ export const ApplicationListRequired: IRule = {
 };
 
 // ============================================================================
-// Export all FortiGate rules - proof-of-concept subset
+// Export all FortiGate rules
 // NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allFortinetRules: IRule[] = [
-  // System rules
   HostnameRequired,
-  // Firewall policy rules
-  PolicyLoggingRequired,
-  // Admin rules
+  NtpRequired,
+  DnsRequired,
+  AdminTimeoutRequired,
+  PasswordPolicyRequired,
+  PreLoginBannerRequired,
   AdminTrustedHostRequired,
+  LimitSuperAdmins,
+  NoTelnetAccess,
+  NoHttpManagement,
+  InterfaceDescriptionRequired,
+  PolicyLoggingRequired,
+  PolicySecurityProfileRequired,
+  NoOverlyPermissivePolicies,
+  PolicyCommentRequired,
+  NoAnyServicePolicy,
+  HARecommended,
+  HAEncryptionRequired,
+  VpnStrongEncryption,
+  VpnDpdEnabled,
+  SyslogRequired,
+  AntivirusProfileRequired,
+  IpsSensorRequired,
+  WebFilterProfileRequired,
+  ApplicationListRequired,
 ];
