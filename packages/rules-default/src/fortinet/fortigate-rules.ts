@@ -176,6 +176,9 @@ export const AdminTimeoutRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure admin session timeout under "config system global" using "set admintimeout <minutes>".',
+    security: {
+      cwe: ['CWE-613'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const timeout = getSetValue(node, 'admintimeout');
@@ -226,6 +229,9 @@ export const PasswordPolicyRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Enable strong password policy under "config system global" using "set admin-lockout-threshold", "set strong-crypto enable".',
+    security: {
+      cwe: ['CWE-307', 'CWE-327'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const issues: string[] = [];
@@ -318,6 +324,9 @@ export const AdminTrustedHostRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure trusted hosts for each admin user using "set trusthost1", "set trusthost2", etc.',
+    security: {
+      cwe: ['CWE-284'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const admins = getEditEntries(node);
@@ -384,6 +393,9 @@ export const LimitSuperAdmins: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Limit the number of super_admin accounts. Use role-based access profiles for regular administration.',
+    security: {
+      cwe: ['CWE-269'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const admins = getEditEntries(node);
@@ -429,6 +441,9 @@ export const NoTelnetAccess: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Remove "telnet" from allowaccess on all interfaces. Use SSH instead.',
+    security: {
+      cwe: ['CWE-319'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const interfaces = getEditEntries(node);
@@ -476,6 +491,9 @@ export const NoHttpManagement: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Remove "http" from allowaccess on all interfaces. Use HTTPS for web management.',
+    security: {
+      cwe: ['CWE-319'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const interfaces = getEditEntries(node);
@@ -651,6 +669,9 @@ export const PolicySecurityProfileRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Attach UTM profiles (AV, IPS, Web Filter, Application Control) to all accept policies.',
+    security: {
+      cwe: ['CWE-693'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const policies = getEditEntries(node);
@@ -995,6 +1016,9 @@ export const VpnStrongEncryption: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Use AES256 or AES128 for IPsec encryption. Avoid DES, 3DES, and weak algorithms.',
+    security: {
+      cwe: ['CWE-327'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const tunnels = getEditEntries(node);
@@ -1053,7 +1077,7 @@ export const VpnDpdEnabled: IRule = {
   id: 'FGT-VPN-002',
   selector: 'config vpn ipsec phase1-interface',
   vendor: 'fortinet-fortigate',
-  category: 'VPN',
+  category: 'High-Availability',
   metadata: {
     level: 'warning',
     obu: 'Network Engineering',
@@ -1175,6 +1199,9 @@ export const AntivirusProfileRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure at least one antivirus profile for malware protection.',
+    security: {
+      cwe: ['CWE-693'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const profiles = getEditEntries(node);
@@ -1213,6 +1240,9 @@ export const IpsSensorRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure at least one IPS sensor for intrusion prevention.',
+    security: {
+      cwe: ['CWE-693'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const sensors = getEditEntries(node);
@@ -1251,6 +1281,9 @@ export const WebFilterProfileRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure at least one web filter profile for URL filtering.',
+    security: {
+      cwe: ['CWE-693'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const profiles = getEditEntries(node);
@@ -1289,6 +1322,9 @@ export const ApplicationListRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure at least one application control list for application visibility and control.',
+    security: {
+      cwe: ['CWE-693'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const lists = getEditEntries(node);
