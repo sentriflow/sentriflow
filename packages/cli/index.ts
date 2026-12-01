@@ -19,7 +19,7 @@ import type { VendorSchema } from '@sentriflow/core';
 import type { IRule, RuleResult, Tag } from '@sentriflow/core';
 import { readFile } from 'fs/promises';
 import { statSync } from 'fs';
-import { resolve, dirname, basename } from 'path';
+import { resolve, basename } from 'path';
 import { generateSarif, generateMultiFileSarif } from './src/sarif';
 import type { FileResults } from './src/sarif';
 import { formatHuman, formatMultiFileHuman } from './src/human';
@@ -299,8 +299,9 @@ program
         options.licenseKey || process.env.SENTRIFLOW_LICENSE_KEY;
 
       // Resolve rules from config + CLI options
-      const firstFile = files.length > 0 ? files[0] : undefined;
-      const configSearchDir = firstFile ? dirname(resolve(firstFile)) : workingDir;
+      // ADR 0008: config is only auto-loaded from the working directory,
+      // never relative to the scanned path.
+      const configSearchDir = workingDir;
       const rules = await resolveRules({
         configPath: options.config,
         noConfig: options.config === false, // --no-config sets this to false
@@ -453,7 +454,7 @@ program
         // FR-005: Load directory config from config file
         let directoryConfig: DirectoryConfig | undefined;
         if (options.config !== false) {
-          const configPath = options.config ?? findConfigFile(canonicalDir);
+          const configPath = options.config ?? findConfigFile(process.cwd());
           if (configPath) {
             try {
               const config = await loadConfigFile(configPath, allowedBaseDirs);
