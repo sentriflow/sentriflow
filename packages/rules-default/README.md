@@ -4,14 +4,9 @@ Default validation rules for SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides a **starter set of validation rules** demonstrating how to write rules for SentriFlow. These rules cover common security, policy, and network configuration patterns but are **not intended to be a comprehensive ruleset**.
+This package provides the <!-- rule-count:total -->261<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`.
 
-Use these rules as:
-- A starting point for your own validation rules
-- Examples of rule structure and patterns
-- A reference for using `@sentriflow/rule-helpers`
-
-For production environments, you should extend these with rules specific to your organization's policies and compliance requirements.
+Extend them with rules for your organization's own policies; the rules here also serve as examples of rule structure and patterns.
 
 ## Installation
 
