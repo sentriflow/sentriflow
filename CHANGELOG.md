@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Cisco IOS: 14 rules ported from the former commercial set** (decision 0001 S3a): `CISCO-MGMT-004`, `CISCO-MGMT-008`, `CISCO-SNMP-003`, `CISCO-SVC-002`, `CISCO-CTRL-002`, `CISCO-BGP-002`..`CISCO-BGP-005`, `CISCO-DATA-001`..`CISCO-DATA-005`. They keep their original ids; framework control mappings are not included.
+- **Arista EOS: 34 rules ported from the former commercial set** (decision 0001 S3a): `ARISTA-MGMT-001`..`ARISTA-MGMT-013`, `ARISTA-CTRL-001`..`ARISTA-CTRL-005`, `ARISTA-DATA-001`, `ARISTA-DATA-004`, `ARISTA-BGP-001`..`ARISTA-BGP-003`, `ARISTA-BGP-005`, `ARISTA-BGP-006`, `ARISTA-RPKI-001`, `ARISTA-SPOOF-001`, `ARISTA-MLAG-002`, `ARISTA-MLAG-003`, `ARISTA-VXLAN-002`, `ARISTA-LOG-002`, `ARISTA-LOG-003`, `ARISTA-HA-001`, `ARISTA-HA-002`. They keep their original ids; framework control mappings are not included.
 - **Core helpers** `resolveBgpNeighbors` and `findBgpNeighborCommand` (also in the `cisco` and `arista` namespaces): BGP neighbors with the lines inherited from their peer group (IOS `peer-group`, EOS `peer group`), address-family and VRF lines included.
 - **CLI plugin hook**: plugins listed in `SENTRIFLOW_PLUGINS` (or `@sentriflow/licensing/cli`, if installed) export `registerCommands(program, context)` and can add commands, options and pack loaders (`context.registerPackLoader`). Contract in `packages/cli/src/plugins.ts`.
 ### Changed
@@ -25,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Arista helpers: `isExternalInterface` matches whole description words and no longer treats `uplink` as external; `hasPlaintextPassword` no longer reports a typed (hashed) `enable password sha512 ...`; `hasVrrpAuthentication` accepts `vrrp N peer authentication`; `hasBgpGracefulRestart` accepts the EOS `graceful-restart` command.
 - `ARI-STP-001` reports a missing spanning-tree mode once per configuration instead of on every `spanning-tree` line.
 - False positives found on the real-world corpus before export, in `NET-MGMT-001`, `NET-MGMT-003`, `NET-OSPF-001`, `NET-ROUTE-006` (NX-OS), `ARI-SYS-002`, `ARI-SYS-003`, `ARI-BGP-002`, `ARI-VXLAN-002`, `ARI-INT-002`, `ARI-API-001`, `JUN-IF-001`, `JUN-POL-001`, `VYOS-SYS-002` and `VYOS-IF-002` (see the rules-default changelog).
 

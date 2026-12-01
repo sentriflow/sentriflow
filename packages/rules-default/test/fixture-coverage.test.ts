@@ -411,6 +411,362 @@ interface Ethernet1
    spanning-tree bpduguard enable
 `,
     },
+    // ---- TS: Arista EOS, ported from the former commercial set (0001 S3a) --
+    'ARISTA-MGMT-001': {
+        vendor: 'arista',
+        fail: `username admin privilege 15 secret 0 Cleartext1
+`,
+        // ssh-key and nopassword lines store no password.
+        pass: `username admin privilege 15 role network-admin secret sha512 $6$abcdefgh$0123456789
+username admin ssh-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample admin@host
+`,
+    },
+    'ARISTA-MGMT-002': {
+        vendor: 'arista',
+        fail: `enable password 0 Cleartext1
+`,
+        // EOS writes the hashed enable password as "enable password sha512 ...".
+        pass: `enable password sha512 $6$abcdefgh$0123456789
+`,
+    },
+    'ARISTA-MGMT-003': {
+        vendor: 'arista',
+        fail: `ip http server
+`,
+        pass: `ip http client source-interface Management1
+`,
+    },
+    'ARISTA-MGMT-004': {
+        vendor: 'arista',
+        fail: `ip ssh version 1
+`,
+        pass: `ip ssh version 2
+`,
+    },
+    'ARISTA-MGMT-005': {
+        vendor: 'arista',
+        fail: `management ssh
+   cipher aes256-cbc aes256-ctr
+`,
+        pass: `management ssh
+   cipher aes256-ctr aes256-gcm@openssh.com
+`,
+    },
+    'ARISTA-MGMT-006': {
+        vendor: 'arista',
+        fail: `management telnet
+   no shutdown
+`,
+        // Telnet is shut down by default.
+        pass: `management telnet
+   idle-timeout 5
+`,
+    },
+    'ARISTA-MGMT-007': {
+        vendor: 'arista',
+        fail: `aaa authentication login default local
+`,
+        pass: `aaa authentication login default group TACACS-SERVERS local
+`,
+    },
+    'ARISTA-MGMT-008': {
+        vendor: 'arista',
+        fail: `aaa authentication login default group tacacs+ local
+`,
+        pass: `aaa authentication login default group tacacs+ local
+aaa accounting commands all default start-stop group tacacs+
+`,
+    },
+    'ARISTA-MGMT-009': {
+        vendor: 'arista',
+        fail: `snmp-server community public ro
+`,
+        pass: `snmp-server group OPS v3 priv
+`,
+    },
+    'ARISTA-MGMT-010': {
+        vendor: 'arista',
+        fail: `ntp server vrf MGMT 192.0.2.10 iburst
+`,
+        pass: `ntp server vrf MGMT 192.0.2.10 iburst key 1
+`,
+    },
+    'ARISTA-MGMT-011': {
+        vendor: 'arista',
+        fail: `interface Management1
+   ip address 192.0.2.5/24
+`,
+        pass: `interface Management1
+   vrf MGMT
+   ip address 192.0.2.5/24
+`,
+    },
+    'ARISTA-MGMT-012': {
+        vendor: 'arista',
+        fail: `banner login
+Arista EOS 4.30 - contact noc@example.com
+EOF
+`,
+        // "videos" must not count as "eos".
+        pass: `banner login
+Authorized access only. Sessions, including videos and screenshots, are logged.
+EOF
+`,
+    },
+    'ARISTA-MGMT-013': {
+        vendor: 'arista',
+        fail: `management console
+   idle-timeout 60
+`,
+        pass: `management console
+   idle-timeout 10
+`,
+    },
+    'ARISTA-CTRL-001': {
+        vendor: 'arista',
+        fail: `system control-plane
+   tcp mss ceiling ipv4 1344
+`,
+        pass: `system control-plane
+   ip access-group CPP-ACL vrf MGMT in
+`,
+    },
+    'ARISTA-CTRL-002': {
+        vendor: 'arista',
+        fail: `interface Ethernet1
+   description Internet transit
+   no switchport
+   ip address 203.0.113.2/30
+`,
+        pass: `interface Ethernet1
+   description Internet transit
+   no switchport
+   ip address 203.0.113.2/30
+   no ip redirects
+`,
+    },
+    'ARISTA-CTRL-003': {
+        vendor: 'arista',
+        fail: `router ospf 1
+   router-id 10.255.0.1
+`,
+        // Interface-level authentication counts.
+        pass: `interface Ethernet1
+   no switchport
+   ip ospf authentication message-digest
+   ip ospf message-digest-key 1 md5 7 OspfKey1
+router ospf 1
+   router-id 10.255.0.1
+`,
+    },
+    'ARISTA-CTRL-004': {
+        vendor: 'arista',
+        fail: `router isis CORE
+   net 49.0001.0000.0000.0001.00
+`,
+        pass: `router isis CORE
+   net 49.0001.0000.0000.0001.00
+   authentication mode sha key-id 1
+`,
+    },
+    'ARISTA-CTRL-005': {
+        vendor: 'arista',
+        fail: `router bgp 65000
+   neighbor 192.0.2.1 remote-as 65001
+`,
+        pass: `router bgp 65000
+   neighbor 192.0.2.1 remote-as 65001
+   neighbor 192.0.2.1 bfd
+`,
+    },
+    'ARISTA-DATA-001': {
+        vendor: 'arista',
+        fail: `interface Ethernet10
+   switchport mode access
+   switchport access vlan 10
+`,
+        pass: `interface Ethernet10
+   switchport mode access
+   switchport access vlan 10
+   storm-control broadcast level 1
+   storm-control multicast level 1
+`,
+    },
+    'ARISTA-DATA-004': {
+        vendor: 'arista',
+        fail: `interface Ethernet10
+   switchport mode access
+   switchport access vlan 10
+`,
+        pass: `interface Ethernet10
+   switchport mode access
+   switchport access vlan 10
+   switchport port-security
+`,
+    },
+    'ARISTA-BGP-001': {
+        vendor: 'arista',
+        fail: `router bgp 65000
+   neighbor 192.0.2.1 remote-as 65001
+`,
+        // The member inherits the password of its peer group.
+        pass: `router bgp 65000
+   neighbor UNDERLAY peer group
+   neighbor UNDERLAY remote-as 65001
+   neighbor UNDERLAY password 7 BgpKey1
+   neighbor 192.0.2.1 peer group UNDERLAY
+`,
+    },
+    'ARISTA-BGP-002': {
+        vendor: 'arista',
+        fail: `router bgp 65000
+   neighbor 192.0.2.1 remote-as 65001
+`,
+        pass: `router bgp 65000
+   neighbor 192.0.2.1 remote-as 65001
+   neighbor 192.0.2.1 ttl maximum-hops 1
+   neighbor 10.0.0.2 remote-as 65000
+`,
+    },
+    'ARISTA-BGP-003': {
+        vendor: 'arista',
+        fail: `router bgp 65000
+   neighbor 192.0.2.1 remote-as 65001
+   neighbor 192.0.2.1 maximum-routes 0
+`,
+        // No maximum-routes line keeps the EOS default limit (12,000).
+        pass: `router bgp 65000
+   neighbor 192.0.2.1 remote-as 65001
+   neighbor 10.0.0.2 remote-as 65002
+   neighbor 10.0.0.2 maximum-routes 12000 warning-limit 80 percent
+`,
+    },
+    'ARISTA-BGP-005': {
+        vendor: 'arista',
+        fail: `router bgp 65000
+   router-id 10.255.0.1
+`,
+        pass: `router bgp 65000
+   router-id 10.255.0.1
+   bgp log-neighbor-changes
+`,
+    },
+    'ARISTA-BGP-006': {
+        vendor: 'arista',
+        fail: `router bgp 65000
+   router-id 10.255.0.1
+`,
+        pass: `router bgp 65000
+   router-id 10.255.0.1
+   graceful-restart restart-time 300
+   graceful-restart
+`,
+    },
+    'ARISTA-RPKI-001': {
+        vendor: 'arista',
+        // Only routers with an eBGP peer in a public AS are checked.
+        fail: `router bgp 65000
+   neighbor 203.0.113.1 remote-as 1299
+`,
+        pass: `router bgp 65000
+   neighbor 203.0.113.1 remote-as 1299
+   rpki cache RTR1
+      host 192.0.2.50
+   rpki origin-validation
+      ebgp local
+`,
+    },
+    'ARISTA-SPOOF-001': {
+        vendor: 'arista',
+        fail: `interface Ethernet1
+   description Internet transit
+   no switchport
+   ip address 203.0.113.2/30
+`,
+        pass: `interface Ethernet1
+   description Internet transit
+   no switchport
+   ip address 203.0.113.2/30
+   ip verify unicast source reachable-via rx
+`,
+    },
+    'ARISTA-MLAG-002': {
+        vendor: 'arista',
+        fail: `mlag configuration
+   domain-id MLAG1
+`,
+        pass: `mlag configuration
+   domain-id MLAG1
+   dual-primary detection delay 5 action errdisable all-interfaces
+`,
+    },
+    'ARISTA-MLAG-003': {
+        vendor: 'arista',
+        fail: `mlag configuration
+   domain-id MLAG1
+   reload-delay mlag 300
+`,
+        pass: `mlag configuration
+   domain-id MLAG1
+   reload-delay mlag 300
+   reload-delay non-mlag 330
+`,
+    },
+    'ARISTA-VXLAN-002': {
+        vendor: 'arista',
+        fail: `router bgp 65000
+   neighbor EVPN-OVERLAY peer group
+   neighbor EVPN-OVERLAY remote-as 65100
+   address-family evpn
+      neighbor EVPN-OVERLAY activate
+`,
+        pass: `router bgp 65000
+   neighbor EVPN-OVERLAY peer group
+   neighbor EVPN-OVERLAY remote-as 65100
+   neighbor EVPN-OVERLAY password 7 EvpnKey1
+   address-family evpn
+      neighbor EVPN-OVERLAY activate
+`,
+    },
+    'ARISTA-LOG-002': {
+        vendor: 'arista',
+        fail: `logging trap errors
+`,
+        // The buffer size is not a severity.
+        pass: `logging buffered 10000 informational
+logging buffered 20000
+`,
+    },
+    'ARISTA-LOG-003': {
+        vendor: 'arista',
+        fail: `logging vrf MGMT host 192.0.2.20
+`,
+        pass: `logging vrf MGMT host 192.0.2.20
+logging vrf MGMT source-interface Management1
+`,
+    },
+    'ARISTA-HA-001': {
+        vendor: 'arista',
+        fail: `interface Vlan10
+   ip address 10.10.0.2/24
+   vrrp 1 ipv4 10.10.0.1
+`,
+        pass: `interface Vlan10
+   ip address 10.10.0.2/24
+   vrrp 1 ipv4 10.10.0.1
+   vrrp 1 peer authentication text VrrpKey1
+`,
+    },
+    'ARISTA-HA-002': {
+        vendor: 'arista',
+        fail: `interface Vlan10
+   ip address virtual 10.10.0.1/24
+`,
+        pass: `ip virtual-router mac-address 00:1c:73:00:00:99
+interface Vlan10
+   ip address virtual 10.10.0.1/24
+`,
+    },
     'FGT-POL-001': {
         vendor: 'fortinet',
         fail: `config firewall policy

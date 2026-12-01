@@ -29,6 +29,9 @@ export const hasStrongPasswordEncryption = (node: ConfigNode): boolean => {
   return includesIgnoreCase(node.id, 'sha512') || includesIgnoreCase(node.id, '$6$');
 };
 
+/** EOS password encryption-type keywords (0 is cleartext and handled separately). */
+const ENCRYPTION_TYPES = new Set(['5', '7', '8a', 'sha512']);
+
 /**
  * Check if password is plaintext (cleartext)
  * @param node The config node containing password
@@ -39,9 +42,11 @@ export const hasPlaintextPassword = (node: ConfigNode): boolean => {
   if (includesIgnoreCase(node.id, 'secret 0 ') || includesIgnoreCase(node.id, 'password 0 ')) {
     return true;
   }
-  // Check for enable password without encryption type
-  if (/^enable\s+password\s+[^$]/i.test(node.id)) {
-    return true;
+  // "enable password <text>" with no encryption type is cleartext. EOS writes the
+  // stored form with a type ("enable password sha512 $6$..."), which is not.
+  const enableArg = node.id.match(/^enable\s+password\s+(\S+)/i)?.[1];
+  if (enableArg !== undefined) {
+    return !ENCRYPTION_TYPES.has(enableArg.toLowerCase()) && !enableArg.startsWith('$');
   }
   return false;
 };
@@ -611,7 +616,8 @@ export const getBgpNeighborsWithoutMaxRoutes = (routerBgpNode: ConfigNode): stri
 export const hasBgpGracefulRestart = (routerBgpNode: ConfigNode): boolean => {
   if (!routerBgpNode?.children) return false;
   return routerBgpNode.children.some((child) =>
-    child?.id && /^bgp\s+graceful-restart/i.test(child.id)
+    // EOS: "graceful-restart" (optionally "restart-time N"); IOS-style "bgp graceful-restart" also accepted.
+    child?.id && /^(bgp\s+)?graceful-restart(\s|$)/i.test(child.id)
   );
 };
 
@@ -801,7 +807,7 @@ export const hasEventMonitor = (ast: ConfigNode[]): boolean => {
 export const hasVrrpAuthentication = (interfaceNode: ConfigNode): boolean => {
   if (!interfaceNode?.children) return false;
   return interfaceNode.children.some((child) =>
-    child?.id && /^vrrp\s+\d+\s+authentication/i.test(child.id)
+    child?.id && /^vrrp\s+\d+\s+(peer\s+)?authentication\b/i.test(child.id)
   );
 };
 
@@ -821,6 +827,9 @@ export const hasVirtualRouterMac = (ast: ConfigNode[]): boolean => {
 // Interface Type Helpers (extending existing)
 // ============================================================================
 
+/** Description words that mark an interface as external (see isExternalInterface). */
+const EXTERNAL_DESCRIPTION_WORDS = new Set(['wan', 'internet', 'isp', 'external', 'peering']);
+
 /**
  * Check if interface is a WAN/external facing interface
  * Based on description containing WAN, Internet, ISP, External keywords
@@ -833,18 +842,12 @@ export const isExternalInterface = (interfaceNode: ConfigNode): boolean => {
     child?.id && startsWithIgnoreCase(child.id, 'description ')
   );
 
-  if (description?.id) {
-    return (
-      includesIgnoreCase(description.id, 'wan') ||
-      includesIgnoreCase(description.id, 'internet') ||
-      includesIgnoreCase(description.id, 'isp') ||
-      includesIgnoreCase(description.id, 'external') ||
-      includesIgnoreCase(description.id, 'uplink') ||
-      includesIgnoreCase(description.id, 'peering')
-    );
-  }
-
-  return false;
+  if (!description?.id) return false;
+  // Whole words only ("isp" must not match "display", "wan" not "swan"); words
+  // may be separated by "_" or "-" as in generated descriptions. "uplink" is not
+  // a sign: a leaf's uplinks go to its spines, inside the fabric.
+  const words = description.id.toLowerCase().split(/[^a-z0-9]+/).slice(1);
+  return words.some((w) => EXTERNAL_DESCRIPTION_WORDS.has(w));
 };
 
 /**

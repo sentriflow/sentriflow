@@ -376,7 +376,8 @@ describe('Arista VRF Rules', () => {
 describe('Arista Rules Export', () => {
   test('should export all Arista rules', () => {
     expect(allAristaRules.length).toBeGreaterThan(0);
-    expect(allAristaRules.every((r) => r.id.startsWith('ARI-'))).toBe(true);
+    // ARISTA-* ids were ported from the former commercial set and keep their ids (decision 0001 S3a).
+    expect(allAristaRules.every((r) => r.id.startsWith('ARI-') || r.id.startsWith('ARISTA-'))).toBe(true);
   });
 
   test('should have unique rule IDs', () => {

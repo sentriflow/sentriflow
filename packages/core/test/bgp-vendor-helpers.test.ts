@@ -89,3 +89,46 @@ describe('resolveBgpNeighbors', () => {
     });
 });
 
+describe('arista.hasVrrpAuthentication', () => {
+    test('accepts the current "vrrp N peer authentication" form and the older form', () => {
+        expect(arista.hasVrrpAuthentication(eosNode('interface Vlan10\n   vrrp 1 peer authentication text k\n'))).toBe(true);
+        expect(arista.hasVrrpAuthentication(eosNode('interface Vlan10\n   vrrp 1 authentication text k\n'))).toBe(true);
+        expect(arista.hasVrrpAuthentication(eosNode('interface Vlan10\n   vrrp 1 ipv4 10.0.0.1\n'))).toBe(false);
+    });
+});
+
+describe('arista.hasBgpGracefulRestart', () => {
+    test('accepts the EOS "graceful-restart" command and the "bgp graceful-restart" form', () => {
+        expect(arista.hasBgpGracefulRestart(eosNode('router bgp 65000\n   graceful-restart\n'))).toBe(true);
+        expect(arista.hasBgpGracefulRestart(eosNode('router bgp 65000\n   graceful-restart restart-time 300\n'))).toBe(true);
+        expect(arista.hasBgpGracefulRestart(eosNode('router bgp 65000\n   bgp graceful-restart\n'))).toBe(true);
+        expect(arista.hasBgpGracefulRestart(eosNode('router bgp 65000\n   graceful-restart-helper\n'))).toBe(false);
+        expect(arista.hasBgpGracefulRestart(eosNode('router bgp 65000\n   router-id 1.1.1.1\n'))).toBe(false);
+    });
+});
+
+describe('arista.hasPlaintextPassword', () => {
+    test('a typed (hashed) enable password is not cleartext; an untyped or type 0 one is', () => {
+        expect(arista.hasPlaintextPassword(eosNode('enable password sha512 $6$abc$def\n'))).toBe(false);
+        expect(arista.hasPlaintextPassword(eosNode('enable password 5 $1$abc$def\n'))).toBe(false);
+        expect(arista.hasPlaintextPassword(eosNode('enable password Cleartext1\n'))).toBe(true);
+        expect(arista.hasPlaintextPassword(eosNode('enable password 0 Cleartext1\n'))).toBe(true);
+        expect(arista.hasPlaintextPassword(eosNode('username a secret 0 Cleartext1\n'))).toBe(true);
+    });
+});
+
+describe('arista.isExternalInterface', () => {
+    const withDescription = (text: string) => eosNode(`interface Ethernet1\n   description ${text}\n`);
+
+    test('matches whole description words, also when joined by "_" or "-"', () => {
+        expect(arista.isExternalInterface(withDescription('Internet transit'))).toBe(true);
+        expect(arista.isExternalInterface(withDescription('WAN_ISP-A'))).toBe(true);
+        expect(arista.isExternalInterface(withDescription('eBGP peering to AS64500'))).toBe(true);
+    });
+
+    test('a fabric uplink or a word containing a keyword is not external', () => {
+        expect(arista.isExternalInterface(withDescription('P2P_UPLINK_TO_DC1-SPINE1_Ethernet6'))).toBe(false);
+        expect(arista.isExternalInterface(withDescription('display wall'))).toBe(false);
+        expect(arista.isExternalInterface(eosNode('interface Ethernet1\n   no switchport\n'))).toBe(false);
+    });
+});
