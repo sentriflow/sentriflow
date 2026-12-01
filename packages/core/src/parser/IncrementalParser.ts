@@ -2,7 +2,7 @@
 
 import type { ConfigNode } from '../types/ConfigNode';
 import { SchemaAwareParser } from './SchemaAwareParser';
-import type { ParserOptions } from './SchemaAwareParser';
+import type { ParseWarning, ParserOptions } from './SchemaAwareParser';
 import type { VendorSchema } from './VendorSchema';
 import { defaultVendor, detectVendor } from './vendors';
 import { INCREMENTAL_PARSE_THRESHOLD } from '../constants';
@@ -34,6 +34,8 @@ interface DocumentCache {
   lineCount: number;
   /** Vendor used for parsing this document */
   vendor: VendorSchema;
+  /** Parser warnings from the last parse (empty when the config parsed cleanly) */
+  warnings: readonly ParseWarning[];
 }
 
 /**
@@ -129,8 +131,8 @@ export class IncrementalParser {
 
     // Full parse if no cache
     if (!cached) {
-      const ast = this.fullParse(content, resolvedVendor);
-      this.cache.set(uri, { ast, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor });
+      const { ast, warnings } = this.fullParse(content, resolvedVendor);
+      this.cache.set(uri, { ast, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor, warnings });
       this.lastStats = {
         fullParse: true,
         changedRanges: 0,
@@ -144,8 +146,8 @@ export class IncrementalParser {
 
     // Full parse if vendor changed
     if (cached.vendor.id !== resolvedVendor.id) {
-      const ast = this.fullParse(content, resolvedVendor);
-      this.cache.set(uri, { ast, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor });
+      const { ast, warnings } = this.fullParse(content, resolvedVendor);
+      this.cache.set(uri, { ast, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor, warnings });
       this.lastStats = {
         fullParse: true,
         changedRanges: 0,
@@ -183,13 +185,16 @@ export class IncrementalParser {
     // Set-format configs are always fully re-parsed: one top-level section
     // is assembled from set lines spread across the whole document.
     const hasSetCommands = changedRanges.length > 0 && this.hasSetCommands(resolvedVendor, lines);
+    // A document with parser warnings is never self-contained, so it is also
+    // re-parsed in full: warnings are only reported from full parses.
     if (
       changeRatio > INCREMENTAL_PARSE_THRESHOLD ||
       hasSetCommands ||
+      cached.warnings.length > 0 ||
       this.hasStructuralChanges(changedRanges, cached, lines)
     ) {
-      const ast = this.fullParse(content, resolvedVendor);
-      this.cache.set(uri, { ast, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor });
+      const { ast, warnings } = this.fullParse(content, resolvedVendor);
+      this.cache.set(uri, { ast, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor, warnings });
       this.lastStats = {
         fullParse: true,
         changedRanges: changedRanges.length,
@@ -200,7 +205,9 @@ export class IncrementalParser {
             ? 'too_many_changes'
             : hasSetCommands
               ? 'set_format'
-              : 'structural_changes',
+              : cached.warnings.length > 0
+                ? 'parser_warnings'
+                : 'structural_changes',
         vendorId: resolvedVendor.id,
       };
       return ast;
@@ -220,7 +227,7 @@ export class IncrementalParser {
     }
 
     // Incremental update
-    const { ast: updatedAst, sectionsReparsed } = this.incrementalUpdate(
+    const { ast: updatedAst, sectionsReparsed, warnings: updatedWarnings } = this.incrementalUpdate(
       cached.ast,
       lines,
       changedRanges,
@@ -228,7 +235,14 @@ export class IncrementalParser {
       cached.lineCount
     );
 
-    this.cache.set(uri, { ast: updatedAst, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor });
+    this.cache.set(uri, {
+      ast: updatedAst,
+      lineHashes,
+      version,
+      lineCount: lines.length,
+      vendor: resolvedVendor,
+      warnings: updatedWarnings,
+    });
     this.lastStats = {
       fullParse: false,
       changedRanges: changedRanges.length,
@@ -267,9 +281,13 @@ export class IncrementalParser {
   /**
    * Perform a full parse using SchemaAwareParser.
    */
-  private fullParse(content: string, vendor: VendorSchema): ConfigNode[] {
+  private fullParse(
+    content: string,
+    vendor: VendorSchema
+  ): { ast: ConfigNode[]; warnings: readonly ParseWarning[] } {
     const parser = new SchemaAwareParser({ vendor });
-    return parser.parse(content);
+    const ast = parser.parse(content);
+    return { ast, warnings: [...parser.getWarnings()] };
   }
 
   /**
@@ -383,10 +401,14 @@ export class IncrementalParser {
     changedRanges: ChangeRange[],
     vendor: VendorSchema,
     oldLineCount: number
-  ): { ast: ConfigNode[]; sectionsReparsed: number } {
-    const fullReparse = (): { ast: ConfigNode[]; sectionsReparsed: number } => {
-      const parser = new SchemaAwareParser({ vendor });
-      return { ast: parser.parse(lines.join('\n')), sectionsReparsed: oldAst.length };
+  ): { ast: ConfigNode[]; sectionsReparsed: number; warnings: readonly ParseWarning[] } {
+    const fullReparse = (): {
+      ast: ConfigNode[];
+      sectionsReparsed: number;
+      warnings: readonly ParseWarning[];
+    } => {
+      const { ast, warnings } = this.fullParse(lines.join('\n'), vendor);
+      return { ast, sectionsReparsed: oldAst.length, warnings };
     };
 
     // Find which top-level sections are affected by changes
@@ -446,7 +468,8 @@ export class IncrementalParser {
       newAst.push(...reparsedNodes);
     }
 
-    return { ast: newAst, sectionsReparsed: affectedSectionIndices.size };
+    // Every re-parsed section was warning-free, and the cached document had none
+    return { ast: newAst, sectionsReparsed: affectedSectionIndices.size, warnings: [] };
   }
 
   /**
@@ -491,6 +514,16 @@ export class IncrementalParser {
    */
   public getCachedVendor(uri: string): VendorSchema | undefined {
     return this.cache.get(uri)?.vendor;
+  }
+
+  /**
+   * Get the parser warnings for a cached document (e.g. unbalanced braces,
+   * unterminated banners). Empty when the document parsed cleanly or is not cached.
+   *
+   * @param uri The document URI
+   */
+  public getWarnings(uri: string): readonly ParseWarning[] {
+    return this.cache.get(uri)?.warnings ?? [];
   }
 
   /**

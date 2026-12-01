@@ -3,6 +3,7 @@
 import { describe, expect, test, beforeEach } from 'bun:test';
 import { IncrementalParser } from '../src/parser/IncrementalParser';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
+import { JuniperJunOSSchema } from '../src/parser/vendors';
 
 describe('IncrementalParser', () => {
   let parser: IncrementalParser;
@@ -361,5 +362,44 @@ interface GigabitEthernet0/0
 
     // Each parse should be fast (under 50ms for small content)
     expect(avgTime).toBeLessThan(50);
+  });
+});
+
+describe('IncrementalParser warnings (gecko#65)', () => {
+  const junos = 'system {\n    host-name r1;\n    services {\n        ssh;\n';
+
+  test('getWarnings reports parser warnings of the cached document', () => {
+    const parser = new IncrementalParser({ vendor: JuniperJunOSSchema });
+    parser.parse('doc', junos, 1);
+    const warnings = parser.getWarnings('doc');
+    expect(warnings.some((w) => w.code === 'UNBALANCED_BRACES')).toBe(true);
+  });
+
+  test('getWarnings is empty for clean config and unknown documents', () => {
+    const parser = new IncrementalParser({ vendor: JuniperJunOSSchema });
+    parser.parse('doc', 'system {\n    host-name r1;\n}\n', 1);
+    expect(parser.getWarnings('doc')).toEqual([]);
+    expect(parser.getWarnings('missing')).toEqual([]);
+  });
+
+  test('warnings clear after an edit fixes the document', () => {
+    const parser = new IncrementalParser({ vendor: JuniperJunOSSchema });
+    parser.parse('doc', junos, 1);
+    parser.parse('doc', junos + '    }\n}\n', 2);
+    expect(parser.getWarnings('doc')).toEqual([]);
+  });
+
+  test('warnings appear after an edit breaks the document', () => {
+    const parser = new IncrementalParser({ vendor: JuniperJunOSSchema });
+    parser.parse('doc', 'system {\n    host-name r1;\n}\n', 1);
+    parser.parse('doc', 'system {\n    host-name r1;\n', 2);
+    expect(parser.getWarnings('doc').length).toBeGreaterThan(0);
+  });
+
+  test('invalidate drops cached warnings', () => {
+    const parser = new IncrementalParser({ vendor: JuniperJunOSSchema });
+    parser.parse('doc', junos, 1);
+    parser.invalidate('doc');
+    expect(parser.getWarnings('doc')).toEqual([]);
   });
 });
