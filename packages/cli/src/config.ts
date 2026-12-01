@@ -44,6 +44,7 @@ import {
   UnsupportedPackFormatError,
   UNENCRYPTED_PACK_PRIORITY,
 } from './loaders';
+import { describeLoadError } from './errorText';
 import {
   PACK_HEADER_BYTES,
   DEFAULT_PLUGIN_PACK_PRIORITY,
@@ -598,18 +599,7 @@ export async function loadRulePackFile(
  * User-facing message for a pack load failure, without absolute paths or stack frames.
  */
 export function describePackError(error: unknown): string {
-  if (!(error instanceof Error)) return 'Pack load failed';
-  return (
-    error.message
-      // Absolute paths -> basename
-      .replace(/(?:\/[\w.-]+)+\/([\w.-]+)/g, '$1')
-      // Stack frames only: whole "    at fn (file:1:2)" lines, and inline "at ...:line:col"
-      .split(/\r?\n/)
-      .filter((line) => !/^\s+at\s/.test(line))
-      .join('\n')
-      .replace(/\s+at\s+(?:[^\s()]+\s+\()?[^\s()]*:\d+:\d+\)?/g, '')
-      .trim() || 'Pack load failed'
-  );
+  return describeLoadError(error, 'Pack load failed');
 }
 
 /**

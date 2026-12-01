@@ -47,9 +47,10 @@
  * @module plugins
  */
 import { resolve, isAbsolute } from 'path';
-import { pathToFileURL } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import type { Command } from 'commander';
 import type { RulePack } from '@sentriflow/core';
+import { describeLoadError, redactPaths } from './errorText';
 
 /** Context passed to a plugin's pack loader. */
 export interface PackLoadContext {
@@ -103,23 +104,52 @@ export const DEFAULT_PLUGIN_MODULES: readonly string[] = ['@sentriflow/licensing
 /** Environment variable listing extra plugins (comma-separated). */
 export const PLUGINS_ENV_VAR = 'SENTRIFLOW_PLUGINS';
 
+/** A plugin to import, and how messages name it. */
+export interface PluginRequest {
+  /** Module specifier passed to `import()` (a package name or a file URL). */
+  specifier: string;
+  /** The entry as the user wrote it (paths are not resolved). */
+  label: string;
+}
+
 /**
  * Parse the plugin list from the environment.
- * Path-like entries (absolute, or starting with `.`) are resolved to file URLs.
+ * Path-like entries (absolute, or starting with `.`) are resolved to file URLs;
+ * each request keeps the entry as written for messages.
  */
-export function pluginSpecifiersFromEnv(
+export function pluginRequestsFromEnv(
   env: Readonly<Record<string, string | undefined>>,
   cwd: string = process.cwd()
-): string[] {
+): PluginRequest[] {
   const raw = env[PLUGINS_ENV_VAR];
   if (!raw) return [];
   return raw
     .split(',')
     .map((s) => s.trim())
     .filter((s) => s.length > 0)
-    .map((s) =>
-      isAbsolute(s) || s.startsWith('.') ? pathToFileURL(resolve(cwd, s)).href : s
-    );
+    .map((s) => ({
+      specifier: isAbsolute(s) || s.startsWith('.') ? pathToFileURL(resolve(cwd, s)).href : s,
+      label: s,
+    }));
+}
+
+/** The module specifiers of {@link pluginRequestsFromEnv}. */
+export function pluginSpecifiersFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  cwd: string = process.cwd()
+): string[] {
+  return pluginRequestsFromEnv(env, cwd).map((r) => r.specifier);
+}
+
+/** How messages name a plugin: as written, with absolute paths reduced to file names. */
+function pluginLabel(request: string | PluginRequest): string {
+  if (typeof request !== 'string') return redactPaths(request.label);
+  if (!request.startsWith('file:')) return redactPaths(request);
+  try {
+    return redactPaths(fileURLToPath(request));
+  } catch {
+    return redactPaths(request);
+  }
 }
 
 function isModuleNotFound(error: unknown, specifier: string): boolean {
@@ -144,8 +174,11 @@ export interface LoadPluginsOptions {
   cliVersion: string;
   /** Plugins whose absence is silent (default {@link DEFAULT_PLUGIN_MODULES}). */
   optionalModules?: readonly string[];
-  /** Plugins the user asked for; any load failure rejects with {@link PluginLoadError}. */
-  requestedModules?: readonly string[];
+  /**
+   * Plugins the user asked for; any load failure rejects with {@link PluginLoadError}.
+   * A {@link PluginRequest} names the plugin in messages as the user wrote it.
+   */
+  requestedModules?: readonly (string | PluginRequest)[];
   /** Module importer (injectable for tests). */
   importer?: (specifier: string) => Promise<unknown>;
 }
@@ -153,13 +186,16 @@ export interface LoadPluginsOptions {
 /**
  * A plugin that is installed or was requested but cannot be loaded. Continuing
  * without it would silently drop the commands or pack formats it provides.
+ * The message names the plugin as the user wrote it and, like pack errors,
+ * shows no absolute paths or stack frames.
  */
 export class PluginLoadError extends Error {
   constructor(
     public readonly specifier: string,
-    reason: string
+    reason: string,
+    label: string = pluginLabel(specifier)
   ) {
-    super(`Failed to load plugin '${specifier}': ${reason}`);
+    super(`Failed to load plugin '${label}': ${reason}`);
     this.name = 'PluginLoadError';
   }
 }
@@ -197,12 +233,20 @@ export async function loadPlugins(
     },
   };
 
-  const entries: Array<{ specifier: string; optional: boolean }> = [
-    ...optionalModules.map((specifier) => ({ specifier, optional: true })),
-    ...requestedModules.map((specifier) => ({ specifier, optional: false })),
+  const entries: Array<{ specifier: string; label: string; optional: boolean }> = [
+    ...optionalModules.map((specifier) => ({
+      specifier,
+      label: pluginLabel(specifier),
+      optional: true,
+    })),
+    ...requestedModules.map((request) => ({
+      specifier: typeof request === 'string' ? request : request.specifier,
+      label: pluginLabel(request),
+      optional: false,
+    })),
   ];
 
-  for (const { specifier, optional } of entries) {
+  for (const { specifier, label, optional } of entries) {
     try {
       const mod = await importer(specifier);
       if (!isPluginModule(mod)) {
@@ -211,8 +255,8 @@ export async function loadPlugins(
       await mod.registerCommands?.(program, context);
     } catch (error) {
       if (optional && isModuleNotFound(error, specifier)) continue;
-      const message = error instanceof Error ? error.message : String(error);
-      throw new PluginLoadError(specifier, message);
+      const message = describeLoadError(error, String(error));
+      throw new PluginLoadError(specifier, message, label);
     }
   }
 

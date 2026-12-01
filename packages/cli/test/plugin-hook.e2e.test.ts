@@ -134,6 +134,7 @@ describe('with the fixture plugin', () => {
       SENTRIFLOW_PLUGINS: join(dir, 'missing-plugin.mjs'),
     });
     expect(r.code).toBe(2);
-    expect(r.stderr).toContain('Failed to load plugin');
+    expect(r.stderr).toContain("Failed to load plugin 'missing-plugin.mjs'");
+    expect(r.stderr).not.toContain(dir);
   });
 });

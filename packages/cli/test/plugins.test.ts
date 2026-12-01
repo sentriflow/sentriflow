@@ -6,6 +6,7 @@ import {
   loadPlugins,
   PluginLoadError,
   pluginSpecifiersFromEnv,
+  pluginRequestsFromEnv,
   DEFAULT_PLUGIN_MODULES,
   PLUGINS_ENV_VAR,
 } from '../src/plugins';
@@ -38,6 +39,51 @@ describe('pluginSpecifiersFromEnv', () => {
       pathToFileURL(resolve(cwd, './local.mjs')).href,
       pathToFileURL('/abs/p.mjs').href,
     ]);
+  });
+});
+
+describe('pluginRequestsFromEnv', () => {
+  test('keeps each entry as given for messages', () => {
+    const cwd = '/work';
+    expect(
+      pluginRequestsFromEnv({ [PLUGINS_ENV_VAR]: '@acme/plugin, ./local.mjs' }, cwd)
+    ).toEqual([
+      { specifier: '@acme/plugin', label: '@acme/plugin' },
+      { specifier: pathToFileURL(resolve(cwd, './local.mjs')).href, label: './local.mjs' },
+    ]);
+  });
+});
+
+describe('plugin load errors do not print absolute paths (review 0.8.0)', () => {
+  const failWith = (message: string) => async () => {
+    throw new Error(message);
+  };
+
+  test('a relative plugin is named as given; paths in the reason are reduced to file names', async () => {
+    const err = await loadPlugins(new Command(), {
+      cliVersion: '1.2.3',
+      optionalModules: [],
+      requestedModules: [{ specifier: 'file:///home/alice/work/plug/p.mjs', label: './plug/p.mjs' }],
+      importer: failWith(
+        "Cannot find module '/home/alice/work/plug/p.mjs' imported from /opt/sentriflow/cli/src/plugins.ts\n    at resolve (/opt/sentriflow/x.js:1:2)"
+      ),
+    }).catch((e: unknown) => e);
+    expect((err as PluginLoadError).message).toBe(
+      "Failed to load plugin './plug/p.mjs': Cannot find module 'p.mjs' imported from plugins.ts"
+    );
+  });
+
+  test('absolute plugin paths and file URLs are reduced to file names, inline frames dropped', async () => {
+    const err = await loadPlugins(new Command(), {
+      cliVersion: '1.2.3',
+      optionalModules: [],
+      requestedModules: ['file:///home/alice/plug/bad.mjs'],
+      importer: failWith('boom at /home/secret/path/x.js:1:2 (see file:///home/alice/plug/bad.mjs)'),
+    }).catch((e: unknown) => e);
+    expect((err as PluginLoadError).message).toBe(
+      "Failed to load plugin 'bad.mjs': boom (see bad.mjs)"
+    );
+    expect((err as PluginLoadError).specifier).toBe('file:///home/alice/plug/bad.mjs');
   });
 });
 

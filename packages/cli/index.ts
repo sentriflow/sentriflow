@@ -45,7 +45,7 @@ import {
   isStdinRequested,
 } from './src/loaders/stdin';
 import { loadCliSuppressions, printSuppressionSummary, suppressedToJson } from './src/suppressions';
-import { loadPlugins, pluginSpecifiersFromEnv } from './src/plugins';
+import { loadPlugins, pluginRequestsFromEnv } from './src/plugins';
 import type { PackLoaderPlugin } from './src/plugins';
 
 /**
@@ -1330,7 +1330,7 @@ program
  */
 loadPlugins(program, {
   cliVersion: resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined),
-  requestedModules: pluginSpecifiersFromEnv(process.env),
+  requestedModules: pluginRequestsFromEnv(process.env),
 })
   .then((loaders) => {
     pluginPackLoaders = loaders;
