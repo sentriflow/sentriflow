@@ -5,6 +5,8 @@ import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
 import { equalsIgnoreCase, startsWithIgnoreCase, includesIgnoreCase, locOf } from '@sentriflow/core';
 import {
   hasChildCommand,
+  getChildCommand,
+  getChildCommands,
   findStanza,
   findStanzas,
   getInterfaceUnits,
@@ -14,7 +16,35 @@ import {
   parseJunosAddress,
   getTermAction,
   isFilterTermDrop,
+  getInsecureServices,
+  isSshRootLoginDenied,
+  hasTacacsServer,
+  hasRadiusServer,
+  getAuthenticationOrder,
+  hasSnmpV3,
+  hasNtpAuthentication,
+  getNtpServersWithoutKey,
+  hasConsoleLogoutOnDisconnect,
+  isAuxPortDisabled,
+  hasLoginRetryOptions,
+  hasIsisInterfaceAuth,
+  hasIsisLevelHelloAuth,
+  hasBfd,
+  hasRpfCheck,
+  getBgpPeers,
+  bgpPeerHas,
+  hasBgpFamily,
+  hasBgpPrefixLimit,
+  hasRpkiValidation,
+  hasGracefulRestart,
+  hasNsr,
+  hasGres,
+  hasLoopbackInputFilter,
+  hasZoneScreen,
+  hasDpdEnabled,
+  hasFlowMonitoring,
 } from '@sentriflow/core/helpers/juniper';
+import type { JunosBgpPeer } from '@sentriflow/core/helpers/juniper';
 
 // ============================================================================
 // System Security Rules
@@ -32,7 +62,7 @@ export const RootAuthRequired: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure "root-authentication" under system stanza with encrypted-password or ssh-rsa.',
+    remediation: 'Configure "root-authentication" under system stanza with encrypted-password or ssh-rsa/ssh-ecdsa/ssh-ed25519.',
     security: {
       cwe: ['CWE-306'],
       cvssScore: 9.8,
@@ -58,7 +88,10 @@ export const RootAuthRequired: IRule = {
 
     // Check for encrypted-password or ssh-rsa
     const hasPassword = hasChildCommand(rootAuth, 'encrypted-password');
-    const hasSshKey = hasChildCommand(rootAuth, 'ssh-rsa') || hasChildCommand(rootAuth, 'ssh-ecdsa');
+    const hasSshKey =
+      hasChildCommand(rootAuth, 'ssh-rsa') ||
+      hasChildCommand(rootAuth, 'ssh-ecdsa') ||
+      hasChildCommand(rootAuth, 'ssh-ed25519');
 
     if (!hasPassword && !hasSshKey) {
       return {
@@ -746,6 +779,1044 @@ export const JunosLldpExternal: IRule = {
 };
 
 // ============================================================================
+// Rules ported from the former commercial set (decision 0001 S3b)
+// ============================================================================
+
+const generalTags = (...labels: string[]) => labels.map((label) => ({ type: 'general' as const, label }));
+
+const passResult = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
+  passed: true,
+  message,
+  ruleId,
+  nodeId: node.id,
+  level: 'info',
+  loc: node.loc,
+});
+
+const failResult = (
+  ruleId: string,
+  node: ConfigNode,
+  message: string,
+  level: RuleResult['level']
+): RuleResult => ({
+  passed: false,
+  message,
+  ruleId,
+  nodeId: node.id,
+  level,
+  loc: node.loc,
+});
+
+/**
+ * True for a top-level stanza. Stanzas of the same name inside groups,
+ * routing instances or security zones are partial or only reference
+ * interfaces, so a missing statement there is not a finding.
+ */
+const isTopLevel = (node: ConfigNode, context: Context): boolean => {
+  const ast = context.getAst?.();
+  return !ast || ast.includes(node);
+};
+
+/** Top-level stanza by name (e.g. "chassis", "protocols"). */
+const topLevelStanza = (context: Context, name: string): ConfigNode | undefined =>
+  context.getAst?.()?.find((n) => equalsIgnoreCase(n.id.trim(), name));
+
+/**
+ * True for a public AS number. Private (RFC 6996), documentation (RFC 5398) and
+ * reserved numbers are not public. Accepts asplain and asdot ("1.10").
+ */
+const isPublicAsn = (asn: string): boolean => {
+  const dot = asn.match(/^(\d+)\.(\d+)$/);
+  const value = dot?.[1] && dot[2] ? Number(dot[1]) * 65536 + Number(dot[2]) : Number(asn);
+  if (!Number.isInteger(value) || value <= 0) return false;
+  if (value === 23456 || (value >= 64496 && value <= 131071)) return false; // AS_TRANS, doc, private, reserved
+  if (value >= 4200000000) return false; // 4-byte private and reserved
+  return value <= 4294967295;
+};
+
+/** Peer AS of a BGP peer, from the most specific level that sets it. */
+const bgpPeerAs = (peer: JunosBgpPeer): string | undefined => {
+  for (const level of peer.levels) {
+    const peerAs = getChildCommand(level, 'peer-as ');
+    const value = peerAs?.id.trim().split(/\s+/)[1];
+    if (value) return value.replace(/;$/, '');
+  }
+  return undefined;
+};
+
+/** Peers that exist: neighbors, and groups that accept dynamic peers ("allow"). */
+const activeBgpPeers = (bgp: ConfigNode): JunosBgpPeer[] =>
+  getBgpPeers(bgp).filter((p) => p.neighborNode || hasChildCommand(p.groupNode, 'allow'));
+
+/**
+ * One message per group: the group when none of its peers comply, otherwise
+ * the neighbors that do not.
+ */
+const groupPeerIssues = (peers: JunosBgpPeer[], failing: JunosBgpPeer[], what: string): string[] => {
+  const issues: string[] = [];
+  const groups = [...new Set(failing.map((p) => p.group))];
+  for (const group of groups) {
+    const all = peers.filter((p) => p.group === group);
+    const bad = failing.filter((p) => p.group === group);
+    if (bad.length === all.length) {
+      issues.push(`eBGP group ${group} has ${what}`);
+    } else {
+      issues.push(`eBGP group ${group}: neighbor(s) ${bad.map((p) => p.neighbor).join(', ')} have ${what}`);
+    }
+  }
+  return issues;
+};
+
+/**
+ * JUN-MGMT-002: Disable clear-text management services
+ */
+export const JunosInsecureServices: IRule = {
+  id: 'JUN-MGMT-002',
+  selector: 'system',
+  vendor: 'juniper-junos',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Delete insecure services: finger, ftp, xnm-clear-text, web-management http.',
+    security: {
+      cwe: ['CWE-319'],
+      cvssScore: 7.5,
+      cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N',
+    },
+    tags: generalTags('hardening', 'clear-text'),
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const services = findStanza(node, 'services');
+    if (!services) {
+      return passResult('JUN-MGMT-002', node, 'No services stanza configured.');
+    }
+    // Telnet is reported by JSON-JUNOS-002.
+    const insecure = getInsecureServices(services).filter((s) => s !== 'telnet');
+    if (insecure.length > 0) {
+      return failResult(
+        'JUN-MGMT-002',
+        node,
+        `Insecure services enabled: ${insecure.join(', ')}. These should be disabled.`,
+        'error'
+      );
+    }
+    return passResult('JUN-MGMT-002', node, 'No insecure services detected.');
+  },
+};
+
+/**
+ * JUN-MGMT-003: SSH must not accept root logins
+ */
+export const JunosSshRootLogin: IRule = {
+  id: 'JUN-MGMT-003',
+  selector: 'system',
+  vendor: 'juniper-junos',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure "root-login deny" (or "deny-password") under system services ssh.',
+    security: {
+      cwe: ['CWE-250'],
+      cvssScore: 7.5,
+      cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N',
+    },
+    tags: generalTags('ssh', 'hardening', 'authentication'),
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-MGMT-003', node, 'Not the top-level system stanza.');
+    }
+    const services = findStanza(node, 'services');
+    // A missing SSH service is reported by JUN-SYS-002, SSHv1 by JSON-JUNOS-001.
+    if (!services || !findStanza(services, 'ssh')) {
+      return passResult('JUN-MGMT-003', node, 'SSH service not configured.');
+    }
+    if (!isSshRootLoginDenied(services)) {
+      return failResult(
+        'JUN-MGMT-003',
+        node,
+        'SSH accepts root logins (the JunOS default is "root-login allow"). Configure "root-login deny".',
+        'error'
+      );
+    }
+    return passResult('JUN-MGMT-003', node, 'SSH root login is denied.');
+  },
+};
+
+/**
+ * JUN-MGMT-004: AAA with TACACS+/RADIUS should be configured and used
+ */
+export const JunosAaaRequired: IRule = {
+  id: 'JUN-MGMT-004',
+  selector: 'system',
+  vendor: 'juniper-junos',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure TACACS+ or RADIUS servers and list them in authentication-order for centralized AAA.',
+    security: {
+      cwe: ['CWE-287'],
+    },
+    tags: generalTags('authentication', 'aaa'),
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-MGMT-004', node, 'Not the top-level system stanza.');
+    }
+    const hasTacacs = hasTacacsServer(node);
+    const hasRadius = hasRadiusServer(node);
+    if (!hasTacacs && !hasRadius) {
+      return failResult(
+        'JUN-MGMT-004',
+        node,
+        'No centralized AAA (TACACS+ or RADIUS) configured. Consider implementing for centralized authentication.',
+        'warning'
+      );
+    }
+    const order = getAuthenticationOrder(node);
+    if (order.length === 0) {
+      return failResult(
+        'JUN-MGMT-004',
+        node,
+        'AAA servers configured but authentication-order not set, so only local passwords are used. Configure authentication-order.',
+        'warning'
+      );
+    }
+    if (!(hasTacacs && order.includes('tacplus')) && !(hasRadius && order.includes('radius'))) {
+      return failResult(
+        'JUN-MGMT-004',
+        node,
+        `authentication-order (${order.join(' ')}) does not use the configured ${hasTacacs ? 'TACACS+' : 'RADIUS'} servers.`,
+        'warning'
+      );
+    }
+    return passResult('JUN-MGMT-004', node, 'Centralized AAA is properly configured with authentication-order.');
+  },
+};
+
+/**
+ * JUN-MGMT-005: SNMPv3 should be used instead of v1/v2c communities
+ */
+export const JunosSnmpV3Required: IRule = {
+  id: 'JUN-MGMT-005',
+  selector: 'snmp',
+  vendor: 'juniper-junos',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure SNMPv3 with authPriv security level. Remove SNMPv1/v2c communities.',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: generalTags('snmp', 'encryption'),
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-MGMT-005', node, 'Not the top-level snmp stanza.');
+    }
+    const communities = findStanzas(node, /^community\s/i);
+    // Default community names ("public", "private") are reported by JUN-SNMP-001.
+    if (communities.length > 0 && !hasSnmpV3(node)) {
+      return failResult(
+        'JUN-MGMT-005',
+        node,
+        'SNMP communities (v1/v2c) configured without SNMPv3. Migrate to SNMPv3 with authPriv.',
+        'warning'
+      );
+    }
+    return passResult(
+      'JUN-MGMT-005',
+      node,
+      communities.length > 0 ? 'SNMPv3 is configured.' : 'No SNMPv1/v2c communities configured.'
+    );
+  },
+};
+
+/**
+ * JUN-MGMT-006: NTP servers must be authenticated
+ */
+export const JunosNtpAuthentication: IRule = {
+  id: 'JUN-MGMT-006',
+  selector: 'system',
+  vendor: 'juniper-junos',
+  category: 'Time-Synchronization',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'NetOps',
+    remediation: 'Configure NTP authentication-key and trusted-key, and reference the key on each server ("server <ip> key <id>").',
+    security: {
+      cwe: ['CWE-294'],
+    },
+    tags: generalTags('ntp', 'time-sync', 'authentication'),
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-MGMT-006', node, 'Not the top-level system stanza.');
+    }
+    const ntp = findStanza(node, 'ntp');
+    // Missing NTP or servers is reported by JUN-SYS-004.
+    if (!ntp || !hasChildCommand(ntp, 'server')) {
+      return passResult('JUN-MGMT-006', node, 'No NTP servers configured.');
+    }
+    if (!hasNtpAuthentication(ntp)) {
+      return failResult(
+        'JUN-MGMT-006',
+        node,
+        'NTP configured without authentication. Configure authentication-key and trusted-key.',
+        'warning'
+      );
+    }
+    const unkeyed = getNtpServersWithoutKey(ntp);
+    if (unkeyed.length > 0) {
+      return failResult(
+        'JUN-MGMT-006',
+        node,
+        `NTP server(s) without an authentication key: ${unkeyed.join(', ')}. Add "key <id>" to each server.`,
+        'warning'
+      );
+    }
+    return passResult('JUN-MGMT-006', node, 'NTP is properly configured with authentication.');
+  },
+};
+
+/**
+ * JUN-MGMT-008: Console and auxiliary port security
+ */
+export const JunosConsoleSecurity: IRule = {
+  id: 'JUN-MGMT-008',
+  selector: 'system',
+  vendor: 'juniper-junos',
+  category: 'Session-Management',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure console log-out-on-disconnect and disable the auxiliary port if not used.',
+    security: {
+      cwe: ['CWE-613'],
+    },
+    tags: generalTags('console', 'hardening'),
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-MGMT-008', node, 'Not the top-level system stanza.');
+    }
+    const issues: string[] = [];
+    if (!hasConsoleLogoutOnDisconnect(node)) {
+      issues.push('Console log-out-on-disconnect not configured');
+    }
+    if (!isAuxPortDisabled(node)) {
+      issues.push('Auxiliary port configured but not disabled');
+    }
+    if (issues.length > 0) {
+      return failResult('JUN-MGMT-008', node, issues.join('. ') + '.', 'info');
+    }
+    return passResult('JUN-MGMT-008', node, 'Console and auxiliary port security configured.');
+  },
+};
+
+/**
+ * JUN-MGMT-009: Login retry limits should be configured
+ */
+export const JunosLoginRetryOptions: IRule = {
+  id: 'JUN-MGMT-009',
+  selector: 'system',
+  vendor: 'juniper-junos',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure login retry-options under system login (tries-before-disconnect, lockout-period).',
+    security: {
+      cwe: ['CWE-307'],
+    },
+    tags: generalTags('authentication', 'brute-force'),
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-MGMT-009', node, 'Not the top-level system stanza.');
+    }
+    if (!hasLoginRetryOptions(node)) {
+      return failResult(
+        'JUN-MGMT-009',
+        node,
+        'Login retry limits not configured. Configure retry-options under system login.',
+        'warning'
+      );
+    }
+    return passResult('JUN-MGMT-009', node, 'Login retry limits are configured.');
+  },
+};
+
+/**
+ * JUN-CTRL-002: IS-IS hello authentication should be configured
+ */
+export const JunosIsisAuthentication: IRule = {
+  id: 'JUN-CTRL-002',
+  selector: 'protocols',
+  vendor: 'juniper-junos',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'NetOps',
+    remediation:
+      'Configure IS-IS hello authentication: "level <n> authentication-key" under protocols isis, or "level <n> hello-authentication-key" on each interface.',
+    security: {
+      cwe: ['CWE-287'],
+    },
+    tags: generalTags('routing', 'authentication', 'isis'),
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const isis = findStanza(node, 'isis');
+    if (!isis) {
+      return passResult('JUN-CTRL-002', node, 'IS-IS not configured.');
+    }
+    if (hasIsisLevelHelloAuth(isis)) {
+      return passResult('JUN-CTRL-002', node, 'IS-IS level authentication covers hellos on all interfaces.');
+    }
+    const issues: string[] = [];
+    for (const iface of findStanzas(isis, /^interface\s/i)) {
+      const ifaceName = iface.id.replace(/^interface\s+/i, '').trim();
+      // Loopback and passive interfaces form no adjacency.
+      if (isLoopback(ifaceName) || hasChildCommand(iface, 'passive') || isDisabled(iface)) continue;
+      if (!hasIsisInterfaceAuth(iface)) {
+        issues.push(`IS-IS interface ${ifaceName} has no hello-authentication`);
+      }
+    }
+    if (issues.length > 0) {
+      return failResult('JUN-CTRL-002', node, issues.join('. ') + '.', 'warning');
+    }
+    return passResult('JUN-CTRL-002', node, 'All IS-IS interfaces have authentication configured.');
+  },
+};
+
+/**
+ * JUN-CTRL-003: BFD should be configured for fast failure detection
+ */
+export const JunosBfdRecommended: IRule = {
+  id: 'JUN-CTRL-003',
+  selector: 'protocols',
+  vendor: 'juniper-junos',
+  category: 'High-Availability',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Configure BFD (bfd-liveness-detection) for routing protocol adjacencies.',
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const bgp = findStanza(node, 'bgp');
+    const ospf = findStanza(node, 'ospf');
+    const isis = findStanza(node, 'isis');
+    if (!bgp && !ospf && !isis) {
+      return passResult('JUN-CTRL-003', node, 'No routing protocols configured.');
+    }
+
+    const candidates: ConfigNode[] = [];
+    if (bgp) {
+      candidates.push(bgp);
+      for (const group of findStanzas(bgp, /^group\s/i)) {
+        candidates.push(group, ...findStanzas(group, /^neighbor\s/i));
+      }
+    }
+    if (ospf) {
+      for (const area of findStanzas(ospf, /^area\s/i)) {
+        candidates.push(...findStanzas(area, /^interface\s/i));
+      }
+    }
+    if (isis) {
+      candidates.push(...findStanzas(isis, /^interface\s/i));
+    }
+
+    if (!candidates.some((c) => hasBfd(c))) {
+      return failResult(
+        'JUN-CTRL-003',
+        node,
+        'BFD (Bidirectional Forwarding Detection) not configured. Consider enabling for sub-second failure detection.',
+        'info'
+      );
+    }
+    return passResult('JUN-CTRL-003', node, 'BFD is configured for routing protocols.');
+  },
+};
+
+/** Management interfaces (em0, fxp0, me0, vme) carry no transit traffic. */
+const isManagementPort = (name: string): boolean => /^(em|fxp|me|vme)\d*/i.test(name);
+
+/**
+ * JUN-DATA-002: uRPF should be enabled on routed interfaces
+ */
+export const JunosUrpfRecommended: IRule = {
+  id: 'JUN-DATA-002',
+  selector: 'interfaces',
+  vendor: 'juniper-junos',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable rpf-check under family inet/inet6 on external interfaces to prevent IP spoofing.',
+    security: {
+      cwe: ['CWE-346'],
+    },
+    tags: generalTags('spoofing', 'ip-security'),
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-DATA-002', node, 'Interface references, not definitions.');
+    }
+    let routedUnits = 0;
+    for (const iface of node.children) {
+      if (!isPhysicalJunosPort(iface.id) || isManagementPort(iface.id) || isDisabled(iface)) continue;
+      for (const unit of getInterfaceUnits(iface)) {
+        if (!findStanza(unit, 'family inet') && !findStanza(unit, 'family inet6')) continue;
+        routedUnits++;
+        if (hasRpfCheck(unit)) {
+          return passResult('JUN-DATA-002', node, 'uRPF is configured on interfaces.');
+        }
+      }
+    }
+    if (routedUnits === 0) {
+      return passResult('JUN-DATA-002', node, 'No routed physical interfaces.');
+    }
+    return failResult(
+      'JUN-DATA-002',
+      node,
+      'No uRPF (rpf-check) configured on interfaces. Consider enabling to prevent IP spoofing.',
+      'info'
+    );
+  },
+};
+
+/**
+ * JUN-DATA-003: TCP/IP security options should be configured
+ */
+export const JunosTcpIpOptions: IRule = {
+  id: 'JUN-DATA-003',
+  selector: 'system',
+  vendor: 'juniper-junos',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure internet-options with no-source-quench and tcp-drop-synfin-set.',
+    security: {
+      cwe: ['CWE-400'],
+    },
+    tags: generalTags('tcp', 'ip-security'),
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-DATA-003', node, 'Not the top-level system stanza.');
+    }
+    const internetOptions = findStanza(node, 'internet-options');
+    if (!internetOptions) {
+      return failResult(
+        'JUN-DATA-003',
+        node,
+        'System internet-options not configured. Configure TCP/IP security settings.',
+        'warning'
+      );
+    }
+    // JunOS defaults: source-quench is honoured, SYN+FIN packets are accepted.
+    const missing = ['no-source-quench', 'tcp-drop-synfin-set'].filter((o) => !hasChildCommand(internetOptions, o));
+    if (missing.length > 0) {
+      return failResult(
+        'JUN-DATA-003',
+        node,
+        `TCP/IP security options missing: ${missing.map((o) => `${o} not configured`).join(', ')}.`,
+        'warning'
+      );
+    }
+    return passResult('JUN-DATA-003', node, 'TCP/IP security options are properly configured.');
+  },
+};
+
+/**
+ * JUN-BGP-003: BGP peers should have MD5 authentication
+ */
+export const JunosBgpAuthentication: IRule = {
+  id: 'JUN-BGP-003',
+  selector: 'protocols',
+  vendor: 'juniper-junos',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'NetOps',
+    remediation: 'Configure authentication-key or authentication-key-chain for all BGP neighbors.',
+    security: {
+      cwe: ['CWE-287'],
+    },
+    tags: generalTags('bgp', 'authentication', 'routing'),
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const bgp = findStanza(node, 'bgp');
+    if (!bgp) {
+      return passResult('JUN-BGP-003', node, 'BGP not configured.');
+    }
+    const issues = activeBgpPeers(bgp)
+      .filter((peer) => !bgpPeerHas(peer, 'authentication-key'))
+      .map((peer) =>
+        peer.neighbor
+          ? `BGP neighbor ${peer.neighbor} in group ${peer.group} has no authentication`
+          : `BGP group ${peer.group} (dynamic peers) has no authentication`
+      );
+    if (issues.length > 0) {
+      return failResult('JUN-BGP-003', node, issues.join('. ') + '.', 'warning');
+    }
+    return passResult('JUN-BGP-003', node, 'All BGP peers have authentication configured.');
+  },
+};
+
+/**
+ * JUN-BGP-005: eBGP peers should have prefix limits
+ */
+export const JunosBgpPrefixLimit: IRule = {
+  id: 'JUN-BGP-005',
+  selector: 'protocols',
+  vendor: 'juniper-junos',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'NetOps',
+    remediation:
+      'Configure prefix-limit (or accepted-prefix-limit) under family inet/inet6 unicast to prevent route table exhaustion.',
+    security: {
+      cwe: ['CWE-770'],
+    },
+    tags: generalTags('bgp', 'dos', 'routing'),
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const bgp = findStanza(node, 'bgp');
+    if (!bgp) {
+      return passResult('JUN-BGP-005', node, 'BGP not configured.');
+    }
+    const external = activeBgpPeers(bgp).filter((p) => p.external);
+    // Family statements do not merge: the most specific level with any applies.
+    const failing = external.filter((peer) => {
+      const level = peer.levels.find((l) => hasBgpFamily(l));
+      return !level || !hasBgpPrefixLimit(level);
+    });
+    if (failing.length > 0) {
+      const issues = groupPeerIssues(external, failing, 'no prefix-limit configured');
+      return failResult('JUN-BGP-005', node, issues.join('. ') + '.', 'warning');
+    }
+    return passResult('JUN-BGP-005', node, 'eBGP groups have prefix limits configured.');
+  },
+};
+
+/**
+ * JUN-BGP-006: eBGP peers should have import and export policies
+ */
+export const JunosBgpPolicies: IRule = {
+  id: 'JUN-BGP-006',
+  selector: 'protocols',
+  vendor: 'juniper-junos',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'NetOps',
+    remediation: 'Configure import and export policies to filter bogon prefixes and prevent route leaks.',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: generalTags('bgp', 'filtering', 'routing'),
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const bgp = findStanza(node, 'bgp');
+    if (!bgp) {
+      return passResult('JUN-BGP-006', node, 'BGP not configured.');
+    }
+    // Without policies JunOS accepts every eBGP route and advertises all active BGP routes.
+    const external = activeBgpPeers(bgp).filter((p) => p.external);
+    const issues: string[] = [];
+    for (const [direction, what] of [
+      ['import ', 'no import policy configured'],
+      ['export ', 'no export policy configured'],
+    ] as const) {
+      const failing = external.filter((peer) => !bgpPeerHas(peer, direction));
+      if (failing.length > 0) issues.push(...groupPeerIssues(external, failing, what));
+    }
+    if (issues.length > 0) {
+      return failResult('JUN-BGP-006', node, issues.join('. ') + '.', 'warning');
+    }
+    return passResult('JUN-BGP-006', node, 'eBGP groups have policies configured.');
+  },
+};
+
+/**
+ * JUN-BGP-007: RPKI validation should be configured
+ */
+export const JunosRpkiValidation: IRule = {
+  id: 'JUN-BGP-007',
+  selector: 'routing-options',
+  vendor: 'juniper-junos',
+  category: 'Routing',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'NetOps',
+    remediation: 'Configure RPKI validation with validation group to verify route origin.',
+    security: {
+      cwe: ['CWE-346'],
+    },
+    tags: generalTags('bgp', 'rpki', 'origin-validation'),
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const ast = context.getAst?.();
+    if (!ast || !ast.includes(node)) {
+      return passResult('JUN-BGP-007', node, 'Not the top-level routing-options stanza.');
+    }
+    // Origin validation matters for routes learned from the Internet: only routers
+    // with an eBGP peer in a public AS are checked (not private-AS fabrics).
+    let publicPeer = false;
+    const visit = (nodes: ConfigNode[]): void => {
+      for (const n of nodes) {
+        if (publicPeer) return;
+        const bgp = equalsIgnoreCase(n.id.trim(), 'protocols') ? findStanza(n, 'bgp') : undefined;
+        if (bgp) {
+          publicPeer = activeBgpPeers(bgp).some((p) => {
+            const peerAs = bgpPeerAs(p);
+            return p.external && peerAs !== undefined && isPublicAsn(peerAs);
+          });
+        }
+        visit(n.children);
+      }
+    };
+    visit(ast);
+    if (!publicPeer) {
+      return passResult('JUN-BGP-007', node, 'No eBGP peer in a public AS.');
+    }
+    if (!hasRpkiValidation(node)) {
+      return failResult(
+        'JUN-BGP-007',
+        node,
+        'RPKI validation not configured. Consider implementing for BGP route origin validation.',
+        'info'
+      );
+    }
+    return passResult('JUN-BGP-007', node, 'RPKI validation is configured.');
+  },
+};
+
+/**
+ * JUN-BGP-008: Graceful restart should be configured
+ */
+export const JunosGracefulRestart: IRule = {
+  id: 'JUN-BGP-008',
+  selector: 'routing-options',
+  vendor: 'juniper-junos',
+  category: 'Routing',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Configure graceful-restart under routing-options for non-disruptive failover.',
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-BGP-008', node, 'Not the top-level routing-options stanza.');
+    }
+    const protocols = topLevelStanza(context, 'protocols');
+    if (!protocols || !findStanza(protocols, 'bgp')) {
+      return passResult('JUN-BGP-008', node, 'BGP not configured.');
+    }
+    // Graceful restart and nonstop routing are mutually exclusive in JunOS.
+    if (hasGracefulRestart(node) || hasNsr(node)) {
+      return passResult('JUN-BGP-008', node, 'Graceful restart (or nonstop routing) is configured.');
+    }
+    return failResult(
+      'JUN-BGP-008',
+      node,
+      'Graceful restart not configured. Consider enabling for non-disruptive failover.',
+      'info'
+    );
+  },
+};
+
+/**
+ * JUN-RE-001: Protect-RE filter should be applied to loopback
+ */
+export const JunosProtectRe: IRule = {
+  id: 'JUN-RE-001',
+  selector: 'interfaces',
+  vendor: 'juniper-junos',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Apply a firewall filter to lo0 unit 0 family inet to protect the Routing Engine.',
+    security: {
+      cwe: ['CWE-284'],
+      cvssScore: 7.5,
+      cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H',
+    },
+    tags: generalTags('protect-re', 'firewall', 'hardening'),
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-RE-001', node, 'Interface references, not definitions.');
+    }
+    if (!hasLoopbackInputFilter(node)) {
+      return failResult(
+        'JUN-RE-001',
+        node,
+        'No Protect-RE filter applied to lo0. Apply a firewall filter input to lo0 unit 0 family inet.',
+        'warning'
+      );
+    }
+    return passResult('JUN-RE-001', node, 'Protect-RE filter is applied to loopback interface.');
+  },
+};
+
+/**
+ * JUN-ZONE-003: Security screens should be enabled on untrust zones (SRX)
+ */
+export const JunosZoneScreens: IRule = {
+  id: 'JUN-ZONE-003',
+  selector: 'security',
+  vendor: 'juniper-junos',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable security screens on untrust/external zones for attack protection.',
+    security: {
+      cwe: ['CWE-400', 'CWE-770'],
+    },
+    tags: generalTags('ids', 'ddos', 'screen'),
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const zones = findStanza(node, 'zones');
+    if (!zones) {
+      return passResult('JUN-ZONE-003', node, 'Security zones not configured.');
+    }
+    const issues: string[] = [];
+    for (const zone of findStanzas(zones, /^security-zone\s/i)) {
+      const zoneName = zone.id.replace(/^security-zone\s+/i, '').trim();
+      const untrusted = /untrust|external|internet/i.test(zoneName);
+      if (untrusted && !hasZoneScreen(zone)) {
+        issues.push(`Zone "${zoneName}" should have a security screen configured`);
+      }
+    }
+    if (issues.length > 0) {
+      return failResult('JUN-ZONE-003', node, issues.join('. ') + '.', 'warning');
+    }
+    return passResult('JUN-ZONE-003', node, 'Security screens configured on appropriate zones.');
+  },
+};
+
+/**
+ * Predefined proposal sets that use weak algorithms: IKE basic/compatible/
+ * standard use DH group 1 or 2, IPsec basic/compatible/standard include DES or 3DES.
+ */
+const WEAK_PROPOSAL_SET = /^proposal-set\s+(basic|compatible|standard)\b/i;
+
+/**
+ * JUN-VPN-001: IKE proposals should use strong DH groups
+ */
+export const JunosIkeDhGroup: IRule = {
+  id: 'JUN-VPN-001',
+  selector: 'security',
+  vendor: 'juniper-junos',
+  category: 'VPN',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation:
+      'Use DH group14 or higher in IKE proposals. Avoid group1, group2, group5 and the basic/compatible/standard proposal sets.',
+    security: {
+      cwe: ['CWE-327'],
+    },
+    tags: generalTags('ipsec', 'encryption', 'dh-group'),
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const ike = findStanza(node, 'ike');
+    if (!ike) {
+      return passResult('JUN-VPN-001', node, 'IKE not configured.');
+    }
+    const issues: string[] = [];
+    for (const proposal of findStanzas(ike, /^proposal\s/i)) {
+      const proposalName = proposal.id.replace(/^proposal\s+/i, '').trim();
+      const weak = getChildCommands(proposal, 'dh-group').some((child) => {
+        const group = child.id.match(/\bgroup(\d+)\b/i)?.[1];
+        return group !== undefined && ['1', '2', '5'].includes(group);
+      });
+      if (weak) issues.push(`IKE proposal "${proposalName}" uses weak DH group`);
+    }
+    for (const policy of findStanzas(ike, /^policy\s/i)) {
+      const set = policy.children.find((c) => WEAK_PROPOSAL_SET.test(c.id.trim()));
+      if (set) {
+        const policyName = policy.id.replace(/^policy\s+/i, '').trim();
+        issues.push(`IKE policy "${policyName}" uses "${set.id.trim()}" (DH group 1 or 2)`);
+      }
+    }
+    if (issues.length > 0) {
+      return failResult('JUN-VPN-001', node, issues.join('. ') + '.', 'warning');
+    }
+    return passResult('JUN-VPN-001', node, 'IKE proposals use acceptable DH groups.');
+  },
+};
+
+/**
+ * JUN-VPN-002: IPsec should use AES-256 encryption
+ */
+export const JunosIpsecEncryption: IRule = {
+  id: 'JUN-VPN-002',
+  selector: 'security',
+  vendor: 'juniper-junos',
+  category: 'VPN',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Use AES-256 encryption in IPsec proposals.',
+    security: {
+      cwe: ['CWE-327'],
+    },
+    tags: generalTags('ipsec', 'encryption'),
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const ipsec = findStanza(node, 'ipsec');
+    if (!ipsec) {
+      return passResult('JUN-VPN-002', node, 'IPsec not configured.');
+    }
+    const issues: string[] = [];
+    for (const proposal of findStanzas(ipsec, /^proposal\s/i)) {
+      const proposalName = proposal.id.replace(/^proposal\s+/i, '').trim();
+      const weak = getChildCommands(proposal, 'encryption-algorithm').some((child) => {
+        const algorithm = (child.id.trim().split(/\s+/)[1] ?? '').toLowerCase();
+        return algorithm.includes('des') || algorithm === 'aes-128-cbc';
+      });
+      if (weak) issues.push(`IPsec proposal "${proposalName}" uses weak encryption`);
+    }
+    for (const policy of findStanzas(ipsec, /^policy\s/i)) {
+      const set = policy.children.find((c) => WEAK_PROPOSAL_SET.test(c.id.trim()));
+      if (set) {
+        const policyName = policy.id.replace(/^policy\s+/i, '').trim();
+        issues.push(`IPsec policy "${policyName}" uses "${set.id.trim()}" (DES/3DES)`);
+      }
+    }
+    if (issues.length > 0) {
+      return failResult('JUN-VPN-002', node, issues.join('. ') + '. Use AES-256-CBC or AES-256-GCM.', 'warning');
+    }
+    return passResult('JUN-VPN-002', node, 'IPsec proposals use acceptable encryption.');
+  },
+};
+
+/**
+ * JUN-VPN-003: IKE gateways should have DPD enabled
+ */
+export const JunosIkeDpd: IRule = {
+  id: 'JUN-VPN-003',
+  selector: 'security',
+  vendor: 'juniper-junos',
+  category: 'High-Availability',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'NetOps',
+    remediation: 'Enable dead-peer-detection on IKE gateways for tunnel health monitoring.',
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const ike = findStanza(node, 'ike');
+    if (!ike) {
+      return passResult('JUN-VPN-003', node, 'IKE not configured.');
+    }
+    const issues = findStanzas(ike, /^gateway\s/i)
+      .filter((gateway) => !hasDpdEnabled(gateway))
+      .map((gateway) => `IKE gateway "${gateway.id.replace(/^gateway\s+/i, '').trim()}" has no dead-peer-detection configured`);
+    if (issues.length > 0) {
+      return failResult('JUN-VPN-003', node, issues.join('. ') + '.', 'info');
+    }
+    return passResult('JUN-VPN-003', node, 'IKE gateways have DPD configured.');
+  },
+};
+
+/**
+ * JUN-LOG-003: J-Flow/NetFlow should be configured for traffic analysis
+ */
+export const JunosFlowMonitoring: IRule = {
+  id: 'JUN-LOG-003',
+  selector: 'forwarding-options',
+  vendor: 'juniper-junos',
+  category: 'Logging',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'NetOps',
+    remediation: 'Configure sampling under forwarding-options for flow monitoring.',
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-LOG-003', node, 'Not the top-level forwarding-options stanza.');
+    }
+    if (!hasFlowMonitoring(node)) {
+      return failResult(
+        'JUN-LOG-003',
+        node,
+        'J-Flow/NetFlow sampling not configured. Consider enabling for traffic analysis.',
+        'info'
+      );
+    }
+    return passResult('JUN-LOG-003', node, 'Flow monitoring is configured.');
+  },
+};
+
+/**
+ * JUN-HA-001: NSR should be enabled on routers with redundant Routing Engines
+ */
+export const JunosNonstopRouting: IRule = {
+  id: 'JUN-HA-001',
+  selector: 'routing-options',
+  vendor: 'juniper-junos',
+  category: 'High-Availability',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Configure nonstop-routing under routing-options for protocol state sync.',
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-HA-001', node, 'Not the top-level routing-options stanza.');
+    }
+    // NSR needs a second Routing Engine with graceful switchover (GRES).
+    const chassis = topLevelStanza(context, 'chassis');
+    if (!chassis || !hasGres(chassis)) {
+      return passResult('JUN-HA-001', node, 'Graceful Routing Engine switchover not configured (single Routing Engine).');
+    }
+    if (!hasNsr(node)) {
+      return failResult(
+        'JUN-HA-001',
+        node,
+        'Nonstop-routing (NSR) not configured. Consider enabling for protocol state synchronization.',
+        'info'
+      );
+    }
+    return passResult('JUN-HA-001', node, 'Nonstop-routing is configured.');
+  },
+};
+
+// ============================================================================
 // Export all Juniper JunOS rules
 // ============================================================================
 
@@ -762,4 +1833,28 @@ export const allJuniperRules: IRule[] = [
   JunosFirewallDefaultDeny,
   JunosSnmpNoCommunity,
   JunosLldpExternal,
+  // Ported from the former commercial set (decision 0001 S3b)
+  JunosInsecureServices,
+  JunosSshRootLogin,
+  JunosAaaRequired,
+  JunosSnmpV3Required,
+  JunosNtpAuthentication,
+  JunosConsoleSecurity,
+  JunosLoginRetryOptions,
+  JunosIsisAuthentication,
+  JunosBfdRecommended,
+  JunosUrpfRecommended,
+  JunosTcpIpOptions,
+  JunosBgpAuthentication,
+  JunosBgpPrefixLimit,
+  JunosBgpPolicies,
+  JunosRpkiValidation,
+  JunosGracefulRestart,
+  JunosProtectRe,
+  JunosZoneScreens,
+  JunosIkeDhGroup,
+  JunosIpsecEncryption,
+  JunosIkeDpd,
+  JunosFlowMonitoring,
+  JunosNonstopRouting,
 ];

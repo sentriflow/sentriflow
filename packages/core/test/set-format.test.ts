@@ -89,6 +89,30 @@ describe('Set-format detection and structure', () => {
     expect(address?.children).toHaveLength(0);
   });
 
+  it('JunOS: single-statement containers stay blocks, NTP servers stay one statement', () => {
+    const ast = parse(
+      [
+        'set system internet-options no-source-quench',
+        'set system ports console log-out-on-disconnect',
+        'set system services web-management http',
+        'set system tacplus-server 192.0.2.10 secret "$9$abc"',
+        'set system ntp server 192.0.2.1 key 1',
+        'set system ntp authentication-key 1 type sha256 value "$9$abc"',
+        'set chassis redundancy graceful-switchover',
+      ].join('\n'),
+      'juniper-junos'
+    );
+    expect(path(ast, 'system', 'internet-options', 'no-source-quench')).toBeDefined();
+    expect(path(ast, 'system', 'ports', 'console', 'log-out-on-disconnect')).toBeDefined();
+    expect(path(ast, 'system', 'services', 'web-management', 'http')).toBeDefined();
+    expect(path(ast, 'system', 'tacplus-server')?.children.map((c) => c.id)).toEqual(['192.0.2.10']);
+    expect(path(ast, 'system', 'ntp')?.children.map((c) => c.id)).toEqual([
+      'server 192.0.2.1 key 1',
+      'authentication-key 1 type sha256 value "$9$abc"',
+    ]);
+    expect(path(ast, 'chassis', 'redundancy', 'graceful-switchover')).toBeDefined();
+  });
+
   it('keeps the line numbers and text of the original set lines', () => {
     const text = [
       '## Last commit: 2026-01-01',

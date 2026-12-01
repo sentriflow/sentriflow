@@ -267,8 +267,9 @@ export const hasXnmClearText = (servicesNode: ConfigNode): boolean => {
  */
 export const hasHttpWebManagement = (servicesNode: ConfigNode): boolean => {
   const webMgmt = findStanza(servicesNode, 'web-management');
-  if (!webMgmt) return false;
-  return hasChildCommand(webMgmt, 'http');
+  if (!webMgmt?.children) return false;
+  // "http", not "https"
+  return webMgmt.children.some((child) => /^http(\s|;|$)/i.test(child?.id?.trim() ?? ''));
 };
 
 /**
@@ -354,10 +355,45 @@ export const hasConsoleLogoutOnDisconnect = (systemNode: ConfigNode): boolean =>
  */
 export const isAuxPortDisabled = (systemNode: ConfigNode): boolean => {
   const ports = findStanza(systemNode, 'ports');
-  if (!ports) return false;
+  if (!ports) return true; // Not configured = good
   const aux = findStanza(ports, 'auxiliary');
   if (!aux) return true; // Not configured = good
   return hasChildCommand(aux, 'disable');
+};
+
+/**
+ * Get the methods in "authentication-order" ("authentication-order [ tacplus password ]"
+ * or "authentication-order radius"), lower-cased, in order. Empty when not configured.
+ */
+export const getAuthenticationOrder = (systemNode: ConfigNode): string[] => {
+  const order = getChildCommand(systemNode, 'authentication-order');
+  if (!order) return [];
+  return order.id
+    .replace(/^authentication-order\s*/i, '')
+    .replace(/[[\];]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((method) => method.toLowerCase());
+};
+
+/**
+ * Get the addresses of NTP servers that do not reference an authentication key.
+ * Accepts the one-line form ("server 192.0.2.1 key 1 prefer") and a block
+ * ("server 192.0.2.1 { key 1; }").
+ */
+export const getNtpServersWithoutKey = (ntpNode: ConfigNode): string[] => {
+  // A server's options can be split over several statements in set format
+  // ("server X key 1" and "server X prefer"): judge each address once.
+  const keyed = new Map<string, boolean>();
+  for (const server of getChildCommands(ntpNode, 'server')) {
+    const words = server.id.trim().split(/\s+/);
+    if (!equalsIgnoreCase(words[0] ?? '', 'server')) continue;
+    const address = words[1];
+    if (!address) continue;
+    const hasKey = words.slice(2).some((w) => equalsIgnoreCase(w, 'key')) || hasChildCommand(server, 'key ');
+    keyed.set(address, (keyed.get(address) ?? false) || hasKey);
+  }
+  return [...keyed].filter(([, hasKey]) => !hasKey).map(([address]) => address);
 };
 
 /**
@@ -406,7 +442,27 @@ export const allOspfAreasAuthenticated = (ospfNode: ConfigNode): boolean => {
  * JUNOS-CTRL-001: IS-IS authentication
  */
 export const hasIsisInterfaceAuth = (interfaceNode: ConfigNode): boolean => {
-  return hasChildCommand(interfaceNode, 'hello-authentication');
+  if (hasChildCommand(interfaceNode, 'hello-authentication')) return true;
+  // JunOS places it per level: "interface ge-0/0/0.0 { level 2 { hello-authentication-key ...; } }"
+  return getChildCommands(interfaceNode, 'level').some(
+    (level) =>
+      /^level\s+\d+\s+hello-authentication/i.test(level.id) ||
+      hasChildCommand(level, 'hello-authentication')
+  );
+};
+
+/**
+ * Check if an IS-IS level authenticates hellos for every interface: "level N
+ * { authentication-key ...; }" under protocols isis covers hellos too, unless
+ * "no-hello-authentication" is set.
+ */
+export const hasIsisLevelHelloAuth = (isisNode: ConfigNode): boolean => {
+  return getChildCommands(isisNode, 'level').some((level) => {
+    const oneLine = level.id.toLowerCase();
+    const hasKey =
+      /^level\s+\d+\s+authentication-key/.test(oneLine) || hasChildCommand(level, 'authentication-key');
+    return hasKey && !hasChildCommand(level, 'no-hello-authentication');
+  });
 };
 
 /**
@@ -434,10 +490,10 @@ export const hasBfd = (node: ConfigNode): boolean => {
  * JUNOS-DATA-002: uRPF should be enabled
  */
 export const hasRpfCheck = (unitNode: ConfigNode): boolean => {
-  // Check under family inet
-  const familyInet = findStanza(unitNode, 'family inet');
-  if (familyInet) {
-    return hasChildCommand(familyInet, 'rpf-check');
+  // Check under family inet / inet6
+  const families = [findStanza(unitNode, 'family inet'), findStanza(unitNode, 'family inet6')];
+  if (families.some((family) => family && hasChildCommand(family, 'rpf-check'))) {
+    return true;
   }
   return hasChildCommand(unitNode, 'rpf-check');
 };
@@ -493,25 +549,79 @@ export const hasBgpTtlSecurity = (groupNode: ConfigNode): boolean => {
  */
 export const hasBgpPrefixLimit = (groupNode: ConfigNode): boolean => {
   if (!groupNode?.children) return false;
-  // Check under family inet unicast
-  const family = findStanza(groupNode, 'family');
-  if (!family) {
-    // Also check direct children for "family inet"
-    for (const child of groupNode.children) {
-      if (child?.id && startsWithIgnoreCase(child.id, 'family')) {
-        const hasLimit = hasChildCommand(child, 'prefix-limit');
-        if (hasLimit) return true;
-        // Check nested unicast
-        if (child?.children) {
-          for (const nested of child.children) {
-            if (hasChildCommand(nested, 'prefix-limit')) return true;
-          }
-        }
-      }
+  // "family inet { unicast { prefix-limit { maximum N; } } }", also
+  // accepted-prefix-limit, and the one-line forms of both.
+  const isLimit = (id: string): boolean => /^(accepted-)?prefix-limit\b/i.test(id.trim());
+  const search = (node: ConfigNode, depth: number): boolean =>
+    node.children.some(
+      (child) =>
+        isLimit(child.id) ||
+        /\s(accepted-)?prefix-limit\b/i.test(child.id) ||
+        (depth > 0 && search(child, depth - 1))
+    );
+  return groupNode.children.some(
+    (child) =>
+      child?.id &&
+      startsWithIgnoreCase(child.id, 'family') &&
+      (/\s(accepted-)?prefix-limit\b/i.test(child.id) || search(child, 1))
+  );
+};
+
+/**
+ * True when a BGP level (bgp, group or neighbor) configures at least one
+ * address family ("family inet { ... }"). JunOS family statements do not merge
+ * across levels: the most specific level that has any replaces the others.
+ */
+export const hasBgpFamily = (levelNode: ConfigNode): boolean => {
+  return hasChildCommand(levelNode, 'family ');
+};
+
+/**
+ * A BGP peer with the configuration levels that apply to it, most specific
+ * first: [neighbor, group, bgp], or [group, bgp] for a group without neighbors
+ * (dynamic peers via "allow").
+ */
+export interface JunosBgpPeer {
+  /** Group name. */
+  group: string;
+  /** Neighbor address, undefined for a group without neighbors. */
+  neighbor?: string;
+  groupNode: ConfigNode;
+  neighborNode?: ConfigNode;
+  /** Levels that apply, most specific first. */
+  levels: ConfigNode[];
+  /** "type external" on the group. */
+  external: boolean;
+}
+
+/**
+ * List the peers of a "bgp" node: every neighbor of every group, and groups
+ * without neighbors as one entry.
+ */
+export const getBgpPeers = (bgpNode: ConfigNode): JunosBgpPeer[] => {
+  const peers: JunosBgpPeer[] = [];
+  for (const groupNode of findStanzas(bgpNode, /^group\s/i)) {
+    const group = groupNode.id.replace(/^group\s+/i, '').trim();
+    const external = isBgpGroupExternal(groupNode);
+    const neighbors = findStanzas(groupNode, /^neighbor\s/i);
+    if (neighbors.length === 0) {
+      peers.push({ group, groupNode, levels: [groupNode, bgpNode], external });
+      continue;
     }
-    return false;
+    for (const neighborNode of neighbors) {
+      const neighbor = neighborNode.id.trim().split(/\s+/)[1] ?? '';
+      peers.push({ group, neighbor, groupNode, neighborNode, levels: [neighborNode, groupNode, bgpNode], external });
+    }
   }
-  return hasChildCommand(family, 'prefix-limit');
+  return peers;
+};
+
+/**
+ * True when any level that applies to a peer configures a statement starting
+ * with one of the prefixes (JunOS inherits bgp -> group -> neighbor).
+ */
+export const bgpPeerHas = (peer: JunosBgpPeer, ...prefixes: string[]): boolean => {
+  return peer.levels.some((level) => prefixes.some((prefix) => hasChildCommand(level, prefix)));
 };
 
 /**

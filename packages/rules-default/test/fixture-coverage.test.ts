@@ -30,6 +30,7 @@ import {
 import type { IRule, RuleResult } from '@sentriflow/core';
 import { allJsonRules } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
+import { braceAstToSet } from '../../core/test/helpers/brace-to-set';
 
 type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista' | 'mikrotik';
 
@@ -198,6 +199,516 @@ policy-options {
             any notice;
         }
     }
+}`,
+    },
+    // ---- TS: JunOS (ported from the former commercial set) ----------------
+    'JUN-MGMT-002': {
+        vendor: 'junos',
+        fail: `system {
+    services {
+        ssh;
+        ftp;
+        web-management {
+            http;
+        }
+    }
+}`,
+        pass: `system {
+    services {
+        ssh;
+        netconf {
+            ssh;
+        }
+        web-management {
+            https {
+                system-generated-certificate;
+            }
+        }
+    }
+}`,
+    },
+    'JUN-MGMT-003': {
+        vendor: 'junos',
+        // JunOS allows root logins over SSH unless root-login is set
+        fail: `system {
+    services {
+        ssh {
+            protocol-version v2;
+        }
+    }
+}`,
+        pass: `system {
+    services {
+        ssh {
+            root-login deny;
+            protocol-version v2;
+        }
+    }
+}`,
+    },
+    'JUN-MGMT-004': {
+        vendor: 'junos',
+        // without authentication-order only local passwords are used
+        fail: `system {
+    tacplus-server {
+        192.0.2.10 {
+            secret "$9$abc";
+            source-address 192.0.2.1;
+        }
+    }
+}`,
+        pass: `system {
+    authentication-order [ tacplus password ];
+    tacplus-server {
+        192.0.2.10 {
+            secret "$9$abc";
+            source-address 192.0.2.1;
+        }
+    }
+}`,
+    },
+    'JUN-MGMT-005': {
+        vendor: 'junos',
+        fail: `snmp {
+    community n0t-publ1c {
+        authorization read-only;
+    }
+}`,
+        pass: `snmp {
+    v3 {
+        usm {
+            local-engine {
+                user nms {
+                    authentication-sha {
+                        authentication-key "$9$abc";
+                    }
+                    privacy-aes128 {
+                        privacy-key "$9$def";
+                    }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'JUN-MGMT-006': {
+        vendor: 'junos',
+        fail: `system {
+    ntp {
+        server 192.0.2.1;
+    }
+}`,
+        pass: `system {
+    ntp {
+        authentication-key 1 type sha256 value "$9$abc";
+        server 192.0.2.1 key 1 prefer;
+        trusted-key 1;
+    }
+}`,
+    },
+    'JUN-MGMT-008': {
+        vendor: 'junos',
+        fail: `system {
+    ports {
+        auxiliary {
+            type vt100;
+        }
+    }
+}`,
+        pass: `system {
+    ports {
+        console {
+            log-out-on-disconnect;
+        }
+        auxiliary {
+            disable;
+        }
+    }
+}`,
+    },
+    'JUN-MGMT-009': {
+        vendor: 'junos',
+        fail: `system {
+    login {
+        message "Authorized access only";
+    }
+}`,
+        pass: `system {
+    login {
+        retry-options {
+            tries-before-disconnect 3;
+            lockout-period 10;
+        }
+    }
+}`,
+    },
+    'JUN-CTRL-002': {
+        vendor: 'junos',
+        fail: `protocols {
+    isis {
+        interface ge-0/0/0.0 {
+            point-to-point;
+        }
+        interface lo0.0 {
+            passive;
+        }
+    }
+}`,
+        // the passive loopback forms no adjacency
+        pass: `protocols {
+    isis {
+        interface ge-0/0/0.0 {
+            point-to-point;
+            level 2 {
+                hello-authentication-key "$9$abc";
+                hello-authentication-type md5;
+            }
+        }
+        interface lo0.0 {
+            passive;
+        }
+    }
+}`,
+    },
+    'JUN-CTRL-003': {
+        vendor: 'junos',
+        fail: `protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0;
+        }
+    }
+}`,
+        pass: `protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0 {
+                bfd-liveness-detection {
+                    minimum-interval 300;
+                }
+            }
+        }
+    }
+}`,
+    },
+    'JUN-DATA-002': {
+        vendor: 'junos',
+        fail: `interfaces {
+    ge-0/0/0 {
+        unit 0 {
+            family inet {
+                address 192.0.2.1/30;
+            }
+        }
+    }
+}`,
+        pass: `interfaces {
+    ge-0/0/0 {
+        unit 0 {
+            family inet {
+                rpf-check;
+                address 192.0.2.1/30;
+            }
+        }
+    }
+}`,
+    },
+    'JUN-DATA-003': {
+        vendor: 'junos',
+        fail: `system {
+    internet-options {
+        no-source-quench;
+    }
+}`,
+        pass: `system {
+    internet-options {
+        no-source-quench;
+        tcp-drop-synfin-set;
+    }
+}`,
+    },
+    'JUN-BGP-003': {
+        vendor: 'junos',
+        fail: `protocols {
+    bgp {
+        group IBGP {
+            type internal;
+            local-address 10.255.0.1;
+            neighbor 10.255.0.2;
+        }
+    }
+}`,
+        // group-level key is inherited by its neighbors
+        pass: `protocols {
+    bgp {
+        group IBGP {
+            type internal;
+            local-address 10.255.0.1;
+            authentication-key "$9$abc";
+            neighbor 10.255.0.2;
+        }
+    }
+}`,
+    },
+    'JUN-BGP-005': {
+        vendor: 'junos',
+        fail: `protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            peer-as 64999;
+            neighbor 198.51.100.1;
+        }
+    }
+}`,
+        pass: `protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            family inet {
+                unicast {
+                    prefix-limit {
+                        maximum 1000000;
+                        teardown 80;
+                    }
+                }
+            }
+            peer-as 64999;
+            neighbor 198.51.100.1;
+        }
+    }
+}`,
+    },
+    'JUN-BGP-006': {
+        vendor: 'junos',
+        // without an import policy every eBGP route is accepted
+        fail: `protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            export TRANSIT-OUT;
+            peer-as 64999;
+            neighbor 198.51.100.1;
+        }
+    }
+}`,
+        pass: `protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            import TRANSIT-IN;
+            export TRANSIT-OUT;
+            peer-as 64999;
+            neighbor 198.51.100.1;
+        }
+    }
+}`,
+    },
+    'JUN-BGP-007': {
+        vendor: 'junos',
+        fail: `routing-options {
+    autonomous-system 65000;
+}
+protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            peer-as 3356;
+            neighbor 198.51.100.1;
+        }
+    }
+}`,
+        pass: `routing-options {
+    autonomous-system 65000;
+    validation {
+        group RPKI {
+            session 192.0.2.80;
+        }
+    }
+}
+protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            peer-as 3356;
+            neighbor 198.51.100.1;
+        }
+    }
+}`,
+    },
+    'JUN-BGP-008': {
+        vendor: 'junos',
+        fail: `routing-options {
+    autonomous-system 65000;
+}
+protocols {
+    bgp {
+        group IBGP {
+            type internal;
+            neighbor 10.255.0.2;
+        }
+    }
+}`,
+        pass: `routing-options {
+    graceful-restart;
+    autonomous-system 65000;
+}
+protocols {
+    bgp {
+        group IBGP {
+            type internal;
+            neighbor 10.255.0.2;
+        }
+    }
+}`,
+    },
+    'JUN-RE-001': {
+        vendor: 'junos',
+        fail: `interfaces {
+    lo0 {
+        unit 0 {
+            family inet {
+                address 10.255.0.1/32;
+            }
+        }
+    }
+}`,
+        pass: `interfaces {
+    lo0 {
+        unit 0 {
+            family inet {
+                filter {
+                    input PROTECT-RE;
+                }
+                address 10.255.0.1/32;
+            }
+        }
+    }
+}`,
+    },
+    'JUN-ZONE-003': {
+        vendor: 'junos',
+        fail: `security {
+    zones {
+        security-zone untrust {
+            interfaces {
+                ge-0/0/0.0;
+            }
+        }
+    }
+}`,
+        pass: `security {
+    zones {
+        security-zone untrust {
+            screen untrust-screen;
+            interfaces {
+                ge-0/0/0.0;
+            }
+        }
+    }
+}`,
+    },
+    'JUN-VPN-001': {
+        vendor: 'junos',
+        fail: `security {
+    ike {
+        proposal IKE-P1 {
+            authentication-method pre-shared-keys;
+            dh-group group2;
+            encryption-algorithm aes-256-cbc;
+        }
+    }
+}`,
+        pass: `security {
+    ike {
+        proposal IKE-P1 {
+            authentication-method pre-shared-keys;
+            dh-group group14;
+            encryption-algorithm aes-256-cbc;
+        }
+    }
+}`,
+    },
+    'JUN-VPN-002': {
+        vendor: 'junos',
+        fail: `security {
+    ipsec {
+        proposal IPSEC-P1 {
+            protocol esp;
+            authentication-algorithm hmac-sha-256-128;
+            encryption-algorithm 3des-cbc;
+        }
+    }
+}`,
+        pass: `security {
+    ipsec {
+        proposal IPSEC-P1 {
+            protocol esp;
+            encryption-algorithm aes-256-gcm;
+        }
+    }
+}`,
+    },
+    'JUN-VPN-003': {
+        vendor: 'junos',
+        fail: `security {
+    ike {
+        gateway GW-A {
+            ike-policy IKE-POL;
+            address 203.0.113.1;
+            external-interface ge-0/0/0.0;
+        }
+    }
+}`,
+        pass: `security {
+    ike {
+        gateway GW-A {
+            ike-policy IKE-POL;
+            address 203.0.113.1;
+            dead-peer-detection {
+                interval 10;
+                threshold 3;
+            }
+            external-interface ge-0/0/0.0;
+        }
+    }
+}`,
+    },
+    'JUN-LOG-003': {
+        vendor: 'junos',
+        fail: `forwarding-options {
+    helpers {
+        bootp {
+            server 192.0.2.5;
+        }
+    }
+}`,
+        pass: `forwarding-options {
+    sampling {
+        input {
+            rate 1000;
+        }
+    }
+}`,
+    },
+    'JUN-HA-001': {
+        vendor: 'junos',
+        fail: `chassis {
+    redundancy {
+        graceful-switchover;
+    }
+}
+routing-options {
+    autonomous-system 65000;
+}`,
+        pass: `chassis {
+    redundancy {
+        graceful-switchover;
+    }
+}
+routing-options {
+    nonstop-routing;
+    autonomous-system 65000;
 }`,
     },
     // ---- TS: Cisco routing ------------------------------------------------
@@ -1683,4 +2194,28 @@ describe('Fixture coverage: TS rules ratchet', () => {
         const noLongerNeeded = baseline.filter((id) => id in FIXTURES || !tsIds.includes(id));
         expect(noLongerNeeded).toEqual([]); // remove from fixture-coverage-baseline.json
     });
+});
+
+describe('Fixture coverage: JunOS set format', () => {
+    // `show configuration | display set` of each JunOS fixture must give the
+    // same findings as the brace display.
+    const rulesPromise = collectAllExportedRules();
+    const summarize = (results: RuleResult[]) =>
+        results.map((r) => `${r.passed ? 'PASS' : 'FAIL'} ${r.level} [${r.nodeId}] ${r.message}`).sort();
+
+    for (const [ruleId, fixture] of Object.entries(FIXTURES)) {
+        if (fixture.vendor !== 'junos') continue;
+        test(`${ruleId}: set-format fixtures give the brace-format findings`, async () => {
+            const rule = (await rulesPromise).find((r) => r.id === ruleId);
+            expect(rule).toBeDefined();
+            if (!rule) return;
+            for (const config of [fixture.fail, fixture.pass]) {
+                const setConfig = braceAstToSet(parse('junos', config), { expandLists: true });
+                expect(setConfig.startsWith('set ')).toBe(true);
+                expect(summarize(runRule(rule, fixture, setConfig))).toEqual(
+                    summarize(runRule(rule, fixture, config))
+                );
+            }
+        });
+    }
 });

@@ -1,0 +1,131 @@
+// Juniper JunOS helpers used by the rules ported from the former commercial set
+// (decision 0001 S3b): brace display and set-format forms of the same statement.
+
+import { describe, expect, test } from 'bun:test';
+import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
+import { JuniperJunOSSchema } from '../src/parser/vendors';
+import type { ConfigNode } from '../src/types/ConfigNode';
+import {
+    bgpPeerHas,
+    findStanza,
+    getAuthenticationOrder,
+    getBgpPeers,
+    getNtpServersWithoutKey,
+    hasBgpPrefixLimit,
+    hasHttpWebManagement,
+    hasIsisInterfaceAuth,
+    hasIsisLevelHelloAuth,
+    hasRpfCheck,
+    isAuxPortDisabled,
+} from '../src/helpers/juniper';
+
+const parse = (config: string): ConfigNode[] => new SchemaAwareParser({ vendor: JuniperJunOSSchema }).parse(config);
+
+/** Follow a path of exact node ids from the top level. */
+const at = (config: string, ...ids: string[]): ConfigNode => {
+    let level = parse(config);
+    let node: ConfigNode | undefined;
+    for (const id of ids) {
+        node = level.find((n) => n.id === id);
+        if (!node) throw new Error(`no node ${id}`);
+        level = node.children;
+    }
+    if (!node) throw new Error('empty path');
+    return node;
+};
+
+describe('JunOS management helpers', () => {
+    test('getAuthenticationOrder reads bracket lists and single methods', () => {
+        expect(getAuthenticationOrder(at('system {\n    authentication-order [ tacplus password ];\n}', 'system'))).toEqual([
+            'tacplus',
+            'password',
+        ]);
+        expect(getAuthenticationOrder(at('set system authentication-order radius', 'system'))).toEqual(['radius']);
+        expect(getAuthenticationOrder(at('system {\n    host-name r1;\n}', 'system'))).toEqual([]);
+    });
+
+    test('getNtpServersWithoutKey judges each address once, in both formats', () => {
+        const brace = at(
+            'system {\n    ntp {\n        server 192.0.2.1 key 1 prefer;\n        server 192.0.2.2;\n    }\n}',
+            'system',
+            'ntp'
+        );
+        expect(getNtpServersWithoutKey(brace)).toEqual(['192.0.2.2']);
+        const set = at(
+            ['set system ntp server 192.0.2.1 key 1', 'set system ntp server 192.0.2.1 prefer'].join('\n'),
+            'system',
+            'ntp'
+        );
+        expect(getNtpServersWithoutKey(set)).toEqual([]);
+    });
+
+    test('hasHttpWebManagement does not take https for http', () => {
+        const services = (body: string) => at(`system {\n    services {\n        web-management {\n${body}\n        }\n    }\n}`, 'system', 'services');
+        expect(hasHttpWebManagement(services('            https {\n                system-generated-certificate;\n            }'))).toBe(false);
+        expect(hasHttpWebManagement(services('            http;'))).toBe(true);
+    });
+
+    test('isAuxPortDisabled: an unconfigured auxiliary port is fine', () => {
+        expect(isAuxPortDisabled(at('system {\n    host-name r1;\n}', 'system'))).toBe(true);
+        expect(isAuxPortDisabled(at('set system ports auxiliary type vt100', 'system'))).toBe(false);
+        expect(isAuxPortDisabled(at('set system ports auxiliary disable', 'system'))).toBe(true);
+    });
+});
+
+describe('JunOS routing helpers', () => {
+    test('hasIsisInterfaceAuth reads per-level hello authentication', () => {
+        const isis = at(
+            'set protocols isis interface ge-0/0/0.0 level 2 hello-authentication-key "$9$abc"',
+            'protocols',
+            'isis'
+        );
+        const iface = findStanza(isis, 'interface ge-0/0/0.0');
+        expect(iface && hasIsisInterfaceAuth(iface)).toBe(true);
+    });
+
+    test('hasIsisLevelHelloAuth honours no-hello-authentication', () => {
+        const isis = (extra: string) =>
+            at(['set protocols isis level 2 authentication-key "$9$abc"', ...extra.split('\n').filter(Boolean)].join('\n'), 'protocols', 'isis');
+        expect(hasIsisLevelHelloAuth(isis(''))).toBe(true);
+        expect(hasIsisLevelHelloAuth(isis('set protocols isis level 2 no-hello-authentication'))).toBe(false);
+    });
+
+    test('hasRpfCheck accepts family inet6', () => {
+        const unit = at('set interfaces xe-0/0/0 unit 0 family inet6 rpf-check', 'interfaces', 'xe-0/0/0', 'unit 0');
+        expect(hasRpfCheck(unit)).toBe(true);
+    });
+
+    test('hasBgpPrefixLimit accepts prefix-limit and accepted-prefix-limit in both formats', () => {
+        const group = (line: string) => at(`set protocols bgp group T ${line}`, 'protocols', 'bgp', 'group T');
+        expect(hasBgpPrefixLimit(group('family inet unicast prefix-limit maximum 1000'))).toBe(true);
+        expect(hasBgpPrefixLimit(group('family inet6 unicast accepted-prefix-limit maximum 100'))).toBe(true);
+        expect(hasBgpPrefixLimit(group('family inet unicast'))).toBe(false);
+    });
+
+    test('getBgpPeers lists neighbors with their inherited levels', () => {
+        const bgp = at(
+            `protocols {
+    bgp {
+        authentication-key "$9$abc";
+        group T {
+            type external;
+            neighbor 198.51.100.1;
+        }
+        group DYN {
+            type internal;
+            allow 10.0.0.0/24;
+        }
+    }
+}`,
+            'protocols',
+            'bgp'
+        );
+        const peers = getBgpPeers(bgp);
+        expect(peers.map((p) => [p.group, p.neighbor, p.external])).toEqual([
+            ['T', '198.51.100.1', true],
+            ['DYN', undefined, false],
+        ]);
+        expect(peers.every((p) => bgpPeerHas(p, 'authentication-key'))).toBe(true);
+        expect(peers.some((p) => bgpPeerHas(p, 'import '))).toBe(false);
+    });
+});

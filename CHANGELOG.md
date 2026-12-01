@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Fortinet: FGT-SYS-002, FGT-SYS-004 and FGT-SYS-005 judge absent settings by their FortiOS default: FortiGuard NTP (the default) needs no listed servers and custom servers are read from `config ntpserver`; an absent `admintimeout` is 5 minutes and an absent `admin-lockout-threshold` is 3, so neither fails; an absent `strong-crypto` (release-dependent default) is an `info` hint, only `strong-crypto disable` is an error. They reported every plain `show` export.**
 - **Core: `fortinet.isPfsEnabled`** treats an absent `set pfs` as enabled, the FortiOS default; it reported PFS as disabled on every plain `show` export.
+- **Juniper JunOS: 23 rules ported from the former commercial set** (decision 0001 S3b): `JUN-MGMT-002`..`JUN-MGMT-006`, `JUN-MGMT-008`, `JUN-MGMT-009`, `JUN-CTRL-002`, `JUN-CTRL-003`, `JUN-DATA-002`, `JUN-DATA-003`, `JUN-BGP-003`, `JUN-BGP-005`..`JUN-BGP-008`, `JUN-RE-001`, `JUN-ZONE-003`, `JUN-VPN-001`..`JUN-VPN-003`, `JUN-LOG-003`, `JUN-HA-001`. They keep their original ids; framework control mappings are not included. Each was checked against JunOS defaults (a statement whose default is safe is not required) and gives the same findings on brace and `set` format. With `--fail-on error`, the new `error`-level rules `JUN-MGMT-002` (finger, ftp, xnm-clear-text, web-management http) and `JUN-MGMT-003` (SSH root login allowed) can fail a CI job that passed before.
+
+### Fixed
+
+- **JunOS set format**: `internet-options`, `ports console`/`auxiliary`, `web-management`, `chassis redundancy`, `tacplus-server` and `radius-server` holding a single statement are rebuilt as blocks, and NTP `server` options and `authentication-key` stay one statement, as in the brace display.
+- `JUN-SYS-001` accepts a root `ssh-ed25519` key.
 
 ## [0.7.0] - 2026-12-01
 
