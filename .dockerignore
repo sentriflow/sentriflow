@@ -1,0 +1,6 @@
+.git
+**/node_modules
+**/dist
+docs
+packages/docs
+packages/vscode

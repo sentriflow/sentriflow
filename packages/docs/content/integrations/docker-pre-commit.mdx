@@ -1,0 +1,67 @@
+---
+title: "Docker Image and pre-commit Hook for Network Config Validation"
+description: "Run SentriFlow from the ghcr.io/sentriflow/cli container image in any CI system, or validate network configs locally on every commit with the pre-commit hook."
+---
+
+import { Callout } from 'nextra/components'
+
+# Docker and pre-commit
+
+## Docker
+
+The CLI is published as a container image at `ghcr.io/sentriflow/cli` on every version tag. The image holds the single-file CLI binary, runs as a non-root user and uses `/work` as its working directory.
+
+Mount the directory you want to validate at `/work`:
+
+```bash
+docker run --rm -v "$PWD:/work" ghcr.io/sentriflow/cli -D configs/ -R -f human
+```
+
+Write SARIF to a file:
+
+```bash
+docker run --rm -v "$PWD:/work" ghcr.io/sentriflow/cli \
+  -D configs/ -R -f sarif --fail-on warning > results.sarif
+```
+
+Exit codes: `0` ok, `1` findings at or above `--fail-on`, `2` error.
+
+<Callout type="info">
+  The container runs as UID 10001. Mounted files only need to be readable. Pin a tag such as `ghcr.io/sentriflow/cli:0.5.1` in CI for reproducible builds.
+</Callout>
+
+Use it as a job image in GitLab CI:
+
+```yaml filename=".gitlab-ci.yml"
+sentriflow:
+  image:
+    name: ghcr.io/sentriflow/cli:latest
+    entrypoint: [""]
+  script:
+    - sentriflow -D configs/ -R -f sarif > results.sarif
+```
+
+## pre-commit
+
+Add the hook to `.pre-commit-config.yaml`:
+
+```yaml filename=".pre-commit-config.yaml"
+repos:
+  - repo: https://github.com/sentriflow/sentriflow
+    rev: v1.0.0  # use the latest release tag
+    hooks:
+      - id: sentriflow
+```
+
+The hook runs `npx -y @sentriflow/cli --fail-on error <changed files>` on files matching `.cfg`, `.conf`, `.config`, `.ios`, `.rsc`, `.set`, `.junos` and `.txt`. Node.js 18 or newer must be installed. Override the defaults per repository:
+
+```yaml filename="Custom arguments"
+    hooks:
+      - id: sentriflow
+        args: [--fail-on, warning, -v, cisco-ios]
+        files: ^network/.*\.cfg$
+```
+
+<Callout type="info">
+  The hook uses `language: system` with `npx` because pre-commit's `node` language installs the hook repository itself with npm, and this repository's root `package.json` is a private workspace without a `bin`.
+</Callout>

@@ -13,7 +13,7 @@ Integrate SentriFlow into your GitHub Actions workflow to automatically validate
   GitHub Actions with SARIF integration requires GitHub Advanced Security for private repositories, but works with all public repositories.
 </Callout>
 
-## Basic Workflow
+## Quick Start: the SentriFlow Action
 
 Create `.github/workflows/sentriflow.yml` in your repository:
 
@@ -25,9 +25,6 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    paths:
-      - '**/*.conf'
-      - '**/*.cfg'
 
 jobs:
   validate:
@@ -38,11 +35,63 @@ jobs:
       security-events: write
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: sentriflow/sentriflow@v1
+        with:
+          path: configs/
+```
+
+The action runs `@sentriflow/cli` through `npx`, writes SARIF, uploads it to GitHub Code Scanning (even when findings fail the job), and then exits with the CLI exit code.
+
+### Action Inputs
+
+| Input | Default | Description |
+|-------|---------|-------------|
+| `path` | `.` | File or directory to validate. Directories are scanned recursively (`-D <path> -R`). |
+| `args` | | Extra CLI arguments, e.g. `-v cisco-ios --extensions cfg,conf`. |
+| `format` | `sarif` | Output format: `sarif`, `json` or `human`. |
+| `fail-on` | `error` | Fail the job at this severity: `error`, `warning`, `info` or `never`. |
+| `version` | `latest` | `@sentriflow/cli` version to run (npm version or dist-tag). |
+| `upload-sarif` | `true` | Upload SARIF to Code Scanning (only when `format` is `sarif`). |
+| `sarif-file` | `sentriflow.sarif` | File the CLI output is written to. |
+
+The action also exposes an `exit-code` output (`0` ok, `1` findings, `2` error).
+
+```yaml filename="Pinned version, warnings fail the build"
+- uses: sentriflow/sentriflow@v1
+  with:
+    path: configs/routers
+    version: 0.5.1
+    fail-on: warning
+    args: -v cisco-ios --extensions cfg,conf
+```
+
+## Alternative: Raw CLI
+
+If you prefer to call the CLI yourself:
+
+```yaml filename=".github/workflows/sentriflow-cli.yml"
+name: SentriFlow Validation (CLI)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '**/*.conf'
+      - '**/*.cfg'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
         with:
           node-version: '20'
 
@@ -50,9 +99,10 @@ jobs:
         run: npm install -g @sentriflow/cli
 
       - name: Validate configurations
-        run: sentriflow -f sarif configs/ > results.sarif
+        run: sentriflow -D configs/ -R -f sarif > results.sarif
 
       - name: Upload SARIF results
+        if: always()
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: results.sarif
@@ -72,7 +122,6 @@ on:
       - 'network/**/*.conf'
       - 'network/**/*.cfg'
       - 'firewalls/**/*.txt'
-      - '.sentriflow.yml'  # Re-validate on config changes
 ```
 
 ### Multi-Vendor Validation
@@ -85,13 +134,13 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        vendor: [cisco, juniper, paloalto]
+        vendor: [cisco-ios, juniper-junos, paloalto-panos]
         include:
-          - vendor: cisco
+          - vendor: cisco-ios
             path: configs/routers/
-          - vendor: juniper
+          - vendor: juniper-junos
             path: configs/switches/
-          - vendor: paloalto
+          - vendor: paloalto-panos
             path: configs/firewalls/
 
     steps:
@@ -99,7 +148,7 @@ jobs:
       - run: npm install -g @sentriflow/cli
 
       - name: Validate ${{ matrix.vendor }} configs
-        run: sentriflow -v ${{ matrix.vendor }} -f sarif ${{ matrix.path }} > ${{ matrix.vendor }}.sarif
+        run: sentriflow -v ${{ matrix.vendor }} -D ${{ matrix.path }} -R -f sarif > ${{ matrix.vendor }}.sarif
 
       - uses: github/codeql-action/upload-sarif@v3
         with:
@@ -113,7 +162,7 @@ Include organization-specific rules:
 
 ```yaml filename="Custom rules"
 - name: Validate with custom rules
-  run: sentriflow --json-rules rules/ -f sarif configs/ > results.sarif
+  run: sentriflow --json-rules rules/ -D configs/ -R -f sarif > results.sarif
 ```
 
 ## Complete Production Workflow
@@ -178,7 +227,7 @@ jobs:
         run: npm install -g @sentriflow/cli@${{ env.SENTRIFLOW_VERSION }}
 
       - name: Validate Cisco configurations
-        run: sentriflow -v cisco -f sarif configs/cisco/ > cisco-results.sarif
+        run: sentriflow -v cisco-ios -D configs/cisco/ -R -f sarif > cisco-results.sarif
 
       - name: Upload SARIF
         uses: github/codeql-action/upload-sarif@v3
@@ -204,7 +253,7 @@ jobs:
       - run: npm install -g @sentriflow/cli@${{ env.SENTRIFLOW_VERSION }}
 
       - name: Validate Juniper configurations
-        run: sentriflow -v juniper -f sarif configs/juniper/ > juniper-results.sarif
+        run: sentriflow -v juniper-junos -D configs/juniper/ -R -f sarif > juniper-results.sarif
 
       - uses: github/codeql-action/upload-sarif@v3
         if: always()
@@ -229,7 +278,7 @@ jobs:
       - run: npm install -g @sentriflow/cli@${{ env.SENTRIFLOW_VERSION }}
 
       - name: Validate Palo Alto configurations
-        run: sentriflow -v paloalto -f sarif configs/paloalto/ > paloalto-results.sarif
+        run: sentriflow -v paloalto-panos -D configs/paloalto/ -R -f sarif > paloalto-results.sarif
 
       - uses: github/codeql-action/upload-sarif@v3
         if: always()
@@ -287,7 +336,7 @@ SentriFlow exits with code 0 when no failed rules reach the `--fail-on` severity
 ```yaml filename="Fail on issues"
 - name: Validate (fail if issues found)
   run: |
-    sentriflow -f sarif configs/ > results.sarif
+    sentriflow -D configs/ -R -f sarif > results.sarif
     # The exit code reflects whether issues were found
 ```
 
@@ -295,7 +344,7 @@ To always succeed (for reporting purposes), capture the output but don't fail:
 
 ```yaml filename="Always succeed"
 - name: Validate (report only)
-  run: sentriflow -f sarif configs/ > results.sarif || true
+  run: sentriflow -D configs/ -R -f sarif > results.sarif || true
 ```
 
 ## Troubleshooting
@@ -335,11 +384,12 @@ strategy:
 
 steps:
   - name: Validate ${{ matrix.config_dir }}
-    run: sentriflow -f sarif configs/${{ matrix.config_dir }}/ > ${{ matrix.config_dir }}.sarif
+    run: sentriflow -D configs/${{ matrix.config_dir }}/ -R -f sarif > ${{ matrix.config_dir }}.sarif
 ```
 
 ## Next Steps
 
 - [GitLab CI Integration](/integrations/gitlab-ci) - Similar setup for GitLab
 - [Azure DevOps](/integrations/azure-devops) - Azure Pipelines configuration
+- [Docker and pre-commit](/integrations/docker-pre-commit) - Container image and local git hook
 - [SARIF Format](/cli/sarif) - Understand SARIF output structure

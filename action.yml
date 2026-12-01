@@ -1,0 +1,101 @@
+name: 'SentriFlow'
+description: 'Validate network device configurations (Cisco, Juniper, Arista, Palo Alto, ...) against SentriFlow rules and upload SARIF to GitHub Code Scanning.'
+author: 'SentriFlow'
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  path:
+    description: 'File or directory to validate. Directories are scanned recursively.'
+    required: false
+    default: '.'
+  args:
+    description: 'Extra arguments passed to the SentriFlow CLI (for example "-v cisco-ios --extensions cfg,conf").'
+    required: false
+    default: ''
+  format:
+    description: 'Output format: sarif, json or human.'
+    required: false
+    default: 'sarif'
+  fail-on:
+    description: 'Fail the job when a failed rule reaches this severity: error, warning, info or never.'
+    required: false
+    default: 'error'
+  version:
+    description: 'Version of @sentriflow/cli to run (npm version or dist-tag).'
+    required: false
+    default: 'latest'
+  upload-sarif:
+    description: 'Upload the SARIF file to GitHub Code Scanning (only when format is sarif). Needs "security-events: write".'
+    required: false
+    default: 'true'
+  sarif-file:
+    description: 'Path of the output file the CLI result is written to.'
+    required: false
+    default: 'sentriflow.sarif'
+
+outputs:
+  exit-code:
+    description: 'Exit code of the SentriFlow CLI (0 ok, 1 findings, 2 error).'
+    value: ${{ steps.run.outputs.exit-code }}
+  sarif-file:
+    description: 'Path of the file the CLI result was written to.'
+    value: ${{ inputs.sarif-file }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+
+    - name: Run SentriFlow
+      id: run
+      shell: bash
+      env:
+        SF_PATH: ${{ inputs.path }}
+        SF_ARGS: ${{ inputs.args }}
+        SF_FORMAT: ${{ inputs.format }}
+        SF_FAIL_ON: ${{ inputs.fail-on }}
+        SF_VERSION: ${{ inputs.version }}
+        SF_OUT: ${{ inputs.sarif-file }}
+      run: |
+        set +e
+        extra=()
+        if [ -n "$SF_ARGS" ]; then
+          read -r -a extra <<< "$SF_ARGS"
+        fi
+        if [ -d "$SF_PATH" ]; then
+          target=(-D "$SF_PATH" -R)
+        else
+          target=("$SF_PATH")
+        fi
+        npx -y "@sentriflow/cli@${SF_VERSION}" "${target[@]}" \
+          -f "$SF_FORMAT" --fail-on "$SF_FAIL_ON" "${extra[@]}" > "$SF_OUT"
+        code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        if [ "$SF_FORMAT" != "sarif" ]; then
+          cat "$SF_OUT"
+        fi
+        exit 0
+
+    - name: Upload SARIF
+      if: ${{ always() && inputs.upload-sarif == 'true' && inputs.format == 'sarif' && steps.run.outputs.exit-code != '' && steps.run.outputs.exit-code != '2' }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.sarif-file }}
+        category: sentriflow
+
+    - name: Apply exit code
+      if: ${{ always() }}
+      shell: bash
+      env:
+        SF_CODE: ${{ steps.run.outputs.exit-code }}
+      run: |
+        if [ -z "$SF_CODE" ]; then
+          echo "::error::SentriFlow did not run"
+          exit 2
+        fi
+        exit "$SF_CODE"
