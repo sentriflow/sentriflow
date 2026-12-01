@@ -1,11 +1,26 @@
 /**
  * Suppression Manager Service
  *
- * Manages CRUD operations for diagnostic suppressions.
- * Allows users to suppress specific diagnostic occurrences or entire rules per file.
+ * Suppressions are shared with the CLI (gecko#41):
+ * - inline `sentriflow-disable*` comments in the configuration, and
+ * - `.sentriflow-suppressions.json` at the workspace folder root (the file
+ *   the CLI uses when run from there), which new suppressions are written to
+ *   with a required reason.
+ *
+ * Suppressions stored by earlier versions in VS Code workspaceState only
+ * ("legacy") are still honoured until moved to the shared file with the
+ * `sentriflow.migrateSuppressions` command.
  */
 
 import * as vscode from 'vscode';
+import { existsSync } from 'fs';
+import { SUPPRESSION_FILE_NAME } from '@sentriflow/core';
+import type {
+  ApplySuppressionsResult,
+  RuleResult,
+  SuppressionFileEntry,
+  VendorSchema,
+} from '@sentriflow/core';
 
 // Import and re-export pure helper functions (for testability)
 export {
@@ -13,69 +28,74 @@ export {
   truncateForPreview,
   MAX_PREVIEW_LENGTH,
 } from './suppressionHelpers';
-import { contentHash, truncateForPreview } from './suppressionHelpers';
+import {
+  contentHash,
+  fileSuppressionEntry,
+  lineSuppressionEntry,
+  relativeToSuppressionFile,
+  sameSuppressionEntry,
+} from './suppressionHelpers';
+import type { LegacySuppression } from './suppressionHelpers';
+import { SuppressionFileStore, entryDisplayPath, planLegacyMigration } from './suppressionStore';
 
 // ============================================================================
 // Types
 // ============================================================================
 
-/**
- * Scope of a suppression.
- */
-export type SuppressionType = 'line' | 'file';
+/** A suppression shown in the Suppressions view. */
+export type Suppression =
+  | {
+      source: 'file';
+      ruleId: string;
+      /** Workspace-relative path (or pattern) the entry applies to */
+      filePath: string;
+      /** Absolute path of the suppression file holding the entry */
+      suppressionFile: string;
+      entry: SuppressionFileEntry;
+      expired: boolean;
+    }
+  | {
+      source: 'legacy';
+      ruleId: string;
+      /** Workspace-relative path */
+      filePath: string;
+      legacy: LegacySuppression;
+    };
 
-/**
- * A single suppressed diagnostic.
- */
-export interface Suppression {
-  /** Scope: line-level or file-level */
-  type: SuppressionType;
-
-  /** Relative path from workspace root */
-  filePath: string;
-
-  /** Rule ID (e.g., "NET-001") */
-  ruleId: string;
-
-  /** Unix timestamp (ms) when created */
-  timestamp: number;
-
-  /** Content hash for line-level suppressions */
-  contentHash?: string;
-
-  /** Preview text for UI display (max 80 chars) */
-  lineText?: string;
-}
-
-/**
- * Persisted suppression collection.
- */
+/** Legacy workspaceState store (read, and cleared by migration). */
 export interface SuppressionStore {
-  /** Schema version for migrations */
   version: number;
-
-  /** All active suppressions */
-  suppressions: Suppression[];
+  suppressions: LegacySuppression[];
 }
 
-/**
- * Result of a suppression operation.
- */
+/** Result of a suppression operation. */
 export interface SuppressionResult {
   success: boolean;
-  suppression?: Suppression;
+  /** Suppression file written to */
+  suppressionFile?: string;
   error?: string;
+}
+
+/** Result of migrating legacy suppressions to the shared file. */
+export interface MigrationResult {
+  migrated: number;
+  skipped: number;
+  /** Suppression files written */
+  files: string[];
 }
 
 // ============================================================================
 // Constants
 // ============================================================================
 
-/** Storage key for workspace state */
+/** workspaceState key of legacy (pre-shared-file) suppressions */
 export const SUPPRESSION_STORAGE_KEY = 'sentriflow.suppressions';
 
-/** Current schema version */
+/** Legacy schema version */
 export const SUPPRESSION_SCHEMA_VERSION = 1;
+
+/** workspaceState key: the one-time migration prompt was shown */
+export const MIGRATION_OFFERED_KEY = 'sentriflow.suppressionsMigrationOffered';
 
 // ============================================================================
 // Helper Functions (vscode-dependent)
@@ -83,9 +103,6 @@ export const SUPPRESSION_SCHEMA_VERSION = 1;
 
 /**
  * Get relative path from workspace root.
- *
- * @param uri - Document URI
- * @returns Relative path string
  */
 export function getRelativePath(uri: vscode.Uri): string {
   return vscode.workspace.asRelativePath(uri, false);
@@ -95,30 +112,22 @@ export function getRelativePath(uri: vscode.Uri): string {
 // Suppression Manager Class
 // ============================================================================
 
-/**
- * Manages diagnostic suppressions with persistence and change events.
- */
 export class SuppressionManager implements vscode.Disposable {
   private _context: vscode.ExtensionContext | undefined;
-  private _suppressions: Suppression[] = [];
+  private _legacy: LegacySuppression[] = [];
+  private readonly _store = new SuppressionFileStore();
+  private readonly _disposables: vscode.Disposable[] = [];
+  private readonly _reportedErrors = new Set<string>();
 
-  // Indexes for efficient lookup
-  private _byFile: Map<string, Suppression[]> = new Map();
-  private _byFileRule: Set<string> = new Set();
-  private _byFileHashRule: Set<string> = new Set();
+  // Legacy indexes
+  private _legacyFileRule: Set<string> = new Set();
+  private _legacyHashRule: Set<string> = new Set();
 
-  // Event emitter for change notifications
   private _onDidChange = new vscode.EventEmitter<void>();
   readonly onDidChange = this._onDidChange.event;
 
-  // -------------------------------------------------------------------------
-  // Disposal
-  // -------------------------------------------------------------------------
-
-  /**
-   * Dispose of resources held by this manager.
-   */
   dispose(): void {
+    for (const d of this._disposables) d.dispose();
     this._onDidChange.dispose();
   }
 
@@ -127,287 +136,348 @@ export class SuppressionManager implements vscode.Disposable {
   // -------------------------------------------------------------------------
 
   /**
-   * Initialize the suppression manager.
-   * Loads suppressions from workspaceState and builds indexes.
+   * Loads legacy suppressions and watches suppression files for changes
+   * (edits, git checkouts), so diagnostics follow the committed file.
    */
   async initialize(context: vscode.ExtensionContext): Promise<void> {
     this._context = context;
-    await this._load();
-    this._buildIndexes();
-  }
+    this._loadLegacy();
 
-  // -------------------------------------------------------------------------
-  // Create Operations
-  // -------------------------------------------------------------------------
-
-  /**
-   * Suppress a specific diagnostic occurrence on a line.
-   */
-  async suppressLine(
-    document: vscode.TextDocument,
-    lineNumber: number,
-    ruleId: string
-  ): Promise<SuppressionResult> {
-    const filePath = getRelativePath(document.uri);
-    if (lineNumber < 0 || lineNumber >= document.lineCount) {
-      return { success: false, error: 'Line number out of bounds' };
-    }
-    const lineText = document.lineAt(lineNumber).text;
-    const hash = contentHash(lineText);
-
-    // Check for duplicate
-    const key = `${filePath}:${hash}:${ruleId}`;
-    if (this._byFileHashRule.has(key)) {
-      return { success: false, error: 'Suppression already exists' };
-    }
-
-    const suppression: Suppression = {
-      type: 'line',
-      filePath,
-      ruleId,
-      timestamp: Date.now(),
-      contentHash: hash,
-      lineText: truncateForPreview(lineText),
+    const watcher = vscode.workspace.createFileSystemWatcher(`**/${SUPPRESSION_FILE_NAME}`);
+    const onFileEvent = (): void => {
+      // A created/deleted file can change which file a folder uses: drop all.
+      this._store.invalidate();
+      this._reportFileProblems();
+      this._onDidChange.fire();
     };
-
-    this._suppressions.push(suppression);
-    await this._save();
-    this._buildIndexes();
-    this._onDidChange.fire();
-
-    return { success: true, suppression };
+    this._disposables.push(
+      watcher,
+      watcher.onDidChange(onFileEvent),
+      watcher.onDidCreate(onFileEvent),
+      watcher.onDidDelete(onFileEvent),
+      vscode.workspace.onDidChangeWorkspaceFolders(() => {
+        this._store.invalidate();
+        this._onDidChange.fire();
+      })
+    );
+    this._reportFileProblems();
   }
 
-  /**
-   * Suppress all occurrences of a rule in a file.
-   */
-  async suppressFile(
-    document: vscode.TextDocument,
-    ruleId: string
-  ): Promise<SuppressionResult> {
-    const filePath = getRelativePath(document.uri);
+  // -------------------------------------------------------------------------
+  // Suppression files
+  // -------------------------------------------------------------------------
 
-    // Check for duplicate
-    const key = `${filePath}:${ruleId}`;
-    if (this._byFileRule.has(key)) {
-      return { success: false, error: 'File suppression already exists' };
+  /** Suppression file for a document, or undefined outside any workspace folder. */
+  getSuppressionFileFor(uri: vscode.Uri): string | undefined {
+    const folder = vscode.workspace.getWorkspaceFolder(uri);
+    return folder ? this._store.locate(folder.uri.fsPath) : undefined;
+  }
+
+  /** Suppression file of every workspace folder (deduplicated). */
+  private _suppressionFiles(): Array<{ root: string; path: string }> {
+    const seen = new Set<string>();
+    const out: Array<{ root: string; path: string }> = [];
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+      const path = this._store.locate(folder.uri.fsPath);
+      if (seen.has(path)) continue;
+      seen.add(path);
+      out.push({ root: folder.uri.fsPath, path });
     }
+    return out;
+  }
 
-    const suppression: Suppression = {
-      type: 'file',
-      filePath,
-      ruleId,
-      timestamp: Date.now(),
-    };
-
-    this._suppressions.push(suppression);
-    await this._save();
-    this._buildIndexes();
-    this._onDidChange.fire();
-
-    return { success: true, suppression };
+  /** Shows invalid suppression files once per distinct error. */
+  private _reportFileProblems(): void {
+    for (const { path } of this._suppressionFiles()) {
+      const state = this._store.load(path);
+      if (!state.error) continue;
+      const key = `${path}\u0000${state.error}`;
+      if (this._reportedErrors.has(key)) continue;
+      this._reportedErrors.add(key);
+      vscode.window.showWarningMessage(
+        `SENTRIFLOW: ${path} is invalid and is ignored: ${state.error}`
+      );
+    }
   }
 
   // -------------------------------------------------------------------------
-  // Read Operations
+  // Applying suppressions
   // -------------------------------------------------------------------------
 
   /**
-   * Get all suppressions for a document.
+   * Splits rule results into kept and suppressed ones using inline
+   * directives and the shared suppression file (same logic as the CLI).
    */
-  getSuppressionsForDocument(documentUri: vscode.Uri): Suppression[] {
-    const filePath = getRelativePath(documentUri);
-    return this._byFile.get(filePath) || [];
+  applyToResults(
+    uri: vscode.Uri,
+    text: string,
+    results: RuleResult[],
+    vendor: VendorSchema | undefined
+  ): ApplySuppressionsResult {
+    return this._store.apply(results, {
+      text,
+      vendor,
+      absPath: uri.fsPath,
+      suppressionFile: this.getSuppressionFileFor(uri),
+    });
   }
 
   /**
-   * Get all suppressions in the workspace.
+   * Whether a diagnostic is covered by a legacy (workspaceState) suppression.
+   * Shared-file and inline suppressions are applied by applyToResults.
    */
-  getAllSuppressions(): Map<string, Suppression[]> {
-    return new Map(this._byFile);
-  }
-
-  /**
-   * Get total count of suppressions.
-   */
-  getSuppressionCount(): number {
-    return this._suppressions.length;
-  }
-
-  // -------------------------------------------------------------------------
-  // Check Operations (for filtering)
-  // -------------------------------------------------------------------------
-
-  /**
-   * Check if a specific diagnostic should be suppressed.
-   */
-  isSuppressed(
-    document: vscode.TextDocument,
-    diagnostic: vscode.Diagnostic
-  ): boolean {
+  isSuppressed(document: vscode.TextDocument, diagnostic: vscode.Diagnostic): boolean {
+    if (this._legacy.length === 0) return false;
     const ruleId = typeof diagnostic.code === 'string' ? diagnostic.code : undefined;
     if (!ruleId) return false;
 
     const filePath = getRelativePath(document.uri);
+    if (this._legacyFileRule.has(`${filePath}:${ruleId}`)) return true;
 
-    // Check file-level suppression first
-    if (this._byFileRule.has(`${filePath}:${ruleId}`)) {
-      return true;
-    }
-
-    // Check line-level suppression
     const lineNumber = diagnostic.range.start.line;
-    if (lineNumber < 0 || lineNumber >= document.lineCount) {
-      return false;
-    }
-    const lineText = document.lineAt(lineNumber).text;
-    const hash = contentHash(lineText);
-
-    return this._byFileHashRule.has(`${filePath}:${hash}:${ruleId}`);
+    if (lineNumber < 0 || lineNumber >= document.lineCount) return false;
+    const hash = contentHash(document.lineAt(lineNumber).text);
+    return this._legacyHashRule.has(`${filePath}:${hash}:${ruleId}`);
   }
 
-  /**
-   * Check if a rule is suppressed for entire file.
-   */
-  isFileSuppressed(documentUri: vscode.Uri, ruleId: string): boolean {
-    const filePath = getRelativePath(documentUri);
-    return this._byFileRule.has(`${filePath}:${ruleId}`);
-  }
+  // -------------------------------------------------------------------------
+  // Create
+  // -------------------------------------------------------------------------
 
-  /**
-   * Check if a specific line+rule combination is suppressed.
-   */
-  isLineSuppressed(
+  /** Suppress one finding (matched by its line text) in the shared file. */
+  async suppressLine(
     document: vscode.TextDocument,
     lineNumber: number,
-    ruleId: string
-  ): boolean {
-    const filePath = getRelativePath(document.uri);
+    ruleId: string,
+    reason: string
+  ): Promise<SuppressionResult> {
     if (lineNumber < 0 || lineNumber >= document.lineCount) {
-      return false;
+      return { success: false, error: 'Line number out of bounds' };
     }
-    const lineText = document.lineAt(lineNumber).text;
-    const hash = contentHash(lineText);
-
-    return this._byFileHashRule.has(`${filePath}:${hash}:${ruleId}`);
-  }
-
-  // -------------------------------------------------------------------------
-  // Delete Operations
-  // -------------------------------------------------------------------------
-
-  /**
-   * Remove a specific suppression.
-   */
-  async removeSuppression(suppression: Suppression): Promise<boolean> {
-    const index = this._suppressions.findIndex(
-      s =>
-        s.type === suppression.type &&
-        s.filePath === suppression.filePath &&
-        s.ruleId === suppression.ruleId &&
-        s.contentHash === suppression.contentHash
+    return this._add(document.uri, reason, (file) =>
+      lineSuppressionEntry(ruleId, file, lineNumber, document.lineAt(lineNumber).text, reason)
     );
+  }
 
-    if (index === -1) {
-      return false;
+  /** Suppress every finding of a rule in a file, in the shared file. */
+  async suppressFile(
+    document: vscode.TextDocument,
+    ruleId: string,
+    reason: string
+  ): Promise<SuppressionResult> {
+    return this._add(document.uri, reason, (file) => fileSuppressionEntry(ruleId, file, reason));
+  }
+
+  private _add(
+    uri: vscode.Uri,
+    reason: string,
+    build: (file: string) => SuppressionFileEntry
+  ): SuppressionResult {
+    if (reason.trim() === '') {
+      return { success: false, error: 'A reason is required' };
     }
-
-    this._suppressions.splice(index, 1);
-    await this._save();
-    this._buildIndexes();
+    const suppressionFile = this.getSuppressionFileFor(uri);
+    const file = suppressionFile
+      ? relativeToSuppressionFile(suppressionFile, uri.fsPath)
+      : undefined;
+    if (!suppressionFile || file === undefined) {
+      return {
+        success: false,
+        error: `Open the folder containing this file as a workspace to record suppressions in ${SUPPRESSION_FILE_NAME}`,
+      };
+    }
+    const added = this._store.add(suppressionFile, build(file));
+    if (!added) return { success: false, error: 'Suppression already exists' };
     this._onDidChange.fire();
-
-    return true;
+    return { success: true, suppressionFile };
   }
 
-  /**
-   * Remove all suppressions for a file.
-   */
-  async clearFileSuppressions(filePath: string): Promise<number> {
-    const before = this._suppressions.length;
-    this._suppressions = this._suppressions.filter(s => s.filePath !== filePath);
-    const removed = before - this._suppressions.length;
+  // -------------------------------------------------------------------------
+  // Read
+  // -------------------------------------------------------------------------
 
-    if (removed > 0) {
-      await this._save();
-      this._buildIndexes();
-      this._onDidChange.fire();
+  /** All suppressions grouped by workspace-relative path. */
+  getAllSuppressions(): Map<string, Suppression[]> {
+    const byFile = new Map<string, Suppression[]>();
+    const push = (s: Suppression): void => {
+      const list = byFile.get(s.filePath) ?? [];
+      list.push(s);
+      byFile.set(s.filePath, list);
+    };
+    for (const { root, path } of this._suppressionFiles()) {
+      const state = this._store.load(path);
+      const active = new Set(state.active);
+      for (const entry of state.all) {
+        push({
+          source: 'file',
+          ruleId: entry.ruleId,
+          filePath: entryDisplayPath(root, path, entry),
+          suppressionFile: path,
+          entry,
+          expired: !active.has(entry),
+        });
+      }
     }
-
-    return removed;
+    for (const legacy of this._legacy) {
+      push({ source: 'legacy', ruleId: legacy.ruleId, filePath: legacy.filePath, legacy });
+    }
+    return byFile;
   }
 
-  /**
-   * Remove all suppressions in the workspace.
-   */
-  async clearAllSuppressions(): Promise<number> {
-    const count = this._suppressions.length;
-
-    if (count > 0) {
-      this._suppressions = [];
-      await this._save();
-      this._buildIndexes();
-      this._onDidChange.fire();
+  getSuppressionCount(): number {
+    let count = this._legacy.length;
+    for (const { path } of this._suppressionFiles()) {
+      count += this._store.load(path).all.length;
     }
-
     return count;
   }
 
+  getLegacySuppressionCount(): number {
+    return this._legacy.length;
+  }
+
   // -------------------------------------------------------------------------
-  // Private Methods
+  // Delete
   // -------------------------------------------------------------------------
 
-  /**
-   * Load suppressions from workspace state.
-   */
-  private async _load(): Promise<void> {
-    if (!this._context) return;
-
-    const stored = this._context.workspaceState.get<SuppressionStore>(SUPPRESSION_STORAGE_KEY);
-
-    if (stored && stored.version === SUPPRESSION_SCHEMA_VERSION) {
-      this._suppressions = stored.suppressions || [];
+  async removeSuppression(suppression: Suppression): Promise<boolean> {
+    let removed = 0;
+    if (suppression.source === 'file') {
+      removed = this._store.remove(suppression.suppressionFile, (e) =>
+        sameSuppressionEntry(e, suppression.entry)
+      );
     } else {
-      this._suppressions = [];
+      const target = suppression.legacy;
+      const before = this._legacy.length;
+      this._legacy = this._legacy.filter(
+        (s) =>
+          !(
+            s.type === target.type &&
+            s.filePath === target.filePath &&
+            s.ruleId === target.ruleId &&
+            s.contentHash === target.contentHash
+          )
+      );
+      removed = before - this._legacy.length;
+      if (removed > 0) await this._saveLegacy();
     }
+    if (removed > 0) this._onDidChange.fire();
+    return removed > 0;
+  }
+
+  /** Removes every suppression listed under `filePath` in the Suppressions view. */
+  async clearFileSuppressions(filePath: string): Promise<number> {
+    let removed = 0;
+    for (const { root, path } of this._suppressionFiles()) {
+      removed += this._store.remove(path, (e) => entryDisplayPath(root, path, e) === filePath);
+    }
+    const before = this._legacy.length;
+    this._legacy = this._legacy.filter((s) => s.filePath !== filePath);
+    if (this._legacy.length !== before) {
+      removed += before - this._legacy.length;
+      await this._saveLegacy();
+    }
+    if (removed > 0) this._onDidChange.fire();
+    return removed;
+  }
+
+  async clearAllSuppressions(): Promise<number> {
+    let removed = 0;
+    for (const { path } of this._suppressionFiles()) {
+      removed += this._store.remove(path, () => true);
+    }
+    if (this._legacy.length > 0) {
+      removed += this._legacy.length;
+      this._legacy = [];
+      await this._saveLegacy();
+    }
+    if (removed > 0) this._onDidChange.fire();
+    return removed;
+  }
+
+  // -------------------------------------------------------------------------
+  // Legacy migration
+  // -------------------------------------------------------------------------
+
+  /** Whether the one-time migration prompt should be shown. */
+  shouldOfferMigration(): boolean {
+    return (
+      this._legacy.length > 0 &&
+      !this._context?.workspaceState.get<boolean>(MIGRATION_OFFERED_KEY, false)
+    );
+  }
+
+  async markMigrationOffered(): Promise<void> {
+    await this._context?.workspaceState.update(MIGRATION_OFFERED_KEY, true);
   }
 
   /**
-   * Save suppressions to workspace state.
+   * Moves legacy suppressions into the shared suppression file(s) with the
+   * given reason. Migrated ones are removed from workspaceState; ones that
+   * cannot be represented stay there (and keep applying).
    */
-  private async _save(): Promise<void> {
-    if (!this._context) return;
+  async migrateLegacy(reason: string): Promise<MigrationResult> {
+    const folders = vscode.workspace.workspaceFolders ?? [];
+    const plan = planLegacyMigration(
+      this._legacy,
+      (s) => {
+        // Legacy paths are relative to their workspace folder; pick the folder
+        // that has the file, else the first one.
+        const folder =
+          folders.find((f) => existsSync(vscode.Uri.joinPath(f.uri, s.filePath).fsPath)) ??
+          folders[0];
+        if (!folder) return undefined;
+        return {
+          suppressionFile: this._store.locate(folder.uri.fsPath),
+          absPath: vscode.Uri.joinPath(folder.uri, s.filePath).fsPath,
+        };
+      },
+      reason
+    );
 
+    for (const [path, entries] of plan.entries) {
+      for (const entry of entries) this._store.add(path, entry);
+    }
+    const migrated = new Set(plan.migrated);
+    this._legacy = this._legacy.filter((s) => !migrated.has(s));
+    await this._saveLegacy();
+    await this.markMigrationOffered();
+    this._onDidChange.fire();
+    return {
+      migrated: plan.migrated.length,
+      skipped: plan.skipped.length,
+      files: [...plan.entries.keys()],
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Legacy persistence
+  // -------------------------------------------------------------------------
+
+  private _loadLegacy(): void {
+    const stored = this._context?.workspaceState.get<SuppressionStore>(SUPPRESSION_STORAGE_KEY);
+    this._legacy =
+      stored && stored.version === SUPPRESSION_SCHEMA_VERSION ? [...(stored.suppressions ?? [])] : [];
+    this._buildLegacyIndexes();
+  }
+
+  private async _saveLegacy(): Promise<void> {
+    this._buildLegacyIndexes();
+    if (!this._context) return;
     const store: SuppressionStore = {
       version: SUPPRESSION_SCHEMA_VERSION,
-      suppressions: this._suppressions,
+      suppressions: this._legacy,
     };
-
     await this._context.workspaceState.update(SUPPRESSION_STORAGE_KEY, store);
   }
 
-  /**
-   * Build lookup indexes from suppressions array.
-   */
-  private _buildIndexes(): void {
-    this._byFile.clear();
-    this._byFileRule.clear();
-    this._byFileHashRule.clear();
-
-    for (const s of this._suppressions) {
-      // By file index
-      const existing = this._byFile.get(s.filePath) || [];
-      existing.push(s);
-      this._byFile.set(s.filePath, existing);
-
-      // By file+rule (for file-level suppressions)
-      if (s.type === 'file') {
-        this._byFileRule.add(`${s.filePath}:${s.ruleId}`);
-      }
-
-      // By file+hash+rule (for line-level suppressions)
+  private _buildLegacyIndexes(): void {
+    this._legacyFileRule.clear();
+    this._legacyHashRule.clear();
+    for (const s of this._legacy) {
+      if (s.type === 'file') this._legacyFileRule.add(`${s.filePath}:${s.ruleId}`);
       if (s.type === 'line' && s.contentHash) {
-        this._byFileHashRule.add(`${s.filePath}:${s.contentHash}:${s.ruleId}`);
+        this._legacyHashRule.add(`${s.filePath}:${s.contentHash}:${s.ruleId}`);
       }
     }
   }

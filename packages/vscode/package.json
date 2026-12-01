@@ -355,6 +355,12 @@
         "title": "Show Suppressions",
         "category": "SentriFlow",
         "icon": "$(circle-slash)"
+      },
+      {
+        "command": "sentriflow.migrateSuppressions",
+        "title": "Migrate Suppressions to Shared File",
+        "category": "SentriFlow",
+        "icon": "$(git-commit)"
       }
     ],
     "menus": {
@@ -775,6 +781,10 @@
       {
         "fileMatch": ".sentriflow/rules/*.json",
         "url": "./schemas/sentriflow-rules.schema.json"
+      },
+      {
+        "fileMatch": ".sentriflow-suppressions.json",
+        "url": "./schemas/sentriflow-suppressions.schema.json"
       }
     ],
     "walkthroughs": [

@@ -77,4 +77,6 @@ export {
   cmdClearFileSuppressions,
   cmdClearAllSuppressions,
   cmdFocusSuppressionsView,
+  cmdMigrateSuppressions,
+  offerSuppressionMigration,
 } from './suppressions';

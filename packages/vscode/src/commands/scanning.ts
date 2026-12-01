@@ -306,8 +306,14 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkScanFileResult> {
     state.lastIndexedVendorId = vendorId;
   }
 
-  // Run rules
-  const results = state.engine.run(nodes);
+  // Run rules, then drop findings suppressed by inline sentriflow-disable
+  // comments or .sentriflow-suppressions.json (gecko#41)
+  const { kept: results } = state.suppressionManager.applyToResults(
+    uri,
+    text,
+    state.engine.run(nodes),
+    vendor
+  );
 
   // Build diagnostics
   const diagnostics: vscode.Diagnostic[] = [];
@@ -346,7 +352,7 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkScanFileResult> {
     }
   }
 
-  // Filter out suppressed diagnostics
+  // Filter out legacy (workspace-only) suppressions
   const filteredDiagnostics = diagnostics.filter(
     (d) => !state.suppressionManager.isSuppressed(document, d)
   );

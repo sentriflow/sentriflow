@@ -140,6 +140,8 @@ import {
   cmdClearFileSuppressions,
   cmdClearAllSuppressions,
   cmdFocusSuppressionsView,
+  cmdMigrateSuppressions,
+  offerSuppressionMigration,
 } from './commands';
 
 // Re-export parseCommaSeparated for external consumers (testing)
@@ -608,10 +610,27 @@ export function activate(context: vscode.ExtensionContext) {
     };
     suppressionManager.onDidChange(updateSuppressionContext);
 
-    // Initialize suppression manager (must be after initState)
-    suppressionManager.initialize(context).then(updateSuppressionContext).catch((err) => {
-      log(`Failed to initialize suppression manager: ${(err as Error).message}`);
+    // Re-apply suppressions when the shared suppression file changes
+    // (edited by hand, git checkout, or written by a suppress command).
+    suppressionManager.onDidChange(() => {
+      for (const doc of vscode.workspace.textDocuments) {
+        if (SUPPORTED_LANGUAGES.includes(doc.languageId)) {
+          scheduleScan(doc, 0);
+        }
+      }
     });
+    context.subscriptions.push(suppressionManager);
+
+    // Initialize suppression manager (must be after initState)
+    suppressionManager
+      .initialize(context)
+      .then(() => {
+        updateSuppressionContext();
+        return offerSuppressionMigration();
+      })
+      .catch((err) => {
+        log(`Failed to initialize suppression manager: ${(err as Error).message}`);
+      });
 
     // Register hover provider for diagnostic tooltips with category and tags
     const hoverProvider = new SentriFlowHoverProvider(
@@ -791,6 +810,10 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.commands.registerCommand(
         'sentriflow.focusSuppressionsView',
         cmdFocusSuppressionsView
+      ),
+      vscode.commands.registerCommand(
+        'sentriflow.migrateSuppressions',
+        cmdMigrateSuppressions
       )
     );
 

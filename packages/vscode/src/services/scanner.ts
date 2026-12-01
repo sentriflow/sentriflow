@@ -198,8 +198,14 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
       }
     }
 
-    // Run with pre-indexed rules
-    const results = state.engine.run(nodes);
+    // Run with pre-indexed rules, then drop findings suppressed by inline
+    // sentriflow-disable comments or .sentriflow-suppressions.json (gecko#41)
+    const { kept: results } = state.suppressionManager.applyToResults(
+      document.uri,
+      text,
+      state.engine.run(nodes),
+      usedVendor ?? state.currentVendor ?? undefined
+    );
 
     // Check if this scan is still current (not superseded by newer scan)
     if (state.scanVersions.get(uri) !== currentVersion) {
@@ -255,7 +261,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
       return;
     }
 
-    // Filter out suppressed diagnostics
+    // Filter out legacy (workspace-only) suppressions
     const filteredDiagnostics = diagnostics.filter(
       (d) => !state.suppressionManager.isSuppressed(document, d)
     );
