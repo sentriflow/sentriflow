@@ -1,7 +1,7 @@
 // packages/rules-default/src/paloalto/panos-rules.ts
 // Palo Alto PAN-OS specific rules
 
-import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import { locOf } from '@sentriflow/core';
 import {
   hasChildCommand,
@@ -24,6 +24,24 @@ import {
   hasAntiSpywareProfile,
   hasVulnerabilityProfile,
 } from '@sentriflow/core/helpers/paloalto';
+
+/**
+ * A failed result for one offending entry, anchored on its header line.
+ * Aggregate rules return one of these per offender (gecko#62).
+ */
+const offenderResult = (
+  ruleId: string,
+  offender: ConfigNode,
+  message: string,
+  level: RuleResult['level']
+): RuleResult => ({
+  passed: false,
+  message,
+  ruleId,
+  nodeId: offender.id,
+  level,
+  loc: locOf(offender),
+});
 
 // ============================================================================
 // System Security Rules
@@ -312,7 +330,7 @@ export const SecurityRuleLogging: IRule = {
     owner: 'SecOps',
     remediation: 'Enable log-end (and optionally log-start) on all security rules.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const rules = getSecurityRules(node);
     if (rules.length === 0) {
       return {
@@ -325,29 +343,18 @@ export const SecurityRuleLogging: IRule = {
       };
     }
 
-    const issues: string[] = [];
-    const offenders: ConfigNode[] = [];
+    const findings: RuleResult[] = [];
 
     for (const rule of rules) {
       if (isRuleDisabled(rule)) continue;
 
       const logging = hasLogging(rule);
       if (!logging.logEnd) {
-        offenders.push(rule);
-        issues.push(`Rule "${rule.id}" does not have log-end enabled.`);
+        findings.push(offenderResult('PAN-SEC-001', rule, `Rule "${rule.id}" does not have log-end enabled.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'PAN-SEC-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: locOf(offenders[0] ?? node),
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -377,7 +384,7 @@ export const SecurityProfileRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const rules = getSecurityRules(node);
     if (rules.length === 0) {
       return {
@@ -390,29 +397,18 @@ export const SecurityProfileRequired: IRule = {
       };
     }
 
-    const issues: string[] = [];
-    const offenders: ConfigNode[] = [];
+    const findings: RuleResult[] = [];
 
     for (const rule of rules) {
       if (isRuleDisabled(rule)) continue;
       if (!isAllowRule(rule)) continue;
 
       if (!hasSecurityProfile(rule)) {
-        offenders.push(rule);
-        issues.push(`Allow rule "${rule.id}" does not have security profiles attached.`);
+        findings.push(offenderResult('PAN-SEC-002', rule, `Allow rule "${rule.id}" does not have security profiles attached.`, 'error'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'PAN-SEC-002',
-        nodeId: node.id,
-        level: 'error',
-        loc: locOf(offenders[0] ?? node),
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -442,7 +438,7 @@ export const NoAnyApplication: IRule = {
       cwe: ['CWE-284'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const rules = getSecurityRules(node);
     if (rules.length === 0) {
       return {
@@ -455,29 +451,18 @@ export const NoAnyApplication: IRule = {
       };
     }
 
-    const issues: string[] = [];
-    const offenders: ConfigNode[] = [];
+    const findings: RuleResult[] = [];
 
     for (const rule of rules) {
       if (isRuleDisabled(rule)) continue;
       if (!isAllowRule(rule)) continue;
 
       if (hasAnyApplication(rule)) {
-        offenders.push(rule);
-        issues.push(`Allow rule "${rule.id}" uses "any" application. Consider specifying applications for better security posture.`);
+        findings.push(offenderResult('PAN-SEC-003', rule, `Allow rule "${rule.id}" uses "any" application. Consider specifying applications for better security posture.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'PAN-SEC-003',
-        nodeId: node.id,
-        level: 'warning',
-        loc: locOf(offenders[0] ?? node),
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -507,7 +492,7 @@ export const NoOverlyPermissiveRules: IRule = {
       cwe: ['CWE-284'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const rules = getSecurityRules(node);
     if (rules.length === 0) {
       return {
@@ -520,8 +505,7 @@ export const NoOverlyPermissiveRules: IRule = {
       };
     }
 
-    const issues: string[] = [];
-    const offenders: ConfigNode[] = [];
+    const findings: RuleResult[] = [];
 
     for (const rule of rules) {
       if (isRuleDisabled(rule)) continue;
@@ -532,24 +516,13 @@ export const NoOverlyPermissiveRules: IRule = {
       const anyService = hasAnyService(rule);
 
       if (anySource && anyDest && anyService) {
-        offenders.push(rule);
-        issues.push(`Rule "${rule.id}" is overly permissive: any source, any destination, any service.`);
+        findings.push(offenderResult('PAN-SEC-004', rule, `Rule "${rule.id}" is overly permissive: any source, any destination, any service.`, 'error'));
       } else if (anySource && anyDest) {
-        offenders.push(rule);
-        issues.push(`Rule "${rule.id}" allows any source to any destination. Consider restricting.`);
+        findings.push(offenderResult('PAN-SEC-004', rule, `Rule "${rule.id}" allows any source to any destination. Consider restricting.`, 'error'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'PAN-SEC-004',
-        nodeId: node.id,
-        level: 'error',
-        loc: locOf(offenders[0] ?? node),
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -576,7 +549,7 @@ export const SecurityRuleDescription: IRule = {
     owner: 'NetOps',
     remediation: 'Add a description to each security rule explaining its purpose.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const rules = getSecurityRules(node);
     if (rules.length === 0) {
       return {
@@ -589,28 +562,17 @@ export const SecurityRuleDescription: IRule = {
       };
     }
 
-    const issues: string[] = [];
-    const offenders: ConfigNode[] = [];
+    const findings: RuleResult[] = [];
 
     for (const rule of rules) {
       if (isRuleDisabled(rule)) continue;
 
       if (!hasChildCommand(rule, 'description')) {
-        offenders.push(rule);
-        issues.push(`Rule "${rule.id}" does not have a description.`);
+        findings.push(offenderResult('PAN-SEC-005', rule, `Rule "${rule.id}" does not have a description.`, 'info'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'PAN-SEC-005',
-        nodeId: node.id,
-        level: 'info',
-        loc: locOf(offenders[0] ?? node),
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -641,28 +603,17 @@ export const ZoneProtectionRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Apply a Zone Protection Profile to each zone to protect against flood attacks and reconnaissance.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const issues: string[] = [];
-    const offenders: ConfigNode[] = [];
+  check: (node: ConfigNode): RuleCheckResult => {
+    const findings: RuleResult[] = [];
 
     // Iterate through all zone definitions
     for (const zone of node.children) {
       if (!hasZoneProtectionProfile(zone)) {
-        offenders.push(zone);
-        issues.push(`Zone "${zone.id}" does not have a Zone Protection Profile applied.`);
+        findings.push(offenderResult('PAN-ZONE-001', zone, `Zone "${zone.id}" does not have a Zone Protection Profile applied.`, 'error'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'PAN-ZONE-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: locOf(offenders[0] ?? node),
-      };
-    }
+    if (findings.length > 0) return findings;
 
     if (node.children.length === 0) {
       return {
@@ -908,7 +859,7 @@ export const NatRuleDescription: IRule = {
     owner: 'NetOps',
     remediation: 'Add a description to each NAT rule explaining its purpose.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const rules = getNatRules(node);
     if (rules.length === 0) {
       return {
@@ -921,26 +872,15 @@ export const NatRuleDescription: IRule = {
       };
     }
 
-    const issues: string[] = [];
-    const offenders: ConfigNode[] = [];
+    const findings: RuleResult[] = [];
 
     for (const rule of rules) {
       if (!hasChildCommand(rule, 'description')) {
-        offenders.push(rule);
-        issues.push(`NAT rule "${rule.id}" does not have a description.`);
+        findings.push(offenderResult('PAN-NAT-001', rule, `NAT rule "${rule.id}" does not have a description.`, 'info'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'PAN-NAT-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: locOf(offenders[0] ?? node),
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -1013,7 +953,7 @@ export const VirtualRouterDefaultRoute: IRule = {
     owner: 'NetOps',
     remediation: 'Configure a default route (0.0.0.0/0) in each virtual router.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const virtualRouter = findStanza(node, 'virtual-router');
     if (!virtualRouter) {
       return {
@@ -1026,14 +966,12 @@ export const VirtualRouterDefaultRoute: IRule = {
       };
     }
 
-    const issues: string[] = [];
-    const offenders: ConfigNode[] = [];
+    const findings: RuleResult[] = [];
 
     for (const vr of virtualRouter.children) {
       const routingTable = findStanza(vr, 'routing-table');
       if (!routingTable) {
-        offenders.push(vr);
-        issues.push(`Virtual router "${vr.id}" has no routing table configured.`);
+        findings.push(offenderResult('PAN-NET-001', vr, `Virtual router "${vr.id}" has no routing table configured.`, 'warning'));
         continue;
       }
 
@@ -1061,20 +999,10 @@ export const VirtualRouterDefaultRoute: IRule = {
         }
       }
 
-      offenders.push(vr);
-      issues.push(`Virtual router "${vr.id}" may not have a default route configured.`);
+      findings.push(offenderResult('PAN-NET-001', vr, `Virtual router "${vr.id}" may not have a default route configured.`, 'warning'));
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'PAN-NET-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: locOf(offenders[0] ?? node),
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,

@@ -431,7 +431,8 @@ describe('Palo Alto Zone Rules', () => {
 }`;
       const results = runRule(ZoneProtectionRequired, config);
       const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(1);
+      // One finding per zone (gecko#62)
+      expect(failures.map((r) => r.nodeId)).toEqual(['trust', 'untrust']);
       expect(failures[0]?.message).toContain('Zone Protection Profile');
     });
 

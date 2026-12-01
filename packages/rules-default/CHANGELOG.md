@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - JUN-SYS-001 accepts a root `ssh-ed25519` key
 
+### Changed
+- Rules that inspect many entries at once now report one finding per offending entry, at that entry's line, instead of one finding at the first offender listing the rest in its message (gecko#62). Each finding can be suppressed on its own; finding counts go up for configurations with several offenders. Migrated rules:
+  - PAN-OS: `PAN-SEC-001`..`PAN-SEC-005`, `PAN-ZONE-001`, `PAN-NAT-001`, `PAN-NET-001`
+
 ## [0.7.0] - 2026-12-01
 
 ### Added

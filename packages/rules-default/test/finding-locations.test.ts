@@ -23,7 +23,7 @@ const lineOf = (config: string, needle: string): number =>
   config.split('\n').findIndex((l) => l.includes(needle));
 
 describe('precise finding locations', () => {
-  test('PAN-SEC-001 points at the first rule lacking log-end', () => {
+  test('PAN-SEC-001 reports each rule lacking log-end at its own line (gecko#62)', () => {
     const config = `rulebase {
     security {
         rules {
@@ -42,13 +42,19 @@ describe('precise finding locations', () => {
 }
 `;
     const results = failing(PaloAltoPANOSSchema, SecurityRuleLogging, config);
-    expect(results).toHaveLength(1);
-    const line = lineOf(config, 'bad-one');
-    expect(results[0]?.loc).toEqual({ startLine: line, endLine: line });
-    expect(results[0]?.message).toContain('bad-two');
+    expect(results).toHaveLength(2);
+    const one = lineOf(config, 'bad-one');
+    const two = lineOf(config, 'bad-two');
+    expect(results.map((r) => r.loc)).toEqual([
+      { startLine: one, endLine: one },
+      { startLine: two, endLine: two },
+    ]);
+    expect(results.map((r) => r.nodeId)).toEqual(['bad-one', 'bad-two']);
+    expect(results[0]?.message).toContain('bad-one');
+    expect(results[0]?.message).not.toContain('bad-two');
   });
 
-  test('PAN-ZONE-001 points at the zone without a protection profile', () => {
+  test('PAN-ZONE-001 points at each zone without a protection profile', () => {
     const config = `zone {
     trust {
         zone-protection-profile strict;
@@ -58,12 +64,21 @@ describe('precise finding locations', () => {
             layer3 ethernet1/1;
         }
     }
+    dmz {
+        network {
+            layer3 ethernet1/2;
+        }
+    }
 }
 `;
     const results = failing(PaloAltoPANOSSchema, ZoneProtectionRequired, config);
-    expect(results).toHaveLength(1);
-    const line = lineOf(config, 'untrust {');
-    expect(results[0]?.loc).toEqual({ startLine: line, endLine: line });
+    expect(results).toHaveLength(2);
+    const untrust = lineOf(config, 'untrust {');
+    const dmz = lineOf(config, 'dmz {');
+    expect(results.map((r) => r.loc)).toEqual([
+      { startLine: untrust, endLine: untrust },
+      { startLine: dmz, endLine: dmz },
+    ]);
   });
 
   test('PAN-SYS-001 points at the system stanza when hostname is missing', () => {

@@ -24,6 +24,7 @@ import {
     FortinetFortiGateSchema,
     JuniperJunOSSchema,
     MikroTikRouterOSSchema,
+    PaloAltoPANOSSchema,
     RuleEngine,
     SchemaAwareParser,
 } from '@sentriflow/core';
@@ -32,12 +33,17 @@ import { allJsonRules } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
 import { braceAstToSet } from '../../core/test/helpers/brace-to-set';
 
-type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista' | 'mikrotik';
+type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista' | 'mikrotik' | 'paloalto';
 
 interface Fixture {
     vendor: FixtureVendor;
     /** Config that must make the rule report a failure. */
     fail: string;
+    /**
+     * Number of failed results `fail` must produce. Set it for rules that
+     * report one finding per offending entry (gecko#62).
+     */
+    failCount?: number;
     /** Config the rule must evaluate and accept. */
     pass: string;
 }
@@ -47,6 +53,7 @@ const SCHEMAS = {
     fortinet: FortinetFortiGateSchema,
     arista: AristaEOSSchema,
     mikrotik: MikroTikRouterOSSchema,
+    paloalto: PaloAltoPANOSSchema,
 } as const;
 
 const parse = (vendor: FixtureVendor, config: string) =>
@@ -2143,6 +2150,166 @@ set 0 memory-lines=5000
 set 3 remote=192.0.2.50
 `,
     },
+    // ---- PAN-OS (one finding per offending entry, gecko#62) ---------------
+    'PAN-SEC-001': {
+        vendor: 'paloalto',
+        fail: `rulebase {
+    security {
+        rules {
+            good { action allow; log-end yes; }
+            bad-one { action allow; }
+            bad-two { action deny; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `rulebase {
+    security {
+        rules {
+            good { action allow; log-end yes; }
+        }
+    }
+}`,
+    },
+    'PAN-SEC-002': {
+        vendor: 'paloalto',
+        fail: `rulebase {
+    security {
+        rules {
+            web { action allow; profile-setting { group best-practices; } }
+            dns { action allow; }
+            ntp { action allow; }
+            block { action deny; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `rulebase {
+    security {
+        rules {
+            web { action allow; profile-setting { group best-practices; } }
+            block { action deny; }
+        }
+    }
+}`,
+    },
+    'PAN-SEC-003': {
+        vendor: 'paloalto',
+        fail: `rulebase {
+    security {
+        rules {
+            web { application web-browsing; action allow; }
+            any-one { application any; action allow; }
+            any-two { application any; action allow; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `rulebase {
+    security {
+        rules {
+            web { application web-browsing; action allow; }
+            block { application any; action deny; }
+        }
+    }
+}`,
+    },
+    'PAN-SEC-004': {
+        vendor: 'paloalto',
+        fail: `rulebase {
+    security {
+        rules {
+            narrow { source 10.0.0.0/8; destination any; service any; action allow; }
+            any-any { source any; destination any; service any; action allow; }
+            any-web { source any; destination any; service service-http; action allow; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `rulebase {
+    security {
+        rules {
+            narrow { source 10.0.0.0/8; destination any; service any; action allow; }
+        }
+    }
+}`,
+    },
+    'PAN-SEC-005': {
+        vendor: 'paloalto',
+        fail: `rulebase {
+    security {
+        rules {
+            web { description "Web access"; action allow; }
+            dns { action allow; }
+            ntp { action allow; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `rulebase {
+    security {
+        rules {
+            web { description "Web access"; action allow; }
+        }
+    }
+}`,
+    },
+    'PAN-ZONE-001': {
+        vendor: 'paloalto',
+        fail: `zone {
+    trust { zone-protection-profile strict; }
+    untrust { network { layer3 ethernet1/1; } }
+    dmz { network { layer3 ethernet1/2; } }
+}`,
+        failCount: 2,
+        pass: `zone {
+    trust { zone-protection-profile strict; }
+}`,
+    },
+    'PAN-NAT-001': {
+        vendor: 'paloalto',
+        fail: `rulebase {
+    nat {
+        rules {
+            outbound { description "Internet egress"; }
+            dmz-web { to dmz; }
+            dmz-mail { to dmz; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `rulebase {
+    nat {
+        rules {
+            outbound { description "Internet egress"; }
+        }
+    }
+}`,
+    },
+    'PAN-NET-001': {
+        vendor: 'paloalto',
+        fail: `network {
+    virtual-router {
+        default {
+            routing-table { ip { static-route { default-route { destination 0.0.0.0/0; } } } }
+        }
+        lab {
+            interface ethernet1/3;
+        }
+        guest {
+            routing-table { ip { static-route { internal { destination 10.0.0.0/8; } } } }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `network {
+    virtual-router {
+        default {
+            routing-table { ip { static-route { default-route { destination 0.0.0.0/0; } } } }
+        }
+    }
+}`,
+    },
 };
 
 describe('Fixture coverage: registry fixtures behave', () => {
@@ -2156,6 +2323,9 @@ describe('Fixture coverage: registry fixtures behave', () => {
 
             const failResults = runRule(rule, fixture, fixture.fail);
             expect(failResults.some((r) => !r.passed)).toBe(true);
+            if (fixture.failCount !== undefined) {
+                expect(failResults.filter((r) => !r.passed)).toHaveLength(fixture.failCount);
+            }
 
             const passResults = runRule(rule, fixture, fixture.pass);
             expect(passResults.length).toBeGreaterThan(0); // rule actually evaluated
