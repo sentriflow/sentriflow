@@ -404,11 +404,12 @@ export const VtyNoTelnet: IRule = {
   check: (node: ConfigNode): RuleResult => {
     const transportCmd = getChildCommand(node, 'transport input');
     if (!transportCmd) {
-      // The default depends on the IOS release (older releases allow Telnet), so a
-      // missing line is a warning; an explicit Telnet/all transport is an error.
+      // The documented default differs by platform and release: Telnet on IOS XE
+      // routers (ISR 4000, Catalyst 8500 guides), none on IOS XE SD-WAN. A missing
+      // line is a warning; an explicit Telnet/all transport is an error.
       return {
         passed: false,
-        message: 'VTY lines have no transport input; the default allows Telnet on some IOS releases. Configure "transport input ssh".',
+        message: 'VTY lines have no transport input; the default allows Telnet on many IOS/IOS XE releases. Configure "transport input ssh".',
         ruleId: 'NET-MGMT-001',
         nodeId: node.id,
         level: 'warning',
@@ -445,6 +446,9 @@ export const VtyNoTelnet: IRule = {
 
 /**
  * NET-MGMT-003: Exec-timeout must be configured (max 15 minutes)
+ * An absent exec-timeout is the platform default: 10 minutes on IOS/IOS-XE
+ * (passes), 30 minutes on NX-OS (fails). NX-OS writes `line vty` without a
+ * line range, IOS always with one (`line vty 0 4`).
  */
 export const VtyExecTimeout: IRule = {
   id: 'NET-MGMT-003',
@@ -467,8 +471,18 @@ export const VtyExecTimeout: IRule = {
   check: (node: ConfigNode): RuleResult => {
     const timeoutCmd = getChildCommand(node, 'exec-timeout');
     if (!timeoutCmd) {
-      // Not shown in the running config when left at the IOS default of 10 minutes.
-      return { passed: true, message: 'Exec-timeout at the default (10 minutes).', ruleId: 'NET-MGMT-003', nodeId: node.id, level: 'info', loc: node.loc };
+      // Not shown in the running config when left at the default.
+      if (/^line\s+vty\s*$/i.test(node.id)) {
+        return {
+          passed: false,
+          message: 'VTY exec-timeout is not set; the NX-OS default is 30 minutes, which exceeds the maximum of 15 minutes.',
+          ruleId: 'NET-MGMT-003',
+          nodeId: node.id,
+          level: 'warning',
+          loc: node.loc,
+        };
+      }
+      return { passed: true, message: 'Exec-timeout at the IOS default (10 minutes).', ruleId: 'NET-MGMT-003', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
     const timeoutMatch = timeoutCmd.id.match(/exec-timeout\s+(\d+)/i);

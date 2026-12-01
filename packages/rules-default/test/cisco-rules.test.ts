@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { SchemaAwareParser, RuleEngine } from '@sentriflow/core';
+import { SchemaAwareParser, RuleEngine, CiscoNXOSSchema } from '@sentriflow/core';
 import {
     // Layer 2 Trunk
     TrunkNoDTP,
@@ -16,6 +16,7 @@ import {
     // Management
     VtyNoTelnet,
     VtyExecTimeout,
+    CiscoOspfInterfaceAuthentication,
     NoHttpServer,
     // Routing
     OspfRouterId,
@@ -1303,5 +1304,31 @@ username admin password 7 0822455D0A16
         ])('passes for %s', (line) => {
             expect(failuresOf(CiscoNoPlaintextUsernamePasswords, `\n${line}\n`)).toHaveLength(0);
         });
+    });
+});
+
+// Defaults verified against Cisco documentation (docs/vendor-defaults.md).
+describe('Cisco rules: verified defaults', () => {
+    const failing = (rule: typeof VtyExecTimeout, config: string, nxos = false) => {
+        const parser = nxos ? new SchemaAwareParser({ vendor: CiscoNXOSSchema }) : new SchemaAwareParser();
+        return new RuleEngine().run(parser.parse(config), [rule]).filter((r) => r.ruleId === rule.id && !r.passed);
+    };
+
+    test('NET-MGMT-003: NX-OS vty exec-timeout defaults to 30 minutes, over the limit', () => {
+        const absent = failing(VtyExecTimeout, 'feature ssh\nline vty\n  session-limit 5\n', true);
+        expect(absent).toHaveLength(1);
+        expect(absent[0]?.message).toContain('30 minutes');
+        expect(failing(VtyExecTimeout, 'feature ssh\nline vty\n  exec-timeout 10\n', true)).toEqual([]);
+        // IOS: no line means the 10-minute default.
+        expect(failing(VtyExecTimeout, 'line vty 0 4\n login local\n')).toEqual([]);
+    });
+
+    test('CISCO-CTRL-002: description text does not count as OSPF or its authentication', () => {
+        const noOspf = 'interface GigabitEthernet0/1\n description OSPF area auth via ip ospf authentication\n ip address 10.0.0.1 255.255.255.252\n';
+        expect(failing(CiscoOspfInterfaceAuthentication, noOspf)).toEqual([]);
+        const unauthenticated = 'interface GigabitEthernet0/1\n description ip ospf authentication message-digest\n ip ospf 1 area 0\n';
+        expect(failing(CiscoOspfInterfaceAuthentication, unauthenticated)).toHaveLength(1);
+        const authenticated = 'interface GigabitEthernet0/1\n description area auth uplink\n ip ospf 1 area 0\n ip ospf authentication message-digest\n ip ospf message-digest-key 1 md5 7 0822455D0A16\n';
+        expect(failing(CiscoOspfInterfaceAuthentication, authenticated)).toEqual([]);
     });
 });
