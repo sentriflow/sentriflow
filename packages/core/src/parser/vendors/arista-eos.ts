@@ -57,8 +57,12 @@ export const AristaEOSSchema: VendorSchema = {
     // Routing protocols
     { pattern: /^router\s+(?!router-id)\S+/i, depth: 0 },
 
-    // VLAN configuration
-    { pattern: /^vlan\s+\d+/i, depth: 0 },
+    // VLAN configuration. Under router bgp, "vlan N" opens a MAC-VRF and
+    // "vlan-aware-bundle" a bundle of them; inside a bundle "vlan 10-20"
+    // only lists its VLANs (gecko#83)
+    { pattern: /^vlan\s+\d+/i, depth: 0, parents: [] },
+    { pattern: /^vlan\s+\d+$/i, depth: 1, parents: [/^router\s+bgp\b/i] },
+    { pattern: /^vlan-aware-bundle\s+\S+/i, depth: 1, parents: [/^router\s+bgp\b/i] },
 
     // ACL and Security
     { pattern: /^ip\s+access-list\s+\S+/i, depth: 0 },

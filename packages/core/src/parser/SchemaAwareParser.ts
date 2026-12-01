@@ -621,14 +621,21 @@ export class SchemaAwareParser {
       let isBlockStarter = currentLine.isBlockStarter;
       let blockStarterDepth = currentLine.blockStarterDepth;
 
-      // Block starters scoped to some parents are commands elsewhere
-      if (
-        isBlockStarter &&
-        currentLine.indent > 0 &&
-        !this.startsBlockUnder(currentLine.sanitized, enclosingSection(parentStack, currentLine.indent))
-      ) {
-        isBlockStarter = false;
-        blockStarterDepth = -1;
+      // Block starters scoped to some parents are commands elsewhere, and only
+      // the definitions allowed under the enclosing section give the depth
+      let allowedDepths: number[] = [];
+      if (isBlockStarter && currentLine.indent > 0) {
+        allowedDepths = this.blockStarterDepthsUnder(
+          currentLine.sanitized,
+          enclosingSection(parentStack, currentLine.indent)
+        );
+        const firstAllowed = allowedDepths[0];
+        if (firstAllowed === undefined) {
+          isBlockStarter = false;
+          blockStarterDepth = -1;
+        } else {
+          blockStarterDepth = firstAllowed;
+        }
       }
 
       if (isBlockStarter && currentLine.indent > 0) {
@@ -655,11 +662,7 @@ export class SchemaAwareParser {
             blockStarterDepth = -1;
           } else {
             if (currentLine.indent > sectionParent.indent) {
-              const uniqueDepths = [
-                ...new Set(
-                  this.getAllBlockStarterDepths(currentLine.sanitized)
-                ),
-              ];
+              const uniqueDepths = [...new Set(allowedDepths)];
               const parentDepth = sectionParent.blockDepth ?? 0;
               const expectedChildDepth = parentDepth + 1;
 
@@ -854,31 +857,17 @@ export class SchemaAwareParser {
   }
 
   /**
-   * Whether a block starter line opens a block under `parent` (the section it
-   * is indented under; undefined at the top level): some matching definition
-   * is not scoped by `parents` or allows that parent (see
-   * BlockStarterDef.parents).
+   * Depths, in definition order, of the block starter definitions that match
+   * a line and open a block under `parent` (the section it is indented under;
+   * undefined at the top level): those not scoped by `parents` or allowing
+   * that parent (see BlockStarterDef.parents). Empty when the line is an
+   * ordinary command there.
    */
-  private startsBlockUnder(sanitizedLine: string, parent: ConfigNode | undefined): boolean {
-    if (!parent) return true;
-    let matched = false;
-    for (const def of this.vendor.blockStarters) {
-      if (!def.pattern.test(sanitizedLine)) continue;
-      if (!def.parents) return true;
-      matched = true;
-      if (def.parents.some((re) => re.test(parent.id))) return true;
-    }
-    return !matched;
-  }
-
-  /**
-   * Returns ALL matching block starter depths for a line.
-   * Used for context-aware parsing where multiple depths may match.
-   */
-  private getAllBlockStarterDepths(sanitizedLine: string): number[] {
+  private blockStarterDepthsUnder(sanitizedLine: string, parent: ConfigNode | undefined): number[] {
     const depths: number[] = [];
     for (const def of this.vendor.blockStarters) {
-      if (def.pattern.test(sanitizedLine)) {
+      if (!def.pattern.test(sanitizedLine)) continue;
+      if (!parent || !def.parents || def.parents.some((re) => re.test(parent.id))) {
         depths.push(def.depth);
       }
     }

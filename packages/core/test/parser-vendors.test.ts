@@ -1931,3 +1931,92 @@ describe('Nokia SR OS MD-CLI flat format', () => {
     expect(parser.getWarnings()).toEqual([]);
   });
 });
+
+describe('Arista EOS: indented lines stay in the block above them (gecko#83)', () => {
+  const parseFixture = (name: string): ConfigNode[] =>
+    new SchemaAwareParser({ vendor: AristaEOSSchema }).parse(
+      readFileSync(join(__dirname, 'fixtures/arista-eos', name), 'utf-8')
+    );
+
+  /**
+   * `line: text` of every line whose top-level block is not the last
+   * unindented line above it (unindented lines must be top level).
+   */
+  const misplaced = (ast: readonly ConfigNode[]): string[] => {
+    const all: Array<{ node: ConfigNode; root: ConfigNode }> = [];
+    const walk = (list: readonly ConfigNode[], root: ConfigNode | undefined): void => {
+      for (const node of list) {
+        // Top-level commands are grouped under a virtual root
+        if (node.type === 'virtual_root') {
+          walk(node.children, undefined);
+          continue;
+        }
+        all.push({ node, root: root ?? node });
+        walk(node.children, root ?? node);
+      }
+    };
+    walk(ast, undefined);
+    all.sort((a, b) => a.node.loc.startLine - b.node.loc.startLine);
+    const out: string[] = [];
+    let top: ConfigNode | undefined;
+    for (const { node, root } of all) {
+      if (/^end$/i.test(node.id)) continue;
+      if (!/^\s/.test(node.rawText)) top = node;
+      if (root !== top) out.push(`${node.loc.startLine}: ${node.id}`);
+    }
+    return out;
+  };
+
+  /** `type id` of a node's direct children. */
+  const children = (node: ConfigNode | undefined): string[] =>
+    (node?.children ?? []).map((n) => `${n.type} ${n.id}`);
+
+  test('router bgp keeps all its children when a vlan-aware-bundle contains vlan lines', () => {
+    const ast = parseFixture('evpn-vlan-aware-bundle.txt');
+    expect(misplaced(ast)).toEqual([]);
+
+    const bgp = ast.find((n) => n.id === 'router bgp 65101');
+    const bundle = bgp?.children.find((n) => n.id === 'vlan-aware-bundle TENANT_A');
+    expect(bundle?.type).toBe('section');
+    expect(children(bundle)).toEqual([
+      'command rd 192.0.2.11:10',
+      'command route-target both 10:10',
+      'section redistribute learned',
+      'command vlan 110-111',
+    ]);
+    // A MAC-VRF ("vlan N" directly under router bgp) is a block of its own
+    const macVrf = bgp?.children.find((n) => n.id === 'vlan 210');
+    expect(macVrf?.type).toBe('section');
+    expect(macVrf?.children).toHaveLength(3);
+    expect(ast.filter((n) => /^vlan\s/i.test(n.id)).map((n) => n.id)).toEqual(['vlan 110', 'vlan 111', 'vlan 210']);
+  });
+
+  test('a vlan line is a block at the top level and a command elsewhere', () => {
+    const ast = new SchemaAwareParser({ vendor: AristaEOSSchema }).parse(
+      [
+        'vlan 10',
+        '   name USERS',
+        'router bgp 65001',
+        '   vlan-aware-bundle B1',
+        '      vlan 10,20',
+        '      vlan 30',
+        '      redistribute learned',
+        '   vlan 40',
+        '      rd 10.0.0.1:40',
+        '   router-id 10.0.0.1',
+      ].join('\n')
+    );
+    expect(misplaced(ast)).toEqual([]);
+    expect(ast.map((n) => n.id)).toEqual(['vlan 10', 'router bgp 65001']);
+    expect(children(ast[1])).toEqual([
+      'section vlan-aware-bundle B1',
+      'section vlan 40',
+      'command router-id 10.0.0.1',
+    ]);
+    expect(children(ast[1]?.children[0])).toEqual([
+      'command vlan 10,20',
+      'command vlan 30',
+      'section redistribute learned',
+    ]);
+  });
+});
