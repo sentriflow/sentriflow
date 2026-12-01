@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-01T20:54:21.756Z",
-  "totalRules": 261,
+  "generatedAt": "2026-12-01T23:09:20.404Z",
+  "totalRules": 391,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -566,6 +566,365 @@
       }
     },
     {
+      "id": "CISCO-MGMT-004",
+      "selector": "ip ssh version",
+      "vendor": "cisco-ios",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"ip ssh version 2\" to enforce SSHv2 only.",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ],
+          "cvssScore": 7.5
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ssh"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "protocol"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-MGMT-008",
+      "selector": "banner login",
+      "vendor": "cisco-ios",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure a login banner with legal warning text without revealing system information.",
+        "security": {
+          "cwe": [
+            "CWE-200"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "information-disclosure"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-SNMP-003",
+      "selector": "snmp-server user",
+      "vendor": "cisco-ios",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure SNMPv3 users with \"auth sha <auth-password> priv aes 256 <priv-password>\".",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-SVC-002",
+      "selector": "service",
+      "vendor": "cisco-ios",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable unnecessary services: no service tcp-small-servers, no service udp-small-servers, etc.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "hardening"
+          },
+          {
+            "type": "general",
+            "label": "services"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-CTRL-002",
+      "selector": "interface",
+      "vendor": "cisco-ios",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure OSPF MD5 authentication: \"ip ospf message-digest-key <id> md5 <key>\" and \"ip ospf authentication message-digest\".",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "routing"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-BGP-002",
+      "selector": "router bgp",
+      "vendor": "cisco-ios",
+      "category": "Routing",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"neighbor <ip> password <strong-password>\" for all BGP peers (or on their peer-group).",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ],
+          "cvssScore": 8.1
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-BGP-003",
+      "selector": "router bgp",
+      "vendor": "cisco-ios",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"neighbor <ip> ttl-security hops <1-254>\" for eBGP peers.",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "spoofing-protection"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-BGP-004",
+      "selector": "router bgp",
+      "vendor": "cisco-ios",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"neighbor <ip> maximum-prefix <limit> <threshold> restart <minutes>\" to prevent route table exhaustion."
+      }
+    },
+    {
+      "id": "CISCO-BGP-005",
+      "selector": "router bgp",
+      "vendor": "cisco-ios",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"bgp log-neighbor-changes\" under BGP process."
+      }
+    },
+    {
+      "id": "CISCO-DATA-001",
+      "selector": "interface",
+      "vendor": "cisco-ios",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"ip verify unicast source reachable-via rx\" (strict) or \"ip verify unicast source reachable-via any\" (loose).",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "anti-spoofing"
+          },
+          {
+            "type": "general",
+            "label": "urpf"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-DATA-002",
+      "selector": "interface",
+      "vendor": "cisco-ios",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"no ip redirects\" on WAN interfaces.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "hardening"
+          },
+          {
+            "type": "general",
+            "label": "icmp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-DATA-003",
+      "selector": "interface",
+      "vendor": "cisco-ios",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"no ip unreachables\" on WAN interfaces.",
+        "security": {
+          "cwe": [
+            "CWE-200"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "hardening"
+          },
+          {
+            "type": "general",
+            "label": "icmp"
+          },
+          {
+            "type": "general",
+            "label": "information-disclosure"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-DATA-004",
+      "selector": "interface",
+      "vendor": "cisco-ios",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"no ip proxy-arp\" on WAN interfaces.",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "hardening"
+          },
+          {
+            "type": "general",
+            "label": "arp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-DATA-005",
+      "selector": "interface",
+      "vendor": "cisco-ios",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"no ip directed-broadcast\" on all interfaces.",
+        "security": {
+          "cwe": [
+            "CWE-400"
+          ],
+          "cvssScore": 7.5
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "hardening"
+          },
+          {
+            "type": "general",
+            "label": "smurf-attack"
+          }
+        ]
+      }
+    },
+    {
       "id": "JUN-SYS-001",
       "selector": "system",
       "vendor": "juniper-junos",
@@ -574,7 +933,7 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure \"root-authentication\" under system stanza with encrypted-password or ssh-rsa.",
+        "remediation": "Configure \"root-authentication\" under system stanza with encrypted-password or ssh-rsa/ssh-ecdsa/ssh-ed25519.",
         "security": {
           "cwe": [
             "CWE-306"
@@ -754,6 +1113,599 @@
             "CWE-200"
           ]
         }
+      }
+    },
+    {
+      "id": "JUN-MGMT-002",
+      "selector": "system",
+      "vendor": "juniper-junos",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Delete insecure services: finger, ftp, xnm-clear-text, web-management http.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "hardening"
+          },
+          {
+            "type": "general",
+            "label": "clear-text"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-MGMT-003",
+      "selector": "system",
+      "vendor": "juniper-junos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"root-login deny\" (or \"deny-password\") under system services ssh.",
+        "security": {
+          "cwe": [
+            "CWE-250"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ssh"
+          },
+          {
+            "type": "general",
+            "label": "hardening"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-MGMT-004",
+      "selector": "system",
+      "vendor": "juniper-junos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure TACACS+ or RADIUS servers and list them in authentication-order for centralized AAA.",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "aaa"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-MGMT-005",
+      "selector": "snmp",
+      "vendor": "juniper-junos",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure SNMPv3 with authPriv security level. Remove SNMPv1/v2c communities.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-MGMT-006",
+      "selector": "system",
+      "vendor": "juniper-junos",
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure NTP authentication-key and trusted-key, and reference the key on each server (\"server <ip> key <id>\").",
+        "security": {
+          "cwe": [
+            "CWE-294"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ntp"
+          },
+          {
+            "type": "general",
+            "label": "time-sync"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-MGMT-008",
+      "selector": "system",
+      "vendor": "juniper-junos",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure console log-out-on-disconnect and disable the auxiliary port if not used.",
+        "security": {
+          "cwe": [
+            "CWE-613"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "console"
+          },
+          {
+            "type": "general",
+            "label": "hardening"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-MGMT-009",
+      "selector": "system",
+      "vendor": "juniper-junos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure login retry-options under system login (tries-before-disconnect, lockout-period).",
+        "security": {
+          "cwe": [
+            "CWE-307"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "brute-force"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-CTRL-002",
+      "selector": "protocols",
+      "vendor": "juniper-junos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure IS-IS hello authentication: \"level <n> authentication-key\" under protocols isis, or \"level <n> hello-authentication-key\" on each interface.",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "routing"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "isis"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-CTRL-003",
+      "selector": "protocols",
+      "vendor": "juniper-junos",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure BFD (bfd-liveness-detection) for routing protocol adjacencies."
+      }
+    },
+    {
+      "id": "JUN-DATA-002",
+      "selector": "interfaces",
+      "vendor": "juniper-junos",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable rpf-check under family inet/inet6 on external interfaces to prevent IP spoofing.",
+        "security": {
+          "cwe": [
+            "CWE-346"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "spoofing"
+          },
+          {
+            "type": "general",
+            "label": "ip-security"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-DATA-003",
+      "selector": "system",
+      "vendor": "juniper-junos",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure internet-options with no-source-quench and tcp-drop-synfin-set.",
+        "security": {
+          "cwe": [
+            "CWE-400"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "tcp"
+          },
+          {
+            "type": "general",
+            "label": "ip-security"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-BGP-003",
+      "selector": "protocols",
+      "vendor": "juniper-junos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure authentication-key or authentication-key-chain for all BGP neighbors.",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-BGP-005",
+      "selector": "protocols",
+      "vendor": "juniper-junos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure prefix-limit (or accepted-prefix-limit) under family inet/inet6 unicast to prevent route table exhaustion.",
+        "security": {
+          "cwe": [
+            "CWE-770"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "dos"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-BGP-006",
+      "selector": "protocols",
+      "vendor": "juniper-junos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure import and export policies to filter bogon prefixes and prevent route leaks.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "filtering"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-BGP-007",
+      "selector": "routing-options",
+      "vendor": "juniper-junos",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure RPKI validation with validation group to verify route origin.",
+        "security": {
+          "cwe": [
+            "CWE-346"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "rpki"
+          },
+          {
+            "type": "general",
+            "label": "origin-validation"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-BGP-008",
+      "selector": "routing-options",
+      "vendor": "juniper-junos",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure graceful-restart under routing-options for non-disruptive failover."
+      }
+    },
+    {
+      "id": "JUN-RE-001",
+      "selector": "interfaces",
+      "vendor": "juniper-junos",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Apply a firewall filter to lo0 unit 0 family inet to protect the Routing Engine.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "protect-re"
+          },
+          {
+            "type": "general",
+            "label": "firewall"
+          },
+          {
+            "type": "general",
+            "label": "hardening"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-ZONE-003",
+      "selector": "security",
+      "vendor": "juniper-junos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable security screens on untrust/external zones for attack protection.",
+        "security": {
+          "cwe": [
+            "CWE-400",
+            "CWE-770"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ids"
+          },
+          {
+            "type": "general",
+            "label": "ddos"
+          },
+          {
+            "type": "general",
+            "label": "screen"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-VPN-001",
+      "selector": "security",
+      "vendor": "juniper-junos",
+      "category": "VPN",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use DH group14 or higher in IKE proposals. Avoid group1, group2, group5 and the basic/compatible/standard proposal sets.",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ipsec"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "dh-group"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-VPN-002",
+      "selector": "security",
+      "vendor": "juniper-junos",
+      "category": "VPN",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use AES-256 encryption in IPsec proposals.",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ipsec"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-VPN-003",
+      "selector": "security",
+      "vendor": "juniper-junos",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Enable dead-peer-detection on IKE gateways for tunnel health monitoring."
+      }
+    },
+    {
+      "id": "JUN-LOG-003",
+      "selector": "forwarding-options",
+      "vendor": "juniper-junos",
+      "category": "Logging",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure sampling under forwarding-options for flow monitoring."
+      }
+    },
+    {
+      "id": "JUN-HA-001",
+      "selector": "routing-options",
+      "vendor": "juniper-junos",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure nonstop-routing under routing-options for protocol state sync."
       }
     },
     {
@@ -1992,6 +2944,891 @@
       }
     },
     {
+      "id": "ARISTA-MGMT-001",
+      "selector": "username",
+      "vendor": "arista-eos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use SHA-512 password encryption: username <name> secret sha512 $6$...",
+        "security": {
+          "cwe": [
+            "CWE-261",
+            "CWE-916"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "password-storage"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-MGMT-002",
+      "selector": "enable",
+      "vendor": "arista-eos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use SHA-512 for the enable password: enable password sha512 $6$... (or enable secret sha512 $6$...)",
+        "security": {
+          "cwe": [
+            "CWE-261",
+            "CWE-916"
+          ],
+          "cvssScore": 9.8,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "privilege-escalation"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-MGMT-003",
+      "selector": "ip http",
+      "vendor": "arista-eos",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable insecure HTTP server: no ip http server",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 5.3,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "network-services"
+          },
+          {
+            "type": "general",
+            "label": "unencrypted-transport"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-MGMT-004",
+      "selector": "ip ssh",
+      "vendor": "arista-eos",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure SSH version 2: ip ssh version 2",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ssh"
+          },
+          {
+            "type": "general",
+            "label": "cryptography"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-MGMT-005",
+      "selector": "management ssh",
+      "vendor": "arista-eos",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use strong ciphers: management ssh / cipher aes256-ctr aes192-ctr aes128-ctr aes256-gcm@openssh.com aes128-gcm@openssh.com",
+        "security": {
+          "cwe": [
+            "CWE-327",
+            "CWE-326"
+          ],
+          "cvssScore": 5.9,
+          "cvssVector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ssh"
+          },
+          {
+            "type": "general",
+            "label": "cryptography"
+          },
+          {
+            "type": "general",
+            "label": "weak-cipher"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-MGMT-006",
+      "selector": "management telnet",
+      "vendor": "arista-eos",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable telnet: management telnet / shutdown",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "telnet"
+          },
+          {
+            "type": "general",
+            "label": "unencrypted-transport"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-MGMT-007",
+      "selector": "aaa authentication",
+      "vendor": "arista-eos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure AAA: aaa authentication login default group tacacs+ local",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ],
+          "cvssScore": 8.1,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "aaa"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-MGMT-008",
+      "selector": "aaa",
+      "vendor": "arista-eos",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure AAA accounting: aaa accounting commands all default start-stop group tacacs+",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ],
+          "cvssScore": 3.7,
+          "cvssVector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:L/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "audit"
+          },
+          {
+            "type": "general",
+            "label": "aaa"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-MGMT-009",
+      "selector": "snmp-server",
+      "vendor": "arista-eos",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use SNMPv3 with authentication and privacy: snmp-server group <name> v3 priv",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "unencrypted-transport"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-MGMT-010",
+      "selector": "ntp server",
+      "vendor": "arista-eos",
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure NTP authentication: ntp authenticate / ntp trusted-key <id> / ntp server <ip> key <id>",
+        "security": {
+          "cwe": [
+            "CWE-294"
+          ],
+          "cvssScore": 5.9,
+          "cvssVector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:H/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ntp"
+          },
+          {
+            "type": "general",
+            "label": "time-synchronization"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-MGMT-011",
+      "selector": "interface Management",
+      "vendor": "arista-eos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure management interface in VRF: vrf MGMT",
+        "security": {
+          "cwe": [
+            "CWE-653"
+          ],
+          "cvssScore": 4.3,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "network-segmentation"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-MGMT-012",
+      "selector": "banner",
+      "vendor": "arista-eos",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Remove system information from banner. Use generic legal warning only.",
+        "security": {
+          "cwe": [
+            "CWE-200"
+          ],
+          "cvssScore": 5.3,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "information-disclosure"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-MGMT-013",
+      "selector": "management console",
+      "vendor": "arista-eos",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure console idle timeout: management console / idle-timeout 5",
+        "security": {
+          "cwe": [
+            "CWE-613"
+          ],
+          "cvssScore": 4.6,
+          "cvssVector": "CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "session-management"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-CTRL-001",
+      "selector": "system control-plane",
+      "vendor": "arista-eos",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure control-plane ACL: system control-plane / ip access-group <ACL-NAME> in",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ],
+          "cvssScore": 6.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "access-control"
+          },
+          {
+            "type": "general",
+            "label": "control-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-CTRL-002",
+      "selector": "interface Ethernet",
+      "vendor": "arista-eos",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable ICMP redirects on external interfaces: no ip redirects",
+        "security": {
+          "cwe": [
+            "CWE-940"
+          ],
+          "cvssScore": 5.3,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "icmp"
+          },
+          {
+            "type": "general",
+            "label": "routing-manipulation"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-CTRL-003",
+      "selector": "router ospf",
+      "vendor": "arista-eos",
+      "category": "Routing",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure OSPF authentication: area <id> authentication message-digest, or per interface: ip ospf authentication message-digest",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ],
+          "cvssScore": 8.1,
+          "cvssVector": "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "routing"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "ospf"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-CTRL-004",
+      "selector": "router isis",
+      "vendor": "arista-eos",
+      "category": "Routing",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure IS-IS authentication: authentication mode sha key-id <id> (router isis), or per interface: isis authentication mode sha key-id <id>",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ],
+          "cvssScore": 8.1,
+          "cvssVector": "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "routing"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "isis"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-CTRL-005",
+      "selector": "router bgp",
+      "vendor": "arista-eos",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable BFD for BGP neighbors: neighbor <ip|peer-group> bfd",
+        "tags": [
+          {
+            "type": "general",
+            "label": "availability"
+          },
+          {
+            "type": "general",
+            "label": "failover"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-DATA-001",
+      "selector": "interface Ethernet",
+      "vendor": "arista-eos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure storm control: storm-control broadcast level <percent> / storm-control multicast level <percent>"
+      }
+    },
+    {
+      "id": "ARISTA-DATA-004",
+      "selector": "interface Ethernet",
+      "vendor": "arista-eos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable port security: switchport port-security / switchport port-security mac-address maximum <count>",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "mac-flooding"
+          },
+          {
+            "type": "general",
+            "label": "access-control"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-BGP-001",
+      "selector": "router bgp",
+      "vendor": "arista-eos",
+      "category": "Routing",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure BGP authentication: neighbor <ip|peer-group> password <key>",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ],
+          "cvssScore": 8.1,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:H"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-BGP-002",
+      "selector": "router bgp",
+      "vendor": "arista-eos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure TTL security: neighbor <ip|peer-group> ttl maximum-hops 1",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ],
+          "cvssScore": 5.3,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "spoofing"
+          },
+          {
+            "type": "general",
+            "label": "gtsm"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-BGP-003",
+      "selector": "router bgp",
+      "vendor": "arista-eos",
+      "category": "Routing",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure a route limit: neighbor <ip|peer-group> maximum-routes <limit> warning-limit <percent>",
+        "security": {
+          "cwe": [
+            "CWE-400"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "resource-exhaustion"
+          },
+          {
+            "type": "general",
+            "label": "dos"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-BGP-005",
+      "selector": "router bgp",
+      "vendor": "arista-eos",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable neighbor change logging: bgp log-neighbor-changes",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "bgp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-BGP-006",
+      "selector": "router bgp",
+      "vendor": "arista-eos",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable graceful restart: graceful-restart"
+      }
+    },
+    {
+      "id": "ARISTA-RPKI-001",
+      "selector": "router bgp",
+      "vendor": "arista-eos",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure RPKI: rpki cache <name> / rpki origin-validation",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "rpki"
+          },
+          {
+            "type": "general",
+            "label": "route-hijacking"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-SPOOF-001",
+      "selector": "interface Ethernet",
+      "vendor": "arista-eos",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable uRPF: ip verify unicast source reachable-via rx (strict) or any (loose)",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ],
+          "cvssScore": 5.3,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "spoofing"
+          },
+          {
+            "type": "general",
+            "label": "urpf"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-MLAG-002",
+      "selector": "mlag configuration",
+      "vendor": "arista-eos",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure a heartbeat and dual-primary detection: peer-address heartbeat <ip> vrf <vrf> / dual-primary detection delay <seconds> action errdisable all-interfaces"
+      }
+    },
+    {
+      "id": "ARISTA-MLAG-003",
+      "selector": "mlag configuration",
+      "vendor": "arista-eos",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure reload delays: reload-delay mlag 300 / reload-delay non-mlag 330"
+      }
+    },
+    {
+      "id": "ARISTA-VXLAN-002",
+      "selector": "router bgp",
+      "vendor": "arista-eos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure EVPN peer authentication: neighbor <peer-group> password <key>",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "evpn"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-LOG-002",
+      "selector": "logging",
+      "vendor": "arista-eos",
+      "category": "Logging",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure logging level: logging buffered informational / logging trap informational"
+      }
+    },
+    {
+      "id": "ARISTA-LOG-003",
+      "selector": "logging",
+      "vendor": "arista-eos",
+      "category": "Logging",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure logging source: logging source-interface <interface> (or logging vrf <vrf> source-interface <interface>)"
+      }
+    },
+    {
+      "id": "ARISTA-HA-001",
+      "selector": "interface Vlan",
+      "vendor": "arista-eos",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure VRRP authentication: vrrp <id> peer authentication text <password>",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "vrrp"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "ha"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-HA-002",
+      "selector": "interface",
+      "vendor": "arista-eos",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure virtual-router MAC: ip virtual-router mac-address <mac>"
+      }
+    },
+    {
       "id": "VYOS-SYS-001",
       "selector": "system",
       "vendor": "vyos",
@@ -2639,6 +4476,482 @@
             "CWE-693"
           ]
         }
+      }
+    },
+    {
+      "id": "FGT-HARD-002",
+      "selector": "config system auto-install",
+      "vendor": "fortinet-fortigate",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable USB auto-install under \"config system auto-install\" using \"set auto-install-config disable\" and \"set auto-install-image disable\".",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "hardening"
+          },
+          {
+            "type": "general",
+            "label": "physical-security"
+          }
+        ]
+      }
+    },
+    {
+      "id": "FGT-HARD-004",
+      "selector": "config system global",
+      "vendor": "fortinet-fortigate",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable maintainer account under \"config system global\" using \"set admin-maintainer disable\".",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "hardening"
+          },
+          {
+            "type": "general",
+            "label": "access-control"
+          }
+        ]
+      }
+    },
+    {
+      "id": "FGT-HARD-006",
+      "selector": "config system global",
+      "vendor": "fortinet-fortigate",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable private data encryption under \"config system global\" using \"set private-data-encryption enable\".",
+        "security": {
+          "cwe": [
+            "CWE-311"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "data-protection"
+          }
+        ]
+      }
+    },
+    {
+      "id": "FGT-MGMT-004",
+      "selector": "config system password-policy",
+      "vendor": "fortinet-fortigate",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure strong password policy with minimum length 12, complexity requirements, and expiration.",
+        "security": {
+          "cwe": [
+            "CWE-521"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "password-policy"
+          }
+        ]
+      }
+    },
+    {
+      "id": "FGT-MGMT-005",
+      "selector": "config system global",
+      "vendor": "fortinet-fortigate",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure admin lockout under \"config system global\" with \"set admin-lockout-threshold 3\" and \"set admin-lockout-duration 300\".",
+        "security": {
+          "cwe": [
+            "CWE-307"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "brute-force-protection"
+          }
+        ]
+      }
+    },
+    {
+      "id": "FGT-MGMT-006",
+      "selector": "config system admin",
+      "vendor": "fortinet-fortigate",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable two-factor authentication for all admin accounts using \"set two-factor fortitoken\" or \"set two-factor email\".",
+        "security": {
+          "cwe": [
+            "CWE-308"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "mfa"
+          }
+        ]
+      }
+    },
+    {
+      "id": "FGT-MGMT-009",
+      "selector": "config system snmp community",
+      "vendor": "fortinet-fortigate",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use SNMPv3 with auth-priv security level. If SNMPv2c is required, use strong non-default community strings.",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ],
+          "cvssScore": 7.5
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "default-credentials"
+          }
+        ]
+      }
+    },
+    {
+      "id": "FGT-MGMT-009B",
+      "selector": "config system snmp user",
+      "vendor": "fortinet-fortigate",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure SNMPv3 users with \"set security-level auth-priv\" for authentication and encryption.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "FGT-SSL-002",
+      "selector": "config firewall ssl-ssh-profile",
+      "vendor": "fortinet-fortigate",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure SSL profiles with \"set min-allowed-ssl-version tls-1.2\". Block weak ciphers and expired/revoked certificates.",
+        "security": {
+          "cwe": [
+            "CWE-326"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ssl"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "tls"
+          }
+        ]
+      }
+    },
+    {
+      "id": "FGT-DOS-001",
+      "selector": "config firewall DoS-policy",
+      "vendor": "fortinet-fortigate",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure DoS policies with anomaly detection for internet-facing interfaces.",
+        "security": {
+          "cwe": [
+            "CWE-400"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "dos"
+          },
+          {
+            "type": "general",
+            "label": "ddos"
+          },
+          {
+            "type": "general",
+            "label": "availability"
+          }
+        ]
+      }
+    },
+    {
+      "id": "FGT-SDW-002",
+      "selector": "config system sdwan",
+      "vendor": "fortinet-fortigate",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure SD-WAN health checks for each member to monitor link quality."
+      }
+    },
+    {
+      "id": "FGT-VPN-003",
+      "selector": "config vpn ipsec phase1-interface",
+      "vendor": "fortinet-fortigate",
+      "category": "VPN",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure IPsec tunnels with \"set ike-version 2\" for improved security and performance.",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "vpn"
+          },
+          {
+            "type": "general",
+            "label": "ipsec"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "FGT-VPN-004",
+      "selector": "config vpn ipsec phase1-interface",
+      "vendor": "fortinet-fortigate",
+      "category": "VPN",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure IPsec tunnels with DH groups 14, 20, or 21. Avoid DH groups 1, 2, and 5.",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ],
+          "cvssScore": 7.4
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "vpn"
+          },
+          {
+            "type": "general",
+            "label": "ipsec"
+          },
+          {
+            "type": "general",
+            "label": "cryptography"
+          }
+        ]
+      }
+    },
+    {
+      "id": "FGT-VPN-005",
+      "selector": "config vpn ipsec phase2-interface",
+      "vendor": "fortinet-fortigate",
+      "category": "VPN",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable Perfect Forward Secrecy (PFS) in Phase 2 using \"set pfs enable\".",
+        "security": {
+          "cwe": [
+            "CWE-326"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "vpn"
+          },
+          {
+            "type": "general",
+            "label": "ipsec"
+          },
+          {
+            "type": "general",
+            "label": "pfs"
+          }
+        ]
+      }
+    },
+    {
+      "id": "FGT-VPN-006",
+      "selector": "config vpn ssl settings",
+      "vendor": "fortinet-fortigate",
+      "category": "VPN",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure SSL VPN with \"set ssl-min-proto-ver tls1-2\" and enable login attempt limits.",
+        "security": {
+          "cwe": [
+            "CWE-326",
+            "CWE-307"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "vpn"
+          },
+          {
+            "type": "general",
+            "label": "ssl"
+          },
+          {
+            "type": "general",
+            "label": "remote-access"
+          }
+        ]
+      }
+    },
+    {
+      "id": "FGT-NET-003",
+      "selector": "config system interface",
+      "vendor": "fortinet-fortigate",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Remove HTTPS, SSH, and other management protocols from WAN interface allowaccess.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ],
+          "cvssScore": 8.6
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "management"
+          },
+          {
+            "type": "general",
+            "label": "access-control"
+          },
+          {
+            "type": "general",
+            "label": "wan"
+          }
+        ]
+      }
+    },
+    {
+      "id": "FGT-POL-006",
+      "selector": "config firewall policy",
+      "vendor": "fortinet-fortigate",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Attach SSL-SSH inspection profile to policies for encrypted traffic visibility.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ssl-inspection"
+          },
+          {
+            "type": "general",
+            "label": "visibility"
+          }
+        ]
       }
     },
     {
@@ -3393,6 +5706,32 @@
       }
     },
     {
+      "id": "MIK-SYS-002",
+      "selector": "/system ntp client",
+      "vendor": "mikrotik-routeros",
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "The NTP client should be enabled so logs and certificates use the correct time.",
+        "remediation": "Enable the NTP client: /system ntp client set enabled=yes (RouterOS 7: add servers under /system ntp client servers)."
+      }
+    },
+    {
+      "id": "MIK-SYS-003",
+      "selector": "/ip dns",
+      "vendor": "mikrotik-routeros",
+      "category": "IP-Addressing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "The router should have DNS servers, configured or learned from a DHCP or PPPoE client.",
+        "remediation": "Configure DNS servers: /ip dns set servers=192.0.2.53,198.51.100.53"
+      }
+    },
+    {
       "id": "MIK-SEC-001",
       "selector": "/ip service",
       "vendor": "mikrotik-routeros",
@@ -3410,6 +5749,332 @@
       }
     },
     {
+      "id": "MIK-SEC-002",
+      "selector": "/ip service",
+      "vendor": "mikrotik-routeros",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "SSH on a non-standard port reduces automated login attempts.",
+        "remediation": "Change SSH port: /ip service set ssh port=2222"
+      }
+    },
+    {
+      "id": "MIK-SEC-003",
+      "selector": "/ip service",
+      "vendor": "mikrotik-routeros",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "The Winbox service should accept connections only from management networks.",
+        "remediation": "Restrict Winbox to specific addresses: /ip service set winbox address=192.168.1.0/24",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "access-control"
+          },
+          {
+            "type": "general",
+            "label": "management"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-SEC-004",
+      "selector": "/user",
+      "vendor": "mikrotik-routeros",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Logins should not rely on the well-known default \"admin\" account alone.",
+        "remediation": "Create a named administrator and disable or rename the default: /user add name=myadmin group=full password=<secure>",
+        "security": {
+          "cwe": [
+            "CWE-1392"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-SEC-005",
+      "selector": "/ip ssh",
+      "vendor": "mikrotik-routeros",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "SSH should disable weak ciphers, MACs and key exchange (strong-crypto).",
+        "remediation": "Enable strong crypto: /ip ssh set strong-crypto=yes host-key-type=ed25519",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ],
+          "cvssScore": 5.3,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "cryptography"
+          },
+          {
+            "type": "general",
+            "label": "ssh"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-SEC-006",
+      "selector": "/snmp community",
+      "vendor": "mikrotik-routeros",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "SNMP communities should require SNMPv3 authentication and encryption and avoid default names.",
+        "remediation": "Use SNMPv3 with authentication and encryption: add name=snmpv3user security=private authentication-protocol=SHA1 encryption-protocol=AES",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-SEC-007",
+      "selector": "/tool mac-server mac-winbox",
+      "vendor": "mikrotik-routeros",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "MAC-Winbox (layer-2 Winbox access) should be disabled or limited to an interface list.",
+        "remediation": "Disable MAC-Winbox: /tool mac-server mac-winbox set allowed-interface-list=none (or a management interface list)",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ],
+          "cvssScore": 6.5,
+          "cvssVector": "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "access-control"
+          },
+          {
+            "type": "general",
+            "label": "management"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-SEC-008",
+      "selector": "/tool mac-server ping",
+      "vendor": "mikrotik-routeros",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "MAC-Ping lets layer-2 neighbours discover the router; disable it when not needed.",
+        "remediation": "Disable MAC-Ping: /tool mac-server ping set enabled=no",
+        "security": {
+          "cwe": [
+            "CWE-200"
+          ]
+        }
+      }
+    },
+    {
+      "id": "MIK-SEC-009",
+      "selector": "/ip neighbor discovery-settings",
+      "vendor": "mikrotik-routeros",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Neighbor discovery (MNDP/CDP/LLDP) should run only on management interfaces.",
+        "remediation": "Restrict neighbor discovery to management interfaces: /ip neighbor discovery-settings set discover-interface-list=MGMT",
+        "security": {
+          "cwe": [
+            "CWE-200"
+          ],
+          "cvssScore": 4.3,
+          "cvssVector": "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "information-disclosure"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-SEC-010",
+      "selector": "/ip cloud",
+      "vendor": "mikrotik-routeros",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "IP Cloud DDNS publishes the router address under a MikroTik hostname; disable it unless needed.",
+        "remediation": "Disable IP Cloud: /ip cloud set ddns-enabled=no update-time=no",
+        "security": {
+          "cwe": [
+            "CWE-200"
+          ]
+        }
+      }
+    },
+    {
+      "id": "MIK-SEC-011",
+      "selector": "/ip proxy",
+      "vendor": "mikrotik-routeros",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "The web proxy should be disabled unless it is required and access-controlled.",
+        "remediation": "Disable proxy: /ip proxy set enabled=no",
+        "security": {
+          "cwe": [
+            "CWE-441"
+          ]
+        }
+      }
+    },
+    {
+      "id": "MIK-SEC-012",
+      "selector": "/ip socks",
+      "vendor": "mikrotik-routeros",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "The SOCKS proxy should be disabled unless it is required and access-controlled.",
+        "remediation": "Disable SOCKS: /ip socks set enabled=no",
+        "security": {
+          "cwe": [
+            "CWE-441"
+          ]
+        }
+      }
+    },
+    {
+      "id": "MIK-SEC-013",
+      "selector": "/ip upnp",
+      "vendor": "mikrotik-routeros",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "UPnP lets internal hosts open inbound port forwards without review.",
+        "remediation": "Disable UPnP: /ip upnp set enabled=no",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ],
+          "cvssScore": 8.8,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "access-control"
+          },
+          {
+            "type": "general",
+            "label": "upnp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-SEC-014",
+      "selector": "/ip dns",
+      "vendor": "mikrotik-routeros",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "A resolver that accepts remote requests without an input-chain default drop can be used for DNS amplification.",
+        "remediation": "Disable remote DNS requests (/ip dns set allow-remote-requests=no) or drop input from untrusted interfaces: /ip firewall filter add chain=input action=drop in-interface-list=!LAN",
+        "security": {
+          "cwe": [
+            "CWE-406"
+          ],
+          "cvssScore": 5.3,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "dns"
+          },
+          {
+            "type": "general",
+            "label": "amplification"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-SEC-015",
+      "selector": "/system note",
+      "vendor": "mikrotik-routeros",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "A login banner should warn against unauthorized use without revealing the platform or version.",
+        "remediation": "Configure login banner: /system note set show-at-login=yes note=\"AUTHORIZED ACCESS ONLY...\""
+      }
+    },
+    {
       "id": "MIK-FW-001",
       "selector": "/ip firewall filter",
       "vendor": "mikrotik-routeros",
@@ -3419,6 +6084,529 @@
         "obu": "Security",
         "owner": "SecOps",
         "remediation": "Add drop rule for input chain: add chain=input action=drop"
+      }
+    },
+    {
+      "id": "MIK-FW-002",
+      "selector": "/ip firewall filter",
+      "vendor": "mikrotik-routeros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "A router with a firewall should also filter forwarded traffic.",
+        "remediation": "Configure forward chain rules: add chain=forward action=accept connection-state=established,related"
+      }
+    },
+    {
+      "id": "MIK-FW-003",
+      "selector": "/ip firewall filter",
+      "vendor": "mikrotik-routeros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Every filter rule should state its action; a rule without one silently accepts.",
+        "remediation": "Ensure all firewall rules have explicit actions: action=accept, action=drop, or action=reject"
+      }
+    },
+    {
+      "id": "MIK-FW-004",
+      "selector": "/ip firewall filter",
+      "vendor": "mikrotik-routeros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Each filtering chain should accept established and related connections before its default drop rule.",
+        "remediation": "Add stateful tracking as first rule: add chain=input action=accept connection-state=established,related"
+      }
+    },
+    {
+      "id": "MIK-FW-005",
+      "selector": "/ip firewall filter",
+      "vendor": "mikrotik-routeros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Packets in the invalid connection state should be dropped.",
+        "remediation": "Add rule to drop invalid connections: add chain=input action=drop connection-state=invalid",
+        "security": {
+          "cwe": [
+            "CWE-754"
+          ],
+          "cvssScore": 5.3,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "firewall"
+          },
+          {
+            "type": "general",
+            "label": "state-tracking"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-FW-006",
+      "selector": "/ip firewall raw",
+      "vendor": "mikrotik-routeros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "A RAW table in use should drop bogon or spoofed source addresses in prerouting, before connection tracking.",
+        "remediation": "Add RAW firewall rules to drop bogon source addresses before connection tracking: add chain=prerouting action=drop src-address-list=bogons",
+        "security": {
+          "cwe": [
+            "CWE-20"
+          ],
+          "cvssScore": 5.3,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "firewall"
+          },
+          {
+            "type": "general",
+            "label": "anti-spoofing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-FW-007",
+      "selector": "/ip firewall filter",
+      "vendor": "mikrotik-routeros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "A forward chain should end in a drop rule (default deny).",
+        "remediation": "Add default drop rule for forward chain: add chain=forward action=drop"
+      }
+    },
+    {
+      "id": "MIK-FW-008",
+      "selector": "/ip firewall filter",
+      "vendor": "mikrotik-routeros",
+      "category": "Logging",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Drop rules should log so blocked traffic can be investigated.",
+        "remediation": "Enable logging on drop rules: add chain=input action=drop log=yes log-prefix=\"INPUT-DROP:\""
+      }
+    },
+    {
+      "id": "MIK-NAT-001",
+      "selector": "/ip firewall nat",
+      "vendor": "mikrotik-routeros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "A masquerade rule should name its WAN interface or interface list.",
+        "remediation": "Specify the WAN for masquerade: add chain=srcnat action=masquerade out-interface-list=WAN"
+      }
+    },
+    {
+      "id": "MIK-NAT-002",
+      "selector": "/ip firewall nat",
+      "vendor": "mikrotik-routeros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "A dst-nat rule should match a destination address, port or inbound interface, not all traffic.",
+        "remediation": "Specify dst-address, dst-port or in-interface(-list) for DNAT rules to limit scope."
+      }
+    },
+    {
+      "id": "MIK-IF-001",
+      "selector": "/interface ethernet",
+      "vendor": "mikrotik-routeros",
+      "category": "Documentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "Configured Ethernet interfaces should carry a comment describing their purpose.",
+        "remediation": "Add comments to interfaces: set [ find default-name=ether1 ] comment=\"WAN - ISP Uplink\""
+      }
+    },
+    {
+      "id": "MIK-IF-002",
+      "selector": "/interface bridge",
+      "vendor": "mikrotik-routeros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "Bridges should keep spanning tree (RSTP, the default, or MSTP) enabled to prevent loops.",
+        "remediation": "Enable STP on bridges: set [ find name=bridge1 ] protocol-mode=rstp"
+      }
+    },
+    {
+      "id": "MIK-RTR-001",
+      "selector": "/ip route",
+      "vendor": "mikrotik-routeros",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "Static routes should carry a comment describing their purpose.",
+        "remediation": "Add comments to static routes: add dst-address=0.0.0.0/0 gateway=10.0.0.1 comment=\"Default route\""
+      }
+    },
+    {
+      "id": "MIK-RTR-002",
+      "selector": "/routing bgp connection",
+      "vendor": "mikrotik-routeros",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "BGP connections should carry a comment naming the peer.",
+        "remediation": "Add comments to BGP connections: set [ find name=peer1 ] comment=\"ISP-A transit\""
+      }
+    },
+    {
+      "id": "MIK-RTR-003",
+      "selector": "/routing ospf instance",
+      "vendor": "mikrotik-routeros",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "Each OSPF instance should set its router-id instead of letting RouterOS pick one.",
+        "remediation": "Configure explicit router-id: RouterOS 7: add name=default-v2 router-id=10.0.0.1; RouterOS 6: set [ find default=yes ] router-id=10.0.0.1"
+      }
+    },
+    {
+      "id": "MIK-ADDR-001",
+      "selector": "/ip address",
+      "vendor": "mikrotik-routeros",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "IP addresses should carry a comment describing their purpose.",
+        "remediation": "Add comments to IP addresses: add address=192.168.1.1/24 interface=LAN comment=\"LAN gateway\""
+      }
+    },
+    {
+      "id": "MIK-TOOL-001",
+      "selector": "/tool bandwidth-server",
+      "vendor": "mikrotik-routeros",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "The bandwidth test server can be used to load links and probe the router; disable it when not testing.",
+        "remediation": "Disable bandwidth server: /tool bandwidth-server set enabled=no",
+        "security": {
+          "cwe": [
+            "CWE-400"
+          ]
+        }
+      }
+    },
+    {
+      "id": "MIK-TOOL-002",
+      "selector": "/tool mac-server",
+      "vendor": "mikrotik-routeros",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "The MAC-Telnet server should be disabled or limited to management interfaces.",
+        "remediation": "Restrict MAC server to specific interfaces: /tool mac-server set allowed-interface-list=LAN",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        }
+      }
+    },
+    {
+      "id": "MIK-BGP-001",
+      "selector": "/routing bgp connection",
+      "vendor": "mikrotik-routeros",
+      "category": "Routing",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "BGP sessions should be authenticated with a TCP MD5 key.",
+        "remediation": "Configure MD5 authentication: tcp-md5-key=\"<strong-password>\"",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-BGP-002",
+      "selector": "/routing bgp connection",
+      "vendor": "mikrotik-routeros",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "BGP sessions should cap the number of received prefixes.",
+        "remediation": "Configure max-prefix limits: input.limit-process-routes-ipv4=100000 (input.limit-process-routes-ipv6 for IPv6)",
+        "security": {
+          "cwe": [
+            "CWE-400"
+          ],
+          "cvssScore": 5.3,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "dos-protection"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-BGP-003",
+      "selector": "/routing bgp connection",
+      "vendor": "mikrotik-routeros",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "BGP sessions should apply routing filters in both directions.",
+        "remediation": "Configure input and output filters: input.filter=bgp-in output.filter-chain=bgp-out",
+        "security": {
+          "cwe": [
+            "CWE-20"
+          ],
+          "cvssScore": 5.3,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "filtering"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-VPN-001",
+      "selector": "/ip ipsec profile",
+      "vendor": "mikrotik-routeros",
+      "category": "VPN",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "IPsec phase 1 profiles should not offer DES, 3DES or MD5.",
+        "remediation": "Use strong encryption: enc-algorithm=aes-256 hash-algorithm=sha256",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ipsec"
+          },
+          {
+            "type": "general",
+            "label": "cryptography"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-VPN-002",
+      "selector": "/ip ipsec proposal",
+      "vendor": "mikrotik-routeros",
+      "category": "VPN",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "IPsec phase 2 proposals should not offer DES, 3DES, null encryption or MD5.",
+        "remediation": "Use strong algorithms: enc-algorithms=aes-256-cbc auth-algorithms=sha256",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ipsec"
+          },
+          {
+            "type": "general",
+            "label": "cryptography"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-VLAN-001",
+      "selector": "/interface bridge",
+      "vendor": "mikrotik-routeros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "A bridge that carries VLANs should enforce them with vlan-filtering=yes.",
+        "remediation": "Enable VLAN filtering on bridge: set [ find name=bridge1 ] vlan-filtering=yes",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ],
+          "cvssScore": 4.3,
+          "cvssVector": "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "vlan"
+          },
+          {
+            "type": "general",
+            "label": "segmentation"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-HA-001",
+      "selector": "/interface vrrp",
+      "vendor": "mikrotik-routeros",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "VRRPv2 instances should use authentication so a rogue router cannot take over the virtual address.",
+        "remediation": "Configure VRRPv2 authentication: authentication=ah password=\"<vrrp-key>\"",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ],
+          "cvssScore": 6.5,
+          "cvssVector": "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "vrrp"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-HA-002",
+      "selector": "/routing ospf interface-template",
+      "vendor": "mikrotik-routeros",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "OSPF interface templates that form adjacencies should use authentication.",
+        "remediation": "Configure OSPF authentication: auth=sha256 auth-id=1 auth-key=\"<key>\"",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ],
+          "cvssScore": 6.5,
+          "cvssVector": "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ospf"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MIK-LOG-001",
+      "selector": "/system logging action",
+      "vendor": "mikrotik-routeros",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Logs should be sent to a central syslog server.",
+        "remediation": "Configure remote syslog: /system logging action set [ find name=remote ] remote=10.1.100.50 (or add name=siem target=remote remote=10.1.100.50) and add a /system logging rule using it",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        }
       }
     },
     {
@@ -4098,44 +7286,44 @@
   "summary": {
     "byVendor": {
       "common": 2,
-      "cisco-ios": 28,
+      "cisco-ios": 42,
       "cisco-nxos": 13,
-      "juniper-junos": 17,
+      "juniper-junos": 40,
       "aruba-aoscx": 19,
       "aruba-aosswitch": 19,
       "aruba-wlc": 22,
       "paloalto-panos": 19,
-      "arista-eos": 16,
+      "arista-eos": 50,
       "vyos": 22,
-      "fortinet-fortigate": 25,
+      "fortinet-fortigate": 42,
       "extreme-exos": 13,
       "extreme-voss": 14,
       "huawei-vrp": 22,
-      "mikrotik-routeros": 3,
+      "mikrotik-routeros": 45,
       "nokia-sros": 22,
       "cumulus-linux": 16
     },
     "bySeverity": {
-      "error": 60,
-      "warning": 148,
-      "info": 53
+      "error": 92,
+      "warning": 221,
+      "info": 78
     },
     "byCategory": {
-      "IP-Addressing": 10,
-      "Documentation": 37,
-      "Network-Segmentation": 47,
-      "Session-Management": 19,
-      "Service-Hardening": 12,
-      "Routing": 34,
-      "Protocol-Security": 10,
-      "High-Availability": 11,
-      "Authentication": 21,
-      "Logging": 14,
-      "Time-Synchronization": 13,
+      "IP-Addressing": 11,
+      "Documentation": 43,
+      "Network-Segmentation": 61,
+      "Session-Management": 23,
+      "Service-Hardening": 38,
+      "Routing": 59,
+      "Protocol-Security": 22,
+      "High-Availability": 21,
+      "Authentication": 34,
+      "Logging": 20,
+      "Time-Synchronization": 16,
+      "VPN": 10,
       "Link-Aggregation": 7,
       "Wireless": 11,
-      "Security-Profiles": 13,
-      "VPN": 2
+      "Security-Profiles": 15
     }
   }
 }
