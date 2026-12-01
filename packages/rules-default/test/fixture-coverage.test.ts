@@ -3347,13 +3347,14 @@ end
     'PAN-ZONE-001': {
         vendor: 'paloalto',
         fail: `zone {
-    trust { zone-protection-profile strict; }
+    trust { network { layer3 ethernet1/3; zone-protection-profile strict; } }
     untrust { network { layer3 ethernet1/1; } }
     dmz { network { layer3 ethernet1/2; } }
 }`,
         failCount: 2,
         pass: `zone {
-    trust { zone-protection-profile strict; }
+    trust { network { layer3 [ ethernet1/2 ]; zone-protection-profile strict; } }
+    untrust { network { layer3 [ ethernet1/1 ]; zone-protection-profile strict; } }
 }`,
     },
     'PAN-NAT-001': {

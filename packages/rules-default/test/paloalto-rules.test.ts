@@ -445,7 +445,29 @@ describe('Palo Alto Zone Rules', () => {
       expect(failures[0]?.message).toContain('Zone Protection Profile');
     });
 
-    test('should pass when all zones have protection profiles', () => {
+    test('should pass when all zones have protection profiles (under the zone network block)', () => {
+      const config = `zone {
+    trust {
+        network {
+            layer3 ethernet1/2;
+            zone-protection-profile strict-protection;
+        }
+    }
+    untrust {
+        network {
+            layer3 [ ethernet1/1 ];
+            zone-protection-profile external-protection;
+            enable-packet-buffer-protection yes;
+        }
+        enable-user-identification no;
+    }
+}`;
+      const results = runRule(ZoneProtectionRequired, config);
+      const failures = results.filter((r) => !r.passed);
+      expect(failures.length).toBe(0);
+    });
+
+    test('also accepts a profile written directly under the zone', () => {
       const config = `zone {
     trust {
         network {

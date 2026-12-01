@@ -345,12 +345,19 @@ export const getZoneName = (zoneNode: ConfigNode): string => {
 };
 
 /**
- * Check if zone protection profile is applied to a zone
+ * Check if zone protection profile is applied to a zone.
+ * PAN-OS stores it in the zone's network block
+ * (`zone <name> network zone-protection-profile <profile>`); a statement
+ * directly under the zone is accepted as well.
  * @param zoneNode The zone ConfigNode
  * @returns true if zone protection profile is configured
  */
 export const hasZoneProtectionProfile = (zoneNode: ConfigNode): boolean => {
-  return hasChildCommand(zoneNode, 'zone-protection-profile');
+  const network = findStanza(zoneNode, 'network');
+  return (
+    hasChildCommand(zoneNode, 'zone-protection-profile') ||
+    (network !== undefined && hasChildCommand(network, 'zone-protection-profile'))
+  );
 };
 
 /**

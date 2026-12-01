@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Palo Alto PAN-OS: `PAN-ZONE-001` reads the zone protection profile from the zone's `network` block**, where PAN-OS stores it (`set zone <name> network zone-protection-profile <profile>`). It reported every zone of a real configuration as unprotected. `paloalto.hasZoneProtectionProfile` in core reads both places.
 - **Fortinet: FGT-SYS-002, FGT-SYS-004 and FGT-SYS-005 judge absent settings by their FortiOS default: FortiGuard NTP (the default) needs no listed servers and custom servers are read from `config ntpserver`; an absent `admintimeout` is 5 minutes and an absent `admin-lockout-threshold` is 3, so neither fails; an absent `strong-crypto` (release-dependent default) is an `info` hint, only `strong-crypto disable` is an error. They reported every plain `show` export.**
 - **Core: `fortinet.isPfsEnabled`** treats an absent `set pfs` as enabled, the FortiOS default; it reported PFS as disabled on every plain `show` export.
 - **Cisco IOS: CISCO-BGP-002, CISCO-BGP-003 and CISCO-BGP-004 read settings from peer templates** (`template peer-session` / `template peer-policy`, `neighbor X inherit peer-session|peer-policy`, nested `inherit` inside templates). A password, `ttl-security` or `maximum-prefix` set in a template was reported missing (CISCO-BGP-002 at `error`). IPv6 neighbors written in different case or form (`2001:DB8::2`, `2001:db8::2`) are one neighbor.

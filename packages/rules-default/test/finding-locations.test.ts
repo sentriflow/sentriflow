@@ -57,7 +57,10 @@ describe('precise finding locations', () => {
   test('PAN-ZONE-001 points at each zone without a protection profile', () => {
     const config = `zone {
     trust {
-        zone-protection-profile strict;
+        network {
+            layer3 ethernet1/3;
+            zone-protection-profile strict;
+        }
     }
     untrust {
         network {
