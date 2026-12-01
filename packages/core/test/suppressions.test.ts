@@ -536,6 +536,9 @@ describe('JSON schema agrees with loadSuppressionFile', () => {
     { ruleId: 'NET-1', file: 'a.cfg', reason: 'x', line: 0 },
     { ruleId: 'NET-1', file: 'a.cfg', reason: 'x', line: 1.5 },
     { ruleId: 'NET-1', file: 'a.cfg', reason: 'x', match: '' },
+    { ruleId: '  ', file: 'a.cfg', reason: 'x' },
+    { ruleId: 'NET-1', file: ' ', reason: 'x' },
+    { ruleId: 'NET-1', file: 'a.cfg', reason: 'x', match: '   ' },
     { ruleId: 'NET-1', file: 'a.cfg', reason: 'x', expires: 'soon' },
     { ruleId: 'NET-1', file: 'a.cfg', reason: 'x', bogus: true },
   ];

@@ -8,13 +8,14 @@
  * tested.
  */
 
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'path';
 import {
   applySuppressions,
   loadSuppressionFile,
   parseInlineDirectives,
   updateSuppressionFileText,
+  SuppressionFileError,
   SUPPRESSION_FILE_NAME,
 } from '@sentriflow/core';
 import type {
@@ -35,15 +36,21 @@ import type { LegacySuppression } from './suppressionHelpers';
 /** File access used by the store (node `fs` by default). */
 export interface SuppressionFs {
   exists(path: string): boolean;
+  /** Size in bytes. */
+  size(path: string): number;
   read(path: string): string;
   write(path: string, text: string): void;
 }
 
 const nodeSuppressionFs: SuppressionFs = {
   exists: (p) => existsSync(p),
+  size: (p) => statSync(p).size,
   read: (p) => readFileSync(p, 'utf-8'),
   write: (p, text) => writeFileSync(p, text, 'utf-8'),
 };
+
+/** Suppression files larger than this are not read (same cap as the CLI). */
+const MAX_SUPPRESSION_FILE_SIZE = 5 * 1024 * 1024;
 
 /** Parsed state of one suppression file. */
 export interface SuppressionFileState {
@@ -94,7 +101,7 @@ export class SuppressionFileStore {
     const empty: SuppressionFileState = { path, exists: false, all: [], active: [], warnings: [] };
     if (!this.fs.exists(path)) return empty;
     try {
-      const loaded = loadSuppressionFile(this.fs.read(path), { now: this.now() });
+      const loaded = loadSuppressionFile(this.readText(path), { now: this.now() });
       return {
         path,
         exists: true,
@@ -105,6 +112,15 @@ export class SuppressionFileStore {
     } catch (err) {
       return { ...empty, exists: true, error: err instanceof Error ? err.message : String(err) };
     }
+  }
+
+  private readText(path: string): string {
+    if (this.fs.size(path) > MAX_SUPPRESSION_FILE_SIZE) {
+      throw new SuppressionFileError(
+        `Suppression file exceeds ${MAX_SUPPRESSION_FILE_SIZE} bytes and is not read`
+      );
+    }
+    return this.fs.read(path);
   }
 
   /**
@@ -138,7 +154,7 @@ export class SuppressionFileStore {
     path: string,
     mutate: (entries: SuppressionFileEntry[]) => SuppressionFileEntry[]
   ): void {
-    const original = this.fs.exists(path) ? this.fs.read(path) : undefined;
+    const original = this.fs.exists(path) ? this.readText(path) : undefined;
     let changed = false;
     const next = updateSuppressionFileText(original, (entries) => {
       const result = mutate(entries);

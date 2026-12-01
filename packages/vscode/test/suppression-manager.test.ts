@@ -297,6 +297,7 @@ function memFs(initial: Record<string, string> = {}): SuppressionFs & { files: M
   return {
     files,
     exists: (p) => files.has(p),
+    size: (p) => Buffer.byteLength(files.get(p) ?? ''),
     read: (p) => {
       const t = files.get(p);
       if (t === undefined) throw new Error(`ENOENT ${p}`);
@@ -423,6 +424,20 @@ describe('SuppressionFileStore', () => {
       suppressionFile: SFILE,
     });
     expect(outside.kept).toHaveLength(1);
+  });
+
+  test('a suppression file over 5 MB is not read (same cap as the CLI)', () => {
+    const fs = memFs({ [SFILE]: formatSuppressionFile([]) });
+    let read = false;
+    const store = new SuppressionFileStore(
+      { ...fs, size: () => 5 * 1024 * 1024 + 1, read: (p) => ((read = true), fs.read(p)) },
+      NOW
+    );
+    const state = store.load(SFILE);
+    expect(read).toBe(false);
+    expect(state.error).toContain('exceeds');
+    expect(state.active).toEqual([]);
+    expect(() => store.add(SFILE, fileSuppressionEntry('NET-1', 'r1.cfg', 'x'))).toThrow(/exceeds/);
   });
 
   test('a cached file is re-read after invalidate', () => {

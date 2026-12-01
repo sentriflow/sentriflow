@@ -30,11 +30,13 @@
         "ruleId": {
           "type": "string",
           "minLength": 1,
+          "pattern": "\\S",
           "description": "Rule ID to suppress (case-insensitive), e.g. NET-DOC-001"
         },
         "file": {
           "type": "string",
           "minLength": 1,
+          "pattern": "\\S",
           "description": "Path or glob relative to the directory containing this file, using '/' separators. Supports **, * and ?."
         },
         "line": {
@@ -45,6 +47,7 @@
         "match": {
           "type": "string",
           "minLength": 1,
+          "pattern": "\\S",
           "description": "Text of the reported line, matched as a substring that does not split words ('Gi0/1' does not match 'Gi0/10'). Alone, it applies to every matching line; combine with 'line' to target one occurrence."
         },
         "reason": {

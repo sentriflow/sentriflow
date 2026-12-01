@@ -30,11 +30,10 @@ function log(message: string): void {
  * Asks for the (required) reason recorded with a suppression.
  * Returns undefined when the user cancels.
  */
-async function promptReason(prompt: string, value?: string): Promise<string | undefined> {
+async function promptReason(prompt: string): Promise<string | undefined> {
   const reason = await vscode.window.showInputBox({
     title: 'SENTRIFLOW: Suppression reason',
     prompt,
-    value,
     placeHolder: 'e.g. Lab router, no AAA server available',
     ignoreFocusOut: true,
     validateInput: (v) => (v.trim() === '' ? 'A reason is required' : undefined),
@@ -292,9 +291,6 @@ export async function cmdClearAllSuppressions(): Promise<void> {
 // Legacy migration (gecko#41)
 // ============================================================================
 
-/** Default reason recorded for migrated suppressions (editable in the prompt). */
-const MIGRATION_REASON = 'Migrated from VS Code workspace suppressions (no reason recorded)';
-
 /**
  * Command: Move suppressions stored only in this VS Code workspace (older
  * versions) into the shared .sentriflow-suppressions.json, so the CLI and CI
@@ -308,9 +304,9 @@ export async function cmdMigrateSuppressions(): Promise<void> {
     return;
   }
 
+  // No pre-filled text: every migrated entry needs a real reason.
   const reason = await promptReason(
-    `Reason recorded for the ${count} migrated suppression${count !== 1 ? 's' : ''}`,
-    MIGRATION_REASON
+    `Why are the ${count} suppression${count !== 1 ? 's' : ''} being migrated accepted? Recorded with each entry in ${SUPPRESSION_FILE_NAME}.`
   );
   if (!reason) return;
 
