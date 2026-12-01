@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-01T23:09:20.404Z",
-  "totalRules": 391,
+  "generatedAt": "2026-12-01T23:31:55.881Z",
+  "totalRules": 406,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -649,7 +649,6 @@
     },
     {
       "id": "CISCO-SVC-002",
-      "selector": "service",
       "vendor": "cisco-ios",
       "category": "Service-Hardening",
       "metadata": {
@@ -2725,6 +2724,316 @@
       }
     },
     {
+      "id": "PAN-MGMT-001",
+      "selector": "mgt-config",
+      "vendor": "paloalto-panos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable minimum password complexity: set mgt-config password-complexity enabled yes, with minimum-length 12 or more.",
+        "security": {
+          "cwe": [
+            "CWE-521"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "hardening"
+          }
+        ]
+      }
+    },
+    {
+      "id": "PAN-MGMT-002",
+      "selector": "deviceconfig",
+      "vendor": "paloalto-panos",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use SNMPv3 with authentication and encryption. Avoid default community strings like \"public\".",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "hardening"
+          }
+        ]
+      }
+    },
+    {
+      "id": "PAN-MGMT-003",
+      "selector": "network",
+      "vendor": "paloalto-panos",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable HTTP and Telnet in interface management profiles. Use HTTPS and SSH only.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "cleartext"
+          },
+          {
+            "type": "general",
+            "label": "hardening"
+          }
+        ]
+      }
+    },
+    {
+      "id": "PAN-DEC-001",
+      "selector": "profiles",
+      "vendor": "paloalto-panos",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Set min-version tls1-2 in the decryption profile ssl-protocol-settings, and set enc-algo-rc4 and enc-algo-3des to no.",
+        "security": {
+          "cwe": [
+            "CWE-326"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "tls"
+          }
+        ]
+      }
+    },
+    {
+      "id": "PAN-DEC-002",
+      "selector": "rulebase",
+      "vendor": "paloalto-panos",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add descriptions to decryption rules explaining their purpose."
+      }
+    },
+    {
+      "id": "PAN-VPN-001",
+      "selector": "network",
+      "vendor": "paloalto-panos",
+      "category": "VPN",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use AES-256 encryption, SHA-256+ hashing, and DH group 14+ in IKE crypto profiles.",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "vpn"
+          }
+        ]
+      }
+    },
+    {
+      "id": "PAN-VPN-002",
+      "selector": "network",
+      "vendor": "paloalto-panos",
+      "category": "VPN",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use AES-GCM encryption in IPSec crypto profiles for authenticated encryption.",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "vpn"
+          }
+        ]
+      }
+    },
+    {
+      "id": "PAN-DOS-001",
+      "selector": "profiles",
+      "vendor": "paloalto-panos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable flood protection (SYN, UDP, ICMP) in Zone Protection Profiles.",
+        "security": {
+          "cwe": [
+            "CWE-770"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "dos"
+          },
+          {
+            "type": "general",
+            "label": "availability"
+          }
+        ]
+      }
+    },
+    {
+      "id": "PAN-DOS-002",
+      "selector": "profiles",
+      "vendor": "paloalto-panos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable reconnaissance protection (port scans, host sweeps) in Zone Protection Profiles."
+      }
+    },
+    {
+      "id": "PAN-UID-001",
+      "selector": "zone",
+      "vendor": "paloalto-panos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable User-ID on untrust/external zones to prevent credential exposure.",
+        "security": {
+          "cwe": [
+            "CWE-200"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "user-id"
+          },
+          {
+            "type": "general",
+            "label": "exposure"
+          }
+        ]
+      }
+    },
+    {
+      "id": "PAN-HA-002",
+      "selector": "deviceconfig",
+      "vendor": "paloalto-panos",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure an HA1-backup link, or enable heartbeat-backup in the HA election options."
+      }
+    },
+    {
+      "id": "PAN-HA-003",
+      "selector": "deviceconfig",
+      "vendor": "paloalto-panos",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure link-monitoring and path-monitoring for automatic failover."
+      }
+    },
+    {
+      "id": "PAN-LOG-001",
+      "selector": "shared",
+      "vendor": "paloalto-panos",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure log forwarding to syslog server, Panorama, or SIEM for centralized logging."
+      }
+    },
+    {
+      "id": "PAN-UPD-001",
+      "selector": "deviceconfig",
+      "vendor": "paloalto-panos",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Schedule automatic updates for Threat Prevention, Antivirus, and WildFire content.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PAN-PROF-006",
+      "selector": "profiles",
+      "vendor": "paloalto-panos",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure at least one File Blocking profile to block dangerous file types.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
+      }
+    },
+    {
       "id": "ARI-SYS-001",
       "selector": "hostname",
       "vendor": "arista-eos",
@@ -3616,7 +3925,7 @@
         "level": "info",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable neighbor change logging: bgp log-neighbor-changes",
+        "remediation": "Remove \"no bgp log-neighbor-changes\" (EOS logs BGP neighbor changes by default) or configure \"bgp log-neighbor-changes\".",
         "security": {
           "cwe": [
             "CWE-778"
@@ -5695,7 +6004,6 @@
     },
     {
       "id": "MIK-SYS-001",
-      "selector": "/system identity",
       "vendor": "mikrotik-routeros",
       "category": "Documentation",
       "metadata": {
@@ -5707,7 +6015,6 @@
     },
     {
       "id": "MIK-SYS-002",
-      "selector": "/system ntp client",
       "vendor": "mikrotik-routeros",
       "category": "Time-Synchronization",
       "metadata": {
@@ -5720,7 +6027,6 @@
     },
     {
       "id": "MIK-SYS-003",
-      "selector": "/ip dns",
       "vendor": "mikrotik-routeros",
       "category": "IP-Addressing",
       "metadata": {
@@ -5733,14 +6039,13 @@
     },
     {
       "id": "MIK-SEC-001",
-      "selector": "/ip service",
       "vendor": "mikrotik-routeros",
       "category": "Service-Hardening",
       "metadata": {
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Disable unused services: /ip service disable telnet,ftp,www,api,api-ssl",
+        "remediation": "Disable unused services: /ip service set telnet,ftp,www,api disabled=yes",
         "security": {
           "cwe": [
             "CWE-319"
@@ -5750,7 +6055,6 @@
     },
     {
       "id": "MIK-SEC-002",
-      "selector": "/ip service",
       "vendor": "mikrotik-routeros",
       "category": "Documentation",
       "metadata": {
@@ -5763,7 +6067,6 @@
     },
     {
       "id": "MIK-SEC-003",
-      "selector": "/ip service",
       "vendor": "mikrotik-routeros",
       "category": "Session-Management",
       "metadata": {
@@ -5815,7 +6118,6 @@
     },
     {
       "id": "MIK-SEC-005",
-      "selector": "/ip ssh",
       "vendor": "mikrotik-routeros",
       "category": "Protocol-Security",
       "metadata": {
@@ -5845,7 +6147,6 @@
     },
     {
       "id": "MIK-SEC-006",
-      "selector": "/snmp community",
       "vendor": "mikrotik-routeros",
       "category": "Protocol-Security",
       "metadata": {
@@ -5875,7 +6176,6 @@
     },
     {
       "id": "MIK-SEC-007",
-      "selector": "/tool mac-server mac-winbox",
       "vendor": "mikrotik-routeros",
       "category": "Service-Hardening",
       "metadata": {
@@ -5905,7 +6205,6 @@
     },
     {
       "id": "MIK-SEC-008",
-      "selector": "/tool mac-server ping",
       "vendor": "mikrotik-routeros",
       "category": "Service-Hardening",
       "metadata": {
@@ -5923,7 +6222,6 @@
     },
     {
       "id": "MIK-SEC-009",
-      "selector": "/ip neighbor discovery-settings",
       "vendor": "mikrotik-routeros",
       "category": "Service-Hardening",
       "metadata": {
@@ -6063,7 +6361,6 @@
     },
     {
       "id": "MIK-SEC-015",
-      "selector": "/system note",
       "vendor": "mikrotik-routeros",
       "category": "Documentation",
       "metadata": {
@@ -6076,7 +6373,6 @@
     },
     {
       "id": "MIK-FW-001",
-      "selector": "/ip firewall filter",
       "vendor": "mikrotik-routeros",
       "category": "Network-Segmentation",
       "metadata": {
@@ -6088,7 +6384,6 @@
     },
     {
       "id": "MIK-FW-002",
-      "selector": "/ip firewall filter",
       "vendor": "mikrotik-routeros",
       "category": "Network-Segmentation",
       "metadata": {
@@ -6127,7 +6422,6 @@
     },
     {
       "id": "MIK-FW-005",
-      "selector": "/ip firewall filter",
       "vendor": "mikrotik-routeros",
       "category": "Network-Segmentation",
       "metadata": {
@@ -6317,7 +6611,6 @@
     },
     {
       "id": "MIK-TOOL-001",
-      "selector": "/tool bandwidth-server",
       "vendor": "mikrotik-routeros",
       "category": "Service-Hardening",
       "metadata": {
@@ -6335,7 +6628,6 @@
     },
     {
       "id": "MIK-TOOL-002",
-      "selector": "/tool mac-server",
       "vendor": "mikrotik-routeros",
       "category": "Service-Hardening",
       "metadata": {
@@ -6593,7 +6885,6 @@
     },
     {
       "id": "MIK-LOG-001",
-      "selector": "/system logging action",
       "vendor": "mikrotik-routeros",
       "category": "Logging",
       "metadata": {
@@ -7292,7 +7583,7 @@
       "aruba-aoscx": 19,
       "aruba-aosswitch": 19,
       "aruba-wlc": 22,
-      "paloalto-panos": 19,
+      "paloalto-panos": 34,
       "arista-eos": 50,
       "vyos": 22,
       "fortinet-fortigate": 42,
@@ -7304,26 +7595,26 @@
       "cumulus-linux": 16
     },
     "bySeverity": {
-      "error": 92,
-      "warning": 221,
-      "info": 78
+      "error": 98,
+      "warning": 229,
+      "info": 79
     },
     "byCategory": {
       "IP-Addressing": 11,
-      "Documentation": 43,
-      "Network-Segmentation": 61,
+      "Documentation": 44,
+      "Network-Segmentation": 64,
       "Session-Management": 23,
-      "Service-Hardening": 38,
+      "Service-Hardening": 39,
       "Routing": 59,
-      "Protocol-Security": 22,
-      "High-Availability": 21,
-      "Authentication": 34,
-      "Logging": 20,
+      "Protocol-Security": 23,
+      "High-Availability": 23,
+      "Authentication": 35,
+      "Logging": 21,
       "Time-Synchronization": 16,
-      "VPN": 10,
+      "VPN": 12,
       "Link-Aggregation": 7,
       "Wireless": 11,
-      "Security-Profiles": 15
+      "Security-Profiles": 18
     }
   }
 }

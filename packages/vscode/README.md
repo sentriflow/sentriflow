@@ -29,7 +29,7 @@ The hierarchical TreeView shows all rules organized by Pack, Vendor/Category, an
 <!-- rule-sample:start -->
 ```
 SENTRIFLOW RULES
-├── sf-default (391 rules)
+├── sf-default (406 rules)
 │   ├── cisco-ios (44 rules)
 │   │   ├── Network-Segmentation
 │   │   │   ├── ✓ NET-TRUNK-001 [warning]

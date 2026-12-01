@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->391<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->406<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -186,6 +186,21 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `PAN-NAT-001` | paloalto-panos | info | Documentation | - |
 | `PAN-HA-001` | paloalto-panos | info | High-Availability | - |
 | `PAN-NET-001` | paloalto-panos | warning | Routing | - |
+| `PAN-MGMT-001` | paloalto-panos | error | Authentication | - |
+| `PAN-MGMT-002` | paloalto-panos | warning | Protocol-Security | - |
+| `PAN-MGMT-003` | paloalto-panos | error | Service-Hardening | - |
+| `PAN-DEC-001` | paloalto-panos | error | Security-Profiles | - |
+| `PAN-DEC-002` | paloalto-panos | info | Documentation | - |
+| `PAN-VPN-001` | paloalto-panos | error | VPN | - |
+| `PAN-VPN-002` | paloalto-panos | error | VPN | - |
+| `PAN-DOS-001` | paloalto-panos | warning | Network-Segmentation | - |
+| `PAN-DOS-002` | paloalto-panos | warning | Network-Segmentation | - |
+| `PAN-UID-001` | paloalto-panos | error | Network-Segmentation | - |
+| `PAN-HA-002` | paloalto-panos | warning | High-Availability | - |
+| `PAN-HA-003` | paloalto-panos | warning | High-Availability | - |
+| `PAN-LOG-001` | paloalto-panos | warning | Logging | - |
+| `PAN-UPD-001` | paloalto-panos | warning | Security-Profiles | - |
+| `PAN-PROF-006` | paloalto-panos | warning | Security-Profiles | - |
 | `ARI-SYS-001` | arista-eos | warning | Documentation | - |
 | `ARI-SYS-002` | arista-eos | warning | Time-Synchronization | - |
 | `ARI-SYS-003` | arista-eos | warning | Logging | - |
