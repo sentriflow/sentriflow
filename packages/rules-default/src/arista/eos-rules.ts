@@ -533,56 +533,6 @@ export const ManagementApiEnabled: IRule = {
 // ============================================================================
 
 /**
- * ARI-INT-001: Physical interfaces should have descriptions
- */
-export const InterfaceDescription: IRule = {
-  id: 'ARI-INT-001',
-  selector: 'interface Ethernet',
-  vendor: 'arista-eos',
-  category: 'Documentation',
-  metadata: {
-    level: 'info',
-    obu: 'Network Engineering',
-    owner: 'NetOps',
-    remediation: 'Add description to interface: description <text>',
-  },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    // Skip shutdown interfaces
-    if (isShutdown(node)) {
-      return {
-        passed: true,
-        message: 'Interface is shutdown, description not required.',
-        ruleId: 'ARI-INT-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    const description = getInterfaceDescription(node);
-    if (!description) {
-      return {
-        passed: false,
-        message: 'Active interface is missing description.',
-        ruleId: 'ARI-INT-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: `Interface has description: ${description}`,
-      ruleId: 'ARI-INT-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
-};
-
-/**
  * ARI-INT-002: L3 interfaces should have IP address
  */
 export const L3InterfaceIpAddress: IRule = {
@@ -924,8 +874,6 @@ export const VrfDescription: IRule = {
 export const allAristaRules: IRule[] = [
   // System rules
   HostnameRequired,
-  // Interface rules
-  InterfaceDescription,
   // MLAG rules
   MlagConfigComplete,
 ];

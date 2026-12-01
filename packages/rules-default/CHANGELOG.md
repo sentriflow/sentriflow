@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 - JSON-CISCO-003 and JSON-COMMON-001: duplicates of NET-DOC-001 (one finding per undocumented interface)
+- ARI-INT-001: duplicate of NET-DOC-001 on Arista EOS interfaces
 
 ## [0.2.0] - 2025-12-26
 

@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-01T15:14:36.689Z",
-  "totalRules": 58,
+  "generatedAt": "2026-12-01T15:25:36.306Z",
+  "totalRules": 57,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -281,18 +281,6 @@
         "obu": "Network Engineering",
         "owner": "NetOps",
         "remediation": "Configure hostname using: hostname <device-name>"
-      }
-    },
-    {
-      "id": "ARI-INT-001",
-      "selector": "interface Ethernet",
-      "vendor": "arista-eos",
-      "category": "Documentation",
-      "metadata": {
-        "level": "info",
-        "obu": "Network Engineering",
-        "owner": "NetOps",
-        "remediation": "Add description to interface: description <text>"
       }
     },
     {
@@ -795,7 +783,7 @@
       "aruba-aosswitch": 4,
       "aruba-wlc": 4,
       "paloalto-panos": 3,
-      "arista-eos": 3,
+      "arista-eos": 2,
       "vyos": 4,
       "fortinet-fortigate": 3,
       "extreme-exos": 3,
@@ -808,11 +796,11 @@
     "bySeverity": {
       "error": 19,
       "warning": 34,
-      "info": 5
+      "info": 4
     },
     "byCategory": {
       "IP-Addressing": 1,
-      "Documentation": 18,
+      "Documentation": 17,
       "Network-Segmentation": 12,
       "Authentication": 8,
       "Routing": 4,

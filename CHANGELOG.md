@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Exit codes**: the CLI exits 1 only for `error`-level failures by default (previously any failed rule). Use `--fail-on warning|info|never` to choose the threshold. Exit code 2 is an error.
 - **Vendor auto-detection no longer falls back to Cisco IOS**: files whose vendor cannot be detected are skipped with exit code 2. Pass `-v <vendor>` (for example `cisco-ios`).
 - **SARIF**: passed results are omitted by default; use `--include-passed` to restore them. CWE references use `run.taxonomies`.
-- **Rule IDs**: the BGP router-id rule is now `NET-ROUTE-006` (it shared an ID with another rule). `JSON-CISCO-003` and `JSON-COMMON-001` were removed; `NET-DOC-001` reports undocumented interfaces once.
+- **Rule IDs**: the BGP router-id rule is now `NET-ROUTE-006` (it shared an ID with another rule). `JSON-CISCO-003`, `JSON-COMMON-001` and `ARI-INT-001` were removed; `NET-DOC-001` reports undocumented interfaces once.
 - **Removed legacy pack loading arguments**:
   - `--encrypted-pack <path...>` - Use `--pack <path...>` instead
   - `--grx2-pack <path...>` - Use `--pack <path...>` instead
