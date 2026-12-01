@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Undetected vendors are reported instead of guessed** - When auto-detection finds no vendor, SentriFlow no longer scans the file as Cisco IOS. It shows an Information hint at line 1 (with a "Choose vendor for this file..." quick fix) and a "Vendor: undetected" status bar item; low-confidence detections show a hint too.
+- **Parser warnings are visible** - Unbalanced braces, unterminated banners and set/brace format mixes now appear as Information diagnostics (source `sentriflow-parser`) at the affected lines.
 - **Suppressions are shared with the CLI** - "Suppress This Occurrence" and "Suppress Rule in This File" now ask for a reason and write to `.sentriflow-suppressions.json` at the root of the workspace folder, which the CLI and CI honour when run from that folder. Commit the file to share suppressions with your team.
 
 ### Added

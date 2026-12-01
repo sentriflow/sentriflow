@@ -6,7 +6,7 @@
  */
 
 import * as vscode from 'vscode';
-import { getVendor, isValidVendor } from '@sentriflow/core';
+import type { VendorSchema } from '@sentriflow/core';
 import { getState } from '../state/context';
 import {
   SUPPORTED_LANGUAGES,
@@ -14,6 +14,15 @@ import {
   formatCategory,
 } from '../utils/helpers';
 import { getAllRules, getDisabledRulesSet } from './ruleManager';
+import {
+  clearVendorUndetected,
+  markVendorUndetected,
+  parseWarningNotices,
+  resolveVendorForScan,
+  vendorNotice,
+} from './vendorDetection';
+import type { ScanNotice } from './vendorDetection';
+import { updateVendorStatusBar } from '../ui/statusBar';
 
 // ============================================================================
 // Severity Mapping
@@ -31,6 +40,26 @@ export function mapSeverity(level: string): vscode.DiagnosticSeverity {
     default:
       return vscode.DiagnosticSeverity.Information;
   }
+}
+
+/**
+ * Convert a notice to an Information diagnostic at its line.
+ */
+export function noticeToDiagnostic(
+  document: vscode.TextDocument,
+  notice: ScanNotice
+): vscode.Diagnostic | null {
+  if (notice.line < 0 || notice.line >= document.lineCount) {
+    return null;
+  }
+  const diagnostic = new vscode.Diagnostic(
+    document.lineAt(notice.line).range,
+    notice.message,
+    vscode.DiagnosticSeverity.Information
+  );
+  diagnostic.source = notice.source;
+  diagnostic.code = notice.code;
+  return diagnostic;
 }
 
 // ============================================================================
@@ -121,35 +150,35 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
       return;
     }
 
-    // Check for per-document vendor override FIRST
+    // Per-document override first, then the global setting, then detection
     const override = state.documentVendorOverrides.get(uri);
-    let vendorOption: ReturnType<typeof getVendor> | 'auto' = 'auto';
+    const config = vscode.workspace.getConfiguration('sentriflow');
+    const vendorSetting = config.get<string>('defaultVendor', 'auto');
+    const resolution = resolveVendorForScan({ override, setting: vendorSetting, text });
 
-    if (override) {
-      // Per-document override takes priority
-      if (isValidVendor(override)) {
-        vendorOption = getVendor(override);
-        if (state.debugMode) {
-          state.outputChannel.appendLine(
-            `[DEBUG] Using per-document vendor override: ${override}`
-          );
-        }
-      }
-    } else {
-      // Fall back to global setting
-      const config = vscode.workspace.getConfiguration('sentriflow');
-      const vendorSetting = config.get<string>('defaultVendor', 'auto');
-
-      if (vendorSetting !== 'auto') {
-        if (isValidVendor(vendorSetting)) {
-          vendorOption = getVendor(vendorSetting);
-        } else {
-          state.outputChannel.appendLine(
-            `[WARN] Invalid vendor setting: ${vendorSetting}, falling back to auto`
-          );
-        }
-      }
+    if (state.debugMode && override) {
+      state.outputChannel.appendLine(`[DEBUG] Using per-document vendor override: ${override}`);
     }
+
+    // Vendor could not be detected: do not guess Cisco IOS. Show one hint and
+    // let the user choose a vendor (gecko#65).
+    if (resolution.kind === 'undetected') {
+      state.incrementalParser.invalidate(uri);
+      markVendorUndetected(uri, resolution.reason);
+      const hint = vendorNotice(resolution);
+      const hintDiagnostic = hint ? noticeToDiagnostic(document, hint) : null;
+      state.diagnosticCollection.set(document.uri, hintDiagnostic ? [hintDiagnostic] : []);
+      updateStatusBarUndetected(state, resolution.reason);
+      updateVendorStatusBar();
+      if (state.debugMode) {
+        state.outputChannel.appendLine(
+          `[DEBUG] Vendor not detected for ${document.fileName}: ${resolution.reason}`
+        );
+      }
+      return;
+    }
+    clearVendorUndetected(uri);
+    const vendorOption: VendorSchema | 'auto' = resolution.option;
 
     // Use incremental parser with document URI and version for caching
     const nodes = state.incrementalParser.parse(
@@ -219,6 +248,15 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
     let errorCount = 0;
     let warningCount = 0;
 
+    // Vendor hint (low confidence) and parser warnings, Information severity.
+    // Added after suppression filtering: they are not rule findings.
+    const notices: ScanNotice[] = [];
+    const lowConfidenceNotice = vendorNotice(resolution);
+    if (lowConfidenceNotice) notices.push(lowConfidenceNotice);
+    notices.push(
+      ...parseWarningNotices(state.incrementalParser.getWarnings(uri), document.lineCount)
+    );
+
     for (const result of results) {
       if (!result.passed && result.loc) {
         const startLine = result.loc.startLine;
@@ -273,6 +311,11 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
       );
     }
 
+    for (const notice of notices) {
+      const noticeDiagnostic = noticeToDiagnostic(document, notice);
+      if (noticeDiagnostic) filteredDiagnostics.push(noticeDiagnostic);
+    }
+
     state.diagnosticCollection.set(document.uri, filteredDiagnostics);
     updateStatusBarReady(state, errorCount, warningCount);
 
@@ -291,6 +334,23 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
       state.outputChannel.appendLine(`[DEBUG] Scan error: ${e instanceof Error ? e.message : e}`);
     }
   }
+}
+
+/**
+ * Status bar state for a document whose vendor could not be detected.
+ */
+function updateStatusBarUndetected(state: ReturnType<typeof getState>, reason: string): void {
+  state.statusBarItem.text = '$(question) SENTRIFLOW: no vendor';
+  state.statusBarItem.backgroundColor = undefined;
+
+  const tooltip = new vscode.MarkdownString();
+  tooltip.isTrusted = true;
+  tooltip.supportThemeIcons = true;
+  tooltip.appendMarkdown('**SentriFlow Compliance Validator**\n\n');
+  tooltip.appendMarkdown(`$(question) **Vendor not detected:** ${reason}\n\n`);
+  tooltip.appendMarkdown('No rules were run on this file.\n\n');
+  tooltip.appendMarkdown('[$(server) Choose Vendor](command:sentriflow.selectVendor)');
+  state.statusBarItem.tooltip = tooltip;
 }
 
 /**

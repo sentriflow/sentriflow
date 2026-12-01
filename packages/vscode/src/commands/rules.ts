@@ -7,7 +7,7 @@
 
 import * as vscode from 'vscode';
 import * as path from 'path';
-import { getAvailableVendorInfo, getVendor, detectVendor } from '@sentriflow/core';
+import { getAvailableVendorInfo, getVendor, detectVendorWithConfidence } from '@sentriflow/core';
 import type { RuleVendor } from '@sentriflow/core';
 import { allRules } from '@sentriflow/rules-default';
 import { RuleTreeItem } from '../providers/RulesTreeProvider';
@@ -890,7 +890,7 @@ export async function cmdSelectVendor(): Promise<void> {
     // Update current vendor immediately for status bar
     if (selected.vendorId === 'auto') {
       const text = editor.document.getText();
-      state.currentVendor = detectVendor(text);
+      state.currentVendor = detectVendorWithConfidence(text).vendor;
     } else {
       state.currentVendor = getVendor(selected.vendorId);
     }
