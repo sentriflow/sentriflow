@@ -76,7 +76,7 @@ export const TrunkNoDTP: IRule = {
 export const TrunkNativeVlanNotOne: IRule = {
   id: 'NET-TRUNK-002',
   selector: 'interface',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Network-Segmentation',
   metadata: {
     level: 'error',
@@ -127,7 +127,7 @@ export const TrunkNativeVlanNotOne: IRule = {
 export const TrunkAllowedVlans: IRule = {
   id: 'NET-TRUNK-003',
   selector: 'interface',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Network-Segmentation',
   metadata: {
     level: 'warning',
@@ -218,7 +218,7 @@ export const AccessExplicitMode: IRule = {
 export const AccessVlanNotOne: IRule = {
   id: 'NET-ACCESS-002',
   selector: 'interface',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Network-Segmentation',
   metadata: {
     level: 'error',
@@ -313,7 +313,7 @@ export const AccessBpduGuard: IRule = {
 export const VtpConfiguration: IRule = {
   id: 'NET-VLAN-004',
   selector: 'vtp',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Network-Segmentation',
   metadata: {
     level: 'warning',
@@ -408,7 +408,7 @@ export const VtyNoTelnet: IRule = {
 export const VtyExecTimeout: IRule = {
   id: 'NET-MGMT-003',
   selector: 'line vty',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Session-Management',
   metadata: {
     level: 'warning',
@@ -513,7 +513,7 @@ export const NoHttpServer: IRule = {
 export const OspfRouterId: IRule = {
   id: 'NET-ROUTE-001',
   selector: 'router ospf',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Routing',
   metadata: {
     level: 'warning',
@@ -543,16 +543,17 @@ export const OspfRouterId: IRule = {
 export const BgpRouterId: IRule = {
   id: 'NET-ROUTE-006',
   selector: 'router bgp',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Routing',
   metadata: {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure "bgp router-id <ip-address>" under BGP process.',
+    remediation: 'Configure "bgp router-id <ip-address>" (IOS) or "router-id <ip-address>" (NX-OS) under the BGP process.',
   },
   check: (node: ConfigNode): RuleResult => {
-    if (!hasChildCommand(node, 'bgp router-id')) {
+    // IOS: "bgp router-id <ip>"; NX-OS: "router-id <ip>".
+    if (!hasChildCommand(node, 'bgp router-id') && !hasChildCommand(node, 'router-id')) {
       return {
         passed: false,
         message: `BGP AS "${node.params.slice(2).join(' ')}" missing explicit router-id.`,
@@ -783,7 +784,7 @@ export const OspfNetworkBestPractice: IRule = {
 export const SnmpNoDefaultCommunity: IRule = {
   id: 'NET-SNMP-002',
   selector: 'snmp-server community',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Protocol-Security',
   metadata: {
     level: 'error',
@@ -851,7 +852,7 @@ export const SnmpNoRwAccess: IRule = {
 export const CdpDisabledOnExternal: IRule = {
   id: 'NET-SVC-005',
   selector: 'interface',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Protocol-Security',
   metadata: {
     level: 'warning',
@@ -918,7 +919,7 @@ export const CdpDisabledOnExternal: IRule = {
 export const LldpDisabledOnExternal: IRule = {
   id: 'NET-SVC-006',
   selector: 'interface',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Protocol-Security',
   metadata: {
     level: 'warning',
@@ -1046,7 +1047,7 @@ export const FhrpAuthentication: IRule = {
 export const VlanNameRequired: IRule = {
   id: 'NET-VLAN-001',
   selector: 'vlan',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Documentation',
   metadata: {
     level: 'error',
@@ -1314,17 +1315,33 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
 };
 
 // ============================================================================
-// Export all Cisco IOS rules - proof-of-concept subset
+// Export all Cisco IOS rules
 // NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allCiscoRules: IRule[] = [
-  // Layer 2 Trunk
   TrunkNoDTP,
-  // Layer 2 Access
+  TrunkNativeVlanNotOne,
+  TrunkAllowedVlans,
   AccessExplicitMode,
-  // Security
+  AccessVlanNotOne,
+  AccessBpduGuard,
+  VtpConfiguration,
+  VtyNoTelnet,
+  VtyExecTimeout,
+  NoHttpServer,
+  OspfRouterId,
+  BgpRouterId,
+  BgpAllNeighborsShutdown,
+  OspfNetworkBestPractice,
+  SnmpNoDefaultCommunity,
+  SnmpNoRwAccess,
+  CdpDisabledOnExternal,
+  LldpDisabledOnExternal,
+  FhrpAuthentication,
+  VlanNameRequired,
+  NoIpSourceRoute,
+  EnableSecretStrong,
   CiscoNoPlaintextPasswords,
   CiscoNoPlaintextUsernamePasswords,
-  EnableSecretStrong,
 ];

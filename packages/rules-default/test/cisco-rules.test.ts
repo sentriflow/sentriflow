@@ -1123,8 +1123,7 @@ describe('Cisco Rules Integration', () => {
     const engine = new RuleEngine();
 
     test('allCiscoRules array should contain all expected rules', () => {
-        // Reduced to 5 proof-of-concept rules; full set available in sf-essentials
-        expect(allCiscoRules.length).toBe(5);
+        expect(allCiscoRules.length).toBe(24);
     });
 
     test('compliant configuration should pass all rules', () => {
@@ -1190,7 +1189,6 @@ line vty 0 4
     });
 
     test('non-compliant configuration should detect issues with kept rules', () => {
-        // Note: Reduced to 3 proof-of-concept rules; full set available in sf-essentials
         const config = `
 !
 enable password cisco123
