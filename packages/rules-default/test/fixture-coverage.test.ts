@@ -1300,8 +1300,29 @@ interface Vlan10
         set service "ALL"
         set logtraffic disable
     next
+    edit 2
+        set srcintf "lan"
+        set dstintf "wan"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set logtraffic all
+    next
+    edit 3
+        set srcintf "dmz"
+        set dstintf "wan"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set logtraffic disable
+    next
 end
 `,
+        failCount: 2,
         // `show` export: defaults (logtraffic utm) are omitted and must not fail.
         pass: `config firewall policy
     edit 1
@@ -2150,6 +2171,329 @@ set 0 memory-lines=5000
 set 3 remote=192.0.2.50
 `,
     },
+    // ---- FortiGate (one finding per offending entry, gecko#62) ------------
+    'FGT-ADMIN-001': {
+        vendor: 'fortinet',
+        fail: `config system admin
+    edit "netops"
+        set accprofile "super_admin"
+        set trusthost1 10.0.0.0 255.255.255.0
+    next
+    edit "admin"
+        set accprofile "super_admin"
+    next
+    edit "audit"
+        set accprofile "prof_admin"
+    next
+end
+`,
+        failCount: 2,
+        pass: `config system admin
+    edit "netops"
+        set accprofile "super_admin"
+        set trusthost1 10.0.0.0 255.255.255.0
+    next
+end
+`,
+    },
+    'FGT-IF-001': {
+        vendor: 'fortinet',
+        fail: `config system interface
+    edit "port1"
+        set alias "lan"
+        set allowaccess ping https ssh
+    next
+    edit "port2"
+        set alias "wan"
+        set allowaccess ping telnet
+    next
+    edit "port3"
+        set alias "dmz"
+        set allowaccess telnet
+    next
+end
+`,
+        failCount: 2,
+        pass: `config system interface
+    edit "port1"
+        set alias "lan"
+        set allowaccess ping https ssh
+    next
+end
+`,
+    },
+    'FGT-IF-002': {
+        vendor: 'fortinet',
+        fail: `config system interface
+    edit "port1"
+        set alias "lan"
+        set allowaccess ping https ssh
+    next
+    edit "port2"
+        set alias "wan"
+        set allowaccess ping http
+    next
+    edit "port3"
+        set alias "dmz"
+        set allowaccess http https
+    next
+end
+`,
+        failCount: 2,
+        pass: `config system interface
+    edit "port1"
+        set alias "lan"
+        set allowaccess ping https ssh
+    next
+end
+`,
+    },
+    'FGT-IF-003': {
+        vendor: 'fortinet',
+        fail: `config system interface
+    edit "port1"
+        set alias "lan"
+    next
+    edit "port2"
+        set ip 192.0.2.1 255.255.255.0
+    next
+    edit "port3"
+        set ip 198.51.100.1 255.255.255.0
+    next
+end
+`,
+        failCount: 2,
+        pass: `config system interface
+    edit "port1"
+        set description "LAN uplink"
+    next
+end
+`,
+    },
+    'FGT-POL-002': {
+        vendor: 'fortinet',
+        fail: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "WEB"
+        set action accept
+        set service "HTTPS"
+        set av-profile "default"
+    next
+    edit 2
+        set name "dns"
+        set srcaddr "LAN"
+        set dstaddr "DNS"
+        set action accept
+        set service "DNS"
+    next
+    edit 3
+        set name "ntp"
+        set srcaddr "LAN"
+        set dstaddr "NTP"
+        set action accept
+        set service "NTP"
+    next
+    edit 4
+        set name "block"
+        set srcaddr "all"
+        set dstaddr "all"
+        set service "ALL"
+    next
+end
+`,
+        failCount: 2,
+        pass: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "WEB"
+        set action accept
+        set service "HTTPS"
+        set av-profile "default"
+    next
+end
+`,
+    },
+    'FGT-POL-003': {
+        vendor: 'fortinet',
+        fail: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "all"
+        set action accept
+        set service "HTTPS"
+    next
+    edit 2
+        set name "any-any"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set service "ALL"
+    next
+    edit 3
+        set name "any-web"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set service "HTTPS"
+    next
+end
+`,
+        failCount: 2,
+        pass: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "all"
+        set action accept
+        set service "HTTPS"
+    next
+end
+`,
+    },
+    'FGT-POL-004': {
+        vendor: 'fortinet',
+        fail: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "WEB"
+        set action accept
+        set service "HTTPS"
+    next
+    edit 2
+        set srcaddr "LAN"
+        set dstaddr "DNS"
+        set action accept
+        set service "DNS"
+    next
+    edit 3
+        set srcaddr "LAN"
+        set dstaddr "NTP"
+        set action accept
+        set service "NTP"
+    next
+end
+`,
+        failCount: 2,
+        pass: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "WEB"
+        set action accept
+        set service "HTTPS"
+    next
+    edit 2
+        set srcaddr "LAN"
+        set dstaddr "DNS"
+        set action accept
+        set service "DNS"
+        set comments "Resolvers"
+    next
+end
+`,
+    },
+    'FGT-POL-005': {
+        vendor: 'fortinet',
+        fail: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "WEB"
+        set action accept
+        set service "HTTPS"
+    next
+    edit 2
+        set name "lan-out"
+        set srcaddr "LAN"
+        set dstaddr "WAN"
+        set action accept
+        set service "ALL"
+    next
+    edit 3
+        set name "dmz-out"
+        set srcaddr "DMZ"
+        set dstaddr "WAN"
+        set action accept
+        set service "ALL"
+    next
+end
+`,
+        failCount: 2,
+        pass: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "WEB"
+        set action accept
+        set service "HTTPS"
+    next
+end
+`,
+    },
+    'FGT-VPN-001': {
+        vendor: 'fortinet',
+        fail: `config vpn ipsec phase1-interface
+    edit "hq"
+        set interface "wan1"
+        set proposal aes256-sha256
+        set remote-gw 192.0.2.10
+    next
+    edit "legacy-a"
+        set interface "wan1"
+        set proposal des-md5 3des-sha1
+        set remote-gw 192.0.2.20
+    next
+    edit "legacy-b"
+        set interface "wan1"
+        set proposal 3des-sha256
+        set remote-gw 192.0.2.30
+    next
+end
+`,
+        failCount: 2,
+        pass: `config vpn ipsec phase1-interface
+    edit "hq"
+        set interface "wan1"
+        set proposal aes256-sha256
+        set remote-gw 192.0.2.10
+    next
+end
+`,
+    },
+    'FGT-VPN-002': {
+        vendor: 'fortinet',
+        fail: `config vpn ipsec phase1-interface
+    edit "hq"
+        set interface "wan1"
+        set dpd on-idle
+        set remote-gw 192.0.2.10
+    next
+    edit "branch-a"
+        set interface "wan1"
+        set remote-gw 192.0.2.20
+    next
+    edit "branch-b"
+        set interface "wan1"
+        set dpd disable
+        set remote-gw 192.0.2.30
+    next
+end
+`,
+        failCount: 2,
+        pass: `config vpn ipsec phase1-interface
+    edit "hq"
+        set interface "wan1"
+        set dpd on-idle
+        set remote-gw 192.0.2.10
+    next
+end
+`,
+    },
     // ---- PAN-OS (one finding per offending entry, gecko#62) ---------------
     'PAN-SEC-001': {
         vendor: 'paloalto',
@@ -2324,7 +2668,10 @@ describe('Fixture coverage: registry fixtures behave', () => {
             const failResults = runRule(rule, fixture, fixture.fail);
             expect(failResults.some((r) => !r.passed)).toBe(true);
             if (fixture.failCount !== undefined) {
-                expect(failResults.filter((r) => !r.passed)).toHaveLength(fixture.failCount);
+                const failures = failResults.filter((r) => !r.passed);
+                expect(failures).toHaveLength(fixture.failCount);
+                // ...each at its own line
+                expect(new Set(failures.map((r) => r.loc?.startLine)).size).toBe(fixture.failCount);
             }
 
             const passResults = runRule(rule, fixture, fixture.pass);

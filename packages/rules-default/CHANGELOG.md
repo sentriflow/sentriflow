@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Rules that inspect many entries at once now report one finding per offending entry, at that entry's line, instead of one finding at the first offender listing the rest in its message (gecko#62). Each finding can be suppressed on its own; finding counts go up for configurations with several offenders. Migrated rules:
   - PAN-OS: `PAN-SEC-001`..`PAN-SEC-005`, `PAN-ZONE-001`, `PAN-NAT-001`, `PAN-NET-001`
+  - FortiGate: `FGT-ADMIN-001`, `FGT-IF-001`..`FGT-IF-003`, `FGT-POL-001`..`FGT-POL-005`, `FGT-VPN-001` (one finding per tunnel, listing its weak proposals), `FGT-VPN-002`. These used to point at the whole `config` block
 
 ## [0.7.0] - 2026-12-01
 

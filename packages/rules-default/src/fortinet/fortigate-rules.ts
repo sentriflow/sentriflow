@@ -1,12 +1,13 @@
 // packages/rules-default/src/fortinet/fortigate-rules.ts
 // Fortinet FortiGate (FortiOS) specific rules
 
-import type { IRule, ConfigNode, RuleResult } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult } from '@sentriflow/core';
 import {
   equalsIgnoreCase,
   isFeatureEnabled,
   isFeatureDisabled,
   parseInteger,
+  locOf,
 } from '@sentriflow/core';
 import {
   findConfigSection,
@@ -35,6 +36,24 @@ import {
   isWeakSslVersion,
   isPfsEnabled,
 } from '@sentriflow/core/helpers/fortinet';
+
+/**
+ * A failed result for one offending entry, anchored on its header line.
+ * Aggregate rules return one of these per offender (gecko#62).
+ */
+const offenderResult = (
+  ruleId: string,
+  offender: ConfigNode,
+  message: string,
+  level: RuleResult['level']
+): RuleResult => ({
+  passed: false,
+  message,
+  ruleId,
+  nodeId: offender.id,
+  level,
+  loc: locOf(offender),
+});
 
 // ============================================================================
 // System Security Rules
@@ -356,7 +375,7 @@ export const AdminTrustedHostRequired: IRule = {
       cwe: ['CWE-284'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const admins = getEditEntries(node);
     if (admins.length === 0) {
       return {
@@ -369,7 +388,7 @@ export const AdminTrustedHostRequired: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const admin of admins) {
       const adminName = getEditEntryName(admin);
 
@@ -380,22 +399,13 @@ export const AdminTrustedHostRequired: IRule = {
 
       // Super_admin without trusted hosts is a security risk
       if (isSuperAdmin(admin)) {
-        issues.push(`Super admin "${adminName}" has no trusted host restrictions. This is a critical security issue.`);
+        findings.push(offenderResult('FGT-ADMIN-001', admin, `Super admin "${adminName}" has no trusted host restrictions. This is a critical security issue.`, 'error'));
       } else {
-        issues.push(`Admin "${adminName}" has no trusted host restrictions.`);
+        findings.push(offenderResult('FGT-ADMIN-001', admin, `Admin "${adminName}" has no trusted host restrictions.`, 'error'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'FGT-ADMIN-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -473,27 +483,18 @@ export const NoTelnetAccess: IRule = {
       cwe: ['CWE-319'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const interfaces = getEditEntries(node);
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     for (const iface of interfaces) {
       if (hasTelnetAccess(iface)) {
         const ifName = getEditEntryName(iface);
-        issues.push(`Interface "${ifName}" allows Telnet access. Telnet is insecure and should be disabled.`);
+        findings.push(offenderResult('FGT-IF-001', iface, `Interface "${ifName}" allows Telnet access. Telnet is insecure and should be disabled.`, 'error'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'FGT-IF-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -523,28 +524,19 @@ export const NoHttpManagement: IRule = {
       cwe: ['CWE-319'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const interfaces = getEditEntries(node);
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     for (const iface of interfaces) {
       const access = getInterfaceAllowAccess(iface);
       if (access.some((a) => equalsIgnoreCase(a, 'http'))) {
         const ifName = getEditEntryName(iface);
-        issues.push(`Interface "${ifName}" allows HTTP access. Use HTTPS instead for secure management.`);
+        findings.push(offenderResult('FGT-IF-002', iface, `Interface "${ifName}" allows HTTP access. Use HTTPS instead for secure management.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'FGT-IF-002',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -571,9 +563,9 @@ export const InterfaceDescriptionRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Add description to all interfaces using "set description".',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const interfaces = getEditEntries(node);
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     for (const iface of interfaces) {
       const description = getSetValue(iface, 'description');
@@ -582,21 +574,12 @@ export const InterfaceDescriptionRequired: IRule = {
         const ifName = getEditEntryName(iface);
         // Skip system interfaces like modem, ssl.root, etc.
         if (!/^(modem|ssl\.|npu\d|internal\d)/.test(ifName)) {
-          issues.push(`Interface "${ifName}" has no description or alias.`);
+          findings.push(offenderResult('FGT-IF-003', iface, `Interface "${ifName}" has no description or alias.`, 'info'));
         }
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'FGT-IF-003',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -631,7 +614,7 @@ export const PolicyLoggingRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Remove "set logtraffic disable" from firewall policies, or set "set logtraffic all" (all sessions) or "set logtraffic utm" (security events only).',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const policies = getEditEntries(node);
     if (policies.length === 0) {
       return {
@@ -644,7 +627,7 @@ export const PolicyLoggingRequired: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     const defaulted: string[] = [];
     for (const policy of policies) {
       if (isPolicyDisabled(policy)) continue;
@@ -652,22 +635,13 @@ export const PolicyLoggingRequired: IRule = {
       const policyId = getEditEntryName(policy);
       const logging = getEffectiveSetting(policy, 'logtraffic');
       if (logging.value !== undefined && isFeatureDisabled(logging.value)) {
-        issues.push(`Policy ${policyId} does not have logging enabled.`);
+        findings.push(offenderResult('FGT-POL-001', policy, `Policy ${policyId} does not have logging enabled.`, 'warning'));
       } else if (!logging.explicit) {
         defaulted.push(policyId);
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'FGT-POL-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     const note =
       defaulted.length > 0
@@ -701,7 +675,7 @@ export const PolicySecurityProfileRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const policies = getEditEntries(node);
     if (policies.length === 0) {
       return {
@@ -714,27 +688,18 @@ export const PolicySecurityProfileRequired: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const policy of policies) {
       if (isPolicyDisabled(policy)) continue;
       if (!isPolicyAccept(policy)) continue;
 
       if (!hasSecurityProfile(policy)) {
         const policyId = getEditEntryName(policy);
-        issues.push(`Accept policy ${policyId} does not have UTM/security profiles attached.`);
+        findings.push(offenderResult('FGT-POL-002', policy, `Accept policy ${policyId} does not have UTM/security profiles attached.`, 'error'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'FGT-POL-002',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -761,7 +726,7 @@ export const NoOverlyPermissivePolicies: IRule = {
     owner: 'SecOps',
     remediation: 'Avoid policies with srcaddr "all" AND dstaddr "all". Use specific address objects.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const policies = getEditEntries(node);
     if (policies.length === 0) {
       return {
@@ -774,7 +739,7 @@ export const NoOverlyPermissivePolicies: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const policy of policies) {
       if (isPolicyDisabled(policy)) continue;
       if (!isPolicyAccept(policy)) continue;
@@ -785,23 +750,14 @@ export const NoOverlyPermissivePolicies: IRule = {
 
       if (anySource && anyDest && anyService) {
         const policyId = getEditEntryName(policy);
-        issues.push(`Policy ${policyId} is overly permissive: all sources, all destinations, all services.`);
+        findings.push(offenderResult('FGT-POL-003', policy, `Policy ${policyId} is overly permissive: all sources, all destinations, all services.`, 'error'));
       } else if (anySource && anyDest) {
         const policyId = getEditEntryName(policy);
-        issues.push(`Policy ${policyId} allows all sources to all destinations. Consider restricting.`);
+        findings.push(offenderResult('FGT-POL-003', policy, `Policy ${policyId} allows all sources to all destinations. Consider restricting.`, 'error'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'FGT-POL-003',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -828,7 +784,7 @@ export const PolicyCommentRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Add comments to all firewall policies using "set comments" or "set name".',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const policies = getEditEntries(node);
     if (policies.length === 0) {
       return {
@@ -841,7 +797,7 @@ export const PolicyCommentRequired: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const policy of policies) {
       if (isPolicyDisabled(policy)) continue;
 
@@ -849,20 +805,11 @@ export const PolicyCommentRequired: IRule = {
       const comments = getSetValue(policy, 'comments');
       if (!name && !comments) {
         const policyId = getEditEntryName(policy);
-        issues.push(`Policy ${policyId} does not have a name or comment.`);
+        findings.push(offenderResult('FGT-POL-004', policy, `Policy ${policyId} does not have a name or comment.`, 'info'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'FGT-POL-004',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -889,7 +836,7 @@ export const NoAnyServicePolicy: IRule = {
     owner: 'SecOps',
     remediation: 'Replace "ALL" service with specific services or service groups for better control.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const policies = getEditEntries(node);
     if (policies.length === 0) {
       return {
@@ -902,27 +849,18 @@ export const NoAnyServicePolicy: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const policy of policies) {
       if (isPolicyDisabled(policy)) continue;
       if (!isPolicyAccept(policy)) continue;
 
       if (hasAnyService(policy)) {
         const policyId = getEditEntryName(policy);
-        issues.push(`Policy ${policyId} uses "ALL" service. Consider specifying exact services.`);
+        findings.push(offenderResult('FGT-POL-005', policy, `Policy ${policyId} uses "ALL" service. Consider specifying exact services.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'FGT-POL-005',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -1048,7 +986,7 @@ export const VpnStrongEncryption: IRule = {
       cwe: ['CWE-327'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const tunnels = getEditEntries(node);
     if (tunnels.length === 0) {
       return {
@@ -1061,31 +999,23 @@ export const VpnStrongEncryption: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     const weakAlgorithms = ['des', '3des', 'null'];
 
     for (const tunnel of tunnels) {
       const tunnelName = getEditEntryName(tunnel);
       const proposal = getSetValues(tunnel, 'proposal');
 
-      for (const prop of proposal) {
+      const weak = proposal.filter((prop) => {
         const propLower = prop.toLowerCase();
-        if (weakAlgorithms.some((weak) => propLower.includes(weak))) {
-          issues.push(`IPsec tunnel "${tunnelName}" uses weak encryption algorithm: ${prop}`);
-        }
+        return weakAlgorithms.some((w) => propLower.includes(w));
+      });
+      if (weak.length > 0) {
+        findings.push(offenderResult('FGT-VPN-001', tunnel, `IPsec tunnel "${tunnelName}" uses weak encryption algorithm: ${weak.join(', ')}`, 'error'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'FGT-VPN-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -1112,7 +1042,7 @@ export const VpnDpdEnabled: IRule = {
     owner: 'NetOps',
     remediation: 'Enable DPD for IPsec tunnels using "set dpd on-demand" or "set dpd on-idle".',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const tunnels = getEditEntries(node);
     if (tunnels.length === 0) {
       return {
@@ -1125,25 +1055,16 @@ export const VpnDpdEnabled: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const tunnel of tunnels) {
       const tunnelName = getEditEntryName(tunnel);
       const dpd = getSetValue(tunnel, 'dpd');
       if (!dpd || isFeatureDisabled(dpd)) {
-        issues.push(`IPsec tunnel "${tunnelName}" does not have DPD enabled.`);
+        findings.push(offenderResult('FGT-VPN-002', tunnel, `IPsec tunnel "${tunnelName}" does not have DPD enabled.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'FGT-VPN-002',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
