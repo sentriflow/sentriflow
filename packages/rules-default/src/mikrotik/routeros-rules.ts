@@ -247,7 +247,8 @@ type Judge = (node: ConfigNode, cmds: RosCommand[], context: Context) => RuleChe
  * prints no `/ip service` when no service was changed). Such rules have no
  * selector and see every node: the first node of `path` judges every command
  * of the path; when the path is absent, the first path line of the
- * configuration judges no commands (all defaults) and says so in its failures.
+ * configuration judges no commands (all defaults) and says so in its failures,
+ * which are marked `absent` (the anchor line is unrelated to them).
  * Every other node gets no result, so the rule reports once per configuration.
  */
 const judgedByDefaults = (path: string, judge: Judge) =>
@@ -257,7 +258,7 @@ const judgedByDefaults = (path: string, judge: Judge) =>
       if (index.first !== node) return [];
       const note = `(${path} is not configured; RouterOS defaults apply.)`;
       return toRuleResults(judge(node, [], context)).map((r) =>
-        r.passed ? r : { ...r, message: `${r.message}\n${note}` }
+        r.passed ? r : { ...r, message: `${r.message}\n${note}`, absent: true }
       );
     }
     const cmds = scopedCommands(node, context, path);

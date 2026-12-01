@@ -136,11 +136,24 @@ function normaliseText(text: string): string {
 }
 
 /**
+ * Message as fingerprinted: whitespace collapsed and digit runs ignored, so a
+ * count or other number in the message does not open a new alert when it
+ * changes.
+ */
+function normaliseMessage(message: string): string {
+  return normaliseText(message).replace(/\d+/g, '#');
+}
+
+/**
  * Builds SARIF results for one file. Each result carries a
  * `primaryLocationLineHash` partial fingerprint derived from the rule id, the
- * normalised text of the reported line and the relative file path, so alerts
- * survive line shifts and absolute-path differences. Identical hashes within
- * a file get an ":N" occurrence suffix. Suppressed findings are appended
+ * normalised message, the normalised text of the reported line and the
+ * relative file path, so alerts survive line shifts and absolute-path
+ * differences, and several results of one rule on one line (one per service,
+ * say) are told apart by their messages. A finding about absent configuration
+ * (`absent`) leaves out the line text: its line is only an anchor. Only
+ * identical hashes within a file get an ":N" occurrence suffix, so a result
+ * disappearing does not renumber its siblings. Suppressed findings are appended
  * with a SARIF `suppressions` entry (kind inSource/external, status
  * accepted, justification).
  */
@@ -166,13 +179,13 @@ function buildSarifResults(
 
   const hashes = items.map(({ result }) => {
     const lineText = result.loc ? lines?.[result.loc.startLine] : undefined;
-    const basis = normaliseText(
-      lineText !== undefined && lineText.trim() !== ''
-        ? lineText
-        : result.nodeId || result.message
-    );
+    const where = result.absent
+      ? ''
+      : normaliseText(
+          lineText !== undefined && lineText.trim() !== '' ? lineText : result.nodeId
+        );
     return createHash('sha256')
-      .update(`${result.ruleId}\n${basis}\n${fpPath}`)
+      .update(`${result.ruleId}\n${normaliseMessage(result.message)}\n${where}\n${fpPath}`)
       .digest('hex')
       .slice(0, 32);
   });

@@ -20,6 +20,7 @@ import {
   parseInlineDirectives,
 } from '@sentriflow/core';
 import type { IRule, RuleResult } from '@sentriflow/core';
+import { MikrotikDisableUnusedServices } from '../../rules-default/src/mikrotik/routeros-rules';
 
 const schema = JSON.parse(
   readFileSync(join(import.meta.dir, 'fixtures', 'sarif-2.1.0.schema.json'), 'utf-8')
@@ -371,5 +372,109 @@ describe('SARIF without build-time __VERSION__', () => {
     } finally {
       globalThis.__VERSION__ = saved;
     }
+  });
+});
+
+// Review of 0.8.0 item 3: several results of one rule on one line.
+describe('SARIF fingerprints for several results on one line', () => {
+  type SarifResult = {
+    message: { text: string };
+    partialFingerprints: { primaryLocationLineHash: string };
+    suppressions?: unknown[];
+  };
+  const mikrotik = getVendor('mikrotik-routeros');
+  const scan = (text: string) => {
+    const ast = new SchemaAwareParser({ vendor: mikrotik }).parse(text);
+    const results = new RuleEngine()
+      .run(ast, [MikrotikDisableUnusedServices])
+      .filter((r) => !r.passed);
+    const { kept, suppressed } = applySuppressions(results, {
+      inline: parseInlineDirectives(text, mikrotik, { ast }),
+    });
+    const out = generateSarif(kept, 'r1.rsc', [MikrotikDisableUnusedServices], {
+      sourceText: text,
+      suppressed,
+    });
+    expectValidSarif(out);
+    return JSON.parse(out).runs[0].results as SarifResult[];
+  };
+  /** Fingerprint by the service the message names. */
+  const byService = (rs: SarifResult[]) =>
+    new Map(
+      rs.map((r) => [
+        /Service '([a-z]+)'/.exec(r.message.text)?.[1] ?? r.message.text,
+        r.partialFingerprints.primaryLocationLineHash,
+      ])
+    );
+
+  const twoOnOneLine = ['/ip service', 'set telnet,api address=10.0.0.0/8', 'set ftp,www disabled=yes'].join('\n');
+
+  test('results that differ by message get distinct fingerprints without occurrence numbering', () => {
+    const fps = byService(scan(twoOnOneLine));
+    expect([...fps.keys()].sort()).toEqual(['api', 'telnet']);
+    expect(fps.get('api')).not.toBe(fps.get('telnet'));
+    for (const fp of fps.values()) expect(fp.endsWith(':1')).toBe(true);
+  });
+
+  test('suppressing one result by selector keeps the other fingerprints unchanged', () => {
+    const before = byService(scan(twoOnOneLine));
+    const rs = scan(
+      ['/ip service', '# sentriflow-disable-next-line MIK-SEC-001:telnet -- lab', 'set telnet,api address=10.0.0.0/8', 'set ftp,www disabled=yes'].join('\n')
+    );
+    expect(rs.filter((r) => r.suppressions).map((r) => r.message.text)).toEqual([
+      "Service 'telnet' is enabled. Consider disabling it.",
+    ]);
+    expect(byService(rs)).toEqual(before);
+  });
+
+  test('a plain rule ID in disable-next-line still suppresses every result of the rule on that line', () => {
+    const rs = scan(
+      ['/ip service', '# sentriflow-disable-next-line MIK-SEC-001', 'set telnet,api address=10.0.0.0/8', 'set ftp,www disabled=yes'].join('\n')
+    );
+    expect(rs).toHaveLength(2);
+    expect(rs.every((r) => r.suppressions)).toBe(true);
+  });
+
+  test('when a sibling result disappears the remaining fingerprint is unchanged', () => {
+    // Same line, telnet no longer reported: api keeps its fingerprint because
+    // the message, not an occurrence index, tells the two apart.
+    const generic = (results: RuleResult[]) =>
+      JSON.parse(generateSarif(results, 'c.cfg', [], { sourceText: 'set telnet,api x\n' })).runs[0]
+        .results as SarifResult[];
+    const r = (service: string): RuleResult => ({
+      passed: false,
+      message: `Service '${service}' is enabled.`,
+      ruleId: 'MIK-SEC-001',
+      nodeId: 'set telnet,api x',
+      level: 'warning',
+      loc: { startLine: 0, endLine: 0 },
+    });
+    const both = generic([r('telnet'), r('api')]);
+    const apiOnly = generic([r('api')]);
+    expect(apiOnly[0]?.partialFingerprints).toEqual(both[1]?.partialFingerprints);
+  });
+
+  test('messages differing only in numbers count as duplicates and get occurrence suffixes', () => {
+    const r = (n: number): RuleResult => ({
+      passed: false,
+      message: `Found ${n} accounts`,
+      ruleId: 'NET-A',
+      nodeId: 'x',
+      level: 'error',
+      loc: { startLine: 0, endLine: 0 },
+    });
+    const one = JSON.parse(generateSarif([r(3)], 'c.cfg', [], { sourceText: 'x\n' })).runs[0].results;
+    const other = JSON.parse(generateSarif([r(4)], 'c.cfg', [], { sourceText: 'x\n' })).runs[0].results;
+    expect(one[0].partialFingerprints).toEqual(other[0].partialFingerprints);
+    const dup = JSON.parse(generateSarif([r(3), r(4)], 'c.cfg', [], { sourceText: 'x\n' })).runs[0].results;
+    expect(dup.map((d: SarifResult) => d.partialFingerprints.primaryLocationLineHash.split(':')[1])).toEqual(['1', '2']);
+  });
+
+  test('findings about an absent path do not hash the unrelated anchor line', () => {
+    const a = byService(scan(['/interface bridge', 'add name=bridge'].join('\n')));
+    const b = byService(scan(['/system identity', 'set name=r1', '/interface bridge', 'add name=bridge'].join('\n')));
+    expect(a.size).toBe(4);
+    expect(new Set(a.values()).size).toBe(4);
+    expect(b).toEqual(a);
   });
 });

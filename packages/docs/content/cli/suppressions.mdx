@@ -52,7 +52,19 @@ enable password cisco
 | `sentriflow-enable [<IDs>]` | Ends a `sentriflow-disable` range; without IDs it ends all open ranges |
 | `sentriflow-disable-file <IDs> [-- reason]` | Suppresses the listed rules for the whole file. Must come before the first configuration line (comments and blank lines may precede it); later ones are ignored with a warning |
 
-Rule IDs are case-insensitive. A malformed directive (unknown keyword, no rule
+Rule IDs are case-insensitive. A rule ID suppresses every finding of that rule
+on the line, including several findings one rule reports on the same line. To
+suppress only one of them, add `:word` to the rule ID: the directive then only
+covers findings of that rule whose message contains that word (case-insensitive,
+whole words; `-` joins words, so `www` does not match `www-ssl`):
+
+```text
+/ip service
+# sentriflow-disable-next-line MIK-SEC-001:telnet -- telnet only on the lab VLAN
+set telnet,api address=10.0.0.0/8
+```
+
+Here the `api` finding on the same line is still reported. A malformed directive (unknown keyword, no rule
 IDs) suppresses nothing and is reported as a warning on stderr, as are a
 `sentriflow-enable` without a matching `sentriflow-disable` and a
 `sentriflow-disable` that is never closed.
@@ -106,6 +118,7 @@ banners and other free-text blocks are ignored with a warning too.
 | `file` | Yes | Path or glob relative to the directory containing the suppression file, with `/` separators. Supports `**`, `*` and `?` |
 | `reason` | Yes | Why the finding is accepted. An entry without a non-empty reason makes the whole file invalid |
 | `match` | No | Text of the reported line. Matched as a substring that does not split words (`Gi0/1` does not match `Gi0/10`). On its own it applies to every matching line, wherever it moves |
+| `message` | No | A word or phrase of the finding's message (case-insensitive, whole words; `-` joins words). Narrows the entry to one of several findings the rule reports on the same line, such as one service of `set telnet,api ...` |
 | `line` | No | 1-based line number. On its own it applies to that line only. With `match`, the entry applies to the one matching line nearest to `line` (at most 20 lines away; a tie goes to the later line), so it survives small shifts without covering identical lines elsewhere |
 | `author` | No | Who added the entry |
 | `created` | No | ISO date the entry was added (`YYYY-MM-DD`, or a timestamp) |

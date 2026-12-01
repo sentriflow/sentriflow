@@ -23,6 +23,8 @@ interface InlineIndex {
   /** `${line}\u0000${RULE}` → directive */
   byLine: Map<string, InlineDirective>;
   ranges: Map<string, Range[]>;
+  /** RULE → its `RULE:word` directive IDs, for results whose message names the word. */
+  selectors: Map<string, Array<{ id: string; word: string }>>;
 }
 
 function lineKey(line: number, ruleId: string): string {
@@ -34,6 +36,17 @@ function buildInlineIndex(inline: ParsedInlineDirectives): InlineIndex {
   const byLine = new Map<string, InlineDirective>();
   const ranges = new Map<string, Range[]>();
   const open = new Map<string, { start: number; directive: InlineDirective }>();
+  const selectors = new Map<string, Array<{ id: string; word: string }>>();
+  const seen = new Set<string>();
+  for (const d of inline.directives) {
+    for (const id of d.ruleIds) {
+      const colon = id.indexOf(':');
+      if (colon <= 0 || seen.has(id)) continue;
+      seen.add(id);
+      const rule = id.slice(0, colon);
+      selectors.set(rule, [...(selectors.get(rule) ?? []), { id, word: id.slice(colon + 1) }]);
+    }
+  }
 
   const close = (ruleId: string, end: number): void => {
     const o = open.get(ruleId);
@@ -69,7 +82,7 @@ function buildInlineIndex(inline: ParsedInlineDirectives): InlineIndex {
     }
   }
   for (const id of [...open.keys()]) close(id, Number.POSITIVE_INFINITY);
-  return { fileWide, byLine, ranges };
+  return { fileWide, byLine, ranges, selectors };
 }
 
 function inlineInfo(d: InlineDirective): SuppressionInfo {
@@ -82,21 +95,65 @@ function inlineInfo(d: InlineDirective): SuppressionInfo {
   };
 }
 
+/**
+ * True when `message` contains `name` as whole words, ignoring case. Letters,
+ * digits, `_` and `-` form words, so `www` does not name `www-ssl`.
+ */
+function messageNames(message: string, name: string): boolean {
+  const hay = message.toLowerCase();
+  const needle = name.trim().toLowerCase();
+  if (needle.length === 0) return false;
+  const first = needle[0];
+  const last = needle[needle.length - 1];
+  for (let idx = hay.indexOf(needle); idx !== -1; idx = hay.indexOf(needle, idx + 1)) {
+    const startOk = !(isNameChar(first) && isNameChar(hay[idx - 1]));
+    const endOk = !(isNameChar(last) && isNameChar(hay[idx + needle.length]));
+    if (startOk && endOk) return true;
+  }
+  return false;
+}
+
+/**
+ * The directive that suppresses `result`, if any. A directive ID is either the
+ * rule ID, which covers every result of the rule, or `RULE:word`, which covers
+ * only the results of RULE whose message names `word` (one service of several
+ * a rule reports on the same line, for example).
+ */
 function matchInline(result: RuleResult, index: InlineIndex): InlineDirective | undefined {
   const id = result.ruleId.toUpperCase();
-  const fileWide = index.fileWide.get(id);
-  if (fileWide) return fileWide;
+  const ids = [
+    id,
+    ...(index.selectors.get(id) ?? [])
+      .filter((s) => messageNames(result.message, s.word))
+      .map((s) => s.id),
+  ];
+  for (const k of ids) {
+    const fileWide = index.fileWide.get(k);
+    if (fileWide) return fileWide;
+  }
   if (!result.loc) return undefined;
   const line = result.loc.startLine;
-  const onLine = index.byLine.get(lineKey(line, id));
-  if (onLine) return onLine;
-  return index.ranges.get(id)?.find((r) => line > r.start && line < r.end)?.directive;
+  for (const k of ids) {
+    const onLine = index.byLine.get(lineKey(line, k));
+    if (onLine) return onLine;
+  }
+  for (const k of ids) {
+    const inRange = index.ranges.get(k)?.find((r) => line > r.start && line < r.end)?.directive;
+    if (inRange) return inRange;
+  }
+  return undefined;
 }
 
 const WORD_CHAR = /[A-Za-z0-9_]/;
 
 function isWordChar(c: string | undefined): boolean {
   return c !== undefined && WORD_CHAR.test(c);
+}
+
+const NAME_CHAR = /[a-z0-9_-]/;
+
+function isNameChar(c: string | undefined): boolean {
+  return c !== undefined && NAME_CHAR.test(c);
 }
 
 /**
@@ -148,6 +205,7 @@ function matchFileEntry(
   const id = result.ruleId.toUpperCase();
   return entries.find((e) => {
     if (e.ruleId.toUpperCase() !== id) return false;
+    if (e.message !== undefined && !messageNames(result.message, e.message)) return false;
     if (e.match !== undefined) {
       if (!result.loc || !lines) return false;
       if (e.line !== undefined) {

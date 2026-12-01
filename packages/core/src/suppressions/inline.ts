@@ -155,7 +155,8 @@ function parseDirectiveBody(body: string): DirectiveParse {
     .split(/[\s,]+/)
     .filter((s) => s.length > 0)
     .map((s) => s.toUpperCase());
-  const bad = ruleIds.find((id) => !RULE_ID_RE.test(id));
+  // `RULE:word` targets one result (see applySuppressions); the word is required.
+  const bad = ruleIds.find((id) => !RULE_ID_RE.test(id) || id.endsWith(':'));
   if (bad !== undefined) {
     return { ok: false, error: `invalid rule ID "${bad}" in sentriflow-${kind}` };
   }

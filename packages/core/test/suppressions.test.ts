@@ -530,6 +530,7 @@ describe('JSON schema agrees with loadSuppressionFile', () => {
       created: '2026-01-02',
       expires: '2027-01-02T00:00:00Z',
     },
+    { ruleId: 'NET-1', file: 'a.cfg', message: 'telnet', reason: 'x' },
   ];
   const invalid: Array<Record<string, unknown>> = [
     { ruleId: 'NET-1', file: 'a.cfg' },
@@ -543,6 +544,8 @@ describe('JSON schema agrees with loadSuppressionFile', () => {
     { ruleId: 'NET-1', file: 'a.cfg', reason: 'x', match: '   ' },
     { ruleId: 'NET-1', file: 'a.cfg', reason: 'x', expires: 'soon' },
     { ruleId: 'NET-1', file: 'a.cfg', reason: 'x', bogus: true },
+    { ruleId: 'NET-1', file: 'a.cfg', reason: 'x', message: ' ' },
+    { ruleId: 'NET-1', file: 'a.cfg', reason: 'x', message: 3 },
   ];
 
   for (const entry of valid) {
@@ -771,5 +774,77 @@ describe('suppressions with several results from one rule check', () => {
     });
     expect(out.kept.map((r) => r.loc?.startLine)).toEqual([1, 3]);
     expect(out.suppressed.map((s) => s.result.nodeId)).toEqual(['neighbor 192.0.2.3 remote-as 65003']);
+  });
+});
+
+// Review of 0.8.0 item 3: one rule, several results on one line (MikroTik
+// MIK-SEC-001 reports each enabled service of `set telnet,api ...`).
+describe('targeting one of several results on a line', () => {
+  const mikrotik = getVendor('mikrotik-routeros');
+  const service = (name: string, line = 2): RuleResult => ({
+    passed: false,
+    message: `Service '${name}' is enabled. Consider disabling it.`,
+    ruleId: 'MIK-SEC-001',
+    nodeId: 'set telnet,api,www-ssl address=10.0.0.0/8',
+    level: 'warning',
+    loc: { startLine: line, endLine: line },
+  });
+  const onLine = [service('telnet'), service('api'), service('www-ssl')];
+  const withDirective = (directive: string) =>
+    ['/ip service', `# ${directive}`, 'set telnet,api,www-ssl address=10.0.0.0/8'].join('\n');
+  const run = (directive: string) =>
+    applySuppressions(onLine, { inline: parseInlineDirectives(withDirective(directive), mikrotik) });
+  const names = (rs: RuleResult[]) => rs.map((r) => /'([^']+)'/.exec(r.message)?.[1]);
+
+  test('a bare rule ID suppresses every result of the rule on the line', () => {
+    expect(run('sentriflow-disable-next-line MIK-SEC-001').kept).toEqual([]);
+  });
+
+  test('RULE:selector suppresses only results whose message names the selector', () => {
+    const out = run('sentriflow-disable-next-line MIK-SEC-001:telnet -- lab');
+    expect(names(out.kept)).toEqual(['api', 'www-ssl']);
+    expect(names(out.suppressed.map((s) => s.result))).toEqual(['telnet']);
+    expect(out.suppressed[0]?.suppression.justification).toBe('lab');
+  });
+
+  test('selectors are case-insensitive, whole words, and can be listed', () => {
+    expect(names(run('sentriflow-disable-next-line mik-sec-001:API').kept)).toEqual(['telnet', 'www-ssl']);
+    expect(names(run('sentriflow-disable-next-line MIK-SEC-001:ap').kept)).toEqual(['telnet', 'api', 'www-ssl']);
+    expect(names(run('sentriflow-disable-next-line MIK-SEC-001:www-ssl').kept)).toEqual(['telnet', 'api']);
+    // `www` is another service than `www-ssl`.
+    expect(names(run('sentriflow-disable-next-line MIK-SEC-001:www').kept)).toEqual(['telnet', 'api', 'www-ssl']);
+    expect(names(run('sentriflow-disable-next-line MIK-SEC-001:telnet,MIK-SEC-001:api').kept)).toEqual(['www-ssl']);
+  });
+
+  test('selectors work with disable/enable ranges and disable-file', () => {
+    const text = ['# sentriflow-disable-file MIK-SEC-001:api', '/ip service', 'set telnet,api,www-ssl address=10.0.0.0/8'].join('\n');
+    const out = applySuppressions(onLine, { inline: parseInlineDirectives(text, mikrotik) });
+    expect(names(out.kept)).toEqual(['telnet', 'www-ssl']);
+    const ranged = ['/ip service', '# sentriflow-disable MIK-SEC-001:telnet', 'set telnet,api,www-ssl address=10.0.0.0/8', '# sentriflow-enable MIK-SEC-001:telnet'].join('\n');
+    const out2 = applySuppressions(onLine, { inline: parseInlineDirectives(ranged, mikrotik) });
+    expect(names(out2.kept)).toEqual(['api', 'www-ssl']);
+    expect(parseInlineDirectives(ranged, mikrotik).warnings).toEqual([]);
+  });
+
+  test('an empty selector is a malformed directive', () => {
+    const parsed = parseInlineDirectives(withDirective('sentriflow-disable-next-line MIK-SEC-001:'), mikrotik);
+    expect(parsed.directives).toEqual([]);
+    expect(parsed.warnings[0]).toContain('MIK-SEC-001:');
+  });
+
+  test('a suppression-file entry with message suppresses only that result', () => {
+    const text = withDirective('comment');
+    const out = applySuppressions(onLine, {
+      file: [{ ruleId: 'MIK-SEC-001', file: 'r1.rsc', match: 'address=10.0.0.0/8', message: 'TELNET', reason: 'lab' }],
+      filePath: 'r1.rsc',
+      sourceText: text,
+    });
+    expect(names(out.kept)).toEqual(['api', 'www-ssl']);
+    const anywhere = applySuppressions(onLine, {
+      file: [{ ruleId: 'MIK-SEC-001', file: 'r1.rsc', message: 'www-ssl', reason: 'lab' }],
+      filePath: 'r1.rsc',
+      sourceText: text,
+    });
+    expect(names(anywhere.kept)).toEqual(['telnet', 'api']);
   });
 });

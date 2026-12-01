@@ -38,6 +38,13 @@ export interface RuleResult {
         startLine: number;
         endLine: number;
     };
+    /**
+     * Optional: true when the finding is about configuration that is absent
+     * (judged by the vendor's defaults) and `loc` only anchors it to a line
+     * of the file. The anchor line's text then does not identify the finding
+     * (SARIF fingerprints leave it out).
+     */
+    absent?: boolean;
 }
 
 /**

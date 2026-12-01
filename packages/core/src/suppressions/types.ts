@@ -13,7 +13,11 @@ export type InlineDirectiveKind =
 /** One inline suppression directive found in a configuration comment. */
 export interface InlineDirective {
   kind: InlineDirectiveKind;
-  /** Upper-cased rule IDs. Empty only for a bare `sentriflow-enable` (re-enables all). */
+  /**
+   * Upper-cased rule IDs. Empty only for a bare `sentriflow-enable` (re-enables all).
+   * An ID may carry a selector, `RULE:word`, which limits the directive to the
+   * results of RULE whose message contains that word (see applySuppressions).
+   */
   ruleIds: string[];
   /** Text after ` -- `, if any. */
   reason?: string;
@@ -60,6 +64,12 @@ export interface SuppressionFileEntry {
    * not match `Gi0/10`). Alone, it applies to every matching line.
    */
   match?: string;
+  /**
+   * A word or phrase of the finding's message (case-insensitive, whole words;
+   * `-` joins words, so `www` does not match `www-ssl`). Narrows the entry to
+   * one of several findings a rule reports on the same line.
+   */
+  message?: string;
   /** Why the finding is accepted. Required, non-empty. */
   reason: string;
   author?: string;

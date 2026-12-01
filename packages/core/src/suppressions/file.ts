@@ -35,6 +35,7 @@ const ENTRY_KEYS = new Set([
   'file',
   'line',
   'match',
+  'message',
   'reason',
   'author',
   'created',
@@ -120,6 +121,9 @@ function validateEntry(
   if (raw.match !== undefined && !nonEmptyString(raw.match)) {
     problems.push(`${at}.match must be a non-empty string`);
   }
+  if (raw.message !== undefined && !nonEmptyString(raw.message)) {
+    problems.push(`${at}.message must be a non-empty string`);
+  }
   if (raw.author !== undefined && typeof raw.author !== 'string') {
     problems.push(`${at}.author must be a string`);
   }
@@ -140,6 +144,7 @@ function validateEntry(
   };
   if (typeof raw.line === 'number') entry.line = raw.line;
   if (typeof raw.match === 'string') entry.match = raw.match;
+  if (typeof raw.message === 'string') entry.message = raw.message;
   if (typeof raw.author === 'string') entry.author = raw.author;
   if (typeof raw.created === 'string') entry.created = raw.created;
   if (typeof raw.expires === 'string') entry.expires = raw.expires;
