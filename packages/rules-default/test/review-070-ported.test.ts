@@ -10,6 +10,7 @@ import {
     CiscoBgpMaxPrefix,
     CiscoBgpNeighborAuthentication,
     CiscoBgpTtlSecurity,
+    CiscoSnmpv3AuthPriv,
     CiscoWanNoIpRedirects,
     CiscoWanNoIpUnreachables,
     CiscoWanNoProxyArp,
@@ -99,5 +100,15 @@ describe('Arista EOS defaults', () => {
         const off = failures(EosBgpLogNeighborChanges, `${base}   no bgp log-neighbor-changes\n`, AristaEOSSchema);
         expect(off).toHaveLength(1);
         expect(off[0]?.level).toBe('info');
+    });
+});
+
+describe('Cisco IOS SNMP users', () => {
+    test('CISCO-SNMP-003: only SNMPv3 user lines are judged', () => {
+        expect(failures(CiscoSnmpv3AuthPriv, 'snmp-server user legacy ROGRP v2c\n')).toEqual([]);
+        expect(failures(CiscoSnmpv3AuthPriv, 'snmp-server user old ROGRP v1 access 10\n')).toEqual([]);
+        expect(failures(CiscoSnmpv3AuthPriv, 'snmp-server user nms NMSGRP v3 auth sha AAAA priv aes 128 BBBB\n')).toEqual([]);
+        expect(failures(CiscoSnmpv3AuthPriv, 'snmp-server user nms NMSGRP v3 auth sha AAAA\n')).toHaveLength(1);
+        expect(failures(CiscoSnmpv3AuthPriv, 'snmp-server user nms NMSGRP remote 192.0.2.9 v3\n')).toHaveLength(1);
     });
 });

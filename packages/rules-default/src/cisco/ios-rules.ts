@@ -1558,6 +1558,10 @@ export const CiscoSnmpv3AuthPriv: IRule = {
   check: (node: ConfigNode): RuleResult => {
     // Keywords, not substrings: a user or group named "author" or "private" proves nothing.
     const words = node.params.slice(3).map((p) => p.toLowerCase());
+    // v1 and v2c user lines have no security level to judge.
+    if (!words.includes('v3')) {
+      return passResult('CISCO-SNMP-003', node, 'Not an SNMPv3 user.');
+    }
     if (!(words.includes('auth') && words.includes('priv'))) {
       return {
         passed: false,
