@@ -2,40 +2,19 @@
 
 Thank you for your interest in contributing to SentriFlow! This document outlines the process for contributing and the agreements required.
 
-## Contributor License Agreement (CLA)
+## Developer Certificate of Origin (DCO)
 
-**Before your contribution can be accepted, you must agree to our Contributor License Agreement.**
+Contributions are accepted under the project's licence, Apache-2.0 (inbound equals outbound). Instead of a contributor licence agreement, we use the [Developer Certificate of Origin 1.1](https://developercertificate.org/): by adding a `Signed-off-by` line to a commit you certify that you wrote the change or otherwise have the right to submit it under the project's licence.
 
-By submitting a pull request, you agree to the following terms:
+**Every commit in a pull request must be signed off.** Add the line with the `-s` flag:
 
-1. **Grant of Rights**: You grant the SentriFlow project maintainers a perpetual, worldwide, non-exclusive, royalty-free, irrevocable license to use, reproduce, modify, sublicense, and distribute your contributions under any license, including proprietary licenses.
-
-2. **Original Work**: You certify that your contribution is your original work, or you have the right to submit it under the terms of this agreement.
-
-3. **No Obligation**: You understand that the maintainers are under no obligation to accept your contribution.
-
-4. **Future Licensing**: You acknowledge that the maintainers may change the project's license in the future, and your contributions may be redistributed under different terms.
-
-To indicate your agreement, include the following line in your pull request description:
-
-```
-I have read and agree to the SentriFlow Contributor License Agreement.
+```bash
+git commit -s -m "fix(core): describe the change"
 ```
 
-### Why This CLA?
+This appends `Signed-off-by: Your Name <you@example.com>` using your `git config user.name` and `user.email`. To fix commits you already made, use `git commit --amend -s` for the last one, or `git rebase --signoff main` for a branch, then force-push.
 
-We use a CLA that allows dual-licensing because SentriFlow uses an **Open Core** business model:
-
-1. **Your code stays open source.** All code in this repository remains Apache-2.0 licensed. Anyone can use, modify, and distribute it.
-
-2. **Contributions fund development.** The CLA grants us rights to *also* use contributions in commercial offerings. Revenue from commercial licenses funds continued open-source development.
-
-3. **Transparent intent.** We're upfront about this model. See [README.md](README.md#business-model-open-core) for the feature breakdown and [LICENSING.md](LICENSING.md) for detailed licensing info.
-
-**If you prefer not to sign this CLA, you can still:**
-- Report issues and suggest improvements
-- Create external rule packs or tools that integrate with SentriFlow
-- Fork under Apache-2.0 (without our commercial extensions)
+A GitHub Actions check (`DCO`) verifies the sign-off on every pull request. Commits from maintainers and automation pushed directly are exempt.
 
 ## How to Contribute
 
@@ -59,13 +38,13 @@ We use a CLA that allows dual-licensing because SentriFlow uses an **Open Core**
    bun test
    bun run type-check
    ```
-5. Commit with a descriptive message
+5. Commit with a descriptive message and a sign-off (`git commit -s`)
 6. Push to your fork and open a pull request
 
 ### Pull Request Guidelines
 
 - Reference any related issues
-- Include the CLA agreement statement
+- Sign off every commit (`git commit -s`, see above)
 - Ensure all tests pass
 - Update documentation if needed
 - Keep changes focused and atomic

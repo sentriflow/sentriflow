@@ -16,4 +16,4 @@
 - [ ] `bun run type-check` passes
 - [ ] Docs updated (if behaviour or rules changed)
 - [ ] `CHANGELOG.md` updated
-- [ ] I have read CONTRIBUTING.md and agree to its contribution terms
+- [ ] Every commit is signed off (`git commit -s`, DCO) - see CONTRIBUTING.md

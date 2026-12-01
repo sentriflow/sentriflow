@@ -48,13 +48,9 @@ Commercial features include:
 
 Visit [sentriflow.com.au](https://sentriflow.com.au) for commercial licensing.
 
-## Contributor License Agreement
+## Contributions
 
-Contributors agree to a CLA that grants SentriFlow maintainers rights to use contributions under any license, including proprietary licenses.
-
-**Your contributions remain Apache-2.0 in this repository.** The CLA allows us to *also* include contributions in commercial offerings, funding continued open-source development.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for full CLA terms and the reasoning behind them.
+Contributions are accepted under Apache-2.0 (inbound equals outbound) with a Developer Certificate of Origin sign-off (`git commit -s`). There is no contributor licence agreement. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Third-Party Dependencies
 
