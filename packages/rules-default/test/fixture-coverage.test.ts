@@ -2494,6 +2494,148 @@ end
 end
 `,
     },
+    // ---- JunOS (one finding per offending entry, gecko#62) ----------------
+    'JUN-IF-001': {
+        vendor: 'junos',
+        fail: `interfaces {
+    ge-0/0/0 {
+        description "Uplink";
+        unit 0;
+    }
+    ge-0/0/1 {
+        unit 0;
+    }
+    ge-0/0/2 {
+        unit 0;
+    }
+    lo0 {
+        unit 0;
+    }
+}`,
+        failCount: 2,
+        pass: `interfaces {
+    ge-0/0/0 {
+        description "Uplink";
+        unit 0;
+    }
+    lo0 {
+        unit 0;
+    }
+}`,
+    },
+    'JUN-OSPF-001': {
+        vendor: 'junos',
+        fail: `protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0;
+        }
+        area 0.0.0.1 {
+            stub;
+        }
+        area 0.0.0.2 {
+            nssa;
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0;
+        }
+    }
+}`,
+    },
+    'JUN-POL-001': {
+        vendor: 'junos',
+        fail: `policy-options {
+    policy-statement EXPORT {
+        term STATIC {
+            from protocol static;
+            then accept;
+        }
+        term DIRECT {
+            from protocol direct;
+        }
+    }
+    policy-statement EMPTY {
+        from protocol bgp;
+    }
+}`,
+        failCount: 2,
+        pass: `policy-options {
+    policy-statement EXPORT {
+        term STATIC {
+            from protocol static;
+            then accept;
+        }
+        term REST {
+            then reject;
+        }
+    }
+}`,
+    },
+    'JUN-FW-001': {
+        vendor: 'junos',
+        fail: `firewall {
+    family inet {
+        filter PROTECT-RE {
+            term SSH {
+                from protocol tcp;
+                then accept;
+            }
+            term DENY {
+                then discard;
+            }
+        }
+        filter MGMT {
+            term SNMP {
+                then accept;
+            }
+        }
+        filter EDGE {
+            term BGP {
+                then accept;
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `firewall {
+    family inet {
+        filter PROTECT-RE {
+            term SSH {
+                from protocol tcp;
+                then accept;
+            }
+            term DENY {
+                then discard;
+            }
+        }
+    }
+}`,
+    },
+    'JUN-SNMP-001': {
+        vendor: 'junos',
+        fail: `snmp {
+    community s3cr3t-ro {
+        authorization read-only;
+    }
+    community public {
+        authorization read-only;
+    }
+    community private {
+        authorization read-write;
+    }
+}`,
+        failCount: 2,
+        pass: `snmp {
+    community s3cr3t-ro {
+        authorization read-only;
+    }
+}`,
+    },
     // ---- PAN-OS (one finding per offending entry, gecko#62) ---------------
     'PAN-SEC-001': {
         vendor: 'paloalto',

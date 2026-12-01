@@ -1,7 +1,7 @@
 // packages/rules-default/src/juniper/junos-rules.ts
 // Juniper JunOS specific rules
 
-import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import { equalsIgnoreCase, startsWithIgnoreCase, includesIgnoreCase, locOf } from '@sentriflow/core';
 import {
   hasChildCommand,
@@ -45,6 +45,24 @@ import {
   hasFlowMonitoring,
 } from '@sentriflow/core/helpers/juniper';
 import type { JunosBgpPeer } from '@sentriflow/core/helpers/juniper';
+
+/**
+ * A failed result for one offending entry, anchored on its header line.
+ * Aggregate rules return one of these per offender (gecko#62).
+ */
+const offenderResult = (
+  ruleId: string,
+  offender: ConfigNode,
+  message: string,
+  level: RuleResult['level']
+): RuleResult => ({
+  passed: false,
+  message,
+  ruleId,
+  nodeId: offender.id,
+  level,
+  loc: locOf(offender),
+});
 
 // ============================================================================
 // System Security Rules
@@ -290,7 +308,7 @@ export const JunosInterfaceDescription: IRule = {
     owner: 'NetOps',
     remediation: 'Add "description" to each physical interface.',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     // Only the top-level "interfaces" stanza defines interfaces; nested ones
     // (security zones, protocols) only reference them.
     const ast = context.getAst?.();
@@ -298,7 +316,7 @@ export const JunosInterfaceDescription: IRule = {
       return { passed: true, message: 'Interface references, not definitions.', ruleId: 'JUN-IF-001', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     for (const child of node.children) {
       const ifaceName = child.id;
@@ -315,20 +333,11 @@ export const JunosInterfaceDescription: IRule = {
 
       const hasDesc = hasChildCommand(child, 'description');
       if (!hasDesc) {
-        issues.push(`Interface "${ifaceName}" missing description.`);
+        findings.push(offenderResult('JUN-IF-001', child, `Interface "${ifaceName}" missing description.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'JUN-IF-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -462,7 +471,7 @@ export const JunosOspfAreaInterfaces: IRule = {
     owner: 'NetOps',
     remediation: 'Configure interfaces under each OSPF area.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const ospf = findStanza(node, 'ospf');
     if (!ospf) {
       return { passed: true, message: 'OSPF not configured.', ruleId: 'JUN-OSPF-001', nodeId: node.id, level: 'info', loc: node.loc };
@@ -480,24 +489,15 @@ export const JunosOspfAreaInterfaces: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const area of areas) {
       const hasInterface = hasChildCommand(area, 'interface');
       if (!hasInterface) {
-        issues.push(`OSPF area "${area.id}" has no interfaces configured.`);
+        findings.push(offenderResult('JUN-OSPF-001', area, `OSPF area "${area.id}" has no interfaces configured.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'JUN-OSPF-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -528,13 +528,13 @@ export const JunosPolicyAction: IRule = {
     owner: 'NetOps',
     remediation: 'Ensure all policy-statement terms have explicit "then accept" or "then reject" actions.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const policyStatements = findStanzas(node, /^policy-statement/i);
     if (policyStatements.length === 0) {
       return { passed: true, message: 'No policy statements configured.', ruleId: 'JUN-POL-001', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     for (const policy of policyStatements) {
       const terms = findStanzas(policy, /^term/i);
@@ -544,7 +544,7 @@ export const JunosPolicyAction: IRule = {
         // Policy without terms - check for a direct "then" (stanza or "then accept" command)
         const hasThen = policy.children.some((c) => /^then(\s|;|$)/i.test(c.id.trim()));
         if (!hasThen) {
-          issues.push(`Policy "${policy.id}" has no terms and no default action.`);
+          findings.push(offenderResult('JUN-POL-001', policy, `Policy "${policy.id}" has no terms and no default action.`, 'warning'));
         }
         continue;
       }
@@ -553,21 +553,12 @@ export const JunosPolicyAction: IRule = {
       for (const term of terms) {
         const action = getTermAction(term);
         if (!action) {
-          issues.push(`Policy "${policy.id}" term "${term.id}" has no explicit action.`);
+          findings.push(offenderResult('JUN-POL-001', term, `Policy "${policy.id}" term "${term.id}" has no explicit action.`, 'warning'));
         }
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'JUN-POL-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -605,7 +596,7 @@ export const JunosFirewallDefaultDeny: IRule = {
       { type: 'general', label: 'deny-by-default' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     // Find all filters (could be under family inet, family inet6, or directly)
     const findFilters = (n: ConfigNode): ConfigNode[] => {
       const filters: ConfigNode[] = [];
@@ -625,7 +616,7 @@ export const JunosFirewallDefaultDeny: IRule = {
       return { passed: true, message: 'No firewall filters configured.', ruleId: 'JUN-FW-001', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     for (const filter of filters) {
       const terms = findStanzas(filter, /^term/i);
@@ -639,20 +630,11 @@ export const JunosFirewallDefaultDeny: IRule = {
         continue;
       }
       if (!isFilterTermDrop(lastTerm)) {
-        issues.push(`Filter "${filter.id}" does not end with a deny term.`);
+        findings.push(offenderResult('JUN-FW-001', filter, `Filter "${filter.id}" does not end with a deny term.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'JUN-FW-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -686,32 +668,23 @@ export const JunosSnmpNoCommunity: IRule = {
       cwe: ['CWE-798'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const communities = findStanzas(node, /^community/i);
     if (communities.length === 0) {
       return { passed: true, message: 'No SNMP communities configured.', ruleId: 'JUN-SNMP-001', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     for (const comm of communities) {
       // Extract community name from "community <name>"
       const name = comm.id.split(/\s+/)[1]?.toLowerCase();
       if (name === 'public' || name === 'private') {
-        issues.push(`Default SNMP community "${name}" detected.`);
+        findings.push(offenderResult('JUN-SNMP-001', comm, `Default SNMP community "${name}" detected.`, 'error'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'JUN-SNMP-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
