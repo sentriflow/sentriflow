@@ -229,7 +229,12 @@ sentriflow --list-rules --category authentication
 | `-r, --rules <path>` | Path to additional rules file (legacy) | - |
 | `--pack <path...>` | Path(s) to rule pack(s) (auto-detects format) | - |
 | `--json-rules <path...>` | Path(s) to JSON rules file(s) | - |
+| `--strict-packs` | Deprecated no-op, kept for compatibility (see below) | - |
 | `-d, --disable <ids>` | Comma-separated rule IDs to disable | - |
+
+#### Failed rule sources exit 2
+
+A rule source you name explicitly must load, or the run stops before any file is scanned: the CLI prints the validation message and exits with code 2. This covers `--pack`, `--json-rules`, and the `rules`, `rulePacks` and `jsonRules` entries of a config file (whether passed with `--config` or auto-loaded from the working directory). Typical causes are invalid JSON, a schema error, a rule rejected at load time (such as an unsafe expression) and a pack path that cannot be read. `--strict-packs` is deprecated and has no effect, because this is now the default.
 
 #### Rule Packs
 

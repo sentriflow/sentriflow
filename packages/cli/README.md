@@ -112,7 +112,7 @@ Supported vendors: `cisco-ios`, `juniper-junos`, `palo-alto`, `fortinet`, `arist
 |--------|-------------|
 | `--encrypted-pack <path...>` | Path(s) to encrypted rule pack(s) (.grpx) |
 | `--license-key <key>` | License key (or set `SENTRIFLOW_LICENSE_KEY` env var) |
-| `--strict-packs` | Fail if encrypted pack cannot be loaded |
+| `--strict-packs` | Deprecated no-op: a pack or JSON rules file that fails to load always exits 2 |
 
 ### Extended Encrypted Packs (GRX2)
 

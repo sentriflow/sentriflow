@@ -158,7 +158,7 @@ program
   )
   .option(
     '--strict-packs',
-    'Fail immediately if any pack cannot be loaded (default: warn and continue)'
+    'Deprecated no-op: explicit --pack/--json-rules sources that fail to load always exit 2'
   )
   .option(
     '--show-machine-id',
@@ -314,7 +314,7 @@ program
         rulesPath: options.rules,
         packPaths: options.pack, // Unified pack loading with auto-format detection
         licenseKey, // From CLI or SENTRIFLOW_LICENSE_KEY env var
-        strictPacks: options.strictPacks, // Fail on pack load errors
+        strictPacks: options.strictPacks, // Deprecated no-op (fail-closed is the default)
         jsonRulesPaths: options.jsonRules, // JSON rules files
         disableIds: options.disable ?? [],
         vendorId,

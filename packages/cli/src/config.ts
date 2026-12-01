@@ -426,6 +426,25 @@ export async function loadExternalRules(
 }
 
 /**
+ * Load a JSON rules file that the user named explicitly (--json-rules or a
+ * config `jsonRules` entry). A source the user asked for that cannot be loaded
+ * must stop the run: skipping it would silently disable the checks it carried.
+ */
+async function loadJsonRulesOrFail(
+  jsonPath: string,
+  allowedBaseDirs?: string[]
+): Promise<IRule[]> {
+  try {
+    return await loadJsonRules(jsonPath, allowedBaseDirs);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Unknown error';
+    throw new SentriflowConfigError(
+      `Failed to load JSON rules '${jsonPath}': ${msg}`
+    );
+  }
+}
+
+/**
  * Load rules from a JSON rules file.
  * Uses helpers for path validation and error handling.
  *
@@ -490,7 +509,12 @@ export interface ResolveOptions {
   /** License key for encrypted packs (shared across all packs) */
   licenseKey?: string;
 
-  /** Fail immediately if any pack cannot be loaded (default: false, warn and continue) */
+  /**
+   * Fail immediately if any pack cannot be loaded.
+   * @deprecated Explicit packs always fail closed now; kept so existing
+   * invocations keep working. Ignored unless set to `false`, which restores
+   * the legacy warn-and-continue behaviour for programmatic callers.
+   */
   strictPacks?: boolean;
 
   /** Path(s) to JSON rules file(s) */
@@ -583,7 +607,7 @@ export async function resolveRules(
     rulesPath,
     packPaths,
     licenseKey,
-    strictPacks = false, // Default to graceful handling
+    strictPacks = true, // Explicit packs fail closed (--strict-packs is a deprecated no-op)
     jsonRulesPaths,
     disableIds = [],
     vendorId,
@@ -655,22 +679,15 @@ export async function resolveRules(
   // Add JSON rules from config file (priority 75)
   if (config.jsonRules && config.jsonRules.length > 0) {
     for (const jsonPath of config.jsonRules) {
-      try {
-        const jsonRules = await loadJsonRules(jsonPath, allowedBaseDirs);
-        if (jsonRules.length > 0) {
-          allPacks.push({
-            name: `_config_json_${jsonPath}`,
-            version: '1.0.0',
-            publisher: 'Config File (JSON)',
-            priority: 75,
-            rules: jsonRules,
-          });
-        }
-      } catch (error) {
-        const errorMsg =
-          error instanceof Error ? error.message : 'Unknown error';
-        console.error(`Warning: Failed to load JSON rules: ${errorMsg}`);
-        console.error(`Warning: Skipping JSON rules file: ${jsonPath}`);
+      const jsonRules = await loadJsonRulesOrFail(jsonPath, allowedBaseDirs);
+      if (jsonRules.length > 0) {
+        allPacks.push({
+          name: `_config_json_${jsonPath}`,
+          version: '1.0.0',
+          publisher: 'Config File (JSON)',
+          priority: 75,
+          rules: jsonRules,
+        });
       }
     }
   }
@@ -681,22 +698,15 @@ export async function resolveRules(
       const jsonPath = jsonPathsArray[i];
       if (!jsonPath) continue;
 
-      try {
-        const jsonRules = await loadJsonRules(jsonPath, allowedBaseDirs);
-        if (jsonRules.length > 0) {
-          allPacks.push({
-            name: `_cli_json_${i}`,
-            version: '1.0.0',
-            publisher: 'CLI (JSON)',
-            priority: 100 + i, // CLI JSON rules have higher priority than config JSON rules
-            rules: jsonRules,
-          });
-        }
-      } catch (error) {
-        const errorMsg =
-          error instanceof Error ? error.message : 'Unknown error';
-        console.error(`Warning: Failed to load JSON rules: ${errorMsg}`);
-        console.error(`Warning: Skipping JSON rules file: ${jsonPath}`);
+      const jsonRules = await loadJsonRulesOrFail(jsonPath, allowedBaseDirs);
+      if (jsonRules.length > 0) {
+        allPacks.push({
+          name: `_cli_json_${i}`,
+          version: '1.0.0',
+          publisher: 'CLI (JSON)',
+          priority: 100 + i, // CLI JSON rules have higher priority than config JSON rules
+          rules: jsonRules,
+        });
       }
     }
   }
@@ -791,8 +801,9 @@ export async function resolveRules(
           }
 
           default:
-            console.error(`Warning: Unknown pack format, skipping: ${desc.path}`);
-            continue;
+            throw new SentriflowConfigError(
+              `Unknown pack format: ${desc.path}`
+            );
         }
 
         allPacks.push(loadedPack);
