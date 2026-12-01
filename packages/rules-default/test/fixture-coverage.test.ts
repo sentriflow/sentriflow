@@ -3400,6 +3400,365 @@ end
     }
 }`,
     },
+    // ---- PAN-OS rules ported from the former commercial set (decision 0001 S3b)
+    'PAN-MGMT-001': {
+        vendor: 'paloalto',
+        fail: `mgt-config {
+    password-complexity {
+        enabled yes;
+    }
+}`,
+        pass: `mgt-config {
+    password-complexity {
+        enabled yes;
+        minimum-length 12;
+        minimum-uppercase-letters 1;
+    }
+}`,
+    },
+    'PAN-MGMT-002': {
+        vendor: 'paloalto',
+        fail: `deviceconfig {
+    system {
+        snmp-setting {
+            access-setting {
+                version {
+                    v2c {
+                        snmp-community-string public;
+                    }
+                }
+            }
+        }
+    }
+}`,
+        pass: `deviceconfig {
+    system {
+        snmp-setting {
+            access-setting {
+                version {
+                    v3 {
+                        users {
+                            monitor { view all-view; authpwd "-AQ==hash"; privpwd "-AQ==hash"; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'PAN-MGMT-003': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        interface-management-profile {
+            mgmt-secure { https yes; ssh yes; ping yes; }
+            legacy-web { http yes; https yes; }
+            legacy-cli { telnet yes; ssh yes; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `network {
+    profiles {
+        interface-management-profile {
+            mgmt-secure { https yes; ssh yes; ping yes; }
+            ping-only { ping yes; http no; telnet no; }
+        }
+    }
+}`,
+    },
+    'PAN-DEC-001': {
+        vendor: 'paloalto',
+        fail: `profiles {
+    decryption {
+        strict { ssl-protocol-settings { min-version tls1-2; max-version max; } }
+        legacy-tls { ssl-protocol-settings { min-version tls1-0; } }
+        legacy-ciphers { ssl-protocol-settings { min-version tls1-2; enc-algo-rc4 yes; enc-algo-3des yes; } }
+    }
+}`,
+        failCount: 2,
+        pass: `profiles {
+    decryption {
+        strict { ssl-protocol-settings { min-version tls1-2; max-version max; enc-algo-rc4 no; enc-algo-3des no; } }
+    }
+}`,
+    },
+    'PAN-DEC-002': {
+        vendor: 'paloalto',
+        fail: `rulebase {
+    decryption {
+        rules {
+            decrypt-web { description "Outbound web"; action decrypt; }
+            decrypt-all { action decrypt; }
+            no-decrypt-finance { action no-decrypt; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `rulebase {
+    decryption {
+        rules {
+            decrypt-web { description "Outbound web"; action decrypt; }
+        }
+    }
+}`,
+    },
+    'PAN-VPN-001': {
+        vendor: 'paloalto',
+        fail: `network {
+    ike {
+        crypto-profiles {
+            ike-crypto-profiles {
+                default { encryption [ aes-128-cbc 3des ]; hash sha1; dh-group group2; }
+                strong { encryption aes-256-cbc; hash sha256; dh-group group14; }
+                legacy { encryption aes-256-cbc; hash [ sha256 md5 ]; dh-group group5; }
+                unused-weak { encryption des; hash md5; dh-group group1; }
+            }
+        }
+        gateway {
+            branch-a { protocol { ikev1 { ike-crypto-profile legacy; } } peer-address { ip 198.51.100.1; } }
+            branch-b { peer-address { ip 198.51.100.2; } }
+            branch-c { protocol { version ikev2; ikev2 { ike-crypto-profile strong; } } peer-address { ip 198.51.100.3; } }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `network {
+    ike {
+        crypto-profiles {
+            ike-crypto-profiles {
+                default { encryption [ aes-128-cbc 3des ]; hash sha1; dh-group group2; }
+                strong { encryption aes-256-cbc; hash sha256; dh-group group14; }
+            }
+        }
+        gateway {
+            branch-a { protocol { ikev1 { ike-crypto-profile strong; } } peer-address { ip 198.51.100.1; } }
+        }
+    }
+}`,
+    },
+    'PAN-VPN-002': {
+        vendor: 'paloalto',
+        fail: `network {
+    ike {
+        crypto-profiles {
+            ipsec-crypto-profiles {
+                default { esp { encryption [ aes-128-cbc 3des ]; authentication sha1; } dh-group group2; }
+                strong { esp { encryption aes-256-gcm; authentication none; } dh-group group14; }
+                legacy { esp { encryption [ aes-256-cbc des ]; authentication sha256; } dh-group group14; }
+            }
+        }
+    }
+    tunnel {
+        ipsec {
+            branch-a { auto-key { ike-gateway { branch-a; } ipsec-crypto-profile legacy; } }
+            branch-b { auto-key { ike-gateway { branch-b; } } }
+            branch-c { auto-key { ike-gateway { branch-c; } ipsec-crypto-profile strong; } }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `network {
+    ike {
+        crypto-profiles {
+            ipsec-crypto-profiles {
+                default { esp { encryption [ aes-128-cbc 3des ]; authentication sha1; } dh-group group2; }
+                strong { esp { encryption aes-256-gcm; authentication none; } dh-group group14; }
+            }
+        }
+    }
+    tunnel {
+        ipsec {
+            branch-a { auto-key { ike-gateway { branch-a; } ipsec-crypto-profile strong; } }
+        }
+    }
+}`,
+    },
+    'PAN-DOS-001': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        zone-protection-profile {
+            strict { flood { tcp-syn { enable yes; syn-cookies { alarm-rate 10000; activate-rate 0; maximal-rate 1000000; } } } }
+            syn-off { flood { tcp-syn { enable no; } udp { enable yes; } } }
+            all-off { flood { tcp-syn { enable no; } udp { enable no; } icmp { enable no; } } }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `network {
+    profiles {
+        zone-protection-profile {
+            strict { flood { tcp-syn { enable yes; syn-cookies { alarm-rate 10000; activate-rate 0; maximal-rate 1000000; } } } }
+            defaults { description "Flood settings left at their defaults"; }
+        }
+    }
+}`,
+    },
+    'PAN-DOS-002': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        zone-protection-profile {
+            strict {
+                scan {
+                    8001 { action { block-ip { track-by source; duration 3600; } } interval 2; threshold 100; }
+                    8002 { action { alert; } }
+                }
+            }
+            flood-only { flood { tcp-syn { enable yes; } } }
+            scan-allowed { scan { 8003 { action { allow; } } } }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `network {
+    profiles {
+        zone-protection-profile {
+            strict {
+                scan {
+                    8001 { action { block-ip { track-by source; duration 3600; } } interval 2; threshold 100; }
+                }
+            }
+            alert-default { scan { 8002 { interval 10; threshold 100; } } }
+        }
+    }
+}`,
+    },
+    'PAN-UID-001': {
+        vendor: 'paloalto',
+        fail: `zone {
+    trust { network { layer3 [ ethernet1/2 ]; } enable-user-identification yes; }
+    untrust { network { layer3 [ ethernet1/1 ]; } enable-user-identification yes; }
+    wan2 { network { layer3 [ ethernet1/3 ]; } enable-user-identification yes; }
+    outside-dmz { network { layer3 [ ethernet1/4 ]; } enable-user-identification no; }
+}`,
+        failCount: 2,
+        pass: `zone {
+    trust { network { layer3 [ ethernet1/2 ]; } enable-user-identification yes; }
+    untrust { network { layer3 [ ethernet1/1 ]; } }
+    software { network { layer3 [ ethernet1/5 ]; } enable-user-identification yes; }
+}`,
+    },
+    'PAN-HA-002': {
+        vendor: 'paloalto',
+        fail: `deviceconfig {
+    high-availability {
+        enabled yes;
+        group {
+            group-id 1;
+            peer-ip 10.255.0.2;
+            mode { active-passive; }
+            election-option { device-priority 100; heartbeat-backup no; }
+        }
+        interface {
+            ha1 { port ethernet1/7; ip-address 10.255.0.1; netmask 255.255.255.252; }
+            ha2 { port ethernet1/8; }
+        }
+    }
+}`,
+        pass: `deviceconfig {
+    high-availability {
+        enabled yes;
+        group {
+            group-id 1;
+            peer-ip 10.255.0.2;
+            mode { active-passive; }
+        }
+        interface {
+            ha1 { port ethernet1/7; ip-address 10.255.0.1; netmask 255.255.255.252; }
+            ha1-backup { port ethernet1/9; ip-address 10.255.1.1; netmask 255.255.255.252; }
+            ha2 { port ethernet1/8; }
+        }
+    }
+}`,
+    },
+    'PAN-HA-003': {
+        vendor: 'paloalto',
+        fail: `deviceconfig {
+    high-availability {
+        enabled yes;
+        group {
+            group-id 1;
+            peer-ip 10.255.0.2;
+            monitoring {
+                link-monitoring { enabled no; link-group { uplinks { interface [ ethernet1/1 ethernet1/2 ]; } } }
+            }
+        }
+    }
+}`,
+        pass: `deviceconfig {
+    high-availability {
+        enabled yes;
+        group {
+            group-id 1;
+            peer-ip 10.255.0.2;
+            monitoring {
+                link-monitoring { link-group { uplinks { interface [ ethernet1/1 ethernet1/2 ]; failure-condition any; } } }
+            }
+        }
+    }
+}`,
+    },
+    'PAN-LOG-001': {
+        vendor: 'paloalto',
+        fail: `shared {
+    log-settings {
+        syslog {
+            siem { server { siem-1 { server 192.0.2.10; transport UDP; port 514; } } }
+        }
+        profiles {
+            local-only { match-list { traffic { log-type traffic; filter "All Logs"; send-to-panorama no; } } }
+        }
+    }
+}`,
+        pass: `shared {
+    log-settings {
+        syslog {
+            siem { server { siem-1 { server 192.0.2.10; transport UDP; port 514; } } }
+        }
+        profiles {
+            default { match-list { traffic { log-type traffic; filter "All Logs"; send-syslog siem; } } }
+        }
+    }
+}`,
+    },
+    'PAN-UPD-001': {
+        vendor: 'paloalto',
+        fail: `deviceconfig {
+    system {
+        update-schedule {
+            threats { recurring { daily { at 01:00; action download-and-install; } } }
+            anti-virus { recurring { none; } }
+        }
+    }
+}`,
+        pass: `deviceconfig {
+    system {
+        update-schedule {
+            threats { recurring { every-30-mins { at 5; action download-and-install; } } }
+            anti-virus { recurring { hourly { at 10; action download-and-install; } } }
+            wildfire { recurring { real-time; } }
+        }
+    }
+}`,
+    },
+    'PAN-PROF-006': {
+        vendor: 'paloalto',
+        fail: `profiles {
+    virus {
+        strict-av { decoder { http { action reset-both; } } }
+    }
+}`,
+        pass: `profiles {
+    file-blocking {
+        block-risky {
+            rules { block-exe { application any; file-type [ exe dll bat ]; direction both; action block; } }
+        }
+    }
+}`,
+    },
 };
 
 describe('Fixture coverage: registry fixtures behave', () => {
@@ -3474,6 +3833,31 @@ describe('Fixture coverage: JunOS set format', () => {
             if (!rule) return;
             for (const config of [fixture.fail, fixture.pass]) {
                 const setConfig = braceAstToSet(parse('junos', config), { expandLists: true });
+                expect(setConfig.startsWith('set ')).toBe(true);
+                expect(summarize(runRule(rule, fixture, setConfig))).toEqual(
+                    summarize(runRule(rule, fixture, config))
+                );
+            }
+        });
+    }
+});
+
+describe('Fixture coverage: PAN-OS set format', () => {
+    // The set display (`set cli config-output-format set`) of each PAN-OS
+    // fixture must give the same findings as the brace display. PAN-OS keeps
+    // member lists in brackets on one set line.
+    const rulesPromise = collectAllExportedRules();
+    const summarize = (results: RuleResult[]) =>
+        results.map((r) => `${r.passed ? 'PASS' : 'FAIL'} ${r.level} [${r.nodeId}] ${r.message}`).sort();
+
+    for (const [ruleId, fixture] of Object.entries(FIXTURES)) {
+        if (fixture.vendor !== 'paloalto') continue;
+        test(`${ruleId}: set-format fixtures give the brace-format findings`, async () => {
+            const rule = (await rulesPromise).find((r) => r.id === ruleId);
+            expect(rule).toBeDefined();
+            if (!rule) return;
+            for (const config of [fixture.fail, fixture.pass]) {
+                const setConfig = braceAstToSet(parse('paloalto', config));
                 expect(setConfig.startsWith('set ')).toBe(true);
                 expect(summarize(runRule(rule, fixture, setConfig))).toEqual(
                     summarize(runRule(rule, fixture, config))

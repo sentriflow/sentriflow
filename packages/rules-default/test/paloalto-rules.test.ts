@@ -2,6 +2,7 @@
 
 import { describe, test, expect } from 'bun:test';
 import { SchemaAwareParser, PaloAltoPANOSSchema, RuleEngine } from '@sentriflow/core';
+import type { IRule } from '@sentriflow/core';
 import {
   allPaloAltoRules,
   HostnameRequired,
@@ -22,6 +23,14 @@ import {
   VulnerabilityProtectionRequired,
   NatRuleDescription,
   HARecommended,
+  PasswordComplexityRequired,
+  DecryptionTlsMinVersion,
+  IkeCryptoStrong,
+  HABackupLinks,
+  HAMonitoring,
+  LogForwardingRequired,
+  ContentUpdatesScheduled,
+  FileBlockingRequired,
 } from '../src/paloalto/panos-rules';
 
 const parsePanos = (config: string) => {
@@ -29,7 +38,7 @@ const parsePanos = (config: string) => {
   return parser.parse(config);
 };
 
-const runRule = (rule: typeof HostnameRequired, config: string) => {
+const runRule = (rule: IRule, config: string) => {
   const ast = parsePanos(config);
   const engine = new RuleEngine();
   return engine.run(ast, [rule]);
@@ -704,5 +713,155 @@ describe('Palo Alto Rules Export', () => {
       expect(rule.metadata.owner).toBeDefined();
       expect(rule.check).toBeDefined();
     }
+  });
+});
+
+// ============================================================================
+// Rules ported from the former commercial set: PAN-OS defaults
+// ============================================================================
+
+describe('Palo Alto ported rules: PAN-OS defaults', () => {
+  const failuresOf = (rule: IRule, config: string) => runRule(rule, config).filter((r) => !r.passed);
+
+  test('PAN-MGMT-001: password complexity is off unless enabled', () => {
+    expect(failuresOf(PasswordComplexityRequired, `mgt-config {
+    users { admin { permissions { role-based { superuser yes; } } } }
+}`).map((r) => r.level)).toEqual(['error']);
+    expect(failuresOf(PasswordComplexityRequired, `mgt-config {
+    password-complexity { enabled no; minimum-length 15; }
+}`).map((r) => r.level)).toEqual(['error']);
+  });
+
+  test('PAN-DEC-001: an unset min-version is an info hint (default tls1-0)', () => {
+    const failures = failuresOf(DecryptionTlsMinVersion, `profiles {
+    decryption {
+        cli-made { ssl-forward-proxy { block-expired-certificate yes; } }
+    }
+}`);
+    expect(failures.map((r) => r.level)).toEqual(['info']);
+    expect(failures[0]?.message).toContain('tls1-0');
+  });
+
+  test('PAN-VPN-001: weak profiles no gateway uses are not judged', () => {
+    const config = `network {
+    ike {
+        crypto-profiles {
+            ike-crypto-profiles {
+                default { encryption [ aes-128-cbc 3des ]; hash sha1; dh-group group2; }
+            }
+        }
+    }
+}`;
+    expect(failuresOf(IkeCryptoStrong, config)).toEqual([]);
+  });
+
+  test('PAN-VPN-001: ikev2-preferred without an IKEv2 profile uses "default"', () => {
+    const config = `network {
+    ike {
+        crypto-profiles {
+            ike-crypto-profiles {
+                default { encryption [ aes-128-cbc 3des ]; hash sha1; dh-group group2; }
+                strong { encryption aes-256-cbc; hash sha256; dh-group group14; }
+            }
+        }
+        gateway {
+            hq { protocol { version ikev2-preferred; ikev1 { ike-crypto-profile strong; } } }
+        }
+    }
+}`;
+    expect(failuresOf(IkeCryptoStrong, config).map((r) => r.nodeId)).toEqual(['default']);
+  });
+
+  test('PAN-HA-002/003: HA that is not enabled is not judged', () => {
+    const config = `deviceconfig {
+    high-availability {
+        enabled no;
+        group { group-id 1; peer-ip 10.255.0.2; }
+    }
+}`;
+    expect(failuresOf(HABackupLinks, config)).toEqual([]);
+    expect(failuresOf(HAMonitoring, config)).toEqual([]);
+  });
+
+  test('PAN-HA-002/003: pre-9.0 group entries are read', () => {
+    const config = `deviceconfig {
+    high-availability {
+        enabled yes;
+        group {
+            1 {
+                election-option { heartbeat-backup yes; }
+                monitoring { path-monitoring { path-group { virtual-router { default { destination-ip-group { isp { destination-ip [ 192.0.2.1 ]; } } } } } } }
+            }
+        }
+    }
+}`;
+    expect(failuresOf(HABackupLinks, config)).toEqual([]);
+    expect(failuresOf(HAMonitoring, config)).toEqual([]);
+  });
+
+  test('PAN-LOG-001: no log forwarding fails; forwarding in a vsys counts', () => {
+    expect(failuresOf(LogForwardingRequired, `shared {
+    application { }
+}`)).toHaveLength(1);
+    expect(failuresOf(LogForwardingRequired, `shared {
+    application { }
+}
+vsys {
+    vsys1 {
+        log-settings { profiles { fwd { match-list { threats { log-type threat; send-to-panorama yes; } } } } }
+    }
+}`)).toEqual([]);
+  });
+
+  test('PAN-UPD-001: a WildFire schedule that is not real time is an info hint', () => {
+    const failures = failuresOf(ContentUpdatesScheduled, `deviceconfig {
+    system {
+        update-schedule {
+            threats { recurring { hourly { at 5; action download-and-install; } } }
+            anti-virus { recurring { hourly { at 10; action download-and-install; } } }
+            wildfire { recurring { every-min { action download-and-install; } } }
+        }
+    }
+}`);
+    expect(failures.map((r) => r.level)).toEqual(['info']);
+  });
+
+  test('PAN-MGMT-001/PAN-UPD-001: settings a Panorama template leaves out are not required', () => {
+    const config = `template {
+    branch {
+        config {
+            mgt-config { users { ops { permissions { role-based { superuser yes; } } } } }
+            devices {
+                localhost.localdomain {
+                    deviceconfig { system { hostname branch-fw; } }
+                }
+            }
+        }
+    }
+}`;
+    expect(failuresOf(PasswordComplexityRequired, config)).toEqual([]);
+    expect(failuresOf(ContentUpdatesScheduled, config)).toEqual([]);
+  });
+
+  test('PAN-PROF-006: network and log-forwarding profiles blocks are not judged', () => {
+    const config = `network {
+    profiles {
+        interface-management-profile { mgmt { https yes; } }
+    }
+}
+shared {
+    log-settings { profiles { fwd { match-list { traffic { log-type traffic; send-syslog siem; } } } } }
+}`;
+    expect(failuresOf(FileBlockingRequired, config)).toEqual([]);
+  });
+
+  test('PAN-PROF-006: a reference to a predefined File Blocking profile counts', () => {
+    const config = `profiles {
+    virus { strict-av { decoder { http { action reset-both; } } } }
+}
+profile-group {
+    best-practice { virus [ strict-av ]; file-blocking [ "strict file blocking" ]; }
+}`;
+    expect(failuresOf(FileBlockingRequired, config)).toEqual([]);
   });
 });
