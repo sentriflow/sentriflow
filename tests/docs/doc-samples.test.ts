@@ -1,5 +1,6 @@
 // CLI sample output in the docs must be real: rows copied from `sentriflow --list-rules`
-// and counts that match it. Regenerate a sample by pasting the real output.
+// and counts that match it. Fix counts with: bun scripts/rule-counts.ts --write (sample regions
+// are marked rule-sample:start/end); paste real output for rows.
 
 import { describe, expect, test } from 'bun:test';
 import { readFileSync, readdirSync, statSync } from 'node:fs';

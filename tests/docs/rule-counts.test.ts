@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { COUNTED_FILES, checkCounts, findMarkers, replaceMarkers } from '../../scripts/rule-counts';
+import { COUNTED_FILES, SAMPLE_FILES, checkCounts, findMarkers, replaceMarkers, replaceSamples } from '../../scripts/rule-counts';
 
 const ROOT = join(import.meta.dir, '..', '..');
 
@@ -25,6 +25,30 @@ describe('rule-count markers', () => {
             expect({ file, markers: findMarkers(readFileSync(join(ROOT, file), 'utf8')).length > 0 }).toEqual({
                 file,
                 markers: true,
+            });
+        }
+    });
+});
+
+describe('sample markers', () => {
+    const count = (k: string) => (k === 'total' ? 99 : 7);
+
+    test('rewrites counts only inside sample regions (Markdown and MDX)', () => {
+        const md =
+            'Total: 1 rules\n<!-- rule-sample:start -->\n```\n├── sf-default (1 rules)\n│   └── cisco-ios (2 rules)\nTotal: 3 rules\n```\n<!-- rule-sample:end -->\nsf-default (5 rules)';
+        expect(replaceSamples(md, count)).toBe(
+            'Total: 1 rules\n<!-- rule-sample:start -->\n```\n├── sf-default (99 rules)\n│   └── cisco-ios (7 rules)\nTotal: 99 rules\n```\n<!-- rule-sample:end -->\nsf-default (5 rules)'
+        );
+        const mdx = '{/* rule-sample:start */}\r\nTotal: 3 rules\r\n{/* rule-sample:end */}';
+        expect(replaceSamples(mdx, count)).toBe('{/* rule-sample:start */}\r\nTotal: 99 rules\r\n{/* rule-sample:end */}');
+    });
+
+    test('every sample file has a sample region', () => {
+        for (const file of SAMPLE_FILES) {
+            const text = readFileSync(join(ROOT, file), 'utf8');
+            expect({ file, region: /rule-sample:start/.test(text) && /rule-sample:end/.test(text) }).toEqual({
+                file,
+                region: true,
             });
         }
     });
