@@ -7,25 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Breaking Changes
+### Breaking
 
-- **BREAKING**: The CLI auto-loads a config file only from the current working directory (parent directories are no longer searched). Use `--config <path>` to restore. The GitHub Action and Docker image default to `--no-config`; the Action has a new `config` input.
-- **BREAKING**: Removed legacy pack loading arguments:
+- **Config discovery**: the CLI auto-loads a config file only from the current working directory (parent directories are no longer searched). Use `--config <path>` to restore. The GitHub Action and Docker image default to `--no-config`; the Action has a new `config` input.
+- **Exit codes**: the CLI exits 1 only for `error`-level failures by default (previously any failed rule). Use `--fail-on warning|info|never` to choose the threshold. Exit code 2 is an error.
+- **Vendor auto-detection no longer falls back to Cisco IOS**: files whose vendor cannot be detected are skipped with exit code 2. Pass `-v <vendor>` (for example `cisco-ios`).
+- **SARIF**: passed results are omitted by default; use `--include-passed` to restore them. CWE references use `run.taxonomies`.
+- **Rule IDs**: the BGP router-id rule is now `NET-ROUTE-006` (it shared an ID with another rule). `JSON-CISCO-003` and `JSON-COMMON-001` were removed; `NET-DOC-001` reports undocumented interfaces once.
+- **Removed legacy pack loading arguments**:
   - `--encrypted-pack <path...>` - Use `--pack <path...>` instead
   - `--grx2-pack <path...>` - Use `--pack <path...>` instead
   - `--rule-pack <path>` - Use `--pack <path>` instead
   - `--strict-grx2` - Use `--strict-packs` instead
 
+### Security
+
+- **Config discovery hardened**: a config file is code, so it is no longer searched for in parent directories or relative to the scanned path. `Using config: <path>` is printed to stderr when one is loaded automatically.
+- **Suppression hardening**: directives inside banners and certificate blocks are ignored; trailing directives that the parser keeps as command text are rejected; `sentriflow-disable-file` is honoured only in the file header; impossible dates are rejected and offset-less timestamps are UTC; unclosed disable ranges produce a warning; suppressed findings are always reported on stderr. File-based suppressions require a `reason`.
+- GitHub Action `suppressions: none` ignores inline and file suppressions (use it for fork pull requests and configurations you do not own).
+
 ### Added
 
-- **GitHub Action `suppressions` input**: `auto` (default) honours inline `sentriflow-disable` comments and `.sentriflow-suppressions.json`, `none` passes `--no-suppressions` (for fork pull requests and configurations you do not own), any other value is passed as `--suppressions <path>`. Suppressed counts (inline vs file) are written to the job summary.
+- **GitHub Action, Docker image and pre-commit hook** for CI use. The Action has `suppressions` and `config` inputs and writes suppressed counts to the job summary.
+- **`--fail-on <level>`** (`error`, `warning`, `info`, `never`) and **`--include-passed`** for SARIF.
+- **Suppressions** in the CLI, core and VS Code: inline `sentriflow-disable-next-line`, `-line`, `disable`/`enable` ranges and `sentriflow-disable-file`, plus a committed `.sentriflow-suppressions.json`. VS Code shares the file and offers a migration command.
+- **Parser warnings** are exposed by the incremental parser and shown in VS Code as Information diagnostics; undetected vendors show a hint with a "Choose vendor" quick fix instead of scanning as Cisco IOS.
+- **Real-world config corpus harness** and baseline results (`docs/corpus-results.md`).
+- Documentation: suppressions guide, rewritten JSON rules page, and doc tests that validate JSON rule examples and `sentriflow` commands in the docs.
 - **Cloud Licensing Integration** (VS Code & CLI):
   - 24-hour offline mode with entitlement caching for uninterrupted scanning
   - Cloud connection status indicator in VS Code License panel (online/offline with cache time remaining)
   - Graceful degradation when cloud API is unreachable - uses cached entitlements automatically
   - "Get License" link in VS Code sidebar for easy access to licensing page
   - CLI fallback commands (`activate`, `update`, `offline`, `license`) with helpful installation message when `@sentriflow/licensing` not installed
-
 - Unified `--pack <path...>` argument that auto-detects pack format from magic bytes
   - Supports GRX2 (.grx2) and unencrypted (.js/.ts) packs
   - Format is detected from file content, not extension
@@ -37,7 +51,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Findings report precise locations instead of the parent section.
+- The CLI accepts `--extensions` with or without a leading dot, in any case.
+- SARIF is ready for GitHub Code Scanning: `partialFingerprints`, `ruleIndex`, stable fingerprints across line shifts.
 - `--strict-packs` now applies to GRX2 and unencrypted packs
+- Docs: the action tag is the moving `v0`; contributions use a DCO sign-off instead of a CLA; conduct and private security reporting contacts are documented.
+
+### Fixed
+
+- Parser: brace lines are tokenized so compact blocks and quoted braces nest correctly; banner and certificate text no longer pollutes the config; set-format JunOS/VyOS/PAN-OS configs are structured and `delete`/`deactivate` lines apply; over-long lines are never silently dropped; indented sections end at a command indented no deeper; reference-only block starters are scoped to their parent; `set { }` blocks are not set commands; IOS-XR is no longer detected as IOS; SR OS MD-CLI flat lines are detected.
+- Rules: JunOS JSON rules fire; `FGT-POL-001` no longer flags omitted `logtraffic`; type 0/7 passwords are flagged for `username` and `line`; `NET-IP-001` accepts CIDR and /31 and rejects non-contiguous masks; `VYOS-SEC-001` ignores an empty `plaintext-password`.
+- `-f sarif` and `--version` no longer crash with `ReferenceError: __VERSION__ is not defined` when run from source.
+- Build: core subpath exports are mapped in `tsconfig.json`.
 
 ### Deprecated
 
