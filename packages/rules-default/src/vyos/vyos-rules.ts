@@ -171,6 +171,9 @@ export const VyosUserAuthRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure authentication (encrypted-password or public-keys) for all users.',
+    security: {
+      cwe: ['CWE-306'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const login = getLoginConfig(node);
@@ -256,6 +259,9 @@ export const VyosNoPlaintextPassword: IRule = {
     owner: 'SecOps',
     remediation:
       'Use "encrypted-password" with a pre-hashed password, or let VyOS hash it during configuration.',
+    security: {
+      cwe: ['CWE-256'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     // Check if plaintext-password appears in the config
@@ -346,6 +352,9 @@ export const VyosSshRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure "service ssh" for remote management.',
+    security: {
+      cwe: ['CWE-319'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     if (!hasSshService(node)) {
@@ -383,6 +392,9 @@ export const VyosSshKeyAuth: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Consider disabling password authentication: "set service ssh disable-password-authentication".',
+    security: {
+      cwe: ['CWE-309'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const ssh = getSshConfig(node);
@@ -427,7 +439,7 @@ export const VyosSshNonDefaultPort: IRule = {
   id: 'VYOS-SVC-003',
   selector: 'service',
   vendor: 'vyos',
-  category: 'Session-Management',
+  category: 'Documentation',
   metadata: {
     level: 'info',
     obu: 'Security',
@@ -982,6 +994,9 @@ export const VyosIpsecStrongEncryption: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Use AES-256 or AES-128 encryption. Avoid DES and 3DES.',
+    security: {
+      cwe: ['CWE-327'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const ipsec = findStanza(node, 'ipsec');
@@ -1057,7 +1072,7 @@ export const VyosWireGuardAllowedIps: IRule = {
   id: 'VYOS-VPN-002',
   selector: 'interfaces',
   vendor: 'vyos',
-  category: 'VPN',
+  category: 'Routing',
   metadata: {
     level: 'error',
     obu: 'Security',
