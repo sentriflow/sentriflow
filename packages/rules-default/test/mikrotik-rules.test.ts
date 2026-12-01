@@ -210,6 +210,14 @@ add action=drop chain=forward comment="defconf: drop invalid" \\
 });
 
 describe('MikroTik rules: RouterOS defaults', () => {
+  test('MIK-SEC-001: service names match exactly (api is not api-ssl, www is not www-ssl)', () => {
+    const sslOnly = '/ip service\nset api disabled=yes\nset www disabled=yes\nset api-ssl certificate=router\nset www-ssl certificate=router disabled=no\n';
+    expect(failuresOf(MikrotikDisableUnusedServices, sslOnly)).toEqual([]);
+    const apiOn = failuresOf(MikrotikDisableUnusedServices, '/ip service\nset api-ssl disabled=yes\nset api address=10.0.0.0/8\n');
+    expect(apiOn).toHaveLength(1);
+    expect(apiOn[0]?.message).toBe("Service 'api' is enabled. Consider disabling it.");
+  });
+
   test('MIK-SEC-003: an unlisted winbox keeps the default (any address)', () => {
     expect(failuresOf(MikrotikWinboxRestricted, '/ip service\nset telnet disabled=yes\n')).toHaveLength(1);
     expect(failuresOf(MikrotikWinboxRestricted, '/ip service\nset winbox disabled=yes\n')).toEqual([]);

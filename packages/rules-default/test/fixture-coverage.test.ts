@@ -838,11 +838,14 @@ set allow-remote-requests=yes
         fail: `/ip service
 set telnet disabled=no
 `,
+        // api-ssl and www-ssl are separate services from api and www
         pass: `/ip service
 set telnet disabled=yes
 set ftp disabled=yes
 set www disabled=yes
 set api disabled=yes
+set api-ssl certificate=router-cert
+set www-ssl certificate=router-cert disabled=no
 `,
     },
     'MIK-SEC-002': {

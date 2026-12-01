@@ -8,7 +8,6 @@ import {
 } from '@sentriflow/core';
 import {
   parseProperty,
-  isServiceDisabled,
   getCommandText,
 } from '@sentriflow/core/helpers/mikrotik';
 
@@ -370,6 +369,10 @@ export const MikrotikDnsRequired: IRule = {
 // Security Rules (MIK-SEC-*)
 // ============================================================================
 
+/** `/ip service` commands for one service, e.g. `set ssh port=2222`. */
+const serviceCommands = (cmds: RosCommand[], service: string): RosCommand[] =>
+  cmds.filter((c) => isSet(c) && is(setTarget(c), service));
+
 /**
  * MIK-SEC-001: Disable unused services
  * Basic security rule to check for dangerous enabled services
@@ -388,20 +391,18 @@ export const MikrotikDisableUnusedServices: IRule = {
       cwe: ['CWE-319'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const cmds = scopedCommands(node, context, '/ip service');
+    if (!cmds) return notApplicable('MIK-SEC-001', node);
+
     const issues: string[] = [];
     const dangerousServices = ['telnet', 'ftp', 'api', 'www'];
 
-    for (const child of node.children) {
-      const childId = child.id.toLowerCase();
-
-      for (const service of dangerousServices) {
-        if (childId.includes(service) && !isServiceDisabled(child)) {
-          const disabled = parseProperty(child.id, 'disabled');
-          if (!disabled || !equalsIgnoreCase(disabled, 'yes')) {
-            issues.push(`Service '${service}' is enabled. Consider disabling it.`);
-          }
-        }
+    // Exact service names: api-ssl and www-ssl are separate services.
+    for (const service of dangerousServices) {
+      const lines = serviceCommands(cmds, service);
+      if (lines.length > 0 && !is(lastSet(lines, 'disabled'), 'yes')) {
+        issues.push(`Service '${service}' is enabled. Consider disabling it.`);
       }
     }
 
@@ -426,10 +427,6 @@ export const MikrotikDisableUnusedServices: IRule = {
     };
   },
 };
-
-/** `/ip service` commands for one service, e.g. `set ssh port=2222`. */
-const serviceCommands = (cmds: RosCommand[], service: string): RosCommand[] =>
-  cmds.filter((c) => isSet(c) && is(setTarget(c), service));
 
 /**
  * MIK-SEC-002: SSH should use a non-default port
