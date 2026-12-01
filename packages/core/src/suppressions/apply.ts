@@ -116,16 +116,48 @@ function containsAtWordBoundary(line: string, needle: string): boolean {
   return false;
 }
 
+/**
+ * How far (in lines) an entry with both `match` and `line` looks for its line
+ * when the configuration has shifted.
+ */
+const LINE_MATCH_WINDOW = 20;
+
+/**
+ * The line an entry with both `match` and `line` refers to: the line whose text
+ * matches that is nearest to `line`, at most LINE_MATCH_WINDOW lines away;
+ * -1 if none. A tie goes to the later line, since lines are more often added
+ * above a finding than removed.
+ */
+function nearestMatchingLine(lines: string[], match: string, line: number): number {
+  const target = line - 1;
+  for (let d = 0; d <= LINE_MATCH_WINDOW; d++) {
+    for (const l of d === 0 ? [target] : [target + d, target - d]) {
+      const text = lines[l];
+      if (text !== undefined && containsAtWordBoundary(text, match)) return l;
+    }
+  }
+  return -1;
+}
+
 function matchFileEntry(
   result: RuleResult,
   entries: SuppressionFileEntry[],
-  lines: string[] | undefined
+  lines: string[] | undefined,
+  anchors: Map<SuppressionFileEntry, number>
 ): SuppressionFileEntry | undefined {
   const id = result.ruleId.toUpperCase();
   return entries.find((e) => {
     if (e.ruleId.toUpperCase() !== id) return false;
     if (e.match !== undefined) {
       if (!result.loc || !lines) return false;
+      if (e.line !== undefined) {
+        let anchor = anchors.get(e);
+        if (anchor === undefined) {
+          anchor = nearestMatchingLine(lines, e.match, e.line);
+          anchors.set(e, anchor);
+        }
+        return anchor === result.loc.startLine;
+      }
       return containsAtWordBoundary(lines[result.loc.startLine] ?? '', e.match);
     }
     if (e.line !== undefined) {
@@ -154,6 +186,7 @@ export function applySuppressions(
   if (!index && entries.length === 0) return { kept: results, suppressed: [] };
 
   const lines = options.sourceText?.split('\n');
+  const anchors = new Map<SuppressionFileEntry, number>();
   const kept: RuleResult[] = [];
   const suppressed: SuppressedResult[] = [];
   for (const result of results) {
@@ -166,7 +199,7 @@ export function applySuppressions(
       suppressed.push({ result, suppression: inlineInfo(directive) });
       continue;
     }
-    const entry = entries.length > 0 ? matchFileEntry(result, entries, lines) : undefined;
+    const entry = entries.length > 0 ? matchFileEntry(result, entries, lines, anchors) : undefined;
     if (entry) {
       suppressed.push({
         result,

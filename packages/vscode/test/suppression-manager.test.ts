@@ -260,10 +260,11 @@ describe('isoDate', () => {
 
 describe('lineSuppressionEntry / fileSuppressionEntry', () => {
   const now = new Date(Date.UTC(2026, 11, 1));
-  test('line entry matches the trimmed line text and records reason and date', () => {
+  test('line entry records the line and its trimmed text, reason and date', () => {
     expect(lineSuppressionEntry('NET-1', 'r1.cfg', 4, '  enable password x  ', ' lab ', now)).toEqual({
       ruleId: 'NET-1',
       file: 'r1.cfg',
+      line: 5,
       match: 'enable password x',
       reason: 'lab',
       created: '2026-12-01',
@@ -432,6 +433,32 @@ describe('SuppressionFileStore', () => {
     expect(store.load(SFILE).all).toHaveLength(0);
     store.invalidate();
     expect(store.load(SFILE).all).toHaveLength(1);
+  });
+});
+
+describe('suppress this occurrence on duplicate lines (review)', () => {
+  test('only the chosen occurrence is suppressed, also after lines shift', () => {
+    const lines = ['line vty 0 4', ' transport input telnet', 'line vty 5 15', ' transport input telnet'];
+    const fs = memFs();
+    const store = new SuppressionFileStore(fs, NOW);
+    store.add(SFILE, lineSuppressionEntry('NET-1', 'r1.cfg', 3, lines[3] ?? '', 'one vty only'));
+    const apply = (text: string[], at: number[]) =>
+      store
+        .apply(at.map((l) => fail('NET-1', l)), {
+          text: text.join('\n'),
+          absPath: pathJoin(ROOT, 'r1.cfg'),
+          suppressionFile: SFILE,
+        })
+        .suppressed.map((s) => s.result.loc?.startLine);
+    expect(apply(lines, [1, 3])).toEqual([3]);
+    expect(apply(['!', ...lines], [2, 4])).toEqual([4]);
+  });
+
+  test('two occurrences on different lines are different entries', () => {
+    const a = lineSuppressionEntry('NET-1', 'r1.cfg', 1, ' transport input telnet', 'x');
+    const b = lineSuppressionEntry('NET-1', 'r1.cfg', 3, ' transport input telnet', 'x');
+    expect(sameSuppressionEntry(a, b)).toBe(false);
+    expect(sameSuppressionEntry(a, { ...a, reason: 'other' })).toBe(true);
   });
 });
 

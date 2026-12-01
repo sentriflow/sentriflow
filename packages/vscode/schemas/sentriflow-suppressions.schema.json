@@ -40,12 +40,12 @@
         "line": {
           "type": "integer",
           "minimum": 1,
-          "description": "1-based line number of the finding. Ignored when 'match' is set. Omit both 'line' and 'match' to suppress the rule for the whole file."
+          "description": "1-based line number of the finding. With 'match', the entry applies to the one matching line nearest to this line (within 20 lines). Omit both 'line' and 'match' to suppress the rule for the whole file."
         },
         "match": {
           "type": "string",
           "minLength": 1,
-          "description": "Text of the reported line, matched as a substring that does not split words ('Gi0/1' does not match 'Gi0/10'). Survives line shifts; preferred over 'line'."
+          "description": "Text of the reported line, matched as a substring that does not split words ('Gi0/1' does not match 'Gi0/10'). Alone, it applies to every matching line; combine with 'line' to target one occurrence."
         },
         "reason": {
           "type": "string",

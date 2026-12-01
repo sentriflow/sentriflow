@@ -99,8 +99,8 @@ trailing text becomes part of the command for the parser.
 | `ruleId` | Yes | Rule to suppress (case-insensitive) |
 | `file` | Yes | Path or glob relative to the directory containing the suppression file, with `/` separators. Supports `**`, `*` and `?` |
 | `reason` | Yes | Why the finding is accepted. An entry without a non-empty reason makes the whole file invalid |
-| `match` | No | Text of the reported line. Matched as a substring that does not split words (`Gi0/1` does not match `Gi0/10`). Survives lines moving; preferred over `line` |
-| `line` | No | 1-based line number. Ignored when `match` is set |
+| `match` | No | Text of the reported line. Matched as a substring that does not split words (`Gi0/1` does not match `Gi0/10`). On its own it applies to every matching line, wherever it moves |
+| `line` | No | 1-based line number. On its own it applies to that line only. With `match`, the entry applies to the one matching line nearest to `line` (at most 20 lines away; a tie goes to the later line), so it survives small shifts without covering identical lines elsewhere |
 | `author` | No | Who added the entry |
 | `created` | No | ISO date the entry was added |
 | `expires` | No | ISO date. After this date (end of day, UTC) the entry is ignored with a warning |
@@ -137,8 +137,9 @@ CLI, so the Problems panel matches what CI reports.
   and quick fixes) ask for a reason and add an entry to the
   `.sentriflow-suppressions.json` at the root of the workspace folder (created
   if needed), the file the CLI uses when run from that folder. Commit it so CI
-  honours the suppression too. Line suppressions are written as `match`
-  entries on the line's text.
+  honours the suppression too. **Suppress This Occurrence** records both the
+  `line` and its text (`match`), so identical lines elsewhere in the file (for
+  example the same command under another `line vty`) stay reported.
 - The **Suppressions** view lists the entries (including expired ones) and can
   remove them.
 - Suppressions created by earlier versions were stored only in VS Code

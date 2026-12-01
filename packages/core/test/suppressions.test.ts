@@ -397,7 +397,42 @@ describe('applySuppressions with file entries', () => {
     ]);
   });
 
-  test('match takes precedence over line', () => {
+  test('match + line: only the matching line nearest to line, within a window', () => {
+    const vty = [
+      'line vty 0 4',
+      ' transport input telnet',
+      'line vty 5 15',
+      ' transport input telnet',
+    ];
+    const entry = { ruleId: 'R-1', file: 'a.cfg', match: 'transport input telnet', line: 2, reason: 'x' };
+    const run = (src: string[], lines: number[]) =>
+      applySuppressions(lines.map((l) => fail('R-1', l)), {
+        file: [entry],
+        filePath: 'a.cfg',
+        sourceText: src.join('\n'),
+      }).suppressed.map((s) => s.result.loc?.startLine);
+
+    // Duplicate lines: only the one recorded is suppressed.
+    expect(run(vty, [1, 3])).toEqual([1]);
+    // Lines shifted by 3: the nearest matching line is still the recorded one.
+    const shifted = ['!', '!', '!', ...vty];
+    expect(run(shifted, [4, 6])).toEqual([4]);
+    // Recorded line removed: the other copy is nearest and takes over.
+    expect(run(['line vty 5 15', ' transport input telnet'], [1])).toEqual([1]);
+    // Too far away (beyond the window): nothing is suppressed.
+    const far = [...Array<string>(30).fill('!'), ...vty];
+    expect(run(far, [31, 33])).toEqual([]);
+    // match alone still covers every matching line.
+    expect(
+      applySuppressions([fail('R-1', 1), fail('R-1', 3)], {
+        file: [{ ruleId: 'R-1', file: 'a.cfg', match: 'transport input telnet', reason: 'x' }],
+        filePath: 'a.cfg',
+        sourceText: vty.join('\n'),
+      }).suppressed
+    ).toHaveLength(2);
+  });
+
+  test('match + line follows the recorded line when the text moved', () => {
     const shifted = '! new header\n' + text; // everything moves down one line
     const shiftedResults = [fail('NET-3', 2)];
     const out = applySuppressions(shiftedResults, {

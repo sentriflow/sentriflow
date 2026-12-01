@@ -90,7 +90,7 @@ export function sameSuppressionEntry(
     a.ruleId.toUpperCase() === b.ruleId.toUpperCase() &&
     a.file === b.file &&
     a.match === b.match &&
-    (a.match !== undefined || a.line === b.line)
+    a.line === b.line
   );
 }
 
@@ -133,9 +133,9 @@ export function legacyToFileEntry(
 
 /**
  * Suppression-file entry for one finding, as written by the editor's
- * "Suppress this occurrence" action. Uses the trimmed line text as `match`
- * so the entry survives line shifts; falls back to the 1-based line number
- * for a blank line.
+ * "Suppress this occurrence" action. Records the 1-based line and its trimmed
+ * text: the entry applies to the matching line nearest to `line`, so it
+ * survives small shifts without also covering identical lines elsewhere.
  */
 export function lineSuppressionEntry(
   ruleId: string,
@@ -149,7 +149,8 @@ export function lineSuppressionEntry(
   return {
     ruleId,
     file,
-    ...(match ? { match } : { line: lineNumber + 1 }),
+    line: lineNumber + 1,
+    ...(match && { match }),
     reason: reason.trim(),
     created: isoDate(now),
   };

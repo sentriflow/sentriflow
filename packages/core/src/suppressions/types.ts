@@ -49,11 +49,15 @@ export interface SuppressionFileEntry {
   ruleId: string;
   /** Path or glob relative to the suppression file's directory (`/` separators). */
   file: string;
-  /** 1-based line number. Ignored when `match` is set. */
+  /**
+   * 1-based line number. With `match`, the entry applies to the one matching
+   * line nearest to this line (within 20 lines), so it survives small shifts
+   * without covering identical lines elsewhere.
+   */
   line?: number;
   /**
    * Text of the reported line (substring, not splitting words: `Gi0/1` does
-   * not match `Gi0/10`). Survives line shifts; preferred over `line`.
+   * not match `Gi0/10`). Alone, it applies to every matching line.
    */
   match?: string;
   /** Why the finding is accepted. Required, non-empty. */
