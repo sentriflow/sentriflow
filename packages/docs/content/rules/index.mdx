@@ -68,14 +68,9 @@ Rules are organized into functional categories:
 - **Logging** - Syslog, SNMP traps, and audit logging
 - **Hardening** - Service disabling, banner configuration, and timeouts
 
-## Compliance Framework Mappings
+## Framework Mappings
 
-Many rules include mappings to common compliance frameworks:
-
-- **NIST 800-53** - Federal information security controls
-- **CIS Benchmarks** - Center for Internet Security hardening guides
-- **PCI DSS** - Payment Card Industry Data Security Standard
-- **HIPAA** - Healthcare information privacy requirements
+Built-in rules are not mapped to compliance framework controls (NIST, PCI DSS, CIS, HIPAA). A rule's `category` describes what it checks, as listed above. Custom rules can use `category` for your own framework labels.
 
 ## Creating Custom Rules
 

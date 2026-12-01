@@ -1,17 +1,12 @@
 # @sentriflow/rules-default
 
-Default validation rules for SentriFlow network configuration linter.
+Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides a **starter set of validation rules** demonstrating how to write rules for SentriFlow. These rules cover common security, policy, and network configuration patterns but are **not intended to be a comprehensive ruleset**.
+This package provides the <!-- rule-count:total -->351<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
-Use these rules as:
-- A starting point for your own validation rules
-- Examples of rule structure and patterns
-- A reference for using `@sentriflow/rule-helpers`
-
-For production environments, you should extend these with rules specific to your organization's policies and compliance requirements.
+The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
 ## Installation
 
@@ -24,83 +19,420 @@ bun add @sentriflow/rules-default
 ## Usage
 
 ```typescript
-import { validate } from '@sentriflow/core';
-import { defaultRules, securityRules, complianceRules } from '@sentriflow/rules-default';
+import { SchemaAwareParser, RuleEngine } from '@sentriflow/core';
+import { allRules, getRulesByVendor } from '@sentriflow/rules-default';
 
-// Use all default rules
-const results = validate(ast, defaultRules);
+const config = `
+hostname R1
+interface GigabitEthernet0/0
+ ip address 192.168.1.1 255.255.255.0
+`;
 
-// Or use specific rule categories
-const securityResults = validate(ast, securityRules);
+const nodes = new SchemaAwareParser().parse(config);
+const engine = new RuleEngine();
+
+// Run every default rule
+const all = engine.run(nodes, allRules);
+
+// Or only the rules that apply to one vendor
+const cisco = engine.run(nodes, getRulesByVendor('cisco-ios'));
+
+console.log(all.length, cisco.length);
 ```
 
-## Rule Categories
+Besides `allRules` and `getRulesByVendor(vendorId)`, the package exports one getter per vendor (`getCiscoRules()`, `getJuniperRules()`, `getAristaRules()`, `getCommonRules()` and so on).
 
-### Security Rules (SEC-XXX)
+## Rules
 
-| Rule ID | Description |
-|---------|-------------|
-| SEC-001 | Telnet enabled - use SSH |
-| SEC-002 | Weak password encryption |
-| SEC-003 | No enable secret configured |
-| SEC-004 | HTTP server enabled |
-| SEC-005 | No AAA authentication |
-| SEC-006 | Insecure SNMP community |
-| SEC-007 | No logging configured |
+The table below is generated from `sentriflow --list-rules`. Regenerate it with `bun scripts/rule-table.ts --write` in the repository root.
 
-### Network Rules (NET-XXX)
+<!-- rule-table:start -->
 
-| Rule ID | Description |
-|---------|-------------|
-| NET-001 | Interface without description |
-| NET-002 | No CDP/LLDP on uplinks |
-| NET-003 | Inconsistent MTU settings |
-| NET-004 | No BFD on routing peers |
-| NET-005 | Missing route summarization |
+| Rule | Vendor | Severity | Category | Description |
+|---|---|---|---|---|
+| `NET-IP-001` | common | error | IP-Addressing | Ensure IP addresses are not Multicast, Broadcast, or Network ID addresses. |
+| `NET-DOC-001` | common | warning | Documentation | Ensure interfaces have descriptive labels for operational clarity. |
+| `NET-TRUNK-001` | cisco-ios | warning | Network-Segmentation | - |
+| `NET-TRUNK-002` | cisco-ios, cisco-nxos | error | Network-Segmentation | - |
+| `NET-TRUNK-003` | cisco-ios, cisco-nxos | warning | Network-Segmentation | - |
+| `NET-ACCESS-001` | cisco-ios | warning | Network-Segmentation | - |
+| `NET-ACCESS-002` | cisco-ios, cisco-nxos | error | Network-Segmentation | - |
+| `NET-ACCESS-004` | cisco-ios | warning | Network-Segmentation | - |
+| `NET-VLAN-004` | cisco-ios, cisco-nxos | warning | Network-Segmentation | - |
+| `NET-MGMT-001` | cisco-ios | error | Session-Management | - |
+| `NET-MGMT-003` | cisco-ios, cisco-nxos | warning | Session-Management | - |
+| `NET-MGMT-005` | cisco-ios | warning | Service-Hardening | - |
+| `NET-ROUTE-001` | cisco-ios, cisco-nxos | warning | Routing | - |
+| `NET-ROUTE-006` | cisco-ios, cisco-nxos | warning | Routing | - |
+| `NET-ROUTE-005` | cisco-ios | warning | Routing | - |
+| `NET-OSPF-001` | cisco-ios | warning | Routing | - |
+| `NET-SNMP-002` | cisco-ios, cisco-nxos | error | Protocol-Security | - |
+| `NET-SNMP-004` | cisco-ios | warning | Protocol-Security | - |
+| `NET-SVC-005` | cisco-ios, cisco-nxos | warning | Protocol-Security | - |
+| `NET-SVC-006` | cisco-ios, cisco-nxos | warning | Protocol-Security | - |
+| `NET-FHRP-002` | cisco-ios | warning | High-Availability | - |
+| `NET-VLAN-001` | cisco-ios, cisco-nxos | error | Documentation | - |
+| `NET-SVC-002` | cisco-ios | error | Service-Hardening | - |
+| `NET-AAA-003` | cisco-ios | error | Authentication | - |
+| `NET-SEC-001` | cisco-ios, cisco-nxos | error | Authentication | - |
+| `NET-SEC-004` | cisco-ios, cisco-nxos | error | Authentication | - |
+| `CISCO-MGMT-004` | cisco-ios | error | Protocol-Security | - |
+| `CISCO-MGMT-008` | cisco-ios | warning | Service-Hardening | - |
+| `CISCO-SNMP-003` | cisco-ios | warning | Protocol-Security | - |
+| `CISCO-SVC-002` | cisco-ios | error | Service-Hardening | - |
+| `CISCO-CTRL-002` | cisco-ios | warning | Routing | - |
+| `CISCO-BGP-002` | cisco-ios | error | Routing | - |
+| `CISCO-BGP-003` | cisco-ios | warning | Routing | - |
+| `CISCO-BGP-004` | cisco-ios | warning | Routing | - |
+| `CISCO-BGP-005` | cisco-ios | info | Routing | - |
+| `CISCO-DATA-001` | cisco-ios | warning | Protocol-Security | - |
+| `CISCO-DATA-002` | cisco-ios | warning | Service-Hardening | - |
+| `CISCO-DATA-003` | cisco-ios | warning | Service-Hardening | - |
+| `CISCO-DATA-004` | cisco-ios | warning | Service-Hardening | - |
+| `CISCO-DATA-005` | cisco-ios | error | Service-Hardening | - |
+| `JUN-SYS-001` | juniper-junos | error | Authentication | - |
+| `JUN-SYS-002` | juniper-junos | warning | Session-Management | - |
+| `JUN-SYS-003` | juniper-junos | warning | Logging | - |
+| `JUN-SYS-004` | juniper-junos | warning | Time-Synchronization | - |
+| `JUN-IF-001` | juniper-junos | warning | Documentation | - |
+| `JUN-BGP-001` | juniper-junos | warning | Routing | - |
+| `JUN-BGP-002` | juniper-junos | error | Routing | - |
+| `JUN-OSPF-001` | juniper-junos | warning | Routing | - |
+| `JUN-POL-001` | juniper-junos | warning | Routing | - |
+| `JUN-FW-001` | juniper-junos | warning | Network-Segmentation | - |
+| `JUN-SNMP-001` | juniper-junos | error | Protocol-Security | - |
+| `JUN-SEC-001` | juniper-junos | info | Protocol-Security | - |
+| `ARU-SEC-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Session-Management | - |
+| `ARU-SEC-002` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Protocol-Security | - |
+| `ARU-SEC-003` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Service-Hardening | - |
+| `ARU-NTP-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Time-Synchronization | - |
+| `ARU-NTP-002` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Time-Synchronization | - |
+| `ARU-LOG-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Logging | - |
+| `ARU-AAA-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Authentication | - |
+| `ARU-RAD-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Authentication | - |
+| `ARU-TAC-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Authentication | - |
+| `AOSCX-IF-001` | aruba-aoscx | warning | Documentation | - |
+| `AOSCX-L2-001` | aruba-aoscx | warning | Network-Segmentation | - |
+| `AOSCX-L2-002` | aruba-aoscx | warning | Network-Segmentation | - |
+| `AOSCX-L2-003` | aruba-aoscx | warning | Network-Segmentation | - |
+| `AOSCX-STP-001` | aruba-aoscx | warning | Network-Segmentation | - |
+| `AOSCX-STP-002` | aruba-aoscx | info | Network-Segmentation | - |
+| `AOSCX-VLAN-001` | aruba-aoscx | warning | Documentation | - |
+| `AOSCX-ROUTE-001` | aruba-aoscx | warning | Routing | - |
+| `AOSCX-ROUTE-002` | aruba-aoscx | warning | Routing | - |
+| `AOSCX-LAG-001` | aruba-aoscx | warning | Link-Aggregation | - |
+| `AOSSW-L2-001` | aruba-aosswitch | warning | Documentation | - |
+| `AOSSW-L2-002` | aruba-aosswitch | warning | Network-Segmentation | - |
+| `AOSSW-SEC-001` | aruba-aosswitch | error | Authentication | - |
+| `AOSSW-SEC-002` | aruba-aosswitch | warning | Authentication | - |
+| `AOSSW-SEC-003` | aruba-aosswitch | error | Session-Management | - |
+| `AOSSW-STP-001` | aruba-aosswitch | warning | Network-Segmentation | - |
+| `AOSSW-TRUNK-001` | aruba-aosswitch | warning | Link-Aggregation | - |
+| `AOSSW-MGMT-001` | aruba-aosswitch | info | IP-Addressing | - |
+| `AOSSW-MGMT-002` | aruba-aosswitch | warning | Session-Management | - |
+| `AOSSW-TIME-001` | aruba-aosswitch | warning | Time-Synchronization | - |
+| `ARUWLC-WLAN-001` | aruba-wlc | error | Wireless | - |
+| `ARUWLC-WLAN-002` | aruba-wlc | warning | Wireless | - |
+| `ARUWLC-WLAN-003` | aruba-wlc | error | Wireless | - |
+| `ARUWLC-VAP-001` | aruba-wlc | error | Wireless | - |
+| `ARUWLC-VAP-002` | aruba-wlc | error | Wireless | - |
+| `ARUWLC-VAP-003` | aruba-wlc | warning | Network-Segmentation | - |
+| `ARUWLC-AAA-001` | aruba-wlc | error | Wireless | - |
+| `ARUWLC-AAA-002` | aruba-wlc | error | Authentication | - |
+| `ARUWLC-AAA-003` | aruba-wlc | error | Wireless | - |
+| `ARUWLC-AP-001` | aruba-wlc | warning | Wireless | - |
+| `ARUWLC-AP-002` | aruba-wlc | warning | Wireless | - |
+| `ARUWLC-RF-001` | aruba-wlc | info | Wireless | - |
+| `ARUWLC-RF-002` | aruba-wlc | info | Wireless | - |
+| `PAN-SYS-001` | paloalto-panos | warning | Documentation | - |
+| `PAN-SYS-002` | paloalto-panos | warning | Time-Synchronization | - |
+| `PAN-SYS-003` | paloalto-panos | warning | IP-Addressing | - |
+| `PAN-SYS-004` | paloalto-panos | error | Session-Management | - |
+| `PAN-SYS-005` | paloalto-panos | info | Documentation | - |
+| `PAN-SEC-001` | paloalto-panos | warning | Logging | - |
+| `PAN-SEC-002` | paloalto-panos | error | Security-Profiles | - |
+| `PAN-SEC-003` | paloalto-panos | warning | Security-Profiles | - |
+| `PAN-SEC-004` | paloalto-panos | error | Security-Profiles | - |
+| `PAN-SEC-005` | paloalto-panos | info | Documentation | - |
+| `PAN-ZONE-001` | paloalto-panos | error | Network-Segmentation | - |
+| `PAN-PROF-001` | paloalto-panos | warning | Security-Profiles | - |
+| `PAN-PROF-002` | paloalto-panos | warning | Security-Profiles | - |
+| `PAN-PROF-003` | paloalto-panos | warning | Security-Profiles | - |
+| `PAN-PROF-004` | paloalto-panos | warning | Security-Profiles | - |
+| `PAN-PROF-005` | paloalto-panos | warning | Security-Profiles | - |
+| `PAN-NAT-001` | paloalto-panos | info | Documentation | - |
+| `PAN-HA-001` | paloalto-panos | info | High-Availability | - |
+| `PAN-NET-001` | paloalto-panos | warning | Routing | - |
+| `ARI-SYS-001` | arista-eos | warning | Documentation | - |
+| `ARI-SYS-002` | arista-eos | warning | Time-Synchronization | - |
+| `ARI-SYS-003` | arista-eos | warning | Logging | - |
+| `ARI-SYS-004` | arista-eos | info | Documentation | - |
+| `ARI-MLAG-001` | arista-eos | error | High-Availability | - |
+| `ARI-VXLAN-001` | arista-eos | error | Network-Segmentation | - |
+| `ARI-VXLAN-002` | arista-eos | warning | Network-Segmentation | - |
+| `ARI-API-001` | arista-eos | error | Service-Hardening | - |
+| `ARI-API-002` | arista-eos | info | Documentation | - |
+| `ARI-INT-002` | arista-eos | warning | IP-Addressing | - |
+| `ARI-BGP-001` | arista-eos | warning | Routing | - |
+| `ARI-BGP-002` | arista-eos | info | Routing | - |
+| `ARI-STP-001` | arista-eos | info | Network-Segmentation | - |
+| `ARI-SEC-001` | arista-eos | warning | Authentication | - |
+| `ARI-SEC-002` | arista-eos | info | Session-Management | - |
+| `ARI-VRF-001` | arista-eos | info | Documentation | - |
+| `ARISTA-MGMT-001` | arista-eos | error | Authentication | - |
+| `ARISTA-MGMT-002` | arista-eos | error | Authentication | - |
+| `ARISTA-MGMT-003` | arista-eos | error | Service-Hardening | - |
+| `ARISTA-MGMT-004` | arista-eos | error | Protocol-Security | - |
+| `ARISTA-MGMT-005` | arista-eos | error | Protocol-Security | - |
+| `ARISTA-MGMT-006` | arista-eos | error | Session-Management | - |
+| `ARISTA-MGMT-007` | arista-eos | warning | Authentication | - |
+| `ARISTA-MGMT-008` | arista-eos | warning | Logging | - |
+| `ARISTA-MGMT-009` | arista-eos | error | Protocol-Security | - |
+| `ARISTA-MGMT-010` | arista-eos | warning | Time-Synchronization | - |
+| `ARISTA-MGMT-011` | arista-eos | warning | Network-Segmentation | - |
+| `ARISTA-MGMT-012` | arista-eos | warning | Service-Hardening | - |
+| `ARISTA-MGMT-013` | arista-eos | warning | Session-Management | - |
+| `ARISTA-CTRL-001` | arista-eos | warning | Service-Hardening | - |
+| `ARISTA-CTRL-002` | arista-eos | warning | Service-Hardening | - |
+| `ARISTA-CTRL-003` | arista-eos | error | Routing | - |
+| `ARISTA-CTRL-004` | arista-eos | error | Routing | - |
+| `ARISTA-CTRL-005` | arista-eos | info | High-Availability | - |
+| `ARISTA-DATA-001` | arista-eos | warning | Network-Segmentation | - |
+| `ARISTA-DATA-004` | arista-eos | info | Network-Segmentation | - |
+| `ARISTA-BGP-001` | arista-eos | error | Routing | - |
+| `ARISTA-BGP-002` | arista-eos | warning | Routing | - |
+| `ARISTA-BGP-003` | arista-eos | error | Routing | - |
+| `ARISTA-BGP-005` | arista-eos | info | Routing | - |
+| `ARISTA-BGP-006` | arista-eos | info | Routing | - |
+| `ARISTA-RPKI-001` | arista-eos | info | Routing | - |
+| `ARISTA-SPOOF-001` | arista-eos | warning | Protocol-Security | - |
+| `ARISTA-MLAG-002` | arista-eos | warning | High-Availability | - |
+| `ARISTA-MLAG-003` | arista-eos | warning | High-Availability | - |
+| `ARISTA-VXLAN-002` | arista-eos | warning | Routing | - |
+| `ARISTA-LOG-002` | arista-eos | info | Logging | - |
+| `ARISTA-LOG-003` | arista-eos | info | Logging | - |
+| `ARISTA-HA-001` | arista-eos | warning | High-Availability | - |
+| `ARISTA-HA-002` | arista-eos | info | High-Availability | - |
+| `VYOS-SYS-001` | vyos | warning | Documentation | - |
+| `VYOS-SYS-002` | vyos | warning | Time-Synchronization | - |
+| `VYOS-SYS-003` | vyos | warning | Logging | - |
+| `VYOS-SYS-004` | vyos | error | Authentication | - |
+| `VYOS-SEC-001` | vyos | error | Authentication | - |
+| `VYOS-SYS-005` | vyos | info | IP-Addressing | - |
+| `VYOS-SVC-001` | vyos | warning | Session-Management | - |
+| `VYOS-SVC-002` | vyos | info | Session-Management | - |
+| `VYOS-SVC-003` | vyos | info | Documentation | - |
+| `VYOS-IF-001` | vyos | warning | Documentation | - |
+| `VYOS-IF-002` | vyos | info | IP-Addressing | - |
+| `VYOS-FW-001` | vyos | warning | Network-Segmentation | - |
+| `VYOS-FW-002` | vyos | error | Network-Segmentation | - |
+| `VYOS-FW-003` | vyos | info | Network-Segmentation | - |
+| `VYOS-NAT-001` | vyos | warning | Network-Segmentation | - |
+| `VYOS-NAT-002` | vyos | error | Network-Segmentation | - |
+| `VYOS-VPN-001` | vyos | warning | VPN | - |
+| `VYOS-VPN-002` | vyos | error | Routing | - |
+| `VYOS-BGP-001` | vyos | warning | Routing | - |
+| `VYOS-BGP-002` | vyos | info | Documentation | - |
+| `VYOS-OSPF-001` | vyos | warning | Routing | - |
+| `VYOS-HA-001` | vyos | info | High-Availability | - |
+| `FGT-SYS-001` | fortinet-fortigate | warning | Documentation | - |
+| `FGT-SYS-002` | fortinet-fortigate | warning | Time-Synchronization | - |
+| `FGT-SYS-003` | fortinet-fortigate | warning | IP-Addressing | - |
+| `FGT-SYS-004` | fortinet-fortigate | warning | Session-Management | - |
+| `FGT-SYS-005` | fortinet-fortigate | error | Authentication | - |
+| `FGT-SYS-006` | fortinet-fortigate | info | Documentation | - |
+| `FGT-ADMIN-001` | fortinet-fortigate | error | Authentication | - |
+| `FGT-ADMIN-002` | fortinet-fortigate | warning | Authentication | - |
+| `FGT-IF-001` | fortinet-fortigate | error | Service-Hardening | - |
+| `FGT-IF-002` | fortinet-fortigate | warning | Service-Hardening | - |
+| `FGT-IF-003` | fortinet-fortigate | info | Documentation | - |
+| `FGT-POL-001` | fortinet-fortigate | warning | Logging | - |
+| `FGT-POL-002` | fortinet-fortigate | error | Security-Profiles | - |
+| `FGT-POL-003` | fortinet-fortigate | error | Network-Segmentation | - |
+| `FGT-POL-004` | fortinet-fortigate | info | Documentation | - |
+| `FGT-POL-005` | fortinet-fortigate | warning | Network-Segmentation | - |
+| `FGT-HA-001` | fortinet-fortigate | info | High-Availability | - |
+| `FGT-HA-002` | fortinet-fortigate | warning | High-Availability | - |
+| `FGT-VPN-001` | fortinet-fortigate | error | VPN | - |
+| `FGT-VPN-002` | fortinet-fortigate | warning | High-Availability | - |
+| `FGT-LOG-001` | fortinet-fortigate | warning | Logging | - |
+| `FGT-PROF-001` | fortinet-fortigate | warning | Security-Profiles | - |
+| `FGT-PROF-002` | fortinet-fortigate | warning | Security-Profiles | - |
+| `FGT-PROF-003` | fortinet-fortigate | warning | Security-Profiles | - |
+| `FGT-PROF-004` | fortinet-fortigate | warning | Security-Profiles | - |
+| `EXOS-SYS-001` | extreme-exos | warning | Documentation | - |
+| `EXOS-SYS-002` | extreme-exos | warning | Time-Synchronization | - |
+| `EXOS-SYS-003` | extreme-exos | warning | Time-Synchronization | - |
+| `EXOS-SYS-004` | extreme-exos | warning | Logging | - |
+| `EXOS-SEC-001` | extreme-exos | warning | Session-Management | - |
+| `EXOS-SEC-002` | extreme-exos | warning | Service-Hardening | - |
+| `EXOS-SEC-003` | extreme-exos | info | Authentication | - |
+| `EXOS-VLAN-001` | extreme-exos | info | Documentation | - |
+| `EXOS-VLAN-002` | extreme-exos | warning | Network-Segmentation | - |
+| `EXOS-LAG-001` | extreme-exos | info | Link-Aggregation | - |
+| `EXOS-EAPS-001` | extreme-exos | error | Network-Segmentation | - |
+| `EXOS-STACK-001` | extreme-exos | info | High-Availability | - |
+| `EXOS-MLAG-001` | extreme-exos | error | High-Availability | - |
+| `VOSS-SYS-001` | extreme-voss | warning | Documentation | - |
+| `VOSS-SYS-002` | extreme-voss | warning | Time-Synchronization | - |
+| `VOSS-SYS-003` | extreme-voss | warning | Logging | - |
+| `VOSS-SEC-001` | extreme-voss | warning | Session-Management | - |
+| `VOSS-VLAN-001` | extreme-voss | info | Network-Segmentation | - |
+| `VOSS-VLAN-002` | extreme-voss | error | Network-Segmentation | - |
+| `VOSS-INT-001` | extreme-voss | info | Network-Segmentation | - |
+| `VOSS-INT-002` | extreme-voss | info | Documentation | - |
+| `VOSS-MLT-001` | extreme-voss | info | Link-Aggregation | - |
+| `VOSS-SPBM-001` | extreme-voss | error | Routing | - |
+| `VOSS-SPBM-002` | extreme-voss | warning | Routing | - |
+| `VOSS-ISIS-001` | extreme-voss | error | Routing | - |
+| `VOSS-ISIS-002` | extreme-voss | warning | Routing | - |
+| `VOSS-DVR-001` | extreme-voss | warning | Routing | - |
+| `HUAWEI-SYS-001` | huawei-vrp | warning | Documentation | - |
+| `HUAWEI-SYS-002` | huawei-vrp | warning | Time-Synchronization | - |
+| `HUAWEI-SYS-003` | huawei-vrp | error | Protocol-Security | - |
+| `HUAWEI-SYS-004` | huawei-vrp | warning | Protocol-Security | - |
+| `HUAWEI-IF-001` | huawei-vrp | warning | Documentation | - |
+| `HUAWEI-IF-002` | huawei-vrp | warning | Network-Segmentation | - |
+| `HUAWEI-IF-003` | huawei-vrp | warning | Network-Segmentation | - |
+| `HUAWEI-IF-004` | huawei-vrp | info | Network-Segmentation | - |
+| `HUAWEI-VTY-001` | huawei-vrp | error | Authentication | - |
+| `HUAWEI-VTY-002` | huawei-vrp | error | Session-Management | - |
+| `HUAWEI-VTY-003` | huawei-vrp | warning | Session-Management | - |
+| `HUAWEI-VTY-004` | huawei-vrp | warning | Session-Management | - |
+| `HUAWEI-AAA-001` | huawei-vrp | error | Authentication | - |
+| `HUAWEI-AAA-002` | huawei-vrp | info | Authentication | - |
+| `HUAWEI-BGP-001` | huawei-vrp | warning | Routing | - |
+| `HUAWEI-BGP-002` | huawei-vrp | info | Routing | - |
+| `HUAWEI-OSPF-001` | huawei-vrp | warning | Routing | - |
+| `HUAWEI-OSPF-002` | huawei-vrp | info | Routing | - |
+| `HUAWEI-LOG-001` | huawei-vrp | warning | Logging | - |
+| `HUAWEI-LOG-002` | huawei-vrp | warning | Logging | - |
+| `HUAWEI-SSH-001` | huawei-vrp | info | Service-Hardening | - |
+| `HUAWEI-SSH-002` | huawei-vrp | info | Service-Hardening | - |
+| `MIK-SYS-001` | mikrotik-routeros | warning | Documentation | - |
+| `MIK-SYS-002` | mikrotik-routeros | warning | Time-Synchronization | The NTP client should be enabled so logs and certificates use the correct time. |
+| `MIK-SYS-003` | mikrotik-routeros | info | IP-Addressing | The router should have DNS servers, configured or learned from a DHCP or PPPoE client. |
+| `MIK-SEC-001` | mikrotik-routeros | warning | Service-Hardening | - |
+| `MIK-SEC-002` | mikrotik-routeros | info | Documentation | SSH on a non-standard port reduces automated login attempts. |
+| `MIK-SEC-003` | mikrotik-routeros | warning | Session-Management | The Winbox service should accept connections only from management networks. |
+| `MIK-SEC-004` | mikrotik-routeros | warning | Authentication | Logins should not rely on the well-known default "admin" account alone. |
+| `MIK-SEC-005` | mikrotik-routeros | warning | Protocol-Security | SSH should disable weak ciphers, MACs and key exchange (strong-crypto). |
+| `MIK-SEC-006` | mikrotik-routeros | error | Protocol-Security | SNMP communities should require SNMPv3 authentication and encryption and avoid default names. |
+| `MIK-SEC-007` | mikrotik-routeros | warning | Service-Hardening | MAC-Winbox (layer-2 Winbox access) should be disabled or limited to an interface list. |
+| `MIK-SEC-008` | mikrotik-routeros | info | Service-Hardening | MAC-Ping lets layer-2 neighbours discover the router; disable it when not needed. |
+| `MIK-SEC-009` | mikrotik-routeros | warning | Service-Hardening | Neighbor discovery (MNDP/CDP/LLDP) should run only on management interfaces. |
+| `MIK-SEC-010` | mikrotik-routeros | warning | Service-Hardening | IP Cloud DDNS publishes the router address under a MikroTik hostname; disable it unless needed. |
+| `MIK-SEC-011` | mikrotik-routeros | warning | Service-Hardening | The web proxy should be disabled unless it is required and access-controlled. |
+| `MIK-SEC-012` | mikrotik-routeros | warning | Service-Hardening | The SOCKS proxy should be disabled unless it is required and access-controlled. |
+| `MIK-SEC-013` | mikrotik-routeros | error | Service-Hardening | UPnP lets internal hosts open inbound port forwards without review. |
+| `MIK-SEC-014` | mikrotik-routeros | warning | Service-Hardening | A resolver that accepts remote requests without an input-chain default drop can be used for DNS amplification. |
+| `MIK-SEC-015` | mikrotik-routeros | info | Documentation | A login banner should warn against unauthorized use without revealing the platform or version. |
+| `MIK-FW-001` | mikrotik-routeros | error | Network-Segmentation | - |
+| `MIK-FW-002` | mikrotik-routeros | warning | Network-Segmentation | A router with a firewall should also filter forwarded traffic. |
+| `MIK-FW-003` | mikrotik-routeros | error | Network-Segmentation | Every filter rule should state its action; a rule without one silently accepts. |
+| `MIK-FW-004` | mikrotik-routeros | warning | Network-Segmentation | Each filtering chain should accept established and related connections before its default drop rule. |
+| `MIK-FW-005` | mikrotik-routeros | warning | Network-Segmentation | Packets in the invalid connection state should be dropped. |
+| `MIK-FW-006` | mikrotik-routeros | warning | Network-Segmentation | A RAW table in use should drop bogon or spoofed source addresses in prerouting, before connection tracking. |
+| `MIK-FW-007` | mikrotik-routeros | error | Network-Segmentation | A forward chain should end in a drop rule (default deny). |
+| `MIK-FW-008` | mikrotik-routeros | info | Logging | Drop rules should log so blocked traffic can be investigated. |
+| `MIK-NAT-001` | mikrotik-routeros | warning | Network-Segmentation | A masquerade rule should name its WAN interface or interface list. |
+| `MIK-NAT-002` | mikrotik-routeros | warning | Network-Segmentation | A dst-nat rule should match a destination address, port or inbound interface, not all traffic. |
+| `MIK-IF-001` | mikrotik-routeros | warning | Documentation | Configured Ethernet interfaces should carry a comment describing their purpose. |
+| `MIK-IF-002` | mikrotik-routeros | warning | Network-Segmentation | Bridges should keep spanning tree (RSTP, the default, or MSTP) enabled to prevent loops. |
+| `MIK-RTR-001` | mikrotik-routeros | info | Documentation | Static routes should carry a comment describing their purpose. |
+| `MIK-RTR-002` | mikrotik-routeros | info | Documentation | BGP connections should carry a comment naming the peer. |
+| `MIK-RTR-003` | mikrotik-routeros | warning | Routing | Each OSPF instance should set its router-id instead of letting RouterOS pick one. |
+| `MIK-ADDR-001` | mikrotik-routeros | info | Documentation | IP addresses should carry a comment describing their purpose. |
+| `MIK-TOOL-001` | mikrotik-routeros | warning | Service-Hardening | The bandwidth test server can be used to load links and probe the router; disable it when not testing. |
+| `MIK-TOOL-002` | mikrotik-routeros | warning | Service-Hardening | The MAC-Telnet server should be disabled or limited to management interfaces. |
+| `MIK-BGP-001` | mikrotik-routeros | error | Routing | BGP sessions should be authenticated with a TCP MD5 key. |
+| `MIK-BGP-002` | mikrotik-routeros | warning | Routing | BGP sessions should cap the number of received prefixes. |
+| `MIK-BGP-003` | mikrotik-routeros | warning | Routing | BGP sessions should apply routing filters in both directions. |
+| `MIK-VPN-001` | mikrotik-routeros | error | VPN | IPsec phase 1 profiles should not offer DES, 3DES or MD5. |
+| `MIK-VPN-002` | mikrotik-routeros | error | VPN | IPsec phase 2 proposals should not offer DES, 3DES, null encryption or MD5. |
+| `MIK-VLAN-001` | mikrotik-routeros | warning | Network-Segmentation | A bridge that carries VLANs should enforce them with vlan-filtering=yes. |
+| `MIK-HA-001` | mikrotik-routeros | warning | High-Availability | VRRPv2 instances should use authentication so a rogue router cannot take over the virtual address. |
+| `MIK-HA-002` | mikrotik-routeros | warning | Routing | OSPF interface templates that form adjacencies should use authentication. |
+| `MIK-LOG-001` | mikrotik-routeros | warning | Logging | Logs should be sent to a central syslog server. |
+| `NOKIA-SYS-001` | nokia-sros | warning | Documentation | - |
+| `NOKIA-SYS-002` | nokia-sros | warning | Logging | - |
+| `NOKIA-SYS-003` | nokia-sros | warning | Time-Synchronization | - |
+| `NOKIA-PORT-001` | nokia-sros | warning | Documentation | - |
+| `NOKIA-PORT-002` | nokia-sros | info | Documentation | - |
+| `NOKIA-IF-001` | nokia-sros | warning | Documentation | - |
+| `NOKIA-IF-002` | nokia-sros | warning | IP-Addressing | - |
+| `NOKIA-BGP-001` | nokia-sros | warning | Routing | - |
+| `NOKIA-BGP-002` | nokia-sros | info | Routing | - |
+| `NOKIA-BGP-003` | nokia-sros | info | Routing | - |
+| `NOKIA-BGP-004` | nokia-sros | info | Authentication | - |
+| `NOKIA-OSPF-001` | nokia-sros | info | Routing | - |
+| `NOKIA-OSPF-002` | nokia-sros | warning | Routing | - |
+| `NOKIA-SVC-001` | nokia-sros | warning | Network-Segmentation | - |
+| `NOKIA-SVC-002` | nokia-sros | warning | Network-Segmentation | - |
+| `NOKIA-SVC-003` | nokia-sros | info | Network-Segmentation | - |
+| `NOKIA-SVC-004` | nokia-sros | warning | Network-Segmentation | - |
+| `NOKIA-SEC-001` | nokia-sros | warning | Session-Management | - |
+| `NOKIA-SEC-002` | nokia-sros | warning | Service-Hardening | - |
+| `NOKIA-LAG-001` | nokia-sros | warning | Link-Aggregation | - |
+| `NOKIA-LAG-002` | nokia-sros | info | Link-Aggregation | - |
+| `NOKIA-LOG-001` | nokia-sros | warning | Logging | - |
+| `CUM-IF-001` | cumulus-linux | warning | Documentation | - |
+| `CUM-IF-002` | cumulus-linux | warning | Network-Segmentation | - |
+| `CUM-IF-003` | cumulus-linux | info | Network-Segmentation | - |
+| `CUM-BR-001` | cumulus-linux | warning | Network-Segmentation | - |
+| `CUM-BR-002` | cumulus-linux | error | Network-Segmentation | - |
+| `CUM-BOND-001` | cumulus-linux | error | Link-Aggregation | - |
+| `CUM-BOND-002` | cumulus-linux | warning | High-Availability | - |
+| `CUM-VLAN-001` | cumulus-linux | info | IP-Addressing | - |
+| `CUM-VLAN-002` | cumulus-linux | warning | Network-Segmentation | - |
+| `CUM-BGP-001` | cumulus-linux | warning | Routing | - |
+| `CUM-BGP-002` | cumulus-linux | warning | Routing | - |
+| `CUM-BGP-003` | cumulus-linux | info | Routing | - |
+| `CUM-MLAG-001` | cumulus-linux | warning | High-Availability | - |
+| `CUM-CMD-001` | cumulus-linux | info | Documentation | - |
+| `CUM-CMD-002` | cumulus-linux | info | Documentation | - |
+| `CUM-LO-001` | cumulus-linux | warning | IP-Addressing | - |
+| `JSON-CISCO-001` | cisco-ios | warning | Network-Segmentation | Trunk ports should have explicit allowed VLAN list |
+| `JSON-CISCO-002` | cisco-ios | info | Network-Segmentation | Access ports should have spanning-tree portfast enabled |
+| `JSON-CISCO-004` | cisco-ios | error | Protocol-Security | Trunk ports should disable DTP (Dynamic Trunking Protocol) |
+| `JSON-CISCO-005` | cisco-ios | error | Session-Management | VTY lines should have access-class configured for SSH access control |
+| `JSON-JUNOS-001` | juniper-junos | error | Session-Management | SSH should be configured for version 2 only |
+| `JSON-JUNOS-002` | juniper-junos | error | Service-Hardening | Telnet service should be disabled |
+| `JSON-JUNOS-003` | juniper-junos | warning | Documentation | Login banner should be configured |
+| `JSON-JUNOS-004` | juniper-junos | warning | Routing | OSPF areas should have authentication configured |
+| `JSON-JUNOS-005` | juniper-junos | warning | Logging | Remote syslog server should be configured |
 
-### Compliance Rules (CMP-XXX)
-
-| Rule ID | Description |
-|---------|-------------|
-| CMP-001 | Banner missing |
-| CMP-002 | NTP not configured |
-| CMP-003 | Syslog not configured |
-| CMP-004 | No access-class on VTY |
-| CMP-005 | Password complexity |
+<!-- rule-table:end -->
 
 ## Customizing Rules
 
 ### Disable Specific Rules
 
 ```typescript
-import { defaultRules } from '@sentriflow/rules-default';
+import { allRules } from '@sentriflow/rules-default';
 
-const customRules = defaultRules.filter(rule =>
-  rule.id !== 'NET-001' // Disable interface description check
-);
+const rules = allRules.filter((rule) => rule.id !== 'NET-DOC-001');
 ```
 
 ### Override Rule Severity
 
-```typescript
-import { defaultRules } from '@sentriflow/rules-default';
+Severity is `metadata.level`:
 
-const customRules = defaultRules.map(rule => {
-  if (rule.id === 'SEC-001') {
-    return { ...rule, severity: 'warning' };
-  }
-  return rule;
-});
+```typescript
+import { allRules } from '@sentriflow/rules-default';
+
+const rules = allRules.map((rule) =>
+  rule.id === 'NET-DOC-001' ? { ...rule, metadata: { ...rule.metadata, level: 'info' as const } } : rule
+);
 ```
 
 ## Creating Custom Rules
 
-See the [rule development guide](https://github.com/sentriflow/sentriflow/tree/main/docs/rules.md) and the [templates](https://github.com/sentriflow/sentriflow/tree/main/templates) for creating your own rule packs.
+See the [rule authoring guide](https://github.com/sentriflow/sentriflow/blob/main/docs/RULE_AUTHORING_GUIDE.md) for JSON and TypeScript rules.
 
 ## Related Packages
 
 - [`@sentriflow/core`](https://github.com/sentriflow/sentriflow/tree/main/packages/core) - Core parsing engine
-- [`@sentriflow/rule-helpers`](https://github.com/sentriflow/sentriflow/tree/main/packages/rule-helpers) - Helper functions for rule development
 - [`@sentriflow/cli`](https://github.com/sentriflow/sentriflow/tree/main/packages/cli) - Command-line interface
 
 ## License

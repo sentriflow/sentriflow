@@ -21,6 +21,19 @@ import {
   isPhoneOrAP,
   isTrunkToNonCisco,
   isLineConfigPassword,
+  isDangerousService,
+  hasOspfAuthentication,
+  hasBgpLogNeighborChanges,
+  isLoopbackInterface,
+  isTunnelInterface,
+  isWanInterface,
+  hasUrpf,
+  hasNoIpRedirects,
+  hasNoIpUnreachables,
+  hasNoProxyArp,
+  hasNoDirectedBroadcast,
+  resolveBgpNeighbors,
+  findBgpNeighborCommand,
 } from '@sentriflow/core/helpers/cisco';
 
 // ============================================================================
@@ -76,7 +89,7 @@ export const TrunkNoDTP: IRule = {
 export const TrunkNativeVlanNotOne: IRule = {
   id: 'NET-TRUNK-002',
   selector: 'interface',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Network-Segmentation',
   metadata: {
     level: 'error',
@@ -127,7 +140,7 @@ export const TrunkNativeVlanNotOne: IRule = {
 export const TrunkAllowedVlans: IRule = {
   id: 'NET-TRUNK-003',
   selector: 'interface',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Network-Segmentation',
   metadata: {
     level: 'warning',
@@ -218,7 +231,7 @@ export const AccessExplicitMode: IRule = {
 export const AccessVlanNotOne: IRule = {
   id: 'NET-ACCESS-002',
   selector: 'interface',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Network-Segmentation',
   metadata: {
     level: 'error',
@@ -313,7 +326,7 @@ export const AccessBpduGuard: IRule = {
 export const VtpConfiguration: IRule = {
   id: 'NET-VLAN-004',
   selector: 'vtp',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Network-Segmentation',
   metadata: {
     level: 'warning',
@@ -359,16 +372,27 @@ export const VtyNoTelnet: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure "transport input ssh" under VTY lines.',
+    security: {
+      cwe: ['CWE-319'],
+      cvssScore: 7.5,
+    },
+    tags: [
+      { type: 'general', label: 'management' },
+      { type: 'general', label: 'encryption' },
+      { type: 'general', label: 'authentication' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const transportCmd = getChildCommand(node, 'transport input');
     if (!transportCmd) {
+      // The default depends on the IOS release (older releases allow Telnet), so a
+      // missing line is a warning; an explicit Telnet/all transport is an error.
       return {
         passed: false,
-        message: 'VTY lines missing transport input configuration. Configure "transport input ssh".',
+        message: 'VTY lines have no transport input; the default allows Telnet on some IOS releases. Configure "transport input ssh".',
         ruleId: 'NET-MGMT-001',
         nodeId: node.id,
-        level: 'error',
+        level: 'warning',
         loc: node.loc,
       };
     }
@@ -406,25 +430,26 @@ export const VtyNoTelnet: IRule = {
 export const VtyExecTimeout: IRule = {
   id: 'NET-MGMT-003',
   selector: 'line vty',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Session-Management',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure "exec-timeout <minutes> <seconds>" with maximum 15 minutes.',
+    security: {
+      cwe: ['CWE-613'],
+    },
+    tags: [
+      { type: 'general', label: 'session-management' },
+      { type: 'general', label: 'timeout' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const timeoutCmd = getChildCommand(node, 'exec-timeout');
     if (!timeoutCmd) {
-      return {
-        passed: false,
-        message: 'VTY lines missing exec-timeout. Configure timeout (max 15 minutes).',
-        ruleId: 'NET-MGMT-003',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+      // Not shown in the running config when left at the IOS default of 10 minutes.
+      return { passed: true, message: 'Exec-timeout at the default (10 minutes).', ruleId: 'NET-MGMT-003', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
     const timeoutMatch = timeoutCmd.id.match(/exec-timeout\s+(\d+)/i);
@@ -477,6 +502,14 @@ export const NoHttpServer: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure "no ip http server" and "no ip http secure-server".',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: [
+      { type: 'general', label: 'management' },
+      { type: 'general', label: 'web-interface' },
+      { type: 'general', label: 'hardening' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const cmd = node.id;
@@ -517,7 +550,7 @@ export const NoHttpServer: IRule = {
 export const OspfRouterId: IRule = {
   id: 'NET-ROUTE-001',
   selector: 'router ospf',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Routing',
   metadata: {
     level: 'warning',
@@ -547,16 +580,17 @@ export const OspfRouterId: IRule = {
 export const BgpRouterId: IRule = {
   id: 'NET-ROUTE-006',
   selector: 'router bgp',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Routing',
   metadata: {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure "bgp router-id <ip-address>" under BGP process.',
+    remediation: 'Configure "bgp router-id <ip-address>" (IOS) or "router-id <ip-address>" (NX-OS) under the BGP process.',
   },
   check: (node: ConfigNode): RuleResult => {
-    if (!hasChildCommand(node, 'bgp router-id')) {
+    // IOS: "bgp router-id <ip>"; NX-OS: "router-id <ip>".
+    if (!hasChildCommand(node, 'bgp router-id') && !hasChildCommand(node, 'router-id')) {
       return {
         passed: false,
         message: `BGP AS "${node.params.slice(2).join(' ')}" missing explicit router-id.`,
@@ -642,7 +676,7 @@ export const BgpAllNeighborsShutdown: IRule = {
 };
 
 /**
- * NET-OSPF-001: Validate OSPF network statements
+ * NET-OSPF-001: OSPF network statements must match a configured interface
  */
 export const OspfNetworkBestPractice: IRule = {
   id: 'NET-OSPF-001',
@@ -654,7 +688,7 @@ export const OspfNetworkBestPractice: IRule = {
     obu: 'Network Engineering',
     owner: 'NetOps',
     remediation:
-      'Use specific interface IP addresses with 0.0.0.0 wildcard mask (e.g., "network 10.0.0.1 0.0.0.0 area 0").',
+      'Remove or correct network statements that match no interface address. A 0.0.0.0 wildcard on the interface IP (e.g., "network 10.0.0.1 0.0.0.0 area 0") makes the intent explicit.',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     const interfaceIps = new Set<number>();
@@ -725,13 +759,8 @@ export const OspfNetworkBestPractice: IRule = {
         continue;
       }
 
-      if (wildcard !== 0) {
-        issues.push(
-          `Line ${netStmt.loc.startLine}: Network statement "${networkIpStr} ${wildcardStr}" uses a broad wildcard. ` +
-            `Best practice: use interface IP with 0.0.0.0 wildcard for precise matching.`
-        );
-      }
-
+      // A wildcard wider than 0.0.0.0 is a normal design choice and is not
+      // reported; only statements that match no interface are.
       if (wildcard === 0 && interfaceIps.size > 0) {
         if (!interfaceIps.has(networkIp)) {
           issues.push(
@@ -792,13 +821,21 @@ export const OspfNetworkBestPractice: IRule = {
 export const SnmpNoDefaultCommunity: IRule = {
   id: 'NET-SNMP-002',
   selector: 'snmp-server community',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Protocol-Security',
   metadata: {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Use complex, non-default SNMP community strings. Preferably migrate to SNMPv3.',
+    security: {
+      cwe: ['CWE-798'],
+      cvssScore: 9.8,
+    },
+    tags: [
+      { type: 'general', label: 'snmp' },
+      { type: 'general', label: 'default-credentials' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const community = node.params[2]?.toLowerCase();
@@ -831,6 +868,14 @@ export const SnmpNoRwAccess: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Remove SNMP RW access unless specifically required. Use RO for monitoring.',
+    security: {
+      cwe: ['CWE-284'],
+      cvssScore: 7.5,
+    },
+    tags: [
+      { type: 'general', label: 'snmp' },
+      { type: 'general', label: 'access-control' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const rawText = node.rawText.toUpperCase();
@@ -860,13 +905,20 @@ export const SnmpNoRwAccess: IRule = {
 export const CdpDisabledOnExternal: IRule = {
   id: 'NET-SVC-005',
   selector: 'interface',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Protocol-Security',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Add "no cdp enable" on external-facing and user endpoint interfaces.',
+    security: {
+      cwe: ['CWE-200'],
+    },
+    tags: [
+      { type: 'general', label: 'information-disclosure' },
+      { type: 'general', label: 'cdp' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     if (!isPhysicalPort(node.id) || isShutdown(node)) {
@@ -927,13 +979,20 @@ export const CdpDisabledOnExternal: IRule = {
 export const LldpDisabledOnExternal: IRule = {
   id: 'NET-SVC-006',
   selector: 'interface',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Protocol-Security',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Add "no lldp transmit" and "no lldp receive" on external-facing and user endpoint interfaces.',
+    security: {
+      cwe: ['CWE-200'],
+    },
+    tags: [
+      { type: 'general', label: 'information-disclosure' },
+      { type: 'general', label: 'lldp' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     if (!isPhysicalPort(node.id) || isShutdown(node)) {
@@ -1011,6 +1070,13 @@ export const FhrpAuthentication: IRule = {
     obu: 'Network Engineering',
     owner: 'NetOps',
     remediation: 'Configure "standby <group> authentication md5 key-string <key>" for HSRP.',
+    security: {
+      cwe: ['CWE-306'],
+    },
+    tags: [
+      { type: 'general', label: 'fhrp' },
+      { type: 'general', label: 'authentication' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const hasHsrp = node.children.some(
@@ -1055,7 +1121,7 @@ export const FhrpAuthentication: IRule = {
 export const VlanNameRequired: IRule = {
   id: 'NET-VLAN-001',
   selector: 'vlan',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Documentation',
   metadata: {
     level: 'error',
@@ -1111,6 +1177,13 @@ export const NoIpSourceRoute: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure "no ip source-route" to disable IP source routing.',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'routing' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     if (node.id.toLowerCase() === 'ip source-route') {
@@ -1141,6 +1214,15 @@ export const EnableSecretStrong: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Use "enable algorithm-type scrypt secret <password>" for strong encryption.',
+    security: {
+      cwe: ['CWE-327', 'CWE-916'],
+      cvssScore: 8.1,
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'password' },
+      { type: 'general', label: 'encryption' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const cmd = node.id;
@@ -1256,6 +1338,15 @@ export const CiscoNoPlaintextPasswords: IRule = {
     owner: 'SecOps',
     remediation:
       'Replace line passwords with "login local" and "username <name> algorithm-type scrypt secret <password>" (or AAA). Where a password command must remain, avoid type 0 and type 7; "service password-encryption" only produces reversible type 7. "enable password" is covered by NET-AAA-003.',
+    security: {
+      cwe: ['CWE-798', 'CWE-259'],
+      cvssScore: 9,
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'password' },
+      { type: 'general', label: 'encryption' },
+    ],
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     const params = node.params;
@@ -1305,6 +1396,15 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
     owner: 'SecOps',
     remediation:
       'Use "username <name> algorithm-type scrypt secret <password>" (type 9) or "algorithm-type sha256 secret" (type 8) instead of "username <name> password". "service password-encryption" only produces reversible type 7 and is not a fix.',
+    security: {
+      cwe: ['CWE-327', 'CWE-916'],
+      cvssScore: 8.1,
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'password' },
+      { type: 'general', label: 'encryption' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const params = node.params;
@@ -1323,17 +1423,625 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
 };
 
 // ============================================================================
-// Export all Cisco IOS rules - proof-of-concept subset
-// NOTE: Additional rules available in sf-essentials
+// Rules ported from the former commercial set (decision 0001 S3a)
+// They keep their original ids. Framework control mappings are not part of
+// the open rules (decision 0001).
+// ============================================================================
+
+const passResult = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
+  passed: true,
+  message,
+  ruleId,
+  nodeId: node.id,
+  level: 'info',
+  loc: node.loc,
+});
+
+const interfaceLabel = (node: ConfigNode): string => node.params.slice(1).join(' ');
+
+/** BGP neighbors (not peer groups) that have a remote AS, own or inherited from their peer group. */
+const bgpPeers = (node: ConfigNode): Array<{ id: string; lines: ConfigNode[]; remoteAs: string }> => {
+  const peers: Array<{ id: string; lines: ConfigNode[]; remoteAs: string }> = [];
+  for (const [id, lines] of resolveBgpNeighbors(node).neighbors) {
+    const remoteAs = findBgpNeighborCommand(lines, 'remote-as')?.params[3];
+    if (remoteAs) peers.push({ id, lines, remoteAs });
+  }
+  return peers;
+};
+
+/**
+ * CISCO-MGMT-004: SSH must be version 2
+ */
+export const CiscoSshVersion2: IRule = {
+  id: 'CISCO-MGMT-004',
+  selector: 'ip ssh version',
+  vendor: 'cisco-ios',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure "ip ssh version 2" to enforce SSHv2 only.',
+    security: {
+      cwe: ['CWE-327'],
+      cvssScore: 7.5,
+    },
+    tags: [
+      { type: 'general', label: 'ssh' },
+      { type: 'general', label: 'encryption' },
+      { type: 'general', label: 'protocol' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    if (node.params[3] === '1') {
+      return {
+        passed: false,
+        message: 'SSH version 1 is insecure and deprecated. Configure "ip ssh version 2".',
+        ruleId: 'CISCO-MGMT-004',
+        nodeId: node.id,
+        level: 'error',
+        loc: node.loc,
+      };
+    }
+    return passResult('CISCO-MGMT-004', node, 'SSH version 2 is configured.');
+  },
+};
+
+/** Words in a login banner that identify the platform or software version. */
+const BANNER_DISCLOSURE = /\b(cisco|ios|ios-xe|version)\b/i;
+
+/**
+ * CISCO-MGMT-008: Login banner must not reveal system information
+ */
+export const CiscoLoginBannerNoDisclosure: IRule = {
+  id: 'CISCO-MGMT-008',
+  selector: 'banner login',
+  vendor: 'cisco-ios',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure a login banner with legal warning text without revealing system information.',
+    security: {
+      cwe: ['CWE-200'],
+    },
+    tags: [{ type: 'general', label: 'information-disclosure' }],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    // Whole words only: "ios" must not match "previous" or "various".
+    if (BANNER_DISCLOSURE.test(node.rawText)) {
+      return {
+        passed: false,
+        message: 'Login banner reveals system information. Remove vendor/version details from banner.',
+        ruleId: 'CISCO-MGMT-008',
+        nodeId: node.id,
+        level: 'warning',
+        loc: node.loc,
+      };
+    }
+    return passResult('CISCO-MGMT-008', node, 'Login banner does not reveal system information.');
+  },
+};
+
+/**
+ * CISCO-SNMP-003: SNMPv3 users must use authentication and privacy (auth-priv)
+ */
+export const CiscoSnmpv3AuthPriv: IRule = {
+  id: 'CISCO-SNMP-003',
+  selector: 'snmp-server user',
+  vendor: 'cisco-ios',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure SNMPv3 users with "auth sha <auth-password> priv aes 256 <priv-password>".',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: [
+      { type: 'general', label: 'snmp' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    // Keywords, not substrings: a user or group named "author" or "private" proves nothing.
+    const words = node.params.slice(3).map((p) => p.toLowerCase());
+    if (!(words.includes('auth') && words.includes('priv'))) {
+      return {
+        passed: false,
+        message: `SNMPv3 user "${node.params[2] ?? ''}" should use auth-priv security level for authentication and encryption.`,
+        ruleId: 'CISCO-SNMP-003',
+        nodeId: node.id,
+        level: 'warning',
+        loc: node.loc,
+      };
+    }
+    return passResult('CISCO-SNMP-003', node, 'SNMPv3 user has auth-priv configured.');
+  },
+};
+
+/**
+ * CISCO-SVC-002: Dangerous services must be disabled
+ */
+export const CiscoNoDangerousServices: IRule = {
+  id: 'CISCO-SVC-002',
+  selector: 'service',
+  vendor: 'cisco-ios',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Disable unnecessary services: no service tcp-small-servers, no service udp-small-servers, etc.',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'services' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    if (isDangerousService(node)) {
+      return {
+        passed: false,
+        message: `Dangerous service "${node.id}" is enabled. Disable with "no ${node.id}".`,
+        ruleId: 'CISCO-SVC-002',
+        nodeId: node.id,
+        level: 'error',
+        loc: node.loc,
+      };
+    }
+    return passResult('CISCO-SVC-002', node, 'Service check passed.');
+  },
+};
+
+/**
+ * CISCO-CTRL-002: OSPF interfaces must have authentication
+ */
+export const CiscoOspfInterfaceAuthentication: IRule = {
+  id: 'CISCO-CTRL-002',
+  selector: 'interface',
+  vendor: 'cisco-ios',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation:
+      'Configure OSPF MD5 authentication: "ip ospf message-digest-key <id> md5 <key>" and "ip ospf authentication message-digest".',
+    security: {
+      cwe: ['CWE-306'],
+    },
+    tags: [
+      { type: 'general', label: 'routing' },
+      { type: 'general', label: 'authentication' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    if (!hasChildCommand(node, 'ip ospf')) {
+      return passResult('CISCO-CTRL-002', node, 'OSPF not configured on interface.');
+    }
+    // A loopback never forms an adjacency, so there is nothing to authenticate.
+    if (isLoopbackInterface(node.id)) {
+      return passResult('CISCO-CTRL-002', node, 'Loopback interface forms no OSPF adjacency.');
+    }
+    if (!hasOspfAuthentication(node)) {
+      return {
+        passed: false,
+        message: `Interface "${interfaceLabel(node)}" has OSPF enabled but no authentication. Configure MD5 authentication.`,
+        ruleId: 'CISCO-CTRL-002',
+        nodeId: node.id,
+        level: 'warning',
+        loc: node.loc,
+      };
+    }
+    return passResult('CISCO-CTRL-002', node, 'OSPF authentication is configured.');
+  },
+};
+
+/**
+ * CISCO-BGP-002: BGP neighbors must have MD5 authentication
+ */
+export const CiscoBgpNeighborAuthentication: IRule = {
+  id: 'CISCO-BGP-002',
+  selector: 'router bgp',
+  vendor: 'cisco-ios',
+  category: 'Routing',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure "neighbor <ip> password <strong-password>" for all BGP peers (or on their peer-group).',
+    security: {
+      cwe: ['CWE-306'],
+      cvssScore: 8.1,
+    },
+    tags: [
+      { type: 'general', label: 'bgp' },
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'routing' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const peers = bgpPeers(node);
+    if (peers.length === 0) {
+      return passResult('CISCO-BGP-002', node, 'No BGP neighbors configured.');
+    }
+    const unauth = peers.filter((p) => !findBgpNeighborCommand(p.lines, 'password')).map((p) => p.id);
+    if (unauth.length > 0) {
+      return {
+        passed: false,
+        message: `BGP neighbors without MD5 authentication: ${unauth.join(', ')}. Configure password for each peer.`,
+        ruleId: 'CISCO-BGP-002',
+        nodeId: node.id,
+        level: 'error',
+        loc: node.loc,
+      };
+    }
+    return passResult('CISCO-BGP-002', node, 'All BGP neighbors have authentication.');
+  },
+};
+
+/**
+ * CISCO-BGP-003: eBGP neighbors should have TTL security (GTSM)
+ */
+export const CiscoBgpTtlSecurity: IRule = {
+  id: 'CISCO-BGP-003',
+  selector: 'router bgp',
+  vendor: 'cisco-ios',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure "neighbor <ip> ttl-security hops <1-254>" for eBGP peers.',
+    security: {
+      cwe: ['CWE-290'],
+    },
+    tags: [
+      { type: 'general', label: 'bgp' },
+      { type: 'general', label: 'spoofing-protection' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const localAs = node.params[2];
+    // GTSM protects single-hop eBGP sessions: iBGP peers (same AS) are not checked, nor
+    // multihop peers ("ttl-security" and "ebgp-multihop" are mutually exclusive on IOS).
+    const ebgp = bgpPeers(node).filter(
+      (p) => p.remoteAs !== localAs && !findBgpNeighborCommand(p.lines, 'ebgp-multihop')
+    );
+    if (ebgp.length === 0) {
+      return passResult('CISCO-BGP-003', node, 'No eBGP neighbors configured.');
+    }
+    const missing = ebgp.filter((p) => !findBgpNeighborCommand(p.lines, 'ttl-security')).map((p) => p.id);
+    if (missing.length > 0) {
+      return {
+        passed: false,
+        message: `eBGP peers without TTL security (GTSM): ${missing.join(', ')}. Configure "neighbor <ip> ttl-security hops 1".`,
+        ruleId: 'CISCO-BGP-003',
+        nodeId: node.id,
+        level: 'warning',
+        loc: node.loc,
+      };
+    }
+    return passResult('CISCO-BGP-003', node, 'eBGP peers have TTL security configured.');
+  },
+};
+
+/**
+ * CISCO-BGP-004: BGP neighbors should have maximum-prefix limits
+ */
+export const CiscoBgpMaxPrefix: IRule = {
+  id: 'CISCO-BGP-004',
+  selector: 'router bgp',
+  vendor: 'cisco-ios',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation:
+      'Configure "neighbor <ip> maximum-prefix <limit> <threshold> restart <minutes>" to prevent route table exhaustion.',
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const peers = bgpPeers(node);
+    if (peers.length === 0) {
+      return passResult('CISCO-BGP-004', node, 'No BGP neighbors configured.');
+    }
+    // maximum-prefix is usually set under "address-family"; resolveBgpNeighbors includes those lines.
+    const missing = peers.filter((p) => !findBgpNeighborCommand(p.lines, 'maximum-prefix')).map((p) => p.id);
+    if (missing.length > 0) {
+      return {
+        passed: false,
+        message: `BGP peers without maximum-prefix limits: ${missing.join(', ')}. Configure to prevent route table exhaustion.`,
+        ruleId: 'CISCO-BGP-004',
+        nodeId: node.id,
+        level: 'warning',
+        loc: node.loc,
+      };
+    }
+    return passResult('CISCO-BGP-004', node, 'BGP peers have maximum-prefix configured.');
+  },
+};
+
+/**
+ * CISCO-BGP-005: BGP must have log-neighbor-changes enabled
+ */
+export const CiscoBgpLogNeighborChanges: IRule = {
+  id: 'CISCO-BGP-005',
+  selector: 'router bgp',
+  vendor: 'cisco-ios',
+  category: 'Routing',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Configure "bgp log-neighbor-changes" under BGP process.',
+  },
+  check: (node: ConfigNode): RuleResult => {
+    if (!hasBgpLogNeighborChanges(node)) {
+      return {
+        passed: false,
+        message: 'BGP neighbor changes are not logged. Configure "bgp log-neighbor-changes" for visibility.',
+        ruleId: 'CISCO-BGP-005',
+        nodeId: node.id,
+        level: 'info',
+        loc: node.loc,
+      };
+    }
+    return passResult('CISCO-BGP-005', node, 'BGP log-neighbor-changes is enabled.');
+  },
+};
+
+/**
+ * CISCO-DATA-001: WAN interfaces should have uRPF enabled
+ */
+export const CiscoWanUrpf: IRule = {
+  id: 'CISCO-DATA-001',
+  selector: 'interface',
+  vendor: 'cisco-ios',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation:
+      'Configure "ip verify unicast source reachable-via rx" (strict) or "ip verify unicast source reachable-via any" (loose).',
+    security: {
+      cwe: ['CWE-290'],
+    },
+    tags: [
+      { type: 'general', label: 'anti-spoofing' },
+      { type: 'general', label: 'urpf' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    if (isShutdown(node) || isLoopbackInterface(node.id) || isTunnelInterface(node.id)) {
+      return passResult('CISCO-DATA-001', node, 'Not applicable.');
+    }
+    if (!isWanInterface(node)) {
+      return passResult('CISCO-DATA-001', node, 'Not a WAN interface.');
+    }
+    if (!hasUrpf(node)) {
+      return {
+        passed: false,
+        message: `WAN interface "${interfaceLabel(node)}" should have uRPF enabled for anti-spoofing protection.`,
+        ruleId: 'CISCO-DATA-001',
+        nodeId: node.id,
+        level: 'warning',
+        loc: node.loc,
+      };
+    }
+    return passResult('CISCO-DATA-001', node, 'uRPF is enabled on WAN interface.');
+  },
+};
+
+interface ExternalInterfaceCheck {
+  ruleId: string;
+  /** The "no ..." command the interface must carry. */
+  command: string;
+  present: (node: ConfigNode) => boolean;
+  ok: string;
+}
+
+/** Shared check of CISCO-DATA-002..004: an external interface must disable a feature. */
+const checkExternalInterface = (node: ConfigNode, opts: ExternalInterfaceCheck): RuleResult => {
+  if (isShutdown(node) || isLoopbackInterface(node.id)) {
+    return passResult(opts.ruleId, node, 'Not applicable.');
+  }
+  if (!isWanInterface(node) && !isExternalFacing(node)) {
+    return passResult(opts.ruleId, node, 'Not an external interface.');
+  }
+  if (!opts.present(node)) {
+    return {
+      passed: false,
+      message: `External interface "${interfaceLabel(node)}" should have "${opts.command}" configured.`,
+      ruleId: opts.ruleId,
+      nodeId: node.id,
+      level: 'warning',
+      loc: node.loc,
+    };
+  }
+  return passResult(opts.ruleId, node, opts.ok);
+};
+
+/**
+ * CISCO-DATA-002: WAN interfaces should have IP redirects disabled
+ */
+export const CiscoWanNoIpRedirects: IRule = {
+  id: 'CISCO-DATA-002',
+  selector: 'interface',
+  vendor: 'cisco-ios',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure "no ip redirects" on WAN interfaces.',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'icmp' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult =>
+    checkExternalInterface(node, {
+      ruleId: 'CISCO-DATA-002',
+      command: 'no ip redirects',
+      present: hasNoIpRedirects,
+      ok: 'IP redirects disabled.',
+    }),
+};
+
+/**
+ * CISCO-DATA-003: WAN interfaces should have IP unreachables disabled
+ */
+export const CiscoWanNoIpUnreachables: IRule = {
+  id: 'CISCO-DATA-003',
+  selector: 'interface',
+  vendor: 'cisco-ios',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure "no ip unreachables" on WAN interfaces.',
+    security: {
+      cwe: ['CWE-200'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'icmp' },
+      { type: 'general', label: 'information-disclosure' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult =>
+    checkExternalInterface(node, {
+      ruleId: 'CISCO-DATA-003',
+      command: 'no ip unreachables',
+      present: hasNoIpUnreachables,
+      ok: 'IP unreachables disabled.',
+    }),
+};
+
+/**
+ * CISCO-DATA-004: WAN interfaces should have proxy-arp disabled
+ */
+export const CiscoWanNoProxyArp: IRule = {
+  id: 'CISCO-DATA-004',
+  selector: 'interface',
+  vendor: 'cisco-ios',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure "no ip proxy-arp" on WAN interfaces.',
+    security: {
+      cwe: ['CWE-290'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'arp' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult =>
+    checkExternalInterface(node, {
+      ruleId: 'CISCO-DATA-004',
+      command: 'no ip proxy-arp',
+      present: hasNoProxyArp,
+      ok: 'Proxy ARP disabled.',
+    }),
+};
+
+/**
+ * CISCO-DATA-005: Interfaces must not enable directed broadcast
+ */
+export const CiscoNoDirectedBroadcast: IRule = {
+  id: 'CISCO-DATA-005',
+  selector: 'interface',
+  vendor: 'cisco-ios',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure "no ip directed-broadcast" on all interfaces.',
+    security: {
+      cwe: ['CWE-400'],
+      cvssScore: 7.5,
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'smurf-attack' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    if (isShutdown(node) || isLoopbackInterface(node.id)) {
+      return passResult('CISCO-DATA-005', node, 'Not applicable.');
+    }
+    // Disabled by default since IOS 12.0; only an explicit "ip directed-broadcast" enables it.
+    if (hasChildCommand(node, 'ip directed-broadcast') && !hasNoDirectedBroadcast(node)) {
+      return {
+        passed: false,
+        message: `Interface "${interfaceLabel(node)}" has ip directed-broadcast enabled. Disable with "no ip directed-broadcast".`,
+        ruleId: 'CISCO-DATA-005',
+        nodeId: node.id,
+        level: 'error',
+        loc: node.loc,
+      };
+    }
+    return passResult('CISCO-DATA-005', node, 'Directed broadcast is disabled (default).');
+  },
+};
+
+// ============================================================================
+// Export all Cisco IOS rules
 // ============================================================================
 
 export const allCiscoRules: IRule[] = [
-  // Layer 2 Trunk
   TrunkNoDTP,
-  // Layer 2 Access
+  TrunkNativeVlanNotOne,
+  TrunkAllowedVlans,
   AccessExplicitMode,
-  // Security
+  AccessVlanNotOne,
+  AccessBpduGuard,
+  VtpConfiguration,
+  VtyNoTelnet,
+  VtyExecTimeout,
+  NoHttpServer,
+  OspfRouterId,
+  BgpRouterId,
+  BgpAllNeighborsShutdown,
+  OspfNetworkBestPractice,
+  SnmpNoDefaultCommunity,
+  SnmpNoRwAccess,
+  CdpDisabledOnExternal,
+  LldpDisabledOnExternal,
+  FhrpAuthentication,
+  VlanNameRequired,
+  NoIpSourceRoute,
+  EnableSecretStrong,
   CiscoNoPlaintextPasswords,
   CiscoNoPlaintextUsernamePasswords,
-  EnableSecretStrong,
+  // Ported from the former commercial set (decision 0001 S3a)
+  CiscoSshVersion2,
+  CiscoLoginBannerNoDisclosure,
+  CiscoSnmpv3AuthPriv,
+  CiscoNoDangerousServices,
+  CiscoOspfInterfaceAuthentication,
+  CiscoBgpNeighborAuthentication,
+  CiscoBgpTtlSecurity,
+  CiscoBgpMaxPrefix,
+  CiscoBgpLogNeighborChanges,
+  CiscoWanUrpf,
+  CiscoWanNoIpRedirects,
+  CiscoWanNoIpUnreachables,
+  CiscoWanNoProxyArp,
+  CiscoNoDirectedBroadcast,
 ];

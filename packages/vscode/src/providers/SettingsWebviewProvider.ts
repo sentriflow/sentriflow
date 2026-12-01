@@ -1,7 +1,6 @@
 import * as vscode from 'vscode';
 import * as crypto from 'crypto';
 import type { IRule, RulePack, RuleVendor } from '@sentriflow/core';
-import { DEFAULT_PACKS_DIRECTORY } from '../encryption/types';
 
 /**
  * Provides a webview-based settings panel for SentriFlow configuration
@@ -61,9 +60,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
         case 'enableRule':
           await this._enableRule(message.ruleId);
           break;
-        case 'browsePacksDirectory':
-          await this._browsePacksDirectory();
-          break;
       }
     });
 
@@ -93,10 +89,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       ipFilterSpecialRanges: config.get<boolean>('ipAddresses.filterSpecialRanges', false),
       enableDefaultRules: config.get<boolean>('enableDefaultRules', true),
       blockedPacks: config.get<string[]>('blockedPacks', []),
-      externalPacksEnabled: config.get<boolean>('packs.enabled', true),
-      externalPacksDirectory: config.get<string>('packs.directory', '') || DEFAULT_PACKS_DIRECTORY,
-      externalPacksAutoUpdate: config.get<string>('packs.autoUpdate', 'on-activation'),
-      externalPacksShowInTree: config.get<boolean>('packs.showInTree', true),
       packVendorOverrides: config.get<Record<string, { disabledVendors?: string[] }>>(
         'packVendorOverrides',
         {}
@@ -221,21 +213,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     await this._sendSettings();
   }
 
-  private async _browsePacksDirectory(): Promise<void> {
-    const result = await vscode.window.showOpenDialog({
-      canSelectFiles: false,
-      canSelectFolders: true,
-      canSelectMany: false,
-      openLabel: 'Select Packs Directory',
-      title: 'Select Directory for External Rule Packs',
-    });
-
-    if (result && result[0]) {
-      const selectedPath = result[0].fsPath;
-      await this._updateSetting('packs.directory', selectedPath);
-    }
-  }
-
   private _getHtmlContent(webview: vscode.Webview): string {
     const nonce = this._getNonce();
 
@@ -302,28 +279,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       width: 180px;
     }
     .setting-input:focus { outline: 1px solid var(--vscode-focusBorder); }
-    .input-with-button {
-      display: flex;
-      gap: 4px;
-      align-items: center;
-    }
-    .input-with-button .setting-input {
-      flex: 1;
-      width: auto;
-    }
-    .browse-button {
-      background: var(--vscode-button-secondaryBackground);
-      color: var(--vscode-button-secondaryForeground);
-      border: none;
-      padding: 4px 8px;
-      font-size: 11px;
-      border-radius: 2px;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .browse-button:hover {
-      background: var(--vscode-button-secondaryHoverBackground);
-    }
     .toggle {
       position: relative;
       width: 36px;
@@ -487,42 +442,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
   <h3>External Packs</h3>
   <div class="setting-row">
     <div class="setting-label">
-      Enable External Packs
-      <div class="setting-description">Load external rule packs (.grx2, .grpx files)</div>
-    </div>
-    <div class="toggle" id="externalPacksEnabled"></div>
-  </div>
-  <div class="setting-row">
-    <div class="setting-label">
-      Packs Directory
-      <div class="setting-description">Directory to scan for pack files</div>
-    </div>
-    <div class="input-with-button">
-      <input type="text" id="externalPacksDirectory" class="setting-input" placeholder="~/.sentriflow/packs">
-      <button id="browsePacksDirectory" class="browse-button">Browse...</button>
-    </div>
-  </div>
-  <div class="setting-row">
-    <div class="setting-label">
-      Auto Update
-      <div class="setting-description">When to check for pack updates</div>
-    </div>
-    <select id="externalPacksAutoUpdate">
-      <option value="disabled">Disabled</option>
-      <option value="on-activation">On Activation</option>
-      <option value="daily">Daily</option>
-      <option value="manual">Manual Only</option>
-    </select>
-  </div>
-  <div class="setting-row">
-    <div class="setting-label">
-      Show in Tree
-      <div class="setting-description">Show external packs in rules tree</div>
-    </div>
-    <div class="toggle" id="externalPacksShowInTree"></div>
-  </div>
-  <div class="setting-row">
-    <div class="setting-label">
       Blocked Packs
       <div class="setting-description">Comma-separated list of pack names to block</div>
     </div>
@@ -547,11 +466,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     const showTagsSectionToggle = document.getElementById('showTagsSection');
     const tagTypeFilterSelect = document.getElementById('tagTypeFilter');
     const ipFilterSpecialRangesToggle = document.getElementById('ipFilterSpecialRanges');
-    const externalPacksEnabledToggle = document.getElementById('externalPacksEnabled');
-    const externalPacksDirectoryInput = document.getElementById('externalPacksDirectory');
-    const browsePacksDirectoryButton = document.getElementById('browsePacksDirectory');
-    const externalPacksAutoUpdateSelect = document.getElementById('externalPacksAutoUpdate');
-    const externalPacksShowInTreeToggle = document.getElementById('externalPacksShowInTree');
     const blockedPacksInput = document.getElementById('blockedPacksInput');
     const packsContainer = document.getElementById('packsContainer');
     const disabledRulesContainer = document.getElementById('disabledRulesContainer');
@@ -618,40 +532,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       });
     });
 
-    externalPacksEnabledToggle.addEventListener('click', () => {
-      const newValue = !externalPacksEnabledToggle.classList.contains('active');
-      vscode.postMessage({
-        command: 'updateSetting',
-        key: 'packs.enabled',
-        value: newValue,
-      });
-    });
-
-    externalPacksDirectoryInput.addEventListener('change', () => {
-      vscode.postMessage({
-        command: 'updateSetting',
-        key: 'packs.directory',
-        value: externalPacksDirectoryInput.value,
-      });
-    });
-
-    externalPacksAutoUpdateSelect.addEventListener('change', () => {
-      vscode.postMessage({
-        command: 'updateSetting',
-        key: 'packs.autoUpdate',
-        value: externalPacksAutoUpdateSelect.value,
-      });
-    });
-
-    externalPacksShowInTreeToggle.addEventListener('click', () => {
-      const newValue = !externalPacksShowInTreeToggle.classList.contains('active');
-      vscode.postMessage({
-        command: 'updateSetting',
-        key: 'packs.showInTree',
-        value: newValue,
-      });
-    });
-
     blockedPacksInput.addEventListener('change', () => {
       // Parse comma-separated list, trim whitespace, filter empty
       const packsArray = blockedPacksInput.value
@@ -663,10 +543,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
         key: 'blockedPacks',
         value: packsArray,
       });
-    });
-
-    browsePacksDirectoryButton.addEventListener('click', () => {
-      vscode.postMessage({ command: 'browsePacksDirectory' });
     });
 
     function updateUI(data) {
@@ -692,10 +568,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       ipFilterSpecialRangesToggle.classList.toggle('active', data.settings.ipFilterSpecialRanges === true);
 
       // Update external packs settings
-      externalPacksEnabledToggle.classList.toggle('active', data.settings.externalPacksEnabled !== false);
-      externalPacksDirectoryInput.value = data.settings.externalPacksDirectory || '~/.sentriflow/packs';
-      externalPacksAutoUpdateSelect.value = data.settings.externalPacksAutoUpdate || 'on-activation';
-      externalPacksShowInTreeToggle.classList.toggle('active', data.settings.externalPacksShowInTree !== false);
       blockedPacksInput.value = (data.settings.blockedPacks || []).join(', ');
 
       // Clear and rebuild packs using DOM APIs

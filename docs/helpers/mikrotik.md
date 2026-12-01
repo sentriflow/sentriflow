@@ -328,7 +328,7 @@ function parseProperty(commandStr: string, propertyName: string): string | undef
 
 **Returns:** `string | undefined` - The property value or `undefined` if not found.
 
-**Notes:** Handles quoted values (`"value"` or `'value'`) and unquoted values.
+**Notes:** Handles quoted values (`"value"` or `'value'`) and unquoted values. The name must be a whole property: `address` does not match `dst-address=`, and `name` does not match `default-name=`. An empty quoted value (`address=""`, as `/export verbose` prints it) returns `''`. Pass `getCommandText(node)` rather than `node.id` so wrapped lines are included.
 
 **Example:**
 ```typescript
@@ -351,6 +351,39 @@ parseProperty('add address=10.0.0.1/24', 'interface');
   "helper": "mikrotik.parseProperty",
   "args": [{ "$ref": "node.id" }, "address"]
 }
+```
+
+---
+
+#### getCommandText
+
+Full text of one RouterOS command, with `/export` line wrapping undone.
+
+**Signature:**
+```typescript
+function getCommandText(nodeOrCommand: ConfigNode | string): string
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| nodeOrCommand | `ConfigNode \| string` | The command node, or a command string |
+
+**Returns:** `string` - The command text.
+
+**Notes:** `/export` wraps long commands with a trailing backslash, and the parser keeps each wrapped line as a child of the command node. This joins them (the backslash and the next line's indentation are removed) and expands the RouterOS 7 dotted shorthand, where `remote.address=192.0.2.1 .as=65001` means `remote.as=65001`. The node-based helpers in this module use it, so a property on a wrapped line is found.
+
+**Example:**
+```typescript
+import { getCommandText } from '@sentriflow/core/helpers/mikrotik';
+
+// add action=drop chain=input comment="defconf: drop invalid" \
+//     connection-state=invalid
+getCommandText(ruleNode);
+// Returns: 'add action=drop chain=input comment="defconf: drop invalid" connection-state=invalid'
+
+getCommandText('add name=peer1 remote.address=192.0.2.1 .as=65001');
+// Returns: 'add name=peer1 remote.address=192.0.2.1 remote.as=65001'
 ```
 
 ---

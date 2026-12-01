@@ -1,44 +1,34 @@
 /**
  * Pack Provider System
  *
- * Provides registration and access to pack providers:
- * - Default: Local file-based pack loading
- * - Custom: Cloud licensing via @sentriflow/licensing
+ * Registration and access for a host-supplied pack provider. Core ships no
+ * provider of its own: loading packs from files, plugins or services is up
+ * to the host (CLI plugin, editor extension).
  *
  * @module pack-provider
  */
 
 export * from './PackProvider';
-export { LocalPackProvider, createLocalPackProvider } from './LocalPackProvider';
 
 import type { IPackProvider } from './PackProvider';
-import { LocalPackProvider } from './LocalPackProvider';
 
 /**
- * Currently registered pack provider
- * Default: null (uses legacy local loading)
+ * Currently registered pack provider (null when none is registered)
  */
 let currentProvider: IPackProvider | null = null;
 
 /**
  * Set the global pack provider
  *
- * This allows replacing the default local pack loading with
- * cloud-based providers from @sentriflow/licensing.
+ * Replaces (and destroys) any previously registered provider.
  *
  * @param provider - The pack provider to use
  *
  * @example
  * ```typescript
  * import { setPackProvider } from '@sentriflow/core';
- * import { CloudPackProvider } from '@sentriflow/licensing';
  *
- * // Enable cloud licensing
- * const cloudProvider = new CloudPackProvider({
- *   licenseKey: 'XXXX-XXXX-XXXX-XXXX',
- *   apiUrl: 'https://api.sentriflow.dev',
- * });
- * setPackProvider(cloudProvider);
+ * setPackProvider({ loadPacks: async () => [myRulePack] });
  * ```
  */
 export function setPackProvider(provider: IPackProvider): void {
@@ -53,7 +43,7 @@ export function setPackProvider(provider: IPackProvider): void {
 /**
  * Get the current pack provider
  *
- * Returns the registered provider, or null if using legacy loading.
+ * Returns the registered provider, or null if none is registered.
  *
  * @returns The current pack provider or null
  */
@@ -73,7 +63,6 @@ export function hasPackProvider(): boolean {
 /**
  * Clear the current pack provider
  *
- * Resets to using legacy local pack loading.
  * Calls destroy() on the current provider if available.
  */
 export function clearPackProvider(): void {
@@ -81,36 +70,4 @@ export function clearPackProvider(): void {
     currentProvider.destroy();
   }
   currentProvider = null;
-}
-
-/**
- * Create and set a local pack provider
- *
- * Convenience function to create a LocalPackProvider and set it
- * as the current provider.
- *
- * @param options - Provider options
- * @returns The created LocalPackProvider
- *
- * @example
- * ```typescript
- * import { createAndSetLocalProvider } from '@sentriflow/core';
- *
- * const provider = createAndSetLocalProvider({
- *   licenseKey: 'XXXX-XXXX-XXXX-XXXX',
- *   packPaths: ['./rules/custom.grpx'],
- * });
- *
- * const packs = await provider.loadPacks();
- * ```
- */
-export function createAndSetLocalProvider(options: {
-  licenseKey: string;
-  packPaths: string[];
-  machineId?: string;
-  strict?: boolean;
-}): LocalPackProvider {
-  const provider = new LocalPackProvider(options);
-  setPackProvider(provider);
-  return provider;
 }

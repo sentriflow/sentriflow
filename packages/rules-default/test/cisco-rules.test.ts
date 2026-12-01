@@ -538,7 +538,7 @@ line vty 0 4
             expect(failures).toHaveLength(1);
         });
 
-        test('should fail when VTY has no transport input configured', () => {
+        test('should warn when VTY has no transport input configured', () => {
             const config = `
 line vty 0 4
  password cisco
@@ -548,7 +548,8 @@ line vty 0 4
             const failures = results.filter(r => !r.passed);
 
             expect(failures).toHaveLength(1);
-            expect(failures[0]?.message).toContain('missing transport input');
+            expect(failures[0]?.message).toContain('no transport input');
+            expect(failures[0]?.level).toBe('warning');
         });
 
         test('should pass when VTY uses SSH only', () => {
@@ -567,7 +568,7 @@ line vty 0 4
     describe('NET-MGMT-003: Exec Timeout', () => {
         const rules = [VtyExecTimeout];
 
-        test('should fail when VTY has no exec-timeout', () => {
+        test('should pass when VTY has no exec-timeout (IOS default is 10 minutes)', () => {
             const config = `
 line vty 0 4
  transport input ssh
@@ -576,8 +577,7 @@ line vty 0 4
             const results = engine.run(nodes, rules);
             const failures = results.filter(r => !r.passed);
 
-            expect(failures).toHaveLength(1);
-            expect(failures[0]?.ruleId).toBe('NET-MGMT-003');
+            expect(failures).toHaveLength(0);
         });
 
         test('should fail when exec-timeout is disabled (0)', () => {
@@ -1123,8 +1123,8 @@ describe('Cisco Rules Integration', () => {
     const engine = new RuleEngine();
 
     test('allCiscoRules array should contain all expected rules', () => {
-        // Reduced to 5 proof-of-concept rules; full set available in sf-essentials
-        expect(allCiscoRules.length).toBe(5);
+        // 24 open rules + 14 ported from the former commercial set (decision 0001 S3a)
+        expect(allCiscoRules.length).toBe(38);
     });
 
     test('compliant configuration should pass all rules', () => {
@@ -1171,6 +1171,7 @@ router ospf 1
 router bgp 65000
  bgp router-id 10.255.0.1
  neighbor 192.168.1.1 remote-as 65001
+ neighbor 192.168.1.1 password BgpKey1
 !
 snmp-server community C0mpl3xStr1ng RO SNMP-ACL
 !
@@ -1190,7 +1191,6 @@ line vty 0 4
     });
 
     test('non-compliant configuration should detect issues with kept rules', () => {
-        // Note: Reduced to 3 proof-of-concept rules; full set available in sf-essentials
         const config = `
 !
 enable password cisco123

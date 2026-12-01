@@ -254,6 +254,42 @@ describe('SARIF Code Scanning readiness', () => {
   });
 });
 
+describe('SARIF security-severity (decision 0003)', () => {
+  const cweRule = (id: string, level: 'error' | 'warning' | 'info'): IRule => ({
+    id,
+    selector: 'line',
+    metadata: { level, obu: 'Security', owner: 'Test', security: { cwe: ['CWE-319'] } },
+    check: () => ({ passed: true, message: '', ruleId: id, nodeId: '', level }),
+  });
+  const severities = (output: string): Record<string, string | undefined> =>
+    Object.fromEntries(
+      (
+        JSON.parse(output).runs[0].tool.driver.rules as Array<{
+          id: string;
+          properties?: Record<string, unknown>;
+        }>
+      ).map((r) => [r.id, r.properties?.['security-severity'] as string | undefined])
+    );
+
+  test('uses the CVSS score when the rule has one', () => {
+    expect(severities(generateSarif([], 'c.cfg', [ruleA]))['NET-A']).toBe('9.8');
+  });
+
+  test('falls back to a fixed table by level for CWE rules without CVSS', () => {
+    const rules = [cweRule('S-ERR', 'error'), cweRule('S-WARN', 'warning'), cweRule('S-INFO', 'info')];
+    const expected = { 'S-ERR': '8.0', 'S-WARN': '5.0', 'S-INFO': '2.0' };
+    const single = generateSarif([], 'c.cfg', rules);
+    expectValidSarif(single);
+    expect(severities(single)).toEqual(expected);
+    const multi = generateMultiFileSarif([{ filePath: 'a.cfg', results: [] }], rules);
+    expect(severities(multi)).toEqual(expected);
+  });
+
+  test('rules without security metadata get no security-severity', () => {
+    expect(severities(generateSarif([], 'c.cfg', [ruleB]))['NET-B']).toBeUndefined();
+  });
+});
+
 describe('SARIF without build-time __VERSION__', () => {
   test('generates SARIF with a resolved tool version when the define is absent', async () => {
     const saved = globalThis.__VERSION__;

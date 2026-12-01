@@ -2,7 +2,7 @@
 
 **Policy validation for network device configurations.**
 
-**[Documentation](https://docs.sentriflow.com.au)** | **[Rule Packs](https://www.sentriflow.com.au/#pricing)** | **[Discord](https://discord.gg/ZWsEfUW5)**
+**[Documentation](https://docs.sentriflow.com.au)** | **[Discord](https://discord.gg/ZWsEfUW5)**
 
 ---
 
@@ -116,10 +116,8 @@ Cisco ASA and Cisco IOS-XR are not yet supported. Vendor auto-detection reports 
 |---------|-------------|
 | [@sentriflow/core](packages/core) | Parsing engine and rule runtime. Zero dependencies. |
 | [@sentriflow/cli](packages/cli) | Command-line interface with JSON/SARIF output. |
-| [@sentriflow/rules-default](packages/rules-default) | Example rules demonstrating the rule format (3-4 per vendor). |
+| [@sentriflow/rules-default](packages/rules-default) | <!-- rule-count:total -->351<!-- /rule-count --> built-in rules for every supported vendor. |
 | [sentriflow-vscode](packages/vscode) | VS Code extension for real-time validation. |
-
-> **Note:** `rules-default` contains example rules to demonstrate capabilities. For production security baselines, see [SentriFlow Rule Packs](https://www.sentriflow.com.au/#pricing).
 
 ---
 
@@ -199,35 +197,23 @@ See the **[Rule Authoring Guide](docs/RULE_AUTHORING_GUIDE.md)** for complete do
 
 ## Open Core Model
 
-SentriFlow uses an **open core** model. The engine, CLI, VS Code extension, and example rules are fully open source (Apache-2.0). Commercial rule packs provide production-ready content.
+All rule logic is open source. The engine, CLI, VS Code extension and every built-in rule are licensed under Apache-2.0; each check ships with its severity, description, remediation text and security metadata in `@sentriflow/rules-default`.
 
-| Feature | Open Source | Commercial |
-|---------|:-----------:|:----------:|
-| Core scanning engine | ✅ | ✅ |
-| CLI & VS Code extension | ✅ | ✅ |
-| Example rules | ✅ | ✅ |
-| Custom rule authoring | ✅ | ✅ |
-| Security baseline rules (200+) | ❌ | ✅ |
-| Compliance-mapped rules (CIS, PCI-DSS, NIST) | ❌ | ✅ |
-| Vendor deep-dive packs | ❌ | ✅ |
-| Quarterly rule updates | ❌ | ✅ |
-| Priority support | ❌ | ✅ |
-
-**[View Rule Packs →](https://www.sentriflow.com.au/#pricing)**
+Rules do not carry framework control mappings (which rule maps to which NIST CSF, PCI DSS or CIS control); the project does not ship them. See [LICENSING.md](LICENSING.md).
 
 ---
 
-## Using Rule Packs
+## Custom Rule Packs
 
 ```bash
-# Load encrypted rule pack (requires license)
-sentriflow --pack security-baseline.grx2 --license-key $KEY router.conf
+# Load a rule pack module
+sentriflow --pack ./baseline.js router.conf
 
-# Mix packs and custom rules
-sentriflow --pack baseline.grx2 --pack custom.js --license-key $KEY -D configs/ -R
+# Combine packs and scan a directory
+sentriflow --pack ./baseline.js --pack ./custom.ts -D configs/ -R
 ```
 
-Packs work fully offline. License validates once at activation.
+A rule pack is a plain JS, TS or JSON module that exports rules. Encrypted pack files (`.grx2`, `.grpx`) are not read by the open CLI and need a plugin.
 
 ---
 
@@ -279,6 +265,5 @@ Apache 2.0 — see [LICENSE](LICENSE) for details.
 <p align="center">
   <a href="https://sentriflow.com.au">sentriflow.com.au</a> ·
   <a href="https://docs.sentriflow.com.au">Documentation</a> ·
-  <a href="https://www.sentriflow.com.au/#pricing">Rule Packs</a> ·
   <a href="https://discord.gg/ZWsEfUW5">Discord</a>
 </p>

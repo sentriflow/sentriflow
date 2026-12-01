@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0-rc.1] - 2026-12-01
+
+### Breaking
+- **Rule sources you name explicitly now fail closed (exit 2).** A `--json-rules` file or `--pack` path that cannot be loaded (invalid JSON, schema error, a rule rejected at load time such as an unsafe expression, an unreadable pack) now prints the validation message and exits with code 2 before scanning, instead of warning and continuing with exit 0. The same applies to `rules`, `rulePacks` and `jsonRules` entries in a `--config` file and in a config auto-loaded from the working directory. `--strict-packs` is deprecated: it is still accepted but has no effect, since strict is now the default.
+- **Licensing options and commands removed** (decision 0004). `--license-key`, the `SENTRIFLOW_LICENSE_KEY` environment variable and `--show-machine-id` are gone, as are the `activate`, `update`, `offline` and `license` stub commands. A plugin can add them back.
+- **Encrypted packs need a plugin.** Without a plugin loader for them, a `.grx2` or `.grpx` file (by extension or magic bytes) passed to `--pack` stops the run with `unsupported pack format (encrypted packs need the SentriFlow licensing plugin)` and exit code 2.
+
+### Added
+- **Plugin hook** - The CLI imports `@sentriflow/licensing/cli` if installed (silently skipped otherwise) and every module in `SENTRIFLOW_PLUGINS` (comma-separated package names or file paths; failures are reported). A plugin exports `registerCommands(program, context)`; `context.registerPackLoader({ name, canLoad, load, basePriority? })` adds a `--pack` loader. See `src/plugins.ts`.
+
+### Changed
+- `--pack` load failures show the underlying error message (paths reduced to file names) instead of a generic "Pack load failed".
+
 ## [0.6.0] - 2026-12-01
 
 ### Breaking

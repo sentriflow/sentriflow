@@ -77,10 +77,13 @@ export const VyosNtpRequired: IRule = {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure NTP servers under "system ntp server <address>".',
+    remediation: 'Configure NTP servers under "service ntp server <address>" (VyOS 1.4+) or "system ntp server <address>" (1.3 and earlier).',
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (!hasNtpConfig(node)) {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    // VyOS 1.4 moved NTP from "system ntp" to "service ntp".
+    const service = (context.getAst?.() ?? []).find((n) => n.id.toLowerCase() === 'service');
+    const serviceNtp = service ? findStanza(service, 'ntp') : undefined;
+    if (!hasNtpConfig(node) && !serviceNtp) {
       return {
         passed: false,
         message: 'System missing NTP configuration.',
@@ -91,7 +94,7 @@ export const VyosNtpRequired: IRule = {
       };
     }
 
-    const ntp = findStanza(node, 'ntp');
+    const ntp = findStanza(node, 'ntp') ?? serviceNtp;
     if (ntp) {
       // Check for at least one server
       const hasServer = hasChildCommand(ntp, 'server');
@@ -168,6 +171,9 @@ export const VyosUserAuthRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure authentication (encrypted-password or public-keys) for all users.',
+    security: {
+      cwe: ['CWE-306'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const login = getLoginConfig(node);
@@ -253,6 +259,9 @@ export const VyosNoPlaintextPassword: IRule = {
     owner: 'SecOps',
     remediation:
       'Use "encrypted-password" with a pre-hashed password, or let VyOS hash it during configuration.',
+    security: {
+      cwe: ['CWE-256'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     // Check if plaintext-password appears in the config
@@ -343,6 +352,9 @@ export const VyosSshRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure "service ssh" for remote management.',
+    security: {
+      cwe: ['CWE-319'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     if (!hasSshService(node)) {
@@ -380,6 +392,9 @@ export const VyosSshKeyAuth: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Consider disabling password authentication: "set service ssh disable-password-authentication".',
+    security: {
+      cwe: ['CWE-309'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const ssh = getSshConfig(node);
@@ -424,7 +439,7 @@ export const VyosSshNonDefaultPort: IRule = {
   id: 'VYOS-SVC-003',
   selector: 'service',
   vendor: 'vyos',
-  category: 'Session-Management',
+  category: 'Documentation',
   metadata: {
     level: 'info',
     obu: 'Security',
@@ -559,9 +574,30 @@ export const VyosInterfaceAddress: IRule = {
     const issues: string[] = [];
     const ethernetInterfaces = getEthernetInterfaces(node);
 
+    // Ports enslaved to a bond or bridge ("member { interface ethX }") carry no
+    // address of their own.
+    const members = new Set<string>();
+    for (const group of node.children) {
+      const member = findStanza(group, 'member');
+      for (const m of member?.children ?? []) {
+        const name = /^interface\s+(\S+)/i.exec(m.id)?.[1];
+        if (name) members.add(name.toLowerCase());
+      }
+    }
+
     for (const iface of ethernetInterfaces) {
       // Skip disabled interfaces
       if (isDisabled(iface)) {
+        continue;
+      }
+
+      // Addressed on VLAN sub-interfaces (vif, vif-s), or a bond member (1.3 "bond-group").
+      const name = (iface.id.split(/\s+/).pop() ?? iface.id).toLowerCase();
+      if (
+        members.has(name) ||
+        hasChildCommand(iface, 'bond-group') ||
+        iface.children.some((c) => /^vif(-s)?\s/i.test(c.id))
+      ) {
         continue;
       }
 
@@ -958,6 +994,9 @@ export const VyosIpsecStrongEncryption: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Use AES-256 or AES-128 encryption. Avoid DES and 3DES.',
+    security: {
+      cwe: ['CWE-327'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const ipsec = findStanza(node, 'ipsec');
@@ -1033,7 +1072,7 @@ export const VyosWireGuardAllowedIps: IRule = {
   id: 'VYOS-VPN-002',
   selector: 'interfaces',
   vendor: 'vyos',
-  category: 'VPN',
+  category: 'Routing',
   metadata: {
     level: 'error',
     obu: 'Security',
@@ -1370,17 +1409,30 @@ export const VyosVrrpPreemptDelay: IRule = {
 };
 
 // ============================================================================
-// Export all VyOS rules - proof-of-concept subset
-// NOTE: Additional rules available in sf-essentials
+// Export all VyOS rules
 // ============================================================================
 
 export const allVyosRules: IRule[] = [
-  // System
   VyosHostnameRequired,
-  // Security
+  VyosNtpRequired,
+  VyosSyslogRequired,
+  VyosUserAuthRequired,
   VyosNoPlaintextPassword,
-  // Firewall
-  VyosFirewallDefaultAction,
-  // Interfaces
+  VyosNameServersRequired,
+  VyosSshRequired,
+  VyosSshKeyAuth,
+  VyosSshNonDefaultPort,
   VyosInterfaceDescription,
+  VyosInterfaceAddress,
+  VyosFirewallDefaultAction,
+  VyosFirewallRuleAction,
+  VyosFirewallStateful,
+  VyosNatOutboundInterface,
+  VyosNatTranslation,
+  VyosIpsecStrongEncryption,
+  VyosWireGuardAllowedIps,
+  VyosBgpRouterId,
+  VyosBgpNeighborDescription,
+  VyosOspfAreaInterfaces,
+  VyosVrrpPreemptDelay,
 ];

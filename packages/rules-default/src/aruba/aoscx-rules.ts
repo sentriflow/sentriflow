@@ -216,6 +216,13 @@ export const AosCxNativeVlanNotDefault: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Change native VLAN from default VLAN 1 to prevent VLAN hopping attacks.',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: [
+      { type: 'general', label: 'vlan-hopping' },
+      { type: 'general', label: 'layer2-security' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const ifName = getInterfaceName(node);
@@ -273,6 +280,13 @@ export const AosCxBpduGuardOnEdge: IRule = {
     obu: 'Security',
     owner: 'NetOps',
     remediation: 'Enable "spanning-tree bpdu-guard" on edge ports to prevent rogue switches.',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: [
+      { type: 'general', label: 'layer2-security' },
+      { type: 'general', label: 'spanning-tree' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const ifName = getInterfaceName(node);
@@ -544,13 +558,18 @@ export const AosCxLagLacp: IRule = {
 };
 
 // =============================================================================
-// Export all AOS-CX rules - proof-of-concept subset
-// NOTE: Additional rules available in sf-essentials
+// Export all AOS-CX rules
 // =============================================================================
 
 export const allAosCxRules: IRule[] = [
-  // Interface
   AosCxInterfaceDescription,
-  // Layer 2
   AosCxTrunkAllowedVlans,
+  AosCxAccessVlanAssigned,
+  AosCxNativeVlanNotDefault,
+  AosCxBpduGuardOnEdge,
+  AosCxAccessPortEdge,
+  AosCxVlanName,
+  AosCxOspfRouterId,
+  AosCxBgpRouterId,
+  AosCxLagLacp,
 ];

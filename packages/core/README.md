@@ -22,7 +22,7 @@ bun add @sentriflow/core
 - **AST-based parsing**: Converts configurations into a vendor-agnostic Abstract Syntax Tree
 - **Extensible rule engine**: Define validation rules for best practices or organization-specific policies
 - **IP/Subnet Extraction**: Extract and deduplicate IP addresses and CIDR subnets from configurations
-- **GRX2 Loader**: Load and decrypt extended encrypted rule packs for offline usage
+- **Zero runtime dependencies**: Nothing beyond the Node.js/Bun standard library
 - **TypeScript native**: Full type safety with comprehensive type definitions
 
 ## Supported Vendors
@@ -107,70 +107,9 @@ const summary = extractIPSummary(config);
 - `includeSubnetNetworks`: Include subnet network addresses in address lists
 - `skipIPv4`, `skipIPv6`, `skipSubnets`: Skip specific extraction types
 
-## GRX2 Loader Module
+## Rule Packs
 
-The `grx2-loader` module provides functionality for loading extended encrypted rule packs (.grx2). These packs embed wrapped encryption keys, enabling offline scanning without network access.
-
-### Exported Functions
-
-```typescript
-import {
-  loadExtendedPack,
-  loadAllPacks,
-  getPackInfo,
-  getMachineId,
-  getMachineIdSync,
-  isExtendedGRX2,
-} from '@sentriflow/core/grx2-loader';
-```
-
-| Function | Description |
-|----------|-------------|
-| `loadExtendedPack(filePath, licenseKey, machineId?)` | Load and decrypt a single GRX2 pack |
-| `loadAllPacks(directory, licenseKey, machineId?)` | Load all GRX2 packs from a directory |
-| `getPackInfo(filePath)` | Get metadata from a pack without decrypting |
-| `getMachineId()` | Get the current machine identifier (async) |
-| `getMachineIdSync()` | Get the current machine identifier (sync) |
-| `isExtendedGRX2(buffer)` | Check if a buffer contains an extended GRX2 pack |
-
-### Types
-
-```typescript
-import type {
-  GRX2ExtendedHeader,
-  GRX2PackLoadResult,
-  EncryptedPackInfo,
-  EncryptedPackErrorCode,
-  LicensePayload,
-} from '@sentriflow/core/grx2-loader';
-
-import { EncryptedPackError } from '@sentriflow/core/grx2-loader';
-```
-
-### Example Usage
-
-```typescript
-import { loadExtendedPack, getMachineId } from '@sentriflow/core/grx2-loader';
-
-const licenseKey = process.env.SENTRIFLOW_LICENSE_KEY;
-const machineId = await getMachineId();
-
-try {
-  const result = await loadExtendedPack('./rules.grx2', licenseKey, machineId);
-  if (result.success) {
-    console.log(`Loaded ${result.totalRules} rules`);
-  }
-} catch (error) {
-  if (error instanceof EncryptedPackError) {
-    console.error(`Pack error: ${error.code} - ${error.message}`);
-  }
-}
-```
-
-### Machine-Bound vs Portable Packs
-
-- **Portable packs**: Pass empty string for `machineId` parameter
-- **Machine-bound packs**: Pass the result of `getMachineId()` for device-specific binding
+Rule packs are plain objects (`RulePack`) validated with `validateRulePack` / `isValidRulePack`. Core does not read pack files and contains no encrypted-pack, licensing or machine-binding code. A host that loads packs from elsewhere can register an `IPackProvider` with `setPackProvider()`; core ships no provider of its own.
 
 ## Related Packages
 

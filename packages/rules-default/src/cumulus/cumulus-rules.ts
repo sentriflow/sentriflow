@@ -902,15 +902,24 @@ export const CumulusLoopbackAddress: IRule = {
 };
 
 // ============================================================================
-// Export all Cumulus rules - proof-of-concept subset
-// NOTE: Additional rules available in sf-essentials
+// Export all Cumulus rules
 // ============================================================================
 
 export const allCumulusRules: IRule[] = [
-  // Interface rules
   CumulusInterfaceDescription,
-  // Bridge rules
+  CumulusBpduGuard,
+  CumulusPortAdminEdge,
   CumulusBridgeVlans,
-  // BGP rules
+  CumulusBridgePorts,
+  CumulusBondSlaves,
+  CumulusBondClagId,
+  CumulusVlanAddress,
+  CumulusVlanRawDevice,
   CumulusBgpRouterId,
+  CumulusBgpNeighbors,
+  CumulusBgpUnnumbered,
+  CumulusPeerlinkMtu,
+  CumulusNcluCommit,
+  CumulusNvueApply,
+  CumulusLoopbackAddress,
 ];

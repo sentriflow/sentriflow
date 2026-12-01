@@ -22,6 +22,13 @@ export const SshEnabled: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Enable SSH server for secure remote management. Disable telnet if enabled.',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: [
+      { type: 'general', label: 'management-access' },
+      { type: 'general', label: 'encryption' },
+    ],
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     // If we found an 'ssh' node, SSH is likely configured
@@ -68,6 +75,14 @@ export const SnmpNotDefault: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Change SNMP community string from default "public" or "private" values.',
+    security: {
+      cwe: ['CWE-798'],
+      cvssScore: 5.9,
+    },
+    tags: [
+      { type: 'general', label: 'snmp' },
+      { type: 'general', label: 'default-credentials' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const nodeId = node.id.toLowerCase();
@@ -114,6 +129,14 @@ export const TelnetDisabled: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Disable telnet and use SSH for secure remote management.',
+    security: {
+      cwe: ['CWE-319'],
+      cvssScore: 7.5,
+    },
+    tags: [
+      { type: 'general', label: 'cleartext' },
+      { type: 'general', label: 'insecure-protocol' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const nodeId = node.id.toLowerCase();
@@ -162,6 +185,13 @@ export const NtpConfigured: IRule = {
     obu: 'Network Engineering',
     owner: 'NetOps',
     remediation: 'Configure NTP server for accurate time synchronization.',
+    security: {
+      cwe: ['CWE-778'],
+    },
+    tags: [
+      { type: 'general', label: 'time-sync' },
+      { type: 'general', label: 'logging' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const nodeId = node.id.toLowerCase();
@@ -247,6 +277,13 @@ export const LoggingConfigured: IRule = {
     obu: 'Network Engineering',
     owner: 'NetOps',
     remediation: 'Configure logging to a syslog server for audit trails and troubleshooting.',
+    security: {
+      cwe: ['CWE-778'],
+    },
+    tags: [
+      { type: 'general', label: 'logging' },
+      { type: 'general', label: 'audit' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const nodeId = node.id.toLowerCase();
@@ -296,6 +333,13 @@ export const AaaConfigured: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure AAA authentication using RADIUS or TACACS+ for centralized user management.',
+    security: {
+      cwe: ['CWE-287'],
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'aaa' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const nodeId = node.id.toLowerCase();
@@ -345,6 +389,13 @@ export const RadiusKeyConfigured: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure a shared secret key for RADIUS server communication.',
+    security: {
+      cwe: ['CWE-798'],
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'radius' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     // Check if key is configured
@@ -386,6 +437,13 @@ export const TacacsKeyConfigured: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure a shared secret key for TACACS+ server communication.',
+    security: {
+      cwe: ['CWE-798'],
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'tacacs' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     // Check if key is configured
@@ -414,13 +472,17 @@ export const TacacsKeyConfigured: IRule = {
 };
 
 // =============================================================================
-// Export all common Aruba rules - proof-of-concept subset
-// NOTE: Additional rules available in sf-essentials
+// Export all common Aruba rules
 // =============================================================================
 
 export const allArubaCommonRules: IRule[] = [
-  // Security
   SshEnabled,
-  // NTP
+  SnmpNotDefault,
+  TelnetDisabled,
   NtpConfigured,
+  SntpConfigured,
+  LoggingConfigured,
+  AaaConfigured,
+  RadiusKeyConfigured,
+  TacacsKeyConfigured,
 ];

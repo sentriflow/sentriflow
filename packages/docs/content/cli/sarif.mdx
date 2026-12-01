@@ -173,7 +173,7 @@ SentriFlow enriches SARIF output with security metadata when rules include it:
 | Property | Description | Example |
 |----------|-------------|---------|
 | `relationships` | CWE taxonomy mappings (kind `relevant`, target id is the CWE number, resolved via `taxonomies`) | `798` (Hardcoded Credentials) |
-| `security-severity` | CVSS v3.1 base score (0.0-10.0) | `9.8` |
+| `security-severity` | The rule's CVSS v3.1 base score (0.0-10.0). Rules with a CWE but no CVSS score get a fixed value by level: error `8.0`, warning `5.0`, info `2.0` | `9.8` |
 | `cvss-vector` | Full CVSS v3.1 vector string | `CVSS:3.1/AV:N/AC:L/...` |
 | `category` | Rule category for grouping | `authentication` |
 | `tags` | Additional classification tags | `["credential-exposure"]` |

@@ -93,6 +93,25 @@ function cweNumber(cweId: string): string {
   return cweId.replace(/^cwe-/i, '').trim();
 }
 
+/**
+ * Decision 0003: `security-severity` for security rules (rules with a CWE) that
+ * carry no CVSS score. GitHub Code Scanning ranks by this value; a fixed table
+ * by level avoids inventing CVSS vectors.
+ */
+const LEVEL_SECURITY_SEVERITY: Record<IRule['metadata']['level'], string> = {
+  error: '8.0',
+  warning: '5.0',
+  info: '2.0',
+};
+
+/** CVSS score when the rule has one, else the level table for CWE-tagged rules. */
+function securitySeverity(rule: IRule): string | undefined {
+  const sec = rule.metadata.security;
+  if (sec?.cvssScore !== undefined) return String(sec.cvssScore);
+  if (sec?.cwe && sec.cwe.length > 0) return LEVEL_SECURITY_SEVERITY[rule.metadata.level];
+  return undefined;
+}
+
 /** Display path used in artifactLocation.uri. */
 function toUri(filePath: string, options: SarifOptions): string {
   return options.relativePaths
@@ -244,17 +263,17 @@ function buildRulesAndTaxonomy(rules: IRule[] | undefined) {
         });
       }
 
-      const hasCvss = secMeta?.cvssScore !== undefined || secMeta?.cvssVector;
+      const severity = securitySeverity(rule);
       const hasTags = rule.metadata.tags && rule.metadata.tags.length > 0;
       const hasCategory = rule.category !== undefined;
 
-      if (hasCvss || hasTags || hasCategory) {
+      if (severity !== undefined || secMeta?.cvssVector || hasTags || hasCategory) {
         base.properties = {};
         if (hasCategory) {
           base.properties.category = rule.category;
         }
-        if (secMeta?.cvssScore !== undefined) {
-          base.properties['security-severity'] = String(secMeta.cvssScore);
+        if (severity !== undefined) {
+          base.properties['security-severity'] = severity;
         }
         if (secMeta?.cvssVector) {
           base.properties['cvss-vector'] = secMeta.cvssVector;

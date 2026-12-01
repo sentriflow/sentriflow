@@ -4,213 +4,92 @@ import { describe, expect, test, beforeAll, afterAll } from 'bun:test';
 import { writeFile, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { SentriflowConfigError } from '@sentriflow/core';
 import {
+  readPackHeader,
   detectPackFormat,
-  createPackDescriptor,
-  createPackDescriptors,
-  FORMAT_PRIORITIES,
+  isEncryptedPackFormat,
+  UnsupportedPackFormatError,
+  UNSUPPORTED_PACK_FORMAT_MESSAGE,
 } from '../../src/loaders/pack-detector';
+
+const bytes = (s: string) => new Uint8Array(Buffer.from(s, 'latin1'));
 
 describe('Pack Format Detection', () => {
   let testDir: string;
 
   beforeAll(async () => {
-    // Create temp directory for test files
     testDir = join(tmpdir(), `pack-detector-test-${Date.now()}`);
     await mkdir(testDir, { recursive: true });
   });
 
   afterAll(async () => {
-    // Cleanup temp directory
     await rm(testDir, { recursive: true, force: true });
   });
 
-  describe('FORMAT_PRIORITIES', () => {
-    test('defines correct priority tiers', () => {
-      expect(FORMAT_PRIORITIES.unknown).toBe(0);
-      expect(FORMAT_PRIORITIES.unencrypted).toBe(100);
-      expect(FORMAT_PRIORITIES.grx2).toBe(300);
-    });
-
-    test('GRX2 has highest priority', () => {
-      expect(FORMAT_PRIORITIES.grx2).toBeGreaterThan(FORMAT_PRIORITIES.unencrypted);
-      expect(FORMAT_PRIORITIES.unencrypted).toBeGreaterThan(FORMAT_PRIORITIES.unknown);
-    });
-  });
-
   describe('detectPackFormat', () => {
-    test('detects GRX2 format from magic bytes', async () => {
-      const testFile = join(testDir, 'test.grx2');
-      const content = Buffer.concat([
-        Buffer.from('GRX2', 'ascii'),
-        Buffer.alloc(100), // Some additional content
-      ]);
-      await writeFile(testFile, content);
-
-      const format = await detectPackFormat(testFile);
-      expect(format).toBe('grx2');
+    test('detects GRX2 from magic bytes', () => {
+      expect(detectPackFormat('/p/pack.bin', bytes('GRX2\0\0\0\0'))).toBe('grx2');
     });
 
-    test('treats legacy GRPX files as unencrypted', async () => {
-      const testFile = join(testDir, 'test.grpx');
-      const content = Buffer.concat([
-        Buffer.from('GRPX', 'ascii'),
-        Buffer.alloc(100),
-      ]);
-      await writeFile(testFile, content);
-
-      const format = await detectPackFormat(testFile);
-      expect(format).toBe('unencrypted'); // GRPX format no longer supported
+    test('detects legacy GRPX from magic bytes', () => {
+      expect(detectPackFormat('/p/pack.bin', bytes('GRPX\0\0\0\0'))).toBe('grpx');
     });
 
-    test('returns unencrypted for JS files', async () => {
-      const testFile = join(testDir, 'test.js');
-      await writeFile(testFile, 'module.exports = { rules: [] };');
-
-      const format = await detectPackFormat(testFile);
-      expect(format).toBe('unencrypted');
+    test('falls back to the file extension', () => {
+      expect(detectPackFormat('/p/pack.grx2', bytes('xxxx'))).toBe('grx2');
+      expect(detectPackFormat('/p/PACK.GRPX', bytes(''))).toBe('grpx');
     });
 
-    test('returns unencrypted for files with no magic bytes', async () => {
-      const testFile = join(testDir, 'random.bin');
-      await writeFile(testFile, 'random content without magic bytes');
-
-      const format = await detectPackFormat(testFile);
-      expect(format).toBe('unencrypted');
+    test('treats JS/TS modules as unencrypted', () => {
+      expect(detectPackFormat('/p/rules.js', bytes('export default {}'))).toBe('unencrypted');
+      expect(detectPackFormat('/p/rules.ts', bytes('impo'))).toBe('unencrypted');
+      expect(detectPackFormat('/p/tiny.js', bytes('ab'))).toBe('unencrypted');
     });
 
-    test('handles files smaller than 4 bytes', async () => {
-      const testFile = join(testDir, 'tiny.bin');
-      await writeFile(testFile, 'abc'); // Only 3 bytes
-
-      const format = await detectPackFormat(testFile);
-      expect(format).toBe('unencrypted');
-    });
-
-    test('handles empty files', async () => {
-      const testFile = join(testDir, 'empty.bin');
-      await writeFile(testFile, '');
-
-      const format = await detectPackFormat(testFile);
-      expect(format).toBe('unencrypted');
-    });
-
-    test('detects format regardless of file extension', async () => {
-      // GRX2 content with .bin extension
-      const testFile = join(testDir, 'grx2-with-wrong-ext.bin');
-      const content = Buffer.concat([
-        Buffer.from('GRX2', 'ascii'),
-        Buffer.alloc(100),
-      ]);
-      await writeFile(testFile, content);
-
-      const format = await detectPackFormat(testFile);
-      expect(format).toBe('grx2');
-    });
-
-    test('throws for non-existent files', async () => {
-      const testFile = join(testDir, 'does-not-exist.grx2');
-
-      await expect(detectPackFormat(testFile)).rejects.toThrow('Pack file not found');
+    test('magic bytes are case-sensitive', () => {
+      expect(detectPackFormat('/p/x.js', bytes('grx2'))).toBe('unencrypted');
     });
   });
 
-  describe('createPackDescriptor', () => {
-    test('assigns correct priority for GRX2 pack', async () => {
-      const testFile = join(testDir, 'priority-test.grx2');
-      const content = Buffer.concat([
-        Buffer.from('GRX2', 'ascii'),
-        Buffer.alloc(100),
-      ]);
-      await writeFile(testFile, content);
-
-      const desc = await createPackDescriptor(testFile, 2);
-
-      expect(desc.format).toBe('grx2');
-      expect(desc.basePriority).toBe(300);
-      expect(desc.priority).toBe(302); // 300 + 2
-    });
-
-    test('treats legacy GRPX pack as unencrypted', async () => {
-      const testFile = join(testDir, 'priority-grpx.grpx');
-      const content = Buffer.concat([
-        Buffer.from('GRPX', 'ascii'),
-        Buffer.alloc(100),
-      ]);
-      await writeFile(testFile, content);
-
-      const desc = await createPackDescriptor(testFile, 5);
-
-      expect(desc.format).toBe('unencrypted'); // GRPX format no longer supported
-      expect(desc.basePriority).toBe(100);
-      expect(desc.priority).toBe(105); // 100 + 5
-    });
-
-    test('assigns correct priority for unencrypted pack', async () => {
-      const testFile = join(testDir, 'priority-unenc.js');
-      await writeFile(testFile, 'module.exports = {};');
-
-      const desc = await createPackDescriptor(testFile, 0);
-
-      expect(desc.format).toBe('unencrypted');
-      expect(desc.basePriority).toBe(100);
-      expect(desc.priority).toBe(100); // 100 + 0
-    });
-
-    test('returns absolute path in descriptor', async () => {
-      const testFile = join(testDir, 'abs-path.js');
-      await writeFile(testFile, '');
-
-      const desc = await createPackDescriptor(testFile, 0);
-
-      // Should be absolute path
-      expect(desc.path.startsWith('/') || desc.path.match(/^[A-Z]:\\/)).toBeTruthy();
+  describe('isEncryptedPackFormat', () => {
+    test('only unencrypted packs are readable without a plugin', () => {
+      expect(isEncryptedPackFormat('grx2')).toBe(true);
+      expect(isEncryptedPackFormat('grpx')).toBe(true);
+      expect(isEncryptedPackFormat('unencrypted')).toBe(false);
     });
   });
 
-  describe('createPackDescriptors', () => {
-    test('creates descriptors for multiple packs', async () => {
-      const grx2File = join(testDir, 'multi-1.grx2');
-      const jsFile1 = join(testDir, 'multi-2.js');
-      const jsFile2 = join(testDir, 'multi-3.js');
-
-      await writeFile(grx2File, Buffer.concat([Buffer.from('GRX2', 'ascii'), Buffer.alloc(10)]));
-      await writeFile(jsFile1, 'module.exports = { id: 1 };');
-      await writeFile(jsFile2, 'module.exports = { id: 2 };');
-
-      const descriptors = await createPackDescriptors([grx2File, jsFile1, jsFile2]);
-
-      expect(descriptors).toHaveLength(3);
-
-      // First pack (index 0)
-      expect(descriptors[0]?.format).toBe('grx2');
-      expect(descriptors[0]?.priority).toBe(300); // 300 + 0
-
-      // Second pack (index 1)
-      expect(descriptors[1]?.format).toBe('unencrypted');
-      expect(descriptors[1]?.priority).toBe(101); // 100 + 1
-
-      // Third pack (index 2)
-      expect(descriptors[2]?.format).toBe('unencrypted');
-      expect(descriptors[2]?.priority).toBe(102); // 100 + 2
+  describe('readPackHeader', () => {
+    test('returns at most the requested number of bytes', async () => {
+      const file = join(testDir, 'long.grx2');
+      await writeFile(file, Buffer.concat([Buffer.from('GRX2'), Buffer.alloc(100)]));
+      const header = await readPackHeader(file, 16);
+      expect(header.length).toBe(16);
+      expect(Buffer.from(header.subarray(0, 4)).toString('ascii')).toBe('GRX2');
     });
 
-    test('handles empty array', async () => {
-      const descriptors = await createPackDescriptors([]);
-      expect(descriptors).toHaveLength(0);
+    test('returns fewer bytes for short files', async () => {
+      const file = join(testDir, 'short.js');
+      await writeFile(file, 'ab');
+      expect((await readPackHeader(file, 16)).length).toBe(2);
     });
 
-    test('maintains order of input paths', async () => {
-      const file1 = join(testDir, 'order-1.js');
-      const file2 = join(testDir, 'order-2.js');
+    test('reports missing files', async () => {
+      await expect(readPackHeader(join(testDir, 'missing.grx2'), 16)).rejects.toThrow(
+        'Pack file not found'
+      );
+    });
+  });
 
-      await writeFile(file1, '// first');
-      await writeFile(file2, '// second');
-
-      const descriptors = await createPackDescriptors([file1, file2]);
-
-      expect(descriptors[0]?.path).toContain('order-1');
-      expect(descriptors[1]?.path).toContain('order-2');
+  describe('UnsupportedPackFormatError', () => {
+    test('is a config error with the plain unsupported-format message', () => {
+      const err = new UnsupportedPackFormatError('/p/pack.grx2');
+      expect(err).toBeInstanceOf(SentriflowConfigError);
+      expect(err.message).toBe(`${UNSUPPORTED_PACK_FORMAT_MESSAGE}: /p/pack.grx2`);
+      expect(UNSUPPORTED_PACK_FORMAT_MESSAGE).toBe(
+        'unsupported pack format (encrypted packs need the SentriFlow licensing plugin)'
+      );
     });
   });
 });

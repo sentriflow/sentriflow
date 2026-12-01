@@ -19,12 +19,19 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { FortinetFortiGateSchema, JuniperJunOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
+import {
+    AristaEOSSchema,
+    FortinetFortiGateSchema,
+    JuniperJunOSSchema,
+    MikroTikRouterOSSchema,
+    RuleEngine,
+    SchemaAwareParser,
+} from '@sentriflow/core';
 import type { IRule, RuleResult } from '@sentriflow/core';
 import { allJsonRules } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
 
-type FixtureVendor = 'cisco' | 'junos' | 'fortinet';
+type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista' | 'mikrotik';
 
 interface Fixture {
     vendor: FixtureVendor;
@@ -34,12 +41,17 @@ interface Fixture {
     pass: string;
 }
 
+const SCHEMAS = {
+    junos: JuniperJunOSSchema,
+    fortinet: FortinetFortiGateSchema,
+    arista: AristaEOSSchema,
+    mikrotik: MikroTikRouterOSSchema,
+} as const;
+
 const parse = (vendor: FixtureVendor, config: string) =>
-    vendor === 'junos'
-        ? new SchemaAwareParser({ vendor: JuniperJunOSSchema }).parse(config)
-        : vendor === 'fortinet'
-          ? new SchemaAwareParser({ vendor: FortinetFortiGateSchema }).parse(config)
-          : new SchemaAwareParser().parse(config);
+    vendor === 'cisco'
+        ? new SchemaAwareParser().parse(config)
+        : new SchemaAwareParser({ vendor: SCHEMAS[vendor] }).parse(config);
 
 const runRule = (rule: IRule, fixture: Fixture, config: string): RuleResult[] =>
     new RuleEngine()
@@ -228,6 +240,535 @@ policy-options {
         pass: `username admin privilege 15 algorithm-type scrypt secret cisco123
 `,
     },
+    // ---- TS: Cisco IOS, ported from the former commercial set (0001 S3a) ---
+    'CISCO-MGMT-004': {
+        vendor: 'cisco',
+        fail: `ip ssh version 1
+`,
+        pass: `ip ssh version 2
+`,
+    },
+    'CISCO-MGMT-008': {
+        vendor: 'cisco',
+        fail: `banner login ^C
+Cisco IOS version 15.2 - authorized access only
+^C
+`,
+        // "previous" and "various" must not count as "ios".
+        pass: `banner login ^C
+Authorized access only. All previous and various sessions are logged.
+^C
+`,
+    },
+    'CISCO-SNMP-003': {
+        vendor: 'cisco',
+        fail: `snmp-server user monitor authors v3 auth sha AuthPass1
+`,
+        pass: `snmp-server user monitor OPS v3 auth sha AuthPass1 priv aes 256 PrivPass1
+`,
+    },
+    'CISCO-SVC-002': {
+        vendor: 'cisco',
+        fail: `service tcp-small-servers
+`,
+        pass: `service timestamps log datetime msec
+`,
+    },
+    'CISCO-CTRL-002': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet0/1
+ ip address 10.0.0.1 255.255.255.252
+ ip ospf network point-to-point
+`,
+        pass: `interface GigabitEthernet0/1
+ ip address 10.0.0.1 255.255.255.252
+ ip ospf network point-to-point
+ ip ospf authentication message-digest
+ ip ospf message-digest-key 1 md5 OspfKey1
+interface Loopback0
+ ip address 10.255.0.1 255.255.255.255
+ ip ospf network point-to-point
+`,
+    },
+    'CISCO-BGP-002': {
+        vendor: 'cisco',
+        fail: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+`,
+        // The member inherits the password of its peer-group.
+        pass: `router bgp 65000
+ neighbor EBGP peer-group
+ neighbor EBGP remote-as 65001
+ neighbor EBGP password BgpKey1
+ neighbor 192.0.2.1 peer-group EBGP
+`,
+    },
+    'CISCO-BGP-003': {
+        vendor: 'cisco',
+        fail: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+`,
+        // iBGP peers (same AS) need no GTSM.
+        pass: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+ neighbor 192.0.2.1 ttl-security hops 1
+ neighbor 10.0.0.2 remote-as 65000
+`,
+    },
+    'CISCO-BGP-004': {
+        vendor: 'cisco',
+        fail: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+`,
+        // maximum-prefix is set under the address family.
+        pass: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+ address-family ipv4
+  neighbor 192.0.2.1 activate
+  neighbor 192.0.2.1 maximum-prefix 1000 80 restart 5
+ exit-address-family
+`,
+    },
+    'CISCO-BGP-005': {
+        vendor: 'cisco',
+        fail: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+`,
+        pass: `router bgp 65000
+ bgp log-neighbor-changes
+ neighbor 192.0.2.1 remote-as 65001
+`,
+    },
+    'CISCO-DATA-001': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet0/0
+ description WAN uplink to ISP
+ ip address 203.0.113.2 255.255.255.252
+`,
+        pass: `interface GigabitEthernet0/0
+ description WAN uplink to ISP
+ ip address 203.0.113.2 255.255.255.252
+ ip verify unicast source reachable-via rx
+`,
+    },
+    'CISCO-DATA-002': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet0/0
+ description Internet edge
+ ip address 203.0.113.2 255.255.255.252
+`,
+        pass: `interface GigabitEthernet0/0
+ description Internet edge
+ ip address 203.0.113.2 255.255.255.252
+ no ip redirects
+`,
+    },
+    'CISCO-DATA-003': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet0/0
+ description Internet edge
+ ip address 203.0.113.2 255.255.255.252
+`,
+        pass: `interface GigabitEthernet0/0
+ description Internet edge
+ ip address 203.0.113.2 255.255.255.252
+ no ip unreachables
+`,
+    },
+    'CISCO-DATA-004': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet0/0
+ description Internet edge
+ ip address 203.0.113.2 255.255.255.252
+`,
+        pass: `interface GigabitEthernet0/0
+ description Internet edge
+ ip address 203.0.113.2 255.255.255.252
+ no ip proxy-arp
+`,
+    },
+    'CISCO-DATA-005': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet0/1
+ ip address 10.1.1.1 255.255.255.0
+ ip directed-broadcast
+`,
+        pass: `interface GigabitEthernet0/1
+ ip address 10.1.1.1 255.255.255.0
+ no ip directed-broadcast
+`,
+    },
+    // ---- TS: Arista --------------------------------------------------------
+    // gecko#79: interface-level spanning-tree lines must not count as a missing mode.
+    'ARI-STP-001': {
+        vendor: 'arista',
+        fail: `spanning-tree mst 0 priority 4096
+interface Ethernet1
+   spanning-tree portfast
+`,
+        pass: `spanning-tree mode mstp
+spanning-tree mst 0 priority 4096
+interface Ethernet1
+   spanning-tree portfast
+   spanning-tree bpduguard enable
+`,
+    },
+    // ---- TS: Arista EOS, ported from the former commercial set (0001 S3a) --
+    'ARISTA-MGMT-001': {
+        vendor: 'arista',
+        fail: `username admin privilege 15 secret 0 Cleartext1
+`,
+        // ssh-key and nopassword lines store no password.
+        pass: `username admin privilege 15 role network-admin secret sha512 $6$abcdefgh$0123456789
+username admin ssh-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample admin@host
+`,
+    },
+    'ARISTA-MGMT-002': {
+        vendor: 'arista',
+        fail: `enable password 0 Cleartext1
+`,
+        // EOS writes the hashed enable password as "enable password sha512 ...".
+        pass: `enable password sha512 $6$abcdefgh$0123456789
+`,
+    },
+    'ARISTA-MGMT-003': {
+        vendor: 'arista',
+        fail: `ip http server
+`,
+        pass: `ip http client source-interface Management1
+`,
+    },
+    'ARISTA-MGMT-004': {
+        vendor: 'arista',
+        fail: `ip ssh version 1
+`,
+        pass: `ip ssh version 2
+`,
+    },
+    'ARISTA-MGMT-005': {
+        vendor: 'arista',
+        fail: `management ssh
+   cipher aes256-cbc aes256-ctr
+`,
+        pass: `management ssh
+   cipher aes256-ctr aes256-gcm@openssh.com
+`,
+    },
+    'ARISTA-MGMT-006': {
+        vendor: 'arista',
+        fail: `management telnet
+   no shutdown
+`,
+        // Telnet is shut down by default.
+        pass: `management telnet
+   idle-timeout 5
+`,
+    },
+    'ARISTA-MGMT-007': {
+        vendor: 'arista',
+        fail: `aaa authentication login default local
+`,
+        pass: `aaa authentication login default group TACACS-SERVERS local
+`,
+    },
+    'ARISTA-MGMT-008': {
+        vendor: 'arista',
+        fail: `aaa authentication login default group tacacs+ local
+`,
+        pass: `aaa authentication login default group tacacs+ local
+aaa accounting commands all default start-stop group tacacs+
+`,
+    },
+    'ARISTA-MGMT-009': {
+        vendor: 'arista',
+        fail: `snmp-server community public ro
+`,
+        pass: `snmp-server group OPS v3 priv
+`,
+    },
+    'ARISTA-MGMT-010': {
+        vendor: 'arista',
+        fail: `ntp server vrf MGMT 192.0.2.10 iburst
+`,
+        pass: `ntp server vrf MGMT 192.0.2.10 iburst key 1
+`,
+    },
+    'ARISTA-MGMT-011': {
+        vendor: 'arista',
+        fail: `interface Management1
+   ip address 192.0.2.5/24
+`,
+        pass: `interface Management1
+   vrf MGMT
+   ip address 192.0.2.5/24
+`,
+    },
+    'ARISTA-MGMT-012': {
+        vendor: 'arista',
+        fail: `banner login
+Arista EOS 4.30 - contact noc@example.com
+EOF
+`,
+        // "videos" must not count as "eos".
+        pass: `banner login
+Authorized access only. Sessions, including videos and screenshots, are logged.
+EOF
+`,
+    },
+    'ARISTA-MGMT-013': {
+        vendor: 'arista',
+        fail: `management console
+   idle-timeout 60
+`,
+        pass: `management console
+   idle-timeout 10
+`,
+    },
+    'ARISTA-CTRL-001': {
+        vendor: 'arista',
+        fail: `system control-plane
+   tcp mss ceiling ipv4 1344
+`,
+        pass: `system control-plane
+   ip access-group CPP-ACL vrf MGMT in
+`,
+    },
+    'ARISTA-CTRL-002': {
+        vendor: 'arista',
+        fail: `interface Ethernet1
+   description Internet transit
+   no switchport
+   ip address 203.0.113.2/30
+`,
+        pass: `interface Ethernet1
+   description Internet transit
+   no switchport
+   ip address 203.0.113.2/30
+   no ip redirects
+`,
+    },
+    'ARISTA-CTRL-003': {
+        vendor: 'arista',
+        fail: `router ospf 1
+   router-id 10.255.0.1
+`,
+        // Interface-level authentication counts.
+        pass: `interface Ethernet1
+   no switchport
+   ip ospf authentication message-digest
+   ip ospf message-digest-key 1 md5 7 OspfKey1
+router ospf 1
+   router-id 10.255.0.1
+`,
+    },
+    'ARISTA-CTRL-004': {
+        vendor: 'arista',
+        fail: `router isis CORE
+   net 49.0001.0000.0000.0001.00
+`,
+        pass: `router isis CORE
+   net 49.0001.0000.0000.0001.00
+   authentication mode sha key-id 1
+`,
+    },
+    'ARISTA-CTRL-005': {
+        vendor: 'arista',
+        fail: `router bgp 65000
+   neighbor 192.0.2.1 remote-as 65001
+`,
+        pass: `router bgp 65000
+   neighbor 192.0.2.1 remote-as 65001
+   neighbor 192.0.2.1 bfd
+`,
+    },
+    'ARISTA-DATA-001': {
+        vendor: 'arista',
+        fail: `interface Ethernet10
+   switchport mode access
+   switchport access vlan 10
+`,
+        pass: `interface Ethernet10
+   switchport mode access
+   switchport access vlan 10
+   storm-control broadcast level 1
+   storm-control multicast level 1
+`,
+    },
+    'ARISTA-DATA-004': {
+        vendor: 'arista',
+        fail: `interface Ethernet10
+   switchport mode access
+   switchport access vlan 10
+`,
+        pass: `interface Ethernet10
+   switchport mode access
+   switchport access vlan 10
+   switchport port-security
+`,
+    },
+    'ARISTA-BGP-001': {
+        vendor: 'arista',
+        fail: `router bgp 65000
+   neighbor 192.0.2.1 remote-as 65001
+`,
+        // The member inherits the password of its peer group.
+        pass: `router bgp 65000
+   neighbor UNDERLAY peer group
+   neighbor UNDERLAY remote-as 65001
+   neighbor UNDERLAY password 7 BgpKey1
+   neighbor 192.0.2.1 peer group UNDERLAY
+`,
+    },
+    'ARISTA-BGP-002': {
+        vendor: 'arista',
+        fail: `router bgp 65000
+   neighbor 192.0.2.1 remote-as 65001
+`,
+        pass: `router bgp 65000
+   neighbor 192.0.2.1 remote-as 65001
+   neighbor 192.0.2.1 ttl maximum-hops 1
+   neighbor 10.0.0.2 remote-as 65000
+`,
+    },
+    'ARISTA-BGP-003': {
+        vendor: 'arista',
+        fail: `router bgp 65000
+   neighbor 192.0.2.1 remote-as 65001
+   neighbor 192.0.2.1 maximum-routes 0
+`,
+        // No maximum-routes line keeps the EOS default limit (12,000).
+        pass: `router bgp 65000
+   neighbor 192.0.2.1 remote-as 65001
+   neighbor 10.0.0.2 remote-as 65002
+   neighbor 10.0.0.2 maximum-routes 12000 warning-limit 80 percent
+`,
+    },
+    'ARISTA-BGP-005': {
+        vendor: 'arista',
+        fail: `router bgp 65000
+   router-id 10.255.0.1
+`,
+        pass: `router bgp 65000
+   router-id 10.255.0.1
+   bgp log-neighbor-changes
+`,
+    },
+    'ARISTA-BGP-006': {
+        vendor: 'arista',
+        fail: `router bgp 65000
+   router-id 10.255.0.1
+`,
+        pass: `router bgp 65000
+   router-id 10.255.0.1
+   graceful-restart restart-time 300
+   graceful-restart
+`,
+    },
+    'ARISTA-RPKI-001': {
+        vendor: 'arista',
+        // Only routers with an eBGP peer in a public AS are checked.
+        fail: `router bgp 65000
+   neighbor 203.0.113.1 remote-as 1299
+`,
+        pass: `router bgp 65000
+   neighbor 203.0.113.1 remote-as 1299
+   rpki cache RTR1
+      host 192.0.2.50
+   rpki origin-validation
+      ebgp local
+`,
+    },
+    'ARISTA-SPOOF-001': {
+        vendor: 'arista',
+        fail: `interface Ethernet1
+   description Internet transit
+   no switchport
+   ip address 203.0.113.2/30
+`,
+        pass: `interface Ethernet1
+   description Internet transit
+   no switchport
+   ip address 203.0.113.2/30
+   ip verify unicast source reachable-via rx
+`,
+    },
+    'ARISTA-MLAG-002': {
+        vendor: 'arista',
+        fail: `mlag configuration
+   domain-id MLAG1
+`,
+        pass: `mlag configuration
+   domain-id MLAG1
+   dual-primary detection delay 5 action errdisable all-interfaces
+`,
+    },
+    'ARISTA-MLAG-003': {
+        vendor: 'arista',
+        fail: `mlag configuration
+   domain-id MLAG1
+   reload-delay mlag 300
+`,
+        pass: `mlag configuration
+   domain-id MLAG1
+   reload-delay mlag 300
+   reload-delay non-mlag 330
+`,
+    },
+    'ARISTA-VXLAN-002': {
+        vendor: 'arista',
+        fail: `router bgp 65000
+   neighbor EVPN-OVERLAY peer group
+   neighbor EVPN-OVERLAY remote-as 65100
+   address-family evpn
+      neighbor EVPN-OVERLAY activate
+`,
+        pass: `router bgp 65000
+   neighbor EVPN-OVERLAY peer group
+   neighbor EVPN-OVERLAY remote-as 65100
+   neighbor EVPN-OVERLAY password 7 EvpnKey1
+   address-family evpn
+      neighbor EVPN-OVERLAY activate
+`,
+    },
+    'ARISTA-LOG-002': {
+        vendor: 'arista',
+        fail: `logging trap errors
+`,
+        // The buffer size is not a severity.
+        pass: `logging buffered 10000 informational
+logging buffered 20000
+`,
+    },
+    'ARISTA-LOG-003': {
+        vendor: 'arista',
+        fail: `logging vrf MGMT host 192.0.2.20
+`,
+        pass: `logging vrf MGMT host 192.0.2.20
+logging vrf MGMT source-interface Management1
+`,
+    },
+    'ARISTA-HA-001': {
+        vendor: 'arista',
+        fail: `interface Vlan10
+   ip address 10.10.0.2/24
+   vrrp 1 ipv4 10.10.0.1
+`,
+        pass: `interface Vlan10
+   ip address 10.10.0.2/24
+   vrrp 1 ipv4 10.10.0.1
+   vrrp 1 peer authentication text VrrpKey1
+`,
+    },
+    'ARISTA-HA-002': {
+        vendor: 'arista',
+        fail: `interface Vlan10
+   ip address virtual 10.10.0.1/24
+`,
+        pass: `ip virtual-router mac-address 00:1c:73:00:00:99
+interface Vlan10
+   ip address virtual 10.10.0.1/24
+`,
+    },
     'FGT-POL-001': {
         vendor: 'fortinet',
         fail: `config firewall policy
@@ -255,6 +796,478 @@ end
         set service "ALL"
     next
 end
+`,
+    },
+    // ---- TS: MikroTik RouterOS (S3a port, decision 0001) -------------------
+    // Compact `/export` omits default values, so a missing property means the
+    // RouterOS default. Some pass fixtures use `/export terse` or wrapped lines.
+    'MIK-SYS-001': {
+        vendor: 'mikrotik',
+        fail: `/system identity
+set name=MikroTik
+`,
+        // terse export: one line per command, path included
+        pass: `/system identity set name=edge-rtr-01
+`,
+    },
+    'MIK-SYS-002': {
+        vendor: 'mikrotik',
+        fail: `/system ntp client
+set mode=unicast
+`,
+        pass: `/system ntp client
+set enabled=yes
+/system ntp client servers
+add address=pool.ntp.org
+`,
+    },
+    'MIK-SYS-003': {
+        vendor: 'mikrotik',
+        fail: `/ip dns
+set cache-size=4096KiB
+`,
+        // no static servers, but the DHCP client learns them (use-peer-dns defaults to yes)
+        pass: `/ip dhcp-client
+add interface=ether1
+/ip dns
+set allow-remote-requests=yes
+`,
+    },
+    'MIK-SEC-001': {
+        vendor: 'mikrotik',
+        fail: `/ip service
+set telnet disabled=no
+`,
+        // api-ssl and www-ssl are separate services from api and www
+        pass: `/ip service
+set telnet disabled=yes
+set ftp disabled=yes
+set www disabled=yes
+set api disabled=yes
+set api-ssl certificate=router-cert
+set www-ssl certificate=router-cert disabled=no
+`,
+    },
+    'MIK-SEC-002': {
+        vendor: 'mikrotik',
+        // ssh has no line: default port 22
+        fail: `/ip service
+set telnet disabled=yes
+`,
+        pass: `/ip service
+set telnet disabled=yes
+set ssh port=2222
+`,
+    },
+    'MIK-SEC-003': {
+        vendor: 'mikrotik',
+        // `/export verbose` prints an unrestricted winbox as address=""
+        fail: `/ip service
+set winbox address="" disabled=no port=8291
+`,
+        pass: `/ip service
+set winbox address=192.168.88.0/24
+`,
+    },
+    'MIK-SEC-004': {
+        vendor: 'mikrotik',
+        fail: `/user
+set admin password=changeme
+`,
+        pass: `/user
+add group=full name=netadmin
+set [ find name=admin ] disabled=yes
+`,
+    },
+    'MIK-SEC-005': {
+        vendor: 'mikrotik',
+        fail: `/ip ssh
+set host-key-type=ed25519
+`,
+        pass: `/ip ssh
+set host-key-type=ed25519 strong-crypto=yes
+`,
+    },
+    'MIK-SEC-006': {
+        vendor: 'mikrotik',
+        fail: `/snmp
+set enabled=yes
+/snmp community
+add addresses=10.0.0.0/8 name=public
+`,
+        pass: `/snmp
+set enabled=yes
+/snmp community
+set [ find default=yes ] disabled=yes
+add addresses=10.0.0.0/8 authentication-protocol=SHA1 encryption-protocol=AES name=nms security=private
+`,
+    },
+    'MIK-SEC-007': {
+        vendor: 'mikrotik',
+        fail: `/tool mac-server mac-winbox
+set allowed-interface-list=all
+`,
+        pass: `/tool mac-server mac-winbox
+set allowed-interface-list=LAN
+`,
+    },
+    'MIK-SEC-008': {
+        vendor: 'mikrotik',
+        fail: `/tool mac-server ping
+set enabled=yes
+`,
+        pass: `/tool mac-server ping
+set enabled=no
+`,
+    },
+    'MIK-SEC-009': {
+        vendor: 'mikrotik',
+        fail: `/ip neighbor discovery-settings
+set discover-interface-list=all
+`,
+        pass: `/ip neighbor discovery-settings
+set discover-interface-list=LAN
+`,
+    },
+    'MIK-SEC-010': {
+        vendor: 'mikrotik',
+        fail: `/ip cloud
+set ddns-enabled=yes
+`,
+        pass: `/ip cloud
+set ddns-enabled=no update-time=no
+`,
+    },
+    'MIK-SEC-011': {
+        vendor: 'mikrotik',
+        fail: `/ip proxy
+set enabled=yes port=8080
+`,
+        pass: `/ip proxy
+set port=8080
+`,
+    },
+    'MIK-SEC-012': {
+        vendor: 'mikrotik',
+        fail: `/ip socks
+set enabled=yes
+`,
+        pass: `/ip socks
+set enabled=no
+`,
+    },
+    'MIK-SEC-013': {
+        vendor: 'mikrotik',
+        fail: `/ip upnp
+set enabled=yes
+`,
+        pass: `/ip upnp
+set enabled=no
+`,
+    },
+    'MIK-SEC-014': {
+        vendor: 'mikrotik',
+        fail: `/ip dns
+set allow-remote-requests=yes servers=192.0.2.53
+`,
+        // a LAN resolver behind the default configuration's input-chain default drop
+        pass: `/ip dns
+set allow-remote-requests=yes servers=192.0.2.53
+/ip firewall filter
+add action=accept chain=input connection-state=established,related,untracked
+add action=drop chain=input comment="defconf: drop all not coming from LAN" \\
+    in-interface-list=!LAN
+`,
+    },
+    'MIK-SEC-015': {
+        vendor: 'mikrotik',
+        fail: `/system note
+set note="MikroTik RouterOS 7.16 lab router"
+`,
+        // show-at-login defaults to yes
+        pass: `/system note
+set note="Authorized access only. Activity is logged."
+`,
+    },
+    'MIK-FW-001': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall filter
+add action=accept chain=input protocol=icmp
+`,
+        // terse export
+        pass: `/ip firewall filter add action=accept chain=input connection-state=established,related
+/ip firewall filter add action=drop chain=input in-interface-list=!LAN
+`,
+    },
+    'MIK-FW-002': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall filter
+add action=drop chain=input in-interface-list=!LAN
+`,
+        pass: `/ip firewall filter
+add action=drop chain=input in-interface-list=!LAN
+add action=drop chain=forward connection-state=invalid
+`,
+    },
+    'MIK-FW-003': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall filter
+add chain=input protocol=icmp
+`,
+        pass: `/ip firewall filter
+add action=accept chain=input protocol=icmp
+`,
+    },
+    'MIK-FW-004': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall filter
+add action=drop chain=input in-interface-list=!LAN
+add action=accept chain=input connection-state=established,related
+`,
+        // a targeted blocklist drop and an invalid drop may come first
+        pass: `/ip firewall filter
+add action=drop chain=input src-address-list=blocklist
+add action=drop chain=input connection-state=invalid
+add action=accept chain=input connection-state=established,related
+add action=drop chain=input in-interface-list=!LAN
+`,
+    },
+    'MIK-FW-005': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall filter
+add action=drop chain=input in-interface-list=!LAN
+`,
+        // connection-state on a wrapped line
+        pass: `/ip firewall filter
+add action=drop chain=input comment="defconf: drop invalid" \\
+    connection-state=invalid
+`,
+    },
+    'MIK-FW-006': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall raw
+add action=notrack chain=prerouting dst-address=10.0.0.0/8
+`,
+        // MikroTik's own examples name the list bad_ipv4
+        pass: `/ip firewall raw
+add action=drop chain=prerouting src-address-list=bad_ipv4
+`,
+    },
+    'MIK-FW-007': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall filter
+add action=accept chain=forward connection-state=established,related
+`,
+        pass: `/ip firewall filter
+add action=accept chain=forward connection-state=established,related
+add action=drop chain=forward connection-nat-state=!dstnat connection-state=new in-interface-list=WAN
+`,
+    },
+    'MIK-FW-008': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall filter
+add action=drop chain=input in-interface-list=!LAN
+`,
+        pass: `/ip firewall filter
+add action=drop chain=input connection-state=invalid
+add action=drop chain=input in-interface-list=!LAN log=yes log-prefix=INPUT-DROP
+`,
+    },
+    'MIK-NAT-001': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall nat
+add action=masquerade chain=srcnat
+`,
+        // the default configuration masquerades on the WAN interface list
+        pass: `/ip firewall nat
+add action=masquerade chain=srcnat comment="defconf: masquerade" \\
+    ipsec-policy=out,none out-interface-list=WAN
+`,
+    },
+    'MIK-NAT-002': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall nat
+add action=dst-nat chain=dstnat to-addresses=192.168.88.10
+`,
+        pass: `/ip firewall nat
+add action=dst-nat chain=dstnat dst-port=443 in-interface-list=WAN protocol=tcp to-addresses=192.168.88.10
+`,
+    },
+    'MIK-IF-001': {
+        vendor: 'mikrotik',
+        fail: `/interface ethernet
+set [ find default-name=ether1 ] name=wan
+`,
+        pass: `/interface ethernet
+set [ find default-name=ether1 ] comment="ISP uplink" name=wan
+set [ find default-name=ether8 ] disabled=yes
+`,
+    },
+    'MIK-IF-002': {
+        vendor: 'mikrotik',
+        fail: `/interface bridge
+add name=bridge1 protocol-mode=none
+`,
+        // protocol-mode defaults to rstp; bridge ports are not bridges
+        pass: `/interface bridge
+add name=bridge1
+/interface bridge port
+add bridge=bridge1 interface=ether2
+`,
+    },
+    'MIK-RTR-001': {
+        vendor: 'mikrotik',
+        fail: `/ip route
+add dst-address=0.0.0.0/0 gateway=192.0.2.1
+`,
+        pass: `/ip route
+add comment="Default via ISP" disabled=no distance=1 dst-address=0.0.0.0/0 \\
+    gateway=192.0.2.1 routing-table=main
+`,
+    },
+    'MIK-RTR-002': {
+        vendor: 'mikrotik',
+        fail: `/routing bgp connection
+add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+`,
+        pass: `/routing bgp connection
+add as=65000 comment="ISP-A transit" local.role=ebgp name=isp-a \\
+    remote.address=192.0.2.1 .as=65001
+`,
+    },
+    'MIK-RTR-003': {
+        vendor: 'mikrotik',
+        fail: `/routing ospf instance
+add disabled=no name=default-v2
+`,
+        // RouterOS 6 terse form
+        pass: `/routing ospf instance set [ find default=yes ] router-id=10.255.0.1
+`,
+    },
+    'MIK-ADDR-001': {
+        vendor: 'mikrotik',
+        fail: `/ip address
+add address=192.168.88.1/24 interface=bridge network=192.168.88.0
+`,
+        pass: `/ip address
+add address=192.168.88.1/24 comment=defconf interface=bridge network=\\
+    192.168.88.0
+`,
+    },
+    'MIK-TOOL-001': {
+        vendor: 'mikrotik',
+        fail: `/tool bandwidth-server
+set authenticate=no
+`,
+        pass: `/tool bandwidth-server
+set enabled=no
+`,
+    },
+    'MIK-TOOL-002': {
+        vendor: 'mikrotik',
+        fail: `/tool mac-server
+set allowed-interface-list=all
+`,
+        pass: `/tool mac-server
+set allowed-interface-list=LAN
+/tool mac-server ping
+set enabled=no
+`,
+    },
+    'MIK-BGP-001': {
+        vendor: 'mikrotik',
+        fail: `/routing bgp connection
+add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+`,
+        pass: `/routing bgp connection
+add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001 \\
+    tcp-md5-key=s3cr3t-key
+`,
+    },
+    'MIK-BGP-002': {
+        vendor: 'mikrotik',
+        fail: `/routing bgp connection
+add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+`,
+        // RouterOS 7 prints input.limit-process-routes-ipv4 as .limit-... after input.filter
+        pass: `/routing bgp connection
+add as=65000 input.filter=bgp-in .limit-process-routes-ipv4=1000 \\
+    local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+`,
+    },
+    'MIK-BGP-003': {
+        vendor: 'mikrotik',
+        fail: `/routing bgp connection
+add as=65000 input.filter=bgp-in local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+`,
+        pass: `/routing bgp connection
+add as=65000 input.filter=bgp-in local.role=ebgp name=isp-a \\
+    output.filter-chain=bgp-out remote.address=192.0.2.1 .as=65001
+`,
+    },
+    'MIK-VPN-001': {
+        vendor: 'mikrotik',
+        fail: `/ip ipsec profile
+set [ find default=yes ] enc-algorithm=aes-128,3des
+`,
+        pass: `/ip ipsec profile
+add dh-group=ecp256 enc-algorithm=aes-256 hash-algorithm=sha256 name=site-b
+`,
+    },
+    'MIK-VPN-002': {
+        vendor: 'mikrotik',
+        fail: `/ip ipsec proposal
+add auth-algorithms=md5 enc-algorithms=aes-256-cbc name=legacy
+`,
+        // GCM needs no separate auth algorithm
+        pass: `/ip ipsec proposal
+add auth-algorithms=null enc-algorithms=aes-256-gcm name=site-b pfs-group=ecp256
+`,
+    },
+    'MIK-VLAN-001': {
+        vendor: 'mikrotik',
+        fail: `/interface bridge
+add name=bridge1
+/interface bridge port
+add bridge=bridge1 interface=ether2 pvid=20
+`,
+        // a bridge without VLANs has nothing to filter
+        pass: `/interface bridge
+add name=bridge-trunk vlan-filtering=yes
+add name=bridge-lan
+/interface bridge vlan
+add bridge=bridge-trunk tagged=bridge-trunk,ether1 vlan-ids=20
+`,
+    },
+    'MIK-HA-001': {
+        vendor: 'mikrotik',
+        fail: `/interface vrrp
+add interface=bridge name=vrrp1 version=2 vrid=10
+`,
+        // VRRPv3 (the default version) has no authentication
+        pass: `/interface vrrp
+add interface=bridge name=vrrp1 vrid=10
+`,
+    },
+    'MIK-HA-002': {
+        vendor: 'mikrotik',
+        fail: `/routing ospf interface-template
+add area=backbone-v2 interfaces=ether5 type=ptp
+`,
+        // a passive interface forms no adjacency
+        pass: `/routing ospf interface-template
+add area=backbone-v2 interfaces=lo passive
+add area=backbone-v2 auth=sha256 auth-id=1 auth-key=ospf-key interfaces=ether5
+`,
+    },
+    'MIK-LOG-001': {
+        vendor: 'mikrotik',
+        fail: `/system logging action
+set 0 memory-lines=5000
+`,
+        // the factory "remote" action is number 3
+        pass: `/system logging action
+set 3 remote=192.0.2.50
 `,
     },
 };

@@ -62,6 +62,32 @@ The remaining high-rate rules (`JSON-CISCO-005`, `NET-MGMT-001`, `NET-MGMT-003` 
 
 61 of the 205 not-yet-shipped rules have at least 10 applicable device files; 19 of them fire on more than 20% of their vendor's files and need the hand review that 0002 point 4 requires (list below). Only one of the 19 (`ARI-STP-001`) is a confirmed bug so far; the rest are posture checks on lab configs. The other 144 unshipped rules (Huawei, SR OS, PAN-OS, FortiGate, Aruba, Extreme, Cumulus, MikroTik, plus rules whose selector never matched) could not be assessed: the corpus has too few device files for those vendors. 0002's review trigger (more than 10% of newly exported rules needing demotion) cannot be evaluated yet for the same reason.
 
+### Decision 0002 gate (all defined rules exported for 0.7.0)
+
+Re-run on 2026-12-01 against the export branch (gecko#61, same corpus and pins) after every defined rule was added to `allRules`. Each of the 19 rules on the review list below was read against its findings. "After" counts device files where the rule still fails; the rule's level is unchanged unless noted.
+
+| Rule | Before (doc baseline) | After | Review |
+|---|---:|---:|---|
+| ARI-STP-001 | 59 / 107 | 0 / 107 | Bug, fixed (gecko#79): every non-mode `spanning-tree` line failed. |
+| NET-MGMT-003 | 44 / 46 | 0 / 43 | Bug, fixed: a missing `exec-timeout` is the IOS default of 10 minutes. |
+| ARI-SYS-002 | 73 / 107 | 0 / 107 | Bug, fixed: `ntp local-interface` failed even with a server configured. |
+| NET-OSPF-001 | 30 / 46 | 0 / 43 | Noise, fixed: no longer flags every wildcard wider than 0.0.0.0. |
+| ARI-BGP-002 | 47 / 107 | 5 / 107 | Bug, fixed: EVPN required only with VXLAN; EVPN lifted out of `router bgp` by a parser defect is still found. |
+| ARI-VXLAN-002 | 41 / 107 | 0 / 107 | Bug, fixed: `vxlan vlan N vni M` / `vxlan vrf X vni M` were not mappings. |
+| ARI-INT-002 | 35 / 107 | 0 / 107 | Bug, fixed: `ip address virtual` and IPv6 addresses were not addresses. |
+| JUN-POL-001 | 3 / 12 | 0 / 12 | Bug, fixed: `then accept` on a policy without terms. |
+| VYOS-SYS-002 | 24 / 56 | 20 / 56 | Bug, fixed (VyOS 1.4 `service ntp`); the rest have no NTP. |
+| VYOS-IF-002 | 39 / 56 | 29 / 56 | Partly fixed (VLAN parents, bond/bridge members); the rest are unused NICs. Already `info`. |
+| JUN-IF-001 | 8 / 12 | 8 / 12 | Fixed zone references; the remaining findings are real undocumented ports. |
+| NET-MGMT-001 | 35 / 46 | 33 / 43 | Kept: no `transport input` now reports at `warning` (default varies by release); explicit Telnet (2 files) stays `error`. |
+| ARI-VRF-001 | 98 / 107 | 98 / 107 | Kept: `info` documentation posture (VRF description). |
+| JUN-SYS-004, JUN-SYS-002, JUN-SYS-003 | 9, 4, 4 / 12 | same | Kept: lab configs without NTP, SSH or syslog. |
+| VYOS-SYS-005, VYOS-SVC-002, VYOS-SVC-003 | 34, 21, 21 / 56 | same | Kept: `info` posture (name servers, SSH keys, SSH port). |
+
+Outcome: 11 newly exported rules still fire on more than 20% of their vendor's device files; all were reviewed and are posture checks that are correct on these lab configs. No rule was demoted or excluded (`EXCLUDED_RULES` is empty), so 0002's review trigger (more than 10% of newly exported rules demoted or excluded) is not met. Two more review fixes were made outside the list: ARI-SYS-003 (same per-line bug as ARI-SYS-002) and ARI-API-001 (no `protocol` line is the HTTPS default). ARI-MLAG-002 was deleted as a duplicate of NET-DOC-001. Findings per kLOC with every defined rule: Arista EOS 92.8 to 12.2, Cisco IOS 86.2 to 35.2, Junos 128.2 to 100.8, VyOS 56.4 to 37.0. Most other vendors still lack device files, so their newly exported rules remain unassessed.
+
+Parser defect seen during the review (not fixed here): on Arista EOS, a `vlan N` line inside `router bgp` / `vlan-aware-bundle` is parsed as a top-level section, so the rest of `router bgp` is re-parented.
+
 ### Decision 0013 review trigger (order of #47, #46, #64)
 
 Banners appear in 9 of 43 IOS device files. No Junos, VyOS or PAN-OS device file contains a one-line brace block (but only 4 Junos device files are in brace format), while `deactivate` appears in 4 of 12 Junos files. This points to #64 being more common than #46, but the Junos sample is too small to justify a reorder on its own; recommend revisiting once Junos production configs are added.

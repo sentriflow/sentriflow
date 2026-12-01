@@ -1,6 +1,6 @@
 # Licensing
 
-SentriFlow uses an **Open Core** model with clear separation between open source and commercial components.
+SentriFlow is open source. All code in this repository, including every rule, is licensed under Apache-2.0.
 
 ## This Repository
 
@@ -26,27 +26,17 @@ See [LICENSE](LICENSE) for the full text.
 | `@sentriflow/cli` | Apache-2.0 | Command-line interface |
 | `@sentriflow/rules-default` | Apache-2.0 | Default validation rules |
 | `sentriflow-vscode` | Apache-2.0 | VS Code extension |
-| `@sentriflow/licensing` | Proprietary | Cloud licensing (not in this repo) |
 
-## Rule Packs
+## Rules
 
 | Type | License | Notes |
 |------|---------|-------|
-| Default rules (`packages/rules-default`) | Apache-2.0 | Included in this repo |
+| Built-in rules (`packages/rules-default`) | Apache-2.0 | Every check, with its severity, description, remediation and security metadata |
 | Custom JSON/TypeScript rules | Your choice | You own your rules |
-| Premium rule packs (`.grpx`) | Proprietary | Sold separately, encrypted |
 
-## Commercial Extensions
+## Scope
 
-The optional `@sentriflow/licensing` package is **proprietary software** distributed separately. It is not included in this repository.
-
-Commercial features include:
-- Premium vendor-specific rule packs
-- Cloud-based pack updates and versioning
-- Online license management
-- Enterprise support
-
-Visit [sentriflow.com.au](https://sentriflow.com.au) for commercial licensing.
+All rule logic is open source and everything in this repository is Apache-2.0. Rules do not carry framework control mappings (NIST CSF, PCI DSS, CIS); the project does not ship them.
 
 ## Contributions
 
@@ -58,4 +48,4 @@ This project uses third-party open-source libraries. See `package.json` files in
 
 ## Questions
 
-For licensing questions, open an issue with the `licensing` label or contact us at the commercial site.
+For licensing questions, open an issue with the `licensing` label.

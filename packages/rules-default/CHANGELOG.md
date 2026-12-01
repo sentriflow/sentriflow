@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0-rc.1] - 2026-12-01
+
+### Added
+- 14 Cisco IOS rules ported from the former commercial set (decision 0001 S3a), keeping their ids: `CISCO-MGMT-004`, `CISCO-MGMT-008`, `CISCO-SNMP-003`, `CISCO-SVC-002`, `CISCO-CTRL-002`, `CISCO-BGP-002`..`CISCO-BGP-005`, `CISCO-DATA-001`..`CISCO-DATA-005`
+- 34 Arista EOS rules ported from the former commercial set (decision 0001 S3a), keeping their ids: `ARISTA-MGMT-001`..`ARISTA-MGMT-013`, `ARISTA-CTRL-001`..`ARISTA-CTRL-005`, `ARISTA-DATA-001`, `ARISTA-DATA-004`, `ARISTA-BGP-001`..`ARISTA-BGP-003`, `ARISTA-BGP-005`, `ARISTA-BGP-006`, `ARISTA-RPKI-001`, `ARISTA-SPOOF-001`, `ARISTA-MLAG-002`, `ARISTA-MLAG-003`, `ARISTA-VXLAN-002`, `ARISTA-LOG-002`, `ARISTA-LOG-003`, `ARISTA-HA-001`, `ARISTA-HA-002`
+- Ported rules carry their severity, remediation, CWE/CVSS and non-framework tags; framework control mappings are not included. Each has fail and pass fixtures and was reviewed on the real-world corpus; corrections made while porting are listed in the commit messages
+- MikroTik: 42 rules ported from the former commercial set (decision 0001), keeping their IDs: MIK-SYS-002, MIK-SYS-003, MIK-SEC-002 to MIK-SEC-015, MIK-FW-002 to MIK-FW-008, MIK-NAT-001, MIK-NAT-002, MIK-IF-001, MIK-IF-002, MIK-RTR-001 to MIK-RTR-003, MIK-ADDR-001, MIK-TOOL-001, MIK-TOOL-002, MIK-BGP-001 to MIK-BGP-003, MIK-VPN-001, MIK-VPN-002, MIK-VLAN-001, MIK-HA-001, MIK-HA-002, MIK-LOG-001. Each was checked against RouterOS defaults before porting: a property missing from a compact `/export` is judged by its default value (bridges run RSTP, `show-at-login` is on, SNMP is off, VRRPv3 has no authentication), a selector no longer matches longer paths (`/interface bridge port`, `/tool mac-server ping`, `/user group`), `out-interface-list`, RouterOS 7 BGP filter names and the factory `remote` logging action are accepted, and `/export terse` and wrapped lines are read
+
+### Changed
+- Every defined rule is in its vendor array and in `allRules` (decision 0002): 261 rules, up from 57. A guard test fails if a rule is defined but not exported.
+- The `cisco-nxos` rule set keeps only Cisco rules whose `vendor` includes `cisco-nxos`; IOS-only rules (NET-TRUNK-001, NET-ACCESS-001, NET-ACCESS-004, NET-MGMT-001, NET-MGMT-005, NET-ROUTE-005, NET-OSPF-001, NET-SNMP-004, NET-FHRP-002, NET-SVC-002, NET-AAA-003) no longer run on NX-OS
+
+### Fixed
+- MIK-SEC-001 matched service names as substrings, so an enabled `api-ssl` or `www-ssl` was reported as `api` or `www`; names now match exactly
+- MIK-SYS-001 and MIK-FW-001 read `/export terse` output and wrapped lines; on the corpus's terse export they reported a missing identity and a missing input drop that were both present. A disabled drop rule no longer satisfies MIK-FW-001
+- ARI-STP-001 fired on every `spanning-tree` line, interface lines included, even with the mode set; it now reports a missing mode once per config
+- NET-MGMT-003: a VTY without `exec-timeout` uses the IOS default (10 minutes) and passes
+- NET-MGMT-001: a missing `transport input` is a warning; an explicit Telnet or `all` transport stays an error
+- NET-OSPF-001: no longer flags every wildcard wider than 0.0.0.0; still flags network statements that match no interface
+- NET-ROUTE-006 accepts the NX-OS `router-id` form
+- ARI-SYS-002 / ARI-SYS-003: judged on global lines only and reported once; `logging vrf <name> host` counts
+- ARI-BGP-002: EVPN is only required when a VXLAN interface exists
+- ARI-VXLAN-002 accepts `vxlan vlan <id> vni` and `vxlan vrf <name> vni`
+- ARI-INT-002 accepts `ip address virtual`, `ip address unnumbered` and IPv6 addresses
+- ARI-API-001: no `protocol` line means the HTTPS default
+- JUN-IF-001 ignores `interfaces` references inside security zones
+- JUN-POL-001 accepts `then accept` on a policy without terms
+- VYOS-SYS-002 accepts VyOS 1.4+ `service ntp`
+- VYOS-IF-002 skips VLAN parents and bond or bridge members
+
+### Removed
+- ARI-MLAG-002: duplicate of NET-DOC-001 on MLAG Port-Channels
+
 ## [0.6.0] - 2026-12-01
 
 ### Fixed

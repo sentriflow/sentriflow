@@ -10,8 +10,8 @@ import { join, resolve } from 'path';
 const entry = resolve(import.meta.dir, '../index.ts');
 const root = mkdtempSync(join(tmpdir(), 'suppress-'));
 
-// r1.cfg fails NET-AAA-003 (error) on line 2 ("enable password cisco").
-const CONFIG = 'hostname r1\nenable password cisco\nsnmp-server community public RW\n';
+// r1.cfg fails NET-AAA-003 (error) on line 2 ("enable password cisco"), and no other error rule.
+const CONFIG = 'hostname r1\nenable password cisco\nsnmp-server community Xy7-monitoring RO\n';
 
 interface Run {
   code: number;
@@ -260,7 +260,7 @@ describe('--fail-on and set-format input', () => {
   // JunOS set-format: JUN-FW-001 (warning) is reported on the original
   // "set firewall ... filter" line (gecko#29); the other findings sit on line 1.
   const SET = [
-    '# sentriflow-disable-file JUN-SYS-001, JSON-JUNOS-001, JSON-JUNOS-003, JSON-JUNOS-005 -- lab',
+    '# sentriflow-disable-file JUN-SYS-001, JUN-SYS-003, JUN-SYS-004, JSON-JUNOS-001, JSON-JUNOS-003, JSON-JUNOS-005 -- lab',
     'set system host-name edge-01',
     'set system services ssh',
     '# sentriflow-disable-next-line JUN-FW-001 -- filter applied upstream',

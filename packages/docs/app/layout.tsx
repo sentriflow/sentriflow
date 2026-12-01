@@ -86,7 +86,7 @@ const footer = (
   <Footer>
     <div className="flex w-full flex-col items-center sm:items-start">
       <p className="text-xs">
-        MIT {new Date().getFullYear()} © SentriFlow. Network configuration compliance validation framework.
+        Apache-2.0 {new Date().getFullYear()} © SentriFlow. Network configuration compliance validation framework.
       </p>
     </div>
   </Footer>

@@ -62,7 +62,7 @@
       "id": "JSON-JUNOS-003",
       "selector": "system",
       "vendor": "juniper-junos",
-      "category": "Session-Management",
+      "category": "Documentation",
       "metadata": {
         "level": "warning",
         "obu": "Security",

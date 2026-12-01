@@ -1,13 +1,12 @@
 {
   "name": "@sentriflow/core",
-  "version": "0.6.0",
+  "version": "0.7.0-rc.1",
   "description": "SentriFlow core engine for network configuration validation",
   "license": "Apache-2.0",
   "module": "src/index.ts",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./grx2-loader": "./src/grx2-loader/index.ts",
     "./helpers": "./src/helpers/index.ts",
     "./helpers/common": "./src/helpers/common/index.ts",
     "./helpers/arista": "./src/helpers/arista/index.ts",
@@ -52,9 +51,6 @@
   ],
   "publishConfig": {
     "access": "public"
-  },
-  "dependencies": {
-    "node-machine-id": "^1.1.12"
   },
   "devDependencies": {
     "bun-types": "latest",

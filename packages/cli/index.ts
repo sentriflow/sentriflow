@@ -12,8 +12,6 @@ import {
   extractIPSummary,
   filterIPSummary,
   InputValidationError,
-  // GRX2 Extended Pack Support
-  getMachineId,
 } from '@sentriflow/core';
 import type { VendorSchema } from '@sentriflow/core';
 import type { IRule, RuleResult, Tag } from '@sentriflow/core';
@@ -47,6 +45,8 @@ import {
   isStdinRequested,
 } from './src/loaders/stdin';
 import { loadCliSuppressions, printSuppressionSummary, suppressedToJson } from './src/suppressions';
+import { loadPlugins, pluginSpecifiersFromEnv } from './src/plugins';
+import type { PackLoaderPlugin } from './src/plugins';
 
 /**
  * Enriched rule result with category and tags from the rule definition.
@@ -120,6 +120,9 @@ function exitIfVendorUndetected(): void {
 
 const program = new Command();
 
+/** Pack loaders registered by plugins (filled in before the command line is parsed). */
+let pluginPackLoaders: PackLoaderPlugin[] = [];
+
 program
   .name('sentriflow')
   .description('SentriFlow Network Configuration Validator')
@@ -150,19 +153,11 @@ program
   .option('-r, --rules <path>', 'Additional rules file to load (legacy)')
   .option(
     '--pack <path...>',
-    'Path(s) to rule pack(s) (.grx2 encrypted or unencrypted JS/TS modules)'
-  )
-  .option(
-    '--license-key <key>',
-    'License key for encrypted rule packs (or set SENTRIFLOW_LICENSE_KEY)'
+    'Path(s) to rule pack(s) (JS/TS modules, or formats a plugin handles)'
   )
   .option(
     '--strict-packs',
-    'Fail immediately if any pack cannot be loaded (default: warn and continue)'
-  )
-  .option(
-    '--show-machine-id',
-    'Display the current machine ID (for license binding support)'
+    'Deprecated no-op: explicit --pack/--json-rules sources that fail to load always exit 2'
   )
   .option(
     '--json-rules <path...>',
@@ -237,20 +232,6 @@ program
   )
   .action(async (files: string[], options) => {
     try {
-      // Show machine ID mode (for license binding support)
-      if (options.showMachineId) {
-        try {
-          const machineId = await getMachineId();
-          console.log(`Machine ID: ${machineId}`);
-          console.log(`\nUse this ID when requesting a machine-bound license.`);
-        } catch (error) {
-          console.error('Error: Failed to retrieve machine ID');
-          console.error(error instanceof Error ? error.message : String(error));
-          process.exit(1);
-        }
-        return;
-      }
-
       // List vendors mode
       if (options.listVendors) {
         console.log('Supported vendors:\n');
@@ -300,10 +281,6 @@ program
         }
       }
 
-      // SEC-012: Resolve license key from CLI option or environment variable
-      const licenseKey =
-        options.licenseKey || process.env.SENTRIFLOW_LICENSE_KEY;
-
       // Resolve rules from config + CLI options
       // ADR 0008: config is only auto-loaded from the working directory,
       // never relative to the scanned path.
@@ -312,9 +289,10 @@ program
         configPath: options.config,
         noConfig: options.config === false, // --no-config sets this to false
         rulesPath: options.rules,
-        packPaths: options.pack, // Unified pack loading with auto-format detection
-        licenseKey, // From CLI or SENTRIFLOW_LICENSE_KEY env var
-        strictPacks: options.strictPacks, // Fail on pack load errors
+        packPaths: options.pack, // JS/TS packs, or formats a plugin loader handles
+        packLoaders: pluginPackLoaders,
+        pluginOptions: options,
+        strictPacks: options.strictPacks, // Deprecated no-op (fail-closed is the default)
         jsonRulesPaths: options.jsonRules, // JSON rules files
         disableIds: options.disable ?? [],
         vendorId,
@@ -872,7 +850,8 @@ program
           noConfig: options.config === false,
           rulesPath: options.rules,
           packPaths: options.pack,
-          licenseKey,
+          packLoaders: pluginPackLoaders,
+          pluginOptions: options,
           strictPacks: options.strictPacks,
           jsonRulesPaths: options.jsonRules,
           disableIds: options.disable ?? [],
@@ -1229,7 +1208,8 @@ program
         noConfig: options.config === false,
         rulesPath: options.rules,
         packPaths: options.pack,
-        licenseKey,
+        packLoaders: pluginPackLoaders,
+        pluginOptions: options,
         strictPacks: options.strictPacks,
         jsonRulesPaths: options.jsonRules,
         disableIds: options.disable ?? [],
@@ -1342,66 +1322,19 @@ program
   });
 
 /**
- * Extension hook for @sentriflow/licensing commercial package.
+ * Plugin hook (decision 0004).
  *
- * This is part of SentriFlow's Open Core model (see README.md).
- *
- * - OSS users: This silently does nothing if @sentriflow/licensing is not installed.
- *   The CLI works fully without it.
- * - Commercial users: This adds 'activate', 'update', 'offline', and 'license' commands
- *   for managing cloud-based rule packs.
- *
- * The dynamic import prevents any hard dependency on the commercial package.
+ * Plugins add commands, options and pack loaders before the command line is
+ * parsed. Without any plugin the CLI works fully; it just cannot read
+ * encrypted pack formats. The plugin contract is documented in src/plugins.ts.
  */
-async function loadLicensingExtension(): Promise<void> {
-  try {
-    // Dynamic import - will fail if @sentriflow/licensing is not installed
-    // Use variable to avoid TypeScript static analysis error for optional package
-    const licensingModulePath = '@sentriflow/licensing/cli';
-    const licensing = await import(/* @vite-ignore */ licensingModulePath) as {
-      registerCommands?: (program: unknown, options?: { cliVersion?: string }) => void;
-    };
-
-    // Register licensing commands with the CLI, passing version for API reporting
-    if (licensing.registerCommands) {
-      licensing.registerCommands(program, { cliVersion: resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined) });
-    }
-  } catch {
-    // @sentriflow/licensing not installed - register fallback commands with helpful message
-    const licensingMessage = `
-Cloud licensing features require the @sentriflow/licensing package.
-
-This package is provided to customers after purchasing a license.
-Visit https://sentriflow.com.au/pricing for more information.
-
-Once you have a license, you'll receive access to the private package
-and can enable cloud features like pack downloads and license activation.
-`.trim();
-
-    const fallbackAction = () => {
-      console.log(licensingMessage);
-      process.exit(0);
-    };
-
-    program.command('activate')
-      .description('Activate your SentriFlow license (requires @sentriflow/licensing)')
-      .action(fallbackAction);
-
-    program.command('update')
-      .description('Check and download pack updates (requires @sentriflow/licensing)')
-      .action(fallbackAction);
-
-    program.command('offline')
-      .description('Manage offline bundles (requires @sentriflow/licensing)')
-      .action(fallbackAction);
-
-    program.command('license')
-      .description('Show license status (requires @sentriflow/licensing)')
-      .action(fallbackAction);
-  }
-}
-
-// Load licensing extension (if available) before parsing
-loadLicensingExtension().finally(() => {
-  program.parse();
-});
+loadPlugins(program, {
+  cliVersion: resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined),
+  requestedModules: pluginSpecifiersFromEnv(process.env),
+})
+  .then((loaders) => {
+    pluginPackLoaders = loaders;
+  })
+  .finally(() => {
+    program.parse();
+  });

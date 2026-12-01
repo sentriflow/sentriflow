@@ -5,7 +5,6 @@ import { SchemaAwareParser, AristaEOSSchema, RuleEngine } from '@sentriflow/core
 import {
   allAristaRules,
   MlagConfigComplete,
-  MlagPortChannelDescription,
   VxlanSourceInterface,
   VxlanVniMappings,
   ManagementApiHttps,
@@ -52,37 +51,6 @@ describe('Arista MLAG Rules', () => {
    peer-address 10.255.255.2
    peer-link Port-Channel1`;
       const results = runRule(MlagConfigComplete, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
-    });
-  });
-
-  describe('ARI-MLAG-002: MLAG Port-Channel Description', () => {
-    test('should warn when MLAG Port-Channel has no description', () => {
-      const config = `interface Port-Channel10
-   switchport mode trunk
-   mlag 10`;
-      const results = runRule(MlagPortChannelDescription, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('description');
-    });
-
-    test('should pass when MLAG Port-Channel has description', () => {
-      const config = `interface Port-Channel10
-   description Server Connection via MLAG
-   switchport mode trunk
-   mlag 10`;
-      const results = runRule(MlagPortChannelDescription, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
-    });
-
-    test('should skip non-MLAG Port-Channels', () => {
-      const config = `interface Port-Channel1
-   description Regular LAG
-   switchport mode trunk`;
-      const results = runRule(MlagPortChannelDescription, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
@@ -254,8 +222,10 @@ describe('Arista BGP Rules', () => {
   });
 
   describe('ARI-BGP-002: EVPN Configured', () => {
-    test('should report when EVPN is not configured', () => {
-      const config = `router bgp 65001
+    test('should report when VXLAN is configured without EVPN', () => {
+      const config = `interface Vxlan1
+   vxlan source-interface Loopback1
+router bgp 65001
    router-id 192.168.255.1
    address-family ipv4
       neighbor SPINE activate`;
@@ -294,6 +264,44 @@ describe('Arista Spanning Tree Rules', () => {
       const results = runRule(SpanningTreeMode, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    // gecko#79: every spanning-tree line other than "spanning-tree mode" used to
+    // fail, including interface-level lines, even when the mode was configured.
+    test('should pass when the mode is set, whatever other spanning-tree lines exist', () => {
+      const config = `spanning-tree mode mstp
+spanning-tree mst 0 priority 4096
+no spanning-tree vlan-id 4093-4094
+interface Ethernet1
+   spanning-tree portfast
+   spanning-tree bpduguard enable
+interface Ethernet2
+   spanning-tree portfast
+`;
+      const results = runRule(SpanningTreeMode, config);
+      expect(results.length).toBeGreaterThan(0);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+    });
+
+    test('should report once per config when the mode is not set', () => {
+      const config = `spanning-tree mst 0 priority 4096
+spanning-tree portfast bpduguard default
+interface Ethernet1
+   spanning-tree portfast
+interface Ethernet2
+   spanning-tree portfast
+`;
+      const failures = runRule(SpanningTreeMode, config).filter((r) => !r.passed);
+      expect(failures.length).toBe(1);
+      expect(failures[0]?.nodeId).toBe('spanning-tree mst 0 priority 4096');
+    });
+
+    test('should not report interface-level spanning-tree lines alone', () => {
+      const config = `interface Ethernet1
+   spanning-tree portfast
+`;
+      const failures = runRule(SpanningTreeMode, config).filter((r) => !r.passed);
+      expect(failures).toEqual([]);
     });
   });
 });
@@ -368,7 +376,8 @@ describe('Arista VRF Rules', () => {
 describe('Arista Rules Export', () => {
   test('should export all Arista rules', () => {
     expect(allAristaRules.length).toBeGreaterThan(0);
-    expect(allAristaRules.every((r) => r.id.startsWith('ARI-'))).toBe(true);
+    // ARISTA-* ids were ported from the former commercial set and keep their ids (decision 0001 S3a).
+    expect(allAristaRules.every((r) => r.id.startsWith('ARI-') || r.id.startsWith('ARISTA-'))).toBe(true);
   });
 
   test('should have unique rule IDs', () => {

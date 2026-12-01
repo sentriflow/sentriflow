@@ -2,6 +2,7 @@
 // Main entry point for the rules-default package
 
 import type { IRule } from '@sentriflow/core';
+import { ruleAppliesToVendor } from '@sentriflow/core';
 
 // Import rule arrays from each module
 import { allCommonRules } from './common/network-rules';
@@ -28,7 +29,6 @@ import {
 } from './json';
 
 // Legacy exports for backward compatibility
-// NOTE: SSHVersion2Required, VTYAccessClassRequired, OspfNetworkBestPractice moved to sf-essentials
 export {
   NoMulticastBroadcastIp,
   InterfaceDescriptionRequired,
@@ -103,6 +103,9 @@ export const allRules: IRule[] = [
   ...allJsonRules,
 ];
 
+const ciscoRulesFor = (vendorId: string): IRule[] =>
+  allCiscoRules.filter((rule) => ruleAppliesToVendor(rule, vendorId));
+
 /**
  * Vendor-to-rules mapping registry.
  * Maps vendor IDs to functions that return applicable rules.
@@ -110,9 +113,10 @@ export const allRules: IRule[] = [
  * Each vendor includes: common rules + vendor-specific rules + JSON rules
  */
 const vendorRulesRegistry: Record<string, () => IRule[]> = {
-  // Cisco platforms share the same rules
-  'cisco-ios': () => [...allCommonRules, ...allCiscoRules, ...getJsonRulesByVendor('cisco-ios')],
-  'cisco-nxos': () => [...allCommonRules, ...allCiscoRules, ...getJsonRulesByVendor('cisco-nxos')],
+  // Cisco platforms share one rule array; each rule's `vendor` field says
+  // whether it also applies to NX-OS (decision 0002 point 5).
+  'cisco-ios': () => [...allCommonRules, ...ciscoRulesFor('cisco-ios'), ...getJsonRulesByVendor('cisco-ios')],
+  'cisco-nxos': () => [...allCommonRules, ...ciscoRulesFor('cisco-nxos'), ...getJsonRulesByVendor('cisco-nxos')],
   // Juniper
   'juniper-junos': () => [...allCommonRules, ...allJuniperRules, ...getJsonRulesByVendor('juniper-junos')],
   // Aruba platforms have variant-specific rules

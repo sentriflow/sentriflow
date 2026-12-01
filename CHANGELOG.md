@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0-rc.1] - 2026-12-01
+
+### Breaking
+
+- **Core: `@sentriflow/core/grx2-loader` export removed** (decision 0004), together with the legacy `.grpx` loader, `detectPackFormat` and `LocalPackProvider`. Core now has zero runtime dependencies (`node-machine-id` dropped); the `IPackProvider` interface and registry stay. To restore: pin `@sentriflow/core@0.6.x`.
+- **CLI: licensing moved behind the plugin hook** (decision 0004). `--license-key`, `SENTRIFLOW_LICENSE_KEY` and `--show-machine-id` are removed, as are the `activate`, `update`, `offline` and `license` stub commands and their upsell text. Without a plugin, a `.grx2` or `.grpx` file passed to `--pack` stops the run with `unsupported pack format (encrypted packs need the SentriFlow licensing plugin)` and exit code 2. To restore: install a plugin that registers a loader for those packs (`@sentriflow/licensing/cli` is picked up automatically; others via `SENTRIFLOW_PLUGINS`).
+- **VS Code extension: licence and cloud pack features removed** (decision 0004). The License view, the licence, update and pack-reload commands and the `sentriflow.packs.*` settings are gone, along with encrypted pack loading. The extension makes no network calls. The `registerRulePack` API is unchanged.
+
+### Added
+
+- **Cisco IOS: 14 rules ported from the former commercial set** (decision 0001 S3a): `CISCO-MGMT-004`, `CISCO-MGMT-008`, `CISCO-SNMP-003`, `CISCO-SVC-002`, `CISCO-CTRL-002`, `CISCO-BGP-002`..`CISCO-BGP-005`, `CISCO-DATA-001`..`CISCO-DATA-005`. They keep their original ids; framework control mappings are not included.
+- **Arista EOS: 34 rules ported from the former commercial set** (decision 0001 S3a): `ARISTA-MGMT-001`..`ARISTA-MGMT-013`, `ARISTA-CTRL-001`..`ARISTA-CTRL-005`, `ARISTA-DATA-001`, `ARISTA-DATA-004`, `ARISTA-BGP-001`..`ARISTA-BGP-003`, `ARISTA-BGP-005`, `ARISTA-BGP-006`, `ARISTA-RPKI-001`, `ARISTA-SPOOF-001`, `ARISTA-MLAG-002`, `ARISTA-MLAG-003`, `ARISTA-VXLAN-002`, `ARISTA-LOG-002`, `ARISTA-LOG-003`, `ARISTA-HA-001`, `ARISTA-HA-002`. They keep their original ids; framework control mappings are not included.
+- **Core helpers** `resolveBgpNeighbors` and `findBgpNeighborCommand` (also in the `cisco` and `arista` namespaces): BGP neighbors with the lines inherited from their peer group (IOS `peer-group`, EOS `peer group`), address-family and VRF lines included.
+- **MikroTik: 42 rules ported from the former commercial set** (decision 0001), with their `sf-essentials` IDs; RouterOS defaults, `/export terse` output and wrapped lines are taken into account. With `--fail-on error`, the new `error`-level rules (`MIK-SEC-006`, `MIK-SEC-013`, `MIK-FW-003`, `MIK-FW-007`, `MIK-BGP-001`, `MIK-VPN-001`, `MIK-VPN-002`) can fail a CI job that passed before.
+- **CLI plugin hook**: plugins listed in `SENTRIFLOW_PLUGINS` (or `@sentriflow/licensing/cli`, if installed) export `registerCommands(program, context)` and can add commands, options and pack loaders (`context.registerPackLoader`). Contract in `packages/cli/src/plugins.ts`.
+### Changed
+
+- **Every rule defined in `@sentriflow/rules-default` now runs by default** (decision 0002): 261 rules instead of 57, on every vendor. With the default `--fail-on error`, newly active `error`-level rules can fail a CI job that passed before; run the new version once and review its findings before upgrading CI.
+- **Cisco NX-OS** no longer runs rules written for IOS-only syntax. This removes `NET-TRUNK-001`, `NET-ACCESS-001` and `NET-AAA-003` from NX-OS scans.
+
+### Fixed
+
+- Arista helpers: `isExternalInterface` matches whole description words and no longer treats `uplink` as external; `hasPlaintextPassword` no longer reports a typed (hashed) `enable password sha512 ...`; `hasVrrpAuthentication` accepts `vrrp N peer authentication`; `hasBgpGracefulRestart` accepts the EOS `graceful-restart` command.
+- `MIK-SEC-001` no longer reports an enabled `api-ssl` or `www-ssl` service as `api` or `www`.
+- `MIK-SYS-001` and `MIK-FW-001` read `/export terse` output and wrapped lines instead of reporting a missing system identity or input drop rule that is present.
+- `ARI-STP-001` reports a missing spanning-tree mode once per configuration instead of on every `spanning-tree` line.
+- False positives found on the real-world corpus before export, in `NET-MGMT-001`, `NET-MGMT-003`, `NET-OSPF-001`, `NET-ROUTE-006` (NX-OS), `ARI-SYS-002`, `ARI-SYS-003`, `ARI-BGP-002`, `ARI-VXLAN-002`, `ARI-INT-002`, `ARI-API-001`, `JUN-IF-001`, `JUN-POL-001`, `VYOS-SYS-002` and `VYOS-IF-002` (see the rules-default changelog).
+
+### Removed
+
+- `ARI-MLAG-002`: duplicate of `NET-DOC-001` on MLAG Port-Channels.
+
 ## [0.6.0] - 2026-12-01
 
 ### Breaking

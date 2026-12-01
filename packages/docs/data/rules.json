@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-01T15:25:36.306Z",
-  "totalRules": 57,
+  "generatedAt": "2026-12-01T20:54:21.756Z",
+  "totalRules": 261,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -42,6 +42,36 @@
       }
     },
     {
+      "id": "NET-TRUNK-002",
+      "selector": "interface",
+      "vendor": [
+        "cisco-ios",
+        "cisco-nxos"
+      ],
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"switchport trunk native vlan <non-1-vlan>\" (e.g., vlan 999)."
+      }
+    },
+    {
+      "id": "NET-TRUNK-003",
+      "selector": "interface",
+      "vendor": [
+        "cisco-ios",
+        "cisco-nxos"
+      ],
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"switchport trunk allowed vlan <list>\" to restrict VLANs on trunk."
+      }
+    },
+    {
       "id": "NET-ACCESS-001",
       "selector": "interface",
       "vendor": "cisco-ios",
@@ -51,6 +81,416 @@
         "obu": "Network Engineering",
         "owner": "NetOps",
         "remediation": "Add \"switchport mode access\" to explicitly configure access mode."
+      }
+    },
+    {
+      "id": "NET-ACCESS-002",
+      "selector": "interface",
+      "vendor": [
+        "cisco-ios",
+        "cisco-nxos"
+      ],
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"switchport access vlan <non-1-vlan>\" to assign proper VLAN."
+      }
+    },
+    {
+      "id": "NET-ACCESS-004",
+      "selector": "interface",
+      "vendor": "cisco-ios",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"spanning-tree bpduguard enable\" on PortFast-enabled ports."
+      }
+    },
+    {
+      "id": "NET-VLAN-004",
+      "selector": "vtp",
+      "vendor": [
+        "cisco-ios",
+        "cisco-nxos"
+      ],
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure VTP with domain name and version 2 or 3."
+      }
+    },
+    {
+      "id": "NET-MGMT-001",
+      "selector": "line vty",
+      "vendor": "cisco-ios",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"transport input ssh\" under VTY lines.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "management"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NET-MGMT-003",
+      "selector": "line vty",
+      "vendor": [
+        "cisco-ios",
+        "cisco-nxos"
+      ],
+      "category": "Session-Management",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"exec-timeout <minutes> <seconds>\" with maximum 15 minutes.",
+        "security": {
+          "cwe": [
+            "CWE-613"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "session-management"
+          },
+          {
+            "type": "general",
+            "label": "timeout"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NET-MGMT-005",
+      "selector": "ip http",
+      "vendor": "cisco-ios",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"no ip http server\" and \"no ip http secure-server\".",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "management"
+          },
+          {
+            "type": "general",
+            "label": "web-interface"
+          },
+          {
+            "type": "general",
+            "label": "hardening"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NET-ROUTE-001",
+      "selector": "router ospf",
+      "vendor": [
+        "cisco-ios",
+        "cisco-nxos"
+      ],
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"router-id <ip-address>\" under OSPF process."
+      }
+    },
+    {
+      "id": "NET-ROUTE-006",
+      "selector": "router bgp",
+      "vendor": [
+        "cisco-ios",
+        "cisco-nxos"
+      ],
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"bgp router-id <ip-address>\" (IOS) or \"router-id <ip-address>\" (NX-OS) under the BGP process."
+      }
+    },
+    {
+      "id": "NET-ROUTE-005",
+      "selector": "router bgp",
+      "vendor": "cisco-ios",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable at least one BGP neighbor or remove unused BGP configuration."
+      }
+    },
+    {
+      "id": "NET-OSPF-001",
+      "selector": "router ospf",
+      "vendor": "cisco-ios",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Remove or correct network statements that match no interface address. A 0.0.0.0 wildcard on the interface IP (e.g., \"network 10.0.0.1 0.0.0.0 area 0\") makes the intent explicit."
+      }
+    },
+    {
+      "id": "NET-SNMP-002",
+      "selector": "snmp-server community",
+      "vendor": [
+        "cisco-ios",
+        "cisco-nxos"
+      ],
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use complex, non-default SNMP community strings. Preferably migrate to SNMPv3.",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ],
+          "cvssScore": 9.8
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "default-credentials"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NET-SNMP-004",
+      "selector": "snmp-server community",
+      "vendor": "cisco-ios",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Remove SNMP RW access unless specifically required. Use RO for monitoring.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ],
+          "cvssScore": 7.5
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "access-control"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NET-SVC-005",
+      "selector": "interface",
+      "vendor": [
+        "cisco-ios",
+        "cisco-nxos"
+      ],
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Add \"no cdp enable\" on external-facing and user endpoint interfaces.",
+        "security": {
+          "cwe": [
+            "CWE-200"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "information-disclosure"
+          },
+          {
+            "type": "general",
+            "label": "cdp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NET-SVC-006",
+      "selector": "interface",
+      "vendor": [
+        "cisco-ios",
+        "cisco-nxos"
+      ],
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Add \"no lldp transmit\" and \"no lldp receive\" on external-facing and user endpoint interfaces.",
+        "security": {
+          "cwe": [
+            "CWE-200"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "information-disclosure"
+          },
+          {
+            "type": "general",
+            "label": "lldp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NET-FHRP-002",
+      "selector": "interface",
+      "vendor": "cisco-ios",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"standby <group> authentication md5 key-string <key>\" for HSRP.",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "fhrp"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NET-VLAN-001",
+      "selector": "vlan",
+      "vendor": [
+        "cisco-ios",
+        "cisco-nxos"
+      ],
+      "category": "Documentation",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure a descriptive name for the VLAN: \"name <description>\"."
+      }
+    },
+    {
+      "id": "NET-SVC-002",
+      "selector": "ip source-route",
+      "vendor": "cisco-ios",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"no ip source-route\" to disable IP source routing.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "hardening"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NET-AAA-003",
+      "selector": "enable",
+      "vendor": "cisco-ios",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use \"enable algorithm-type scrypt secret <password>\" for strong encryption.",
+        "security": {
+          "cwe": [
+            "CWE-327",
+            "CWE-916"
+          ],
+          "cvssScore": 8.1
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "password"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
       }
     },
     {
@@ -65,7 +505,28 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Replace line passwords with \"login local\" and \"username <name> algorithm-type scrypt secret <password>\" (or AAA). Where a password command must remain, avoid type 0 and type 7; \"service password-encryption\" only produces reversible type 7. \"enable password\" is covered by NET-AAA-003."
+        "remediation": "Replace line passwords with \"login local\" and \"username <name> algorithm-type scrypt secret <password>\" (or AAA). Where a password command must remain, avoid type 0 and type 7; \"service password-encryption\" only produces reversible type 7. \"enable password\" is covered by NET-AAA-003.",
+        "security": {
+          "cwe": [
+            "CWE-798",
+            "CWE-259"
+          ],
+          "cvssScore": 9
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "password"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
       }
     },
     {
@@ -80,19 +541,28 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Use \"username <name> algorithm-type scrypt secret <password>\" (type 9) or \"algorithm-type sha256 secret\" (type 8) instead of \"username <name> password\". \"service password-encryption\" only produces reversible type 7 and is not a fix."
-      }
-    },
-    {
-      "id": "NET-AAA-003",
-      "selector": "enable",
-      "vendor": "cisco-ios",
-      "category": "Authentication",
-      "metadata": {
-        "level": "error",
-        "obu": "Security",
-        "owner": "SecOps",
-        "remediation": "Use \"enable algorithm-type scrypt secret <password>\" for strong encryption."
+        "remediation": "Use \"username <name> algorithm-type scrypt secret <password>\" (type 9) or \"algorithm-type sha256 secret\" (type 8) instead of \"username <name> password\". \"service password-encryption\" only produces reversible type 7 and is not a fix.",
+        "security": {
+          "cwe": [
+            "CWE-327",
+            "CWE-916"
+          ],
+          "cvssScore": 8.1
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "password"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
       }
     },
     {
@@ -104,7 +574,77 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure \"root-authentication\" under system stanza with encrypted-password or ssh-rsa."
+        "remediation": "Configure \"root-authentication\" under system stanza with encrypted-password or ssh-rsa.",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ],
+          "cvssScore": 9.8,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "hardening"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-SYS-002",
+      "selector": "system",
+      "vendor": "juniper-junos",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"services { ssh; }\" under system stanza.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
+      }
+    },
+    {
+      "id": "JUN-SYS-003",
+      "selector": "system",
+      "vendor": "juniper-junos",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"syslog\" under system stanza with appropriate log destinations."
+      }
+    },
+    {
+      "id": "JUN-SYS-004",
+      "selector": "system",
+      "vendor": "juniper-junos",
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"ntp\" under system stanza with at least one NTP server."
+      }
+    },
+    {
+      "id": "JUN-IF-001",
+      "selector": "interfaces",
+      "vendor": "juniper-junos",
+      "category": "Documentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"description\" to each physical interface."
       }
     },
     {
@@ -120,6 +660,42 @@
       }
     },
     {
+      "id": "JUN-BGP-002",
+      "selector": "routing-options",
+      "vendor": "juniper-junos",
+      "category": "Routing",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"autonomous-system\" under routing-options stanza."
+      }
+    },
+    {
+      "id": "JUN-OSPF-001",
+      "selector": "protocols",
+      "vendor": "juniper-junos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure interfaces under each OSPF area."
+      }
+    },
+    {
+      "id": "JUN-POL-001",
+      "selector": "policy-options",
+      "vendor": "juniper-junos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Ensure all policy-statement terms have explicit \"then accept\" or \"then reject\" actions."
+      }
+    },
+    {
       "id": "JUN-FW-001",
       "selector": "firewall",
       "vendor": "juniper-junos",
@@ -128,7 +704,56 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Add a final term with \"then discard\" or \"then reject\" to explicitly deny unmatched traffic."
+        "remediation": "Add a final term with \"then discard\" or \"then reject\" to explicitly deny unmatched traffic.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "firewall"
+          },
+          {
+            "type": "general",
+            "label": "deny-by-default"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-SNMP-001",
+      "selector": "snmp",
+      "vendor": "juniper-junos",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use complex community strings or migrate to SNMPv3.",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ]
+        }
+      }
+    },
+    {
+      "id": "JUN-SEC-001",
+      "selector": "protocols",
+      "vendor": "juniper-junos",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable LLDP on external-facing interfaces.",
+        "security": {
+          "cwe": [
+            "CWE-200"
+          ]
+        }
       }
     },
     {
@@ -144,7 +769,86 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable SSH server for secure remote management. Disable telnet if enabled."
+        "remediation": "Enable SSH server for secure remote management. Disable telnet if enabled.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "management-access"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-SEC-002",
+      "selector": "snmp-server",
+      "vendor": [
+        "aruba-aoscx",
+        "aruba-aosswitch",
+        "aruba-wlc"
+      ],
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Change SNMP community string from default \"public\" or \"private\" values.",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ],
+          "cvssScore": 5.9
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "default-credentials"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-SEC-003",
+      "selector": "telnet",
+      "vendor": [
+        "aruba-aoscx",
+        "aruba-aosswitch",
+        "aruba-wlc"
+      ],
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable telnet and use SSH for secure remote management.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "cleartext"
+          },
+          {
+            "type": "general",
+            "label": "insecure-protocol"
+          }
+        ]
       }
     },
     {
@@ -160,7 +864,162 @@
         "level": "warning",
         "obu": "Network Engineering",
         "owner": "NetOps",
-        "remediation": "Configure NTP server for accurate time synchronization."
+        "remediation": "Configure NTP server for accurate time synchronization.",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "time-sync"
+          },
+          {
+            "type": "general",
+            "label": "logging"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-NTP-002",
+      "selector": "sntp",
+      "vendor": [
+        "aruba-aoscx",
+        "aruba-aosswitch",
+        "aruba-wlc"
+      ],
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure SNTP server for time synchronization."
+      }
+    },
+    {
+      "id": "ARU-LOG-001",
+      "selector": "logging",
+      "vendor": [
+        "aruba-aoscx",
+        "aruba-aosswitch",
+        "aruba-wlc"
+      ],
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure logging to a syslog server for audit trails and troubleshooting.",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "audit"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-AAA-001",
+      "selector": "aaa",
+      "vendor": [
+        "aruba-aoscx",
+        "aruba-aosswitch",
+        "aruba-wlc"
+      ],
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure AAA authentication using RADIUS or TACACS+ for centralized user management.",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "aaa"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-RAD-001",
+      "selector": "radius-server",
+      "vendor": [
+        "aruba-aoscx",
+        "aruba-aosswitch",
+        "aruba-wlc"
+      ],
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure a shared secret key for RADIUS server communication.",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "radius"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-TAC-001",
+      "selector": "tacacs-server",
+      "vendor": [
+        "aruba-aoscx",
+        "aruba-aosswitch",
+        "aruba-wlc"
+      ],
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure a shared secret key for TACACS+ server communication.",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "tacacs"
+          }
+        ]
       }
     },
     {
@@ -188,6 +1047,132 @@
       }
     },
     {
+      "id": "AOSCX-L2-002",
+      "selector": "interface",
+      "vendor": "aruba-aoscx",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"vlan access <vlan-id>\" with a non-default VLAN."
+      }
+    },
+    {
+      "id": "AOSCX-L2-003",
+      "selector": "interface",
+      "vendor": "aruba-aoscx",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Change native VLAN from default VLAN 1 to prevent VLAN hopping attacks.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "vlan-hopping"
+          },
+          {
+            "type": "general",
+            "label": "layer2-security"
+          }
+        ]
+      }
+    },
+    {
+      "id": "AOSCX-STP-001",
+      "selector": "interface",
+      "vendor": "aruba-aoscx",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Enable \"spanning-tree bpdu-guard\" on edge ports to prevent rogue switches.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "layer2-security"
+          },
+          {
+            "type": "general",
+            "label": "spanning-tree"
+          }
+        ]
+      }
+    },
+    {
+      "id": "AOSCX-STP-002",
+      "selector": "interface",
+      "vendor": "aruba-aoscx",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"spanning-tree port-type admin-edge\" on access ports for faster convergence."
+      }
+    },
+    {
+      "id": "AOSCX-VLAN-001",
+      "selector": "vlan",
+      "vendor": "aruba-aoscx",
+      "category": "Documentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add a name to VLANs for documentation."
+      }
+    },
+    {
+      "id": "AOSCX-ROUTE-001",
+      "selector": "router ospf",
+      "vendor": "aruba-aoscx",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure an explicit router-id under the OSPF process."
+      }
+    },
+    {
+      "id": "AOSCX-ROUTE-002",
+      "selector": "router bgp",
+      "vendor": "aruba-aoscx",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure an explicit router-id under the BGP process."
+      }
+    },
+    {
+      "id": "AOSCX-LAG-001",
+      "selector": "interface lag",
+      "vendor": "aruba-aoscx",
+      "category": "Link-Aggregation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"lacp mode active\" or \"lacp mode passive\" on LAG interfaces."
+      }
+    },
+    {
       "id": "AOSSW-L2-001",
       "selector": "vlan",
       "vendor": "aruba-aosswitch",
@@ -200,6 +1185,18 @@
       }
     },
     {
+      "id": "AOSSW-L2-002",
+      "selector": "vlan",
+      "vendor": "aruba-aosswitch",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add ports to VLAN using \"tagged\" or \"untagged\" commands."
+      }
+    },
+    {
       "id": "AOSSW-SEC-001",
       "selector": "password",
       "vendor": "aruba-aosswitch",
@@ -208,7 +1205,111 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure a manager password for administrative access."
+        "remediation": "Configure a manager password for administrative access.",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ]
+        }
+      }
+    },
+    {
+      "id": "AOSSW-SEC-002",
+      "selector": "password",
+      "vendor": "aruba-aosswitch",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure an operator password for read-only access.",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ]
+        }
+      }
+    },
+    {
+      "id": "AOSSW-SEC-003",
+      "selector": "ip ssh",
+      "vendor": "aruba-aosswitch",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable SSH with \"ip ssh\" command.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
+      }
+    },
+    {
+      "id": "AOSSW-STP-001",
+      "selector": "spanning-tree",
+      "vendor": "aruba-aosswitch",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable spanning-tree for loop prevention."
+      }
+    },
+    {
+      "id": "AOSSW-TRUNK-001",
+      "selector": "trunk",
+      "vendor": "aruba-aosswitch",
+      "category": "Link-Aggregation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure trunk with LACP for dynamic aggregation: \"trunk <ports> <name> lacp\"."
+      }
+    },
+    {
+      "id": "AOSSW-MGMT-001",
+      "selector": "vlan",
+      "vendor": "aruba-aosswitch",
+      "category": "IP-Addressing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure IP address on management VLAN for remote access."
+      }
+    },
+    {
+      "id": "AOSSW-MGMT-002",
+      "selector": "console",
+      "vendor": "aruba-aosswitch",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure console idle-timeout for security.",
+        "security": {
+          "cwe": [
+            "CWE-613"
+          ]
+        }
+      }
+    },
+    {
+      "id": "AOSSW-TIME-001",
+      "selector": "timesync",
+      "vendor": "aruba-aosswitch",
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure time synchronization using SNTP."
       }
     },
     {
@@ -220,11 +1321,99 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure \"opmode wpa2-aes\" or \"opmode wpa3-sae-aes\" for secure encryption."
+        "remediation": "Configure \"opmode wpa2-aes\" or \"opmode wpa3-sae-aes\" for secure encryption.",
+        "security": {
+          "cwe": [
+            "CWE-311"
+          ],
+          "cvssScore": 7.5
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "wireless-security"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARUWLC-WLAN-002",
+      "selector": "wlan ssid-profile",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "For open SSIDs, ensure the associated AAA profile uses captive portal authentication."
+      }
+    },
+    {
+      "id": "ARUWLC-WLAN-003",
+      "selector": "wlan ssid-profile",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"essid <network-name>\" in the SSID profile."
+      }
+    },
+    {
+      "id": "ARUWLC-VAP-001",
+      "selector": "wlan virtual-ap",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"aaa-profile <name>\" in the virtual-AP profile."
+      }
+    },
+    {
+      "id": "ARUWLC-VAP-002",
+      "selector": "wlan virtual-ap",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"ssid-profile <name>\" in the virtual-AP profile."
+      }
+    },
+    {
+      "id": "ARUWLC-VAP-003",
+      "selector": "wlan virtual-ap",
+      "vendor": "aruba-wlc",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"vlan <id>\" in the virtual-AP profile for proper network segmentation."
       }
     },
     {
       "id": "ARUWLC-AAA-001",
+      "selector": "aaa authentication-server radius",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"host <ip-address>\" for the RADIUS server."
+      }
+    },
+    {
+      "id": "ARUWLC-AAA-002",
       "selector": "aaa authentication-server radius",
       "vendor": "aruba-wlc",
       "category": "Authentication",
@@ -232,7 +1421,82 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure \"host <ip-address>\" for the RADIUS server."
+        "remediation": "Configure \"key <shared-secret>\" for the RADIUS server.",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "radius"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARUWLC-AAA-003",
+      "selector": "aaa server-group",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Add \"auth-server <name>\" to the server group."
+      }
+    },
+    {
+      "id": "ARUWLC-AP-001",
+      "selector": "ap-group",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"virtual-ap <name>\" entries to the AP group."
+      }
+    },
+    {
+      "id": "ARUWLC-AP-002",
+      "selector": "ap-group",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"regulatory-domain-profile <name>\" to the AP group."
+      }
+    },
+    {
+      "id": "ARUWLC-RF-001",
+      "selector": "rf arm-profile",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "ARM profiles should be referenced in radio profiles for optimal RF management."
+      }
+    },
+    {
+      "id": "ARUWLC-RF-002",
+      "selector": "rf dot11",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"arm-profile <name>\" to radio profiles for adaptive radio management."
       }
     },
     {
@@ -248,6 +1512,59 @@
       }
     },
     {
+      "id": "PAN-SYS-002",
+      "selector": "deviceconfig",
+      "vendor": "paloalto-panos",
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure NTP servers under deviceconfig > system > ntp-servers."
+      }
+    },
+    {
+      "id": "PAN-SYS-003",
+      "selector": "deviceconfig",
+      "vendor": "paloalto-panos",
+      "category": "IP-Addressing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure DNS servers under deviceconfig > system > dns-setting."
+      }
+    },
+    {
+      "id": "PAN-SYS-004",
+      "selector": "deviceconfig",
+      "vendor": "paloalto-panos",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure permitted-ip under deviceconfig > system > permitted-ip to restrict management access.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PAN-SYS-005",
+      "selector": "deviceconfig",
+      "vendor": "paloalto-panos",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure login-banner under deviceconfig > system."
+      }
+    },
+    {
       "id": "PAN-SEC-001",
       "selector": "rulebase",
       "vendor": "paloalto-panos",
@@ -257,6 +1574,69 @@
         "obu": "Security",
         "owner": "SecOps",
         "remediation": "Enable log-end (and optionally log-start) on all security rules."
+      }
+    },
+    {
+      "id": "PAN-SEC-002",
+      "selector": "rulebase",
+      "vendor": "paloalto-panos",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Attach security profile group (AV, Anti-Spyware, Vulnerability, URL Filtering, WildFire) to all allow rules.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PAN-SEC-003",
+      "selector": "rulebase",
+      "vendor": "paloalto-panos",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Replace \"any\" application with specific applications or application groups for better visibility and control.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PAN-SEC-004",
+      "selector": "rulebase",
+      "vendor": "paloalto-panos",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Avoid rules with \"any\" source AND \"any\" destination AND \"any\" service. Use specific objects.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PAN-SEC-005",
+      "selector": "rulebase",
+      "vendor": "paloalto-panos",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add a description to each security rule explaining its purpose."
       }
     },
     {
@@ -272,6 +1652,127 @@
       }
     },
     {
+      "id": "PAN-PROF-001",
+      "selector": "profiles",
+      "vendor": "paloalto-panos",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure at least one WildFire Analysis profile for advanced malware detection.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PAN-PROF-002",
+      "selector": "profiles",
+      "vendor": "paloalto-panos",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure at least one URL Filtering profile for web security.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PAN-PROF-003",
+      "selector": "profiles",
+      "vendor": "paloalto-panos",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure at least one Anti-Virus profile.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PAN-PROF-004",
+      "selector": "profiles",
+      "vendor": "paloalto-panos",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure at least one Anti-Spyware profile for C2 and spyware detection.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PAN-PROF-005",
+      "selector": "profiles",
+      "vendor": "paloalto-panos",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure at least one Vulnerability Protection profile for IPS functionality.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PAN-NAT-001",
+      "selector": "rulebase",
+      "vendor": "paloalto-panos",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add a description to each NAT rule explaining its purpose."
+      }
+    },
+    {
+      "id": "PAN-HA-001",
+      "selector": "deviceconfig",
+      "vendor": "paloalto-panos",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Consider configuring High Availability (Active/Passive or Active/Active) for production environments."
+      }
+    },
+    {
+      "id": "PAN-NET-001",
+      "selector": "network",
+      "vendor": "paloalto-panos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure a default route (0.0.0.0/0) in each virtual router."
+      }
+    },
+    {
       "id": "ARI-SYS-001",
       "selector": "hostname",
       "vendor": "arista-eos",
@@ -281,6 +1782,42 @@
         "obu": "Network Engineering",
         "owner": "NetOps",
         "remediation": "Configure hostname using: hostname <device-name>"
+      }
+    },
+    {
+      "id": "ARI-SYS-002",
+      "selector": "ntp",
+      "vendor": "arista-eos",
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure NTP server: ntp server <ip-address>"
+      }
+    },
+    {
+      "id": "ARI-SYS-003",
+      "selector": "logging",
+      "vendor": "arista-eos",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure logging host: logging host <ip-address>"
+      }
+    },
+    {
+      "id": "ARI-SYS-004",
+      "selector": "banner",
+      "vendor": "arista-eos",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure login banner: banner login / banner motd"
       }
     },
     {
@@ -296,6 +1833,165 @@
       }
     },
     {
+      "id": "ARI-VXLAN-001",
+      "selector": "interface Vxlan",
+      "vendor": "arista-eos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure VXLAN source-interface: vxlan source-interface Loopback<N>"
+      }
+    },
+    {
+      "id": "ARI-VXLAN-002",
+      "selector": "interface Vxlan",
+      "vendor": "arista-eos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure VNI to VLAN mappings: vxlan vni <vni> vlan <vlan>"
+      }
+    },
+    {
+      "id": "ARI-API-001",
+      "selector": "management api",
+      "vendor": "arista-eos",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable HTTPS for management API: protocol https",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "api"
+          },
+          {
+            "type": "general",
+            "label": "unencrypted-transport"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARI-API-002",
+      "selector": "management api",
+      "vendor": "arista-eos",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable management API with: no shutdown"
+      }
+    },
+    {
+      "id": "ARI-INT-002",
+      "selector": "interface",
+      "vendor": "arista-eos",
+      "category": "IP-Addressing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure IP address on L3 interface: ip address <ip>/<mask>"
+      }
+    },
+    {
+      "id": "ARI-BGP-001",
+      "selector": "router bgp",
+      "vendor": "arista-eos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure BGP router-id: router-id <ip-address>"
+      }
+    },
+    {
+      "id": "ARI-BGP-002",
+      "selector": "router bgp",
+      "vendor": "arista-eos",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure EVPN address-family for VXLAN control-plane: address-family evpn"
+      }
+    },
+    {
+      "id": "ARI-STP-001",
+      "selector": "spanning-tree",
+      "vendor": "arista-eos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure spanning-tree mode: spanning-tree mode <mstp|rapid-pvst|none>"
+      }
+    },
+    {
+      "id": "ARI-SEC-001",
+      "selector": "aaa",
+      "vendor": "arista-eos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure AAA authentication: aaa authentication login default ...",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        }
+      }
+    },
+    {
+      "id": "ARI-SEC-002",
+      "selector": "management ssh",
+      "vendor": "arista-eos",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable SSH management: management ssh / no shutdown",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
+      }
+    },
+    {
+      "id": "ARI-VRF-001",
+      "selector": "vrf instance",
+      "vendor": "arista-eos",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add description to VRF: description <text>"
+      }
+    },
+    {
       "id": "VYOS-SYS-001",
       "selector": "system",
       "vendor": "vyos",
@@ -308,6 +2004,47 @@
       }
     },
     {
+      "id": "VYOS-SYS-002",
+      "selector": "system",
+      "vendor": "vyos",
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure NTP servers under \"service ntp server <address>\" (VyOS 1.4+) or \"system ntp server <address>\" (1.3 and earlier)."
+      }
+    },
+    {
+      "id": "VYOS-SYS-003",
+      "selector": "system",
+      "vendor": "vyos",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"syslog\" under system stanza with remote host or local file."
+      }
+    },
+    {
+      "id": "VYOS-SYS-004",
+      "selector": "system",
+      "vendor": "vyos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure authentication (encrypted-password or public-keys) for all users.",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ]
+        }
+      }
+    },
+    {
       "id": "VYOS-SEC-001",
       "selector": "authentication",
       "vendor": "vyos",
@@ -316,19 +2053,70 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Use \"encrypted-password\" with a pre-hashed password, or let VyOS hash it during configuration."
+        "remediation": "Use \"encrypted-password\" with a pre-hashed password, or let VyOS hash it during configuration.",
+        "security": {
+          "cwe": [
+            "CWE-256"
+          ]
+        }
       }
     },
     {
-      "id": "VYOS-FW-001",
-      "selector": "firewall",
+      "id": "VYOS-SYS-005",
+      "selector": "system",
       "vendor": "vyos",
-      "category": "Network-Segmentation",
+      "category": "IP-Addressing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"name-server\" under system stanza."
+      }
+    },
+    {
+      "id": "VYOS-SVC-001",
+      "selector": "service",
+      "vendor": "vyos",
+      "category": "Session-Management",
       "metadata": {
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Set \"default-action drop\" or \"default-action reject\" for each firewall ruleset."
+        "remediation": "Configure \"service ssh\" for remote management.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
+      }
+    },
+    {
+      "id": "VYOS-SVC-002",
+      "selector": "service",
+      "vendor": "vyos",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Consider disabling password authentication: \"set service ssh disable-password-authentication\".",
+        "security": {
+          "cwe": [
+            "CWE-309"
+          ]
+        }
+      }
+    },
+    {
+      "id": "VYOS-SVC-003",
+      "selector": "service",
+      "vendor": "vyos",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Consider using a non-standard SSH port: \"set service ssh port <port>\"."
       }
     },
     {
@@ -344,6 +2132,155 @@
       }
     },
     {
+      "id": "VYOS-IF-002",
+      "selector": "interfaces",
+      "vendor": "vyos",
+      "category": "IP-Addressing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"address\" (static IP or dhcp) for each active interface."
+      }
+    },
+    {
+      "id": "VYOS-FW-001",
+      "selector": "firewall",
+      "vendor": "vyos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Set \"default-action drop\" or \"default-action reject\" for each firewall ruleset."
+      }
+    },
+    {
+      "id": "VYOS-FW-002",
+      "selector": "firewall",
+      "vendor": "vyos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Set \"action accept\", \"action drop\", or \"action reject\" for each firewall rule."
+      }
+    },
+    {
+      "id": "VYOS-FW-003",
+      "selector": "firewall",
+      "vendor": "vyos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure state-policy or add rules to accept established and related connections."
+      }
+    },
+    {
+      "id": "VYOS-NAT-001",
+      "selector": "nat",
+      "vendor": "vyos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"outbound-interface\" for source NAT rules."
+      }
+    },
+    {
+      "id": "VYOS-NAT-002",
+      "selector": "nat",
+      "vendor": "vyos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"translation address\" for NAT rules (e.g., masquerade or static IP)."
+      }
+    },
+    {
+      "id": "VYOS-VPN-001",
+      "selector": "vpn",
+      "vendor": "vyos",
+      "category": "VPN",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use AES-256 or AES-128 encryption. Avoid DES and 3DES.",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ]
+        }
+      }
+    },
+    {
+      "id": "VYOS-VPN-002",
+      "selector": "interfaces",
+      "vendor": "vyos",
+      "category": "Routing",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"allowed-ips\" for each WireGuard peer."
+      }
+    },
+    {
+      "id": "VYOS-BGP-001",
+      "selector": "protocols",
+      "vendor": "vyos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"parameters router-id\" under BGP stanza."
+      }
+    },
+    {
+      "id": "VYOS-BGP-002",
+      "selector": "protocols",
+      "vendor": "vyos",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"description\" to each BGP neighbor."
+      }
+    },
+    {
+      "id": "VYOS-OSPF-001",
+      "selector": "protocols",
+      "vendor": "vyos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure interfaces under each OSPF area or use \"interface\" directly under OSPF."
+      }
+    },
+    {
+      "id": "VYOS-HA-001",
+      "selector": "high-availability",
+      "vendor": "vyos",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"preempt-delay\" in VRRP groups to prevent flapping."
+      }
+    },
+    {
       "id": "FGT-SYS-001",
       "selector": "config system global",
       "vendor": "fortinet-fortigate",
@@ -353,6 +2290,157 @@
         "obu": "Network Engineering",
         "owner": "NetOps",
         "remediation": "Configure hostname under \"config system global\" using \"set hostname <name>\"."
+      }
+    },
+    {
+      "id": "FGT-SYS-002",
+      "selector": "config system ntp",
+      "vendor": "fortinet-fortigate",
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure NTP servers under \"config system ntp\" using \"set ntpsync enable\" and adding NTP servers."
+      }
+    },
+    {
+      "id": "FGT-SYS-003",
+      "selector": "config system dns",
+      "vendor": "fortinet-fortigate",
+      "category": "IP-Addressing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure DNS servers under \"config system dns\" using \"set primary\" and \"set secondary\"."
+      }
+    },
+    {
+      "id": "FGT-SYS-004",
+      "selector": "config system global",
+      "vendor": "fortinet-fortigate",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure admin session timeout under \"config system global\" using \"set admintimeout <minutes>\".",
+        "security": {
+          "cwe": [
+            "CWE-613"
+          ]
+        }
+      }
+    },
+    {
+      "id": "FGT-SYS-005",
+      "selector": "config system global",
+      "vendor": "fortinet-fortigate",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable strong password policy under \"config system global\" using \"set admin-lockout-threshold\", \"set strong-crypto enable\".",
+        "security": {
+          "cwe": [
+            "CWE-307",
+            "CWE-327"
+          ]
+        }
+      }
+    },
+    {
+      "id": "FGT-SYS-006",
+      "selector": "config system global",
+      "vendor": "fortinet-fortigate",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure pre-login banner under \"config system global\" using \"set pre-login-banner enable\"."
+      }
+    },
+    {
+      "id": "FGT-ADMIN-001",
+      "selector": "config system admin",
+      "vendor": "fortinet-fortigate",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure trusted hosts for each admin user using \"set trusthost1\", \"set trusthost2\", etc.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        }
+      }
+    },
+    {
+      "id": "FGT-ADMIN-002",
+      "selector": "config system admin",
+      "vendor": "fortinet-fortigate",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Limit the number of super_admin accounts. Use role-based access profiles for regular administration.",
+        "security": {
+          "cwe": [
+            "CWE-269"
+          ]
+        }
+      }
+    },
+    {
+      "id": "FGT-IF-001",
+      "selector": "config system interface",
+      "vendor": "fortinet-fortigate",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Remove \"telnet\" from allowaccess on all interfaces. Use SSH instead.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
+      }
+    },
+    {
+      "id": "FGT-IF-002",
+      "selector": "config system interface",
+      "vendor": "fortinet-fortigate",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Remove \"http\" from allowaccess on all interfaces. Use HTTPS for web management.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
+      }
+    },
+    {
+      "id": "FGT-IF-003",
+      "selector": "config system interface",
+      "vendor": "fortinet-fortigate",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add description to all interfaces using \"set description\"."
       }
     },
     {
@@ -368,15 +2456,189 @@
       }
     },
     {
-      "id": "FGT-ADMIN-001",
-      "selector": "config system admin",
+      "id": "FGT-POL-002",
+      "selector": "config firewall policy",
       "vendor": "fortinet-fortigate",
-      "category": "Authentication",
+      "category": "Security-Profiles",
       "metadata": {
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure trusted hosts for each admin user using \"set trusthost1\", \"set trusthost2\", etc."
+        "remediation": "Attach UTM profiles (AV, IPS, Web Filter, Application Control) to all accept policies.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
+      }
+    },
+    {
+      "id": "FGT-POL-003",
+      "selector": "config firewall policy",
+      "vendor": "fortinet-fortigate",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Avoid policies with srcaddr \"all\" AND dstaddr \"all\". Use specific address objects."
+      }
+    },
+    {
+      "id": "FGT-POL-004",
+      "selector": "config firewall policy",
+      "vendor": "fortinet-fortigate",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add comments to all firewall policies using \"set comments\" or \"set name\"."
+      }
+    },
+    {
+      "id": "FGT-POL-005",
+      "selector": "config firewall policy",
+      "vendor": "fortinet-fortigate",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Replace \"ALL\" service with specific services or service groups for better control."
+      }
+    },
+    {
+      "id": "FGT-HA-001",
+      "selector": "config system ha",
+      "vendor": "fortinet-fortigate",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Consider configuring HA (Active-Passive or Active-Active) for production environments."
+      }
+    },
+    {
+      "id": "FGT-HA-002",
+      "selector": "config system ha",
+      "vendor": "fortinet-fortigate",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable HA heartbeat encryption using \"set hbdev-vlan-id\", \"set session-sync-dev\" with encryption."
+      }
+    },
+    {
+      "id": "FGT-VPN-001",
+      "selector": "config vpn ipsec phase1-interface",
+      "vendor": "fortinet-fortigate",
+      "category": "VPN",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use AES256 or AES128 for IPsec encryption. Avoid DES, 3DES, and weak algorithms.",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ]
+        }
+      }
+    },
+    {
+      "id": "FGT-VPN-002",
+      "selector": "config vpn ipsec phase1-interface",
+      "vendor": "fortinet-fortigate",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable DPD for IPsec tunnels using \"set dpd on-demand\" or \"set dpd on-idle\"."
+      }
+    },
+    {
+      "id": "FGT-LOG-001",
+      "selector": "config log syslogd setting",
+      "vendor": "fortinet-fortigate",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure syslog server for centralized logging under \"config log syslogd setting\"."
+      }
+    },
+    {
+      "id": "FGT-PROF-001",
+      "selector": "config antivirus profile",
+      "vendor": "fortinet-fortigate",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure at least one antivirus profile for malware protection.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
+      }
+    },
+    {
+      "id": "FGT-PROF-002",
+      "selector": "config ips sensor",
+      "vendor": "fortinet-fortigate",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure at least one IPS sensor for intrusion prevention.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
+      }
+    },
+    {
+      "id": "FGT-PROF-003",
+      "selector": "config webfilter profile",
+      "vendor": "fortinet-fortigate",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure at least one web filter profile for URL filtering.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
+      }
+    },
+    {
+      "id": "FGT-PROF-004",
+      "selector": "config application list",
+      "vendor": "fortinet-fortigate",
+      "category": "Security-Profiles",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure at least one application control list for application visibility and control.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
       }
     },
     {
@@ -392,6 +2654,57 @@
       }
     },
     {
+      "id": "EXOS-SYS-002",
+      "selector": "configure sntp-client",
+      "vendor": "extreme-exos",
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure SNTP using: configure sntp-client primary server <ip> vr VR-Default"
+      }
+    },
+    {
+      "id": "EXOS-SYS-003",
+      "selector": "enable sntp-client",
+      "vendor": "extreme-exos",
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable SNTP client: enable sntp-client"
+      }
+    },
+    {
+      "id": "EXOS-SYS-004",
+      "selector": "configure syslog",
+      "vendor": "extreme-exos",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure syslog: configure syslog add <ip>:<port> vr VR-Default",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "monitoring"
+          }
+        ]
+      }
+    },
+    {
       "id": "EXOS-SEC-001",
       "selector": "enable ssh2",
       "vendor": "extreme-exos",
@@ -400,7 +2713,68 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable SSH2: enable ssh2"
+        "remediation": "Enable SSH2: enable ssh2",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-SEC-002",
+      "selector": "disable telnet",
+      "vendor": "extreme-exos",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable telnet: disable telnet",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "cleartext-transmission"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-SEC-003",
+      "selector": "configure radius",
+      "vendor": "extreme-exos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure RADIUS: configure radius <option> OR configure tacacs <option>",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        }
       }
     },
     {
@@ -416,6 +2790,66 @@
       }
     },
     {
+      "id": "EXOS-VLAN-002",
+      "selector": "create vlan",
+      "vendor": "extreme-exos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Assign VLAN tag: create vlan \"<name>\" tag <id>"
+      }
+    },
+    {
+      "id": "EXOS-LAG-001",
+      "selector": "enable sharing",
+      "vendor": "extreme-exos",
+      "category": "Link-Aggregation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure LACP for LAG: enable sharing <port> grouping <ports> lacp"
+      }
+    },
+    {
+      "id": "EXOS-EAPS-001",
+      "selector": "configure eaps",
+      "vendor": "extreme-exos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure EAPS control VLAN: configure eaps <name> add control vlan <vlan>"
+      }
+    },
+    {
+      "id": "EXOS-STACK-001",
+      "selector": "configure stacking",
+      "vendor": "extreme-exos",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure stacking priority: configure stacking node-address <mac> priority <1-100>"
+      }
+    },
+    {
+      "id": "EXOS-MLAG-001",
+      "selector": "configure mlag peer",
+      "vendor": "extreme-exos",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure MLAG ISC: configure mlag peer <name> ipaddress <ip> vr VR-Default"
+      }
+    },
+    {
       "id": "VOSS-SYS-001",
       "selector": "snmp-server name",
       "vendor": "extreme-voss",
@@ -428,15 +2862,69 @@
       }
     },
     {
-      "id": "VOSS-INT-001",
-      "selector": "interface GigabitEthernet",
+      "id": "VOSS-SYS-002",
+      "selector": "ntp server",
       "vendor": "extreme-voss",
-      "category": "Network-Segmentation",
+      "category": "Time-Synchronization",
       "metadata": {
-        "level": "info",
-        "obu": "Network Engineering",
-        "owner": "NetOps",
-        "remediation": "Configure default VLAN: default-vlan-id <vlan-id>"
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure NTP server: ntp server <ip-address>"
+      }
+    },
+    {
+      "id": "VOSS-SYS-003",
+      "selector": "logging",
+      "vendor": "extreme-voss",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure logging: logging host <ip-address>",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "monitoring"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-SEC-001",
+      "selector": "ssh",
+      "vendor": "extreme-voss",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable SSH: ssh / no shutdown",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
       }
     },
     {
@@ -452,6 +2940,114 @@
       }
     },
     {
+      "id": "VOSS-VLAN-002",
+      "selector": "vlan i-sid",
+      "vendor": "extreme-voss",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Use I-SID within valid range (256 - 16777214)"
+      }
+    },
+    {
+      "id": "VOSS-INT-001",
+      "selector": "interface GigabitEthernet",
+      "vendor": "extreme-voss",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure default VLAN: default-vlan-id <vlan-id>"
+      }
+    },
+    {
+      "id": "VOSS-INT-002",
+      "selector": "interface GigabitEthernet",
+      "vendor": "extreme-voss",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable interface: no shutdown"
+      }
+    },
+    {
+      "id": "VOSS-MLT-001",
+      "selector": "interface mlt",
+      "vendor": "extreme-voss",
+      "category": "Link-Aggregation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable LACP on MLT: lacp enable"
+      }
+    },
+    {
+      "id": "VOSS-SPBM-001",
+      "selector": "spbm",
+      "vendor": "extreme-voss",
+      "category": "Routing",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure SPBM B-VIDs: spbm <instance> b-vid <primary>-<secondary> primary <primary>"
+      }
+    },
+    {
+      "id": "VOSS-SPBM-002",
+      "selector": "spbm",
+      "vendor": "extreme-voss",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure SPBM nick-name: spbm <instance> nick-name <x.xx.xx>"
+      }
+    },
+    {
+      "id": "VOSS-ISIS-001",
+      "selector": "router isis",
+      "vendor": "extreme-voss",
+      "category": "Routing",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable ISIS: router isis / no shutdown"
+      }
+    },
+    {
+      "id": "VOSS-ISIS-002",
+      "selector": "router isis",
+      "vendor": "extreme-voss",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure SPBM under ISIS: spbm <instance> b-vid <vids> primary <vid>"
+      }
+    },
+    {
+      "id": "VOSS-DVR-001",
+      "selector": "dvr",
+      "vendor": "extreme-voss",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure DVR domain-id: dvr domain-id <id>"
+      }
+    },
+    {
       "id": "HUAWEI-SYS-001",
       "selector": "sysname",
       "vendor": "huawei-vrp",
@@ -461,6 +3057,52 @@
         "obu": "Network Engineering",
         "owner": "NetOps",
         "remediation": "Configure system name using \"sysname <hostname>\" command."
+      }
+    },
+    {
+      "id": "HUAWEI-SYS-002",
+      "selector": "ntp-service",
+      "vendor": "huawei-vrp",
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure NTP using \"ntp-service unicast-server <ip-address>\" command."
+      }
+    },
+    {
+      "id": "HUAWEI-SYS-003",
+      "selector": "snmp-agent",
+      "vendor": "huawei-vrp",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Change SNMP community strings from default values like \"public\" or \"private\".",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ]
+        }
+      }
+    },
+    {
+      "id": "HUAWEI-SYS-004",
+      "selector": "snmp-agent",
+      "vendor": "huawei-vrp",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use SNMPv3 with authentication and encryption instead of v1/v2c.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -476,6 +3118,59 @@
       }
     },
     {
+      "id": "HUAWEI-IF-002",
+      "selector": "interface",
+      "vendor": "huawei-vrp",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable STP edge-port on access ports using \"stp edged-port enable\"."
+      }
+    },
+    {
+      "id": "HUAWEI-IF-003",
+      "selector": "interface",
+      "vendor": "huawei-vrp",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Restrict allowed VLANs on trunk ports to only required VLANs."
+      }
+    },
+    {
+      "id": "HUAWEI-IF-004",
+      "selector": "interface",
+      "vendor": "huawei-vrp",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable port security on user-facing ports using \"port-security enable\"."
+      }
+    },
+    {
+      "id": "HUAWEI-VTY-001",
+      "selector": "user-interface vty",
+      "vendor": "huawei-vrp",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure AAA authentication on VTY lines using \"authentication-mode aaa\".",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        }
+      }
+    },
+    {
       "id": "HUAWEI-VTY-002",
       "selector": "user-interface vty",
       "vendor": "huawei-vrp",
@@ -484,7 +3179,205 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure SSH-only access on VTY lines using \"protocol inbound ssh\"."
+        "remediation": "Configure SSH-only access on VTY lines using \"protocol inbound ssh\".",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
+      }
+    },
+    {
+      "id": "HUAWEI-VTY-003",
+      "selector": "user-interface",
+      "vendor": "huawei-vrp",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure idle timeout on user-interface using \"idle-timeout <minutes> <seconds>\".",
+        "security": {
+          "cwe": [
+            "CWE-613"
+          ]
+        }
+      }
+    },
+    {
+      "id": "HUAWEI-VTY-004",
+      "selector": "user-interface vty",
+      "vendor": "huawei-vrp",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Apply ACL to VTY lines using \"acl <number> inbound\" to restrict management access.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        }
+      }
+    },
+    {
+      "id": "HUAWEI-AAA-001",
+      "selector": "local-user",
+      "vendor": "huawei-vrp",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use encrypted passwords with \"password irreversible-cipher\" or \"password cipher\".",
+        "security": {
+          "cwe": [
+            "CWE-256"
+          ]
+        }
+      }
+    },
+    {
+      "id": "HUAWEI-AAA-002",
+      "selector": "local-user",
+      "vendor": "huawei-vrp",
+      "category": "Authentication",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Limit privilege level 15 users. Use lower privilege levels where possible.",
+        "security": {
+          "cwe": [
+            "CWE-269"
+          ]
+        }
+      }
+    },
+    {
+      "id": "HUAWEI-BGP-001",
+      "selector": "bgp",
+      "vendor": "huawei-vrp",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure BGP router-id using \"router-id <ip-address>\" command."
+      }
+    },
+    {
+      "id": "HUAWEI-BGP-002",
+      "selector": "bgp",
+      "vendor": "huawei-vrp",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add description to BGP peers using \"peer <ip> description <text>\" command."
+      }
+    },
+    {
+      "id": "HUAWEI-OSPF-001",
+      "selector": "ospf",
+      "vendor": "huawei-vrp",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure OSPF router-id in the process definition: \"ospf <process-id> router-id <ip>\"."
+      }
+    },
+    {
+      "id": "HUAWEI-OSPF-002",
+      "selector": "area",
+      "vendor": "huawei-vrp",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable OSPF authentication on area using \"authentication-mode md5\" or on interfaces.",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "ospf"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-LOG-001",
+      "selector": "info-center enable",
+      "vendor": "huawei-vrp",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable info-center using \"info-center enable\" command."
+      }
+    },
+    {
+      "id": "HUAWEI-LOG-002",
+      "selector": "info-center loghost",
+      "vendor": "huawei-vrp",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure remote syslog server using \"info-center loghost <ip-address>\" command."
+      }
+    },
+    {
+      "id": "HUAWEI-SSH-001",
+      "selector": "ssh server enable",
+      "vendor": "huawei-vrp",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable SSH server using \"ssh server enable\" command.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
+      }
+    },
+    {
+      "id": "HUAWEI-SSH-002",
+      "selector": "undo telnet server enable",
+      "vendor": "huawei-vrp",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable Telnet server using \"undo telnet server enable\" command.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -508,7 +3401,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Disable unused services: /ip service disable telnet,ftp,www,api,api-ssl"
+        "remediation": "Disable unused services: /ip service disable telnet,ftp,www,api,api-ssl",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -536,6 +3434,30 @@
       }
     },
     {
+      "id": "NOKIA-SYS-002",
+      "selector": "snmp",
+      "vendor": "nokia-sros",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure SNMP with admin-state enable for network monitoring."
+      }
+    },
+    {
+      "id": "NOKIA-SYS-003",
+      "selector": "time",
+      "vendor": "nokia-sros",
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure NTP server for accurate time synchronization: time > ntp > server <ip-address>"
+      }
+    },
+    {
       "id": "NOKIA-PORT-001",
       "selector": "port",
       "vendor": "nokia-sros",
@@ -545,6 +3467,42 @@
         "obu": "Network Engineering",
         "owner": "NetOps",
         "remediation": "Add description to port: port X/Y/Z > description \"<description>\""
+      }
+    },
+    {
+      "id": "NOKIA-PORT-002",
+      "selector": "port",
+      "vendor": "nokia-sros",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure admin-state for port: port X/Y/Z > admin-state enable"
+      }
+    },
+    {
+      "id": "NOKIA-IF-001",
+      "selector": "interface",
+      "vendor": "nokia-sros",
+      "category": "Documentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add description to interface: interface \"<name>\" > description \"<description>\""
+      }
+    },
+    {
+      "id": "NOKIA-IF-002",
+      "selector": "interface",
+      "vendor": "nokia-sros",
+      "category": "IP-Addressing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure IP address: interface \"<name>\" > address <ip-prefix>"
       }
     },
     {
@@ -560,6 +3518,214 @@
       }
     },
     {
+      "id": "NOKIA-BGP-002",
+      "selector": "bgp",
+      "vendor": "nokia-sros",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable BGP: bgp > admin-state enable"
+      }
+    },
+    {
+      "id": "NOKIA-BGP-003",
+      "selector": "group",
+      "vendor": "nokia-sros",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add description to BGP group: group \"<name>\" > description \"<description>\""
+      }
+    },
+    {
+      "id": "NOKIA-BGP-004",
+      "selector": "neighbor",
+      "vendor": "nokia-sros",
+      "category": "Authentication",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure BGP authentication: neighbor <ip> > auth-keychain \"<name>\" or > authentication-key <key>",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "bgp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-OSPF-001",
+      "selector": "ospf",
+      "vendor": "nokia-sros",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable OSPF: ospf > admin-state enable"
+      }
+    },
+    {
+      "id": "NOKIA-OSPF-002",
+      "selector": "area",
+      "vendor": "nokia-sros",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add interface to OSPF area: area X.X.X.X > interface \"<name>\""
+      }
+    },
+    {
+      "id": "NOKIA-SVC-001",
+      "selector": "vpls",
+      "vendor": "nokia-sros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Assign customer to service: vpls <id> > customer <customer-id>"
+      }
+    },
+    {
+      "id": "NOKIA-SVC-002",
+      "selector": "vprn",
+      "vendor": "nokia-sros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Assign customer to service: vprn <id> > customer <customer-id>"
+      }
+    },
+    {
+      "id": "NOKIA-SVC-003",
+      "selector": "vpls",
+      "vendor": "nokia-sros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable service: <service-type> <id> > admin-state enable"
+      }
+    },
+    {
+      "id": "NOKIA-SVC-004",
+      "selector": "vpls",
+      "vendor": "nokia-sros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add SAP to service: vpls <id> > sap <port>:<vlan>"
+      }
+    },
+    {
+      "id": "NOKIA-SEC-001",
+      "selector": "security",
+      "vendor": "nokia-sros",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable SSH for secure management access.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
+      }
+    },
+    {
+      "id": "NOKIA-SEC-002",
+      "selector": "security",
+      "vendor": "nokia-sros",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable Telnet for security. Use SSH instead.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
+      }
+    },
+    {
+      "id": "NOKIA-LAG-001",
+      "selector": "lag",
+      "vendor": "nokia-sros",
+      "category": "Link-Aggregation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add description to LAG: lag <id> > description \"<description>\""
+      }
+    },
+    {
+      "id": "NOKIA-LAG-002",
+      "selector": "lag",
+      "vendor": "nokia-sros",
+      "category": "Link-Aggregation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable LAG: lag <id> > admin-state enable"
+      }
+    },
+    {
+      "id": "NOKIA-LOG-001",
+      "selector": "log",
+      "vendor": "nokia-sros",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure logging destinations: log > log-id <id>, syslog <id>, or snmp-trap-group <id>",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "audit"
+          }
+        ]
+      }
+    },
+    {
       "id": "CUM-IF-001",
       "selector": "iface",
       "vendor": "cumulus-linux",
@@ -569,6 +3735,30 @@
         "obu": "Network Engineering",
         "owner": "NetOps",
         "remediation": "Add \"alias <description>\" under the interface stanza."
+      }
+    },
+    {
+      "id": "CUM-IF-002",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"mstpctl-bpduguard yes\" for access/edge ports."
+      }
+    },
+    {
+      "id": "CUM-IF-003",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"mstpctl-portadminedge yes\" for access/edge ports."
       }
     },
     {
@@ -584,6 +3774,66 @@
       }
     },
     {
+      "id": "CUM-BR-002",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"bridge-ports <interfaces>\" to define bridge members."
+      }
+    },
+    {
+      "id": "CUM-BOND-001",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "Link-Aggregation",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"bond-slaves <interfaces>\" to define bond members."
+      }
+    },
+    {
+      "id": "CUM-BOND-002",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"clag-id <id>\" for MLAG bonds to enable dual-homing."
+      }
+    },
+    {
+      "id": "CUM-VLAN-001",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "IP-Addressing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"address <ip/prefix>\" for Layer 3 VLAN interfaces."
+      }
+    },
+    {
+      "id": "CUM-VLAN-002",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"vlan-raw-device <bridge>\" to associate VLAN with bridge."
+      }
+    },
+    {
       "id": "CUM-BGP-001",
       "selector": "router bgp",
       "vendor": "cumulus-linux",
@@ -593,6 +3843,78 @@
         "obu": "Network Engineering",
         "owner": "NetOps",
         "remediation": "Add \"bgp router-id <ip>\" to explicitly set router ID."
+      }
+    },
+    {
+      "id": "CUM-BGP-002",
+      "selector": "router bgp",
+      "vendor": "cumulus-linux",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add BGP neighbors using \"neighbor <addr|interface> remote-as <asn>\"."
+      }
+    },
+    {
+      "id": "CUM-BGP-003",
+      "selector": "router bgp",
+      "vendor": "cumulus-linux",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Consider using BGP unnumbered with interface names (e.g., \"neighbor swp51 interface remote-as external\")."
+      }
+    },
+    {
+      "id": "CUM-MLAG-001",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Set MTU 9216 on peerlink for MLAG traffic."
+      }
+    },
+    {
+      "id": "CUM-CMD-001",
+      "selector": "net",
+      "vendor": "cumulus-linux",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Run \"net commit\" to apply NCLU configuration changes."
+      }
+    },
+    {
+      "id": "CUM-CMD-002",
+      "selector": "nv",
+      "vendor": "cumulus-linux",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Run \"nv config apply\" to apply NVUE configuration changes."
+      }
+    },
+    {
+      "id": "CUM-LO-001",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "IP-Addressing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"address <ip/32>\" to loopback for use as router-id."
       }
     },
     {
@@ -737,7 +4059,7 @@
       "id": "JSON-JUNOS-003",
       "selector": "system",
       "vendor": "juniper-junos",
-      "category": "Session-Management",
+      "category": "Documentation",
       "metadata": {
         "level": "warning",
         "obu": "Security",
@@ -776,41 +4098,44 @@
   "summary": {
     "byVendor": {
       "common": 2,
-      "cisco-ios": 9,
-      "cisco-nxos": 2,
-      "juniper-junos": 8,
-      "aruba-aoscx": 4,
-      "aruba-aosswitch": 4,
-      "aruba-wlc": 4,
-      "paloalto-panos": 3,
-      "arista-eos": 2,
-      "vyos": 4,
-      "fortinet-fortigate": 3,
-      "extreme-exos": 3,
-      "extreme-voss": 3,
-      "huawei-vrp": 3,
+      "cisco-ios": 28,
+      "cisco-nxos": 13,
+      "juniper-junos": 17,
+      "aruba-aoscx": 19,
+      "aruba-aosswitch": 19,
+      "aruba-wlc": 22,
+      "paloalto-panos": 19,
+      "arista-eos": 16,
+      "vyos": 22,
+      "fortinet-fortigate": 25,
+      "extreme-exos": 13,
+      "extreme-voss": 14,
+      "huawei-vrp": 22,
       "mikrotik-routeros": 3,
-      "nokia-sros": 3,
-      "cumulus-linux": 3
+      "nokia-sros": 22,
+      "cumulus-linux": 16
     },
     "bySeverity": {
-      "error": 19,
-      "warning": 34,
-      "info": 4
+      "error": 60,
+      "warning": 148,
+      "info": 53
     },
     "byCategory": {
-      "IP-Addressing": 1,
-      "Documentation": 17,
-      "Network-Segmentation": 12,
-      "Authentication": 8,
-      "Routing": 4,
-      "Session-Management": 6,
-      "Time-Synchronization": 1,
-      "Wireless": 1,
-      "Logging": 3,
-      "High-Availability": 1,
-      "Service-Hardening": 2,
-      "Protocol-Security": 1
+      "IP-Addressing": 10,
+      "Documentation": 37,
+      "Network-Segmentation": 47,
+      "Session-Management": 19,
+      "Service-Hardening": 12,
+      "Routing": 34,
+      "Protocol-Security": 10,
+      "High-Availability": 11,
+      "Authentication": 21,
+      "Logging": 14,
+      "Time-Synchronization": 13,
+      "Link-Aggregation": 7,
+      "Wireless": 11,
+      "Security-Profiles": 13,
+      "VPN": 2
     }
   }
 }

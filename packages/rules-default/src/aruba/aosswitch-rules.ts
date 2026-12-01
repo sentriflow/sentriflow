@@ -141,6 +141,9 @@ export const AosSwitchManagerPassword: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure a manager password for administrative access.',
+    security: {
+      cwe: ['CWE-306'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const nodeId = node.id;
@@ -180,6 +183,9 @@ export const AosSwitchOperatorPassword: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure an operator password for read-only access.',
+    security: {
+      cwe: ['CWE-306'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const nodeId = node.id;
@@ -219,6 +225,9 @@ export const AosSwitchSshEnabled: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Enable SSH with "ip ssh" command.',
+    security: {
+      cwe: ['CWE-319'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     return {
@@ -379,6 +388,9 @@ export const AosSwitchConsoleTimeout: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure console idle-timeout for security.',
+    security: {
+      cwe: ['CWE-613'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const nodeId = node.id;
@@ -464,13 +476,18 @@ export const AosSwitchTimesync: IRule = {
 };
 
 // =============================================================================
-// Export all AOS-Switch rules - proof-of-concept subset
-// NOTE: Additional rules available in sf-essentials
+// Export all AOS-Switch rules
 // =============================================================================
 
 export const allAosSwitchRules: IRule[] = [
-  // VLAN/L2
   AosSwitchVlanName,
-  // Security
+  AosSwitchVlanHasPorts,
   AosSwitchManagerPassword,
+  AosSwitchOperatorPassword,
+  AosSwitchSshEnabled,
+  AosSwitchSpanningTree,
+  AosSwitchTrunkLacp,
+  AosSwitchMgmtVlanIp,
+  AosSwitchConsoleTimeout,
+  AosSwitchTimesync,
 ];

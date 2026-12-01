@@ -28,13 +28,13 @@ The hierarchical TreeView shows all rules organized by Pack, Vendor/Category, an
 
 ```
 SENTRIFLOW RULES
-├── sf-default (261 rules)
-│   ├── cisco-ios (45 rules)
+├── sf-default (351 rules)
+│   ├── cisco-ios (44 rules)
 │   │   ├── Network-Segmentation
 │   │   │   ├── ✓ NET-TRUNK-001 [warning]
 │   │   │   └── ○ NET-ACCESS-001 (disabled)
 │   │   └── Authentication
-│   └── juniper-junos (38 rules)
+│   └── juniper-junos (19 rules)
 ├── acme-security (external pack)
 │   └── arista-eos (8 rules)
 │
@@ -131,9 +131,6 @@ The extension automatically activates for files with these extensions:
 | `sentriflow.disabledRules` | List of rule IDs to disable globally | `[]` |
 | `sentriflow.blockedPacks` | List of rule pack names to block | `[]` |
 | `sentriflow.packVendorOverrides` | Per-pack vendor settings | `{}` |
-| `sentriflow.encryptedPacks.enabled` | Enable loading of encrypted rule packs | `true` |
-| `sentriflow.encryptedPacks.directory` | Directory for encrypted packs (leave empty for platform default) | `""` |
-| `sentriflow.encryptedPacks.autoUpdate` | Auto-update behavior (`disabled`, `on-activation`, `daily`, `manual`) | `on-activation` |
 
 ### Disabling Individual Rules
 
@@ -342,51 +339,6 @@ api?.registerRulePack({
 });
 ```
 
-## Cloud Licensing (Commercial)
-
-SentriFlow supports cloud-based rule pack distribution for commercial customers. This enables automatic updates and access to premium rule packs.
-
-### License Panel
-
-The License panel in the Activity Bar shows:
-- **License Status**: Active, expiring soon, or expired
-- **Cloud Connection**: Online or offline (with cache time remaining)
-- **Tier**: Community, Professional, or Enterprise
-- **Entitled Feeds**: Which rule packs your license includes
-- **Loaded Packs**: Currently loaded rule packs with rule counts
-
-### License Commands
-
-| Command | Description |
-|---------|-------------|
-| `SENTRIFLOW: Enter License Key` | Enter or update your license key |
-| `SENTRIFLOW: Clear License Key` | Remove stored license key |
-| `SENTRIFLOW: Show License Status` | View license details and options |
-| `SENTRIFLOW: Check for Updates` | Check for rule pack updates |
-| `SENTRIFLOW: Download Updates` | Download available pack updates |
-| `SENTRIFLOW: Reload Packs` | Reload all encrypted rule packs |
-
-### Offline Mode
-
-SentriFlow supports offline operation with a 72-hour grace period:
-
-- **Entitlement Caching**: Entitlements are cached locally for 72 hours
-- **Graceful Degradation**: When offline, cached entitlements are used automatically
-- **Status Indicator**: The License panel shows connection status and cache time remaining
-- **Cached Packs**: Previously downloaded packs work offline indefinitely
-
-### Getting a License
-
-Visit [sentriflow.com.au/pricing](https://sentriflow.com.au/pricing) or click "Get License" in the License panel.
-
-## Architecture Notes
-
-### GRX2 Loader
-
-The GRX2 encrypted pack loader implementation lives in `@sentriflow/core/grx2-loader`. The VS Code extension re-exports these functions for internal use. This shared implementation ensures consistent behavior between CLI and VS Code when loading encrypted rule packs.
-
-See the [Core package documentation](https://github.com/sentriflow/sentriflow/tree/main/packages/core#grx2-loader-module) for API details.
-
 ## Related
 
 - [SentriFlow CLI](https://github.com/sentriflow/sentriflow/tree/main/packages/cli)
@@ -396,35 +348,9 @@ See the [Core package documentation](https://github.com/sentriflow/sentriflow/tr
 
 SentriFlow is designed with privacy in mind:
 
-### Open Source Features (Free)
-
-- **No data collection**: The open-source extension collects no telemetry or usage data
+- **No data collection**: The extension collects no telemetry or usage data
 - **Local processing**: All configuration scanning happens locally on your machine
-- **No network calls**: No data is transmitted to external servers
-
-### Commercial Features (Encrypted Packs)
-
-When using commercial encrypted rule packs, the following applies:
-
-| Data | Purpose | Storage |
-|------|---------|---------|
-| Hardware ID | License binding to prevent sharing | Local only (VS Code secrets) |
-| License key | Authentication with update server | Local only (VS Code secrets) |
-| API requests | Check for pack updates | Transmitted to SentriFlow API |
-
-**Important Notes**:
-
-- Hardware ID is a hash that cannot identify you personally
-- Data collection only occurs when you explicitly enter a license key
-- You can clear all stored data via "SENTRIFLOW: Clear License Key" command
-- See our [Privacy Policy](https://sentriflow.com.au/privacy) for complete details
-
-### Opt-Out
-
-Commercial features are disabled by default. To ensure no data collection:
-
-1. Don't enter a license key
-2. Or set `sentriflow.encryptedPacks.enabled` to `false`
+- **No network calls**: The extension makes no network requests
 
 ## Disclaimer
 

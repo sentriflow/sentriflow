@@ -6,6 +6,7 @@ interface GigabitEthernet0/0
 router bgp 65000
  bgp router-id 1.1.1.1
  neighbor 10.0.0.1 remote-as 65001
+ neighbor 10.0.0.1 password BgpKey1
 
 interface GigabitEthernet0/0/0
  switchport mode access

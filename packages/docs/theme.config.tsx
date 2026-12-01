@@ -89,7 +89,7 @@ const config = {
         </a>
       </div>
       <p className="mt-4 text-xs">
-        MIT {new Date().getFullYear()} © SentriFlow. Network configuration
+        Apache-2.0 {new Date().getFullYear()} © SentriFlow. Network configuration
         compliance validation framework.
       </p>
     </div>

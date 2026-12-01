@@ -284,9 +284,8 @@ export const InterfaceDescriptionRequired: IRule = {
 };
 
 // NOTE: NET-SEC-001 moved to cisco/ios-rules.ts (CiscoNoPlaintextPasswords)
-// NOTE: Additional rules (NET-SEC-002, NET-SEC-003) available in sf-essentials
 
-/** All common network rules - proof-of-concept subset */
+/** All common network rules */
 export const allCommonRules: IRule[] = [
   NoMulticastBroadcastIp,
   InterfaceDescriptionRequired,

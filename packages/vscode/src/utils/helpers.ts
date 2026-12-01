@@ -13,6 +13,9 @@ import type { IRule, RulePack } from '@sentriflow/core';
 // Configuration Constants
 // ============================================================================
 
+/** Custom JSON rules directory (~/.sentriflow/rules, or %USERPROFILE%\.sentriflow\rules on Windows) */
+export const DEFAULT_RULES_DIRECTORY = join(homedir(), '.sentriflow', 'rules');
+
 /** Supported language IDs for network config scanning */
 export const SUPPORTED_LANGUAGES = ['network-config', 'plaintext'];
 

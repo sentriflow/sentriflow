@@ -1,13 +1,9 @@
 /**
  * Pack Provider Interface
  *
- * Provides an abstraction layer for loading rule packs from different sources:
- * - Local file-based packs (OSS default)
- * - Cloud licensing (via @sentriflow/licensing)
- * - Offline bundles
- *
- * This enables the commercial licensing package to provide cloud-based
- * pack loading without modifying the core engine.
+ * An abstraction a host can implement to supply rule packs from any source
+ * (files, a plugin, a service) without core knowing how they are stored or
+ * delivered. Core itself contains no provider implementation.
  *
  * @module pack-provider
  */
@@ -63,21 +59,15 @@ export interface PackProviderLicenseStatus {
 /**
  * Pack Provider Interface
  *
- * Abstracts rule pack loading to support different sources:
- * - Default: Local file loading with license key
- * - Cloud: Network-based activation and downloads
- * - Offline: Air-gapped bundle loading
+ * Only `loadPacks` is required; update and status methods are optional
+ * for providers that support them.
  *
  * Usage:
  * ```typescript
  * import { setPackProvider, getPackProvider } from '@sentriflow/core';
  *
- * // Use cloud provider (requires @sentriflow/licensing)
- * const cloudProvider = new CloudPackProvider({ apiUrl, licenseKey });
- * setPackProvider(cloudProvider);
- *
- * // Load packs using the registered provider
- * const packs = await getPackProvider().loadPacks();
+ * setPackProvider(myProvider);
+ * const packs = await getPackProvider()?.loadPacks();
  * ```
  */
 export interface IPackProvider {
@@ -140,21 +130,4 @@ export interface PackLoadResult {
 
   /** ISO timestamp when the pack expires (if applicable) */
   validUntil?: string;
-}
-
-/**
- * Options for the default local pack provider
- */
-export interface LocalPackProviderOptions {
-  /** License key for decryption */
-  licenseKey: string;
-
-  /** Paths to .grpx pack files */
-  packPaths: string[];
-
-  /** Optional machine ID for node-locked licenses */
-  machineId?: string;
-
-  /** Fail on first error (default: false, continue loading other packs) */
-  strict?: boolean;
 }

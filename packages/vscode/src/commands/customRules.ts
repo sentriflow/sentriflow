@@ -11,7 +11,7 @@ import * as path from 'node:path';
 import type { IRule } from '@sentriflow/core';
 import { getState } from '../state/context';
 import { RuleTreeItem } from '../providers/RulesTreeProvider';
-import { DEFAULT_RULES_DIRECTORY } from '../encryption/types';
+import { DEFAULT_RULES_DIRECTORY } from '../utils/helpers';
 
 // ============================================================================
 // Logging Helpers

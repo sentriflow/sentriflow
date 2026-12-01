@@ -16,17 +16,10 @@ import type {
 } from '@sentriflow/core';
 import type { RulesTreeProvider } from '../providers/RulesTreeProvider';
 import type { IPAddressesTreeProvider } from '../providers/IPAddressesTreeProvider';
-import type { LicenseTreeProvider } from '../providers/LicenseTreeProvider';
 import type { SuppressionsTreeProvider } from '../providers/SuppressionsTreeProvider';
 import type { SettingsWebviewProvider } from '../providers/SettingsWebviewProvider';
 import type { CustomRulesLoader } from '../providers/CustomRulesLoader';
 import type { SuppressionManager } from '../services/suppressionManager';
-import type {
-  LicenseManager,
-  CloudClient,
-  UpdateCheckResult,
-  EncryptedPackInfo,
-} from '../encryption';
 
 // ============================================================================
 // Extension State Interface
@@ -66,7 +59,6 @@ export interface ExtensionState {
 
   rulesTreeProvider: RulesTreeProvider;
   ipAddressesTreeProvider: IPAddressesTreeProvider;
-  licenseTreeProvider: LicenseTreeProvider;
   suppressionsTreeProvider: SuppressionsTreeProvider;
   settingsWebviewProvider: SettingsWebviewProvider;
   customRulesLoader: CustomRulesLoader;
@@ -102,22 +94,6 @@ export interface ExtensionState {
 
   /** Active category filter */
   categoryFilter: string | undefined;
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // Pack & License State (mutable)
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  /** License manager (null if not initialized) */
-  licenseManager: LicenseManager | null;
-
-  /** Cloud client (null if no license) */
-  cloudClient: CloudClient | null;
-
-  /** Info about loaded encrypted packs */
-  encryptedPacksInfo: EncryptedPackInfo[];
-
-  /** Last update check result */
-  lastUpdateCheck: UpdateCheckResult | null;
 
   // ═══════════════════════════════════════════════════════════════════════════
   // Pack Management State (mutable)

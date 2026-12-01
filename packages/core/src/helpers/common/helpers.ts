@@ -298,3 +298,83 @@ export const isInterfaceDefinition = (node: ConfigNode): boolean => {
 
   return true;
 };
+
+/**
+ * BGP neighbors of a "router bgp" section and the configuration lines that apply to each.
+ */
+export interface BgpNeighborTable {
+  /** Neighbor (address or name) -> its own lines plus the lines of its peer group. */
+  neighbors: Map<string, ConfigNode[]>;
+  /** Peer-group name -> its own lines. */
+  peerGroups: Map<string, ConfigNode[]>;
+  /** Neighbor -> the peer group it joins. */
+  peerGroupOf: Map<string, string>;
+}
+
+/**
+ * Resolve the neighbors of a Cisco IOS or Arista EOS "router bgp" section.
+ *
+ * "neighbor <id> ..." lines are collected at any depth (address-family and vrf
+ * sub-sections included). A neighbor that joins a peer group (IOS
+ * "neighbor X peer-group PG", EOS "neighbor X peer group PG") also gets the
+ * group's lines, so settings made on the group count for its members.
+ * Groups ("neighbor PG peer-group" / "neighbor PG peer group") are listed
+ * separately in `peerGroups`, not in `neighbors`. Negated ("no neighbor ...")
+ * lines are ignored.
+ */
+export const resolveBgpNeighbors = (routerBgp: ConfigNode): BgpNeighborTable => {
+  const own = new Map<string, ConfigNode[]>();
+  const groupNames = new Set<string>();
+  const memberOf = new Map<string, string>();
+
+  const visit = (node: ConfigNode): void => {
+    for (const child of node.children ?? []) {
+      const params = child.params ?? [];
+      const id = params[1];
+      if (params[0]?.toLowerCase() === 'neighbor' && id) {
+        own.set(id, [...(own.get(id) ?? []), child]);
+        const k2 = params[2]?.toLowerCase();
+        const k3 = params[3]?.toLowerCase();
+        if (k2 === 'peer-group') {
+          const group = params[3];
+          if (group) memberOf.set(id, group);
+          else groupNames.add(id);
+        } else if (k2 === 'peer' && k3 === 'group') {
+          const group = params[4];
+          if (group) memberOf.set(id, group);
+          else groupNames.add(id);
+        }
+      }
+      if (child.children?.length) visit(child);
+    }
+  };
+  visit(routerBgp);
+
+  const neighbors = new Map<string, ConfigNode[]>();
+  const peerGroups = new Map<string, ConfigNode[]>();
+  for (const [id, lines] of own) {
+    if (groupNames.has(id)) {
+      peerGroups.set(id, lines);
+      continue;
+    }
+    const group = memberOf.get(id);
+    const inherited = group !== undefined ? own.get(group) ?? [] : [];
+    neighbors.set(id, [...lines, ...inherited]);
+  }
+  return { neighbors, peerGroups, peerGroupOf: memberOf };
+};
+
+/**
+ * Find the "neighbor <id> <keyword...>" line among a neighbor's lines, matching
+ * the keywords after the neighbor id word by word (case-insensitive).
+ * @example findBgpNeighborCommand(lines, 'ttl', 'maximum-hops')
+ */
+export const findBgpNeighborCommand = (
+  lines: readonly ConfigNode[],
+  ...keywords: string[]
+): ConfigNode | undefined => {
+  if (keywords.length === 0) return undefined;
+  return lines.find((line) =>
+    keywords.every((kw, i) => line.params?.[i + 2]?.toLowerCase() === kw.toLowerCase())
+  );
+};
