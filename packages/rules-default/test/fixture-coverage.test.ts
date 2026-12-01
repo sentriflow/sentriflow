@@ -1554,8 +1554,17 @@ end
         set accprofile "super_admin"
         set trusthost1 10.0.0.0 255.0.0.0
     next
+    edit "ops"
+        set accprofile "prof_admin"
+        set two-factor fortitoken
+        set fortitoken "FTKMOB0000000002"
+    next
+    edit "audit"
+        set accprofile "prof_admin"
+    next
 end
 `,
+        failCount: 2,
         pass: `config system admin
     edit "admin"
         set accprofile "super_admin"
@@ -1594,8 +1603,15 @@ end
     edit "nms"
         set notify-hosts 10.0.0.5
     next
+    edit "nms-secure"
+        set security-level auth-priv
+    next
+    edit "nms-auth"
+        set security-level auth-no-priv
+    next
 end
 `,
+        failCount: 2,
         pass: `config system snmp user
     edit "nms"
         set notify-hosts 10.0.0.5
@@ -1729,8 +1745,19 @@ end
         set interface "wan1"
         set remote-gw 198.51.100.7
     next
+    edit "to-hq"
+        set interface "wan1"
+        set ike-version 2
+        set remote-gw 198.51.100.8
+    next
+    edit "to-dc"
+        set interface "wan1"
+        set ike-version 1
+        set remote-gw 198.51.100.9
+    next
 end
 `,
+        failCount: 2,
         pass: `config vpn ipsec phase1-interface
     edit "to-branch"
         set interface "wan1"
@@ -1773,8 +1800,16 @@ end
         set phase1name "to-branch"
         set pfs disable
     next
+    edit "to-hq-p2"
+        set phase1name "to-hq"
+    next
+    edit "to-dc-p2"
+        set phase1name "to-dc"
+        set pfs disable
+    next
 end
 `,
+        failCount: 2,
         // default pfs is enable
         pass: `config vpn ipsec phase2-interface
     edit "to-branch-p2"

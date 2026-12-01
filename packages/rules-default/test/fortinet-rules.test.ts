@@ -941,8 +941,9 @@ end`;
 end`;
     const failures = failuresOf(Admin2FARequired, config);
     expect(failures).toHaveLength(1);
-    expect(failures[0]?.message).toContain('admin (super_admin)');
-    expect(failures[0]?.message).not.toContain('radius-admins');
+    expect(failures[0]?.message).toContain('"admin" (super_admin)');
+    expect(failures[0]?.nodeId).toContain('admin');
+    expect(failures[0]?.loc?.startLine).toBe(1);
   });
 
   test('FGT-MGMT-009: default community names fail; disabled communities are ignored', () => {

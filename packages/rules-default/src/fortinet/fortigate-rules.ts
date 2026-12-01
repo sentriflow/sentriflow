@@ -1651,13 +1651,13 @@ export const Admin2FARequired: IRule = {
       { type: 'general', label: 'mfa' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const admins = getEditEntries(node);
     if (admins.length === 0) {
       return fgtResult('FGT-MGMT-006', node, true, 'No admin users configured.', 'info');
     }
 
-    const without2FA: string[] = [];
+    const findings: RuleResult[] = [];
     const remote: string[] = [];
     for (const admin of admins) {
       const name = getEditEntryName(admin);
@@ -1666,19 +1666,19 @@ export const Admin2FARequired: IRule = {
         continue;
       }
       if (isFeatureDisabled(effective(admin, 'two-factor', 'system admin'))) {
-        without2FA.push(isSuperAdmin(admin) ? `${name} (super_admin)` : name);
+        const role = isSuperAdmin(admin) ? ' (super_admin)' : '';
+        findings.push(
+          offenderResult(
+            'FGT-MGMT-006',
+            admin,
+            `Admin account "${name}"${role} does not have two-factor authentication enabled. Enable MFA for enhanced security.`,
+            'warning'
+          )
+        );
       }
     }
 
-    if (without2FA.length > 0) {
-      return fgtResult(
-        'FGT-MGMT-006',
-        node,
-        false,
-        `Admin accounts without 2FA: ${without2FA.join(', ')}. Enable MFA for enhanced security.`,
-        'warning'
-      );
-    }
+    if (findings.length > 0) return findings;
     const note =
       remote.length > 0 ? ` Remote-auth admins (${remote.join(', ')}) rely on the authentication server for MFA.` : '';
     return fgtResult('FGT-MGMT-006', node, true, `All local admin accounts have two-factor authentication enabled.${note}`, 'info');
@@ -1749,30 +1749,29 @@ export const Snmpv3SecurityLevel: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const users = getEditEntries(node);
     if (users.length === 0) {
       return fgtResult('FGT-MGMT-009B', node, true, 'No SNMPv3 users configured.', 'info');
     }
 
-    const insecure: string[] = [];
+    const findings: RuleResult[] = [];
     for (const user of users) {
       if (isFeatureDisabled(effective(user, 'status', 'system snmp user'))) continue;
       const level = effective(user, 'security-level', 'system snmp user');
       if (!equalsIgnoreCase(level ?? '', 'auth-priv')) {
-        insecure.push(`${getEditEntryName(user)} (${level ?? 'unknown'})`);
+        findings.push(
+          offenderResult(
+            'FGT-MGMT-009B',
+            user,
+            `SNMPv3 user "${getEditEntryName(user)}" uses security level ${level ?? 'unknown'}, not auth-priv. Use auth-priv for authentication and encryption.`,
+            'warning'
+          )
+        );
       }
     }
 
-    if (insecure.length > 0) {
-      return fgtResult(
-        'FGT-MGMT-009B',
-        node,
-        false,
-        `SNMPv3 users without auth-priv security level: ${insecure.join(', ')}. Use auth-priv for authentication and encryption.`,
-        'warning'
-      );
-    }
+    if (findings.length > 0) return findings;
     return fgtResult('FGT-MGMT-009B', node, true, 'All SNMPv3 users have auth-priv security level.', 'info');
   },
 };
@@ -1978,28 +1977,28 @@ export const VpnIkeVersion2: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const tunnels = getEditEntries(node);
     if (tunnels.length === 0) {
       return fgtResult('FGT-VPN-003', node, true, 'No IPsec tunnels configured.', 'info');
     }
 
-    const ikev1: string[] = [];
+    const findings: RuleResult[] = [];
     for (const tunnel of tunnels) {
       if (effectiveInteger(tunnel, 'ike-version', 'vpn ipsec phase1-interface') !== 2) {
-        ikev1.push(getEditEntryName(tunnel));
+        const note = hasSetValue(tunnel, 'ike-version') ? '' : ' (ike-version is not set; the FortiOS default is 1)';
+        findings.push(
+          offenderResult(
+            'FGT-VPN-003',
+            tunnel,
+            `IPsec tunnel "${getEditEntryName(tunnel)}" uses IKEv1${note}. Upgrade to IKEv2 for better security.`,
+            'warning'
+          )
+        );
       }
     }
 
-    if (ikev1.length > 0) {
-      return fgtResult(
-        'FGT-VPN-003',
-        node,
-        false,
-        `IPsec tunnels using IKEv1: ${ikev1.join(', ')}. Upgrade to IKEv2 for better security.`,
-        'warning'
-      );
-    }
+    if (findings.length > 0) return findings;
     return fgtResult('FGT-VPN-003', node, true, 'All IPsec tunnels use IKEv2.', 'info');
   },
 };
@@ -2082,22 +2081,23 @@ export const VpnPfsEnabled: IRule = {
       { type: 'general', label: 'pfs' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const tunnels = getEditEntries(node);
     if (tunnels.length === 0) {
       return fgtResult('FGT-VPN-005', node, true, 'No IPsec Phase 2 tunnels configured.', 'info');
     }
 
-    const noPfs = tunnels.filter((t) => !isPfsEnabled(t)).map((t) => getEditEntryName(t));
-    if (noPfs.length > 0) {
-      return fgtResult(
-        'FGT-VPN-005',
-        node,
-        false,
-        `IPsec Phase 2 tunnels without PFS: ${noPfs.join(', ')}. Enable PFS for better security.`,
-        'warning'
+    const findings = tunnels
+      .filter((t) => !isPfsEnabled(t))
+      .map((t) =>
+        offenderResult(
+          'FGT-VPN-005',
+          t,
+          `IPsec Phase 2 tunnel "${getEditEntryName(t)}" does not have PFS enabled. Enable PFS for better security.`,
+          'warning'
+        )
       );
-    }
+    if (findings.length > 0) return findings;
     return fgtResult('FGT-VPN-005', node, true, 'All IPsec Phase 2 tunnels have PFS enabled.', 'info');
   },
 };
