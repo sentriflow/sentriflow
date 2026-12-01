@@ -783,6 +783,12 @@ metadata: {
 
 Tag types: `security`, `operational`, `compliance`, `general`
 
+#### CWE, CVSS and security categories
+
+- **CWE** (`security.cwe`): one or more ids formatted `CWE-<number>`. Every built-in rule whose category is a security category (`Authentication`, `Session-Management`, `Service-Hardening`, `Protocol-Security`, `Security-Profiles`, `VPN`) must have at least one; `packages/rules-default/test/security-metadata.test.ts` enforces this. A check that guards against no weakness belongs in a non-security category (for example `Documentation`) rather than carrying a forced CWE.
+- **CVSS** (`security.cvssScore`, `security.cvssVector`): these values are **author-assigned rankings of a misconfiguration's worst plausible impact**, not scores of a published vulnerability (there is no CVE behind them). Set them only when you can defend the ranking; otherwise leave them out. SARIF `security-severity` then comes from a fixed table by level: `error` 8.0, `warning` 5.0, `info` 2.0 (rules with a CWE only).
+- **Framework mappings**: built-in rules carry no compliance-framework tags (`compliance` type or labels starting `nist-`, `pci-dss-`, `cis-net-`). Your own rules may use them.
+
 ### Complete TypeScript Examples
 
 #### Example 1: Cisco Trunk Native VLAN

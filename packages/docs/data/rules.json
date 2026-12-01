@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-01T20:37:49.510Z",
+  "generatedAt": "2026-12-01T20:54:21.756Z",
   "totalRules": 261,
   "rules": [
     {
@@ -134,7 +134,27 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure \"transport input ssh\" under VTY lines."
+        "remediation": "Configure \"transport input ssh\" under VTY lines.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "management"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
       }
     },
     {
@@ -149,7 +169,22 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure \"exec-timeout <minutes> <seconds>\" with maximum 15 minutes."
+        "remediation": "Configure \"exec-timeout <minutes> <seconds>\" with maximum 15 minutes.",
+        "security": {
+          "cwe": [
+            "CWE-613"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "session-management"
+          },
+          {
+            "type": "general",
+            "label": "timeout"
+          }
+        ]
       }
     },
     {
@@ -161,7 +196,26 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure \"no ip http server\" and \"no ip http secure-server\"."
+        "remediation": "Configure \"no ip http server\" and \"no ip http secure-server\".",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "management"
+          },
+          {
+            "type": "general",
+            "label": "web-interface"
+          },
+          {
+            "type": "general",
+            "label": "hardening"
+          }
+        ]
       }
     },
     {
@@ -230,7 +284,23 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Use complex, non-default SNMP community strings. Preferably migrate to SNMPv3."
+        "remediation": "Use complex, non-default SNMP community strings. Preferably migrate to SNMPv3.",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ],
+          "cvssScore": 9.8
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "default-credentials"
+          }
+        ]
       }
     },
     {
@@ -242,7 +312,23 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Remove SNMP RW access unless specifically required. Use RO for monitoring."
+        "remediation": "Remove SNMP RW access unless specifically required. Use RO for monitoring.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ],
+          "cvssScore": 7.5
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "access-control"
+          }
+        ]
       }
     },
     {
@@ -257,7 +343,22 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Add \"no cdp enable\" on external-facing and user endpoint interfaces."
+        "remediation": "Add \"no cdp enable\" on external-facing and user endpoint interfaces.",
+        "security": {
+          "cwe": [
+            "CWE-200"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "information-disclosure"
+          },
+          {
+            "type": "general",
+            "label": "cdp"
+          }
+        ]
       }
     },
     {
@@ -272,7 +373,22 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Add \"no lldp transmit\" and \"no lldp receive\" on external-facing and user endpoint interfaces."
+        "remediation": "Add \"no lldp transmit\" and \"no lldp receive\" on external-facing and user endpoint interfaces.",
+        "security": {
+          "cwe": [
+            "CWE-200"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "information-disclosure"
+          },
+          {
+            "type": "general",
+            "label": "lldp"
+          }
+        ]
       }
     },
     {
@@ -284,7 +400,22 @@
         "level": "warning",
         "obu": "Network Engineering",
         "owner": "NetOps",
-        "remediation": "Configure \"standby <group> authentication md5 key-string <key>\" for HSRP."
+        "remediation": "Configure \"standby <group> authentication md5 key-string <key>\" for HSRP.",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "fhrp"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
       }
     },
     {
@@ -311,7 +442,22 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure \"no ip source-route\" to disable IP source routing."
+        "remediation": "Configure \"no ip source-route\" to disable IP source routing.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "hardening"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
       }
     },
     {
@@ -323,7 +469,28 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Use \"enable algorithm-type scrypt secret <password>\" for strong encryption."
+        "remediation": "Use \"enable algorithm-type scrypt secret <password>\" for strong encryption.",
+        "security": {
+          "cwe": [
+            "CWE-327",
+            "CWE-916"
+          ],
+          "cvssScore": 8.1
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "password"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
       }
     },
     {
@@ -338,7 +505,28 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Replace line passwords with \"login local\" and \"username <name> algorithm-type scrypt secret <password>\" (or AAA). Where a password command must remain, avoid type 0 and type 7; \"service password-encryption\" only produces reversible type 7. \"enable password\" is covered by NET-AAA-003."
+        "remediation": "Replace line passwords with \"login local\" and \"username <name> algorithm-type scrypt secret <password>\" (or AAA). Where a password command must remain, avoid type 0 and type 7; \"service password-encryption\" only produces reversible type 7. \"enable password\" is covered by NET-AAA-003.",
+        "security": {
+          "cwe": [
+            "CWE-798",
+            "CWE-259"
+          ],
+          "cvssScore": 9
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "password"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
       }
     },
     {
@@ -353,7 +541,28 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Use \"username <name> algorithm-type scrypt secret <password>\" (type 9) or \"algorithm-type sha256 secret\" (type 8) instead of \"username <name> password\". \"service password-encryption\" only produces reversible type 7 and is not a fix."
+        "remediation": "Use \"username <name> algorithm-type scrypt secret <password>\" (type 9) or \"algorithm-type sha256 secret\" (type 8) instead of \"username <name> password\". \"service password-encryption\" only produces reversible type 7 and is not a fix.",
+        "security": {
+          "cwe": [
+            "CWE-327",
+            "CWE-916"
+          ],
+          "cvssScore": 8.1
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "password"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
       }
     },
     {
@@ -365,7 +574,24 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure \"root-authentication\" under system stanza with encrypted-password or ssh-rsa."
+        "remediation": "Configure \"root-authentication\" under system stanza with encrypted-password or ssh-rsa.",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ],
+          "cvssScore": 9.8,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "hardening"
+          }
+        ]
       }
     },
     {
@@ -377,7 +603,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure \"services { ssh; }\" under system stanza."
+        "remediation": "Configure \"services { ssh; }\" under system stanza.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -473,7 +704,22 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Add a final term with \"then discard\" or \"then reject\" to explicitly deny unmatched traffic."
+        "remediation": "Add a final term with \"then discard\" or \"then reject\" to explicitly deny unmatched traffic.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "firewall"
+          },
+          {
+            "type": "general",
+            "label": "deny-by-default"
+          }
+        ]
       }
     },
     {
@@ -485,7 +731,12 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Use complex community strings or migrate to SNMPv3."
+        "remediation": "Use complex community strings or migrate to SNMPv3.",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ]
+        }
       }
     },
     {
@@ -497,7 +748,12 @@
         "level": "info",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Disable LLDP on external-facing interfaces."
+        "remediation": "Disable LLDP on external-facing interfaces.",
+        "security": {
+          "cwe": [
+            "CWE-200"
+          ]
+        }
       }
     },
     {
@@ -513,7 +769,22 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable SSH server for secure remote management. Disable telnet if enabled."
+        "remediation": "Enable SSH server for secure remote management. Disable telnet if enabled.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "management-access"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
       }
     },
     {
@@ -529,7 +800,23 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Change SNMP community string from default \"public\" or \"private\" values."
+        "remediation": "Change SNMP community string from default \"public\" or \"private\" values.",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ],
+          "cvssScore": 5.9
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "default-credentials"
+          }
+        ]
       }
     },
     {
@@ -545,7 +832,23 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Disable telnet and use SSH for secure remote management."
+        "remediation": "Disable telnet and use SSH for secure remote management.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "cleartext"
+          },
+          {
+            "type": "general",
+            "label": "insecure-protocol"
+          }
+        ]
       }
     },
     {
@@ -561,7 +864,22 @@
         "level": "warning",
         "obu": "Network Engineering",
         "owner": "NetOps",
-        "remediation": "Configure NTP server for accurate time synchronization."
+        "remediation": "Configure NTP server for accurate time synchronization.",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "time-sync"
+          },
+          {
+            "type": "general",
+            "label": "logging"
+          }
+        ]
       }
     },
     {
@@ -593,7 +911,22 @@
         "level": "warning",
         "obu": "Network Engineering",
         "owner": "NetOps",
-        "remediation": "Configure logging to a syslog server for audit trails and troubleshooting."
+        "remediation": "Configure logging to a syslog server for audit trails and troubleshooting.",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "audit"
+          }
+        ]
       }
     },
     {
@@ -609,7 +942,22 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure AAA authentication using RADIUS or TACACS+ for centralized user management."
+        "remediation": "Configure AAA authentication using RADIUS or TACACS+ for centralized user management.",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "aaa"
+          }
+        ]
       }
     },
     {
@@ -625,7 +973,22 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure a shared secret key for RADIUS server communication."
+        "remediation": "Configure a shared secret key for RADIUS server communication.",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "radius"
+          }
+        ]
       }
     },
     {
@@ -641,7 +1004,22 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure a shared secret key for TACACS+ server communication."
+        "remediation": "Configure a shared secret key for TACACS+ server communication.",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "tacacs"
+          }
+        ]
       }
     },
     {
@@ -689,7 +1067,22 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Change native VLAN from default VLAN 1 to prevent VLAN hopping attacks."
+        "remediation": "Change native VLAN from default VLAN 1 to prevent VLAN hopping attacks.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "vlan-hopping"
+          },
+          {
+            "type": "general",
+            "label": "layer2-security"
+          }
+        ]
       }
     },
     {
@@ -701,7 +1094,22 @@
         "level": "warning",
         "obu": "Security",
         "owner": "NetOps",
-        "remediation": "Enable \"spanning-tree bpdu-guard\" on edge ports to prevent rogue switches."
+        "remediation": "Enable \"spanning-tree bpdu-guard\" on edge ports to prevent rogue switches.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "layer2-security"
+          },
+          {
+            "type": "general",
+            "label": "spanning-tree"
+          }
+        ]
       }
     },
     {
@@ -797,7 +1205,12 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure a manager password for administrative access."
+        "remediation": "Configure a manager password for administrative access.",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ]
+        }
       }
     },
     {
@@ -809,7 +1222,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure an operator password for read-only access."
+        "remediation": "Configure an operator password for read-only access.",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ]
+        }
       }
     },
     {
@@ -821,7 +1239,12 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable SSH with \"ip ssh\" command."
+        "remediation": "Enable SSH with \"ip ssh\" command.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -869,7 +1292,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure console idle-timeout for security."
+        "remediation": "Configure console idle-timeout for security.",
+        "security": {
+          "cwe": [
+            "CWE-613"
+          ]
+        }
       }
     },
     {
@@ -893,7 +1321,23 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure \"opmode wpa2-aes\" or \"opmode wpa3-sae-aes\" for secure encryption."
+        "remediation": "Configure \"opmode wpa2-aes\" or \"opmode wpa3-sae-aes\" for secure encryption.",
+        "security": {
+          "cwe": [
+            "CWE-311"
+          ],
+          "cvssScore": 7.5
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "wireless-security"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
       }
     },
     {
@@ -960,7 +1404,7 @@
       "id": "ARUWLC-AAA-001",
       "selector": "aaa authentication-server radius",
       "vendor": "aruba-wlc",
-      "category": "Authentication",
+      "category": "Wireless",
       "metadata": {
         "level": "error",
         "obu": "Security",
@@ -977,14 +1421,29 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure \"key <shared-secret>\" for the RADIUS server."
+        "remediation": "Configure \"key <shared-secret>\" for the RADIUS server.",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "radius"
+          }
+        ]
       }
     },
     {
       "id": "ARUWLC-AAA-003",
       "selector": "aaa server-group",
       "vendor": "aruba-wlc",
-      "category": "Authentication",
+      "category": "Wireless",
       "metadata": {
         "level": "error",
         "obu": "Security",
@@ -1085,14 +1544,19 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure permitted-ip under deviceconfig > system > permitted-ip to restrict management access."
+        "remediation": "Configure permitted-ip under deviceconfig > system > permitted-ip to restrict management access.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        }
       }
     },
     {
       "id": "PAN-SYS-005",
       "selector": "deviceconfig",
       "vendor": "paloalto-panos",
-      "category": "Session-Management",
+      "category": "Documentation",
       "metadata": {
         "level": "info",
         "obu": "Security",
@@ -1121,7 +1585,12 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Attach security profile group (AV, Anti-Spyware, Vulnerability, URL Filtering, WildFire) to all allow rules."
+        "remediation": "Attach security profile group (AV, Anti-Spyware, Vulnerability, URL Filtering, WildFire) to all allow rules.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
       }
     },
     {
@@ -1133,7 +1602,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Replace \"any\" application with specific applications or application groups for better visibility and control."
+        "remediation": "Replace \"any\" application with specific applications or application groups for better visibility and control.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        }
       }
     },
     {
@@ -1145,7 +1619,12 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Avoid rules with \"any\" source AND \"any\" destination AND \"any\" service. Use specific objects."
+        "remediation": "Avoid rules with \"any\" source AND \"any\" destination AND \"any\" service. Use specific objects.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        }
       }
     },
     {
@@ -1181,7 +1660,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure at least one WildFire Analysis profile for advanced malware detection."
+        "remediation": "Configure at least one WildFire Analysis profile for advanced malware detection.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
       }
     },
     {
@@ -1193,7 +1677,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure at least one URL Filtering profile for web security."
+        "remediation": "Configure at least one URL Filtering profile for web security.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
       }
     },
     {
@@ -1205,7 +1694,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure at least one Anti-Virus profile."
+        "remediation": "Configure at least one Anti-Virus profile.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
       }
     },
     {
@@ -1217,7 +1711,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure at least one Anti-Spyware profile for C2 and spyware detection."
+        "remediation": "Configure at least one Anti-Spyware profile for C2 and spyware detection.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
       }
     },
     {
@@ -1229,7 +1728,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure at least one Vulnerability Protection profile for IPS functionality."
+        "remediation": "Configure at least one Vulnerability Protection profile for IPS functionality.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
       }
     },
     {
@@ -1361,14 +1865,31 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable HTTPS for management API: protocol https"
+        "remediation": "Enable HTTPS for management API: protocol https",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "api"
+          },
+          {
+            "type": "general",
+            "label": "unencrypted-transport"
+          }
+        ]
       }
     },
     {
       "id": "ARI-API-002",
       "selector": "management api",
       "vendor": "arista-eos",
-      "category": "Service-Hardening",
+      "category": "Documentation",
       "metadata": {
         "level": "info",
         "obu": "Network Engineering",
@@ -1433,7 +1954,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure AAA authentication: aaa authentication login default ..."
+        "remediation": "Configure AAA authentication: aaa authentication login default ...",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        }
       }
     },
     {
@@ -1445,7 +1971,12 @@
         "level": "info",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable SSH management: management ssh / no shutdown"
+        "remediation": "Enable SSH management: management ssh / no shutdown",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -1505,7 +2036,12 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure authentication (encrypted-password or public-keys) for all users."
+        "remediation": "Configure authentication (encrypted-password or public-keys) for all users.",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ]
+        }
       }
     },
     {
@@ -1517,7 +2053,12 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Use \"encrypted-password\" with a pre-hashed password, or let VyOS hash it during configuration."
+        "remediation": "Use \"encrypted-password\" with a pre-hashed password, or let VyOS hash it during configuration.",
+        "security": {
+          "cwe": [
+            "CWE-256"
+          ]
+        }
       }
     },
     {
@@ -1541,7 +2082,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure \"service ssh\" for remote management."
+        "remediation": "Configure \"service ssh\" for remote management.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -1553,14 +2099,19 @@
         "level": "info",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Consider disabling password authentication: \"set service ssh disable-password-authentication\"."
+        "remediation": "Consider disabling password authentication: \"set service ssh disable-password-authentication\".",
+        "security": {
+          "cwe": [
+            "CWE-309"
+          ]
+        }
       }
     },
     {
       "id": "VYOS-SVC-003",
       "selector": "service",
       "vendor": "vyos",
-      "category": "Session-Management",
+      "category": "Documentation",
       "metadata": {
         "level": "info",
         "obu": "Security",
@@ -1661,14 +2212,19 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Use AES-256 or AES-128 encryption. Avoid DES and 3DES."
+        "remediation": "Use AES-256 or AES-128 encryption. Avoid DES and 3DES.",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ]
+        }
       }
     },
     {
       "id": "VYOS-VPN-002",
       "selector": "interfaces",
       "vendor": "vyos",
-      "category": "VPN",
+      "category": "Routing",
       "metadata": {
         "level": "error",
         "obu": "Security",
@@ -1769,7 +2325,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure admin session timeout under \"config system global\" using \"set admintimeout <minutes>\"."
+        "remediation": "Configure admin session timeout under \"config system global\" using \"set admintimeout <minutes>\".",
+        "security": {
+          "cwe": [
+            "CWE-613"
+          ]
+        }
       }
     },
     {
@@ -1781,7 +2342,13 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable strong password policy under \"config system global\" using \"set admin-lockout-threshold\", \"set strong-crypto enable\"."
+        "remediation": "Enable strong password policy under \"config system global\" using \"set admin-lockout-threshold\", \"set strong-crypto enable\".",
+        "security": {
+          "cwe": [
+            "CWE-307",
+            "CWE-327"
+          ]
+        }
       }
     },
     {
@@ -1805,7 +2372,12 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure trusted hosts for each admin user using \"set trusthost1\", \"set trusthost2\", etc."
+        "remediation": "Configure trusted hosts for each admin user using \"set trusthost1\", \"set trusthost2\", etc.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        }
       }
     },
     {
@@ -1817,7 +2389,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Limit the number of super_admin accounts. Use role-based access profiles for regular administration."
+        "remediation": "Limit the number of super_admin accounts. Use role-based access profiles for regular administration.",
+        "security": {
+          "cwe": [
+            "CWE-269"
+          ]
+        }
       }
     },
     {
@@ -1829,7 +2406,12 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Remove \"telnet\" from allowaccess on all interfaces. Use SSH instead."
+        "remediation": "Remove \"telnet\" from allowaccess on all interfaces. Use SSH instead.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -1841,7 +2423,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Remove \"http\" from allowaccess on all interfaces. Use HTTPS for web management."
+        "remediation": "Remove \"http\" from allowaccess on all interfaces. Use HTTPS for web management.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -1877,7 +2464,12 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Attach UTM profiles (AV, IPS, Web Filter, Application Control) to all accept policies."
+        "remediation": "Attach UTM profiles (AV, IPS, Web Filter, Application Control) to all accept policies.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
       }
     },
     {
@@ -1949,14 +2541,19 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Use AES256 or AES128 for IPsec encryption. Avoid DES, 3DES, and weak algorithms."
+        "remediation": "Use AES256 or AES128 for IPsec encryption. Avoid DES, 3DES, and weak algorithms.",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ]
+        }
       }
     },
     {
       "id": "FGT-VPN-002",
       "selector": "config vpn ipsec phase1-interface",
       "vendor": "fortinet-fortigate",
-      "category": "VPN",
+      "category": "High-Availability",
       "metadata": {
         "level": "warning",
         "obu": "Network Engineering",
@@ -1985,7 +2582,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure at least one antivirus profile for malware protection."
+        "remediation": "Configure at least one antivirus profile for malware protection.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
       }
     },
     {
@@ -1997,7 +2599,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure at least one IPS sensor for intrusion prevention."
+        "remediation": "Configure at least one IPS sensor for intrusion prevention.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
       }
     },
     {
@@ -2009,7 +2616,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure at least one web filter profile for URL filtering."
+        "remediation": "Configure at least one web filter profile for URL filtering.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
       }
     },
     {
@@ -2021,7 +2633,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure at least one application control list for application visibility and control."
+        "remediation": "Configure at least one application control list for application visibility and control.",
+        "security": {
+          "cwe": [
+            "CWE-693"
+          ]
+        }
       }
     },
     {
@@ -2069,7 +2686,22 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure syslog: configure syslog add <ip>:<port> vr VR-Default"
+        "remediation": "Configure syslog: configure syslog add <ip>:<port> vr VR-Default",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "monitoring"
+          }
+        ]
       }
     },
     {
@@ -2081,7 +2713,22 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable SSH2: enable ssh2"
+        "remediation": "Enable SSH2: enable ssh2",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
       }
     },
     {
@@ -2093,7 +2740,24 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Disable telnet: disable telnet"
+        "remediation": "Disable telnet: disable telnet",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "cleartext-transmission"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
       }
     },
     {
@@ -2105,7 +2769,12 @@
         "level": "info",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure RADIUS: configure radius <option> OR configure tacacs <option>"
+        "remediation": "Configure RADIUS: configure radius <option> OR configure tacacs <option>",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        }
       }
     },
     {
@@ -2213,7 +2882,22 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure logging: logging host <ip-address>"
+        "remediation": "Configure logging: logging host <ip-address>",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "monitoring"
+          }
+        ]
       }
     },
     {
@@ -2225,7 +2909,22 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable SSH: ssh / no shutdown"
+        "remediation": "Enable SSH: ssh / no shutdown",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
       }
     },
     {
@@ -2381,7 +3080,12 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Change SNMP community strings from default values like \"public\" or \"private\"."
+        "remediation": "Change SNMP community strings from default values like \"public\" or \"private\".",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ]
+        }
       }
     },
     {
@@ -2393,7 +3097,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Use SNMPv3 with authentication and encryption instead of v1/v2c."
+        "remediation": "Use SNMPv3 with authentication and encryption instead of v1/v2c.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -2453,7 +3162,12 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure AAA authentication on VTY lines using \"authentication-mode aaa\"."
+        "remediation": "Configure AAA authentication on VTY lines using \"authentication-mode aaa\".",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        }
       }
     },
     {
@@ -2465,7 +3179,12 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure SSH-only access on VTY lines using \"protocol inbound ssh\"."
+        "remediation": "Configure SSH-only access on VTY lines using \"protocol inbound ssh\".",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -2477,7 +3196,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure idle timeout on user-interface using \"idle-timeout <minutes> <seconds>\"."
+        "remediation": "Configure idle timeout on user-interface using \"idle-timeout <minutes> <seconds>\".",
+        "security": {
+          "cwe": [
+            "CWE-613"
+          ]
+        }
       }
     },
     {
@@ -2489,7 +3213,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Apply ACL to VTY lines using \"acl <number> inbound\" to restrict management access."
+        "remediation": "Apply ACL to VTY lines using \"acl <number> inbound\" to restrict management access.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        }
       }
     },
     {
@@ -2501,7 +3230,12 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Use encrypted passwords with \"password irreversible-cipher\" or \"password cipher\"."
+        "remediation": "Use encrypted passwords with \"password irreversible-cipher\" or \"password cipher\".",
+        "security": {
+          "cwe": [
+            "CWE-256"
+          ]
+        }
       }
     },
     {
@@ -2513,7 +3247,12 @@
         "level": "info",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Limit privilege level 15 users. Use lower privilege levels where possible."
+        "remediation": "Limit privilege level 15 users. Use lower privilege levels where possible.",
+        "security": {
+          "cwe": [
+            "CWE-269"
+          ]
+        }
       }
     },
     {
@@ -2561,7 +3300,26 @@
         "level": "info",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable OSPF authentication on area using \"authentication-mode md5\" or on interfaces."
+        "remediation": "Enable OSPF authentication on area using \"authentication-mode md5\" or on interfaces.",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "ospf"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
       }
     },
     {
@@ -2597,7 +3355,12 @@
         "level": "info",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable SSH server using \"ssh server enable\" command."
+        "remediation": "Enable SSH server using \"ssh server enable\" command.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -2609,7 +3372,12 @@
         "level": "info",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Disable Telnet server using \"undo telnet server enable\" command."
+        "remediation": "Disable Telnet server using \"undo telnet server enable\" command.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -2633,7 +3401,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Disable unused services: /ip service disable telnet,ftp,www,api,api-ssl"
+        "remediation": "Disable unused services: /ip service disable telnet,ftp,www,api,api-ssl",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -2664,7 +3437,7 @@
       "id": "NOKIA-SYS-002",
       "selector": "snmp",
       "vendor": "nokia-sros",
-      "category": "Protocol-Security",
+      "category": "Logging",
       "metadata": {
         "level": "warning",
         "obu": "Network Engineering",
@@ -2777,7 +3550,22 @@
         "level": "info",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure BGP authentication: neighbor <ip> > auth-keychain \"<name>\" or > authentication-key <key>"
+        "remediation": "Configure BGP authentication: neighbor <ip> > auth-keychain \"<name>\" or > authentication-key <key>",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "bgp"
+          }
+        ]
       }
     },
     {
@@ -2861,7 +3649,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable SSH for secure management access."
+        "remediation": "Enable SSH for secure management access.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -2873,7 +3666,12 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Disable Telnet for security. Use SSH instead."
+        "remediation": "Disable Telnet for security. Use SSH instead.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        }
       }
     },
     {
@@ -2909,7 +3707,22 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure logging destinations: log > log-id <id>, syslog <id>, or snmp-trap-group <id>"
+        "remediation": "Configure logging destinations: log > log-id <id>, syslog <id>, or snmp-trap-group <id>",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "audit"
+          }
+        ]
       }
     },
     {
@@ -3246,7 +4059,7 @@
       "id": "JSON-JUNOS-003",
       "selector": "system",
       "vendor": "juniper-junos",
-      "category": "Session-Management",
+      "category": "Documentation",
       "metadata": {
         "level": "warning",
         "obu": "Security",
@@ -3309,20 +4122,20 @@
     },
     "byCategory": {
       "IP-Addressing": 10,
-      "Documentation": 33,
+      "Documentation": 37,
       "Network-Segmentation": 47,
-      "Session-Management": 22,
-      "Service-Hardening": 13,
-      "Routing": 33,
-      "Protocol-Security": 11,
-      "High-Availability": 10,
-      "Authentication": 23,
-      "Logging": 13,
+      "Session-Management": 19,
+      "Service-Hardening": 12,
+      "Routing": 34,
+      "Protocol-Security": 10,
+      "High-Availability": 11,
+      "Authentication": 21,
+      "Logging": 14,
       "Time-Synchronization": 13,
       "Link-Aggregation": 7,
-      "Wireless": 9,
+      "Wireless": 11,
       "Security-Profiles": 13,
-      "VPN": 4
+      "VPN": 2
     }
   }
 }
