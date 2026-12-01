@@ -12,6 +12,7 @@ import {
   startsWithIgnoreCase,
   parseInteger,
 } from '../common/helpers';
+import { descriptionWords } from '../common/internal';
 
 // Re-export common helpers for convenience
 export { hasChildCommand, getChildCommand, getChildCommands, parseIp } from '../common/helpers';
@@ -846,8 +847,7 @@ export const isExternalInterface = (interfaceNode: ConfigNode): boolean => {
   // Whole words only ("isp" must not match "display", "wan" not "swan"); words
   // may be separated by "_" or "-" as in generated descriptions. "uplink" is not
   // a sign: a leaf's uplinks go to its spines, inside the fabric.
-  const words = description.id.toLowerCase().split(/[^a-z0-9]+/).slice(1);
-  return words.some((w) => EXTERNAL_DESCRIPTION_WORDS.has(w));
+  return descriptionWords(description.id).some((w) => EXTERNAL_DESCRIPTION_WORDS.has(w));
 };
 
 /**

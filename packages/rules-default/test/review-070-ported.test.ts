@@ -5,7 +5,17 @@
 import { describe, expect, test } from 'bun:test';
 import { AristaEOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
 import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
-import { CiscoBgpMaxPrefix, CiscoBgpNeighborAuthentication, CiscoBgpTtlSecurity } from '../src/cisco/ios-rules';
+import {
+    CdpDisabledOnExternal,
+    CiscoBgpMaxPrefix,
+    CiscoBgpNeighborAuthentication,
+    CiscoBgpTtlSecurity,
+    CiscoWanNoIpRedirects,
+    CiscoWanNoIpUnreachables,
+    CiscoWanNoProxyArp,
+    CiscoWanUrpf,
+    LldpDisabledOnExternal,
+} from '../src/cisco/ios-rules';
 
 const run = (rule: IRule, config: string, vendor?: VendorSchema): RuleResult[] => {
     const nodes = (vendor ? new SchemaAwareParser({ vendor }) : new SchemaAwareParser()).parse(config);
@@ -56,5 +66,26 @@ describe('Cisco IOS BGP peer templates and IPv6 neighbors', () => {
         expect(failures(CiscoBgpMaxPrefix, noPolicy).map((r) => r.message)).toEqual([
             'BGP peer 198.51.100.1 has no maximum-prefix limit. Configure one to prevent route table exhaustion.',
         ]);
+    });
+});
+
+describe('Cisco IOS external/WAN interface detection', () => {
+    const rules = [
+        CiscoWanUrpf,
+        CiscoWanNoIpRedirects,
+        CiscoWanNoIpUnreachables,
+        CiscoWanNoProxyArp,
+        CdpDisabledOnExternal,
+        LldpDisabledOnExternal,
+    ];
+
+    test('CISCO-DATA-001..004, NET-SVC-005/006: "display" and "knowledge" are not "isp" and "edge"', () => {
+        const lan = `interface GigabitEthernet0/0
+ description Uplink to DISPLAY-WALL controller (knowledge base lan)
+ ip address 10.0.0.1 255.255.255.0
+`;
+        for (const rule of rules) expect(failures(rule, lan)).toEqual([]);
+        const wan = lan.replace('DISPLAY-WALL controller (knowledge base lan)', 'ISP-A');
+        for (const rule of rules) expect(failures(rule, wan)).toHaveLength(1);
     });
 });

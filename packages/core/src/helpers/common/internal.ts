@@ -15,3 +15,16 @@ export const MAX_PORT_NUMBER = 65535;
 
 /** Maximum number of ports a port-list expansion returns (one full port space). */
 export const MAX_PORT_RANGE_EXPANSION = MAX_PORT_NUMBER + 1;
+
+/**
+ * Lowercase words of an interface "description" line, without the
+ * "description" keyword. Words are split at every character that is not a
+ * letter or digit, so "WAN_ISP-A" gives "wan", "isp", "a". Matching against
+ * these words (not substrings) keeps "isp" from matching "display".
+ */
+export const descriptionWords = (descriptionLine: string): string[] =>
+  descriptionLine
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 0)
+    .slice(1);

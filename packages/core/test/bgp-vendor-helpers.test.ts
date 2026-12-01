@@ -213,3 +213,25 @@ describe('arista.isExternalInterface', () => {
         expect(arista.isExternalInterface(eosNode('interface Ethernet1\n   no switchport\n'))).toBe(false);
     });
 });
+
+describe('cisco.isWanInterface / cisco.isExternalFacing', () => {
+    const withDescription = (text: string) => iosNode(`interface GigabitEthernet0/0\n description ${text}\n`);
+
+    test('match whole description words, also when joined by "_" or "-"', () => {
+        expect(cisco.isWanInterface(withDescription('WAN: ISP-A'))).toBe(true);
+        expect(cisco.isWanInterface(withDescription('INTERNET_EDGE'))).toBe(true);
+        expect(cisco.isWanInterface(withDescription('to border router'))).toBe(true);
+        expect(cisco.isExternalFacing(withDescription('WAN: ISP-A'))).toBe(true);
+        expect(cisco.isExternalFacing(withDescription('DMZ-SERVERS'))).toBe(true);
+        expect(cisco.isExternalFacing(withDescription('Internet transit'))).toBe(true);
+    });
+
+    test('a word that merely contains a keyword is not a sign', () => {
+        const lan = withDescription('Uplink to DISPLAY-WALL controller (knowledge base lan)');
+        expect(cisco.isWanInterface(lan)).toBe(false);
+        expect(cisco.isExternalFacing(lan)).toBe(false);
+        expect(cisco.isWanInterface(withDescription('swan-lake printers'))).toBe(false);
+        expect(cisco.isExternalFacing(withDescription('crisp-lab'))).toBe(false);
+        expect(cisco.isWanInterface(iosNode('interface GigabitEthernet0/0\n ip address 10.0.0.1 255.255.255.0\n'))).toBe(false);
+    });
+});
