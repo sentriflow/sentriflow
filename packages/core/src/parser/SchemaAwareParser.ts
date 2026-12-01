@@ -611,6 +611,23 @@ export class SchemaAwareParser {
 
     const rootNodes: ConfigNode[] = [];
     const parentStack: ConfigNode[] = [];
+    // Block starter definitions with an indented body somewhere in this text
+    const indentedKinds = new Set<number>();
+    lineContexts.forEach((line, i) => {
+      if (line.isBlockStarter && (lineContexts[i + 1]?.indent ?? 0) > line.indent) {
+        indentedKinds.add(this.blockStarterIndex(line.sanitized));
+      }
+    });
+    // A section without children ends at the next unindented command when the
+    // text is laid out by indentation and its kind of block never has an
+    // indented body here (a one-line `ntp server ...`), so its header alone is
+    // all of it, unless the command continues the header (Huawei `snmp-agent`
+    // then `snmp-agent community ...`). Other kinds keep the flattened-text
+    // rule (see leavesSection).
+    const isOneLiner = (section: ConfigNode, line: string): boolean =>
+      indentedKinds.size > 0 &&
+      !line.toLowerCase().startsWith(`${section.id.toLowerCase()} `) &&
+      !indentedKinds.has(this.blockStarterIndex(section.id));
 
     for (const currentLine of lineContexts) {
       // SEC-FIX: Context-aware block starter override (CUMULUS_FIX.md)
@@ -775,7 +792,8 @@ export class SchemaAwareParser {
           }
         } else {
           if (topOfStack.type === 'section') {
-            if (!leavesSection(topOfStack, currentLine.indent)) break;
+            const oneLiner = (section: ConfigNode): boolean => isOneLiner(section, currentLine.sanitized);
+            if (!leavesSection(topOfStack, currentLine.indent, oneLiner)) break;
             parentStack.pop();
           } else if (currentLine.indent <= topOfStack.indent) {
             parentStack.pop();
@@ -854,6 +872,11 @@ export class SchemaAwareParser {
       }
     }
     return -1;
+  }
+
+  /** Index of the first block starter definition matching a line, or -1. */
+  private blockStarterIndex(sanitizedLine: string): number {
+    return this.vendor.blockStarters.findIndex((def) => def.pattern.test(sanitizedLine));
   }
 
   /**
@@ -1005,13 +1028,21 @@ function enclosingSection(parentStack: readonly ConfigNode[], indent: number): C
  * it until the next block starter. A section whose children are indented
  * deeper than its header is laid out by indentation, so it ends at the first
  * command indented no deeper than the header (e.g. `hostname` after an
- * `interface` block is top-level). So does an indented section header
- * without children: flattened text would not indent it.
+ * `interface` block is top-level). So does a section header without children
+ * that is indented (flattened text would not indent it), and a section
+ * without indented children that is a `oneLiner`: in text laid out by
+ * indentation, a kind of block that never has an indented body there (e.g.
+ * `ntp server ...` followed by another top-level line).
  */
-function leavesSection(section: ConfigNode, indent: number): boolean {
+function leavesSection(
+  section: ConfigNode,
+  indent: number,
+  oneLiner: (section: ConfigNode) => boolean
+): boolean {
   if (indent > section.indent) return false;
   const firstChild = section.children[0];
-  return firstChild ? firstChild.indent > section.indent : section.indent > 0;
+  if (firstChild ? firstChild.indent > section.indent : section.indent > 0) return true;
+  return oneLiner(section);
 }
 
 /** Longest indentation kept when a line has to be shortened. */

@@ -2089,3 +2089,67 @@ describe('Arista EOS: indented lines stay in the block above them (gecko#83)', (
     expect(ast.flatMap(sections)).toEqual(['address-family ipv4 unicast']);
   });
 });
+
+describe('A top-level line without indented children ends at the next unindented line', () => {
+  /** `type id` of each top-level node (top-level commands are grouped under a virtual root). */
+  const topLevel = (vendorId: string, lines: string[]): string[] =>
+    new SchemaAwareParser({ vendor: getVendor(vendorId) })
+      .parse(lines.join('\n'))
+      .flatMap((n) => (n.type === 'virtual_root' ? n.children : [n]))
+      .map((n) => `${n.type} ${n.id}`);
+
+  test('Arista: commands after a one-line ntp or aaa block are top-level in an indented config', () => {
+    expect(
+      topLevel('arista-eos', [
+        'aaa authorization exec default local',
+        'ip security',
+        '   ike policy IKE',
+        'ntp server 10.0.0.1',
+        'dot1x system-auth-control',
+        'interface Ethernet1',
+        '   description uplink',
+      ])
+    ).toEqual([
+      'section aaa authorization exec default local',
+      'command ip security',
+      'section ntp server 10.0.0.1',
+      'command dot1x system-auth-control',
+      'section interface Ethernet1',
+    ]);
+  });
+
+  test('Cisco IOS: "line con 0" after an empty control-plane block is top-level', () => {
+    const ast = topLevel('cisco-ios', [
+      'control-plane',
+      '!',
+      'line con 0',
+      ' exec-timeout 5 0',
+      'line vty 0 4',
+      ' transport input ssh',
+    ]);
+    expect(ast).toEqual(['section control-plane', 'command line con 0', 'section line vty 0 4']);
+  });
+
+  test('Huawei: lines that continue a one-line block header stay in it', () => {
+    expect(
+      topLevel('huawei-vrp', [
+        'interface GigabitEthernet0/0/1',
+        ' port link-type trunk',
+        'snmp-agent',
+        'snmp-agent community read cipher X',
+        'snmp-agent sys-info version v3',
+        'stelnet server enable',
+      ])
+    ).toEqual([
+      'section interface GigabitEthernet0/0/1',
+      'section snmp-agent',
+      'command stelnet server enable',
+    ]);
+  });
+
+  test('flat input (no indentation anywhere) keeps commands under the block above them', () => {
+    expect(
+      topLevel('cisco-ios', ['interface GigabitEthernet0/1', 'description uplink', 'ip address 10.0.0.1 255.255.255.0'])
+    ).toEqual(['section interface GigabitEthernet0/1']);
+  });
+});
