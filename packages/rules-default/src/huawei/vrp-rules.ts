@@ -130,6 +130,9 @@ export const SnmpCommunityNotDefault: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Change SNMP community strings from default values like "public" or "private".',
+    security: {
+      cwe: ['CWE-798'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const defaultCommunities = ['public', 'private', 'community'];
@@ -177,6 +180,9 @@ export const SnmpV3Recommended: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Use SNMPv3 with authentication and encryption instead of v1/v2c.',
+    security: {
+      cwe: ['CWE-319'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     // Check for v3 configuration
@@ -451,6 +457,9 @@ export const VtyAaaRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure AAA authentication on VTY lines using "authentication-mode aaa".',
+    security: {
+      cwe: ['CWE-287'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     if (!hasAaaAuthentication(node)) {
@@ -498,6 +507,9 @@ export const VtySshRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure SSH-only access on VTY lines using "protocol inbound ssh".',
+    security: {
+      cwe: ['CWE-319'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     // Check for explicit SSH configuration
@@ -558,6 +570,9 @@ export const VtyIdleTimeoutRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure idle timeout on user-interface using "idle-timeout <minutes> <seconds>".',
+    security: {
+      cwe: ['CWE-613'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     if (!hasIdleTimeout(node)) {
@@ -607,6 +622,9 @@ export const VtyAclRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Apply ACL to VTY lines using "acl <number> inbound" to restrict management access.',
+    security: {
+      cwe: ['CWE-284'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     if (!hasAclInbound(node)) {
@@ -648,6 +666,9 @@ export const LocalUserEncryptedPassword: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Use encrypted passwords with "password irreversible-cipher" or "password cipher".',
+    security: {
+      cwe: ['CWE-256'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     if (hasPlaintextPassword(node)) {
@@ -696,6 +717,9 @@ export const HighPrivilegeUserWarning: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Limit privilege level 15 users. Use lower privilege levels where possible.',
+    security: {
+      cwe: ['CWE-269'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const privLevel = getPrivilegeLevel(node);
@@ -873,6 +897,14 @@ export const OspfAuthenticationRecommended: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Enable OSPF authentication on area using "authentication-mode md5" or on interfaces.',
+    security: {
+      cwe: ['CWE-287'],
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'ospf' },
+      { type: 'general', label: 'routing' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     // Check if area has authentication configured
@@ -979,6 +1011,9 @@ export const SshServerEnabled: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Enable SSH server using "ssh server enable" command.',
+    security: {
+      cwe: ['CWE-319'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     return {
@@ -1005,6 +1040,9 @@ export const TelnetDisabled: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Disable Telnet server using "undo telnet server enable" command.',
+    security: {
+      cwe: ['CWE-319'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     return {
