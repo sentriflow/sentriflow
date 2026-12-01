@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0-rc.1] - 2026-12-01
+
 ### Breaking
 - **Licensing and encrypted-pack code removed** (decision 0004). The `@sentriflow/core/grx2-loader` export (`loadExtendedPack`, `loadAllPacks`, `getPackInfo`, `getMachineId`, `getMachineIdSync`, `isExtendedGRX2`, `EncryptedPackError`, the GRX2 constants and directory constants) is gone, as are the legacy `.grpx` loader (`loadEncryptedPack`, `validatePackFormat`, `compileNativeCheckFunction`, `PackLoadError`, `GRPX_CONSTANTS`), `detectPackFormat`/`FORMAT_PRIORITIES`, and `LocalPackProvider`/`createLocalPackProvider`/`createAndSetLocalProvider`. Loading encrypted packs is the job of a plugin outside the open core.
 - **Zero runtime dependencies**: `node-machine-id` is no longer a dependency (a test enforces an empty `dependencies`).

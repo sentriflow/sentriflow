@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0-rc.1] - 2026-12-01
+
 ### Breaking
 
 - **Core: `@sentriflow/core/grx2-loader` export removed** (decision 0004), together with the legacy `.grpx` loader, `detectPackFormat` and `LocalPackProvider`. Core now has zero runtime dependencies (`node-machine-id` dropped); the `IPackProvider` interface and registry stay. To restore: pin `@sentriflow/core@0.6.x`.
