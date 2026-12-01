@@ -249,4 +249,8 @@ export const NokiaSROSSchema: VendorSchema = {
     // back command (alias for exit in some contexts)
     /^back$/i,
   ],
+
+  // MD-CLI full-context flat lines (`/configure system name "pe1"`) are not
+  // rebuilt into the hierarchy yet; the parser reports them.
+  flatFormatLine: /^\/configure(\s|$)/,
 };

@@ -234,6 +234,11 @@ for (const warning of parser.getWarnings()) {
 
 The CLI prints these warnings to stderr.
 
+Nokia SR OS MD-CLI configurations in full-context flat form (lines starting
+with `/configure`) are detected as `nokia-sros`, but are not yet rebuilt into
+a hierarchy: the lines are kept as top-level commands and reported as
+`FLAT_FORMAT_UNSTRUCTURED_LINES`.
+
 ## Error Handling
 
 The parser throws errors for invalid configurations when strict mode is enabled:

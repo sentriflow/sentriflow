@@ -1,0 +1,13 @@
+# Nokia SR OS MD-CLI configuration, full-context flat form
+/configure card 1 card-type iom-1
+/configure card 1 mda 1 mda-type me12-100gb-qsfp28
+/configure port 1/1/c1 admin-state enable
+/configure port 1/1/c1 connector breakout c1-100g
+/configure port 1/1/c1/1 admin-state enable
+/configure port 1/1/c1/1 description "to-pe2"
+/configure router "Base" interface "system" ipv4 primary address 10.0.0.1
+/configure router "Base" interface "system" ipv4 primary prefix-length 32
+/configure router "Base" interface "to-pe2" port 1/1/c1/1
+/configure router "Base" interface "to-pe2" ipv4 primary address 10.1.1.1
+/configure router "Base" interface "to-pe2" ipv4 primary prefix-length 31
+/configure system name "pe1"

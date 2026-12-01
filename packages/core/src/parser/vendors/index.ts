@@ -624,6 +624,14 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
   // This is done once and reused by multiple detection functions
   const lines = sampleText.split('\n');
 
+  // ============ Nokia SR OS markers no other vendor uses ============
+  // MD-CLI full-context flat lines (`/configure system name "pe1"`) and the
+  // TiMOS version header. Checked first: the rest of an SR OS file can look
+  // like other CLIs. The main SR OS checks come later.
+  if (/^\/configure\s+\S/m.test(sampleText) || /^#\s*TiMOS-/m.test(sampleText)) {
+    return NokiaSROSSchema;
+  }
+
   // ============ NVIDIA Cumulus Linux Detection ============
   // Cumulus uses NCLU (net add/del), NVUE (nv set/unset), or Debian-style ifupdown2
   // Must be checked early due to unique command prefixes
@@ -1563,6 +1571,21 @@ const UNSUPPORTED_PLATFORMS: ReadonlyArray<{ name: string; patterns: readonly Re
       /^\s*end-policy\s*$/m,
       /^\s*end-set\s*$/m,
       /^\s*(xml agent|netconf-yang agent)\b/m,
+      // Headers and prompts: RANCID content type, `!!` change header, RP/0/RSP0/CPU0: prompt
+      /^!RANCID-CONTENT-TYPE:\s*cisco-xr\b/im,
+      /^!!\s*Last configuration change\b/m,
+      /^RP\/\d+\/R?S?P\d+\/CPU\d+:/m,
+      // Statements IOS spells differently (`ip route`, `ip access-list`, `ip address`)
+      /^router\s+static\s*$/m,
+      /^ipv4\s+access-list\s+\S+/m,
+      /^\s+ipv4\s+address\s+\d/m,
+      // Routing policy language: a route-policy has no permit/deny (unlike Huawei VRP)
+      /^route-policy\s+[^\s(]+(\(.*\))?\s*$/m,
+      /^\s+route-policy\s+\S+\s+(in|out)\s*$/m,
+      /^((prefix|community|large-community|as-path|rd)-set|extcommunity-set\s+(rt|soo|opaque))\s+\S+\s*$/m,
+      /^interface\s+(MgmtEth\d+\/R?S?P\d+\/CPU\d+\/\d+|Bundle-Ether\d+)/m,
+      /^ssh\s+server\s+v2\b/m, // not `ssh server vrf` (also AOS-CX)
+      /^\s+group\s+(root-lr|root-system|cisco-support)\s*$/m,
     ],
   },
 ];

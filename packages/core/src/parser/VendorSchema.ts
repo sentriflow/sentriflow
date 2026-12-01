@@ -95,6 +95,16 @@ export interface VendorSchema {
    * spans them. Only used when `useBraceHierarchy` is false.
    */
   opaqueBlocks?: OpaqueBlockDef[];
+
+  /**
+   * Lines in a flat, full-path form that this schema does not rebuild into
+   * the hierarchy (Nokia SR OS MD-CLI `/configure system name "pe1"`). They
+   * are kept as top-level commands and reported as
+   * FLAT_FORMAT_UNSTRUCTURED_LINES, because rules that select hierarchy nodes
+   * do not see them. Matched against sanitized, non-comment lines. Only used
+   * when `useBraceHierarchy` is false.
+   */
+  flatFormatLine?: RegExp;
 }
 
 /**

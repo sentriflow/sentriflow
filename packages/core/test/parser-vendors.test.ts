@@ -1906,3 +1906,28 @@ describe('Block starters scoped to their parent section', () => {
     ]);
   });
 });
+
+// ============ Nokia SR OS MD-CLI flat lines (gecko#81) ============
+
+describe('Nokia SR OS MD-CLI flat format', () => {
+  const fixture = (name: string): string =>
+    readFileSync(join(__dirname, 'fixtures', 'nokia-sros', name), 'utf-8');
+
+  test('reports `/configure ...` lines as not structured', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('nokia-sros') });
+    const ast = parser.parse(fixture('md-cli-flat.txt'));
+    const warnings = parser.getWarnings();
+    expect(warnings.map((w) => w.code)).toEqual(['FLAT_FORMAT_UNSTRUCTURED_LINES']);
+    expect(warnings[0]?.lines).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(warnings[0]?.message).toContain('12 line(s)');
+    // The lines are kept, as top-level commands (under the virtual root)
+    const commands = ast.flatMap((n) => (n.type === 'virtual_root' ? n.children : [n]));
+    expect(commands.filter((n) => n.id.startsWith('/configure '))).toHaveLength(12);
+  });
+
+  test('classic SR OS configuration raises no warning', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('nokia-sros') });
+    parser.parse(fixture('basic-config.txt'));
+    expect(parser.getWarnings()).toEqual([]);
+  });
+});

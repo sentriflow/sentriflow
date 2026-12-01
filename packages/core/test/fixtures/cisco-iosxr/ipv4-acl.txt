@@ -1,0 +1,13 @@
+!! Last configuration change at Mon Jan  5 10:00:00 2026 by admin
+!
+hostname xr-acl
+ipv4 access-list MGMT-IN
+ 10 permit tcp 192.0.2.0 0.0.0.255 any eq ssh
+ 20 deny ipv4 any any
+!
+interface MgmtEth0/RP0/CPU0/0
+ ipv4 address 192.0.2.20 255.255.255.0
+ ipv4 access-group MGMT-IN ingress
+!
+ssh server v2
+!

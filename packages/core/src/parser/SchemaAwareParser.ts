@@ -70,9 +70,14 @@ export interface ParseWarning {
    * - LINE_TOO_LONG: configuration lines were longer than MAX_LINE_LENGTH even
    *   without trailing whitespace; they were kept, but shortened (see
    *   boundLine()), so rules may not see their end.
+   * - FLAT_FORMAT_UNSTRUCTURED_LINES: lines in a flat, full-path form the
+   *   vendor schema does not rebuild into a hierarchy (Nokia SR OS MD-CLI
+   *   `/configure ...`, see VendorSchema.flatFormatLine); they were kept as
+   *   top-level commands.
    */
   code:
     | 'SET_FORMAT_UNSTRUCTURED_LINES'
+    | 'FLAT_FORMAT_UNSTRUCTURED_LINES'
     | 'SET_LINES_IN_BRACE_FORMAT'
     | 'UNBALANCED_BRACES'
     | 'UNTERMINATED_BLOCK'
@@ -239,7 +244,32 @@ export class SchemaAwareParser {
 
     // Use indentation-based parsing for Cisco-style configs
     this.inputFormat = 'indent';
+    this.reportFlatFormatLines(lines);
     return this.parseIndentationHierarchy(lines, rawLines, shortened);
+  }
+
+  /**
+   * Reports lines in a flat, full-path form the vendor schema cannot
+   * structure (see VendorSchema.flatFormatLine).
+   */
+  private reportFlatFormatLines(lines: string[]): void {
+    const pattern = this.vendor.flatFormatLine;
+    if (!pattern) return;
+    const lineNumbers: number[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const sanitizedLine = sanitizeText(lines[i] ?? '');
+      if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) continue;
+      if (pattern.test(sanitizedLine)) lineNumbers.push(this.options.startLine + i);
+    }
+    if (lineNumbers.length === 0) return;
+    this.warnings.push({
+      code: 'FLAT_FORMAT_UNSTRUCTURED_LINES',
+      message:
+        `${lineNumbers.length} line(s) in flat full-path form were kept as top-level ` +
+        `commands; rules that select configuration hierarchy do not see them ` +
+        `(${formatLineList(lineNumbers)})`,
+      lines: lineNumbers,
+    });
   }
 
   /**

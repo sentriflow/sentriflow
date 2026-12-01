@@ -1,0 +1,10 @@
+RP/0/RSP0/CPU0:xr-edge#show running-config
+Building configuration...
+hostname xr-edge
+interface Loopback0
+ ipv4 address 192.0.2.10 255.255.255.255
+!
+line console
+ exec-timeout 10 0
+!
+end
