@@ -9,11 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **`--fail-on <level>`** - Choose the severity at which the CLI exits with code 1: `error` (default), `warning`, `info`, or `never`. Exit codes: 0 = no failed rules at/above the threshold, 1 = failed rules at/above the threshold, 2 = error.
+- **`--include-passed`** - Opt back in to passed results in SARIF output.
 
 ### Changed
+- **SARIF output is ready for GitHub Code Scanning**: passed results are omitted by default (regardless of `-q`); each result has `partialFingerprints.primaryLocationLineHash` (stable across line shifts and absolute paths, so re-runs do not create duplicate alerts) and a `ruleIndex`; CWE references use `run.taxonomies` with `taxa` (ids are bare CWE numbers) and relationship kind `relevant` instead of `superset`. Output is validated against the SARIF 2.1.0 schema in tests.
 - **Default exit behaviour**: the CLI now exits 1 only for `error`-level failures. Previously any failed rule, including `warning` and `info`, caused exit 1. Use `--fail-on info` to restore the old behaviour.
 
 ### Fixed
+- `-f sarif` no longer crashes with `ReferenceError: __VERSION__ is not defined` when running from source.
 - `--extensions` accepts extensions with or without a leading dot and is case-insensitive (`.cfg`, `cfg`, `.CFG`).
 - Running the CLI from source (`bun packages/cli/index.ts --version`) no longer crashes with `ReferenceError: __VERSION__ is not defined`.
 

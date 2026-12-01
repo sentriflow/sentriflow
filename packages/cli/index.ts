@@ -139,6 +139,10 @@ program
     'error' as FailOnLevel
   )
   .option('-q, --quiet', 'Only output failures (suppress passed results)')
+  .option(
+    '--include-passed',
+    'Include passed results in SARIF output (omitted by default)'
+  )
   .option('-c, --config <path>', 'Path to config file (default: auto-detect)')
   .option('--no-config', 'Ignore config file')
   .option('-r, --rules <path>', 'Additional rules file to load (legacy)')
@@ -685,6 +689,7 @@ program
               results,
               vendor: { id: vendor.id, name: vendor.name },
               ipSummary: fileIpSummary,
+              content,
             });
           } catch (err) {
             // Report per-file errors but continue scanning
@@ -704,6 +709,7 @@ program
           const sarifOptions = {
             relativePaths: options.relativePaths,
             baseDir: process.cwd(),
+            includePassed: !!options.includePassed,
           };
           console.log(
             generateMultiFileSarif(allFileResults, rules, sarifOptions)
@@ -882,6 +888,8 @@ program
           const sarifOptions = {
             relativePaths: options.relativePaths,
             baseDir: process.cwd(),
+            includePassed: !!options.includePassed,
+            sourceText: content,
           };
           console.log(generateSarif(results, '<stdin>', stdinRules, sarifOptions, stdinIpSummary));
         } else if (options.format === 'human') {
@@ -1007,6 +1015,7 @@ program
               results,
               vendor: { id: vendor.id, name: vendor.name },
               ipSummary: fileIpSummary,
+              content,
             });
           } catch (err) {
             // FR-016: Continue processing remaining files
@@ -1021,6 +1030,7 @@ program
           const sarifOptions = {
             relativePaths: options.relativePaths,
             baseDir: process.cwd(),
+            includePassed: !!options.includePassed,
           };
           console.log(
             generateMultiFileSarif(allFileResults, rules, sarifOptions)
@@ -1200,6 +1210,8 @@ program
         const sarifOptions = {
           relativePaths: options.relativePaths,
           baseDir: process.cwd(),
+          includePassed: !!options.includePassed,
+          sourceText: content,
         };
         console.log(
           generateSarif(results, filePath, singleFileRules, sarifOptions, ipSummary)

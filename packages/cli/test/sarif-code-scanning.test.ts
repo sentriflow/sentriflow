@@ -1,0 +1,199 @@
+// packages/cli/test/sarif-code-scanning.test.ts
+// GitHub Code Scanning readiness: schema validity, fingerprints, ruleIndex, CWE taxonomy.
+
+declare global {
+  var __VERSION__: string;
+}
+globalThis.__VERSION__ = '0.0.0-test';
+
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import Ajv from 'ajv';
+import { generateSarif, generateMultiFileSarif } from '../src/sarif';
+import type { IRule, RuleResult } from '@sentriflow/core';
+
+const schema = JSON.parse(
+  readFileSync(join(import.meta.dir, 'fixtures', 'sarif-2.1.0.schema.json'), 'utf-8')
+) as object;
+const ajv = new Ajv({ strict: false, allErrors: true, validateFormats: false });
+const validate = ajv.compile(schema);
+
+function expectValidSarif(output: string): void {
+  const ok = validate(JSON.parse(output));
+  if (!ok) {
+    throw new Error(`SARIF schema errors: ${JSON.stringify(validate.errors, null, 2)}`);
+  }
+}
+
+const ruleA: IRule = {
+  id: 'NET-A',
+  selector: 'username',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'Test',
+    remediation: 'Use a secret',
+    security: { cwe: ['CWE-798', 'CWE-259'], cvssScore: 9.8 },
+  },
+  check: () => ({ passed: true, message: '', ruleId: 'NET-A', nodeId: '', level: 'error' }),
+};
+const ruleB: IRule = {
+  id: 'NET-B',
+  selector: 'interface',
+  metadata: { level: 'warning', obu: 'Ops', owner: 'Test' },
+  check: () => ({ passed: true, message: '', ruleId: 'NET-B', nodeId: '', level: 'warning' }),
+};
+
+const failA = (line: number): RuleResult => ({
+  passed: false,
+  message: 'Hardcoded password',
+  ruleId: 'NET-A',
+  nodeId: 'username admin',
+  level: 'error',
+  loc: { startLine: line, endLine: line },
+});
+const passB: RuleResult = {
+  passed: true,
+  message: 'OK',
+  ruleId: 'NET-B',
+  nodeId: 'interface Gi1',
+  level: 'info',
+  loc: { startLine: 1, endLine: 1 },
+};
+
+const source = 'hostname r1\ninterface Gi1\nusername admin password x\n';
+
+describe('SARIF Code Scanning readiness', () => {
+  test('single-file output validates against SARIF 2.1.0 schema', () => {
+    expectValidSarif(
+      generateSarif([failA(2), passB], 'cfg.txt', [ruleA, ruleB], { includePassed: true, sourceText: source })
+    );
+    expectValidSarif(generateSarif([], 'cfg.txt', []));
+  });
+
+  test('multi-file output (incl. skipped files) validates against schema', () => {
+    expectValidSarif(
+      generateMultiFileSarif(
+        [
+          { filePath: 'a.cfg', results: [failA(2)], content: source },
+          { filePath: 'b.cfg', results: [], skipped: { reason: 'vendor not detected' } },
+        ],
+        [ruleA, ruleB],
+        { relativePaths: true, baseDir: process.cwd() }
+      )
+    );
+  });
+
+  test('omits passed results by default and includes them with includePassed', () => {
+    const def = JSON.parse(generateSarif([failA(2), passB], 'c.cfg', [ruleA, ruleB]));
+    expect(def.runs[0].results).toHaveLength(1);
+    expect(def.runs[0].results[0].ruleId).toBe('NET-A');
+
+    const inc = JSON.parse(
+      generateSarif([failA(2), passB], 'c.cfg', [ruleA, ruleB], { includePassed: true })
+    );
+    expect(inc.runs[0].results).toHaveLength(2);
+    expect(inc.runs[0].results[1].kind).toBe('pass');
+  });
+
+  test('ruleIndex matches position in driver.rules', () => {
+    const run = JSON.parse(
+      generateSarif([failA(2), passB], 'c.cfg', [ruleA, ruleB], { includePassed: true })
+    ).runs[0];
+    for (const r of run.results) {
+      expect(run.tool.driver.rules[r.ruleIndex].id).toBe(r.ruleId);
+    }
+    expect(run.results[1].ruleIndex).toBe(1);
+  });
+
+  test('partialFingerprints survive line shifts and absolute path changes', () => {
+    const shifted = '# banner\n# banner2\n' + source;
+    const a = JSON.parse(
+      generateSarif([failA(2)], '/work/one/repo/cfg.txt', [ruleA], {
+        relativePaths: true,
+        baseDir: '/work/one/repo',
+        sourceText: source,
+      })
+    ).runs[0].results[0];
+    const b = JSON.parse(
+      generateSarif([failA(4)], '/other/place/repo/cfg.txt', [ruleA], {
+        relativePaths: true,
+        baseDir: '/other/place/repo',
+        sourceText: shifted,
+      })
+    ).runs[0].results[0];
+    expect(a.partialFingerprints.primaryLocationLineHash).toMatch(/^[0-9a-f]{32}:1$/);
+    expect(a.partialFingerprints.primaryLocationLineHash).toBe(
+      b.partialFingerprints.primaryLocationLineHash
+    );
+  });
+
+  test('fingerprints differ across rules/files and are unique for duplicate lines', () => {
+    const dup = 'username admin password x\nusername admin password x\n';
+    const results = JSON.parse(
+      generateSarif([failA(0), failA(1)], 'c.cfg', [ruleA], { sourceText: dup })
+    ).runs[0].results;
+    const [h0, h1] = results.map(
+      (r: { partialFingerprints: { primaryLocationLineHash: string } }) =>
+        r.partialFingerprints.primaryLocationLineHash
+    );
+    expect(h0.split(':')[0]).toBe(h1.split(':')[0]);
+    expect(h0).not.toBe(h1);
+    expect(h1.endsWith(':2')).toBe(true);
+
+    const other = JSON.parse(
+      generateSarif([failA(0)], 'other.cfg', [ruleA], { sourceText: dup })
+    ).runs[0].results[0].partialFingerprints.primaryLocationLineHash;
+    expect(other).not.toBe(h0);
+  });
+
+  test('multi-file fingerprints are produced from per-file content', () => {
+    const run = JSON.parse(
+      generateMultiFileSarif(
+        [{ filePath: 'a.cfg', results: [failA(2)], content: source }],
+        [ruleA]
+      )
+    ).runs[0];
+    expect(run.results[0].partialFingerprints.primaryLocationLineHash).toMatch(/:1$/);
+  });
+
+  test('emits CWE taxonomy and "relevant" relationships', () => {
+    const run = JSON.parse(generateSarif([failA(2)], 'c.cfg', [ruleA, ruleB])).runs[0];
+    const tax = run.taxonomies[0];
+    expect(tax.name).toBe('CWE');
+    expect(tax.organization).toBe('MITRE');
+    expect(tax.informationUri).toBe('https://cwe.mitre.org/');
+    expect(tax.taxa.map((t: { id: string }) => t.id)).toEqual(['259', '798']);
+
+    const rel = run.tool.driver.rules[0].relationships;
+    expect(rel).toEqual([
+      { target: { id: '798', toolComponent: { name: 'CWE' } }, kinds: ['relevant'] },
+      { target: { id: '259', toolComponent: { name: 'CWE' } }, kinds: ['relevant'] },
+    ]);
+    expect(run.tool.driver.rules[0].properties['security-severity']).toBe('9.8');
+    expect(run.tool.driver.rules[1].relationships).toBeUndefined();
+  });
+
+  test('no taxonomies when no rule has a CWE', () => {
+    const run = JSON.parse(generateSarif([], 'c.cfg', [ruleB])).runs[0];
+    expect(run.taxonomies).toBeUndefined();
+  });
+});
+
+describe('SARIF without build-time __VERSION__', () => {
+  test('generates SARIF with a resolved tool version when the define is absent', async () => {
+    const saved = globalThis.__VERSION__;
+    // @ts-expect-error simulate running from source
+    delete globalThis.__VERSION__;
+    try {
+      const specifier = '../src/sarif?novers'; // fresh module instance
+      const mod = (await import(specifier)) as typeof import('../src/sarif');
+      const run = JSON.parse(mod.generateSarif([], 'c.cfg', [])).runs[0];
+      expect(typeof run.tool.driver.version).toBe('string');
+      expect(run.tool.driver.version.length).toBeGreaterThan(0);
+    } finally {
+      globalThis.__VERSION__ = saved;
+    }
+  });
+});
