@@ -2,33 +2,11 @@
 // result attribution. Two rules sharing an ID silently merge in all of them.
 //
 // Not every exported rule is registered in `allRules` (some are exported for
-// direct use), so this collects every IRule-shaped export from every module
-// under src/ (TS rule files and the compiled JSON rules) and checks the lot.
+// direct use), so this checks every IRule-shaped export under src/ (see helper).
 
 import { describe, expect, test } from 'bun:test';
-import { Glob } from 'bun';
-import { join } from 'path';
-import type { IRule } from '@sentriflow/core';
 import { allRules } from '../src/index';
-
-const isRule = (v: unknown): v is IRule =>
-    typeof v === 'object' &&
-    v !== null &&
-    typeof (v as { id?: unknown }).id === 'string' &&
-    typeof (v as { check?: unknown }).check === 'function';
-
-const collectAllExportedRules = async (): Promise<IRule[]> => {
-    const srcDir = join(import.meta.dir, '..', 'src');
-    const found = new Set<IRule>(allRules);
-    for await (const file of new Glob('**/*.ts').scan(srcDir)) {
-        const mod = (await import(join(srcDir, file))) as Record<string, unknown>;
-        for (const value of Object.values(mod)) {
-            if (isRule(value)) found.add(value);
-            else if (Array.isArray(value)) for (const item of value) if (isRule(item)) found.add(item);
-        }
-    }
-    return [...found];
-};
+import { collectAllExportedRules } from './helpers/collect-rules';
 
 describe('Rule ID uniqueness', () => {
     test('every exported rule (TS + JSON) has a unique ID', async () => {

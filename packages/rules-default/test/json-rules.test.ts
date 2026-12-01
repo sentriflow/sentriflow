@@ -1,7 +1,7 @@
 // packages/rules-default/test/json-rules.test.ts
 
 import { describe, expect, test } from 'bun:test';
-import { SchemaAwareParser, RuleEngine, validateJsonRuleFile } from '@sentriflow/core';
+import { SchemaAwareParser, JuniperJunOSSchema, RuleEngine, validateJsonRuleFile } from '@sentriflow/core';
 import {
     allJsonRules,
     ciscoJsonRules,
@@ -201,5 +201,32 @@ describe('JSON Rules - Rule Properties', () => {
         for (const rule of commonJsonRules) {
             expect(rule.vendor).toBe('common');
         }
+    });
+});
+
+describe('JSON Rules - JunOS nested matching', () => {
+    const run = (ruleId: string, config: string) => {
+        const rule = juniperJsonRules.find((r) => r.id === ruleId);
+        if (!rule) throw new Error(`missing rule ${ruleId}`);
+        const ast = new SchemaAwareParser({ vendor: JuniperJunOSSchema }).parse(config);
+        return new RuleEngine().run(ast, [rule]);
+    };
+
+    test('SSH/telnet rules do not fire on a system block without services', () => {
+        const config = 'system {\n    host-name r1;\n}';
+        expect(run('JSON-JUNOS-001', config).filter((r) => !r.passed)).toHaveLength(0);
+        expect(run('JSON-JUNOS-002', config).filter((r) => !r.passed)).toHaveLength(0);
+    });
+
+    test('OSPF auth rule ignores ospf3 and fires once for an unauthenticated ospf block', () => {
+        const ospf3 = 'protocols {\n    ospf3 {\n        area 0.0.0.0 {\n            interface ge-0/0/0.0;\n        }\n    }\n}';
+        expect(run('JSON-JUNOS-004', ospf3)).toHaveLength(0);
+        const ospf = 'protocols {\n    ospf {\n        area 0.0.0.0 {\n            interface ge-0/0/0.0 {\n                passive;\n            }\n        }\n    }\n}';
+        expect(run('JSON-JUNOS-004', ospf).filter((r) => !r.passed)).toHaveLength(1);
+    });
+
+    test('syslog rule fires when system has no syslog at all', () => {
+        const failures = run('JSON-JUNOS-005', 'system {\n    host-name r1;\n}').filter((r) => !r.passed);
+        expect(failures).toHaveLength(1);
     });
 });
