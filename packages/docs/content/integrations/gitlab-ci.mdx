@@ -27,7 +27,7 @@ sentriflow:
   before_script:
     - npm install -g @sentriflow/cli
   script:
-    - sentriflow -f json configs/ > gl-sast-report.json
+    - sentriflow -f json -D configs/ -R > gl-sast-report.json
   artifacts:
     reports:
       sast: gl-sast-report.json
@@ -53,7 +53,7 @@ sentriflow:
       changes:
         - configs/**/*.conf
         - configs/**/*.cfg
-        - .sentriflow.yml
+        - sentriflow.config.ts
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 ```
 
@@ -78,7 +78,7 @@ stages:
 validate:cisco:
   extends: .sentriflow-base
   script:
-    - sentriflow -v cisco -f json configs/cisco/ > gl-sast-report.json
+    - sentriflow -v cisco-ios -f json -D configs/cisco/ -R > gl-sast-report.json
   rules:
     - changes:
         - configs/cisco/**/*
@@ -86,7 +86,7 @@ validate:cisco:
 validate:juniper:
   extends: .sentriflow-base
   script:
-    - sentriflow -v juniper -f json configs/juniper/ > gl-sast-report.json
+    - sentriflow -v juniper-junos -f json -D configs/juniper/ -R > gl-sast-report.json
   rules:
     - changes:
         - configs/juniper/**/*
@@ -94,7 +94,7 @@ validate:juniper:
 validate:paloalto:
   extends: .sentriflow-base
   script:
-    - sentriflow -v paloalto -f json configs/paloalto/ > gl-sast-report.json
+    - sentriflow -v paloalto-panos -f json -D configs/paloalto/ -R > gl-sast-report.json
   rules:
     - changes:
         - configs/paloalto/**/*
@@ -108,7 +108,7 @@ Include organization-specific rules:
 sentriflow:
   stage: validate
   script:
-    - sentriflow --json-rules rules/ -f json configs/ > gl-sast-report.json
+    - sentriflow --json-rules rules/org-rules.json -f json -D configs/ -R > gl-sast-report.json
 ```
 
 ## Complete Production Pipeline
@@ -175,8 +175,8 @@ detect-changes:
 validate:cisco:
   extends: .sentriflow-validate
   script:
-    - sentriflow -v cisco -f json configs/cisco/ > gl-sast-report.json
-    - sentriflow -v cisco -f sarif configs/cisco/ > cisco.sarif
+    - sentriflow -v cisco-ios -f json -D configs/cisco/ -R > gl-sast-report.json
+    - sentriflow -v cisco-ios -f sarif -D configs/cisco/ -R > cisco.sarif
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: manual
@@ -191,7 +191,7 @@ validate:cisco:
 validate:juniper:
   extends: .sentriflow-validate
   script:
-    - sentriflow -v juniper -f json configs/juniper/ > gl-sast-report.json
+    - sentriflow -v juniper-junos -f json -D configs/juniper/ -R > gl-sast-report.json
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: manual
@@ -203,7 +203,7 @@ validate:juniper:
 validate:paloalto:
   extends: .sentriflow-validate
   script:
-    - sentriflow -v paloalto -f json configs/paloalto/ > gl-sast-report.json
+    - sentriflow -v paloalto-panos -f json -D configs/paloalto/ -R > gl-sast-report.json
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: manual
@@ -216,7 +216,7 @@ validate:paloalto:
 validate:all:
   extends: .sentriflow-validate
   script:
-    - sentriflow -f json configs/ > gl-sast-report.json
+    - sentriflow -f json -D configs/ -R > gl-sast-report.json
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_PIPELINE_SOURCE == "schedule"
@@ -230,7 +230,7 @@ compliance-report:
     - npm config set cache .npm --global
     - npm install -g @sentriflow/cli@$SENTRIFLOW_VERSION
   script:
-    - sentriflow -f json configs/ > compliance-report.json
+    - sentriflow -f json -D configs/ -R > compliance-report.json
     - |
       echo "## Compliance Summary" > compliance-summary.md
       echo "" >> compliance-summary.md
@@ -304,7 +304,7 @@ validate:scheduled:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
   script:
-    - sentriflow -f json configs/ > gl-sast-report.json
+    - sentriflow -f json -D configs/ -R > gl-sast-report.json
 ```
 
 Create a schedule in GitLab:
@@ -338,7 +338,7 @@ Check exit codes:
 # Report issues but don't fail the job
 sentriflow:
   script:
-    - sentriflow -f json configs/ > gl-sast-report.json || true
+    - sentriflow -f json -D configs/ -R > gl-sast-report.json || true
 ```
 
 ### Cache Issues

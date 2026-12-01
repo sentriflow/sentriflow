@@ -165,7 +165,7 @@ notification. Pass `--vendor <vendor>` to scan it explicitly.
 Force a specific vendor:
 
 ```bash
-sentriflow --vendor juniper router.conf
+sentriflow --vendor juniper-junos router.conf
 ```
 
 ## Rule Management Options
@@ -254,7 +254,7 @@ sentriflow --pack pack1.js --pack pack2.grpx router.conf
 Load rules defined in JSON format:
 
 ```bash
-sentriflow --json-rules ./rules.json router.conf
+sentriflow router.conf --json-rules ./rules.json
 ```
 
 #### Disable Specific Rules
@@ -638,7 +638,7 @@ sentriflow --list-rules --list-format csv > rules.csv
 Pipe directly from a device:
 
 ```bash
-ssh admin@router "show running-config" | sentriflow --vendor cisco -
+ssh admin@router "show running-config" | sentriflow --vendor cisco-ios -
 ```
 
 ### Filter Results

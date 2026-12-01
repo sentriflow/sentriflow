@@ -176,7 +176,7 @@ Include organization-specific rules:
 
 ```yaml filename="Custom rules"
 - name: Validate with custom rules
-  run: sentriflow --json-rules rules/ -D configs/ -R -f sarif > results.sarif
+  run: sentriflow --json-rules rules/org-rules.json -D configs/ -R -f sarif > results.sarif
 ```
 
 ## Complete Production Workflow

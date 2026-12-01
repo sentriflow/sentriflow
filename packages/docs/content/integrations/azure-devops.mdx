@@ -46,7 +46,7 @@ steps:
   - script: npm install -g @sentriflow/cli
     displayName: 'Install SentriFlow'
 
-  - script: sentriflow -f sarif configs/ > $(Build.ArtifactStagingDirectory)/results.sarif
+  - script: sentriflow -f sarif -D configs/ -R > $(Build.ArtifactStagingDirectory)/results.sarif
     displayName: 'Validate Network Configurations'
 
   - task: PublishBuildArtifacts@1
@@ -72,7 +72,7 @@ trigger:
     include:
       - 'configs/**/*.conf'
       - 'configs/**/*.cfg'
-      - '.sentriflow.yml'
+      - 'sentriflow.config.ts'
 
 pr:
   paths:
@@ -106,7 +106,7 @@ stages:
           - script: npm install -g @sentriflow/cli
             displayName: 'Install SentriFlow'
 
-          - script: sentriflow -v cisco -f sarif configs/cisco/ > $(Build.ArtifactStagingDirectory)/cisco.sarif
+          - script: sentriflow -v cisco-ios -f sarif -D configs/cisco/ -R > $(Build.ArtifactStagingDirectory)/cisco.sarif
             displayName: 'Validate Cisco'
 
           - publish: $(Build.ArtifactStagingDirectory)/cisco.sarif
@@ -122,7 +122,7 @@ stages:
 
           - script: npm install -g @sentriflow/cli
 
-          - script: sentriflow -v juniper -f sarif configs/juniper/ > $(Build.ArtifactStagingDirectory)/juniper.sarif
+          - script: sentriflow -v juniper-junos -f sarif -D configs/juniper/ -R > $(Build.ArtifactStagingDirectory)/juniper.sarif
             displayName: 'Validate Juniper'
 
           - publish: $(Build.ArtifactStagingDirectory)/juniper.sarif
@@ -138,7 +138,7 @@ stages:
 
           - script: npm install -g @sentriflow/cli
 
-          - script: sentriflow -v paloalto -f sarif configs/paloalto/ > $(Build.ArtifactStagingDirectory)/paloalto.sarif
+          - script: sentriflow -v paloalto-panos -f sarif -D configs/paloalto/ -R > $(Build.ArtifactStagingDirectory)/paloalto.sarif
             displayName: 'Validate Palo Alto'
 
           - publish: $(Build.ArtifactStagingDirectory)/paloalto.sarif
@@ -208,7 +208,7 @@ trigger:
   paths:
     include:
       - 'configs/**'
-      - '.sentriflow.yml'
+      - 'sentriflow.config.ts'
 
 pr:
   branches:
@@ -260,15 +260,15 @@ stages:
             displayName: 'Create output directory'
 
           # Generate multiple output formats
-          - script: sentriflow -f sarif configs/ > $(Build.ArtifactStagingDirectory)/reports/results.sarif
+          - script: sentriflow -f sarif -D configs/ -R > $(Build.ArtifactStagingDirectory)/reports/results.sarif
             displayName: 'Generate SARIF Report'
             continueOnError: true
 
-          - script: sentriflow -f json configs/ > $(Build.ArtifactStagingDirectory)/reports/results.json
+          - script: sentriflow -f json -D configs/ -R > $(Build.ArtifactStagingDirectory)/reports/results.json
             displayName: 'Generate JSON Report'
             continueOnError: true
 
-          - script: sentriflow configs/ > $(Build.ArtifactStagingDirectory)/reports/results.txt
+          - script: sentriflow -D configs/ -R > $(Build.ArtifactStagingDirectory)/reports/results.txt
             displayName: 'Generate Text Report'
             continueOnError: true
 
@@ -298,7 +298,7 @@ stages:
               echo "# Compliance Report" > $(Build.ArtifactStagingDirectory)/compliance.md
               echo "Generated: $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> $(Build.ArtifactStagingDirectory)/compliance.md
               echo "" >> $(Build.ArtifactStagingDirectory)/compliance.md
-              sentriflow configs/ >> $(Build.ArtifactStagingDirectory)/compliance.md || true
+              sentriflow -D configs/ -R >> $(Build.ArtifactStagingDirectory)/compliance.md || true
             displayName: 'Generate Compliance Report'
 
           - publish: $(Build.ArtifactStagingDirectory)/compliance.md
@@ -313,7 +313,7 @@ For Azure DevOps Services with Advanced Security enabled:
 
 ```yaml filename="SARIF to Advanced Security"
 steps:
-  - script: sentriflow -f sarif configs/ > $(Build.ArtifactStagingDirectory)/results.sarif
+  - script: sentriflow -f sarif -D configs/ -R > $(Build.ArtifactStagingDirectory)/results.sarif
     displayName: 'Generate SARIF'
 
   - task: AdvancedSecurity-Publish@1

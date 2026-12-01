@@ -46,7 +46,7 @@ pipeline {
 
         stage('Validate Configurations') {
             steps {
-                sh 'sentriflow -f sarif configs/ > results.sarif'
+                sh 'sentriflow -f sarif -D configs/ -R > results.sarif'
             }
         }
     }
@@ -93,7 +93,7 @@ pipeline {
                 expression { env.CONFIG_CHANGED == 'true' }
             }
             steps {
-                sh 'sentriflow -f sarif configs/ > results.sarif'
+                sh 'sentriflow -f sarif -D configs/ -R > results.sarif'
             }
         }
     }
@@ -123,19 +123,19 @@ pipeline {
             parallel {
                 stage('Cisco IOS') {
                     steps {
-                        sh 'sentriflow -v cisco -f sarif configs/cisco/ > cisco-results.sarif'
+                        sh 'sentriflow -v cisco-ios -f sarif -D configs/cisco/ -R > cisco-results.sarif'
                     }
                 }
 
                 stage('Juniper Junos') {
                     steps {
-                        sh 'sentriflow -v juniper -f sarif configs/juniper/ > juniper-results.sarif'
+                        sh 'sentriflow -v juniper-junos -f sarif -D configs/juniper/ -R > juniper-results.sarif'
                     }
                 }
 
                 stage('Palo Alto') {
                     steps {
-                        sh 'sentriflow -v paloalto -f sarif configs/paloalto/ > paloalto-results.sarif'
+                        sh 'sentriflow -v paloalto-panos -f sarif -D configs/paloalto/ -R > paloalto-results.sarif'
                     }
                 }
             }
@@ -167,7 +167,7 @@ Include organization-specific rules:
 ```groovy filename="Custom rules"
 stage('Validate') {
     steps {
-        sh 'sentriflow --json-rules rules/ -f sarif configs/ > results.sarif'
+        sh 'sentriflow --json-rules rules/org-rules.json -f sarif -D configs/ -R > results.sarif'
     }
 }
 ```
@@ -226,7 +226,7 @@ pipeline {
                         }
                     }
                     steps {
-                        sh 'sentriflow -v cisco -f sarif configs/cisco/ > reports/cisco.sarif || true'
+                        sh 'sentriflow -v cisco-ios -f sarif -D configs/cisco/ -R > reports/cisco.sarif || true'
                     }
                 }
 
@@ -238,7 +238,7 @@ pipeline {
                         }
                     }
                     steps {
-                        sh 'sentriflow -v juniper -f sarif configs/juniper/ > reports/juniper.sarif || true'
+                        sh 'sentriflow -v juniper-junos -f sarif -D configs/juniper/ -R > reports/juniper.sarif || true'
                     }
                 }
 
@@ -250,7 +250,7 @@ pipeline {
                         }
                     }
                     steps {
-                        sh 'sentriflow -v paloalto -f sarif configs/firewalls/ > reports/firewalls.sarif || true'
+                        sh 'sentriflow -v paloalto-panos -f sarif -D configs/firewalls/ -R > reports/firewalls.sarif || true'
                     }
                 }
             }
@@ -259,7 +259,7 @@ pipeline {
         stage('Generate Reports') {
             steps {
                 // Generate combined JSON report
-                sh 'sentriflow -f json configs/ > reports/combined.json || true'
+                sh 'sentriflow -f json -D configs/ -R > reports/combined.json || true'
 
                 // Generate text summary
                 sh '''
@@ -267,7 +267,7 @@ pipeline {
                     echo "Build: ${BUILD_NUMBER}" >> reports/summary.md
                     echo "Date: $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> reports/summary.md
                     echo "" >> reports/summary.md
-                    sentriflow configs/ >> reports/summary.md || true
+                    sentriflow -D configs/ -R >> reports/summary.md || true
                 '''
             }
         }

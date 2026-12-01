@@ -91,6 +91,13 @@ When adding a new vendor:
 3. Add vendor identifier to the supported vendors list
 4. Include test configurations
 
+## Docs snippets
+
+`tests/docs/doc-snippets.test.ts` checks code samples in `README.md`, `docs/RULE_AUTHORING_GUIDE.md` and `packages/docs/content/**/*.mdx`:
+
+- Tag a complete JSON rule or rule file with ```` ```json rule ````, and a bare check object with ```` ```json check ````. Tagged blocks are validated against the JSON rule schema and compiled.
+- Lines starting with `sentriflow` in any other code block (shell, YAML, Jenkinsfile) are checked for real CLI flags, valid `-v` vendor ids, file (not directory) positional arguments and `.json` paths for `--json-rules`. Put the file operands before `--json-rules`, which accepts several paths.
+
 ## Questions?
 
 Open an issue with the `question` label if you need clarification on anything.

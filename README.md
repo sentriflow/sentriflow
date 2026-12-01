@@ -222,7 +222,7 @@ SentriFlow uses an **open core** model. The engine, CLI, VS Code extension, and 
 sentriflow --pack security-baseline.grx2 --license-key $KEY router.conf
 
 # Mix packs and custom rules
-sentriflow --pack baseline.grx2 --pack custom.js --license-key $KEY configs/
+sentriflow --pack baseline.grx2 --pack custom.js --license-key $KEY -D configs/ -R
 ```
 
 Packs work fully offline. License validates once at activation.
