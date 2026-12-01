@@ -33,6 +33,8 @@ These options are available for all commands and modes.
 | `-q, --quiet` | Only output failures (suppress passed results) | `false` |
 | `--include-passed` | Include passed checks in SARIF output. SARIF omits passed results by default, with or without `-q` | `false` |
 | `--fail-on <level>` | Exit with code 1 only when a failed rule is at or above this severity: `error`, `warning`, `info`, or `never` | `error` |
+| `--suppressions <path>` | Suppression file to use (see [Suppressions](/cli/suppressions)) | `.sentriflow-suppressions.json` in the current directory |
+| `--no-suppressions` | Ignore inline `sentriflow-disable` comments and the suppression file | |
 | `--ast` | Output the parsed AST instead of rule results | `false` |
 | `--relative-paths` | Use relative paths in SARIF output | `false` |
 | `--progress` | Show progress during directory scanning | `false` |

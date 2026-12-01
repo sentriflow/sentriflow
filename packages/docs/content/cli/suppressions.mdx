@@ -1,0 +1,149 @@
+---
+title: "Suppressions: Accepting Findings in Config Comments or a Shared File"
+description: "Suppress SentriFlow findings with inline sentriflow-disable comments or a committed .sentriflow-suppressions.json file. Honoured by the CLI, CI pipelines and the VS Code extension, with reasons and SARIF suppressions."
+---
+
+import { Callout } from 'nextra/components'
+
+# Suppressions
+
+Some findings are accepted risks: a lab router without an AAA server, a
+decommissioned interface, a control enforced upstream. SentriFlow lets you
+record these **in the repository**, so the CLI in CI, the VS Code extension and
+code reviewers all see the same suppressions and the reason for each one.
+
+There are two ways to suppress a finding:
+
+| | Inline comment | Suppression file |
+|---|---|---|
+| Where | In the configuration, as a vendor comment | `.sentriflow-suppressions.json`, committed next to your configs |
+| Good for | Configs you own and edit | Generated or vendor-exported configs you should not edit |
+| Reason | Optional (`-- reason`) | Required |
+| SARIF `suppressions[].kind` | `inSource` | `external` |
+
+Suppressed findings:
+
+- do **not** count towards the exit code (`--fail-on`),
+- are omitted from human output (a count is printed instead),
+- are listed in JSON output in a per-file `suppressed` array (with a `suppression` object giving `kind`, `source` and `justification`), and counted in `summary.suppressed` for multi-file and directory scans,
+- are kept in SARIF output with a [`suppressions`](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) array (`status: "accepted"`, `justification`), so GitHub Code Scanning shows them as dismissed rather than open alerts. Their fingerprints are unchanged, so an existing alert is dismissed instead of a new one being created.
+
+Only failed results can be suppressed.
+
+## Inline Comments
+
+Write a directive in any comment syntax the vendor's parser treats as a
+comment line (`!` for Cisco IOS/NX-OS, Arista and Huawei, `#` for JunOS, VyOS,
+FortiGate, MikroTik and Nokia, and so on), followed by one or more rule IDs
+(comma or space separated) and an optional reason after `--`:
+
+```text
+! sentriflow-disable-next-line NET-AAA-003 -- lab router, no AAA server
+enable password cisco
+```
+
+| Directive | Effect |
+|---|---|
+| `sentriflow-disable-next-line <IDs> [-- reason]` | Suppresses the listed rules on the next configuration line (blank lines and other comments are skipped) |
+| `<config line> <comment> sentriflow-disable-line <IDs> [-- reason]` | Suppresses the listed rules on the line it trails, where the vendor allows a trailing comment |
+| `sentriflow-disable <IDs> [-- reason]` | Suppresses the listed rules until a matching `sentriflow-enable` (or the end of the file) |
+| `sentriflow-enable [<IDs>]` | Ends a `sentriflow-disable` range; without IDs it ends all open ranges |
+| `sentriflow-disable-file <IDs> [-- reason]` | Suppresses the listed rules for the whole file, wherever it appears |
+
+Rule IDs are case-insensitive. A malformed directive (unknown keyword, no rule
+IDs) suppresses nothing and is reported as a warning on stderr.
+
+```text
+# sentriflow-disable JUN-FW-001 -- filters applied on the upstream firewall
+set firewall family inet filter PROTECT-RE term ALLOW-SSH from protocol tcp
+set firewall family inet filter PROTECT-RE term ALLOW-SSH then accept
+# sentriflow-enable JUN-FW-001
+```
+
+<Callout type="info">
+Line numbers always refer to the file as written. For set-format JunOS, VyOS
+and PAN-OS configurations, findings are reported on the original `set` line, so
+`sentriflow-disable-next-line` placed directly above that line suppresses it.
+</Callout>
+
+<Callout type="warning">
+Prefer `sentriflow-disable-next-line` over a trailing `sentriflow-disable-line`.
+Some platforms (for example Cisco IOS) do not have trailing comments, so the
+trailing text becomes part of the command for the parser.
+</Callout>
+
+## Suppression File
+
+`.sentriflow-suppressions.json` lists accepted findings with a required reason:
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/sentriflow/sentriflow/main/packages/core/src/suppressions/schema.json",
+  "version": 1,
+  "suppressions": [
+    {
+      "ruleId": "NET-AAA-003",
+      "file": "configs/lab/*.cfg",
+      "match": "enable password",
+      "reason": "Lab routers have no AAA server",
+      "author": "netops",
+      "created": "2026-12-01",
+      "expires": "2027-06-30"
+    }
+  ]
+}
+```
+
+| Field | Required | Description |
+|---|---|---|
+| `ruleId` | Yes | Rule to suppress (case-insensitive) |
+| `file` | Yes | Path or glob relative to the directory containing the suppression file, with `/` separators. Supports `**`, `*` and `?` |
+| `reason` | Yes | Why the finding is accepted. An entry without a non-empty reason makes the whole file invalid |
+| `match` | No | Text of the reported line. Matched as a substring that does not split words (`Gi0/1` does not match `Gi0/10`). Survives lines moving; preferred over `line` |
+| `line` | No | 1-based line number. Ignored when `match` is set |
+| `author` | No | Who added the entry |
+| `created` | No | ISO date the entry was added |
+| `expires` | No | ISO date. After this date (end of day, UTC) the entry is ignored with a warning |
+
+Omit both `match` and `line` to suppress the rule for the whole file.
+
+The JSON schema ships with `@sentriflow/core` (`@sentriflow/core/suppressions/schema.json`)
+and the VS Code extension, which validates the file as you edit it.
+
+### How the CLI Finds the File
+
+By default the CLI uses `.sentriflow-suppressions.json` in the current working
+directory and prints `Using suppressions: <path> (N entries)` to stderr. Like
+the config file, it is never looked up in parent directories or next to the
+scanned files, so a file planted in a shared directory cannot hide findings.
+Run the CLI from the repository root in CI, or pass `--suppressions <path>`.
+Entries only apply to scanned files inside the suppression file's directory.
+Stdin scans use inline directives only.
+
+| Option | Description |
+|---|---|
+| `--suppressions <path>` | Use this suppression file instead of discovering one |
+| `--no-suppressions` | Ignore inline directives and the suppression file (for example, to audit everything that is suppressed, or when scanning configurations someone else wrote) |
+
+An invalid suppression file (bad JSON, unknown properties, a missing reason)
+stops the run with exit code 2 rather than silently ignoring suppressions.
+
+## VS Code
+
+The extension applies the same inline directives and suppression file as the
+CLI, so the Problems panel matches what CI reports.
+
+- **Suppress This Occurrence** and **Suppress Rule in This File** (hover links
+  and quick fixes) ask for a reason and add an entry to the
+  `.sentriflow-suppressions.json` at the root of the workspace folder (created
+  if needed), the file the CLI uses when run from that folder. Commit it so CI
+  honours the suppression too. Line suppressions are written as `match`
+  entries on the line's text.
+- The **Suppressions** view lists the entries (including expired ones) and can
+  remove them.
+- Suppressions created by earlier versions were stored only in VS Code
+  workspace state and are not seen by the CLI. They still apply, are shown as
+  "workspace only", and the extension offers once to move them. Run
+  **SentriFlow: Migrate Suppressions to Shared File** at any time to do so.
+  Line suppressions without recorded line text cannot be migrated and stay in
+  workspace state.

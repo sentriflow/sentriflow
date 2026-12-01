@@ -184,6 +184,10 @@ Click the Code Lens to:
 }
 ```
 
+## Suppressions
+
+Accepted findings can be suppressed from the hover or the quick fix menu (**Suppress This Occurrence**, **Suppress Rule in This File**). The extension asks for a reason and records the suppression in `.sentriflow-suppressions.json`, the same file the CLI reads in CI. Inline `sentriflow-disable` comments in the configuration are honoured too. See [Suppressions](/cli/suppressions) for the syntax, the file format and migrating suppressions created by earlier versions.
+
 ## Commands
 
 Access commands via Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`):
