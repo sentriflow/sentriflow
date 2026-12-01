@@ -175,6 +175,79 @@ describe('SARIF Code Scanning readiness', () => {
     expect(run.tool.driver.rules[1].relationships).toBeUndefined();
   });
 
+  test('suppressed findings carry SARIF suppressions and validate (gecko#41)', () => {
+    const suppressed = [
+      {
+        result: failA(0),
+        suppression: { kind: 'inSource' as const, source: 'inline' as const, justification: 'lab' },
+      },
+    ];
+    const single = generateSarif([failA(2)], 'c.cfg', [ruleA], { sourceText: source, suppressed });
+    expectValidSarif(single);
+    const results = JSON.parse(single).runs[0].results;
+    expect(results).toHaveLength(2);
+    expect(results[0].suppressions).toBeUndefined();
+    expect(results[1].suppressions).toEqual([
+      { kind: 'inSource', status: 'accepted', justification: 'lab' },
+    ]);
+    expect(results[1].ruleIndex).toBe(0);
+
+    // Same fingerprint as when the finding was not suppressed, so Code Scanning
+    // dismisses the existing alert instead of opening a new one.
+    const unsuppressed = JSON.parse(
+      generateSarif([failA(0)], 'c.cfg', [ruleA], { sourceText: source })
+    ).runs[0].results[0];
+    expect(results[1].partialFingerprints).toEqual(unsuppressed.partialFingerprints);
+
+    const multi = generateMultiFileSarif(
+      [
+        {
+          filePath: 'a.cfg',
+          results: [],
+          content: source,
+          suppressed: [
+            {
+              result: failA(2),
+              suppression: { kind: 'external', source: 'file', justification: 'accepted risk' },
+            },
+          ],
+        },
+      ],
+      [ruleA]
+    );
+    expectValidSarif(multi);
+    expect(JSON.parse(multi).runs[0].results[0].suppressions[0].kind).toBe('external');
+  });
+
+  test('suppressing one of two identical findings keeps occurrence suffixes stable', () => {
+    const dup = 'username admin password x\nusername admin password x\n';
+    const hashes = (out: string) =>
+      new Map<number, string>(
+        JSON.parse(out).runs[0].results.map(
+          (r: {
+            locations: Array<{ physicalLocation: { region: { startLine: number } } }>;
+            partialFingerprints: { primaryLocationLineHash: string };
+          }) => [
+            r.locations[0]?.physicalLocation.region.startLine,
+            r.partialFingerprints.primaryLocationLineHash,
+          ]
+        )
+      );
+    const before = hashes(generateSarif([failA(0), failA(1)], 'c.cfg', [ruleA], { sourceText: dup }));
+    const after = hashes(
+      generateSarif([failA(1)], 'c.cfg', [ruleA], {
+        sourceText: dup,
+        suppressed: [
+          {
+            result: failA(0),
+            suppression: { kind: 'inSource', source: 'inline', justification: 'x' },
+          },
+        ],
+      })
+    );
+    expect(after).toEqual(before);
+  });
+
   test('no taxonomies when no rule has a CWE', () => {
     const run = JSON.parse(generateSarif([], 'c.cfg', [ruleB])).runs[0];
     expect(run.taxonomies).toBeUndefined();

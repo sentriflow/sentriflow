@@ -1,0 +1,289 @@
+// packages/cli/test/suppressions.e2e.test.ts
+//
+// Inline + file-based suppressions honoured by the CLI (gecko#41).
+
+import { afterAll, describe, expect, test } from 'bun:test';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, resolve } from 'path';
+
+const entry = resolve(import.meta.dir, '../index.ts');
+const root = mkdtempSync(join(tmpdir(), 'suppress-'));
+
+// r1.cfg fails NET-AAA-003 (error) on line 2 ("enable password cisco").
+const CONFIG = 'hostname r1\nenable password cisco\nsnmp-server community public RW\n';
+
+interface Run {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+function makeProject(name: string, files: Record<string, string>): string {
+  const dir = join(root, name);
+  mkdirSync(dir, { recursive: true });
+  for (const [rel, text] of Object.entries(files)) {
+    const p = join(dir, rel);
+    mkdirSync(resolve(p, '..'), { recursive: true });
+    writeFileSync(p, text);
+  }
+  return dir;
+}
+
+function run(cwd: string, args: string[], stdin?: string): Run {
+  const p = Bun.spawnSync(['bun', entry, ...args], {
+    cwd,
+    stdout: 'pipe',
+    stderr: 'pipe',
+    ...(stdin !== undefined && { stdin: new TextEncoder().encode(stdin) }),
+  });
+  return {
+    code: p.exitCode ?? -1,
+    stdout: p.stdout.toString(),
+    stderr: p.stderr.toString(),
+  };
+}
+
+function suppressionFile(entries: unknown[]): string {
+  return JSON.stringify({ version: 1, suppressions: entries }, null, 2);
+}
+
+const fileEntry = {
+  ruleId: 'NET-AAA-003',
+  file: 'configs/*.cfg',
+  match: 'enable password',
+  reason: 'lab router, no AAA server',
+};
+
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+describe('baseline', () => {
+  test('without suppressions the finding fails the run', () => {
+    const dir = makeProject('baseline', { 'r1.cfg': CONFIG });
+    expect(run(dir, ['r1.cfg', '-q']).code).toBe(1);
+  });
+});
+
+describe('inline directives', () => {
+  const dir = makeProject('inline', {
+    'r1.cfg': CONFIG.replace(
+      'enable password',
+      '! sentriflow-disable-next-line NET-AAA-003 -- lab only\nenable password'
+    ),
+  });
+
+  test('suppressed finding does not fail the run and is listed in JSON', () => {
+    const r = run(dir, ['r1.cfg', '-q', '-f', 'json']);
+    expect(r.code).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(out.results.map((x: { ruleId: string }) => x.ruleId)).not.toContain('NET-AAA-003');
+    expect(out.suppressed).toHaveLength(1);
+    expect(out.suppressed[0].ruleId).toBe('NET-AAA-003');
+    expect(out.suppressed[0].suppression).toMatchObject({
+      kind: 'inSource',
+      justification: 'lab only',
+    });
+  });
+
+  test('human output omits suppressed findings but reports how many', () => {
+    const r = run(dir, ['r1.cfg', '-q', '-f', 'human']);
+    expect(r.code).toBe(0);
+    expect(r.stdout).not.toContain('NET-AAA-003');
+    expect(r.stdout).toContain('1 suppressed finding not shown');
+  });
+
+  test('SARIF marks suppressed findings with an inSource suppression', () => {
+    const r = run(dir, ['r1.cfg', '-q', '-f', 'sarif']);
+    expect(r.code).toBe(0);
+    const results = JSON.parse(r.stdout).runs[0].results;
+    const hit = results.find((x: { ruleId: string }) => x.ruleId === 'NET-AAA-003');
+    expect(hit.suppressions).toEqual([
+      { kind: 'inSource', status: 'accepted', justification: 'lab only' },
+    ]);
+    expect(hit.locations[0].physicalLocation.region.startLine).toBe(3);
+  });
+
+  test('--no-suppressions ignores directives', () => {
+    expect(run(dir, ['r1.cfg', '-q', '--no-suppressions']).code).toBe(1);
+  });
+
+  test('malformed directives are reported on stderr and suppress nothing', () => {
+    const bad = makeProject('inline-bad', {
+      'r1.cfg': CONFIG.replace('enable password', '! sentriflow-disable-nextline NET-AAA-003\nenable password'),
+    });
+    const r = run(bad, ['r1.cfg', '-q']);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('unknown directive');
+  });
+
+  test('stdin honours inline directives', () => {
+    const text = CONFIG.replace(
+      'enable password',
+      '! sentriflow-disable-next-line NET-AAA-003\nenable password'
+    );
+    expect(run(dir, ['-', '-q', '-v', 'cisco-ios'], text).code).toBe(0);
+  });
+});
+
+describe('suppression file', () => {
+  const dir = makeProject('file', {
+    '.sentriflow-suppressions.json': suppressionFile([fileEntry]),
+    'configs/r1.cfg': CONFIG,
+    'configs/r2.cfg': CONFIG,
+  });
+
+  test('auto-discovered from CWD with a stderr notice; single file', () => {
+    const r = run(dir, ['configs/r1.cfg', '-q', '-f', 'json']);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain('Using suppressions: ');
+    expect(r.stderr).toContain('.sentriflow-suppressions.json (1 entry)');
+    const out = JSON.parse(r.stdout);
+    expect(out.suppressed[0].suppression).toMatchObject({
+      kind: 'external',
+      justification: fileEntry.reason,
+    });
+  });
+
+  test('not discovered from a parent directory (like the config file, ADR 0008)', () => {
+    const r = run(join(dir, 'configs'), ['r1.cfg', '-q']);
+    expect(r.code).toBe(1);
+    expect(r.stderr).not.toContain('Using suppressions');
+    // An explicit path is the way to use it from a subdirectory.
+    expect(
+      run(join(dir, 'configs'), [
+        'r1.cfg',
+        '-q',
+        '--allow-external',
+        '--suppressions',
+        '../.sentriflow-suppressions.json',
+      ]).code
+    ).toBe(0);
+  });
+
+  test('not looked up relative to the scanned path', () => {
+    const elsewhere = makeProject('elsewhere-cwd', {});
+    expect(run(elsewhere, [join(dir, 'configs', 'r1.cfg'), '-q', '--allow-external']).code).toBe(1);
+  });
+
+  test('multi-file mode', () => {
+    const r = run(dir, ['configs/r1.cfg', 'configs/r2.cfg', '-q', '-f', 'json']);
+    expect(r.code).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(out.summary.suppressed).toBe(2);
+    expect(out.files.every((f: { suppressed: unknown[] }) => f.suppressed.length === 1)).toBe(true);
+  });
+
+  test('directory mode', () => {
+    const r = run(dir, ['-D', 'configs', '-q', '-f', 'json']);
+    expect(r.code).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(out.files).toHaveLength(2);
+    expect(out.files[0].suppressed).toHaveLength(1);
+  });
+
+  test('directory mode SARIF marks findings as external suppressions', () => {
+    const r = run(dir, ['-D', 'configs', '-q', '-f', 'sarif']);
+    expect(r.code).toBe(0);
+    const results = JSON.parse(r.stdout).runs[0].results;
+    const hits = results.filter((x: { ruleId: string }) => x.ruleId === 'NET-AAA-003');
+    expect(hits).toHaveLength(2);
+    for (const h of hits) {
+      expect(h.suppressions).toEqual([
+        { kind: 'external', status: 'accepted', justification: fileEntry.reason },
+      ]);
+    }
+  });
+
+  test('--no-suppressions ignores the file', () => {
+    expect(run(dir, ['configs/r1.cfg', '-q', '--no-suppressions']).code).toBe(1);
+  });
+
+  test('entries for other files do not apply', () => {
+    const other = makeProject('other', {
+      '.sentriflow-suppressions.json': suppressionFile([{ ...fileEntry, file: 'elsewhere/*.cfg' }]),
+      'configs/r1.cfg': CONFIG,
+    });
+    expect(run(other, ['configs/r1.cfg', '-q']).code).toBe(1);
+  });
+});
+
+describe('--suppressions <path>', () => {
+  test('explicit path; file paths are relative to that file', () => {
+    const entries = suppressionFile([{ ...fileEntry, file: 'configs/r1.cfg' }]);
+    const dir = makeProject('explicit', {
+      'accepted.json': entries,
+      'policy/accepted.json': entries,
+      'configs/r1.cfg': CONFIG,
+    });
+    expect(run(dir, ['configs/r1.cfg', '-q', '--suppressions', 'accepted.json']).code).toBe(0);
+    // Paths in policy/accepted.json resolve against policy/, and configs/r1.cfg
+    // lies outside that directory, so the entry does not apply.
+    expect(
+      run(dir, ['configs/r1.cfg', '-q', '--suppressions', 'policy/accepted.json']).code
+    ).toBe(1);
+  });
+
+  test('missing explicit file exits 2', () => {
+    const dir = makeProject('missing', { 'r1.cfg': CONFIG });
+    expect(run(dir, ['r1.cfg', '-q', '--suppressions', 'nope.json']).code).toBe(2);
+  });
+});
+
+describe('invalid and expired entries', () => {
+  test('entry without reason exits 2 with a clear error', () => {
+    const { reason: _omit, ...noReason } = fileEntry;
+    const dir = makeProject('invalid', {
+      '.sentriflow-suppressions.json': suppressionFile([noReason]),
+      'configs/r1.cfg': CONFIG,
+    });
+    const r = run(dir, ['configs/r1.cfg', '-q']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('reason');
+  });
+
+  test('expired entry is ignored with a warning', () => {
+    const dir = makeProject('expired', {
+      '.sentriflow-suppressions.json': suppressionFile([{ ...fileEntry, expires: '2020-01-01' }]),
+      'configs/r1.cfg': CONFIG,
+    });
+    const r = run(dir, ['configs/r1.cfg', '-q']);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('expired');
+  });
+});
+
+describe('--fail-on and set-format input', () => {
+  // JunOS set-format: JUN-FW-001 (warning) is reported on the original
+  // "set firewall ... filter" line (gecko#29); the other findings sit on line 1.
+  const SET = [
+    '# sentriflow-disable-file JUN-SYS-001, JSON-JUNOS-001, JSON-JUNOS-003, JSON-JUNOS-005 -- lab',
+    'set system host-name edge-01',
+    'set system services ssh',
+    '# sentriflow-disable-next-line JUN-FW-001 -- filter applied upstream',
+    'set firewall family inet filter PROTECT-RE term ALLOW-SSH from protocol tcp',
+    'set firewall family inet filter PROTECT-RE term ALLOW-SSH then accept',
+    '',
+  ].join('\n');
+  const dir = makeProject('set-format', {
+    'edge.conf': SET,
+    'edge-unsuppressed.conf': SET.replace(/^# sentriflow-disable-next-line.*\n/m, ''),
+  });
+
+  test('suppressed warnings do not count towards --fail-on warning', () => {
+    const r = run(dir, ['edge.conf', '-q', '-f', 'json', '--fail-on', 'warning']);
+    expect(r.code).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(out.vendor.id).toBe('juniper-junos');
+    expect(out.results).toEqual([]);
+    const fw = out.suppressed.find((x: { ruleId: string }) => x.ruleId === 'JUN-FW-001');
+    expect(fw.loc.startLine).toBe(4); // 0-based: the set line after the directive
+    expect(fw.suppression.justification).toBe('filter applied upstream');
+  });
+
+  test('the same finding fails --fail-on warning when not suppressed', () => {
+    const r = run(dir, ['edge-unsuppressed.conf', '-q', '-f', 'json', '--fail-on', 'warning']);
+    expect(r.code).toBe(1);
+    const out = JSON.parse(r.stdout);
+    expect(out.results.map((x: { ruleId: string }) => x.ruleId)).toEqual(['JUN-FW-001']);
+  });
+});

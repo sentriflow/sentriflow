@@ -70,6 +70,8 @@ Options:
 | `-f, --format <format>` | Output format: `json` (default), `sarif` |
 | `-q, --quiet` | Only output failures (suppress passed results) |
 | `--fail-on <level>` | Exit 1 only if a failed rule is at/above this severity: `error` (default), `warning`, `info`, `never` |
+| `--suppressions <path>` | Suppression file (default: `.sentriflow-suppressions.json` in the current directory, never parent directories) |
+| `--no-suppressions` | Ignore inline `sentriflow-disable` comments and the suppression file |
 | `--ast` | Output the parsed AST instead of rule results |
 | `--relative-paths` | Use relative paths in SARIF output |
 

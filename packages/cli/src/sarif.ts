@@ -2,7 +2,14 @@
 
 declare const __VERSION__: string;
 
-import type { RuleResult, IRule, IPSummary, Tag } from '@sentriflow/core';
+import type {
+  RuleResult,
+  IRule,
+  IPSummary,
+  Tag,
+  SuppressedResult,
+  SuppressionInfo,
+} from '@sentriflow/core';
 import { relative } from 'path';
 import { createHash } from 'crypto';
 import { resolveVersion } from './cliOptions';
@@ -54,6 +61,12 @@ export interface SarifOptions {
    * stable partial fingerprints from the reported line.
    */
   sourceText?: string;
+  /**
+   * Suppressed findings of the scanned file (single-file generation). Emitted
+   * as results carrying a SARIF `suppressions` array, which GitHub Code
+   * Scanning shows as dismissed instead of open alerts.
+   */
+  suppressed?: SuppressedResult[];
 }
 
 /**
@@ -69,6 +82,8 @@ export interface FileResults {
   skipped?: { reason: string };
   /** Source text of the file, used for stable partial fingerprints */
   content?: string;
+  /** Findings suppressed by inline directives or the suppression file */
+  suppressed?: SuppressedResult[];
 }
 
 const CWE_GUID = '1A0F2A4E-3B93-4C4E-8CC7-9A4E3A5B9A3A';
@@ -106,63 +121,96 @@ function normaliseText(text: string): string {
  * `primaryLocationLineHash` partial fingerprint derived from the rule id, the
  * normalised text of the reported line and the relative file path, so alerts
  * survive line shifts and absolute-path differences. Identical hashes within
- * a file get an ":N" occurrence suffix.
+ * a file get an ":N" occurrence suffix. Suppressed findings are appended
+ * with a SARIF `suppressions` entry (kind inSource/external, status
+ * accepted, justification).
  */
 function buildSarifResults(
   results: RuleResult[],
   filePath: string,
   sourceText: string | undefined,
   ruleIndexById: Map<string, number>,
-  options: SarifOptions
+  options: SarifOptions,
+  suppressed: SuppressedResult[] = []
 ) {
   const uri = toUri(filePath, options);
   const fpPath = fingerprintPath(filePath, options);
   const lines = sourceText?.split(/\r\n|\r|\n/);
   const occurrences = new Map<string, number>();
 
-  return results
-    .filter((result) => options.includePassed || !result.passed)
-    .map((result) => {
-      const lineText = result.loc ? lines?.[result.loc.startLine] : undefined;
-      const basis = normaliseText(
-        lineText !== undefined && lineText.trim() !== ''
-          ? lineText
-          : result.nodeId || result.message
-      );
-      const hash = createHash('sha256')
-        .update(`${result.ruleId}\n${basis}\n${fpPath}`)
-        .digest('hex')
-        .slice(0, 32);
-      const occurrence = (occurrences.get(hash) ?? 0) + 1;
-      occurrences.set(hash, occurrence);
+  const items: Array<{ result: RuleResult; suppression?: SuppressionInfo }> = [
+    ...results
+      .filter((result) => options.includePassed || !result.passed)
+      .map((result) => ({ result })),
+    ...suppressed,
+  ];
 
-      const ruleIndex = ruleIndexById.get(result.ruleId);
-      return {
-        ruleId: result.ruleId,
-        ...(ruleIndex !== undefined && { ruleIndex }),
-        ...(result.passed && { kind: 'pass' }),
-        level: result.level === 'info' ? 'note' : result.level,
-        message: {
-          text: result.message,
-        },
-        locations: result.loc
-          ? [
-              {
-                physicalLocation: {
-                  artifactLocation: { uri },
-                  region: {
-                    startLine: result.loc.startLine + 1, // SARIF is 1-based
-                    endLine: result.loc.endLine + 1,
-                  },
+  const hashes = items.map(({ result }) => {
+    const lineText = result.loc ? lines?.[result.loc.startLine] : undefined;
+    const basis = normaliseText(
+      lineText !== undefined && lineText.trim() !== ''
+        ? lineText
+        : result.nodeId || result.message
+    );
+    return createHash('sha256')
+      .update(`${result.ruleId}\n${basis}\n${fpPath}`)
+      .digest('hex')
+      .slice(0, 32);
+  });
+
+  // Occurrence suffixes are numbered in line order (not output order), so
+  // suppressing one of several identical findings does not renumber the rest.
+  const occurrenceOf = new Array<number>(items.length).fill(1);
+  const byLine = items
+    .map((item, i) => ({ i, line: item.result.loc?.startLine ?? Number.POSITIVE_INFINITY }))
+    .sort((a, b) => a.line - b.line || a.i - b.i);
+  for (const { i } of byLine) {
+    const hash = hashes[i] ?? '';
+    const occurrence = (occurrences.get(hash) ?? 0) + 1;
+    occurrences.set(hash, occurrence);
+    occurrenceOf[i] = occurrence;
+  }
+
+  return items.map(({ result, suppression }, i) => {
+    const hash = hashes[i] ?? '';
+    const occurrence = occurrenceOf[i] ?? 1;
+
+    const ruleIndex = ruleIndexById.get(result.ruleId);
+    return {
+      ruleId: result.ruleId,
+      ...(ruleIndex !== undefined && { ruleIndex }),
+      ...(result.passed && { kind: 'pass' }),
+      level: result.level === 'info' ? 'note' : result.level,
+      message: {
+        text: result.message,
+      },
+      locations: result.loc
+        ? [
+            {
+              physicalLocation: {
+                artifactLocation: { uri },
+                region: {
+                  startLine: result.loc.startLine + 1, // SARIF is 1-based
+                  endLine: result.loc.endLine + 1,
                 },
               },
-            ]
-          : [],
-        partialFingerprints: {
-          primaryLocationLineHash: `${hash}:${occurrence}`,
-        },
-      };
-    });
+            },
+          ]
+        : [],
+      partialFingerprints: {
+        primaryLocationLineHash: `${hash}:${occurrence}`,
+      },
+      ...(suppression && {
+        suppressions: [
+          {
+            kind: suppression.kind,
+            status: 'accepted',
+            justification: suppression.justification,
+          },
+        ],
+      }),
+    };
+  });
 }
 
 /**
@@ -272,7 +320,8 @@ export function generateSarif(
     filePath,
     options.sourceText,
     ruleIndexById,
-    options
+    options,
+    options.suppressed
   );
 
   const report = {
@@ -379,8 +428,8 @@ export function generateMultiFileSarif(
     buildRulesAndTaxonomy(rules);
 
   // Aggregate all results from all files
-  const allSarifResults = fileResults.flatMap(({ filePath, results, content }) =>
-    buildSarifResults(results, filePath, content, ruleIndexById, options)
+  const allSarifResults = fileResults.flatMap(({ filePath, results, content, suppressed }) =>
+    buildSarifResults(results, filePath, content, ruleIndexById, options, suppressed)
   );
 
   // Files that were not scanned are reported as tool execution notifications

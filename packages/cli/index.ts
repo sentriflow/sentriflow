@@ -46,6 +46,7 @@ import {
   validateStdinArgument,
   isStdinRequested,
 } from './src/loaders/stdin';
+import { loadCliSuppressions, printSuppressedNote, suppressedToJson } from './src/suppressions';
 
 /**
  * Enriched rule result with category and tags from the rule definition.
@@ -170,6 +171,11 @@ program
   .option('-d, --disable <ids>', 'Comma-separated rule IDs to disable', (val) =>
     val.split(',')
   )
+  .option(
+    '--suppressions <path>',
+    'Suppression file (default: .sentriflow-suppressions.json in the current directory)'
+  )
+  .option('--no-suppressions', 'Ignore inline sentriflow-disable comments and the suppression file')
   .option('--list-rules', 'List all active rules and exit')
   .option('--list-categories', 'List all rule categories with counts and exit')
   .option(
@@ -430,6 +436,21 @@ program
         return;
       }
 
+      // gecko#41: inline + file-based suppressions (shared with VS Code)
+      // ADR 0008: the default file is only looked up in the working directory.
+      const {
+        suppressor,
+        warnings: suppressionWarnings,
+        notice: suppressionNotice,
+      } = loadCliSuppressions({
+        option: options.ast ? false : options.suppressions,
+        cwd: workingDir,
+        allowedBaseDirs,
+        onWarning: (w) => console.error(`Warning: ${w}`),
+      });
+      if (suppressionNotice) console.error(suppressionNotice);
+      for (const w of suppressionWarnings) console.error(`Warning: ${w}`);
+
       // Directory scanning mode
       if (options.directory) {
         // Validate directory path
@@ -614,6 +635,7 @@ program
         const allFileResults: FileResults[] = [];
         let totalFailures = 0;
         let totalPassed = 0;
+        let totalSuppressed = 0;
         const engine = new RuleEngine();
 
         for (let i = 0; i < scanResult.files.length; i++) {
@@ -660,7 +682,13 @@ program
             for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
               console.error(warning);
             }
-            let results = engine.run(nodes, fileRules);
+            const { kept, suppressed } = suppressor.apply(engine.run(nodes, fileRules), {
+              content,
+              vendor,
+              filePath,
+            });
+            let results = kept;
+            totalSuppressed += suppressed.length;
 
             // Filter to failures only if quiet mode
             if (options.quiet) {
@@ -698,6 +726,7 @@ program
               vendor: { id: vendor.id, name: vendor.name },
               ipSummary: fileIpSummary,
               content,
+              suppressed,
             });
           } catch (err) {
             // Report per-file errors but continue scanning
@@ -730,6 +759,7 @@ program
             results: fr.results,
           }));
           console.log(formatMultiFileHuman(humanFiles, { color: isColorEnabled }));
+          printSuppressedNote(totalSuppressed);
         } else {
           // Combined JSON output with summary (default)
           const output = {
@@ -738,12 +768,18 @@ program
               totalResults: totalFailures + totalPassed,
               failures: totalFailures,
               passed: totalPassed,
+              suppressed: totalSuppressed,
             },
             files: allFileResults.map((fr) => ({
               file: fr.filePath,
               vendor: fr.vendor ?? null,
               ...(fr.skipped && { skipped: true, skipReason: fr.skipped.reason }),
               results: enrichResultsWithRuleMetadata(fr.results, rules),
+              ...(fr.suppressed && {
+                suppressed: suppressedToJson(fr.suppressed, (r) =>
+                  enrichResultsWithRuleMetadata(r, rules)
+                ),
+              }),
               ipSummary: fr.ipSummary,
             })),
           };
@@ -860,7 +896,11 @@ program
         }
 
         const engine = new RuleEngine();
-        let results = engine.run(nodes, stdinRules);
+        const { kept: stdinKept, suppressed: stdinSuppressed } = suppressor.apply(
+          engine.run(nodes, stdinRules),
+          { content, vendor }
+        );
+        let results = stdinKept;
 
         if (options.quiet) {
           results = results.filter((r) => !r.passed);
@@ -901,18 +941,23 @@ program
             baseDir: process.cwd(),
             includePassed: !!options.includePassed,
             sourceText: content,
+            suppressed: stdinSuppressed,
           };
           console.log(generateSarif(results, '<stdin>', stdinRules, sarifOptions, stdinIpSummary));
         } else if (options.format === 'human') {
           // Human-readable output with TTY color detection
           const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
           console.log(formatHuman(results, '<stdin>', { color: isColorEnabled }));
+          printSuppressedNote(stdinSuppressed.length);
         } else {
           // JSON output (default)
           const output = {
             file: '<stdin>',
             vendor: { id: vendor.id, name: vendor.name },
             results: enrichResultsWithRuleMetadata(results, stdinRules),
+            suppressed: suppressedToJson(stdinSuppressed, (r) =>
+              enrichResultsWithRuleMetadata(r, stdinRules)
+            ),
             ipSummary: stdinIpSummary,
           };
           console.log(JSON.stringify(output, null, 2));
@@ -929,6 +974,7 @@ program
         const allFileResults: FileResults[] = [];
         let totalFailures = 0;
         let totalPassed = 0;
+        let totalSuppressed = 0;
         const engine = new RuleEngine();
 
         for (let i = 0; i < files.length; i++) {
@@ -993,7 +1039,13 @@ program
             for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
               console.error(warning);
             }
-            let results = engine.run(nodes, fileRules);
+            const { kept, suppressed } = suppressor.apply(engine.run(nodes, fileRules), {
+              content,
+              vendor,
+              filePath,
+            });
+            let results = kept;
+            totalSuppressed += suppressed.length;
 
             // Filter to failures only if quiet mode
             if (options.quiet) {
@@ -1030,6 +1082,7 @@ program
               vendor: { id: vendor.id, name: vendor.name },
               ipSummary: fileIpSummary,
               content,
+              suppressed,
             });
           } catch (err) {
             // FR-016: Continue processing remaining files
@@ -1057,6 +1110,7 @@ program
             results: fr.results,
           }));
           console.log(formatMultiFileHuman(humanFiles, { color: isColorEnabled }));
+          printSuppressedNote(totalSuppressed);
         } else {
           // JSON output (default)
           const output = {
@@ -1065,12 +1119,18 @@ program
               totalResults: totalFailures + totalPassed,
               failures: totalFailures,
               passed: totalPassed,
+              suppressed: totalSuppressed,
             },
             files: allFileResults.map((fr) => ({
               file: fr.filePath,
               vendor: fr.vendor ?? null,
               ...(fr.skipped && { skipped: true, skipReason: fr.skipped.reason }),
               results: enrichResultsWithRuleMetadata(fr.results, rules),
+              ...(fr.suppressed && {
+                suppressed: suppressedToJson(fr.suppressed, (r) =>
+                  enrichResultsWithRuleMetadata(r, rules)
+                ),
+              }),
               ipSummary: fr.ipSummary,
             })),
           };
@@ -1196,7 +1256,12 @@ program
       }
 
       const engine = new RuleEngine();
-      let results = engine.run(nodes, singleFileRules);
+      const { kept, suppressed } = suppressor.apply(engine.run(nodes, singleFileRules), {
+        content,
+        vendor,
+        filePath,
+      });
+      let results = kept;
 
       // Filter to failures only if quiet mode
       if (options.quiet) {
@@ -1229,6 +1294,7 @@ program
           baseDir: process.cwd(),
           includePassed: !!options.includePassed,
           sourceText: content,
+          suppressed,
         };
         console.log(
           generateSarif(results, filePath, singleFileRules, sarifOptions, ipSummary)
@@ -1237,6 +1303,7 @@ program
         // Human-readable output with TTY color detection
         const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
         console.log(formatHuman(results, filePath, { color: isColorEnabled }));
+        printSuppressedNote(suppressed.length);
       } else {
         // Include vendor info and IP summary in JSON output (default)
         const output = {
@@ -1245,6 +1312,9 @@ program
             name: vendor.name,
           },
           results: enrichResultsWithRuleMetadata(results, singleFileRules),
+          suppressed: suppressedToJson(suppressed, (r) =>
+            enrichResultsWithRuleMetadata(r, singleFileRules)
+          ),
           ipSummary,
         };
         console.log(JSON.stringify(output, null, 2));
