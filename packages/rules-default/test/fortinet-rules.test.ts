@@ -904,7 +904,10 @@ end`;
 
   test('FGT-MGMT-004: an empty password-policy block is disabled (default); the guest-admin policy is not this rule', () => {
     expect(failuresOf(PasswordPolicyEnabled, `config system password-policy\nend`)[0]?.level).toBe('error');
-    expect(failuresOf(PasswordPolicyEnabled, `config system password-policy-guest-admin\n    set status disable\nend`)).toEqual([]);
+    // The guest-admin policy is not this rule: the admin policy is absent and reported once, at global.
+    const guestOnly = failuresOf(PasswordPolicyEnabled, `config system global\n    set hostname "fw"\nend\nconfig system password-policy-guest-admin\n    set status enable\nend`);
+    expect(guestOnly).toHaveLength(1);
+    expect(guestOnly[0]?.nodeId).toBe('config system global');
   });
 
   test('FGT-MGMT-005: absent lockout duration is the default 60 s and passes; a shorter one fails', () => {
@@ -1091,5 +1094,61 @@ end`;
   test('FGT-SYS-005: strong-crypto disable is an error; absent is the default (enable)', () => {
     expect(failuresOf(PasswordPolicyRequired, `config system global\n    set strong-crypto disable\nend`)[0]?.level).toBe('error');
     expect(failuresOf(PasswordPolicyRequired, `config system global\n    set hostname "fw"\nend`)).toEqual([]);
+  });
+});
+
+describe('FortiGate rules: an absent block keeps its FortiOS defaults', () => {
+  const global = `config system global\n    set hostname "fw"\nend\n`;
+  const policy = `config firewall policy\n    edit 1\n        set name "p1"\n    next\nend\n`;
+
+  // Each rule judges a whole block whose FortiOS defaults fail.
+  const absent: Array<[typeof HostnameRequired, string, 'error' | 'warning' | 'info']> = [
+    [NtpRequired, 'config system ntp', 'warning'],
+    [PasswordPolicyEnabled, 'config system password-policy', 'error'],
+    [DosPolicyRequired, 'config firewall DoS-policy', 'warning'],
+    [SyslogRequired, 'config log syslogd setting', 'warning'],
+    [HARecommended, 'config system ha', 'info'],
+    [AntivirusProfileRequired, 'config antivirus profile', 'warning'],
+    [IpsSensorRequired, 'config ips sensor', 'warning'],
+    [WebFilterProfileRequired, 'config webfilter profile', 'warning'],
+    [ApplicationListRequired, 'config application list', 'warning'],
+  ];
+
+  for (const [rule, block, level] of absent) {
+    test(`${rule.id} reports once, at config system global, when ${block} is absent`, () => {
+      const results = runRule(rule, `${policy}${global}`);
+      expect(results).toHaveLength(1);
+      const failure = results[0];
+      expect(failure?.passed).toBe(false);
+      expect(failure?.level).toBe(level);
+      expect(failure?.nodeId).toBe('config system global');
+      expect(failure?.message).toContain(`${block} is not in the configuration`);
+    });
+
+    test(`${rule.id} reports once, at the first config block, without config system global`, () => {
+      const results = runRule(rule, policy);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.nodeId).toBe('config firewall policy');
+      expect(results[0]?.passed).toBe(false);
+    });
+  }
+
+  test('a present block is judged there, and global gets no result', () => {
+    const results = runRule(NtpRequired, `${global}config system ntp\n    set ntpsync enable\nend\n`);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.nodeId).toBe('config system ntp');
+    expect(results[0]?.passed).toBe(true);
+  });
+
+  test('FGT-DOS-001: an IPv6 DoS policy block counts as present', () => {
+    const v6 = `${global}config firewall DoS-policy6\n    edit 1\n        config anomaly\n            edit "tcp_syn_flood"\n                set status enable\n                set action block\n            next\n        end\n    next\nend\n`;
+    const results = runRule(DosPolicyRequired, v6);
+    expect(results.filter((r) => r.nodeId === 'config system global')).toEqual([]);
+  });
+
+  test('FGT-HA-001: the ha-monitor block is not config system ha', () => {
+    const results = runRule(HARecommended, `${global}config system ha-monitor\n    set monitor-vlan enable\nend\n`);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.nodeId).toBe('config system global');
   });
 });

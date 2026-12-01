@@ -1,13 +1,14 @@
 // packages/rules-default/src/fortinet/fortigate-rules.ts
 // Fortinet FortiGate (FortiOS) specific rules
 
-import type { IRule, ConfigNode, RuleResult, RuleCheckResult } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import {
   equalsIgnoreCase,
   isFeatureEnabled,
   isFeatureDisabled,
   parseInteger,
   locOf,
+  toRuleResults,
 } from '@sentriflow/core';
 import {
   findConfigSection,
@@ -54,6 +55,71 @@ const offenderResult = (
   level,
   loc: locOf(offender),
 });
+
+// ============================================================================
+// Absent blocks
+// ============================================================================
+// Plain `show` leaves out a block whose settings are all at their defaults
+// (no `config system password-policy` while the policy is disabled). Rules
+// that judge a whole block by its FortiOS defaults (judgedByDefaults) also run
+// when the block is absent: they report once, at `config system global` (or
+// the first config block when there is no global block).
+
+const normaliseId = (node: ConfigNode): string => node.id.trim().replace(/\s+/g, ' ').toLowerCase();
+
+interface BlockIndex {
+  /** Normalised ids of every config block, at any depth. */
+  blocks: Set<string>;
+  /** The node that reports for absent blocks. */
+  anchor: ConfigNode | undefined;
+}
+
+const blockIndexCache = new WeakMap<ConfigNode[], BlockIndex>();
+
+const blockIndexOf = (context: Context | undefined): BlockIndex | undefined => {
+  const ast = context?.getAst?.();
+  if (!ast) return undefined;
+  const cached = blockIndexCache.get(ast);
+  if (cached) return cached;
+  const blocks = new Set<string>();
+  let global: ConfigNode | undefined;
+  const visit = (node: ConfigNode): void => {
+    const id = normaliseId(node);
+    if (id.startsWith('config ')) {
+      blocks.add(id);
+      if (id === 'config system global') global ??= node;
+    }
+    for (const child of node.children) visit(child);
+  };
+  for (const node of ast) visit(node);
+  const anchor = global ?? ast.find((node) => normaliseId(node).startsWith('config '));
+  const index = { blocks, anchor };
+  blockIndexCache.set(ast, index);
+  return index;
+};
+
+/**
+ * Check of a rule that judges a whole block (`blocks[0]`, or any of its
+ * alternatives) by its FortiOS defaults. Such rules select every config block:
+ * the block itself is judged where it appears; when the configuration has
+ * none of `blocks`, the anchor judges an empty block (all defaults) and says
+ * so in its failures. Every other node gets no result.
+ */
+const judgedByDefaults = (
+  blocks: readonly [string, ...string[]],
+  judge: (node: ConfigNode) => RuleCheckResult
+) => {
+  const wanted = blocks.map((b) => b.toLowerCase());
+  return (node: ConfigNode, context?: Context): RuleCheckResult => {
+    if (wanted.includes(normaliseId(node))) return judge(node);
+    const index = blockIndexOf(context);
+    if (!index || index.anchor !== node || wanted.some((b) => index.blocks.has(b))) return [];
+    const note = `(${blocks[0]} is not in the configuration; FortiOS defaults apply.)`;
+    return toRuleResults(judge({ ...node, children: [] })).map((r) =>
+      r.passed ? r : { ...r, message: `${r.message}\n${note}` }
+    );
+  };
+};
 
 // ============================================================================
 // System Security Rules
@@ -107,7 +173,7 @@ export const HostnameRequired: IRule = {
  */
 export const NtpRequired: IRule = {
   id: 'FGT-SYS-002',
-  selector: 'config system ntp',
+  selector: 'config',
   vendor: 'fortinet-fortigate',
   category: 'Time-Synchronization',
   metadata: {
@@ -116,7 +182,7 @@ export const NtpRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure NTP servers under "config system ntp" using "set ntpsync enable" and adding NTP servers.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: judgedByDefaults(['config system ntp'], (node: ConfigNode): RuleResult => {
     const ntpsync = getEffectiveSetting(node, 'ntpsync', undefined, 'system ntp');
     if (!isFeatureEnabled(ntpsync.value)) {
       const note = ntpsync.explicit ? '' : ' (ntpsync is not set; the FortiOS default is disable)';
@@ -164,7 +230,7 @@ export const NtpRequired: IRule = {
       level: 'info',
       loc: node.loc,
     };
-  },
+  }),
 };
 
 /**
@@ -873,7 +939,7 @@ export const NoAnyServicePolicy: IRule = {
  */
 export const HARecommended: IRule = {
   id: 'FGT-HA-001',
-  selector: 'config system ha',
+  selector: 'config',
   vendor: 'fortinet-fortigate',
   category: 'High-Availability',
   metadata: {
@@ -882,7 +948,7 @@ export const HARecommended: IRule = {
     owner: 'NetOps',
     remediation: 'Consider configuring HA (Active-Passive or Active-Active) for production environments.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: judgedByDefaults(['config system ha'], (node: ConfigNode): RuleResult => {
     const mode = getHAMode(node);
     if (!mode || equalsIgnoreCase(mode, 'standalone')) {
       return {
@@ -903,7 +969,7 @@ export const HARecommended: IRule = {
       level: 'info',
       loc: node.loc,
     };
-  },
+  }),
 };
 
 /**
@@ -1077,7 +1143,7 @@ export const VpnDpdEnabled: IRule = {
  */
 export const SyslogRequired: IRule = {
   id: 'FGT-LOG-001',
-  selector: 'config log syslogd setting',
+  selector: 'config',
   vendor: 'fortinet-fortigate',
   category: 'Logging',
   metadata: {
@@ -1086,7 +1152,7 @@ export const SyslogRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure syslog server for centralized logging under "config log syslogd setting".',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: judgedByDefaults(['config log syslogd setting'], (node: ConfigNode): RuleResult => {
     const status = getSetValue(node, 'status');
     if (!isFeatureEnabled(status)) {
       return {
@@ -1119,7 +1185,7 @@ export const SyslogRequired: IRule = {
       level: 'info',
       loc: node.loc,
     };
-  },
+  }),
 };
 
 // ============================================================================
@@ -1131,7 +1197,7 @@ export const SyslogRequired: IRule = {
  */
 export const AntivirusProfileRequired: IRule = {
   id: 'FGT-PROF-001',
-  selector: 'config antivirus profile',
+  selector: 'config',
   vendor: 'fortinet-fortigate',
   category: 'Security-Profiles',
   metadata: {
@@ -1143,7 +1209,7 @@ export const AntivirusProfileRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: judgedByDefaults(['config antivirus profile'], (node: ConfigNode): RuleResult => {
     const profiles = getEditEntries(node);
     if (profiles.length === 0) {
       return {
@@ -1164,7 +1230,7 @@ export const AntivirusProfileRequired: IRule = {
       level: 'info',
       loc: node.loc,
     };
-  },
+  }),
 };
 
 /**
@@ -1172,7 +1238,7 @@ export const AntivirusProfileRequired: IRule = {
  */
 export const IpsSensorRequired: IRule = {
   id: 'FGT-PROF-002',
-  selector: 'config ips sensor',
+  selector: 'config',
   vendor: 'fortinet-fortigate',
   category: 'Security-Profiles',
   metadata: {
@@ -1184,7 +1250,7 @@ export const IpsSensorRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: judgedByDefaults(['config ips sensor'], (node: ConfigNode): RuleResult => {
     const sensors = getEditEntries(node);
     if (sensors.length === 0) {
       return {
@@ -1205,7 +1271,7 @@ export const IpsSensorRequired: IRule = {
       level: 'info',
       loc: node.loc,
     };
-  },
+  }),
 };
 
 /**
@@ -1213,7 +1279,7 @@ export const IpsSensorRequired: IRule = {
  */
 export const WebFilterProfileRequired: IRule = {
   id: 'FGT-PROF-003',
-  selector: 'config webfilter profile',
+  selector: 'config',
   vendor: 'fortinet-fortigate',
   category: 'Security-Profiles',
   metadata: {
@@ -1225,7 +1291,7 @@ export const WebFilterProfileRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: judgedByDefaults(['config webfilter profile'], (node: ConfigNode): RuleResult => {
     const profiles = getEditEntries(node);
     if (profiles.length === 0) {
       return {
@@ -1246,7 +1312,7 @@ export const WebFilterProfileRequired: IRule = {
       level: 'info',
       loc: node.loc,
     };
-  },
+  }),
 };
 
 /**
@@ -1254,7 +1320,7 @@ export const WebFilterProfileRequired: IRule = {
  */
 export const ApplicationListRequired: IRule = {
   id: 'FGT-PROF-004',
-  selector: 'config application list',
+  selector: 'config',
   vendor: 'fortinet-fortigate',
   category: 'Security-Profiles',
   metadata: {
@@ -1266,7 +1332,7 @@ export const ApplicationListRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: judgedByDefaults(['config application list'], (node: ConfigNode): RuleResult => {
     const lists = getEditEntries(node);
     if (lists.length === 0) {
       return {
@@ -1287,7 +1353,7 @@ export const ApplicationListRequired: IRule = {
       level: 'info',
       loc: node.loc,
     };
-  },
+  }),
 };
 
 // ============================================================================
@@ -1327,10 +1393,6 @@ const effectiveInteger = (node: ConfigNode, key: string, configPath: string): nu
   const value = effective(node, key, configPath);
   return value === undefined ? null : parseInteger(value);
 };
-
-/** The selector matched this exact section, not a longer one sharing its prefix. */
-const isSection = (node: ConfigNode, section: string): boolean =>
-  equalsIgnoreCase(node.id.trim().replace(/\s+/g, ' '), section);
 
 /** Management protocols that should not be reachable on an internet-facing interface. */
 const WAN_MANAGEMENT_PROTOCOLS: ReadonlySet<string> = new Set(['https', 'http', 'ssh', 'telnet', 'snmp']);
@@ -1473,7 +1535,7 @@ export const PrivateDataEncryptionEnabled: IRule = {
  */
 export const PasswordPolicyEnabled: IRule = {
   id: 'FGT-MGMT-004',
-  selector: 'config system password-policy',
+  selector: 'config',
   vendor: 'fortinet-fortigate',
   category: 'Authentication',
   metadata: {
@@ -1489,12 +1551,7 @@ export const PasswordPolicyEnabled: IRule = {
       { type: 'general', label: 'password-policy' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    // `config system password-policy-guest-admin` shares the selector prefix
-    if (!isSection(node, 'config system password-policy')) {
-      return fgtResult('FGT-MGMT-004', node, true, 'Not applicable.', 'info');
-    }
-
+  check: judgedByDefaults(['config system password-policy'], (node: ConfigNode): RuleResult => {
     const path = 'system password-policy';
     if (!isFeatureEnabled(effective(node, 'status', path))) {
       return fgtResult(
@@ -1530,7 +1587,7 @@ export const PasswordPolicyEnabled: IRule = {
       return fgtResult('FGT-MGMT-004', node, false, issues.join('\n'), 'warning');
     }
     return fgtResult('FGT-MGMT-004', node, true, 'Password policy is properly configured.', 'info');
-  },
+  }),
 };
 
 /**
@@ -1788,7 +1845,7 @@ export const SslProfileStrongProtocol: IRule = {
  */
 export const DosPolicyRequired: IRule = {
   id: 'FGT-DOS-001',
-  selector: 'config firewall DoS-policy',
+  selector: 'config',
   vendor: 'fortinet-fortigate',
   category: 'Service-Hardening',
   metadata: {
@@ -1805,7 +1862,7 @@ export const DosPolicyRequired: IRule = {
       { type: 'general', label: 'availability' },
     ],
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: judgedByDefaults(['config firewall DoS-policy', 'config firewall DoS-policy6'], (node: ConfigNode): RuleCheckResult => {
     const policies = getEditEntries(node);
     if (policies.length === 0) {
       return fgtResult(
@@ -1850,7 +1907,7 @@ export const DosPolicyRequired: IRule = {
       `${policies.length} DoS policy(ies) configured with anomaly detection.`,
       'info'
     );
-  },
+  }),
 };
 
 /**
