@@ -359,6 +359,15 @@ export const VtyNoTelnet: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure "transport input ssh" under VTY lines.',
+    security: {
+      cwe: ['CWE-319'],
+      cvssScore: 7.5,
+    },
+    tags: [
+      { type: 'general', label: 'management' },
+      { type: 'general', label: 'encryption' },
+      { type: 'general', label: 'authentication' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const transportCmd = getChildCommand(node, 'transport input');
@@ -415,6 +424,13 @@ export const VtyExecTimeout: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure "exec-timeout <minutes> <seconds>" with maximum 15 minutes.',
+    security: {
+      cwe: ['CWE-613'],
+    },
+    tags: [
+      { type: 'general', label: 'session-management' },
+      { type: 'general', label: 'timeout' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const timeoutCmd = getChildCommand(node, 'exec-timeout');
@@ -473,6 +489,14 @@ export const NoHttpServer: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure "no ip http server" and "no ip http secure-server".',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: [
+      { type: 'general', label: 'management' },
+      { type: 'general', label: 'web-interface' },
+      { type: 'general', label: 'hardening' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const cmd = node.id;
@@ -791,6 +815,14 @@ export const SnmpNoDefaultCommunity: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Use complex, non-default SNMP community strings. Preferably migrate to SNMPv3.',
+    security: {
+      cwe: ['CWE-798'],
+      cvssScore: 9.8,
+    },
+    tags: [
+      { type: 'general', label: 'snmp' },
+      { type: 'general', label: 'default-credentials' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const community = node.params[2]?.toLowerCase();
@@ -823,6 +855,14 @@ export const SnmpNoRwAccess: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Remove SNMP RW access unless specifically required. Use RO for monitoring.',
+    security: {
+      cwe: ['CWE-284'],
+      cvssScore: 7.5,
+    },
+    tags: [
+      { type: 'general', label: 'snmp' },
+      { type: 'general', label: 'access-control' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const rawText = node.rawText.toUpperCase();
@@ -859,6 +899,13 @@ export const CdpDisabledOnExternal: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Add "no cdp enable" on external-facing and user endpoint interfaces.',
+    security: {
+      cwe: ['CWE-200'],
+    },
+    tags: [
+      { type: 'general', label: 'information-disclosure' },
+      { type: 'general', label: 'cdp' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     if (!isPhysicalPort(node.id) || isShutdown(node)) {
@@ -926,6 +973,13 @@ export const LldpDisabledOnExternal: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Add "no lldp transmit" and "no lldp receive" on external-facing and user endpoint interfaces.',
+    security: {
+      cwe: ['CWE-200'],
+    },
+    tags: [
+      { type: 'general', label: 'information-disclosure' },
+      { type: 'general', label: 'lldp' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     if (!isPhysicalPort(node.id) || isShutdown(node)) {
@@ -1003,6 +1057,13 @@ export const FhrpAuthentication: IRule = {
     obu: 'Network Engineering',
     owner: 'NetOps',
     remediation: 'Configure "standby <group> authentication md5 key-string <key>" for HSRP.',
+    security: {
+      cwe: ['CWE-306'],
+    },
+    tags: [
+      { type: 'general', label: 'fhrp' },
+      { type: 'general', label: 'authentication' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const hasHsrp = node.children.some(
@@ -1103,6 +1164,13 @@ export const NoIpSourceRoute: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure "no ip source-route" to disable IP source routing.',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'routing' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     if (node.id.toLowerCase() === 'ip source-route') {
@@ -1133,6 +1201,15 @@ export const EnableSecretStrong: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Use "enable algorithm-type scrypt secret <password>" for strong encryption.',
+    security: {
+      cwe: ['CWE-327', 'CWE-916'],
+      cvssScore: 8.1,
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'password' },
+      { type: 'general', label: 'encryption' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const cmd = node.id;
@@ -1248,6 +1325,15 @@ export const CiscoNoPlaintextPasswords: IRule = {
     owner: 'SecOps',
     remediation:
       'Replace line passwords with "login local" and "username <name> algorithm-type scrypt secret <password>" (or AAA). Where a password command must remain, avoid type 0 and type 7; "service password-encryption" only produces reversible type 7. "enable password" is covered by NET-AAA-003.',
+    security: {
+      cwe: ['CWE-798', 'CWE-259'],
+      cvssScore: 9,
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'password' },
+      { type: 'general', label: 'encryption' },
+    ],
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     const params = node.params;
@@ -1297,6 +1383,15 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
     owner: 'SecOps',
     remediation:
       'Use "username <name> algorithm-type scrypt secret <password>" (type 9) or "algorithm-type sha256 secret" (type 8) instead of "username <name> password". "service password-encryption" only produces reversible type 7 and is not a fix.',
+    security: {
+      cwe: ['CWE-327', 'CWE-916'],
+      cvssScore: 8.1,
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'password' },
+      { type: 'general', label: 'encryption' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const params = node.params;
