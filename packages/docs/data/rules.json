@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-01T23:31:55.881Z",
+  "generatedAt": "2026-12-01T23:39:24.232Z",
   "totalRules": 406,
   "rules": [
     {
@@ -3641,7 +3641,7 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure control-plane ACL: system control-plane / ip access-group <ACL-NAME> in",
+        "remediation": "Configure a control-plane ACL that limits management protocols to trusted sources (start from a copy of default-control-plane-acl): system control-plane / ip access-group <ACL-NAME> in",
         "security": {
           "cwe": [
             "CWE-284"
@@ -4033,10 +4033,10 @@
       "vendor": "arista-eos",
       "category": "High-Availability",
       "metadata": {
-        "level": "warning",
+        "level": "info",
         "obu": "Network Engineering",
         "owner": "NetOps",
-        "remediation": "Configure reload delays: reload-delay mlag 300 / reload-delay non-mlag 330"
+        "remediation": "Set reload delays for the platform (non-mlag at least the mlag value), e.g. on fixed switches: reload-delay mlag 300 / reload-delay non-mlag 330"
       }
     },
     {
@@ -6074,7 +6074,7 @@
         "obu": "Security",
         "owner": "SecOps",
         "description": "The Winbox service should accept connections only from management networks.",
-        "remediation": "Restrict Winbox to specific addresses: /ip service set winbox address=192.168.1.0/24",
+        "remediation": "Restrict Winbox to specific addresses: /ip service set winbox available-from=192.168.1.0/24 (RouterOS before 7.24: address=192.168.1.0/24)",
         "security": {
           "cwe": [
             "CWE-284"
@@ -6255,7 +6255,7 @@
         "obu": "Security",
         "owner": "SecOps",
         "description": "IP Cloud DDNS publishes the router address under a MikroTik hostname; disable it unless needed.",
-        "remediation": "Disable IP Cloud: /ip cloud set ddns-enabled=no update-time=no",
+        "remediation": "Disable IP Cloud DDNS: /ip cloud set ddns-enabled=no update-time=no (RouterOS 7.17+: disable Back To Home and set ddns-enabled=auto, the default).",
         "security": {
           "cwe": [
             "CWE-200"
@@ -7596,8 +7596,8 @@
     },
     "bySeverity": {
       "error": 98,
-      "warning": 229,
-      "info": 79
+      "warning": 228,
+      "info": 80
     },
     "byCategory": {
       "IP-Addressing": 11,
