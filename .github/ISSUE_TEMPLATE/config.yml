@@ -6,3 +6,6 @@ contact_links:
   - name: Documentation
     url: https://docs.sentriflow.com.au
     about: Read the docs before opening an issue.
+  - name: Report a security vulnerability (private)
+    url: https://github.com/sentriflow/sentriflow/security/advisories/new
+    about: Do not open a public issue for vulnerabilities. Use GitHub private vulnerability reporting.

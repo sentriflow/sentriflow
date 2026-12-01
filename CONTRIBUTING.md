@@ -20,6 +20,8 @@ A GitHub Actions check (`DCO`) verifies the sign-off on every pull request. Comm
 
 ### Reporting Issues
 
+Do not report security vulnerabilities in a public issue. Use **Report a vulnerability** on the repository's [Security tab](https://github.com/sentriflow/sentriflow/security/advisories/new) (GitHub private vulnerability reporting).
+
 - Search existing issues before creating a new one
 - Use a clear, descriptive title
 - Include steps to reproduce the issue
