@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->351<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->368<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -260,6 +260,23 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-PROF-002` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-PROF-003` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-PROF-004` | fortinet-fortigate | warning | Security-Profiles | - |
+| `FGT-HARD-002` | fortinet-fortigate | error | Service-Hardening | - |
+| `FGT-HARD-004` | fortinet-fortigate | warning | Authentication | - |
+| `FGT-HARD-006` | fortinet-fortigate | warning | Service-Hardening | - |
+| `FGT-MGMT-004` | fortinet-fortigate | error | Authentication | - |
+| `FGT-MGMT-005` | fortinet-fortigate | error | Authentication | - |
+| `FGT-MGMT-006` | fortinet-fortigate | warning | Authentication | - |
+| `FGT-MGMT-009` | fortinet-fortigate | error | Authentication | - |
+| `FGT-MGMT-009B` | fortinet-fortigate | warning | Authentication | - |
+| `FGT-SSL-002` | fortinet-fortigate | error | Security-Profiles | - |
+| `FGT-DOS-001` | fortinet-fortigate | warning | Service-Hardening | - |
+| `FGT-SDW-002` | fortinet-fortigate | warning | High-Availability | - |
+| `FGT-VPN-003` | fortinet-fortigate | warning | VPN | - |
+| `FGT-VPN-004` | fortinet-fortigate | error | VPN | - |
+| `FGT-VPN-005` | fortinet-fortigate | warning | VPN | - |
+| `FGT-VPN-006` | fortinet-fortigate | error | VPN | - |
+| `FGT-NET-003` | fortinet-fortigate | error | Service-Hardening | - |
+| `FGT-POL-006` | fortinet-fortigate | warning | Security-Profiles | - |
 | `EXOS-SYS-001` | extreme-exos | warning | Documentation | - |
 | `EXOS-SYS-002` | extreme-exos | warning | Time-Synchronization | - |
 | `EXOS-SYS-003` | extreme-exos | warning | Time-Synchronization | - |
