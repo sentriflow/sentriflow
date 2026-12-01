@@ -32,6 +32,7 @@ import {
   type DirectoryConfig,
 } from './src/config';
 import { validateInputFilePath } from './src/security/pathValidator';
+import { normalizeExtensions, resolveVersion } from './src/cliOptions';
 import {
   scanDirectory,
   validateDirectoryPath,
@@ -81,7 +82,7 @@ const program = new Command();
 program
   .name('sentriflow')
   .description('SentriFlow Network Configuration Validator')
-  .version(__VERSION__)
+  .version(resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined))
   .argument('[files...]', 'Path(s) to configuration file(s) (supports multiple files)')
   .option('--ast', 'Output the AST instead of rule results')
   .option('-f, --format <format>', 'Output format (json, human, sarif)', 'json')
@@ -149,8 +150,8 @@ program
     `File extensions to include (comma-separated, default: ${DEFAULT_CONFIG_EXTENSIONS.slice(
       0,
       5
-    ).join(',')},...)`,
-    (val) => val.split(',')
+    ).join(',')},...; leading dot optional)`,
+    normalizeExtensions
   )
   .option(
     '--exclude <patterns>',
@@ -1124,7 +1125,7 @@ async function loadLicensingExtension(): Promise<void> {
 
     // Register licensing commands with the CLI, passing version for API reporting
     if (licensing.registerCommands) {
-      licensing.registerCommands(program, { cliVersion: __VERSION__ });
+      licensing.registerCommands(program, { cliVersion: resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined) });
     }
   } catch {
     // @sentriflow/licensing not installed - register fallback commands with helpful message
