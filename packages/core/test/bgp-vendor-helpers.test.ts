@@ -77,6 +77,87 @@ describe('resolveBgpNeighbors', () => {
         expect(findBgpNeighborCommand(cmds, 'password')).toBeUndefined();
     });
 
+    test('IOS: peer-session and peer-policy templates apply to neighbors that inherit them', () => {
+        const table = resolveBgpNeighbors(
+            iosNode(`router bgp 65001
+ template peer-session EBGP
+  remote-as 65002
+  password 7 0822455D0A16
+  ttl-security hops 1
+ exit-peer-session
+ template peer-policy EBGP-POL
+  maximum-prefix 1000
+ exit-peer-policy
+ neighbor 198.51.100.1 inherit peer-session EBGP
+ address-family ipv4
+  neighbor 198.51.100.1 activate
+  neighbor 198.51.100.1 inherit peer-policy EBGP-POL
+ exit-address-family
+`)
+        );
+        expect([...table.neighbors.keys()]).toEqual(['198.51.100.1']);
+        const lines = table.neighbors.get('198.51.100.1') ?? [];
+        expect(findBgpNeighborCommand(lines, 'remote-as')?.params[3]).toBe('65002');
+        const password = findBgpNeighborCommand(lines, 'password');
+        // Template lines are presented in neighbor form and keep the template line's location.
+        expect(password?.params).toEqual(['neighbor', '198.51.100.1', 'password', '7', '0822455D0A16']);
+        expect(password?.loc.startLine).toBe(3);
+        expect(findBgpNeighborCommand(lines, 'ttl-security')).toBeDefined();
+        expect(findBgpNeighborCommand(lines, 'maximum-prefix')?.params[3]).toBe('1000');
+    });
+
+    test('IOS: templates inherit from templates (nested, with sequence numbers); cycles terminate', () => {
+        const table = resolveBgpNeighbors(
+            iosNode(`router bgp 65001
+ template peer-session BASE
+  password 7 0822455D0A16
+  inherit peer-session LOOP
+ exit-peer-session
+ template peer-session EDGE
+  inherit peer-session BASE
+  remote-as 65002
+ exit-peer-session
+ template peer-session LOOP
+  inherit peer-session EDGE
+ exit-peer-session
+ template peer-policy LIMITS
+  maximum-prefix 500
+ exit-peer-policy
+ template peer-policy EDGE-POL
+  inherit peer-policy LIMITS 10
+ exit-peer-policy
+ neighbor 192.0.2.1 inherit peer-session EDGE
+ neighbor 192.0.2.2 remote-as 65003
+ address-family ipv4
+  neighbor 192.0.2.1 inherit peer-policy EDGE-POL
+ exit-address-family
+`)
+        );
+        const edge = table.neighbors.get('192.0.2.1') ?? [];
+        expect(findBgpNeighborCommand(edge, 'remote-as')?.params[3]).toBe('65002');
+        expect(findBgpNeighborCommand(edge, 'password')).toBeDefined();
+        expect(findBgpNeighborCommand(edge, 'maximum-prefix')?.params[3]).toBe('500');
+        const plain = table.neighbors.get('192.0.2.2') ?? [];
+        expect(findBgpNeighborCommand(plain, 'password')).toBeUndefined();
+    });
+
+    test('IPv6 neighbor keys are case- and form-insensitive', () => {
+        const table = resolveBgpNeighbors(
+            iosNode(`router bgp 65001
+ neighbor 2001:DB8::2 remote-as 65003
+ neighbor 2001:DB8::2 password 7 0822455D0A16
+ address-family ipv6
+  neighbor 2001:db8:0:0::2 activate
+  neighbor 2001:0db8::0002 maximum-prefix 100
+ exit-address-family
+`)
+        );
+        expect([...table.neighbors.keys()]).toEqual(['2001:db8::2']);
+        const lines = table.neighbors.get('2001:db8::2') ?? [];
+        expect(findBgpNeighborCommand(lines, 'password')).toBeDefined();
+        expect(findBgpNeighborCommand(lines, 'maximum-prefix')).toBeDefined();
+    });
+
     test('a node without children yields empty tables', () => {
         const table = resolveBgpNeighbors(iosNode('router bgp 65000\n'));
         expect(table.neighbors.size).toBe(0);

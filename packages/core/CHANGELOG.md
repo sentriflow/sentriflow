@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Fortinet `isPfsEnabled` treats an absent `set pfs` as enabled (the FortiOS default); it reported PFS as disabled on every plain `show` export.
+- `resolveBgpNeighbors` resolves Cisco IOS peer templates: `neighbor X inherit peer-session T` / `inherit peer-policy T` adds the lines of template `T` and of the templates it inherits (any depth), in neighbor form (`neighbor X password ...`) with the template line's location. IPv6 neighbor keys are canonical (lowercase, compressed), so `2001:DB8::2` and `2001:db8::2` are one neighbor.
 
 ## [0.7.0] - 2026-12-01
 

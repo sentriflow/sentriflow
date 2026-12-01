@@ -1,0 +1,60 @@
+// Regression tests for the 0.7.0 review of the Cisco IOS and Arista EOS rules
+// ported from the former commercial set (decision 0001 S3a). Each case is
+// reduced from a reviewer reproduction whose finding was a false positive.
+
+import { describe, expect, test } from 'bun:test';
+import { AristaEOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
+import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
+import { CiscoBgpMaxPrefix, CiscoBgpNeighborAuthentication, CiscoBgpTtlSecurity } from '../src/cisco/ios-rules';
+
+const run = (rule: IRule, config: string, vendor?: VendorSchema): RuleResult[] => {
+    const nodes = (vendor ? new SchemaAwareParser({ vendor }) : new SchemaAwareParser()).parse(config);
+    return new RuleEngine().run(nodes, [rule]).filter((r) => r.ruleId === rule.id);
+};
+const failures = (rule: IRule, config: string, vendor?: VendorSchema) =>
+    run(rule, config, vendor).filter((r) => !r.passed);
+
+describe('Cisco IOS BGP peer templates and IPv6 neighbors', () => {
+    const config = `router bgp 65001
+ template peer-session EBGP
+  password 7 0822455D0A16
+  ttl-security hops 1
+ exit-peer-session
+ template peer-policy EBGP-POL
+  maximum-prefix 1000
+ exit-peer-policy
+ neighbor 198.51.100.1 remote-as 65002
+ neighbor 198.51.100.1 inherit peer-session EBGP
+ neighbor 2001:DB8::2 remote-as 65003
+ neighbor 2001:DB8::2 password 7 0822455D0A16
+ neighbor 2001:DB8::2 ttl-security hops 1
+ !
+ address-family ipv4
+  neighbor 198.51.100.1 activate
+  neighbor 198.51.100.1 inherit peer-policy EBGP-POL
+ exit-address-family
+ !
+ address-family ipv6
+  neighbor 2001:db8::2 activate
+  neighbor 2001:db8::2 maximum-prefix 100
+ exit-address-family
+`;
+
+    test('CISCO-BGP-002/003/004: settings from inherited templates count', () => {
+        expect(failures(CiscoBgpNeighborAuthentication, config)).toEqual([]);
+        expect(failures(CiscoBgpTtlSecurity, config)).toEqual([]);
+        expect(failures(CiscoBgpMaxPrefix, config)).toEqual([]);
+    });
+
+    test('CISCO-BGP-002/003/004: a neighbor without the template still fails', () => {
+        const bare = config.replace(' neighbor 198.51.100.1 inherit peer-session EBGP\n', '');
+        expect(failures(CiscoBgpNeighborAuthentication, bare).map((r) => r.message)).toEqual([
+            'BGP neighbor 198.51.100.1 has no MD5 authentication. Configure a password for this peer.',
+        ]);
+        expect(failures(CiscoBgpTtlSecurity, bare)).toHaveLength(1);
+        const noPolicy = config.replace('  neighbor 198.51.100.1 inherit peer-policy EBGP-POL\n', '');
+        expect(failures(CiscoBgpMaxPrefix, noPolicy).map((r) => r.message)).toEqual([
+            'BGP peer 198.51.100.1 has no maximum-prefix limit. Configure one to prevent route table exhaustion.',
+        ]);
+    });
+});
