@@ -295,6 +295,44 @@ describe('Arista Spanning Tree Rules', () => {
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    // gecko#79: every spanning-tree line other than "spanning-tree mode" used to
+    // fail, including interface-level lines, even when the mode was configured.
+    test('should pass when the mode is set, whatever other spanning-tree lines exist', () => {
+      const config = `spanning-tree mode mstp
+spanning-tree mst 0 priority 4096
+no spanning-tree vlan-id 4093-4094
+interface Ethernet1
+   spanning-tree portfast
+   spanning-tree bpduguard enable
+interface Ethernet2
+   spanning-tree portfast
+`;
+      const results = runRule(SpanningTreeMode, config);
+      expect(results.length).toBeGreaterThan(0);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+    });
+
+    test('should report once per config when the mode is not set', () => {
+      const config = `spanning-tree mst 0 priority 4096
+spanning-tree portfast bpduguard default
+interface Ethernet1
+   spanning-tree portfast
+interface Ethernet2
+   spanning-tree portfast
+`;
+      const failures = runRule(SpanningTreeMode, config).filter((r) => !r.passed);
+      expect(failures.length).toBe(1);
+      expect(failures[0]?.nodeId).toBe('spanning-tree mst 0 priority 4096');
+    });
+
+    test('should not report interface-level spanning-tree lines alone', () => {
+      const config = `interface Ethernet1
+   spanning-tree portfast
+`;
+      const failures = runRule(SpanningTreeMode, config).filter((r) => !r.passed);
+      expect(failures).toEqual([]);
+    });
   });
 });
 

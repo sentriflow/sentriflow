@@ -19,12 +19,18 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { FortinetFortiGateSchema, JuniperJunOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
+import {
+    AristaEOSSchema,
+    FortinetFortiGateSchema,
+    JuniperJunOSSchema,
+    RuleEngine,
+    SchemaAwareParser,
+} from '@sentriflow/core';
 import type { IRule, RuleResult } from '@sentriflow/core';
 import { allJsonRules } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
 
-type FixtureVendor = 'cisco' | 'junos' | 'fortinet';
+type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista';
 
 interface Fixture {
     vendor: FixtureVendor;
@@ -34,12 +40,16 @@ interface Fixture {
     pass: string;
 }
 
+const SCHEMAS = {
+    junos: JuniperJunOSSchema,
+    fortinet: FortinetFortiGateSchema,
+    arista: AristaEOSSchema,
+} as const;
+
 const parse = (vendor: FixtureVendor, config: string) =>
-    vendor === 'junos'
-        ? new SchemaAwareParser({ vendor: JuniperJunOSSchema }).parse(config)
-        : vendor === 'fortinet'
-          ? new SchemaAwareParser({ vendor: FortinetFortiGateSchema }).parse(config)
-          : new SchemaAwareParser().parse(config);
+    vendor === 'cisco'
+        ? new SchemaAwareParser().parse(config)
+        : new SchemaAwareParser({ vendor: SCHEMAS[vendor] }).parse(config);
 
 const runRule = (rule: IRule, fixture: Fixture, config: string): RuleResult[] =>
     new RuleEngine()
@@ -226,6 +236,21 @@ policy-options {
         fail: `username admin privilege 15 password 7 0822455D0A16
 `,
         pass: `username admin privilege 15 algorithm-type scrypt secret cisco123
+`,
+    },
+    // ---- TS: Arista --------------------------------------------------------
+    // gecko#79: interface-level spanning-tree lines must not count as a missing mode.
+    'ARI-STP-001': {
+        vendor: 'arista',
+        fail: `spanning-tree mst 0 priority 4096
+interface Ethernet1
+   spanning-tree portfast
+`,
+        pass: `spanning-tree mode mstp
+spanning-tree mst 0 priority 4096
+interface Ethernet1
+   spanning-tree portfast
+   spanning-tree bpduguard enable
 `,
     },
     'FGT-POL-001': {

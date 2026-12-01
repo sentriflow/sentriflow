@@ -699,21 +699,36 @@ export const SpanningTreeMode: IRule = {
     remediation: 'Configure spanning-tree mode: spanning-tree mode <mstp|rapid-pvst|none>',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    if (startsWithIgnoreCase(node.id, 'spanning-tree mode ')) {
-      const mode = node.id.replace(/^spanning-tree\s+mode\s+/i, '').trim();
-      return {
-        passed: true,
-        message: `Spanning-tree mode is set to: ${mode}`,
-        ruleId: 'ARI-STP-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+    const pass = (message: string): RuleResult => ({
+      passed: true,
+      message,
+      ruleId: 'ARI-STP-001',
+      nodeId: node.id,
+      level: 'info',
+      loc: node.loc,
+    });
+
+    // Only global (top-level) spanning-tree lines describe the STP configuration;
+    // interface-level lines such as "spanning-tree portfast" do not (gecko#79).
+    const ast = context.getAst?.() ?? [node];
+    const globalStp = ast.filter((n) => startsWithIgnoreCase(n.id, 'spanning-tree '));
+    if (!globalStp.includes(node)) {
+      return pass('Interface-level spanning-tree command.');
+    }
+
+    const mode = getSpanningTreeMode(ast);
+    if (mode) {
+      return pass(`Spanning-tree mode is set to: ${mode}`);
+    }
+
+    // Report the missing mode once per configuration, on the first global line.
+    if (globalStp[0] !== node) {
+      return pass('Missing spanning-tree mode already reported.');
     }
 
     return {
       passed: false,
-      message: 'Spanning-tree mode is not explicitly configured.',
+      message: 'Spanning-tree is configured but the mode is not set explicitly.',
       ruleId: 'ARI-STP-001',
       nodeId: node.id,
       level: 'info',
