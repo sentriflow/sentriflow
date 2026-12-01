@@ -75,6 +75,9 @@ export const MikrotikDisableUnusedServices: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Disable unused services: /ip service disable telnet,ftp,www,api,api-ssl',
+    security: {
+      cwe: ['CWE-319'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const issues: string[] = [];
