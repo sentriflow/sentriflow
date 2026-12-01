@@ -1497,8 +1497,12 @@ export const CiscoSshVersion2: IRule = {
   },
 };
 
-/** Words in a login banner that identify the platform or software version. */
-const BANNER_DISCLOSURE = /\b(cisco|ios|ios-xe|version)\b/i;
+/**
+ * Words in a login banner that identify the platform, or a software version
+ * number ("Version 15.2(4)M3", "version 17.3.4"). The word "version" alone is
+ * not disclosure ("see policy version 3").
+ */
+const BANNER_DISCLOSURE = /\b(cisco|ios|ios-xe)\b|\bversion\s+\d+\.\d+/i;
 
 /**
  * CISCO-MGMT-008: Login banner must not reveal system information

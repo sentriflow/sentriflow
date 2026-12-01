@@ -10,6 +10,7 @@ import {
     CiscoBgpMaxPrefix,
     CiscoBgpNeighborAuthentication,
     CiscoBgpTtlSecurity,
+    CiscoLoginBannerNoDisclosure,
     CiscoSnmpv3AuthPriv,
     CiscoWanNoIpRedirects,
     CiscoWanNoIpUnreachables,
@@ -110,5 +111,24 @@ describe('Cisco IOS SNMP users', () => {
         expect(failures(CiscoSnmpv3AuthPriv, 'snmp-server user nms NMSGRP v3 auth sha AAAA priv aes 128 BBBB\n')).toEqual([]);
         expect(failures(CiscoSnmpv3AuthPriv, 'snmp-server user nms NMSGRP v3 auth sha AAAA\n')).toHaveLength(1);
         expect(failures(CiscoSnmpv3AuthPriv, 'snmp-server user nms NMSGRP remote 192.0.2.9 v3\n')).toHaveLength(1);
+    });
+});
+
+describe('Cisco IOS login banner', () => {
+    const banner = (text: string) => `banner login ^C\n${text}\n^C\n`;
+
+    test('CISCO-MGMT-008: the word "version" alone is not a software version', () => {
+        expect(
+            failures(
+                CiscoLoginBannerNoDisclosure,
+                banner('Authorized access only. Previous sessions are logged.\nThis system is monitored; see policy version 3.')
+            )
+        ).toEqual([]);
+    });
+
+    test('CISCO-MGMT-008: a software version number or the platform name is disclosure', () => {
+        expect(failures(CiscoLoginBannerNoDisclosure, banner('Running version 15.2(4)M3'))).toHaveLength(1);
+        expect(failures(CiscoLoginBannerNoDisclosure, banner('Software Version 17.3.4a'))).toHaveLength(1);
+        expect(failures(CiscoLoginBannerNoDisclosure, banner('Cisco router, authorized use only'))).toHaveLength(1);
     });
 });
