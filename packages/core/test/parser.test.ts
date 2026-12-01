@@ -276,3 +276,65 @@ neighbor 1.1.1.1 remote-as 65001
         expect(routerBgp?.children[2]?.id).toBe('neighbor 1.1.1.1 remote-as 65001');
     });
 });
+
+describe('SchemaAwareParser: where an indented section ends', () => {
+    const parse = (config: string): ConfigNode[] => new SchemaAwareParser().parse(config);
+    const shape = (nodes: readonly ConfigNode[]): unknown[] =>
+        nodes.map((n) => {
+            const label = n.type === 'virtual_root' ? 'virtual_root' : n.id;
+            return n.children.length > 0 ? { [label]: shape(n.children) } : label;
+        });
+
+    test('a command at indent 0 after an indented section is top-level', () => {
+        const ast = parse([
+            'interface Gi1',
+            ' ip address 10.0.0.1 255.255.255.0',
+            'hostname R1',
+            'line vty 0 4',
+            ' transport input ssh',
+            'snmp-server community public RW',
+        ].join('\n'));
+        expect(shape(ast)).toEqual([
+            { 'interface Gi1': ['ip address 10.0.0.1 255.255.255.0'] },
+            { virtual_root: ['hostname R1'] },
+            { 'line vty 0 4': ['transport input ssh'] },
+            { virtual_root: ['snmp-server community public RW'] },
+        ]);
+    });
+
+    test('a nested section ends at the next command indented like its header', () => {
+        const ast = parse([
+            'tacacs server TAC-PRI',
+            ' address ipv4 10.10.10.1',
+            ' key 7 TACACS-KEY',
+            ' timeout 5',
+        ].join('\n'));
+        expect(shape(ast)).toEqual([
+            { 'tacacs server TAC-PRI': ['address ipv4 10.10.10.1', 'key 7 TACACS-KEY', 'timeout 5'] },
+        ]);
+    });
+
+    // Intended: flattened text (see the *-flat.txt fixtures) has no indentation
+    // to go by, so a section keeps the commands after it until the next block
+    // starter. The same holds for a section whose first child is not indented.
+    test('flattened input: commands after a section stay in it', () => {
+        const ast = parse(['interface Gi1', 'ip address 10.0.0.1 255.255.255.0', 'hostname R1'].join('\n'));
+        expect(shape(ast)).toEqual([
+            { 'interface Gi1': ['ip address 10.0.0.1 255.255.255.0', 'hostname R1'] },
+        ]);
+    });
+
+    test('a flattened section inside indented input keeps its commands', () => {
+        const ast = parse([
+            'interface Gi1',
+            ' description indented',
+            'interface Vlan110',
+            'description flattened',
+            'ip address 192.168.0.129 255.255.255.128',
+        ].join('\n'));
+        expect(shape(ast)).toEqual([
+            { 'interface Gi1': ['description indented'] },
+            { 'interface Vlan110': ['description flattened', 'ip address 192.168.0.129 255.255.255.128'] },
+        ]);
+    });
+});

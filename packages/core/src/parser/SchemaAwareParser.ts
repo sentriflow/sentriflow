@@ -720,7 +720,8 @@ export class SchemaAwareParser {
           }
         } else {
           if (topOfStack.type === 'section') {
-            break;
+            if (!leavesSection(topOfStack, currentLine.indent)) break;
+            parentStack.pop();
           } else if (currentLine.indent <= topOfStack.indent) {
             parentStack.pop();
           } else {
@@ -952,6 +953,24 @@ function enclosingSection(parentStack: readonly ConfigNode[], indent: number): C
     if (node?.type === 'section' && node.indent < indent) return node;
   }
   return undefined;
+}
+
+/**
+ * Whether a command line at `indent` that follows `section` (or its last
+ * child) is outside the section.
+ *
+ * Flattened text (lines without indentation, see the *-flat fixtures) has
+ * nothing but block starters to go by, so a section keeps the commands after
+ * it until the next block starter. A section whose children are indented
+ * deeper than its header is laid out by indentation, so it ends at the first
+ * command indented no deeper than the header (e.g. `hostname` after an
+ * `interface` block is top-level). So does an indented section header
+ * without children: flattened text would not indent it.
+ */
+function leavesSection(section: ConfigNode, indent: number): boolean {
+  if (indent > section.indent) return false;
+  const firstChild = section.children[0];
+  return firstChild ? firstChild.indent > section.indent : section.indent > 0;
 }
 
 /** Longest indentation kept when a line has to be shortened. */

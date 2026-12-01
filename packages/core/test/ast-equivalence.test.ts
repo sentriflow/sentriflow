@@ -5,7 +5,12 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { SchemaAwareParser, getVendor } from '../src';
 import type { ConfigNode } from '../src/types/ConfigNode';
-import { compareAstStructure, countNodes, findBlockStarters } from './helpers/ast-compare';
+import {
+  compareAstStructure,
+  countNodes,
+  findBlockStarters,
+  projectFlattened,
+} from './helpers/ast-compare';
 import {
   CISCO_IOS_FIXTURE_PAIRS,
   CISCO_NXOS_FIXTURE_PAIRS,
@@ -61,7 +66,12 @@ function testFixturePair(pair: TestFixturePair) {
 
   // For strict equivalence fixtures, also verify AST structure matches exactly
   if (pair.strictEquivalence) {
-    const comparison = compareAstStructure(indentedAst, flatAst);
+    // Flattened text cannot show where a section ends (see projectFlattened)
+    const vendor = getVendor(pair.vendor);
+    const expectedAst = vendor.useBraceHierarchy
+      ? indentedAst
+      : projectFlattened(indentedAst, (id) => vendor.blockEnders.some((re) => re.test(id)));
+    const comparison = compareAstStructure(expectedAst, flatAst);
 
     if (!comparison.equivalent) {
       console.error(`AST differences for ${pair.name}:`);
