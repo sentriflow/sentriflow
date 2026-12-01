@@ -204,6 +204,9 @@ export const ManagementAccessRestricted: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure permitted-ip under deviceconfig > system > permitted-ip to restrict management access.',
+    security: {
+      cwe: ['CWE-284'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const system = findStanza(node, 'system');
@@ -248,7 +251,7 @@ export const LoginBannerRequired: IRule = {
   id: 'PAN-SYS-005',
   selector: 'deviceconfig',
   vendor: 'paloalto-panos',
-  category: 'Session-Management',
+  category: 'Documentation',
   metadata: {
     level: 'info',
     obu: 'Security',
@@ -370,6 +373,9 @@ export const SecurityProfileRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Attach security profile group (AV, Anti-Spyware, Vulnerability, URL Filtering, WildFire) to all allow rules.',
+    security: {
+      cwe: ['CWE-693'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const rules = getSecurityRules(node);
@@ -432,6 +438,9 @@ export const NoAnyApplication: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Replace "any" application with specific applications or application groups for better visibility and control.',
+    security: {
+      cwe: ['CWE-284'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const rules = getSecurityRules(node);
@@ -494,6 +503,9 @@ export const NoOverlyPermissiveRules: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Avoid rules with "any" source AND "any" destination AND "any" service. Use specific objects.',
+    security: {
+      cwe: ['CWE-284'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const rules = getSecurityRules(node);
@@ -691,6 +703,9 @@ export const WildfireRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure at least one WildFire Analysis profile for advanced malware detection.',
+    security: {
+      cwe: ['CWE-693'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     if (!hasWildfireProfile(node)) {
@@ -728,6 +743,9 @@ export const UrlFilteringRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure at least one URL Filtering profile for web security.',
+    security: {
+      cwe: ['CWE-693'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     if (!hasUrlFilteringProfile(node)) {
@@ -765,6 +783,9 @@ export const AntiVirusRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure at least one Anti-Virus profile.',
+    security: {
+      cwe: ['CWE-693'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     if (!hasAntiVirusProfile(node)) {
@@ -802,6 +823,9 @@ export const AntiSpywareRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure at least one Anti-Spyware profile for C2 and spyware detection.',
+    security: {
+      cwe: ['CWE-693'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     if (!hasAntiSpywareProfile(node)) {
@@ -839,6 +863,9 @@ export const VulnerabilityProtectionRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure at least one Vulnerability Protection profile for IPS functionality.',
+    security: {
+      cwe: ['CWE-693'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     if (!hasVulnerabilityProfile(node)) {
