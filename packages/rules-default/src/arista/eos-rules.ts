@@ -382,6 +382,15 @@ export const ManagementApiHttps: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Enable HTTPS for management API: protocol https',
+    security: {
+      cwe: ['CWE-319'],
+      cvssScore: 7.5,
+      cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N',
+    },
+    tags: [
+      { type: 'general', label: 'api' },
+      { type: 'general', label: 'unencrypted-transport' },
+    ],
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     // Only check http-commands API
@@ -443,7 +452,7 @@ export const ManagementApiEnabled: IRule = {
   id: 'ARI-API-002',
   selector: 'management api',
   vendor: 'arista-eos',
-  category: 'Service-Hardening',
+  category: 'Documentation',
   metadata: {
     level: 'info',
     obu: 'Network Engineering',
@@ -740,6 +749,9 @@ export const AaaConfigured: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure AAA authentication: aaa authentication login default ...',
+    security: {
+      cwe: ['CWE-287'],
+    },
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     if (startsWithIgnoreCase(node.id, 'aaa ')) {
@@ -777,6 +789,9 @@ export const ManagementSshEnabled: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Enable SSH management: management ssh / no shutdown',
+    security: {
+      cwe: ['CWE-319'],
+    },
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     // Check if SSH is shutdown
