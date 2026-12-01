@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'bun:test';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import type { ConfigNode, NodeType } from '../src/types/ConfigNode';
+import type { VendorSchema } from '../src/parser/VendorSchema';
 
 describe('SchemaAwareParser', () => {
     test('should parse a simple flat configuration', () => {
@@ -335,6 +336,40 @@ describe('SchemaAwareParser: where an indented section ends', () => {
         expect(shape(ast)).toEqual([
             { 'interface Gi1': ['description indented'] },
             { 'interface Vlan110': ['description flattened', 'ip address 192.168.0.129 255.255.255.128'] },
+        ]);
+    });
+});
+
+describe('SchemaAwareParser: depth of an indented block starter', () => {
+    // Minimal schema: `logging` is a top-level block, but also matches an
+    // interface sub-command (as on several vendors)
+    const schema: VendorSchema = {
+        id: 'test-indent',
+        name: 'Test',
+        useBraceHierarchy: false,
+        commentPatterns: [/^!/],
+        blockStarters: [
+            { pattern: /^interface\s+\S+/i, depth: 0 },
+            { pattern: /^logging\s+\S+/i, depth: 0 },
+        ],
+        blockEnders: [/^exit$/i],
+    };
+    const names = (nodes: readonly ConfigNode[]): unknown[] =>
+        nodes.map((n) => (n.children.length ? { [n.id]: names(n.children) } : n.id));
+
+    test('comes from the section the line is indented under, not the previous sibling block', () => {
+        const ast = new SchemaAwareParser({ vendor: schema }).parse(
+            [
+                'interface Gi1',
+                ' logging event link-status',
+                ' logging event trunk-status',
+                ' description uplink',
+                'interface Gi2',
+            ].join('\n')
+        );
+        expect(names(ast)).toEqual([
+            { 'interface Gi1': ['logging event link-status', 'logging event trunk-status', 'description uplink'] },
+            'interface Gi2',
         ]);
     });
 });

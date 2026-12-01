@@ -656,14 +656,8 @@ export class SchemaAwareParser {
       }
 
       if (isBlockStarter && currentLine.indent > 0) {
-        let sectionParent: ConfigNode | undefined;
-        for (let i = parentStack.length - 1; i >= 0; i--) {
-          const candidate = parentStack[i];
-          if (candidate?.blockDepth !== undefined) {
-            sectionParent = candidate;
-            break;
-          }
-        }
+        // The section the line is indented under, not a sibling block before it
+        const sectionParent = enclosingSection(parentStack, currentLine.indent);
 
         if (sectionParent) {
           const parentType = sectionParent.id.split(/\s+/)[0];
