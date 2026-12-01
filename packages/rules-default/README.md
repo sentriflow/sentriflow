@@ -123,9 +123,9 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARUWLC-VAP-001` | aruba-wlc | error | Wireless | - |
 | `ARUWLC-VAP-002` | aruba-wlc | error | Wireless | - |
 | `ARUWLC-VAP-003` | aruba-wlc | warning | Network-Segmentation | - |
-| `ARUWLC-AAA-001` | aruba-wlc | error | Authentication | - |
+| `ARUWLC-AAA-001` | aruba-wlc | error | Wireless | - |
 | `ARUWLC-AAA-002` | aruba-wlc | error | Authentication | - |
-| `ARUWLC-AAA-003` | aruba-wlc | error | Authentication | - |
+| `ARUWLC-AAA-003` | aruba-wlc | error | Wireless | - |
 | `ARUWLC-AP-001` | aruba-wlc | warning | Wireless | - |
 | `ARUWLC-AP-002` | aruba-wlc | warning | Wireless | - |
 | `ARUWLC-RF-001` | aruba-wlc | info | Wireless | - |
@@ -134,7 +134,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `PAN-SYS-002` | paloalto-panos | warning | Time-Synchronization | - |
 | `PAN-SYS-003` | paloalto-panos | warning | IP-Addressing | - |
 | `PAN-SYS-004` | paloalto-panos | error | Session-Management | - |
-| `PAN-SYS-005` | paloalto-panos | info | Session-Management | - |
+| `PAN-SYS-005` | paloalto-panos | info | Documentation | - |
 | `PAN-SEC-001` | paloalto-panos | warning | Logging | - |
 | `PAN-SEC-002` | paloalto-panos | error | Security-Profiles | - |
 | `PAN-SEC-003` | paloalto-panos | warning | Security-Profiles | - |
@@ -157,7 +157,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARI-VXLAN-001` | arista-eos | error | Network-Segmentation | - |
 | `ARI-VXLAN-002` | arista-eos | warning | Network-Segmentation | - |
 | `ARI-API-001` | arista-eos | error | Service-Hardening | - |
-| `ARI-API-002` | arista-eos | info | Service-Hardening | - |
+| `ARI-API-002` | arista-eos | info | Documentation | - |
 | `ARI-INT-002` | arista-eos | warning | IP-Addressing | - |
 | `ARI-BGP-001` | arista-eos | warning | Routing | - |
 | `ARI-BGP-002` | arista-eos | info | Routing | - |
@@ -173,7 +173,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `VYOS-SYS-005` | vyos | info | IP-Addressing | - |
 | `VYOS-SVC-001` | vyos | warning | Session-Management | - |
 | `VYOS-SVC-002` | vyos | info | Session-Management | - |
-| `VYOS-SVC-003` | vyos | info | Session-Management | - |
+| `VYOS-SVC-003` | vyos | info | Documentation | - |
 | `VYOS-IF-001` | vyos | warning | Documentation | - |
 | `VYOS-IF-002` | vyos | info | IP-Addressing | - |
 | `VYOS-FW-001` | vyos | warning | Network-Segmentation | - |
@@ -182,7 +182,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `VYOS-NAT-001` | vyos | warning | Network-Segmentation | - |
 | `VYOS-NAT-002` | vyos | error | Network-Segmentation | - |
 | `VYOS-VPN-001` | vyos | warning | VPN | - |
-| `VYOS-VPN-002` | vyos | error | VPN | - |
+| `VYOS-VPN-002` | vyos | error | Routing | - |
 | `VYOS-BGP-001` | vyos | warning | Routing | - |
 | `VYOS-BGP-002` | vyos | info | Documentation | - |
 | `VYOS-OSPF-001` | vyos | warning | Routing | - |
@@ -206,7 +206,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-HA-001` | fortinet-fortigate | info | High-Availability | - |
 | `FGT-HA-002` | fortinet-fortigate | warning | High-Availability | - |
 | `FGT-VPN-001` | fortinet-fortigate | error | VPN | - |
-| `FGT-VPN-002` | fortinet-fortigate | warning | VPN | - |
+| `FGT-VPN-002` | fortinet-fortigate | warning | High-Availability | - |
 | `FGT-LOG-001` | fortinet-fortigate | warning | Logging | - |
 | `FGT-PROF-001` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-PROF-002` | fortinet-fortigate | warning | Security-Profiles | - |
@@ -265,7 +265,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `MIK-SEC-001` | mikrotik-routeros | warning | Service-Hardening | - |
 | `MIK-FW-001` | mikrotik-routeros | error | Network-Segmentation | - |
 | `NOKIA-SYS-001` | nokia-sros | warning | Documentation | - |
-| `NOKIA-SYS-002` | nokia-sros | warning | Protocol-Security | - |
+| `NOKIA-SYS-002` | nokia-sros | warning | Logging | - |
 | `NOKIA-SYS-003` | nokia-sros | warning | Time-Synchronization | - |
 | `NOKIA-PORT-001` | nokia-sros | warning | Documentation | - |
 | `NOKIA-PORT-002` | nokia-sros | info | Documentation | - |
@@ -308,7 +308,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `JSON-CISCO-005` | cisco-ios | error | Session-Management | VTY lines should have access-class configured for SSH access control |
 | `JSON-JUNOS-001` | juniper-junos | error | Session-Management | SSH should be configured for version 2 only |
 | `JSON-JUNOS-002` | juniper-junos | error | Service-Hardening | Telnet service should be disabled |
-| `JSON-JUNOS-003` | juniper-junos | warning | Session-Management | Login banner should be configured |
+| `JSON-JUNOS-003` | juniper-junos | warning | Documentation | Login banner should be configured |
 | `JSON-JUNOS-004` | juniper-junos | warning | Routing | OSPF areas should have authentication configured |
 | `JSON-JUNOS-005` | juniper-junos | warning | Logging | Remote syslog server should be configured |
 
