@@ -118,6 +118,20 @@ add chain=input action=accept`;
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
       expect(failures[0]?.message).toContain('no default drop');
+      expect(failures[0]?.level).toBe('error');
+    });
+
+    test('a configuration without /ip firewall filter is reported at warning (bridge-only switch)', () => {
+      const config = `/interface bridge
+add name=bridge1 vlan-filtering=yes
+/interface bridge port
+add bridge=bridge1 interface=ether2
+/ip address
+add address=10.0.0.2/24 interface=bridge1`;
+      const failures = failuresOf(MikrotikInputChainDrop, config);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.level).toBe('warning');
+      expect(failures[0]?.message).toContain('/ip firewall filter is not configured');
     });
 
     test('should pass when input chain has drop rule', () => {

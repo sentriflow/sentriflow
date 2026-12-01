@@ -1055,7 +1055,9 @@ export const MikrotikLoginBanner: IRule = {
 
 /**
  * MIK-FW-001: Input chain should have drop rule
- * Basic firewall rule to ensure default-deny policy
+ * Basic firewall rule to ensure default-deny policy. A configuration with no
+ * filter rules at all (a bridge-only switch, say) is reported at warning; a
+ * configured filter without an input drop stays an error.
  */
 export const MikrotikInputChainDrop: IRule = {
   id: 'MIK-FW-001',
@@ -1068,6 +1070,16 @@ export const MikrotikInputChainDrop: IRule = {
     remediation: 'Add drop rule for input chain: add chain=input action=drop',
   },
   check: judgedByDefaults(RULE_PATH.filter, (node, cmds) => {
+    if (cmds.length === 0) {
+      return result(
+        'MIK-FW-001',
+        node,
+        false,
+        'No firewall filter rules are configured, so the input chain accepts all traffic. Add a default drop if this device is reachable from untrusted networks.',
+        'warning'
+      );
+    }
+
     const hasInputDrop = activeRules(cmds).some(
       (c) => is(prop(c, 'chain'), 'input') && is(prop(c, 'action'), 'drop')
     );
