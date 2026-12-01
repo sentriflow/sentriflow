@@ -721,15 +721,21 @@ export const JunosLldpExternal: IRule = {
 };
 
 // ============================================================================
-// Export all Juniper JunOS rules - proof-of-concept subset
+// Export all Juniper JunOS rules
 // NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allJuniperRules: IRule[] = [
-  // System
   RootAuthRequired,
-  // Routing
+  SshServiceRequired,
+  SyslogRequired,
+  NtpRequired,
+  JunosInterfaceDescription,
   JunosBgpRouterId,
-  // Firewall
+  JunosBgpAsNumber,
+  JunosOspfAreaInterfaces,
+  JunosPolicyAction,
   JunosFirewallDefaultDeny,
+  JunosSnmpNoCommunity,
+  JunosLldpExternal,
 ];
