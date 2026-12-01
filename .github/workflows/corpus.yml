@@ -1,0 +1,45 @@
+name: Corpus
+
+# Runs the engine over the public configuration corpus in scripts/corpus/corpus.json
+# (gecko#43) and uploads the per-vendor report. Manual only: it fetches third-party
+# repositories and its numbers are reviewed by hand before being published.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  corpus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Fetch corpus sources
+        run: bun scripts/corpus/fetch.ts
+
+      - name: Run corpus
+        run: bun scripts/corpus/run.ts --out corpus-results
+
+      - name: Publish report to job summary
+        run: cat corpus-results/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-results
+          path: |
+            corpus-results/report.md
+            corpus-results/results.json
+          retention-days: 30

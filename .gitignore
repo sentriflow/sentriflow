@@ -44,3 +44,7 @@ specs/
 **/cache/webpack*
 **/static/chunks/**
 packages/docs/tsconfig.tsbuildinfo
+
+# Real-world config corpus (scripts/corpus, gecko#43)
+.corpus-cache/
+corpus-results/
