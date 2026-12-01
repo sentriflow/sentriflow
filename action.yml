@@ -25,6 +25,7 @@ inputs:
   version:
     description: 'Version of @sentriflow/cli to run (npm version or dist-tag).'
     required: false
+    # Pinned to the exact CLI version at each final release (ADR 0009 section 6) by scripts/bump-version.mjs.
     default: 'latest'
   config:
     description: 'Path to a SentriFlow config file (trusted code, passed as --config). Empty by default: no config file is loaded.'
