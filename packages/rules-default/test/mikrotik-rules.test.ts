@@ -14,6 +14,8 @@ import {
   MikrotikInputChainDrop,
   MikrotikNtpRequired,
   MikrotikWinboxRestricted,
+  MikrotikNeighborDiscoveryRestricted,
+  MikrotikCloudDdnsDisabled,
   MikrotikSshNonDefaultPort,
   MikrotikAdminUser,
   MikrotikSnmpV3Required,
@@ -511,5 +513,32 @@ describe('MikroTik rules: factory default configuration (defconf)', () => {
     for (const service of ['telnet', 'ftp', 'www', 'api']) {
       expect(messages).toContain(`Service '${service}' is enabled (RouterOS default)`);
     }
+  });
+});
+
+// Defaults verified against MikroTik documentation (docs/vendor-defaults.md).
+describe('MikroTik rules: verified RouterOS defaults', () => {
+  test('MIK-SEC-003: RouterOS 7.24+ exports the winbox restriction as available-from', () => {
+    expect(failuresOf(MikrotikWinboxRestricted, '/ip service\nset winbox available-from=192.0.2.0/24\n')).toEqual([]);
+    expect(failuresOf(MikrotikWinboxRestricted, '/ip service\nset winbox address=192.0.2.0/24\n')).toEqual([]);
+    expect(failuresOf(MikrotikWinboxRestricted, '/ip service\nset winbox available-from=0.0.0.0/0\n')).toHaveLength(1);
+    expect(failuresOf(MikrotikWinboxRestricted, '/ip service\nset winbox port=8291\n')).toHaveLength(1);
+  });
+
+  test('MIK-SEC-009: the default list "static" covers every configured interface', () => {
+    const rule = MikrotikNeighborDiscoveryRestricted;
+    // Absent: RouterOS default (static).
+    expect(failuresOf(rule, '/ip neighbor discovery-settings\nset discover-interval=30s\n')).toHaveLength(1);
+    // Explicit catch-all lists are not a restriction.
+    for (const list of ['static', '!dynamic', 'all']) {
+      expect(failuresOf(rule, `/ip neighbor discovery-settings\nset discover-interface-list=${list}\n`)).toHaveLength(1);
+    }
+    expect(failuresOf(rule, '/ip neighbor discovery-settings\nset discover-interface-list=LAN\n')).toEqual([]);
+    expect(failuresOf(rule, '/ip neighbor discovery-settings\nset discover-interface-list=none\n')).toEqual([]);
+  });
+
+  test('MIK-SEC-010: ddns-enabled=auto (RouterOS 7.17+ default) is not reported', () => {
+    expect(failuresOf(MikrotikCloudDdnsDisabled, '/ip cloud\nset ddns-enabled=auto\n')).toEqual([]);
+    expect(failuresOf(MikrotikCloudDdnsDisabled, '/ip cloud\nset ddns-enabled=yes\n')).toHaveLength(1);
   });
 });

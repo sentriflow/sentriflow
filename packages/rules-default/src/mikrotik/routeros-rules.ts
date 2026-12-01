@@ -196,6 +196,19 @@ const lastSet = (cmds: RosCommand[], name: string): string | undefined => {
   return value;
 };
 
+/** Last value set for any of `names` (aliases of one property), in command order. */
+const lastSetOf = (cmds: RosCommand[], names: readonly string[]): string | undefined => {
+  let value: string | undefined;
+  for (const cmd of cmds) {
+    if (!isSet(cmd)) continue;
+    for (const name of names) {
+      const v = prop(cmd, name);
+      if (v !== undefined) value = v;
+    }
+  }
+  return value;
+};
+
 const is = (value: string | undefined, expected: string): boolean => value !== undefined && equalsIgnoreCase(value, expected);
 
 const listOf = (value: string | undefined): string[] =>
@@ -300,7 +313,8 @@ const RULE_PATH = {
 
 /**
  * MIK-SYS-001: System identity (hostname) must be configured
- * Basic rule to ensure the router has a meaningful hostname
+ * The default identity is MikroTik (RouterOS 7.23+: based on the board name),
+ * and compact export omits it, so an absent identity is the default.
  */
 export const MikrotikSystemIdentity: IRule = {
   id: 'MIK-SYS-001',
@@ -495,7 +509,9 @@ export const MikrotikSshNonDefaultPort: IRule = {
 
 /**
  * MIK-SEC-003: Winbox should be restricted to management addresses
- * Winbox is enabled for any address by default.
+ * Winbox is enabled for any address by default. RouterOS 7.24 renamed the
+ * service property `address` to `available-from` (the old name still works),
+ * so both names restrict the service.
  */
 export const MikrotikWinboxRestricted: IRule = {
   id: 'MIK-SEC-003',
@@ -506,7 +522,7 @@ export const MikrotikWinboxRestricted: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     description: 'The Winbox service should accept connections only from management networks.',
-    remediation: 'Restrict Winbox to specific addresses: /ip service set winbox address=192.168.1.0/24',
+    remediation: 'Restrict Winbox to specific addresses: /ip service set winbox available-from=192.168.1.0/24 (RouterOS before 7.24: address=192.168.1.0/24)',
     security: {
       cwe: ['CWE-284'],
     },
@@ -520,7 +536,7 @@ export const MikrotikWinboxRestricted: IRule = {
     if (is(lastSet(winbox, 'disabled'), 'yes')) {
       return result('MIK-SEC-003', node, true, 'Winbox service is disabled.', 'info');
     }
-    const addresses = listOf(lastSet(winbox, 'address'));
+    const addresses = listOf(lastSetOf(winbox, ['available-from', 'address']));
     if (addresses.length === 0 || addresses.includes('0.0.0.0/0') || addresses.includes('::/0')) {
       return result(
         'MIK-SEC-003',
@@ -764,9 +780,13 @@ export const MikrotikMacPingDisabled: IRule = {
   }),
 };
 
+/** Interface lists that cover every configured interface. */
+const UNRESTRICTED_DISCOVERY_LISTS: ReadonlySet<string> = new Set(['static', '!dynamic', 'all']);
+
 /**
  * MIK-SEC-009: Neighbor discovery should be restricted
- * discover-interface-list defaults to all.
+ * discover-interface-list defaults to `static` (every configured interface);
+ * `static`, `!dynamic` and `all` are no restriction.
  */
 export const MikrotikNeighborDiscoveryRestricted: IRule = {
   id: 'MIK-SEC-009',
@@ -789,14 +809,14 @@ export const MikrotikNeighborDiscoveryRestricted: IRule = {
   },
   check: judgedByDefaults('/ip neighbor discovery-settings', (node, cmds) => {
     const list = lastSet(cmds, 'discover-interface-list');
-    if (list !== undefined && list !== '' && !is(list, 'all')) {
+    if (list !== undefined && list !== '' && !UNRESTRICTED_DISCOVERY_LISTS.has(list.toLowerCase())) {
       return result('MIK-SEC-009', node, true, `Neighbor discovery restricted to: ${list}`, 'info');
     }
     return result(
       'MIK-SEC-009',
       node,
       false,
-      'Neighbor discovery is enabled on all interfaces. Restrict to management interfaces only.',
+      `Neighbor discovery runs on every configured interface (discover-interface-list=${list || 'static'}${list ? '' : ', the RouterOS default'}). Restrict to management interfaces only.`,
       'warning'
     );
   }),
@@ -830,7 +850,7 @@ export const MikrotikCloudDdnsDisabled: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     description: 'IP Cloud DDNS publishes the router address under a MikroTik hostname; disable it unless needed.',
-    remediation: 'Disable IP Cloud: /ip cloud set ddns-enabled=no update-time=no',
+    remediation: 'Disable IP Cloud DDNS: /ip cloud set ddns-enabled=no update-time=no (RouterOS 7.17+: disable Back To Home and set ddns-enabled=auto, the default).',
     security: {
       cwe: ['CWE-200'],
     },
