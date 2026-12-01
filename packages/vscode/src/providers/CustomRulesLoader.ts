@@ -12,7 +12,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { JsonRule, JsonRuleFile } from '@sentriflow/core';
 import { isJsonRuleFile } from '@sentriflow/core';
-import { DEFAULT_RULES_DIRECTORY } from '../encryption/types';
+import { DEFAULT_RULES_DIRECTORY } from '../utils/helpers';
 
 /** Debounce delay in milliseconds for file watcher events */
 const DEBOUNCE_DELAY = 300;

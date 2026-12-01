@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking
 
 - **CLI: licensing moved behind the plugin hook** (decision 0004). `--license-key`, `SENTRIFLOW_LICENSE_KEY` and `--show-machine-id` are removed, as are the `activate`, `update`, `offline` and `license` stub commands and their upsell text. Without a plugin, a `.grx2` or `.grpx` file passed to `--pack` stops the run with `unsupported pack format (encrypted packs need the SentriFlow licensing plugin)` and exit code 2. To restore: install a plugin that registers a loader for those packs (`@sentriflow/licensing/cli` is picked up automatically; others via `SENTRIFLOW_PLUGINS`).
+- **VS Code extension: licence and cloud pack features removed** (decision 0004). The License view, the licence, update and pack-reload commands and the `sentriflow.packs.*` settings are gone, along with encrypted pack loading. The extension makes no network calls. The `registerRulePack` API is unchanged.
 
 ### Added
 

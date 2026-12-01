@@ -9,7 +9,6 @@ import * as vscode from 'vscode';
 import { detectVendorWithConfidence, getVendor, isValidVendor } from '@sentriflow/core';
 import { getState } from '../state/context';
 import { scheduleScan, rescanActiveEditor } from '../services/scanner';
-import { loadPacks } from '../services/packManager';
 import { DEBOUNCE_MS } from '../utils/helpers';
 import { updateStatusBar, updateVendorStatusBar } from '../ui/statusBar';
 
@@ -181,13 +180,12 @@ export function onConfigurationChange(
   }
 
   if (event.affectsConfiguration('sentriflow.blockedPacks')) {
-    log('Blocked packs setting changed - reloading packs');
-    // Reload packs to apply blocked/unblocked changes immediately
-    loadPacks().then(() => {
-      state.rulesTreeProvider.refresh();
-      state.settingsWebviewProvider.refresh();
-      rescanActiveEditor();
-    });
+    log('Blocked packs setting changed');
+    // Blocked packs are filtered when rules are assembled: rebuild the index
+    state.rulesVersion++;
+    state.rulesTreeProvider.refresh();
+    state.settingsWebviewProvider.refresh();
+    rescanActiveEditor();
   }
 
   if (event.affectsConfiguration('sentriflow.packVendorOverrides')) {

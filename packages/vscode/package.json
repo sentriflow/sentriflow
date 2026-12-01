@@ -9,20 +9,12 @@
     "termsOfService": "https://sentriflow.com.au/terms",
     "privacyPolicy": "https://sentriflow.com.au/privacy",
     "dataCollection": {
-      "machineId": {
-        "collected": true,
-        "purpose": "License binding for commercial encrypted rule packs",
-        "library": "node-machine-id",
-        "stored": "Local only (VS Code secrets storage)",
-        "transmitted": "Hash used for license validation API calls when using commercial features",
-        "optional": "Only collected when encrypted pack features are used"
-      },
       "telemetry": {
         "collected": false,
         "details": "No telemetry data is collected or transmitted"
       }
     },
-    "thirdPartyDisclosure": "When using commercial features, a hardware-derived identifier is transmitted to SentriFlow servers for license validation. This identifier cannot be used to personally identify you."
+    "thirdPartyDisclosure": "The extension makes no network calls. Configuration files are scanned locally and nothing is transmitted."
   },
   "publisher": "sentriflow",
   "engines": {
@@ -77,11 +69,6 @@
           "type": "tree",
           "contextualTitle": "Diagnostic Suppressions",
           "visibility": "visible"
-        },
-        {
-          "id": "sentriflowLicense",
-          "name": "License",
-          "type": "tree"
         },
         {
           "id": "sentriflowSettings",
@@ -247,48 +234,6 @@
         "title": "Filter Diagnostics by Category",
         "category": "SentriFlow",
         "icon": "$(filter)"
-      },
-      {
-        "command": "sentriflow.enterLicenseKey",
-        "title": "Enter License Key",
-        "category": "SentriFlow",
-        "icon": "$(key)"
-      },
-      {
-        "command": "sentriflow.clearLicenseKey",
-        "title": "Clear License Key",
-        "category": "SentriFlow",
-        "icon": "$(trash)"
-      },
-      {
-        "command": "sentriflow.showLicenseStatus",
-        "title": "Show License Status",
-        "category": "SentriFlow",
-        "icon": "$(info)"
-      },
-      {
-        "command": "sentriflow.checkForUpdates",
-        "title": "Check for Pack Updates",
-        "category": "SentriFlow",
-        "icon": "$(cloud-download)"
-      },
-      {
-        "command": "sentriflow.downloadUpdates",
-        "title": "Download Pack Updates",
-        "category": "SentriFlow",
-        "icon": "$(cloud-download)"
-      },
-      {
-        "command": "sentriflow.reloadPacks",
-        "title": "Reload Rule Packs",
-        "category": "SentriFlow",
-        "icon": "$(refresh)"
-      },
-      {
-        "command": "sentriflow.showPackStatus",
-        "title": "Show Pack Status",
-        "category": "SentriFlow",
-        "icon": "$(package)"
       },
       {
         "command": "sentriflow.scanBulk",
@@ -645,7 +590,7 @@
         "sentriflow.enableDefaultRules": {
           "type": "boolean",
           "default": true,
-          "description": "Enable built-in default rules. Set to false to use only external rule packs."
+          "description": "Enable built-in default rules. Set to false to use only rule packs registered by other extensions."
         },
         "sentriflow.blockedPacks": {
           "type": "array",
@@ -724,38 +669,6 @@
           "type": "boolean",
           "default": false,
           "description": "Filter out special IP ranges (0.0.0.0, loopback, multicast, reserved, broadcast) from the IP Addresses view. When enabled, only shows public and private IP addresses."
-        },
-        "sentriflow.packs.enabled": {
-          "type": "boolean",
-          "default": true,
-          "description": "Enable loading of external rule packs (.grx2, .grpx files)"
-        },
-        "sentriflow.packs.directory": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "Directory to scan for rule packs (.grx2, .grpx files). Leave empty for platform default: `~/.sentriflow/packs` on Unix, `%USERPROFILE%\\.sentriflow\\packs` on Windows."
-        },
-        "sentriflow.packs.autoUpdate": {
-          "type": "string",
-          "enum": [
-            "disabled",
-            "on-activation",
-            "daily",
-            "manual"
-          ],
-          "enumDescriptions": [
-            "Never check for updates automatically",
-            "Check when extension activates",
-            "Check once per day",
-            "Only when manually triggered"
-          ],
-          "default": "on-activation",
-          "description": "When to check for pack updates from cloud"
-        },
-        "sentriflow.packs.showInTree": {
-          "type": "boolean",
-          "default": true,
-          "description": "Show external packs in the rules tree view"
         },
         "sentriflow.debug": {
           "type": "boolean",
@@ -861,9 +774,6 @@
     "build:dev": "bun build.mjs --dev",
     "watch": "bun build.mjs --watch --dev",
     "package": "bun run build && vsce package --no-dependencies"
-  },
-  "dependencies": {
-    "node-machine-id": "1.1.12"
   },
   "devDependencies": {
     "@sentriflow/core": "workspace:*",

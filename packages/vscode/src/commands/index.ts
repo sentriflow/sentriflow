@@ -5,20 +5,6 @@
  */
 
 // ============================================================================
-// License Commands
-// ============================================================================
-
-export {
-  cmdEnterLicenseKey,
-  cmdClearLicenseKey,
-  cmdShowLicenseStatus,
-  cmdCheckForUpdates,
-  cmdDownloadUpdates,
-  cmdReloadPacks,
-  cmdShowEncryptedPackStatus,
-} from './license';
-
-// ============================================================================
 // Scanning Commands
 // ============================================================================
 

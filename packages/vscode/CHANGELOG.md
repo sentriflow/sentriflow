@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **BREAKING: licence and cloud pack features** (decision 0004). The License view, the `Enter License Key`, `Clear License Key`, `Show License Status`, `Check for Pack Updates`, `Download Pack Updates`, `Reload Rule Packs` and `Show Pack Status` commands, and the `sentriflow.packs.enabled`, `sentriflow.packs.directory`, `sentriflow.packs.autoUpdate` and `sentriflow.packs.showInTree` settings are gone, together with the code that loaded encrypted `.grx2`/`.grpx` packs from `~/.sentriflow/packs`.
+- The extension makes no network calls and no longer reads a machine identifier; the `node-machine-id` dependency is removed.
+
+### Unchanged
+- The extension API (`registerRulePack`, `unregisterRulePack`, `getRegisteredPacks`, `getPackInfo` and the legacy methods) is unchanged, so other extensions can still contribute rules.
+
 ## [0.6.0] - 2026-12-01
 
 ### Security

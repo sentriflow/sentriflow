@@ -40,28 +40,10 @@ import {
   IPAddressesTreeProvider,
   IPTreeItem,
 } from './providers/IPAddressesTreeProvider';
-import { LicenseTreeProvider } from './providers/LicenseTreeProvider';
 import { SuppressionsTreeProvider } from './providers/SuppressionsTreeProvider';
 import { SentriFlowCodeActionProvider } from './providers/CodeActionProvider';
 import { CustomRulesLoader } from './providers/CustomRulesLoader';
 import { CustomRulesCompletionProvider } from './providers/CustomRulesCompletionProvider';
-import {
-  LicenseManager,
-  CloudClient,
-  loadAllPacksUnified,
-  checkForUpdatesWithProgress,
-  downloadUpdatesWithProgress,
-  EncryptedPackError,
-  type UpdateCheckResult,
-  type EncryptedPackInfo,
-  type CloudPackContext,
-  type EntitlementInfo,
-  type CloudConnectionStatus,
-  DEFAULT_PACKS_DIRECTORY,
-  CACHE_DIRECTORY,
-  DEFAULT_CLOUD_API_URL,
-} from './encryption';
-
 // Import utilities from extracted modules
 import {
   parseCommaSeparated,
@@ -82,14 +64,7 @@ import { initState, getState, disposeState } from './state/context';
 // Import services - these replace local implementations
 import { scheduleScan, runScan, rescanActiveEditor } from './services/scanner';
 import { getDisabledRulesSet, getAllRules, getRuleById } from './services/ruleManager';
-import {
-  handlePackDisables,
-  handleLicenseRevocation,
-  checkAndDownloadUpdates,
-  loadPacks,
-  initializePacks,
-  updateLicenseTree,
-} from './services/packManager';
+import { handlePackDisables } from './services/packManager';
 import { SuppressionManager } from './services/suppressionManager';
 
 // Import handlers
@@ -100,14 +75,6 @@ import { updateStatusBar, updateVendorStatusBar } from './ui/statusBar';
 
 // Import all command handlers from extracted modules
 import {
-  // License commands
-  cmdEnterLicenseKey,
-  cmdClearLicenseKey,
-  cmdShowLicenseStatus,
-  cmdCheckForUpdates,
-  cmdDownloadUpdates,
-  cmdReloadPacks,
-  cmdShowEncryptedPackStatus,
   // Scanning commands
   cmdScanFile,
   cmdScanSelection,
@@ -212,22 +179,6 @@ const registeredPacks = new Map<string, RulePack>();
 
 /** Legacy: individually disabled rule IDs (for backward compatibility) */
 const disabledRuleIds = new Set<string>();
-
-// ============================================================================
-// Encrypted Pack Management
-// ============================================================================
-
-/** License manager instance (initialized on activation) */
-let licenseManager: LicenseManager | null = null;
-
-/** Cloud client instance (initialized when license is available) */
-let cloudClient: CloudClient | null = null;
-
-/** Currently loaded encrypted packs info */
-let encryptedPacksInfo: EncryptedPackInfo[] = [];
-
-/** Last update check result */
-let lastUpdateCheck: UpdateCheckResult | null = null;
 
 /**
  * Internal representation of a registered pack with computed state.
@@ -396,7 +347,6 @@ let diagnosticCollection: vscode.DiagnosticCollection;
 let rulesTreeProvider: RulesTreeProvider;
 let settingsWebviewProvider: SettingsWebviewProvider;
 let ipAddressesTreeProvider: IPAddressesTreeProvider;
-let licenseTreeProvider: LicenseTreeProvider;
 let suppressionsTreeProvider: SuppressionsTreeProvider;
 let customRulesLoader: CustomRulesLoader;
 
@@ -461,8 +411,6 @@ export function activate(context: vscode.ExtensionContext) {
       () => registeredPacks,
       () => allRules,
       getDisabledRulesSet,
-      (packName: string) =>
-        encryptedPacksInfo.some((p) => p.feedId === packName && p.loaded),
       () => customRulesLoader?.getRulesForDisplay() ?? [] // ignores enabled setting for tree display
     );
     const rulesTreeView = vscode.window.createTreeView('sentriflowRules', {
@@ -517,14 +465,6 @@ export function activate(context: vscode.ExtensionContext) {
       })
     );
 
-    // Create and register License TreeView
-    licenseTreeProvider = new LicenseTreeProvider();
-    const licenseTreeView = vscode.window.createTreeView('sentriflowLicense', {
-      treeDataProvider: licenseTreeProvider,
-      showCollapseAll: false,
-    });
-    context.subscriptions.push(licenseTreeView);
-
     // Create and register Suppressions TreeView
     suppressionsTreeProvider = new SuppressionsTreeProvider();
     const suppressionsTreeView = vscode.window.createTreeView('sentriflowSuppressions', {
@@ -557,7 +497,6 @@ export function activate(context: vscode.ExtensionContext) {
       // Tree Providers
       rulesTreeProvider,
       ipAddressesTreeProvider,
-      licenseTreeProvider,
       suppressionsTreeProvider,
       settingsWebviewProvider,
       customRulesLoader,
@@ -573,12 +512,6 @@ export function activate(context: vscode.ExtensionContext) {
       currentRuleMap,
       currentVendor,
       categoryFilter,
-
-      // Pack & License State
-      licenseManager,
-      cloudClient,
-      encryptedPacksInfo,
-      lastUpdateCheck,
 
       // Pack Management State
       registeredPacks,
@@ -728,43 +661,6 @@ export function activate(context: vscode.ExtensionContext) {
       )
     );
 
-    // Register encrypted pack commands
-    context.subscriptions.push(
-      vscode.commands.registerCommand(
-        'sentriflow.enterLicenseKey',
-        cmdEnterLicenseKey
-      ),
-      vscode.commands.registerCommand(
-        'sentriflow.clearLicenseKey',
-        cmdClearLicenseKey
-      ),
-      vscode.commands.registerCommand(
-        'sentriflow.showLicenseStatus',
-        cmdShowLicenseStatus
-      ),
-      vscode.commands.registerCommand(
-        'sentriflow.checkForUpdates',
-        cmdCheckForUpdates
-      ),
-      vscode.commands.registerCommand(
-        'sentriflow.downloadUpdates',
-        cmdDownloadUpdates
-      ),
-      vscode.commands.registerCommand(
-        'sentriflow.reloadPacks',
-        cmdReloadPacks
-      ),
-      vscode.commands.registerCommand(
-        'sentriflow.showPackStatus',
-        cmdShowEncryptedPackStatus
-      ),
-      vscode.commands.registerCommand('sentriflow.openLicensingPage', () => {
-        vscode.env.openExternal(
-          vscode.Uri.parse('https://sentriflow.com.au/pricing')
-        );
-      })
-    );
-
     // Register Custom Rules commands
     context.subscriptions.push(
       vscode.commands.registerCommand(
@@ -897,16 +793,6 @@ export function activate(context: vscode.ExtensionContext) {
 
     // Prompt user about default rules (once per installation)
     promptDefaultRulesOnce();
-
-    // Initialize pack support (GRX2 + GRPX formats, async, don't block activation)
-    initializePacks()
-      .catch((err) => {
-        log(`Failed to initialize packs: ${(err as Error).message}`);
-      })
-      .finally(() => {
-        // Always update license tree after initialization attempt
-        updateLicenseTree();
-      });
 
     logInfo('SENTRIFLOW extension activated');
     logInfo(`Available vendors: ${getAvailableVendors().join(', ')}`);
