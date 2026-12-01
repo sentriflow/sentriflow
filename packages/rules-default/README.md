@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->261<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->351<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -76,6 +76,20 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NET-AAA-003` | cisco-ios | error | Authentication | - |
 | `NET-SEC-001` | cisco-ios, cisco-nxos | error | Authentication | - |
 | `NET-SEC-004` | cisco-ios, cisco-nxos | error | Authentication | - |
+| `CISCO-MGMT-004` | cisco-ios | error | Protocol-Security | - |
+| `CISCO-MGMT-008` | cisco-ios | warning | Service-Hardening | - |
+| `CISCO-SNMP-003` | cisco-ios | warning | Protocol-Security | - |
+| `CISCO-SVC-002` | cisco-ios | error | Service-Hardening | - |
+| `CISCO-CTRL-002` | cisco-ios | warning | Routing | - |
+| `CISCO-BGP-002` | cisco-ios | error | Routing | - |
+| `CISCO-BGP-003` | cisco-ios | warning | Routing | - |
+| `CISCO-BGP-004` | cisco-ios | warning | Routing | - |
+| `CISCO-BGP-005` | cisco-ios | info | Routing | - |
+| `CISCO-DATA-001` | cisco-ios | warning | Protocol-Security | - |
+| `CISCO-DATA-002` | cisco-ios | warning | Service-Hardening | - |
+| `CISCO-DATA-003` | cisco-ios | warning | Service-Hardening | - |
+| `CISCO-DATA-004` | cisco-ios | warning | Service-Hardening | - |
+| `CISCO-DATA-005` | cisco-ios | error | Service-Hardening | - |
 | `JUN-SYS-001` | juniper-junos | error | Authentication | - |
 | `JUN-SYS-002` | juniper-junos | warning | Session-Management | - |
 | `JUN-SYS-003` | juniper-junos | warning | Logging | - |
@@ -165,6 +179,40 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARI-SEC-001` | arista-eos | warning | Authentication | - |
 | `ARI-SEC-002` | arista-eos | info | Session-Management | - |
 | `ARI-VRF-001` | arista-eos | info | Documentation | - |
+| `ARISTA-MGMT-001` | arista-eos | error | Authentication | - |
+| `ARISTA-MGMT-002` | arista-eos | error | Authentication | - |
+| `ARISTA-MGMT-003` | arista-eos | error | Service-Hardening | - |
+| `ARISTA-MGMT-004` | arista-eos | error | Protocol-Security | - |
+| `ARISTA-MGMT-005` | arista-eos | error | Protocol-Security | - |
+| `ARISTA-MGMT-006` | arista-eos | error | Session-Management | - |
+| `ARISTA-MGMT-007` | arista-eos | warning | Authentication | - |
+| `ARISTA-MGMT-008` | arista-eos | warning | Logging | - |
+| `ARISTA-MGMT-009` | arista-eos | error | Protocol-Security | - |
+| `ARISTA-MGMT-010` | arista-eos | warning | Time-Synchronization | - |
+| `ARISTA-MGMT-011` | arista-eos | warning | Network-Segmentation | - |
+| `ARISTA-MGMT-012` | arista-eos | warning | Service-Hardening | - |
+| `ARISTA-MGMT-013` | arista-eos | warning | Session-Management | - |
+| `ARISTA-CTRL-001` | arista-eos | warning | Service-Hardening | - |
+| `ARISTA-CTRL-002` | arista-eos | warning | Service-Hardening | - |
+| `ARISTA-CTRL-003` | arista-eos | error | Routing | - |
+| `ARISTA-CTRL-004` | arista-eos | error | Routing | - |
+| `ARISTA-CTRL-005` | arista-eos | info | High-Availability | - |
+| `ARISTA-DATA-001` | arista-eos | warning | Network-Segmentation | - |
+| `ARISTA-DATA-004` | arista-eos | info | Network-Segmentation | - |
+| `ARISTA-BGP-001` | arista-eos | error | Routing | - |
+| `ARISTA-BGP-002` | arista-eos | warning | Routing | - |
+| `ARISTA-BGP-003` | arista-eos | error | Routing | - |
+| `ARISTA-BGP-005` | arista-eos | info | Routing | - |
+| `ARISTA-BGP-006` | arista-eos | info | Routing | - |
+| `ARISTA-RPKI-001` | arista-eos | info | Routing | - |
+| `ARISTA-SPOOF-001` | arista-eos | warning | Protocol-Security | - |
+| `ARISTA-MLAG-002` | arista-eos | warning | High-Availability | - |
+| `ARISTA-MLAG-003` | arista-eos | warning | High-Availability | - |
+| `ARISTA-VXLAN-002` | arista-eos | warning | Routing | - |
+| `ARISTA-LOG-002` | arista-eos | info | Logging | - |
+| `ARISTA-LOG-003` | arista-eos | info | Logging | - |
+| `ARISTA-HA-001` | arista-eos | warning | High-Availability | - |
+| `ARISTA-HA-002` | arista-eos | info | High-Availability | - |
 | `VYOS-SYS-001` | vyos | warning | Documentation | - |
 | `VYOS-SYS-002` | vyos | warning | Time-Synchronization | - |
 | `VYOS-SYS-003` | vyos | warning | Logging | - |
@@ -262,8 +310,50 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `HUAWEI-SSH-001` | huawei-vrp | info | Service-Hardening | - |
 | `HUAWEI-SSH-002` | huawei-vrp | info | Service-Hardening | - |
 | `MIK-SYS-001` | mikrotik-routeros | warning | Documentation | - |
+| `MIK-SYS-002` | mikrotik-routeros | warning | Time-Synchronization | The NTP client should be enabled so logs and certificates use the correct time. |
+| `MIK-SYS-003` | mikrotik-routeros | info | IP-Addressing | The router should have DNS servers, configured or learned from a DHCP or PPPoE client. |
 | `MIK-SEC-001` | mikrotik-routeros | warning | Service-Hardening | - |
+| `MIK-SEC-002` | mikrotik-routeros | info | Documentation | SSH on a non-standard port reduces automated login attempts. |
+| `MIK-SEC-003` | mikrotik-routeros | warning | Session-Management | The Winbox service should accept connections only from management networks. |
+| `MIK-SEC-004` | mikrotik-routeros | warning | Authentication | Logins should not rely on the well-known default "admin" account alone. |
+| `MIK-SEC-005` | mikrotik-routeros | warning | Protocol-Security | SSH should disable weak ciphers, MACs and key exchange (strong-crypto). |
+| `MIK-SEC-006` | mikrotik-routeros | error | Protocol-Security | SNMP communities should require SNMPv3 authentication and encryption and avoid default names. |
+| `MIK-SEC-007` | mikrotik-routeros | warning | Service-Hardening | MAC-Winbox (layer-2 Winbox access) should be disabled or limited to an interface list. |
+| `MIK-SEC-008` | mikrotik-routeros | info | Service-Hardening | MAC-Ping lets layer-2 neighbours discover the router; disable it when not needed. |
+| `MIK-SEC-009` | mikrotik-routeros | warning | Service-Hardening | Neighbor discovery (MNDP/CDP/LLDP) should run only on management interfaces. |
+| `MIK-SEC-010` | mikrotik-routeros | warning | Service-Hardening | IP Cloud DDNS publishes the router address under a MikroTik hostname; disable it unless needed. |
+| `MIK-SEC-011` | mikrotik-routeros | warning | Service-Hardening | The web proxy should be disabled unless it is required and access-controlled. |
+| `MIK-SEC-012` | mikrotik-routeros | warning | Service-Hardening | The SOCKS proxy should be disabled unless it is required and access-controlled. |
+| `MIK-SEC-013` | mikrotik-routeros | error | Service-Hardening | UPnP lets internal hosts open inbound port forwards without review. |
+| `MIK-SEC-014` | mikrotik-routeros | warning | Service-Hardening | A resolver that accepts remote requests without an input-chain default drop can be used for DNS amplification. |
+| `MIK-SEC-015` | mikrotik-routeros | info | Documentation | A login banner should warn against unauthorized use without revealing the platform or version. |
 | `MIK-FW-001` | mikrotik-routeros | error | Network-Segmentation | - |
+| `MIK-FW-002` | mikrotik-routeros | warning | Network-Segmentation | A router with a firewall should also filter forwarded traffic. |
+| `MIK-FW-003` | mikrotik-routeros | error | Network-Segmentation | Every filter rule should state its action; a rule without one silently accepts. |
+| `MIK-FW-004` | mikrotik-routeros | warning | Network-Segmentation | Each filtering chain should accept established and related connections before its default drop rule. |
+| `MIK-FW-005` | mikrotik-routeros | warning | Network-Segmentation | Packets in the invalid connection state should be dropped. |
+| `MIK-FW-006` | mikrotik-routeros | warning | Network-Segmentation | A RAW table in use should drop bogon or spoofed source addresses in prerouting, before connection tracking. |
+| `MIK-FW-007` | mikrotik-routeros | error | Network-Segmentation | A forward chain should end in a drop rule (default deny). |
+| `MIK-FW-008` | mikrotik-routeros | info | Logging | Drop rules should log so blocked traffic can be investigated. |
+| `MIK-NAT-001` | mikrotik-routeros | warning | Network-Segmentation | A masquerade rule should name its WAN interface or interface list. |
+| `MIK-NAT-002` | mikrotik-routeros | warning | Network-Segmentation | A dst-nat rule should match a destination address, port or inbound interface, not all traffic. |
+| `MIK-IF-001` | mikrotik-routeros | warning | Documentation | Configured Ethernet interfaces should carry a comment describing their purpose. |
+| `MIK-IF-002` | mikrotik-routeros | warning | Network-Segmentation | Bridges should keep spanning tree (RSTP, the default, or MSTP) enabled to prevent loops. |
+| `MIK-RTR-001` | mikrotik-routeros | info | Documentation | Static routes should carry a comment describing their purpose. |
+| `MIK-RTR-002` | mikrotik-routeros | info | Documentation | BGP connections should carry a comment naming the peer. |
+| `MIK-RTR-003` | mikrotik-routeros | warning | Routing | Each OSPF instance should set its router-id instead of letting RouterOS pick one. |
+| `MIK-ADDR-001` | mikrotik-routeros | info | Documentation | IP addresses should carry a comment describing their purpose. |
+| `MIK-TOOL-001` | mikrotik-routeros | warning | Service-Hardening | The bandwidth test server can be used to load links and probe the router; disable it when not testing. |
+| `MIK-TOOL-002` | mikrotik-routeros | warning | Service-Hardening | The MAC-Telnet server should be disabled or limited to management interfaces. |
+| `MIK-BGP-001` | mikrotik-routeros | error | Routing | BGP sessions should be authenticated with a TCP MD5 key. |
+| `MIK-BGP-002` | mikrotik-routeros | warning | Routing | BGP sessions should cap the number of received prefixes. |
+| `MIK-BGP-003` | mikrotik-routeros | warning | Routing | BGP sessions should apply routing filters in both directions. |
+| `MIK-VPN-001` | mikrotik-routeros | error | VPN | IPsec phase 1 profiles should not offer DES, 3DES or MD5. |
+| `MIK-VPN-002` | mikrotik-routeros | error | VPN | IPsec phase 2 proposals should not offer DES, 3DES, null encryption or MD5. |
+| `MIK-VLAN-001` | mikrotik-routeros | warning | Network-Segmentation | A bridge that carries VLANs should enforce them with vlan-filtering=yes. |
+| `MIK-HA-001` | mikrotik-routeros | warning | High-Availability | VRRPv2 instances should use authentication so a rogue router cannot take over the virtual address. |
+| `MIK-HA-002` | mikrotik-routeros | warning | Routing | OSPF interface templates that form adjacencies should use authentication. |
+| `MIK-LOG-001` | mikrotik-routeros | warning | Logging | Logs should be sent to a central syslog server. |
 | `NOKIA-SYS-001` | nokia-sros | warning | Documentation | - |
 | `NOKIA-SYS-002` | nokia-sros | warning | Logging | - |
 | `NOKIA-SYS-003` | nokia-sros | warning | Time-Synchronization | - |
