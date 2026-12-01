@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-02-11T02:34:35.590Z",
-  "totalRules": 59,
+  "generatedAt": "2026-12-01T12:40:55.711Z",
+  "totalRules": 60,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -65,7 +65,22 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Use \"secret\" instead of \"password\", or encrypt with type 7/8/9."
+        "remediation": "Replace line passwords with \"login local\" and \"username <name> algorithm-type scrypt secret <password>\" (or AAA). Where a password command must remain, avoid type 0 and type 7; \"service password-encryption\" only produces reversible type 7. \"enable password\" is covered by NET-AAA-003."
+      }
+    },
+    {
+      "id": "NET-SEC-004",
+      "selector": "username",
+      "vendor": [
+        "cisco-ios",
+        "cisco-nxos"
+      ],
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use \"username <name> algorithm-type scrypt secret <password>\" (type 9) or \"algorithm-type sha256 secret\" (type 8) instead of \"username <name> password\". \"service password-encryption\" only produces reversible type 7 and is not a fix."
       }
     },
     {
@@ -702,7 +717,7 @@
     },
     {
       "id": "JSON-JUNOS-001",
-      "selector": "system services",
+      "selector": "system",
       "vendor": "juniper-junos",
       "category": "Session-Management",
       "metadata": {
@@ -730,7 +745,7 @@
     },
     {
       "id": "JSON-JUNOS-002",
-      "selector": "system services",
+      "selector": "system",
       "vendor": "juniper-junos",
       "category": "Service-Hardening",
       "metadata": {
@@ -771,7 +786,7 @@
     },
     {
       "id": "JSON-JUNOS-004",
-      "selector": "protocols ospf area",
+      "selector": "ospf",
       "vendor": "juniper-junos",
       "category": "Routing",
       "metadata": {
@@ -784,7 +799,7 @@
     },
     {
       "id": "JSON-JUNOS-005",
-      "selector": "system syslog",
+      "selector": "system",
       "vendor": "juniper-junos",
       "category": "Logging",
       "metadata": {
@@ -799,8 +814,8 @@
   "summary": {
     "byVendor": {
       "common": 3,
-      "cisco-ios": 9,
-      "cisco-nxos": 1,
+      "cisco-ios": 10,
+      "cisco-nxos": 2,
       "juniper-junos": 8,
       "aruba-aoscx": 4,
       "aruba-aosswitch": 4,
@@ -817,7 +832,7 @@
       "cumulus-linux": 3
     },
     "bySeverity": {
-      "error": 18,
+      "error": 19,
       "warning": 35,
       "info": 6
     },
@@ -825,7 +840,7 @@
       "IP-Addressing": 1,
       "Documentation": 20,
       "Network-Segmentation": 12,
-      "Authentication": 7,
+      "Authentication": 8,
       "Routing": 4,
       "Session-Management": 6,
       "Time-Synchronization": 1,

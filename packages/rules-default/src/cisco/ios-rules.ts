@@ -1172,14 +1172,78 @@ export const EnableSecretStrong: IRule = {
 };
 
 /**
- * NET-SEC-001: Cisco Plaintext Password Detection (Context-Aware)
+ * Password storage classification for a Cisco "password" argument list.
  *
- * Detects plaintext passwords in Cisco configurations with proper context awareness:
- * - SKIPS line vty/console/aux passwords (they can't be encrypted - use AAA instead)
- * - FAILS for username plaintext passwords (should use "secret" or "password 7")
- * - FAILS for other plaintext passwords in applicable contexts
+ * - 'cleartext': no type keyword, or explicit type 0
+ * - 'type7':     Vigenere obfuscation, trivially reversible (NOT encryption)
+ * - 'ok':        type 5/6/8/9 (hashed or key-protected)
  *
- * Cisco-specific: checks for type 5/7/8/9 encryption indicators.
+ * A single remaining token is always the password itself, even when numeric
+ * (e.g. "password 1234"); a type keyword is always followed by a value.
+ */
+type PasswordStorage = 'cleartext' | 'type7' | 'ok';
+
+const classifyPasswordArgs = (args: string[]): PasswordStorage | null => {
+  const first = args[0];
+  if (!first) return null; // "password" with no argument - nothing to evaluate
+  if (args.length === 1) return 'cleartext';
+  if (first === '0') return 'cleartext';
+  if (first === '7') return 'type7';
+  if (['5', '6', '8', '9'].includes(first)) return 'ok';
+  return 'cleartext';
+};
+
+const STRONG_STORAGE_HINT =
+  'type 8/9 ("algorithm-type scrypt")';
+const TYPE7_NOTE =
+  'Type 7 is reversible obfuscation, not encryption, and "service password-encryption" only produces type 7.';
+
+interface PasswordContext {
+  ruleId: string;
+  node: ConfigNode;
+  /** Human label of the command, e.g. 'username "admin"'. */
+  label: string;
+  /** Remediation sentence appended to failures. */
+  fix: string;
+  args: string[];
+}
+
+const evaluatePasswordStorage = ({ ruleId, node, label, fix, args }: PasswordContext): RuleResult => {
+  const storage = classifyPasswordArgs(args);
+  if (storage === 'cleartext' || storage === 'type7') {
+    const problem =
+      storage === 'cleartext'
+        ? `Plaintext password detected in ${label}.`
+        : `Type 7 password in ${label} can be trivially decoded. ${TYPE7_NOTE}`;
+    return {
+      passed: false,
+      message: `${problem} ${fix}`,
+      ruleId,
+      nodeId: node.id,
+      level: 'error',
+      loc: node.loc,
+    };
+  }
+  return {
+    passed: true,
+    message: storage === 'ok' ? `Password in ${label} is hashed.` : 'No password to evaluate.',
+    ruleId,
+    nodeId: node.id,
+    level: 'info',
+    loc: node.loc,
+  };
+};
+
+/**
+ * NET-SEC-001: Line / bare "password" commands must not be cleartext or type 7
+ *
+ * Covers "password ..." commands such as those under "line vty/console/aux".
+ * Line passwords can only be stored as cleartext or type 7, both of which are
+ * recoverable, so they are flagged. Use "login local" with
+ * "username <name> secret ..." (or AAA) instead.
+ *
+ * Related: NET-SEC-004 (username ... password). "enable password" is covered
+ * by NET-AAA-003.
  */
 export const CiscoNoPlaintextPasswords: IRule = {
   id: 'NET-SEC-001',
@@ -1191,92 +1255,70 @@ export const CiscoNoPlaintextPasswords: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation:
-      'Use "secret" instead of "password", or encrypt with type 7/8/9.',
+      'Replace line passwords with "login local" and "username <name> algorithm-type scrypt secret <password>" (or AAA). Where a password command must remain, avoid type 0 and type 7; "service password-encryption" only produces reversible type 7. "enable password" is covered by NET-AAA-003.',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     const params = node.params;
-    const nodeId = node.id.toLowerCase();
-
-    // Skip global config commands that aren't password definitions
-    // e.g., "service password-encryption", "password encryption aes"
-    if (nodeId.includes('encryption') || nodeId.includes('service')) {
-      return {
-        passed: true,
-        message: 'Global password configuration.',
-        ruleId: 'NET-SEC-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    // Skip line passwords (vty/console/aux) - they CANNOT be encrypted in Cisco IOS
-    // The only options are:
-    //   - "password <plaintext>" (no encryption option exists)
-    //   - Use AAA authentication instead (recommended)
-    // Security for lines is enforced via transport input ssh, access-class, and AAA rules
-    const ast = context.getAst?.();
-    if (ast && isLineConfigPassword(ast, node)) {
-      return {
-        passed: true,
-        message: 'Line password - use AAA authentication for security (line passwords cannot be encrypted).',
-        ruleId: 'NET-SEC-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    // Check for encrypted password types (5, 7, 8, 9)
-    // Format: password <type> <encrypted-string>
-    if (params.length >= 2) {
-      const typeOrValue = params[1];
-
-      // Encrypted types: 5 (MD5), 7 (Vigenere), 8 (PBKDF2-SHA256), 9 (scrypt)
-      if (typeOrValue && ['5', '7', '8', '9'].includes(typeOrValue)) {
-        return {
-          passed: true,
-          message: `Password is encrypted (type ${typeOrValue}).`,
-          ruleId: 'NET-SEC-001',
-          nodeId: node.id,
-          level: 'info',
-          loc: node.loc,
-        };
-      }
-
-      // Type 0 is explicitly plaintext
-      if (typeOrValue === '0') {
-        return {
-          passed: false,
-          message: 'Plaintext password detected (type 0). Use "secret" or encrypt with type 7.',
-          ruleId: 'NET-SEC-001',
-          nodeId: node.id,
-          level: 'error',
-          loc: node.loc,
-        };
-      }
-
-      // Non-numeric first parameter means plaintext password value
-      if (typeOrValue && !/^\d+$/.test(typeOrValue)) {
-        return {
-          passed: false,
-          message: 'Plaintext password detected. Use "secret" or encrypt with type 7.',
-          ruleId: 'NET-SEC-001',
-          nodeId: node.id,
-          level: 'error',
-          loc: node.loc,
-        };
-      }
-    }
-
-    return {
+    const notApplicable: RuleResult = {
       passed: true,
-      message: 'Password check passed.',
+      message: 'Global password configuration.',
       ruleId: 'NET-SEC-001',
       nodeId: node.id,
       level: 'info',
       loc: node.loc,
     };
+
+    // Only the bare "password" command; skip "password encryption aes",
+    // "password-policy ...", etc.
+    if (params[0]?.toLowerCase() !== 'password' || params[1]?.toLowerCase() === 'encryption') {
+      return notApplicable;
+    }
+
+    const ast = context.getAst?.();
+    const onLine = ast ? isLineConfigPassword(ast, node) : false;
+    return evaluatePasswordStorage({
+      ruleId: 'NET-SEC-001',
+      node,
+      label: onLine ? 'line password' : '"password" command',
+      fix: onLine
+        ? 'Line passwords cannot use strong storage: use "login local" with "username <name> secret" (type 8/9) or AAA instead.'
+        : `Use "secret" with ${STRONG_STORAGE_HINT} where the platform supports it.`,
+      args: params.slice(1),
+    });
+  },
+};
+
+/**
+ * NET-SEC-004: "username ... password" must not be cleartext or type 7
+ *
+ * "username <name> password ..." stores cleartext (or reversible type 7).
+ * Use "username <name> secret" with type 8/9 ("algorithm-type scrypt").
+ */
+export const CiscoNoPlaintextUsernamePasswords: IRule = {
+  id: 'NET-SEC-004',
+  selector: 'username',
+  vendor: ['cisco-ios', 'cisco-nxos'],
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation:
+      'Use "username <name> algorithm-type scrypt secret <password>" (type 9) or "algorithm-type sha256 secret" (type 8) instead of "username <name> password". "service password-encryption" only produces reversible type 7 and is not a fix.',
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const params = node.params;
+    const idx = params.findIndex((p, i) => i >= 2 && p.toLowerCase() === 'password');
+    if (params[0]?.toLowerCase() !== 'username' || idx === -1) {
+      return { passed: true, message: 'Username does not use a "password" keyword.', ruleId: 'NET-SEC-004', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+    return evaluatePasswordStorage({
+      ruleId: 'NET-SEC-004',
+      node,
+      label: `username "${params[1] ?? ''}"`,
+      fix: `Use "username ${params[1] ?? '<name>'} algorithm-type scrypt secret <password>" (${STRONG_STORAGE_HINT}).`,
+      args: params.slice(idx + 1),
+    });
   },
 };
 
@@ -1292,5 +1334,6 @@ export const allCiscoRules: IRule[] = [
   AccessExplicitMode,
   // Security
   CiscoNoPlaintextPasswords,
+  CiscoNoPlaintextUsernamePasswords,
   EnableSecretStrong,
 ];

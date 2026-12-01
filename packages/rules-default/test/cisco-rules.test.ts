@@ -32,6 +32,8 @@ import {
     // Service Hardening
     NoIpSourceRoute,
     EnableSecretStrong,
+    CiscoNoPlaintextPasswords,
+    CiscoNoPlaintextUsernamePasswords,
     // All
     allCiscoRules,
 } from '../src/cisco/ios-rules';
@@ -1121,8 +1123,8 @@ describe('Cisco Rules Integration', () => {
     const engine = new RuleEngine();
 
     test('allCiscoRules array should contain all expected rules', () => {
-        // Reduced to 4 proof-of-concept rules; full set available in sf-essentials
-        expect(allCiscoRules.length).toBe(4);
+        // Reduced to 5 proof-of-concept rules; full set available in sf-essentials
+        expect(allCiscoRules.length).toBe(5);
     });
 
     test('compliant configuration should pass all rules', () => {
@@ -1215,5 +1217,91 @@ interface GigabitEthernet0/2
         expect(ruleIds.has('NET-TRUNK-001')).toBe(true);
         // NET-AAA-003: Enable password instead of secret (kept)
         expect(ruleIds.has('NET-AAA-003')).toBe(true);
+    });
+});
+
+// ============================================================================
+// Plaintext / Type 7 Password Rules (NET-SEC-001, NET-SEC-004)
+// ============================================================================
+
+describe('Password Storage Rules', () => {
+    const parser = new SchemaAwareParser();
+    const engine = new RuleEngine();
+    const failuresOf = (rule: typeof CiscoNoPlaintextPasswords, config: string) =>
+        engine.run(parser.parse(config), [rule]).filter((r) => !r.passed);
+
+    describe('NET-SEC-001: line / bare password', () => {
+        test('fails for plaintext vty line password (no "cannot be encrypted" pass)', () => {
+            const failures = failuresOf(CiscoNoPlaintextPasswords, `
+line vty 0 4
+ password cisco123
+ login
+`);
+            expect(failures).toHaveLength(1);
+            expect(failures[0]?.ruleId).toBe('NET-SEC-001');
+            expect(failures[0]?.message).toContain('login local');
+        });
+
+        test('fails for console line password type 0', () => {
+            expect(failuresOf(CiscoNoPlaintextPasswords, `
+line console 0
+ password 0 cisco123
+`)).toHaveLength(1);
+        });
+
+        test('fails for type 7 line password (reversible)', () => {
+            const failures = failuresOf(CiscoNoPlaintextPasswords, `
+line vty 0 4
+ password 7 070C285F4D06
+`);
+            expect(failures).toHaveLength(1);
+            expect(failures[0]?.message).toContain('type 7');
+        });
+
+        test('passes when line uses local/AAA login and has no password', () => {
+            expect(failuresOf(CiscoNoPlaintextPasswords, `
+line vty 0 4
+ login local
+ transport input ssh
+`)).toHaveLength(0);
+        });
+
+        test('ignores "password encryption aes"', () => {
+            expect(failuresOf(CiscoNoPlaintextPasswords, `
+password encryption aes
+`)).toHaveLength(0);
+        });
+    });
+
+    describe('NET-SEC-004: username password', () => {
+        test.each([
+            ['plaintext', 'username admin password cisco123'],
+            ['plaintext with privilege', 'username admin privilege 15 password cisco123'],
+            ['explicit type 0', 'username admin privilege 15 password 0 cisco123'],
+            ['type 7', 'username admin password 7 0822455D0A16'],
+        ])('fails for %s', (_name, line) => {
+            const failures = failuresOf(CiscoNoPlaintextUsernamePasswords, `\n${line}\n`);
+            expect(failures).toHaveLength(1);
+            expect(failures[0]?.ruleId).toBe('NET-SEC-004');
+            expect(failures[0]?.message).toContain('secret');
+        });
+
+        test('type 7 message states service password-encryption does not help', () => {
+            const failures = failuresOf(CiscoNoPlaintextUsernamePasswords, `
+service password-encryption
+username admin password 7 0822455D0A16
+`);
+            expect(failures).toHaveLength(1);
+            expect(failures[0]?.message).toContain('service password-encryption');
+        });
+
+        test.each([
+            'username admin secret 9 $9$abcdefghijklmnop$qrstuvwxyz0123456789',
+            'username admin privilege 15 algorithm-type scrypt secret cisco123',
+            'username admin password 8 $8$abcdefghijklmnop$qrstuvwxyz0123456789',
+            'username guest nopassword',
+        ])('passes for %s', (line) => {
+            expect(failuresOf(CiscoNoPlaintextUsernamePasswords, `\n${line}\n`)).toHaveLength(0);
+        });
     });
 });

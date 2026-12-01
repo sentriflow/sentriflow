@@ -228,6 +228,25 @@ policy-options {
  neighbor 192.168.1.1 remote-as 65001
 `,
     },
+    // ---- TS: Cisco password storage ---------------------------------------
+    'NET-SEC-001': {
+        vendor: 'cisco',
+        fail: `line vty 0 4
+ password 7 070C285F4D06
+ login
+`,
+        pass: `line vty 0 4
+ password 6 CGDHEGWEbXEabcdef
+ login
+`,
+    },
+    'NET-SEC-004': {
+        vendor: 'cisco',
+        fail: `username admin privilege 15 password 7 0822455D0A16
+`,
+        pass: `username admin privilege 15 algorithm-type scrypt secret cisco123
+`,
+    },
 };
 
 describe('Fixture coverage: registry fixtures behave', () => {
