@@ -186,13 +186,15 @@ sentriflow --list-rules
 
 ```text
 ID                CATEGORY              VENDOR          LEVEL    OBU
----------------------
-NET-AUTH-001      authentication        cisco           error    SHOULD
-NET-AUTH-002      authentication        common          error    MUST
-NET-IP-001        routing               cisco           warning  MAY
+─────────────────────────────────────────────────────────────────────────────────────
+NET-IP-001        IP-Addressing         common          error    Network Engineering
+NET-DOC-001       Documentation         common          warning  Network Engineering
+NET-TRUNK-001     Network-Segmentation  cisco-ios       warning  Network Engineering
+NET-TRUNK-002     Network-Segmentation  cisco-ios       error    Network Engineering
+NET-TRUNK-003     Network-Segmentation  cisco-ios       warning  Network Engineering
 ...
----------------------
-Total: 45 rules
+─────────────────────────────────────────────────────────────────────────────────────
+Total: 261 rules
 ```
 
 #### JSON Format

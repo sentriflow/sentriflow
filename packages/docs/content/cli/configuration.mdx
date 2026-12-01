@@ -337,13 +337,15 @@ This shows all active rules including those from your configuration file:
 
 ```text
 ID                CATEGORY              VENDOR          LEVEL    OBU
-------------------------------------------------------------------------------------
-NET-SSH-001       authentication        common          error    SHOULD
-NET-VTY-001       authentication        cisco-ios       error    MUST
-NET-SNMP-001      security              common          warning  SHOULD
+─────────────────────────────────────────────────────────────────────────────────────
+NET-IP-001        IP-Addressing         common          error    Network Engineering
+NET-DOC-001       Documentation         common          warning  Network Engineering
+NET-TRUNK-001     Network-Segmentation  cisco-ios       warning  Network Engineering
+NET-TRUNK-002     Network-Segmentation  cisco-ios       error    Network Engineering
+NET-TRUNK-003     Network-Segmentation  cisco-ios       warning  Network Engineering
 ...
-------------------------------------------------------------------------------------
-Total: 245 rules
+─────────────────────────────────────────────────────────────────────────────────────
+Total: 261 rules
 
 Config file: /home/user/configs/sentriflow.config.ts
 ```

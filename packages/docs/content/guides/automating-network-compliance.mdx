@@ -374,12 +374,13 @@ The default output is formatted for human reading with file paths, line numbers,
 
 ---
 
-## Compliance Frameworks
+## Relating Findings to Frameworks
 
-SentriFlow's built-in rules align with major compliance frameworks:
+The built-in rules check the settings that hardening guides such as the CIS Network Device Benchmarks commonly ask for: authentication, access control, logging and service hardening. The rules do not carry framework control mappings (which rule maps to which NIST, PCI DSS or CIS control), so SentriFlow does not report framework coverage on its own.
 
-| Framework | Coverage | Key Areas |
-|-----------|----------|-----------|
+If your auditors need that mapping, keep it alongside your configuration and key it by rule ID. The `category` field on [custom rules](/authoring/json-rules) can also carry your own framework labels.
+
+-----------|----------|-----------|
 | **CIS Benchmarks** | Cisco IOS, Juniper Junos | Authentication, access control, logging |
 | **NIST 800-53** | Multi-vendor | AC (Access Control), AU (Audit), IA (Identification/Authentication) |
 | **PCI DSS** | Multi-vendor | Requirement 1 (firewalls), Requirement 2 (defaults), Requirement 10 (logging) |
