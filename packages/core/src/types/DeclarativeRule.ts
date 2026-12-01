@@ -36,7 +36,8 @@ export type DeclarativeCheck =
     | { type: 'or'; conditions: DeclarativeCheck[] }
     | { type: 'not'; condition: DeclarativeCheck }
 
-    // SEC-001: Custom code (sandboxed execution)
+    // SEC-001: Custom expression, evaluated with the restricted JSON-rule
+    // expression language (same grammar as JSON `expr` checks; not JavaScript).
     // Use sparingly - only when declarative checks are insufficient
     | { type: 'custom'; code: string };
 

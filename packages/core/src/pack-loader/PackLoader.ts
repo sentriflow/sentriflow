@@ -10,8 +10,13 @@
  * Security model:
  * - Pack is encrypted with AES-256-GCM (authenticated encryption)
  * - Only valid license key holders can decrypt
- * - Self-validation (expiry check) runs in VM sandbox
+ * - Self-validation (expiry check) runs in a separate VM context
  * - After validation, rules are compiled natively for performance
+ *
+ * Packs are TRUSTED CODE. The VM context isolates globals for the validation
+ * step but is not a security boundary (node:vm is not a sandbox), and rule
+ * check functions run with full host privileges. Encryption and licensing
+ * protect pack distribution, not the host. See SECURITY.md.
  */
 
 import { createDecipheriv, pbkdf2Sync } from 'crypto';
@@ -295,8 +300,9 @@ function createValidationSandbox(options: {
             parse: JSON.parse,
             stringify: JSON.stringify,
         }),
-        // Safe Math access
-        Math: Object.freeze(Math),
+        // Math access via a frozen copy: freezing the host Math object would
+        // freeze it for the whole process.
+        Math: Object.freeze(Object.create(null, Object.getOwnPropertyDescriptors(Math)) as Math),
         // No-op console (for debugging in pack factory)
         console: Object.freeze({
             log: () => {},

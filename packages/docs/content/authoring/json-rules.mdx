@@ -161,7 +161,14 @@ Supported references are `{ "$ref": "node" }`, `node.id`, `node.type`, `node.chi
 
 ### Expressions
 
-`expr` evaluates a single expression against the current node and its result decides the check. Expressions use a restricted expression language; no JavaScript is executed as part of a rule file. They can read the `node` and call the helper functions, and may be subject to length and complexity limits. Prefer the other check types where they are sufficient.
+`expr` evaluates a single expression against the current node and its result decides the check. Expressions use a restricted expression language with JavaScript-like syntax; no JavaScript is executed as part of a rule file. An expression can use:
+
+- `node`, read-only: `node.id`, `node.type`, `node.params[0]`, `node.children.length`, ...
+- helper function calls: `hasChildCommand(node, 'shutdown')`, `cisco.isTrunkPort(node)`
+- the string methods `includes`, `startsWith`, `endsWith`, `indexOf`, `lastIndexOf`, `toLowerCase`, `toUpperCase`, `trim`, `trimStart`, `trimEnd`, `split`, `slice`, `substring` and `charAt`, and the array methods `includes`, `indexOf`, `lastIndexOf`, `join` and `slice`, plus `.length` and `[index]`
+- literals (numbers, strings, `true`, `false`, `null`, `undefined`) and the operators `!`, `&&`, `||`, `? :`, `===`, `!==`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, `%`
+
+Assignment, callbacks (`some`, `map`, ...), regex literals, template literals, `new`, `typeof` and globals such as `Math` or `JSON` are not available; use the pattern checks for regular expressions. Prefer the other check types where they are sufficient.
 
 ```json check
 {
@@ -358,7 +365,7 @@ Write clear, actionable remediation text:
 Common issues with `expr` checks:
 
 - The expression is rejected - simplify it, or split it into several checks combined with `and` / `or`
-- A name is not recognized - expressions can use `node` and the helper functions only
+- A name is not recognized - expressions can use `node`, the helper functions and the string and array methods listed under [Expressions](#expressions) only
 - Syntax error - check JSON quoting and the expression syntax
 
 ## Next Steps

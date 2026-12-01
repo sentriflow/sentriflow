@@ -1,36 +1,31 @@
 // packages/core/src/engine/SandboxedExecutor.ts
 
 /**
- * SEC-001: Sandboxed Executor for Declarative Rules
+ * SEC-001: Executor for Declarative Rules
  *
- * Provides safe evaluation of declarative rules without executing
- * arbitrary JavaScript. Custom code blocks run in a VM sandbox
- * with strict timeouts and limited API access.
+ * Evaluates declarative rules natively, without executing arbitrary
+ * JavaScript. `custom` checks are evaluated with the restricted JSON-rule
+ * expression language (see json-rules/ExpressionInterpreter.ts): no `vm`,
+ * `eval` or `Function`, and no access to host built-ins.
  */
 
-import { createContext, Script, type Context as VMContext } from 'vm';
 import type { ConfigNode } from '../types/ConfigNode';
 import type { Context } from '../types/IRule';
 import type { IRule, RuleResult, RuleVendor } from '../types/IRule';
 import type { DeclarativeRule, DeclarativeCheck } from '../types/DeclarativeRule';
-
-/** Timeout for custom code execution in milliseconds */
-const CUSTOM_CODE_TIMEOUT_MS = 100;
+import { type ExpressionEvaluator, createExpressionEvaluator } from '../json-rules/ExpressionEvaluator';
 
 /**
  * Compiles a DeclarativeRule into an IRule with a safe check function.
  *
- * For most declarative checks, this produces a native function that
- * executes without any sandboxing overhead. Only 'custom' type checks
- * require VM sandboxing.
+ * All check types execute as native functions. `custom` checks are
+ * interpreted by the restricted expression evaluator.
  */
 export class SandboxedExecutor {
-    private readonly sandbox: Record<string, unknown>;
-    private readonly vmContext: VMContext;
+    private readonly evaluator: ExpressionEvaluator;
 
     constructor() {
-        this.sandbox = this.createSandbox();
-        this.vmContext = createContext(this.sandbox);
+        this.evaluator = createExpressionEvaluator();
     }
 
     /**
@@ -123,79 +118,13 @@ export class SandboxedExecutor {
                 return !this.evaluateCondition(check.condition, node);
 
             case 'custom':
-                return this.executeCustomCode(check.code, node);
+                // Invalid expressions and runtime errors fail closed (false)
+                return this.evaluator.evaluate(check.code, node);
 
             default:
                 // Unknown check type - fail closed for safety
                 return false;
         }
-    }
-
-    /**
-     * Executes custom code in a VM sandbox.
-     * Returns the boolean result of the code execution.
-     */
-    private executeCustomCode(code: string, node: ConfigNode): boolean {
-        // Prepare a frozen copy of the node for the sandbox
-        this.sandbox.node = Object.freeze({
-            id: node.id,
-            type: node.type,
-            children: node.children.map(c => Object.freeze({
-                id: c.id,
-                type: c.type,
-            })),
-        });
-
-        try {
-            const wrappedCode = `(function() { ${code} })()`;
-            const script = new Script(wrappedCode, {
-                filename: 'custom-check.js',
-                timeout: CUSTOM_CODE_TIMEOUT_MS,
-            } as { filename: string; timeout: number });
-            const result = script.runInContext(this.vmContext);
-            return Boolean(result);
-        } catch {
-            // Any error (timeout, syntax, runtime) = fail closed
-            return false;
-        }
-    }
-
-    /**
-     * Creates a minimal sandbox for custom code execution.
-     * Only provides safe, read-only access to basic JavaScript features.
-     */
-    private createSandbox(): Record<string, unknown> {
-        return Object.freeze({
-            // The node being checked (set dynamically)
-            node: null,
-
-            // Safe built-ins (frozen)
-            Boolean,
-            Number,
-            String,
-            Array,
-            Object,
-            RegExp,
-
-            // Safe JSON access
-            JSON: Object.freeze({
-                parse: JSON.parse,
-                stringify: JSON.stringify,
-            }),
-
-            // Safe Math access
-            Math: Object.freeze(Math),
-
-            // Primitives
-            true: true,
-            false: false,
-            undefined,
-            null: null,
-            NaN,
-            Infinity,
-
-            // No console, no require, no import, no process, no global
-        });
     }
 }
 

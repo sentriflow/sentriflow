@@ -98,15 +98,20 @@ export function resolveHelper(
         const [namespace, name] = helperName.split('.', 2);
         if (!namespace || !name) return undefined;
 
+        // Own properties only: never resolve inherited Object.prototype members
+        // such as "constructor".
+        if (!Object.hasOwn(registry, namespace)) return undefined;
         const vendorHelpers = registry[namespace];
         if (vendorHelpers && typeof vendorHelpers === 'object') {
+            if (!Object.hasOwn(vendorHelpers, name)) return undefined;
             const helper = vendorHelpers[name];
             return typeof helper === 'function' ? helper : undefined;
         }
         return undefined;
     }
 
-    // Try common helpers at top level
+    // Try common helpers at top level (own properties only)
+    if (!Object.hasOwn(registry, helperName)) return undefined;
     const helper = registry[helperName];
     if (typeof helper === 'function') {
         return helper;

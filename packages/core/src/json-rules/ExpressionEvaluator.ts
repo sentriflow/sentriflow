@@ -1,264 +1,140 @@
 // packages/core/src/json-rules/ExpressionEvaluator.ts
 
 /**
- * Sandboxed Expression Evaluator for JSON Rules
+ * Expression Evaluator for JSON Rules
  *
- * Evaluates simple JavaScript expressions in a secure sandbox.
- * Provides access to helper functions while blocking dangerous operations.
+ * Evaluates `expr` checks with a restricted expression language (see
+ * ExpressionInterpreter.ts). Expressions are parsed and interpreted directly;
+ * no JavaScript is compiled or executed, and no host built-ins are exposed.
  */
 
-import { createContext, Script, type Context as VMContext } from 'vm';
 import type { ConfigNode } from '../types/ConfigNode';
-import { type HelperRegistry, getHelperRegistry, VENDOR_NAMESPACES } from './HelperRegistry';
+import { type HelperRegistry, getHelperRegistry } from './HelperRegistry';
+import {
+    type ExprNode,
+    MAX_EXPR_LENGTH,
+    parseExpression,
+    validateExpressionAst,
+    evaluateExpressionAst,
+} from './ExpressionInterpreter';
 
-/** Maximum expression length to prevent DoS */
-const MAX_EXPR_LENGTH = 1000;
-
-/** Timeout for expression evaluation in milliseconds */
-const EXPR_TIMEOUT_MS = 50;
-
-/** Patterns that are blocked for security */
-const BLOCKED_PATTERNS = [
-    'require',
-    'import',
-    'eval',
-    'Function',
-    'process',
-    'global',
-    'globalThis',
-    'window',
-    '__proto__',
-    'constructor',
-    'prototype',
-    'Reflect',
-    'Proxy',
-    'module',
-    'exports',
-    'Buffer',
-    'setTimeout',
-    'setInterval',
-    'setImmediate',
-    'clearTimeout',
-    'clearInterval',
-    'clearImmediate',
-    'fetch',
-    'XMLHttpRequest',
-    'WebSocket',
-    // Additional security patterns
-    'arguments',  // Special object in functions
-    'this',       // Context access
-    'with',       // Scope manipulation
-];
+/** Upper bound on cached parse results, to keep memory bounded. */
+const MAX_CACHE_ENTRIES = 5000;
 
 /**
- * Pre-compiled script cache for performance.
+ * Parse cache shared by all evaluators (parsing is registry-independent).
+ * `null` marks an expression that failed to parse.
  */
-const scriptCache = new Map<string, Script>();
+const parseCache = new Map<string, ExprNode | null>();
 
-/**
- * Freeze an object deeply to prevent modification.
- */
-function deepFreeze<T>(obj: T): T {
-    if (obj === null || typeof obj !== 'object') {
-        return obj;
+function parseCached(expr: string): ExprNode | null {
+    const cached = parseCache.get(expr);
+    if (cached !== undefined) {
+        return cached;
     }
-
-    Object.freeze(obj);
-
-    for (const key of Object.keys(obj)) {
-        const value = (obj as Record<string, unknown>)[key];
-        if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
-            deepFreeze(value);
-        }
+    let ast: ExprNode | null;
+    try {
+        ast = parseExpression(expr);
+    } catch {
+        ast = null;
     }
-
-    return obj;
+    if (parseCache.size >= MAX_CACHE_ENTRIES) {
+        parseCache.clear();
+    }
+    parseCache.set(expr, ast);
+    return ast;
 }
 
-/**
- * Create a frozen, safe copy of a ConfigNode for sandbox use.
- * Only exposes safe properties, no methods or circular references.
- */
-function createSafeNode(node: ConfigNode): Readonly<{
-    id: string;
-    type: string;
-    rawText: string;
-    params: readonly string[];
-    children: readonly ReturnType<typeof createSafeNode>[];
-}> {
-    return deepFreeze({
-        id: node.id,
-        type: node.type,
-        rawText: node.rawText,
-        params: [...node.params],
-        children: node.children.map(createSafeNode),
-    });
-}
-
-/**
- * Validate an expression for security.
- * Returns true if the expression is safe to evaluate.
- */
-export function isValidExpression(expr: string): boolean {
-    // Check length
+function checkExpression(expr: string, registry: HelperRegistry): ExprNode | null {
     if (expr.length > MAX_EXPR_LENGTH) {
-        return false;
+        return null;
     }
-
-    // Check for blocked patterns
-    const exprLower = expr.toLowerCase();
-    for (const pattern of BLOCKED_PATTERNS) {
-        if (exprLower.includes(pattern.toLowerCase())) {
-            return false;
-        }
+    const ast = parseCached(expr);
+    if (!ast) {
+        return null;
     }
-
-    // Block template literals with expressions
-    if (expr.includes('${')) {
-        return false;
+    try {
+        validateExpressionAst(ast, registry);
+        return ast;
+    } catch {
+        return null;
     }
-
-    // Block assignment operators
-    if (/[^=!<>]=[^=]/.test(expr)) {
-        return false;
-    }
-
-    return true;
 }
 
 /**
- * Expression Evaluator class for sandboxed expression evaluation.
- * Provides pre-compilation and caching for performance.
+ * Validate an expression.
+ *
+ * Returns true if the expression parses under the expression grammar and only
+ * references `node`, known helpers and allowlisted methods.
+ *
+ * @param expr The expression to check
+ * @param registry Helper registry to resolve helper names against (default: global registry)
+ */
+export function isValidExpression(expr: string, registry?: HelperRegistry): boolean {
+    return checkExpression(expr, registry ?? getHelperRegistry()) !== null;
+}
+
+/**
+ * Expression Evaluator class with pre-compilation and caching.
  */
 export class ExpressionEvaluator {
-    private readonly sandbox: VMContext;
     private readonly registry: HelperRegistry;
+    /** Validated ASTs for this evaluator's registry (null = invalid). */
+    private readonly compiled = new Map<string, ExprNode | null>();
 
     constructor(registry?: HelperRegistry) {
         this.registry = registry ?? getHelperRegistry();
-        this.sandbox = this.createSandbox();
+    }
+
+    private compile(expr: string): ExprNode | null {
+        const cached = this.compiled.get(expr);
+        if (cached !== undefined) {
+            return cached;
+        }
+        const ast = checkExpression(expr, this.registry);
+        if (this.compiled.size >= MAX_CACHE_ENTRIES) {
+            this.compiled.clear();
+        }
+        this.compiled.set(expr, ast);
+        return ast;
     }
 
     /**
-     * Create a sandboxed VM context with helpers available.
-     */
-    private createSandbox(): VMContext {
-        // Start with safe primitives
-        const sandboxObj: Record<string, unknown> = {
-            // Safe primitives
-            true: true,
-            false: false,
-            undefined: undefined,
-            null: null,
-            NaN: NaN,
-            Infinity: Infinity,
-
-            // Safe built-in constructors (frozen)
-            Boolean: Object.freeze(Boolean),
-            Number: Object.freeze(Number),
-            String: Object.freeze(String),
-            Array: Object.freeze(Array),
-            Object: Object.freeze(Object),
-            RegExp: Object.freeze(RegExp),
-            JSON: Object.freeze(JSON),
-            Math: Object.freeze(Math),
-
-            // Node placeholder (set per evaluation)
-            node: null,
-        };
-
-        // Add common helpers at top level
-        for (const [key, value] of Object.entries(this.registry)) {
-            if (typeof value === 'function') {
-                sandboxObj[key] = value;
-            }
-        }
-
-        // Add vendor namespaces
-        for (const namespace of VENDOR_NAMESPACES) {
-            const vendorHelpers = this.registry[namespace];
-            if (vendorHelpers && typeof vendorHelpers === 'object') {
-                sandboxObj[namespace] = Object.freeze({ ...vendorHelpers });
-            }
-        }
-
-        return createContext(Object.freeze(sandboxObj));
-    }
-
-    /**
-     * Pre-compile an expression for later evaluation.
+     * Pre-compile (parse and validate) an expression for later evaluation.
      * Call this at rule load time for performance.
      *
      * @param expr The expression to compile
-     * @returns true if compilation succeeded
+     * @returns true if the expression is valid
      */
     precompile(expr: string): boolean {
-        if (!isValidExpression(expr)) {
-            return false;
-        }
-
-        if (scriptCache.has(expr)) {
-            return true;
-        }
-
-        try {
-            const script = new Script(`(${expr})`, {
-                filename: 'expr.js',
-            });
-            scriptCache.set(expr, script);
-            return true;
-        } catch {
-            return false;
-        }
+        return this.compile(expr) !== null;
     }
 
     /**
      * Evaluate an expression against a node.
+     * Invalid expressions and runtime errors evaluate to false (fail closed).
      *
      * @param expr The expression to evaluate
      * @param node The ConfigNode to evaluate against
      * @returns The evaluation result as a boolean
      */
     evaluate(expr: string, node: ConfigNode): boolean {
-        // Validate expression
-        if (!isValidExpression(expr)) {
+        const ast = this.compile(expr);
+        if (!ast) {
             return false;
         }
-
-        // Get or compile script
-        let script = scriptCache.get(expr);
-        if (!script) {
-            try {
-                script = new Script(`(${expr})`, {
-                    filename: 'expr.js',
-                });
-                scriptCache.set(expr, script);
-            } catch {
-                return false; // Compilation error
-            }
-        }
-
-        // Set node in sandbox (create a new context each time for isolation)
-        const evalContext = createContext({
-            ...this.sandbox,
-            node: createSafeNode(node),
-        });
-
         try {
-            const result = script.runInContext(evalContext, {
-                timeout: EXPR_TIMEOUT_MS,
-            });
-            return Boolean(result);
+            return Boolean(evaluateExpressionAst(ast, { node, registry: this.registry }));
         } catch {
-            return false; // Runtime error or timeout
+            return false;
         }
     }
 
     /**
-     * Clear the script cache (useful for testing).
+     * Clear the shared parse cache (useful for testing).
      */
     static clearCache(): void {
-        scriptCache.clear();
+        parseCache.clear();
     }
 }
 

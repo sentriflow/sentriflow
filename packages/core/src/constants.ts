@@ -54,7 +54,13 @@ export const MAX_RULES_WITHOUT_INDEX = 50;
 /** Percentage of lines changed to trigger full reparse (0.3 = 30%) */
 export const INCREMENTAL_PARSE_THRESHOLD = 0.3;
 
-/** Maximum time per rule per node in milliseconds */
+/**
+ * Maximum time per rule per node in milliseconds.
+ *
+ * Measured after the rule returns: RuleExecutor cannot pre-empt a synchronous
+ * rule, so this flags and eventually disables slow rules but does not stop a
+ * rule that never returns.
+ */
 export const RULE_PER_NODE_TIMEOUT_MS = 100;
 
 /** Maximum total scan time in milliseconds */

@@ -317,7 +317,7 @@
         "type": { "const": "expr" },
         "expr": {
           "type": "string",
-          "description": "JavaScript expression to evaluate (sandboxed)"
+          "description": "Expression in the restricted JSON-rule expression language (not JavaScript): node, helper calls, allowlisted string/array methods and operators"
         }
       }
     },

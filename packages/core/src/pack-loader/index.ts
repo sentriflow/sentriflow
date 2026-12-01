@@ -6,7 +6,7 @@
  * Provides loading and validation of encrypted rule packs:
  * - AES-256-GCM decryption
  * - PBKDF2 key derivation
- * - VM sandboxed validation
+ * - VM-context validation (packs are trusted code; not a security sandbox)
  * - Native runtime execution
  *
  * For pack CREATION (buildEncryptedPack, generateLicenseKey, etc.),
