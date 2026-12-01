@@ -26,6 +26,10 @@ inputs:
     description: 'Version of @sentriflow/cli to run (npm version or dist-tag).'
     required: false
     default: 'latest'
+  config:
+    description: 'Path to a SentriFlow config file (trusted code, passed as --config). Empty by default: no config file is loaded.'
+    required: false
+    default: ''
   upload-sarif:
     description: 'Upload the SARIF file to GitHub Code Scanning (only when format is sarif). Needs "security-events: write".'
     required: false
@@ -60,6 +64,7 @@ runs:
         SF_FORMAT: ${{ inputs.format }}
         SF_FAIL_ON: ${{ inputs.fail-on }}
         SF_VERSION: ${{ inputs.version }}
+        SF_CONFIG: ${{ inputs.config }}
         SF_OUT: ${{ inputs.sarif-file }}
       run: |
         set +e
@@ -67,13 +72,19 @@ runs:
         if [ -n "$SF_ARGS" ]; then
           read -r -a extra <<< "$SF_ARGS"
         fi
+        # ADR 0008: a config file is code; never auto-load one from the checkout.
+        if [ -n "$SF_CONFIG" ]; then
+          cfg=(--config "$SF_CONFIG")
+        else
+          cfg=(--no-config)
+        fi
         if [ -d "$SF_PATH" ]; then
           target=(-D "$SF_PATH" -R)
         else
           target=("$SF_PATH")
         fi
         npx -y "@sentriflow/cli@${SF_VERSION}" "${target[@]}" \
-          -f "$SF_FORMAT" --fail-on "$SF_FAIL_ON" "${extra[@]}" > "$SF_OUT"
+          -f "$SF_FORMAT" --fail-on "$SF_FAIL_ON" "${cfg[@]}" "${extra[@]}" > "$SF_OUT"
         code=$?
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
         if [ "$SF_FORMAT" != "sarif" ]; then

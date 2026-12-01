@@ -86,7 +86,7 @@ Supported vendors: `cisco-ios`, `juniper-junos`, `palo-alto`, `fortinet`, `arist
 
 | Option | Description |
 |--------|-------------|
-| `-c, --config <path>` | Path to config file (default: auto-detect `.sentriflowrc`) |
+| `-c, --config <path>` | Path to config file (default: auto-detect in the current directory only) |
 | `--no-config` | Ignore config file |
 | `-d, --disable <ids>` | Comma-separated rule IDs to disable |
 | `--list-rules` | List all active rules and exit |
@@ -307,7 +307,9 @@ sentriflow --list-rules --category encryption --list-format json
 
 ## Configuration File
 
-SentriFlow automatically looks for `.sentriflowrc` or `.sentriflowrc.json` in the config file directory and its parents.
+SentriFlow automatically loads a config file (`sentriflow.config.ts`, `sentriflow.config.js`, `.sentriflowrc.ts` or `.sentriflowrc.js`) from the **current working directory only** and prints `Using config: <path>` to stderr. Parent directories and the scanned path are never searched; use `--config <path>` for any other location.
+
+> A config file is trusted code. Do not run the tool from inside a directory you do not trust without `--no-config`. The GitHub Action and the Docker image run with `--no-config` unless you opt in (`config` input / `--config <path>`).
 
 ```json
 {

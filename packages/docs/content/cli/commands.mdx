@@ -281,7 +281,7 @@ Rules are loaded with the following priority (higher number wins):
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `-c, --config <path>` | Path to config file | Auto-detect |
+| `-c, --config <path>` | Path to config file | Auto-detect (current directory only) |
 | `--no-config` | Ignore config file | - |
 
 SentriFlow searches for configuration files in this order:
@@ -291,7 +291,7 @@ SentriFlow searches for configuration files in this order:
 3. `.sentriflowrc.ts`
 4. `.sentriflowrc.js`
 
-The search starts from the directory containing the input file and walks up to the filesystem root.
+Only the current working directory is searched; parent directories and the scanned path are not. A config file is trusted code.
 
 ## Licensing Options
 

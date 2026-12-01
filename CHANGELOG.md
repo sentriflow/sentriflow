@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- **BREAKING**: The CLI auto-loads a config file only from the current working directory (parent directories are no longer searched). Use `--config <path>` to restore. The GitHub Action and Docker image default to `--no-config`; the Action has a new `config` input.
 - **BREAKING**: Removed legacy pack loading arguments:
   - `--encrypted-pack <path...>` - Use `--pack <path...>` instead
   - `--grx2-pack <path...>` - Use `--pack <path...>` instead

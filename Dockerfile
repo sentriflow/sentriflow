@@ -15,5 +15,7 @@ RUN useradd --create-home --uid 10001 sentriflow \
 COPY --from=build /sentriflow /usr/local/bin/sentriflow
 USER sentriflow
 WORKDIR /work
-ENTRYPOINT ["sentriflow"]
+# ADR 0008: /work is usually the scanned tree, so no config is auto-loaded.
+# An explicit `--config <path>` on the command line overrides --no-config.
+ENTRYPOINT ["sentriflow", "--no-config"]
 CMD ["--help"]

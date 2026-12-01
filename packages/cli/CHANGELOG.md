@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Config discovery hardened**: a config file is code. The CLI no longer walks up parent directories looking for `sentriflow.config.*` / `.sentriflowrc.*`, and never looks relative to the scanned path. It auto-loads a config only from the current working directory and prints `Using config: <path>` to stderr when it does. The GitHub Action and the Docker image now run with `--no-config` by default.
+
+### Breaking
+- **Config in a parent directory is no longer loaded.** Restore the old behaviour for a project by passing `--config <path>` (for example `--config ../sentriflow.config.ts`). Action users with a repository config must set the new `config` input; Docker users pass `--config <path>` (it overrides the image default).
+
 ### Added
+- GitHub Action `config` input (empty by default, passed as `--config`).
 - **`--fail-on <level>`** - Choose the severity at which the CLI exits with code 1: `error` (default), `warning`, `info`, or `never`. Exit codes: 0 = no failed rules at/above the threshold, 1 = failed rules at/above the threshold, 2 = error.
 - **`--include-passed`** - Opt back in to passed results in SARIF output.
 

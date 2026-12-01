@@ -24,6 +24,8 @@ docker run --rm -v "$PWD:/work" ghcr.io/sentriflow/cli \
   -D configs/ -R -f sarif --fail-on warning > results.sarif
 ```
 
+The image runs with `--no-config`, because `/work` is normally the tree being scanned and a config file is trusted code. Load one explicitly with `--config <path>` (for example `--config /work/sentriflow.config.js`).
+
 Exit codes: `0` ok, `1` findings at or above `--fail-on`, `2` error.
 
 <Callout type="info">
@@ -38,7 +40,7 @@ sentriflow:
     name: ghcr.io/sentriflow/cli:latest
     entrypoint: [""]
   script:
-    - sentriflow -D configs/ -R -f sarif > results.sarif
+    - sentriflow --no-config -D configs/ -R -f sarif > results.sarif
 ```
 
 ## pre-commit

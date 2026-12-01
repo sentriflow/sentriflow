@@ -52,6 +52,7 @@ The action runs `@sentriflow/cli` through `npx`, writes SARIF, uploads it to Git
 | `args` | | Extra CLI arguments, e.g. `-v cisco-ios --extensions cfg,conf`. |
 | `format` | `sarif` | Output format: `sarif`, `json` or `human`. |
 | `fail-on` | `error` | Fail the job at this severity: `error`, `warning`, `info` or `never`. |
+| `config` | | Path to a SentriFlow config file, passed as `--config`. By default no config file is loaded (`--no-config`), because a config file is trusted code. |
 | `version` | `latest` | `@sentriflow/cli` version to run (npm version or dist-tag). |
 | `upload-sarif` | `true` | Upload SARIF to Code Scanning (only when `format` is `sarif`). |
 | `sarif-file` | `sentriflow.sarif` | File the CLI output is written to. |
