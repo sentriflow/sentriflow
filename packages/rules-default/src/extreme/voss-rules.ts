@@ -734,15 +734,23 @@ export const VossDvrDomainId: IRule = {
 };
 
 // ============================================================================
-// Export all VOSS rules - proof-of-concept subset
+// Export all VOSS rules
 // NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allVossRules: IRule[] = [
-  // System rules
   VossSysNameRequired,
-  // Interface rules
-  VossInterfaceDefaultVlan,
-  // VLAN rules
+  VossNtpRequired,
+  VossLoggingRequired,
+  VossSshEnabled,
   VossVlanIsidRequired,
+  VossVlanIsidRange,
+  VossInterfaceDefaultVlan,
+  VossInterfaceNoShutdown,
+  VossMltLacp,
+  VossSpbmBvid,
+  VossSpbmNickname,
+  VossIsisEnabled,
+  VossIsisSpbm,
+  VossDvrDomainId,
 ];

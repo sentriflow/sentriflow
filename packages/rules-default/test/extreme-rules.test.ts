@@ -276,8 +276,7 @@ describe('Extreme EXOS MLAG Rules', () => {
 describe('Extreme EXOS Rules Export', () => {
   test('should export all EXOS rules', () => {
     expect(allExosRules.length).toBeGreaterThan(0);
-    // Reduced to 3 proof-of-concept rules; full set available in sf-essentials
-    expect(allExosRules.length).toBe(3);
+    expect(allExosRules.length).toBe(13);
   });
 
   test('should have unique rule IDs', () => {
@@ -562,8 +561,7 @@ describe('Extreme VOSS DVR Rules', () => {
 describe('Extreme VOSS Rules Export', () => {
   test('should export all VOSS rules', () => {
     expect(allVossRules.length).toBeGreaterThan(0);
-    // Reduced to 3 proof-of-concept rules; full set available in sf-essentials
-    expect(allVossRules.length).toBe(3);
+    expect(allVossRules.length).toBe(14);
   });
 
   test('should have unique rule IDs', () => {

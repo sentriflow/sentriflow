@@ -597,15 +597,22 @@ export const ExosMlagIsc: IRule = {
 };
 
 // ============================================================================
-// Export all EXOS rules - proof-of-concept subset
+// Export all EXOS rules
 // NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allExosRules: IRule[] = [
-  // System rules
   ExosSysnameRequired,
-  // Security rules
+  ExosSntpRequired,
+  ExosSntpEnabled,
+  ExosSyslogRequired,
   ExosSsh2Enabled,
-  // VLAN rules
+  ExosTelnetDisabled,
+  ExosAaaRequired,
   ExosVlanNaming,
+  ExosVlanTagRequired,
+  ExosLagLacp,
+  ExosEapsControlVlan,
+  ExosStackingPriority,
+  ExosMlagIsc,
 ];
