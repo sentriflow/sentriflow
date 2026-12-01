@@ -7,11 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Security
-- **Config discovery hardened**: a config file is code. The CLI no longer walks up parent directories looking for `sentriflow.config.*` / `.sentriflowrc.*`, and never looks relative to the scanned path. It auto-loads a config only from the current working directory and prints `Using config: <path>` to stderr when it does. The GitHub Action and the Docker image now run with `--no-config` by default.
+## [0.6.0-rc.1] - 2026-12-01
 
 ### Breaking
+- **Exit code 1 only for `error`-level failures.** Previously any failed rule, including `warning` and `info`, caused exit 1. Use `--fail-on info` to restore the old behaviour.
+- **Undetectable vendor exits 2 instead of scanning as Cisco IOS.** A file whose vendor cannot be auto-detected is skipped with a warning naming the file, and the run exits with code 2. Pass `-v <vendor>` (for example `-v cisco-ios`) to scan it.
 - **Config in a parent directory is no longer loaded.** Restore the old behaviour for a project by passing `--config <path>` (for example `--config ../sentriflow.config.ts`). Action users with a repository config must set the new `config` input; Docker users pass `--config <path>` (it overrides the image default).
+
+### Security
+- **Config discovery hardened**: a config file is code. The CLI no longer walks up parent directories looking for `sentriflow.config.*` / `.sentriflowrc.*`, and never looks relative to the scanned path. It auto-loads a config only from the current working directory and prints `Using config: <path>` to stderr when it does. The GitHub Action and the Docker image now run with `--no-config` by default.
 
 ### Added
 - GitHub Action `config` input (empty by default, passed as `--config`).
@@ -21,7 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **SARIF output is ready for GitHub Code Scanning**: passed results are omitted by default (regardless of `-q`); each result has `partialFingerprints.primaryLocationLineHash` (stable across line shifts and absolute paths, so re-runs do not create duplicate alerts) and a `ruleIndex`; CWE references use `run.taxonomies` with `taxa` (ids are bare CWE numbers) and relationship kind `relevant` instead of `superset`. Output is validated against the SARIF 2.1.0 schema in tests.
-- **Default exit behaviour**: the CLI now exits 1 only for `error`-level failures. Previously any failed rule, including `warning` and `info`, caused exit 1. Use `--fail-on info` to restore the old behaviour.
 
 ### Fixed
 - `-f sarif` no longer crashes with `ReferenceError: __VERSION__ is not defined` when running from source.

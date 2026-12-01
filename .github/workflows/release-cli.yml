@@ -2,13 +2,58 @@ name: Release CLI
 
 on:
   workflow_dispatch:
+    inputs:
+      dist-tag:
+        description: 'npm dist-tag: next for a prerelease version (X.Y.Z-rc.N), latest for a final version (X.Y.Z)'
+        type: choice
+        options:
+          - next
+          - latest
+        default: next
 
 permissions:
   contents: write
   id-token: write  # Required for npm OIDC
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check version against dist-tag
+        id: version
+        env:
+          DIST_TAG: ${{ inputs.dist-tag }}
+        run: |
+          VERSION=$(jq -r '.version' packages/cli/package.json)
+          for pkg in core rules-default; do
+            v=$(jq -r '.version' "packages/$pkg/package.json")
+            if [ "$v" != "$VERSION" ]; then
+              echo "::error::packages/$pkg is $v, packages/cli is $VERSION; run scripts/bump-version.mjs"
+              exit 1
+            fi
+          done
+          case "$VERSION" in
+            *-*) PRERELEASE=true ;;
+            *) PRERELEASE=false ;;
+          esac
+          if [ "$DIST_TAG" = latest ] && [ "$PRERELEASE" = true ]; then
+            echo "::error::$VERSION is a prerelease; publish it with dist-tag next"
+            exit 1
+          fi
+          if [ "$DIST_TAG" = next ] && [ "$PRERELEASE" = false ]; then
+            echo "::error::$VERSION is a final version; publish it with dist-tag latest"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: check
     strategy:
       matrix:
         include:
@@ -52,8 +97,11 @@ jobs:
           path: ${{ matrix.artifact }}
 
   publish-npm:
-    needs: build
+    needs: [check, build]
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      DIST_TAG: ${{ inputs.dist-tag }}
     steps:
       - uses: actions/checkout@v4
 
@@ -73,27 +121,52 @@ jobs:
         run: bun run build
         working-directory: packages/cli
 
+      # npm does not understand the workspace: protocol. Pin workspace deps to the
+      # version being released in the CI checkout only; the committed files keep workspace:*.
+      - name: Pin workspace dependencies to the release version
+        run: |
+          for pkg in core cli rules-default; do
+            f="packages/$pkg/package.json"
+            jq --arg v "$VERSION" '
+              reduce ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies") as $k (.;
+                if has($k) then .[$k] |= with_entries(if (.value | startswith("workspace:")) then .value = $v else . end) else . end)
+            ' "$f" > "$f.tmp"
+            mv "$f.tmp" "$f"
+          done
+          if grep -n '"workspace:' packages/{core,cli,rules-default}/package.json; then
+            echo "::error::workspace: dependency left in a package to publish"
+            exit 1
+          fi
+
+      # Order matters: core first, the CLI bundles it, rules-default depends on it.
       - name: Publish @sentriflow/core
-        run: npm publish --provenance --access public
+        run: npm publish --provenance --access public --tag "$DIST_TAG"
         working-directory: packages/core
 
       - name: Publish @sentriflow/cli
-        run: npm publish --provenance --access public
+        run: npm publish --provenance --access public --tag "$DIST_TAG"
         working-directory: packages/cli
 
+      # continue-on-error: npm trusted publishing (OIDC) may not be configured for
+      # @sentriflow/rules-default yet (owner action on npmjs.com). The CLI bundles the
+      # rules, so a failure here does not affect the CLI release; check the step log.
+      - name: Publish @sentriflow/rules-default
+        continue-on-error: true
+        run: npm publish --provenance --access public --tag "$DIST_TAG"
+        working-directory: packages/rules-default
+
   release:
-    needs: build
+    needs: [check, build, publish-npm]
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Get version from package.json
+      - name: Release tag
         id: version
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
-          VERSION=$(jq -r '.version' packages/cli/package.json)
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "tag=cli-v$VERSION" >> $GITHUB_OUTPUT
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=cli-v$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Download all artifacts
         uses: actions/download-artifact@v4
@@ -117,6 +190,7 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: CLI ${{ steps.version.outputs.version }}
+          prerelease: ${{ needs.check.outputs.prerelease == 'true' }}
           files: release/*
           body: |
             ## SentriFlow CLI ${{ steps.version.outputs.version }}

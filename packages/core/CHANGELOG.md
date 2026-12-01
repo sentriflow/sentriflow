@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0-rc.1] - 2026-12-01
+
 ### Added
 - **Suppressions** - Pure functions shared by the CLI and the VS Code extension: `parseInlineDirectives(configText, vendor)` finds `sentriflow-disable*` directives in every vendor's comment syntax, `loadSuppressionFile(jsonText)` validates `.sentriflow-suppressions.json` (reason required, expiry dates), and `applySuppressions(results, options)` splits results into kept and suppressed ones with a SARIF-ready `suppression` (`inSource`/`external`, `justification`). The JSON schema is exported as `@sentriflow/core/suppressions/schema.json`.
 
