@@ -104,6 +104,8 @@ interface ParsedLine {
   endLineNumber?: number;
   /** A free-text block (see VendorSchema.opaqueBlocks): it never has children. */
   opaque?: boolean;
+  /** A blank or comment line (IOS `!`) comes right before this line. */
+  afterSeparator?: boolean;
 }
 
 /**
@@ -561,15 +563,20 @@ export class SchemaAwareParser {
     // line cannot move where a banner ends
     const search = new LineSearch(rawLines);
     const unterminated: number[] = [];
+    let afterSeparator = false;
 
     for (let i = 0; i < lines.length; i++) {
       const originalLine = lines[i];
-      if (!originalLine) continue;
+      if (!originalLine) {
+        afterSeparator = true;
+        continue;
+      }
 
       const sanitizedLine = sanitizeText(originalLine);
 
       // Skip empty lines and comments
       if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) {
+        afterSeparator = true;
         continue;
       }
 
@@ -594,7 +601,9 @@ export class SchemaAwareParser {
         hasBraceOpen: false,
         hasBraceClose: false,
         opaque: opaque !== undefined,
+        afterSeparator,
       });
+      afterSeparator = false;
       // The text of the block is not configuration
       i = endIndex;
     }
@@ -622,12 +631,14 @@ export class SchemaAwareParser {
     // text is laid out by indentation and its kind of block never has an
     // indented body here (a one-line `ntp server ...`), so its header alone is
     // all of it, unless the command continues the header (Huawei `snmp-agent`
-    // then `snmp-agent community ...`). Other kinds keep the flattened-text
-    // rule (see leavesSection).
-    const isOneLiner = (section: ConfigNode, line: string): boolean =>
+    // then `snmp-agent community ...`). A section of any kind ends there too
+    // when a blank or comment line separates it from the command (IOS
+    // `interface Vlan10`, `!`, `ip default-gateway ...`). Otherwise the
+    // flattened-text rule applies (see leavesSection).
+    const isOneLiner = (section: ConfigNode, line: ParsedLine): boolean =>
       indentedKinds.size > 0 &&
-      !line.toLowerCase().startsWith(`${section.id.toLowerCase()} `) &&
-      !indentedKinds.has(this.blockStarterIndex(section.id));
+      !line.sanitized.toLowerCase().startsWith(`${section.id.toLowerCase()} `) &&
+      (line.afterSeparator === true || !indentedKinds.has(this.blockStarterIndex(section.id)));
 
     for (const currentLine of lineContexts) {
       // SEC-FIX: Context-aware block starter override (CUMULUS_FIX.md)
@@ -786,7 +797,7 @@ export class SchemaAwareParser {
           }
         } else {
           if (topOfStack.type === 'section') {
-            const oneLiner = (section: ConfigNode): boolean => isOneLiner(section, currentLine.sanitized);
+            const oneLiner = (section: ConfigNode): boolean => isOneLiner(section, currentLine);
             if (!leavesSection(topOfStack, currentLine.indent, oneLiner)) break;
             parentStack.pop();
           } else if (currentLine.indent <= topOfStack.indent) {
@@ -1026,7 +1037,8 @@ function enclosingSection(parentStack: readonly ConfigNode[], indent: number): C
  * that is indented (flattened text would not indent it), and a section
  * without indented children that is a `oneLiner`: in text laid out by
  * indentation, a kind of block that never has an indented body there (e.g.
- * `ntp server ...` followed by another top-level line).
+ * `ntp server ...` followed by another top-level line), or any block that a
+ * blank or comment line separates from the command.
  */
 function leavesSection(
   section: ConfigNode,

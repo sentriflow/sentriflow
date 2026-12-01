@@ -2152,4 +2152,34 @@ describe('A top-level line without indented children ends at the next unindented
       topLevel('cisco-ios', ['interface GigabitEthernet0/1', 'description uplink', 'ip address 10.0.0.1 255.255.255.0'])
     ).toEqual(['section interface GigabitEthernet0/1']);
   });
+
+  test('Cisco IOS: a childless block ends at a "!" or blank line in an indented config', () => {
+    const lines = [
+      'interface Vlan1',
+      ' no ip address',
+      '!',
+      'interface Vlan10',
+      '!',
+      'ip default-gateway 10.1.1.254',
+      'interface Vlan20',
+      '',
+      'ip domain-name example.com',
+    ];
+    expect(topLevel('cisco-ios', lines)).toEqual([
+      'section interface Vlan1',
+      'section interface Vlan10',
+      'command ip default-gateway 10.1.1.254',
+      'section interface Vlan20',
+      'command ip domain-name example.com',
+    ]);
+  });
+
+  test('Cisco IOS: without a separator, or in flat input, the command stays under the block', () => {
+    expect(
+      topLevel('cisco-ios', ['interface Vlan1', ' no ip address', 'interface Vlan10', 'ip address 10.0.0.1 255.255.255.0'])
+    ).toEqual(['section interface Vlan1', 'section interface Vlan10']);
+    expect(
+      topLevel('cisco-ios', ['interface Vlan10', '!', 'ip address 10.0.0.1 255.255.255.0', '!', 'hostname r1'])
+    ).toEqual(['section interface Vlan10']);
+  });
 });
