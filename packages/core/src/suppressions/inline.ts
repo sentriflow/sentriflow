@@ -170,6 +170,33 @@ function parseDirectiveBody(body: string): DirectiveParse {
   };
 }
 
+/** Warns about `sentriflow-disable` without `sentriflow-enable` and vice versa. */
+function rangeWarnings(directives: readonly InlineDirective[]): string[] {
+  const warnings: string[] = [];
+  const open = new Map<string, InlineDirective>();
+  for (const d of directives) {
+    if (d.kind === 'disable') {
+      for (const id of d.ruleIds) if (!open.has(id)) open.set(id, d);
+    } else if (d.kind === 'enable') {
+      const ids = d.ruleIds.length > 0 ? d.ruleIds : [...open.keys()];
+      const unmatched = d.ruleIds.length > 0 ? ids.filter((id) => !open.has(id)) : [];
+      if (ids.length === 0 || unmatched.length > 0) {
+        const what = unmatched.length > 0 ? ` ${unmatched.join(', ')}` : '';
+        warnings.push(`line ${d.line + 1}: sentriflow-enable${what} has no matching sentriflow-disable`);
+      }
+      for (const id of ids) open.delete(id);
+    }
+  }
+  const unclosed = new Map<InlineDirective, string[]>();
+  for (const [id, d] of open) unclosed.set(d, [...(unclosed.get(d) ?? []), id]);
+  for (const [d, ids] of unclosed) {
+    warnings.push(
+      `line ${d.line + 1}: sentriflow-disable ${ids.join(', ')} has no matching sentriflow-enable; it applies to the end of the file`
+    );
+  }
+  return warnings;
+}
+
 /**
  * Finds inline suppression directives in a configuration.
  *
@@ -241,6 +268,14 @@ export function parseInlineDirectives(
         );
         continue;
       }
+      if (parsed.kind === 'disable-file' && isContent.slice(0, i).includes(true)) {
+        // A file-wide directive buried after the configuration is easy to miss
+        // in review; it must sit in the header.
+        warnings.push(
+          `line ${i + 1}: sentriflow-disable-file must come before the first configuration line; ignored`
+        );
+        continue;
+      }
       directives.push({ kind: parsed.kind, ruleIds: parsed.ruleIds, reason: parsed.reason, line: i });
       continue;
     }
@@ -267,6 +302,8 @@ export function parseInlineDirectives(
       break;
     }
   }
+
+  warnings.push(...rangeWarnings(directives));
 
   const nextLineTargets = new Map<number, number>();
   for (const d of directives) {

@@ -46,12 +46,14 @@ enable password cisco
 |---|---|
 | `sentriflow-disable-next-line <IDs> [-- reason]` | Suppresses the listed rules on the next configuration line (blank lines and other comments are skipped) |
 | `<config line> <comment> sentriflow-disable-line <IDs> [-- reason]` | Suppresses the listed rules on the line it trails. Only where the platform has trailing comments (brace-format JunOS, PAN-OS and VyOS, after the `;`) |
-| `sentriflow-disable <IDs> [-- reason]` | Suppresses the listed rules until a matching `sentriflow-enable` (or the end of the file) |
+| `sentriflow-disable <IDs> [-- reason]` | Suppresses the listed rules until a matching `sentriflow-enable`. Without one it runs to the end of the file, with a warning |
 | `sentriflow-enable [<IDs>]` | Ends a `sentriflow-disable` range; without IDs it ends all open ranges |
-| `sentriflow-disable-file <IDs> [-- reason]` | Suppresses the listed rules for the whole file, wherever it appears |
+| `sentriflow-disable-file <IDs> [-- reason]` | Suppresses the listed rules for the whole file. Must come before the first configuration line (comments and blank lines may precede it); later ones are ignored with a warning |
 
 Rule IDs are case-insensitive. A malformed directive (unknown keyword, no rule
-IDs) suppresses nothing and is reported as a warning on stderr.
+IDs) suppresses nothing and is reported as a warning on stderr, as are a
+`sentriflow-enable` without a matching `sentriflow-disable` and a
+`sentriflow-disable` that is never closed.
 
 ```text
 # sentriflow-disable JUN-FW-001 -- filters applied on the upstream firewall

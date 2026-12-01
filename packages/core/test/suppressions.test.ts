@@ -142,26 +142,29 @@ describe('inline directives for every vendor comment syntax', () => {
 
         test('disable/enable range and disable-file', () => {
           const text = [
-            'hostname r0',
-            comment(leader, 'sentriflow-disable TEST-001, TEST-002'),
-            'hostname r2',
-            comment(leader, 'sentriflow-enable TEST-001'),
-            'hostname r4',
             comment(leader, 'sentriflow-disable-file TEST-003'),
+            'hostname r1',
+            comment(leader, 'sentriflow-disable TEST-001, TEST-002'),
+            'hostname r3',
+            comment(leader, 'sentriflow-enable TEST-001'),
+            'hostname r5',
+            comment(leader, 'sentriflow-enable TEST-002'),
           ].join('\n');
+          const inline = parseInlineDirectives(text, vendor);
+          expect(inline.warnings).toEqual([]);
           const out = applySuppressions(
             [
-              fail('TEST-001', 0),
-              fail('TEST-001', 2),
-              fail('TEST-001', 4),
-              fail('TEST-002', 4),
-              fail('TEST-003', 0),
+              fail('TEST-001', 1),
+              fail('TEST-001', 3),
+              fail('TEST-001', 5),
+              fail('TEST-002', 5),
+              fail('TEST-003', 1),
             ],
-            { inline: parseInlineDirectives(text, vendor) }
+            { inline }
           );
           expect(out.kept.map((r) => `${r.ruleId}@${r.loc?.startLine}`)).toEqual([
-            'TEST-001@0',
-            'TEST-001@4',
+            'TEST-001@1',
+            'TEST-001@5',
           ]);
         });
       });
@@ -639,5 +642,42 @@ describe('trailing directives (review)', () => {
     const inline = parseInlineDirectives(text, getVendor('juniper-junos'));
     expect(inline.warnings).toEqual([]);
     expect(inline.directives.map((d) => [d.kind, d.line])).toEqual([['disable-line', 1]]);
+  });
+});
+
+describe('directive scope is explicit (review)', () => {
+  const cisco = getVendor('cisco-ios');
+
+  test('disable-file after the first configuration line is ignored with a warning', () => {
+    const text = ['hostname r1', 'end', '! sentriflow-disable-file NET-1'].join('\n');
+    const inline = parseInlineDirectives(text, cisco);
+    expect(inline.directives).toEqual([]);
+    expect(inline.warnings).toEqual([
+      'line 3: sentriflow-disable-file must come before the first configuration line; ignored',
+    ]);
+    expect(applySuppressions([fail('NET-1', 0)], { inline }).kept).toHaveLength(1);
+  });
+
+  test('disable-file in a header after other comments and blank lines is fine', () => {
+    const text = ['! router r1', '', '! sentriflow-disable-file NET-1 -- lab', 'hostname r1'].join('\n');
+    const inline = parseInlineDirectives(text, cisco);
+    expect(inline.warnings).toEqual([]);
+    expect(applySuppressions([fail('NET-1', 3)], { inline }).kept).toEqual([]);
+  });
+
+  test('an unclosed disable still applies to the end of the file but is warned', () => {
+    const text = ['hostname r1', '! sentriflow-disable NET-1, NET-2', 'interface Gi0/1', '! sentriflow-enable NET-2'].join('\n');
+    const inline = parseInlineDirectives(text, cisco);
+    expect(inline.warnings).toEqual([
+      'line 2: sentriflow-disable NET-1 has no matching sentriflow-enable; it applies to the end of the file',
+    ]);
+    expect(applySuppressions([fail('NET-1', 2)], { inline }).kept).toEqual([]);
+  });
+
+  test('enable without a matching disable is warned', () => {
+    const inline = parseInlineDirectives('hostname r1\n! sentriflow-enable NET-1', cisco);
+    expect(inline.warnings).toEqual([
+      'line 2: sentriflow-enable NET-1 has no matching sentriflow-disable',
+    ]);
   });
 });
