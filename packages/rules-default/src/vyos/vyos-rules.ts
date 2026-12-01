@@ -257,9 +257,13 @@ export const VyosNoPlaintextPassword: IRule = {
   check: (node: ConfigNode): RuleResult => {
     // Check if plaintext-password appears in the config
     // This shouldn't happen in a properly saved config
-    const hasPlaintext = node.children.some((child) =>
-      startsWithIgnoreCase(child.id, 'plaintext-password')
-    );
+    // VyOS exports an empty `plaintext-password ""` next to `encrypted-password`;
+    // only a non-empty value is a cleartext secret.
+    const hasPlaintext = node.children.some((child) => {
+      if (!startsWithIgnoreCase(child.id, 'plaintext-password')) return false;
+      const value = child.params.slice(1).join(' ').replace(/^(["'])(.*)\1$/, '$2').trim();
+      return value !== '';
+    });
 
     if (hasPlaintext) {
       return {
