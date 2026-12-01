@@ -144,12 +144,24 @@ export interface LoadPluginsOptions {
   cliVersion: string;
   /** Plugins whose absence is silent (default {@link DEFAULT_PLUGIN_MODULES}). */
   optionalModules?: readonly string[];
-  /** Plugins the user asked for; failures are reported. */
+  /** Plugins the user asked for; any load failure rejects with {@link PluginLoadError}. */
   requestedModules?: readonly string[];
   /** Module importer (injectable for tests). */
   importer?: (specifier: string) => Promise<unknown>;
-  /** Warning sink (default: stderr). */
-  warn?: (message: string) => void;
+}
+
+/**
+ * A plugin that is installed or was requested but cannot be loaded. Continuing
+ * without it would silently drop the commands or pack formats it provides.
+ */
+export class PluginLoadError extends Error {
+  constructor(
+    public readonly specifier: string,
+    reason: string
+  ) {
+    super(`Failed to load plugin '${specifier}': ${reason}`);
+    this.name = 'PluginLoadError';
+  }
 }
 
 /**
@@ -166,7 +178,6 @@ export async function loadPlugins(
     optionalModules = DEFAULT_PLUGIN_MODULES,
     requestedModules = [],
     importer = (specifier: string) => import(/* @vite-ignore */ specifier),
-    warn = (message: string) => console.error(message),
   } = options;
 
   const loaders: PackLoaderPlugin[] = [];
@@ -201,7 +212,7 @@ export async function loadPlugins(
     } catch (error) {
       if (optional && isModuleNotFound(error, specifier)) continue;
       const message = error instanceof Error ? error.message : String(error);
-      warn(`Warning: Failed to load plugin '${specifier}': ${message}`);
+      throw new PluginLoadError(specifier, message);
     }
   }
 

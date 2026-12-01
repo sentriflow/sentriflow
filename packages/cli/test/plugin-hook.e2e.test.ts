@@ -129,10 +129,11 @@ describe('with the fixture plugin', () => {
     expect(r.stderr).toContain(UNSUPPORTED);
   });
 
-  test('a plugin that cannot be loaded is reported, not ignored', () => {
+  test('a plugin that cannot be loaded stops the run (exit 2)', () => {
     const r = run([cfg, '--allow-external', '-q'], {
       SENTRIFLOW_PLUGINS: join(dir, 'missing-plugin.mjs'),
     });
-    expect(r.stderr).toContain('Warning: Failed to load plugin');
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('Failed to load plugin');
   });
 });

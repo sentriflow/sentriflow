@@ -1335,6 +1335,12 @@ loadPlugins(program, {
   .then((loaders) => {
     pluginPackLoaders = loaders;
   })
-  .finally(() => {
+  .then(() => {
     program.parse();
+  })
+  .catch((error: unknown) => {
+    // A plugin that is installed or requested but broken must not be skipped:
+    // the run would proceed without the pack formats or checks it provides.
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(2);
   });
