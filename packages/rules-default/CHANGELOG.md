@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - JUN-SYS-001 accepts a root `ssh-ed25519` key
+- HUAWEI-SYS-003 treated the keyword `community` as a default community name, so every community line failed; it now compares the community name (`read`/`write`, optional `cipher`) with `public` and `private` whole, and also reads flat `snmp-agent community ...` lines (gecko#62)
 
 ### Changed
 - Rules that inspect many entries at once now report one finding per offending entry, at that entry's line, instead of one finding at the first offender listing the rest in its message (gecko#62). Each finding can be suppressed on its own; finding counts go up for configurations with several offenders. Migrated rules:

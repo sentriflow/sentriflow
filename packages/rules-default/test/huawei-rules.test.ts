@@ -88,6 +88,22 @@ describe('Huawei System Rules', () => {
       const results = runRule(SnmpCommunityNotDefault, config);
       // Rule runs on snmp-agent blocks - verify it processes custom strings
       expect(results.length).toBeGreaterThan(0);
+      // The keyword "community" itself is not a default community name
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+    });
+
+    test('matches whole community names, cipher form and flat lines included', () => {
+      const config = `snmp-agent
+ community read public-mon-7x
+ community write cipher private
+snmp-agent community read Public mib-view iso-view
+snmp-agent community read s3cret-ro`;
+      const failures = runRule(SnmpCommunityNotDefault, config).filter((r) => !r.passed);
+      expect(failures.map((r) => r.message)).toEqual([
+        'SNMP using default community string "private". Use a strong, unique community string.',
+        'SNMP using default community string "public". Use a strong, unique community string.',
+      ]);
+      expect(failures.map((r) => r.loc?.startLine)).toEqual([2, 3]);
     });
   });
 

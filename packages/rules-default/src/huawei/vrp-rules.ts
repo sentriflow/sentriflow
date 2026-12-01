@@ -135,15 +135,18 @@ export const SnmpCommunityNotDefault: IRule = {
     },
   },
   check: (node: ConfigNode): RuleCheckResult => {
-    const defaultCommunities = ['public', 'private', 'community'];
-    const communityCommands = node.children.filter((child) =>
-      includesIgnoreCase(child.rawText, 'community')
-    );
+    const defaultCommunities = ['public', 'private'];
+    // "community read|write [cipher] <name>", nested under "snmp-agent" or on a
+    // flat "snmp-agent community ..." line. Names are compared whole.
+    const communityName = (text: string): string | undefined =>
+      /\bcommunity\s+(?:read|write)\s+(?:cipher\s+)?(\S+)/i.exec(text)?.[1];
+    const communityCommands = [node, ...node.children].filter((cmd) => communityName(cmd.rawText) !== undefined);
 
     // One finding per community command (gecko#62).
     const findings: RuleResult[] = [];
     for (const cmd of communityCommands) {
-      const defaultComm = defaultCommunities.find((c) => includesIgnoreCase(cmd.rawText, c));
+      const name = communityName(cmd.rawText)?.toLowerCase();
+      const defaultComm = defaultCommunities.find((c) => c === name);
       if (defaultComm) {
         findings.push({
           passed: false,
