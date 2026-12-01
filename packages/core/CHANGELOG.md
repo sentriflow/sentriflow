@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `resolveBgpNeighbors` resolves Cisco IOS peer templates: `neighbor X inherit peer-session T` / `inherit peer-policy T` adds the lines of template `T` and of the templates it inherits (any depth), in neighbor form (`neighbor X password ...`) with the template line's location. IPv6 neighbor keys are canonical (lowercase, compressed), so `2001:DB8::2` and `2001:db8::2` are one neighbor.
 - Cisco `isWanInterface` and `isExternalFacing` match whole description words (split at any non-alphanumeric character, as Arista `isExternalInterface` does), not substrings: "display" no longer matches `isp`, "knowledge" no longer matches `edge`. `isExternalFacing` accepts the word `wan` (it required `wan:`).
 - Cisco `isDangerousService` also matches a listed command followed by arguments (`boot network tftp://...`, `ip finger rfc-compliant`); it matched the bare command only.
+- MikroTik `parseProperty`, `hasProperty` and `isDisabledResource` read properties named inside another quoted value: `comment="note disabled=yes"` made a rule look disabled, and `comment="protocol=tcp"` narrowed a drop rule. Text inside a quoted value is no longer a property; the requested property's own quoted value is still read, escaped quotes included. `maskQuotedValues` (new) blanks out quoted values for checks on bare words.
 
 ## [0.7.0] - 2026-12-01
 

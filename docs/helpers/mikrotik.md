@@ -342,6 +342,9 @@ parseProperty('add comment="Main gateway" disabled=no', 'comment');
 
 parseProperty('add address=10.0.0.1/24', 'interface');
 // Returns: undefined
+
+parseProperty('add action=drop comment="was disabled=yes"', 'disabled');
+// Returns: undefined (text inside another quoted value is not a property)
 ```
 
 **JSON Rule Usage:**

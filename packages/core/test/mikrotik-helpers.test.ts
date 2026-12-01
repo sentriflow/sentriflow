@@ -12,6 +12,7 @@ import {
     getConnectionStates,
     getName,
     hasProperty,
+    isDisabledResource,
     parseProperty,
 } from '../src/helpers/mikrotik';
 
@@ -49,6 +50,53 @@ describe('parseProperty', () => {
         expect(parseProperty('add a=1', '(a|b)')).toBeUndefined();
         expect(hasProperty('add input.filter=bgp-in', 'input.filter')).toBe(true);
         expect(hasProperty('add output.filter-chain=bgp-out', 'output.filter')).toBe(false);
+    });
+});
+
+describe('quoted values hide the text inside them', () => {
+    test('a property named inside another quoted value is not read', () => {
+        const cmd = 'add action=drop chain=input comment="note disabled=yes on backup router"';
+        expect(parseProperty(cmd, 'disabled')).toBeUndefined();
+        expect(hasProperty(cmd, 'disabled')).toBe(false);
+        expect(isDisabledResource(cmd)).toBe(false);
+        expect(parseProperty('add name=monitoring comment="security=private planned" addresses=0.0.0.0/0', 'security')).toBeUndefined();
+        expect(parseProperty('add action=drop chain=input comment="disabled=yes"', 'disabled')).toBeUndefined();
+    });
+
+    test('the requested property is still read when another value quotes it', () => {
+        const cmd = 'add comment="protocol=udp only" action=drop protocol=tcp';
+        expect(parseProperty(cmd, 'protocol')).toBe('tcp');
+        expect(parseProperty(cmd, 'comment')).toBe('protocol=udp only');
+        expect(hasProperty(cmd, 'protocol')).toBe(true);
+        expect(isDisabledResource('add comment="x" disabled=yes')).toBe(true);
+    });
+
+    test('escaped quotes do not end a quoted value', () => {
+        const cmd = 'add comment="say \\"hi disabled=yes\\" now" name=x';
+        expect(parseProperty(cmd, 'disabled')).toBeUndefined();
+        expect(parseProperty(cmd, 'name')).toBe('x');
+        expect(parseProperty(cmd, 'comment')).toBe('say \\"hi disabled=yes\\" now');
+        // A value ending in an escaped backslash still closes the string.
+        expect(parseProperty('add comment="path\\\\" disabled=yes', 'disabled')).toBe('yes');
+    });
+
+    test('properties inside [ find ... ] are still read', () => {
+        expect(parseProperty('set [ find default-name=ether1 ] comment="a name=b"', 'default-name')).toBe('ether1');
+        expect(parseProperty('set [ find default-name=ether1 ] comment="a name=b"', 'name')).toBeUndefined();
+    });
+
+    test('RouterOS 7 dotted shorthand inside a quoted value is not expanded or read', () => {
+        const text = getCommandText('add comment="x .y=1 remote.as=9" remote.address=1.1.1.1 .as=65001 local.role=ebgp');
+        expect(parseProperty(text, 'remote.as')).toBe('65001');
+        expect(parseProperty(text, 'remote.y')).toBeUndefined();
+    });
+
+    test('long runs of quotes and backslashes stay fast', () => {
+        const start = Date.now();
+        parseProperty('add .a=1 ' + '"'.repeat(40000) + ' x=1', 'x');
+        parseProperty('add comment="' + '\\'.repeat(50001), 'comment');
+        hasProperty('add comment="' + 'a disabled=yes '.repeat(5000), 'disabled');
+        expect(Date.now() - start).toBeLessThan(500);
     });
 });
 
