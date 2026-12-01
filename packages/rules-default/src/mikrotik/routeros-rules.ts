@@ -7,12 +7,8 @@ import {
   isFeatureDisabled,
 } from '@sentriflow/core';
 import {
-  getAddCommands,
   parseProperty,
-  getFirewallChain,
-  getFirewallAction,
   isServiceDisabled,
-  getSystemIdentity,
   getCommandText,
 } from '@sentriflow/core/helpers/mikrotik';
 
@@ -270,8 +266,10 @@ export const MikrotikSystemIdentity: IRule = {
     owner: 'NetOps',
     remediation: 'Configure system identity: /system identity set name=MyRouter',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const identity = getSystemIdentity(node);
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const cmds = scopedCommands(node, context, '/system identity');
+    if (!cmds) return notApplicable('MIK-SYS-001', node);
+    const identity = lastSet(cmds, 'name');
 
     if (!identity || equalsIgnoreCase(identity, 'mikrotik') || equalsIgnoreCase(identity, 'routerboard')) {
       return {
@@ -1037,19 +1035,13 @@ export const MikrotikInputChainDrop: IRule = {
     owner: 'SecOps',
     remediation: 'Add drop rule for input chain: add chain=input action=drop',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const addCommands = getAddCommands(node);
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const cmds = scopedCommands(node, context, RULE_PATH.filter);
+    if (!cmds) return notApplicable('MIK-FW-001', node);
 
-    let hasInputDrop = false;
-    for (const cmd of addCommands) {
-      const chain = getFirewallChain(cmd);
-      const action = getFirewallAction(cmd);
-
-      if (chain && equalsIgnoreCase(chain, 'input') && action && equalsIgnoreCase(action, 'drop')) {
-        hasInputDrop = true;
-        break;
-      }
-    }
+    const hasInputDrop = activeRules(cmds).some(
+      (c) => is(prop(c, 'chain'), 'input') && is(prop(c, 'action'), 'drop')
+    );
 
     if (!hasInputDrop) {
       return {

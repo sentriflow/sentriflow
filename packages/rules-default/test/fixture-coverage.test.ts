@@ -801,6 +801,15 @@ end
     // ---- TS: MikroTik RouterOS (S3a port, decision 0001) -------------------
     // Compact `/export` omits default values, so a missing property means the
     // RouterOS default. Some pass fixtures use `/export terse` or wrapped lines.
+    'MIK-SYS-001': {
+        vendor: 'mikrotik',
+        fail: `/system identity
+set name=MikroTik
+`,
+        // terse export: one line per command, path included
+        pass: `/system identity set name=edge-rtr-01
+`,
+    },
     'MIK-SYS-002': {
         vendor: 'mikrotik',
         fail: `/system ntp client
@@ -975,6 +984,16 @@ set note="MikroTik RouterOS 7.16 lab router"
         // show-at-login defaults to yes
         pass: `/system note
 set note="Authorized access only. Activity is logged."
+`,
+    },
+    'MIK-FW-001': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall filter
+add action=accept chain=input protocol=icmp
+`,
+        // terse export
+        pass: `/ip firewall filter add action=accept chain=input connection-state=established,related
+/ip firewall filter add action=drop chain=input in-interface-list=!LAN
 `,
     },
     'MIK-FW-002': {

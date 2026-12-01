@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `cisco-nxos` rule set keeps only Cisco rules whose `vendor` includes `cisco-nxos`; IOS-only rules (NET-TRUNK-001, NET-ACCESS-001, NET-ACCESS-004, NET-MGMT-001, NET-MGMT-005, NET-ROUTE-005, NET-OSPF-001, NET-SNMP-004, NET-FHRP-002, NET-SVC-002, NET-AAA-003) no longer run on NX-OS
 
 ### Fixed
+- MIK-SYS-001 and MIK-FW-001 read `/export terse` output and wrapped lines; on the corpus's terse export they reported a missing identity and a missing input drop that were both present. A disabled drop rule no longer satisfies MIK-FW-001
 - ARI-STP-001 fired on every `spanning-tree` line, interface lines included, even with the mode set; it now reports a missing mode once per config
 - NET-MGMT-003: a VTY without `exec-timeout` uses the IOS default (10 minutes) and passes
 - NET-MGMT-001: a missing `transport input` is a warning; an explicit Telnet or `all` transport stays an error
