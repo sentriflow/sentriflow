@@ -1061,15 +1061,28 @@ export const VirtualRouterDefaultRoute: IRule = {
 };
 
 // ============================================================================
-// Export all Palo Alto PAN-OS rules - proof-of-concept subset
+// Export all Palo Alto PAN-OS rules
 // NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allPaloAltoRules: IRule[] = [
-  // System rules
   HostnameRequired,
-  // Security policy rules
+  NtpRequired,
+  DnsRequired,
+  ManagementAccessRestricted,
+  LoginBannerRequired,
   SecurityRuleLogging,
-  // Zone rules
+  SecurityProfileRequired,
+  NoAnyApplication,
+  NoOverlyPermissiveRules,
+  SecurityRuleDescription,
   ZoneProtectionRequired,
+  WildfireRequired,
+  UrlFilteringRequired,
+  AntiVirusRequired,
+  AntiSpywareRequired,
+  VulnerabilityProtectionRequired,
+  NatRuleDescription,
+  HARecommended,
+  VirtualRouterDefaultRoute,
 ];
