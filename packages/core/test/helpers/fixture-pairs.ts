@@ -302,6 +302,44 @@ export const PALOALTO_PANOS_FIXTURE_PAIRS: TestFixturePair[] = [
 ];
 
 /**
+ * Registry of brace-format pairs written two ways: one statement or block per
+ * line ("indented"), and several blocks and statements per line ("flat").
+ * Both must produce the same AST (gecko#46).
+ */
+export const BRACE_COMPACT_FIXTURE_PAIRS: TestFixturePair[] = [
+  {
+    name: 'juniper-junos-compact-blocks',
+    vendor: 'juniper-junos',
+    indentedPath: 'test/fixtures/juniper-junos/compact-blocks.txt',
+    flatPath: 'test/fixtures/juniper-junos/compact-blocks-oneline.txt',
+    expectedSections: 10,
+    expectedCommands: 7,
+    coverageCategories: ['system', 'syslog', 'interfaces', 'unit', 'family'],
+    strictEquivalence: true,
+  },
+  {
+    name: 'vyos-compact-blocks',
+    vendor: 'vyos',
+    indentedPath: 'test/fixtures/vyos/compact-blocks.txt',
+    flatPath: 'test/fixtures/vyos/compact-blocks-oneline.txt',
+    expectedSections: 4,
+    expectedCommands: 3,
+    coverageCategories: ['interfaces', 'service'],
+    strictEquivalence: true,
+  },
+  {
+    name: 'paloalto-panos-compact-blocks',
+    vendor: 'paloalto-panos',
+    indentedPath: 'test/fixtures/paloalto-panos/compact-blocks.txt',
+    flatPath: 'test/fixtures/paloalto-panos/compact-blocks-oneline.txt',
+    expectedSections: 8,
+    expectedCommands: 7,
+    coverageCategories: ['deviceconfig', 'rulebase', 'rules'],
+    strictEquivalence: true,
+  },
+];
+
+/**
  * Gets all registered fixture pairs across all vendors.
  */
 export function getAllFixturePairs(): TestFixturePair[] {
@@ -312,6 +350,7 @@ export function getAllFixturePairs(): TestFixturePair[] {
     ...JUNIPER_JUNOS_FIXTURE_PAIRS,
     ...VYOS_FIXTURE_PAIRS,
     ...PALOALTO_PANOS_FIXTURE_PAIRS,
+    ...BRACE_COMPACT_FIXTURE_PAIRS,
   ];
 }
 

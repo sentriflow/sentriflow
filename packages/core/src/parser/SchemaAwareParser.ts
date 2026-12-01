@@ -60,8 +60,10 @@ export interface ParseWarning {
    *   top-level commands and are not evaluated as configuration hierarchy.
    * - SET_LINES_IN_BRACE_FORMAT: brace-format input contained `set` commands;
    *   they were kept as flat top-level commands.
+   * - UNBALANCED_BRACES: brace-format input has a `{` that is never closed or
+   *   a `}` that closes nothing (e.g. a truncated configuration).
    */
-  code: 'SET_FORMAT_UNSTRUCTURED_LINES' | 'SET_LINES_IN_BRACE_FORMAT';
+  code: 'SET_FORMAT_UNSTRUCTURED_LINES' | 'SET_LINES_IN_BRACE_FORMAT' | 'UNBALANCED_BRACES';
   message: string;
   /** Affected line numbers (same numbering as ConfigNode.loc). */
   lines: number[];
@@ -308,8 +310,13 @@ export class SchemaAwareParser {
    */
   private parseBraceHierarchy(lines: string[]): ConfigNode[] {
     const rootNodes: ConfigNode[] = [];
-    const parentStack: ConfigNode[] = [];
-    let braceDepth = 0;
+    // One frame per open brace, so braces stay balanced whatever they open
+    const frames: BraceFrame[] = [];
+    const unmatchedCloses: number[] = [];
+    const scan: BraceScanState = {
+      inBlockComment: false,
+      singleQuotes: this.vendor.setFormat?.singleQuoteStrings ?? false,
+    };
 
     for (let i = 0; i < lines.length; i++) {
       const originalLine = lines[i];
@@ -320,94 +327,97 @@ export class SchemaAwareParser {
       }
 
       const sanitizedLine = sanitizeText(originalLine);
+      if (sanitizedLine.length === 0) continue;
 
-      // Skip empty lines and comments
-      if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) {
-        continue;
+      // Whole-line comments. Lines opening a /* comment are left to the
+      // tokenizer so that a comment spanning several lines is skipped whole.
+      let discardLine = false;
+      if (
+        !scan.inBlockComment &&
+        !sanitizedLine.startsWith('/*') &&
+        this.isComment(sanitizedLine)
+      ) {
+        // A deactivated JunOS block (`inactive: syslog {`) is ignored like an
+        // inactive statement, but its braces must still be matched.
+        if (!INACTIVE_STATEMENT.test(sanitizedLine)) continue;
+        discardLine = true;
       }
 
-      // Check for braces in the line
-      const hasBraceOpen = sanitizedLine.includes('{');
-      const hasBraceClose = sanitizedLine.includes('}');
+      const lineNumber = this.options.startLine + i;
+      const indent = originalLine.search(/\S|$/);
 
-      // Handle closing brace - pop from stack
-      if (hasBraceClose) {
-        const closeCount = (sanitizedLine.match(/\}/g) || []).length;
-        for (let j = 0; j < closeCount; j++) {
-          if (parentStack.length > 0) {
-            parentStack.pop();
-          }
-          braceDepth = Math.max(0, braceDepth - 1);
-        }
-
-        // If line is just a closing brace, continue to next line
-        if (sanitizedLine.trim() === '}') {
+      for (const token of tokenizeBraceLine(sanitizedLine, scan)) {
+        if (token.kind === 'close') {
+          if (frames.pop() === undefined) unmatchedCloses.push(lineNumber);
           continue;
         }
-      }
 
-      // Process content (before opening brace if present)
-      let contentLine = sanitizedLine;
-      if (hasBraceOpen) {
-        // Extract content before the brace
-        contentLine = sanitizedLine.replace(/\s*\{.*$/, '').trim();
-      }
-
-      // Skip if no meaningful content
-      if (!contentLine || contentLine === '}') {
-        // Handle opening brace on its own line or after content
-        if (hasBraceOpen) {
-          const openCount = (sanitizedLine.match(/\{/g) || []).length;
-          braceDepth += openCount;
+        const top = frames.at(-1);
+        const currentParent = top?.container ?? null;
+        const nodeDepth = top?.nodeDepth ?? 0;
+        const discard = discardLine || (top?.discard ?? false);
+        const opensBlock = token.kind === 'open';
+        if (discard || token.text.length === 0) {
+          // Nothing to record; an anonymous `{` still needs its own frame
+          if (opensBlock) {
+            frames.push({ container: currentParent, nodeDepth, discard, line: lineNumber });
+          }
+          continue;
         }
-        continue;
-      }
 
-      // Remove trailing semicolon for cleaner node ID
-      const nodeId = contentLine.replace(/;$/, '').trim();
+        // Block starters see statements as written, with their terminator
+        const contentLine =
+          token.kind === 'statement' && token.terminated ? `${token.text};` : token.text;
+        const blockStarterDepth = this.getBlockStarterDepth(contentLine);
+        const isSection = opensBlock || blockStarterDepth >= 0;
+        const nodeType: NodeType = isSection ? 'section' : 'command';
 
-      // Determine node type - if followed by brace or matches block starter, it's a section
-      const blockStarterDepth = this.getBlockStarterDepth(contentLine);
-      const isSection = hasBraceOpen || blockStarterDepth >= 0;
-      const nodeType: NodeType = isSection ? 'section' : 'command';
+        const newNode = this.createConfigNode(
+          {
+            original: originalLine,
+            sanitized: token.text,
+            lineNumber,
+            indent,
+            isBlockStarter: isSection,
+            blockStarterDepth:
+              blockStarterDepth >= 0 ? blockStarterDepth : frames.length,
+            isBlockEnder: false,
+            hasBraceOpen: opensBlock,
+            hasBraceClose: false,
+          },
+          nodeType
+        );
 
-      // Prevent excessive nesting
-      if (parentStack.length >= MAX_NESTING_DEPTH) {
-        while (parentStack.length >= MAX_NESTING_DEPTH) {
-          parentStack.pop();
+        if (currentParent) {
+          currentParent.children.push(newNode);
+        } else {
+          rootNodes.push(newNode);
+        }
+
+        if (opensBlock) {
+          // Prevent excessive nesting: deeper blocks are flattened into the
+          // deepest allowed parent, but their braces are still matched.
+          const deep = nodeDepth >= MAX_NESTING_DEPTH;
+          frames.push({
+            container: deep ? currentParent : newNode,
+            nodeDepth: deep ? nodeDepth : nodeDepth + 1,
+            discard: false,
+            line: lineNumber,
+          });
         }
       }
+    }
 
-      const newNode = this.createConfigNode(
-        {
-          original: originalLine,
-          sanitized: nodeId,
-          lineNumber: this.options.startLine + i,
-          indent: originalLine.search(/\S|$/),
-          isBlockStarter: isSection,
-          blockStarterDepth:
-            blockStarterDepth >= 0 ? blockStarterDepth : braceDepth,
-          isBlockEnder: false,
-          hasBraceOpen,
-          hasBraceClose,
-        },
-        nodeType
-      );
-
-      // Add to parent or root
-      const currentParent = parentStack.at(-1);
-      if (currentParent) {
-        currentParent.children.push(newNode);
-      } else {
-        rootNodes.push(newNode);
-      }
-
-      // If this starts a new block (has opening brace), push to stack
-      if (hasBraceOpen && isSection) {
-        parentStack.push(newNode);
-        const openCount = (sanitizedLine.match(/\{/g) || []).length;
-        braceDepth += openCount;
-      }
+    const unbalanced = [...unmatchedCloses, ...frames.map((frame) => frame.line)];
+    if (unbalanced.length > 0) {
+      unbalanced.sort((a, b) => a - b);
+      this.warnings.push({
+        code: 'UNBALANCED_BRACES',
+        message:
+          `${frames.length} unclosed '{' and ${unmatchedCloses.length} unmatched '}'; ` +
+          `the hierarchy around them may be wrong (${formatLineList(unbalanced)})`,
+        lines: unbalanced,
+      });
     }
 
     return this.applyVirtualContext(rootNodes);
@@ -783,4 +793,120 @@ function formatLineList(lineNumbers: number[]): string {
   const shown = lineNumbers.slice(0, MAX_LISTED).map((n) => n + 1).join(', ');
   const more = lineNumbers.length > MAX_LISTED ? `, +${lineNumbers.length - MAX_LISTED} more` : '';
   return `line${lineNumbers.length === 1 ? '' : 's'} ${shown}${more}`;
+}
+
+/**
+ * JunOS marks a deactivated statement or block with an `inactive:` prefix.
+ */
+const INACTIVE_STATEMENT = /^inactive:\s/i;
+
+/**
+ * An open brace in brace-hierarchy parsing. Content of a `discard` frame
+ * (a deactivated block) is ignored.
+ */
+interface BraceFrame {
+  /**
+   * Node that receives the statements inside this brace: the section the
+   * brace opened, or the enclosing node for a brace that opened no node of
+   * its own (a `{` on its own line, or a block deeper than MAX_NESTING_DEPTH).
+   * Null at the top level.
+   */
+  container: ConfigNode | null;
+  /** Number of enclosing braces, this one included, that opened a node. */
+  nodeDepth: number;
+  discard: boolean;
+  /** Line of the opening brace (same numbering as ConfigNode.loc). */
+  line: number;
+}
+
+/**
+ * Tokenizer state carried from one line to the next.
+ */
+interface BraceScanState {
+  /** Inside a `/* ... *\/` comment that started on an earlier line. */
+  inBlockComment: boolean;
+  /** Whether single quotes delimit strings (VyOS). */
+  singleQuotes: boolean;
+}
+
+/**
+ * A structural token of a brace-format line, in source order.
+ * - open: `text {` (text may be empty for a bare brace)
+ * - statement: `text;` (terminated) or text ended by `}` or end of line
+ * - close: `}`
+ */
+type BraceToken =
+  | { kind: 'open'; text: string }
+  | { kind: 'statement'; text: string; terminated: boolean }
+  | { kind: 'close' };
+
+/**
+ * Splits one sanitized brace-format line into `{`, `;` and `}` tokens in the
+ * order they appear, so several blocks or statements on one line nest the
+ * same way as when they are written one per line. Braces and semicolons
+ * inside quoted strings are part of the value. `#` comments and `/* *\/`
+ * comments are recognized where a statement starts, so values such as
+ * `www.example.com/*` are left alone.
+ */
+function tokenizeBraceLine(line: string, state: BraceScanState): BraceToken[] {
+  const tokens: BraceToken[] = [];
+  let text = '';
+  let quote: string | null = null;
+
+  const flush = (terminated: boolean): void => {
+    const statement = text.trim();
+    if (statement.length > 0) {
+      tokens.push({ kind: 'statement', text: statement, terminated });
+    }
+    text = '';
+  };
+
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i];
+    if (char === undefined) break;
+    const next = line[i + 1];
+
+    if (state.inBlockComment) {
+      if (char === '*' && next === '/') {
+        state.inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
+
+    if (quote !== null) {
+      text += char;
+      if (char === '\\' && next !== undefined) {
+        text += next;
+        i++;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+
+    const atStatementStart = text.trim().length === 0;
+    if (char === '"' || (char === "'" && state.singleQuotes)) {
+      quote = char;
+      text += char;
+    } else if (atStatementStart && char === '/' && next === '*') {
+      state.inBlockComment = true;
+      i++;
+    } else if (atStatementStart && char === '#') {
+      break;
+    } else if (char === '{') {
+      tokens.push({ kind: 'open', text: text.trim() });
+      text = '';
+    } else if (char === ';') {
+      flush(true);
+    } else if (char === '}') {
+      flush(false);
+      tokens.push({ kind: 'close' });
+    } else {
+      text += char;
+    }
+  }
+
+  flush(false);
+  return tokens;
 }

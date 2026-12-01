@@ -1,0 +1,27 @@
+system {
+    host-name r1;
+    root-authentication {
+        encrypted-password "$6$salt{x}"; ## SECRET-DATA
+    }
+    syslog {
+        file messages {
+            any any;
+        }
+    }
+    login {
+        message "Welcome { authorized users only }";
+    }
+    services {
+        ssh;
+    }
+}
+interfaces {
+    ge-0/0/0 {
+        description "uplink; to {core}";
+        unit 0 {
+            family inet {
+                address 10.0.0.1/24;
+            }
+        }
+    }
+}

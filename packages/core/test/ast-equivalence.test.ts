@@ -13,6 +13,7 @@ import {
   JUNIPER_JUNOS_FIXTURE_PAIRS,
   VYOS_FIXTURE_PAIRS,
   PALOALTO_PANOS_FIXTURE_PAIRS,
+  BRACE_COMPACT_FIXTURE_PAIRS,
   getAllFixturePairs,
   type FixtureVendorId,
   type TestFixturePair,
@@ -129,6 +130,14 @@ describe('AST Equivalence Tests', () => {
       });
     });
   }
+
+  describe('Brace Fixtures (one statement per line vs several per line)', () => {
+    BRACE_COMPACT_FIXTURE_PAIRS.forEach(pair => {
+      it(`${pair.name}: expanded and compact versions produce equivalent AST`, () => {
+        testFixturePair(pair);
+      });
+    });
+  });
 });
 
 describe('Block Starter Coverage', () => {

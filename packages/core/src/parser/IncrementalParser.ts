@@ -224,7 +224,8 @@ export class IncrementalParser {
       cached.ast,
       lines,
       changedRanges,
-      resolvedVendor
+      resolvedVendor,
+      cached.lineCount
     );
 
     this.cache.set(uri, { ast: updatedAst, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor });
@@ -369,13 +370,25 @@ export class IncrementalParser {
 
   /**
    * Incrementally update AST by re-parsing only affected sections.
+   *
+   * Section boundaries are taken from the old AST, so a section is only
+   * re-parsed on its own when no lines were inserted or removed before the
+   * next section, and when the re-parsed lines are self-contained (balanced
+   * braces, terminated banners: no parser warnings). Otherwise the whole
+   * document is re-parsed.
    */
   private incrementalUpdate(
     oldAst: ConfigNode[],
     lines: string[],
     changedRanges: ChangeRange[],
-    vendor: VendorSchema
+    vendor: VendorSchema,
+    oldLineCount: number
   ): { ast: ConfigNode[]; sectionsReparsed: number } {
+    const fullReparse = (): { ast: ConfigNode[]; sectionsReparsed: number } => {
+      const parser = new SchemaAwareParser({ vendor });
+      return { ast: parser.parse(lines.join('\n')), sectionsReparsed: oldAst.length };
+    };
+
     // Find which top-level sections are affected by changes
     const affectedSectionIndices = new Set<number>();
 
@@ -391,50 +404,46 @@ export class IncrementalParser {
     // If no sections affected but we have changes, changes are in gaps between sections
     // or at the end of file - do full re-parse to be safe
     if (affectedSectionIndices.size === 0 && changedRanges.length > 0) {
-      const parser = new SchemaAwareParser({ vendor });
-      return { ast: parser.parse(lines.join('\n')), sectionsReparsed: oldAst.length };
+      return fullReparse();
     }
 
-    // Calculate line offset caused by insertions/deletions
-    // For simplicity, we'll re-parse affected sections with adjusted line numbers
+    const lineCountChanged = lines.length !== oldLineCount;
     const newAst: ConfigNode[] = [];
-    let lineOffset = 0;
 
     for (let i = 0; i < oldAst.length; i++) {
       const node = oldAst[i];
       if (!node) continue;
 
-      if (affectedSectionIndices.has(i)) {
-        // Find the section boundaries in the new content
-        const sectionStart = node.loc.startLine + lineOffset;
-        const nextNode = i < oldAst.length - 1 ? oldAst[i + 1] : null;
-        const sectionEnd = this.findSectionEnd(lines, sectionStart, nextNode ?? null, lineOffset);
-
-        if (sectionStart < lines.length) {
-          // Extract and re-parse this section
-          const sectionLines = lines.slice(sectionStart, sectionEnd + 1);
-          const sectionContent = sectionLines.join('\n');
-
-          const sectionParser = new SchemaAwareParser({
-            startLine: sectionStart,
-            vendor,
-          });
-
-          const reparsedNodes = sectionParser.parse(sectionContent);
-
-          // Add re-parsed nodes
-          newAst.push(...reparsedNodes);
-
-          // Update line offset based on size change
-          const oldSectionSize = node.loc.endLine - node.loc.startLine + 1;
-          const newSectionSize = sectionEnd - sectionStart + 1;
-          lineOffset += newSectionSize - oldSectionSize;
-        }
-      } else {
-        // Keep existing node but adjust line numbers
-        const adjustedNode = this.adjustNodeLineNumbers(node, lineOffset);
-        newAst.push(adjustedNode);
+      if (!affectedSectionIndices.has(i)) {
+        newAst.push(node);
+        continue;
       }
+
+      const nextNode = oldAst[i + 1] ?? null;
+      // Where the next section now starts is unknown after an insertion or deletion
+      if (lineCountChanged && nextNode) {
+        return fullReparse();
+      }
+
+      const sectionStart = node.loc.startLine;
+      if (sectionStart >= lines.length) continue;
+      const sectionEnd = this.findSectionEnd(lines, sectionStart, nextNode);
+
+      // Extract and re-parse this section
+      const sectionContent = lines.slice(sectionStart, sectionEnd + 1).join('\n');
+      const sectionParser = new SchemaAwareParser({
+        startLine: sectionStart,
+        vendor,
+      });
+      const reparsedNodes = sectionParser.parse(sectionContent);
+
+      // A warning (unbalanced braces, unterminated banner) means the section
+      // is not self-contained: its meaning depends on the rest of the document
+      if (sectionParser.getWarnings().length > 0) {
+        return fullReparse();
+      }
+
+      newAst.push(...reparsedNodes);
     }
 
     return { ast: newAst, sectionsReparsed: affectedSectionIndices.size };
@@ -446,12 +455,11 @@ export class IncrementalParser {
   private findSectionEnd(
     lines: string[],
     sectionStart: number,
-    nextSection: ConfigNode | null,
-    lineOffset: number
+    nextSection: ConfigNode | null
   ): number {
     // If there's a next section, the current section ends just before it
     if (nextSection) {
-      const nextStart = nextSection.loc.startLine + lineOffset;
+      const nextStart = nextSection.loc.startLine;
       // Find the last non-empty line before the next section
       let end = nextStart - 1;
       while (end > sectionStart && lines[end]?.trim() === '') {
@@ -466,24 +474,6 @@ export class IncrementalParser {
       end--;
     }
     return Math.max(sectionStart, end);
-  }
-
-  /**
-   * Recursively adjust line numbers in a node and its children.
-   */
-  private adjustNodeLineNumbers(node: ConfigNode, offset: number): ConfigNode {
-    if (offset === 0) {
-      return node;
-    }
-
-    return {
-      ...node,
-      loc: {
-        startLine: node.loc.startLine + offset,
-        endLine: node.loc.endLine + offset,
-      },
-      children: node.children.map((child) => this.adjustNodeLineNumbers(child, offset)),
-    };
   }
 
   /**

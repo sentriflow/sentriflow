@@ -1,0 +1,11 @@
+interfaces {
+    ethernet eth0 {
+        address 192.0.2.1/24
+        description 'WAN { uplink }'
+    }
+}
+service {
+    ssh {
+        port 22
+    }
+}
