@@ -33,6 +33,15 @@ export const RootAuthRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure "root-authentication" under system stanza with encrypted-password or ssh-rsa.',
+    security: {
+      cwe: ['CWE-306'],
+      cvssScore: 9.8,
+      cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H',
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'hardening' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const rootAuth = findStanza(node, 'root-authentication');
@@ -86,6 +95,9 @@ export const SshServiceRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure "services { ssh; }" under system stanza.',
+    security: {
+      cwe: ['CWE-319'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const services = findStanza(node, 'services');
@@ -552,6 +564,13 @@ export const JunosFirewallDefaultDeny: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Add a final term with "then discard" or "then reject" to explicitly deny unmatched traffic.',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: [
+      { type: 'general', label: 'firewall' },
+      { type: 'general', label: 'deny-by-default' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     // Find all filters (could be under family inet, family inet6, or directly)
@@ -630,6 +649,9 @@ export const JunosSnmpNoCommunity: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Use complex community strings or migrate to SNMPv3.',
+    security: {
+      cwe: ['CWE-798'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const communities = findStanzas(node, /^community/i);
@@ -686,6 +708,9 @@ export const JunosLldpExternal: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Disable LLDP on external-facing interfaces.',
+    security: {
+      cwe: ['CWE-200'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     const lldp = findStanza(node, 'lldp');
