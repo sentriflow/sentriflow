@@ -1740,7 +1740,10 @@ set allow-remote-requests=yes
         vendor: 'mikrotik',
         fail: `/ip service
 set telnet disabled=no
+set ssh port=2222
+set ftp disabled=no
 `,
+        failCount: 2,
         // api-ssl and www-ssl are separate services from api and www
         pass: `/ip service
 set telnet disabled=yes
@@ -1797,7 +1800,10 @@ set host-key-type=ed25519 strong-crypto=yes
 set enabled=yes
 /snmp community
 add addresses=10.0.0.0/8 name=public
+add addresses=10.0.0.0/8 authentication-protocol=SHA1 encryption-protocol=AES name=monitor security=private
+add addresses=10.0.0.0/8 name=legacy
 `,
+        failCount: 2,
         pass: `/snmp
 set enabled=yes
 /snmp community
@@ -1915,8 +1921,11 @@ add action=drop chain=forward connection-state=invalid
     'MIK-FW-003': {
         vendor: 'mikrotik',
         fail: `/ip firewall filter
+add action=accept chain=input connection-state=established,related
 add chain=input protocol=icmp
+add chain=forward protocol=udp
 `,
+        failCount: 2,
         pass: `/ip firewall filter
 add action=accept chain=input protocol=icmp
 `,
@@ -1926,7 +1935,10 @@ add action=accept chain=input protocol=icmp
         fail: `/ip firewall filter
 add action=drop chain=input in-interface-list=!LAN
 add action=accept chain=input connection-state=established,related
+add action=drop chain=forward
+add action=accept chain=forward connection-state=established,related
 `,
+        failCount: 2,
         // a targeted blocklist drop and an invalid drop may come first
         pass: `/ip firewall filter
 add action=drop chain=input src-address-list=blocklist
@@ -1970,7 +1982,10 @@ add action=drop chain=forward connection-nat-state=!dstnat connection-state=new 
         vendor: 'mikrotik',
         fail: `/ip firewall filter
 add action=drop chain=input in-interface-list=!LAN
+add action=drop chain=forward log=yes
+add action=drop chain=forward in-interface-list=WAN
 `,
+        failCount: 2,
         pass: `/ip firewall filter
 add action=drop chain=input connection-state=invalid
 add action=drop chain=input in-interface-list=!LAN log=yes log-prefix=INPUT-DROP
@@ -1980,7 +1995,10 @@ add action=drop chain=input in-interface-list=!LAN log=yes log-prefix=INPUT-DROP
         vendor: 'mikrotik',
         fail: `/ip firewall nat
 add action=masquerade chain=srcnat
+add action=masquerade chain=srcnat out-interface-list=WAN
+add action=masquerade chain=srcnat src-address=10.0.0.0/8
 `,
+        failCount: 2,
         // the default configuration masquerades on the WAN interface list
         pass: `/ip firewall nat
 add action=masquerade chain=srcnat comment="defconf: masquerade" \\
@@ -1991,7 +2009,10 @@ add action=masquerade chain=srcnat comment="defconf: masquerade" \\
         vendor: 'mikrotik',
         fail: `/ip firewall nat
 add action=dst-nat chain=dstnat to-addresses=192.168.88.10
+add action=dst-nat chain=dstnat dst-port=443 protocol=tcp to-addresses=192.168.88.20
+add action=dst-nat chain=dstnat to-addresses=192.168.88.30
 `,
+        failCount: 2,
         pass: `/ip firewall nat
 add action=dst-nat chain=dstnat dst-port=443 in-interface-list=WAN protocol=tcp to-addresses=192.168.88.10
 `,
@@ -2000,7 +2021,10 @@ add action=dst-nat chain=dstnat dst-port=443 in-interface-list=WAN protocol=tcp 
         vendor: 'mikrotik',
         fail: `/interface ethernet
 set [ find default-name=ether1 ] name=wan
+set [ find default-name=ether2 ] comment="LAN uplink" name=lan
+set [ find default-name=ether3 ] name=dmz
 `,
+        failCount: 2,
         pass: `/interface ethernet
 set [ find default-name=ether1 ] comment="ISP uplink" name=wan
 set [ find default-name=ether8 ] disabled=yes
@@ -2010,7 +2034,10 @@ set [ find default-name=ether8 ] disabled=yes
         vendor: 'mikrotik',
         fail: `/interface bridge
 add name=bridge1 protocol-mode=none
+add name=bridge2
+add name=bridge3 protocol-mode=none
 `,
+        failCount: 2,
         // protocol-mode defaults to rstp; bridge ports are not bridges
         pass: `/interface bridge
 add name=bridge1
@@ -2022,7 +2049,10 @@ add bridge=bridge1 interface=ether2
         vendor: 'mikrotik',
         fail: `/ip route
 add dst-address=0.0.0.0/0 gateway=192.0.2.1
+add comment="Lab" dst-address=10.10.0.0/16 gateway=10.0.0.1
+add dst-address=10.20.0.0/16 gateway=10.0.0.2
 `,
+        failCount: 2,
         pass: `/ip route
 add comment="Default via ISP" disabled=no distance=1 dst-address=0.0.0.0/0 \\
     gateway=192.0.2.1 routing-table=main
@@ -2032,7 +2062,10 @@ add comment="Default via ISP" disabled=no distance=1 dst-address=0.0.0.0/0 \\
         vendor: 'mikrotik',
         fail: `/routing bgp connection
 add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+add as=65000 comment="ISP B" local.role=ebgp name=isp-b remote.address=192.0.2.5 .as=65002
+add as=65000 local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
 `,
+        failCount: 2,
         pass: `/routing bgp connection
 add as=65000 comment="ISP-A transit" local.role=ebgp name=isp-a \\
     remote.address=192.0.2.1 .as=65001
@@ -2051,7 +2084,10 @@ add disabled=no name=default-v2
         vendor: 'mikrotik',
         fail: `/ip address
 add address=192.168.88.1/24 interface=bridge network=192.168.88.0
+add address=192.0.2.2/30 comment="WAN" interface=ether1 network=192.0.2.0
+add address=10.0.0.1/24 interface=ether2 network=10.0.0.0
 `,
+        failCount: 2,
         pass: `/ip address
 add address=192.168.88.1/24 comment=defconf interface=bridge network=\\
     192.168.88.0
@@ -2081,7 +2117,10 @@ set enabled=no
         vendor: 'mikrotik',
         fail: `/routing bgp connection
 add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+add as=65000 local.role=ebgp name=isp-b remote.address=192.0.2.5 .as=65002 tcp-md5-key=s3cret
+add as=65000 local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
 `,
+        failCount: 2,
         pass: `/routing bgp connection
 add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001 \\
     tcp-md5-key=s3cr3t-key
@@ -2091,7 +2130,10 @@ add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001 \\
         vendor: 'mikrotik',
         fail: `/routing bgp connection
 add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+add as=65000 input.limit-process-routes-ipv4=1000000 local.role=ebgp name=isp-b remote.address=192.0.2.5 .as=65002
+add as=65000 local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
 `,
+        failCount: 2,
         // RouterOS 7 prints input.limit-process-routes-ipv4 as .limit-... after input.filter
         pass: `/routing bgp connection
 add as=65000 input.filter=bgp-in .limit-process-routes-ipv4=1000 \\
@@ -2102,7 +2144,10 @@ add as=65000 input.filter=bgp-in .limit-process-routes-ipv4=1000 \\
         vendor: 'mikrotik',
         fail: `/routing bgp connection
 add as=65000 input.filter=bgp-in local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+add as=65000 input.filter=bgp-in local.role=ebgp name=isp-b output.filter-chain=bgp-out remote.address=192.0.2.5 .as=65002
+add as=65000 local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
 `,
+        failCount: 2,
         pass: `/routing bgp connection
 add as=65000 input.filter=bgp-in local.role=ebgp name=isp-a \\
     output.filter-chain=bgp-out remote.address=192.0.2.1 .as=65001
@@ -2112,7 +2157,10 @@ add as=65000 input.filter=bgp-in local.role=ebgp name=isp-a \\
         vendor: 'mikrotik',
         fail: `/ip ipsec profile
 set [ find default=yes ] enc-algorithm=aes-128,3des
+add enc-algorithm=aes-256 hash-algorithm=sha256 name=strong
+add enc-algorithm=des hash-algorithm=md5 name=legacy
 `,
+        failCount: 2,
         pass: `/ip ipsec profile
 add dh-group=ecp256 enc-algorithm=aes-256 hash-algorithm=sha256 name=site-b
 `,
@@ -2121,7 +2169,10 @@ add dh-group=ecp256 enc-algorithm=aes-256 hash-algorithm=sha256 name=site-b
         vendor: 'mikrotik',
         fail: `/ip ipsec proposal
 add auth-algorithms=md5 enc-algorithms=aes-256-cbc name=legacy
+add auth-algorithms=sha256 enc-algorithms=aes-256-cbc name=strong
+add auth-algorithms=sha1 enc-algorithms=3des name=old
 `,
+        failCount: 2,
         // GCM needs no separate auth algorithm
         pass: `/ip ipsec proposal
 add auth-algorithms=null enc-algorithms=aes-256-gcm name=site-b pfs-group=ecp256
@@ -2131,9 +2182,14 @@ add auth-algorithms=null enc-algorithms=aes-256-gcm name=site-b pfs-group=ecp256
         vendor: 'mikrotik',
         fail: `/interface bridge
 add name=bridge1
+add name=bridge2 vlan-filtering=yes
+add name=bridge3
 /interface bridge port
 add bridge=bridge1 interface=ether2 pvid=20
+add bridge=bridge2 interface=ether3 pvid=30
+add bridge=bridge3 interface=ether4 pvid=40
 `,
+        failCount: 2,
         // a bridge without VLANs has nothing to filter
         pass: `/interface bridge
 add name=bridge-trunk vlan-filtering=yes
@@ -2146,7 +2202,10 @@ add bridge=bridge-trunk tagged=bridge-trunk,ether1 vlan-ids=20
         vendor: 'mikrotik',
         fail: `/interface vrrp
 add interface=bridge name=vrrp1 version=2 vrid=10
+add authentication=ah interface=bridge name=vrrp2 password=s3cret version=2 vrid=20
+add interface=bridge name=vrrp3 version=2 vrid=30
 `,
+        failCount: 2,
         // VRRPv3 (the default version) has no authentication
         pass: `/interface vrrp
 add interface=bridge name=vrrp1 vrid=10
@@ -2156,7 +2215,10 @@ add interface=bridge name=vrrp1 vrid=10
         vendor: 'mikrotik',
         fail: `/routing ospf interface-template
 add area=backbone-v2 interfaces=ether5 type=ptp
+add area=backbone-v2 auth=md5 auth-id=1 auth-key=s3cret interfaces=ether6 type=ptp
+add area=backbone-v2 interfaces=ether7 type=ptp
 `,
+        failCount: 2,
         // a passive interface forms no adjacency
         pass: `/routing ospf interface-template
 add area=backbone-v2 interfaces=lo passive

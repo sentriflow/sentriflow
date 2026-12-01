@@ -1,10 +1,11 @@
 // packages/rules-default/src/mikrotik/routeros-rules.ts
 // MikroTik RouterOS rules
 
-import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import {
   equalsIgnoreCase,
   isFeatureDisabled,
+  locOf,
 } from '@sentriflow/core';
 import {
   parseProperty,
@@ -200,6 +201,19 @@ const result = (ruleId: string, node: ConfigNode, passed: boolean, message: stri
   loc: node.loc,
 });
 
+/**
+ * A failed result anchored on one command's line. Rules that inspect many
+ * commands return one of these per offending command (gecko#62).
+ */
+const failAt = (ruleId: string, cmd: RosCommand, message: string, level: Level): RuleResult => ({
+  passed: false,
+  message,
+  ruleId,
+  nodeId: cmd.node.id,
+  level,
+  loc: locOf(cmd.node),
+});
+
 const notApplicable = (ruleId: string, node: ConfigNode): RuleResult =>
   result(ruleId, node, true, 'Not applicable.', 'info');
 
@@ -391,31 +405,23 @@ export const MikrotikDisableUnusedServices: IRule = {
       cwe: ['CWE-319'],
     },
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const cmds = scopedCommands(node, context, '/ip service');
     if (!cmds) return notApplicable('MIK-SEC-001', node);
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     const dangerousServices = ['telnet', 'ftp', 'api', 'www'];
 
     // Exact service names: api-ssl and www-ssl are separate services.
     for (const service of dangerousServices) {
       const lines = serviceCommands(cmds, service);
-      if (lines.length > 0 && !is(lastSet(lines, 'disabled'), 'yes')) {
-        issues.push(`Service '${service}' is enabled. Consider disabling it.`);
+      const last = lines[lines.length - 1];
+      if (last && !is(lastSet(lines, 'disabled'), 'yes')) {
+        findings.push(failAt('MIK-SEC-001', last, `Service '${service}' is enabled. Consider disabling it.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'MIK-SEC-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -622,7 +628,7 @@ export const MikrotikSnmpV3Required: IRule = {
       { type: 'general', label: 'authentication' },
     ],
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const cmds = ownCommands(node, '/snmp community');
     if (!cmds) return notApplicable('MIK-SEC-006', node);
 
@@ -632,7 +638,7 @@ export const MikrotikSnmpV3Required: IRule = {
       return result('MIK-SEC-006', node, true, 'SNMP is disabled (RouterOS default).', 'info');
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     const weakCommunities = ['public', 'private'];
     for (const cmd of cmds) {
       if (isDisabledCmd(cmd)) continue;
@@ -640,6 +646,7 @@ export const MikrotikSnmpV3Required: IRule = {
       const name = prop(cmd, 'name') ?? (targetsDefault(cmd) ? 'public' : setTarget(cmd));
       const label = name ?? 'unnamed';
       const security = prop(cmd, 'security');
+      const issues: string[] = [];
 
       if (name && weakCommunities.includes(name.toLowerCase())) {
         issues.push(`SNMP community "${name}" uses default community string.`);
@@ -649,11 +656,10 @@ export const MikrotikSnmpV3Required: IRule = {
       } else if (is(security, 'authorized')) {
         issues.push(`SNMP community "${label}" uses SNMPv3 without encryption (security=authorized).`);
       }
+      if (issues.length > 0) findings.push(failAt('MIK-SEC-006', cmd, issues.join(' '), 'error'));
     }
 
-    if (issues.length > 0) {
-      return result('MIK-SEC-006', node, false, issues.join('\n'), 'error');
-    }
+    if (findings.length > 0) return findings;
     return result('MIK-SEC-006', node, true, 'SNMP communities use secure configurations.', 'info');
   },
 };
@@ -1110,21 +1116,19 @@ export const MikrotikFirewallRuleActions: IRule = {
     description: 'Every filter rule should state its action; a rule without one silently accepts.',
     remediation: 'Ensure all firewall rules have explicit actions: action=accept, action=drop, or action=reject',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = ownCommands(node, RULE_PATH.filter);
     if (!cmds) return notApplicable('MIK-FW-003', node);
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     cmds.filter(isAdd).forEach((cmd, i) => {
       if (prop(cmd, 'action') === undefined) {
         const chain = prop(cmd, 'chain') ?? 'unknown';
-        issues.push(`Firewall rule ${i + 1} (chain=${chain}) has no explicit action (defaults to accept).`);
+        findings.push(failAt('MIK-FW-003', cmd, `Firewall rule ${i + 1} (chain=${chain}) has no explicit action (defaults to accept).`, 'error'));
       }
     });
 
-    if (issues.length > 0) {
-      return result('MIK-FW-003', node, false, issues.join('\n'), 'error');
-    }
+    if (findings.length > 0) return findings;
     return result('MIK-FW-003', node, true, 'All firewall rules have explicit actions.', 'info');
   },
 };
@@ -1158,24 +1162,23 @@ export const MikrotikStatefulFirst: IRule = {
     description: 'Each filtering chain should accept established and related connections before its default drop rule.',
     remediation: 'Add stateful tracking as first rule: add chain=input action=accept connection-state=established,related',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const cmds = scopedCommands(node, context, RULE_PATH.filter);
     if (!cmds) return notApplicable('MIK-FW-004', node);
 
     const rules = activeRules(cmds);
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const chain of ['input', 'forward']) {
       const inChain = rules.filter((c) => is(prop(c, 'chain'), chain));
       const firstDrop = inChain.findIndex(isDefaultDrop);
-      if (firstDrop < 0) continue;
+      const drop = inChain[firstDrop];
+      if (!drop) continue;
       if (!inChain.slice(0, firstDrop).some(isStatefulAccept)) {
-        issues.push(`The ${chain} chain default drop comes before any rule accepting established,related connections.`);
+        findings.push(failAt('MIK-FW-004', drop, `The ${chain} chain default drop comes before any rule accepting established,related connections.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return result('MIK-FW-004', node, false, issues.join('\n'), 'warning');
-    }
+    if (findings.length > 0) return findings;
     return result(
       'MIK-FW-004',
       node,
@@ -1329,24 +1332,15 @@ export const MikrotikFirewallLogging: IRule = {
     description: 'Drop rules should log so blocked traffic can be investigated.',
     remediation: 'Enable logging on drop rules: add chain=input action=drop log=yes log-prefix="INPUT-DROP:"',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = ownCommands(node, RULE_PATH.filter);
     if (!cmds) return notApplicable('MIK-FW-008', node);
 
-    const issues = activeRules(cmds)
+    const findings: RuleResult[] = activeRules(cmds)
       .filter((c) => isDropAction(c) && !isInvalidOnlyDrop(c) && !is(prop(c, 'log'), 'yes'))
-      .map((c) => `Drop rule in ${prop(c, 'chain') ?? 'unknown'} chain has no logging enabled.`);
+      .map((c) => failAt('MIK-FW-008', c, `Drop rule in ${prop(c, 'chain') ?? 'unknown'} chain has no logging enabled.`, 'info'));
 
-    if (issues.length > 0) {
-      const more = issues.length > 3 ? `\n...and ${issues.length - 3} more` : '';
-      return result(
-        'MIK-FW-008',
-        node,
-        false,
-        `Some firewall drop rules lack logging:\n${issues.slice(0, 3).join('\n')}${more}`,
-        'info'
-      );
-    }
+    if (findings.length > 0) return findings;
     return result('MIK-FW-008', node, true, 'Firewall drop rules have logging enabled.', 'info');
   },
 };
@@ -1370,11 +1364,11 @@ export const MikrotikNatOutInterface: IRule = {
     description: 'A masquerade rule should name its WAN interface or interface list.',
     remediation: 'Specify the WAN for masquerade: add chain=srcnat action=masquerade out-interface-list=WAN',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = ownCommands(node, RULE_PATH.nat);
     if (!cmds) return notApplicable('MIK-NAT-001', node);
 
-    const issues = activeRules(cmds)
+    const findings: RuleResult[] = activeRules(cmds)
       .filter(
         (c) =>
           is(prop(c, 'chain'), 'srcnat') &&
@@ -1382,11 +1376,9 @@ export const MikrotikNatOutInterface: IRule = {
           prop(c, 'out-interface') === undefined &&
           prop(c, 'out-interface-list') === undefined
       )
-      .map(() => 'Masquerade NAT rule without out-interface or out-interface-list may NAT traffic incorrectly.');
+      .map((c) => failAt('MIK-NAT-001', c, 'Masquerade NAT rule without out-interface or out-interface-list may NAT traffic incorrectly.', 'warning'));
 
-    if (issues.length > 0) {
-      return result('MIK-NAT-001', node, false, issues.join('\n'), 'warning');
-    }
+    if (findings.length > 0) return findings;
     return result('MIK-NAT-001', node, true, 'NAT rules have appropriate interface specifications.', 'info');
   },
 };
@@ -1406,23 +1398,21 @@ export const MikrotikDstNatConfig: IRule = {
     description: 'A dst-nat rule should match a destination address, port or inbound interface, not all traffic.',
     remediation: 'Specify dst-address, dst-port or in-interface(-list) for DNAT rules to limit scope.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = ownCommands(node, RULE_PATH.nat);
     if (!cmds) return notApplicable('MIK-NAT-002', node);
 
     const scope = ['dst-address', 'dst-address-list', 'dst-address-type', 'dst-port', 'in-interface', 'in-interface-list'];
-    const issues = activeRules(cmds)
+    const findings: RuleResult[] = activeRules(cmds)
       .filter(
         (c) =>
           is(prop(c, 'chain'), 'dstnat') &&
           is(prop(c, 'action'), 'dst-nat') &&
           scope.every((p) => prop(c, p) === undefined)
       )
-      .map(() => 'DNAT rule without dst-address, dst-port, or in-interface is too broad.');
+      .map((c) => failAt('MIK-NAT-002', c, 'DNAT rule without dst-address, dst-port, or in-interface is too broad.', 'warning'));
 
-    if (issues.length > 0) {
-      return result('MIK-NAT-002', node, false, issues.join('\n'), 'warning');
-    }
+    if (findings.length > 0) return findings;
     return result('MIK-NAT-002', node, true, 'DNAT rules have appropriate match criteria.', 'info');
   },
 };
@@ -1446,22 +1436,20 @@ export const MikrotikInterfaceComments: IRule = {
     description: 'Configured Ethernet interfaces should carry a comment describing their purpose.',
     remediation: 'Add comments to interfaces: set [ find default-name=ether1 ] comment="WAN - ISP Uplink"',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = ownCommands(node, '/interface ethernet');
     if (!cmds) return notApplicable('MIK-IF-001', node);
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const cmd of cmds) {
       if (!isSet(cmd) || isDisabledCmd(cmd)) continue;
       const name = itemName(cmd);
       if (name !== undefined && !prop(cmd, 'comment')) {
-        issues.push(`Interface "${name}" has no comment/description.`);
+        findings.push(failAt('MIK-IF-001', cmd, `Interface "${name}" has no comment/description.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return result('MIK-IF-001', node, false, issues.join('\n'), 'warning');
-    }
+    if (findings.length > 0) return findings;
     return result('MIK-IF-001', node, true, 'Interfaces have comments.', 'info');
   },
 };
@@ -1482,17 +1470,15 @@ export const MikrotikBridgeStp: IRule = {
     description: 'Bridges should keep spanning tree (RSTP, the default, or MSTP) enabled to prevent loops.',
     remediation: 'Enable STP on bridges: set [ find name=bridge1 ] protocol-mode=rstp',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = ownCommands(node, '/interface bridge');
     if (!cmds) return notApplicable('MIK-IF-002', node);
 
-    const issues = cmds
+    const findings: RuleResult[] = cmds
       .filter((c) => !isDisabledCmd(c) && is(prop(c, 'protocol-mode'), 'none'))
-      .map((c) => `Bridge "${itemName(c) ?? 'unnamed'}" has STP disabled. Consider enabling RSTP.`);
+      .map((c) => failAt('MIK-IF-002', c, `Bridge "${itemName(c) ?? 'unnamed'}" has STP disabled. Consider enabling RSTP.`, 'warning'));
 
-    if (issues.length > 0) {
-      return result('MIK-IF-002', node, false, issues.join('\n'), 'warning');
-    }
+    if (findings.length > 0) return findings;
     return result('MIK-IF-002', node, true, 'Bridge STP configuration is acceptable.', 'info');
   },
 };
@@ -1516,22 +1502,20 @@ export const MikrotikStaticRouteComments: IRule = {
     description: 'Static routes should carry a comment describing their purpose.',
     remediation: 'Add comments to static routes: add dst-address=0.0.0.0/0 gateway=10.0.0.1 comment="Default route"',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = ownCommands(node, '/ip route');
     if (!cmds) return notApplicable('MIK-RTR-001', node);
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const cmd of cmds) {
       if (!isAdd(cmd)) continue;
       const dst = prop(cmd, 'dst-address');
       if (dst !== undefined && !prop(cmd, 'comment')) {
-        issues.push(`Static route to "${dst}" has no comment.`);
+        findings.push(failAt('MIK-RTR-001', cmd, `Static route to "${dst}" has no comment.`, 'info'));
       }
     }
 
-    if (issues.length > 0) {
-      return result('MIK-RTR-001', node, false, issues.join('\n'), 'info');
-    }
+    if (findings.length > 0) return findings;
     return result('MIK-RTR-001', node, true, 'Static routes have comments.', 'info');
   },
 };
@@ -1557,17 +1541,15 @@ export const MikrotikBgpDescription: IRule = {
     description: 'BGP connections should carry a comment naming the peer.',
     remediation: 'Add comments to BGP connections: set [ find name=peer1 ] comment="ISP-A transit"',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = ownCommands(node, '/routing bgp connection');
     if (!cmds) return notApplicable('MIK-RTR-002', node);
 
-    const issues = cmds
+    const findings: RuleResult[] = cmds
       .filter((c) => isAdd(c) && !prop(c, 'comment'))
-      .map((c) => `BGP connection "${bgpLabel(c)}" has no comment.`);
+      .map((c) => failAt('MIK-RTR-002', c, `BGP connection "${bgpLabel(c)}" has no comment.`, 'info'));
 
-    if (issues.length > 0) {
-      return result('MIK-RTR-002', node, false, issues.join('\n'), 'info');
-    }
+    if (findings.length > 0) return findings;
     return result('MIK-RTR-002', node, true, 'BGP connections have comments.', 'info');
   },
 };
@@ -1625,22 +1607,20 @@ export const MikrotikAddressComments: IRule = {
     description: 'IP addresses should carry a comment describing their purpose.',
     remediation: 'Add comments to IP addresses: add address=192.168.1.1/24 interface=LAN comment="LAN gateway"',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = ownCommands(node, '/ip address');
     if (!cmds) return notApplicable('MIK-ADDR-001', node);
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const cmd of cmds) {
       if (!isAdd(cmd)) continue;
       const address = prop(cmd, 'address');
       if (address !== undefined && !prop(cmd, 'comment')) {
-        issues.push(`IP address "${address}" on "${prop(cmd, 'interface') ?? 'unknown'}" has no comment.`);
+        findings.push(failAt('MIK-ADDR-001', cmd, `IP address "${address}" on "${prop(cmd, 'interface') ?? 'unknown'}" has no comment.`, 'info'));
       }
     }
 
-    if (issues.length > 0) {
-      return result('MIK-ADDR-001', node, false, issues.join('\n'), 'info');
-    }
+    if (findings.length > 0) return findings;
     return result('MIK-ADDR-001', node, true, 'IP addresses have comments.', 'info');
   },
 };
@@ -1756,17 +1736,15 @@ export const MikrotikBgpMd5Auth: IRule = {
       { type: 'general', label: 'authentication' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = bgpConnections(node);
     if (!cmds) return notApplicable('MIK-BGP-001', node);
 
-    const issues = cmds
+    const findings: RuleResult[] = cmds
       .filter((c) => !prop(c, 'tcp-md5-key'))
-      .map((c) => `BGP connection "${bgpLabel(c)}" has no MD5 authentication.`);
+      .map((c) => failAt('MIK-BGP-001', c, `BGP connection "${bgpLabel(c)}" has no MD5 authentication.`, 'error'));
 
-    if (issues.length > 0) {
-      return result('MIK-BGP-001', node, false, issues.join('\n'), 'error');
-    }
+    if (findings.length > 0) return findings;
     return result('MIK-BGP-001', node, true, 'All BGP connections have MD5 authentication configured.', 'info');
   },
 };
@@ -1795,18 +1773,16 @@ export const MikrotikBgpMaxPrefix: IRule = {
       { type: 'general', label: 'dos-protection' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = bgpConnections(node);
     if (!cmds) return notApplicable('MIK-BGP-002', node);
 
     const limits = ['input.limit-process-routes-ipv4', 'input.limit-process-routes-ipv6', 'max-prefix-limit'];
-    const issues = cmds
+    const findings: RuleResult[] = cmds
       .filter((c) => limits.every((p) => !prop(c, p)))
-      .map((c) => `BGP connection "${bgpLabel(c)}" has no max-prefix limit.`);
+      .map((c) => failAt('MIK-BGP-002', c, `BGP connection "${bgpLabel(c)}" has no max-prefix limit.`, 'warning'));
 
-    if (issues.length > 0) {
-      return result('MIK-BGP-002', node, false, issues.join('\n'), 'warning');
-    }
+    if (findings.length > 0) return findings;
     return result('MIK-BGP-002', node, true, 'All BGP connections have max-prefix limits configured.', 'info');
   },
 };
@@ -1835,25 +1811,25 @@ export const MikrotikBgpPrefixFiltering: IRule = {
       { type: 'general', label: 'filtering' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = bgpConnections(node);
     if (!cmds) return notApplicable('MIK-BGP-003', node);
 
     const inputFilters = ['input.filter', 'input.accept-nlri', 'in-filter'];
     const outputFilters = ['output.filter-chain', 'output.filter-select', 'output.filter', 'out-filter'];
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const cmd of cmds) {
+      const issues: string[] = [];
       if (inputFilters.every((p) => !prop(cmd, p))) {
         issues.push(`BGP connection "${bgpLabel(cmd)}" has no input filter.`);
       }
       if (outputFilters.every((p) => !prop(cmd, p))) {
         issues.push(`BGP connection "${bgpLabel(cmd)}" has no output filter.`);
       }
+      if (issues.length > 0) findings.push(failAt('MIK-BGP-003', cmd, issues.join(' '), 'warning'));
     }
 
-    if (issues.length > 0) {
-      return result('MIK-BGP-003', node, false, issues.join('\n'), 'warning');
-    }
+    if (findings.length > 0) return findings;
     return result('MIK-BGP-003', node, true, 'All BGP connections have input and output filters configured.', 'info');
   },
 };
@@ -1902,14 +1878,17 @@ export const MikrotikIpsecStrongEncryption: IRule = {
       { type: 'general', label: 'cryptography' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = ownCommands(node, '/ip ipsec profile');
     if (!cmds) return notApplicable('MIK-VPN-001', node);
 
-    const issues = cmds.filter((c) => !isDisabledCmd(c)).flatMap((c) => ipsecWeaknesses(c, 'profile'));
-    if (issues.length > 0) {
-      return result('MIK-VPN-001', node, false, issues.join('\n'), 'error');
+    const findings: RuleResult[] = [];
+    for (const cmd of cmds) {
+      if (isDisabledCmd(cmd)) continue;
+      const weaknesses = ipsecWeaknesses(cmd, 'profile');
+      if (weaknesses.length > 0) findings.push(failAt('MIK-VPN-001', cmd, weaknesses.join('. '), 'error'));
     }
+    if (findings.length > 0) return findings;
     return result('MIK-VPN-001', node, true, 'IPsec profiles use strong encryption.', 'info');
   },
 };
@@ -1938,14 +1917,17 @@ export const MikrotikIpsecProposalStrong: IRule = {
       { type: 'general', label: 'cryptography' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = ownCommands(node, '/ip ipsec proposal');
     if (!cmds) return notApplicable('MIK-VPN-002', node);
 
-    const issues = cmds.filter((c) => !isDisabledCmd(c)).flatMap((c) => ipsecWeaknesses(c, 'proposal'));
-    if (issues.length > 0) {
-      return result('MIK-VPN-002', node, false, issues.join('\n'), 'error');
+    const findings: RuleResult[] = [];
+    for (const cmd of cmds) {
+      if (isDisabledCmd(cmd)) continue;
+      const weaknesses = ipsecWeaknesses(cmd, 'proposal');
+      if (weaknesses.length > 0) findings.push(failAt('MIK-VPN-002', cmd, weaknesses.join('. '), 'error'));
     }
+    if (findings.length > 0) return findings;
     return result('MIK-VPN-002', node, true, 'IPsec proposals use strong encryption.', 'info');
   },
 };
@@ -2002,24 +1984,22 @@ export const MikrotikBridgeVlanFiltering: IRule = {
       { type: 'general', label: 'segmentation' },
     ],
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const cmds = ownCommands(node, '/interface bridge');
     if (!cmds) return notApplicable('MIK-VLAN-001', node);
 
     const withVlans = bridgesWithVlans(context);
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const cmd of cmds) {
       const name = itemName(cmd);
       if (name === undefined || isDisabledCmd(cmd) || is(prop(cmd, 'vlan-filtering'), 'yes')) continue;
       // A set that does not touch vlan-filtering says nothing about it.
       if (isSet(cmd) && prop(cmd, 'vlan-filtering') === undefined) continue;
       if (withVlans && !withVlans.has(name.toLowerCase())) continue;
-      issues.push(`Bridge "${name}" carries VLANs but does not have VLAN filtering enabled.`);
+      findings.push(failAt('MIK-VLAN-001', cmd, `Bridge "${name}" carries VLANs but does not have VLAN filtering enabled.`, 'warning'));
     }
 
-    if (issues.length > 0) {
-      return result('MIK-VLAN-001', node, false, issues.join('\n'), 'warning');
-    }
+    if (findings.length > 0) return findings;
     return result('MIK-VLAN-001', node, true, 'Bridges that carry VLANs have VLAN filtering enabled.', 'info');
   },
 };
@@ -2055,22 +2035,20 @@ export const MikrotikVrrpAuthentication: IRule = {
       { type: 'general', label: 'authentication' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = ownCommands(node, '/interface vrrp');
     if (!cmds) return notApplicable('MIK-HA-001', node);
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const cmd of cmds) {
       if (!isAdd(cmd) || isDisabledCmd(cmd) || !is(prop(cmd, 'version'), '2')) continue;
       const auth = prop(cmd, 'authentication');
       if (auth === undefined || is(auth, 'none') || !prop(cmd, 'password')) {
-        issues.push(`VRRP instance "${prop(cmd, 'name') ?? 'unnamed'}" has no authentication configured.`);
+        findings.push(failAt('MIK-HA-001', cmd, `VRRP instance "${prop(cmd, 'name') ?? 'unnamed'}" has no authentication configured.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return result('MIK-HA-001', node, false, issues.join('\n'), 'warning');
-    }
+    if (findings.length > 0) return findings;
     return result(
       'MIK-HA-001',
       node,
@@ -2109,22 +2087,20 @@ export const MikrotikOspfAuthentication: IRule = {
       { type: 'general', label: 'authentication' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const cmds = ownCommands(node, '/routing ospf interface-template');
     if (!cmds) return notApplicable('MIK-HA-002', node);
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const cmd of cmds) {
       if (!isAdd(cmd) || isDisabledCmd(cmd) || isPassive(cmd)) continue;
       const auth = prop(cmd, 'auth');
       if (auth === undefined || is(auth, 'none')) {
-        issues.push(`OSPF interface-template for "${prop(cmd, 'interfaces') ?? prop(cmd, 'networks') ?? 'unnamed'}" has no authentication.`);
+        findings.push(failAt('MIK-HA-002', cmd, `OSPF interface-template for "${prop(cmd, 'interfaces') ?? prop(cmd, 'networks') ?? 'unnamed'}" has no authentication.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return result('MIK-HA-002', node, false, issues.join('\n'), 'warning');
-    }
+    if (findings.length > 0) return findings;
     return result('MIK-HA-002', node, true, 'OSPF interface-templates have authentication configured.', 'info');
   },
 };
