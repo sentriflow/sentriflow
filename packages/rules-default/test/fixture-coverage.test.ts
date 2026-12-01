@@ -23,6 +23,7 @@ import {
     AristaEOSSchema,
     FortinetFortiGateSchema,
     JuniperJunOSSchema,
+    MikroTikRouterOSSchema,
     RuleEngine,
     SchemaAwareParser,
 } from '@sentriflow/core';
@@ -30,7 +31,7 @@ import type { IRule, RuleResult } from '@sentriflow/core';
 import { allJsonRules } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
 
-type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista';
+type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista' | 'mikrotik';
 
 interface Fixture {
     vendor: FixtureVendor;
@@ -44,6 +45,7 @@ const SCHEMAS = {
     junos: JuniperJunOSSchema,
     fortinet: FortinetFortiGateSchema,
     arista: AristaEOSSchema,
+    mikrotik: MikroTikRouterOSSchema,
 } as const;
 
 const parse = (vendor: FixtureVendor, config: string) =>
@@ -794,6 +796,456 @@ end
         set service "ALL"
     next
 end
+`,
+    },
+    // ---- TS: MikroTik RouterOS (S3a port, decision 0001) -------------------
+    // Compact `/export` omits default values, so a missing property means the
+    // RouterOS default. Some pass fixtures use `/export terse` or wrapped lines.
+    'MIK-SYS-002': {
+        vendor: 'mikrotik',
+        fail: `/system ntp client
+set mode=unicast
+`,
+        pass: `/system ntp client
+set enabled=yes
+/system ntp client servers
+add address=pool.ntp.org
+`,
+    },
+    'MIK-SYS-003': {
+        vendor: 'mikrotik',
+        fail: `/ip dns
+set cache-size=4096KiB
+`,
+        // no static servers, but the DHCP client learns them (use-peer-dns defaults to yes)
+        pass: `/ip dhcp-client
+add interface=ether1
+/ip dns
+set allow-remote-requests=yes
+`,
+    },
+    'MIK-SEC-001': {
+        vendor: 'mikrotik',
+        fail: `/ip service
+set telnet disabled=no
+`,
+        pass: `/ip service
+set telnet disabled=yes
+set ftp disabled=yes
+set www disabled=yes
+set api disabled=yes
+`,
+    },
+    'MIK-SEC-002': {
+        vendor: 'mikrotik',
+        // ssh has no line: default port 22
+        fail: `/ip service
+set telnet disabled=yes
+`,
+        pass: `/ip service
+set telnet disabled=yes
+set ssh port=2222
+`,
+    },
+    'MIK-SEC-003': {
+        vendor: 'mikrotik',
+        // `/export verbose` prints an unrestricted winbox as address=""
+        fail: `/ip service
+set winbox address="" disabled=no port=8291
+`,
+        pass: `/ip service
+set winbox address=192.168.88.0/24
+`,
+    },
+    'MIK-SEC-004': {
+        vendor: 'mikrotik',
+        fail: `/user
+set admin password=changeme
+`,
+        pass: `/user
+add group=full name=netadmin
+set [ find name=admin ] disabled=yes
+`,
+    },
+    'MIK-SEC-005': {
+        vendor: 'mikrotik',
+        fail: `/ip ssh
+set host-key-type=ed25519
+`,
+        pass: `/ip ssh
+set host-key-type=ed25519 strong-crypto=yes
+`,
+    },
+    'MIK-SEC-006': {
+        vendor: 'mikrotik',
+        fail: `/snmp
+set enabled=yes
+/snmp community
+add addresses=10.0.0.0/8 name=public
+`,
+        pass: `/snmp
+set enabled=yes
+/snmp community
+set [ find default=yes ] disabled=yes
+add addresses=10.0.0.0/8 authentication-protocol=SHA1 encryption-protocol=AES name=nms security=private
+`,
+    },
+    'MIK-SEC-007': {
+        vendor: 'mikrotik',
+        fail: `/tool mac-server mac-winbox
+set allowed-interface-list=all
+`,
+        pass: `/tool mac-server mac-winbox
+set allowed-interface-list=LAN
+`,
+    },
+    'MIK-SEC-008': {
+        vendor: 'mikrotik',
+        fail: `/tool mac-server ping
+set enabled=yes
+`,
+        pass: `/tool mac-server ping
+set enabled=no
+`,
+    },
+    'MIK-SEC-009': {
+        vendor: 'mikrotik',
+        fail: `/ip neighbor discovery-settings
+set discover-interface-list=all
+`,
+        pass: `/ip neighbor discovery-settings
+set discover-interface-list=LAN
+`,
+    },
+    'MIK-SEC-010': {
+        vendor: 'mikrotik',
+        fail: `/ip cloud
+set ddns-enabled=yes
+`,
+        pass: `/ip cloud
+set ddns-enabled=no update-time=no
+`,
+    },
+    'MIK-SEC-011': {
+        vendor: 'mikrotik',
+        fail: `/ip proxy
+set enabled=yes port=8080
+`,
+        pass: `/ip proxy
+set port=8080
+`,
+    },
+    'MIK-SEC-012': {
+        vendor: 'mikrotik',
+        fail: `/ip socks
+set enabled=yes
+`,
+        pass: `/ip socks
+set enabled=no
+`,
+    },
+    'MIK-SEC-013': {
+        vendor: 'mikrotik',
+        fail: `/ip upnp
+set enabled=yes
+`,
+        pass: `/ip upnp
+set enabled=no
+`,
+    },
+    'MIK-SEC-014': {
+        vendor: 'mikrotik',
+        fail: `/ip dns
+set allow-remote-requests=yes servers=192.0.2.53
+`,
+        // a LAN resolver behind the default configuration's input-chain default drop
+        pass: `/ip dns
+set allow-remote-requests=yes servers=192.0.2.53
+/ip firewall filter
+add action=accept chain=input connection-state=established,related,untracked
+add action=drop chain=input comment="defconf: drop all not coming from LAN" \\
+    in-interface-list=!LAN
+`,
+    },
+    'MIK-SEC-015': {
+        vendor: 'mikrotik',
+        fail: `/system note
+set note="MikroTik RouterOS 7.16 lab router"
+`,
+        // show-at-login defaults to yes
+        pass: `/system note
+set note="Authorized access only. Activity is logged."
+`,
+    },
+    'MIK-FW-002': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall filter
+add action=drop chain=input in-interface-list=!LAN
+`,
+        pass: `/ip firewall filter
+add action=drop chain=input in-interface-list=!LAN
+add action=drop chain=forward connection-state=invalid
+`,
+    },
+    'MIK-FW-003': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall filter
+add chain=input protocol=icmp
+`,
+        pass: `/ip firewall filter
+add action=accept chain=input protocol=icmp
+`,
+    },
+    'MIK-FW-004': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall filter
+add action=drop chain=input in-interface-list=!LAN
+add action=accept chain=input connection-state=established,related
+`,
+        // a targeted blocklist drop and an invalid drop may come first
+        pass: `/ip firewall filter
+add action=drop chain=input src-address-list=blocklist
+add action=drop chain=input connection-state=invalid
+add action=accept chain=input connection-state=established,related
+add action=drop chain=input in-interface-list=!LAN
+`,
+    },
+    'MIK-FW-005': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall filter
+add action=drop chain=input in-interface-list=!LAN
+`,
+        // connection-state on a wrapped line
+        pass: `/ip firewall filter
+add action=drop chain=input comment="defconf: drop invalid" \\
+    connection-state=invalid
+`,
+    },
+    'MIK-FW-006': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall raw
+add action=notrack chain=prerouting dst-address=10.0.0.0/8
+`,
+        // MikroTik's own examples name the list bad_ipv4
+        pass: `/ip firewall raw
+add action=drop chain=prerouting src-address-list=bad_ipv4
+`,
+    },
+    'MIK-FW-007': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall filter
+add action=accept chain=forward connection-state=established,related
+`,
+        pass: `/ip firewall filter
+add action=accept chain=forward connection-state=established,related
+add action=drop chain=forward connection-nat-state=!dstnat connection-state=new in-interface-list=WAN
+`,
+    },
+    'MIK-FW-008': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall filter
+add action=drop chain=input in-interface-list=!LAN
+`,
+        pass: `/ip firewall filter
+add action=drop chain=input connection-state=invalid
+add action=drop chain=input in-interface-list=!LAN log=yes log-prefix=INPUT-DROP
+`,
+    },
+    'MIK-NAT-001': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall nat
+add action=masquerade chain=srcnat
+`,
+        // the default configuration masquerades on the WAN interface list
+        pass: `/ip firewall nat
+add action=masquerade chain=srcnat comment="defconf: masquerade" \\
+    ipsec-policy=out,none out-interface-list=WAN
+`,
+    },
+    'MIK-NAT-002': {
+        vendor: 'mikrotik',
+        fail: `/ip firewall nat
+add action=dst-nat chain=dstnat to-addresses=192.168.88.10
+`,
+        pass: `/ip firewall nat
+add action=dst-nat chain=dstnat dst-port=443 in-interface-list=WAN protocol=tcp to-addresses=192.168.88.10
+`,
+    },
+    'MIK-IF-001': {
+        vendor: 'mikrotik',
+        fail: `/interface ethernet
+set [ find default-name=ether1 ] name=wan
+`,
+        pass: `/interface ethernet
+set [ find default-name=ether1 ] comment="ISP uplink" name=wan
+set [ find default-name=ether8 ] disabled=yes
+`,
+    },
+    'MIK-IF-002': {
+        vendor: 'mikrotik',
+        fail: `/interface bridge
+add name=bridge1 protocol-mode=none
+`,
+        // protocol-mode defaults to rstp; bridge ports are not bridges
+        pass: `/interface bridge
+add name=bridge1
+/interface bridge port
+add bridge=bridge1 interface=ether2
+`,
+    },
+    'MIK-RTR-001': {
+        vendor: 'mikrotik',
+        fail: `/ip route
+add dst-address=0.0.0.0/0 gateway=192.0.2.1
+`,
+        pass: `/ip route
+add comment="Default via ISP" disabled=no distance=1 dst-address=0.0.0.0/0 \\
+    gateway=192.0.2.1 routing-table=main
+`,
+    },
+    'MIK-RTR-002': {
+        vendor: 'mikrotik',
+        fail: `/routing bgp connection
+add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+`,
+        pass: `/routing bgp connection
+add as=65000 comment="ISP-A transit" local.role=ebgp name=isp-a \\
+    remote.address=192.0.2.1 .as=65001
+`,
+    },
+    'MIK-RTR-003': {
+        vendor: 'mikrotik',
+        fail: `/routing ospf instance
+add disabled=no name=default-v2
+`,
+        // RouterOS 6 terse form
+        pass: `/routing ospf instance set [ find default=yes ] router-id=10.255.0.1
+`,
+    },
+    'MIK-ADDR-001': {
+        vendor: 'mikrotik',
+        fail: `/ip address
+add address=192.168.88.1/24 interface=bridge network=192.168.88.0
+`,
+        pass: `/ip address
+add address=192.168.88.1/24 comment=defconf interface=bridge network=\\
+    192.168.88.0
+`,
+    },
+    'MIK-TOOL-001': {
+        vendor: 'mikrotik',
+        fail: `/tool bandwidth-server
+set authenticate=no
+`,
+        pass: `/tool bandwidth-server
+set enabled=no
+`,
+    },
+    'MIK-TOOL-002': {
+        vendor: 'mikrotik',
+        fail: `/tool mac-server
+set allowed-interface-list=all
+`,
+        pass: `/tool mac-server
+set allowed-interface-list=LAN
+/tool mac-server ping
+set enabled=no
+`,
+    },
+    'MIK-BGP-001': {
+        vendor: 'mikrotik',
+        fail: `/routing bgp connection
+add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+`,
+        pass: `/routing bgp connection
+add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001 \\
+    tcp-md5-key=s3cr3t-key
+`,
+    },
+    'MIK-BGP-002': {
+        vendor: 'mikrotik',
+        fail: `/routing bgp connection
+add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+`,
+        // RouterOS 7 prints input.limit-process-routes-ipv4 as .limit-... after input.filter
+        pass: `/routing bgp connection
+add as=65000 input.filter=bgp-in .limit-process-routes-ipv4=1000 \\
+    local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+`,
+    },
+    'MIK-BGP-003': {
+        vendor: 'mikrotik',
+        fail: `/routing bgp connection
+add as=65000 input.filter=bgp-in local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+`,
+        pass: `/routing bgp connection
+add as=65000 input.filter=bgp-in local.role=ebgp name=isp-a \\
+    output.filter-chain=bgp-out remote.address=192.0.2.1 .as=65001
+`,
+    },
+    'MIK-VPN-001': {
+        vendor: 'mikrotik',
+        fail: `/ip ipsec profile
+set [ find default=yes ] enc-algorithm=aes-128,3des
+`,
+        pass: `/ip ipsec profile
+add dh-group=ecp256 enc-algorithm=aes-256 hash-algorithm=sha256 name=site-b
+`,
+    },
+    'MIK-VPN-002': {
+        vendor: 'mikrotik',
+        fail: `/ip ipsec proposal
+add auth-algorithms=md5 enc-algorithms=aes-256-cbc name=legacy
+`,
+        // GCM needs no separate auth algorithm
+        pass: `/ip ipsec proposal
+add auth-algorithms=null enc-algorithms=aes-256-gcm name=site-b pfs-group=ecp256
+`,
+    },
+    'MIK-VLAN-001': {
+        vendor: 'mikrotik',
+        fail: `/interface bridge
+add name=bridge1
+/interface bridge port
+add bridge=bridge1 interface=ether2 pvid=20
+`,
+        // a bridge without VLANs has nothing to filter
+        pass: `/interface bridge
+add name=bridge-trunk vlan-filtering=yes
+add name=bridge-lan
+/interface bridge vlan
+add bridge=bridge-trunk tagged=bridge-trunk,ether1 vlan-ids=20
+`,
+    },
+    'MIK-HA-001': {
+        vendor: 'mikrotik',
+        fail: `/interface vrrp
+add interface=bridge name=vrrp1 version=2 vrid=10
+`,
+        // VRRPv3 (the default version) has no authentication
+        pass: `/interface vrrp
+add interface=bridge name=vrrp1 vrid=10
+`,
+    },
+    'MIK-HA-002': {
+        vendor: 'mikrotik',
+        fail: `/routing ospf interface-template
+add area=backbone-v2 interfaces=ether5 type=ptp
+`,
+        // a passive interface forms no adjacency
+        pass: `/routing ospf interface-template
+add area=backbone-v2 interfaces=lo passive
+add area=backbone-v2 auth=sha256 auth-id=1 auth-key=ospf-key interfaces=ether5
+`,
+    },
+    'MIK-LOG-001': {
+        vendor: 'mikrotik',
+        fail: `/system logging action
+set 0 memory-lines=5000
+`,
+        // the factory "remote" action is number 3
+        pass: `/system logging action
+set 3 remote=192.0.2.50
 `,
     },
 };
