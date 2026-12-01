@@ -1446,9 +1446,9 @@ end
     set ntpsync disable
 end
 `,
-        // defaults: ntpsync enable, type fortiguard (no servers to list)
+        // ntpsync defaults to disable (show prints the enable); type fortiguard needs no servers
         pass: `config system ntp
-    set server-mode disable
+    set ntpsync enable
 end
 `,
     },
@@ -1468,12 +1468,11 @@ end
         vendor: 'fortinet',
         fail: `config system global
     set admin-lockout-threshold 10
-    set strong-crypto enable
 end
 `,
-        // default admin-lockout-threshold is 3; strong-crypto is release-dependent, so set it
+        // defaults: admin-lockout-threshold 3, strong-crypto enable
         pass: `config system global
-    set strong-crypto enable
+    set hostname "fw01"
 end
 `,
     },
@@ -1481,22 +1480,21 @@ end
     // Plain `show` omits defaults: absent settings are judged by their FortiOS default.
     'FGT-HARD-002': {
         vendor: 'fortinet',
-        // auto-install-image is not set: its default is enable
+        // both default to disable, so plain show prints an enabled one
         fail: `config system auto-install
-    set auto-install-config disable
+    set auto-install-image enable
 end
 `,
         pass: `config system auto-install
     set auto-install-config disable
-    set auto-install-image disable
 end
 `,
     },
     'FGT-HARD-004': {
         vendor: 'fortinet',
-        // default admin-maintainer is enable
+        // absent: info hint (default enable up to 7.2.3, account removed in 7.2.4)
         fail: `config system global
-    set hostname "fw01"
+    set admin-maintainer enable
 end
 `,
         pass: `config system global

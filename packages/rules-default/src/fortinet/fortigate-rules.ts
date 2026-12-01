@@ -100,9 +100,10 @@ export const HostnameRequired: IRule = {
 /**
  * FGT-SYS-002: NTP must be configured for time synchronization
  *
- * FortiOS defaults are `ntpsync enable` and `type fortiguard` (FortiGuard
- * servers, nothing to list), and plain `show` omits both. Only an explicit
- * `ntpsync disable`, or `type custom` without servers, fails.
+ * FortiOS defaults (CLI Reference 6.4-7.6) are `ntpsync disable` and `type
+ * fortiguard` (FortiGuard servers, nothing to list); plain `show` omits both,
+ * so a synchronising unit shows `set ntpsync enable`. An absent or disabled
+ * ntpsync, or `type custom` without servers, fails.
  */
 export const NtpRequired: IRule = {
   id: 'FGT-SYS-002',
@@ -116,11 +117,12 @@ export const NtpRequired: IRule = {
     remediation: 'Configure NTP servers under "config system ntp" using "set ntpsync enable" and adding NTP servers.',
   },
   check: (node: ConfigNode): RuleResult => {
-    const ntpsync = getEffectiveSetting(node, 'ntpsync', undefined, 'system ntp').value;
-    if (!isFeatureEnabled(ntpsync)) {
+    const ntpsync = getEffectiveSetting(node, 'ntpsync', undefined, 'system ntp');
+    if (!isFeatureEnabled(ntpsync.value)) {
+      const note = ntpsync.explicit ? '' : ' (ntpsync is not set; the FortiOS default is disable)';
       return {
         passed: false,
-        message: 'NTP synchronization is not enabled. Time synchronization is critical for logging and certificate validation.',
+        message: `NTP synchronization is not enabled${note}. Time synchronization is critical for logging and certificate validation.`,
         ruleId: 'FGT-SYS-002',
         nodeId: node.id,
         level: 'warning',
@@ -251,9 +253,9 @@ export const AdminTimeoutRequired: IRule = {
 /**
  * FGT-SYS-005: Strong admin password policy should be enabled
  *
- * admin-lockout-threshold defaults to 3, so an absent setting passes. The
- * strong-crypto default differs between FortiOS releases, so an absent
- * setting is an info-level hint; only an explicit "disable" is an error.
+ * admin-lockout-threshold defaults to 3 and strong-crypto to enable (FortiOS
+ * CLI Reference 6.4-7.6), so absent settings pass; an explicit weaker
+ * threshold or "strong-crypto disable" is an error.
  */
 export const PasswordPolicyRequired: IRule = {
   id: 'FGT-SYS-005',
@@ -278,8 +280,8 @@ export const PasswordPolicyRequired: IRule = {
       issues.push(`Admin lockout threshold is ${lockout.value ?? 'invalid'}; it should be 5 or less failed attempts.`);
     }
 
-    const strongCrypto = getSetValue(node, 'strong-crypto');
-    if (strongCrypto !== undefined && !isFeatureEnabled(strongCrypto)) {
+    const strongCrypto = getEffectiveSetting(node, 'strong-crypto', undefined, 'system global').value;
+    if (!isFeatureEnabled(strongCrypto)) {
       issues.push('Strong crypto should be enabled for secure communications.');
     }
 
@@ -290,17 +292,6 @@ export const PasswordPolicyRequired: IRule = {
         ruleId: 'FGT-SYS-005',
         nodeId: node.id,
         level: 'error',
-        loc: node.loc,
-      };
-    }
-
-    if (strongCrypto === undefined) {
-      return {
-        passed: false,
-        message: 'Strong crypto is not set; its default depends on the FortiOS release (check "show full-configuration"). Set "strong-crypto enable" explicitly.',
-        ruleId: 'FGT-SYS-005',
-        nodeId: node.id,
-        level: 'info',
         loc: node.loc,
       };
     }
@@ -1304,9 +1295,10 @@ export const ApplicationListRequired: IRule = {
 //
 // Plain `show` output omits settings that are at their default value (only
 // `show full-configuration` prints them), so an absent setting is judged by
-// its FortiOS default (FORTINET_VENDOR_DEFAULTS). Where the default changed
-// between FortiOS releases, an absent setting is reported at info level with
-// a hint to set the value explicitly.
+// its FortiOS default (FORTINET_VENDOR_DEFAULTS, from the CLI Reference; see
+// docs/vendor-defaults.md). Where the default changed between FortiOS
+// releases, an absent setting is reported at info level with a hint to set the
+// value explicitly.
 // ============================================================================
 
 type FgtLevel = 'error' | 'warning' | 'info';
@@ -1352,7 +1344,8 @@ const WEAK_SSL_VPN_VERSIONS: ReadonlySet<string> = new Set(['ssl-3.0', 'tls1-0',
 /**
  * FGT-HARD-002: USB auto-install must be disabled
  * FortiOS reads USB auto-install from "config system auto-install"
- * (auto-install-config, auto-install-image); both default to enable.
+ * (auto-install-config, auto-install-image); both default to disable (CLI
+ * Reference 6.4-7.6), so plain `show` prints an enabled one.
  */
 export const UsbAutoInstallDisabled: IRule = {
   id: 'FGT-HARD-002',
@@ -1393,7 +1386,9 @@ export const UsbAutoInstallDisabled: IRule = {
 
 /**
  * FGT-HARD-004: Admin maintainer account should be disabled
- * FortiOS default is enable, so an absent setting fails.
+ * admin-maintainer defaults to enable on FortiOS 6.4-7.2.3; 7.2.4 removed the
+ * maintainer account and the setting. An explicit enable is a warning; an
+ * absent setting is an info hint, since it depends on the release.
  */
 export const AdminMaintainerDisabled: IRule = {
   id: 'FGT-HARD-004',
@@ -1414,13 +1409,21 @@ export const AdminMaintainerDisabled: IRule = {
     ],
   },
   check: (node: ConfigNode): RuleResult => {
-    if (isAdminMaintainerEnabled(node)) {
-      const note = hasSetValue(node, 'admin-maintainer') ? '' : ' (FortiOS default when not set)';
+    if (!hasSetValue(node, 'admin-maintainer')) {
       return fgtResult(
         'FGT-HARD-004',
         node,
         false,
-        `Admin maintainer account is enabled${note}. Consider disabling for enhanced security in compliance-sensitive environments.`,
+        'admin-maintainer is not set: the maintainer account is enabled by default on FortiOS 6.4 to 7.2.3 and removed in 7.2.4 and later. On releases before 7.2.4, set "admin-maintainer disable".',
+        'info'
+      );
+    }
+    if (isAdminMaintainerEnabled(node)) {
+      return fgtResult(
+        'FGT-HARD-004',
+        node,
+        false,
+        'Admin maintainer account is enabled. Consider disabling for enhanced security in compliance-sensitive environments.',
         'warning'
       );
     }
@@ -1718,8 +1721,9 @@ export const Snmpv3SecurityLevel: IRule = {
 
 /**
  * FGT-SSL-002: SSL inspection profile must use strong protocol settings
- * The default min-allowed-ssl-version depends on the FortiOS release (tls-1.1
- * on recent ones), so an absent value is an info-level hint, not an error.
+ * The default min-allowed-ssl-version is tls-1.1 on FortiOS 7.2-7.6; the 6.4
+ * and 7.0 CLI references do not list the setting. An absent value is an
+ * info-level hint, not an error.
  */
 export const SslProfileStrongProtocol: IRule = {
   id: 'FGT-SSL-002',
@@ -1766,7 +1770,7 @@ export const SslProfileStrongProtocol: IRule = {
 
     const hint =
       unset.length > 0
-        ? `SSL profile(s) ${unset.map((n) => `"${n}"`).join(', ')} do not set min-allowed-ssl-version; the FortiOS default (tls-1.1 on recent releases, check "show full-configuration") allows TLS 1.1. Set "min-allowed-ssl-version tls-1.2".`
+        ? `SSL profile(s) ${unset.map((n) => `"${n}"`).join(', ')} do not set min-allowed-ssl-version; the FortiOS default (tls-1.1 on 7.2-7.6, check "show full-configuration") allows TLS 1.1. Set "min-allowed-ssl-version tls-1.2".`
         : '';
     if (weak.length > 0) {
       return fgtResult('FGT-SSL-002', node, false, [...weak, ...(hint ? [hint] : [])].join('\n'), 'error');
@@ -1944,8 +1948,7 @@ export const VpnIkeVersion2: IRule = {
 
 /**
  * FGT-VPN-004: IPsec VPN should use strong DH groups
- * The default dhgrp depends on the FortiOS release ("14 5" on many), so an
- * absent value is an info-level hint, not an error.
+ * dhgrp defaults to 14 (CLI Reference 6.4.16-7.6), so an absent value passes.
  */
 export const VpnStrongDhGroup: IRule = {
   id: 'FGT-VPN-004',
@@ -1973,16 +1976,17 @@ export const VpnStrongDhGroup: IRule = {
       return fgtResult('FGT-VPN-004', node, true, 'No IPsec tunnels configured.', 'info');
     }
 
-    // One finding per tunnel (gecko#62): weak groups are errors; an unset
-    // dhgrp is reported at info level, since the default depends on the release.
+    // One finding per tunnel (gecko#62): weak groups are errors. An unset
+    // dhgrp is the FortiOS default, group 14.
     const findings: RuleResult[] = [];
+    const defaulted: string[] = [];
     for (const tunnel of tunnels) {
       const name = getEditEntryName(tunnel);
       const groups = getSetValues(tunnel, 'dhgrp')
         .map((g) => parseInteger(g))
         .filter((g): g is number => g !== null);
       if (groups.length === 0) {
-        findings.push(offenderResult('FGT-VPN-004', tunnel, `IPsec tunnel "${name}" does not set dhgrp; the FortiOS default on many releases is "14 5", which includes weak group 5. Set "dhgrp 14 20 21" explicitly.`, 'info'));
+        defaulted.push(name);
         continue;
       }
       const weak = groups.filter((g) => WEAK_DH_GROUPS.has(g));
@@ -1992,7 +1996,8 @@ export const VpnStrongDhGroup: IRule = {
     }
 
     if (findings.length > 0) return findings;
-    return fgtResult('FGT-VPN-004', node, true, 'All IPsec tunnels use strong DH groups.', 'info');
+    const note = defaulted.length > 0 ? ` (${defaulted.map((n) => `"${n}"`).join(', ')}: FortiOS default dhgrp 14)` : '';
+    return fgtResult('FGT-VPN-004', node, true, `All IPsec tunnels use strong DH groups${note}.`, 'info');
   },
 };
 
@@ -2090,7 +2095,7 @@ export const SslVpnStrongSettings: IRule = {
     if (issues.length > 0) {
       return fgtResult('FGT-VPN-006', node, false, issues.join('\n'), 'error');
     }
-    const note = minProto ? '' : ' ssl-min-proto-ver is not set; recent FortiOS releases default to tls1-2.';
+    const note = minProto ? '' : ' ssl-min-proto-ver is not set; the FortiOS default is tls1-2.';
     return fgtResult('FGT-VPN-006', node, true, `SSL VPN settings are properly configured.${note}`, 'info');
   },
 };

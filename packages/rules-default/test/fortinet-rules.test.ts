@@ -156,10 +156,11 @@ end`;
   });
 
   describe('FGT-SYS-005: Password Policy Required', () => {
-    test('should fail when strong-crypto is not enabled', () => {
+    test('should fail when strong-crypto is disabled', () => {
       const config = `config system global
     set hostname "FW-01"
     set admin-lockout-threshold 3
+    set strong-crypto disable
 end`;
       const results = runRule(PasswordPolicyRequired, config);
       const failures = results.filter((r) => !r.passed);
@@ -863,18 +864,22 @@ const failuresOf = (rule: typeof HostnameRequired, config: string) =>
   runRule(rule, config).filter((r) => r.ruleId === rule.id && !r.passed);
 
 describe('FortiGate ported rules (defaults from plain show)', () => {
-  test('FGT-HARD-002: auto-install-config and auto-install-image default to enable', () => {
-    const failures = failuresOf(UsbAutoInstallDisabled, `config system auto-install\n    set auto-install-config disable\nend`);
+  test('FGT-HARD-002: auto-install-config and auto-install-image default to disable', () => {
+    // FortiOS 6.4-7.6 CLI reference: both default to disable, so plain `show` prints an enabled one.
+    expect(failuresOf(UsbAutoInstallDisabled, `config system auto-install\nend`)).toEqual([]);
+    expect(failuresOf(UsbAutoInstallDisabled, `config system auto-install\n    set auto-install-config disable\nend`)).toEqual([]);
+    const failures = failuresOf(UsbAutoInstallDisabled, `config system auto-install\n    set auto-install-image enable\nend`);
     expect(failures).toHaveLength(1);
     expect(failures[0]?.message).toContain('auto-install-image');
-    expect(failures[0]?.message).not.toContain('auto-install-config,');
-    expect(
-      failuresOf(UsbAutoInstallDisabled, `config system auto-install\n    set auto-install-config disable\n    set auto-install-image disable\nend`)
-    ).toEqual([]);
+    expect(failures[0]?.message).not.toContain('auto-install-config');
   });
 
-  test('FGT-HARD-004: admin-maintainer defaults to enable', () => {
-    expect(failuresOf(AdminMaintainerDisabled, `config system global\n    set hostname "fw"\nend`)).toHaveLength(1);
+  test('FGT-HARD-004: explicit enable is a warning; absent is an info hint (maintainer removed in 7.2.4)', () => {
+    const absent = failuresOf(AdminMaintainerDisabled, `config system global\n    set hostname "fw"\nend`);
+    expect(absent).toHaveLength(1);
+    expect(absent[0]?.level).toBe('info');
+    expect(absent[0]?.message).toContain('7.2.4');
+    expect(failuresOf(AdminMaintainerDisabled, `config system global\n    set admin-maintainer enable\nend`)[0]?.level).toBe('warning');
     expect(failuresOf(AdminMaintainerDisabled, `config system global\n    set admin-maintainer disable\nend`)).toEqual([]);
   });
 
@@ -990,9 +995,11 @@ end`;
     expect(failuresOf(VpnIkeVersion2, `config vpn ipsec phase1-interface\n    edit "t1"\n        set ike-version 2\n    next\nend`)).toEqual([]);
   });
 
-  test('FGT-VPN-004: an explicit weak group is an error, an absent dhgrp is an info hint', () => {
+  test('FGT-VPN-004: an explicit weak group is an error; an absent dhgrp is the default 14', () => {
     expect(failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set dhgrp 14 5\n    next\nend`)[0]?.level).toBe('error');
-    expect(failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set interface "wan1"\n    next\nend`)[0]?.level).toBe('info');
+    const absent = runRule(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set interface "wan1"\n    next\nend`);
+    expect(absent.filter((r) => !r.passed)).toEqual([]);
+    expect(absent[0]?.message).toContain('default');
     expect(failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set dhgrp 20 21\n    next\nend`)).toEqual([]);
   });
 
@@ -1045,14 +1052,19 @@ end`;
 });
 
 describe('FortiGate system rules: absent settings use FortiOS defaults', () => {
-  test('FGT-SYS-002: ntpsync and type default to enable / fortiguard', () => {
-    expect(failuresOf(NtpRequired, `config system ntp\n    set server-mode disable\nend`)).toEqual([]);
+  test('FGT-SYS-002: ntpsync defaults to disable, type to fortiguard', () => {
+    // FortiOS 6.4-7.6 CLI reference: ntpsync default disable, so plain `show` prints "set ntpsync enable".
+    const absent = failuresOf(NtpRequired, `config system ntp\n    set server-mode disable\nend`);
+    expect(absent).toHaveLength(1);
+    expect(absent[0]?.message).toContain('FortiOS default');
+    expect(failuresOf(NtpRequired, `config system ntp\n    set ntpsync enable\nend`)).toEqual([]);
     expect(failuresOf(NtpRequired, `config system ntp\n    set ntpsync disable\nend`)).toHaveLength(1);
   });
 
   test('FGT-SYS-002: custom type needs servers under config ntpserver', () => {
-    expect(failuresOf(NtpRequired, `config system ntp\n    set type custom\nend`)[0]?.message).toContain('no NTP servers');
+    expect(failuresOf(NtpRequired, `config system ntp\n    set ntpsync enable\n    set type custom\nend`)[0]?.message).toContain('no NTP servers');
     const custom = `config system ntp
+    set ntpsync enable
     set type custom
     config ntpserver
         edit 1
@@ -1069,17 +1081,15 @@ end`;
   });
 
   test('FGT-SYS-005: absent lockout threshold is the default 3; an explicit weaker one fails', () => {
-    const base = `config system global\n    set strong-crypto enable\n`;
+    const base = `config system global\n    set hostname "fw"\n`;
     expect(failuresOf(PasswordPolicyRequired, `${base}end`)).toEqual([]);
     const weak = failuresOf(PasswordPolicyRequired, `${base}    set admin-lockout-threshold 10\nend`);
     expect(weak).toHaveLength(1);
     expect(weak[0]?.level).toBe('error');
   });
 
-  test('FGT-SYS-005: strong-crypto disable is an error; absent is an info hint (release-dependent default)', () => {
+  test('FGT-SYS-005: strong-crypto disable is an error; absent is the default (enable)', () => {
     expect(failuresOf(PasswordPolicyRequired, `config system global\n    set strong-crypto disable\nend`)[0]?.level).toBe('error');
-    const absent = failuresOf(PasswordPolicyRequired, `config system global\n    set hostname "fw"\nend`);
-    expect(absent).toHaveLength(1);
-    expect(absent[0]?.level).toBe('info');
+    expect(failuresOf(PasswordPolicyRequired, `config system global\n    set hostname "fw"\nend`)).toEqual([]);
   });
 });
