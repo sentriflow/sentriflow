@@ -1070,15 +1070,31 @@ export const LogConfigured: IRule = {
 };
 
 // ============================================================================
-// Export all rules - proof-of-concept subset
+// Export all rules
 // NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allNokiaRules: IRule[] = [
-  // System
   SystemNameRequired,
-  // Ports
+  SnmpConfigured,
+  NtpRequired,
   PortDescriptionRequired,
-  // BGP
+  PortAdminStateRequired,
+  InterfaceDescriptionRequired,
+  InterfaceAddressRequired,
   BgpRouterIdRequired,
+  BgpAdminStateRequired,
+  BgpGroupDescriptionRequired,
+  BgpPeerAuthenticationRecommended,
+  OspfAdminStateRequired,
+  OspfAreaInterfaceRequired,
+  ServiceCustomerRequired,
+  VprnCustomerRequired,
+  ServiceAdminStateRequired,
+  ServiceSapRequired,
+  SshEnabled,
+  TelnetDisabled,
+  LagDescriptionRequired,
+  LagAdminStateRequired,
+  LogConfigured,
 ];
