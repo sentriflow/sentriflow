@@ -153,6 +153,13 @@ export const ExosSyslogRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure syslog: configure syslog add <ip>:<port> vr VR-Default',
+    security: {
+      cwe: ['CWE-778'],
+    },
+    tags: [
+      { type: 'general', label: 'logging' },
+      { type: 'general', label: 'monitoring' },
+    ],
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     if (/^configure\s+(syslog|log\s+target)\s+/i.test(node.id)) {
@@ -194,6 +201,13 @@ export const ExosSsh2Enabled: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Enable SSH2: enable ssh2',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: [
+      { type: 'general', label: 'encryption' },
+      { type: 'general', label: 'management-plane' },
+    ],
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     if (/^enable\s+ssh2/i.test(node.id)) {
@@ -231,6 +245,15 @@ export const ExosTelnetDisabled: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Disable telnet: disable telnet',
+    security: {
+      cwe: ['CWE-319'],
+      cvssScore: 7.5,
+      cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N',
+    },
+    tags: [
+      { type: 'general', label: 'cleartext-transmission' },
+      { type: 'general', label: 'management-plane' },
+    ],
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     if (/^disable\s+telnet/i.test(node.id)) {
@@ -280,6 +303,9 @@ export const ExosAaaRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure RADIUS: configure radius <option> OR configure tacacs <option>',
+    security: {
+      cwe: ['CWE-287'],
+    },
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     if (/^configure\s+(radius|tacacs)\s+/i.test(node.id)) {

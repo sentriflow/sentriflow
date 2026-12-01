@@ -120,6 +120,13 @@ export const VossLoggingRequired: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure logging: logging host <ip-address>',
+    security: {
+      cwe: ['CWE-778'],
+    },
+    tags: [
+      { type: 'general', label: 'logging' },
+      { type: 'general', label: 'monitoring' },
+    ],
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     if (/^logging\s+(host|server)\s+/i.test(node.id)) {
@@ -161,6 +168,13 @@ export const VossSshEnabled: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Enable SSH: ssh / no shutdown',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: [
+      { type: 'general', label: 'encryption' },
+      { type: 'general', label: 'management-plane' },
+    ],
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     if (/^ssh\s+/i.test(node.id) || equalsIgnoreCase(node.id, 'ssh')) {
