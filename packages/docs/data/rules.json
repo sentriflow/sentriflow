@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-01T23:39:24.232Z",
+  "generatedAt": "2026-12-01T23:59:03.170Z",
   "totalRules": 406,
   "rules": [
     {
@@ -4440,7 +4440,7 @@
     },
     {
       "id": "FGT-SYS-002",
-      "selector": "config system ntp",
+      "selector": "config",
       "vendor": "fortinet-fortigate",
       "category": "Time-Synchronization",
       "metadata": {
@@ -4656,7 +4656,7 @@
     },
     {
       "id": "FGT-HA-001",
-      "selector": "config system ha",
+      "selector": "config",
       "vendor": "fortinet-fortigate",
       "category": "High-Availability",
       "metadata": {
@@ -4709,7 +4709,7 @@
     },
     {
       "id": "FGT-LOG-001",
-      "selector": "config log syslogd setting",
+      "selector": "config",
       "vendor": "fortinet-fortigate",
       "category": "Logging",
       "metadata": {
@@ -4721,7 +4721,7 @@
     },
     {
       "id": "FGT-PROF-001",
-      "selector": "config antivirus profile",
+      "selector": "config",
       "vendor": "fortinet-fortigate",
       "category": "Security-Profiles",
       "metadata": {
@@ -4738,7 +4738,7 @@
     },
     {
       "id": "FGT-PROF-002",
-      "selector": "config ips sensor",
+      "selector": "config",
       "vendor": "fortinet-fortigate",
       "category": "Security-Profiles",
       "metadata": {
@@ -4755,7 +4755,7 @@
     },
     {
       "id": "FGT-PROF-003",
-      "selector": "config webfilter profile",
+      "selector": "config",
       "vendor": "fortinet-fortigate",
       "category": "Security-Profiles",
       "metadata": {
@@ -4772,7 +4772,7 @@
     },
     {
       "id": "FGT-PROF-004",
-      "selector": "config application list",
+      "selector": "config",
       "vendor": "fortinet-fortigate",
       "category": "Security-Profiles",
       "metadata": {
@@ -4870,7 +4870,7 @@
     },
     {
       "id": "FGT-MGMT-004",
-      "selector": "config system password-policy",
+      "selector": "config",
       "vendor": "fortinet-fortigate",
       "category": "Authentication",
       "metadata": {
@@ -5037,7 +5037,7 @@
     },
     {
       "id": "FGT-DOS-001",
-      "selector": "config firewall DoS-policy",
+      "selector": "config",
       "vendor": "fortinet-fortigate",
       "category": "Service-Hardening",
       "metadata": {
