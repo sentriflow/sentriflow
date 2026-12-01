@@ -7,11 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0-rc.1] - 2026-12-01
+
 ### Breaking
 
 - **Config discovery**: the CLI auto-loads a config file only from the current working directory (parent directories are no longer searched). Use `--config <path>` to restore. The GitHub Action and Docker image default to `--no-config`; the Action has a new `config` input.
-- **Exit codes**: the CLI exits 1 only for `error`-level failures by default (previously any failed rule). Use `--fail-on warning|info|never` to choose the threshold. Exit code 2 is an error.
-- **Vendor auto-detection no longer falls back to Cisco IOS**: files whose vendor cannot be detected are skipped with exit code 2. Pass `-v <vendor>` (for example `cisco-ios`).
+- **Exit codes**: the CLI exits 1 only for `error`-level failures by default (previously any failed rule). Use `--fail-on info` to restore the previous behaviour (`--fail-on warning` or `never` choose other thresholds). Exit code 2 is an error.
+- **Vendor auto-detection no longer falls back to Cisco IOS**: files whose vendor cannot be detected are skipped with exit code 2. Pass `-v <vendor>` (for example `-v cisco-ios`) to scan them.
 - **SARIF**: passed results are omitted by default; use `--include-passed` to restore them. CWE references use `run.taxonomies`.
 - **Rule IDs**: the BGP router-id rule is now `NET-ROUTE-006` (it shared an ID with another rule). `JSON-CISCO-003`, `JSON-COMMON-001` and `ARI-INT-001` were removed; `NET-DOC-001` reports undocumented interfaces once.
 - **Removed legacy pack loading arguments**:
