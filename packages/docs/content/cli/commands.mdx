@@ -17,7 +17,6 @@ sentriflow [options] -
 sentriflow --list-rules [--category <category>] [--list-format <format>]
 sentriflow --list-vendors
 sentriflow --list-categories
-sentriflow --show-machine-id
 sentriflow <command> [options]
 ```
 
@@ -227,7 +226,7 @@ sentriflow --list-rules --category authentication
 | Option | Description | Default |
 |--------|-------------|---------|
 | `-r, --rules <path>` | Path to additional rules file (legacy) | - |
-| `--pack <path...>` | Path(s) to rule pack(s) (auto-detects format) | - |
+| `--pack <path...>` | Path(s) to rule pack module(s), or formats a plugin handles | - |
 | `--json-rules <path...>` | Path(s) to JSON rules file(s) | - |
 | `--strict-packs` | Deprecated no-op, kept for compatibility (see below) | - |
 | `-d, --disable <ids>` | Comma-separated rule IDs to disable | - |
@@ -238,21 +237,17 @@ A rule source you name explicitly must load, or the run stops before any file is
 
 #### Rule Packs
 
-Load custom rule packs with automatic format detection:
+Load custom rule packs written as JS/TS modules:
 
 ```bash
-# Unencrypted pack (.js/.ts)
+# Single pack
 sentriflow --pack ./custom-rules.js router.conf
 
-# Encrypted pack (.grpx)
-sentriflow --pack ./enterprise.grpx --license-key $KEY router.conf
-
-# Extended pack (.grx2)
-sentriflow --pack ./premium.grx2 --license-key $KEY router.conf
-
-# Multiple packs
-sentriflow --pack pack1.js --pack pack2.grpx router.conf
+# Multiple packs (later packs win on rule ID conflicts)
+sentriflow --pack pack1.js --pack pack2.ts router.conf
 ```
+
+Encrypted pack files (`.grx2`, `.grpx`) are not read by the open CLI. Without a plugin that handles them, the CLI stops with `unsupported pack format (encrypted packs need the SentriFlow licensing plugin)` and exit code 2. See [Plugins](#plugins).
 
 #### JSON Rules
 
@@ -280,9 +275,8 @@ Rules are loaded with the following priority (higher number wins):
 | CLI `--rules` file | 50 |
 | Config file JSON rules | 75 |
 | CLI `--json-rules` | 100+ |
-| Unencrypted packs (CLI) | 100+ |
-| GRPX packs (CLI) | 200+ |
-| GRX2 packs (CLI) | 300+ |
+| `--pack` JS/TS packs (CLI) | 100+ |
+| `--pack` packs loaded by a plugin (CLI) | 300+ (plugin may choose) |
 
 ## Configuration File Options
 
@@ -299,37 +293,6 @@ SentriFlow searches for configuration files in this order:
 4. `.sentriflowrc.js`
 
 Only the current working directory is searched; parent directories and the scanned path are not. A config file is trusted code.
-
-## Licensing Options
-
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--license-key <key>` | License key for encrypted rule packs | `SENTRIFLOW_LICENSE_KEY` env |
-| `--strict-packs` | Fail immediately if any pack cannot be loaded | `false` (warn and continue) |
-| `--show-machine-id` | Display the current machine ID for license binding | - |
-
-### Environment Variable
-
-Set the license key via environment variable:
-
-```bash
-export SENTRIFLOW_LICENSE_KEY=your-license-key
-sentriflow --pack enterprise.grpx router.conf
-```
-
-### Machine ID
-
-For machine-bound licenses, display your machine ID:
-
-```bash
-sentriflow --show-machine-id
-```
-
-```text
-Machine ID: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-
-Use this ID when requesting a machine-bound license.
-```
 
 ## Directory Scanning Options
 
@@ -424,20 +387,27 @@ Keeps:
 - Private IP addresses (10.x.x.x, 172.16-31.x.x, 192.168.x.x)
 - CGNAT addresses (100.64.x.x - 100.127.x.x)
 
-## Commercial Commands
+## Plugins
 
-These commands require the `@sentriflow/licensing` package (provided with commercial licenses).
+The CLI has a plugin hook. Before parsing the command line it imports `@sentriflow/licensing/cli` if that package is installed, plus every module listed in the `SENTRIFLOW_PLUGINS` environment variable (comma-separated package names or file paths). A plugin is trusted code, like a config file.
 
-| Command | Description |
-|---------|-------------|
-| `activate` | Activate your SentriFlow license |
-| `update` | Check and download pack updates |
-| `offline` | Manage offline bundles |
-| `license` | Show license status |
+A plugin module exports one function:
 
-<Callout type="info">
-  If the `@sentriflow/licensing` package is not installed, these commands display information about obtaining a commercial license.
-</Callout>
+```ts
+export function registerCommands(program, context) {
+  // add commands or options to the commander program
+  program.command('hello').action(() => console.log('hi'));
+
+  // handle a pack format the CLI does not read itself
+  context.registerPackLoader({
+    name: 'my-format',
+    canLoad: (filePath, header) => filePath.endsWith('.mypack'),
+    load: async (filePath, { options }) => ({ /* a RulePack */ }),
+  });
+}
+```
+
+`context.cliVersion` holds the CLI version. `options` passed to `load` are the parsed CLI options, including any the plugin added. Packs a plugin loads get priority 300 plus their position in the `--pack` list unless the loader sets `basePriority`.
 
 ## Exit Codes
 

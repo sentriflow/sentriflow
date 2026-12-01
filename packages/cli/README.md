@@ -106,88 +106,16 @@ Supported vendors: `cisco-ios`, `juniper-junos`, `palo-alto`, `fortinet`, `arist
 | `--extract-ips` | Extract and display all IP addresses/subnets from configuration |
 | `--copy-ips` | Copy extracted IPs to clipboard (requires xclip/pbcopy) |
 
-### Encrypted Rule Packs
+### Rule Packs and Plugins
 
 | Option | Description |
 |--------|-------------|
-| `--encrypted-pack <path...>` | Path(s) to encrypted rule pack(s) (.grpx) |
-| `--license-key <key>` | License key (or set `SENTRIFLOW_LICENSE_KEY` env var) |
+| `--pack <path...>` | Path(s) to rule pack module(s) (`.js`/`.ts`), or formats a plugin handles |
 | `--strict-packs` | Deprecated no-op: a pack or JSON rules file that fails to load always exits 2 |
 
-### Extended Encrypted Packs (GRX2)
+The CLI loads plain JS/TS rule packs. Encrypted pack files (`.grx2`, `.grpx`) are rejected with `unsupported pack format (encrypted packs need the SentriFlow licensing plugin)` and exit code 2, unless a plugin has registered a loader for them.
 
-Extended GRX2 packs (.grx2) embed wrapped encryption keys, enabling offline scanning without network access.
-
-| Option | Description |
-|--------|-------------|
-| `--grx2-pack <path...>` | Path(s) to extended encrypted rule pack(s) (.grx2) |
-| `--strict-grx2` | Fail immediately if any GRX2 pack cannot be loaded |
-| `--show-machine-id` | Display the current machine ID (for license binding support) |
-
-**Environment Variable:**
-- `SENTRIFLOW_LICENSE_KEY` - License key for decrypting packs
-
-**Offline Usage:**
-
-GRX2 packs contain embedded wrapped keys, allowing complete offline operation:
-
-```bash
-# Scan with portable pack (no network required)
-SENTRIFLOW_LICENSE_KEY=ey... sentriflow --grx2-pack ./enterprise-rules.grx2 router.conf
-
-# Scan with multiple packs
-sentriflow --grx2-pack pack1.grx2 pack2.grx2 --license-key ey... configs/
-
-# Strict mode: fail on pack load errors
-sentriflow --grx2-pack rules.grx2 --strict-grx2 router.conf
-```
-
-**Machine-Bound vs Portable Packs:**
-
-- **Portable packs**: Work on any machine with a valid license key
-- **Machine-bound packs**: Tied to a specific machine ID for additional security
-
-Use `--show-machine-id` to display your machine ID when requesting machine-bound packs:
-
-```bash
-sentriflow --show-machine-id
-# Output: Machine ID: a1b2c3d4...
-```
-
-### Cloud Licensing Commands
-
-Cloud licensing features require the `@sentriflow/licensing` package, which is provided to customers after purchasing a license. Visit [sentriflow.com.au/pricing](https://sentriflow.com.au/pricing) for more information.
-
-| Command | Description |
-|---------|-------------|
-| `sentriflow activate --license-key <key>` | Activate license and download entitled packs |
-| `sentriflow update` | Check for and download pack updates |
-| `sentriflow offline --bundle <path>` | Create offline bundle for air-gapped environments |
-| `sentriflow license` | Show license status and entitled feeds |
-
-**Activate a license:**
-
-```bash
-# Activate license and download all entitled packs
-sentriflow activate --license-key eyJhbGciOiJIUzI1Ni...
-
-# Or use environment variable
-export SENTRIFLOW_LICENSE_KEY=eyJhbGciOiJIUzI1Ni...
-sentriflow activate
-```
-
-**Check for updates:**
-
-```bash
-# Check and download available pack updates
-sentriflow update
-```
-
-**Offline mode:**
-
-Downloaded packs are cached in `~/.sentriflow/cache/` and work offline for 72 hours (entitlement cache). The pack files themselves work indefinitely once downloaded.
-
-If `@sentriflow/licensing` is not installed, these commands display a message with information on how to obtain access.
+Plugins are ES modules the CLI imports before parsing the command line: `@sentriflow/licensing/cli` if it is installed, plus any listed in `SENTRIFLOW_PLUGINS` (comma-separated package names or file paths). A plugin exports `registerCommands(program, context)`; it may add commands and options to `program` and call `context.registerPackLoader({ name, canLoad, load })` to handle extra pack formats. Plugins are trusted code. The contract is documented in [`src/plugins.ts`](src/plugins.ts).
 
 ### Directory Scanning
 

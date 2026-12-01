@@ -1,92 +1,80 @@
 /**
- * Pack Format Detection Module
+ * Pack Format Detection
  *
- * Re-exports format detection from core and provides CLI-specific
- * pack descriptor utilities.
+ * The open CLI loads plain JS/TS rule pack modules. Encrypted pack formats
+ * (GRX2, legacy GRPX) are only readable through a plugin (decision 0004);
+ * this module recognises them so they can be rejected with a clear error
+ * instead of being imported as JavaScript.
  *
  * @module pack-detector
  */
 
-import { resolve } from 'node:path';
-import {
-  detectPackFormat,
-  FORMAT_PRIORITIES,
-  type PackFormat,
-} from '@sentriflow/core';
+import { open } from 'node:fs/promises';
+import { extname } from 'node:path';
+import { SentriflowConfigError } from '@sentriflow/core';
 
-// Re-export core format detection utilities
-export { detectPackFormat, FORMAT_PRIORITIES, type PackFormat };
+/** Detected pack format. */
+export type PackFormat = 'grx2' | 'grpx' | 'unencrypted';
 
-/**
- * Pack descriptor with detected format and priority
- */
-export interface PackDescriptor {
-  /** Absolute path to the pack file */
-  path: string;
+/** Base priority of plain JS/TS packs given with --pack. */
+export const UNENCRYPTED_PACK_PRIORITY = 100;
 
-  /** Detected format */
-  format: PackFormat;
+/** Message for pack files no loader can read. */
+export const UNSUPPORTED_PACK_FORMAT_MESSAGE =
+  'unsupported pack format (encrypted packs need the SentriFlow licensing plugin)';
 
-  /** Base priority from format tier */
-  basePriority: number;
-
-  /** Final priority (basePriority + order index) */
-  priority: number;
-}
-
-/**
- * Create a pack descriptor with format detection and priority.
- *
- * @param filePath - Path to the pack file
- * @param orderIndex - Position in the pack list (0-based)
- * @returns Promise resolving to the pack descriptor
- *
- * @example
- * const desc = await createPackDescriptor('/path/to/pack.grx2', 0);
- * // Returns: {
- * //   path: '/path/to/pack.grx2',
- * //   format: 'grx2',
- * //   basePriority: 300,
- * //   priority: 300  // 300 + 0
- * // }
- */
-export async function createPackDescriptor(
-  filePath: string,
-  orderIndex: number
-): Promise<PackDescriptor> {
-  const absolutePath = resolve(filePath);
-  const format = await detectPackFormat(absolutePath);
-  const basePriority = FORMAT_PRIORITIES[format];
-
-  return {
-    path: absolutePath,
-    format,
-    basePriority,
-    priority: basePriority + orderIndex,
-  };
-}
-
-/**
- * Create pack descriptors for multiple pack paths.
- *
- * @param packPaths - Array of pack file paths
- * @returns Promise resolving to array of pack descriptors
- *
- * @example
- * const descriptors = await createPackDescriptors(['a.grx2', 'b.grpx', 'c.js']);
- */
-export async function createPackDescriptors(
-  packPaths: string[]
-): Promise<PackDescriptor[]> {
-  const descriptors: PackDescriptor[] = [];
-
-  for (let i = 0; i < packPaths.length; i++) {
-    const packPath = packPaths[i];
-    if (packPath !== undefined) {
-      const descriptor = await createPackDescriptor(packPath, i);
-      descriptors.push(descriptor);
-    }
+/** Error thrown for encrypted packs when no plugin loader handles them. */
+export class UnsupportedPackFormatError extends SentriflowConfigError {
+  constructor(filePath: string) {
+    super(`${UNSUPPORTED_PACK_FORMAT_MESSAGE}: ${filePath}`, { filePath });
+    this.name = 'UnsupportedPackFormatError';
   }
+}
 
-  return descriptors;
+const MAGIC: ReadonlyArray<readonly [string, PackFormat]> = [
+  ['GRX2', 'grx2'],
+  ['GRPX', 'grpx'],
+];
+
+const EXTENSIONS: Readonly<Record<string, PackFormat>> = {
+  '.grx2': 'grx2',
+  '.grpx': 'grpx',
+};
+
+/**
+ * Read up to `length` leading bytes of a file.
+ *
+ * @throws Error with a readable message if the file is missing or unreadable
+ */
+export async function readPackHeader(filePath: string, length: number): Promise<Uint8Array> {
+  let handle;
+  try {
+    handle = await open(filePath, 'r');
+    const buffer = Buffer.alloc(length);
+    const { bytesRead } = await handle.read(buffer, 0, length, 0);
+    return buffer.subarray(0, bytesRead);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (code === 'ENOENT') throw new Error(`Pack file not found: ${filePath}`);
+    if (code === 'EACCES') throw new Error(`Permission denied reading pack file: ${filePath}`);
+    throw error;
+  } finally {
+    await handle?.close();
+  }
+}
+
+/**
+ * Detect a pack's format from its magic bytes, falling back to its extension.
+ */
+export function detectPackFormat(filePath: string, header: Uint8Array): PackFormat {
+  const magic = Buffer.from(header.subarray(0, 4)).toString('latin1');
+  for (const [bytes, format] of MAGIC) {
+    if (magic === bytes) return format;
+  }
+  return EXTENSIONS[extname(filePath).toLowerCase()] ?? 'unencrypted';
+}
+
+/** Whether a format needs a plugin to be read. */
+export function isEncryptedPackFormat(format: PackFormat): boolean {
+  return format !== 'unencrypted';
 }

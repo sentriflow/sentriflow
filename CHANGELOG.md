@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **CLI: licensing moved behind the plugin hook** (decision 0004). `--license-key`, `SENTRIFLOW_LICENSE_KEY` and `--show-machine-id` are removed, as are the `activate`, `update`, `offline` and `license` stub commands and their upsell text. Without a plugin, a `.grx2` or `.grpx` file passed to `--pack` stops the run with `unsupported pack format (encrypted packs need the SentriFlow licensing plugin)` and exit code 2. To restore: install a plugin that registers a loader for those packs (`@sentriflow/licensing/cli` is picked up automatically; others via `SENTRIFLOW_PLUGINS`).
+
+### Added
+
+- **CLI plugin hook**: plugins listed in `SENTRIFLOW_PLUGINS` (or `@sentriflow/licensing/cli`, if installed) export `registerCommands(program, context)` and can add commands, options and pack loaders (`context.registerPackLoader`). Contract in `packages/cli/src/plugins.ts`.
+
 ## [0.6.0] - 2026-12-01
 
 ### Breaking

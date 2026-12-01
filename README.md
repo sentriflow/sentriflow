@@ -220,14 +220,14 @@ SentriFlow uses an **open core** model. The engine, CLI, VS Code extension, and 
 ## Using Rule Packs
 
 ```bash
-# Load encrypted rule pack (requires license)
-sentriflow --pack security-baseline.grx2 --license-key $KEY router.conf
+# Load a rule pack module
+sentriflow --pack ./baseline.js router.conf
 
-# Mix packs and custom rules
-sentriflow --pack baseline.grx2 --pack custom.js --license-key $KEY -D configs/ -R
+# Combine packs and scan a directory
+sentriflow --pack ./baseline.js --pack ./custom.ts -D configs/ -R
 ```
 
-Packs work fully offline. License validates once at activation.
+Rule packs are plain JS/TS modules. The open CLI does not read encrypted pack files (`.grx2`, `.grpx`); those need a CLI plugin (see [CLI plugins](https://docs.sentriflow.com.au/cli/commands#plugins)).
 
 ---
 

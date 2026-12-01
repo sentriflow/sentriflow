@@ -81,12 +81,11 @@ export async function loadAndValidate<T>(options: LoadOptions<T>): Promise<T> {
 
 // Pack format detection exports
 export {
+  readPackHeader,
   detectPackFormat,
-  createPackDescriptor,
-  createPackDescriptors,
-  FORMAT_PRIORITIES,
+  isEncryptedPackFormat,
+  UnsupportedPackFormatError,
+  UNSUPPORTED_PACK_FORMAT_MESSAGE,
+  UNENCRYPTED_PACK_PRIORITY,
 } from './pack-detector';
-export type { PackFormat, PackDescriptor } from './pack-detector';
-
-// Unified pack loader exports
-export { loadGRX2Pack, mapGRX2LoadError } from './pack-loader';
+export type { PackFormat } from './pack-detector';

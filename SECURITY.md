@@ -36,7 +36,7 @@ them from sources you trust. This covers:
 | JSON rules (`.json`), including `expr` checks | Restricted | `expr` uses a small expression language (see below); no JavaScript is executed |
 | TypeScript / JavaScript rule files and rule-pack modules (`--rules`, `--pack`, config `rules`/`rulePacks`) | **Trusted code** | Loaded with `import()` and run with full Node.js / Bun privileges |
 | `sentriflow.config.{js,ts}` and `.sentriflowrc.{js,ts}` | **Trusted code** | Discovered from the working directory and its parents and loaded with `import()`. Do not run the CLI inside an untrusted checkout that may contain such a file |
-| Encrypted rule packs (`.grpx`, `.grx2`) | **Trusted code** | Rule functions inside a pack are compiled and run in the host process. Encryption and licensing protect pack *distribution*; they are not an isolation boundary |
+| CLI plugins (`SENTRIFLOW_PLUGINS`, `@sentriflow/licensing/cli`) and the packs they load | **Trusted code** | Like the config file: every module named in `SENTRIFLOW_PLUGINS` is loaded with `import()` before the command line is parsed and runs with full Node.js / Bun privileges. Only list plugins you trust. Pack formats a plugin handles (for example encrypted packs) run in the host process; encryption protects pack *distribution*, not the host |
 
 ### JSON rule expressions
 

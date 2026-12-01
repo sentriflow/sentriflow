@@ -11,8 +11,6 @@ import {
   validateJsonRuleFile,
   compileJsonRules,
   type JsonRuleFile,
-  // GRX2 Extended Pack Support
-  getMachineId,
   // Shared validation utilities (DRY)
   isValidRule,
   isValidRulePack,
@@ -40,12 +38,17 @@ import {
   loadAndValidate,
   validatePathOrThrow,
   wrapLoadError,
-  createPackDescriptors,
-  FORMAT_PRIORITIES,
-  loadGRX2Pack,
-  mapGRX2LoadError,
+  readPackHeader,
+  detectPackFormat,
+  isEncryptedPackFormat,
+  UnsupportedPackFormatError,
+  UNENCRYPTED_PACK_PRIORITY,
 } from './loaders';
-import type { PackDescriptor } from './loaders';
+import {
+  PACK_HEADER_BYTES,
+  DEFAULT_PLUGIN_PACK_PRIORITY,
+  type PackLoaderPlugin,
+} from './plugins';
 
 /**
  * Directory scanning options from config file (FR-005)
@@ -503,11 +506,14 @@ export interface ResolveOptions {
   /** Additional rules file path (legacy) */
   rulesPath?: string;
 
-  /** Path(s) to rule pack(s) - auto-detects format (GRX2 or unencrypted) */
+  /** Path(s) to rule pack(s): plain JS/TS modules, or formats a plugin loader handles */
   packPaths?: string | string[];
 
-  /** License key for encrypted packs (shared across all packs) */
-  licenseKey?: string;
+  /** Pack loaders registered by CLI plugins (see src/plugins.ts) */
+  packLoaders?: readonly PackLoaderPlugin[];
+
+  /** Parsed CLI options, handed to plugin pack loaders */
+  pluginOptions?: Readonly<Record<string, unknown>>;
 
   /**
    * Fail immediately if any pack cannot be loaded.
@@ -583,6 +589,17 @@ export async function loadRulePackFile(
 }
 
 /**
+ * User-facing message for a pack load failure, without absolute paths or stack frames.
+ */
+function describePackError(error: unknown): string {
+  if (!(error instanceof Error)) return 'Pack load failed';
+  return error.message
+    .replace(/(?:\/[\w.-]+)+\/([\w.-]+)/g, '$1')
+    .replace(/\s+at\s+.+/g, '')
+    .trim() || 'Pack load failed';
+}
+
+/**
  * Resolve final rule set from config file + CLI options + rule packs.
  *
  * Priority order (higher number wins):
@@ -592,9 +609,10 @@ export async function loadRulePackFile(
  * 4. CLI --rules file (priority 50)
  * 5. Config file JSON rules (priority 75)
  * 6. CLI --json-rules file(s) (priority 100+)
- * 7. CLI --pack file(s) with format-based priority:
- *    - Unencrypted packs (priority 100 + index)
- *    - GRX2 packs (priority 300 + index)
+ * 7. CLI --pack file(s), priority by loader:
+ *    - Plain JS/TS packs (priority 100 + index)
+ *    - Packs loaded by a plugin (loader basePriority, default 300, + index)
+ *    Encrypted packs (.grx2/.grpx) without a plugin loader are rejected.
  *
  * Disables are collected from all packs and applied to default rules.
  */
@@ -606,7 +624,8 @@ export async function resolveRules(
     noConfig = false,
     rulesPath,
     packPaths,
-    licenseKey,
+    packLoaders = [],
+    pluginOptions = {},
     strictPacks = true, // Explicit packs fail closed (--strict-packs is a deprecated no-op)
     jsonRulesPaths,
     disableIds = [],
@@ -711,116 +730,65 @@ export async function resolveRules(
     }
   }
 
-  // Unified pack loading with auto-format detection
-  // Priority assignment: unencrypted=100+i, grx2=300+i
+  // --pack files: plugin loaders first, then plain JS/TS modules.
+  // Encrypted formats need a plugin (decision 0004).
   if (packPathsArray.length > 0) {
-    // Detect format for each pack
-    let packDescriptors: PackDescriptor[];
-    try {
-      packDescriptors = await createPackDescriptors(packPathsArray);
-    } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : 'Unknown error';
-      if (strictPacks) {
-        throw new SentriflowConfigError(`Pack detection failed: ${errorMsg}`);
-      }
-      console.error(`Warning: Pack detection failed: ${errorMsg}`);
-      packDescriptors = [];
-    }
-
-    // Check if any encrypted packs need a license key
-    const hasEncryptedPacks = packDescriptors.some((d) => d.format === 'grx2');
-    if (hasEncryptedPacks && !licenseKey) {
-      const errorMsg =
-        'License key required for encrypted packs (use --license-key or set SENTRIFLOW_LICENSE_KEY)';
-      if (strictPacks) {
-        throw new SentriflowConfigError(errorMsg);
-      }
-      console.error(`Warning: ${errorMsg}`);
-    }
-
-    // Get machine ID for GRX2 packs (only if needed)
-    let machineId: string | undefined;
-    const hasGrx2Packs = packDescriptors.some((d) => d.format === 'grx2');
-    if (hasGrx2Packs && licenseKey) {
-      try {
-        machineId = await getMachineId();
-      } catch (error) {
-        const errorMsg = 'Failed to retrieve machine ID for license validation';
-        if (strictPacks) {
-          throw new SentriflowConfigError(errorMsg);
-        }
-        console.error(`Warning: ${errorMsg}`);
-      }
-    }
-
     // Track loading statistics
     let loadedCount = 0;
     let totalRules = 0;
     const failedPacks: string[] = [];
 
-    // Load each pack based on detected format
-    for (const desc of packDescriptors) {
+    for (let i = 0; i < packPathsArray.length; i++) {
+      const packPath = packPathsArray[i];
+      if (packPath === undefined) continue;
+
       try {
         // Validate path is within allowed directories
-        const validation = validatePackPath(desc.path, allowedBaseDirs);
-        if (!validation.valid) {
+        const validation = validatePackPath(packPath, allowedBaseDirs);
+        if (!validation.valid || !validation.canonicalPath) {
           throw new SentriflowConfigError(validation.error ?? 'Invalid pack path');
         }
+        const canonicalPath = validation.canonicalPath;
+
+        const header = await readPackHeader(canonicalPath, PACK_HEADER_BYTES);
+        const pluginLoader = packLoaders.find((l) => l.canLoad(canonicalPath, header));
 
         let loadedPack: RulePack;
-
-        switch (desc.format) {
-          case 'grx2': {
-            if (!licenseKey) {
-              console.error(`Warning: Skipping GRX2 pack (no license key): ${desc.path}`);
-              continue;
-            }
-            if (!machineId) {
-              console.error(`Warning: Skipping GRX2 pack (no machine ID): ${desc.path}`);
-              continue;
-            }
-
-            const result = await loadGRX2Pack({
-              filePath: validation.canonicalPath!,
-              licenseKey,
-              machineId,
-            });
-
-            loadedPack = result.rulePack;
-            loadedPack.priority = desc.priority;
-            break;
-          }
-
-          case 'unencrypted': {
-            loadedPack = await loadRulePackFile(
-              validation.canonicalPath!,
-              allowedBaseDirs
-            );
-            loadedPack.priority = desc.priority;
-            break;
-          }
-
-          default:
+        if (pluginLoader) {
+          const pack: unknown = await pluginLoader.load(canonicalPath, {
+            options: pluginOptions,
+          });
+          if (!isValidRulePack(pack)) {
             throw new SentriflowConfigError(
-              `Unknown pack format: ${desc.path}`
+              `Plugin loader '${pluginLoader.name}' returned an invalid rule pack`
             );
+          }
+          loadedPack = pack;
+          loadedPack.priority =
+            (pluginLoader.basePriority ?? DEFAULT_PLUGIN_PACK_PRIORITY) + i;
+        } else if (isEncryptedPackFormat(detectPackFormat(canonicalPath, header))) {
+          // A usage error, not a load failure: fatal even for programmatic strictPacks: false
+          throw new UnsupportedPackFormatError(canonicalPath);
+        } else {
+          loadedPack = await loadRulePackFile(canonicalPath, allowedBaseDirs);
+          loadedPack.priority = UNENCRYPTED_PACK_PRIORITY + i;
         }
 
         allPacks.push(loadedPack);
         loadedCount++;
         totalRules += loadedPack.rules.length;
       } catch (error) {
-        // Map error codes to user-friendly messages
-        const errorMsg = mapGRX2LoadError(error);
+        if (error instanceof UnsupportedPackFormatError) throw error;
 
+        const errorMsg = describePackError(error);
         if (strictPacks) {
           throw new SentriflowConfigError(
-            `Failed to load pack '${desc.path}': ${errorMsg}`
+            `Failed to load pack '${packPath}': ${errorMsg}`
           );
         }
         console.error(`Warning: Failed to load pack: ${errorMsg}`);
-        console.error(`Warning: Skipping pack: ${desc.path}`);
-        failedPacks.push(desc.path);
+        console.error(`Warning: Skipping pack: ${packPath}`);
+        failedPacks.push(packPath);
       }
     }
 

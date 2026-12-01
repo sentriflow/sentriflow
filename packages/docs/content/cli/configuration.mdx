@@ -134,15 +134,9 @@ The `directory` object controls default behavior when using `--directory` or `-D
 
 ## Environment Variables
 
-Environment variables are useful for secrets, CI/CD environments, and overriding config file values.
-
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SENTRIFLOW_LICENSE_KEY` | License key for encrypted rule packs | `undefined` |
-
-<Callout type="info">
-The `SENTRIFLOW_LICENSE_KEY` environment variable takes precedence over the `--license-key` CLI option for security. Avoid passing license keys directly on the command line in production environments.
-</Callout>
+| `SENTRIFLOW_PLUGINS` | Comma-separated CLI plugins to load (package names or file paths). Each module is trusted code, like a config file. See [Plugins](/cli/commands#plugins). | `undefined` |
 
 ### Usage in CI/CD
 
@@ -155,8 +149,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate configurations
-        env:
-          SENTRIFLOW_LICENSE_KEY: ${{ secrets.SENTRIFLOW_LICENSE_KEY }}
         run: npx @sentriflow/cli -D ./configs -R
 ```
   </Tabs.Tab>
@@ -165,16 +157,12 @@ jobs:
 validate:
   script:
     - npx @sentriflow/cli -D ./configs -R
-  variables:
-    SENTRIFLOW_LICENSE_KEY: $SENTRIFLOW_LICENSE_KEY
 ```
   </Tabs.Tab>
   <Tabs.Tab>
 ```yaml filename="azure-pipelines.yml"
 steps:
   - script: npx @sentriflow/cli -D ./configs -R
-    env:
-      SENTRIFLOW_LICENSE_KEY: $(SENTRIFLOW_LICENSE_KEY)
 ```
   </Tabs.Tab>
 </Tabs>
@@ -184,7 +172,7 @@ steps:
 Configuration values are merged with the following precedence (highest to lowest):
 
 1. **Command-line flags** (e.g., `--disable NET-SSH-001`)
-2. **Environment variables** (e.g., `SENTRIFLOW_LICENSE_KEY`)
+2. **Environment variables**
 3. **Configuration file** (e.g., `sentriflow.config.ts`)
 4. **Default values**
 
@@ -380,19 +368,6 @@ sentriflow --allow-external /etc/network/router.conf
 Use `--allow-external` with caution in CI/CD environments. It bypasses the security boundary that protects against path traversal attacks.
 </Callout>
 
-### License Key Security
-
-Never commit license keys to version control. Use environment variables instead:
-
-```bash
-# Good: Use environment variable
-export SENTRIFLOW_LICENSE_KEY=eyJhbGciOiJIUzI1Ni...
-sentriflow --pack enterprise.grx2 router.conf
-
-# Bad: Never do this
-sentriflow --license-key eyJhbGciOiJIUzI1Ni... --pack enterprise.grx2 router.conf
-```
-
 ### Configuration File Security
 
 Configuration files can execute arbitrary code (TypeScript/JavaScript). Only use configuration files from trusted sources:
@@ -443,23 +418,6 @@ Test your regex with:
 ```bash
 # Show scanned files with progress
 sentriflow -D ./configs -R --progress
-```
-
-### Environment Variable Not Working
-
-**Symptom:** License key from environment variable isn't recognized.
-
-**Solution:** Verify the variable is set and accessible:
-
-```bash
-# Check if variable is set
-echo $SENTRIFLOW_LICENSE_KEY
-
-# Ensure it's exported (not just set)
-export SENTRIFLOW_LICENSE_KEY=your-key
-
-# Test with verbose output
-sentriflow --pack enterprise.grx2 --progress router.conf
 ```
 
 ## Related Documentation
