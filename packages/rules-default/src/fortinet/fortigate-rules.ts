@@ -1087,6 +1087,8 @@ export const VpnStrongEncryption: IRule = {
 
 /**
  * FGT-VPN-002: IPsec VPN should have DPD (Dead Peer Detection) enabled
+ * dpd defaults to on-demand (CLI Reference 6.4-7.6), so plain `show` omits
+ * it; only an explicit `set dpd disable` fails.
  */
 export const VpnDpdEnabled: IRule = {
   id: 'FGT-VPN-002',
@@ -1115,8 +1117,7 @@ export const VpnDpdEnabled: IRule = {
     const findings: RuleResult[] = [];
     for (const tunnel of tunnels) {
       const tunnelName = getEditEntryName(tunnel);
-      const dpd = getSetValue(tunnel, 'dpd');
-      if (!dpd || isFeatureDisabled(dpd)) {
+      if (isFeatureDisabled(effective(tunnel, 'dpd', 'vpn ipsec phase1-interface'))) {
         findings.push(offenderResult('FGT-VPN-002', tunnel, `IPsec tunnel "${tunnelName}" does not have DPD enabled.`, 'warning'));
       }
     }

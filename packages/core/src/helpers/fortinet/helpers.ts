@@ -256,6 +256,7 @@ export const FORTINET_VENDOR_DEFAULTS: Readonly<Record<string, Readonly<Record<s
   'vpn ipsec phase1-interface': {
     'ike-version': '1',
     dhgrp: '14',
+    dpd: 'on-demand',
   },
   'vpn ipsec phase2-interface': {
     pfs: 'enable',

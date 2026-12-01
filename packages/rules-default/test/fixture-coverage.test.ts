@@ -2712,6 +2712,7 @@ end
     next
     edit "branch-a"
         set interface "wan1"
+        set dpd disable
         set remote-gw 192.0.2.20
     next
     edit "branch-b"
@@ -2722,11 +2723,16 @@ end
 end
 `,
         failCount: 2,
+        // dpd defaults to on-demand, so an absent dpd passes
         pass: `config vpn ipsec phase1-interface
     edit "hq"
         set interface "wan1"
         set dpd on-idle
         set remote-gw 192.0.2.10
+    next
+    edit "branch-a"
+        set interface "wan1"
+        set remote-gw 192.0.2.20
     next
 end
 `,

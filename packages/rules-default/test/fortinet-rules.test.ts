@@ -720,6 +720,16 @@ end`;
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    test('an absent dpd is the FortiOS default on-demand (CLI Reference 6.4-7.6) and passes', () => {
+      const config = `config vpn ipsec phase1-interface
+    edit "VPN-Tunnel"
+        set interface "wan1"
+        set remote-gw 10.0.0.1
+    next
+end`;
+      expect(runRule(VpnDpdEnabled, config).filter((r) => !r.passed)).toEqual([]);
+    });
   });
 });
 
