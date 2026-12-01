@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- 14 Cisco IOS rules ported from the former commercial set (decision 0001 S3a), keeping their ids: `CISCO-MGMT-004`, `CISCO-MGMT-008`, `CISCO-SNMP-003`, `CISCO-SVC-002`, `CISCO-CTRL-002`, `CISCO-BGP-002`..`CISCO-BGP-005`, `CISCO-DATA-001`..`CISCO-DATA-005`
+- Ported rules carry their severity, remediation, CWE/CVSS and non-framework tags; framework control mappings are not included. Each has fail and pass fixtures and was reviewed on the real-world corpus; corrections made while porting are listed in the commit messages
+
 ### Changed
 - Every defined rule is in its vendor array and in `allRules` (decision 0002): 261 rules, up from 57. A guard test fails if a rule is defined but not exported.
 - The `cisco-nxos` rule set keeps only Cisco rules whose `vendor` includes `cisco-nxos`; IOS-only rules (NET-TRUNK-001, NET-ACCESS-001, NET-ACCESS-004, NET-MGMT-001, NET-MGMT-005, NET-ROUTE-005, NET-OSPF-001, NET-SNMP-004, NET-FHRP-002, NET-SVC-002, NET-AAA-003) no longer run on NX-OS

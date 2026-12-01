@@ -9,4 +9,7 @@ export {
   getChildCommand,
   getChildCommands,
   parseIp,
+  resolveBgpNeighbors,
+  findBgpNeighborCommand,
 } from '../common/helpers';
+export type { BgpNeighborTable } from '../common/helpers';

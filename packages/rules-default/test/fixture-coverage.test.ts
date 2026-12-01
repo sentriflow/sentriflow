@@ -238,6 +238,164 @@ policy-options {
         pass: `username admin privilege 15 algorithm-type scrypt secret cisco123
 `,
     },
+    // ---- TS: Cisco IOS, ported from the former commercial set (0001 S3a) ---
+    'CISCO-MGMT-004': {
+        vendor: 'cisco',
+        fail: `ip ssh version 1
+`,
+        pass: `ip ssh version 2
+`,
+    },
+    'CISCO-MGMT-008': {
+        vendor: 'cisco',
+        fail: `banner login ^C
+Cisco IOS version 15.2 - authorized access only
+^C
+`,
+        // "previous" and "various" must not count as "ios".
+        pass: `banner login ^C
+Authorized access only. All previous and various sessions are logged.
+^C
+`,
+    },
+    'CISCO-SNMP-003': {
+        vendor: 'cisco',
+        fail: `snmp-server user monitor authors v3 auth sha AuthPass1
+`,
+        pass: `snmp-server user monitor OPS v3 auth sha AuthPass1 priv aes 256 PrivPass1
+`,
+    },
+    'CISCO-SVC-002': {
+        vendor: 'cisco',
+        fail: `service tcp-small-servers
+`,
+        pass: `service timestamps log datetime msec
+`,
+    },
+    'CISCO-CTRL-002': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet0/1
+ ip address 10.0.0.1 255.255.255.252
+ ip ospf network point-to-point
+`,
+        pass: `interface GigabitEthernet0/1
+ ip address 10.0.0.1 255.255.255.252
+ ip ospf network point-to-point
+ ip ospf authentication message-digest
+ ip ospf message-digest-key 1 md5 OspfKey1
+interface Loopback0
+ ip address 10.255.0.1 255.255.255.255
+ ip ospf network point-to-point
+`,
+    },
+    'CISCO-BGP-002': {
+        vendor: 'cisco',
+        fail: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+`,
+        // The member inherits the password of its peer-group.
+        pass: `router bgp 65000
+ neighbor EBGP peer-group
+ neighbor EBGP remote-as 65001
+ neighbor EBGP password BgpKey1
+ neighbor 192.0.2.1 peer-group EBGP
+`,
+    },
+    'CISCO-BGP-003': {
+        vendor: 'cisco',
+        fail: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+`,
+        // iBGP peers (same AS) need no GTSM.
+        pass: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+ neighbor 192.0.2.1 ttl-security hops 1
+ neighbor 10.0.0.2 remote-as 65000
+`,
+    },
+    'CISCO-BGP-004': {
+        vendor: 'cisco',
+        fail: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+`,
+        // maximum-prefix is set under the address family.
+        pass: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+ address-family ipv4
+  neighbor 192.0.2.1 activate
+  neighbor 192.0.2.1 maximum-prefix 1000 80 restart 5
+ exit-address-family
+`,
+    },
+    'CISCO-BGP-005': {
+        vendor: 'cisco',
+        fail: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+`,
+        pass: `router bgp 65000
+ bgp log-neighbor-changes
+ neighbor 192.0.2.1 remote-as 65001
+`,
+    },
+    'CISCO-DATA-001': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet0/0
+ description WAN uplink to ISP
+ ip address 203.0.113.2 255.255.255.252
+`,
+        pass: `interface GigabitEthernet0/0
+ description WAN uplink to ISP
+ ip address 203.0.113.2 255.255.255.252
+ ip verify unicast source reachable-via rx
+`,
+    },
+    'CISCO-DATA-002': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet0/0
+ description Internet edge
+ ip address 203.0.113.2 255.255.255.252
+`,
+        pass: `interface GigabitEthernet0/0
+ description Internet edge
+ ip address 203.0.113.2 255.255.255.252
+ no ip redirects
+`,
+    },
+    'CISCO-DATA-003': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet0/0
+ description Internet edge
+ ip address 203.0.113.2 255.255.255.252
+`,
+        pass: `interface GigabitEthernet0/0
+ description Internet edge
+ ip address 203.0.113.2 255.255.255.252
+ no ip unreachables
+`,
+    },
+    'CISCO-DATA-004': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet0/0
+ description Internet edge
+ ip address 203.0.113.2 255.255.255.252
+`,
+        pass: `interface GigabitEthernet0/0
+ description Internet edge
+ ip address 203.0.113.2 255.255.255.252
+ no ip proxy-arp
+`,
+    },
+    'CISCO-DATA-005': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet0/1
+ ip address 10.1.1.1 255.255.255.0
+ ip directed-broadcast
+`,
+        pass: `interface GigabitEthernet0/1
+ ip address 10.1.1.1 255.255.255.0
+ no ip directed-broadcast
+`,
+    },
     // ---- TS: Arista --------------------------------------------------------
     // gecko#79: interface-level spanning-tree lines must not count as a missing mode.
     'ARI-STP-001': {

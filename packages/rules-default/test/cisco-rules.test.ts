@@ -1123,7 +1123,8 @@ describe('Cisco Rules Integration', () => {
     const engine = new RuleEngine();
 
     test('allCiscoRules array should contain all expected rules', () => {
-        expect(allCiscoRules.length).toBe(24);
+        // 24 open rules + 14 ported from the former commercial set (decision 0001 S3a)
+        expect(allCiscoRules.length).toBe(38);
     });
 
     test('compliant configuration should pass all rules', () => {
@@ -1170,6 +1171,7 @@ router ospf 1
 router bgp 65000
  bgp router-id 10.255.0.1
  neighbor 192.168.1.1 remote-as 65001
+ neighbor 192.168.1.1 password BgpKey1
 !
 snmp-server community C0mpl3xStr1ng RO SNMP-ACL
 !

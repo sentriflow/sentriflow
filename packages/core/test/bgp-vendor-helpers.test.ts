@@ -1,0 +1,91 @@
+// Helpers added for the Cisco IOS / Arista EOS rules ported from the former
+// commercial set (decision 0001 S3a): BGP neighbor resolution with peer-group
+// inheritance, and two Arista helpers that missed current EOS syntax.
+
+import { describe, expect, test } from 'bun:test';
+import { AristaEOSSchema, SchemaAwareParser } from '../src';
+import type { ConfigNode } from '../src';
+import { findBgpNeighborCommand, resolveBgpNeighbors } from '../src/helpers/common';
+import { cisco, arista } from '../src/helpers';
+
+const iosNode = (config: string): ConfigNode => {
+    const node = new SchemaAwareParser().parse(config)[0];
+    if (!node) throw new Error('empty parse');
+    return node;
+};
+const eosNode = (config: string): ConfigNode => {
+    const first = new SchemaAwareParser({ vendor: AristaEOSSchema }).parse(config)[0];
+    // A lone top-level command can come back wrapped in a virtual root.
+    const node = first?.type === 'virtual_root' ? first.children[0] : first;
+    if (!node) throw new Error('empty parse');
+    return node;
+};
+
+describe('resolveBgpNeighbors', () => {
+    test('IOS: a member inherits its peer-group lines; address-family lines are included', () => {
+        const table = resolveBgpNeighbors(
+            iosNode(`router bgp 65000
+ neighbor PG peer-group
+ neighbor PG remote-as 65001
+ neighbor PG password s3cret
+ neighbor 192.0.2.1 peer-group PG
+ neighbor 192.0.2.2 remote-as 65000
+ address-family ipv4
+  neighbor 192.0.2.2 maximum-prefix 100
+ exit-address-family
+`)
+        );
+        expect([...table.neighbors.keys()].sort()).toEqual(['192.0.2.1', '192.0.2.2']);
+        expect([...table.peerGroups.keys()]).toEqual(['PG']);
+        expect([...table.peerGroupOf]).toEqual([['192.0.2.1', 'PG']]);
+
+        const member = table.neighbors.get('192.0.2.1') ?? [];
+        expect(findBgpNeighborCommand(member, 'password')?.id).toBe('neighbor PG password s3cret');
+        expect(findBgpNeighborCommand(member, 'remote-as')?.params[3]).toBe('65001');
+
+        const direct = table.neighbors.get('192.0.2.2') ?? [];
+        expect(findBgpNeighborCommand(direct, 'maximum-prefix')).toBeDefined();
+        expect(findBgpNeighborCommand(direct, 'password')).toBeUndefined();
+    });
+
+    test('EOS: "peer group" (two words) defines and assigns groups', () => {
+        const table = resolveBgpNeighbors(
+            eosNode(`router bgp 65000
+   neighbor EVPN peer group
+   neighbor EVPN remote-as 65100
+   neighbor EVPN ttl maximum-hops 1
+   neighbor 10.0.0.1 peer group EVPN
+   vrf RED
+      neighbor 10.9.9.9 remote-as 65200
+`)
+        );
+        expect([...table.neighbors.keys()].sort()).toEqual(['10.0.0.1', '10.9.9.9']);
+        const member = table.neighbors.get('10.0.0.1') ?? [];
+        expect(findBgpNeighborCommand(member, 'ttl', 'maximum-hops')).toBeDefined();
+        expect(findBgpNeighborCommand(member, 'ttl', 'maximum')).toBeUndefined();
+    });
+
+    test('negated lines are ignored and keyword matching is exact, not a substring', () => {
+        const table = resolveBgpNeighbors(
+            iosNode(`router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+ neighbor 192.0.2.1 description password-less peer
+ no neighbor 192.0.2.1 password x
+`)
+        );
+        const cmds = table.neighbors.get('192.0.2.1') ?? [];
+        expect(findBgpNeighborCommand(cmds, 'password')).toBeUndefined();
+    });
+
+    test('a node without children yields empty tables', () => {
+        const table = resolveBgpNeighbors(iosNode('router bgp 65000\n'));
+        expect(table.neighbors.size).toBe(0);
+        expect(table.peerGroups.size).toBe(0);
+    });
+
+    test('is exposed through the cisco and arista namespaces', () => {
+        expect(cisco.resolveBgpNeighbors).toBe(resolveBgpNeighbors);
+        expect(arista.resolveBgpNeighbors).toBe(resolveBgpNeighbors);
+    });
+});
+
