@@ -2,7 +2,7 @@
 
 **Policy validation for network device configurations.**
 
-**[Documentation](https://docs.sentriflow.com.au)** | **[Rule Packs](https://www.sentriflow.com.au/#pricing)** | **[Discord](https://discord.gg/ZWsEfUW5)**
+**[Documentation](https://docs.sentriflow.com.au)** | **[Discord](https://discord.gg/ZWsEfUW5)**
 
 ---
 
@@ -203,7 +203,7 @@ Only three things are kept outside this repository: framework control mappings (
 
 ---
 
-## Using Rule Packs
+## Custom Rule Packs
 
 ```bash
 # Load a rule pack module
@@ -213,7 +213,7 @@ sentriflow --pack ./baseline.js router.conf
 sentriflow --pack ./baseline.js --pack ./custom.ts -D configs/ -R
 ```
 
-Rule packs are plain JS/TS modules. The open CLI does not read encrypted pack files (`.grx2`, `.grpx`); those need a CLI plugin (see [CLI plugins](https://docs.sentriflow.com.au/cli/commands#plugins)).
+A rule pack is a plain JS, TS or JSON module that exports rules. Encrypted pack files (`.grx2`, `.grpx`) are not read by the open CLI and need a plugin.
 
 ---
 
@@ -265,6 +265,5 @@ Apache 2.0 — see [LICENSE](LICENSE) for details.
 <p align="center">
   <a href="https://sentriflow.com.au">sentriflow.com.au</a> ·
   <a href="https://docs.sentriflow.com.au">Documentation</a> ·
-  <a href="https://www.sentriflow.com.au/#pricing">Rule Packs</a> ·
   <a href="https://discord.gg/ZWsEfUW5">Discord</a>
 </p>
