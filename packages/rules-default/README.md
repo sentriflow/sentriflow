@@ -245,7 +245,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARISTA-RPKI-001` | arista-eos | info | Routing | - |
 | `ARISTA-SPOOF-001` | arista-eos | warning | Protocol-Security | - |
 | `ARISTA-MLAG-002` | arista-eos | warning | High-Availability | - |
-| `ARISTA-MLAG-003` | arista-eos | warning | High-Availability | - |
+| `ARISTA-MLAG-003` | arista-eos | info | High-Availability | - |
 | `ARISTA-VXLAN-002` | arista-eos | warning | Routing | - |
 | `ARISTA-LOG-002` | arista-eos | info | Logging | - |
 | `ARISTA-LOG-003` | arista-eos | info | Logging | - |

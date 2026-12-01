@@ -1517,6 +1517,9 @@ export const EosConsoleIdleTimeout: IRule = {
 
 /**
  * ARISTA-CTRL-001: Control-plane ACL should be configured
+ * Without an `ip access-group ... in` line EOS applies the read-only
+ * default-control-plane-acl, which permits SSH, Telnet, HTTP(S), SNMP and BGP
+ * from any source; a custom ACL limits them to management networks.
  */
 export const EosControlPlaneAcl: IRule = {
   id: 'ARISTA-CTRL-001',
@@ -1527,7 +1530,7 @@ export const EosControlPlaneAcl: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure control-plane ACL: system control-plane / ip access-group <ACL-NAME> in',
+    remediation: 'Configure a control-plane ACL that limits management protocols to trusted sources (start from a copy of default-control-plane-acl): system control-plane / ip access-group <ACL-NAME> in',
     security: {
       cwe: ['CWE-284'],
       cvssScore: 6.5,
@@ -1544,7 +1547,7 @@ export const EosControlPlaneAcl: IRule = {
       return failResult(
         'ARISTA-CTRL-001',
         node,
-        'Control-plane ACL is not configured. Apply an ACL to protect the CPU.',
+        'No custom control-plane ACL: EOS applies default-control-plane-acl, which permits SSH, Telnet, HTTP(S), SNMP and BGP from any source. Apply an ACL that limits them to trusted sources.',
         'warning'
       );
     }
@@ -2047,6 +2050,11 @@ export const EosMlagDualPrimaryDetection: IRule = {
 
 /**
  * ARISTA-MLAG-003: MLAG reload delays should be configured
+ * EOS defaults `reload-delay mlag` to a platform-dependent recommended value
+ * (300 s on fixed switches, longer on modular ones) and uses it for non-MLAG
+ * links when `reload-delay non-mlag` is absent. An absent delay is therefore
+ * the platform default and reported at info level, with the hint to set both
+ * explicitly (non-mlag at least the mlag value).
  */
 export const EosMlagReloadDelays: IRule = {
   id: 'ARISTA-MLAG-003',
@@ -2054,10 +2062,10 @@ export const EosMlagReloadDelays: IRule = {
   vendor: 'arista-eos',
   category: 'High-Availability',
   metadata: {
-    level: 'warning',
+    level: 'info',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure reload delays: reload-delay mlag 300 / reload-delay non-mlag 330',
+    remediation: 'Set reload delays for the platform (non-mlag at least the mlag value), e.g. on fixed switches: reload-delay mlag 300 / reload-delay non-mlag 330',
   },
   check: (node: ConfigNode): RuleResult => {
     const delays = getMlagReloadDelays(node);
@@ -2065,7 +2073,12 @@ export const EosMlagReloadDelays: IRule = {
     if (!delays.mlag) missing.push('reload-delay mlag');
     if (!delays.nonMlag) missing.push('reload-delay non-mlag');
     if (missing.length > 0) {
-      return failResult('ARISTA-MLAG-003', node, `MLAG missing reload delay configuration: ${missing.join(', ')}`, 'warning');
+      return failResult(
+        'ARISTA-MLAG-003',
+        node,
+        `MLAG reload delay not configured: ${missing.join(', ')}. EOS uses the platform default (reload-delay mlag: 300 s on fixed switches, longer on modular ones; non-MLAG links use the mlag delay). Set both explicitly for your platform.`,
+        'info'
+      );
     }
     return passResult('ARISTA-MLAG-003', node, 'MLAG reload delays are configured.');
   },
