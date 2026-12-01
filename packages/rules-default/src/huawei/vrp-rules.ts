@@ -1019,15 +1019,31 @@ export const TelnetDisabled: IRule = {
 };
 
 // ============================================================================
-// Export all rules - proof-of-concept subset
+// Export all rules
 // NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allHuaweiRules: IRule[] = [
-  // System
   SysnameRequired,
-  // Interface
+  NtpRequired,
+  SnmpCommunityNotDefault,
+  SnmpV3Recommended,
   InterfaceDescriptionRequired,
-  // VTY / User Interface
+  AccessPortStpEdgeRequired,
+  TrunkVlanRestriction,
+  PortSecurityRequired,
+  VtyAaaRequired,
   VtySshRequired,
+  VtyIdleTimeoutRequired,
+  VtyAclRequired,
+  LocalUserEncryptedPassword,
+  HighPrivilegeUserWarning,
+  BgpRouterIdRequired,
+  BgpPeerDescriptionRequired,
+  OspfRouterIdRequired,
+  OspfAuthenticationRecommended,
+  InfoCenterEnabled,
+  SyslogServerRequired,
+  SshServerEnabled,
+  TelnetDisabled,
 ];
