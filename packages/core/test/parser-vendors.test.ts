@@ -2076,4 +2076,16 @@ describe('Arista EOS: indented lines stay in the block above them (gecko#83)', (
     ]);
     expect(vrf[1]?.children.every((n) => n.type === 'command')).toBe(true);
   });
+
+  test('sub-commands named like top-level blocks are commands inside their section', () => {
+    const ast = parseFixture('interface-subcommands.txt');
+    expect(misplaced(ast)).toEqual([]);
+
+    const sections = (n: ConfigNode): string[] => [
+      ...(n.type === 'section' && /^\s/.test(n.rawText) ? [n.id] : []),
+      ...n.children.flatMap(sections),
+    ];
+    // Only the router isis address family is an indented block
+    expect(ast.flatMap(sections)).toEqual(['address-family ipv4 unicast']);
+  });
 });

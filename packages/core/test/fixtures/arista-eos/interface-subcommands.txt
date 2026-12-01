@@ -1,0 +1,74 @@
+! Arista EOS leaf: interface and routing sub-commands whose first words are
+! also top-level blocks (hand-written test fixture)
+!
+hostname dc1-leaf2a
+!
+spanning-tree mode mstp
+spanning-tree mst 0 priority 16384
+!
+vlan 10
+   name USERS
+!
+vrf instance TENANT_A
+!
+interface Port-Channel3
+   description server1_PortChannel
+   switchport trunk allowed vlan 10
+   switchport mode trunk
+   port-channel lacp fallback individual
+   port-channel lacp fallback timeout 90
+   spanning-tree portfast
+   mlag 3
+!
+interface Ethernet3
+   description server1_Eth1
+   channel-group 3 mode active
+   spanning-tree portfast
+   spanning-tree bpduguard enable
+   storm-control broadcast level 1
+!
+interface Ethernet49/1
+   description P2P_UPLINK_TO_DC1-SPINE1
+   mtu 9214
+   logging event link-status
+   no switchport
+   lldp transmit
+   lldp receive
+   ip address 203.0.113.1/31
+   bfd interval 300 min-rx 300 multiplier 3
+   mpls ip
+   sflow enable
+   ptp enable
+!
+interface Vlan10
+   description USERS
+   vrf TENANT_A
+   ip address 10.10.10.2/24
+   ip virtual-router address 10.10.10.1
+   ip pim sparse-mode
+   ip pim bsr-border
+!
+mpls ip
+!
+mpls ldp
+   router-id 192.0.2.12
+   transport-address interface Loopback0
+   interface disabled default
+   no shutdown
+!
+router isis CORE
+   net 49.0001.1920.0000.2012.00
+   is-type level-2
+   mpls ldp sync default
+   bfd all-interfaces
+   !
+   address-family ipv4 unicast
+      maximum-paths 4
+!
+router ospf 1
+   router-id 192.0.2.12
+   bfd default
+   passive-interface default
+   max-lsa 12000
+!
+end
