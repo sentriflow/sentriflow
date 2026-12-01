@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-01
+
+### Security
+- **Custom JSON rules no longer execute code** - `expr` checks in custom JSON rules (`~/.sentriflow/rules`) are evaluated by a restricted expression interpreter instead of Node.js `vm`; affected versions <= 0.5.6. See the 0.6.0 security advisory and SECURITY.md.
+
 ### Changed
 - **Undetected vendors are reported instead of guessed** - When auto-detection finds no vendor, SentriFlow no longer scans the file as Cisco IOS. It shows an Information hint at line 1 (with a "Choose vendor for this file..." quick fix) and a "Vendor: undetected" status bar item; low-confidence detections show a hint too.
 - **Parser warnings are visible** - Unbalanced braces, unterminated banners and set/brace format mixes now appear as Information diagnostics (source `sentriflow-parser`) at the affected lines.

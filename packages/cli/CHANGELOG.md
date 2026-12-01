@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.6.0-rc.1] - 2026-12-01
+## [0.6.0] - 2026-12-01
 
 ### Breaking
 - **Exit code 1 only for `error`-level failures.** Previously any failed rule, including `warning` and `info`, caused exit 1. Use `--fail-on info` to restore the old behaviour.
