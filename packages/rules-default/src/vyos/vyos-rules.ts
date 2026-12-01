@@ -1394,17 +1394,31 @@ export const VyosVrrpPreemptDelay: IRule = {
 };
 
 // ============================================================================
-// Export all VyOS rules - proof-of-concept subset
+// Export all VyOS rules
 // NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allVyosRules: IRule[] = [
-  // System
   VyosHostnameRequired,
-  // Security
+  VyosNtpRequired,
+  VyosSyslogRequired,
+  VyosUserAuthRequired,
   VyosNoPlaintextPassword,
-  // Firewall
-  VyosFirewallDefaultAction,
-  // Interfaces
+  VyosNameServersRequired,
+  VyosSshRequired,
+  VyosSshKeyAuth,
+  VyosSshNonDefaultPort,
   VyosInterfaceDescription,
+  VyosInterfaceAddress,
+  VyosFirewallDefaultAction,
+  VyosFirewallRuleAction,
+  VyosFirewallStateful,
+  VyosNatOutboundInterface,
+  VyosNatTranslation,
+  VyosIpsecStrongEncryption,
+  VyosWireGuardAllowedIps,
+  VyosBgpRouterId,
+  VyosBgpNeighborDescription,
+  VyosOspfAreaInterfaces,
+  VyosVrrpPreemptDelay,
 ];
