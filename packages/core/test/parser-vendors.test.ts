@@ -1981,7 +1981,7 @@ describe('Arista EOS: indented lines stay in the block above them (gecko#83)', (
     expect(children(bundle)).toEqual([
       'command rd 192.0.2.11:10',
       'command route-target both 10:10',
-      'section redistribute learned',
+      'command redistribute learned',
       'command vlan 110-111',
     ]);
     // A MAC-VRF ("vlan N" directly under router bgp) is a block of its own
@@ -2016,7 +2016,7 @@ describe('Arista EOS: indented lines stay in the block above them (gecko#83)', (
     expect(children(ast[1]?.children[0])).toEqual([
       'command vlan 10,20',
       'command vlan 30',
-      'section redistribute learned',
+      'command redistribute learned',
     ]);
   });
 
@@ -2041,5 +2041,39 @@ describe('Arista EOS: indented lines stay in the block above them (gecko#83)', (
       'address-family path-selection',
       'vrf BLUE',
     ]);
+  });
+
+  test('network and redistribute lines are commands, so a second one stays in its section', () => {
+    const ast = parseFixture('vxlan-evpn.txt');
+    const bgp = ast.find((n) => n.id === 'router bgp 65001');
+    expect(children(bgp?.children.find((n) => n.id === 'address-family ipv4'))).toEqual([
+      'command neighbor SPINE activate',
+      'command network 192.168.254.1/32',
+      'command network 192.168.255.1/32',
+    ]);
+
+    const vrf = new SchemaAwareParser({ vendor: AristaEOSSchema }).parse(
+      [
+        'router bgp 65001',
+        '   vrf TENANT_A',
+        '      rd 10.0.0.1:10',
+        '      redistribute connected',
+        '      redistribute static',
+        '      neighbor 10.1.1.1 remote-as 65002',
+        'router ospf 1',
+        '   network 10.0.0.0/24 area 0.0.0.0',
+        '   network 10.0.1.0/24 area 0.0.0.0',
+        '   redistribute connected',
+        '   max-lsa 12000',
+      ].join('\n')
+    );
+    expect(misplaced(vrf)).toEqual([]);
+    expect(children(vrf[0]?.children[0])).toEqual([
+      'command rd 10.0.0.1:10',
+      'command redistribute connected',
+      'command redistribute static',
+      'command neighbor 10.1.1.1 remote-as 65002',
+    ]);
+    expect(vrf[1]?.children.every((n) => n.type === 'command')).toBe(true);
   });
 });
