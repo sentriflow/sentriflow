@@ -5,11 +5,60 @@ import type { ConfigNode } from '../../types/ConfigNode';
 import { parseIp, prefixToMask } from '../common/helpers';
 import { escapeRegExp } from '../common/internal';
 
+/** One property or bare word of a command; quoted strings stay whole. */
+const COMMAND_TOKEN = /(?:"(?:[^"\\]|\\.)*"|[^\s"]|")+/g;
+
+/**
+ * Expand the RouterOS 7 export shorthand for dotted properties:
+ * `remote.address=10.0.0.1 .as=65001` means `remote.address=10.0.0.1 remote.as=65001`.
+ */
+const expandDottedShorthand = (text: string): string => {
+  if (!/(?:^|\s)\.[a-z]/i.test(text)) return text;
+  let prefix: string | undefined;
+  return text.replace(COMMAND_TOKEN, (token) => {
+    const full = /^([a-z][a-z0-9-]*)\.[a-z0-9.-]*=/i.exec(token);
+    if (full) {
+      prefix = full[1];
+      return token;
+    }
+    if (prefix !== undefined && /^\.[a-z][a-z0-9.-]*=/i.test(token)) {
+      return `${prefix}${token}`;
+    }
+    if (token.includes('=')) prefix = undefined;
+    return token;
+  });
+};
+
+/**
+ * Full text of one RouterOS command.
+ *
+ * `/export` wraps long commands with a trailing backslash; the parser keeps the
+ * first line as the command node and each wrapped line as a child of it. This
+ * joins them back (the backslash and the next line's indentation are removed,
+ * which also rejoins a quoted string split mid-word) and expands the RouterOS 7
+ * dotted shorthand (`remote.address=... .as=...`). A string is only expanded.
+ */
+export const getCommandText = (nodeOrCommand: ConfigNode | string): string => {
+  if (typeof nodeOrCommand === 'string') return expandDottedShorthand(nodeOrCommand);
+  let text = nodeOrCommand.id;
+  const children = nodeOrCommand.children ?? [];
+  for (let i = 0; text.endsWith('\\') && i < children.length; i++) {
+    const next = children[i];
+    if (!next) break;
+    text = text.slice(0, -1) + next.id.trimStart();
+  }
+  if (text.endsWith('\\')) text = text.slice(0, -1).trimEnd();
+  return expandDottedShorthand(text);
+};
+
+/** Command text of a node (continuations joined), or the string itself. */
+const textOf = (nodeOrCommand: ConfigNode | string): string => getCommandText(nodeOrCommand);
+
 /**
  * Check if a MikroTik resource is disabled (has disabled=yes property)
  */
 export const isDisabledResource = (nodeOrCommand: ConfigNode | string): boolean => {
-  const id = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const id = textOf(nodeOrCommand);
   const lower = id.toLowerCase();
   return (
     /\bdisabled=yes\b/i.test(lower) ||
@@ -92,13 +141,20 @@ export const isTunnelInterface = (interfaceName: string): boolean => {
 /**
  * Parse a MikroTik property value from a command string
  * Example: parseProperty("add address=192.168.1.1/24 interface=LAN", "address") returns "192.168.1.1/24"
+ *
+ * The name must be a whole property: `address` does not match `dst-address=`,
+ * `name` does not match `default-name=`. An empty quoted value (`address=""`,
+ * as `/export verbose` prints it) returns the empty string.
  */
 export const parseProperty = (commandStr: string, propertyName: string): string | undefined => {
   // Match property=value or property="value" or property='value'
-  const regex = new RegExp(`\\b${escapeRegExp(String(propertyName))}=(?:"([^"]+)"|'([^']+)'|(\\S+))`, 'i');
+  const regex = new RegExp(
+    `(?:^|[\\s\\[])${escapeRegExp(String(propertyName))}=(?:"((?:[^"\\\\]|\\\\.)*)"|'([^']*)'|(\\S+))`,
+    'i'
+  );
   const match = commandStr.match(regex);
   if (match) {
-    return match[1] || match[2] || match[3];
+    return match[1] ?? match[2] ?? match[3];
   }
   return undefined;
 };
@@ -107,8 +163,8 @@ export const parseProperty = (commandStr: string, propertyName: string): string 
  * Check if a command/node has a specific property
  */
 export const hasProperty = (nodeOrCommand: ConfigNode | string, propertyName: string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
-  const regex = new RegExp(`\\b${escapeRegExp(String(propertyName))}=`, 'i');
+  const str = textOf(nodeOrCommand);
+  const regex = new RegExp(`(?:^|[\\s\\[])${escapeRegExp(String(propertyName))}=`, 'i');
   return regex.test(str);
 };
 
@@ -116,7 +172,7 @@ export const hasProperty = (nodeOrCommand: ConfigNode | string, propertyName: st
  * Get the firewall chain from a firewall rule command
  */
 export const getFirewallChain = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'chain');
 };
 
@@ -124,7 +180,7 @@ export const getFirewallChain = (nodeOrCommand: ConfigNode | string): string | u
  * Get the firewall action from a firewall rule command
  */
 export const getFirewallAction = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'action');
 };
 
@@ -132,7 +188,7 @@ export const getFirewallAction = (nodeOrCommand: ConfigNode | string): string | 
  * Get the interface from a command
  */
 export const getInterface = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   // Try 'interface=' first, then 'in-interface=' or 'out-interface='
   return parseProperty(str, 'interface') ||
          parseProperty(str, 'in-interface') ||
@@ -143,7 +199,7 @@ export const getInterface = (nodeOrCommand: ConfigNode | string): string | undef
  * Get the comment from a command
  */
 export const getComment = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'comment');
 };
 
@@ -151,7 +207,7 @@ export const getComment = (nodeOrCommand: ConfigNode | string): string | undefin
  * Get the name property from a command
  */
 export const getName = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'name');
 };
 
@@ -159,7 +215,7 @@ export const getName = (nodeOrCommand: ConfigNode | string): string | undefined 
  * Check if a command is an 'add' command
  */
 export const isAddCommand = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return /^add\s+/i.test(str.trim());
 };
 
@@ -167,7 +223,7 @@ export const isAddCommand = (nodeOrCommand: ConfigNode | string): boolean => {
  * Check if a command is a 'set' command
  */
 export const isSetCommand = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return /^set\s+/i.test(str.trim());
 };
 
@@ -253,7 +309,7 @@ export const parseMikroTikAddress = (
  * Example: "connection-state=established,related" returns ['established', 'related']
  */
 export const getConnectionStates = (nodeOrCommand: ConfigNode | string): string[] => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   const states = parseProperty(str, 'connection-state');
   if (!states) return [];
   return states.split(',').map((s) => s.trim().toLowerCase());
@@ -271,7 +327,7 @@ export const hasStatefulTracking = (nodeOrCommand: ConfigNode | string): boolean
  * Get service port from /ip service command
  */
 export const getServicePort = (nodeOrCommand: ConfigNode | string): number | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   const port = parseProperty(str, 'port');
   if (port) {
     const parsed = parseInt(port, 10);
@@ -284,7 +340,7 @@ export const getServicePort = (nodeOrCommand: ConfigNode | string): number | und
  * Check if a service is disabled
  */
 export const isServiceDisabled = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   const disabled = parseProperty(str, 'disabled');
   return disabled?.toLowerCase() === 'yes';
 };
@@ -301,7 +357,7 @@ export const getFirewallRules = (firewallNode: ConfigNode): ConfigNode[] => {
  * Get NAT type from a NAT rule
  */
 export const getNatAction = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'action');
 };
 
@@ -309,7 +365,7 @@ export const getNatAction = (nodeOrCommand: ConfigNode | string): string | undef
  * Get out-interface from a NAT rule
  */
 export const getOutInterface = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'out-interface');
 };
 
@@ -317,7 +373,7 @@ export const getOutInterface = (nodeOrCommand: ConfigNode | string): string | un
  * Get in-interface from a rule
  */
 export const getInInterface = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'in-interface');
 };
 
@@ -340,7 +396,7 @@ export const getSystemIdentity = (node: ConfigNode): string | undefined => {
  * Check if NTP client is enabled
  */
 export const isNtpEnabled = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   const enabled = parseProperty(str, 'enabled');
   return enabled?.toLowerCase() === 'yes';
 };
@@ -364,7 +420,7 @@ export const getNtpServers = (ntpNode: ConfigNode): string[] => {
  * Check if SSH strong-crypto is enabled
  */
 export const isSshStrongCrypto = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   const strongCrypto = parseProperty(str, 'strong-crypto');
   return strongCrypto?.toLowerCase() === 'yes';
 };
@@ -373,7 +429,7 @@ export const isSshStrongCrypto = (nodeOrCommand: ConfigNode | string): boolean =
  * Get SSH host key type
  */
 export const getSshHostKeyType = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'host-key-type');
 };
 
@@ -381,7 +437,7 @@ export const getSshHostKeyType = (nodeOrCommand: ConfigNode | string): string | 
  * Get SNMP community security level
  */
 export const getSnmpSecurity = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'security');
 };
 
@@ -389,7 +445,7 @@ export const getSnmpSecurity = (nodeOrCommand: ConfigNode | string): string | un
  * Get SNMP community name
  */
 export const getSnmpCommunityName = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'name');
 };
 
@@ -397,7 +453,7 @@ export const getSnmpCommunityName = (nodeOrCommand: ConfigNode | string): string
  * Check if SNMP has authentication protocol configured
  */
 export const hasSnmpAuthProtocol = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return hasProperty(str, 'authentication-protocol');
 };
 
@@ -405,7 +461,7 @@ export const hasSnmpAuthProtocol = (nodeOrCommand: ConfigNode | string): boolean
  * Check if SNMP has encryption protocol configured
  */
 export const hasSnmpEncryptionProtocol = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return hasProperty(str, 'encryption-protocol');
 };
 
@@ -413,7 +469,7 @@ export const hasSnmpEncryptionProtocol = (nodeOrCommand: ConfigNode | string): b
  * Get allowed interface list property
  */
 export const getAllowedInterfaceList = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'allowed-interface-list');
 };
 
@@ -421,7 +477,7 @@ export const getAllowedInterfaceList = (nodeOrCommand: ConfigNode | string): str
  * Get discover interface list from neighbor discovery settings
  */
 export const getDiscoverInterfaceList = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'discover-interface-list');
 };
 
@@ -429,7 +485,7 @@ export const getDiscoverInterfaceList = (nodeOrCommand: ConfigNode | string): st
  * Check if a feature is enabled (common pattern)
  */
 export const isEnabled = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   const enabled = parseProperty(str, 'enabled');
   return enabled?.toLowerCase() === 'yes';
 };
@@ -438,7 +494,7 @@ export const isEnabled = (nodeOrCommand: ConfigNode | string): boolean => {
  * Check if MAC-Ping is enabled
  */
 export const isMacPingEnabled = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   const enabled = parseProperty(str, 'enabled');
   // Default is enabled if not explicitly disabled
   return enabled?.toLowerCase() !== 'no';
@@ -448,7 +504,7 @@ export const isMacPingEnabled = (nodeOrCommand: ConfigNode | string): boolean =>
  * Get BGP TCP-MD5 key (checks if authentication is configured)
  */
 export const getBgpTcpMd5Key = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'tcp-md5-key');
 };
 
@@ -456,7 +512,7 @@ export const getBgpTcpMd5Key = (nodeOrCommand: ConfigNode | string): string | un
  * Get BGP remote AS
  */
 export const getBgpRemoteAs = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   // RouterOS 7 uses remote.as, RouterOS 6 uses remote-as
   return parseProperty(str, 'remote.as') || parseProperty(str, 'remote-as');
 };
@@ -465,7 +521,7 @@ export const getBgpRemoteAs = (nodeOrCommand: ConfigNode | string): string | und
  * Get BGP max prefix limit
  */
 export const getBgpMaxPrefixLimit = (nodeOrCommand: ConfigNode | string): number | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   // RouterOS 7: input.limit-process-routes-ipv4
   // RouterOS 6: max-prefix-limit
   const limit = parseProperty(str, 'input.limit-process-routes-ipv4') ||
@@ -481,7 +537,7 @@ export const getBgpMaxPrefixLimit = (nodeOrCommand: ConfigNode | string): number
  * Check if BGP has input filter
  */
 export const hasBgpInputFilter = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   // RouterOS 7: input.filter
   // RouterOS 6: in-filter
   return hasProperty(str, 'input.filter') || hasProperty(str, 'in-filter');
@@ -491,7 +547,7 @@ export const hasBgpInputFilter = (nodeOrCommand: ConfigNode | string): boolean =
  * Check if BGP has output filter
  */
 export const hasBgpOutputFilter = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   // RouterOS 7: output.filter
   // RouterOS 6: out-filter
   return hasProperty(str, 'output.filter') || hasProperty(str, 'out-filter');
@@ -501,7 +557,7 @@ export const hasBgpOutputFilter = (nodeOrCommand: ConfigNode | string): boolean 
  * Get OSPF authentication type
  */
 export const getOspfAuth = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'auth');
 };
 
@@ -509,7 +565,7 @@ export const getOspfAuth = (nodeOrCommand: ConfigNode | string): string | undefi
  * Get OSPF authentication key
  */
 export const getOspfAuthKey = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'auth-key') || parseProperty(str, 'authentication-key');
 };
 
@@ -517,7 +573,7 @@ export const getOspfAuthKey = (nodeOrCommand: ConfigNode | string): string | und
  * Get VRRP authentication type
  */
 export const getVrrpAuth = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'authentication');
 };
 
@@ -525,7 +581,7 @@ export const getVrrpAuth = (nodeOrCommand: ConfigNode | string): string | undefi
  * Get VRRP password
  */
 export const getVrrpPassword = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'password');
 };
 
@@ -533,7 +589,7 @@ export const getVrrpPassword = (nodeOrCommand: ConfigNode | string): string | un
  * Get IPsec encryption algorithm
  */
 export const getIpsecEncAlgorithm = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'enc-algorithm') || parseProperty(str, 'enc-algorithms');
 };
 
@@ -541,7 +597,7 @@ export const getIpsecEncAlgorithm = (nodeOrCommand: ConfigNode | string): string
  * Get IPsec hash algorithm
  */
 export const getIpsecHashAlgorithm = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'hash-algorithm') || parseProperty(str, 'auth-algorithms');
 };
 
@@ -549,7 +605,7 @@ export const getIpsecHashAlgorithm = (nodeOrCommand: ConfigNode | string): strin
  * Get IPsec DH group
  */
 export const getIpsecDhGroup = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'dh-group') || parseProperty(str, 'pfs-group');
 };
 
@@ -557,7 +613,7 @@ export const getIpsecDhGroup = (nodeOrCommand: ConfigNode | string): string | un
  * Check if bridge has VLAN filtering enabled
  */
 export const hasBridgeVlanFiltering = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   const vlanFiltering = parseProperty(str, 'vlan-filtering');
   return vlanFiltering?.toLowerCase() === 'yes';
 };
@@ -566,7 +622,7 @@ export const hasBridgeVlanFiltering = (nodeOrCommand: ConfigNode | string): bool
  * Get bridge frame types
  */
 export const getBridgeFrameTypes = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'frame-types');
 };
 
@@ -574,7 +630,7 @@ export const getBridgeFrameTypes = (nodeOrCommand: ConfigNode | string): string 
  * Check if syslog (remote logging) is configured
  */
 export const getSyslogTarget = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'target');
 };
 
@@ -582,7 +638,7 @@ export const getSyslogTarget = (nodeOrCommand: ConfigNode | string): string | un
  * Get syslog remote address
  */
 export const getSyslogRemote = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'remote');
 };
 
@@ -590,7 +646,7 @@ export const getSyslogRemote = (nodeOrCommand: ConfigNode | string): string | un
  * Get address list name from a rule
  */
 export const getAddressList = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'address-list');
 };
 
@@ -598,7 +654,7 @@ export const getAddressList = (nodeOrCommand: ConfigNode | string): string | und
  * Get source address list from a rule
  */
 export const getSrcAddressList = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'src-address-list');
 };
 
@@ -606,7 +662,7 @@ export const getSrcAddressList = (nodeOrCommand: ConfigNode | string): string | 
  * Get destination address list from a rule
  */
 export const getDstAddressList = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'dst-address-list');
 };
 
@@ -614,7 +670,7 @@ export const getDstAddressList = (nodeOrCommand: ConfigNode | string): string | 
  * Check if firewall rule has logging enabled
  */
 export const hasFirewallLogging = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   const log = parseProperty(str, 'log');
   return log?.toLowerCase() === 'yes';
 };
@@ -623,7 +679,7 @@ export const hasFirewallLogging = (nodeOrCommand: ConfigNode | string): boolean 
  * Get log prefix from a firewall rule
  */
 export const getLogPrefix = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'log-prefix');
 };
 
@@ -631,7 +687,7 @@ export const getLogPrefix = (nodeOrCommand: ConfigNode | string): string | undef
  * Get connection limit from a rule
  */
 export const getConnectionLimit = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'connection-limit');
 };
 
@@ -639,7 +695,7 @@ export const getConnectionLimit = (nodeOrCommand: ConfigNode | string): string |
  * Get limit (rate limit) from a rule
  */
 export const getRateLimit = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'limit');
 };
 
@@ -647,7 +703,7 @@ export const getRateLimit = (nodeOrCommand: ConfigNode | string): string | undef
  * Get TCP flags from a firewall rule
  */
 export const getTcpFlags = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'tcp-flags');
 };
 
@@ -655,7 +711,7 @@ export const getTcpFlags = (nodeOrCommand: ConfigNode | string): string | undefi
  * Get destination port from a rule
  */
 export const getDstPort = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'dst-port');
 };
 
@@ -663,7 +719,7 @@ export const getDstPort = (nodeOrCommand: ConfigNode | string): string | undefin
  * Get protocol from a rule
  */
 export const getProtocol = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'protocol');
 };
 
@@ -671,7 +727,7 @@ export const getProtocol = (nodeOrCommand: ConfigNode | string): string | undefi
  * Check if IP cloud DDNS is enabled
  */
 export const isCloudDdnsEnabled = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   const ddnsEnabled = parseProperty(str, 'ddns-enabled');
   return ddnsEnabled?.toLowerCase() === 'yes';
 };
@@ -680,7 +736,7 @@ export const isCloudDdnsEnabled = (nodeOrCommand: ConfigNode | string): boolean 
  * Check if IP proxy is enabled
  */
 export const isProxyEnabled = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   const enabled = parseProperty(str, 'enabled');
   return enabled?.toLowerCase() === 'yes';
 };
@@ -689,7 +745,7 @@ export const isProxyEnabled = (nodeOrCommand: ConfigNode | string): boolean => {
  * Check if IP SOCKS is enabled
  */
 export const isSocksEnabled = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   const enabled = parseProperty(str, 'enabled');
   return enabled?.toLowerCase() === 'yes';
 };
@@ -698,7 +754,7 @@ export const isSocksEnabled = (nodeOrCommand: ConfigNode | string): boolean => {
  * Check if UPnP is enabled
  */
 export const isUpnpEnabled = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   const enabled = parseProperty(str, 'enabled');
   return enabled?.toLowerCase() === 'yes';
 };
@@ -707,7 +763,7 @@ export const isUpnpEnabled = (nodeOrCommand: ConfigNode | string): boolean => {
  * Check if DNS allows remote requests
  */
 export const isDnsAllowRemoteRequests = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   const allowRemote = parseProperty(str, 'allow-remote-requests');
   return allowRemote?.toLowerCase() === 'yes';
 };
@@ -716,7 +772,7 @@ export const isDnsAllowRemoteRequests = (nodeOrCommand: ConfigNode | string): bo
  * Get system note content
  */
 export const getSystemNote = (nodeOrCommand: ConfigNode | string): string | undefined => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   return parseProperty(str, 'note');
 };
 
@@ -724,7 +780,7 @@ export const getSystemNote = (nodeOrCommand: ConfigNode | string): string | unde
  * Check if system note is shown at login
  */
 export const isNoteShowAtLogin = (nodeOrCommand: ConfigNode | string): boolean => {
-  const str = typeof nodeOrCommand === 'string' ? nodeOrCommand : nodeOrCommand.id;
+  const str = textOf(nodeOrCommand);
   const showAtLogin = parseProperty(str, 'show-at-login');
   return showAtLogin?.toLowerCase() === 'yes';
 };
