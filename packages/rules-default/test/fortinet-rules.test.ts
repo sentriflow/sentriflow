@@ -1043,3 +1043,43 @@ end`;
     expect(failuresOf(PolicySslInspectionRequired, policy('\n        set ssl-ssh-profile "certificate-inspection"'))).toEqual([]);
   });
 });
+
+describe('FortiGate system rules: absent settings use FortiOS defaults', () => {
+  test('FGT-SYS-002: ntpsync and type default to enable / fortiguard', () => {
+    expect(failuresOf(NtpRequired, `config system ntp\n    set server-mode disable\nend`)).toEqual([]);
+    expect(failuresOf(NtpRequired, `config system ntp\n    set ntpsync disable\nend`)).toHaveLength(1);
+  });
+
+  test('FGT-SYS-002: custom type needs servers under config ntpserver', () => {
+    expect(failuresOf(NtpRequired, `config system ntp\n    set type custom\nend`)[0]?.message).toContain('no NTP servers');
+    const custom = `config system ntp
+    set type custom
+    config ntpserver
+        edit 1
+            set server "192.0.2.123"
+        next
+    end
+end`;
+    expect(failuresOf(NtpRequired, custom)).toEqual([]);
+  });
+
+  test('FGT-SYS-004: admintimeout defaults to 5 minutes', () => {
+    expect(failuresOf(AdminTimeoutRequired, `config system global\n    set hostname "fw"\nend`)).toEqual([]);
+    expect(failuresOf(AdminTimeoutRequired, `config system global\n    set admintimeout 480\nend`)).toHaveLength(1);
+  });
+
+  test('FGT-SYS-005: absent lockout threshold is the default 3; an explicit weaker one fails', () => {
+    const base = `config system global\n    set strong-crypto enable\n`;
+    expect(failuresOf(PasswordPolicyRequired, `${base}end`)).toEqual([]);
+    const weak = failuresOf(PasswordPolicyRequired, `${base}    set admin-lockout-threshold 10\nend`);
+    expect(weak).toHaveLength(1);
+    expect(weak[0]?.level).toBe('error');
+  });
+
+  test('FGT-SYS-005: strong-crypto disable is an error; absent is an info hint (release-dependent default)', () => {
+    expect(failuresOf(PasswordPolicyRequired, `config system global\n    set strong-crypto disable\nend`)[0]?.level).toBe('error');
+    const absent = failuresOf(PasswordPolicyRequired, `config system global\n    set hostname "fw"\nend`);
+    expect(absent).toHaveLength(1);
+    expect(absent[0]?.level).toBe('info');
+  });
+});

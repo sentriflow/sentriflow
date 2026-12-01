@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Fortinet FortiGate: 17 rules ported from the former commercial set (decision 0001 S3b), keeping their ids: `FGT-HARD-002`, `FGT-HARD-004`, `FGT-HARD-006`, `FGT-MGMT-004`, `FGT-MGMT-005`, `FGT-MGMT-006`, `FGT-MGMT-009`, `FGT-MGMT-009B`, `FGT-SSL-002`, `FGT-DOS-001`, `FGT-SDW-002`, `FGT-VPN-003`..`FGT-VPN-006`, `FGT-NET-003`, `FGT-POL-006`. Absent settings are judged by their FortiOS default (plain `show` omits defaults); release-dependent defaults give an `info` finding with a hint. Each has fail and pass fixtures
 
+### Fixed
+- FGT-SYS-002, FGT-SYS-004 and FGT-SYS-005 judge absent settings by their FortiOS default: FortiGuard NTP (the default) needs no listed servers and custom servers are read from `config ntpserver`; an absent `admintimeout` is 5 minutes and an absent `admin-lockout-threshold` is 3, so neither fails; an absent `strong-crypto` (release-dependent default) is an `info` hint, only `strong-crypto disable` is an error. They reported every plain `show` export.
+
 ## [0.7.0] - 2026-12-01
 
 ### Added

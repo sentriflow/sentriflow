@@ -80,6 +80,10 @@ export const HostnameRequired: IRule = {
 
 /**
  * FGT-SYS-002: NTP must be configured for time synchronization
+ *
+ * FortiOS defaults are `ntpsync enable` and `type fortiguard` (FortiGuard
+ * servers, nothing to list), and plain `show` omits both. Only an explicit
+ * `ntpsync disable`, or `type custom` without servers, fails.
  */
 export const NtpRequired: IRule = {
   id: 'FGT-SYS-002',
@@ -93,7 +97,7 @@ export const NtpRequired: IRule = {
     remediation: 'Configure NTP servers under "config system ntp" using "set ntpsync enable" and adding NTP servers.',
   },
   check: (node: ConfigNode): RuleResult => {
-    const ntpsync = getSetValue(node, 'ntpsync');
+    const ntpsync = getEffectiveSetting(node, 'ntpsync', undefined, 'system ntp').value;
     if (!isFeatureEnabled(ntpsync)) {
       return {
         passed: false,
@@ -105,12 +109,25 @@ export const NtpRequired: IRule = {
       };
     }
 
-    // Check for NTP servers
-    const ntpservers = getEditEntries(node);
+    const type = getEffectiveSetting(node, 'type', undefined, 'system ntp').value ?? 'fortiguard';
+    if (equalsIgnoreCase(type, 'fortiguard')) {
+      return {
+        passed: true,
+        message: 'NTP synchronization uses FortiGuard servers.',
+        ruleId: 'FGT-SYS-002',
+        nodeId: node.id,
+        level: 'info',
+        loc: node.loc,
+      };
+    }
+
+    // Custom servers live under "config ntpserver"
+    const serverSection = findConfigSection(node, 'ntpserver');
+    const ntpservers = [...getEditEntries(node), ...(serverSection ? getEditEntries(serverSection) : [])];
     if (ntpservers.length === 0) {
       return {
         passed: false,
-        message: 'NTP is enabled but no NTP servers are configured.',
+        message: `NTP type is ${type} but no NTP servers are configured.`,
         ruleId: 'FGT-SYS-002',
         nodeId: node.id,
         level: 'warning',
@@ -169,6 +186,9 @@ export const DnsRequired: IRule = {
 
 /**
  * FGT-SYS-004: Admin timeout should be configured
+ *
+ * FortiOS default admintimeout is 5 minutes, so an absent setting passes;
+ * only an explicit value above 30 minutes fails.
  */
 export const AdminTimeoutRequired: IRule = {
   id: 'FGT-SYS-004',
@@ -185,23 +205,12 @@ export const AdminTimeoutRequired: IRule = {
     },
   },
   check: (node: ConfigNode): RuleResult => {
-    const timeout = getSetValue(node, 'admintimeout');
-    if (!timeout) {
-      return {
-        passed: false,
-        message: 'Admin session timeout is not configured. Default may be too long for security requirements.',
-        ruleId: 'FGT-SYS-004',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
-
-    const timeoutMinutes = parseInteger(timeout);
+    const setting = getEffectiveSetting(node, 'admintimeout', undefined, 'system global');
+    const timeoutMinutes = setting.value === undefined ? null : parseInteger(setting.value);
     if (timeoutMinutes === null || timeoutMinutes > 30) {
       return {
         passed: false,
-        message: `Admin timeout is set to ${timeoutMinutes} minutes. Consider reducing to 30 minutes or less.`,
+        message: `Admin timeout is set to ${setting.value ?? 'an invalid value'} minutes. Consider reducing to 30 minutes or less.`,
         ruleId: 'FGT-SYS-004',
         nodeId: node.id,
         level: 'warning',
@@ -211,7 +220,7 @@ export const AdminTimeoutRequired: IRule = {
 
     return {
       passed: true,
-      message: `Admin timeout is configured (${timeoutMinutes} minutes).`,
+      message: `Admin timeout is ${timeoutMinutes} minutes${setting.explicit ? '' : ' (FortiOS default)'}.`,
       ruleId: 'FGT-SYS-004',
       nodeId: node.id,
       level: 'info',
@@ -222,6 +231,10 @@ export const AdminTimeoutRequired: IRule = {
 
 /**
  * FGT-SYS-005: Strong admin password policy should be enabled
+ *
+ * admin-lockout-threshold defaults to 3, so an absent setting passes. The
+ * strong-crypto default differs between FortiOS releases, so an absent
+ * setting is an info-level hint; only an explicit "disable" is an error.
  */
 export const PasswordPolicyRequired: IRule = {
   id: 'FGT-SYS-005',
@@ -240,14 +253,14 @@ export const PasswordPolicyRequired: IRule = {
   check: (node: ConfigNode): RuleResult => {
     const issues: string[] = [];
 
-    const lockoutThreshold = getSetValue(node, 'admin-lockout-threshold');
-    const lockoutValue = lockoutThreshold ? parseInteger(lockoutThreshold) : null;
+    const lockout = getEffectiveSetting(node, 'admin-lockout-threshold', undefined, 'system global');
+    const lockoutValue = lockout.value === undefined ? null : parseInteger(lockout.value);
     if (lockoutValue === null || lockoutValue > 5) {
-      issues.push('Admin lockout threshold should be 5 or less failed attempts.');
+      issues.push(`Admin lockout threshold is ${lockout.value ?? 'invalid'}; it should be 5 or less failed attempts.`);
     }
 
     const strongCrypto = getSetValue(node, 'strong-crypto');
-    if (!isFeatureEnabled(strongCrypto)) {
+    if (strongCrypto !== undefined && !isFeatureEnabled(strongCrypto)) {
       issues.push('Strong crypto should be enabled for secure communications.');
     }
 
@@ -258,6 +271,17 @@ export const PasswordPolicyRequired: IRule = {
         ruleId: 'FGT-SYS-005',
         nodeId: node.id,
         level: 'error',
+        loc: node.loc,
+      };
+    }
+
+    if (strongCrypto === undefined) {
+      return {
+        passed: false,
+        message: 'Strong crypto is not set; its default depends on the FortiOS release (check "show full-configuration"). Set "strong-crypto enable" explicitly.',
+        ruleId: 'FGT-SYS-005',
+        nodeId: node.id,
+        level: 'info',
         loc: node.loc,
       };
     }

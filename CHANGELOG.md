@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Fortinet: FGT-SYS-002, FGT-SYS-004 and FGT-SYS-005 judge absent settings by their FortiOS default: FortiGuard NTP (the default) needs no listed servers and custom servers are read from `config ntpserver`; an absent `admintimeout` is 5 minutes and an absent `admin-lockout-threshold` is 3, so neither fails; an absent `strong-crypto` (release-dependent default) is an `info` hint, only `strong-crypto disable` is an error. They reported every plain `show` export.**
 - **Core: `fortinet.isPfsEnabled`** treats an absent `set pfs` as enabled, the FortiOS default; it reported PFS as disabled on every plain `show` export.
 
 ## [0.7.0] - 2026-12-01

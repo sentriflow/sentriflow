@@ -798,6 +798,43 @@ end
 end
 `,
     },
+    'FGT-SYS-002': {
+        vendor: 'fortinet',
+        fail: `config system ntp
+    set ntpsync disable
+end
+`,
+        // defaults: ntpsync enable, type fortiguard (no servers to list)
+        pass: `config system ntp
+    set server-mode disable
+end
+`,
+    },
+    'FGT-SYS-004': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set admintimeout 480
+end
+`,
+        // default admintimeout is 5 minutes
+        pass: `config system global
+    set hostname "fw01"
+end
+`,
+    },
+    'FGT-SYS-005': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set admin-lockout-threshold 10
+    set strong-crypto enable
+end
+`,
+        // default admin-lockout-threshold is 3; strong-crypto is release-dependent, so set it
+        pass: `config system global
+    set strong-crypto enable
+end
+`,
+    },
     // ---- FortiGate rules ported from the former commercial set (0001 S3b) --
     // Plain `show` omits defaults: absent settings are judged by their FortiOS default.
     'FGT-HARD-002': {

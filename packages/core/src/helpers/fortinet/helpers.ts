@@ -202,7 +202,12 @@ export const FORTINET_VENDOR_DEFAULTS: Readonly<Record<string, Readonly<Record<s
     status: 'enable',
     'ssl-ssh-profile': 'no-inspection',
   },
+  'system ntp': {
+    ntpsync: 'enable',
+    type: 'fortiguard',
+  },
   'system global': {
+    admintimeout: '5',
     'admin-maintainer': 'enable',
     'private-data-encryption': 'disable',
     'admin-lockout-threshold': '3',
