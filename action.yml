@@ -30,6 +30,10 @@ inputs:
     description: 'Path to a SentriFlow config file (trusted code, passed as --config). Empty by default: no config file is loaded.'
     required: false
     default: ''
+  suppressions:
+    description: 'Suppressions: "auto" uses inline sentriflow-disable comments and .sentriflow-suppressions.json in the working directory; "none" ignores all suppressions (use it for fork pull requests or configurations you do not own); any other value is a suppression file path, passed as --suppressions.'
+    required: false
+    default: 'auto'
   upload-sarif:
     description: 'Upload the SARIF file to GitHub Code Scanning (only when format is sarif). Needs "security-events: write".'
     required: false
@@ -65,6 +69,7 @@ runs:
         SF_FAIL_ON: ${{ inputs.fail-on }}
         SF_VERSION: ${{ inputs.version }}
         SF_CONFIG: ${{ inputs.config }}
+        SF_SUPPRESSIONS: ${{ inputs.suppressions }}
         SF_OUT: ${{ inputs.sarif-file }}
       run: |
         set +e
@@ -78,15 +83,33 @@ runs:
         else
           cfg=(--no-config)
         fi
+        case "$SF_SUPPRESSIONS" in
+          auto|'') sup=() ;;
+          none) sup=(--no-suppressions) ;;
+          *) sup=(--suppressions "$SF_SUPPRESSIONS") ;;
+        esac
         if [ -d "$SF_PATH" ]; then
           target=(-D "$SF_PATH" -R)
         else
           target=("$SF_PATH")
         fi
+        errlog=$(mktemp)
         npx -y "@sentriflow/cli@${SF_VERSION}" "${target[@]}" \
-          -f "$SF_FORMAT" --fail-on "$SF_FAIL_ON" "${cfg[@]}" "${extra[@]}" > "$SF_OUT"
+          -f "$SF_FORMAT" --fail-on "$SF_FAIL_ON" "${cfg[@]}" "${sup[@]}" "${extra[@]}" \
+          > "$SF_OUT" 2> "$errlog"
         code=$?
+        cat "$errlog" >&2
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        # Make suppressions visible on the run page, not only in the log.
+        suppressed=$(grep -m1 -E '^SentriFlow: [0-9]+ findings? suppressed' "$errlog")
+        if [ -n "$suppressed" ] && [ -n "$GITHUB_STEP_SUMMARY" ]; then
+          {
+            echo '### SentriFlow suppressions'
+            echo
+            echo "${suppressed#SentriFlow: }"
+          } >> "$GITHUB_STEP_SUMMARY"
+        fi
+        rm -f "$errlog"
         if [ "$SF_FORMAT" != "sarif" ]; then
           cat "$SF_OUT"
         fi

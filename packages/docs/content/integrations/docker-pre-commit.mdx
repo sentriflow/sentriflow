@@ -26,6 +26,8 @@ docker run --rm -v "$PWD:/work" ghcr.io/sentriflow/cli \
 
 The image runs with `--no-config`, because `/work` is normally the tree being scanned and a config file is trusted code. Load one explicitly with `--config <path>` (for example `--config /work/sentriflow.config.js`).
 
+Suppressions are data, not code, so they stay on by default: a `.sentriflow-suppressions.json` at the root of the mounted `/work` tree is loaded automatically (the CLI prints `Using suppressions: <path>`), and inline `sentriflow-disable` comments in the scanned files are honoured. When the mounted tree is not yours, add `--no-suppressions` so its author cannot hide findings.
+
 Exit codes: `0` ok, `1` findings at or above `--fail-on`, `2` error.
 
 <Callout type="info">

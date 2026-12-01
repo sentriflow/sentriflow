@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **GitHub Action `suppressions` input**: `auto` (default) honours inline `sentriflow-disable` comments and `.sentriflow-suppressions.json`, `none` passes `--no-suppressions` (for fork pull requests and configurations you do not own), any other value is passed as `--suppressions <path>`. Suppressed counts (inline vs file) are written to the job summary.
 - **Cloud Licensing Integration** (VS Code & CLI):
   - 24-hour offline mode with entitlement caching for uninterrupted scanning
   - Cloud connection status indicator in VS Code License panel (online/offline with cache time remaining)

@@ -57,11 +57,20 @@ The action runs `@sentriflow/cli` through `npx`, writes SARIF, uploads it to Git
 | `format` | `sarif` | Output format: `sarif`, `json` or `human`. |
 | `fail-on` | `error` | Fail the job at this severity: `error`, `warning`, `info` or `never`. |
 | `config` | | Path to a SentriFlow config file, passed as `--config`. By default no config file is loaded (`--no-config`), because a config file is trusted code. |
+| `suppressions` | `auto` | `auto`: honour inline `sentriflow-disable` comments and `.sentriflow-suppressions.json` in the working directory. `none`: ignore all suppressions (`--no-suppressions`). Any other value: a suppression file path, passed as `--suppressions`. See [Suppressions](/cli/suppressions). |
 | `version` | `latest` | `@sentriflow/cli` version to run (npm version or dist-tag). |
 | `upload-sarif` | `true` | Upload SARIF to Code Scanning (only when `format` is `sarif`). |
 | `sarif-file` | `sentriflow.sarif` | File the CLI output is written to. |
 
 The action also exposes an `exit-code` output (`0` ok, `1` findings, `2` error).
+When findings were suppressed, the job summary shows how many, split into inline comments and the suppression file.
+
+<Callout type="warning">
+Suppressions decide what fails the job, so treat them like code:
+
+- Protect `.sentriflow-suppressions.json` with a `CODEOWNERS` entry (for example `/.sentriflow-suppressions.json @your-org/network-security`) so every change to it needs an owner's review. Inline `sentriflow-disable` comments show up in the configuration diff.
+- For workflows that scan pull requests from forks, or configurations you do not own (for example a consultant reviewing a client's files), set `suppressions: none`, so the author of the files cannot hide findings.
+</Callout>
 
 ```yaml filename="Pinned version, warnings fail the build"
 - uses: sentriflow/sentriflow@v0

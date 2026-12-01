@@ -134,6 +134,18 @@ Stdin scans use inline directives only.
 An invalid suppression file (bad JSON, unknown properties, a missing reason)
 stops the run with exit code 2 rather than silently ignoring suppressions.
 
+### Reviewing and Trusting Suppressions
+
+Suppressions decide which findings fail a build, so review them like code:
+
+- Add a `CODEOWNERS` entry for `.sentriflow-suppressions.json` so changes need
+  an owner's approval. Inline directives appear in the configuration diff.
+- Scanning files someone else controls (pull requests from forks, a client's
+  configurations)? Use `--no-suppressions`, or `suppressions: none` in the
+  [GitHub Action](/integrations/github-actions). The Docker image loads the
+  suppression file at the root of the mounted `/work` tree, so pass
+  `--no-suppressions` there too when the tree is not yours.
+
 ## VS Code
 
 The extension applies the same inline directives and suppression file as the
