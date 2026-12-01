@@ -17,6 +17,7 @@ import {
     resolveHelper,
 } from './HelperRegistry';
 import { ExpressionEvaluator, createExpressionEvaluator } from './ExpressionEvaluator';
+import { locOf } from '../helpers/common/locations';
 
 /**
  * Options for the JSON rule compiler.
@@ -107,7 +108,7 @@ export class JsonRuleCompiler {
                     ruleId: jsonRule.id,
                     nodeId: node.id,
                     level: passed ? 'info' : jsonRule.metadata.level,
-                    loc: node.loc,
+                    loc: locOf(node),
                     remediation: passed ? undefined : jsonRule.metadata.remediation,
                 };
             },

@@ -6,6 +6,7 @@ import {
   equalsIgnoreCase,
   includesIgnoreCase,
   startsWithIgnoreCase,
+  locOf,
 } from '@sentriflow/core';
 import {
   hasChildCommand,
@@ -506,19 +507,19 @@ export const VtySshRequired: IRule = {
     });
 
     // Check for Telnet (either explicit or protocol inbound all)
-    const hasTelnet = node.children.some((child) => {
+    const telnetLine = node.children.find((child) => {
       const rawText = child.rawText.trim();
       return includesIgnoreCase(rawText, 'protocol inbound telnet') || equalsIgnoreCase(rawText, 'protocol inbound all');
     });
 
-    if (hasTelnet) {
+    if (telnetLine) {
       return {
         passed: false,
         message: 'Telnet is allowed on VTY lines. Use SSH only for secure management.',
         ruleId: 'HUAWEI-VTY-002',
         nodeId: node.id,
         level: 'error',
-        loc: node.loc,
+        loc: locOf(telnetLine),
       };
     }
 
