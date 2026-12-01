@@ -131,8 +131,9 @@ sentriflow router.conf
 ```
 
 <Callout type='warning'>
-  The CLI exits with code **1** when any rule failures are detected. This
-  enables CI/CD integration where non-zero exit codes indicate problems.
+  The CLI exits with code **1** when a rule failure at or above the `--fail-on`
+  severity (default `error`) is detected. This enables CI/CD integration where
+  non-zero exit codes indicate problems.
 </Callout>
 
 ### Understand the Output
@@ -234,7 +235,7 @@ SentriFlow uses standard exit codes for CI/CD integration:
 | Code | Meaning                                     |
 | ---- | ------------------------------------------- |
 | `0`  | All checks passed                           |
-| `1`  | One or more rule failures detected          |
+| `1`  | Rule failures at/above `--fail-on` (default `error`) |
 | `2`  | Error (invalid input, file not found, etc.) |
 
 ## Common First-Time Issues

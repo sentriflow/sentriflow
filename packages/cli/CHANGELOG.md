@@ -5,6 +5,18 @@ All notable changes to @sentriflow/cli will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **`--fail-on <level>`** - Choose the severity at which the CLI exits with code 1: `error` (default), `warning`, `info`, or `never`. Exit codes: 0 = no failed rules at/above the threshold, 1 = failed rules at/above the threshold, 2 = error.
+
+### Changed
+- **Default exit behaviour**: the CLI now exits 1 only for `error`-level failures. Previously any failed rule, including `warning` and `info`, caused exit 1. Use `--fail-on info` to restore the old behaviour.
+
+### Fixed
+- `--extensions` accepts extensions with or without a leading dot and is case-insensitive (`.cfg`, `cfg`, `.CFG`).
+- Running the CLI from source (`bun packages/cli/index.ts --version`) no longer crashes with `ReferenceError: __VERSION__ is not defined`.
+
 ## [0.2.0] - 2025-12-26
 
 ### Added

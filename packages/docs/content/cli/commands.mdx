@@ -31,6 +31,7 @@ These options are available for all commands and modes.
 |--------|-------------|---------|
 | `-f, --format <format>` | Output format: `json` or `sarif` | `json` |
 | `-q, --quiet` | Only output failures (suppress passed results) | `false` |
+| `--fail-on <level>` | Exit with code 1 only when a failed rule is at or above this severity: `error`, `warning`, `info`, or `never` | `error` |
 | `--ast` | Output the parsed AST instead of rule results | `false` |
 | `--relative-paths` | Use relative paths in SARIF output | `false` |
 | `--progress` | Show progress during directory scanning | `false` |
@@ -323,7 +324,7 @@ Use this ID when requesting a machine-bound license.
 | `-D, --directory <path>` | Scan all config files in a directory | - |
 | `-R, --recursive` | Scan directories recursively | `false` |
 | `--glob <pattern>` | Glob pattern for file matching | - |
-| `--extensions <exts>` | File extensions to include (comma-separated) | See below |
+| `--extensions <exts>` | File extensions to include (comma-separated; leading dot optional, case-insensitive) | See below |
 | `--exclude <patterns>` | Exclude patterns (comma-separated glob patterns) | - |
 | `--exclude-pattern <pattern...>` | Regex pattern(s) to exclude files | - |
 | `--max-depth <number>` | Maximum recursion depth (use with `-R`) | `100` |
@@ -428,9 +429,18 @@ These commands require the `@sentriflow/licensing` package (provided with commer
 
 | Code | Meaning |
 |------|---------|
-| `0` | Success - No violations found |
-| `1` | Violations found - At least one rule failed |
+| `0` | Success - No failed rules at or above the `--fail-on` severity |
+| `1` | Violations found - At least one failed rule at or above the `--fail-on` severity (default `error`) |
 | `2` | Error occurred - Invalid input, file not found, or configuration error |
+
+By default only `error`-level findings produce exit code `1`; `warning` and `info` findings are still reported but do not fail the run. Use `--fail-on` to change the threshold:
+
+| `--fail-on` | Exit 1 when a failed rule is... |
+|-------------|---------------------------------|
+| `error` (default) | `error` |
+| `warning` | `warning` or `error` |
+| `info` | any severity |
+| `never` | never (always exit 0 unless an error occurs) |
 
 ### Examples
 

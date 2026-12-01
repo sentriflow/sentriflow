@@ -69,6 +69,7 @@ Options:
 |--------|-------------|
 | `-f, --format <format>` | Output format: `json` (default), `sarif` |
 | `-q, --quiet` | Only output failures (suppress passed results) |
+| `--fail-on <level>` | Exit 1 only if a failed rule is at/above this severity: `error` (default), `warning`, `info`, `never` |
 | `--ast` | Output the parsed AST instead of rule results |
 | `--relative-paths` | Use relative paths in SARIF output |
 
@@ -193,7 +194,7 @@ If `@sentriflow/licensing` is not installed, these commands display a message wi
 | `-D, --directory <path>` | Scan all config files in a directory |
 | `-R, --recursive` | Scan directories recursively |
 | `--glob <pattern>` | Glob pattern for file matching (e.g., `"*.cfg"`) |
-| `--extensions <exts>` | File extensions to include (comma-separated) |
+| `--extensions <exts>` | File extensions to include (comma-separated; leading dot optional) |
 | `--exclude <patterns>` | Exclude patterns (comma-separated glob patterns) |
 | `--progress` | Show progress during directory scanning |
 

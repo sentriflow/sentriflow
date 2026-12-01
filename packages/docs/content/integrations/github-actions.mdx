@@ -282,7 +282,7 @@ The Actions workflow run page shows:
 
 ## Controlling Exit Codes
 
-SentriFlow exits with code 0 when no issues are found, and non-zero when issues are found. To fail the workflow only when validation finds issues:
+SentriFlow exits with code 0 when no failed rules reach the `--fail-on` severity (default `error`), and 1 otherwise. Use `--fail-on warning`, `--fail-on info`, or `--fail-on never` to change the threshold. To fail the workflow only when validation finds issues:
 
 ```yaml filename="Fail on issues"
 - name: Validate (fail if issues found)

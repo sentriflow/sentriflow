@@ -32,7 +32,8 @@ import {
   type DirectoryConfig,
 } from './src/config';
 import { validateInputFilePath } from './src/security/pathValidator';
-import { normalizeExtensions, resolveVersion } from './src/cliOptions';
+import { normalizeExtensions, resolveVersion, parseFailOn, shouldFail } from './src/cliOptions';
+import type { FailOnLevel } from './src/cliOptions';
 import {
   scanDirectory,
   validateDirectoryPath,
@@ -86,6 +87,19 @@ program
   .argument('[files...]', 'Path(s) to configuration file(s) (supports multiple files)')
   .option('--ast', 'Output the AST instead of rule results')
   .option('-f, --format <format>', 'Output format (json, human, sarif)', 'json')
+  .option(
+    '--fail-on <level>',
+    'Exit 1 only if a failed rule is at or above this severity: error, warning, info, never (exit codes: 0 ok, 1 findings, 2 error)',
+    (val: string): FailOnLevel => {
+      try {
+        return parseFailOn(val);
+      } catch (e) {
+        console.error(`Error: ${e instanceof Error ? e.message : String(e)}`);
+        process.exit(2);
+      }
+    },
+    'error' as FailOnLevel
+  )
   .option('-q, --quiet', 'Only output failures (suppress passed results)')
   .option('-c, --config <path>', 'Path to config file (default: auto-detect)')
   .option('--no-config', 'Ignore config file')
@@ -665,7 +679,7 @@ program
         }
 
         // Exit with error code if there are failures
-        if (totalFailures > 0) {
+        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
           process.exit(1);
         }
         return;
@@ -796,8 +810,7 @@ program
           console.log(JSON.stringify(output, null, 2));
         }
 
-        const hasFailures = results.some((r) => !r.passed);
-        if (hasFailures) {
+        if (shouldFail(results, options.failOn)) {
           process.exit(1);
         }
         return;
@@ -939,7 +952,7 @@ program
           console.log(JSON.stringify(output, null, 2));
         }
 
-        if (totalFailures > 0) {
+        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
           process.exit(1);
         }
         return;
@@ -1084,8 +1097,7 @@ program
       }
 
       // Exit with error code if there are failures
-      const hasFailures = results.some((r) => !r.passed);
-      if (hasFailures) {
+      if (shouldFail(results, options.failOn)) {
         process.exit(1);
       }
     } catch (error) {
