@@ -1071,7 +1071,6 @@ export const LogConfigured: IRule = {
 
 // ============================================================================
 // Export all rules
-// NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allNokiaRules: IRule[] = [

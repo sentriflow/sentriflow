@@ -1316,7 +1316,6 @@ export const ApplicationListRequired: IRule = {
 
 // ============================================================================
 // Export all FortiGate rules
-// NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allFortinetRules: IRule[] = [

@@ -1,5 +1,5 @@
 // packages/rules-default/test/mikrotik-rules.test.ts
-// Tests for MikroTik RouterOS demo rules (3 basic rules for demonstration)
+// Tests for MikroTik RouterOS rules
 // Full test suite available in @sentriflow/netsec-pack
 
 import { describe, test, expect } from 'bun:test';
@@ -105,7 +105,7 @@ add chain=input action=drop`;
 // ============================================================================
 
 describe('MikroTik Rules Export', () => {
-  test('should export all MikroTik demo rules', () => {
+  test('should export all MikroTik rules', () => {
     expect(allMikroTikRules.length).toBe(3);
   });
 
@@ -125,7 +125,7 @@ describe('MikroTik Rules Export', () => {
     }
   });
 
-  test('demo rules should cover system, security, and firewall', () => {
+  test('rules should cover system, security, and firewall', () => {
     const ruleIds = allMikroTikRules.map((r) => r.id);
     expect(ruleIds).toContain('MIK-SYS-001');
     expect(ruleIds).toContain('MIK-SEC-001');

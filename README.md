@@ -119,8 +119,6 @@ Cisco ASA and Cisco IOS-XR are not yet supported. Vendor auto-detection reports 
 | [@sentriflow/rules-default](packages/rules-default) | <!-- rule-count:total -->261<!-- /rule-count --> built-in rules for every supported vendor. |
 | [sentriflow-vscode](packages/vscode) | VS Code extension for real-time validation. |
 
-> **Note:** `rules-default` contains example rules to demonstrate capabilities. For production security baselines, see [SentriFlow Rule Packs](https://www.sentriflow.com.au/#pricing).
-
 ---
 
 ## Programmatic Usage
@@ -199,21 +197,9 @@ See the **[Rule Authoring Guide](docs/RULE_AUTHORING_GUIDE.md)** for complete do
 
 ## Open Core Model
 
-SentriFlow uses an **open core** model. The engine, CLI, VS Code extension, and example rules are fully open source (Apache-2.0). Commercial rule packs provide production-ready content.
+All rule logic is open source. The engine, CLI, VS Code extension and every built-in rule are licensed under Apache-2.0; each check ships with its severity, description, remediation text and security metadata in `@sentriflow/rules-default`.
 
-| Feature | Open Source | Commercial |
-|---------|:-----------:|:----------:|
-| Core scanning engine | ✅ | ✅ |
-| CLI & VS Code extension | ✅ | ✅ |
-| Example rules | ✅ | ✅ |
-| Custom rule authoring | ✅ | ✅ |
-| Security baseline rules (200+) | ❌ | ✅ |
-| Compliance-mapped rules (CIS, PCI-DSS, NIST) | ❌ | ✅ |
-| Vendor deep-dive packs | ❌ | ✅ |
-| Quarterly rule updates | ❌ | ✅ |
-| Priority support | ❌ | ✅ |
-
-**[View Rule Packs →](https://www.sentriflow.com.au/#pricing)**
+Only three things are kept outside this repository: framework control mappings (which rule maps to which NIST CSF, PCI DSS or CIS control), evidence and report generation built on those mappings, and services such as custom rules, configuration audits and support. See [LICENSING.md](LICENSING.md).
 
 ---
 

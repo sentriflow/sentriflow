@@ -869,7 +869,6 @@ export const VrfDescription: IRule = {
 
 // ============================================================================
 // Export all Arista EOS rules
-// NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allAristaRules: IRule[] = [

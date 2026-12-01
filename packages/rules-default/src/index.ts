@@ -29,7 +29,6 @@ import {
 } from './json';
 
 // Legacy exports for backward compatibility
-// NOTE: SSHVersion2Required, VTYAccessClassRequired, OspfNetworkBestPractice moved to sf-essentials
 export {
   NoMulticastBroadcastIp,
   InterfaceDescriptionRequired,

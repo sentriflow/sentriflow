@@ -903,7 +903,6 @@ export const CumulusLoopbackAddress: IRule = {
 
 // ============================================================================
 // Export all Cumulus rules
-// NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allCumulusRules: IRule[] = [

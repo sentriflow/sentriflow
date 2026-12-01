@@ -1062,7 +1062,6 @@ export const VirtualRouterDefaultRoute: IRule = {
 
 // ============================================================================
 // Export all Palo Alto PAN-OS rules
-// NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allPaloAltoRules: IRule[] = [

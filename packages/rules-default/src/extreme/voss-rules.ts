@@ -735,7 +735,6 @@ export const VossDvrDomainId: IRule = {
 
 // ============================================================================
 // Export all VOSS rules
-// NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allVossRules: IRule[] = [

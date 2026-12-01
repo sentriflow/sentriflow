@@ -465,7 +465,6 @@ export const AosSwitchTimesync: IRule = {
 
 // =============================================================================
 // Export all AOS-Switch rules
-// NOTE: Additional rules available in sf-essentials
 // =============================================================================
 
 export const allAosSwitchRules: IRule[] = [

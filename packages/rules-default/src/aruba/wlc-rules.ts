@@ -578,7 +578,6 @@ export const WlcRadioArmProfile: IRule = {
 
 // =============================================================================
 // Export all WLC rules
-// NOTE: Additional rules available in sf-essentials
 // =============================================================================
 
 export const allWlcRules: IRule[] = [

@@ -1316,7 +1316,6 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
 
 // ============================================================================
 // Export all Cisco IOS rules
-// NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allCiscoRules: IRule[] = [

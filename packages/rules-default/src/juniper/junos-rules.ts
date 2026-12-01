@@ -722,7 +722,6 @@ export const JunosLldpExternal: IRule = {
 
 // ============================================================================
 // Export all Juniper JunOS rules
-// NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allJuniperRules: IRule[] = [

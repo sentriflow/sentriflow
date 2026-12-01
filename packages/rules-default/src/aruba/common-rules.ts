@@ -415,7 +415,6 @@ export const TacacsKeyConfigured: IRule = {
 
 // =============================================================================
 // Export all common Aruba rules
-// NOTE: Additional rules available in sf-essentials
 // =============================================================================
 
 export const allArubaCommonRules: IRule[] = [

@@ -1,5 +1,5 @@
 // packages/rules-default/src/mikrotik/routeros-rules.ts
-// MikroTik RouterOS demo rules (basic rules for demonstration purposes)
+// MikroTik RouterOS rules
 // Full security rule pack available in @sentriflow/netsec-pack
 
 import type { IRule, ConfigNode, RuleResult } from '@sentriflow/core';
@@ -167,7 +167,7 @@ export const MikrotikInputChainDrop: IRule = {
 };
 
 // ============================================================================
-// Export demo rules
+// Export all MikroTik RouterOS rules
 // ============================================================================
 
 export const allMikroTikRules: IRule[] = [

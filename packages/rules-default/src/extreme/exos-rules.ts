@@ -598,7 +598,6 @@ export const ExosMlagIsc: IRule = {
 
 // ============================================================================
 // Export all EXOS rules
-// NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allExosRules: IRule[] = [

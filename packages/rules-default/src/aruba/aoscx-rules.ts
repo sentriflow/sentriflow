@@ -545,7 +545,6 @@ export const AosCxLagLacp: IRule = {
 
 // =============================================================================
 // Export all AOS-CX rules
-// NOTE: Additional rules available in sf-essentials
 // =============================================================================
 
 export const allAosCxRules: IRule[] = [

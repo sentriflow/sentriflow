@@ -1395,7 +1395,6 @@ export const VyosVrrpPreemptDelay: IRule = {
 
 // ============================================================================
 // Export all VyOS rules
-// NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allVyosRules: IRule[] = [
