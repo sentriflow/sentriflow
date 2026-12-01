@@ -82,7 +82,7 @@ export const SnmpConfigured: IRule = {
   id: 'NOKIA-SYS-002',
   selector: 'snmp',
   vendor: 'nokia-sros',
-  category: 'Protocol-Security',
+  category: 'Logging',
   metadata: {
     level: 'warning',
     obu: 'Network Engineering',
@@ -562,6 +562,13 @@ export const BgpPeerAuthenticationRecommended: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure BGP authentication: neighbor <ip> > auth-keychain "<name>" or > authentication-key <key>',
+    security: {
+      cwe: ['CWE-287'],
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'bgp' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     // Check for authentication
@@ -863,6 +870,9 @@ export const SshEnabled: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Enable SSH for secure management access.',
+    security: {
+      cwe: ['CWE-319'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     if (!isSshEnabled(node)) {
@@ -900,6 +910,9 @@ export const TelnetDisabled: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Disable Telnet for security. Use SSH instead.',
+    security: {
+      cwe: ['CWE-319'],
+    },
   },
   check: (node: ConfigNode): RuleResult => {
     if (isTelnetEnabled(node)) {
@@ -1035,6 +1048,13 @@ export const LogConfigured: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure logging destinations: log > log-id <id>, syslog <id>, or snmp-trap-group <id>',
+    security: {
+      cwe: ['CWE-778'],
+    },
+    tags: [
+      { type: 'general', label: 'logging' },
+      { type: 'general', label: 'audit' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const hasLogDestination = node.children.some((child) => {
