@@ -35,6 +35,14 @@ export const WlcSsidEncryption: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure "opmode wpa2-aes" or "opmode wpa3-sae-aes" for secure encryption.',
+    security: {
+      cwe: ['CWE-311'],
+      cvssScore: 7.5,
+    },
+    tags: [
+      { type: 'general', label: 'wireless-security' },
+      { type: 'general', label: 'encryption' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const profileName = extractProfileName(node.id);
@@ -299,7 +307,7 @@ export const WlcRadiusHost: IRule = {
   id: 'ARUWLC-AAA-001',
   selector: 'aaa authentication-server radius',
   vendor: 'aruba-wlc',
-  category: 'Authentication',
+  category: 'Wireless',
   metadata: {
     level: 'error',
     obu: 'Security',
@@ -345,6 +353,13 @@ export const WlcRadiusKey: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure "key <shared-secret>" for the RADIUS server.',
+    security: {
+      cwe: ['CWE-798'],
+    },
+    tags: [
+      { type: 'general', label: 'authentication' },
+      { type: 'general', label: 'radius' },
+    ],
   },
   check: (node: ConfigNode): RuleResult => {
     const profileName = extractProfileName(node.id);
@@ -378,7 +393,7 @@ export const WlcServerGroupHasServers: IRule = {
   id: 'ARUWLC-AAA-003',
   selector: 'aaa server-group',
   vendor: 'aruba-wlc',
-  category: 'Authentication',
+  category: 'Wireless',
   metadata: {
     level: 'error',
     obu: 'Security',
