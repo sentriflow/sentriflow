@@ -8,6 +8,7 @@ import { describe, expect, test, afterEach } from 'bun:test';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import type { ConfigNode } from '../src/types/ConfigNode';
 import type { Context } from '../src/types/IRule';
+import { toRuleResults } from '../src/types/IRule';
 import {
     createExpressionEvaluator,
     isValidExpression,
@@ -149,9 +150,9 @@ describe('Expression sandbox: escape attempts', () => {
             metadata: { level: 'warning', obu: 'Net', owner: 'Me' },
             check: { type: 'expr', expr: 'node[node.params[0]] !== undefined' },
         });
-        const result = rule.check(firstNode(`constructor globalThis.${HOST_PROBE}=1`), {} as Context);
+        const [result] = toRuleResults(rule.check(firstNode(`constructor globalThis.${HOST_PROBE}=1`), {} as Context));
         expect(result).toMatchObject({ passed: false, level: 'error' });
-        expect(result.message).toContain('rule evaluation aborted');
+        expect(result?.message).toContain('rule evaluation aborted');
         expect(probeReached()).toBe(false);
     });
 });

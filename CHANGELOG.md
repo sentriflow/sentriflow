@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **JunOS set format**: `internet-options`, `ports console`/`auxiliary`, `web-management`, `chassis redundancy`, `tacplus-server` and `radius-server` holding a single statement are rebuilt as blocks, and NTP `server` options and `authentication-key` stay one statement, as in the brace display.
 - `JUN-SYS-001` accepts a root `ssh-ed25519` key.
 
+### Changed
+
+- **Core: a rule's `check` may return several results** (gecko#62). `IRule.check` now returns `RuleResult | RuleResult[]` (`RuleCheckResult`); the engine flattens arrays, and an empty array adds no result. Rules that inspect many entries at once report one finding per offending entry, each with its own line, so editors, SARIF and per-line suppressions can address each one. Existing rules returning a single result are unaffected. TypeScript code that calls `rule.check()` directly can normalise the output with the new `toRuleResults()`; `RuleExecutor.execute()` now returns `RuleResult[]` (empty for a disabled rule) instead of `RuleResult | null`.
+
 ## [0.7.0] - 2026-12-01
 
 ### Breaking

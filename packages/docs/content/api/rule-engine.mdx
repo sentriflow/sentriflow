@@ -96,7 +96,7 @@ class RuleEngine {
 
 #### Returns
 
-Returns an array of `RuleResult` objects.
+Returns an array of `RuleResult` objects. A rule's `check` may return one result or an array of them (one per finding); the engine flattens them into this list, so a rule can contribute several results for the same node.
 
 #### Example
 

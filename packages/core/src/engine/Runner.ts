@@ -2,6 +2,7 @@
 
 import type { ConfigNode } from '../types/ConfigNode';
 import type { IRule, RuleResult, Context } from '../types/IRule';
+import { toRuleResults } from '../types/IRule';
 import { RuleExecutor } from './RuleExecutor';
 import type { ExecutionOptions } from './RuleExecutor';
 
@@ -166,15 +167,14 @@ export class RuleEngine {
         if (this.matchesSelector(node, rule.selector)) {
           // Use executor if timeout protection is enabled
           if (this.executor) {
-            const result = this.executor.execute(rule, node, ruleContext);
-            if (result) {
+            for (const result of this.executor.execute(rule, node, ruleContext)) {
               results.push(result);
             }
           } else {
-            // Direct execution without timeout protection
+            // Direct execution without timeout protection. A check may
+            // return one result or one per finding (gecko#62).
             try {
-              const result = rule.check(node, ruleContext);
-              if (result) {
+              for (const result of toRuleResults(rule.check(node, ruleContext))) {
                 results.push(result);
               }
             } catch (error) {

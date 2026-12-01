@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'bun:test';
 import { RuleEngine } from '../src/engine/Runner';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
+import { toRuleResults } from '../src/types/IRule';
 import type { IRule, RuleResult, Context } from '../src/types/IRule';
 import type { ConfigNode } from '../src/types/ConfigNode';
 
@@ -151,5 +152,78 @@ interface GigabitEthernet1
          expect(results).toHaveLength(1);
          expect(results[0]?.passed).toBe(false);
          expect(results[0]?.message).toContain('Rule execution error: Boom');
+    });
+});
+
+// gecko#62: a check may return one result per finding.
+describe('RuleEngine: rules returning several results', () => {
+    const parser = new SchemaAwareParser();
+    const config = `
+interface GigabitEthernet1
+ description Uplink
+interface GigabitEthernet2
+interface GigabitEthernet3
+`;
+
+    const fail = (node: ConfigNode, ruleId: string): RuleResult => ({
+        passed: false,
+        message: `${node.id} is bad`,
+        ruleId,
+        nodeId: node.id,
+        level: 'warning',
+        loc: { startLine: node.loc.startLine, endLine: node.loc.startLine },
+    });
+
+    // One "aggregate" rule on a virtual parent: reports each child separately.
+    const aggregate: IRule = {
+        id: 'TEST-MULTI',
+        metadata: { level: 'warning', obu: 'network', owner: 'me' },
+        selector: 'interface GigabitEthernet1',
+        check: (node: ConfigNode, ctx: Context): RuleResult[] =>
+            (ctx.getAst?.() ?? [])
+                .filter((n) => n.id.startsWith('interface') && n.children.length === 0)
+                .map((n) => fail(n, 'TEST-MULTI')),
+    };
+
+    test('flattens an array of results in order', () => {
+        const results = new RuleEngine().run(parser.parse(config), [aggregate]);
+        expect(results.map((r) => r.nodeId)).toEqual([
+            'interface GigabitEthernet2',
+            'interface GigabitEthernet3',
+        ]);
+        expect(results.map((r) => r.loc?.startLine)).toEqual([3, 4]);
+    });
+
+    test('an empty array adds no result', () => {
+        const none: IRule = { ...aggregate, id: 'TEST-NONE', check: () => [] };
+        expect(new RuleEngine().run(parser.parse(config), [none])).toEqual([]);
+    });
+
+    test('single and array results mix', () => {
+        const single: IRule = {
+            id: 'TEST-SINGLE',
+            selector: 'interface',
+            metadata: { level: 'info', obu: 'network', owner: 'me' },
+            check: (node) => ({ passed: true, message: 'ok', ruleId: 'TEST-SINGLE', nodeId: node.id, level: 'info' }),
+        };
+        const results = new RuleEngine().run(parser.parse(config), [single, aggregate]);
+        expect(results.filter((r) => r.ruleId === 'TEST-SINGLE')).toHaveLength(3);
+        expect(results.filter((r) => r.ruleId === 'TEST-MULTI')).toHaveLength(2);
+    });
+
+    test('with timeout protection the executor flattens too', () => {
+        const engine = new RuleEngine({ enableTimeoutProtection: true });
+        const results = engine.run(parser.parse(config), [aggregate]);
+        expect(results).toHaveLength(2);
+        expect(results.every((r) => r.ruleId === 'TEST-MULTI' && !r.passed)).toBe(true);
+    });
+
+    test('toRuleResults normalises single, array and missing outputs', () => {
+        const r = fail(parser.parse(config)[0]!, 'X');
+        expect(toRuleResults(r)).toEqual([r]);
+        expect(toRuleResults([r, r])).toEqual([r, r]);
+        expect(toRuleResults([])).toEqual([]);
+        expect(toRuleResults(null)).toEqual([]);
+        expect(toRuleResults(undefined)).toEqual([]);
     });
 });

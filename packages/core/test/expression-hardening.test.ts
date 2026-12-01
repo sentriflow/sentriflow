@@ -8,7 +8,8 @@
 
 import { describe, expect, test } from 'bun:test';
 import type { ConfigNode } from '../src/types/ConfigNode';
-import type { Context } from '../src/types/IRule';
+import type { Context, RuleCheckResult } from '../src/types/IRule';
+import { toRuleResults } from '../src/types/IRule';
 import {
     ExpressionError,
     ExpressionLimitError,
@@ -425,7 +426,11 @@ describe('Aborted evaluations are reported, never passed or failed silently', ()
     // Failure condition (JSON): the first neighbor uses remote-as 1
     const violation = "node.children.slice(0, node.children.length).length > 0 && node.children[0].id.includes('remote-as 1')";
 
-    function expectAborted(result: { passed: boolean; level: string; message: string }, reason: string): void {
+    function expectAborted(output: RuleCheckResult, reason: string): void {
+        const results = toRuleResults(output);
+        expect(results).toHaveLength(1);
+        const result = results[0];
+        if (!result) return;
         expect(result).toMatchObject({ passed: false, level: 'error' });
         expect(result.message).toContain(`rule evaluation aborted (${reason}`);
         expect(result.message).toContain('result unknown');

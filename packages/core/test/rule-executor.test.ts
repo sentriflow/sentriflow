@@ -47,9 +47,10 @@ describe('RuleExecutor', () => {
       };
 
       const node = createNode('interface GigabitEthernet0/0');
-      const result = executor.execute(rule, node, createContext());
+      const [result, ...rest] = executor.execute(rule, node, createContext());
 
-      expect(result).not.toBeNull();
+      expect(result).toBeDefined();
+      expect(rest).toEqual([]);
       expect(result?.passed).toBe(true);
     });
 
@@ -68,9 +69,10 @@ describe('RuleExecutor', () => {
       };
 
       const node = createNode('interface GigabitEthernet0/0');
-      const result = executor.execute(rule, node, createContext());
+      const [result, ...rest] = executor.execute(rule, node, createContext());
 
-      expect(result).not.toBeNull();
+      expect(result).toBeDefined();
+      expect(rest).toEqual([]);
       expect(result?.passed).toBe(false);
       expect(result?.message).toBe('Missing description');
     });
@@ -86,9 +88,10 @@ describe('RuleExecutor', () => {
       };
 
       const node = createNode('interface GigabitEthernet0/0');
-      const result = executor.execute(rule, node, createContext());
+      const [result, ...rest] = executor.execute(rule, node, createContext());
 
-      expect(result).not.toBeNull();
+      expect(result).toBeDefined();
+      expect(rest).toEqual([]);
       expect(result?.passed).toBe(false);
       // SEC-005: Error message is now sanitized to prevent information disclosure
       // It should contain the rule ID but not the internal error details
@@ -96,6 +99,25 @@ describe('RuleExecutor', () => {
       expect(result?.message).toContain('failed to execute');
       // The actual error message should NOT be exposed
       expect(result?.message).not.toContain('Intentional crash');
+    });
+
+    test('should return every result of a rule that reports several findings (gecko#62)', () => {
+      const rule: IRule = {
+        id: 'TEST-MULTI',
+        selector: 'interface',
+        metadata: { level: 'warning', obu: 'test', owner: 'test' },
+        check: (node) => [1, 2].map((n) => ({
+          passed: false,
+          message: `finding ${n}`,
+          ruleId: 'TEST-MULTI',
+          nodeId: node.id,
+          level: 'warning' as const,
+        })),
+      };
+
+      const results = executor.execute(rule, createNode('interface Gi0/0'), createContext());
+
+      expect(results.map((r) => r.message)).toEqual(['finding 1', 'finding 2']);
     });
   });
 
@@ -198,9 +220,9 @@ describe('RuleExecutor', () => {
       executor.disableRule('DISABLED-001');
 
       const node = createNode('interface GigabitEthernet0/0');
-      const result = executor.execute(rule, node, createContext());
+      const results = executor.execute(rule, node, createContext());
 
-      expect(result).toBeNull();
+      expect(results).toEqual([]);
     });
   });
 
