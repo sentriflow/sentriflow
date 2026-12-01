@@ -440,7 +440,7 @@ ${level}        }
     }
 }`;
     expect(messages(JunosBgpPrefixLimit, config)).toEqual([
-      'eBGP group TRANSIT: neighbor(s) 198.51.100.5 have no prefix-limit configured.',
+      'eBGP group TRANSIT: neighbor 198.51.100.5 has no prefix-limit configured.',
     ]);
   });
 

@@ -1646,29 +1646,22 @@ export const SnmpSecurityRequired: IRule = {
       { type: 'general', label: 'default-credentials' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const communities = getEditEntries(node);
     if (communities.length === 0) {
       return fgtResult('FGT-MGMT-009', node, true, 'No SNMPv2c communities configured (consider using SNMPv3).', 'info');
     }
 
-    const weak: string[] = [];
+    const findings: RuleResult[] = [];
     for (const community of communities) {
       if (isFeatureDisabled(effective(community, 'status', 'system snmp community'))) continue;
       if (hasWeakSnmpCommunity(community)) {
-        weak.push(getSetValue(community, 'name') ?? getEditEntryName(community));
+        const name = getSetValue(community, 'name') ?? getEditEntryName(community);
+        findings.push(offenderResult('FGT-MGMT-009', community, `Weak/default SNMP community string "${name}". Use a strong unique community string or upgrade to SNMPv3.`, 'error'));
       }
     }
 
-    if (weak.length > 0) {
-      return fgtResult(
-        'FGT-MGMT-009',
-        node,
-        false,
-        `Weak/default SNMP community strings found: ${weak.join(', ')}. Use strong unique community strings or upgrade to SNMPv3.`,
-        'error'
-      );
-    }
+    if (findings.length > 0) return findings;
     return fgtResult('FGT-MGMT-009', node, true, 'SNMP community strings do not use default/weak values.', 'info');
   },
 };
@@ -1808,7 +1801,7 @@ export const DosPolicyRequired: IRule = {
       { type: 'general', label: 'availability' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const policies = getEditEntries(node);
     if (policies.length === 0) {
       return fgtResult(
@@ -1822,7 +1815,7 @@ export const DosPolicyRequired: IRule = {
 
     const anomalyPath = 'firewall DoS-policy anomaly';
     const critical: ReadonlySet<string> = new Set(['tcp_syn_flood', 'udp_flood', 'icmp_flood']);
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const policy of policies) {
       if (isFeatureDisabled(effective(policy, 'status', 'firewall DoS-policy'))) continue;
       const policyName = getEditEntryName(policy);
@@ -1830,9 +1823,10 @@ export const DosPolicyRequired: IRule = {
       const anomalies = section ? getEditEntries(section) : [];
       const enabled = anomalies.filter((a) => isFeatureEnabled(effective(a, 'status', anomalyPath)));
       if (enabled.length === 0) {
-        issues.push(`DoS policy "${policyName}" has no anomaly detection enabled.`);
+        findings.push(offenderResult('FGT-DOS-001', policy, `DoS policy "${policyName}" has no anomaly detection enabled.`, 'warning'));
         continue;
       }
+      const issues: string[] = [];
       for (const anomaly of enabled) {
         const anomalyName = getEditEntryName(anomaly).toLowerCase();
         if (!critical.has(anomalyName)) continue;
@@ -1841,11 +1835,10 @@ export const DosPolicyRequired: IRule = {
           issues.push(`DoS policy "${policyName}": ${anomalyName} is set to ${action}. Consider blocking.`);
         }
       }
+      if (issues.length > 0) findings.push(offenderResult('FGT-DOS-001', policy, issues.join(' '), 'warning'));
     }
 
-    if (issues.length > 0) {
-      return fgtResult('FGT-DOS-001', node, false, issues.join('\n'), 'warning');
-    }
+    if (findings.length > 0) return findings;
     return fgtResult(
       'FGT-DOS-001',
       node,
@@ -1974,39 +1967,31 @@ export const VpnStrongDhGroup: IRule = {
       { type: 'general', label: 'cryptography' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const tunnels = getEditEntries(node);
     if (tunnels.length === 0) {
       return fgtResult('FGT-VPN-004', node, true, 'No IPsec tunnels configured.', 'info');
     }
 
-    const issues: string[] = [];
-    const unset: string[] = [];
+    // One finding per tunnel (gecko#62): weak groups are errors; an unset
+    // dhgrp is reported at info level, since the default depends on the release.
+    const findings: RuleResult[] = [];
     for (const tunnel of tunnels) {
       const name = getEditEntryName(tunnel);
       const groups = getSetValues(tunnel, 'dhgrp')
         .map((g) => parseInteger(g))
         .filter((g): g is number => g !== null);
       if (groups.length === 0) {
-        unset.push(name);
+        findings.push(offenderResult('FGT-VPN-004', tunnel, `IPsec tunnel "${name}" does not set dhgrp; the FortiOS default on many releases is "14 5", which includes weak group 5. Set "dhgrp 14 20 21" explicitly.`, 'info'));
         continue;
       }
       const weak = groups.filter((g) => WEAK_DH_GROUPS.has(g));
       if (weak.length > 0) {
-        issues.push(`IPsec tunnel "${name}" uses weak DH group(s): ${weak.join(', ')}. Use groups 14, 20, or 21.`);
+        findings.push(offenderResult('FGT-VPN-004', tunnel, `IPsec tunnel "${name}" uses weak DH group(s): ${weak.join(', ')}. Use groups 14, 20, or 21.`, 'error'));
       }
     }
 
-    const hint =
-      unset.length > 0
-        ? `IPsec tunnel(s) ${unset.map((n) => `"${n}"`).join(', ')} do not set dhgrp; the FortiOS default on many releases is "14 5", which includes weak group 5. Set "dhgrp 14 20 21" explicitly.`
-        : '';
-    if (issues.length > 0) {
-      return fgtResult('FGT-VPN-004', node, false, [...issues, ...(hint ? [hint] : [])].join('\n'), 'error');
-    }
-    if (hint) {
-      return fgtResult('FGT-VPN-004', node, false, hint, 'info');
-    }
+    if (findings.length > 0) return findings;
     return fgtResult('FGT-VPN-004', node, true, 'All IPsec tunnels use strong DH groups.', 'info');
   },
 };
@@ -2133,19 +2118,17 @@ export const NoWanManagementAccess: IRule = {
       { type: 'general', label: 'wan' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    const issues: string[] = [];
+  check: (node: ConfigNode): RuleCheckResult => {
+    const findings: RuleResult[] = [];
     for (const iface of getEditEntries(node)) {
       if (!equalsIgnoreCase(effective(iface, 'role', 'system interface') ?? '', 'wan')) continue;
       const mgmt = getInterfaceAllowAccess(iface).filter((a) => WAN_MANAGEMENT_PROTOCOLS.has(a.toLowerCase()));
       if (mgmt.length > 0) {
-        issues.push(`WAN interface "${getEditEntryName(iface)}" has management protocols enabled: ${mgmt.join(', ')}`);
+        findings.push(offenderResult('FGT-NET-003', iface, `WAN interface "${getEditEntryName(iface)}" has management protocols enabled: ${mgmt.join(', ')}`, 'error'));
       }
     }
 
-    if (issues.length > 0) {
-      return fgtResult('FGT-NET-003', node, false, issues.join('\n'), 'error');
-    }
+    if (findings.length > 0) return findings;
     return fgtResult('FGT-NET-003', node, true, 'No WAN interfaces have management access enabled.', 'info');
   },
 };
@@ -2172,13 +2155,13 @@ export const PolicySslInspectionRequired: IRule = {
       { type: 'general', label: 'visibility' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const policies = getEditEntries(node);
     if (policies.length === 0) {
       return fgtResult('FGT-POL-006', node, true, 'No firewall policies configured.', 'info');
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const policy of policies) {
       if (isPolicyDisabled(policy)) continue;
       if (!isPolicyAccept(policy)) continue;
@@ -2187,13 +2170,11 @@ export const PolicySslInspectionRequired: IRule = {
 
       const profile = effective(policy, 'ssl-ssh-profile', 'firewall policy');
       if (!profile || equalsIgnoreCase(profile, 'no-inspection')) {
-        issues.push(`Accept policy ${getEditEntryName(policy)} has security profiles but no SSL inspection profile.`);
+        findings.push(offenderResult('FGT-POL-006', policy, `Accept policy ${getEditEntryName(policy)} has security profiles but no SSL inspection profile.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return fgtResult('FGT-POL-006', node, false, issues.join('\n'), 'warning');
-    }
+    if (findings.length > 0) return findings;
     return fgtResult('FGT-POL-006', node, true, 'Policies with security profiles have SSL inspection attached.', 'info');
   },
 };

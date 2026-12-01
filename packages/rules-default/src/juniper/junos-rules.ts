@@ -822,22 +822,32 @@ const activeBgpPeers = (bgp: ConfigNode): JunosBgpPeer[] =>
   getBgpPeers(bgp).filter((p) => p.neighborNode || hasChildCommand(p.groupNode, 'allow'));
 
 /**
- * One message per group: the group when none of its peers comply, otherwise
- * the neighbors that do not.
+ * Findings for peers that fail a check (gecko#62): one at the group when none
+ * of its peers comply, otherwise one at each neighbor that does not.
  */
-const groupPeerIssues = (peers: JunosBgpPeer[], failing: JunosBgpPeer[], what: string): string[] => {
-  const issues: string[] = [];
+const groupPeerFindings = (
+  ruleId: string,
+  peers: JunosBgpPeer[],
+  failing: JunosBgpPeer[],
+  what: string
+): RuleResult[] => {
+  const findings: RuleResult[] = [];
   const groups = [...new Set(failing.map((p) => p.group))];
   for (const group of groups) {
     const all = peers.filter((p) => p.group === group);
     const bad = failing.filter((p) => p.group === group);
-    if (bad.length === all.length) {
-      issues.push(`eBGP group ${group} has ${what}`);
-    } else {
-      issues.push(`eBGP group ${group}: neighbor(s) ${bad.map((p) => p.neighbor).join(', ')} have ${what}`);
+    const groupNode = bad[0]?.groupNode;
+    if (bad.length === all.length && groupNode) {
+      findings.push(offenderResult(ruleId, groupNode, `eBGP group ${group} has ${what}.`, 'warning'));
+      continue;
+    }
+    for (const peer of bad) {
+      findings.push(
+        offenderResult(ruleId, peer.neighborNode ?? peer.groupNode, `eBGP group ${group}: neighbor ${peer.neighbor ?? '(dynamic)'} has ${what}.`, 'warning')
+      );
     }
   }
-  return issues;
+  return findings;
 };
 
 /**
@@ -1150,7 +1160,7 @@ export const JunosIsisAuthentication: IRule = {
     },
     tags: generalTags('routing', 'authentication', 'isis'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const isis = findStanza(node, 'isis');
     if (!isis) {
       return passResult('JUN-CTRL-002', node, 'IS-IS not configured.');
@@ -1158,18 +1168,16 @@ export const JunosIsisAuthentication: IRule = {
     if (hasIsisLevelHelloAuth(isis)) {
       return passResult('JUN-CTRL-002', node, 'IS-IS level authentication covers hellos on all interfaces.');
     }
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const iface of findStanzas(isis, /^interface\s/i)) {
       const ifaceName = iface.id.replace(/^interface\s+/i, '').trim();
       // Loopback and passive interfaces form no adjacency.
       if (isLoopback(ifaceName) || hasChildCommand(iface, 'passive') || isDisabled(iface)) continue;
       if (!hasIsisInterfaceAuth(iface)) {
-        issues.push(`IS-IS interface ${ifaceName} has no hello-authentication`);
+        findings.push(offenderResult('JUN-CTRL-002', iface, `IS-IS interface ${ifaceName} has no hello-authentication.`, 'warning'));
       }
     }
-    if (issues.length > 0) {
-      return failResult('JUN-CTRL-002', node, issues.join('. ') + '.', 'warning');
-    }
+    if (findings.length > 0) return findings;
     return passResult('JUN-CTRL-002', node, 'All IS-IS interfaces have authentication configured.');
   },
 };
@@ -1335,21 +1343,24 @@ export const JunosBgpAuthentication: IRule = {
     },
     tags: generalTags('bgp', 'authentication', 'routing'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const bgp = findStanza(node, 'bgp');
     if (!bgp) {
       return passResult('JUN-BGP-003', node, 'BGP not configured.');
     }
-    const issues = activeBgpPeers(bgp)
+    const findings = activeBgpPeers(bgp)
       .filter((peer) => !bgpPeerHas(peer, 'authentication-key'))
       .map((peer) =>
-        peer.neighbor
-          ? `BGP neighbor ${peer.neighbor} in group ${peer.group} has no authentication`
-          : `BGP group ${peer.group} (dynamic peers) has no authentication`
+        offenderResult(
+          'JUN-BGP-003',
+          peer.neighborNode ?? peer.groupNode,
+          peer.neighbor
+            ? `BGP neighbor ${peer.neighbor} in group ${peer.group} has no authentication.`
+            : `BGP group ${peer.group} (dynamic peers) has no authentication.`,
+          'warning'
+        )
       );
-    if (issues.length > 0) {
-      return failResult('JUN-BGP-003', node, issues.join('. ') + '.', 'warning');
-    }
+    if (findings.length > 0) return findings;
     return passResult('JUN-BGP-003', node, 'All BGP peers have authentication configured.');
   },
 };
@@ -1373,7 +1384,7 @@ export const JunosBgpPrefixLimit: IRule = {
     },
     tags: generalTags('bgp', 'dos', 'routing'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const bgp = findStanza(node, 'bgp');
     if (!bgp) {
       return passResult('JUN-BGP-005', node, 'BGP not configured.');
@@ -1385,8 +1396,7 @@ export const JunosBgpPrefixLimit: IRule = {
       return !level || !hasBgpPrefixLimit(level);
     });
     if (failing.length > 0) {
-      const issues = groupPeerIssues(external, failing, 'no prefix-limit configured');
-      return failResult('JUN-BGP-005', node, issues.join('. ') + '.', 'warning');
+      return groupPeerFindings('JUN-BGP-005', external, failing, 'no prefix-limit configured');
     }
     return passResult('JUN-BGP-005', node, 'eBGP groups have prefix limits configured.');
   },
@@ -1410,24 +1420,22 @@ export const JunosBgpPolicies: IRule = {
     },
     tags: generalTags('bgp', 'filtering', 'routing'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const bgp = findStanza(node, 'bgp');
     if (!bgp) {
       return passResult('JUN-BGP-006', node, 'BGP not configured.');
     }
     // Without policies JunOS accepts every eBGP route and advertises all active BGP routes.
     const external = activeBgpPeers(bgp).filter((p) => p.external);
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const [direction, what] of [
       ['import ', 'no import policy configured'],
       ['export ', 'no export policy configured'],
     ] as const) {
       const failing = external.filter((peer) => !bgpPeerHas(peer, direction));
-      if (failing.length > 0) issues.push(...groupPeerIssues(external, failing, what));
+      if (failing.length > 0) findings.push(...groupPeerFindings('JUN-BGP-006', external, failing, what));
     }
-    if (issues.length > 0) {
-      return failResult('JUN-BGP-006', node, issues.join('. ') + '.', 'warning');
-    }
+    if (findings.length > 0) return findings;
     return passResult('JUN-BGP-006', node, 'eBGP groups have policies configured.');
   },
 };
@@ -1576,22 +1584,20 @@ export const JunosZoneScreens: IRule = {
     },
     tags: generalTags('ids', 'ddos', 'screen'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const zones = findStanza(node, 'zones');
     if (!zones) {
       return passResult('JUN-ZONE-003', node, 'Security zones not configured.');
     }
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const zone of findStanzas(zones, /^security-zone\s/i)) {
       const zoneName = zone.id.replace(/^security-zone\s+/i, '').trim();
       const untrusted = /untrust|external|internet/i.test(zoneName);
       if (untrusted && !hasZoneScreen(zone)) {
-        issues.push(`Zone "${zoneName}" should have a security screen configured`);
+        findings.push(offenderResult('JUN-ZONE-003', zone, `Zone "${zoneName}" should have a security screen configured.`, 'warning'));
       }
     }
-    if (issues.length > 0) {
-      return failResult('JUN-ZONE-003', node, issues.join('. ') + '.', 'warning');
-    }
+    if (findings.length > 0) return findings;
     return passResult('JUN-ZONE-003', node, 'Security screens configured on appropriate zones.');
   },
 };
@@ -1621,30 +1627,28 @@ export const JunosIkeDhGroup: IRule = {
     },
     tags: generalTags('ipsec', 'encryption', 'dh-group'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const ike = findStanza(node, 'ike');
     if (!ike) {
       return passResult('JUN-VPN-001', node, 'IKE not configured.');
     }
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const proposal of findStanzas(ike, /^proposal\s/i)) {
       const proposalName = proposal.id.replace(/^proposal\s+/i, '').trim();
       const weak = getChildCommands(proposal, 'dh-group').some((child) => {
         const group = child.id.match(/\bgroup(\d+)\b/i)?.[1];
         return group !== undefined && ['1', '2', '5'].includes(group);
       });
-      if (weak) issues.push(`IKE proposal "${proposalName}" uses weak DH group`);
+      if (weak) findings.push(offenderResult('JUN-VPN-001', proposal, `IKE proposal "${proposalName}" uses weak DH group.`, 'warning'));
     }
     for (const policy of findStanzas(ike, /^policy\s/i)) {
       const set = policy.children.find((c) => WEAK_PROPOSAL_SET.test(c.id.trim()));
       if (set) {
         const policyName = policy.id.replace(/^policy\s+/i, '').trim();
-        issues.push(`IKE policy "${policyName}" uses "${set.id.trim()}" (DH group 1 or 2)`);
+        findings.push(offenderResult('JUN-VPN-001', set, `IKE policy "${policyName}" uses "${set.id.trim()}" (DH group 1 or 2).`, 'warning'));
       }
     }
-    if (issues.length > 0) {
-      return failResult('JUN-VPN-001', node, issues.join('. ') + '.', 'warning');
-    }
+    if (findings.length > 0) return findings;
     return passResult('JUN-VPN-001', node, 'IKE proposals use acceptable DH groups.');
   },
 };

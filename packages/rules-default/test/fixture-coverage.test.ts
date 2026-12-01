@@ -360,11 +360,15 @@ policy-options {
         interface ge-0/0/0.0 {
             point-to-point;
         }
+        interface ge-0/0/1.0 {
+            point-to-point;
+        }
         interface lo0.0 {
             passive;
         }
     }
 }`,
+        failCount: 2,
         // the passive loopback forms no adjacency
         pass: `protocols {
     isis {
@@ -446,9 +450,14 @@ policy-options {
             type internal;
             local-address 10.255.0.1;
             neighbor 10.255.0.2;
+            neighbor 10.255.0.3 {
+                authentication-key "$9$abc";
+            }
+            neighbor 10.255.0.4;
         }
     }
 }`,
+        failCount: 2,
         // group-level key is inherited by its neighbors
         pass: `protocols {
     bgp {
@@ -470,8 +479,14 @@ policy-options {
             peer-as 64999;
             neighbor 198.51.100.1;
         }
+        group PEERING {
+            type external;
+            peer-as 64998;
+            neighbor 203.0.113.1;
+        }
     }
 }`,
+        failCount: 2,
         pass: `protocols {
     bgp {
         group TRANSIT {
@@ -501,8 +516,15 @@ policy-options {
             peer-as 64999;
             neighbor 198.51.100.1;
         }
+        group PEERING {
+            type external;
+            export PEERING-OUT;
+            peer-as 64998;
+            neighbor 203.0.113.1;
+        }
     }
 }`,
+        failCount: 2,
         pass: `protocols {
     bgp {
         group TRANSIT {
@@ -606,8 +628,19 @@ protocols {
                 ge-0/0/0.0;
             }
         }
+        security-zone trust {
+            interfaces {
+                ge-0/0/1.0;
+            }
+        }
+        security-zone internet {
+            interfaces {
+                ge-0/0/2.0;
+            }
+        }
     }
 }`,
+        failCount: 2,
         pass: `security {
     zones {
         security-zone untrust {
@@ -628,8 +661,19 @@ protocols {
             dh-group group2;
             encryption-algorithm aes-256-cbc;
         }
+        proposal IKE-P2 {
+            authentication-method pre-shared-keys;
+            dh-group group14;
+            encryption-algorithm aes-256-cbc;
+        }
+        proposal IKE-P3 {
+            authentication-method pre-shared-keys;
+            dh-group group5;
+            encryption-algorithm aes-256-cbc;
+        }
     }
 }`,
+        failCount: 2,
         pass: `security {
     ike {
         proposal IKE-P1 {
@@ -1528,8 +1572,15 @@ end
     edit 1
         set name "public"
     next
+    edit 2
+        set name "x7-mon-ro"
+    next
+    edit 3
+        set name "private"
+    next
 end
 `,
+        failCount: 2,
         pass: `config system snmp community
     edit 1
         set name "x7-mon-ro"
@@ -1593,10 +1644,37 @@ end
                 set status enable
                 set log enable
             next
+            edit "udp_flood"
+                set status enable
+            next
+        end
+    next
+    edit 2
+        set interface "wan2"
+        set srcaddr "all"
+        set dstaddr "all"
+        set service "ALL"
+        config anomaly
+            edit "tcp_syn_flood"
+                set status enable
+                set action block
+            next
+        end
+    next
+    edit 3
+        set interface "wan3"
+        set srcaddr "all"
+        set dstaddr "all"
+        set service "ALL"
+        config anomaly
+            edit "icmp_flood"
+                set status enable
+            next
         end
     next
 end
 `,
+        failCount: 2,
         pass: `config firewall DoS-policy
     edit 1
         set interface "wan1"
@@ -1670,8 +1748,17 @@ end
         set interface "wan1"
         set dhgrp 14 5
     next
+    edit "to-dc"
+        set interface "wan1"
+        set dhgrp 20 21
+    next
+    edit "to-lab"
+        set interface "wan1"
+        set dhgrp 2
+    next
 end
 `,
+        failCount: 2,
         pass: `config vpn ipsec phase1-interface
     edit "to-branch"
         set interface "wan1"
@@ -1721,8 +1808,19 @@ end
         set allowaccess ping https ssh
         set role wan
     next
+    edit "wan2"
+        set ip 198.51.100.2 255.255.255.252
+        set allowaccess ping
+        set role wan
+    next
+    edit "wan3"
+        set ip 192.0.2.2 255.255.255.252
+        set allowaccess http
+        set role wan
+    next
 end
 `,
+        failCount: 2,
         pass: `config system interface
     edit "wan1"
         set ip 203.0.113.2 255.255.255.252
@@ -1743,8 +1841,25 @@ end
         set utm-status enable
         set av-profile "default"
     next
+    edit 2
+        set srcintf "lan"
+        set dstintf "wan1"
+        set action accept
+        set utm-status enable
+        set ssl-ssh-profile "certificate-inspection"
+        set av-profile "default"
+    next
+    edit 3
+        set srcintf "dmz"
+        set dstintf "wan1"
+        set action accept
+        set utm-status enable
+        set ssl-ssh-profile "no-inspection"
+        set webfilter-profile "default"
+    next
 end
 `,
+        failCount: 2,
         pass: `config firewall policy
     edit 1
         set srcintf "lan"

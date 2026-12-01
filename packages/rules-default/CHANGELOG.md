@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Cisco IOS: `NET-OSPF-001` (at each network statement; the 0-based "Line N:" prefix is gone from its messages), `CISCO-BGP-002`..`CISCO-BGP-004` (at each neighbor's own line, with per-neighbor messages)
   - Arista EOS: `ARISTA-BGP-001`..`ARISTA-BGP-003`, `ARISTA-VXLAN-002` (at each neighbor or peer group's own line; messages no longer truncate the list after three)
   - Huawei VRP: `HUAWEI-SYS-003`, `HUAWEI-BGP-002`. These reported only the first offending community or peer; they now report every one
+  - FortiGate (newly ported): `FGT-MGMT-009`, `FGT-DOS-001` (problems of one policy stay in one finding), `FGT-VPN-004` (an unset `dhgrp` is an info finding per tunnel), `FGT-NET-003`, `FGT-POL-006`
+  - JunOS (newly ported): `JUN-CTRL-002`, `JUN-BGP-003`, `JUN-BGP-005` and `JUN-BGP-006` (at the group when none of its peers comply, otherwise at each neighbor), `JUN-ZONE-003`, `JUN-VPN-001`
 
 ## [0.7.0] - 2026-12-01
 
