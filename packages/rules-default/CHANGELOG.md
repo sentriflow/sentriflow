@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - VyOS: `VYOS-SYS-004`, `VYOS-IF-001`, `VYOS-IF-002`, `VYOS-FW-001`, `VYOS-FW-002`, `VYOS-NAT-001`, `VYOS-NAT-002`, `VYOS-VPN-001` (at each weak `encryption` line), `VYOS-VPN-002`, `VYOS-BGP-002`, `VYOS-OSPF-001`, `VYOS-HA-001`. These used to point at the whole stanza
   - MikroTik: `MIK-SEC-001` (at the service's `set` line), `MIK-SEC-006`, `MIK-FW-003`, `MIK-FW-004` (at the default drop rule of each chain), `MIK-FW-008` (no longer truncated to three rules), `MIK-NAT-001`, `MIK-NAT-002`, `MIK-IF-001`, `MIK-IF-002`, `MIK-RTR-001`, `MIK-RTR-002`, `MIK-ADDR-001`, `MIK-BGP-001`..`MIK-BGP-003`, `MIK-VPN-001`, `MIK-VPN-002`, `MIK-VLAN-001`, `MIK-HA-001`, `MIK-HA-002`. Each finding points at the offending command line; several problems with one command (an SNMP community, a BGP connection, an IPsec profile or proposal) stay in one finding
   - Cisco IOS: `NET-OSPF-001` (at each network statement; the 0-based "Line N:" prefix is gone from its messages), `CISCO-BGP-002`..`CISCO-BGP-004` (at each neighbor's own line, with per-neighbor messages)
+  - Arista EOS: `ARISTA-BGP-001`..`ARISTA-BGP-003`, `ARISTA-VXLAN-002` (at each neighbor or peer group's own line; messages no longer truncate the list after three)
 
 ## [0.7.0] - 2026-12-01
 

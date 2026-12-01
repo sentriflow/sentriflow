@@ -128,7 +128,7 @@ describe('Arista EOS (ported)', () => {
       neighbor WAN-RR-OVERLAY-PEERS activate
 `;
         const messages = eos(EosEvpnPeerAuthentication, config).map((r) => r.message);
-        expect(messages).toEqual(['EVPN overlay peers should have authentication configured: WAN-RR-OVERLAY-PEERS']);
+        expect(messages).toEqual(['EVPN overlay peer WAN-RR-OVERLAY-PEERS should have authentication configured.']);
     });
 
     test('ARISTA-MGMT-008: local-only AAA and dot1x RADIUS do not require command accounting', () => {

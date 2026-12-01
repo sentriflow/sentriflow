@@ -1161,8 +1161,14 @@ router ospf 1
     'ARISTA-BGP-001': {
         vendor: 'arista',
         fail: `router bgp 65000
-   neighbor 192.0.2.1 remote-as 65001
+   neighbor UNDERLAY peer group
+   neighbor UNDERLAY remote-as 65001
+   neighbor 192.0.2.1 peer group UNDERLAY
+   neighbor 192.0.2.5 remote-as 65002
+   neighbor 192.0.2.5 password 7 BgpKey2
+   neighbor 192.0.2.9 remote-as 65003
 `,
+        failCount: 2,
         // The member inherits the password of its peer group.
         pass: `router bgp 65000
    neighbor UNDERLAY peer group
@@ -1175,7 +1181,11 @@ router ospf 1
         vendor: 'arista',
         fail: `router bgp 65000
    neighbor 192.0.2.1 remote-as 65001
+   neighbor 192.0.2.5 remote-as 65002
+   neighbor 192.0.2.5 ttl maximum-hops 1
+   neighbor 192.0.2.9 remote-as 65003
 `,
+        failCount: 2,
         pass: `router bgp 65000
    neighbor 192.0.2.1 remote-as 65001
    neighbor 192.0.2.1 ttl maximum-hops 1
@@ -1187,7 +1197,11 @@ router ospf 1
         fail: `router bgp 65000
    neighbor 192.0.2.1 remote-as 65001
    neighbor 192.0.2.1 maximum-routes 0
+   neighbor 192.0.2.5 remote-as 65002
+   neighbor 192.0.2.9 remote-as 65003
+   neighbor 192.0.2.9 maximum-routes 0
 `,
+        failCount: 2,
         // No maximum-routes line keeps the EOS default limit (12,000).
         pass: `router bgp 65000
    neighbor 192.0.2.1 remote-as 65001
@@ -1271,9 +1285,17 @@ router ospf 1
         fail: `router bgp 65000
    neighbor EVPN-OVERLAY peer group
    neighbor EVPN-OVERLAY remote-as 65100
+   neighbor EVPN-RR peer group
+   neighbor EVPN-RR remote-as 65200
+   neighbor EVPN-SECURE peer group
+   neighbor EVPN-SECURE remote-as 65300
+   neighbor EVPN-SECURE password 7 EvpnKey1
    address-family evpn
       neighbor EVPN-OVERLAY activate
+      neighbor EVPN-RR activate
+      neighbor EVPN-SECURE activate
 `,
+        failCount: 2,
         pass: `router bgp 65000
    neighbor EVPN-OVERLAY peer group
    neighbor EVPN-OVERLAY remote-as 65100

@@ -1,12 +1,13 @@
 // packages/rules-default/src/arista/eos-rules.ts
 // Arista EOS specific rules
 
-import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import {
   equalsIgnoreCase,
   startsWithIgnoreCase,
   includesIgnoreCase,
   parseInteger,
+  locOf,
 } from '@sentriflow/core';
 import {
   hasChildCommand,
@@ -931,8 +932,22 @@ const failResult = (
   loc: node.loc,
 });
 
-/** "a, b, c..." for messages that list neighbors. */
-const listSome = (items: string[]): string => `${items.slice(0, 3).join(', ')}${items.length > 3 ? '...' : ''}`;
+/**
+ * A failed result for one BGP neighbor or peer group, at its own first line
+ * (not a line inherited from its peer group). Rules about many neighbors
+ * return one of these per offender (gecko#62).
+ */
+const neighborResult = (
+  ruleId: string,
+  routerBgp: ConfigNode,
+  id: string,
+  lines: ConfigNode[],
+  message: string,
+  level: RuleResult['level']
+): RuleResult => {
+  const line = lines.find((l) => l.params[1] === id) ?? lines[0] ?? routerBgp;
+  return { passed: false, message, ruleId, nodeId: line.id, level, loc: locOf(line) };
+};
 
 interface BgpPeer {
   id: string;
@@ -1759,14 +1774,14 @@ export const EosBgpNeighborAuthentication: IRule = {
     },
     tags: generalTags('bgp', 'authentication', 'routing'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     // A password set on the peer group covers its members.
-    const missing = bgpPeers(node)
+    const findings = bgpPeers(node)
       .filter((p) => !findBgpNeighborCommand(p.lines, 'password'))
-      .map((p) => p.id);
-    if (missing.length > 0) {
-      return failResult('ARISTA-BGP-001', node, `BGP neighbors without authentication: ${listSome(missing)}`, 'error');
-    }
+      .map((p) =>
+        neighborResult('ARISTA-BGP-001', node, p.id, p.lines, `BGP neighbor ${p.id} has no authentication configured.`, 'error')
+      );
+    if (findings.length > 0) return findings;
     return passResult('ARISTA-BGP-001', node, 'All BGP neighbors have authentication configured.');
   },
 };
@@ -1791,17 +1806,17 @@ export const EosBgpTtlSecurity: IRule = {
     },
     tags: generalTags('bgp', 'spoofing', 'gtsm'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const localAs = node.params[2];
     // Single-hop eBGP only: iBGP and "ebgp-multihop" sessions (such as an EVPN overlay
     // between loopbacks) cannot use a one-hop TTL check.
-    const missing = bgpPeers(node)
+    const findings = bgpPeers(node)
       .filter((p) => p.remoteAs !== localAs && !findBgpNeighborCommand(p.lines, 'ebgp-multihop'))
       .filter((p) => !findBgpNeighborCommand(p.lines, 'ttl', 'maximum-hops'))
-      .map((p) => p.id);
-    if (missing.length > 0) {
-      return failResult('ARISTA-BGP-002', node, `eBGP neighbors without TTL security (GTSM): ${listSome(missing)}`, 'warning');
-    }
+      .map((p) =>
+        neighborResult('ARISTA-BGP-002', node, p.id, p.lines, `eBGP neighbor ${p.id} has no TTL security (GTSM).`, 'warning')
+      );
+    if (findings.length > 0) return findings;
     return passResult('ARISTA-BGP-002', node, 'eBGP neighbors have TTL security configured.');
   },
 };
@@ -1826,24 +1841,26 @@ export const EosBgpMaxRoutes: IRule = {
     },
     tags: generalTags('bgp', 'resource-exhaustion', 'dos'),
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     // EOS applies a default limit of 12,000 routes per neighbor; "maximum-routes 0" removes it.
     // Overlay sessions (EVPN, VPN-IPv4/IPv6) are exempt: they carry the fabric's or the
     // VPNs' own routes, which outgrow the default, and "maximum-routes 0" is the
     // recommended setting there.
     const overlay = activatedNeighbors(node, context, /^(evpn|vpn-ipv4|vpn-ipv6)$/i);
-    const unlimited = bgpPeers(node)
+    const findings = bgpPeers(node)
       .filter((p) => !overlay.has(p.id) && !(p.group !== undefined && overlay.has(p.group)))
       .filter((p) => findBgpNeighborCommand(p.lines, 'maximum-routes')?.params[3] === '0')
-      .map((p) => p.id);
-    if (unlimited.length > 0) {
-      return failResult(
-        'ARISTA-BGP-003',
-        node,
-        `BGP neighbors without a maximum-routes limit (maximum-routes 0): ${listSome(unlimited)}`,
-        'error'
+      .map((p) =>
+        neighborResult(
+          'ARISTA-BGP-003',
+          node,
+          p.id,
+          p.lines,
+          `BGP neighbor ${p.id} has no maximum-routes limit (maximum-routes 0).`,
+          'error'
+        )
       );
-    }
+    if (findings.length > 0) return findings;
     return passResult('ARISTA-BGP-003', node, 'All BGP neighbors have a maximum-routes limit.');
   },
 };
@@ -2066,24 +2083,22 @@ export const EosEvpnPeerAuthentication: IRule = {
     },
     tags: generalTags('bgp', 'evpn', 'authentication'),
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const activated = activatedNeighbors(node, context, /^evpn$/i);
     if (!hasEvpnAddressFamily(node) && activated.size === 0) {
       return passResult('ARISTA-VXLAN-002', node, 'EVPN not configured.');
     }
     const table = resolveBgpNeighbors(node);
-    const missing = [...activated].filter((id) => {
+    const findings: RuleResult[] = [];
+    for (const id of activated) {
       const lines = table.peerGroups.get(id) ?? table.neighbors.get(id);
-      return lines !== undefined && !findBgpNeighborCommand(lines, 'password');
-    });
-    if (missing.length > 0) {
-      return failResult(
-        'ARISTA-VXLAN-002',
-        node,
-        `EVPN overlay peers should have authentication configured: ${listSome(missing)}`,
-        'warning'
-      );
+      if (lines !== undefined && !findBgpNeighborCommand(lines, 'password')) {
+        findings.push(
+          neighborResult('ARISTA-VXLAN-002', node, id, lines, `EVPN overlay peer ${id} should have authentication configured.`, 'warning')
+        );
+      }
     }
+    if (findings.length > 0) return findings;
     return passResult('ARISTA-VXLAN-002', node, 'EVPN peers have authentication configured.');
   },
 };
