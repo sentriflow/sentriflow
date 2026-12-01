@@ -376,7 +376,7 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable logging on all firewall policies using \"set logtraffic all\" or \"set logtraffic utm\"."
+        "remediation": "Remove \"set logtraffic disable\" from firewall policies, or set \"set logtraffic all\" (all sessions) or \"set logtraffic utm\" (security events only)."
       }
     },
     {

@@ -19,12 +19,12 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { JuniperJunOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
+import { FortinetFortiGateSchema, JuniperJunOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
 import type { IRule, RuleResult } from '@sentriflow/core';
 import { allJsonRules } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
 
-type FixtureVendor = 'cisco' | 'junos';
+type FixtureVendor = 'cisco' | 'junos' | 'fortinet';
 
 interface Fixture {
     vendor: FixtureVendor;
@@ -37,7 +37,9 @@ interface Fixture {
 const parse = (vendor: FixtureVendor, config: string) =>
     vendor === 'junos'
         ? new SchemaAwareParser({ vendor: JuniperJunOSSchema }).parse(config)
-        : new SchemaAwareParser().parse(config);
+        : vendor === 'fortinet'
+          ? new SchemaAwareParser({ vendor: FortinetFortiGateSchema }).parse(config)
+          : new SchemaAwareParser().parse(config);
 
 const runRule = (rule: IRule, fixture: Fixture, config: string): RuleResult[] =>
     new RuleEngine()
@@ -245,6 +247,35 @@ policy-options {
         fail: `username admin privilege 15 password 7 0822455D0A16
 `,
         pass: `username admin privilege 15 algorithm-type scrypt secret cisco123
+`,
+    },
+    'FGT-POL-001': {
+        vendor: 'fortinet',
+        fail: `config firewall policy
+    edit 1
+        set srcintf "lan"
+        set dstintf "wan"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set logtraffic disable
+    next
+end
+`,
+        // `show` export: defaults (logtraffic utm) are omitted and must not fail.
+        pass: `config firewall policy
+    edit 1
+        set srcintf "lan"
+        set dstintf "wan"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+    next
+end
 `,
     },
 };

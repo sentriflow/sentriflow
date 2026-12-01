@@ -17,7 +17,7 @@ import {
   getSetValues,
   isPolicyAccept,
   isPolicyDisabled,
-  hasLogging,
+  getEffectiveSetting,
   hasAnySrcAddr,
   hasAnyDstAddr,
   hasAnyService,
@@ -568,7 +568,11 @@ export const InterfaceDescriptionRequired: IRule = {
 // ============================================================================
 
 /**
- * FGT-POL-001: Firewall policies should have logging enabled
+ * FGT-POL-001: Firewall policies should not have traffic logging disabled
+ *
+ * FortiOS defaults `logtraffic` to `utm` (security-event logging), and plain
+ * `show` output omits defaults, so an absent `set logtraffic` is not a
+ * violation. Only an explicit `set logtraffic disable` fails.
  */
 export const PolicyLoggingRequired: IRule = {
   id: 'FGT-POL-001',
@@ -579,7 +583,7 @@ export const PolicyLoggingRequired: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Enable logging on all firewall policies using "set logtraffic all" or "set logtraffic utm".',
+    remediation: 'Remove "set logtraffic disable" from firewall policies, or set "set logtraffic all" (all sessions) or "set logtraffic utm" (security events only).',
   },
   check: (node: ConfigNode): RuleResult => {
     const policies = getEditEntries(node);
@@ -595,13 +599,16 @@ export const PolicyLoggingRequired: IRule = {
     }
 
     const issues: string[] = [];
+    const defaulted: string[] = [];
     for (const policy of policies) {
       if (isPolicyDisabled(policy)) continue;
 
-      const logging = hasLogging(policy);
-      if (!logging.logtraffic || isFeatureDisabled(logging.logtraffic)) {
-        const policyId = getEditEntryName(policy);
+      const policyId = getEditEntryName(policy);
+      const logging = getEffectiveSetting(policy, 'logtraffic');
+      if (logging.value !== undefined && isFeatureDisabled(logging.value)) {
         issues.push(`Policy ${policyId} does not have logging enabled.`);
+      } else if (!logging.explicit) {
+        defaulted.push(policyId);
       }
     }
 
@@ -616,9 +623,13 @@ export const PolicyLoggingRequired: IRule = {
       };
     }
 
+    const note =
+      defaulted.length > 0
+        ? ` logtraffic not set on policy ${defaulted.join(', ')}; FortiOS default is utm (security events only). Set 'logtraffic all' for full traffic logging if required.`
+        : '';
     return {
       passed: true,
-      message: 'All firewall policies have logging enabled.',
+      message: `No firewall policy has logging disabled.${note}`,
       ruleId: 'FGT-POL-001',
       nodeId: node.id,
       level: 'info',
