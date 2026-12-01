@@ -667,8 +667,8 @@ export const EvpnConfigured: IRule = {
       };
     }
 
-    // Also search the whole tree: the parser can lift BGP sub-blocks to top level
-    // after a "vlan" line inside "vlan-aware-bundle".
+    // Also search the whole tree: in flattened (unindented) text the parser can
+    // lift BGP sub-blocks to top level after a "vlan" line inside "vlan-aware-bundle".
     const containsEvpn = (n: ConfigNode): boolean =>
       /^address-family\s+evpn/i.test(n.id) || n.children.some(containsEvpn);
     const hasEvpn = hasEvpnAddressFamily(node) || ast.some(containsEvpn);
@@ -958,9 +958,8 @@ const bgpPeers = (node: ConfigNode): BgpPeer[] => {
  * Neighbors and peer groups activated under an address family whose name matches
  * `family` (e.g. /^evpn$/).
  *
- * Works on source line order, not tree shape: the parser can re-parent lines of a
- * BGP address family (after "vlan" inside "vlan-aware-bundle", see ARI-BGP-002, or
- * after "neighbor X encapsulation ..."), so an activation line is attributed to the
+ * Works on source line order, not tree shape, so it does not depend on how the
+ * parser nests address-family lines: an activation line is attributed to the
  * last "address-family" header above it. An unindented line ends the section.
  */
 const activatedNeighbors = (node: ConfigNode, context: Context, family: RegExp): Set<string> => {

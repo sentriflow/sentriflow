@@ -86,7 +86,7 @@ Re-run on 2026-12-01 against the export branch (gecko#61, same corpus and pins) 
 
 Outcome: 11 newly exported rules still fire on more than 20% of their vendor's device files; all were reviewed and are posture checks that are correct on these lab configs. No rule was demoted or excluded (`EXCLUDED_RULES` is empty), so 0002's review trigger (more than 10% of newly exported rules demoted or excluded) is not met. Two more review fixes were made outside the list: ARI-SYS-003 (same per-line bug as ARI-SYS-002) and ARI-API-001 (no `protocol` line is the HTTPS default). ARI-MLAG-002 was deleted as a duplicate of NET-DOC-001. Findings per kLOC with every defined rule: Arista EOS 92.8 to 12.2, Cisco IOS 86.2 to 35.2, Junos 128.2 to 100.8, VyOS 56.4 to 37.0. Most other vendors still lack device files, so their newly exported rules remain unassessed.
 
-Parser defect seen during the review (not fixed here): on Arista EOS, a `vlan N` line inside `router bgp` / `vlan-aware-bundle` is parsed as a top-level section, so the rest of `router bgp` is re-parented.
+Parser defect seen during the review: on Arista EOS, a `vlan N` line inside `router bgp` / `vlan-aware-bundle` was parsed as a top-level section, so the rest of `router bgp` was re-parented. Fixed in gecko#83 (with the related `neighbor`, `network`, `redistribute` and indented sub-command cases).
 
 ### Decision 0013 review trigger (order of #47, #46, #64)
 
