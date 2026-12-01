@@ -868,13 +868,25 @@ export const VrfDescription: IRule = {
 };
 
 // ============================================================================
-// Export all Arista EOS rules - proof-of-concept subset
+// Export all Arista EOS rules
 // NOTE: Additional rules available in sf-essentials
 // ============================================================================
 
 export const allAristaRules: IRule[] = [
-  // System rules
   HostnameRequired,
-  // MLAG rules
+  NtpRequired,
+  LoggingRequired,
+  BannerRequired,
   MlagConfigComplete,
+  VxlanSourceInterface,
+  VxlanVniMappings,
+  ManagementApiHttps,
+  ManagementApiEnabled,
+  L3InterfaceIpAddress,
+  BgpRouterId,
+  EvpnConfigured,
+  SpanningTreeMode,
+  AaaConfigured,
+  ManagementSshEnabled,
+  VrfDescription,
 ];
