@@ -112,7 +112,7 @@ describe('inline directives for every vendor comment syntax', () => {
           expect(collectLines(nodes).has(0)).toBe(false);
         });
 
-        test('disable-line suppresses the line carrying a trailing directive', () => {
+        test('trailing disable-line works only where the parser drops the comment', () => {
           const first = `hostname r1 ${comment(leader, 'sentriflow-disable-line TEST-001')}`;
           const text = [first, 'hostname r2'].join('\n');
           const inline = parseInlineDirectives(text, vendor);
@@ -120,6 +120,18 @@ describe('inline directives for every vendor comment syntax', () => {
             // e.g. VyOS treats any line ending in "*/" as a comment: the parser
             // drops the whole line, so there is nothing to suppress on it.
             expect(inline.directives).toEqual([]);
+            return;
+          }
+          const ids = (nodes: ConfigNode[]): string[] =>
+            nodes.flatMap((n) => [n.id, ...ids(n.children)]);
+          const kept = ids(new SchemaAwareParser({ vendor }).parse(text)).some((id) =>
+            id.toLowerCase().includes('sentriflow-')
+          );
+          if (kept) {
+            // No trailing comments on this platform: the text is part of the
+            // command, so it is not a directive and the user is told.
+            expect(inline.directives).toEqual([]);
+            expect(inline.warnings[0]).toContain('line 1: trailing sentriflow-disable-line');
             return;
           }
           const out = applySuppressions([fail('TEST-001', 0), fail('TEST-001', 1)], {
@@ -603,5 +615,29 @@ describe('directives inside banners and other free-text blocks', () => {
       inline: parseInlineDirectives(text, cisco),
     });
     expect(out.kept).toEqual([]);
+  });
+});
+
+describe('trailing directives (review)', () => {
+  test('Cisco IOS, Arista and FortiGate have no trailing comments: warned, not honoured', () => {
+    const cases: Array<[string, string]> = [
+      ['cisco-ios', 'line vty 0 4\n transport input ssh ! sentriflow-disable-line NET-X\n'],
+      ['arista-eos', 'line vty 0 4\n transport input ssh ! sentriflow-disable-line NET-X\n'],
+      ['fortinet-fortigate', 'config system global\n    set hostname r1 # sentriflow-disable-line FG-X\nend\n'],
+    ];
+    for (const [vendorId, text] of cases) {
+      const inline = parseInlineDirectives(text, getVendor(vendorId));
+      expect(inline.directives).toEqual([]);
+      expect(inline.warnings).toEqual([
+        'line 2: trailing sentriflow-disable-line is not a comment for this vendor (it is part of the command); put sentriflow-disable-next-line on the line above',
+      ]);
+    }
+  });
+
+  test('JunOS brace format drops the trailing # comment, so the directive applies', () => {
+    const text = 'system {\n host-name r1; # sentriflow-disable-line JUN-X\n}\n';
+    const inline = parseInlineDirectives(text, getVendor('juniper-junos'));
+    expect(inline.warnings).toEqual([]);
+    expect(inline.directives.map((d) => [d.kind, d.line])).toEqual([['disable-line', 1]]);
   });
 });

@@ -45,7 +45,7 @@ enable password cisco
 | Directive | Effect |
 |---|---|
 | `sentriflow-disable-next-line <IDs> [-- reason]` | Suppresses the listed rules on the next configuration line (blank lines and other comments are skipped) |
-| `<config line> <comment> sentriflow-disable-line <IDs> [-- reason]` | Suppresses the listed rules on the line it trails, where the vendor allows a trailing comment |
+| `<config line> <comment> sentriflow-disable-line <IDs> [-- reason]` | Suppresses the listed rules on the line it trails. Only where the platform has trailing comments (brace-format JunOS, PAN-OS and VyOS, after the `;`) |
 | `sentriflow-disable <IDs> [-- reason]` | Suppresses the listed rules until a matching `sentriflow-enable` (or the end of the file) |
 | `sentriflow-enable [<IDs>]` | Ends a `sentriflow-disable` range; without IDs it ends all open ranges |
 | `sentriflow-disable-file <IDs> [-- reason]` | Suppresses the listed rules for the whole file, wherever it appears |
@@ -68,8 +68,10 @@ and PAN-OS configurations, findings are reported on the original `set` line, so
 
 <Callout type="warning">
 Prefer `sentriflow-disable-next-line` over a trailing `sentriflow-disable-line`.
-Some platforms (for example Cisco IOS) do not have trailing comments, so the
-trailing text becomes part of the command for the parser.
+Most platforms (Cisco IOS and NX-OS, Arista, FortiGate, ...) have no trailing
+comments: the text becomes part of the command for the parser. There a trailing
+directive is not honoured and a warning names the line. Directives inside
+banners and other free-text blocks are ignored with a warning too.
 </Callout>
 
 ## Suppression File

@@ -105,20 +105,34 @@ export interface ParseInlineDirectivesOptions {
  * them as the text of a single multi-line leaf node, so a comment leader
  * there is text, not a comment.
  */
-function freeTextLines(ast: readonly ConfigNode[]): { lines: Set<number>; starts: Set<number> } {
-  const lines = new Set<number>();
-  const starts = new Set<number>();
+interface AstFacts {
+  /** Lines inside free-text blocks. */
+  freeText: Set<number>;
+  /** First lines of free-text blocks. */
+  freeTextStarts: Set<number>;
+  /** Lines whose parsed command still contains directive text (no trailing comment). */
+  directiveInCommand: Set<number>;
+}
+
+function astFacts(ast: readonly ConfigNode[]): AstFacts {
+  const facts: AstFacts = {
+    freeText: new Set(),
+    freeTextStarts: new Set(),
+    directiveInCommand: new Set(),
+  };
   const visit = (nodes: readonly ConfigNode[]): void => {
     for (const node of nodes) {
       if (node.children.length === 0 && node.loc.endLine > node.loc.startLine) {
-        starts.add(node.loc.startLine);
-        for (let l = node.loc.startLine; l <= node.loc.endLine; l++) lines.add(l);
+        facts.freeTextStarts.add(node.loc.startLine);
+        for (let l = node.loc.startLine; l <= node.loc.endLine; l++) facts.freeText.add(l);
+      } else if (node.id.toLowerCase().includes(INLINE_DIRECTIVE_PREFIX)) {
+        facts.directiveInCommand.add(node.loc.startLine);
       }
       visit(node.children);
     }
   };
   visit(ast);
-  return { lines, starts };
+  return facts;
 }
 
 type DirectiveParse =
@@ -160,8 +174,11 @@ function parseDirectiveBody(body: string): DirectiveParse {
  * Finds inline suppression directives in a configuration.
  *
  * A directive is only recognised inside one of the vendor's comment syntaxes
- * (see {@link getCommentLeaders}). `sentriflow-disable-line` may also trail a
- * configuration line, introduced by a comment leader preceded by whitespace.
+ * (see {@link getCommentLeaders}) that the parser treats as a comment:
+ * not inside banners or other free-text blocks. `sentriflow-disable-line` may
+ * also trail a configuration line, but only where the vendor's parser drops
+ * trailing comments (brace-format JunOS, PAN-OS and VyOS after `;`); elsewhere
+ * the text is part of the command, so it is reported and not honoured.
  * Line numbers match the parser (`configText.split('\n')`, 0-based).
  */
 export function parseInlineDirectives(
@@ -174,7 +191,7 @@ export function parseInlineDirectives(
     return { directives: [], warnings: [], lineCount: lines.length, nextLineTargets: new Map() };
   }
   const ast = options.ast ?? new SchemaAwareParser({ vendor }).parse(configText);
-  const freeText = freeTextLines(ast);
+  const facts = astFacts(ast);
   const leaders = getCommentLeaders(vendor);
   const trailingRes = leaders.map(
     (l) =>
@@ -194,10 +211,10 @@ export function parseInlineDirectives(
     const raw = lines[i] ?? '';
     const sanitized = sanitizeText(raw);
     if (sanitized.length === 0) continue;
-    const inFreeText = freeText.lines.has(i);
+    const inFreeText = facts.freeText.has(i);
     const comment = !inFreeText && isCommentLine(vendor, sanitized);
     // Of a free-text block, only its first line is where findings are reported.
-    isContent[i] = inFreeText ? freeText.starts.has(i) : !comment;
+    isContent[i] = inFreeText ? facts.freeTextStarts.has(i) : !comment;
     // The parser keeps over-long lines (shortened), so findings can land on
     // them; directives are not read from them.
     if (raw.length > MAX_LINE_LENGTH) continue;
@@ -234,6 +251,12 @@ export function parseInlineDirectives(
       const parsed = parseDirectiveBody(m[2]);
       if (!parsed.ok) {
         warnings.push(`line ${i + 1}: ${parsed.error}`);
+      } else if (facts.directiveInCommand.has(i)) {
+        // The parser kept the "comment" as part of the command: honouring it
+        // would hide a finding on a command that now has extra parameters.
+        warnings.push(
+          `line ${i + 1}: trailing sentriflow-${parsed.kind} is not a comment for this vendor (it is part of the command); put sentriflow-disable-next-line on the line above`
+        );
       } else if (parsed.kind !== 'disable-line') {
         warnings.push(
           `line ${i + 1}: only sentriflow-disable-line may trail a configuration line (found sentriflow-${parsed.kind})`
