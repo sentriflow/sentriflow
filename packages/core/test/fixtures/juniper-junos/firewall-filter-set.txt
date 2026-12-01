@@ -1,0 +1,19 @@
+set firewall family inet filter PROTECT-RE term ALLOW-SSH from source-address 10.0.0.0/8
+set firewall family inet filter PROTECT-RE term ALLOW-SSH from protocol tcp
+set firewall family inet filter PROTECT-RE term ALLOW-SSH from destination-port ssh
+set firewall family inet filter PROTECT-RE term ALLOW-SSH then accept
+set firewall family inet filter PROTECT-RE term ALLOW-ICMP from protocol icmp
+set firewall family inet filter PROTECT-RE term ALLOW-ICMP from icmp-type echo-request
+set firewall family inet filter PROTECT-RE term ALLOW-ICMP from icmp-type echo-reply
+set firewall family inet filter PROTECT-RE term ALLOW-ICMP then accept
+set firewall family inet filter PROTECT-RE term ALLOW-BGP from source-address 192.168.255.0/24
+set firewall family inet filter PROTECT-RE term ALLOW-BGP from protocol tcp
+set firewall family inet filter PROTECT-RE term ALLOW-BGP from destination-port bgp
+set firewall family inet filter PROTECT-RE term ALLOW-BGP then accept
+set firewall family inet filter PROTECT-RE term ALLOW-OSPF from protocol ospf
+set firewall family inet filter PROTECT-RE term ALLOW-OSPF then accept
+set firewall family inet filter PROTECT-RE term COUNT-AND-DISCARD then count dropped-packets
+set firewall family inet filter PROTECT-RE term COUNT-AND-DISCARD then discard
+set firewall policer 1Mbps if-exceeding bandwidth-limit 1m
+set firewall policer 1Mbps if-exceeding burst-size-limit 15k
+set firewall policer 1Mbps then discard

@@ -11,6 +11,13 @@ import {
   MAX_LINE_COUNT,
 } from '../constants';
 import { SentriflowParseError, SentriflowSizeLimitError } from '../errors';
+import {
+  buildSetHierarchy,
+  classifySetLine,
+  isSetFormat,
+  type SetFormatStatement,
+  type SetSourceLine,
+} from './setFormat';
 
 /**
  * Options for the SchemaAwareParser.
@@ -31,6 +38,33 @@ export interface ParserOptions {
    * Use detectVendor() to auto-detect the vendor from config content.
    */
   vendor?: VendorSchema;
+}
+
+/**
+ * Layout of the parsed text.
+ * - 'indent': indentation-based hierarchy (Cisco style)
+ * - 'brace': brace-based hierarchy (JunOS/VyOS/PAN-OS display format)
+ * - 'set': flat `set` commands, rebuilt into the brace hierarchy
+ */
+export type ParseInputFormat = 'indent' | 'brace' | 'set';
+
+/**
+ * A non-fatal problem found while parsing. Callers (e.g. the CLI) should
+ * surface these, since they mean part of the configuration may not be
+ * structured the way rules expect.
+ */
+export interface ParseWarning {
+  /**
+   * - SET_FORMAT_UNSTRUCTURED_LINES: set-format input contained lines that are
+   *   not `set` commands (e.g. `delete`, `deactivate`); they were kept as
+   *   top-level commands and are not evaluated as configuration hierarchy.
+   * - SET_LINES_IN_BRACE_FORMAT: brace-format input contained `set` commands;
+   *   they were kept as flat top-level commands.
+   */
+  code: 'SET_FORMAT_UNSTRUCTURED_LINES' | 'SET_LINES_IN_BRACE_FORMAT';
+  message: string;
+  /** Affected line numbers (same numbering as ConfigNode.loc). */
+  lines: number[];
 }
 
 /**
@@ -59,6 +93,8 @@ interface ParsedLine {
 export class SchemaAwareParser {
   private readonly options: Required<Omit<ParserOptions, 'vendor'>>;
   private readonly vendor: VendorSchema;
+  private warnings: ParseWarning[] = [];
+  private inputFormat: ParseInputFormat | undefined;
 
   constructor(options?: ParserOptions) {
     this.options = {
@@ -76,10 +112,26 @@ export class SchemaAwareParser {
   }
 
   /**
+   * Warnings produced by the most recent parse() call.
+   */
+  public getWarnings(): readonly ParseWarning[] {
+    return this.warnings;
+  }
+
+  /**
+   * Layout detected by the most recent parse() call (undefined before parsing).
+   */
+  public getInputFormat(): ParseInputFormat | undefined {
+    return this.inputFormat;
+  }
+
+  /**
    * Parses the input configuration text into an Abstract Syntax Tree (AST) of ConfigNodes.
    * It attempts to infer hierarchy using indentation and predefined block-starting keywords.
    *
    * For brace-based vendors (Juniper), tracks brace depth to determine hierarchy.
+   * Brace-based vendors also accept flat `set` command configurations, which
+   * are rebuilt into the same hierarchy (see setFormat.ts).
    * For indentation-based vendors (Cisco), uses schema-defined block starters and depth.
    *
    * Security: Validates input size and line lengths to prevent DoS attacks.
@@ -105,13 +157,149 @@ export class SchemaAwareParser {
       );
     }
 
+    this.warnings = [];
+
     // Use brace-based parsing for Juniper-style configs
     if (this.vendor.useBraceHierarchy) {
+      const setFormat = this.scanSetCommands(lines);
+      if (setFormat.isSetFormat) {
+        this.inputFormat = 'set';
+        return this.parseSetFormat(lines, setFormat.setLines, setFormat.otherLines);
+      }
+      this.inputFormat = 'brace';
+      if (setFormat.setLines.length > 0) {
+        const lineNumbers = setFormat.setLines.map((l) => this.options.startLine + l.lineIndex);
+        this.warnings.push({
+          code: 'SET_LINES_IN_BRACE_FORMAT',
+          message:
+            `brace-format configuration contains ${lineNumbers.length} set command line(s) ` +
+            `that could not be structured (${formatLineList(lineNumbers)})`,
+          lines: lineNumbers,
+        });
+      }
       return this.parseBraceHierarchy(lines);
     }
 
     // Use indentation-based parsing for Cisco-style configs
+    this.inputFormat = 'indent';
     return this.parseIndentationHierarchy(lines);
+  }
+
+  /**
+   * Classifies the meaningful lines of a brace-vendor configuration to decide
+   * whether it is in set format.
+   */
+  private scanSetCommands(lines: string[]): {
+    isSetFormat: boolean;
+    setLines: SetSourceLine[];
+    otherLines: number[];
+  } {
+    const setLines: SetSourceLine[] = [];
+    const otherLines: number[] = [];
+    let operations = 0;
+    let total = 0;
+
+    for (let i = 0; i < lines.length; i++) {
+      const originalLine = lines[i];
+      if (!originalLine || originalLine.length > MAX_LINE_LENGTH) continue;
+
+      const sanitizedLine = sanitizeText(originalLine);
+      if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) continue;
+
+      total++;
+      const kind = classifySetLine(sanitizedLine);
+      if (kind === 'set') {
+        setLines.push({ text: sanitizedLine, lineIndex: i });
+      } else {
+        if (kind === 'operation') operations++;
+        otherLines.push(i);
+      }
+    }
+
+    return {
+      isSetFormat: isSetFormat({ set: setLines.length, operation: operations, total }),
+      setLines,
+      otherLines,
+    };
+  }
+
+  /**
+   * Parses a set-format configuration: set commands are rebuilt into the
+   * brace hierarchy, then turned into nodes exactly as parseBraceHierarchy
+   * would for the brace display. Nodes keep the line number and text of the
+   * set command that introduced them. Lines that are not set commands are
+   * kept as top-level commands and reported as a warning.
+   */
+  private parseSetFormat(
+    lines: string[],
+    setLines: SetSourceLine[],
+    otherLines: number[]
+  ): ConfigNode[] {
+    const statements = buildSetHierarchy(setLines, this.vendor);
+    const terminator = this.vendor.setFormat?.statementTerminator ?? '';
+
+    const toNode = (statement: SetFormatStatement, depth: number): ConfigNode => {
+      // Block starters are matched as the brace parser sees the statement:
+      // block headers without the brace, statements with their terminator.
+      const contentLine = statement.block ? statement.text : statement.text + terminator;
+      const blockStarterDepth = this.getBlockStarterDepth(contentLine);
+      const isSection = statement.block || blockStarterDepth >= 0;
+      const originalLine = lines[statement.lineIndex] ?? statement.text;
+
+      const node = this.createConfigNode(
+        {
+          original: originalLine,
+          sanitized: statement.text,
+          lineNumber: this.options.startLine + statement.lineIndex,
+          indent: originalLine.search(/\S|$/),
+          isBlockStarter: isSection,
+          blockStarterDepth: blockStarterDepth >= 0 ? blockStarterDepth : depth,
+          isBlockEnder: false,
+          hasBraceOpen: statement.block,
+          hasBraceClose: false,
+        },
+        isSection ? 'section' : 'command'
+      );
+      node.children = statement.children.map((child) => toNode(child, depth + 1));
+      return node;
+    };
+
+    const nodes = statements.map((statement) => toNode(statement, 0));
+
+    if (otherLines.length > 0) {
+      for (const lineIndex of otherLines) {
+        const originalLine = lines[lineIndex] ?? '';
+        nodes.push(
+          this.createConfigNode(
+            {
+              original: originalLine,
+              sanitized: sanitizeText(originalLine),
+              lineNumber: this.options.startLine + lineIndex,
+              indent: originalLine.search(/\S|$/),
+              isBlockStarter: false,
+              blockStarterDepth: -1,
+              isBlockEnder: false,
+              hasBraceOpen: false,
+              hasBraceClose: false,
+            },
+            'command'
+          )
+        );
+      }
+      // Keep top-level nodes in source order
+      nodes.sort((a, b) => a.loc.startLine - b.loc.startLine);
+
+      const lineNumbers = otherLines.map((i) => this.options.startLine + i);
+      this.warnings.push({
+        code: 'SET_FORMAT_UNSTRUCTURED_LINES',
+        message:
+          `set-format detected; ${lineNumbers.length} line(s) could not be structured ` +
+          `and were not evaluated as configuration hierarchy (${formatLineList(lineNumbers)})`,
+        lines: lineNumbers,
+      });
+    }
+
+    return this.applyVirtualContext(nodes);
   }
 
   /**
@@ -585,4 +773,14 @@ export class SchemaAwareParser {
     }
     return processedNodes;
   }
+}
+
+/**
+ * Formats line numbers (0-based) for a human-readable warning (1-based).
+ */
+function formatLineList(lineNumbers: number[]): string {
+  const MAX_LISTED = 5;
+  const shown = lineNumbers.slice(0, MAX_LISTED).map((n) => n + 1).join(', ');
+  const more = lineNumbers.length > MAX_LISTED ? `, +${lineNumbers.length - MAX_LISTED} more` : '';
+  return `line${lineNumbers.length === 1 ? '' : 's'} ${shown}${more}`;
 }

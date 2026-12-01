@@ -23,6 +23,7 @@ import { resolve, dirname, basename } from 'path';
 import { generateSarif, generateMultiFileSarif } from './src/sarif';
 import type { FileResults } from './src/sarif';
 import { formatHuman, formatMultiFileHuman } from './src/human';
+import { formatParseWarnings } from './src/parseWarnings';
 import {
   resolveRules,
   findConfigFile,
@@ -571,6 +572,9 @@ program
 
               const parser = new SchemaAwareParser({ vendor });
               const nodes = parser.parse(content);
+              for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
+                console.error(warning);
+              }
 
               allAsts.push({
                 file: filePath,
@@ -652,6 +656,9 @@ program
 
             const parser = new SchemaAwareParser({ vendor });
             const nodes = parser.parse(content);
+            for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
+              console.error(warning);
+            }
             let results = engine.run(nodes, fileRules);
 
             // Filter to failures only if quiet mode
@@ -838,6 +845,9 @@ program
 
         const parser = new SchemaAwareParser({ vendor });
         const nodes = parser.parse(content);
+        for (const warning of formatParseWarnings(parser.getWarnings(), '<stdin>')) {
+          console.error(warning);
+        }
 
         if (options.ast) {
           const output = {
@@ -979,6 +989,9 @@ program
 
             const parser = new SchemaAwareParser({ vendor });
             const nodes = parser.parse(content);
+            for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
+              console.error(warning);
+            }
             let results = engine.run(nodes, fileRules);
 
             // Filter to failures only if quiet mode
@@ -1164,6 +1177,9 @@ program
 
       const parser = new SchemaAwareParser({ vendor });
       const nodes = parser.parse(content);
+      for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
+        console.error(warning);
+      }
 
       if (options.ast) {
         // Include vendor info in AST output

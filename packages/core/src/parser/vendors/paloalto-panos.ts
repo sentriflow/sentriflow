@@ -261,4 +261,47 @@ export const PaloAltoPANOSSchema: VendorSchema = {
     /^exit$/i,
     /^quit$/i,
   ],
+
+  // Set-format grouping hints. Keywords not listed fall back to the block
+  // starters above, then to `keyword value` statements.
+  setFormat: {
+    multiValue: 'repeat',
+    statementTerminator: ';',
+    keywords: {
+      // Blocks whose children are named entries ("ethernet1/1 {", "allow-web {")
+      'ethernet': 'collection',
+      'loopback': 'collection',
+      'tunnel': 'collection',
+      'vlan': 'collection',
+      'aggregate-ethernet': 'collection',
+      'rules': 'collection',
+      'zone': 'collection',
+      'address': 'collection',
+      'address-group': 'collection',
+      'service-group': 'collection',
+      'application-group': 'collection',
+      'virtual-router': 'collection',
+      'static-route': 'collection',
+      'peer-group': 'collection',
+      'peer': 'collection',
+      'device-group': 'collection',
+      'template': 'collection',
+      'template-stack': 'collection',
+      'vsys': 'collection',
+      // Member lists, always blocks ("ip { 10.0.0.1/24; }")
+      'ip': 'container',
+      'ipv6 address': 'container',
+      'permitted-ip': 'container',
+      'devices': 'container',
+      'static': 'container',
+      'lists': 'container',
+      'block': 'container',
+      'alert': 'container',
+      'allow': 'container',
+      'continue': 'container',
+      'override': 'container',
+      // A single value is a statement, several are a block of values
+      'file-type': 'values-block',
+    },
+  },
 };

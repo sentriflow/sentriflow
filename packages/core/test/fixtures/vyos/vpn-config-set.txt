@@ -1,0 +1,45 @@
+set interfaces wireguard wg0 address 10.10.10.1/24
+set interfaces wireguard wg0 description "WireGuard VPN"
+set interfaces wireguard wg0 peer remote-office allowed-ips 10.10.10.2/32
+set interfaces wireguard wg0 peer remote-office allowed-ips 192.168.100.0/24
+set interfaces wireguard wg0 peer remote-office persistent-keepalive 25
+set interfaces wireguard wg0 peer remote-office public-key "aBcDeFgHiJkLmNoPqRsTuVwXyZ1234567890="
+set interfaces wireguard wg0 peer mobile-user allowed-ips 10.10.10.3/32
+set interfaces wireguard wg0 peer mobile-user public-key "xYzAbCdEfGhIjKlMnOpQrStUvWx0987654321="
+set interfaces wireguard wg0 port 51820
+set interfaces wireguard wg0 private-key "pRiVaTeKeYgOeShErE=="
+set interfaces vti vti0 address 169.254.100.1/30
+set interfaces vti vti0 description "IPsec VTI tunnel"
+set vpn ipsec esp-group ESP-STRONG compression disable
+set vpn ipsec esp-group ESP-STRONG lifetime 3600
+set vpn ipsec esp-group ESP-STRONG mode tunnel
+set vpn ipsec esp-group ESP-STRONG pfs dh-group14
+set vpn ipsec esp-group ESP-STRONG proposal 1 encryption aes256
+set vpn ipsec esp-group ESP-STRONG proposal 1 hash sha256
+set vpn ipsec ike-group IKE-STRONG close-action none
+set vpn ipsec ike-group IKE-STRONG dead-peer-detection action restart
+set vpn ipsec ike-group IKE-STRONG dead-peer-detection interval 30
+set vpn ipsec ike-group IKE-STRONG dead-peer-detection timeout 120
+set vpn ipsec ike-group IKE-STRONG lifetime 28800
+set vpn ipsec ike-group IKE-STRONG proposal 1 dh-group 14
+set vpn ipsec ike-group IKE-STRONG proposal 1 encryption aes256
+set vpn ipsec ike-group IKE-STRONG proposal 1 hash sha256
+set vpn ipsec interface eth0
+set vpn ipsec site-to-site peer 203.0.113.100 authentication mode pre-shared-secret
+set vpn ipsec site-to-site peer 203.0.113.100 authentication pre-shared-secret "MySuperSecretPSK123!"
+set vpn ipsec site-to-site peer 203.0.113.100 connection-type initiate
+set vpn ipsec site-to-site peer 203.0.113.100 ike-group IKE-STRONG
+set vpn ipsec site-to-site peer 203.0.113.100 local-address 192.168.1.1
+set vpn ipsec site-to-site peer 203.0.113.100 vti bind vti0
+set vpn ipsec site-to-site peer 203.0.113.100 vti esp-group ESP-STRONG
+set vpn l2tp remote-access authentication local-users username vpnuser password "VpnPassword123"
+set vpn l2tp remote-access authentication mode local
+set vpn l2tp remote-access client-ip-pool start 10.255.0.10
+set vpn l2tp remote-access client-ip-pool stop 10.255.0.50
+set vpn l2tp remote-access description "L2TP/IPsec Remote Access"
+set vpn l2tp remote-access dns-servers server-1 8.8.8.8
+set vpn l2tp remote-access dns-servers server-2 8.8.4.4
+set vpn l2tp remote-access ipsec-settings authentication mode pre-shared-secret
+set vpn l2tp remote-access ipsec-settings authentication pre-shared-secret "L2tpPresharedKey"
+set vpn l2tp remote-access ipsec-settings ike-lifetime 3600
+set vpn l2tp remote-access outside-address 192.168.1.1

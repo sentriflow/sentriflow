@@ -69,4 +69,87 @@ export interface VendorSchema {
    * - false: Cisco style with indentation-based blocks
    */
   useBraceHierarchy: boolean;
+
+  /**
+   * Optional hints for converting flat `set` command configurations
+   * (e.g. JunOS `show configuration | display set`) into the same hierarchy
+   * the brace format produces. Only used when `useBraceHierarchy` is true.
+   * See parser/setFormat.ts.
+   */
+  setFormat?: SetFormatHints;
+}
+
+/**
+ * How a keyword in a `set` command path is grouped into hierarchy levels.
+ *
+ * - 'tag': the keyword takes a name/value argument that is part of the node
+ *   label (`unit 0`, `family inet`, `rule 10`).
+ * - 'tag-oneliner': like 'tag', but when the named entry holds a single
+ *   statement it is displayed on one line (JunOS `route 0.0.0.0/0 next-hop X;`).
+ * - 'container': always a block, even with a single statement or none
+ *   (`root-authentication { ... }`, VyOS `connected { }`).
+ * - 'container-oneliner': a block, unless it holds a single statement, which
+ *   is then displayed on one line (JunOS `then accept;`).
+ * - 'collection': a block whose children are named entries, each a block of
+ *   its own (JunOS `interfaces`, PAN-OS `rules`).
+ * - 'values-block': a single value is a `keyword value` statement, several
+ *   values are displayed as a block of values (`file-type { exe; dll; }`).
+ * - 'list': several values are displayed as a bracket list (`members [ a b ];`).
+ * - 'leaf': everything after the keyword is the statement value, one
+ *   statement per set line (JunOS `route-filter 10.0.0.0/8 orlonger;`).
+ * - 'auto': no special handling; use the generic grouping rules (useful to
+ *   override a keyword that the vendor's block starters mark as a block).
+ */
+export type SetKeywordKind =
+  | 'tag'
+  | 'tag-oneliner'
+  | 'container'
+  | 'container-oneliner'
+  | 'collection'
+  | 'values-block'
+  | 'list'
+  | 'leaf'
+  | 'auto';
+
+/**
+ * A keyword rule: a kind, or a kind plus the number of argument tokens
+ * a tag consumes (JunOS `from-zone A to-zone B` is a tag with 3 arguments).
+ */
+export type SetKeywordRule =
+  | SetKeywordKind
+  | { readonly kind: SetKeywordKind; readonly args: number };
+
+/**
+ * Vendor knowledge used to rebuild hierarchy from `set` commands.
+ */
+export interface SetFormatHints {
+  /**
+   * Keyword grouping rules. Keys are a keyword (`unit`) or a parent keyword
+   * and keyword separated by a space (`from address`) for context-specific
+   * rules; the contextual key wins. Keywords not listed fall back to the
+   * vendor's block starters, then to the generic rules.
+   */
+  keywords: Readonly<Record<string, SetKeywordRule>>;
+
+  /**
+   * How several plain values of the same keyword are displayed:
+   * - 'block': `name-server { 8.8.8.8; 8.8.4.4; }` (JunOS)
+   * - 'repeat': `name-server 8.8.8.8` on one line per value (VyOS, PAN-OS)
+   */
+  multiValue: 'block' | 'repeat';
+
+  /**
+   * Statement terminator used by the brace display (`;` for JunOS/PAN-OS).
+   * Needed so block-starter matching sees statements exactly as it does
+   * when parsing the brace format.
+   * @default ''
+   */
+  statementTerminator?: string;
+
+  /**
+   * Whether single-quoted strings (`'WAN link'`) are value quotes (VyOS).
+   * They are unquoted, and re-quoted with double quotes when needed.
+   * @default false
+   */
+  singleQuoteStrings?: boolean;
 }

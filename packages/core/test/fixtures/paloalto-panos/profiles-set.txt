@@ -1,0 +1,71 @@
+set profiles virus strict-antivirus decoder ftp action reset-both
+set profiles virus strict-antivirus decoder ftp wildfire-action reset-both
+set profiles virus strict-antivirus decoder http action reset-both
+set profiles virus strict-antivirus decoder http wildfire-action reset-both
+set profiles virus strict-antivirus decoder smb action reset-both
+set profiles virus strict-antivirus decoder smb wildfire-action reset-both
+set profiles virus strict-antivirus decoder smtp action reset-both
+set profiles virus strict-antivirus decoder smtp wildfire-action reset-both
+set profiles spyware strict-antispyware botnet-domains lists default-paloalto-dns
+set profiles spyware strict-antispyware botnet-domains sinkhole ipv4-address 72.5.65.111
+set profiles spyware strict-antispyware botnet-domains sinkhole ipv6-address 2600:5200::1
+set profiles spyware strict-antispyware rules block-critical-high severity critical
+set profiles spyware strict-antispyware rules block-critical-high severity high
+set profiles spyware strict-antispyware rules block-critical-high action reset-both
+set profiles spyware strict-antispyware rules block-critical-high packet-capture single-packet
+set profiles spyware strict-antispyware rules alert-medium-low severity medium
+set profiles spyware strict-antispyware rules alert-medium-low severity low
+set profiles spyware strict-antispyware rules alert-medium-low severity informational
+set profiles spyware strict-antispyware rules alert-medium-low action alert
+set profiles vulnerability strict-vulnerability rules block-critical-high vendor-id any
+set profiles vulnerability strict-vulnerability rules block-critical-high severity critical
+set profiles vulnerability strict-vulnerability rules block-critical-high severity high
+set profiles vulnerability strict-vulnerability rules block-critical-high action reset-both
+set profiles vulnerability strict-vulnerability rules block-critical-high threat-name any
+set profiles vulnerability strict-vulnerability rules block-critical-high host any
+set profiles vulnerability strict-vulnerability rules block-critical-high packet-capture single-packet
+set profiles vulnerability strict-vulnerability rules block-medium vendor-id any
+set profiles vulnerability strict-vulnerability rules block-medium severity medium
+set profiles vulnerability strict-vulnerability rules block-medium action reset-both
+set profiles vulnerability strict-vulnerability rules block-medium threat-name any
+set profiles vulnerability strict-vulnerability rules block-medium host any
+set profiles url-filtering strict-url-filter block adult
+set profiles url-filtering strict-url-filter block malware
+set profiles url-filtering strict-url-filter block phishing
+set profiles url-filtering strict-url-filter block command-and-control
+set profiles url-filtering strict-url-filter block cryptocurrency
+set profiles url-filtering strict-url-filter block hacking
+set profiles url-filtering strict-url-filter alert unknown
+set profiles url-filtering strict-url-filter alert streaming-media
+set profiles url-filtering strict-url-filter alert peer-to-peer
+set profiles url-filtering strict-url-filter credential-enforcement mode ip-user
+set profiles url-filtering strict-url-filter credential-enforcement block adult
+set profiles url-filtering strict-url-filter credential-enforcement block malware
+set profiles url-filtering strict-url-filter credential-enforcement block phishing
+set profiles url-filtering strict-url-filter log-container-page-only yes
+set profiles url-filtering strict-url-filter safe-search-enforcement yes
+set profiles wildfire-analysis strict-wildfire rules forward-all application any
+set profiles wildfire-analysis strict-wildfire rules forward-all file-type any
+set profiles wildfire-analysis strict-wildfire rules forward-all direction both
+set profiles wildfire-analysis strict-wildfire rules forward-all analysis public-cloud
+set profiles file-blocking strict-file-block rules block-dangerous-files application any
+set profiles file-blocking strict-file-block rules block-dangerous-files file-type bat
+set profiles file-blocking strict-file-block rules block-dangerous-files file-type dll
+set profiles file-blocking strict-file-block rules block-dangerous-files file-type exe
+set profiles file-blocking strict-file-block rules block-dangerous-files file-type hlp
+set profiles file-blocking strict-file-block rules block-dangerous-files file-type jar
+set profiles file-blocking strict-file-block rules block-dangerous-files file-type ocx
+set profiles file-blocking strict-file-block rules block-dangerous-files file-type pif
+set profiles file-blocking strict-file-block rules block-dangerous-files file-type reg
+set profiles file-blocking strict-file-block rules block-dangerous-files file-type scr
+set profiles file-blocking strict-file-block rules block-dangerous-files direction both
+set profiles file-blocking strict-file-block rules block-dangerous-files action block
+set profiles file-blocking strict-file-block rules alert-office-files application any
+set profiles file-blocking strict-file-block rules alert-office-files file-type doc
+set profiles file-blocking strict-file-block rules alert-office-files file-type docx
+set profiles file-blocking strict-file-block rules alert-office-files file-type xls
+set profiles file-blocking strict-file-block rules alert-office-files file-type xlsx
+set profiles file-blocking strict-file-block rules alert-office-files file-type ppt
+set profiles file-blocking strict-file-block rules alert-office-files file-type pptx
+set profiles file-blocking strict-file-block rules alert-office-files direction both
+set profiles file-blocking strict-file-block rules alert-office-files action alert

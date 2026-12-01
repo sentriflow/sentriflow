@@ -1,0 +1,13 @@
+set system host-name router1
+set system root-authentication encrypted-password "$6$abc123"
+set system services ssh
+set system services netconf ssh
+set system syslog user * any emergency
+set system syslog file messages any notice
+set system syslog file messages authorization info
+set interfaces ge-0/0/0 description "Uplink to Core"
+set interfaces ge-0/0/0 unit 0 family inet address 10.0.0.1/24
+set interfaces ge-0/0/0 unit 0 family inet6 address 2001:db8::1/64
+set interfaces ge-0/0/1 description "Server Segment"
+set interfaces ge-0/0/1 unit 0 family ethernet-switching vlan members vlan100
+set interfaces lo0 unit 0 family inet address 192.168.255.1/32

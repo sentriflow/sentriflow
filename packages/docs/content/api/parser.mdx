@@ -201,11 +201,34 @@ The parser automatically detects and handles configurations from these vendors:
 |--------|--------|-------|
 | `cisco-ios` | Hierarchical | IOS, IOS-XE (ASA and IOS-XR are not yet supported) |
 | `cisco-nxos` | Hierarchical | Nexus switches |
-| `juniper-junos` | Set/Hierarchical | Set and hierarchical formats |
-| `paloalto-panos` | Set commands | Set command format |
+| `juniper-junos` | Set/Hierarchical | Brace and set formats |
+| `paloalto-panos` | Set/Hierarchical | Brace and set formats |
 | `arista-eos` | Hierarchical | EOS configuration |
-| `vyos` | Hierarchical | VyOS/EdgeOS |
+| `vyos` | Set/Hierarchical | VyOS/EdgeOS, brace and set formats |
 | `fortinet-fortigate` | Hierarchical | FortiOS config |
+
+### Set-format configurations
+
+For JunOS, VyOS and PAN-OS, flat `set` command configurations (for example
+JunOS `show configuration | display set`) are detected automatically and
+rebuilt into the same hierarchy as the brace format, so rules that select
+`system`, `interfaces` or `rulebase` match either format. Nodes keep the line
+number and text of the `set` command that introduced them.
+
+Lines that cannot be structured (such as `delete` or `deactivate` commands)
+are kept as top-level commands and reported through `getWarnings()`:
+
+```typescript
+const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
+const ast = parser.parse(config);
+
+parser.getInputFormat(); // 'set' | 'brace' | 'indent'
+for (const warning of parser.getWarnings()) {
+  console.warn(warning.code, warning.message, warning.lines);
+}
+```
+
+The CLI prints these warnings to stderr.
 
 ## Error Handling
 

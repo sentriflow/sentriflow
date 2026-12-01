@@ -1,0 +1,49 @@
+set firewall all-ping enable
+set firewall broadcast-ping disable
+set firewall config-trap disable
+set firewall ipv6-receive-redirects disable
+set firewall ipv6-src-route disable
+set firewall ip-src-route disable
+set firewall log-martians enable
+set firewall receive-redirects disable
+set firewall send-redirects enable
+set firewall source-validation disable
+set firewall syn-cookies enable
+set firewall group address-group RFC1918 address 10.0.0.0/8
+set firewall group address-group RFC1918 address 172.16.0.0/12
+set firewall group address-group RFC1918 address 192.168.0.0/16
+set firewall group network-group TRUSTED-NETWORKS network 10.0.0.0/24
+set firewall group network-group TRUSTED-NETWORKS network 192.168.1.0/24
+set firewall group port-group WEB-PORTS port 80
+set firewall group port-group WEB-PORTS port 443
+set firewall name WAN_IN default-action drop
+set firewall name WAN_IN enable-default-log
+set firewall name WAN_IN rule 10 action accept
+set firewall name WAN_IN rule 10 description "Allow established/related"
+set firewall name WAN_IN rule 10 state established enable
+set firewall name WAN_IN rule 10 state related enable
+set firewall name WAN_IN rule 20 action drop
+set firewall name WAN_IN rule 20 description "Drop invalid"
+set firewall name WAN_IN rule 20 state invalid enable
+set firewall name WAN_IN rule 100 action accept
+set firewall name WAN_IN rule 100 description "Allow ICMP"
+set firewall name WAN_IN rule 100 protocol icmp
+set firewall name WAN_LOCAL default-action drop
+set firewall name WAN_LOCAL rule 10 action accept
+set firewall name WAN_LOCAL rule 10 description "Allow established"
+set firewall name WAN_LOCAL rule 10 state established enable
+set firewall name WAN_LOCAL rule 10 state related enable
+set firewall name WAN_LOCAL rule 20 action accept
+set firewall name WAN_LOCAL rule 20 description "Allow SSH from trusted"
+set firewall name WAN_LOCAL rule 20 destination port 22
+set firewall name WAN_LOCAL rule 20 protocol tcp
+set firewall name WAN_LOCAL rule 20 source group network-group TRUSTED-NETWORKS
+set firewall name LAN_IN default-action accept
+set firewall name LAN_IN rule 10 action accept
+set firewall name LAN_IN rule 10 description "Allow all from LAN"
+set firewall zone WAN default-action drop
+set firewall zone WAN from LAN firewall name LAN_IN
+set firewall zone WAN interface eth0
+set firewall zone LAN default-action drop
+set firewall zone LAN from WAN firewall name WAN_IN
+set firewall zone LAN interface eth1

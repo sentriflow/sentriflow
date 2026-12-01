@@ -831,6 +831,11 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
     return PaloAltoPANOSSchema;
   }
 
+  // Palo Alto set commands for profiles, management and Panorama constructs
+  if (/^set\s+(profiles|mgt-config|vsys\d*|device-group|template|template-stack|shared)\s+/m.test(sampleText)) {
+    return PaloAltoPANOSSchema;
+  }
+
   // Palo Alto security rules format
   // SEC-002: Use safe line-by-line helper instead of dangerous [\s\S]*? regex
   if (hasPaloAltoRulesBlock(lines)) {
@@ -895,6 +900,11 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
 
   // VyOS zone-based firewall
   if (/^set\s+firewall\s+zone\s+/m.test(sampleText)) {
+    return VyOSSchema;
+  }
+
+  // VyOS routing set commands (JunOS uses routing-options / policy-options)
+  if (/^set\s+(protocols\s+static\s+route6?|protocols\s+bgp\s+system-as|policy\s+(route-map|prefix-list6?|access-list6?|as-path-list|community-list|large-community-list))\s+/m.test(sampleText)) {
     return VyOSSchema;
   }
 

@@ -1,0 +1,26 @@
+set routing-options router-id 192.168.255.1
+set routing-options autonomous-system 65000
+set routing-options static route 0.0.0.0/0 next-hop 10.0.0.254
+set protocols bgp group IBGP type internal
+set protocols bgp group IBGP local-address 192.168.255.1
+set protocols bgp group IBGP family inet unicast
+set protocols bgp group IBGP neighbor 192.168.255.2 description "Peer Router2"
+set protocols bgp group IBGP neighbor 192.168.255.3 description "Peer Router3"
+set protocols bgp group EBGP type external
+set protocols bgp group EBGP peer-as 65001
+set protocols bgp group EBGP neighbor 10.0.0.2 description "ISP Connection"
+set protocols bgp group EBGP neighbor 10.0.0.2 import IMPORT-FROM-ISP
+set protocols bgp group EBGP neighbor 10.0.0.2 export EXPORT-TO-ISP
+set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 interface-type p2p
+set protocols ospf area 0.0.0.0 interface lo0.0 passive
+set protocols lldp interface all
+set policy-options prefix-list BOGONS 10.0.0.0/8
+set policy-options prefix-list BOGONS 172.16.0.0/12
+set policy-options prefix-list BOGONS 192.168.0.0/16
+set policy-options policy-statement IMPORT-FROM-ISP term DENY-BOGONS from prefix-list BOGONS
+set policy-options policy-statement IMPORT-FROM-ISP term DENY-BOGONS then reject
+set policy-options policy-statement IMPORT-FROM-ISP term ACCEPT-ALL then accept
+set policy-options policy-statement EXPORT-TO-ISP term ADVERTISE-LOOPBACK from protocol direct
+set policy-options policy-statement EXPORT-TO-ISP term ADVERTISE-LOOPBACK from route-filter 192.168.255.0/24 orlonger
+set policy-options policy-statement EXPORT-TO-ISP term ADVERTISE-LOOPBACK then accept
+set policy-options policy-statement EXPORT-TO-ISP term DENY-ALL then reject

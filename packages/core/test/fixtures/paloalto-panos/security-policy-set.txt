@@ -1,0 +1,68 @@
+set rulebase security rules allow-web-traffic description "Allow web traffic from trust to untrust"
+set rulebase security rules allow-web-traffic from trust
+set rulebase security rules allow-web-traffic to untrust
+set rulebase security rules allow-web-traffic source any
+set rulebase security rules allow-web-traffic destination any
+set rulebase security rules allow-web-traffic application web-browsing
+set rulebase security rules allow-web-traffic application ssl
+set rulebase security rules allow-web-traffic service application-default
+set rulebase security rules allow-web-traffic action allow
+set rulebase security rules allow-web-traffic log-end yes
+set rulebase security rules allow-web-traffic profile-setting group best-practices
+set rulebase security rules allow-dns description "Allow DNS queries"
+set rulebase security rules allow-dns from trust
+set rulebase security rules allow-dns to untrust
+set rulebase security rules allow-dns source any
+set rulebase security rules allow-dns destination dns-servers
+set rulebase security rules allow-dns application dns
+set rulebase security rules allow-dns service application-default
+set rulebase security rules allow-dns action allow
+set rulebase security rules allow-dns log-end yes
+set rulebase security rules block-high-risk description "Block high risk applications"
+set rulebase security rules block-high-risk from any
+set rulebase security rules block-high-risk to any
+set rulebase security rules block-high-risk source any
+set rulebase security rules block-high-risk destination any
+set rulebase security rules block-high-risk application high-risk
+set rulebase security rules block-high-risk service any
+set rulebase security rules block-high-risk action deny
+set rulebase security rules block-high-risk log-end yes
+set rulebase security rules overly-permissive-rule from any
+set rulebase security rules overly-permissive-rule to any
+set rulebase security rules overly-permissive-rule source any
+set rulebase security rules overly-permissive-rule destination any
+set rulebase security rules overly-permissive-rule application any
+set rulebase security rules overly-permissive-rule service any
+set rulebase security rules overly-permissive-rule action allow
+set rulebase security rules overly-permissive-rule log-end yes
+set rulebase security rules no-logging-rule description "Rule without logging"
+set rulebase security rules no-logging-rule from trust
+set rulebase security rules no-logging-rule to dmz
+set rulebase security rules no-logging-rule source 10.0.0.0/8
+set rulebase security rules no-logging-rule destination dmz-servers
+set rulebase security rules no-logging-rule application any
+set rulebase security rules no-logging-rule service application-default
+set rulebase security rules no-logging-rule action allow
+set rulebase security rules deny-all description "Default deny rule"
+set rulebase security rules deny-all from any
+set rulebase security rules deny-all to any
+set rulebase security rules deny-all source any
+set rulebase security rules deny-all destination any
+set rulebase security rules deny-all application any
+set rulebase security rules deny-all service any
+set rulebase security rules deny-all action deny
+set rulebase security rules deny-all log-end yes
+set rulebase nat rules outbound-nat description "Outbound NAT for internal networks"
+set rulebase nat rules outbound-nat from trust
+set rulebase nat rules outbound-nat to untrust
+set rulebase nat rules outbound-nat source 10.0.0.0/8
+set rulebase nat rules outbound-nat destination any
+set rulebase nat rules outbound-nat service any
+set rulebase nat rules outbound-nat source-translation dynamic-ip-and-port interface-address interface ethernet1/1
+set rulebase nat rules inbound-web-nat from untrust
+set rulebase nat rules inbound-web-nat to untrust
+set rulebase nat rules inbound-web-nat source any
+set rulebase nat rules inbound-web-nat destination 1.2.3.4
+set rulebase nat rules inbound-web-nat service tcp-80
+set rulebase nat rules inbound-web-nat destination-translation translated-address 10.0.1.10
+set rulebase nat rules inbound-web-nat destination-translation translated-port 80

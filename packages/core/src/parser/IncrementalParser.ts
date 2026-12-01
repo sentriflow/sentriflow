@@ -179,8 +179,15 @@ export class IncrementalParser {
     );
     const changeRatio = totalChangedLines / Math.max(lines.length, cached.lineCount);
 
-    // Full parse if too many changes or structural changes detected
-    if (changeRatio > INCREMENTAL_PARSE_THRESHOLD || this.hasStructuralChanges(changedRanges, cached, lines)) {
+    // Full parse if too many changes or structural changes detected.
+    // Set-format configs are always fully re-parsed: one top-level section
+    // is assembled from set lines spread across the whole document.
+    const hasSetCommands = changedRanges.length > 0 && this.hasSetCommands(resolvedVendor, lines);
+    if (
+      changeRatio > INCREMENTAL_PARSE_THRESHOLD ||
+      hasSetCommands ||
+      this.hasStructuralChanges(changedRanges, cached, lines)
+    ) {
       const ast = this.fullParse(content, resolvedVendor);
       this.cache.set(uri, { ast, lineHashes, version, lineCount: lines.length, vendor: resolvedVendor });
       this.lastStats = {
@@ -188,7 +195,12 @@ export class IncrementalParser {
         changedRanges: changedRanges.length,
         sectionsReparsed: 0,
         parseTimeMs: performance.now() - startTime,
-        fullParseReason: changeRatio > INCREMENTAL_PARSE_THRESHOLD ? 'too_many_changes' : 'structural_changes',
+        fullParseReason:
+          changeRatio > INCREMENTAL_PARSE_THRESHOLD
+            ? 'too_many_changes'
+            : hasSetCommands
+              ? 'set_format'
+              : 'structural_changes',
         vendorId: resolvedVendor.id,
       };
       return ast;
@@ -305,6 +317,14 @@ export class IncrementalParser {
     }
 
     return ranges;
+  }
+
+  /**
+   * Whether a brace-hierarchy document contains `set` commands, which the
+   * parser assembles across the whole document (see setFormat.ts).
+   */
+  private hasSetCommands(vendor: VendorSchema, lines: string[]): boolean {
+    return vendor.useBraceHierarchy && lines.some((line) => /^\s*set\s+\S/i.test(line));
   }
 
   /**

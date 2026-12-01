@@ -10,7 +10,11 @@ import {
   CISCO_IOS_FIXTURE_PAIRS,
   CISCO_NXOS_FIXTURE_PAIRS,
   CISCO_ASA_FIXTURE_PAIRS,
+  JUNIPER_JUNOS_FIXTURE_PAIRS,
+  VYOS_FIXTURE_PAIRS,
+  PALOALTO_PANOS_FIXTURE_PAIRS,
   getAllFixturePairs,
+  type FixtureVendorId,
   type TestFixturePair,
 } from './helpers/fixture-pairs';
 
@@ -20,7 +24,7 @@ const PACKAGES_CORE = join(__dirname, '..');
  * Helper to load and parse a fixture file.
  * Validates path to prevent directory traversal attacks.
  */
-function parseFixture(relativePath: string, vendorId: 'cisco-ios' | 'cisco-nxos'): ConfigNode[] {
+function parseFixture(relativePath: string, vendorId: FixtureVendorId): ConfigNode[] {
   // Security: Prevent path traversal by rejecting paths with ".."
   if (relativePath.includes('..')) {
     throw new Error(`Invalid path: path traversal not allowed: ${relativePath}`);
@@ -109,6 +113,22 @@ describe('AST Equivalence Tests', () => {
       it.skip('No Cisco ASA fixture pairs registered yet', () => {});
     }
   });
+
+  // Brace-hierarchy vendors: brace display vs `set` command format
+  const braceVendors: Array<[string, TestFixturePair[]]> = [
+    ['Juniper JunOS Fixtures (brace vs set)', JUNIPER_JUNOS_FIXTURE_PAIRS],
+    ['VyOS Fixtures (brace vs set)', VYOS_FIXTURE_PAIRS],
+    ['Palo Alto PAN-OS Fixtures (brace vs set)', PALOALTO_PANOS_FIXTURE_PAIRS],
+  ];
+  for (const [title, pairs] of braceVendors) {
+    describe(title, () => {
+      pairs.forEach(pair => {
+        it(`${pair.name}: brace and set versions produce equivalent AST`, () => {
+          testFixturePair(pair);
+        });
+      });
+    });
+  }
 });
 
 describe('Block Starter Coverage', () => {

@@ -1,0 +1,14 @@
+set deviceconfig system hostname firewall-01
+set deviceconfig system ip-address 192.168.1.1
+set deviceconfig system netmask 255.255.255.0
+set deviceconfig system default-gateway 192.168.1.254
+set deviceconfig system dns-setting servers primary 8.8.8.8
+set deviceconfig system dns-setting servers secondary 8.8.4.4
+set deviceconfig system ntp-servers primary-ntp-server ntp-server-address 0.pool.ntp.org
+set deviceconfig system ntp-servers secondary-ntp-server ntp-server-address 1.pool.ntp.org
+set deviceconfig system timezone America/New_York
+set deviceconfig system login-banner "Authorized access only. All activity monitored."
+set deviceconfig system permitted-ip 192.168.1.0/24
+set deviceconfig system permitted-ip 10.0.0.0/8
+set deviceconfig setting management admin-lockout failed-attempts 5
+set deviceconfig setting management admin-lockout lockout-time 30

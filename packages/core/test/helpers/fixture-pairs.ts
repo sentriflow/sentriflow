@@ -1,15 +1,27 @@
 // packages/core/test/helpers/fixture-pairs.ts
 
 /**
+ * Vendors with registered fixture pairs.
+ */
+export type FixtureVendorId =
+  | 'cisco-ios'
+  | 'cisco-nxos'
+  | 'juniper-junos'
+  | 'vyos'
+  | 'paloalto-panos';
+
+/**
  * Represents a pair of indented and non-indented configuration fixtures
- * for AST equivalence testing.
+ * for AST equivalence testing. For brace-hierarchy vendors (JunOS, VyOS,
+ * PAN-OS) the "indented" fixture is the brace format and the "flat" fixture
+ * is the equivalent set-command format.
  */
 export interface TestFixturePair {
   /** Unique name for this fixture pair (e.g., "comprehensive-router") */
   name: string;
 
-  /** Vendor ID for parsing ('cisco-ios' | 'cisco-nxos') */
-  vendor: 'cisco-ios' | 'cisco-nxos';
+  /** Vendor ID for parsing */
+  vendor: FixtureVendorId;
 
   /** Path to indented fixture file (relative to packages/core/) */
   indentedPath: string;
@@ -139,6 +151,157 @@ export const CISCO_ASA_FIXTURE_PAIRS: TestFixturePair[] = [
 ];
 
 /**
+ * Registry of Juniper JunOS brace/set fixture pairs. The set fixtures are the brace
+ * fixtures flattened with test/helpers/brace-to-set.ts (one `set` line per leaf).
+ */
+export const JUNIPER_JUNOS_FIXTURE_PAIRS: TestFixturePair[] = [
+  {
+    name: 'juniper-junos-basic-interface',
+    vendor: 'juniper-junos',
+    indentedPath: 'test/fixtures/juniper-junos/basic-interface.txt',
+    flatPath: 'test/fixtures/juniper-junos/basic-interface-set.txt',
+    expectedSections: 19,
+    expectedCommands: 13,
+    coverageCategories: ['system', 'interfaces', 'unit', 'family'],
+    strictEquivalence: true,
+  },
+  {
+    name: 'juniper-junos-bgp-config',
+    vendor: 'juniper-junos',
+    indentedPath: 'test/fixtures/juniper-junos/bgp-config.txt',
+    flatPath: 'test/fixtures/juniper-junos/bgp-config-set.txt',
+    expectedSections: 27,
+    expectedCommands: 24,
+    coverageCategories: ['routing-options', 'protocols', 'bgp', 'ospf', 'policy-options'],
+    strictEquivalence: true,
+  },
+  {
+    name: 'juniper-junos-firewall-filter',
+    vendor: 'juniper-junos',
+    indentedPath: 'test/fixtures/juniper-junos/firewall-filter.txt',
+    flatPath: 'test/fixtures/juniper-junos/firewall-filter-set.txt',
+    expectedSections: 17,
+    expectedCommands: 18,
+    coverageCategories: ['firewall', 'filter', 'term', 'policer'],
+    strictEquivalence: true,
+  },
+];
+
+/**
+ * Registry of VyOS brace/set fixture pairs. The set fixtures are the brace
+ * fixtures flattened with test/helpers/brace-to-set.ts (one `set` line per leaf).
+ */
+export const VYOS_FIXTURE_PAIRS: TestFixturePair[] = [
+  {
+    name: 'vyos-basic-config',
+    vendor: 'vyos',
+    indentedPath: 'test/fixtures/vyos/basic-config.txt',
+    flatPath: 'test/fixtures/vyos/basic-config-set.txt',
+    expectedSections: 30,
+    expectedCommands: 20,
+    coverageCategories: ['interfaces', 'system', 'login', 'service'],
+    strictEquivalence: true,
+  },
+  {
+    name: 'vyos-firewall-config',
+    vendor: 'vyos',
+    indentedPath: 'test/fixtures/vyos/firewall-config.txt',
+    flatPath: 'test/fixtures/vyos/firewall-config-set.txt',
+    expectedSections: 49,
+    expectedCommands: 26,
+    coverageCategories: ['firewall', 'group', 'name', 'rule', 'zone'],
+    strictEquivalence: true,
+  },
+  {
+    name: 'vyos-nat-config',
+    vendor: 'vyos',
+    indentedPath: 'test/fixtures/vyos/nat-config.txt',
+    flatPath: 'test/fixtures/vyos/nat-config-set.txt',
+    expectedSections: 15,
+    expectedCommands: 19,
+    coverageCategories: ['nat', 'source', 'destination', 'rule'],
+    strictEquivalence: true,
+  },
+  {
+    name: 'vyos-routing-config',
+    vendor: 'vyos',
+    indentedPath: 'test/fixtures/vyos/routing-config.txt',
+    flatPath: 'test/fixtures/vyos/routing-config-set.txt',
+    expectedSections: 48,
+    expectedCommands: 26,
+    coverageCategories: ['protocols', 'bgp', 'ospf', 'static', 'policy'],
+    strictEquivalence: true,
+  },
+  {
+    name: 'vyos-vpn-config',
+    vendor: 'vyos',
+    indentedPath: 'test/fixtures/vyos/vpn-config.txt',
+    flatPath: 'test/fixtures/vyos/vpn-config-set.txt',
+    expectedSections: 29,
+    expectedCommands: 41,
+    coverageCategories: ['interfaces', 'wireguard', 'vpn', 'ipsec', 'l2tp'],
+    strictEquivalence: true,
+  },
+];
+
+/**
+ * Registry of Palo Alto PAN-OS brace/set fixture pairs. The set fixtures are the brace
+ * fixtures flattened with test/helpers/brace-to-set.ts (one `set` line per leaf).
+ */
+export const PALOALTO_PANOS_FIXTURE_PAIRS: TestFixturePair[] = [
+  {
+    name: 'paloalto-panos-basic-config',
+    vendor: 'paloalto-panos',
+    indentedPath: 'test/fixtures/paloalto-panos/basic-config.txt',
+    flatPath: 'test/fixtures/paloalto-panos/basic-config-set.txt',
+    expectedSections: 11,
+    expectedCommands: 14,
+    coverageCategories: ['deviceconfig', 'system', 'setting'],
+    strictEquivalence: true,
+  },
+  {
+    name: 'paloalto-panos-network-config',
+    vendor: 'paloalto-panos',
+    indentedPath: 'test/fixtures/paloalto-panos/network-config.txt',
+    flatPath: 'test/fixtures/paloalto-panos/network-config-set.txt',
+    expectedSections: 48,
+    expectedCommands: 30,
+    coverageCategories: ['network', 'interface', 'virtual-router', 'zone'],
+    strictEquivalence: true,
+  },
+  {
+    name: 'paloalto-panos-panorama-config',
+    vendor: 'paloalto-panos',
+    indentedPath: 'test/fixtures/paloalto-panos/panorama-config.txt',
+    flatPath: 'test/fixtures/paloalto-panos/panorama-config-set.txt',
+    expectedSections: 39,
+    expectedCommands: 48,
+    coverageCategories: ['device-group', 'template', 'template-stack', 'shared'],
+    strictEquivalence: true,
+  },
+  {
+    name: 'paloalto-panos-profiles',
+    vendor: 'paloalto-panos',
+    indentedPath: 'test/fixtures/paloalto-panos/profiles.txt',
+    flatPath: 'test/fixtures/paloalto-panos/profiles-set.txt',
+    expectedSections: 38,
+    expectedCommands: 71,
+    coverageCategories: ['profiles', 'virus', 'spyware', 'url-filtering', 'file-blocking'],
+    strictEquivalence: true,
+  },
+  {
+    name: 'paloalto-panos-security-policy',
+    vendor: 'paloalto-panos',
+    indentedPath: 'test/fixtures/paloalto-panos/security-policy.txt',
+    flatPath: 'test/fixtures/paloalto-panos/security-policy-set.txt',
+    expectedSections: 19,
+    expectedCommands: 67,
+    coverageCategories: ['rulebase', 'security', 'nat', 'rules'],
+    strictEquivalence: true,
+  },
+];
+
+/**
  * Gets all registered fixture pairs across all vendors.
  */
 export function getAllFixturePairs(): TestFixturePair[] {
@@ -146,12 +309,15 @@ export function getAllFixturePairs(): TestFixturePair[] {
     ...CISCO_IOS_FIXTURE_PAIRS,
     ...CISCO_NXOS_FIXTURE_PAIRS,
     ...CISCO_ASA_FIXTURE_PAIRS,
+    ...JUNIPER_JUNOS_FIXTURE_PAIRS,
+    ...VYOS_FIXTURE_PAIRS,
+    ...PALOALTO_PANOS_FIXTURE_PAIRS,
   ];
 }
 
 /**
  * Gets fixture pairs for a specific vendor.
  */
-export function getFixturePairsByVendor(vendor: 'cisco-ios' | 'cisco-nxos'): TestFixturePair[] {
+export function getFixturePairsByVendor(vendor: FixtureVendorId): TestFixturePair[] {
   return getAllFixturePairs().filter(pair => pair.vendor === vendor);
 }
