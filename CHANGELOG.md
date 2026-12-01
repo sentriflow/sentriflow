@@ -16,6 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **CLI plugin hook**: plugins listed in `SENTRIFLOW_PLUGINS` (or `@sentriflow/licensing/cli`, if installed) export `registerCommands(program, context)` and can add commands, options and pack loaders (`context.registerPackLoader`). Contract in `packages/cli/src/plugins.ts`.
+### Changed
+
+- **Every rule defined in `@sentriflow/rules-default` now runs by default** (decision 0002): 261 rules instead of 57, on every vendor. With the default `--fail-on error`, newly active `error`-level rules can fail a CI job that passed before; run the new version once and review its findings before upgrading CI.
+- **Cisco NX-OS** no longer runs rules written for IOS-only syntax. This removes `NET-TRUNK-001`, `NET-ACCESS-001` and `NET-AAA-003` from NX-OS scans.
+
+### Fixed
+
+- `ARI-STP-001` reports a missing spanning-tree mode once per configuration instead of on every `spanning-tree` line.
+- False positives found on the real-world corpus before export, in `NET-MGMT-001`, `NET-MGMT-003`, `NET-OSPF-001`, `NET-ROUTE-006` (NX-OS), `ARI-SYS-002`, `ARI-SYS-003`, `ARI-BGP-002`, `ARI-VXLAN-002`, `ARI-INT-002`, `ARI-API-001`, `JUN-IF-001`, `JUN-POL-001`, `VYOS-SYS-002` and `VYOS-IF-002` (see the rules-default changelog).
+
+### Removed
+
+- `ARI-MLAG-002`: duplicate of `NET-DOC-001` on MLAG Port-Channels.
 
 ## [0.6.0] - 2026-12-01
 

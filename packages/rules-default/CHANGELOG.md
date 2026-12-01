@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Every defined rule is in its vendor array and in `allRules` (decision 0002): 261 rules, up from 57. A guard test fails if a rule is defined but not exported.
+- The `cisco-nxos` rule set keeps only Cisco rules whose `vendor` includes `cisco-nxos`; IOS-only rules (NET-TRUNK-001, NET-ACCESS-001, NET-ACCESS-004, NET-MGMT-001, NET-MGMT-005, NET-ROUTE-005, NET-OSPF-001, NET-SNMP-004, NET-FHRP-002, NET-SVC-002, NET-AAA-003) no longer run on NX-OS
+
+### Fixed
+- ARI-STP-001 fired on every `spanning-tree` line, interface lines included, even with the mode set; it now reports a missing mode once per config
+- NET-MGMT-003: a VTY without `exec-timeout` uses the IOS default (10 minutes) and passes
+- NET-MGMT-001: a missing `transport input` is a warning; an explicit Telnet or `all` transport stays an error
+- NET-OSPF-001: no longer flags every wildcard wider than 0.0.0.0; still flags network statements that match no interface
+- NET-ROUTE-006 accepts the NX-OS `router-id` form
+- ARI-SYS-002 / ARI-SYS-003: judged on global lines only and reported once; `logging vrf <name> host` counts
+- ARI-BGP-002: EVPN is only required when a VXLAN interface exists
+- ARI-VXLAN-002 accepts `vxlan vlan <id> vni` and `vxlan vrf <name> vni`
+- ARI-INT-002 accepts `ip address virtual`, `ip address unnumbered` and IPv6 addresses
+- ARI-API-001: no `protocol` line means the HTTPS default
+- JUN-IF-001 ignores `interfaces` references inside security zones
+- JUN-POL-001 accepts `then accept` on a policy without terms
+- VYOS-SYS-002 accepts VyOS 1.4+ `service ntp`
+- VYOS-IF-002 skips VLAN parents and bond or bridge members
+
+### Removed
+- ARI-MLAG-002: duplicate of NET-DOC-001 on MLAG Port-Channels
+
 ## [0.6.0] - 2026-12-01
 
 ### Fixed
