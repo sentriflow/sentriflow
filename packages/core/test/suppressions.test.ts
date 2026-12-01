@@ -681,3 +681,40 @@ describe('directive scope is explicit (review)', () => {
     ]);
   });
 });
+
+describe('suppression file dates (review)', () => {
+  const entry = (extra: Record<string, unknown>) =>
+    JSON.stringify({
+      version: 1,
+      suppressions: [{ ruleId: 'NET-1', file: 'a.cfg', reason: 'x', ...extra }],
+    });
+
+  test.each(['2026-02-30', '2026-02-29', '2026-13-01', '2026-11-31', '2026-12-01T25:00', '2026-12-01T10:60', '2026-12-01T10'])(
+    'rejects invalid date %s',
+    (value) => {
+      expect(() => loadSuppressionFile(entry({ expires: value }))).toThrow(/expires/);
+      expect(() => loadSuppressionFile(entry({ created: value }))).toThrow(/created/);
+    }
+  );
+
+  test.each(['2028-02-29', '2026-12-01T10:00', '2026-12-01T10:00:00', '2026-12-01T10:00:00.5Z', '2026-12-01T10:00:00+05:30'])(
+    'accepts valid date %s',
+    (value) => {
+      expect(() => loadSuppressionFile(entry({ expires: value }), { now: new Date('2020-01-01T00:00:00Z') })).not.toThrow();
+    }
+  );
+
+  test('a timestamp without an offset is UTC, whatever the local time zone', () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      const loaded = loadSuppressionFile(entry({ expires: '2026-12-01T10:00:00' }), {
+        now: new Date('2026-12-01T10:30:00Z'),
+      });
+      expect(loaded.expired).toHaveLength(1);
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
+});

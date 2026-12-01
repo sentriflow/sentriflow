@@ -108,8 +108,8 @@ banners and other free-text blocks are ignored with a warning too.
 | `match` | No | Text of the reported line. Matched as a substring that does not split words (`Gi0/1` does not match `Gi0/10`). On its own it applies to every matching line, wherever it moves |
 | `line` | No | 1-based line number. On its own it applies to that line only. With `match`, the entry applies to the one matching line nearest to `line` (at most 20 lines away; a tie goes to the later line), so it survives small shifts without covering identical lines elsewhere |
 | `author` | No | Who added the entry |
-| `created` | No | ISO date the entry was added |
-| `expires` | No | ISO date. After this date (end of day, UTC) the entry is ignored with a warning |
+| `created` | No | ISO date the entry was added (`YYYY-MM-DD`, or a timestamp) |
+| `expires` | No | ISO date or timestamp. After it the entry is ignored with a warning. A date lasts until the end of that day in UTC; a timestamp without an offset (`2027-06-30T18:00`) is UTC. Impossible dates such as `2027-02-30` are rejected |
 
 Omit both `match` and `line` to suppress the rule for the whole file.
 

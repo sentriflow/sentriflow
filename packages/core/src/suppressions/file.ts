@@ -41,17 +41,47 @@ const ENTRY_KEYS = new Set([
   'expires',
 ]);
 
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+const ISO_DATE_RE =
+  /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/**
+ * Parses an ISO date (`YYYY-MM-DD`) or timestamp (`YYYY-MM-DDTHH:MM[:SS[.fff]][Z|±HH:MM]`)
+ * to epoch milliseconds. Calendar values must be real (no 2026-02-30 roll-over).
+ * A timestamp without an offset is UTC, so expiry does not depend on the
+ * machine's time zone. Returns undefined for anything else.
+ */
+function parseIsoDate(value: string): number | undefined {
+  const m = ISO_DATE_RE.exec(value);
+  if (!m) return undefined;
+  const [y, mo, d, h = 0, mi = 0, sec = 0] = [m[1], m[2], m[3], m[4], m[5], m[6]].map((v) =>
+    v === undefined ? undefined : Number(v)
+  );
+  if (y === undefined || mo === undefined || d === undefined) return undefined;
+  if (h > 23 || mi > 59 || sec > 59) return undefined;
+  const day = new Date(Date.UTC(y, mo - 1, d));
+  if (day.getUTCFullYear() !== y || day.getUTCMonth() !== mo - 1 || day.getUTCDate() !== d) {
+    return undefined;
+  }
+  const ms = m[7] ? Number(`0.${m[7]}`) * 1000 : 0;
+  let offsetMinutes = 0;
+  const tz = m[8];
+  if (tz && tz !== 'Z') {
+    const oh = Number(tz.slice(1, 3));
+    const om = Number(tz.slice(-2));
+    if (oh > 23 || om > 59) return undefined;
+    offsetMinutes = (tz.startsWith('-') ? -1 : 1) * (oh * 60 + om);
+  }
+  return Date.UTC(y, mo - 1, d, h, mi, sec, Math.floor(ms)) - offsetMinutes * 60_000;
+}
 
 function isIsoDate(value: string): boolean {
-  return ISO_DATE_RE.test(value) && !Number.isNaN(Date.parse(value));
+  return parseIsoDate(value) !== undefined;
 }
 
 /** Expiry instant: a date-only value stays active until the end of that UTC day. */
 function expiryTime(expires: string): number {
-  return /^\d{4}-\d{2}-\d{2}$/.test(expires)
-    ? Date.parse(`${expires}T23:59:59.999Z`)
-    : Date.parse(expires);
+  const at = parseIsoDate(expires) ?? Number.NaN;
+  return /^\d{4}-\d{2}-\d{2}$/.test(expires) ? at + 86_400_000 - 1 : at;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -96,7 +126,9 @@ function validateEntry(
   for (const key of ['created', 'expires'] as const) {
     const v = raw[key];
     if (v !== undefined && !(typeof v === 'string' && isIsoDate(v))) {
-      problems.push(`${at}.${key} must be an ISO date (YYYY-MM-DD)`);
+      problems.push(
+        `${at}.${key} must be a valid ISO date (YYYY-MM-DD) or timestamp (YYYY-MM-DDTHH:MM[:SS][Z|±HH:MM], UTC when no offset)`
+      );
     }
   }
   if (problems.length > before) return null;
