@@ -148,8 +148,14 @@ By default, SentriFlow auto-detects the vendor from configuration content:
 
 ```bash
 sentriflow router.conf
-# Output: Detected vendor: Cisco IOS (cisco)
+# Output: Detected vendor: Cisco IOS (cisco-ios)
 ```
+
+If the vendor cannot be recognised (or the config is for an unsupported platform such as
+Cisco ASA or IOS-XR), the file is **not** scanned as Cisco IOS. SentriFlow prints a warning
+naming the file to stderr, skips it, and exits with code `2` (error). JSON output marks the
+file with `"skipped": true` and a `skipReason`; SARIF output records a tool execution
+notification. Pass `--vendor <vendor>` to scan it explicitly.
 
 ### Explicit Vendor
 

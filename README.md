@@ -91,7 +91,7 @@ sentriflow -f sarif router.conf
 
 | Vendor | Platforms |
 |--------|-----------|
-| Cisco | IOS, IOS-XE, NX-OS, ASA |
+| Cisco | IOS, IOS-XE, NX-OS |
 | Juniper | JunOS |
 | Arista | EOS |
 | Palo Alto | PAN-OS |
@@ -102,7 +102,9 @@ sentriflow -f sarif router.conf
 | MikroTik | RouterOS |
 | VyOS | VyOS |
 | Cumulus | Linux |
-| Extreme | EXOS |
+| Extreme | EXOS, VOSS |
+
+Cisco ASA and Cisco IOS-XR are not yet supported. Vendor auto-detection reports these as unrecognised (it will not silently treat them as Cisco IOS); the CLI skips such files with a warning and exits with code 2.
 
 ---
 

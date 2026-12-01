@@ -129,6 +129,17 @@ Auto-detect vendor from configuration content.
 function detectVendor(config: string): VendorSchema | undefined
 ```
 
+`detectVendor()` always returns a schema and falls back to Cisco IOS when nothing matches. To
+find out whether the answer is a guess, use `detectVendorWithConfidence()`:
+
+```typescript
+function detectVendorWithConfidence(config: string): {
+  vendor: VendorSchema | null;
+  confidence: 'high' | 'low' | 'none'; // 'none' = nothing matched / unsupported platform
+  reason: string;
+}
+```
+
 ### Detection Heuristics
 
 The vendor is detected based on:
@@ -188,7 +199,7 @@ The parser automatically detects and handles configurations from these vendors:
 
 | Vendor | Format | Notes |
 |--------|--------|-------|
-| `cisco-ios` | Hierarchical | IOS, IOS-XE, IOS-XR |
+| `cisco-ios` | Hierarchical | IOS, IOS-XE (ASA and IOS-XR are not yet supported) |
 | `cisco-nxos` | Hierarchical | Nexus switches |
 | `juniper-junos` | Set/Hierarchical | Set and hierarchical formats |
 | `paloalto-panos` | Set commands | Set command format |

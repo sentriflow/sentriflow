@@ -48,6 +48,8 @@ export interface FileResults {
   vendor?: { id: string; name: string };
   /** IP/subnet summary extracted from the file */
   ipSummary?: IPSummary;
+  /** Set when the file was not scanned (e.g. vendor could not be auto-detected) */
+  skipped?: { reason: string };
 }
 
 /**
@@ -351,6 +353,20 @@ export function generateMultiFileSarif(
     (r) => r.relationships && r.relationships.length > 0
   );
 
+  // Files that were not scanned are reported as tool execution notifications
+  const skippedNotifications = fileResults
+    .filter((fr) => fr.skipped)
+    .map((fr) => ({
+      level: 'error',
+      message: {
+        text: `Skipped ${
+          options.relativePaths
+            ? relative(options.baseDir ?? process.cwd(), fr.filePath)
+            : fr.filePath
+        }: ${fr.skipped?.reason ?? 'not scanned'}. Re-run with --vendor <vendor>.`,
+      },
+    }));
+
   // Collect all unique artifact URIs for the artifacts array
   const artifactUris = [
     ...new Set(
@@ -403,6 +419,14 @@ export function generateMultiFileSarif(
           ],
         }),
         results: allSarifResults,
+        ...(skippedNotifications.length > 0 && {
+          invocations: [
+            {
+              executionSuccessful: false,
+              toolExecutionNotifications: skippedNotifications,
+            },
+          ],
+        }),
         // Include aggregated IP summary in properties if available
         ...(aggregatedIpSummary && {
           properties: {
