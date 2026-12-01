@@ -207,6 +207,11 @@ describe('arista.isExternalInterface', () => {
         expect(arista.isExternalInterface(withDescription('eBGP peering to AS64500'))).toBe(true);
     });
 
+    test('numbered keywords still match ("WAN1", "ISP2")', () => {
+        expect(arista.isExternalInterface(withDescription('WAN1 - Comcast'))).toBe(true);
+        expect(arista.isExternalInterface(withDescription('ISP2 backup'))).toBe(true);
+    });
+
     test('a fabric uplink or a word containing a keyword is not external', () => {
         expect(arista.isExternalInterface(withDescription('P2P_UPLINK_TO_DC1-SPINE1_Ethernet6'))).toBe(false);
         expect(arista.isExternalInterface(withDescription('display wall'))).toBe(false);
@@ -226,12 +231,23 @@ describe('cisco.isWanInterface / cisco.isExternalFacing', () => {
         expect(cisco.isExternalFacing(withDescription('Internet transit'))).toBe(true);
     });
 
+    test('numbered keywords still match ("WAN1", "ISP2", "WAN-1", "ISP_A")', () => {
+        for (const text of ['WAN1 - Comcast circuit 12345', 'ISP2 backup', 'WAN-1', 'ISP_A', '2ISP uplink']) {
+            expect(cisco.isWanInterface(withDescription(text))).toBe(true);
+            expect(cisco.isExternalFacing(withDescription(text))).toBe(true);
+        }
+        expect(cisco.isExternalFacing(withDescription('DMZ2-SERVERS'))).toBe(true);
+        expect(cisco.isWanInterface(withDescription('EDGE01'))).toBe(true);
+    });
+
     test('a word that merely contains a keyword is not a sign', () => {
         const lan = withDescription('Uplink to DISPLAY-WALL controller (knowledge base lan)');
         expect(cisco.isWanInterface(lan)).toBe(false);
         expect(cisco.isExternalFacing(lan)).toBe(false);
         expect(cisco.isWanInterface(withDescription('swan-lake printers'))).toBe(false);
         expect(cisco.isExternalFacing(withDescription('crisp-lab'))).toBe(false);
+        expect(cisco.isWanInterface(withDescription('swan2-lake printers'))).toBe(false);
+        expect(cisco.isExternalFacing(withDescription('crisp2-lab display3'))).toBe(false);
         expect(cisco.isWanInterface(iosNode('interface GigabitEthernet0/0\n ip address 10.0.0.1 255.255.255.0\n'))).toBe(false);
     });
 });

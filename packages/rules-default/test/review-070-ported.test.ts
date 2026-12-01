@@ -92,6 +92,16 @@ describe('Cisco IOS external/WAN interface detection', () => {
         const wan = lan.replace('DISPLAY-WALL controller (knowledge base lan)', 'ISP-A');
         for (const rule of rules) expect(failures(rule, wan)).toHaveLength(1);
     });
+
+    test('CISCO-DATA-001..004, NET-SVC-005/006: numbered descriptions ("WAN1 - Comcast", "ISP2 backup") are external', () => {
+        for (const description of ['WAN1 - Comcast circuit 12345', 'ISP2 backup']) {
+            const wan = `interface GigabitEthernet0/0
+ description ${description}
+ ip address 203.0.113.2 255.255.255.252
+`;
+            for (const rule of rules) expect(failures(rule, wan)).toHaveLength(1);
+        }
+    });
 });
 
 describe('Arista EOS defaults', () => {
