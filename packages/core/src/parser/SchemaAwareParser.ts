@@ -594,7 +594,8 @@ export class SchemaAwareParser {
    * the brace hierarchy (see parser/flatPathFormat.ts). Undefined when the
    * lines of a block are not together (`info full-context` output keeps
    * them together): read in line order, the indentation of the statements
-   * would then put some of them under the wrong block.
+   * would then put some of them under the wrong block. Also undefined when
+   * the paths are too many and too long to rebuild (MAX_PATH_NODES).
    */
   private parseFlatPathFormat(
     lines: string[],
@@ -602,6 +603,7 @@ export class SchemaAwareParser {
     hints: FlatPathHints
   ): ConfigNode[] | undefined {
     const statements = buildFlatPathHierarchy(pathLines, hints);
+    if (!statements) return undefined;
     let last = -1;
     const inLineOrder = (list: SetFormatStatement[]): boolean =>
       list.every((statement) => {

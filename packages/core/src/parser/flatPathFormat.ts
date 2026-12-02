@@ -26,11 +26,24 @@
  * The data model would say which keywords take a list key; without it an
  * unquoted, non-numeric key (`dest-mac nearest-bridge`) becomes a container.
  * Every line is always placed somewhere in the tree.
+ *
+ * The trie is bounded: a line's first MAX_NESTING_DEPTH path tokens are
+ * levels of it and the rest is one leaf (the nesting-limit fallback shows
+ * those tokens as one statement anyway), and a trie that grows past
+ * MAX_PATH_NODES is not rebuilt at all.
  */
 
 import type { FlatPathHints } from './VendorSchema';
 import type { SetFormatStatement, SetSourceLine } from './setFormat';
-import { MAX_NESTING_DEPTH } from '../constants';
+import { MAX_LINE_COUNT, MAX_NESTING_DEPTH } from '../constants';
+
+/**
+ * Most trie nodes a configuration may build. An `info full-context` export
+ * adds one or two nodes per line (the leaf, below a path an earlier line
+ * built); five per line at the line-count limit leaves room for that and
+ * keeps hostile input (many long, unrelated paths) to a few hundred MB.
+ */
+export const MAX_PATH_NODES = 5 * MAX_LINE_COUNT;
 
 interface PathNode {
   children: Map<string, PathNode>;
@@ -44,15 +57,18 @@ const newNode = (lineIndex: number): PathNode => ({ children: new Map(), lineInd
 
 /**
  * Rebuilds full-path lines into the statements of the brace display.
- * `lines` hold the sanitized text (a leading `/` is dropped).
+ * `lines` hold the sanitized text (a leading `/` is dropped). Undefined when
+ * the lines need more than `maxNodes` trie nodes.
  */
 export function buildFlatPathHierarchy(
   lines: readonly SetSourceLine[],
-  hints: FlatPathHints
-): SetFormatStatement[] {
+  hints: FlatPathHints,
+  maxNodes = MAX_PATH_NODES
+): SetFormatStatement[] | undefined {
   const root = newNode(lines[0]?.lineIndex ?? 0);
+  const trie = { nodes: 0, maxNodes };
   for (const line of lines) {
-    insert(root, tokenize(line.text.replace(/^\//, '')), line.lineIndex);
+    if (!insert(root, tokenize(line.text.replace(/^\//, '')), line.lineIndex, trie)) return undefined;
   }
   return new FlatPathRenderer(hints).children(root, 0);
 }
@@ -90,12 +106,25 @@ function tokenize(text: string): string[] {
   return tokens;
 }
 
-/** Adds one line's path; `{` ... `}` continue the path, `{ }` marks it a block. */
-function insert(root: PathNode, tokens: string[], lineIndex: number): void {
+const isBrace = (token: string): boolean => token === '{' || token === '}';
+
+/**
+ * Adds one line's path; `{` ... `}` continue the path, `{ }` marks it a
+ * block. Path tokens after the first MAX_NESTING_DEPTH are joined into one
+ * leaf. False when the trie would grow past `trie.maxNodes`.
+ */
+function insert(
+  root: PathNode,
+  tokens: string[],
+  lineIndex: number,
+  trie: { nodes: number; maxNodes: number }
+): boolean {
   let node = root;
+  let depth = 0;
   let braceOpened = false;
   let sinceBrace = 0;
-  for (const token of tokens) {
+  for (let i = 0; i < tokens.length; i++) {
+    let token = tokens[i] ?? '';
     if (token === '{') {
       braceOpened = true;
       sinceBrace = 0;
@@ -106,14 +135,24 @@ function insert(root: PathNode, tokens: string[], lineIndex: number): void {
       braceOpened = false;
       continue;
     }
+    if (depth === MAX_NESTING_DEPTH) {
+      const rest = tokens.slice(i).filter((t) => !isBrace(t));
+      if (rest.length > 1) {
+        token = rest.join(' ');
+        i = tokens.length;
+      }
+    }
     let child = node.children.get(token);
     if (!child) {
+      if (++trie.nodes > trie.maxNodes) return false;
       child = newNode(lineIndex);
       node.children.set(token, child);
     }
     node = child;
+    depth++;
     sinceBrace++;
   }
+  return true;
 }
 
 class FlatPathRenderer {

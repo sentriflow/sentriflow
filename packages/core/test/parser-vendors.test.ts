@@ -18,7 +18,9 @@ import {
   ExtremeEXOSSchema,
   ExtremeVOSSSchema,
   HuaweiVRPSchema,
+  MAX_NESTING_DEPTH,
 } from '../src';
+import { buildFlatPathHierarchy } from '../src/parser/flatPathFormat';
 
 // ============ Vendor Detection Tests ============
 
@@ -2040,6 +2042,41 @@ describe('Nokia SR OS MD-CLI flat format', () => {
   test('classic SR OS configuration raises no warning', () => {
     const { parser } = parse(fixture('basic-config.txt'));
     expect(parser.getWarnings()).toEqual([]);
+  });
+
+  test('a path deeper than the nesting limit keeps the rest of the line as one statement', () => {
+    const tokens = Array.from({ length: 60 }, (_, i) => `k${i + 1}`);
+    const { ast, parser } = parse(`/configure ${tokens.join(' ')}\n`);
+    expect(parser.getInputFormat()).toBe('flat');
+    const lines = outline(ast);
+    expect(lines).toHaveLength(MAX_NESTING_DEPTH);
+    expect(lines[0]).toBe('section configure');
+    expect(lines.at(-2)?.trim()).toBe(`section k${MAX_NESTING_DEPTH - 2}`);
+    expect(lines.at(-1)?.trim()).toBe(`command ${tokens.slice(MAX_NESTING_DEPTH - 2).join(' ')}`);
+  });
+
+  test('long full-path lines are rebuilt in bounded time and memory (gecko#48)', () => {
+    // 4,800 lines of 1,000 one-letter tokens (9.7 MB): every token used to
+    // become a trie node, 4.8 million of them (3 GB, 8 s)
+    const tail = Array.from({ length: 1000 }, (_, i) => String.fromCharCode(97 + (i % 26))).join(' ');
+    const text = Array.from({ length: 4800 }, (_, i) => `/configure x${i} ${tail}`).join('\n');
+    Bun.gc(true);
+    const heapBefore = process.memoryUsage().heapUsed;
+    const start = performance.now();
+    const { ast } = parse(text);
+    const ms = performance.now() - start;
+    const heapGrowth = process.memoryUsage().heapUsed - heapBefore;
+    expect(ms).toBeLessThan(3000);
+    expect(heapGrowth).toBeLessThan(600_000_000);
+    expect(ast.length).toBeGreaterThan(0);
+  });
+
+  test('a trie past its node budget is not rebuilt; the lines are reported instead', () => {
+    const lines = Array.from({ length: 4 }, (_, i) => ({ text: `/configure a${i} b c d`, lineIndex: i }));
+    const hints = getVendor('nokia-sros').flatFormat;
+    if (!hints) throw new Error('nokia-sros has flat-format hints');
+    expect(buildFlatPathHierarchy(lines, hints, 17)).toBeDefined(); // 5 + 3 * 4 nodes
+    expect(buildFlatPathHierarchy(lines, hints, 16)).toBeUndefined();
   });
 });
 
