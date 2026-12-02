@@ -19,12 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--jobs <n|auto>`** scans the files of a directory or multi-file run in worker threads (`auto`: one per CPU core, at most 8). Results, their order, stderr messages and the exit code are the same for any value. The default stays `--jobs 1` until the feature has been through one release (decision 0016). The GitHub Action has a matching `jobs` input (gecko#52).
 - **`--changed-only [git-ref]`** limits a directory scan to files changed since the merge base with the ref, plus uncommitted and untracked files, for pull request pipelines (check out with `fetch-depth: 0`). The GitHub Action has a matching `changed-only` input (gecko#52).
 
+### Changed
+
+- CLI: `xml` stays out of the default `-D` extensions (unrelated XML files such as `pom.xml` would make a scan exit 2); pass `--extensions xml,...` to scan PAN-OS XML exports in a directory.
+
 ### Fixed
 
 - Nokia SR OS MD-CLI `info` output taken below the root (for example `system { name "pe1" ... }`) is detected as SR OS instead of JunOS.
 - ARU-RAD-001 / ARU-TAC-001 no longer report a missing key when a global `radius-server key` / `tacacs-server key` follows the host lines in a configuration with no indented lines.
 - An escaped quote (`\"`) no longer ends an AOS-Switch `banner motd "..."` early, and ArubaOS (WLC) `banner motd #` … `#` text is one free-text node instead of configuration lines.
 - An undocumented Nokia SR OS router or service interface is reported once, by NOKIA-IF-001; NET-DOC-001 no longer judges Nokia interfaces (including the optional `system` interface description).
+- **CLI: reports piped to another program are no longer cut short.** Under Node, a JSON or SARIF report written to a pipe was truncated (often at 64 KiB) whenever the exit code was 1 or 2; the CLI now exits only after stdout is flushed. Exit codes are unchanged.
+- **CLI: very large JSON and SARIF reports no longer fail with "An unexpected error occurred" (exit 2) under Node.** Reports are written in pieces instead of as one string; the output is byte-identical.
+- **CLI: directory scans list files in path order** (sorted by character code), so Node, Bun, the binaries and every filesystem give the same output order.
 
 ## [0.9.0] - 2026-12-02
 

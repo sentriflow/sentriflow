@@ -12,6 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--jobs <n|auto>`: parallel scanning in worker threads for directory and multi-file scans, with output identical to `--jobs 1`. Works in the npm package, the Docker image and the standalone binaries. Default 1. A worker that cannot start falls back to a serial scan with a note; a worker that fails mid-scan exits 2 (gecko#52).
 - `--changed-only [git-ref]` (with `-D`): scan only changed files (default ref `origin/HEAD`, else `HEAD`). Exits 2 outside a git repository, for an unknown ref, or when a shallow clone lacks the history; exits 0 with an empty report when no configuration changed (gecko#52).
 
+### Changed
+
+- `xml` is not a default `-D` extension; use `--extensions xml,...` for PAN-OS XML exports (see README).
+
+### Fixed
+
+- Output piped to another program is complete when the exit code is 1 or 2 (Node cut it at the pipe buffer, often 64 KiB).
+- Very large JSON/SARIF reports no longer exit 2 with "An unexpected error occurred" under Node; they are written in pieces, byte-identical to before.
+- `-D` scans files in path order (character-code sort) on every runtime and filesystem.
+
 ## [0.9.0] - 2026-12-02
 
 See the root CHANGELOG for rule, parser and vendor-detection changes (540 rules; a file whose vendor is now detected as unsupported, such as IOS-XR, exits 2 with `-v auto`).
