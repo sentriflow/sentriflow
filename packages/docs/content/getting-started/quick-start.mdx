@@ -29,10 +29,26 @@ Before you begin, ensure you have:
 Install the CLI globally using your preferred package manager:
 
 <Tabs items={['npm', 'yarn', 'pnpm', 'bun']}>
-  <Tabs.Tab>```bash npm install -g @sentriflow/cli ```</Tabs.Tab>
-  <Tabs.Tab>```bash yarn global add @sentriflow/cli ```</Tabs.Tab>
-  <Tabs.Tab>```bash pnpm add -g @sentriflow/cli ```</Tabs.Tab>
-  <Tabs.Tab>```bash bun install -g @sentriflow/cli ```</Tabs.Tab>
+  <Tabs.Tab>
+```bash
+npm install -g @sentriflow/cli
+```
+  </Tabs.Tab>
+  <Tabs.Tab>
+```bash
+yarn global add @sentriflow/cli
+```
+  </Tabs.Tab>
+  <Tabs.Tab>
+```bash
+pnpm add -g @sentriflow/cli
+```
+  </Tabs.Tab>
+  <Tabs.Tab>
+```bash
+bun install -g @sentriflow/cli
+```
+  </Tabs.Tab>
 </Tabs>
 
 Verify the installation:
@@ -44,7 +60,7 @@ sentriflow --version
 **Expected output:**
 
 ```text
-1.x.x
+0.8.0
 ```
 
 ### Create a Sample Configuration
@@ -86,12 +102,11 @@ end
 
 This sample configuration intentionally includes several security issues that SentriFlow will detect:
 
-| Issue                 | Description                                    |
-| --------------------- | ---------------------------------------------- |
-| SSH Version 1         | Outdated and insecure SSH protocol             |
-| Weak VTY Password     | Plain text password on virtual terminal lines  |
-| Public SNMP Community | Default community string is easily guessable   |
-| Small Logging Buffer  | Insufficient buffer size for forensic analysis |
+| Issue                 | Description                                         |
+| --------------------- | --------------------------------------------------- |
+| SSH Version 1         | Outdated and insecure SSH protocol                  |
+| Weak VTY Access       | Plain text line password, no `access-class`, no `transport input ssh` |
+| Public SNMP Community | Default community string is easily guessable        |
 
 ### Run Validation
 
@@ -101,33 +116,52 @@ Validate the configuration file:
 sentriflow router.conf
 ```
 
-**Expected output (JSON format):**
+**Expected output (JSON format, abridged):**
 
 ```json
 {
   "vendor": {
     "id": "cisco-ios",
-    "name": "Cisco IOS"
+    "name": "Cisco IOS/IOS-XE"
   },
   "results": [
     {
       "passed": false,
-      "message": "SSH version 1 is deprecated and insecure.",
-      "ruleId": "NET-SSH-001",
+      "message": "SSH version 1 is insecure and deprecated. Configure \"ip ssh version 2\".",
+      "ruleId": "CISCO-MGMT-004",
       "nodeId": "ip ssh version 1",
       "level": "error",
-      "remediation": "Configure 'ip ssh version 2' to use SSHv2."
+      "loc": { "startLine": 7, "endLine": 7 },
+      "category": "Protocol-Security",
+      "tags": [...]
     },
     {
       "passed": false,
-      "message": "VTY line uses weak password authentication.",
-      "ruleId": "NET-VTY-002",
-      "nodeId": "line vty 0 4",
-      "level": "warning",
-      "remediation": "Replace password with 'login local' and use strong local accounts."
+      "message": "Default SNMP community string \"public\" detected. Use a complex string.",
+      "ruleId": "NET-SNMP-002",
+      "nodeId": "snmp-server community public RO",
+      "level": "error",
+      "loc": { "startLine": 25, "endLine": 25 },
+      "category": "Protocol-Security",
+      "tags": [...]
     }
-  ]
+  ],
+  "ipSummary": {...}
 }
+```
+
+The JSON output also lists passed checks (`"passed": true`); add `-q` to show only failures. For a terminal-friendly view, use `-f human`:
+
+```text
+/path/to/router.conf
+  8:1       error    SSH version 1 is insecure and deprecated. Configure "ip ssh version 2".  CISCO-MGMT-004
+  11:1      warning  VTY lines have no transport input; the default allows Telnet on many IOS/IOS XE releases. Configure "transport input ssh".  NET-MGMT-001
+  11:1      error    VTY line line vty 0 4 is missing access-class for SSH access control  JSON-CISCO-005
+  12:1      error    Plaintext password detected in line password. Line passwords cannot use strong storage: use "login local" with "username <name> secret" (type 8/9) or AAA instead.  NET-SEC-001
+  20:1      info     Access port interface GigabitEthernet0/1 should have spanning-tree portfast enabled  JSON-CISCO-002
+  26:1      error    Default SNMP community string "public" detected. Use a complex string.  NET-SNMP-002
+
+✖ 6 problems (4 errors, 1 warning, 1 info)
 ```
 
 <Callout type='warning'>
@@ -143,20 +177,20 @@ SentriFlow outputs results in JSON format by default. Each result contains:
 | Field         | Description                                          |
 | ------------- | ---------------------------------------------------- |
 | `passed`      | `true` if the check passed, `false` if it failed     |
-| `ruleId`      | Unique identifier for the rule (e.g., `NET-SSH-001`) |
+| `ruleId`      | Unique identifier for the rule (e.g., `NET-SNMP-002`) |
 | `nodeId`      | The configuration element that was checked           |
 | `level`       | Severity: `error`, `warning`, or `info`              |
 | `message`     | Human-readable description of the issue              |
 | `remediation` | Suggested fix for the problem                        |
-| `loc`         | Line numbers where the issue was found               |
+| `loc`         | Line numbers where the issue was found (0-based)     |
 
 #### Severity Levels
 
-| Level     | Icon          | Description                                           | CI/CD Impact    |
+| Level     | Icon          | Description                                           | CI/CD Impact (default `--fail-on error`) |
 | --------- | ------------- | ----------------------------------------------------- | --------------- |
 | `error`   | **Critical**  | Security vulnerabilities or compliance violations     | Fails the build |
-| `warning` | **Important** | Best practice deviations or hardening recommendations | Fails the build |
-| `info`    | **Note**      | Informational findings or passed checks               | No impact       |
+| `warning` | **Important** | Best practice deviations or hardening recommendations | Reported; fails only with `--fail-on warning` or `info` |
+| `info`    | **Note**      | Informational findings or passed checks               | Reported; fails only with `--fail-on info` |
 
 ### Generate SARIF Output (Optional)
 
@@ -185,18 +219,18 @@ sentriflow -q router.conf
 Skip rules that don't apply to your environment:
 
 ```bash
-sentriflow -d NET-SSH-001,NET-VTY-002 router.conf
+sentriflow -d CISCO-MGMT-004,NET-SEC-001 router.conf
 ```
 
 ### Specify Vendor Type
 
-If auto-detection fails, specify the vendor explicitly:
+If auto-detection fails, the file is skipped and the run exits with code 2. Specify the vendor explicitly:
 
 ```bash
 sentriflow -v cisco-ios router.conf
 ```
 
-Available vendors: `cisco`, `cisco-nxos`, `juniper`, `arista`, `paloalto`, `fortinet`, `vyos`, `mikrotik`, `nokia-sros`, `huawei`, `extreme-exos`, `extreme-voss`.
+Available vendors: `cisco-ios`, `cisco-nxos`, `juniper-junos`, `aruba-aoscx`, `aruba-aosswitch`, `aruba-wlc`, `paloalto-panos`, `arista-eos`, `vyos`, `fortinet-fortigate`, `extreme-exos`, `extreme-voss`, `huawei-vrp`, `mikrotik-routeros`, `nokia-sros`, `cumulus-linux` (`sentriflow --list-vendors` prints them).
 
 ## Validating Multiple Files
 
@@ -234,14 +268,14 @@ SentriFlow uses standard exit codes for CI/CD integration:
 
 | Code | Meaning                                     |
 | ---- | ------------------------------------------- |
-| `0`  | All checks passed                           |
+| `0`  | No rule failures at/above `--fail-on` (default `error`) |
 | `1`  | Rule failures at/above `--fail-on` (default `error`) |
-| `2`  | Error (invalid input, file not found, etc.) |
+| `2`  | Error: file not found, vendor not detected, a rule source or plugin that fails to load, and so on ([full list](/cli/commands#exit-codes)) |
 
 ## Common First-Time Issues
 
 <Callout type="error" title="File not found">
-**Error:** `Error: File not found: router.conf`
+**Error:** `Error: File not found`
 
 Ensure you're in the correct directory or provide an absolute path:
 
@@ -252,9 +286,9 @@ sentriflow /path/to/router.conf
 </Callout>
 
 <Callout type="error" title="Unknown vendor">
-**Error:** `Error: Could not detect vendor for configuration`
+**Error:** `Warning: could not auto-detect vendor for router.conf (No vendor-specific syntax recognised). Skipping file; re-run with -v <vendor> (...)`
 
-SentriFlow couldn't auto-detect the configuration type. Specify the vendor explicitly:
+SentriFlow couldn't auto-detect the configuration type, so it skipped the file and exits with code 2. Specify the vendor explicitly:
 
 ```bash
 sentriflow -v cisco-ios router.conf
@@ -263,7 +297,7 @@ sentriflow -v cisco-ios router.conf
 </Callout>
 
 <Callout type="error" title="Permission denied">
-**Error:** `Error: Path is outside current working directory`
+**Error:** `Error: File is outside project directory: /etc/network/router.conf`
 
 By default, SentriFlow restricts file access to the current directory for security. Use the `--allow-external` flag for files outside:
 
@@ -274,7 +308,7 @@ sentriflow --allow-external /etc/network/router.conf
 </Callout>
 
 <Callout type="error" title="File too large">
-**Error:** `Error: File size exceeds maximum allowed`
+**Error:** `Error: File too large: 11110011 bytes (max: 10485760)`
 
 Configuration files larger than 10MB are rejected. Split large files into smaller ones.
 
@@ -286,21 +320,20 @@ Now that you've validated your first configuration, explore these resources:
 
 - **[CLI Reference](/cli/commands)** - Complete command-line options and examples
 - **[VS Code Extension](/getting-started/vscode)** - Real-time validation in your editor
-- **[Rule Catalog](/rules)** - Browse all 59 built-in security rules
+- **[Rule Catalog](/rules)** - Browse all built-in security rules
 - **[GitHub Actions](/integrations/github-actions)** - Automate validation in your CI/CD pipeline
 - **[Custom Rules](/authoring/json-rules)** - Create rules specific to your organization
 
 <Callout type="tip">
-**Pro tip:** Create a `.sentriflowrc.json` configuration file to save your preferred options:
+**Pro tip:** Create a `sentriflow.config.js` file to save your rule and directory settings:
 
-```json filename=".sentriflowrc.json"
-{
-  "vendor": "cisco-ios",
-  "quiet": true,
-  "disable": ["NET-DOC-001"]
-}
+```js filename="sentriflow.config.js"
+export default {
+  disable: ['NET-DOC-001'],
+  directory: { recursive: true, extensions: ['cfg', 'conf'] },
+};
 ```
 
-SentriFlow automatically loads this file from the current directory.
+SentriFlow automatically loads this file from the current directory (never from parent directories) and prints `Using config: <path>` to stderr. A config file is code: see [Configuration](/cli/configuration).
 
 </Callout>

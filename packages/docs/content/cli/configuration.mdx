@@ -10,7 +10,7 @@ import { Callout, Tabs, FileTree } from 'nextra/components'
 SentriFlow can be configured via:
 
 - **Configuration files** (`sentriflow.config.ts`, `.sentriflowrc.ts`, etc.)
-- **Environment variables** for secrets and CI/CD environments
+- **Environment variables** (`SENTRIFLOW_PLUGINS`, `NO_COLOR`)
 - **Command-line flags** (highest precedence, override config files)
 
 ## Configuration File
@@ -54,14 +54,12 @@ SentriFlow does not search parent directories and never looks relative to the fi
 <Tabs items={['TypeScript', 'JavaScript']}>
   <Tabs.Tab>
 ```typescript filename="sentriflow.config.ts"
-import type { SentriflowConfig } from '@sentriflow/cli';
-
-const config: SentriflowConfig = {
+export default {
   // Include default rules (true by default)
   includeDefaults: true,
 
   // Rule IDs to disable
-  disable: ['NET-DOC-001', 'NET-LOG-002'],
+  disable: ['NET-DOC-001', 'NET-SVC-005'],
 
   // JSON rules files to load (relative to config file)
   jsonRules: ['./custom-rules/org-rules.json'],
@@ -78,16 +76,13 @@ const config: SentriflowConfig = {
   // Filter special IP ranges from IP summary output
   filterSpecialIps: false,
 };
-
-export default config;
 ```
   </Tabs.Tab>
   <Tabs.Tab>
 ```javascript filename="sentriflow.config.js"
-/** @type {import('@sentriflow/cli').SentriflowConfig} */
 const config = {
   includeDefaults: true,
-  disable: ['NET-DOC-001', 'NET-LOG-002'],
+  disable: ['NET-DOC-001', 'NET-SVC-005'],
   jsonRules: ['./custom-rules/org-rules.json'],
   directory: {
     recursive: true,
@@ -107,8 +102,8 @@ module.exports = config;
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `includeDefaults` | `boolean` | `true` | Include the built-in default rules from `@sentriflow/rules-default` |
-| `disable` | `string[]` | `[]` | Array of rule IDs to disable (e.g., `['NET-SSH-001', 'NET-VTY-002']`) |
-| `rules` | `IRule[]` | `[]` | Additional inline rule definitions (legacy, prefer `rulePacks` or `jsonRules`) |
+| `disable` | `string[]` | `[]` | Array of rule IDs to disable (e.g., `['NET-DOC-001', 'NET-SVC-005']`) |
+| `rules` | `IRule[]` | `[]` | Additional inline rule definitions (legacy, prefer `rulePacks` or `jsonRules`). An invalid entry stops the run with exit code 2, as do `rulePacks` and `jsonRules` entries that fail to load |
 | `rulePacks` | `RulePack[]` | `[]` | Rule pack objects to include |
 | `jsonRules` | `string[]` | `[]` | Paths to JSON rule files (relative to config file or absolute) |
 | `directory` | `DirectoryConfig` | `undefined` | Default options for directory scanning |
@@ -136,7 +131,8 @@ The `directory` object controls default behavior when using `--directory` or `-D
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SENTRIFLOW_PLUGINS` | Comma-separated CLI plugins to load (package names or file paths). Each module is trusted code, like a config file. See [Plugins](/cli/commands#plugins). | `undefined` |
+| `NO_COLOR` | Set to any value to turn off colors in `human` output (colors are only used on a terminal). | `undefined` |
+| `SENTRIFLOW_PLUGINS` | Comma-separated CLI plugins to load (package names or file paths). Each module is trusted code, like a config file. A plugin that fails to load stops the run with exit code 2. See [Plugins](/cli/commands#plugins). | `undefined` |
 
 ### Usage in CI/CD
 
@@ -171,10 +167,9 @@ steps:
 
 Configuration values are merged with the following precedence (highest to lowest):
 
-1. **Command-line flags** (e.g., `--disable NET-SSH-001`)
-2. **Environment variables**
-3. **Configuration file** (e.g., `sentriflow.config.ts`)
-4. **Default values**
+1. **Command-line flags** (e.g., `--disable NET-SVC-005`)
+2. **Configuration file** (e.g., `sentriflow.config.ts`)
+3. **Default values**
 
 ### Merge Behavior
 
@@ -184,7 +179,7 @@ Configuration values are merged with the following precedence (highest to lowest
 | Scalars (e.g., `recursive`, `maxDepth`) | CLI wins if specified |
 | Booleans (e.g., `includeDefaults`) | CLI wins if specified |
 
-**Example:** If your config file sets `disable: ['NET-DOC-001']` and you run `sentriflow --disable NET-SSH-001`, both rules will be disabled.
+**Example:** If your config file sets `disable: ['NET-DOC-001']` and you run `sentriflow --disable NET-SVC-005`, both rules will be disabled.
 
 ## Ignoring Configuration Files
 
@@ -212,13 +207,11 @@ export default {
 ### Organization-Wide Standards
 
 ```typescript filename="sentriflow.config.ts"
-import type { SentriflowConfig } from '@sentriflow/cli';
-
-const config: SentriflowConfig = {
+export default {
   // Disable rules not applicable to our environment
   disable: [
     'NET-DOC-001',    // We use external documentation
-    'NET-BANNER-001', // Banner handled by automation
+    'NET-SVC-005',    // CDP policy handled elsewhere
   ],
 
   // Load organization-specific rules
@@ -243,16 +236,12 @@ const config: SentriflowConfig = {
     ],
   },
 };
-
-export default config;
 ```
 
 ### Multi-Vendor Environment
 
 ```typescript filename="sentriflow.config.ts"
-import type { SentriflowConfig } from '@sentriflow/cli';
-
-const config: SentriflowConfig = {
+export default {
   // Organization rules for all vendors
   jsonRules: ['./rules/org-standards.json'],
 
@@ -273,16 +262,12 @@ const config: SentriflowConfig = {
     ],
   },
 };
-
-export default config;
 ```
 
 ### CI/CD Pipeline Configuration
 
 ```typescript filename="sentriflow.config.ts"
-import type { SentriflowConfig } from '@sentriflow/cli';
-
-const config: SentriflowConfig = {
+export default {
   // Strict mode: fail on any issues
   includeDefaults: true,
 
@@ -299,30 +284,25 @@ const config: SentriflowConfig = {
     ],
   },
 };
-
-export default config;
 ```
 
 ### Air-Gapped Environment
 
-For environments without network access, use local rule packs:
+The CLI makes no network calls. Keep your own rules in a local rule pack:
 
 ```typescript filename="sentriflow.config.ts"
-import type { SentriflowConfig } from '@sentriflow/cli';
-import enterpriseRules from './packs/enterprise-rules';
+import orgRules from './packs/org-rules';
 
-const config: SentriflowConfig = {
-  // Include default OSS rules
+export default {
+  // Include the built-in rules
   includeDefaults: true,
 
-  // Add enterprise rules from local pack
-  rulePacks: [enterpriseRules],
+  // Add your organization's rules from a local pack
+  rulePacks: [orgRules],
 
-  // Disable rules requiring external validation
-  disable: ['NET-UPDATE-001'],
+  // Disable rules that do not apply
+  disable: ['NET-DOC-001'],
 };
-
-export default config;
 ```
 
 ## Validating Configuration

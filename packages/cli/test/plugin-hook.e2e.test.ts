@@ -61,6 +61,14 @@ describe('without a plugin', () => {
     expect(r.stderr).toContain(UNSUPPORTED);
   });
 
+  test('the error names the pack by file name, not its absolute path', () => {
+    const pack = writePack('private.grx2', magicPack('GRX2'));
+    const r = run([cfg, '--allow-external', '-q', '--pack', pack]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`${UNSUPPORTED}: private.grx2`);
+    expect(r.stderr).not.toContain(dir);
+  });
+
   test('--strict-packs does not change the unsupported-format exit code', () => {
     const pack = writePack('strict.grx2', magicPack('GRX2'));
     const r = run([cfg, '--allow-external', '-q', '--strict-packs', '--pack', pack]);

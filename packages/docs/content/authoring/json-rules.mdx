@@ -51,6 +51,8 @@ A JSON rules file contains a `version` and an array of `rules`. Run `sentriflow 
   A check describes a **failure**: when the check evaluates to `true` for a node, the rule fails for that node. `child_not_exists` above fails when no `description` child is present.
 </Callout>
 
+A JSON rule gives one result for each node it checks, located at that node's line. To report several findings from one block, such as each offending entry, write a [TypeScript rule](/authoring/typescript-rules#reporting-several-findings).
+
 ## Schema Reference
 
 ### Root Properties
@@ -66,7 +68,7 @@ A JSON rules file contains a `version` and an array of `rules`. Run `sentriflow 
 | Property | Type | Required | Description |
 |----------|------|----------|-------------|
 | `id` | string | Yes | Unique rule identifier (e.g., `ORG-SEC-001`) |
-| `selector` | string | No | Case-insensitive prefix of the node to check (e.g., `interface`, `router bgp`). Omit to check every node |
+| `selector` | string | No | Case-insensitive prefix of the node to check (e.g., `interface`, `router bgp`). Omit to check every node. JSON rules take one selector; the `selectors` list is for TypeScript rules |
 | `vendor` | string \| string[] | No | Target vendor id(s) such as `cisco-ios`. Omit or use `common` for all vendors |
 | `category` | string \| string[] | No | Category used for grouping |
 | `metadata` | object | Yes | Rule metadata (below) |

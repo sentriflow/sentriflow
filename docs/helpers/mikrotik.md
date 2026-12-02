@@ -46,7 +46,7 @@ function isDisabledResource(nodeOrCommand: ConfigNode | string): boolean
 |------|------|-------------|
 | nodeOrCommand | `ConfigNode \| string` | The node or command string to check |
 
-**Returns:** `boolean` - `true` if resource has `disabled=yes`.
+**Returns:** `boolean` - `true` if resource has `disabled=yes`. A `disabled=yes` inside a quoted value, such as a comment, does not count.
 
 **Example:**
 ```typescript
@@ -328,7 +328,7 @@ function parseProperty(commandStr: string, propertyName: string): string | undef
 
 **Returns:** `string | undefined` - The property value or `undefined` if not found.
 
-**Notes:** Handles quoted values (`"value"` or `'value'`) and unquoted values. The name must be a whole property: `address` does not match `dst-address=`, and `name` does not match `default-name=`. An empty quoted value (`address=""`, as `/export verbose` prints it) returns `''`. Pass `getCommandText(node)` rather than `node.id` so wrapped lines are included.
+**Notes:** Handles quoted values (`"value"` or `'value'`) and unquoted values. The name must be a whole property: `address` does not match `dst-address=`, and `name` does not match `default-name=`. Text inside another quoted value is not a property: in `comment="was disabled=yes"` there is no `disabled` property. An empty quoted value (`address=""`, as `/export verbose` prints it) returns `''`. Pass `getCommandText(node)` rather than `node.id` so wrapped lines are included.
 
 **Example:**
 ```typescript
@@ -406,7 +406,7 @@ function hasProperty(nodeOrCommand: ConfigNode | string, propertyName: string): 
 | nodeOrCommand | `ConfigNode \| string` | The node or command string |
 | propertyName | `string` | The property name to check |
 
-**Returns:** `boolean` - `true` if property exists.
+**Returns:** `boolean` - `true` if property exists. Text inside a quoted value (`comment="protocol=tcp"`) does not count.
 
 **Example:**
 ```typescript
@@ -414,6 +414,32 @@ import { hasProperty } from '@sentriflow/core/helpers/mikrotik';
 
 hasProperty('add address=192.168.1.1/24 interface=LAN', 'interface');  // true
 hasProperty('add address=192.168.1.1/24', 'interface');                 // false
+```
+
+---
+
+#### maskQuotedValues
+
+Blank out the inside of every double-quoted value, keeping the quotes and the text length, so that checks for bare words or properties ignore quoted text.
+
+**Signature:**
+```typescript
+function maskQuotedValues(text: string): string
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| text | `string` | A command string |
+
+**Returns:** `string` - The text with each quoted value replaced by underscores. An unterminated quote is left as it is.
+
+**Example:**
+```typescript
+import { maskQuotedValues } from '@sentriflow/core/helpers/mikrotik';
+
+maskQuotedValues('add comment="was disabled=yes" action=drop');
+// Returns: 'add comment="________________" action=drop'
 ```
 
 ---

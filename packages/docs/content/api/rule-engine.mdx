@@ -19,8 +19,8 @@ npm install @sentriflow/rules-default  # Optional: default rules
 ## Basic Usage
 
 ```typescript
-import { SchemaAwareParser, RuleEngine } from '@sentriflow/core';
-import { allRules } from '@sentriflow/rules-default';
+import { SchemaAwareParser, RuleEngine, getVendor } from '@sentriflow/core';
+import { getRulesByVendor } from '@sentriflow/rules-default';
 
 const config = `
 hostname Router1
@@ -28,11 +28,11 @@ interface GigabitEthernet0/0
  ip address 192.168.1.1 255.255.255.0
 `;
 
-const parser = new SchemaAwareParser();
+const parser = new SchemaAwareParser({ vendor: getVendor('cisco-ios') });
 const nodes = parser.parse(config);
 
 const engine = new RuleEngine();
-const results = engine.run(nodes, allRules);
+const results = engine.run(nodes, getRulesByVendor('cisco-ios'));
 
 for (const result of results) {
   if (!result.passed) {
@@ -41,29 +41,7 @@ for (const result of results) {
 }
 ```
 
-## SchemaAwareParser
-
-The `SchemaAwareParser` class parses configuration text into an array of `ConfigNode` objects.
-
-### Signature
-
-```typescript
-class SchemaAwareParser {
-  parse(config: string): ConfigNode[]
-}
-```
-
-### Example
-
-```typescript
-import { SchemaAwareParser } from '@sentriflow/core';
-
-const config = loadConfig('./router.conf');
-const parser = new SchemaAwareParser();
-const nodes = parser.parse(config);
-
-console.log(`Parsed ${nodes.length} configuration nodes`);
-```
+Parse with the schema of the configuration's vendor (see the [Parser API](/api/parser)); the parser does not detect it.
 
 ## RuleEngine
 
@@ -72,7 +50,14 @@ The `RuleEngine` class evaluates rules against parsed configuration nodes.
 ### Constructor
 
 ```typescript
-const engine = new RuleEngine();
+new RuleEngine(options?: EngineOptions)
+
+interface EngineOptions {
+  /** Run rules through a RuleExecutor that times each check. Default: false */
+  enableTimeoutProtection?: boolean;
+  /** Options for that executor */
+  executionOptions?: ExecutionOptions;
+}
 ```
 
 ### run()
@@ -83,7 +68,7 @@ Evaluate rules against parsed configuration nodes.
 
 ```typescript
 class RuleEngine {
-  run(nodes: ConfigNode[], rules: IRule[]): RuleResult[]
+  run(nodes: ConfigNode[], rules?: IRule[], context?: Partial<Context>): RuleResult[]
 }
 ```
 
@@ -92,20 +77,24 @@ class RuleEngine {
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `nodes` | `ConfigNode[]` | Yes | Parsed configuration nodes |
-| `rules` | `IRule[]` | Yes | Rules to evaluate |
+| `rules` | `IRule[]` | No | Rules to evaluate. Passing a different array rebuilds the selector index; omit it to reuse the rules of the last `buildIndex()` |
+| `context` | `Partial<Context>` | No | Extra context for the checks. The engine adds `getAst()` |
 
 #### Returns
 
-Returns an array of `RuleResult` objects. A rule's `check` may return one result or an array of them (one per finding); the engine flattens them into this list, so a rule can contribute several results for the same node.
+Returns an array of `RuleResult` objects. A rule's `check` may return one result or an array of them (one per finding); the engine flattens them into this list, so a rule can contribute several results for the same node, and an empty array contributes none. A check that throws gives an `error` result for that node instead of stopping the run.
+
+#### Which rules run on which nodes
+
+The engine visits every node of the tree, at any depth. A rule runs on a node when the node's `id` starts, case-insensitively, with the rule's `selector` or with one of its `selectors`. A rule with neither runs on every node. Rules are indexed by the first word of each selector, so selectors keep large rule sets fast.
 
 #### Example
 
 ```typescript
-import { SchemaAwareParser, RuleEngine } from '@sentriflow/core';
+import { SchemaAwareParser, RuleEngine, getVendor } from '@sentriflow/core';
 import { allRules, getRulesByVendor } from '@sentriflow/rules-default';
 
-const config = loadConfig('./router.conf');
-const parser = new SchemaAwareParser();
+const parser = new SchemaAwareParser({ vendor: getVendor('cisco-ios') });
 const nodes = parser.parse(config);
 
 const engine = new RuleEngine();
@@ -113,9 +102,8 @@ const engine = new RuleEngine();
 // Evaluate all rules
 const allResults = engine.run(nodes, allRules);
 
-// Evaluate only Cisco rules
-const ciscoRules = getRulesByVendor('cisco-ios');
-const ciscoResults = engine.run(nodes, ciscoRules);
+// Evaluate only the rules for Cisco IOS
+const ciscoResults = engine.run(nodes, getRulesByVendor('cisco-ios'));
 ```
 
 ## RuleResult Interface
@@ -140,12 +128,72 @@ interface RuleResult {
   /** Optional remediation text */
   remediation?: string;
 
-  /** Source location */
+  /** Source location (0-based line numbers) */
   loc?: {
     startLine: number;
     endLine: number;
   };
+
+  /**
+   * True when the finding is about configuration that is absent (judged by
+   * the vendor's defaults); loc only anchors it to a line of the file.
+   */
+  absent?: boolean;
 }
+```
+
+An `absent` finding does not describe its anchor line, so SARIF output leaves that line's text out of the finding's fingerprint.
+
+## Timeout Protection and RuleExecutor
+
+With `enableTimeoutProtection`, the engine runs each check through a `RuleExecutor`. It times every check, reports slow ones and disables a rule after repeated timeouts:
+
+```typescript
+import { RuleEngine } from '@sentriflow/core';
+
+const engine = new RuleEngine({
+  enableTimeoutProtection: true,
+  executionOptions: {
+    timeoutMs: 100,  // per rule per node (default 100)
+    maxTimeouts: 3,  // disable a rule after this many timeouts (default 3)
+    onRuleDisabled: (ruleId, reason) => console.warn(`${ruleId}: ${reason}`),
+  },
+});
+
+const results = engine.run(nodes, rules);
+console.log(engine.getDisabledRules());
+```
+
+The timeout is checked after a check returns, so it cannot stop a rule that never returns. It is a performance guard, not a security boundary: rules are trusted code.
+
+`RuleExecutor` can also be used on its own:
+
+```typescript
+class RuleExecutor {
+  constructor(options?: ExecutionOptions);
+  /** The rule's results, flattened; empty if the rule is disabled or returned none. */
+  execute(rule: IRule, node: ConfigNode, context: Context): RuleResult[];
+  isDisabled(ruleId: string): boolean;
+  getDisabledRules(): string[];
+  disableRule(ruleId: string): void;
+  enableRule(ruleId: string): void;
+  getStats(): ExecutionStats;
+}
+```
+
+<Callout type="warning">
+  `execute()` returns `RuleResult[]` since 0.8.0 (it returned `RuleResult | null`). Code that called it should loop over the array; an empty array replaces `null`.
+</Callout>
+
+## Calling a Check Directly
+
+`IRule.check` returns a `RuleCheckResult`, which is one `RuleResult` or an array of them. Normalise it with `toRuleResults()` when you call a check yourself, for example in a unit test:
+
+```typescript
+import { toRuleResults } from '@sentriflow/core';
+
+const results = toRuleResults(rule.check(node, { getAst: () => nodes }));
+const failures = results.filter((r) => !r.passed);
 ```
 
 ## Working with Rules
@@ -158,17 +206,19 @@ import { allRules, getRulesByVendor } from '@sentriflow/rules-default';
 // All built-in rules
 console.log(`Total rules: ${allRules.length}`);
 
-// Filter rules by vendor
+// Rules for one vendor (common rules included)
 const ciscoRules = getRulesByVendor('cisco-ios');
-const juniperRules = getRulesByVendor('juniper');
+const juniperRules = getRulesByVendor('juniper-junos');
 ```
+
+`getRulesByVendor()` takes a vendor id such as `cisco-ios` or `juniper-junos`; for an unknown id it returns all rules.
 
 ### Custom Rule Definition
 
 Define custom rules programmatically:
 
 ```typescript
-import { SchemaAwareParser, RuleEngine } from '@sentriflow/core';
+import { SchemaAwareParser, RuleEngine, getVendor, hasChildCommand, locOf } from '@sentriflow/core';
 import type { IRule } from '@sentriflow/core';
 
 const customRule: IRule = {
@@ -179,77 +229,82 @@ const customRule: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'security@example.com',
-    description: 'Custom security check',
+    description: 'Interfaces must have a description',
   },
   check(node) {
-    // Validation logic
-    return { passed: true, /* ... */ };
+    const passed = hasChildCommand(node, 'description');
+    return {
+      passed,
+      message: passed ? 'Interface has a description.' : `${node.id} has no description.`,
+      ruleId: 'ORG-SEC-001',
+      nodeId: node.id,
+      level: passed ? 'info' : 'warning',
+      loc: locOf(node),
+    };
   },
 };
 
-const parser = new SchemaAwareParser();
+const parser = new SchemaAwareParser({ vendor: getVendor('cisco-ios') });
 const nodes = parser.parse(config);
 
 const engine = new RuleEngine();
 const results = engine.run(nodes, [customRule]);
 ```
 
+See [TypeScript Rules](/authoring/typescript-rules) for rules that report several findings.
+
 ### Combining Rules
 
 ```typescript
-import { SchemaAwareParser, RuleEngine } from '@sentriflow/core';
-import { allRules } from '@sentriflow/rules-default';
+import { RuleEngine } from '@sentriflow/core';
+import { getRulesByVendor } from '@sentriflow/rules-default';
 import type { IRule } from '@sentriflow/core';
 
 const customRules: IRule[] = [
   // Your custom rules here
 ];
 
-const parser = new SchemaAwareParser();
-const nodes = parser.parse(config);
-
 const engine = new RuleEngine();
-const results = engine.run(nodes, [...allRules, ...customRules]);
+const results = engine.run(nodes, [...getRulesByVendor('cisco-ios'), ...customRules]);
 ```
 
 ## Rule Packs
 
-Load rules from rule packs:
+A rule pack is a plain `RulePack` object: `name`, `version`, `publisher`, `priority` and `rules`, plus optional `disables` for default rules. Core does not read pack files; validate a pack you load yourself and run its rules:
 
 ```typescript
-import { loadRulePack, SchemaAwareParser, RuleEngine } from '@sentriflow/core';
+import { validateRulePack, RuleEngine } from '@sentriflow/core';
+import type { RulePack } from '@sentriflow/core';
 
-// Load from file
-const pack = await loadRulePack('./custom-rules.json');
-
-// Use with engine
-const parser = new SchemaAwareParser();
-const nodes = parser.parse(config);
+const pack: unknown = (await import('./custom-pack.js')).default;
+const error = validateRulePack(pack);
+if (error) throw new Error(error);
 
 const engine = new RuleEngine();
-const results = engine.run(nodes, pack.rules);
+const results = engine.run(nodes, (pack as RulePack).rules);
 ```
+
+The CLI loads packs with `--pack`. A host that loads packs from elsewhere can register an `IPackProvider` with `setPackProvider()`.
 
 ## Complete Example
 
 ```typescript
-import { SchemaAwareParser, RuleEngine } from '@sentriflow/core';
-import { allRules, getRulesByVendor } from '@sentriflow/rules-default';
+import { SchemaAwareParser, RuleEngine, detectVendorWithConfidence } from '@sentriflow/core';
+import { getRulesByVendor } from '@sentriflow/rules-default';
 import * as fs from 'fs';
 
 // Load configuration
 const config = fs.readFileSync('./router.conf', 'utf-8');
 
-// Parse configuration
-const parser = new SchemaAwareParser();
+// Detect the vendor and parse
+const detected = detectVendorWithConfidence(config);
+if (!detected.vendor) throw new Error(detected.reason);
+const parser = new SchemaAwareParser({ vendor: detected.vendor });
 const nodes = parser.parse(config);
 
-// Get vendor-specific rules
-const ciscoRules = getRulesByVendor('cisco-ios');
-
-// Evaluate rules
+// Evaluate the rules for that vendor
 const engine = new RuleEngine();
-const results = engine.run(nodes, ciscoRules);
+const results = engine.run(nodes, getRulesByVendor(detected.vendor.id));
 
 // Process results
 const failures = results.filter(r => !r.passed);
@@ -261,7 +316,7 @@ console.log(`Found ${errors.length} errors, ${warnings.length} warnings`);
 for (const result of failures) {
   console.log(`[${result.level}] ${result.ruleId}: ${result.message}`);
   if (result.loc) {
-    console.log(`  at lines ${result.loc.startLine}-${result.loc.endLine}`);
+    console.log(`  at line ${result.loc.startLine + 1}`);
   }
   if (result.remediation) {
     console.log(`  fix: ${result.remediation}`);
@@ -272,8 +327,8 @@ for (const result of failures) {
 ## Performance Tips
 
 1. **Filter rules by vendor** before evaluation using `getRulesByVendor()`
-2. **Only include rules you need** - smaller rule sets evaluate faster
-3. **Reuse parser and engine instances** when processing multiple configurations
+2. **Give every rule a selector** - rules without `selector` or `selectors` run on every node
+3. **Reuse parser and engine instances** when processing multiple configurations; pass the same rules array to keep the index
 
 ## Next Steps
 

@@ -12,7 +12,8 @@
  * 2. Every entry of the `SENTRIFLOW_PLUGINS` environment variable, a
  *    comma-separated list of package names or file paths (relative paths are
  *    resolved against the working directory). A listed plugin that fails to
- *    load is reported on stderr.
+ *    load stops the run with exit code 2 ({@link PluginLoadError}); so does
+ *    `@sentriflow/licensing/cli` when it is installed but throws on load.
  *
  * Plugins are trusted code with the same access as the CLI itself, exactly
  * like config files and JS/TS rule packs.

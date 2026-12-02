@@ -31,20 +31,20 @@ line vty 0 4                           ← No access-class (unrestricted access)
       "ruleId": "NET-DOC-001",
       "level": "warning",
       "message": "Interface \"GigabitEthernet0/0\" is missing a description.",
-      "loc": { "startLine": 3 }
+      "loc": { "startLine": 2 }
     },
     {
       "ruleId": "JSON-CISCO-005",
       "level": "error",
-      "message": "VTY line vty 0 4 is missing access-class for SSH access control",
-      "loc": { "startLine": 6 },
+      "message": "VTY line line vty 0 4 is missing access-class for SSH access control",
+      "loc": { "startLine": 5 },
       "remediation": "Add 'access-class <acl> in' to restrict VTY access"
     }
   ]
 }
 ```
 
-*Output formats: JSON (default), human-readable for terminal, or SARIF for CI/CD integration.*
+*Output formats: JSON (default), human-readable for terminal, or SARIF for CI/CD integration. JSON `loc` lines are 0-based; human and SARIF output count from 1.*
 
 **CI/CD:** use the GitHub Action (`uses: sentriflow/sentriflow@v0`), the Docker image (`docker run -v "$PWD:/work" ghcr.io/sentriflow/cli -D . -R`) or the pre-commit hook (`id: sentriflow`). See the [integration docs](https://docs.sentriflow.com.au/integrations/).
 
@@ -69,10 +69,11 @@ sentriflow router.conf
 
 # Human-readable output for terminal
 sentriflow -f human router.conf
-# Output:
+# Output (router.conf has an interface without a description on line 3
+# and "line vty 0 4" with no access-class on line 6):
 #   /path/to/router.conf
-#     3:1   warning  Interface "GigabitEthernet0/0" is missing a description.  NET-DOC-001
-#     6:1   error    VTY line vty 0 4 is missing access-class for SSH access   JSON-CISCO-005
+#     3:1       warning  Interface "GigabitEthernet0/0" is missing a description.  NET-DOC-001
+#     6:1       error    VTY line line vty 0 4 is missing access-class for SSH access control  JSON-CISCO-005
 #
 #   ✖ 2 problems (1 error, 1 warning)
 #
@@ -84,6 +85,8 @@ sentriflow -v cisco-ios switch.conf
 # Output as SARIF (for GitHub Advanced Security)
 sentriflow -f sarif router.conf
 ```
+
+**Exit codes:** `0` when no failed rule reaches the `--fail-on` severity (default `error`), `1` when one does, `2` on an error (for example a file whose vendor cannot be detected, or a rule source or plugin that fails to load). See [exit codes](https://docs.sentriflow.com.au/cli/commands#exit-codes).
 
 **VS Code Extension:** Search "SentriFlow" in the marketplace for real-time validation as you edit.
 
@@ -98,7 +101,7 @@ sentriflow -f sarif router.conf
 | Arista | EOS |
 | Palo Alto | PAN-OS |
 | Fortinet | FortiOS |
-| Aruba | AOS-CX, AOS-Switch |
+| Aruba | AOS-CX, AOS-Switch, WLC |
 | Nokia | SR OS |
 | Huawei | VRP |
 | MikroTik | RouterOS |
@@ -124,8 +127,8 @@ Cisco ASA and Cisco IOS-XR are not yet supported. Vendor auto-detection reports 
 ## Programmatic Usage
 
 ```typescript
-import { SchemaAwareParser, RuleEngine } from '@sentriflow/core';
-import { allRules } from '@sentriflow/rules-default';
+import { SchemaAwareParser, RuleEngine, getVendor } from '@sentriflow/core';
+import { getRulesByVendor } from '@sentriflow/rules-default';
 
 const config = `
 hostname R1
@@ -133,13 +136,17 @@ interface GigabitEthernet0/0
  ip address 192.168.1.1 255.255.255.0
 `;
 
-const parser = new SchemaAwareParser();
+const parser = new SchemaAwareParser({ vendor: getVendor('cisco-ios') });
 const nodes = parser.parse(config);
 
+// Run only the rules for this vendor (allRules holds every vendor's rules)
 const engine = new RuleEngine();
-const results = engine.run(nodes, allRules);
+const results = engine.run(nodes, getRulesByVendor('cisco-ios'));
 
-console.log(results);
+for (const result of results.filter((r) => !r.passed)) {
+  console.log(`${result.level} ${result.ruleId}: ${result.message}`);
+}
+// warning NET-DOC-001: Interface "GigabitEthernet0/0" is missing a description.
 ```
 
 ---
@@ -182,12 +189,17 @@ export const interfaceDescription: IRule = {
   selector: 'interface',
   vendor: 'cisco-ios',
   metadata: { level: 'warning', obu: 'NetOps', owner: 'Team' },
-  check: (node: ConfigNode): RuleResult => ({
-    passed: hasChildCommand(node, 'description'),
-    message: hasChildCommand(node, 'description')
-      ? 'Has description'
-      : `Interface ${node.id} missing description`,
-  }),
+  check: (node: ConfigNode): RuleResult => {
+    const passed = hasChildCommand(node, 'description');
+    return {
+      passed,
+      message: passed ? 'Has description' : `${node.id} has no description`,
+      ruleId: 'CORP-001',
+      nodeId: node.id,
+      level: 'warning',
+      loc: node.loc,
+    };
+  },
 };
 ```
 

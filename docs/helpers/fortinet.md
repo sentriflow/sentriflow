@@ -203,6 +203,59 @@ const access = getSetValues(interfaceNode, 'allowaccess');
 
 ---
 
+### FORTINET_VENDOR_DEFAULTS
+
+FortiOS default values of settings that plain `show` leaves out (only `show full-configuration` prints defaults), keyed by config path and then by setting name.
+
+**Signature:**
+```typescript
+const FORTINET_VENDOR_DEFAULTS: Readonly<Record<string, Readonly<Record<string, string>>>>
+```
+
+**Config paths:** `firewall policy`, `system ntp`, `system global`, `system auto-install`, `system password-policy`, `system admin`, `system snmp community`, `system snmp user`, `system interface`, `system sdwan`, `firewall DoS-policy`, `firewall DoS-policy anomaly`, `vpn ipsec phase1-interface`, `vpn ipsec phase2-interface`, `vpn ssl settings`
+
+**Details:** Every value is the "Default" column of the FortiOS CLI Reference and is the same in 6.4.16, 7.0, 7.2, 7.4 and 7.6. For example `system ntp.ntpsync` is `disable`, `system global.admintimeout` is `5`, `system global.strong-crypto` is `enable`, and phase 1 and phase 2 `dhgrp` are `14`. Settings whose default depends on the release (`admin-maintainer`, SSL inspection `min-allowed-ssl-version`) are left out; rules report those at `info` level when unset. Sources are in [vendor-defaults.md](../vendor-defaults.md).
+
+---
+
+### getEffectiveSetting
+
+Get a setting's effective value: the explicit `set` value if present, otherwise the given default, otherwise the FortiOS default for the config path.
+
+**Signature:**
+```typescript
+function getEffectiveSetting(
+  node: ConfigNode,
+  key: string,
+  defaultValue?: string,
+  configPath?: string  // default: 'firewall policy'
+): { value: string | undefined; explicit: boolean }
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| node | `ConfigNode` | The config section or edit entry that holds the setting |
+| key | `string` | The setting name (e.g., "pfs") |
+| defaultValue | `string \| undefined` | A default to use instead of the FortiOS one; pass `undefined` to use `FORTINET_VENDOR_DEFAULTS` |
+| configPath | `string` | The key in `FORTINET_VENDOR_DEFAULTS` (e.g., "vpn ipsec phase2-interface") |
+
+**Returns:** `{ value, explicit }` - `explicit` is `true` when the node has a `set` line for the key. `value` is `undefined` when there is no line and no known default.
+
+**Example:**
+```typescript
+import { getEffectiveSetting } from '@sentriflow/core/helpers/fortinet';
+
+// phase2 entry without "set pfs": the FortiOS default applies
+const pfs = getEffectiveSetting(phase2Entry, 'pfs', undefined, 'vpn ipsec phase2-interface');
+// Returns: { value: 'enable', explicit: false }
+
+const timeout = getEffectiveSetting(globalNode, 'admintimeout', undefined, 'system global');
+// Returns: { value: '5', explicit: false } when admintimeout is not set
+```
+
+---
+
 ## 2. Firewall Policy Helpers
 
 ### isPolicyAccept
@@ -761,7 +814,7 @@ function isAdminMaintainerEnabled(globalNode: ConfigNode): boolean
 |------|------|-------------|
 | globalNode | `ConfigNode` | The system global config section |
 
-**Returns:** `boolean` - `true` if maintainer account is enabled
+**Returns:** `boolean` - `true` unless `set admin-maintainer disable` is present. The default is `enable` up to FortiOS 7.2.3; 7.2.4 removed the maintainer account and the setting, so an absent value is release-dependent.
 
 ---
 
@@ -797,7 +850,7 @@ function getAdminLockoutThreshold(globalNode: ConfigNode): number | undefined
 |------|------|-------------|
 | globalNode | `ConfigNode` | The system global config section |
 
-**Returns:** `number | undefined` - The lockout threshold
+**Returns:** `number | undefined` - The lockout threshold, or `undefined` when it is not set (the FortiOS default is 3; use `getEffectiveSetting(globalNode, 'admin-lockout-threshold', undefined, 'system global')` to get it)
 
 ---
 
@@ -815,7 +868,7 @@ function getAdminLockoutDuration(globalNode: ConfigNode): number | undefined
 |------|------|-------------|
 | globalNode | `ConfigNode` | The system global config section |
 
-**Returns:** `number | undefined` - The lockout duration in seconds
+**Returns:** `number | undefined` - The lockout duration in seconds, or `undefined` when it is not set (the FortiOS default is 60)
 
 ---
 
@@ -1027,7 +1080,7 @@ function isPfsEnabled(phase2Node: ConfigNode): boolean
 |------|------|-------------|
 | phase2Node | `ConfigNode` | The IPsec phase2-interface edit entry |
 
-**Returns:** `boolean` - `true` if PFS is enabled
+**Returns:** `boolean` - `true` if PFS is enabled. An absent `set pfs` counts as enabled, the FortiOS default.
 
 ---
 

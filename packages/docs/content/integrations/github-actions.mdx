@@ -46,7 +46,7 @@ jobs:
   `@v0` is a moving tag that follows the latest 0.x release; it stays `v0` until the CLI reaches 1.0. For a fixed version use an immutable `@vX.Y.Z` tag, and for security-sensitive pipelines pin to a full commit SHA.
 </Callout>
 
-The action runs `@sentriflow/cli` through `npx`, writes SARIF, uploads it to GitHub Code Scanning (even when findings fail the job), and then exits with the CLI exit code.
+The action runs `@sentriflow/cli` through `npx`, writes SARIF, uploads it to GitHub Code Scanning (even when findings fail the job), and then exits with the CLI exit code. When the CLI exits with code 2 (an error such as an undetectable vendor or a rule source or plugin that fails to load), no SARIF is uploaded and the job fails.
 
 ### Action Inputs
 
@@ -58,7 +58,7 @@ The action runs `@sentriflow/cli` through `npx`, writes SARIF, uploads it to Git
 | `fail-on` | `error` | Fail the job at this severity: `error`, `warning`, `info` or `never`. |
 | `config` | | Path to a SentriFlow config file, passed as `--config`. By default no config file is loaded (`--no-config`), because a config file is trusted code. |
 | `suppressions` | `auto` | `auto`: honour inline `sentriflow-disable` comments and `.sentriflow-suppressions.json` in the working directory. `none`: ignore all suppressions (`--no-suppressions`). Any other value: a suppression file path, passed as `--suppressions`. See [Suppressions](/cli/suppressions). |
-| `version` | `latest` | `@sentriflow/cli` version to run (npm version or dist-tag). |
+| `version` | CLI version of the action release (`0.8.0` for `v0.8.0`) | `@sentriflow/cli` version to run (npm version or dist-tag such as `latest`). Each release pins this default to its own CLI version, so `@v0` runs the CLI of the latest 0.x release. |
 | `upload-sarif` | `true` | Upload SARIF to Code Scanning (only when `format` is `sarif`). |
 | `sarif-file` | `sentriflow.sarif` | File the CLI output is written to. |
 
@@ -76,10 +76,14 @@ Suppressions decide what fails the job, so treat them like code:
 - uses: sentriflow/sentriflow@v0
   with:
     path: configs/routers
-    version: 0.5.1
+    version: 0.8.0
     fail-on: warning
     args: -v cisco-ios --extensions cfg,conf
 ```
+
+<Callout type="warning">
+**Upgrading to 0.8.0:** `@v0` moves to each new release, so review new findings before they fail your pull requests. 0.8.0 adds FortiGate, Juniper and PAN-OS rules (some at `error` level), reports some rules once per offending entry, and judges more absent settings by their vendor defaults. Its SARIF fingerprints also include the finding message, so Code Scanning closes the existing SentriFlow alerts and opens them again as new alerts once (see [SARIF Output](/cli/sarif)). To upgrade on your own schedule, pin an `@vX.Y.Z` tag.
+</Callout>
 
 ## Alternative: Raw CLI
 
@@ -345,7 +349,7 @@ The Actions workflow run page shows:
 
 ## Controlling Exit Codes
 
-SentriFlow exits with code 0 when no failed rules reach the `--fail-on` severity (default `error`), and 1 otherwise. Use `--fail-on warning`, `--fail-on info`, or `--fail-on never` to change the threshold. To fail the workflow only when validation finds issues:
+SentriFlow exits with code 0 when no failed rules reach the `--fail-on` severity (default `error`), 1 when some do, and 2 on an error (see [Exit Codes](/cli/commands#exit-codes)). Use `--fail-on warning`, `--fail-on info`, or `--fail-on never` to change the threshold. To fail the workflow only when validation finds issues:
 
 ```yaml filename="Fail on issues"
 - name: Validate (fail if issues found)
@@ -354,11 +358,11 @@ SentriFlow exits with code 0 when no failed rules reach the `--fail-on` severity
     # The exit code reflects whether issues were found
 ```
 
-To always succeed (for reporting purposes), capture the output but don't fail:
+To report findings without failing on them, use `--fail-on never`. Errors (exit code 2) still fail the step, so a broken run is not mistaken for a clean one:
 
-```yaml filename="Always succeed"
+```yaml filename="Report only"
 - name: Validate (report only)
-  run: sentriflow -D configs/ -R -f sarif > results.sarif || true
+  run: sentriflow -D configs/ -R -f sarif --fail-on never > results.sarif
 ```
 
 ## Troubleshooting

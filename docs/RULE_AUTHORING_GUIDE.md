@@ -143,6 +143,9 @@ export const InterfaceDescription: IRule = {
     };
   },
 };
+
+// `--rules` loads the default export (or an export named `rules`): an array of rules
+export default [InterfaceDescription];
 ```
 
 ### Running Your Rules
@@ -153,11 +156,13 @@ sentriflow router.conf --json-rules my-rules.json
 
 # Human-readable output for terminal
 sentriflow --json-rules my-rules.json -f human router.conf
-# Output:
+# Output (router.conf has an interface without a description on line 3; the
+# default rules run too, so NET-DOC-001 also reports it):
 #   /path/to/router.conf
-#     3:1   warning  Interface GigabitEthernet0/0 is missing a description  MY-001
+#     3:1       warning  Interface "GigabitEthernet0/0" is missing a description.  NET-DOC-001
+#     3:1       warning  Interface interface GigabitEthernet0/0 is missing a description  MY-001
 #
-#   ✖ 1 problem (0 errors, 1 warning)
+#   ✖ 2 problems (2 warnings)
 #
 # Format: <line>:<column>  <severity>  <message>  <rule-id>
 
@@ -179,11 +184,12 @@ SentriFlow parses configuration text into an Abstract Syntax Tree (AST). Underst
 ```typescript
 interface ConfigNode {
   id: string;           // Node identifier (e.g., "interface GigabitEthernet1")
-  type: NodeType;       // 'section' | 'command' | 'comment'
+  type: NodeType;       // 'section' | 'command' | 'comment' | 'virtual_root'
   rawText: string;      // Original text from config
   params: string[];     // Parsed parameters
   children: ConfigNode[];  // Child nodes
-  loc: {
+  source: 'base' | 'snippet';
+  loc: {                // 0-based line numbers
     startLine: number;
     endLine: number;
   };
@@ -199,6 +205,9 @@ interface ConfigNode {
 | `section` | Configuration block with children | `interface GigabitEthernet0/1` |
 | `command` | Single configuration line | `ip address 10.0.0.1 255.255.255.0` |
 | `comment` | Comment line (skipped) | `! This is a comment` |
+| `virtual_root` | Holds a run of top-level commands that are not blocks | `hostname R1`, `ip routing` |
+
+In indented configurations, a block with no indented lines ends at a `!` or blank line, so the next unindented command is not nested inside it.
 
 ### Example: Parsed Configuration
 
@@ -356,6 +365,8 @@ Multiple categories are supported:
 ```
 
 When omitted, rules are grouped under "Uncategorized" if category grouping is enabled in VS Code settings.
+
+Framework categories and `compliance` tags are for your own rules. The built-in rules carry none (see [CWE, CVSS and security categories](#cwe-cvss-and-security-categories)).
 
 ### Supported Vendors
 
@@ -652,7 +663,7 @@ JSON rules cannot run arbitrary code. TypeScript/JavaScript rules and rule packs
 
 ```json
 {
-  "id": "NET-DOC-001",
+  "id": "ORG-DOC-001",
   "selector": "interface",
   "vendor": "common",
   "metadata": {
@@ -687,14 +698,19 @@ JSON rules cannot run arbitrary code. TypeScript/JavaScript rules and rule packs
 interface IRule {
   id: string;                              // Unique rule ID
   selector?: string;                       // Node prefix to match
+  selectors?: readonly string[];           // More node prefixes to match
   vendor?: RuleVendor | RuleVendor[];      // Target vendor(s)
   category?: string | string[];            // Category for tree view grouping
-  check: (node: ConfigNode, context: Context) => RuleResult;
+  check: (node: ConfigNode, context: Context) => RuleCheckResult;
   metadata: RuleMetadata;
 }
+
+type RuleCheckResult = RuleResult | RuleResult[];  // one result, or one per finding
 ```
 
 The `category` field works the same as in JSON rules - use it to group rules by compliance framework or custom categories in the VS Code tree view.
+
+A rule runs on every node whose `id` starts (case-insensitively) with `selector` or with one of `selectors`; a rule with neither runs on every node. Use `selectors` when one check covers lines that start differently, for example `selector: 'service', selectors: ['ip finger', 'ip bootp server', 'boot network']`. A selector is a prefix, so `service` also matches `service-policy`. `validateRule()` rejects `selectors` that is not an array of non-empty strings.
 
 ### RuleResult Return Type
 
@@ -706,12 +722,58 @@ interface RuleResult {
   nodeId: string;           // Node being checked (node.id)
   level: 'error' | 'warning' | 'info';
   remediation?: string;     // Optional fix steps
-  loc?: {                   // Source location
+  loc?: {                   // Source location (0-based line numbers)
     startLine: number;
     endLine: number;
   };
+  absent?: boolean;         // Finding about missing configuration (see below)
 }
 ```
+
+Set `loc` with `locOf(node)` (from `@sentriflow/core`): it points at one line, the node's first. Point at the offending line itself, or at the parent's line when a child is missing.
+
+### Reporting Several Findings
+
+A check may return an array of results. A rule that inspects many entries at once (every policy in a rulebase, every BGP neighbor, every service) returns one failed result per offending entry, each at that entry's line with `locOf(entry)`. Editors, SARIF and per-line suppressions can then address each finding. When nothing is wrong, return one passed result; an empty array adds no result, which suits nodes the rule does not judge.
+
+```typescript
+import type { IRule, ConfigNode, RuleCheckResult, RuleResult } from '@sentriflow/core';
+import { hasChildCommand, locOf } from '@sentriflow/core';
+
+export const PolicyDescription: IRule = {
+  id: 'ORG-POL-001',
+  selector: 'rules',
+  vendor: 'paloalto-panos',
+  metadata: { level: 'info', obu: 'Security', owner: 'SecOps' },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const findings: RuleResult[] = node.children
+      .filter((policy) => !hasChildCommand(policy, 'description'))
+      .map((policy) => ({
+        passed: false,
+        message: `Policy "${policy.id}" has no description.`,
+        ruleId: 'ORG-POL-001',
+        nodeId: policy.id,
+        level: 'info',
+        loc: locOf(policy),
+      }));
+    if (findings.length > 0) return findings;
+    return { passed: true, message: 'All policies have descriptions.', ruleId: 'ORG-POL-001', nodeId: node.id, level: 'info' };
+  },
+};
+```
+
+Code that calls `rule.check()` directly (tests, tools) can normalise the output with `toRuleResults()`, which always returns an array. `RuleExecutor.execute()` returns `RuleResult[]` (empty for a disabled rule).
+
+### Settings Absent from the Configuration
+
+Many exports leave out settings that are at their default: FortiOS plain `show`, MikroTik compact `/export`, Cisco and Arista `show running-config`. Judge an absent setting by the vendor's documented default:
+
+- Read the effective value: the explicit line if present, otherwise the default. For FortiOS use `getEffectiveSetting(node, key, undefined, path)` from `@sentriflow/core/helpers/fortinet`, which falls back to `FORTINET_VENDOR_DEFAULTS` (for example `getEffectiveSetting(phase2, 'pfs', undefined, 'vpn ipsec phase2-interface')`).
+- When the default differs between releases, report the unset value at `info` level with a remediation that says to set it explicitly.
+- When a whole block or path can be missing because all its settings are at their defaults, the rule must still run. The built-in FortiGate and MikroTik rules do this: they judge an empty block and report once, at `config system global` (FortiGate) or at the first path line (MikroTik), adding a note that the block is not configured. A FortiGate file without `config system global` is a fragment and gets no such finding.
+- Mark such a finding `absent: true`. Its line is only an anchor, so SARIF fingerprints leave that line's text out.
+
+Record every default a rule relies on, with the source you checked and the quoted line, in [`docs/vendor-defaults.md`](./vendor-defaults.md).
 
 ### Context Object
 
@@ -889,7 +951,7 @@ export const RootAuthRequired: IRule = {
   id: 'JUN-SYS-001',
   selector: 'system',
   vendor: 'juniper-junos',
-  category: ['NIST-IA-5', 'CIS-5.1'],  // Compliance framework categories
+  category: 'Authentication',
   metadata: {
     level: 'error',
     obu: 'Security',
@@ -922,7 +984,8 @@ export const RootAuthRequired: IRule = {
     // Check for password or SSH key
     const hasPassword = hasChildCommand(rootAuth, 'encrypted-password');
     const hasSshKey = hasChildCommand(rootAuth, 'ssh-rsa') ||
-                      hasChildCommand(rootAuth, 'ssh-ecdsa');
+                      hasChildCommand(rootAuth, 'ssh-ecdsa') ||
+                      hasChildCommand(rootAuth, 'ssh-ed25519');
 
     if (!hasPassword && !hasSshKey) {
       return {
@@ -1052,6 +1115,10 @@ export const NoMulticastBroadcastIp: IRule = {
 | `parsePort` | `(value) => number \| null` | Parse port number |
 | `isValidPort` | `(num) => boolean` | Validate port 0-65535 |
 | `isValidMacAddress` | `(addr) => boolean` | Validate MAC format |
+| `locOf` | `(node) => { startLine, endLine }` | Location of the node's own line, for `RuleResult.loc` |
+| `findParentSection` | `(ast, node) => ConfigNode?` | Section that directly holds a node |
+| `resolveBgpNeighbors` | `(routerBgp) => BgpNeighborTable` | IOS/EOS BGP neighbors with lines inherited from peer groups and IOS peer templates |
+| `findBgpNeighborCommand` | `(lines, ...keywords) => ConfigNode?` | Find `neighbor <id> <keywords>` among a neighbor's lines |
 
 ### Cisco Helpers (`cisco.` namespace)
 
@@ -1061,7 +1128,7 @@ export const NoMulticastBroadcastIp: IRule = {
 | `isTrunkPort(node)` | Has "switchport mode trunk" |
 | `isAccessPort(node)` | Has "switchport mode access" |
 | `isTrunkToNonCisco(node)` | Trunk to non-Cisco device |
-| `isExternalFacing(node)` | WAN/external-facing interface |
+| `isExternalFacing(node)` | WAN/external-facing interface (whole description words) |
 | `isEndpointPort(node)` | Connected to user device |
 | `hasOspfAuthentication(node)` | OSPF auth configured |
 | `hasBgpNeighborPassword(cmds)` | BGP neighbor has password |
@@ -1228,4 +1295,4 @@ Break complex logic into multiple conditions using `and`/`or`.
 - Review example rules in `packages/rules-default/src/`
 - Check JSON rule examples in `packages/rules-default/src/json/`
 - See vendor-specific helpers in `packages/core/src/helpers/`
-- Run `sentriflow scan --help` for CLI options
+- Run `sentriflow --help` for CLI options

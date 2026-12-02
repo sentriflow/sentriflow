@@ -95,7 +95,7 @@ function hasLogging(ruleNode: ConfigNode): { logStart: boolean; logEnd: boolean 
 |------|------|-------------|
 | ruleNode | `ConfigNode` | The security rule ConfigNode |
 
-**Returns:** Object indicating log-start and log-end status
+**Returns:** Object indicating log-start and log-end status. An option that is not set takes the PAN-OS default: `log-end` is enabled and `log-start` disabled, so a rule without either option has `{ logStart: false, logEnd: true }`. An explicit `log-end no` gives `logEnd: false`.
 
 **Example:**
 ```typescript
@@ -477,7 +477,7 @@ function hasZoneProtectionProfile(zoneNode: ConfigNode): boolean
 |------|------|-------------|
 | zoneNode | `ConfigNode` | The zone ConfigNode |
 
-**Returns:** `boolean` - `true` if zone protection profile is configured
+**Returns:** `boolean` - `true` if zone protection profile is configured. PAN-OS stores it in the zone's `network` block (`set zone <name> network zone-protection-profile <profile>`); a statement directly under the zone is accepted too.
 
 ---
 

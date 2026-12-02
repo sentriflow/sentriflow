@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.8.0-rc.1] - 2026-12-02
+## [0.8.0] - 2026-12-02
 
 ### Breaking
 
@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CISCO-SVC-002 runs only on `service`, `ip finger`, `ip bootp server` and `boot network` lines (engine time on a 50k-line IOS config ~240 ms → ~145 ms).
 - JUN-FW-001 is a warning only when the last term accepts everything; otherwise info.
 - JUN-VPN-002/003 give one finding per offender.
+- CLI: an unknown `-f`/`--format` value is an error (exit 2) instead of falling back to JSON.
 
 ### Fixed
 
@@ -58,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **NET-IP-001 reads Arista EOS `ip address virtual <ip>/<n>`** (VARP) and validates the address after the keyword; it reported "Invalid IP address format: virtual" as an error.
 - **JunOS set format**: `internet-options`, `ports console`/`auxiliary`, `web-management`, `chassis redundancy`, `tacplus-server` and `radius-server` holding a single statement are rebuilt as blocks, and NTP `server` options and `authentication-key` stay one statement, as in the brace display.
 - `JUN-SYS-001` accepts a root `ssh-ed25519` key.
+- Huawei VRP: `HUAWEI-SYS-003` treated the keyword `community` as a default community name, so every community line failed; it now compares the community name (`read`/`write`, optional `cipher`) with `public` and `private` whole, and also reads flat `snmp-agent community ...` lines (gecko#62).
 - **MikroTik: defaults of missing paths are judged.** Rules that judge a RouterOS default (services, SSH strong-crypto, MAC server, bandwidth server, NTP, identity, login banner, neighbor discovery, filter rules, remote syslog, the default SNMP community) also run when the whole path is absent from a compact `/export`, reporting once at the first path line. `MIK-SEC-001` reports telnet, ftp, www and api left at their default (enabled). A factory configuration now gets these findings; with `--fail-on warning` a CI job can fail that passed before.
 - **MikroTik: quoted values are not properties.** `comment="note disabled=yes"` no longer disables a firewall rule for the rules (a false `MIK-FW-001` error), and a property named in a comment no longer narrows a drop rule.
 - Interface descriptions with numbered keywords ("WAN1", "ISP2 backup", "DMZ2") count as external again on Cisco IOS and Arista EOS, restoring CISCO-DATA-001..004 and NET-SVC-005/006 findings lost earlier in this release.
@@ -71,6 +73,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - JUN-FW-001: a final term without `from` and without a terminating action (only `count`/`log`, or empty `term X;`) accepts by default and is now a warning, not the "implicit discard" hint.
 - CLI: pack and plugin errors also reduce quoted paths with spaces, paths with non-ASCII directory names, paths right after `:` and plugin paths with spaces to the file name (URLs are left as written).
 - Suppressions: `sentriflow-enable RULE` also ends `sentriflow-disable RULE:word` ranges (they ran to the end of the file); `sentriflow-enable RULE:word` still ends only that word's range.
+- **Parser (Arista EOS, gecko#83): sub-mode lines no longer open blocks.** `neighbor`, `network` and `redistribute` lines, and indented sub-commands that share words with top-level blocks (`spanning-tree portfast`, `lldp receive`, `ip pim sparse-mode`, `mpls ip`), opened blocks, so a second such line in a row moved the rest of its section to the parent or top level. They are now commands; `vrf X` is a block only under a router or management service, and `vlan` lines inside a `vlan-aware-bundle` stay under `router bgp`.
+- Parser: an indented block starter takes its depth from the section it is indented under, not from a sibling block (AOS-CX `spanning-tree ...`, Aruba WLC `vlan 200` under `wlan virtual-ap` moved the rest of their section to the top level).
+- Parser: in indented text, a top-level block that never has an indented body there (`ntp server ...`, `aaa ...`, IOS `control-plane`) ends at the next unindented line instead of adopting every following command.
+- CLI: human output (`-f human`) line numbers are 1-based, like SARIF and editors (they were one line early).
+- CLI: the "unsupported pack format" error for encrypted packs (`.grx2`, `.grpx`) names the file without its absolute path, like other pack and plugin errors.
+- VS Code: the `sentriflow.defaultVendor` VyOS option uses the `vyos` id the engine accepts (`vyos-vyos` fell back to auto-detection).
 
 ## [0.7.0] - 2026-12-01
 

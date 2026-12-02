@@ -28,10 +28,10 @@ The image runs with `--no-config`, because `/work` is normally the tree being sc
 
 Suppressions are data, not code, so they stay on by default: a `.sentriflow-suppressions.json` at the root of the mounted `/work` tree is loaded automatically (the CLI prints `Using suppressions: <path>`), and inline `sentriflow-disable` comments in the scanned files are honoured. When the mounted tree is not yours, add `--no-suppressions` so its author cannot hide findings.
 
-Exit codes: `0` ok, `1` findings at or above `--fail-on`, `2` error.
+Exit codes: `0` ok, `1` findings at or above `--fail-on`, `2` error (see [Exit Codes](/cli/commands#exit-codes)).
 
 <Callout type="info">
-  The container runs as UID 10001. Mounted files only need to be readable. Pin a tag such as `ghcr.io/sentriflow/cli:0.5.1` in CI for reproducible builds.
+  The container runs as UID 10001. Mounted files only need to be readable. Pin a tag such as `ghcr.io/sentriflow/cli:0.8.0` in CI for reproducible builds.
 </Callout>
 
 Use it as a job image in GitLab CI:
@@ -52,7 +52,7 @@ Add the hook to `.pre-commit-config.yaml`:
 ```yaml filename=".pre-commit-config.yaml"
 repos:
   - repo: https://github.com/sentriflow/sentriflow
-    rev: v0.6.0  # use the latest release tag
+    rev: v0.8.0  # use the latest release tag
     hooks:
       - id: sentriflow
 ```

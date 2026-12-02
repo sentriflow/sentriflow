@@ -7,12 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Bundles the 0.8.0 rule set: 406 rules, including FortiGate, Juniper JunOS and Palo Alto PAN-OS rules ported from the former commercial set.
+- Rules that inspect many entries report one diagnostic per offending entry at its own line, instead of one for the first.
+- Inline suppressions accept `RULE:word` to silence one of several findings on a line; `sentriflow-enable RULE` also ends `RULE:word` ranges.
+- Rule details list every selector of a rule that has several.
+
 ### Removed
 - **BREAKING: licence and cloud pack features** (decision 0004). The License view, the `Enter License Key`, `Clear License Key`, `Show License Status`, `Check for Pack Updates`, `Download Pack Updates`, `Reload Rule Packs` and `Show Pack Status` commands, and the `sentriflow.packs.enabled`, `sentriflow.packs.directory`, `sentriflow.packs.autoUpdate` and `sentriflow.packs.showInTree` settings are gone, together with the code that loaded encrypted `.grx2`/`.grpx` packs from `~/.sentriflow/packs`.
 - The extension makes no network calls and no longer reads a machine identifier; the `node-machine-id` dependency is removed.
 
 ### Unchanged
 - The extension API (`registerRulePack`, `unregisterRulePack`, `getRegisteredPacks`, `getPackInfo` and the legacy methods) is unchanged, so other extensions can still contribute rules.
+
+### Fixed
+- `sentriflow.defaultVendor` offered `vyos-vyos`, which the engine does not recognise, so VyOS silently fell back to auto-detection; the option is now `vyos`. If you chose VyOS before, select it again.
 
 ## [0.6.0] - 2026-12-01
 

@@ -55,11 +55,13 @@ import { hasDhcpSnooping, getBgpNeighborsWithoutAuth } from '@sentriflow/core/he
 ```typescript
 import * as helpers from '@sentriflow/core/helpers';
 
-// Access via namespaces
+// Vendor helpers are namespaced; common helpers are at the top level
 helpers.cisco.isPhysicalPort('GigabitEthernet0/1');
 helpers.juniper.findStanza(node, 'system');
-helpers.common.parseIp('10.0.0.1');
+helpers.parseIp('10.0.0.1');
 ```
+
+Vendor modules also re-export a few common helpers (`hasChildCommand`, `getChildCommand`, `getChildCommands`, and on Cisco and Arista `resolveBgpNeighbors` and `findBgpNeighborCommand`). They are documented once, in [Common Helpers](./common.md).
 
 ## Using Helpers in JSON Rules
 
@@ -111,7 +113,13 @@ Functions for forwarding security: uRPF, storm control, DHCP snooping, ARP inspe
 
 ### 6. Node Navigation
 Functions for traversing configuration trees: finding stanzas, child commands, values.
-- `findStanza()`, `hasChildCommand()`, `getChildCommand()`, `getParamValue()`
+- `findStanza()`, `hasChildCommand()`, `getChildCommand()`, `getParamValue()`, `findParentSection()`
+- `locOf()` gives the location of one node's line, for a rule result's `loc`
+
+### 7. Vendor Defaults
+Functions that judge an absent setting by the vendor's default (exports leave defaults out).
+- `getEffectiveSetting()` and `FORTINET_VENDOR_DEFAULTS` (Fortinet), `isPfsEnabled()`, `hasLogging()` (Palo Alto)
+- Each default and its source is listed in [vendor-defaults.md](../vendor-defaults.md)
 
 ## See Also
 

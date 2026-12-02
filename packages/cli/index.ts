@@ -31,8 +31,15 @@ import {
   type DirectoryConfig,
 } from './src/config';
 import { validateInputFilePath } from './src/security/pathValidator';
-import { normalizeExtensions, resolveVersion, parseFailOn, shouldFail } from './src/cliOptions';
-import type { FailOnLevel } from './src/cliOptions';
+import {
+  normalizeExtensions,
+  resolveVersion,
+  parseFailOn,
+  parseFormat,
+  shouldFail,
+  OUTPUT_FORMATS,
+} from './src/cliOptions';
+import type { FailOnLevel, OutputFormat } from './src/cliOptions';
 import {
   scanDirectory,
   validateDirectoryPath,
@@ -129,7 +136,19 @@ program
   .version(resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined))
   .argument('[files...]', 'Path(s) to configuration file(s) (supports multiple files)')
   .option('--ast', 'Output the AST instead of rule results')
-  .option('-f, --format <format>', 'Output format (json, human, sarif)', 'json')
+  .option(
+    '-f, --format <format>',
+    `Output format (${OUTPUT_FORMATS.join(', ')})`,
+    (val: string): OutputFormat => {
+      try {
+        return parseFormat(val);
+      } catch (e) {
+        console.error(`Error: ${e instanceof Error ? e.message : String(e)}`);
+        process.exit(2);
+      }
+    },
+    'json' as OutputFormat
+  )
   .option(
     '--fail-on <level>',
     'Exit 1 only if a failed rule is at or above this severity: error, warning, info, never (exit codes: 0 ok, 1 findings, 2 error)',

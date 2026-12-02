@@ -7,10 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.8.0-rc.1] - 2026-12-02
+## [0.8.0] - 2026-12-02
+
+### Breaking
+- **`RuleExecutor.execute()` returns `RuleResult[]`** (empty when the rule is disabled) instead of `RuleResult | null`.
+- **`IRule.check` returns `RuleCheckResult`** (`RuleResult | RuleResult[]`, gecko#62). Code that calls `rule.check()` itself must accept an array; `toRuleResults()` normalises any check output.
 
 ### Added
 - `FORTINET_VENDOR_DEFAULTS` (Fortinet helpers) lists more FortiOS defaults that plain `show` omits: NTP, system global, auto-install, password policy, admin, SNMP community and user, interface role, SD-WAN, DoS policy and anomaly, IPsec phase 1/2 and SSL VPN settings. Read them with `getEffectiveSetting(node, key, undefined, path)`.
+- `RuleCheckResult` type and `toRuleResults()`. The engine flattens an array of results; an empty array adds no result. Aggregate rules report one result per offender, located with `locOf(entry)`.
+- `RuleResult.absent` marks a finding about configuration that is missing (the CLI's SARIF fingerprint then leaves the line text out).
+- `IRule.selectors`: a rule can run on several selectors (validated as non-empty strings; a rule runs once per node even when two of its selectors match).
+- Suppressions: an inline `RULE:word` id and a suppression-file `message` field target one of several results on a line; a bare rule id still suppresses all of that rule's results there.
+- Juniper helpers for the ported JunOS rules: `getSshRootLogin`, `getAuthenticationOrder`, `getNtpServersWithoutKey`, `hasLoginLockout`, `hasIsisLevelHelloAuth`, `hasBgpFamily`, `getBgpPeers` and `bgpPeerHas`, with the type `JunosBgpPeer` (BGP settings inherited from `protocols bgp` and the group).
 
 ### Fixed
 - `FORTINET_VENDOR_DEFAULTS` now matches the FortiOS CLI Reference (6.4.16-7.6): `system ntp.ntpsync` is `disable` (was `enable`), `system auto-install.auto-install-config`/`auto-install-image` are `disable` (were `enable`); adds `system global.strong-crypto` (`enable`), IPsec phase1/phase2 `dhgrp` (`14`) and `vpn ssl settings.ssl-min-proto-ver` (`tls1-2`); removes `system global.admin-maintainer`, whose default depends on the release (removed in 7.2.4)
@@ -19,6 +28,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cisco `isWanInterface` and `isExternalFacing` match whole description words (split at any non-alphanumeric character, as Arista `isExternalInterface` does), not substrings: "display" no longer matches `isp`, "knowledge" no longer matches `edge`. `isExternalFacing` accepts the word `wan` (it required `wan:`).
 - Cisco `isDangerousService` also matches a listed command followed by arguments (`boot network tftp://...`, `ip finger rfc-compliant`); it matched the bare command only.
 - MikroTik `parseProperty`, `hasProperty` and `isDisabledResource` read properties named inside another quoted value: `comment="note disabled=yes"` made a rule look disabled, and `comment="protocol=tcp"` narrowed a drop rule. Text inside a quoted value is no longer a property; the requested property's own quoted value is still read, escaped quotes included. `maskQuotedValues` (new) blanks out quoted values for checks on bare words.
+- **Parser (Arista EOS, gecko#83): sub-mode lines no longer open blocks.** `neighbor`, `network` and `redistribute` lines, and indented sub-commands that share words with top-level blocks (`spanning-tree portfast`, `lldp receive`, `ip pim sparse-mode`, `mpls ip`), opened blocks, so a second such line in a row moved the rest of its section to the parent or top level. They are now commands; `vrf X` is a block only under a router or management service, and `vlan` lines inside a `vlan-aware-bundle` stay under `router bgp`.
+- Parser: an indented block starter takes its depth from the section it is indented under, not from a sibling block (AOS-CX `spanning-tree ...`, Aruba WLC `vlan 200` under `wlan virtual-ap` moved the rest of their section to the top level).
+- Parser: in indented text, a top-level block that never has an indented body there (`ntp server ...`, `aaa ...`, IOS `control-plane`) ends at the next unindented line instead of adopting every following command.
+- Suppressions: `sentriflow-enable RULE` also ends `sentriflow-disable RULE:word` ranges (they ran to the end of the file); `sentriflow-enable RULE:word` ends only that word's range.
+- Cisco and Arista description matching splits at digits too, so numbered keywords ("WAN1", "ISP2 backup", "DMZ2") count as external again.
+- Juniper BGP helpers read `import`/`export` policy lists merged from several set lines.
+- Palo Alto `hasLogging` reads `log-start`/`log-end` values (`yes`/`no`); an absent `log-end` counts as enabled and an absent `log-start` as disabled, the PAN-OS defaults.
+- Palo Alto `hasZoneProtectionProfile` reads `zone-protection-profile` from the zone's `network` block, where PAN-OS stores it, as well as directly under the zone.
+- Parser: in indented configs, a `!` or blank line ends a block that has no indented lines, so a following line such as `ip default-gateway` is no longer nested inside it.
+- Parser (JunOS set format): `internet-options`, `ports console`/`auxiliary`, `web-management`, `chassis redundancy`, `tacplus-server` and `radius-server` holding a single statement are rebuilt as blocks, and NTP `server` options and `authentication-key` stay one statement, as in the brace display.
 
 ## [0.7.0] - 2026-12-01
 
@@ -27,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Zero runtime dependencies**: `node-machine-id` is no longer a dependency (a test enforces an empty `dependencies`).
 
 ### Added
+- `resolveBgpNeighbors` and `findBgpNeighborCommand` (common helpers, also in the `cisco` and `arista` namespaces) with the type `BgpNeighborTable`: BGP neighbors with the lines inherited from their peer group (IOS `peer-group`, EOS `peer group`), address-family and VRF lines included.
 - `getCommandText` (MikroTik helpers): the full text of a RouterOS command, with `/export` line wrapping undone and the RouterOS 7 dotted shorthand (`remote.address=... .as=...`) expanded. The node-based MikroTik helpers use it, so a property on a wrapped line is found.
 
 ### Fixed

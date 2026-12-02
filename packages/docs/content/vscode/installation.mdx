@@ -11,8 +11,9 @@ The SentriFlow VS Code extension provides real-time validation of network config
 
 ## Prerequisites
 
-- VS Code version 1.85.0 or later
-- Node.js 18+ (for the SentriFlow language server)
+- VS Code version 1.80.0 or later
+
+The extension bundles the SentriFlow engine; it needs no separate Node.js install and makes no network calls.
 
 ## Installation Methods
 
@@ -82,7 +83,7 @@ Click **Reload** when prompted.
 code --install-extension sentriflow.sentriflow-vscode
 
 # Install from VSIX file
-code --install-extension sentriflow-vscode-1.0.0.vsix
+code --install-extension sentriflow-vscode-<version>.vsix
 ```
 
 </Tabs.Tab>
@@ -95,25 +96,25 @@ After installation, configure the extension for your environment:
 
 ### 1. File Associations
 
-The extension automatically validates files with these extensions:
-- `.conf` - Configuration files
-- `.cfg` - Configuration files
-- `.txt` - Text files (when in a config directory)
+The extension automatically validates files with these extensions and names:
+- `.conf`, `.cfg` - Configuration files
+- `.ios`, `.junos` - Vendor-specific configurations
+- `startup-config`, `running-config` - Cisco config filenames
 
-To add custom file associations, update your VS Code settings:
+To add custom file associations, map them to the `network-config` language in your VS Code settings (or run **SentriFlow: Set as Network Config** on an open file):
 
 ```json filename="settings.json"
 {
   "files.associations": {
-    "*.config": "sentriflow",
-    "*.network": "sentriflow"
+    "*.config": "network-config",
+    "*.network": "network-config"
   }
 }
 ```
 
 ### 2. Vendor Selection
 
-Set the default vendor for automatic detection:
+By default (`auto`) the vendor is detected from each file's content. When it cannot be detected, a hint at line 1 offers a **Choose vendor for this file...** quick fix; the file is not scanned as Cisco IOS. To force one vendor for every file:
 
 ```json filename="settings.json"
 {
@@ -121,25 +122,9 @@ Set the default vendor for automatic detection:
 }
 ```
 
-Or use file-based detection with header comments:
+### 3. Shared Suppressions
 
-```text filename="router.conf"
-! sentriflow: vendor=cisco-ios
-hostname Router1
-...
-```
-
-### 3. Severity Threshold
-
-Control which issues appear in the Problems panel:
-
-```json filename="settings.json"
-{
-  "sentriflow.minimumSeverity": "warning"
-}
-```
-
-Options: `"error"`, `"warning"`, `"info"`
+Accepted findings are suppressed in `.sentriflow-suppressions.json` at the root of the workspace folder, which the CLI also reads. Commit it so CI and your team see the same suppressions. See [Suppressions](/cli/suppressions).
 
 ## Workspace Configuration
 
@@ -148,11 +133,7 @@ For team consistency, add settings to your workspace:
 ```json filename=".vscode/settings.json"
 {
   "sentriflow.defaultVendor": "cisco-ios",
-  "sentriflow.minimumSeverity": "warning",
-  "sentriflow.excludePatterns": [
-    "**/test-configs/**",
-    "**/examples/**"
-  ]
+  "sentriflow.disabledRules": ["NET-DOC-001"]
 }
 ```
 
@@ -179,8 +160,9 @@ line vty 0 4
 
 Open the Problems panel (`Ctrl+Shift+M` / `Cmd+Shift+M`). You should see issues flagged:
 
-- Warning: Telnet enabled on VTY lines
-- Warning: Interface missing description
+- Error: `[NET-MGMT-001] (Session-Management) VTY allows Telnet. Configure "transport input ssh" only.`
+- Error: `[JSON-CISCO-005]` VTY line missing `access-class`
+- Warning: `[NET-DOC-001] (Documentation) Interface "GigabitEthernet0/0" is missing a description.`
 
 ### View Diagnostics
 
@@ -194,35 +176,13 @@ Hover over underlined configuration lines to see issue details and remediation s
 
 1. Check VS Code version: `Help > About`
 2. Verify extension is enabled: `Extensions > SentriFlow > Enable`
-3. Check Output panel: `View > Output` then select "SentriFlow"
+3. Check Output panel: `View > Output` then select "SentriFlow Linter"
 
 ### No Diagnostics Appearing
 
-1. Verify file association: Status bar should show "SentriFlow"
-2. Check minimum severity setting
-3. Try setting vendor explicitly in file header
-
-### Language Server Errors
-
-<Callout type="warning">
-  If you see "Language server failed to start", check that Node.js 18+ is installed and in your PATH.
-</Callout>
-
-```bash
-# Check Node.js version
-node --version  # Should be 18.0.0 or higher
-```
-
-### High Memory Usage
-
-For large configuration files, enable incremental validation:
-
-```json filename="settings.json"
-{
-  "sentriflow.incrementalValidation": true,
-  "sentriflow.maxFileSize": 1000000
-}
-```
+1. Verify file association: the language mode in the status bar should be "Network Config"
+2. Check the vendor in the status bar; "Vendor: undetected" means the file was not scanned (use the **Choose vendor for this file...** quick fix)
+3. Check that the rule is not disabled (`sentriflow.disabledRules`) or suppressed (Suppressions view)
 
 ## Updating the Extension
 

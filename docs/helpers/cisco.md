@@ -21,6 +21,8 @@ Or import everything:
 import * as cisco from '@sentriflow/core/helpers/cisco';
 ```
 
+The module also re-exports these common helpers: `hasChildCommand`, `getChildCommand`, `getChildCommands`, `findParentSection`, and the BGP neighbor helpers `resolveBgpNeighbors` and `findBgpNeighborCommand`, which resolve peer groups and peer templates (`inherit peer-session` / `inherit peer-policy`). See [Common Helpers](./common.md#9-bgp-neighbor-helpers).
+
 ---
 
 ## Categories
@@ -197,7 +199,7 @@ function isExternalFacing(node: ConfigNode): boolean
 
 **Returns:** `boolean` - `true` if description suggests external connectivity.
 
-**Detection Keywords:** wan, external, internet, isp, dmz, perimeter (whole description words; words may be joined by `_` or `-`, and `display` does not match `isp`)
+**Detection Keywords:** wan, external, internet, isp, dmz, perimeter (whole description words: the description is split at every character that is not a letter, so `WAN_ISP-A` and `ISP2` count, while `display` does not match `isp`)
 
 **Example:**
 ```typescript
@@ -391,7 +393,7 @@ function isWanInterface(node: ConfigNode): boolean
 
 **Returns:** `boolean` - `true` if WAN/Internet-facing.
 
-**Detection Keywords:** wan, internet, isp, external, outside, border, edge (whole description words; words may be joined by `_` or `-`, and `knowledge` does not match `edge`)
+**Detection Keywords:** wan, internet, isp, external, outside, border, edge (whole description words: the description is split at every character that is not a letter, so `WAN1` and `edge-router` count, while `knowledge` does not match `edge`)
 
 **Example:**
 ```typescript
@@ -488,6 +490,34 @@ import { hasWeakUsernamePassword } from '@sentriflow/core/helpers/cisco';
 
 if (hasWeakUsernamePassword(usernameNode)) {
   return { passed: false, message: 'Username uses weak password encryption' };
+}
+```
+
+---
+
+#### isLineConfigPassword
+
+Check if a password line is set under a `line vty`, `line console` or `line aux` section. IOS cannot store these line passwords hashed, so a rule should ask for AAA authentication instead of a stronger password type.
+
+**Signature:**
+```typescript
+function isLineConfigPassword(ast: ConfigNode[], node: ConfigNode): boolean
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| ast | `ConfigNode[]` | The full AST (`context.getAst()`) |
+| node | `ConfigNode` | The password node |
+
+**Returns:** `boolean` - `true` if the node's parent section is a VTY, console or AUX line.
+
+**Example:**
+```typescript
+import { isLineConfigPassword } from '@sentriflow/core/helpers/cisco';
+
+if (isLineConfigPassword(context.getAst?.() ?? [], node)) {
+  // judge the line's login method, not the password type
 }
 ```
 

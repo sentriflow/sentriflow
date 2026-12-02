@@ -68,7 +68,8 @@ export function countSeverities(results: RuleResult[]): SeverityCounts {
  * Format: "  <line>:<col>  <severity>  <message>  <ruleId>"
  */
 export function formatFinding(result: RuleResult, color: boolean): string {
-  const line = result.loc?.startLine ?? 0;
+  // loc is 0-based; editors and SARIF count lines from 1. No location prints 0.
+  const line = result.loc ? result.loc.startLine + 1 : 0;
   const col = 1; // Column always 1 (config files don't have meaningful columns)
   const location = `${line}:${col}`.padEnd(8);
 

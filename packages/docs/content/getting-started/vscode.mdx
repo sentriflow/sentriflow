@@ -46,6 +46,8 @@ Open any network device configuration file. SentriFlow automatically activates f
 
 SentriFlow automatically detects the vendor (Cisco, Juniper, Arista, etc.) from the configuration content. You can override this by clicking the vendor name in the status bar.
 
+If the vendor cannot be detected, the file is not scanned as Cisco IOS. The status bar shows **Vendor: undetected** and an Information hint at line 1 offers a **Choose vendor for this file...** quick fix.
+
 ### View Diagnostics
 
 After opening a configuration file, SentriFlow scans it automatically. Issues appear in two places:
@@ -62,12 +64,12 @@ Validation issues are underlined directly in the editor:
 Press `Ctrl+Shift+M` (or `Cmd+Shift+M` on macOS) to open the Problems panel. Each diagnostic shows:
 
 ```text
-[NET-AUTH-001] (authentication) SSH timeout not configured
-  router.conf [45, 1]
+[NET-SNMP-002] (Protocol-Security) Default SNMP community string "public" detected. Use a complex string.
+  router.conf [26, 1]
 ```
 
-- **Rule ID**: `NET-AUTH-001` - unique identifier for the rule
-- **Category**: `authentication` - compliance category
+- **Rule ID**: `NET-SNMP-002` - unique identifier for the rule
+- **Category**: `Protocol-Security` - rule category
 - **Message**: Description of the issue
 - **Location**: File name, line number, and column
 
@@ -81,17 +83,17 @@ Hover over any underlined issue to see detailed information:
 - **Description**: Full explanation of the violation
 - **Remediation**: Specific guidance on how to fix the issue
 
-### Apply Quick Fixes (Coming Soon)
+Parser warnings (unbalanced braces, an unterminated banner, mixed `set` and brace formats) appear as Information diagnostics with source `sentriflow-parser` at the affected lines.
 
-<Callout type="warning">
-  Automatic quick fixes are planned for a future release. Currently, use the remediation guidance in hover tooltips to manually fix issues.
-</Callout>
+### Fix or Suppress Findings
 
-For now, the recommended workflow is:
+The extension does not rewrite your configuration. To fix a finding:
 
 1. Hover over the diagnostic to see remediation guidance
 2. Follow the suggested fix in the tooltip
 3. Save the file to re-scan and verify the fix
+
+To accept a finding instead, use the quick fix menu (`Ctrl+.` / `Cmd+.`) or the hover links: **Suppress This Occurrence** or **Suppress Rule in This File**. The extension asks for a reason and writes the suppression to `.sentriflow-suppressions.json` at the root of the workspace folder, the same file the CLI reads in CI. Inline `sentriflow-disable` comments work too. See [Suppressions](/cli/suppressions).
 
 ### Configure Basic Settings
 
@@ -107,7 +109,7 @@ Open VS Code Settings (`Ctrl+,` or `Cmd+,`) and search for "sentriflow" to custo
 
 ## Sidebar Features
 
-Click the SentriFlow icon in the Activity Bar (left sidebar) to access three panels:
+Click the SentriFlow icon in the Activity Bar (left sidebar) to access four panels: Rules, IP Addresses, Suppressions and Settings.
 
 ### Rules Panel
 
@@ -149,19 +151,22 @@ IP ADDRESSES
 
 Click any address to copy it to your clipboard. Use the toolbar buttons to copy all addresses or filter by category.
 
+### Suppressions Panel
+
+Lists the suppressions in `.sentriflow-suppressions.json` (including expired ones) and lets you remove them. Suppressions created by earlier versions, stored only in VS Code, are shown as "workspace only"; run **SentriFlow: Migrate Suppressions to Shared File** to move them to the shared file.
+
 ### Settings Panel
 
 Visual interface for all configuration options without editing JSON files.
 
 ## Status Bar
 
-The status bar shows three items (left side):
+The status bar shows two items (left side):
 
 | Item | Description | Click Action |
 |------|-------------|--------------|
 | **SENTRIFLOW** | Scan status with error/warning counts | Trigger manual scan |
-| **Vendor** | Detected or configured vendor (e.g., "cisco-ios") | Change vendor |
-| **Rules** | Active rule count | Open Rules panel |
+| **Vendor** | Detected or configured vendor (e.g., "cisco-ios"), or "Vendor: undetected" | Change vendor |
 
 Hover over any status bar item for detailed information and quick action links.
 
@@ -198,7 +203,7 @@ When a rule does not apply to your environment, disable it using one of these me
     Add rule IDs to your settings:
     ```json filename="settings.json"
     {
-      "sentriflow.disabledRules": ["NET-DOC-001", "NET-DOC-002"]
+      "sentriflow.disabledRules": ["NET-DOC-001", "NET-SVC-005"]
     }
     ```
   </Tabs.Tab>

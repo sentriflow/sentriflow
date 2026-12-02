@@ -66,25 +66,45 @@ SentriFlow is a TypeScript-based framework that parses network device configurat
 Install the CLI and validate your first configuration:
 
 <Tabs items={['npm', 'yarn', 'pnpm', 'bun']}>
-  <Tabs.Tab>```bash npm install -g @sentriflow/cli ```</Tabs.Tab>
-  <Tabs.Tab>```bash yarn global add @sentriflow/cli ```</Tabs.Tab>
-  <Tabs.Tab>```bash pnpm add -g @sentriflow/cli ```</Tabs.Tab>
-  <Tabs.Tab>```bash bun install -g @sentriflow/cli ```</Tabs.Tab>
+  <Tabs.Tab>
+```bash
+npm install -g @sentriflow/cli
+```
+  </Tabs.Tab>
+  <Tabs.Tab>
+```bash
+yarn global add @sentriflow/cli
+```
+  </Tabs.Tab>
+  <Tabs.Tab>
+```bash
+pnpm add -g @sentriflow/cli
+```
+  </Tabs.Tab>
+  <Tabs.Tab>
+```bash
+bun install -g @sentriflow/cli
+```
+  </Tabs.Tab>
 </Tabs>
 
 ```bash filename="Validate a configuration file"
-sentriflow router.conf
+sentriflow -f human router.conf
 ```
 
-```text filename="Example output"
-[HIGH] NET-AUTH-001: SSH timeout not configured
-  Line 45: ip ssh timeout
+```text filename="Example output (the sample router.conf from the Quick Start)"
+/path/to/router.conf
+  8:1       error    SSH version 1 is insecure and deprecated. Configure "ip ssh version 2".  CISCO-MGMT-004
+  11:1      warning  VTY lines have no transport input; the default allows Telnet on many IOS/IOS XE releases. Configure "transport input ssh".  NET-MGMT-001
+  11:1      error    VTY line line vty 0 4 is missing access-class for SSH access control  JSON-CISCO-005
+  12:1      error    Plaintext password detected in line password. Line passwords cannot use strong storage: use "login local" with "username <name> secret" (type 8/9) or AAA instead.  NET-SEC-001
+  20:1      info     Access port interface GigabitEthernet0/1 should have spanning-tree portfast enabled  JSON-CISCO-002
+  26:1      error    Default SNMP community string "public" detected. Use a complex string.  NET-SNMP-002
 
-[MEDIUM] NET-LOG-003: Logging buffer size below recommended minimum
-  Line 12: logging buffered 4096
-
-Found 2 issues (1 high, 1 medium) in router.conf
+✖ 6 problems (4 errors, 1 warning, 1 info)
 ```
+
+Without `-f human` the CLI prints JSON; `-f sarif` writes SARIF for code scanning. The exit code is 1 when a finding reaches the `--fail-on` severity (default `error`) and 2 on an error.
 
 ## Explore the Documentation
 
@@ -108,7 +128,7 @@ Found 2 issues (1 high, 1 medium) in router.conf
     title='Rule Catalog'
     href='/rules'
   >
-    Browse all 57 built-in security rules
+    Browse all {/* rule-count:total */}406{/* /rule-count */} built-in security rules
   </Cards.Card>
   <Cards.Card
     arrow
@@ -231,35 +251,33 @@ Results are output in your preferred format: human-readable text, JSON for autom
 ## Example: Detecting Weak SSH Configuration
 
 ```typescript filename="Custom rule example"
-import { defineRule } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult } from '@sentriflow/core';
 
-export default defineRule({
-  id: 'SSH-WEAK-CIPHER',
-  name: 'Weak SSH Ciphers Detected',
-  severity: 'high',
-  selector: 'ip ssh',
-
-  check(node, context) {
-    const weakCiphers = ['aes128-cbc', '3des-cbc', 'arcfour'];
-    const cipherConfig = context.findChild(node, 'cipher');
-
-    if (cipherConfig) {
-      const configured = cipherConfig.params.join(' ');
-      for (const weak of weakCiphers) {
-        if (configured.includes(weak)) {
-          return {
-            passed: false,
-            message: `Weak cipher "${weak}" is enabled`,
-            line: cipherConfig.line,
-          };
-        }
-      }
-    }
-
-    return { passed: true };
+export const sshVersion2: IRule = {
+  id: 'CORP-SSH-001',
+  selector: 'ip ssh version',
+  vendor: 'cisco-ios',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'NetSec',
+    remediation: 'Configure "ip ssh version 2".',
   },
-});
+  check: (node: ConfigNode): RuleResult => {
+    const passed = node.params[3] === '2';
+    return {
+      passed,
+      message: passed ? 'SSH version 2 is enforced.' : 'SSH version 1 is enabled.',
+      ruleId: 'CORP-SSH-001',
+      nodeId: node.id,
+      level: 'error',
+      loc: node.loc,
+    };
+  },
+};
 ```
+
+Load it with `sentriflow --rules ./rules.ts router.conf`, where `rules.ts` exports an array of rules (`export default [sshVersion2]`), or bundle it in a rule pack for `--pack`.
 
 ## Get Help
 

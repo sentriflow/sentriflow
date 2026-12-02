@@ -1,6 +1,6 @@
 ---
-title: "Rule Catalog: 59 Built-In Network Security Validation Rules"
-description: "Browse SentriFlow's 59 built-in security rules for Cisco IOS, Juniper Junos, Palo Alto PAN-OS, Fortinet, Arista, and 7 more vendors. Filter by severity, category, and vendor. Covers authentication, encryption, access control, and hardening."
+title: "Rule Catalog: Built-In Network Security Validation Rules"
+description: "Browse SentriFlow's built-in security rules for Cisco IOS, Juniper Junos, Palo Alto PAN-OS, Fortinet FortiGate, Arista EOS, MikroTik and more vendors. Filter by severity, category, and vendor. Covers authentication, encryption, access control, and hardening."
 ---
 
 import { Callout } from 'nextra/components';
@@ -9,7 +9,7 @@ import rulesData from '../../data/rules.json';
 
 # Rule Catalog
 
-SentriFlow includes a comprehensive library of security validation rules covering authentication, encryption, access control, logging, and network hardening across all supported vendors.
+SentriFlow includes a comprehensive library of security validation rules covering authentication, encryption, access control, logging, and network hardening across all supported vendors. Every rule is open source (Apache-2.0) and runs by default; the catalog below lists all of them, including the rules ported from the former commercial set, which keep their original IDs.
 
 <Callout type='info'>
   Rules are organized by vendor and category. Use the filters below to find
@@ -59,14 +59,31 @@ SentriFlow includes a comprehensive library of security validation rules coverin
 
 ## Rule Categories
 
-Rules are organized into functional categories:
+Rules are organized into functional categories (`sentriflow --list-categories` prints them with counts):
 
-- **Network-Segmentation** - VLAN, trunk, and access port configuration
-- **Authentication** - SSH, TACACS+, RADIUS, and local authentication
-- **Encryption** - SSL/TLS, IPsec, and encryption settings
-- **Access-Control** - ACLs, firewall rules, and zone policies
-- **Logging** - Syslog, SNMP traps, and audit logging
-- **Hardening** - Service disabling, banner configuration, and timeouts
+- **Authentication** - local accounts, passwords, AAA, TACACS+ and RADIUS
+- **Session-Management** - management access, VTY lines, timeouts
+- **Service-Hardening** - unused or insecure services
+- **Protocol-Security** - SSH, SNMP, CDP/LLDP and other protocol settings
+- **Security-Profiles** - firewall security profiles, decryption, DoS protection
+- **Network-Segmentation** - VLAN, trunk, access port and zone configuration
+- **Routing** - BGP, OSPF and routing protocol security
+- **VPN** - IPsec and SSL VPN settings
+- **High-Availability** - HA, FHRP, MLAG and monitoring
+- **Link-Aggregation** - LAG and bond configuration
+- **Logging** - syslog and audit logging
+- **Time-Synchronization** - NTP
+- **IP-Addressing** - address validity
+- **Documentation** - descriptions, hostnames and banners
+- **Wireless** - wireless controller settings
+
+## Absent Settings and Vendor Defaults
+
+Exported configurations often leave out settings that are at their default (FortiOS plain `show`, MikroTik compact `/export`, Cisco and Arista `show running-config`). Rules judge such an absent setting by the vendor's documented default, not as a missing line. Where the default differs between software releases, the rule reports the absent setting at `info` level and asks you to set it explicitly. The defaults the rules rely on, with their sources, are listed in [vendor-defaults.md](https://github.com/sentriflow/sentriflow/blob/main/docs/vendor-defaults.md).
+
+A rule that checks a whole block reports a block that is missing entirely once, at a fixed anchor line. On FortiGate, these findings (for example no `config system password-policy`, no `config system ntp` or no `config log syslogd setting`) are reported at `config system global`, also under `config global` in a VDOM layout. A file without `config system global` is treated as a fragment and gets no findings about absent blocks. Security profiles (`FGT-PROF-*`) are judged only when the profile block is present, because FortiOS ships predefined profiles.
+
+Rules that inspect many entries at once (profiles, zones, policies, services) report one finding per offending entry, each at its own line, so each can be suppressed on its own.
 
 ## Framework Mappings
 

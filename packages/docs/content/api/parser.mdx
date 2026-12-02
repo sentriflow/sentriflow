@@ -1,6 +1,6 @@
 ---
 title: "Parser API: Parse Network Configs into Structured AST"
-description: "API reference for SentriFlow's SchemaAwareParser. Transform network configuration text into a structured AST with auto vendor detection for Cisco IOS, Juniper Junos, Palo Alto PAN-OS, and 12+ platforms."
+description: "API reference for SentriFlow's SchemaAwareParser. Transform network configuration text into a structured AST with vendor detection for Cisco IOS, Juniper Junos, Palo Alto PAN-OS, and 12+ platforms."
 ---
 
 import { Callout, Tabs } from 'nextra/components'
@@ -18,7 +18,7 @@ npm install @sentriflow/core
 ## Basic Usage
 
 ```typescript
-import { SchemaAwareParser } from '@sentriflow/core';
+import { SchemaAwareParser, getVendor } from '@sentriflow/core';
 
 const config = `
 hostname Router1
@@ -28,7 +28,7 @@ interface GigabitEthernet0/0
  no shutdown
 `;
 
-const parser = new SchemaAwareParser();
+const parser = new SchemaAwareParser({ vendor: getVendor('cisco-ios') });
 const ast = parser.parse(config);
 
 // ast is an array of ConfigNode objects
@@ -37,175 +37,93 @@ console.log(ast.length);
 
 ## SchemaAwareParser
 
-The `SchemaAwareParser` class is the primary parser for SentriFlow. It automatically detects the vendor format and parses configuration text into an AST.
+The `SchemaAwareParser` class is the primary parser for SentriFlow. It parses configuration text into an AST using the syntax rules of one vendor (a `VendorSchema`).
+
+<Callout type="warning">
+  The parser does not detect the vendor. Without a `vendor` option it parses the text as Cisco IOS. Use [`detectVendorWithConfidence()`](#detectvendorwithconfidence) or `getVendor(id)` to choose the schema.
+</Callout>
 
 ### Constructor
 
 ```typescript
-const parser = new SchemaAwareParser();
+new SchemaAwareParser(options?: ParserOptions)
+
+interface ParserOptions {
+  /** Vendor schema to parse with. Default: Cisco IOS. */
+  vendor?: VendorSchema;
+
+  /** Line number of the first line, for snippets. Default: 0. */
+  startLine?: number;
+
+  /** Whether the text is a full configuration or a snippet. Default: 'base'. */
+  source?: 'base' | 'snippet';
+}
 ```
 
 ### parse()
 
 Parse configuration text into an AST.
 
-#### Signature
+```typescript
+class SchemaAwareParser {
+  parse(configText: string): ConfigNode[]
+}
+```
+
+Returns the top-level `ConfigNode` objects. Line numbers in `loc` are 0-based indexes into `configText.split('\n')` (plus `startLine`).
+
+### getWarnings() and getInputFormat()
 
 ```typescript
 class SchemaAwareParser {
-  parse(config: string, options?: ParseOptions): ConfigNode[]
+  /** Non-fatal problems found by the last parse() call. */
+  getWarnings(): readonly ParseWarning[];
+
+  /** Layout of the last parsed text: 'indent', 'brace' or 'set'. */
+  getInputFormat(): 'indent' | 'brace' | 'set' | undefined;
+
+  /** The vendor schema this parser uses. */
+  getVendor(): VendorSchema;
+}
+
+interface ParseWarning {
+  code:
+    | 'SET_FORMAT_UNSTRUCTURED_LINES'
+    | 'FLAT_FORMAT_UNSTRUCTURED_LINES'
+    | 'SET_LINES_IN_BRACE_FORMAT'
+    | 'UNBALANCED_BRACES'
+    | 'UNTERMINATED_BLOCK'
+    | 'LINE_TOO_LONG';
+  message: string;
+  /** Affected line numbers (same numbering as ConfigNode.loc). */
+  lines: number[];
 }
 ```
 
-#### Parameters
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `config` | `string` | Yes | Configuration text to parse |
-| `options` | `ParseOptions` | No | Parser options |
-
-#### ParseOptions
-
-```typescript
-interface ParseOptions {
-  /** Include comments in AST */
-  includeComments?: boolean;
-
-  /** Include empty lines as nodes */
-  includeEmpty?: boolean;
-
-  /** Starting line number (for partial parsing) */
-  startLine?: number;
-
-  /** Enable strict mode (fail on unknown commands) */
-  strict?: boolean;
-}
-```
-
-#### Returns
-
-Returns an array of `ConfigNode` objects representing the parsed configuration.
-
-#### Example
-
-```typescript
-import { SchemaAwareParser } from '@sentriflow/core';
-
-const config = `
-! This is a comment
-hostname Router1
-!
-interface GigabitEthernet0/0
- description Uplink to Core
- ip address 192.168.1.1 255.255.255.0
- no shutdown
-`;
-
-const parser = new SchemaAwareParser();
-
-// Parse with default options (auto-detects vendor)
-const ast = parser.parse(config);
-
-// Parse with comments included
-const astWithComments = parser.parse(config, {
-  includeComments: true,
-});
-
-// Parse in strict mode
-try {
-  const strictAst = parser.parse(config, { strict: true });
-} catch (error) {
-  console.error('Parse error:', error.message);
-}
-```
-
-## detectVendor()
-
-Auto-detect vendor from configuration content.
-
-### Signature
-
-```typescript
-function detectVendor(config: string): VendorSchema | undefined
-```
-
-`detectVendor()` always returns a schema and falls back to Cisco IOS when nothing matches. To
-find out whether the answer is a guess, use `detectVendorWithConfidence()`:
-
-```typescript
-function detectVendorWithConfidence(config: string): {
-  vendor: VendorSchema | null;
-  confidence: 'high' | 'low' | 'none'; // 'none' = nothing matched / unsupported platform
-  reason: string;
-}
-```
-
-### Detection Heuristics
-
-The vendor is detected based on:
-- Header comments (e.g., `! sentriflow: vendor=cisco-ios`)
-- Command patterns (e.g., `set` commands indicate Juniper)
-- Section structure
-- Keyword frequency
+A warning means part of the configuration may not be structured the way rules expect. The CLI prints these warnings to stderr.
 
 ### Example
 
 ```typescript
-import { detectVendor, SchemaAwareParser } from '@sentriflow/core';
+import { SchemaAwareParser, getVendor } from '@sentriflow/core';
 
-const config = `
-hostname Router1
-interface GigabitEthernet0/0
- ip address 192.168.1.1 255.255.255.0
-`;
-
-const vendorSchema = detectVendor(config);
-
-if (vendorSchema) {
-  console.log(`Detected vendor: ${vendorSchema.name}`);
-}
-
-// Note: SchemaAwareParser auto-detects vendor, so you typically
-// don't need to call detectVendor() manually
-const parser = new SchemaAwareParser();
+const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
 const ast = parser.parse(config);
+
+parser.getInputFormat(); // 'set' | 'brace' | 'indent'
+for (const warning of parser.getWarnings()) {
+  console.warn(warning.code, warning.message, warning.lines);
+}
 ```
 
-## IncrementalParser
+## How the Tree Is Built
 
-For scenarios where configuration is being edited in real-time (such as in an IDE), the `IncrementalParser` provides efficient incremental parsing capabilities.
-
-### Basic Usage
-
-```typescript
-import { IncrementalParser } from '@sentriflow/core';
-
-const parser = new IncrementalParser();
-
-// Initial parse
-let ast = parser.parse(config);
-
-// After edits, incrementally update the AST
-ast = parser.update(newConfig, changes);
-```
-
-<Callout type="info">
-The `IncrementalParser` is optimized for scenarios with frequent small edits, such as IDE integrations. For one-time parsing of complete configurations, use `SchemaAwareParser` instead.
-</Callout>
-
-## Supported Vendors
-
-The parser automatically detects and handles configurations from these vendors:
-
-| Vendor | Format | Notes |
-|--------|--------|-------|
-| `cisco-ios` | Hierarchical | IOS, IOS-XE (ASA and IOS-XR are not yet supported) |
-| `cisco-nxos` | Hierarchical | Nexus switches |
-| `juniper-junos` | Set/Hierarchical | Brace and set formats |
-| `paloalto-panos` | Set/Hierarchical | Brace and set formats |
-| `arista-eos` | Hierarchical | EOS configuration |
-| `vyos` | Set/Hierarchical | VyOS/EdgeOS, brace and set formats |
-| `fortinet-fortigate` | Hierarchical | FortiOS config |
+- **Sections and commands.** A line that the vendor schema marks as a block starter (`interface ...`, `router bgp ...`) becomes a `section`; the lines under it become its `children`. Other lines are `command` nodes.
+- **Top-level commands.** A run of top-level commands that are not block starters (`hostname`, `ip routing`) is wrapped in a `virtual_root` node, so rules still see them through its `children`.
+- **Indented text** (Cisco, Arista, and most other vendors). A line indented under a section belongs to it. A block that has no indented lines ends at a `!` or blank line, so a following unindented command (`ip default-gateway ...`) is not nested inside it. A one-line top-level block (`ntp server ...`) also ends at the next unindented line when that kind of block is never indented in the file. Flattened text without indentation is still grouped by block starters.
+- **Scoped block starters.** A block starter can be limited to certain parent sections (`parents` in the schema). On Arista EOS, `interface`, `router`, `vlan` and other top-level starters open a block only at the top level, so `spanning-tree portfast` or `lldp receive` under an interface stay sub-commands, and `vlan 10` under `router bgp` is a MAC-VRF block of that section.
+- **Brace text** (JunOS, VyOS, PAN-OS display format). `{` and `}` set the hierarchy.
+- **Free-text blocks.** Banners and certificate dumps become one node with no children, so their text is not parsed as configuration.
 
 ### Set-format configurations
 
@@ -220,51 +138,169 @@ a deleted or deactivated statement or subtree is left out of the hierarchy,
 like an `inactive:` statement in the brace format, so it is not evaluated.
 Lines that cannot be structured (such as `rename`, or a `deactivate` of a
 path that is not configured) are kept as top-level commands and reported
-through `getWarnings()`:
-
-```typescript
-const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
-const ast = parser.parse(config);
-
-parser.getInputFormat(); // 'set' | 'brace' | 'indent'
-for (const warning of parser.getWarnings()) {
-  console.warn(warning.code, warning.message, warning.lines);
-}
-```
-
-The CLI prints these warnings to stderr.
+through `getWarnings()`.
 
 Nokia SR OS MD-CLI configurations in full-context flat form (lines starting
 with `/configure`) are detected as `nokia-sros`, but are not yet rebuilt into
 a hierarchy: the lines are kept as top-level commands and reported as
 `FLAT_FORMAT_UNSTRUCTURED_LINES`.
 
-## Error Handling
+## Vendor Detection
 
-The parser throws errors for invalid configurations when strict mode is enabled:
+### detectVendorWithConfidence()
 
 ```typescript
-import { SchemaAwareParser } from '@sentriflow/core';
+function detectVendorWithConfidence(configText: string): VendorDetectionResult
 
-const parser = new SchemaAwareParser();
-
-try {
-  const ast = parser.parse(config, { strict: true });
-} catch (error) {
-  console.error(`Parse error: ${error.message}`);
+interface VendorDetectionResult {
+  /** Detected schema, or null when nothing matched (or the platform is unsupported) */
+  vendor: VendorSchema | null;
+  /** 'high' = vendor-specific syntax; 'low' = only generic IOS-like lines; 'none' = no match */
+  confidence: 'high' | 'low' | 'none';
+  /** Human-readable explanation */
+  reason: string;
 }
 ```
 
-<Callout type="warning">
-By default, the parser operates in lenient mode and will attempt to parse configurations even if they contain unrecognized commands. Use `strict: true` to catch all parsing issues.
+Recognised but unsupported platforms (Cisco ASA, IOS-XR) give `vendor: null`, so they are never parsed as Cisco IOS by mistake.
+
+### detectVendor()
+
+```typescript
+function detectVendor(configText: string): VendorSchema
+```
+
+`detectVendor()` always returns a schema and falls back to Cisco IOS when nothing matches. Prefer `detectVendorWithConfidence()`, which tells you when the answer is a guess.
+
+### Example
+
+```typescript
+import { detectVendorWithConfidence, SchemaAwareParser } from '@sentriflow/core';
+
+const detected = detectVendorWithConfidence(config);
+if (!detected.vendor) {
+  throw new Error(`Cannot parse: ${detected.reason}`);
+}
+
+const parser = new SchemaAwareParser({ vendor: detected.vendor });
+const ast = parser.parse(config);
+```
+
+`getVendor(id)`, `isValidVendor(id)`, `getAvailableVendors()` and `vendorSchemas` give access to the schemas by id.
+
+## IncrementalParser
+
+For scenarios where configuration is being edited in real-time (such as in an IDE), the `IncrementalParser` caches the AST of each document and re-parses only the sections that changed.
+
+```typescript
+import { IncrementalParser } from '@sentriflow/core';
+
+// vendor: a VendorSchema, or 'auto' (the default) to detect it per document
+const parser = new IncrementalParser({ vendor: 'auto' });
+
+// First parse of a document: full parse, cached under its URI
+let ast = parser.parse('file:///router.conf', content, 1);
+
+// After an edit: pass the new text and a higher version number
+ast = parser.parse('file:///router.conf', newContent, 2);
+
+parser.getWarnings('file:///router.conf');     // parse warnings of the last parse
+parser.getCachedVendor('file:///router.conf'); // vendor used for the document
+parser.invalidate('file:///router.conf');      // drop the cache when the document closes
+```
+
+<Callout type="info">
+The `IncrementalParser` is optimized for scenarios with frequent small edits, such as IDE integrations. For one-time parsing of complete configurations, use `SchemaAwareParser` instead.
 </Callout>
+
+## Vendor Schemas
+
+Each supported platform has a `VendorSchema`:
+
+| Vendor id | Layout | Notes |
+|-----------|--------|-------|
+| `cisco-ios` | Indented | IOS, IOS-XE (ASA and IOS-XR are not yet supported) |
+| `cisco-nxos` | Indented | Nexus switches |
+| `juniper-junos` | Brace / set | Brace and set formats |
+| `paloalto-panos` | Brace / set | Brace and set formats |
+| `vyos` | Brace / set | VyOS/EdgeOS, brace and set formats |
+| `arista-eos` | Indented | EOS configuration |
+| `fortinet-fortigate` | Indented | FortiOS `config`/`edit`/`end` blocks |
+| `aruba-aoscx`, `aruba-aosswitch`, `aruba-wlc` | Indented | AOS-CX, AOS-Switch, ArubaOS WLC |
+| `extreme-exos`, `extreme-voss` | Indented | EXOS, VOSS |
+| `huawei-vrp` | Indented | VRP |
+| `mikrotik-routeros` | Indented | RouterOS `/export` |
+| `nokia-sros` | Indented | SR OS (MD-CLI flat form: see above) |
+| `cumulus-linux` | Indented | Cumulus Linux |
+
+The schema fields that shape the tree:
+
+```typescript
+interface VendorSchema {
+  id: string;
+  name: string;
+  /** Block starters; more specific patterns first. */
+  blockStarters: BlockStarterDef[];
+  /** Lines that end a block (`exit`, `}`). */
+  blockEnders: RegExp[];
+  /** Comment lines (`!`, `#`). */
+  commentPatterns: RegExp[];
+  sectionDelimiter?: string;
+  /** true: `{ }` hierarchy (JunOS); false: indentation (Cisco). */
+  useBraceHierarchy: boolean;
+  /** How flat `set` commands are rebuilt (brace vendors only). */
+  setFormat?: SetFormatHints;
+  /** Statements followed by free text: delimited banners, certificates (indented vendors only). */
+  opaqueBlocks?: OpaqueBlockDef[];
+  /** Flat full-path lines kept as top-level commands and reported (indented vendors only). */
+  flatFormatLine?: RegExp;
+}
+
+interface BlockStarterDef {
+  pattern: RegExp;
+  /** 0 = top level, 1 = inside a depth-0 block, and so on. */
+  depth: number;
+  /**
+   * Sections under which an indented matching line starts a block. Under any
+   * other section it is an ordinary command. An empty list allows the block
+   * only at the top level.
+   */
+  parents?: RegExp[];
+}
+
+interface OpaqueBlockDef {
+  /** Matched against the first line. */
+  pattern: RegExp;
+  /** 'delimiter' (IOS `banner motd ^C ... ^C`) or the RegExp of the end line (`EOF`, `quit`). */
+  end: 'delimiter' | RegExp;
+  /** The text lines are indented deeper than the first line. */
+  indentedBody?: boolean;
+}
+```
+
+## Error Handling
+
+The parser is lenient: it does not reject unknown commands. It throws `SentriflowSizeLimitError` when the input is larger than 10 MB or has more than 100,000 lines. A line longer than 2,048 characters is shortened, not dropped, and reported as `LINE_TOO_LONG`.
+
+```typescript
+import { SchemaAwareParser, SentriflowSizeLimitError } from '@sentriflow/core';
+
+try {
+  const ast = new SchemaAwareParser({ vendor }).parse(config);
+} catch (error) {
+  if (error instanceof SentriflowSizeLimitError) {
+    console.error(error.message);
+  } else {
+    throw error;
+  }
+}
+```
 
 ## Performance Considerations
 
 - Use `SchemaAwareParser` for one-time parsing of complete configurations
 - Use `IncrementalParser` for IDE integrations with frequent edits
-- Consider `includeComments: false` if comments aren't needed for your use case
-- The parser automatically optimizes for the detected vendor format
+- Reuse a parser instance for several files of the same vendor
 
 ## Next Steps
 

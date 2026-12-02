@@ -1006,20 +1006,20 @@ function getChildCommand(node: ConfigNode, command: string): ConfigNode | undefi
 
 #### getChildCommands
 
-Get all child nodes matching a command pattern.
+Get all child commands matching a prefix.
 
 **Signature:**
 ```typescript
-function getChildCommands(node: ConfigNode, pattern: RegExp): ConfigNode[]
+function getChildCommands(node: ConfigNode, prefix: string): ConfigNode[]
 ```
 
 **Parameters:**
 | Name | Type | Description |
 |------|------|-------------|
 | node | `ConfigNode` | The parent node to search |
-| pattern | `RegExp` | The regex pattern to match |
+| prefix | `string` | The command prefix to match |
 
-**Returns:** `ConfigNode[]` - Array of matching child nodes.
+**Returns:** `ConfigNode[]` - Array of matching child nodes (empty array if none found).
 
 ---
 

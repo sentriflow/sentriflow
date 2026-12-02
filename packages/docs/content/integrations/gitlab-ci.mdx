@@ -272,8 +272,8 @@ SentriFlow generates reports compatible with GitLab's SAST schema:
       "identifiers": [
         {
           "type": "sentriflow_rule",
-          "name": "NET-AUTH-001",
-          "value": "NET-AUTH-001"
+          "name": "NET-MGMT-003",
+          "value": "NET-MGMT-003"
         }
       ]
     }
@@ -330,15 +330,15 @@ artifacts:
 ### Job Failing But No Findings
 
 Check exit codes:
-- `0` - No issues found
-- `1` - Issues found (may not fail job depending on `allow_failure`)
-- `2` - Configuration error
+- `0` - No failed rules at or above `--fail-on` (default `error`)
+- `1` - Failed rules at or above `--fail-on` (may not fail job depending on `allow_failure`)
+- `2` - Error, for example a file whose vendor cannot be detected or a rule source or plugin that fails to load (see [Exit Codes](/cli/commands#exit-codes))
 
 ```yaml
-# Report issues but don't fail the job
+# Report issues but don't fail the job (errors, exit code 2, still fail it)
 sentriflow:
   script:
-    - sentriflow -f json -D configs/ -R > gl-sast-report.json || true
+    - sentriflow -f json -D configs/ -R --fail-on never > gl-sast-report.json
 ```
 
 ### Cache Issues

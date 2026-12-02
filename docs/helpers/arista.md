@@ -20,8 +20,13 @@ import {
 The following common helpers are re-exported for convenience:
 
 ```typescript
-export { hasChildCommand, getChildCommand, getChildCommands, parseIp } from '../common/helpers';
+export {
+  hasChildCommand, getChildCommand, getChildCommands, parseIp,
+  resolveBgpNeighbors, findBgpNeighborCommand,
+} from '../common/helpers';
 ```
+
+`resolveBgpNeighbors` gives each BGP neighbor of a `router bgp` section with the lines it inherits from its `peer group`, address-family and VRF lines included. See [Common Helpers](./common.md#9-bgp-neighbor-helpers).
 
 ---
 
@@ -69,7 +74,7 @@ function hasPlaintextPassword(node: ConfigNode): boolean
 |------|------|-------------|
 | node | `ConfigNode` | The config node containing password |
 
-**Returns:** `boolean` - `true` if password appears to be plaintext
+**Returns:** `boolean` - `true` if password appears to be plaintext. A typed (hashed) password such as `enable password sha512 ...` is not plaintext.
 
 **Example:**
 ```typescript
@@ -766,7 +771,7 @@ function hasBgpGracefulRestart(routerBgpNode: ConfigNode): boolean
 |------|------|-------------|
 | routerBgpNode | `ConfigNode` | The router bgp ConfigNode |
 
-**Returns:** `boolean` - `true` if graceful restart is configured
+**Returns:** `boolean` - `true` if graceful restart is configured (EOS `graceful-restart`, or `bgp graceful-restart`)
 
 ---
 
@@ -1212,7 +1217,7 @@ function hasVrrpAuthentication(interfaceNode: ConfigNode): boolean
 |------|------|-------------|
 | interfaceNode | `ConfigNode` | The interface ConfigNode |
 
-**Returns:** `boolean` - `true` if VRRP authentication is configured
+**Returns:** `boolean` - `true` if VRRP authentication is configured (`vrrp N authentication ...` or `vrrp N peer authentication ...`)
 
 ---
 
@@ -1394,7 +1399,7 @@ function isExternalInterface(interfaceNode: ConfigNode): boolean
 |------|------|-------------|
 | interfaceNode | `ConfigNode` | The interface ConfigNode |
 
-**Returns:** `boolean` - `true` if interface appears to be external facing (WAN, Internet, ISP, External, Uplink, Peering)
+**Returns:** `boolean` - `true` if the description contains one of the words wan, internet, isp, external or peering. Whole words only: the description is split at every character that is not a letter, so `WAN1` counts and `display` does not match `isp`. `uplink` does not count as external.
 
 ---
 
