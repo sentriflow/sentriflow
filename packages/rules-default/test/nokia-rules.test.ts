@@ -26,6 +26,33 @@ import {
   LagDescriptionRequired,
   LagAdminStateRequired,
   LogConfigured,
+  AaaWithTacacsRequired,
+  SshV2Required,
+  SnmpV3Required,
+  NtpAuthenticationRequired,
+  ManagementAccessFilterRequired,
+  OspfAuthenticationRequired,
+  IsisAuthenticationRequired,
+  LdpAuthenticationRequired,
+  RsvpAuthenticationRequired,
+  BgpGracefulRestartRecommended,
+  BgpAuthenticationRequired,
+  BgpTtlSecurityRequired,
+  BgpPrefixFilteringRequired,
+  BgpMaxPrefixRequired,
+  CpmFilterRequired,
+  ProtocolProtectionRecommended,
+  CpmFilterDefaultDrop,
+  IpFilterRequired,
+  UrpfRequired,
+  VprnIsolationRequired,
+  VprnGrtLeakingWarning,
+  McLagAuthenticationRequired,
+  BfdRecommended,
+  SnmpTrapRequired,
+  EventControlRequired,
+  AccountingRequired,
+  LagLacpRequired,
 } from '../src/nokia/sros-rules';
 
 const parseNokia = (config: string) => {
@@ -708,10 +735,276 @@ describe('Nokia Logging Rules', () => {
 // Rules Export Tests
 // ============================================================================
 
+// ============================================================================
+// Rules ported from the former commercial set (decision 0001 S3b)
+// ============================================================================
+
+describe('Nokia ported rules', () => {
+  const failuresOf = (rule: typeof SystemNameRequired, config: string) =>
+    runRule(rule, config).filter((r) => r.ruleId === rule.id && !r.passed);
+  const resultsOf = (rule: typeof SystemNameRequired, config: string) =>
+    runRule(rule, config).filter((r) => r.ruleId === rule.id);
+
+  describe('NOKIA-MGMT-002: SSH', () => {
+    test('no server cipher list: the default list (with 3des-cbc) is a warning', () => {
+      const config = `configure {
+    system {
+        security {
+            ssh {
+                preserve-key true
+            }
+        }
+    }
+}`;
+      const failures = failuresOf(SshV2Required, config);
+      expect(failures.map((f) => [f.level, f.absent])).toEqual([['warning', true]]);
+    });
+
+    test('classic CLI: SSHv1 and a weak cipher are errors', () => {
+      const config = `configure
+    system
+        security
+            ssh
+                version 1-2
+                server-cipher-list
+                    cipher 190 name aes256-ctr
+                    cipher 205 name 3des-cbc
+                exit
+            exit
+        exit
+    exit
+exit`;
+      const failures = failuresOf(SshV2Required, config);
+      expect(failures.map((f) => f.level)).toEqual(['error', 'error']);
+    });
+  });
+
+  describe('NOKIA-MGMT-004: NTP', () => {
+    test('classic CLI: "server <ip> key <id>" is authenticated; NTP shut down is not judged', () => {
+      const config = `configure
+    system
+        time
+            ntp
+                authentication-key 1 key "x" hash2 type message-digest
+                server 10.0.0.1 key 1
+                server 10.0.0.2
+                no shutdown
+            exit
+        exit
+    exit
+exit`;
+      expect(failuresOf(NtpAuthenticationRequired, config).map((f) => f.message)).toEqual([
+        expect.stringContaining('10.0.0.2'),
+      ]);
+      expect(failuresOf(NtpAuthenticationRequired, config.replace('no shutdown', 'shutdown'))).toEqual([]);
+    });
+
+    test('MD-CLI: NTP without admin-state enable is disabled (the default)', () => {
+      const config = `configure {
+    system {
+        time {
+            ntp {
+                server 10.0.0.2 router-instance "Base" {
+                }
+            }
+        }
+    }
+}`;
+      expect(failuresOf(NtpAuthenticationRequired, config)).toEqual([]);
+    });
+  });
+
+  describe('NOKIA-MGMT-003: SNMP communities', () => {
+    test('a community is judged only under an snmp block, and not while SNMP is disabled', () => {
+      const disabled = `configure
+    system
+        snmp
+            shutdown
+        exit
+        security
+            snmp
+                community "public" r version both
+            exit
+        exit
+    exit
+exit`;
+      expect(failuresOf(SnmpV3Required, disabled)).toEqual([]);
+      expect(failuresOf(SnmpV3Required, disabled.replace('            shutdown', '            no shutdown')).map((f) => f.level)).toEqual(['error']);
+    });
+  });
+
+  describe('NOKIA-CTRL-001..004: IGP and LDP authentication', () => {
+    test('OSPF without admin-state enable is disabled in MD-CLI and not judged', () => {
+      const config = `configure {
+    router "Base" {
+        ospf 0 {
+            area 0.0.0.0 {
+                interface "to-r2" {
+                }
+            }
+        }
+    }
+}`;
+      expect(failuresOf(OspfAuthenticationRequired, config)).toEqual([]);
+    });
+
+    test('classic CLI: OSPF interfaces inside the area are found', () => {
+      const config = `configure
+    router
+        ospf 0
+            area 0.0.0.0
+                interface "system"
+                    no shutdown
+                exit
+                interface "to-r2"
+                    interface-type point-to-point
+                    no shutdown
+                exit
+            exit
+            no shutdown
+        exit
+    exit
+exit`;
+      const failures = failuresOf(OspfAuthenticationRequired, config);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('to-r2');
+    });
+
+    test('LDP with no interfaces or targeted sessions has nothing to authenticate', () => {
+      expect(failuresOf(LdpAuthenticationRequired, 'configure {\n    router "Base" {\n        ldp {\n            admin-state enable\n        }\n    }\n}')).toEqual([]);
+    });
+
+    test('IS-IS "hello-authentication true" alone is not a key', () => {
+      const config = `configure {
+    router "Base" {
+        isis 0 {
+            admin-state enable
+            hello-authentication true
+        }
+    }
+}`;
+      expect(failuresOf(IsisAuthenticationRequired, config)).toHaveLength(1);
+    });
+  });
+
+  describe('NOKIA-BGP-006..009: BGP neighbors', () => {
+    test('without an import policy, the default reject (19.5.R1+) makes it an info hint', () => {
+      const config = `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            neighbor "192.0.2.1" {
+                peer-as 65001
+            }
+        }
+    }
+}`;
+      expect(failuresOf(BgpPrefixFilteringRequired, config).map((f) => [f.level, f.absent])).toEqual([['info', true]]);
+    });
+
+    test('an internal neighbor without authentication is info, not warning', () => {
+      const config = `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            neighbor "10.255.0.2" {
+                peer-as 65000
+            }
+        }
+    }
+}`;
+      expect(failuresOf(BgpAuthenticationRequired, config).map((f) => f.level)).toEqual(['info']);
+      expect(failuresOf(BgpMaxPrefixRequired, config)).toEqual([]);
+      expect(failuresOf(BgpTtlSecurityRequired, config)).toEqual([]);
+    });
+
+    test('a BGP instance explicitly disabled is not judged', () => {
+      const config = `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            admin-state disable
+            neighbor "192.0.2.1" {
+                peer-as 65001
+            }
+        }
+    }
+}`;
+      expect(failuresOf(BgpTtlSecurityRequired, config)).toEqual([]);
+    });
+  });
+
+  describe('Interfaces, services, logging', () => {
+    test('loopback and disabled router interfaces are not judged', () => {
+      const config = `configure {
+    router "Base" {
+        interface "lo1" {
+            loopback true
+        }
+        interface "spare" {
+            admin-state disable
+            port 1/1/9
+        }
+    }
+}`;
+      for (const rule of [UrpfRequired, IpFilterRequired, ProtocolProtectionRecommended]) {
+        expect(resultsOf(rule, config)).toEqual([]);
+      }
+    });
+
+    test('a filter entry "log 101" is not the log block', () => {
+      const config = `configure {
+    filter {
+        ip-filter "10" {
+            entry 10 {
+                log 101
+            }
+        }
+    }
+}`;
+      for (const rule of [SnmpTrapRequired, EventControlRequired, AccountingRequired]) {
+        expect(resultsOf(rule, config)).toEqual([]);
+      }
+    });
+
+    test('classic CLI: VPRN with route-distinguisher and vrf-target passes', () => {
+      const config = `configure
+    service
+        vprn 100 name "CUST-A" customer 1 create
+            route-distinguisher 65000:100
+            vrf-target target:65000:100
+            no shutdown
+        exit
+    exit
+exit`;
+      const results = resultsOf(VprnIsolationRequired, config);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(true);
+    });
+
+    test('an MC-LAG "lag" reference is not a LAG', () => {
+      const config = `configure {
+    redundancy {
+        multi-chassis {
+            peer 10.0.0.2 {
+                mc-lag {
+                    lag "lag-1" {
+                        lacp-key 1
+                    }
+                }
+            }
+        }
+    }
+}`;
+      expect(resultsOf(LagLacpRequired, config)).toEqual([]);
+    });
+  });
+});
+
 describe('Nokia Rules Export', () => {
   test('should export all Nokia rules', () => {
     expect(allNokiaRules.length).toBeGreaterThan(0);
-    expect(allNokiaRules.length).toBe(22);
+    expect(allNokiaRules.length).toBe(49);
   });
 
   test('should have unique rule IDs', () => {

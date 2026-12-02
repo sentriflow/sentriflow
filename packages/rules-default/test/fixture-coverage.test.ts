@@ -29,6 +29,7 @@ import {
     HuaweiVRPSchema,
     JuniperJunOSSchema,
     MikroTikRouterOSSchema,
+    NokiaSROSSchema,
     PaloAltoPANOSSchema,
     RuleEngine,
     SchemaAwareParser,
@@ -51,7 +52,8 @@ type FixtureVendor =
     | 'cumulus'
     | 'aoscx'
     | 'aosswitch'
-    | 'arubawlc';
+    | 'arubawlc'
+    | 'nokia';
 
 interface Fixture {
     vendor: FixtureVendor;
@@ -78,6 +80,7 @@ const SCHEMAS = {
     aoscx: ArubaAOSCXSchema,
     aosswitch: ArubaAOSSwitchSchema,
     arubawlc: ArubaWLCSchema,
+    nokia: NokiaSROSSchema,
 } as const;
 
 const parse = (vendor: FixtureVendor, config: string) =>
@@ -3575,6 +3578,784 @@ header login information "Authorized access only"
         // "sha2-256" is not SHA-1.
         pass: `snmp-agent usm-user v3 monitor authentication-mode sha2-256 cipher %^%#key%^%# privacy-mode aes256 cipher %^%#key%^%#
 `,
+    },
+    // ---- Nokia SR OS: ported from the former commercial set (decision 0001 S3b)
+    'NOKIA-MGMT-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+        security {
+            ssh {
+                preserve-key true
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    system {
+        security {
+            aaa {
+                remote-servers {
+                    tacplus {
+                        server 1 {
+                            address 10.0.0.5
+                            secret "x" hash2
+                        }
+                    }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-MGMT-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+        security {
+            ssh {
+                server-cipher-list-v2 {
+                    cipher 190 {
+                        name aes256-ctr
+                    }
+                    cipher 205 {
+                        name 3des-cbc
+                    }
+                    cipher 210 {
+                        name blowfish-cbc
+                    }
+                }
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `configure {
+    system {
+        security {
+            ssh {
+                server-cipher-list-v2 {
+                    cipher 190 {
+                        name aes256-ctr
+                    }
+                    cipher 192 {
+                        name aes192-ctr
+                    }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-MGMT-003': {
+        vendor: 'nokia',
+        fail: `configure
+    system
+        security
+            snmp
+                community "public" r version both
+            exit
+        exit
+    exit
+exit`,
+        // A BGP policy community is not an SNMP community.
+        pass: `configure
+    system
+        security
+            snmp
+                access group "NMS" security-model usm security-level privacy read "iso" write "no-security"
+                community "Xk9#monitor" r version both
+            exit
+        exit
+    exit
+    router
+        policy-options
+            community "public" members "65000:100"
+        exit
+    exit
+exit`,
+    },
+    'NOKIA-MGMT-004': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+        time {
+            ntp {
+                admin-state enable
+                authentication-key 1 {
+                    key "x" hash2
+                    type message-digest
+                }
+                server 10.0.0.1 router-instance "Base" {
+                    key-id 1
+                }
+                server 10.0.0.2 router-instance "Base" {
+                }
+                server 10.0.0.3 router-instance "Base" {
+                    prefer true
+                }
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `configure {
+    system {
+        time {
+            ntp {
+                admin-state enable
+                authentication-key 1 {
+                    key "x" hash2
+                    type message-digest
+                }
+                server 10.0.0.1 router-instance "Base" {
+                    key-id 1
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-MGMT-005': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+        security {
+            ssh {
+                preserve-key true
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    system {
+        security {
+            management-access-filter {
+                ip-filter {
+                    default-action drop
+                    entry 10 {
+                        match {
+                            src-ip {
+                                address 10.10.0.0/16
+                            }
+                        }
+                        action accept
+                    }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-CTRL-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        ospf 0 {
+            admin-state enable
+            area 0.0.0.0 {
+                interface "system" {
+                    passive true
+                }
+                interface "to-r2" {
+                    interface-type point-to-point
+                }
+                interface "to-r3" {
+                    interface-type point-to-point
+                }
+                interface "to-r4" {
+                    authentication-keychain "OSPF-KEYS"
+                }
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `configure {
+    router "Base" {
+        ospf 0 {
+            admin-state enable
+            area 0.0.0.0 {
+                interface "system" {
+                    passive true
+                }
+                interface "to-r2" {
+                    authentication-keychain "OSPF-KEYS"
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-CTRL-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        isis 0 {
+            admin-state enable
+            level 2 {
+                wide-metrics-only true
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        isis 0 {
+            admin-state enable
+            level 2 {
+                authentication-keychain "ISIS-KEYS"
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-CTRL-003': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        ldp {
+            interface-parameters {
+                interface "to-r2" {
+                }
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        ldp {
+            interface-parameters {
+                interface "to-r2" {
+                }
+            }
+            tcp-session-parameters {
+                authentication-keychain "LDP-KEYS"
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-CTRL-004': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        rsvp {
+            admin-state enable
+            interface "system" {
+            }
+            interface "to-r2" {
+            }
+            interface "to-r3" {
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `configure {
+    router "Base" {
+        rsvp {
+            admin-state enable
+            interface "to-r2" {
+                authentication-keychain "RSVP-KEYS"
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-BGP-005': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        bgp {
+            router-id 10.255.0.1
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        bgp {
+            router-id 10.255.0.1
+            graceful-restart {
+                restart-time 120
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-BGP-006': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            group "ISP" {
+                peer-as 65001
+            }
+            group "IBGP" {
+                peer-as 65000
+                authentication-keychain "IBGP-KEYS"
+            }
+            neighbor "192.0.2.1" {
+                group "ISP"
+            }
+            neighbor "192.0.2.5" {
+                group "ISP"
+            }
+            neighbor "10.255.0.2" {
+                group "IBGP"
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        // Classic CLI: neighbors inside the group inherit its keychain.
+        pass: `configure
+    router
+        autonomous-system 65000
+        bgp
+            group "ISP"
+                peer-as 65001
+                auth-keychain "ISP-KEYS"
+                neighbor 192.0.2.1
+                exit
+            exit
+            no shutdown
+        exit
+    exit
+exit`,
+    },
+    'NOKIA-BGP-007': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            group "ISP" {
+                peer-as 65001
+            }
+            neighbor "192.0.2.1" {
+                group "ISP"
+            }
+            neighbor "192.0.2.5" {
+                group "ISP"
+            }
+            neighbor "192.0.2.9" {
+                group "ISP"
+                ttl-security 255
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        // Internal neighbors are multi-hop and need no GTSM.
+        pass: `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            group "ISP" {
+                peer-as 65001
+                ttl-security 255
+            }
+            group "IBGP" {
+                peer-as 65000
+            }
+            neighbor "192.0.2.1" {
+                group "ISP"
+            }
+            neighbor "10.255.0.2" {
+                group "IBGP"
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-BGP-008': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            ebgp-default-reject-policy {
+                import false
+            }
+            group "ISP" {
+                type external
+            }
+            neighbor "192.0.2.1" {
+                group "ISP"
+                peer-as 65001
+            }
+            neighbor "192.0.2.5" {
+                group "ISP"
+                peer-as 65002
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            group "ISP" {
+                type external
+                import {
+                    policy ["ISP-IN"]
+                }
+            }
+            neighbor "192.0.2.1" {
+                group "ISP"
+                peer-as 65001
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-BGP-009': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            group "ISP" {
+                peer-as 65001
+            }
+            neighbor "192.0.2.1" {
+                group "ISP"
+            }
+            neighbor "192.0.2.5" {
+                group "ISP"
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        // A group-level prefix-limit covers its neighbors.
+        pass: `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            group "ISP" {
+                peer-as 65001
+                prefix-limit ipv4 {
+                    maximum 1000
+                }
+            }
+            neighbor "192.0.2.1" {
+                group "ISP"
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-CPM-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+        security {
+            cpm-filter {
+                ip-filter {
+                    entry 10 {
+                        action {
+                            accept
+                        }
+                    }
+                }
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    system {
+        security {
+            cpm-filter {
+                default-action drop
+                ip-filter {
+                    admin-state enable
+                    entry 10 {
+                        action {
+                            accept
+                        }
+                    }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-CPM-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        interface "to-isp" {
+            port 1/1/1
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        interface "system" {
+        }
+        interface "to-isp" {
+            port 1/1/1
+            cpu-protection 10
+        }
+    }
+}`,
+    },
+    'NOKIA-CPM-003': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+        security {
+            cpm-filter {
+                ip-filter {
+                    admin-state enable
+                }
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    system {
+        security {
+            cpm-filter {
+                default-action drop
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-DATA-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        interface "to-isp" {
+            port 1/1/1
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        interface "to-isp" {
+            port 1/1/1
+            ingress {
+                filter {
+                    ip "10"
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-URPF-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        interface "to-isp" {
+            port 1/1/1
+        }
+    }
+}`,
+        // OSPF's reference to the interface is not the interface itself.
+        pass: `configure {
+    router "Base" {
+        interface "to-isp" {
+            port 1/1/1
+            ipv4 {
+                urpf-check {
+                    mode strict
+                }
+            }
+        }
+        ospf 0 {
+            area 0.0.0.0 {
+                interface "to-isp" {
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-VPRN-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    service {
+        vprn "CUST-A" {
+            customer "1"
+            interface "lan" {
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    service {
+        vprn "CUST-A" {
+            customer "1"
+            bgp-ipvpn {
+                mpls {
+                    route-distinguisher "65000:100"
+                    vrf-target {
+                        community "target:65000:100"
+                    }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-VPRN-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    service {
+        vprn "CUST-A" {
+            customer "1"
+            grt-leaking {
+                grt-lookup true
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    service {
+        vprn "CUST-A" {
+            customer "1"
+            grt-leaking {
+                grt-lookup true
+                export-grt ["LEAK-OUT"]
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-HA-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    redundancy {
+        multi-chassis {
+            peer 10.0.0.2 {
+                admin-state enable
+                mc-lag {
+                    admin-state enable
+                }
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    redundancy {
+        multi-chassis {
+            peer 10.0.0.2 {
+                admin-state enable
+                authentication-key "x" hash2
+                mc-lag {
+                    admin-state enable
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-HA-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        bgp {
+            group "ISP" {
+                peer-as 65001
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        bgp {
+            group "ISP" {
+                peer-as 65001
+                bfd-liveness true
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-LOG-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    log {
+        syslog "1" {
+            address 10.0.0.9
+        }
+    }
+}`,
+        pass: `configure {
+    log {
+        snmp-trap-group "90" {
+            trap-target "nms" {
+                address 10.0.0.10
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-LOG-003': {
+        vendor: 'nokia',
+        fail: `configure {
+    log {
+        syslog "1" {
+            address 10.0.0.9
+        }
+    }
+}`,
+        pass: `configure {
+    log {
+        log-events {
+            security event 2001 {
+                generate true
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-LOG-004': {
+        vendor: 'nokia',
+        fail: `configure {
+    log {
+        syslog "1" {
+            address 10.0.0.9
+        }
+    }
+}`,
+        pass: `configure {
+    log {
+        accounting-policy 10 {
+            record service-ingress-octets
+        }
+    }
+}`,
+    },
+    'NOKIA-LAG-003': {
+        vendor: 'nokia',
+        fail: `configure {
+    lag "lag-1" {
+        admin-state enable
+        port 1/1/1 {
+        }
+    }
+}`,
+        // A disabled LAG (the MD-CLI default) is not judged.
+        pass: `configure {
+    lag "lag-1" {
+        admin-state enable
+        lacp {
+            mode active
+        }
+    }
+    lag "lag-2" {
+        port 1/1/2 {
+        }
+    }
+}`,
     },
     // ---- PAN-OS (one finding per offending entry, gecko#62) ---------------
     'PAN-SEC-001': {
