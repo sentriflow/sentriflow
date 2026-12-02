@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0-rc.1] - 2026-12-02
+
 ### Breaking
 
 - **CISCO-REF-001 (`error`) is new**: an `ip access-group` or `access-class` naming an ACL that is not defined in the file now fails CI with the default `--fail-on error`. Scanning a partial IOS configuration (a fragment without its ACL definitions) reports those references as undefined; pass complete configurations or suppress the rule for fragments.
