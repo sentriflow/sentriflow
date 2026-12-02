@@ -584,6 +584,10 @@ const aosSwitchPlainSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]
   } else if (p0 === 'key-string' && ancestors.some((a) => startsWithIgnoreCase(a.id, 'key-chain'))) {
     index = after('key-string', 0);
     label = 'Key chain key-string';
+  } else if (p0 === 'key-chain') {
+    // One-line form: key-chain "<name>" key <id> key-string <value>
+    index = after('key-string', 0);
+    label = 'Key chain key-string';
   } else if (p.includes('pre-shared-key')) {
     index = after('cak', p.indexOf('pre-shared-key') + 1);
     label = 'MACsec CAK';

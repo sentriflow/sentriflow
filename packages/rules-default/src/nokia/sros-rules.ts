@@ -2599,6 +2599,9 @@ const NOKIA_SECRET_LEAVES: ReadonlySet<string> = new Set([
 
 const NOKIA_SUFFIXES: ReadonlySet<string> = new Set(['hash', 'hash2', 'hash3', 'custom']);
 
+/** MD-CLI hashed value: one word and the suffix, inside the quotes ("<hash> hash2"). */
+const NOKIA_HASHED_VALUE = /^\S+\s(?:hash|hash2|hash3|custom)$/i;
+
 /**
  * Words a classic CLI secret may be followed by on its line: the suffix,
  * then options (RADIUS/TACACS+ `server`, NTP `authentication-key`, keychain
@@ -2747,7 +2750,7 @@ export const NokiaSecretStorage: IRule = {
       const single = span.end === span.index + 1;
       if (single && isPlaceholderSecret(value)) return;
       // Classic CLI: the suffix follows the quoted value; MD-CLI: it is inside the quotes
-      if ((single && NOKIA_SUFFIXES.has(lowerWords[span.index + 1] ?? '')) || /\s(?:hash2?|custom)$/i.test(value)) return;
+      if ((single && NOKIA_SUFFIXES.has(lowerWords[span.index + 1] ?? '')) || NOKIA_HASHED_VALUE.test(value)) return;
       const masked = maskParams(words, span.index, span.end);
       findings.push({
         node,

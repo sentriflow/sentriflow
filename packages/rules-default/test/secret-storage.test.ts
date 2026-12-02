@@ -741,6 +741,28 @@ set interfaces ge-0/0/0 description "secret uplink"
     });
 });
 
+describe('secret storage false negatives (gecko#60 review M6)', () => {
+    test('SR OS MD-CLI: a clear-text value of several words ending in "hash" is clear text', () => {
+        const config = 'configure {\n    system {\n        security {\n            aaa {\n                remote-servers {\n                    tacplus {\n                        server 1 {\n                            secret "my pass hash"\n                        }\n                    }\n                }\n            }\n        }\n    }\n}\n';
+        expect(failures(NokiaSecretStorage, config, NokiaSROSSchema)).toEqual([
+            { line: 7, level: 'error', nodeId: 'system security aaa remote-servers tacplus server 1 secret ****' },
+        ]);
+    });
+
+    test('Junos inactive and deactivated statements are not judged', () => {
+        const brace = 'system {\n    radius-server {\n        inactive: 10.1.1.3 {\n            secret "inactiveplain";\n        }\n    }\n}\n';
+        expect(failures(JunosSecretStorage, brace, JuniperJunOSSchema)).toEqual([]);
+        const set = 'set system radius-server 10.1.1.2 secret "inactiveplain"\ndeactivate system radius-server 10.1.1.2\n';
+        expect(failures(JunosSecretStorage, set, JuniperJunOSSchema)).toEqual([]);
+    });
+
+    test('AOS-Switch: the one-line key-chain form is judged', () => {
+        expect(failures(AosSwitchSecretStorage, 'key-chain "kc" key 1 key-string "kcplain"\n', ArubaAOSSwitchSchema)).toEqual([
+            { line: 0, level: 'error', nodeId: 'key-chain kc key 1 key-string ****' },
+        ]);
+    });
+});
+
 describe('fail-closed masking helpers', () => {
     test('secretValueEnd keeps only allowlisted trailing words, and always masks one word', () => {
         const trailers = [['port', NUMBER], ['hash2']] as const;
