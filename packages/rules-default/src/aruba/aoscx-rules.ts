@@ -185,7 +185,13 @@ export const AosCxAccessVlanAssigned: IRule = {
 
     // Only check physical ports and LAG interfaces
     const physical = isAosCxPhysicalPort(ifName);
-    if (!physical && !isAosCxLag(ifName.replace(/\s+multi-chassis$/i, ''))) {
+    // Strip a trailing "multi-chassis" without a backtracking regex: `\s+...$`
+    // is quadratic on a long run of spaces (lines may be 16 KB)
+    const trimmedName = ifName.trimEnd();
+    const lagName = /\smulti-chassis$/i.test(trimmedName.slice(-14))
+      ? trimmedName.slice(0, -13).trimEnd()
+      : trimmedName;
+    if (!physical && !isAosCxLag(lagName)) {
       return { passed: true, message: 'Not a physical switchport or LAG.', ruleId: 'AOSCX-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
