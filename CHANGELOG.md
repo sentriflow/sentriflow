@@ -54,6 +54,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nokia SR OS MD-CLI configs without the `# TiMOS` header (`info` output, or a config with its comments removed) are detected as Nokia SR OS instead of Juniper JunOS, so Nokia rules run instead of JunOS rules (gecko#43).
 - Aruba AOS-CX `banner motd`/`banner exec` text, and AOS-Switch quoted banners that span lines, are no longer parsed as configuration; an AOS-CX banner with no closing delimiter line is reported (gecko#43).
 - An IOS-XR config with `import route-target` / `export route-target` blocks is no longer detected as Cisco IOS (gecko#43).
+- NET-IP-001 no longer reports Arista EOS `ip address virtual source-nat vrf X address A` or Extreme VOSS `ip address 1 A/M.M.M.M` as invalid addresses: it validates the address in each form, and skips forms with no address such as `ip address unnumbered` (gecko#43).
+- NET-DOC-001 judges interface definitions only: `interface X` references inside VyOS, JunOS and Nokia protocol and service blocks, and in IOS XR router blocks, are no longer reported as undocumented interfaces (gecko#43).
+- JUN-RE-001 judges a JunOS configuration once, even when interfaces are written as separate top-level `interfaces <name> { }` stanzas, and finds the lo0 input filter when written inline or under `family { inet { } }` (gecko#43).
+- ARU-RAD-001 and ARU-TAC-001 accept a key given on the server line (AOS-CX `key ciphertext|plaintext …`, AOS-Switch `key "…"`) or globally (`tacacs-server key …`), and no longer judge settings lines such as `tacacs-server timeout` (gecko#43).
 
 ## [0.8.0] - 2026-12-02
 
