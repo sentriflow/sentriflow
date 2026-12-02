@@ -6,6 +6,9 @@
   "workspaces": [
     "packages/*"
   ],
+  "overrides": {
+    "zod": "4.3.6"
+  },
   "scripts": {
     "build:cli": "cd packages/cli && bun run build && cd ../.. && bun build packages/cli/dist/index.js --compile --env=disable --outfile sentriflow.exe",
     "type-check": "tsc --noEmit && tsc --noEmit -p packages/docs",

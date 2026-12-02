@@ -71,3 +71,23 @@ jobs:
         run: |
           bun run build
           vsce package --no-dependencies
+
+  docs:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build docs site (static export)
+        working-directory: packages/docs
+        env:
+          NODE_ENV: production
+        run: bun run build
