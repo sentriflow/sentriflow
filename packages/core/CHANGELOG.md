@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `juniper.isSshV2Only` is true for an `ssh` stanza with no `protocol-version` listing v1 (v2 only is the default since Junos OS 11.4); it required an explicit `protocol-version v2`. It also reads the set-format list form (gecko#63).
 
+### Fixed
+
+- `aruba.hasAosCxStormControl` reads the AOS-CX `rate-limit broadcast|multicast|unknown-unicast` commands.
+
 ## [0.8.0] - 2026-12-02
 
 ### Breaking

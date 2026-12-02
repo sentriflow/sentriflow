@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->422<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->451<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -141,6 +141,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARU-AAA-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Authentication | - |
 | `ARU-RAD-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Authentication | - |
 | `ARU-TAC-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Authentication | - |
+| `ARU-AAA-003` | aruba-aoscx, aruba-aosswitch | warning | Logging | - |
 | `AOSCX-IF-001` | aruba-aoscx | warning | Documentation | - |
 | `AOSCX-L2-001` | aruba-aoscx | warning | Network-Segmentation | - |
 | `AOSCX-L2-002` | aruba-aoscx | warning | Network-Segmentation | - |
@@ -151,6 +152,28 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `AOSCX-ROUTE-001` | aruba-aoscx | warning | Routing | - |
 | `AOSCX-ROUTE-002` | aruba-aoscx | warning | Routing | - |
 | `AOSCX-LAG-001` | aruba-aoscx | warning | Link-Aggregation | - |
+| `ARU-HARD-001` | aruba-aoscx | warning | Service-Hardening | - |
+| `ARU-HARD-002` | aruba-aoscx | error | Authentication | - |
+| `ARU-HARD-003` | aruba-aoscx | warning | Documentation | - |
+| `ARU-HARD-004` | aruba-aoscx | warning | Time-Synchronization | - |
+| `ARU-HARD-006` | aruba-aoscx | warning | Documentation | - |
+| `ARU-MGMT-001` | aruba-aoscx | warning | Session-Management | - |
+| `ARU-MGMT-004` | aruba-aoscx | warning | Authentication | - |
+| `ARU-MGMT-005` | aruba-aoscx | warning | Session-Management | - |
+| `ARU-L2-001` | aruba-aoscx | warning | Network-Segmentation | - |
+| `ARU-L2-002` | aruba-aoscx | warning | Network-Segmentation | - |
+| `ARU-L2-003` | aruba-aoscx | warning | Network-Segmentation | - |
+| `ARU-STP-001` | aruba-aoscx | warning | Network-Segmentation | - |
+| `ARU-STP-003` | aruba-aoscx | info | Network-Segmentation | - |
+| `ARU-STP-004` | aruba-aoscx | warning | Network-Segmentation | - |
+| `ARU-STP-005` | aruba-aoscx | warning | Network-Segmentation | - |
+| `ARU-DOT1X-001` | aruba-aoscx | info | Authentication | - |
+| `ARU-RTG-001` | aruba-aoscx | warning | Routing | - |
+| `ARU-RTG-002` | aruba-aoscx | warning | Routing | - |
+| `ARU-HA-001` | aruba-aoscx | warning | High-Availability | - |
+| `ARU-MACSEC-001` | aruba-aoscx | warning | Protocol-Security | - |
+| `ARU-LOG-003` | aruba-aoscx | error | Protocol-Security | - |
+| `ARU-LOG-002` | aruba-aoscx | warning | Protocol-Security | - |
 | `AOSSW-L2-001` | aruba-aosswitch | warning | Documentation | - |
 | `AOSSW-L2-002` | aruba-aosswitch | warning | Network-Segmentation | - |
 | `AOSSW-SEC-001` | aruba-aosswitch | error | Authentication | - |
@@ -161,6 +184,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `AOSSW-MGMT-001` | aruba-aosswitch | info | IP-Addressing | - |
 | `AOSSW-MGMT-002` | aruba-aosswitch | warning | Session-Management | - |
 | `AOSSW-TIME-001` | aruba-aosswitch | warning | Time-Synchronization | - |
+| `ARU-HTTP-001` | aruba-aosswitch | warning | Service-Hardening | - |
 | `ARUWLC-WLAN-001` | aruba-wlc | error | Wireless | - |
 | `ARUWLC-WLAN-002` | aruba-wlc | warning | Wireless | - |
 | `ARUWLC-WLAN-003` | aruba-wlc | error | Wireless | - |
@@ -174,6 +198,11 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARUWLC-AP-002` | aruba-wlc | warning | Wireless | - |
 | `ARUWLC-RF-001` | aruba-wlc | info | Wireless | - |
 | `ARUWLC-RF-002` | aruba-wlc | info | Wireless | - |
+| `ARU-WLC-001` | aruba-wlc | warning | Wireless | - |
+| `ARU-WLC-004` | aruba-wlc | warning | Wireless | - |
+| `ARU-WLC-005` | aruba-wlc | warning | Wireless | - |
+| `ARU-WIFI-001` | aruba-wlc | info | Wireless | - |
+| `ARUWLC-WLAN-004` | aruba-wlc | info | Wireless | - |
 | `PAN-SYS-001` | paloalto-panos | warning | Documentation | - |
 | `PAN-SYS-002` | paloalto-panos | warning | Time-Synchronization | - |
 | `PAN-SYS-003` | paloalto-panos | warning | IP-Addressing | - |

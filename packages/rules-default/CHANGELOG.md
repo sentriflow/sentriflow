@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Cumulus Linux: 16 rules ported from the former commercial set (decision 0001 S3b): CUM-MGMT-001, CUM-IF-004, CUM-IF-005, CUM-VLAN-003, CUM-MLAG-002..005, CUM-BGP-004, CUM-BGP-005, CUM-EVPN-001..005, CUM-DATA-001.
+- Aruba: 29 rules ported from the former commercial set (decision 0001 S3b): AOS-CX ARU-HARD-001..004, ARU-HARD-006, ARU-MGMT-001, ARU-MGMT-004, ARU-MGMT-005, ARU-L2-001..003, ARU-STP-001, ARU-STP-003..005, ARU-DOT1X-001, ARU-RTG-001, ARU-RTG-002, ARU-HA-001, ARU-MACSEC-001, ARU-LOG-002, ARU-LOG-003; ARU-AAA-003; ARU-HTTP-001; ARU-WLC-001, ARU-WLC-004, ARU-WLC-005, ARU-WIFI-001, ARUWLC-WLAN-004.
 
 ### Changed
 
@@ -18,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - JSON-JUNOS-001 fires only when `protocol-version` lists v1, and reports that line; it reported every SSH service without an explicit `protocol-version v2` as an error (gecko#63).
+- AOSCX-ROUTE-002 accepts `bgp router-id`; `getRulesByArubaVendor` serves a common rule only to the platforms it declares.
 
 ## [0.8.0] - 2026-12-02
 

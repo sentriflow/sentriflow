@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T02:25:18.283Z",
-  "totalRules": 422,
+  "generatedAt": "2026-12-02T02:28:24.764Z",
+  "totalRules": 451,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -1980,6 +1980,40 @@
       }
     },
     {
+      "id": "ARU-AAA-003",
+      "selector": "aaa authentication",
+      "vendor": [
+        "aruba-aoscx",
+        "aruba-aosswitch"
+      ],
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable AAA accounting: \"aaa accounting all-mgmt default start-stop group <server-group>\".",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "audit"
+          },
+          {
+            "type": "general",
+            "label": "aaa"
+          }
+        ]
+      }
+    },
+    {
       "id": "AOSCX-IF-001",
       "selector": "interface",
       "vendor": "aruba-aoscx",
@@ -2130,6 +2164,552 @@
       }
     },
     {
+      "id": "ARU-HARD-001",
+      "vendor": "aruba-aoscx",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable USB auxiliary port with \"no usb\" when not in use.",
+        "security": {
+          "cwe": [
+            "CWE-1299"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "physical-security"
+          },
+          {
+            "type": "general",
+            "label": "hardening"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-HARD-002",
+      "vendor": "aruba-aoscx",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable password complexity with minimum-length 12, mixed case, numeric, and special characters.",
+        "security": {
+          "cwe": [
+            "CWE-521"
+          ],
+          "cvssScore": 5.3
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "password-policy"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-HARD-003",
+      "vendor": "aruba-aoscx",
+      "category": "Documentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure a descriptive hostname for identification."
+      }
+    },
+    {
+      "id": "ARU-HARD-004",
+      "selector": "ntp server",
+      "vendor": "aruba-aoscx",
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure NTP with authentication using \"ntp authentication\" and \"ntp authentication-key\".",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "time-sync"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-HARD-006",
+      "vendor": "aruba-aoscx",
+      "category": "Documentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure login banner with legal warning using \"banner motd\".",
+        "tags": [
+          {
+            "type": "general",
+            "label": "compliance"
+          },
+          {
+            "type": "general",
+            "label": "legal"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-MGMT-001",
+      "selector": "ssh server vrf",
+      "vendor": "aruba-aoscx",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Restrict SSH to management VRF: \"ssh server vrf mgmt\" instead of \"ssh server vrf default\".",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "access-control"
+          },
+          {
+            "type": "general",
+            "label": "network-segmentation"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-MGMT-004",
+      "vendor": "aruba-aoscx",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure account lockout: \"aaa authentication limit-login-attempts 3 lockout-time 300\".",
+        "security": {
+          "cwe": [
+            "CWE-307"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "brute-force"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-MGMT-005",
+      "vendor": "aruba-aoscx",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure an idle timeout of 10-15 minutes: \"cli-session\" > \"timeout 15\" (older releases: \"session-timeout 15\").",
+        "security": {
+          "cwe": [
+            "CWE-613"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "session-management"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-L2-001",
+      "vendor": "aruba-aoscx",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable DHCP snooping: \"dhcpv4-snooping\" (10.14+: \"dhcp-snooping\") globally and in each access VLAN.",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "layer2-security"
+          },
+          {
+            "type": "general",
+            "label": "spoofing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-L2-002",
+      "vendor": "aruba-aoscx",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable Dynamic ARP Inspection: \"arp inspection\" in each access VLAN, with DHCP snooping for the bindings.",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "layer2-security"
+          },
+          {
+            "type": "general",
+            "label": "arp-spoofing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-L2-003",
+      "selector": "interface",
+      "vendor": "aruba-aoscx",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable port security: \"port-access port-security\" and \"port-access port-security mac-limit <n>\".",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "layer2-security"
+          },
+          {
+            "type": "general",
+            "label": "mac-flooding"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-STP-001",
+      "vendor": "aruba-aoscx",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure MSTP region: \"spanning-tree config-name <name>\" and \"spanning-tree config-revision <num>\"."
+      }
+    },
+    {
+      "id": "ARU-STP-003",
+      "selector": "interface",
+      "vendor": "aruba-aoscx",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Enable \"spanning-tree root-guard enable\" on downstream ports to prevent root bridge takeover.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "layer2-security"
+          },
+          {
+            "type": "general",
+            "label": "spanning-tree"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-STP-004",
+      "selector": "interface",
+      "vendor": "aruba-aoscx",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Enable \"loop-protect\" on access ports to prevent loops from unmanaged switches.",
+        "security": {
+          "cwe": [
+            "CWE-400"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "layer2-security"
+          },
+          {
+            "type": "general",
+            "label": "loop-prevention"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-STP-005",
+      "selector": "interface",
+      "vendor": "aruba-aoscx",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure storm control: \"rate-limit broadcast <rate> kbps\" (and multicast / unknown-unicast) on switchports.",
+        "security": {
+          "cwe": [
+            "CWE-400"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "layer2-security"
+          },
+          {
+            "type": "general",
+            "label": "dos-prevention"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-DOT1X-001",
+      "selector": "interface",
+      "vendor": "aruba-aoscx",
+      "category": "Authentication",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable 802.1X authentication: \"aaa authentication port-access dot1x authenticator\".",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "network-access-control"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-RTG-001",
+      "selector": "interface",
+      "vendor": "aruba-aoscx",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Enable OSPF authentication: \"ip ospf authentication message-digest\" or \"ip ospf authentication keychain <name>\".",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "routing-security"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-RTG-002",
+      "selector": "router bgp",
+      "vendor": "aruba-aoscx",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure BGP neighbor authentication: \"neighbor <ip> password <key>\" and consider TTL security.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "routing-security"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-HA-001",
+      "selector": "vsx",
+      "vendor": "aruba-aoscx",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure VSX keepalive in dedicated VRF: \"keepalive peer <ip> source <ip> vrf keepalive\".",
+        "tags": [
+          {
+            "type": "general",
+            "label": "high-availability"
+          },
+          {
+            "type": "general",
+            "label": "vsx"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-MACSEC-001",
+      "selector": "macsec policy",
+      "vendor": "aruba-aoscx",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure MACsec with secure cipher: \"cipher-suite gcm-aes-256\" for best security.",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "layer2-security"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-LOG-003",
+      "vendor": "aruba-aoscx",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use SNMPv3 with auth and priv: \"snmpv3 user <name> auth sha auth-pass <pass> priv aes priv-pass <pass>\", and replace the default community.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 5.9
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "cleartext"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-LOG-002",
+      "selector": "snmpv3 user",
+      "vendor": "aruba-aoscx",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure SNMPv3 with both authentication and privacy (authPriv).",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
       "id": "AOSSW-L2-001",
       "selector": "vlan",
       "vendor": "aruba-aosswitch",
@@ -2267,6 +2847,32 @@
         "obu": "Network Engineering",
         "owner": "NetOps",
         "remediation": "Configure time synchronization using SNTP."
+      }
+    },
+    {
+      "id": "ARU-HTTP-001",
+      "vendor": "aruba-aosswitch",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable plaintext web management and use HTTPS only: \"no web-management plaintext\" (or \"no web-management\") and \"web-management ssl\".",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "cleartext"
+          },
+          {
+            "type": "general",
+            "label": "web-management"
+          }
+        ]
       }
     },
     {
@@ -2454,6 +3060,115 @@
         "obu": "Network Engineering",
         "owner": "NetOps",
         "remediation": "Add \"arm-profile <name>\" to radio profiles for adaptive radio management."
+      }
+    },
+    {
+      "id": "ARU-WLC-001",
+      "selector": "control-plane-security",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "CPsec should be enabled to protect control/management messages between controllers and APs using IPsec.",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "wireless-security"
+          },
+          {
+            "type": "general",
+            "label": "cpsec"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-WLC-004",
+      "selector": "user-role",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure \"access-list session <acl-name>\" for each user role.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "wireless-security"
+          },
+          {
+            "type": "general",
+            "label": "access-control"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-WLC-005",
+      "selector": "ap-group",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Limit SSIDs to 4 or fewer per radio to preserve airtime and reduce complexity."
+      }
+    },
+    {
+      "id": "ARU-WIFI-001",
+      "selector": "wlan ssid-profile",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Consider WPA3-Enterprise: \"opmode wpa3-aes-ccm-128\" or \"opmode wpa3-aes-gcm-256\" for enhanced security.",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "wireless-security"
+          },
+          {
+            "type": "general",
+            "label": "wpa3"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARUWLC-WLAN-004",
+      "selector": "wlan ssid-profile",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"max-clients <number>\" to limit clients per SSID."
       }
     },
     {
@@ -7838,9 +8553,9 @@
       "cisco-ios": 42,
       "cisco-nxos": 13,
       "juniper-junos": 40,
-      "aruba-aoscx": 19,
-      "aruba-aosswitch": 19,
-      "aruba-wlc": 22,
+      "aruba-aoscx": 42,
+      "aruba-aosswitch": 21,
+      "aruba-wlc": 27,
       "paloalto-panos": 34,
       "arista-eos": 50,
       "vyos": 22,
@@ -7853,25 +8568,25 @@
       "cumulus-linux": 32
     },
     "bySeverity": {
-      "error": 101,
-      "warning": 234,
-      "info": 87
+      "error": 103,
+      "warning": 257,
+      "info": 91
     },
     "byCategory": {
       "IP-Addressing": 11,
-      "Documentation": 44,
-      "Network-Segmentation": 73,
-      "Session-Management": 23,
-      "Service-Hardening": 39,
-      "Routing": 62,
-      "Protocol-Security": 23,
-      "High-Availability": 27,
-      "Authentication": 35,
-      "Logging": 21,
-      "Time-Synchronization": 16,
+      "Documentation": 46,
+      "Network-Segmentation": 80,
+      "Session-Management": 25,
+      "Service-Hardening": 41,
+      "Routing": 64,
+      "Protocol-Security": 26,
+      "High-Availability": 28,
+      "Authentication": 38,
+      "Logging": 22,
+      "Time-Synchronization": 17,
       "VPN": 12,
       "Link-Aggregation": 7,
-      "Wireless": 11,
+      "Wireless": 16,
       "Security-Profiles": 18
     }
   }
