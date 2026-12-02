@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T21:27:45.294Z",
-  "totalRules": 555,
+  "generatedAt": "2026-12-02T21:36:29.571Z",
+  "totalRules": 564,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -1996,6 +1996,219 @@
           {
             "type": "general",
             "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-CTRL-001",
+      "selector": "protocols",
+      "vendor": "juniper-junos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure OSPF authentication (MD5 or IPsec for OSPFv3) on all OSPF interfaces.",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "routing"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "ospf"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-CTRL-004",
+      "selector": "system",
+      "vendor": "juniper-junos",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure ICMP rate limiting under \"system internet-options\" (icmpv4-rate-limit, icmpv6-rate-limit).",
+        "security": {
+          "cwe": [
+            "CWE-770"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ddos"
+          },
+          {
+            "type": "general",
+            "label": "rate-limiting"
+          },
+          {
+            "type": "general",
+            "label": "icmp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-BGP-004",
+      "selector": "protocols",
+      "vendor": "juniper-junos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure \"ttl\" (or \"multihop { ttl <n>; }\") for external BGP groups so the TTL of BGP packets is controlled.",
+        "security": {
+          "cwe": [
+            "CWE-346"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "spoofing"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-ZONE-001",
+      "selector": "security",
+      "vendor": "juniper-junos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure security zones for traffic segmentation on SRX devices.",
+        "tags": [
+          {
+            "type": "general",
+            "label": "segmentation"
+          },
+          {
+            "type": "general",
+            "label": "zones"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-ZONE-002",
+      "selector": "security",
+      "vendor": "juniper-junos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure security policies for inter-zone traffic control.",
+        "tags": [
+          {
+            "type": "general",
+            "label": "segmentation"
+          },
+          {
+            "type": "general",
+            "label": "policies"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-DDOS-001",
+      "selector": "system",
+      "vendor": "juniper-junos",
+      "category": "General",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure ddos-protection under system for control plane protection.",
+        "security": {
+          "cwe": [
+            "CWE-770"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ddos"
+          },
+          {
+            "type": "general",
+            "label": "control-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-LOG-001",
+      "selector": "system",
+      "vendor": "juniper-junos",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure syslog \"archive\" and at least one local \"file\" in addition to the remote host.",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "monitoring"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-LOG-002",
+      "selector": "security",
+      "vendor": "juniper-junos",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure security log with stream destination for traffic analysis.",
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "monitoring"
           }
         ]
       }
@@ -5203,6 +5416,35 @@
           {
             "type": "general",
             "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-MGMT-014",
+      "selector": "management api http-commands",
+      "vendor": "arista-eos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure eAPI with HTTPS only: protocol https / no protocol http",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "api"
+          },
+          {
+            "type": "general",
+            "label": "unencrypted-transport"
           }
         ]
       }
@@ -11281,12 +11523,12 @@
       "common": 2,
       "cisco-ios": 50,
       "cisco-nxos": 14,
-      "juniper-junos": 41,
+      "juniper-junos": 49,
       "aruba-aoscx": 42,
       "aruba-aosswitch": 22,
       "aruba-wlc": 27,
       "paloalto-panos": 34,
-      "arista-eos": 51,
+      "arista-eos": 52,
       "vyos": 22,
       "fortinet-fortigate": 42,
       "extreme-exos": 36,
@@ -11297,23 +11539,24 @@
       "cumulus-linux": 33
     },
     "bySeverity": {
-      "error": 123,
-      "warning": 314,
-      "info": 118
+      "error": 124,
+      "warning": 321,
+      "info": 119
     },
     "byCategory": {
       "IP-Addressing": 11,
       "Documentation": 49,
-      "Network-Segmentation": 93,
+      "Network-Segmentation": 95,
       "Session-Management": 28,
       "Service-Hardening": 55,
-      "Routing": 91,
-      "Protocol-Security": 37,
+      "Routing": 93,
+      "Protocol-Security": 38,
       "High-Availability": 35,
-      "Authentication": 55,
-      "Logging": 29,
+      "Authentication": 56,
+      "Logging": 31,
       "Time-Synchronization": 18,
       "VPN": 12,
+      "General": 1,
       "Link-Aggregation": 8,
       "Wireless": 16,
       "Security-Profiles": 18

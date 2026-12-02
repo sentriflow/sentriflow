@@ -2577,6 +2577,53 @@ export const EosSecretStorage: IRule = {
 };
 
 // ============================================================================
+// Paid-only rules opened from the former commercial set (gecko#60)
+// ============================================================================
+
+/**
+ * ARISTA-MGMT-014: eAPI should not serve plain HTTP alongside HTTPS
+ *
+ * Reports only the case where `protocol http` is enabled while
+ * `protocol https` is too. HTTP without HTTPS is ARI-API-001's finding. No
+ * `protocol` line at all means the default transport, HTTPS, so it passes.
+ * `no protocol http` switches HTTP off.
+ */
+export const EosEapiHttpWithHttps: IRule = {
+  id: 'ARISTA-MGMT-014',
+  selector: 'management api http-commands',
+  vendor: 'arista-eos',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure eAPI with HTTPS only: protocol https / no protocol http',
+    security: {
+      cwe: ['CWE-319'],
+      cvssScore: 7.5,
+      cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N',
+    },
+    tags: generalTags('api', 'unencrypted-transport'),
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const has = (pattern: RegExp): boolean => node.children.some((child) => pattern.test(child.id.trim()));
+    const http = has(/^protocol\s+http(?!s)\b/i);
+    const https = has(/^protocol\s+https\b/i);
+    const httpOff = has(/^no\s+protocol\s+http(?!s)\b/i);
+    if (http && https && !httpOff) {
+      const httpNode = node.children.find((child) => /^protocol\s+http(?!s)\b/i.test(child.id.trim())) ?? node;
+      return failResult(
+        'ARISTA-MGMT-014',
+        httpNode,
+        'eAPI HTTP (insecure) is enabled alongside HTTPS. Disable with "no protocol http" and use HTTPS only.',
+        'error'
+      );
+    }
+    return passResult('ARISTA-MGMT-014', node, 'eAPI does not serve HTTP alongside HTTPS.');
+  },
+};
+
+// ============================================================================
 // Export all Arista EOS rules
 // ============================================================================
 
@@ -2633,4 +2680,6 @@ export const allAristaRules: IRule[] = [
   EosVrrpAuthentication,
   EosVirtualRouterMac,
   EosSecretStorage,
+  // Paid-only rules opened (gecko#60)
+  EosEapiHttpWithHttps,
 ];

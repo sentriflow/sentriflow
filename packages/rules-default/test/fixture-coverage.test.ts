@@ -244,6 +244,221 @@ policy-options {
 }`,
     },
     // ---- TS: JunOS (ported from the former commercial set) ----------------
+    // ---- TS: Juniper, opened from the former commercial set (gecko#60) -----
+    // Partial port: an interface without authentication in an area where other
+    // interfaces have it. An area with none stays with JSON-JUNOS-004.
+    'JUN-CTRL-001': {
+        vendor: 'junos',
+        fail: `protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0 {
+                authentication {
+                    md5 1 key "ospfkey";
+                }
+            }
+            interface ge-0/0/1.0;
+        }
+    }
+}`,
+        failCount: 1,
+        pass: `protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0 {
+                authentication {
+                    md5 1 key "ospfkey";
+                }
+            }
+            interface ge-0/0/1.0 {
+                authentication {
+                    md5 1 key "ospfkey";
+                }
+            }
+            interface lo0.0 {
+                passive;
+            }
+        }
+    }
+}`,
+    },
+    'JUN-CTRL-004': {
+        vendor: 'junos',
+        fail: `system {
+    internet-options {
+        no-source-quench;
+        tcp-drop-synfin-set;
+    }
+}`,
+        pass: `system {
+    internet-options {
+        icmpv4-rate-limit packet-rate 500;
+        icmpv6-rate-limit packet-rate 500;
+    }
+}`,
+    },
+    'JUN-BGP-004': {
+        vendor: 'junos',
+        fail: `protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            peer-as 64999;
+            neighbor 198.51.100.1;
+        }
+    }
+}`,
+        failCount: 1,
+        pass: `protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            peer-as 64999;
+            ttl 255;
+            neighbor 198.51.100.1;
+        }
+        group CORE {
+            type internal;
+            neighbor 10.255.0.2;
+        }
+    }
+}`,
+    },
+    // SRX only: evaluated when the security stanza has SRX statements.
+    'JUN-ZONE-001': {
+        vendor: 'junos',
+        fail: `security {
+    policies {
+        from-zone trust to-zone untrust {
+            policy allow-web {
+                match {
+                    source-address any;
+                }
+                then {
+                    permit;
+                }
+            }
+        }
+    }
+}`,
+        pass: `security {
+    zones {
+        security-zone trust;
+    }
+    policies {
+        from-zone trust to-zone untrust {
+            policy allow-web {
+                match {
+                    source-address any;
+                }
+                then {
+                    permit;
+                }
+            }
+        }
+    }
+}`,
+    },
+    'JUN-ZONE-002': {
+        vendor: 'junos',
+        fail: `security {
+    zones {
+        security-zone trust {
+            interfaces {
+                ge-0/0/1.0;
+            }
+        }
+    }
+}`,
+        pass: `security {
+    zones {
+        security-zone trust {
+            interfaces {
+                ge-0/0/1.0;
+            }
+        }
+    }
+    policies {
+        from-zone trust to-zone trust {
+            policy allow-all {
+                match {
+                    source-address any;
+                }
+                then {
+                    permit;
+                }
+            }
+        }
+    }
+}`,
+    },
+    'JUN-DDOS-001': {
+        vendor: 'junos',
+        fail: `system {
+    host-name edge1;
+}`,
+        pass: `system {
+    host-name edge1;
+    ddos-protection {
+        global {
+            violation-trap-interval 60;
+        }
+    }
+}`,
+    },
+    // Partial port: no archive and no local file, when syslog is configured.
+    // A missing remote host stays with JUN-SYS-003 and JSON-JUNOS-005.
+    'JUN-LOG-001': {
+        vendor: 'junos',
+        fail: `system {
+    syslog {
+        host 192.0.2.10 {
+            any notice;
+        }
+    }
+}`,
+        pass: `system {
+    syslog {
+        host 192.0.2.10 {
+            any notice;
+        }
+        file messages {
+            any notice;
+            archive size 1m files 10;
+        }
+    }
+}`,
+    },
+    'JUN-LOG-002': {
+        vendor: 'junos',
+        fail: `security {
+    zones {
+        security-zone trust;
+    }
+    policies {
+        from-zone trust to-zone trust {
+            policy allow-all {
+                then {
+                    permit;
+                }
+            }
+        }
+    }
+}`,
+        pass: `security {
+    log {
+        mode stream;
+        stream SIEM {
+            host {
+                192.0.2.50;
+            }
+        }
+    }
+    zones {
+        security-zone trust;
+    }
+}`,
+    },
     'JUN-MGMT-002': {
         vendor: 'junos',
         fail: `system {
@@ -1150,6 +1365,21 @@ interface Ethernet1
 `,
     },
     // ---- TS: Arista EOS, ported from the former commercial set (0001 S3a) --
+    // ---- TS: Arista, opened from the former commercial set (gecko#60) -----
+    // Partial port: eAPI HTTP enabled alongside HTTPS. HTTP without HTTPS
+    // stays with ARI-API-001.
+    'ARISTA-MGMT-014': {
+        vendor: 'arista',
+        fail: `management api http-commands
+   protocol https
+   protocol http
+   no shutdown
+`,
+        pass: `management api http-commands
+   protocol https
+   no shutdown
+`,
+    },
     'ARISTA-MGMT-001': {
         vendor: 'arista',
         fail: `username admin privilege 15 secret 0 Cleartext1
@@ -6767,6 +6997,15 @@ describe('Fixture coverage: PAN-OS XML format', () => {
 const PORTED_DUPLICATE_GUARD_IDS = [
     'CISCO-SNMP-001',
     'CISCO-CTRL-003',
+    'JUN-CTRL-001',
+    'JUN-CTRL-004',
+    'JUN-BGP-004',
+    'JUN-ZONE-001',
+    'JUN-ZONE-002',
+    'JUN-DDOS-001',
+    'JUN-LOG-001',
+    'JUN-LOG-002',
+    'ARISTA-MGMT-014',
 ];
 
 const normaliseMessage = (message: string): string =>
@@ -6832,4 +7071,183 @@ describe('Fixture coverage: partial ports keep to their boundary (gecko#60)', ()
         expect(results.length).toBeGreaterThan(0);
         expect(results.filter((r) => !r.passed)).toEqual([]);
     });
+});
+
+describe('Fixture coverage: Juniper and Arista partial ports keep to their boundary (gecko#60)', () => {
+    const rulesPromise = collectAllExportedRules();
+    const run = async (id: string, vendor: FixtureVendor, config: string) => {
+        const rule = (await rulesPromise).find((r) => r.id === id);
+        if (!rule) throw new Error(`missing rule ${id}`);
+        return runRule(rule, { vendor, fail: '', pass: '' }, config);
+    };
+    const failures = async (id: string, vendor: FixtureVendor, config: string) =>
+        (await run(id, vendor, config)).filter((r) => !r.passed);
+
+    const OSPF_NO_AUTH_AREA = `protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0;
+            interface ge-0/0/1.0;
+        }
+    }
+}`;
+
+    test('JUN-CTRL-001 leaves an area with no authentication to JSON-JUNOS-004', async () => {
+        expect(await failures('JSON-JUNOS-004', 'junos', OSPF_NO_AUTH_AREA)).toHaveLength(1);
+        expect(await failures('JUN-CTRL-001', 'junos', OSPF_NO_AUTH_AREA)).toEqual([]);
+    });
+
+    test('JUN-CTRL-001 reports each unauthenticated interface of a partly authenticated area, and JSON-JUNOS-004 does not', async () => {
+        const config = `protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0 {
+                authentication {
+                    md5 1 key "ospfkey";
+                }
+            }
+            interface ge-0/0/1.0;
+            interface ge-0/0/2.0;
+            interface lo0.0 {
+                passive;
+            }
+        }
+    }
+}`;
+        expect(await failures('JSON-JUNOS-004', 'junos', config)).toEqual([]);
+        const own = await failures('JUN-CTRL-001', 'junos', config);
+        expect(own).toHaveLength(2);
+        expect(own.map((r) => r.message).join(' ')).toContain('ge-0/0/1.0');
+        expect(own.map((r) => r.message).join(' ')).toContain('ge-0/0/2.0');
+    });
+
+    test('JUN-LOG-001 leaves missing syslog to JUN-SYS-003', async () => {
+        const config = 'system {\n    host-name r1;\n}';
+        expect(await failures('JUN-SYS-003', 'junos', config)).toHaveLength(1);
+        expect(await failures('JUN-LOG-001', 'junos', config)).toEqual([]);
+    });
+
+    test('JUN-LOG-001 leaves a missing remote host to JSON-JUNOS-005', async () => {
+        const config = `system {
+    syslog {
+        file messages {
+            any notice;
+            archive size 1m files 10;
+        }
+    }
+}`;
+        expect(await failures('JSON-JUNOS-005', 'junos', config)).toHaveLength(1);
+        expect(await failures('JUN-LOG-001', 'junos', config)).toEqual([]);
+    });
+
+    test('JUN-LOG-001 leaves a syslog with no host and no file to JUN-SYS-003', async () => {
+        const config = `system {
+    syslog {
+        user * {
+            any emergency;
+        }
+    }
+}`;
+        expect(await failures('JUN-SYS-003', 'junos', config)).toHaveLength(1);
+        const own = await failures('JUN-LOG-001', 'junos', config);
+        expect(own.map((r) => r.message).join(' ')).not.toMatch(/local/i);
+    });
+
+    test('JUN-LOG-001 reports a missing archive and a missing local file when a host exists', async () => {
+        const config = `system {
+    syslog {
+        host 192.0.2.10 {
+            any notice;
+        }
+    }
+}`;
+        expect(await failures('JUN-SYS-003', 'junos', config)).toEqual([]);
+        expect(await failures('JSON-JUNOS-005', 'junos', config)).toEqual([]);
+        const own = await failures('JUN-LOG-001', 'junos', config);
+        expect(own).toHaveLength(1);
+        expect(own[0]?.message).toMatch(/archive/i);
+        expect(own[0]?.message).toMatch(/local/i);
+    });
+
+    test('JUN-LOG-001 accepts an archive set on the file', async () => {
+        const config = `system {
+    syslog {
+        host 192.0.2.10 {
+            any notice;
+        }
+        file messages {
+            any notice;
+            archive size 1m files 10;
+        }
+    }
+}`;
+        expect(await failures('JUN-LOG-001', 'junos', config)).toEqual([]);
+    });
+
+    const EAPI_HTTP_ONLY = 'management api http-commands\n   protocol http\n   no shutdown\n';
+    const EAPI_HTTP_AND_HTTPS = 'management api http-commands\n   protocol https\n   protocol http\n   no shutdown\n';
+    const EAPI_DEFAULT = 'management api http-commands\n   no shutdown\n';
+
+    test('ARISTA-MGMT-014 leaves HTTP without HTTPS to ARI-API-001', async () => {
+        expect(await failures('ARI-API-001', 'arista', EAPI_HTTP_ONLY)).toHaveLength(1);
+        expect(await failures('ARISTA-MGMT-014', 'arista', EAPI_HTTP_ONLY)).toEqual([]);
+    });
+
+    test('ARISTA-MGMT-014 reports HTTP alongside HTTPS, and ARI-API-001 does not', async () => {
+        expect(await failures('ARI-API-001', 'arista', EAPI_HTTP_AND_HTTPS)).toEqual([]);
+        expect(await failures('ARISTA-MGMT-014', 'arista', EAPI_HTTP_AND_HTTPS)).toHaveLength(1);
+    });
+
+    test('ARISTA-MGMT-014 does not report the default transport (no protocol line)', async () => {
+        const results = await run('ARISTA-MGMT-014', 'arista', EAPI_DEFAULT);
+        expect(results.length).toBeGreaterThan(0);
+        expect(results.filter((r) => !r.passed)).toEqual([]);
+    });
+
+    test('ARISTA-MGMT-014 accepts HTTP that is switched off', async () => {
+        const config = 'management api http-commands\n   protocol https\n   protocol http\n   no protocol http\n   no shutdown\n';
+        expect(await failures('ARISTA-MGMT-014', 'arista', config)).toEqual([]);
+    });
+
+    // SRX-only rules never evaluate a router or switch config.
+    const ROUTER = `system {
+    host-name mx1;
+}
+interfaces {
+    ge-0/0/0 {
+        unit 0 {
+            family inet {
+                address 192.0.2.1/24;
+            }
+        }
+    }
+}
+protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0;
+        }
+    }
+}`;
+    const ROUTER_WITH_SECURITY_STANZA = `${ROUTER}
+security {
+    authentication-key-chains {
+        key-chain KC {
+            key 1 {
+                secret "x";
+            }
+        }
+    }
+}`;
+
+    for (const id of ['JUN-ZONE-001', 'JUN-ZONE-002', 'JUN-LOG-002']) {
+        test(`${id} does not fire on a router config without a security stanza`, async () => {
+            expect(await run(id, 'junos', ROUTER)).toEqual([]);
+        });
+
+        test(`${id} does not fire on a router whose security stanza holds no SRX statements`, async () => {
+            const results = await run(id, 'junos', ROUTER_WITH_SECURITY_STANZA);
+            expect(results.filter((r) => !r.passed)).toEqual([]);
+        });
+    }
 });
