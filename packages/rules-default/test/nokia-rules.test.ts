@@ -612,6 +612,56 @@ describe('Nokia BGP Rules', () => {
       }
     });
 
+    test('accepts the router-id of the base router for a VPRN, which inherits it', () => {
+      const classic = [
+        'configure',
+        '    router Base',
+        '        router-id 10.255.0.1',
+        '    exit',
+        '    service',
+        '        vprn 100 name "cust-a" customer 1 create',
+        '            bgp',
+        '                no shutdown',
+        '            exit',
+        '        exit',
+        '    exit',
+        'exit',
+      ].join('\n');
+      const md = `configure {
+    router "Base" {
+        router-id 10.255.0.1
+    }
+    service {
+        vprn "CUST-A" {
+            bgp {
+                admin-state enable
+            }
+        }
+    }
+}`;
+      for (const config of [classic, md]) {
+        const results = runRule(BgpRouterIdRequired, config);
+        expect(results.filter((r) => !r.passed)).toEqual([]);
+        expect(results[0]?.message).toContain('10.255.0.1');
+      }
+    });
+
+    test('a VPRN without a router-id still fails when the base router has none', () => {
+      const config = `configure {
+    router "Base" {
+        autonomous-system 65000
+    }
+    service {
+        vprn "CUST-A" {
+            bgp {
+                admin-state enable
+            }
+        }
+    }
+}`;
+      expect(runRule(BgpRouterIdRequired, config).filter((r) => !r.passed)).toHaveLength(1);
+    });
+
     test('does not judge the BGP context of a VPLS', () => {
       const config = `configure {
     service {
@@ -1450,6 +1500,61 @@ exit`;
       expect(failuresOf(BgpAuthenticationRequired, config).map((f) => f.level)).toEqual(['info']);
       expect(failuresOf(BgpMaxPrefixRequired, config)).toEqual([]);
       expect(failuresOf(BgpTtlSecurityRequired, config)).toEqual([]);
+    });
+
+    test('shut-down neighbors and groups are not judged', () => {
+      const classic = [
+        'configure',
+        '    router Base',
+        '        autonomous-system 65000',
+        '        bgp',
+        '            group "EXT"',
+        '                type external',
+        '                neighbor 192.0.2.1',
+        '                    peer-as 65001',
+        '                    shutdown',
+        '                exit',
+        '                neighbor 192.0.2.5',
+        '                    peer-as 65002',
+        '                exit',
+        '            exit',
+        '            group "EXT-OFF"',
+        '                type external',
+        '                shutdown',
+        '                neighbor 192.0.2.9',
+        '                    peer-as 65003',
+        '                exit',
+        '            exit',
+        '            no shutdown',
+        '        exit',
+        '    exit',
+        'exit',
+      ].join('\n');
+      const md = `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            group "EXT" {
+                type external
+            }
+            neighbor "192.0.2.1" {
+                group "EXT"
+                peer-as 65001
+                admin-state disable
+            }
+            neighbor "192.0.2.5" {
+                group "EXT"
+                peer-as 65002
+            }
+        }
+    }
+}`;
+      for (const config of [classic, md]) {
+        for (const rule of [BgpTtlSecurityRequired, BgpPrefixFilteringRequired, BgpMaxPrefixRequired, BgpAuthenticationRequired]) {
+          const failures = failuresOf(rule, config);
+          expect({ rule: rule.id, failures: failures.map((f) => f.message.includes('192.0.2.5')) }).toEqual({ rule: rule.id, failures: [true] });
+        }
+      }
     });
 
     test('a BGP instance explicitly disabled is not judged', () => {

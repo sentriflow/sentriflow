@@ -76,6 +76,29 @@ const isDefinedUnder = (
   return parents.includes((parent.id.split(/\s+/)[0] ?? '').toLowerCase());
 };
 
+const baseRouterCache = new WeakMap<ConfigNode[], ConfigNode[]>();
+
+/**
+ * The base router blocks (`router`, `router Base`, `router "Base"`) at the
+ * top level or under `configure`; classic output can repeat the block.
+ */
+const baseRoutersOf = (context: Context | undefined): ConfigNode[] => {
+  const ast = context?.getAst?.();
+  if (!ast) return [];
+  const cached = baseRouterCache.get(ast);
+  if (cached) return cached;
+  const found: ConfigNode[] = [];
+  const walk = (nodes: readonly ConfigNode[]): void => {
+    for (const n of nodes) {
+      if (n.type === 'virtual_root' || /^configure$/i.test(n.id.trim())) walk(n.children);
+      else if (/^router(\s+"?base"?)?$/i.test(n.id.trim())) found.push(n);
+    }
+  };
+  walk(ast);
+  baseRouterCache.set(ast, found);
+  return found;
+};
+
 /** Passing result for a node that references, rather than defines, what a rule checks. */
 const referencePass = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
   passed: true,
@@ -615,9 +638,14 @@ export const BgpRouterIdRequired: IRule = {
       };
     }
 
-    // BGP uses its own router-id, else the router's (or VPRN's)
+    // BGP uses its own router-id, else the router's (or VPRN's); a VPRN
+    // without one inherits the base router's.
     const parent = parsedParentOf(context, node);
-    const routerIdSource = hasBgpRouterId(node) ? node : parent && hasBgpRouterId(parent) ? parent : undefined;
+    const isVprn = (parent?.id.split(/\s+/)[0] ?? '').toLowerCase() === 'vprn';
+    const baseRouters = isVprn ? baseRoutersOf(context) : [];
+    const routerIdSource = [node, parent, ...baseRouters].find(
+      (source): source is ConfigNode => source !== undefined && hasBgpRouterId(source)
+    );
 
     if (!routerIdSource) {
       return {
@@ -1936,7 +1964,9 @@ const perNeighbor = (
   const tree = treeOf(context, node);
   if (!isBgpInstance(tree, node)) return [];
   if (!adminEnabled(tree, node, true)) return npass(ruleId, node, 'BGP is not enabled.');
+  // A shut-down neighbor, or one in a shut-down group, has no session.
   const findings = bgpNeighborsOf(tree, node)
+    .filter((n) => adminEnabled(tree, n.node, true) && (!n.group || adminEnabled(tree, n.group, true)))
     .map((n) => judge(tree, node, n))
     .filter((r): r is RuleResult => r !== undefined);
   return findings.length > 0 ? findings : npass(ruleId, node, passMessage);
