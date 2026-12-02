@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **PAN-OS: XML configurations** (gecko#48). `running-config.xml`, saved or exported configurations, `show config running` in XML and XML API responses are auto-detected and give the same findings as the brace (`show config running`) and `set` exports. The XML is read without DTD processing (no external entities, no entity expansion). JunOS XML is reported as unsupported instead of being guessed.
+
 ## [0.9.0] - 2026-12-02
 
 ### Breaking
