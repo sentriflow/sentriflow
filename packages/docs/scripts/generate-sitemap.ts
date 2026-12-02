@@ -11,7 +11,7 @@
 import { readdirSync, statSync, writeFileSync } from 'fs';
 import { join, dirname, relative, extname, basename } from 'path';
 
-const SITE_URL = 'https://sentriflow.github.io/sentriflow';
+const SITE_URL = 'https://docs.sentriflow.com.au';
 const CONTENT_DIR = join(dirname(import.meta.path), '..', 'content');
 const OUTPUT_PATH = join(dirname(import.meta.path), '..', 'public', 'sitemap.xml');
 
