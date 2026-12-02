@@ -94,20 +94,29 @@ sentriflow -f sarif router.conf
 
 ## Supported Vendors
 
-| Vendor | Platforms |
-|--------|-----------|
-| Cisco | IOS, IOS-XE, NX-OS |
-| Juniper | JunOS |
-| Arista | EOS |
-| Palo Alto | PAN-OS |
-| Fortinet | FortiOS |
-| Aruba | AOS-CX, AOS-Switch, WLC |
-| Nokia | SR OS |
-| Huawei | VRP |
-| MikroTik | RouterOS |
-| VyOS | VyOS |
-| Cumulus | Linux |
-| Extreme | EXOS, VOSS |
+| Vendor | Platforms | Support |
+|--------|-----------|---------|
+| Cisco | IOS, IOS-XE | Tier 1 |
+| Cisco | NX-OS | Experimental |
+| Juniper | JunOS | Experimental |
+| Arista | EOS | Tier 1 |
+| Palo Alto | PAN-OS | Experimental |
+| Fortinet | FortiOS | Experimental |
+| Aruba | AOS-CX, AOS-Switch, WLC | Experimental |
+| Nokia | SR OS | Experimental |
+| Huawei | VRP | Experimental |
+| MikroTik | RouterOS | Experimental |
+| VyOS | VyOS | Experimental |
+| Cumulus | Linux | Experimental |
+| Extreme | EXOS, VOSS | Experimental |
+
+### Vendor support
+
+**Tier 1** platforms are validated on a corpus of public real-world configurations: at least 20 device configurations from at least 2 independent sources, of which 99% parse without parser warnings and 95% are auto-detected as the right vendor. The bar covers parsing and detection, not the accuracy of every rule.
+
+**Experimental** platforms run on the same engine and rules but have not met that bar, mostly because few public device configurations exist for them. Expect more parser gaps and false positives, and pass `--vendor` if auto-detection gets it wrong.
+
+Per-vendor numbers, the method and known gaps are in [docs/corpus-results.md](docs/corpus-results.md). Public or sanitised configurations for an Experimental platform are the fastest way to promote it.
 
 Cisco ASA and Cisco IOS-XR are not yet supported. Vendor auto-detection reports these as unrecognised (it will not silently treat them as Cisco IOS); the CLI skips such files with a warning and exits with code 2.
 

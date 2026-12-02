@@ -217,20 +217,23 @@ Automate network configuration validation in your deployment pipelines. SentriFl
 
 SentriFlow supports configuration files from major network equipment vendors:
 
-| Vendor        | Platforms               |
-| ------------- | ----------------------- |
-| **Cisco**     | IOS, IOS-XE, NX-OS |
-| **Juniper**   | Junos                   |
-| **Arista**    | EOS                     |
-| **Palo Alto** | PAN-OS                  |
-| **Aruba**     | AOS-CX, AOS-Switch, WLC |
-| **Fortinet**  | FortiGate               |
-| **VyOS**      | VyOS                    |
-| **MikroTik**  | RouterOS                |
-| **Extreme**   | EXOS, VOSS              |
-| **Huawei**    | VRP                     |
-| **Nokia**     | SR OS                   |
-| **Cumulus**   | Linux                   |
+| Vendor        | Platforms               | Support      |
+| ------------- | ----------------------- | ------------ |
+| **Cisco**     | IOS, IOS-XE             | Tier 1       |
+| **Cisco**     | NX-OS                   | Experimental |
+| **Juniper**   | Junos                   | Experimental |
+| **Arista**    | EOS                     | Tier 1       |
+| **Palo Alto** | PAN-OS                  | Experimental |
+| **Aruba**     | AOS-CX, AOS-Switch, WLC | Experimental |
+| **Fortinet**  | FortiGate               | Experimental |
+| **VyOS**      | VyOS                    | Experimental |
+| **MikroTik**  | RouterOS                | Experimental |
+| **Extreme**   | EXOS, VOSS              | Experimental |
+| **Huawei**    | VRP                     | Experimental |
+| **Nokia**     | SR OS                   | Experimental |
+| **Cumulus**   | Linux                   | Experimental |
+
+**Tier 1** platforms are validated on a corpus of public real-world configurations: at least 20 device configurations from at least 2 independent sources, of which 99% parse without parser warnings and 95% are auto-detected as the right vendor. The bar covers parsing and detection, not the accuracy of every rule. **Experimental** platforms run on the same engine and rules but have not met that bar, mostly because few public device configurations exist for them; expect more parser gaps and false positives, and pass `--vendor` if auto-detection gets it wrong. Per-vendor numbers and known gaps: [corpus results](https://github.com/sentriflow/sentriflow/blob/main/docs/corpus-results.md).
 
 ## How It Works
 
