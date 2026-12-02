@@ -1,0 +1,150 @@
+---
+/**
+ * Home (site design 3.1 and 4): hero, the real-config demonstration, the three
+ * install paths and the contribution band. Sections that need pages or data
+ * that do not exist yet (playground, rule pages, corpus numbers, platform
+ * table) are left out rather than linked to nothing.
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import AnnotatedConfig from '../components/AnnotatedConfig.astro';
+import FindingList from '../components/FindingList.astro';
+import InstallCommand from '../components/InstallCommand.astro';
+import SeverityMark from '../components/SeverityMark.astro';
+import { countLevels, getCliTranscript, getHomeDemo, type Level } from '../lib/demo';
+import { escapeHtml } from '../lib/html';
+import { ORIGIN, build, links } from '../lib/site';
+
+const demo = await getHomeDemo();
+const transcript = await getCliTranscript();
+const counts = countLevels(demo.findings);
+
+const rank: Record<Level, number> = { error: 3, warning: 2, info: 1 };
+// Errors first, by line; the rest in a <details>, warnings before info, by line.
+const byLine = <T extends { line: number }>(list: T[]): T[] => [...list].sort((a, b) => a.line - b.line);
+const errors = byLine(demo.findings.filter((f) => f.level === 'error'));
+const others = byLine(demo.findings.filter((f) => f.level !== 'error')).sort((a, b) => rank[b.level] - rank[a.level]);
+const otherWords = [
+  counts.warning ? `${counts.warning} warning${counts.warning === 1 ? '' : 's'}` : '',
+  counts.info ? `${counts.info} info` : '',
+].filter(Boolean).join(', ');
+
+const vendorShort = demo.vendor.split('/')[0] ?? demo.vendor;
+
+// The CLI's human output, coloured the way a terminal shows it.
+const termClass: Record<Level, string> = { error: 'te', warning: 'tw', info: 'ti' };
+const transcriptHtml = transcript
+  .map((t) => {
+    switch (t.kind) {
+      case 'command':
+        return `<span class="p"></span>${escapeHtml(t.text)}`;
+      case 'note':
+        return `<span class="o">${escapeHtml(t.text)}</span>`;
+      case 'text':
+        return escapeHtml(t.text);
+      case 'finding':
+        return `  <span class="o">${escapeHtml(t.location)}</span>  <span class="${termClass[t.level]}">${escapeHtml(t.level.padEnd(7))}</span>  ${escapeHtml(t.message)}  <span class="id">${escapeHtml(t.ruleId)}</span>`;
+      case 'summary':
+        return `<span class="te">${escapeHtml(t.text)}</span>`;
+    }
+  })
+  .join('\n');
+
+const ciLines = ['steps:', '  - uses: actions/checkout@v4', '  - uses: sentriflow/sentriflow@v0', '    with:', '      path: configs/'];
+
+const jsonLd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: 'SentriFlow',
+    url: `${ORIGIN}/`,
+    logo: `${ORIGIN}/favicon.svg`,
+    sameAs: ['https://github.com/sentriflow/sentriflow'],
+  },
+  { '@context': 'https://schema.org', '@type': 'WebSite', name: 'SentriFlow', url: `${ORIGIN}/` },
+];
+---
+<BaseLayout
+  title="SentriFlow: a linter for network device configs"
+  description="Open-source linter for Cisco, Juniper, Arista and Palo Alto configs. Run it in a terminal, in CI or in VS Code: findings come with line numbers and fixes."
+  path="/"
+  jsonLd={jsonLd}
+>
+<section class="hero"><div class="wrap">
+  <h1>A linter for network device configs.</h1>
+  <p class="lede">SentriFlow reads a router, switch or firewall configuration and reports the risky and broken settings, with the line number and the fix. It runs in your terminal, in CI and in your editor. Open source, Apache-2.0.</p>
+  <div class="hero-cta">
+    <a class="btn btn-primary ext" href={links.docsInstall}>Install guide</a>
+    <InstallCommand command="npm install -g @sentriflow/cli" />
+  </div>
+  <p class="hero-also">Also a <a href="#install">GitHub Action</a> and a <a href="#install">VS Code extension</a>. It runs on your machine; your config is not uploaded.</p>
+</div></section>
+
+<section class="demo-section" aria-labelledby="demo-h"><div class="wrap">
+  <h2 class="sr" id="demo-h">What it finds in a {demo.lines.length}-line {vendorShort} config</h2>
+  <div class="demo">
+    <AnnotatedConfig
+      name={demo.file}
+      meta={`${demo.vendor}, detected automatically`}
+      lines={demo.lines}
+      marks={demo.findings}
+      ariaLabel={`Configuration file ${demo.file}, ${demo.lines.length} lines`}
+    />
+    <div class="panel">
+      <div class="panel-head">
+        <strong class="panel-title">{demo.findings.length} findings</strong>
+        <span class="count">
+          {counts.error > 0 && <SeverityMark level="error" count={counts.error} />}
+          {counts.warning > 0 && <SeverityMark level="warning" count={counts.warning} />}
+          {counts.info > 0 && <SeverityMark level="info" count={counts.info} />}
+        </span>
+      </div>
+      <FindingList findings={errors} label="Errors" />
+      {others.length > 0 && (
+        <details class="findings-more">
+          <summary>Show the other {others.length} findings ({otherWords})</summary>
+          <FindingList findings={others} label="Warnings and info" />
+        </details>
+      )}
+    </div>
+  </div>
+  <div class="demo-note">
+    <p>The router is made up. The findings are not: this is what SentriFlow {build.version} printed for this file when the page was built. Secrets in messages are masked by the tool. Each rule id links to the rule catalogue in the docs.</p>
+    <a class="more ext" href={links.docsRules}>Browse the rules</a>
+  </div>
+  <details class="disclose raw">
+    <summary>See it as the CLI prints it</summary>
+    <div class="term"><div class="term-head">Terminal</div><pre id="cli-output" tabindex="0" aria-label="Terminal output" set:html={transcriptHtml} /></div>
+  </details>
+</div></section>
+
+<section class="section band" id="install" aria-labelledby="install-h"><div class="wrap">
+  <div class="section-head"><h2 id="install-h">Run it where you already work</h2>
+  <p class="lede">Same engine and same rules in all three. No account, no licence key.</p></div>
+  <div class="cols-3">
+    <article class="way">
+      <h3>In a terminal</h3>
+      <div class="term"><div class="term-head">Terminal</div><pre tabindex="0" aria-label="Install and run commands" set:html={'<span class="p"></span>npm install -g @sentriflow/cli\n<span class="p"></span>sentriflow -f human router.cfg'} /></div>
+      <p>Needs Node.js 22 or later. No Node on the machine? Use the standalone binary for Windows, macOS or Linux, or the Docker image.</p>
+      <a class="more ext" href={links.docsInstall}>Install guide</a>
+    </article>
+    <article class="way">
+      <h3>On every pull request</h3>
+      <AnnotatedConfig name=".github/workflows/sentriflow.yml" lines={ciLines} lineNumbers={false} ariaLabel="Workflow file .github/workflows/sentriflow.yml, 5 lines" />
+      <p>Findings show up as code scanning alerts on the changed lines. GitLab CI, Jenkins, Azure DevOps and pre-commit work too.</p>
+      <a class="more ext" href={links.docsCi}>Set up CI</a>
+    </article>
+    <article class="way">
+      <h3>In VS Code</h3>
+      <div class="term"><div class="term-head">Quick Open (Ctrl+P)</div><pre tabindex="0" aria-label="VS Code Quick Open command">ext install sentriflow.sentriflow-vscode</pre></div>
+      <p>Findings appear as you type, with the rule id and the line, in the Problems panel and as squiggles in the editor.</p>
+      <a class="more ext" href={links.docsVscode}>Extension guide</a>
+    </article>
+  </div>
+</div></section>
+
+<section class="section" aria-labelledby="contrib-h"><div class="wrap contrib">
+  <div><h2 id="contrib-h">Found a false positive? That is the most useful thing you can send.</h2>
+  <p class="lede">One maintainer, no company behind it. Rules get better when someone who runs the platform says "that's wrong on my box". Open an issue with the rule id and the lines it flagged.</p></div>
+  <div class="hero-cta"><a class="btn btn-quiet" href="/community/">How to contribute</a><a class="btn btn-quiet ext" href={links.github}>GitHub</a></div>
+</div></section>
+</BaseLayout>

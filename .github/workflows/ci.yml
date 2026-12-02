@@ -149,3 +149,36 @@ jobs:
         env:
           NODE_ENV: production
         run: bun run build
+
+  site:
+    runs-on: ubuntu-latest
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Node.js (Astro needs 22.23.4 or later)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Check site (astro check)
+        working-directory: packages/site
+        run: bun run check
+
+      - name: Build site
+        working-directory: packages/site
+        run: bun run build
+
+      - name: Test site (built output, CLI parity, links)
+        working-directory: packages/site
+        run: bun run test

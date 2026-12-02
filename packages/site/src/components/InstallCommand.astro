@@ -1,0 +1,12 @@
+---
+/**
+ * Command chip (site design 5.2 CommandChip): the command is selectable in one
+ * click. The Copy button stays hidden unless /copy.js runs (the only client
+ * script on the site, under 1 KB; BaseLayout loads it once per page).
+ */
+interface Props {
+  command: string;
+}
+const { command } = Astro.props;
+---
+<span class="cmd"><code>{command}</code><button type="button" data-copy={command} aria-live="polite" hidden>Copy</button></span>

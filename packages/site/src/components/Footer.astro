@@ -1,0 +1,59 @@
+---
+/** Site footer (site design 2.2), trimmed to pages that exist in this phase. */
+import { build, links } from '../lib/site';
+
+type Item = { href: string; label: string; ext?: boolean };
+const cols: Array<{ title: string; items: Item[] }> = [
+  {
+    title: 'Tool',
+    items: [
+      { href: '/#install', label: 'Install' },
+      { href: links.docsRules, label: 'Rules', ext: true },
+      { href: links.docsIntegrations, label: 'CI integrations', ext: true },
+      { href: links.vscode, label: 'VS Code extension', ext: true },
+      { href: links.changelog, label: 'Changelog', ext: true },
+    ],
+  },
+  {
+    title: 'Learn',
+    items: [
+      { href: links.docs, label: 'Docs', ext: true },
+      { href: links.docsHardening, label: 'Cisco IOS hardening checklist', ext: true },
+      { href: links.docsAuthoring, label: 'Write a rule', ext: true },
+      { href: links.corpusResults, label: 'Corpus results', ext: true },
+    ],
+  },
+  {
+    title: 'Project',
+    items: [
+      { href: '/community/', label: 'Community' },
+      { href: '/about/', label: 'About' },
+      { href: links.github, label: 'GitHub', ext: true },
+      { href: links.discord, label: 'Discord', ext: true },
+      { href: links.vulnerability, label: 'Report a vulnerability', ext: true },
+    ],
+  },
+  {
+    title: 'Fine print',
+    items: [
+      { href: '/privacy/', label: 'Privacy' },
+      { href: '/legal/', label: 'Legal' },
+      { href: links.licence, label: 'Apache-2.0 licence', ext: true },
+    ],
+  },
+];
+---
+<footer class="site-foot"><div class="wrap">
+  <nav class="foot-cols" aria-label="Footer">
+    {cols.map((c) => (
+      <div><h2>{c.title}</h2><ul class="plain">
+        {c.items.map((i) => <li><a class={i.ext ? 'ext' : undefined} href={i.href}>{i.label}</a></li>)}
+      </ul></div>
+    ))}
+  </nav>
+  <div class="foot-legal">
+    <p>SentriFlow is a linter. It checks configuration settings; it does not assess or certify compliance with any standard.</p>
+    <p>Vendor and product names are trademarks of their owners. SentriFlow is not affiliated with or endorsed by them.</p>
+    <p class="mono">Built from v{build.version} &middot; {build.date} &middot; no cookies, no accounts</p>
+  </div>
+</div></footer>
