@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T02:45:37.831Z",
+  "generatedAt": "2026-12-02T02:58:41.386Z",
   "totalRules": 540,
   "rules": [
     {
@@ -9380,7 +9380,7 @@
         "level": "warning",
         "obu": "Network Engineering",
         "owner": "NetOps",
-        "remediation": "Configure IP address: interface \"<name>\" > address <ip-prefix>"
+        "remediation": "Configure IP address: interface \"<name>\" > address <ip-prefix> (classic CLI) or > ipv4 > primary > address <ip> and prefix-length <n> (MD-CLI)"
       }
     },
     {
@@ -9392,7 +9392,7 @@
         "level": "warning",
         "obu": "Network Engineering",
         "owner": "NetOps",
-        "remediation": "Configure BGP router-id: bgp > router-id <ip-address>"
+        "remediation": "Configure BGP router-id: bgp > router-id <ip-address>, or router-id on the router or VPRN"
       }
     },
     {
