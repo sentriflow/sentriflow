@@ -86,9 +86,21 @@ describe('Pack Format Detection', () => {
     test('is a config error with the plain unsupported-format message', () => {
       const err = new UnsupportedPackFormatError('/p/pack.grx2');
       expect(err).toBeInstanceOf(SentriflowConfigError);
-      expect(err.message).toBe(`${UNSUPPORTED_PACK_FORMAT_MESSAGE}: /p/pack.grx2`);
+      expect(err.message).toBe(`${UNSUPPORTED_PACK_FORMAT_MESSAGE}: pack.grx2`);
       expect(UNSUPPORTED_PACK_FORMAT_MESSAGE).toBe(
         'unsupported pack format (encrypted packs need the SentriFlow licensing plugin)'
+      );
+    });
+
+    test('reduces an absolute path to its file name, like other pack errors', () => {
+      expect(new UnsupportedPackFormatError('/home/alice/secret dir/pack.grx2').message).toBe(
+        `${UNSUPPORTED_PACK_FORMAT_MESSAGE}: pack.grx2`
+      );
+      expect(new UnsupportedPackFormatError('C:\\Users\\alice\\pack.grpx').message).toBe(
+        `${UNSUPPORTED_PACK_FORMAT_MESSAGE}: pack.grpx`
+      );
+      expect(new UnsupportedPackFormatError('packs/pack.grx2').message).toBe(
+        `${UNSUPPORTED_PACK_FORMAT_MESSAGE}: packs/pack.grx2`
       );
     });
   });

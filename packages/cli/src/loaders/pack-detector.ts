@@ -12,6 +12,7 @@
 import { open } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { SentriflowConfigError } from '@sentriflow/core';
+import { redactPath } from '../errorText';
 
 /** Detected pack format. */
 export type PackFormat = 'grx2' | 'grpx' | 'unencrypted';
@@ -23,10 +24,14 @@ export const UNENCRYPTED_PACK_PRIORITY = 100;
 export const UNSUPPORTED_PACK_FORMAT_MESSAGE =
   'unsupported pack format (encrypted packs need the SentriFlow licensing plugin)';
 
-/** Error thrown for encrypted packs when no plugin loader handles them. */
+/**
+ * Error thrown for encrypted packs when no plugin loader handles them. The
+ * message names the file without its directory (see errorText.ts); `details`
+ * keeps the full path for programmatic callers.
+ */
 export class UnsupportedPackFormatError extends SentriflowConfigError {
   constructor(filePath: string) {
-    super(`${UNSUPPORTED_PACK_FORMAT_MESSAGE}: ${filePath}`, { filePath });
+    super(`${UNSUPPORTED_PACK_FORMAT_MESSAGE}: ${redactPath(filePath)}`, { filePath });
     this.name = 'UnsupportedPackFormatError';
   }
 }
