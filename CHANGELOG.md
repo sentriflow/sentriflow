@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **Extreme EXOS: EXOS-EAPS-001 and EXOS-MLAG-001 (`error`) can now fail.** An EAPS domain with no control VLAN, or an MLAG peer with no peer IP address, used to pass and now fails CI with the default `--fail-on error`. EXOS-SYS-001..004, EXOS-SEC-001 and EXOS-SEC-002 (`warning`) also report missing settings, for example a configuration without `disable telnet`.
+
 ### Added
 
 - **Cumulus Linux: 16 rules ported from the former commercial set** (decision 0001 S3b): CUM-MGMT-001, CUM-IF-004, CUM-IF-005, CUM-VLAN-003, CUM-MLAG-002, CUM-MLAG-003, CUM-MLAG-004, CUM-MLAG-005, CUM-BGP-004, CUM-BGP-005, CUM-EVPN-001, CUM-EVPN-002, CUM-EVPN-003, CUM-EVPN-004, CUM-EVPN-005, CUM-DATA-001. They read ifupdown2 `iface` stanzas and FRR `router bgp` blocks; CUM-DATA-001 reads NVUE `nv set interface ... storm-control` and `/etc/cumulus/switchd.conf`. Absent settings are judged by the Cumulus Linux defaults in `docs/vendor-defaults.md` (MTU 9216, BGP multipath 64 paths, ARP suppression on); undocumented defaults give `info` hints. CUM-HA-001 and CUM-HA-002 were not ported (covered by CUM-IF-001 and CUM-MLAG-002).
@@ -31,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CUM-MLAG-001 no longer fails a Cumulus peerlink that has no `mtu` line; ifupdown2's default MTU is 9216, so only an explicit MTU below 9000 is reported.
 - ARU-SEC-003 reports Telnet left on by default in AOS-Switch configurations that have neither `telnet-server` nor `no telnet-server` (once per file, marked absent); AOS-CX and ArubaOS still fail only on an enabling line.
 - AOSCX-L2-002 no longer warns on routed AOS-CX ports (`routing` or an IP address); a port with no `routing`, `no routing` or `vlan access` line gets an info hint, because the default port mode depends on the platform.
+- Extreme EXOS: the original open rules EXOS-SYS-001..004, EXOS-SEC-001..003, EXOS-EAPS-001, EXOS-STACK-001 and EXOS-MLAG-001 judge the whole configuration once, using the Switch Engine 32.3 defaults in `docs/vendor-defaults.md`. They selected the command they require, so a missing sysname, SNTP/NTP server, time client, remote syslog, `enable ssh2` or management RADIUS/TACACS+ was never reported; EXOS-SEC-002 never evaluated `enable telnet`; EXOS-EAPS-001 and EXOS-MLAG-001 never failed. EXOS-STACK-001 judges only configurations with stacking commands, at `info` (stacking settings live in each node's NVRAM). EXOS-SYS-002 accepts the 32.3 `configure sntp-client primary <host>` syntax and NTP servers.
 
 ## [0.8.0] - 2026-12-02
 

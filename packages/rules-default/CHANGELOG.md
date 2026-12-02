@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- EXOS-EAPS-001 and EXOS-MLAG-001 (`error`) now fail on configurations they used to pass: an EAPS domain with no control VLAN, or an MLAG peer with no `ipaddress`.
+
 ### Added
 
 - Cumulus Linux: 16 rules ported from the former commercial set (decision 0001 S3b): CUM-MGMT-001, CUM-IF-004, CUM-IF-005, CUM-VLAN-003, CUM-MLAG-002..005, CUM-BGP-004, CUM-BGP-005, CUM-EVPN-001..005, CUM-DATA-001.
@@ -27,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CUM-MLAG-001 no longer fails a Cumulus peerlink that has no `mtu` line; ifupdown2's default MTU is 9216, so only an explicit MTU below 9000 is reported.
 - ARU-SEC-003 reports Telnet left on by default in AOS-Switch configurations that have neither `telnet-server` nor `no telnet-server` (once per file, marked absent); AOS-CX and ArubaOS still fail only on an enabling line.
 - AOSCX-L2-002 no longer warns on routed AOS-CX ports (`routing` or an IP address); a port with no `routing`, `no routing` or `vlan access` line gets an info hint, because the default port mode depends on the platform.
+- EXOS-SYS-001..004, EXOS-SEC-001..003, EXOS-EAPS-001, EXOS-STACK-001 and EXOS-MLAG-001 judge the whole configuration once and report missing settings using the Switch Engine defaults; EXOS-SEC-002 fails an absent `disable telnet` and an `enable telnet` line; EXOS-STACK-001 judges only configurations with stacking commands, at `info`; EXOS-SYS-002 reads the 32.3 `configure sntp-client` syntax and NTP servers.
 
 ## [0.8.0] - 2026-12-02
 

@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T02:43:45.142Z",
+  "generatedAt": "2026-12-02T02:44:30.707Z",
   "totalRules": 540,
   "rules": [
     {
@@ -5985,7 +5985,6 @@
     },
     {
       "id": "EXOS-SYS-001",
-      "selector": "configure snmp sysname",
       "vendor": "extreme-exos",
       "category": "Documentation",
       "metadata": {
@@ -5997,38 +5996,35 @@
     },
     {
       "id": "EXOS-SYS-002",
-      "selector": "configure sntp-client",
       "vendor": "extreme-exos",
       "category": "Time-Synchronization",
       "metadata": {
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure SNTP using: configure sntp-client primary server <ip> vr VR-Default"
+        "remediation": "Configure SNTP using: configure sntp-client primary <ip> vr VR-Mgmt (or NTP: configure ntp server add <ip> vr VR-Mgmt)"
       }
     },
     {
       "id": "EXOS-SYS-003",
-      "selector": "enable sntp-client",
       "vendor": "extreme-exos",
       "category": "Time-Synchronization",
       "metadata": {
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable SNTP client: enable sntp-client"
+        "remediation": "Enable SNTP client: enable sntp-client (for NTP servers: enable ntp)"
       }
     },
     {
       "id": "EXOS-SYS-004",
-      "selector": "configure syslog",
       "vendor": "extreme-exos",
       "category": "Logging",
       "metadata": {
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure syslog: configure syslog add <ip>:<port> vr VR-Default",
+        "remediation": "Configure syslog: configure syslog add <ip>:<port> vr VR-Mgmt local0, then enable syslog",
         "security": {
           "cwe": [
             "CWE-778"
@@ -6048,7 +6044,6 @@
     },
     {
       "id": "EXOS-SEC-001",
-      "selector": "enable ssh2",
       "vendor": "extreme-exos",
       "category": "Session-Management",
       "metadata": {
@@ -6075,7 +6070,6 @@
     },
     {
       "id": "EXOS-SEC-002",
-      "selector": "disable telnet",
       "vendor": "extreme-exos",
       "category": "Service-Hardening",
       "metadata": {
@@ -6104,14 +6098,13 @@
     },
     {
       "id": "EXOS-SEC-003",
-      "selector": "configure radius",
       "vendor": "extreme-exos",
       "category": "Authentication",
       "metadata": {
         "level": "info",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure RADIUS: configure radius <option> OR configure tacacs <option>",
+        "remediation": "Configure RADIUS: configure radius mgmt-access primary server <ip> client-ip <ip> vr VR-Mgmt and enable radius mgmt-access, OR configure tacacs primary server <ip> client-ip <ip> vr VR-Mgmt and enable tacacs",
         "security": {
           "cwe": [
             "CWE-287"
@@ -6157,7 +6150,6 @@
     },
     {
       "id": "EXOS-EAPS-001",
-      "selector": "configure eaps",
       "vendor": "extreme-exos",
       "category": "Network-Segmentation",
       "metadata": {
@@ -6169,19 +6161,17 @@
     },
     {
       "id": "EXOS-STACK-001",
-      "selector": "configure stacking",
       "vendor": "extreme-exos",
       "category": "High-Availability",
       "metadata": {
         "level": "info",
         "obu": "Network Engineering",
         "owner": "NetOps",
-        "remediation": "Configure stacking priority: configure stacking node-address <mac> priority <1-100>"
+        "remediation": "Configure stacking priority: configure stacking [node-address <mac> | slot <slot>] priority <1-100>; check it with \"show stacking configuration\""
       }
     },
     {
       "id": "EXOS-MLAG-001",
-      "selector": "configure mlag peer",
       "vendor": "extreme-exos",
       "category": "High-Availability",
       "metadata": {
