@@ -44,7 +44,6 @@ import {
   hasNoProxyArp,
   hasNoDirectedBroadcast,
   isDefaultSnmpCommunity,
-  hasHsrpMd5Auth,
   resolveBgpNeighbors,
   findBgpNeighborCommand,
 } from '@sentriflow/core/helpers/cisco';
@@ -2196,9 +2195,10 @@ export const CiscoSnmpNoDefaultCommunity: IRule = {
 /**
  * CISCO-CTRL-003: HSRP authentication must be MD5
  *
- * Reports only an interface whose HSRP authentication exists but is not
- * `md5` (for example `authentication text`). An interface with no HSRP
- * authentication at all is NET-FHRP-002's finding, so it passes here.
+ * Reports each HSRP group whose authentication exists but is not `md5` (for
+ * example `authentication text`), on that group's `standby ... authentication`
+ * line. A line without a group number belongs to group 0. A group with no
+ * authentication line is NET-FHRP-002's finding, so it passes here.
  */
 export const CiscoHsrpMd5Authentication: IRule = {
   id: 'CISCO-CTRL-003',
@@ -2226,25 +2226,33 @@ export const CiscoHsrpMd5Authentication: IRule = {
       return passResult('CISCO-CTRL-003', node, 'No HSRP configured.');
     }
 
-    const hasAuth = node.children.some(
-      (child) =>
-        startsWithIgnoreCase(child.id, 'standby') && includesIgnoreCase(child.id, 'authentication')
-    );
-    if (!hasAuth) {
+    // `standby [group] authentication ...`: a line without a group number is
+    // group 0. A later line for the same group replaces an earlier one.
+    const authByGroup = new Map<number, { line: ConfigNode; md5: boolean }>();
+    for (const child of node.children) {
+      const match = /^standby(?:\s+(\d+))?\s+authentication(?:\s+(\S+))?/i.exec(child.id.trim());
+      if (!match) continue;
+      authByGroup.set(Number(match[1] ?? 0), { line: child, md5: match[2]?.toLowerCase() === 'md5' });
+    }
+    if (authByGroup.size === 0) {
       // No authentication at all: NET-FHRP-002 reports it.
       return passResult('CISCO-CTRL-003', node, 'No HSRP authentication (reported by NET-FHRP-002).');
     }
 
-    if (!hasHsrpMd5Auth(node)) {
-      return {
+    // A group with no authentication line is NET-FHRP-002's finding, not this rule's.
+    const findings: RuleResult[] = [];
+    for (const [group, { line, md5 }] of authByGroup) {
+      if (md5) continue;
+      findings.push({
         passed: false,
-        message: `Interface "${node.params.slice(1).join(' ')}" has HSRP authentication that is not MD5. Configure "standby <group> authentication md5 key-string <key>".`,
+        message: `HSRP group ${group} on interface "${node.params.slice(1).join(' ')}" has authentication that is not MD5. Configure "standby ${group} authentication md5 key-string <key>".`,
         ruleId: 'CISCO-CTRL-003',
-        nodeId: node.id,
+        nodeId: line.id,
         level: 'warning',
-        loc: node.loc,
-      };
+        loc: line.loc,
+      });
     }
+    if (findings.length > 0) return findings;
 
     return passResult('CISCO-CTRL-003', node, 'HSRP has MD5 authentication configured.');
   },

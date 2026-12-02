@@ -7607,3 +7607,95 @@ logical-systems {
         });
     }
 });
+
+describe('Fixture coverage: CISCO-CTRL-003 checks each HSRP group (gecko#60)', () => {
+    const rulesPromise = collectAllExportedRules();
+    const run = async (config: string) => {
+        const rule = (await rulesPromise).find((r) => r.id === 'CISCO-CTRL-003');
+        if (!rule) throw new Error('missing rule CISCO-CTRL-003');
+        return runRule(rule, { vendor: 'cisco', fail: '', pass: '' }, config);
+    };
+
+    test('md5 on one group and text on another is one finding, on the text group line', async () => {
+        const failed = (
+            await run(
+                `interface Vlan10
+ ip address 10.0.10.2 255.255.255.0
+ standby 1 ip 10.0.10.1
+ standby 1 authentication md5 key-string k1
+ standby 2 ip 10.0.10.254
+ standby 2 authentication text k2
+`
+            )
+        ).filter((r) => !r.passed);
+        expect(failed).toHaveLength(1);
+        expect(failed[0]?.loc?.startLine).toBe(5);
+    });
+
+    test('md5 on every group passes', async () => {
+        const results = await run(
+            `interface Vlan10
+ ip address 10.0.10.2 255.255.255.0
+ standby 1 ip 10.0.10.1
+ standby 1 authentication md5 key-string k1
+ standby 2 ip 10.0.10.254
+ standby 2 authentication md5 key-chain KC
+`
+        );
+        expect(results.length).toBeGreaterThan(0);
+        expect(results.filter((r) => !r.passed)).toEqual([]);
+    });
+
+    test('a group with no authentication line is NET-FHRP-002\'s, not reported here', async () => {
+        const results = await run(
+            `interface Vlan10
+ ip address 10.0.10.2 255.255.255.0
+ standby 1 ip 10.0.10.1
+ standby 1 authentication md5 key-string k1
+ standby 2 ip 10.0.10.254
+`
+        );
+        expect(results.filter((r) => !r.passed)).toEqual([]);
+    });
+
+    test('a line with no group number belongs to group 0', async () => {
+        const failed = (
+            await run(
+                `interface Vlan10
+ ip address 10.0.10.2 255.255.255.0
+ standby ip 10.0.10.1
+ standby authentication k0
+ standby 1 ip 10.0.10.254
+ standby 1 authentication md5 key-string k1
+`
+            )
+        ).filter((r) => !r.passed);
+        expect(failed).toHaveLength(1);
+        expect(failed[0]?.loc?.startLine).toBe(3);
+    });
+
+    test('each non-md5 group is its own finding', async () => {
+        const failed = (
+            await run(
+                `interface Vlan10
+ standby 1 ip 10.0.10.1
+ standby 1 authentication text a
+ standby 2 ip 10.0.10.2
+ standby 2 authentication b
+`
+            )
+        ).filter((r) => !r.passed);
+        expect(failed.map((r) => r.loc?.startLine)).toEqual([2, 4]);
+    });
+
+    test('a later md5 line for the same group replaces an earlier text line', async () => {
+        const results = await run(
+            `interface Vlan10
+ standby 1 ip 10.0.10.1
+ standby 1 authentication text a
+ standby 1 authentication md5 key-string k
+`
+        );
+        expect(results.filter((r) => !r.passed)).toEqual([]);
+    });
+});
