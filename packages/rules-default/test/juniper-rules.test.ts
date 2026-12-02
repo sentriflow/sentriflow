@@ -181,6 +181,86 @@ describe('Juniper Firewall Rules', () => {
       }
     });
 
+    test('should warn when the last term accepts implicitly (no terminating action)', () => {
+      const brace = `firewall {
+    family inet {
+        filter F1 {
+            term BLOCK {
+                from {
+                    protocol tcp;
+                }
+                then discard;
+            }
+            term LAST {
+                then {
+                    count c1;
+                }
+            }
+        }
+        filter F2 {
+            term LAST {
+                then count c2;
+            }
+        }
+        filter F3 {
+            term BLOCK {
+                from {
+                    protocol tcp;
+                }
+                then discard;
+            }
+            term LAST;
+        }
+    }
+}`;
+      const set = [
+        'set firewall family inet filter F1 term BLOCK from protocol tcp',
+        'set firewall family inet filter F1 term BLOCK then discard',
+        'set firewall family inet filter F1 term LAST then count c1',
+        'set firewall family inet filter F2 term LAST then count c2',
+        'set firewall family inet filter F3 term BLOCK from protocol tcp',
+        'set firewall family inet filter F3 term BLOCK then discard',
+        'set firewall family inet filter F3 term LAST',
+      ].join('\n');
+      for (const config of [brace, set]) {
+        const failures = runRule(JunosFirewallDefaultDeny, config).filter((r) => !r.passed);
+        expect(failures.map((r) => [r.level, r.message])).toEqual([
+          ['warning', 'Filter "filter F1" ends with term "term LAST", which accepts all remaining traffic.'],
+          ['warning', 'Filter "filter F2" ends with term "term LAST", which accepts all remaining traffic.'],
+          ['warning', 'Filter "filter F3" ends with term "term LAST", which accepts all remaining traffic.'],
+        ]);
+      }
+    });
+
+    test('should not call a last term with a non-accept terminating action accept-all', () => {
+      const brace = `firewall {
+    family inet {
+        filter F1 {
+            term LAST {
+                then {
+                    count c1;
+                    routing-instance SCRUB;
+                }
+            }
+        }
+        filter F2 {
+            term LAST {
+                then logical-system LS1;
+            }
+        }
+    }
+}`;
+      const set = [
+        'set firewall family inet filter F1 term LAST then count c1',
+        'set firewall family inet filter F1 term LAST then routing-instance SCRUB',
+        'set firewall family inet filter F2 term LAST then logical-system LS1',
+      ].join('\n');
+      for (const config of [brace, set]) {
+        const failures = runRule(JunosFirewallDefaultDeny, config).filter((r) => !r.passed);
+        expect(failures.map((r) => r.level)).toEqual(['info', 'info']);
+      }
+    });
+
     test('should pass when filter ends with discard', () => {
       const config = `firewall {
     family inet {

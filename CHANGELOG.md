@@ -66,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - JUN-BGP-006 false positive when several `import`/`export` set lines are merged.
 - PAN-SEC-001 fails `log-end no` and passes an absent `log-end` (default enabled, PAN-OS 10.1–12.1 help).
 - JUN-MGMT-003: explicit `root-login allow` is an error; unset is info (default deny-password, or deny on MX from 17.4R1; allow on some MX before 17.4R1).
+- JUN-FW-001: a final term without `from` and without a terminating action (only `count`/`log`, or empty `term X;`) accepts by default and is now a warning, not the "implicit discard" hint.
 
 ## [0.7.0] - 2026-12-01
 

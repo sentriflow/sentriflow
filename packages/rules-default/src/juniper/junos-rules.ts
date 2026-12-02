@@ -576,15 +576,25 @@ export const JunosPolicyAction: IRule = {
 // ============================================================================
 
 /**
- * True for a filter term without match conditions ("from") whose action is
- * accept: it accepts every packet that reaches it.
+ * True for a filter term without match conditions ("from") that accepts every
+ * packet reaching it. A term whose actions include no terminating action
+ * (only count, log, syslog, ..., or no "then" at all) accepts by default, so
+ * it is accept-all unless it has a terminating action other than accept
+ * (discard, reject, logical-system, routing-instance, topology) or a
+ * flow-control "next" action. A term that calls another filter is not.
  */
+const NON_ACCEPT_TERMINATING_ACTION = /^(discard|reject|logical-system|routing-instance|topology|next)(\s|$)/i;
+
 const isAcceptAllTerm = (term: ConfigNode): boolean => {
-  if (term.children.some((c) => /^from(\s|$)/i.test(c.id.trim()))) return false;
-  const isAccept = (id: string): boolean => /^accept;?$/i.test(id.trim());
-  return term.children.some(
-    (c) => /^then\s+accept;?$/i.test(c.id.trim()) || (/^then$/i.test(c.id.trim()) && c.children.some((a) => isAccept(a.id)))
-  );
+  if (term.children.some((c) => /^(from|filter)(\s|$)/i.test(c.id.trim()))) return false;
+  const actions: string[] = [];
+  for (const c of term.children) {
+    const id = c.id.trim();
+    const inline = /^then\s+(.+?);?$/i.exec(id);
+    if (inline?.[1]) actions.push(inline[1]);
+    else if (/^then$/i.test(id)) actions.push(...c.children.map((a) => a.id.trim()));
+  }
+  return !actions.some((a) => NON_ACCEPT_TERMINATING_ACTION.test(a));
 };
 
 /**
