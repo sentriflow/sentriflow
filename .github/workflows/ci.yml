@@ -41,7 +41,7 @@ jobs:
       - name: Setup Node.js (for vsce)
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -84,6 +84,51 @@ jobs:
         run: |
           bun run build
           vsce package --no-dependencies
+
+  node:
+    # Decision 0017: the npm CLI needs Node 22 or later. Run the bundle under
+    # the oldest supported line and the current LTS.
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Bundle CLI with esbuild
+        run: bun run build
+        working-directory: packages/cli
+
+      - name: Run the bundle under Node
+        run: |
+          node --version
+          VERSION=$(jq -r '.version' packages/cli/package.json)
+          OUTPUT=$(node packages/cli/dist/index.js --version)
+          test "$OUTPUT" = "$VERSION"
+          set +e
+          node packages/cli/dist/index.js -D packages/core/test/fixtures -R --no-config -f sarif --jobs 1 > serial.sarif 2> serial.err
+          serial=$?
+          node packages/cli/dist/index.js -D packages/core/test/fixtures -R --no-config -f sarif --jobs 4 > parallel.sarif 2> parallel.err
+          parallel=$?
+          set -e
+          cmp serial.sarif parallel.sarif
+          cmp serial.err parallel.err
+          test "$serial" = "$parallel"
+          echo "Node $(node --version): --jobs 4 output matches --jobs 1 (exit $serial)"
 
   docs:
     runs-on: ubuntu-latest
