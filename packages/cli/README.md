@@ -318,7 +318,7 @@ See the [configuration reference](https://docs.sentriflow.com.au/cli/configurati
 ## Related Packages
 
 - [`@sentriflow/core`](https://github.com/sentriflow/sentriflow/tree/main/packages/core) - Core parsing and compliance engine
-- [`@sentriflow/rules-default`](https://github.com/sentriflow/sentriflow/tree/main/packages/rules-default) - Default validation rules
+- [`@sentriflow/rules-default`](https://github.com/sentriflow/sentriflow/tree/main/packages/rules-default) - Default validation rules (bundled in the CLI and VS Code extension; not published to npm)
 
 ## Disclaimer
 

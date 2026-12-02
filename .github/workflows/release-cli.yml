@@ -125,7 +125,7 @@ jobs:
       # version being released in the CI checkout only; the committed files keep workspace:*.
       - name: Pin workspace dependencies to the release version
         run: |
-          for pkg in core cli rules-default; do
+          for pkg in core cli; do
             f="packages/$pkg/package.json"
             jq --arg v "$VERSION" '
               reduce ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies") as $k (.;
@@ -133,12 +133,13 @@ jobs:
             ' "$f" > "$f.tmp"
             mv "$f.tmp" "$f"
           done
-          if grep -n '"workspace:' packages/{core,cli,rules-default}/package.json; then
+          if grep -n '"workspace:' packages/{core,cli}/package.json; then
             echo "::error::workspace: dependency left in a package to publish"
             exit 1
           fi
 
-      # Order matters: core first, the CLI bundles it, rules-default depends on it.
+      # Order matters: core first, then the CLI. @sentriflow/rules-default is not
+      # published (private; the CLI bundles the rules).
       - name: Publish @sentriflow/core
         run: npm publish --provenance --access public --tag "$DIST_TAG"
         working-directory: packages/core
@@ -146,14 +147,6 @@ jobs:
       - name: Publish @sentriflow/cli
         run: npm publish --provenance --access public --tag "$DIST_TAG"
         working-directory: packages/cli
-
-      # continue-on-error: npm trusted publishing (OIDC) may not be configured for
-      # @sentriflow/rules-default yet (owner action on npmjs.com). The CLI bundles the
-      # rules, so a failure here does not affect the CLI release; check the step log.
-      - name: Publish @sentriflow/rules-default
-        continue-on-error: true
-        run: npm publish --provenance --access public --tag "$DIST_TAG"
-        working-directory: packages/rules-default
 
   release:
     needs: [check, build, publish-npm]

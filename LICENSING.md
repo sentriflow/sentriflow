@@ -24,7 +24,7 @@ See [LICENSE](LICENSE) for the full text.
 |---------|---------|-------------|
 | `@sentriflow/core` | Apache-2.0 | Core scanning engine, parser, rule engine |
 | `@sentriflow/cli` | Apache-2.0 | Command-line interface |
-| `@sentriflow/rules-default` | Apache-2.0 | Default validation rules |
+| `@sentriflow/rules-default` | Apache-2.0 | Default validation rules (bundled in the CLI and VS Code extension; not published to npm) |
 | `sentriflow-vscode` | Apache-2.0 | VS Code extension |
 
 ## Rules
