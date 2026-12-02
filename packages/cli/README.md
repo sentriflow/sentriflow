@@ -180,7 +180,7 @@ snmp-server community public RO
 
 Directives: `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable` / `sentriflow-enable` ranges and `sentriflow-disable-file`. When a rule reports several findings on one line, `RULE:word` (inline) or the `message` field (suppression file) targets the finding whose message contains that word; a bare rule ID suppresses all of them. `sentriflow-enable RULE` also ends `RULE:word` ranges.
 
-The suppression file is read from the current working directory only (`--suppressions <path>` picks another; `--no-suppressions` ignores all suppressions). Suppressed findings do not affect the exit code and are counted on stderr. See the [suppressions guide](https://sentriflow.github.io/sentriflow/cli/suppressions).
+The suppression file is read from the current working directory only (`--suppressions <path>` picks another; `--no-suppressions` ignores all suppressions). Suppressed findings do not affect the exit code and are counted on stderr. See the [suppressions guide](https://docs.sentriflow.com.au/cli/suppressions).
 
 ## Output Formats
 
@@ -249,7 +249,7 @@ sentriflow router.conf -f sarif --relative-paths > results.sarif
 
 Each rule carries its category and tags in `properties`; rules with a CWE also carry a `security-severity` and a CWE relationship (`run.taxonomies`). Each result has a `partialFingerprints.primaryLocationLineHash` built from the rule ID, the message (digits ignored), the text of the reported line with its secret words masked and the relative file path, so alerts survive line shifts.
 
-> Upgrading from 0.7.x or earlier: fingerprints now include the finding message, so after the upgrade GitHub Code Scanning closes the existing SentriFlow alerts and opens the same findings again as new alerts, once. See the [SARIF guide](https://sentriflow.github.io/sentriflow/cli/sarif).
+> Upgrading from 0.7.x or earlier: fingerprints now include the finding message, so after the upgrade GitHub Code Scanning closes the existing SentriFlow alerts and opens the same findings again as new alerts, once. See the [SARIF guide](https://docs.sentriflow.com.au/cli/sarif).
 
 ## Rule Categories
 
@@ -296,7 +296,7 @@ Or call the CLI yourself:
 
 For pull requests, scan only the changed files: check out with `fetch-depth: 0` and add `--changed-only origin/${{ github.base_ref }}` (or the action's `changed-only` input).
 
-A Docker image (`ghcr.io/sentriflow/cli`) and a pre-commit hook are also available. See the [integration docs](https://sentriflow.github.io/sentriflow/integrations/).
+A Docker image (`ghcr.io/sentriflow/cli`) and a pre-commit hook are also available. See the [integration docs](https://docs.sentriflow.com.au/integrations/).
 
 ## Configuration File
 
@@ -313,7 +313,7 @@ export default {
 };
 ```
 
-See the [configuration reference](https://sentriflow.github.io/sentriflow/cli/configuration) for all options.
+See the [configuration reference](https://docs.sentriflow.com.au/cli/configuration) for all options.
 
 ## Related Packages
 
