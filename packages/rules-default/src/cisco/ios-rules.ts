@@ -50,8 +50,8 @@ import {
   ANY_WORD,
   isPlaceholderSecret,
   judgeWholeConfig,
-  maskParams,
   maskSecretLine,
+  maskSecretParams,
   NUMBER,
   secretValueEnd,
   walkStatements,
@@ -2737,7 +2737,7 @@ export const CiscoSecretStorage: IRule = {
       if (value.storage === 'plain' && isPlaceholderSecret(node.params.slice(value.from, value.to).join(' '))) return;
       const fix = CISCO_FIX[match.family][value.storage === 'plain' ? 'plain' : 'type7'];
       if (fix === '') return; // type 7 is the strongest form this command is known to take
-      const masked = maskParams(node.params, value.from, value.to);
+      const masked = maskSecretParams(node.params, value.from);
       const problem =
         value.storage === 'plain'
           ? `${match.label} is stored in plain text: "${masked}".`
@@ -2762,7 +2762,7 @@ const nxosAaaSecret = (node: ConfigNode): { label: string; value: CiscoKeyValue 
   if (k < 0) return null;
   const first = node.params[k + 1];
   if (first === undefined) return null;
-  // The value runs to the end of the line, apart from known trailing options (fail closed)
+  // Where the value ends (for the placeholder check): the end of the line, apart from known trailing options
   if ((T067 as readonly string[]).includes(first) && node.params[k + 2] !== undefined) {
     const to = secretValueEnd(node.params, k + 2, NXOS_AAA_TRAILERS);
     return { label, value: { storage: first === '0' ? 'plain' : first === '7' ? 'type7' : 'ok', from: k + 2, to } };
@@ -2809,7 +2809,7 @@ export const NxosSecretStorage: IRule = {
       const value = match?.value;
       if (!match || !value || value.storage === 'ok') return;
       if (value.storage === 'plain' && isPlaceholderSecret(node.params.slice(value.from, value.to).join(' '))) return;
-      const masked = maskParams(node.params, value.from, value.to);
+      const masked = maskSecretParams(node.params, value.from);
       const plain = value.storage === 'plain';
       findings.push({
         node,

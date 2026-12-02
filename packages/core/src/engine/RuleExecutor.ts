@@ -4,6 +4,7 @@ import type { ConfigNode } from '../types/ConfigNode';
 import type { IRule, RuleResult, Context } from '../types/IRule';
 import { toRuleResults } from '../types/IRule';
 import { RULE_PER_NODE_TIMEOUT_MS } from '../constants';
+import { maskError, maskSecretText } from './secretMask';
 
 /**
  * Options for rule execution.
@@ -13,11 +14,14 @@ export interface ExecutionOptions {
   timeoutMs?: number;
   /** Number of timeouts before auto-disabling a rule. Default: 3 */
   maxTimeouts?: number;
-  /** Callback when a rule times out */
+  /** Callback when a rule times out. `nodeId` has its secrets masked. */
   onTimeout?: (ruleId: string, nodeId: string, elapsedMs: number) => void;
   /** Callback when a rule is auto-disabled */
   onRuleDisabled?: (ruleId: string, reason: string) => void;
-  /** Callback when a rule throws an error during execution */
+  /**
+   * Callback when a rule throws an error during execution. `nodeId`, and the
+   * message and stack of `error`, have their secrets masked.
+   */
   onError?: (ruleId: string, nodeId: string, error: unknown) => void;
 }
 
@@ -80,13 +84,17 @@ export class RuleExecutor {
    * @param rule The rule to execute
    * @param node The configuration node to check
    * @param context The execution context
+   * @param maskLine Masks the secrets of a node id or error text for the
+   *        callbacks (default: `maskSecretText`); the engine passes one that
+   *        also knows the configuration's secret values
    * @returns The rule's results, flattened (a check may return one result or
    *          one per finding); empty if the rule is disabled or returned none
    */
   public execute(
     rule: IRule,
     node: ConfigNode,
-    context: Context
+    context: Context,
+    maskLine: (text: string) => string = maskSecretText
   ): RuleResult[] {
     // Skip disabled rules
     if (this.disabledRules.has(rule.id)) {
@@ -104,7 +112,7 @@ export class RuleExecutor {
 
       // Check for timeout
       if (elapsed > this.options.timeoutMs) {
-        this.handleTimeout(rule.id, node.id, elapsed);
+        this.handleTimeout(rule.id, maskLine(node.id), elapsed);
       }
 
       return results;
@@ -113,7 +121,9 @@ export class RuleExecutor {
       this.trackExecutionTime(rule.id, elapsed);
 
       // Call error callback if provided (for debugging)
-      this.options.onError?.(rule.id, node.id, error);
+      if (this.options.onError) {
+        this.options.onError(rule.id, maskLine(node.id), maskError(error, maskLine));
+      }
 
       // SEC-005: Sanitize error message to prevent information disclosure
       // Don't expose internal error details which could reveal file paths or sensitive data

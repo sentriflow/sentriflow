@@ -812,7 +812,7 @@ snmp-server community public RO
 
             expect(failures).toHaveLength(1);
             expect(failures[0]?.ruleId).toBe('NET-SNMP-002');
-            expect(failures[0]?.message).toContain('public');
+            expect(failures[0]?.message).toContain('Default SNMP community string "****"'); // masked by the engine (gecko#85)
         });
 
         test('should fail when using "private" community', () => {
@@ -824,7 +824,7 @@ snmp-server community private RW
             const failures = results.filter(r => !r.passed);
 
             expect(failures).toHaveLength(1);
-            expect(failures[0]?.message).toContain('private');
+            expect(failures[0]?.message).toContain('Default SNMP community string "****"');
         });
 
         test('should pass when using custom community string', () => {

@@ -102,6 +102,8 @@ describe('--jobs 4 output is byte-identical to --jobs 1', () => {
     expect(r.stderr).toContain('2 findings suppressed (1 by inline comments, 1 by suppression file)');
     expect(r.stderr).toContain('has no matching sentriflow-disable');
     expect(r.stdout.length).toBeGreaterThan(1000);
+    // Workers mask secrets like the main thread (gecko#85)
+    expect(r.stdout).not.toContain('Xy7-monitoring');
   });
 
   test('directory scan with -q --progress and --fail-on warning', () => {

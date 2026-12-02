@@ -605,8 +605,9 @@ snmp-server community broken RO 20
 `);
         const results = new RuleEngine().run(ast, [SnmpAclDefined]);
         expect(results.map((r) => `${r.passed} ${r.nodeId}`)).toEqual([
-            'true snmp-server community ok RO 10',
-            'false snmp-server community broken RO 20',
+            // The engine masks the community (gecko#85)
+            'true snmp-server community ****',
+            'false snmp-server community ****',
         ]);
         expect(results[1]?.message).toBe('ACL "20" is not defined');
     });

@@ -1,0 +1,239 @@
+// packages/core/test/secret-mask.test.ts
+//
+// Engine-wide secret masking (gecko#85): every result of every rule has its
+// message and nodeId masked before it leaves the engine, fail closed.
+
+import { describe, expect, test } from 'bun:test';
+import {
+  RuleEngine,
+  SchemaAwareParser,
+  SECRET_MASK,
+  SecretRedactor,
+  getVendor,
+  maskSecretParams,
+  maskSecretText,
+  applySuppressions,
+  parseInlineDirectives,
+} from '../src';
+import type { ConfigNode, IRule, RuleResult } from '../src';
+
+const M = SECRET_MASK;
+
+describe('maskSecretText: keyword lines', () => {
+  const cases: Array<[string, string]> = [
+    // Cisco IOS / NX-OS / EOS
+    ['username admin password 0 Hunter2x', `username admin password 0 ${M}`],
+    ['username admin privilege 15 secret 9 $9$abcdEFGH$xyz', `username admin privilege 15 secret 9 ${M}`],
+    ['enable secret level 15 5 $1$abcd$efgh', `enable secret level 15 5 ${M}`],
+    ['enable password Hunter2x', `enable password ${M}`],
+    ['tacacs-server key 7 0822455D0A16', `tacacs-server key 7 ${M}`],
+    ['radius-server host 10.0.0.5 auth-port 1812 acct-port 1813 key 0 Hunter2x', `radius-server host 10.0.0.5 auth-port 1812 acct-port 1813 key 0 ${M}`],
+    ['tacacs-server host 10.1.1.2 key Hunter2x port 49 timeout 5', `tacacs-server host 10.1.1.2 key ${M}`],
+    ['ip ospf message-digest-key 1 md5 7 Hunter2x', `ip ospf message-digest-key 1 md5 7 ${M}`],
+    ['ntp authentication-key 1 md5 Hunter2x 7', `ntp authentication-key 1 md5 ${M}`],
+    ['neighbor 10.1.1.1 password 0 Hunter2x', `neighbor 10.1.1.1 password 0 ${M}`],
+    [' key-string 0 Hunter2x', ` key-string 0 ${M}`],
+    ['crypto isakmp key Hunter2x address 10.1.1.1', `crypto isakmp key ${M}`],
+    ['pre-shared-key address 10.2.2.2 key Hunter2x', `pre-shared-key address 10.2.2.2 key ${M}`],
+    ['snmp-server community S3cretComm RO 99', `snmp-server community ${M}`],
+    ['snmp-server user U G v3 auth sha AuthPw111 priv aes 128 PrivPw222 access NOACL', `snmp-server user U G v3 auth sha ${M}`],
+    ['snmp-server host 10.1.1.1 version 2c S3cretComm', `snmp-server host 10.1.1.1 version 2c ${M}`],
+    ['snmp-server host 10.1.1.1 vrf MGMT informs version 2c S3cretComm udp-port 162', `snmp-server host 10.1.1.1 vrf MGMT informs version 2c ${M}`],
+    ['snmp-server host 10.1.1.1 S3cretComm', `snmp-server host 10.1.1.1 ${M}`],
+    ['secret 1 0 Hunter2x infinite infinite', `secret 1 0 ${M}`],
+    // Junos, SR OS
+    ['secret "ab\\" start-time Hunter2x"', `secret ${M}`],
+    ['secret Hunter1x secret Hunter2x', `secret ${M}`],
+    ['authentication-key 1 key "Hunter2x" hash2 type message-digest', `authentication-key 1 key ${M}`],
+    ['set system radius-server 10.1.1.2 secret "$9$abcdefgh"', `set system radius-server 10.1.1.2 secret ${M}`],
+    ['set security ike policy P pre-shared-key ascii-text "$9$abcdefgh"', `set security ike policy P pre-shared-key ascii-text ${M}`],
+    ['encrypted-password "$6$abcd$efgh"', `encrypted-password ${M}`],
+    ['set snmp community S3cretComm authorization read-only', `set snmp community ${M}`],
+    ['community "S3cretComm" r version both', `community ${M}`],
+    // VRP, AOS-Switch, AOS-CX, FortiGate, MikroTik
+    ['snmp-agent community read cipher %^%#abcdefgh%^%#', `snmp-agent community read cipher ${M}`],
+    ['snmp-agent target-host trap address udp-domain 10.1.1.1 params securityname S3cretComm v2c', `snmp-agent target-host trap address udp-domain 10.1.1.1 params securityname ${M}`],
+    ['local-user admin password irreversible-cipher $1a$abcdefgh$', `local-user admin password irreversible-cipher ${M}`],
+    ['authentication-mode md5 1 cipher Hunter2x', `authentication-mode md5 1 cipher ${M}`],
+    ['peer 10.1.1.1 password simple Hunter2x', `peer 10.1.1.1 password simple ${M}`],
+    ['password manager user-name "manager" plaintext "Hunter2x"', `password manager user-name "manager" plaintext ${M}`],
+    ['radius-server host 10.0.0.20 key "Hunter2x" dyn-authorization', `radius-server host 10.0.0.20 key ${M}`],
+    ['snmpv3 user U auth sha auth-pass plaintext Hunter2x priv aes priv-pass plaintext Hunter3x', `snmpv3 user U auth sha auth-pass plaintext ${M}`],
+    ['set psksecret ENC abcdefghijklmnop', `set psksecret ENC ${M}`],
+    ['/user add name=admin password=Hunter2x group=full', `/user add name=admin password=${M}`],
+    ['mgmt-user admin root 3d5f6a7b8c9d', `mgmt-user admin root ${M}`],
+  ];
+  for (const [input, expected] of cases) {
+    test(input, () => expect(maskSecretText(input)).toBe(expected));
+  }
+
+  const untouched = [
+    'interface GigabitEthernet0/1',
+    'service password-encryption',
+    'key chain KC',
+    ' key 1',
+    'crypto key generate rsa modulus 2048',
+    'route-map RM permit 10',
+    ' set community 65000:100 additive',
+    'ip community-list standard CL permit 65000:1',
+    'isis authentication mode md5 level-1',
+    'aaa authentication login default group tacacs+ local',
+    'authentication-mode aaa',
+    'snmp-server host 10.1.1.1 use-vrf management',
+    'snmp-server group G v3 priv',
+    'hash sha256',
+  ];
+  for (const input of untouched) {
+    test(`untouched: ${input}`, () => expect(maskSecretText(input)).toBe(input));
+  }
+
+  test('blobs anywhere', () => {
+    expect(maskSecretText('foo $9$abcDEF.ghi bar')).toBe(`foo ${M} bar`);
+    expect(maskSecretText('x $2y$10$abcdefghijklmnop')).toBe(`x ${M}`);
+    expect(maskSecretText('cipher text %^%#abc_def%^%# end')).toBe(`cipher text ${M} end`);
+  });
+
+  test('each line of a multi-line text', () => {
+    expect(maskSecretText('a\nenable password Hunter2x\nb')).toBe(`a\nenable password ${M}\nb`);
+  });
+
+  test('maskSecretParams joins the visible words and one mask', () => {
+    expect(maskSecretParams(['secret', 'a b', 'c'], 1)).toBe(`secret ${M}`);
+    expect(maskSecretParams(['peer', '10.1.1.1', 'password', 'simple', 'x', 'y'], 4)).toBe(`peer 10.1.1.1 password simple ${M}`);
+  });
+});
+
+const parse = (vendor: string, text: string): ConfigNode[] =>
+  new SchemaAwareParser({ vendor: getVendor(vendor) }).parse(text);
+
+/** A rule that is not secret aware: echoes every line into message and nodeId. */
+const echo: IRule = {
+  id: 'ECHO-001',
+  metadata: { level: 'warning', obu: 'test', owner: 'test' },
+  check: (node) => ({
+    passed: false,
+    message: `Line "${node.id}" (raw ${node.rawText.trim()}) has value ${node.params.slice(1).join(' ')}`,
+    ruleId: 'ECHO-001',
+    nodeId: node.id,
+    level: 'warning',
+    loc: node.loc,
+  }),
+};
+
+describe('RuleEngine masks every result', () => {
+  test('message and nodeId of a rule that is not secret aware', () => {
+    const nodes = parse('cisco-ios', 'snmp-server community S3cretComm RO 99\nusername admin password 0 Hunter2x\nhostname R1\n');
+    const results = new RuleEngine().run(nodes, [echo]).filter((r) => !r.nodeId.startsWith('virtual_root'));
+    expect(results).toHaveLength(3);
+    const text = JSON.stringify(results);
+    expect(text).not.toContain('S3cretComm');
+    expect(text).not.toContain('Hunter2x');
+    expect(results[0]?.nodeId).toBe(`snmp-server community ${M}`);
+    expect(results[0]?.message).toContain(`"snmp-server community ${M} RO 99"`);
+    expect(results[2]?.nodeId).toBe('hostname R1');
+  });
+
+  test('prose with secret keywords is not masked', () => {
+    const rule: IRule = {
+      ...echo,
+      check: (node) => ({
+        passed: true,
+        message: 'Enable secret check passed. Configure TCP MD5 ("neighbor <ip> password <key>").',
+        ruleId: 'ECHO-001',
+        nodeId: node.id,
+        level: 'info',
+        loc: node.loc,
+      }),
+    };
+    const [r] = new RuleEngine().run(parse('cisco-ios', 'hostname R1\n'), [rule]);
+    expect(r?.message).toBe('Enable secret check passed. Configure TCP MD5 ("neighbor <ip> password <key>").');
+  });
+
+  test('SNMP community in a Junos hierarchy (no keyword on the line)', () => {
+    const nodes = parse('juniper-junos', 'snmp {\n    community S3cretComm {\n        authorization read-only;\n    }\n}\n');
+    const text = JSON.stringify(new RuleEngine().run(nodes, [echo]));
+    expect(text).not.toContain('S3cretComm');
+  });
+
+  test('FortiGate SNMP community name', () => {
+    const nodes = parse('fortinet-fortigate', 'config system snmp community\n    edit 1\n        set name "S3cretComm"\n    next\nend\n');
+    const text = JSON.stringify(new RuleEngine().run(nodes, [echo]));
+    expect(text).not.toContain('S3cretComm');
+  });
+
+  test('timeout and error logs carry masked node ids', () => {
+    const logged: string[] = [];
+    const slow: IRule = {
+      ...echo,
+      id: 'SLOW-001',
+      check: (node) => {
+        const end = performance.now() + 3;
+        while (performance.now() < end) {
+          /* spin */
+        }
+        if (node.id.startsWith('username')) throw new Error(`bad line ${node.id}`);
+        return [];
+      },
+    };
+    const engine = new RuleEngine({
+      enableTimeoutProtection: true,
+      executionOptions: {
+        timeoutMs: 1,
+        maxTimeouts: 100,
+        onTimeout: (ruleId, nodeId) => logged.push(`timeout ${ruleId} ${nodeId}`),
+        onError: (ruleId, nodeId, error) =>
+          logged.push(`error ${ruleId} ${nodeId} ${error instanceof Error ? `${error.message} ${error.stack ?? ''}` : String(error)}`),
+      },
+    });
+    const results = engine.run(parse('cisco-ios', 'snmp-server community S3cretComm RO 99\nusername admin password 0 Hunter2x\n'), [slow]);
+    expect(logged.length).toBeGreaterThan(0);
+    const text = JSON.stringify({ logged, results });
+    expect(text).not.toContain('S3cretComm');
+    expect(text).not.toContain('Hunter2x');
+  });
+
+  test('a rule that throws: the error text is masked', () => {
+    const thrower: IRule = {
+      ...echo,
+      check: (node) => {
+        throw new Error(`cannot read ${node.id}`);
+      },
+    };
+    const results = new RuleEngine().run(parse('cisco-ios', 'enable password Hunter2x\n'), [thrower]);
+    expect(JSON.stringify(results)).not.toContain('Hunter2x');
+  });
+
+  test('suppressions still match the unmasked message', () => {
+    const text = '! sentriflow-disable-next-line ECHO-001:S3cretComm\nsnmp-server community S3cretComm RO 99\nsnmp-server community Other1234 RO 98\n';
+    const nodes = parse('cisco-ios', text);
+    const results = new RuleEngine().run(nodes, [echo]);
+    const inline = parseInlineDirectives(text, getVendor('cisco-ios'), { ast: nodes });
+    const { kept, suppressed } = applySuppressions(results, {
+      inline,
+      file: [{ file: '**', ruleId: 'ECHO-001', message: 'Other1234', reason: 'test' }],
+      filePath: 'r1.cfg',
+      sourceText: text,
+    });
+    expect(suppressed.map((s) => s.result.loc?.startLine)).toEqual([1, 2]);
+    expect(kept.filter((r) => !r.nodeId.startsWith('virtual_root')).map((r) => r.loc?.startLine)).toEqual([]);
+    expect(JSON.stringify(suppressed)).not.toContain('S3cretComm');
+  });
+});
+
+describe('SecretRedactor', () => {
+  test('redacts values found in the configuration, keeps option words seen elsewhere', () => {
+    const nodes = parse('cisco-ios', 'snmp-server community S3cretComm RO 99\nip access-list standard 99\n');
+    const redactor = SecretRedactor.fromAst(nodes);
+    expect(redactor.redact('community s3cretcomm is weak; ACL 99')).toBe(`community ${M} is weak; ACL 99`);
+    expect(redactor.redact('nothing here')).toBe('nothing here');
+  });
+});
+
+describe('results are identical run after run', () => {
+  test('deterministic', () => {
+    const text = 'snmp-server community S3cretComm RO 99\nusername admin password 0 Hunter2x\n';
+    const a: RuleResult[] = new RuleEngine().run(parse('cisco-ios', text), [echo]);
+    const b: RuleResult[] = new RuleEngine().run(parse('cisco-ios', text), [echo]);
+    expect(a).toEqual(b);
+  });
+});

@@ -33,15 +33,12 @@ import {
   isLoopbackInterface,
 } from '@sentriflow/core/helpers/huawei';
 import {
-  ANY_WORD,
   isPlaceholderSecret,
   judgeWholeConfig,
   maskSecretLine,
-  maskValue,
-  NUMBER,
+  maskSecretParams,
   walkStatements,
   type SecretFinding,
-  type Trailer,
 } from '../common/secret-storage';
 
 // ============================================================================
@@ -2269,22 +2266,6 @@ const HUAWEI_VALUE_AFTER: ReadonlySet<string> = new Set(['simple', 'plain', 'cip
 /** Commands whose whole line is free text or a name. */
 const HUAWEI_TEXT_COMMANDS: ReadonlySet<string> = new Set(['header', 'sysname', 'description', 'remark', 'alias']);
 
-/** Words a secret value may be followed by (SNMP views and ACLs, RADIUS server options, IS-IS levels). */
-const HUAWEI_TRAILERS: readonly Trailer[] = [
-  ['mib-view', ANY_WORD],
-  ['acl', ANY_WORD],
-  ['weight', NUMBER],
-  ['vpn-instance', ANY_WORD],
-  ['secondary'],
-  ['level-1'],
-  ['level-2'],
-  ['ip'],
-  ['osi'],
-  ['send-only'],
-  ['all-send-only'],
-  ['snp-packet', ANY_WORD],
-];
-
 /** VRP cipher text: %^%#...%^%#, %$%$...%$%$, %@%@...%@%@, %#%#...%#%#, @%@%...@%@%. */
 const HUAWEI_CIPHERTEXT = /^(%\^%#|%\$%\$|%@%@|%#%#|@%@%)/;
 
@@ -2391,8 +2372,8 @@ export const HuaweiSecretStorage: IRule = {
       const secret = huaweiSecret(node);
       const value = secret ? node.params[secret.index] : undefined;
       if (!secret || value === undefined || isPlaceholderSecret(value)) return;
-      // The value runs to the end of the line, apart from known trailing options (fail closed)
-      const masked = maskValue(node.params, secret.index, HUAWEI_TRAILERS);
+      // Fail closed: the mask runs from the value to the end of the line
+      const masked = maskSecretParams(node.params, secret.index);
       findings.push({ node, level: secret.level, message: `${secret.problem}: "${masked}". ${secret.fix}`, masked });
     });
     return findings;

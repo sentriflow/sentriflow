@@ -7,6 +7,7 @@ import { RuleExecutor } from './RuleExecutor';
 import { buildCiscoIosSymbolTable } from '../symbols/cisco-ios';
 import type { SymbolTable } from '../symbols/types';
 import type { ExecutionOptions } from './RuleExecutor';
+import { maskRuleResult, SecretRedactor } from './secretMask';
 
 /**
  * Index structure for fast rule lookup.
@@ -150,6 +151,12 @@ export class RuleEngine {
   /**
    * Run rules against nodes using the index for fast lookup.
    *
+   * Every result leaves the engine with its secrets masked (gecko#85): the
+   * nodeId as a configuration line (`maskSecretText`), the message and
+   * remediation by the secret values of this configuration
+   * (`SecretRedactor`). Node ids passed to the executor's onTimeout/onError
+   * callbacks are masked the same way.
+   *
    * @param nodes The root nodes of the configuration AST
    * @param rules Optional rules array - if provided and different from indexed rules, rebuilds index
    * @param context Optional global context to pass to rules
@@ -172,6 +179,11 @@ export class RuleEngine {
 
     const results: RuleResult[] = [];
 
+    // Secret values of this configuration, collected on first use.
+    let redactor: SecretRedactor | undefined;
+    const getRedactor = (): SecretRedactor => (redactor ??= SecretRedactor.fromAst(nodes));
+    const maskLine = (text: string): string => getRedactor().maskLine(text);
+
     // Create context once with lazy AST and symbol table getters. The symbol
     // table is built on the first getSymbols() call and kept for this run.
     let symbols: SymbolTable | undefined;
@@ -190,7 +202,7 @@ export class RuleEngine {
         if (this.matchesSelector(nodeId, rule)) {
           // Use executor if timeout protection is enabled
           if (this.executor) {
-            for (const result of this.executor.execute(rule, node, ruleContext)) {
+            for (const result of this.executor.execute(rule, node, ruleContext, maskLine)) {
               results.push(result);
             }
           } else {
@@ -226,7 +238,9 @@ export class RuleEngine {
       visit(node);
     }
 
-    return results;
+    if (results.length === 0) return results;
+    const masker = getRedactor();
+    return results.map((result) => maskRuleResult(result, masker));
   }
 
   /**

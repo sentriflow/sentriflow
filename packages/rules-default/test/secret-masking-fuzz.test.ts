@@ -1,10 +1,13 @@
-// Secret masking, fail closed (gecko#60): secret lines with canary values
-// that hold spaces, quotes, escaped quotes, ";", "{", "#", unicode or a very
-// long run are fed to every rule of the vendor. No result, failed or passed,
-// may repeat the canary or any 4-character piece of it in its message or
-// nodeId.
+// Secret masking, fail closed (gecko#60, gecko#85): secret lines with
+// canary values that hold spaces, quotes, escaped quotes, ";", "{", "#", a
+// trailing option or a second secret keyword, unicode or a very long run are
+// fed to every rule of every vendor (shipped or not). No result, failed or
+// passed, may repeat the canary or any 4-character piece of it in any field,
+// and neither may the engine's timeout and error logs.
 
 import { describe, expect, test } from 'bun:test';
+import { Glob } from 'bun';
+import { join } from 'path';
 import {
     AristaEOSSchema,
     ArubaAOSSwitchSchema,
@@ -15,23 +18,39 @@ import {
     NokiaSROSSchema,
     RuleEngine,
     SchemaAwareParser,
+    getAvailableVendors,
+    getVendor,
+    ruleAppliesToVendor,
 } from '@sentriflow/core';
-import type { RuleResult, VendorSchema } from '@sentriflow/core';
+import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
 import { getRulesByVendor } from '../src/index';
 
-/** Canary values: every 4-character piece of each must stay out of the output. */
+/** Words a value used to be allowed to end with (the old trailer allowlists), as the second half of a split canary. */
+const TRAILER_WORDS: readonly string[] = [
+    'start-time', 'type', 'tls-client-profile', 'authenticator', 'algorithm', 'ckn', 'port', 'hash2',
+    'mib-view', 'acl', 'vpn-instance', 'snp-packet', 'weight', 'time-window', 'oobm', 'hostname', 'address',
+    'level-1', 'authentication', 'infinite',
+];
+
+/** Canary values: every 4-character piece of each must stay out of the output. Each half of a split canary has at least 4 characters. */
 export const CANARIES: readonly string[] = [
     'ZqXVj8KwJ',
-    'ZqX Vj8KwJ',
-    'ZqX\\" Vj8KwJ',
-    'ZqX" Vj8KwJ',
-    "ZqX' Vj8KwJ",
-    'ZqX; Vj8KwJ',
-    'ZqX{ Vj8KwJ',
-    'ZqX# Vj8KwJ',
-    'ZqX hash2',
-    'ZqXé中\u{1F511}KwJ',
-    `ZqX${'Vj8'.repeat(700)}KwJ`,
+    'ZqXV j8KwJ',
+    'ZqXV\\" j8KwJ',
+    'ZqXV" j8KwJ',
+    "ZqXV' j8KwJ",
+    'ZqXV; j8KwJ',
+    'ZqXV{ j8KwJ',
+    'ZqXV# j8KwJ',
+    'ZqXV hash2',
+    // A second secret keyword after the value: "secret A secret B"
+    'ZqXV secret j8KwJ',
+    'ZqXV key 0 j8KwJ',
+    'ZqXV password j8KwJ',
+    // An escaped quote, then an old trailer keyword and more of the secret
+    ...TRAILER_WORDS.map((w) => `ZqXV\\" ${w} j8KwJ`),
+    'ZqXVé中\u{1F511}KwJ',
+    `ZqXV${'j8K'.repeat(700)}KwJ`,
 ];
 
 /** How a canary is written into a line. */
@@ -65,8 +84,11 @@ export interface SecretCase {
 export const CASES: readonly SecretCase[] = [
     {
         vendor: CiscoIOSSchema,
-        rules: ['CISCO-SEC-001', 'NET-AAA-003', 'NET-SEC-001', 'NET-SEC-004'],
+        rules: ['CISCO-SEC-001', 'NET-AAA-003', 'NET-SEC-001', 'NET-SEC-004', 'CISCO-REF-002'],
         templates: [
+            // CISCO-REF-002 quotes the line of an undefined ACL (gecko#60 review I1)
+            'snmp-server community {V} RO 99',
+            'snmp-server user U G v3 auth sha {V} priv aes 128 {V} access NOACL',
             'tacacs-server key {V}',
             'tacacs-server key 0 {V}',
             'tacacs-server key 7 {V}',
@@ -207,45 +229,270 @@ export const CASES: readonly SecretCase[] = [
     },
 ];
 
-const runAll = (vendor: VendorSchema, config: string): RuleResult[] =>
-    new RuleEngine().run(new SchemaAwareParser({ vendor }).parse(config), getRulesByVendor(vendor.id));
+/**
+ * Secret lines in each vendor's syntax, for every vendor, including lines
+ * that rules without their own masking read (SNMP communities and trap
+ * hosts, SNMPv3 users, keyword-less secrets). Only "no leak" is asserted.
+ */
+const EXTRA: Readonly<Record<string, readonly string[]>> = {
+    'cisco-ios': [
+        'snmp-server community {V} RW',
+        'snmp-server host 10.1.1.1 version 2c {V}',
+        'snmp-server host 10.1.1.1 vrf MGMT informs version 2c {V} udp-port 162',
+        'snmp-server host 10.1.1.1 {V}',
+        'snmp-server host 10.1.1.1 version 3 auth {V}',
+        'line vty 0 4\n access-class 10 in\n password {V}',
+        'username admin password {V} secret {V}',
+        'enable secret {V}',
+        'interface Gi1\n description uplink password {V}',
+        'router bgp 65000\n neighbor 10.1.1.1 remote-as 65001\n neighbor 10.1.1.1 password {V} secret {V}',
+        'aaa new-model\naaa group server tacacs+ T\n server-private 10.1.1.1 key {V}\nline vty 0 4\n access-class NOACL in',
+    ],
+    'cisco-nxos': [
+        'snmp-server community {V} group network-operator',
+        'snmp-server user admin network-admin auth md5 {V} priv {V} localizedkey',
+        'snmp-server host 10.1.1.1 traps version 2c {V}',
+        'snmp-server host 10.1.1.1 use-vrf management\nsnmp-server host 10.1.1.1 traps version 2c {V}',
+    ],
+    'arista-eos': [
+        'snmp-server host 10.1.1.1 version 2c {V}',
+        'snmp-server community {V} ro ACL',
+        'snmp-server user U G v3 auth sha {V} priv aes {V}',
+        'aaa root secret {V}',
+        'username admin secret sha512 {V}',
+        'router bgp 65000\n   neighbor 10.1.1.1 password {V} secret {V}',
+        'router bgp 65000\n   neighbor 10.1.1.1 password shared-secret profile {V}',
+    ],
+    'juniper-junos': [
+        'snmp {\n    community {V} {\n        authorization read-only;\n    }\n}',
+        'set snmp community {V} authorization read-only',
+        'system {\n    root-authentication {\n        encrypted-password {V};\n    }\n}',
+        'set system login user u authentication encrypted-password {V}',
+        'set system radius-server 10.1.1.2 secret {V} secret {V}',
+        'system {\n    radius-server {\n        10.1.1.2 secret {V} port 1812;\n    }\n}',
+    ],
+    'nokia-sros': [
+        'configure\n    system\n        security\n            snmp\n                community {V} r version both\n            exit\n        exit\n    exit\nexit',
+        'configure {\n    system {\n        security {\n            snmp {\n                community {V} {\n                    access-permissions r\n                }\n            }\n        }\n    }\n}',
+        'configure\n    system\n        security\n            user "admin"\n                password {V}\n            exit\n        exit\n    exit\nexit',
+        'configure\n    system\n        security\n            radius\n                server 1 address 10.0.0.1 secret {V} secret {V}\n            exit\n        exit\n    exit\nexit',
+    ],
+    'huawei-vrp': [
+        'snmp-agent target-host trap address udp-domain 10.1.1.1 params securityname {V} v2c',
+        'snmp-agent community read {V} mib-view all acl 2000',
+        'snmp-agent usm-user v3 U authentication-mode sha {V} privacy-mode aes128 {V}',
+        'aaa\n local-user admin password irreversible-cipher {V}',
+        'bgp 100\n peer 10.1.1.1 password simple {V} acl {V}',
+    ],
+    'aruba-aosswitch': [
+        'snmp-server community {V} operator',
+        'snmp-server host 10.1.1.1 community {V} trap-level all',
+        'snmpv3 user U auth sha {V} priv aes {V}',
+        'password port-access user-name dot1x plaintext {V}',
+    ],
+    'aruba-aoscx': [
+        'snmp-server community {V}',
+        'snmp-server host 10.1.1.1 trap version v2c community {V}',
+        'snmpv3 user U auth sha auth-pass plaintext {V} priv aes priv-pass plaintext {V}',
+        'radius-server host 10.1.1.1 key plaintext {V}',
+        'tacacs-server host 10.1.1.2 key ciphertext {V}',
+        'user admin group administrators password plaintext {V}',
+        'router bgp 65000\n    neighbor 10.1.1.1 password plaintext {V}',
+    ],
+    'aruba-wlc': [
+        'mgmt-user admin root {V}',
+        'snmp-server community {V}',
+        'aaa authentication-server radius R\n   host 10.1.1.1\n   key {V}\n!',
+        'wlan ssid-profile S\n   wpa-passphrase {V}\n!',
+        'localip 0.0.0.0 ipsec {V}',
+        'masterip 10.1.1.1 ipsec {V}',
+    ],
+    'fortinet-fortigate': [
+        'config system admin\n    edit "admin"\n        set password {V}\n    next\nend',
+        'config vpn ipsec phase1-interface\n    edit "p1"\n        set psksecret {V}\n    next\nend',
+        'config system snmp community\n    edit 1\n        set name {V}\n    next\nend',
+        'config user radius\n    edit "r"\n        set secret {V}\n    next\nend',
+    ],
+    'paloalto-panos': [
+        'set mgt-config users admin phash {V}',
+        'set deviceconfig system snmp-setting access-setting version v2c snmp-community-string {V}',
+        'set network ike gateway G authentication pre-shared-key key {V}',
+    ],
+    'mikrotik-routeros': [
+        '/user\nadd name=admin password={V} group=full',
+        '/snmp community\nadd addresses=::/0 name={V}',
+        '/snmp community\nset [ find default=yes ] name={V}',
+        '/ip ipsec peer\nadd address=10.1.1.1 secret={V}',
+        '/interface wireless security-profiles\nset [ find default=yes ] wpa2-pre-shared-key={V}',
+        '/snmp\nset enabled=yes trap-community={V}',
+    ],
+    vyos: [
+        'set system login user vyos authentication plaintext-password {V}',
+        'set service snmp community {V} authorization ro',
+        'set protocols bgp 65000 neighbor 10.1.1.1 password {V}',
+        'set vpn ipsec authentication psk P secret {V}',
+        'service {\n    snmp {\n        community {V} {\n            authorization ro\n        }\n    }\n}',
+    ],
+    'cumulus-linux': [
+        'nv set system aaa user u password {V}',
+        'nv set service snmp-server readonly-community {V} access any',
+        'router bgp 65000\n neighbor 10.1.1.1 password {V}',
+    ],
+    'extreme-exos': [
+        'configure snmpv3 add community {V} name {V} user v1v2c_ro',
+        'create account admin admin2 encrypted {V}',
+        'configure radius primary server 10.1.1.1 1812 client-ip 10.2.2.2 vr VR-Mgmt shared-secret {V}',
+    ],
+    'extreme-voss': [
+        'snmp-server community {V} index first secname "readview"',
+        'radius server host 10.1.1.1 key {V}',
+    ],
+};
 
-/** Results (failed or passed) that leak a piece of the canary. */
-export const leaks = (results: readonly RuleResult[], canary: string): string[] => {
-    const bits = pieces(canary);
-    const out: string[] = [];
-    for (const r of results) {
-        for (const text of [r.message, r.nodeId]) {
-            const bit = bits.find((b) => text.includes(b));
-            if (bit !== undefined) out.push(`${r.ruleId} ${r.passed ? 'pass' : 'fail'}: ${JSON.stringify(text.slice(0, 160))} has ${JSON.stringify(bit)}`);
+const isRule = (v: unknown): v is IRule =>
+    typeof v === 'object' &&
+    v !== null &&
+    typeof (v as { id?: unknown }).id === 'string' &&
+    typeof (v as { check?: unknown }).check === 'function';
+
+/** Every rule defined under src/, shipped or not. */
+const definedRules: IRule[] = [];
+{
+    const seen = new Set<string>();
+    const srcDir = join(import.meta.dir, '..', 'src');
+    for (const file of new Glob('**/*.ts').scanSync(srcDir)) {
+        const mod = (await import(join(srcDir, file))) as Record<string, unknown>;
+        for (const value of Object.values(mod)) {
+            for (const item of Array.isArray(value) ? (value as unknown[]) : [value]) {
+                if (isRule(item) && !seen.has(item.id)) {
+                    seen.add(item.id);
+                    definedRules.push(item);
+                }
+            }
         }
     }
+}
+
+/** Every rule that runs on a vendor: its shipped rules plus every defined rule that applies (NX-OS reuses IOS rules). */
+const rulesFor = (vendorId: string): IRule[] => {
+    const rules = [...getRulesByVendor(vendorId)];
+    const ids = new Set(rules.map((r) => r.id));
+    for (const r of definedRules) {
+        const applies = ruleAppliesToVendor(r, vendorId) || (vendorId === 'cisco-nxos' && ruleAppliesToVendor(r, 'cisco-ios'));
+        if (applies && !ids.has(r.id)) {
+            rules.push(r);
+            ids.add(r.id);
+        }
+    }
+    return rules;
+};
+
+/** A rule that is not secret aware: it throws with the node's text, so the engine logs and reports it. */
+const THROWS: IRule = {
+    id: 'FUZZ-THROW',
+    metadata: { level: 'error', obu: 'test', owner: 'test' },
+    check: (node) => {
+        throw new Error(`cannot judge ${node.id} (${node.rawText})`);
+    },
+};
+
+interface Run {
+    results: RuleResult[];
+    logs: string[];
+}
+
+const ruleCache = new Map<string, IRule[]>();
+
+/**
+ * Every rule of the vendor (and THROWS) on a configuration, with timeout
+ * protection on and a negative timeout, so every rule on every node is
+ * logged through onTimeout, and every throw through onError.
+ */
+const runAll = (vendor: VendorSchema, config: string): Run => {
+    const logs: string[] = [];
+    let rules = ruleCache.get(vendor.id);
+    if (!rules) {
+        rules = [...rulesFor(vendor.id), THROWS];
+        ruleCache.set(vendor.id, rules);
+    }
+    const engine = new RuleEngine({
+        enableTimeoutProtection: true,
+        executionOptions: {
+            timeoutMs: -1,
+            maxTimeouts: Number.MAX_SAFE_INTEGER,
+            onTimeout: (ruleId, nodeId) => logs.push(`timeout ${ruleId} ${nodeId}`),
+            onError: (ruleId, nodeId, error) =>
+                logs.push(`error ${ruleId} ${nodeId} ${error instanceof Error ? `${error.message}\n${error.stack ?? ''}` : String(error)}`),
+        },
+    });
+    const results = engine.run(new SchemaAwareParser({ vendor }).parse(config), rules);
+    return { results, logs };
+};
+
+/** Results (failed or passed, every string field) and log lines that leak a piece of the canary. */
+export const leaks = (run: Run, canary: string): string[] => {
+    const bits = pieces(canary);
+    const out: string[] = [];
+    const check = (where: string, text: string): void => {
+        const bit = bits.find((b) => text.includes(b));
+        if (bit !== undefined) out.push(`${where}: ${JSON.stringify(text.slice(0, 160))} has ${JSON.stringify(bit)}`);
+    };
+    for (const r of run.results) {
+        for (const [field, value] of Object.entries(r)) {
+            if (typeof value === 'string') check(`${r.ruleId} ${r.passed ? 'pass' : 'fail'} ${field}`, value);
+        }
+    }
+    for (const line of run.logs) check('log', line);
     return out;
+};
+
+const fuzz = (vendor: VendorSchema, templates: readonly string[]): string[] => {
+    const found: string[] = [];
+    for (const template of templates) {
+        for (const canary of CANARIES) {
+            for (const form of FORMS) {
+                const config = `${template.replaceAll('{V}', render(canary, form))}\n`;
+                for (const leak of leaks(runAll(vendor, config), canary)) {
+                    found.push(`[${form}] ${template.split('\n').pop() ?? ''} | ${canary.slice(0, 30)} -> ${leak}`);
+                }
+            }
+        }
+    }
+    return found;
 };
 
 describe('secret masking fails closed (fuzz)', () => {
     for (const c of CASES) {
-        test(`${c.vendor.id}: no canary piece in any message or nodeId`, () => {
-            const found: string[] = [];
-            for (const template of [...c.templates, ...(c.accepted ?? [])]) {
-                for (const canary of CANARIES) {
-                    for (const form of FORMS) {
-                        const config = `${template.replaceAll('{V}', render(canary, form))}\n`;
-                        for (const leak of leaks(runAll(c.vendor, config), canary)) {
-                            found.push(`[${form}] ${template.split('\n').pop() ?? ''} -> ${leak}`);
-                        }
-                    }
-                }
-            }
-            expect(found).toEqual([]);
+        test(`${c.vendor.id}: no canary piece in any result field or log`, () => {
+            expect(fuzz(c.vendor, [...c.templates, ...(c.accepted ?? [])])).toEqual([]);
         });
 
         test(`${c.vendor.id}: every template is reported with a plain canary`, () => {
             const missing = c.templates.filter((template) => {
                 const config = `${template.replaceAll('{V}', render('ZqXVj8KwJ', 'quoted'))}\n`;
-                return !runAll(c.vendor, config).some((r) => !r.passed && c.rules.includes(r.ruleId));
+                return !runAll(c.vendor, config).results.some((r) => !r.passed && c.rules.includes(r.ruleId));
             });
             expect(missing).toEqual([]);
         });
     }
+
+    test('every vendor has extra templates', () => {
+        expect(Object.keys(EXTRA).sort()).toEqual([...getAvailableVendors()].sort());
+    });
+
+    for (const [vendorId, templates] of Object.entries(EXTRA)) {
+        test(`${vendorId}: every rule, extra secret lines: no canary piece in any result field or log`, () => {
+            expect(fuzz(getVendor(vendorId), templates)).toEqual([]);
+        });
+    }
+
+    test('the check finds a leak (a rule that echoes the canary through a field the engine does not mask)', () => {
+        const echo: IRule = {
+            id: 'FUZZ-ECHO',
+            metadata: { level: 'info', obu: 'test', owner: 'test' },
+            check: (node) => ({ passed: true, message: 'ok', ruleId: 'FUZZ-ECHO', nodeId: 'x', level: 'info', loc: node.loc }),
+        };
+        const run = { results: [{ ...echo.check(new SchemaAwareParser().parse('x\n')[0]!, {}) as RuleResult, ruleId: 'ZqXVj8KwJ' }], logs: [] };
+        expect(leaks(run, 'ZqXVj8KwJ').length).toBeGreaterThan(0);
+    });
 });

@@ -48,7 +48,7 @@ import {
   ANY_WORD,
   isPlaceholderSecret,
   judgeWholeConfig,
-  maskParams,
+  maskSecretParams,
   quotedOwnWords,
   secretValueEnd,
   walkStatements,
@@ -1991,7 +1991,7 @@ const JUNOS_TRAILERS: readonly Trailer[] = [['start-time', ANY_WORD]];
 const junosNamed = (t: readonly string[], k: number): boolean =>
   JUNOS_NAMING.has(t[k - 1] ?? '') && !JUNOS_NAMING.has(t[k - 2] ?? '');
 
-/** A secret value: index `index` of the path, masked up to `end` (exclusive). */
+/** A secret value: index `index` of the path, ending before `end` (exclusive; a finding masks to the end of the line). */
 interface SecretSpan {
   index: number;
   end: number;
@@ -2084,7 +2084,7 @@ export const JunosSecretStorage: IRule = {
       );
       const value = span ? words[span.index] : undefined;
       if (!span || value === undefined || (span.end === span.index + 1 && isPlaceholderSecret(value))) return;
-      const masked = maskParams(words, span.index, span.end);
+      const masked = maskSecretParams(words, span.index);
       if (value.startsWith('$8$')) {
         masterPassword = true;
         return;

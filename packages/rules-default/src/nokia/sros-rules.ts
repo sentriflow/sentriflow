@@ -37,8 +37,8 @@ import {
   ANY_WORD,
   isPlaceholderSecret,
   judgeWholeConfig,
-  maskParams,
   maskSecretLine,
+  maskSecretParams,
   NUMBER,
   quotedOwnWords,
   secretValueEnd,
@@ -2691,7 +2691,7 @@ const NOKIA_NAMING: ReadonlySet<string> = new Set([
   'name',
 ]);
 
-/** A secret value: index `index` of the path, masked up to `end` (exclusive). */
+/** A secret value: index `index` of the path, ending before `end` (exclusive; a finding masks to the end of the line). */
 interface NokiaSecretSpan {
   index: number;
   end: number;
@@ -2796,7 +2796,7 @@ export const NokiaSecretStorage: IRule = {
       if (single && isPlaceholderSecret(value)) return;
       // Classic CLI: the suffix follows the quoted value; MD-CLI: it is inside the quotes
       if ((single && NOKIA_SUFFIXES.has(lowerWords[span.index + 1] ?? '')) || NOKIA_HASHED_VALUE.test(value)) return;
-      const masked = maskParams(words, span.index, span.end);
+      const masked = maskSecretParams(words, span.index);
       findings.push({
         node,
         level: 'error',

@@ -20,12 +20,9 @@ import {
   isPlaceholderSecret,
   judgeWholeConfig,
   maskSecretLine,
-  maskValue,
-  NUMBER,
-  ANY_WORD,
+  maskSecretParams,
   walkStatements,
   type SecretFinding,
-  type Trailer,
 } from '../common/secret-storage';
 
 // =============================================================================
@@ -546,17 +543,6 @@ const AOSSW_ARGUMENT_KEYWORDS: ReadonlySet<string> = new Set([
   'ckn',
 ]);
 
-/** Words a credential may be followed by on its line. */
-const AOSSW_TRAILERS: readonly Trailer[] = [
-  ['dyn-authorization'],
-  ['time-window', ANY_WORD],
-  ['auth-port', NUMBER],
-  ['acct-port', NUMBER],
-  ['oobm'],
-  ['trusted'],
-  ['ckn', ANY_WORD],
-];
-
 /** The plain-text credential an AOS-Switch line carries, if any. */
 const aosSwitchPlainSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]): { label: string; index: number } | null => {
   const p = node.params.map((w) => w.toLowerCase());
@@ -636,8 +622,8 @@ export const AosSwitchSecretStorage: IRule = {
       const secret = aosSwitchPlainSecret(node, ancestors);
       const value = secret ? node.params[secret.index] : undefined;
       if (!secret || value === undefined || isPlaceholderSecret(value)) return;
-      // The value runs to the end of the line, apart from known trailing options (fail closed)
-      const masked = maskValue(node.params, secret.index, AOSSW_TRAILERS);
+      // Fail closed: the mask runs from the value to the end of the line
+      const masked = maskSecretParams(node.params, secret.index);
       findings.push({
         node,
         level: 'error',

@@ -3,16 +3,16 @@
 //
 // Each vendor's secret storage rule judges the whole configuration once, at
 // its first statement, and reports one finding per offending line. A finding
-// never repeats the secret: its message and nodeId carry the command with the
-// value replaced by a mask (CWE-532). Masking fails closed: the mask runs to
-// the end of the statement, and only allowlisted trailing options stay
-// visible (`secretValueEnd`).
+// never repeats the secret: its message and nodeId carry the command with
+// everything from the value to the end of the line replaced by one mask
+// (`maskSecretParams` from @sentriflow/core, CWE-532). The engine masks every
+// result of every rule again on the way out (gecko#85), so this is the first
+// of two layers, not the only one.
 
 import type { ConfigNode, Context, RuleCheckResult, RuleResult } from '@sentriflow/core';
-import { locOf, parseParameters } from '@sentriflow/core';
+import { locOf, maskSecretText } from '@sentriflow/core';
 
-/** Replaces a secret value in messages and node ids. */
-export const SECRET_MASK = '****';
+export { maskSecretParams, maskSecretText, SECRET_MASK } from '@sentriflow/core';
 
 /** One offending line found by a secret storage rule. */
 export interface SecretFinding {
@@ -24,19 +24,14 @@ export interface SecretFinding {
   masked: string;
 }
 
-const shown = (param: string): string => (param === '' || /\s/.test(param) ? `"${param}"` : param);
-
-/**
- * The command `params` with `params[from..to)` replaced by one mask. A
- * parameter that contains whitespace (a quoted value) is shown in quotes.
- */
-export const maskParams = (params: readonly string[], from: number, to: number = params.length): string =>
-  [...params.slice(0, from).map(shown), SECRET_MASK, ...params.slice(to).map(shown)].join(' ');
-
 /** A word allowed after a secret value: a keyword (lower case) or a pattern for an argument. */
 export type TrailerWord = string | RegExp;
 
-/** Words allowed after a secret value (`port 1812`, `hash2`); they stay visible in a finding. */
+/**
+ * Words that may follow a secret value (`port 1812`, `hash2`). Used only to
+ * find where a value ends, for the placeholder, storage-type and leaf checks;
+ * a finding never shows them (the mask runs to the end of the line).
+ */
 export type Trailer = readonly TrailerWord[];
 
 /** Any one word, as the argument of a trailing keyword. */
@@ -49,12 +44,10 @@ const wordMatches = (pattern: TrailerWord, word: string | undefined): boolean =>
   word !== undefined && (typeof pattern === 'string' ? word.toLowerCase() === pattern : pattern.test(word));
 
 /**
- * End (exclusive) of a secret value that starts at `params[from]`. Fails
- * closed: the value runs to the end of the statement, except for trailing
- * words that match one of `trailers` (taken off the end one after another,
- * longest first). The value always keeps at least one word, so a word that
- * is not on the allowlist, such as the second half of a value split by an
- * escaped quote, is masked with it.
+ * End (exclusive) of a secret value that starts at `params[from]`, for
+ * detection only: the value runs to the end of the statement, except for
+ * trailing words that match one of `trailers` (taken off the end one after
+ * another, longest first). The value always keeps at least one word.
  */
 export const secretValueEnd = (params: readonly string[], from: number, trailers: readonly Trailer[] = []): number => {
   const sorted = trailers.filter((t) => t.length > 0).sort((a, b) => b.length - a.length);
@@ -80,88 +73,8 @@ export const quotedOwnWords = (node: ConfigNode, own: number): ((i: number) => b
   return (i) => !aligned || (flags[i - own] ?? false);
 };
 
-/** Keywords followed by a secret (after an optional storage type), on any vendor. */
-const SECRET_KEYWORDS: ReadonlySet<string> = new Set([
-  'password',
-  'secret',
-  'key',
-  'key-string',
-  'key-value',
-  'shared-key',
-  'pre-shared-key',
-  'authentication-key',
-  'hello-authentication-key',
-  'server-key',
-  'community',
-  'cak',
-  'auth',
-  'priv',
-  'authentication-mode',
-  'encrypted-key',
-  'encrypted-password',
-  'encrypted-secret',
-  'authentication-password',
-  'privacy-password',
-]);
-
-/** Storage types and options that may sit between a secret keyword and its value. */
-const STORAGE_WORDS: ReadonlySet<string> = new Set([
-  '0',
-  '5',
-  '6',
-  '7',
-  '8',
-  '9',
-  '8a',
-  'level',
-  'sha512',
-  'sha256',
-  'sha',
-  'sha1',
-  'md5',
-  'simple',
-  'plain',
-  'plaintext',
-  'cipher',
-  'irreversible-cipher',
-  'encrypted',
-]);
-
-/**
- * A statement's text with everything after its first secret keyword masked
- * (`username admin password 0 ****`, `snmp-server community ****`), for the
- * nodeId of rules that report or pass on lines that may hold a secret
- * without parsing where the value is. Fails closed: the value runs to the
- * end of the line. Text without a secret keyword is returned as is.
- */
-export const maskSecretText = (text: string): string => {
-  const params = parseParameters(text);
-  const lower = params.map((w) => w.toLowerCase());
-  const k = lower.findIndex((w) => SECRET_KEYWORDS.has(w));
-  if (k < 0 || k + 1 >= params.length) return text;
-  let from = k + 1;
-  // Skip "0", "7", "sha512", "level 15" ... while a value still follows
-  while (from + 1 < params.length) {
-    const w = lower[from] ?? '';
-    if (STORAGE_WORDS.has(w)) from++;
-    else if (/^\d+$/.test(w) && lower[from - 1] === 'level') from++;
-    else break;
-  }
-  return maskParams(params, from);
-};
-
-/** `node.id` with any secret masked (see `maskSecretText`). */
+/** `node.id` with any secret masked (see `maskSecretText` in @sentriflow/core). */
 export const maskSecretLine = (node: ConfigNode): string => maskSecretText(node.id);
-
-/** The result(s) with each nodeId passed through `maskSecretText`. */
-export const maskNodeIds = (result: RuleCheckResult): RuleCheckResult => {
-  const mask = (r: RuleResult): RuleResult => ({ ...r, nodeId: maskSecretText(r.nodeId) });
-  return Array.isArray(result) ? result.map(mask) : mask(result);
-};
-
-/** `params` with the secret value that starts at `params[from]` masked (see `secretValueEnd`). */
-export const maskValue = (params: readonly string[], from: number, trailers: readonly Trailer[] = []): string =>
-  maskParams(params, from, secretValueEnd(params, from, trailers));
 
 /**
  * For each parameter of `text`, whether it starts with a quote. Splits the

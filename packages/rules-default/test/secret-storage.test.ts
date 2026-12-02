@@ -24,7 +24,7 @@ import {
 } from '@sentriflow/core';
 import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
 import { CiscoSecretStorage, NxosSecretStorage, allCiscoRules } from '../src/cisco/ios-rules';
-import { isPlaceholderSecret, maskParams, maskSecretText, NUMBER, quotedParams, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
+import { isPlaceholderSecret, maskSecretParams, maskSecretText, NUMBER, quotedParams, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
 import { JunosSecretStorage } from '../src/juniper/junos-rules';
 import { HuaweiSecretStorage } from '../src/huawei/vrp-rules';
 import { NokiaSecretStorage } from '../src/nokia/sros-rules';
@@ -55,12 +55,10 @@ const expectNoLeak = (results: RuleResult[], secrets: string[]) => {
 };
 
 describe('secret masking helpers', () => {
-    test('maskParams replaces the value range with one mask and quotes spaced values', () => {
-        expect(maskParams(['tacacs-server', 'key', '7', '0822455D0A16'], 3)).toBe(`tacacs-server key 7 ${SECRET_MASK}`);
-        expect(maskParams(['crypto', 'isakmp', 'key', 'cisco123', 'address', '10.1.1.1'], 3, 4)).toBe(
-            `crypto isakmp key ${SECRET_MASK} address 10.1.1.1`
-        );
-        expect(maskParams(['group', 'my group', 'secret', 'x'], 3)).toBe(`group "my group" secret ${SECRET_MASK}`);
+    test('maskSecretParams masks from the value to the end of the line and quotes spaced values', () => {
+        expect(maskSecretParams(['tacacs-server', 'key', '7', '0822455D0A16'], 3)).toBe(`tacacs-server key 7 ${SECRET_MASK}`);
+        expect(maskSecretParams(['crypto', 'isakmp', 'key', 'cisco123', 'address', '10.1.1.1'], 3)).toBe(`crypto isakmp key ${SECRET_MASK}`);
+        expect(maskSecretParams(['group', 'my group', 'secret', 'x'], 3)).toBe(`group "my group" secret ${SECRET_MASK}`);
     });
 
     test('placeholders and template variables are not secrets', () => {
@@ -112,7 +110,7 @@ crypto ikev2 profile PROF
 `;
         const results = run(rule, config);
         expect(failures(rule, config)).toEqual([
-            { line: 1, level: 'error', nodeId: 'crypto isakmp key **** address 10.1.1.1' },
+            { line: 1, level: 'error', nodeId: 'crypto isakmp key ****' },
             { line: 4, level: 'error', nodeId: 'pre-shared-key address 10.2.2.2 key ****' },
             { line: 8, level: 'error', nodeId: 'pre-shared-key local ****' },
             { line: 11, level: 'error', nodeId: 'authentication local pre-share key 0 ****' },
@@ -123,7 +121,7 @@ crypto ikev2 profile PROF
 
     test('NTP keys carry their type last', () => {
         expect(failures(rule, 'ntp authentication-key 1 md5 0822455D0A16 7\n')).toEqual([
-            { line: 0, level: 'warning', nodeId: 'ntp authentication-key 1 md5 **** 7' },
+            { line: 0, level: 'warning', nodeId: 'ntp authentication-key 1 md5 ****' },
         ]);
         expect(failures(rule, 'ntp authentication-key 2 md5 ntpsecret\n')).toEqual([
             { line: 0, level: 'error', nodeId: 'ntp authentication-key 2 md5 ****' },
@@ -154,8 +152,8 @@ key chain KC
         expect(failures(rule, config)).toEqual([
             { line: 1, level: 'warning', nodeId: 'ip ospf message-digest-key 1 md5 7 ****' },
             { line: 2, level: 'error', nodeId: 'ip ospf authentication-key ****' },
-            { line: 3, level: 'error', nodeId: 'isis password **** level-1' },
-            { line: 5, level: 'error', nodeId: 'area-password **** authenticate snp validate' },
+            { line: 3, level: 'error', nodeId: 'isis password ****' },
+            { line: 5, level: 'error', nodeId: 'area-password ****' },
             { line: 7, level: 'error', nodeId: 'area 1 virtual-link 2.2.2.2 message-digest-key 1 md5 ****' },
             { line: 9, level: 'error', nodeId: 'neighbor 192.0.2.1 password ****' },
             { line: 11, level: 'warning', nodeId: 'neighbor 192.0.2.2 password 7 ****' },
@@ -233,7 +231,7 @@ radius-server host 10.0.0.3 key rawkey
         const results = run(rule, config);
         expect(failures(rule, config)).toEqual([
             { line: 0, level: 'warning', nodeId: 'tacacs-server key 7 ****' },
-            { line: 1, level: 'error', nodeId: 'tacacs-server host 10.0.0.1 key 0 **** port 49' },
+            { line: 1, level: 'error', nodeId: 'tacacs-server host 10.0.0.1 key 0 ****' },
             { line: 3, level: 'error', nodeId: 'radius-server host 10.0.0.3 key ****' },
         ]);
         expect(results[0]?.message).toContain('feature password encryption aes');
@@ -477,7 +475,7 @@ exit`;
         expect(failures(rule, config, NokiaSROSSchema)).toEqual([
             { line: 4, level: 'error', nodeId: 'router bgp group EBGP authentication-key ****' },
             { line: 14, level: 'error', nodeId: 'system security radius server 1 address 10.0.0.1 secret ****' },
-            { line: 20, level: 'error', nodeId: 'system time ntp authentication-key 1 key **** type message-digest' },
+            { line: 20, level: 'error', nodeId: 'system time ntp authentication-key 1 key ****' },
         ]);
         expectNoLeak(results, ['bgpplain', 'radplain', 'ntpplain']);
     });
@@ -683,7 +681,7 @@ describe('secret masking fails closed (gecko#60 review B1)', () => {
         expectNoLeak(run(NokiaSecretStorage, sros, NokiaSROSSchema), ['CANARY4']);
     });
 
-    test('values in unexpected shapes are masked whole; known trailing options stay visible', () => {
+    test('values in unexpected shapes are masked to the end of the line', () => {
         const nxos = `radius-server host 10.1.1.1 key 3 CANARY7x
 tacacs-server key 0 CANARY5 with space
 radius-server host 10.1.1.2 key 7 "CANARY6" authentication accounting
@@ -691,17 +689,17 @@ radius-server host 10.1.1.2 key 7 "CANARY6" authentication accounting
         expect(nodeIds(NxosSecretStorage, nxos, CiscoNXOSSchema)).toEqual([
             'radius-server host 10.1.1.1 key ****',
             'tacacs-server key 0 ****',
-            'radius-server host 10.1.1.2 key 7 **** authentication accounting',
+            'radius-server host 10.1.1.2 key 7 ****',
         ]);
         expect(nodeIds(HuaweiSecretStorage, 'snmp-agent community read simple CANARY10\n', HuaweiVRPSchema)).toEqual(['snmp-agent community read ****']);
         expect(nodeIds(AosSwitchSecretStorage, 'password manager user-name "plaintext" plaintext CANARY10\n', ArubaAOSSwitchSchema)).toEqual([
             'password manager user-name plaintext plaintext ****',
         ]);
         expect(nodeIds(CiscoSecretStorage, 'router isis\n area-password CANARY8 more words authenticate snp validate\n')).toEqual([
-            'area-password **** authenticate snp validate',
+            'area-password ****',
         ]);
         const nokia = 'configure\n    system\n        security\n            radius\n                server 5 address 10.1.1.5 secret "CANARY9" port 1812 create\n            exit\n        exit\n    exit\nexit\n';
-        expect(nodeIds(NokiaSecretStorage, nokia, NokiaSROSSchema)).toEqual(['system security radius server 5 address 10.1.1.5 secret **** port 1812 create']);
+        expect(nodeIds(NokiaSecretStorage, nokia, NokiaSROSSchema)).toEqual(['system security radius server 5 address 10.1.1.5 secret ****']);
     });
 
     test('AOS-Switch: a user or identity named like a keyword is skipped', () => {
@@ -787,8 +785,8 @@ management security
       secret 3 8a abcdEF== infinite infinite
 `;
         expect(failures(EosSecretStorage, config, AristaEOSSchema)).toEqual([
-            { line: 5, level: 'info', nodeId: 'secret 1 7 **** infinite infinite' },
-            { line: 6, level: 'error', nodeId: 'secret 2 **** 2022-10-05 14:34:01 2022-12-05 14:34:01' },
+            { line: 5, level: 'info', nodeId: 'secret 1 7 ****' },
+            { line: 6, level: 'error', nodeId: 'secret ****' },
         ]);
     });
 
@@ -823,7 +821,7 @@ describe('SR OS MACsec (gecko#60 review I2)', () => {
 exit
 `;
         expect(failures(NokiaSecretStorage, classic, NokiaSROSSchema)).toEqual([
-            { line: 8, level: 'error', nodeId: 'macsec connectivity-association ca1 create static-cak pre-shared-key 2 encryption-type aes-128-cmac create cak ****' },
+            { line: 8, level: 'error', nodeId: 'macsec connectivity-association ca1 create static-cak pre-shared-key ****' },
         ]);
         const md = `configure {
     macsec {
@@ -917,7 +915,7 @@ describe('older rules mask secrets in their node ids (gecko#60 review M3)', () =
 });
 
 describe('fail-closed masking helpers', () => {
-    test('secretValueEnd keeps only allowlisted trailing words, and always masks one word', () => {
+    test('secretValueEnd (detection only) ends a value before allowlisted trailing words, and keeps one word', () => {
         const trailers = [['port', NUMBER], ['hash2']] as const;
         expect(secretValueEnd(['secret', 'x', 'hash2', 'port', '49'], 1, trailers)).toBe(2);
         expect(secretValueEnd(['secret', 'ab\\', 'tail', 'port', '49'], 1, trailers)).toBe(3);

@@ -1,8 +1,11 @@
 // packages/cli/test/secret-masking.e2e.test.ts
 //
-// Secret values never reach the CLI output (gecko#60): configurations whose
-// secrets hold spaces, escaped quotes and unicode are scanned in every output
-// format, passed results included, and no piece of a secret may appear.
+// Secret values never reach the CLI output (gecko#60, gecko#85):
+// configurations whose secrets hold spaces, escaped quotes, a trailing option,
+// a second secret keyword and unicode are scanned in every output format,
+// passed results included, and no piece of a secret may appear. Some lines
+// are read by rules that do not mask secrets themselves (CISCO-REF-002 on an
+// undefined ACL, SNMP trap hosts): the engine masks them.
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
@@ -18,7 +21,7 @@ afterAll(() => {
 
 // Every secret below contains this marker; no 4-character piece of a secret
 // (each holds one of Z, X, V, 8, K, J or a non-ASCII character) may be printed.
-const SECRETS = ['ZqXVj8KwJ', 'ZqX Vj8KwJ', 'ZqX\\" Vj8KwJ', 'ZqXé中KwJ'];
+const SECRETS = ['ZqXVj8KwJ', 'ZqX Vj8KwJ', 'ZqX\\" Vj8KwJ', 'ZqXé中KwJ', 'ZqXV\\" start-time j8KwJ', 'ZqXV secret j8KwJ'];
 
 const pieces = (secret: string): string[] => {
   const chars = [...secret];
@@ -46,6 +49,14 @@ const CONFIGS: Array<[vendor: string, template: string]> = [
   ['arista-eos', 'tacacs-server host 10.0.0.1 key 0 "{S}"\nusername admin secret 0 "{S}"\nsnmp-server community "{S}" ro\n'],
   ['cisco-nxos', 'radius-server host 10.1.1.1 key 3 "{S}"\ntacacs-server key 0 "{S}"\nusername admin password 0 "{S}" role network-admin\n'],
   ['cisco-ios', 'username admin secret 9 "{S}"\ntacacs-server key 0 "{S}"\nenable password "{S}"\nline vty 0 4\n password "{S}"\n'],
+  [
+    'cisco-ios',
+    'snmp-server community "{S}" RO 99\nsnmp-server user U G v3 auth sha "{S}" priv aes 128 "{S}" access NOACL\nsnmp-server host 10.1.1.1 version 2c "{S}"\n',
+  ],
+  ['arista-eos', 'snmp-server host 10.1.1.1 version 2c "{S}"\naaa root secret "{S}"\n'],
+  ['juniper-junos', 'snmp {\n    community "{S}" {\n        authorization read-only;\n    }\n}\n'],
+  ['huawei-vrp', 'snmp-agent target-host trap address udp-domain 10.1.1.1 params securityname "{S}" v2c\n'],
+  ['mikrotik-routeros', '/snmp community\nadd addresses=::/0 name="{S}"\n'],
 ];
 
 const FORMATS: string[][] = [['-f', 'json'], ['-f', 'sarif', '--include-passed'], ['-f', 'human', '--include-passed']];

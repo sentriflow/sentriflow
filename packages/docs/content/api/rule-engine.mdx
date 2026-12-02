@@ -144,6 +144,12 @@ interface RuleResult {
 
 An `absent` finding does not describe its anchor line, so SARIF output leaves that line's text out of the finding's fingerprint.
 
+### Secret masking
+
+`run()` masks secrets in every result before returning it, whichever rule produced it. A `nodeId` is masked as a configuration line: after a secret keyword of any supported vendor (`password`, `secret`, `key`, `key-string`, `pre-shared-key`, `authentication-key`, an SNMP `community` or `securityname`, `auth sha`, and others), everything from the value to the end of the line becomes `****`, so `snmp-server community S3cret RO 99` becomes `snmp-server community ****`. Only a storage type right after the keyword (`0`, `7`, `sha512`, `cipher`, `simple`) stays visible. The `message` and `remediation` keep their words: the secret values found in the scanned configuration are replaced by `****` wherever they appear. Hashes and encrypted values (`$9$...`, `$6$...`, `ENC ...`, Huawei `%^%#...`) are masked anywhere. The node ids passed to `onTimeout` and `onError`, and the error's message and stack, are masked the same way.
+
+Masking only changes text: the same rules fire on the same lines. Suppressions match the message as the rule wrote it, so a suppression written against a secret word keeps working. `maskSecretText(line)` and `SECRET_MASK` are exported for rules that build their own messages.
+
 ## Timeout Protection and RuleExecutor
 
 With `enableTimeoutProtection`, the engine runs each check through a `RuleExecutor`. It times every check, reports slow ones and disables a rule after repeated timeouts:
