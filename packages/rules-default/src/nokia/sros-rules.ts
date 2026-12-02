@@ -1422,7 +1422,11 @@ const buildTree = (roots: ConfigNode[]): IndentTree => {
     while (stack.length > 0 && (stack[stack.length - 1]?.indent ?? -1) >= line.indent) stack.pop();
     const up = stack[stack.length - 1];
     parent.set(line, up);
-    if (up) children.set(up, [...(children.get(up) ?? []), line]);
+    if (up) {
+      const siblings = children.get(up);
+      if (siblings) siblings.push(line);
+      else children.set(up, [line]);
+    }
     stack.push(line);
   }
   return { parent, children, lines };

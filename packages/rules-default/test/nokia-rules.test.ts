@@ -1922,6 +1922,25 @@ describe('Nokia rules on lines of MAX_LINE_LENGTH', () => {
   });
 });
 
+// The indentation tree the ported rules read copied a parent's child list for
+// every child it added: quadratic in the number of siblings, about 1.8 s for
+// 40,000 lines under one section and minutes for a 10 MB file (gecko#60).
+describe('Nokia rules on a section with many lines', () => {
+  test('the indentation tree is built in linear time', () => {
+    const routes = Array.from(
+      { length: 40_000 },
+      (_, i) => `        static-route 10.${(i >> 8) & 255}.${i & 255}.0/24 next-hop 192.0.2.1`
+    );
+    const config = ['configure', '    router', ...routes, '        interface "to-pe2"', '        exit', '    exit', 'exit'].join('\n');
+    const ast = new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
+    const start = performance.now();
+    const results = new RuleEngine().run(ast, [UrpfRequired]);
+    const ms = performance.now() - start;
+    expect(results.filter((r) => !r.passed).map((r) => r.ruleId)).toEqual(['NOKIA-URPF-001']);
+    expect(ms).toBeLessThan(500);
+  });
+});
+
 describe('Nokia Rules Export', () => {
   test('should export all Nokia rules', () => {
     expect(allNokiaRules.length).toBeGreaterThan(0);
