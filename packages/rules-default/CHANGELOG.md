@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.8.0-rc.1] - 2026-12-02
+## [0.8.0] - 2026-12-02
 
 ### Added
 - Palo Alto PAN-OS: 15 rules ported from the former commercial set (decision 0001 S3b), keeping their ids: `PAN-MGMT-001`..`PAN-MGMT-003`, `PAN-DEC-001`, `PAN-DEC-002`, `PAN-VPN-001`, `PAN-VPN-002`, `PAN-DOS-001`, `PAN-DOS-002`, `PAN-UID-001`, `PAN-HA-002`, `PAN-HA-003`, `PAN-LOG-001`, `PAN-UPD-001`, `PAN-PROF-006`. Ported rules carry their severity, remediation, CWE and non-framework tags (`PAN-UPD-001` and `PAN-PROF-006` had no CWE and get CWE-693, like the other security-profile rules); framework control mappings are not included. Each has fail and pass fixtures, checked in brace and `set` format, and was reviewed against PAN-OS defaults and paths: password complexity is read from `mgt-config`, HA monitoring and election options from the HA group, reconnaissance protection from the numbered `scan` entries, User-ID from the zone; crypto profiles are judged only when used (an unnamed profile means the predefined `default`); `flood tcp-syn enable no` is a warning and an unset value an `info` hint; HA `enabled` defaults to yes and link/path monitoring to off; an unset decryption `min-version` is `tls1-0`, and RC4/3DES count only below TLS 1.2; log forwarding anywhere (shared or vsys, syslog, HTTP or Panorama) counts; a referenced predefined File Blocking profile counts; release-dependent defaults give an `info` finding
