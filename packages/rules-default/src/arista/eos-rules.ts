@@ -64,6 +64,21 @@ import {
   type Trailer,
 } from '../common/secret-storage';
 
+/**
+ * `compute` of a whole configuration, once per AST: rules that recomputed it
+ * for each matched line were quadratic in those lines (gecko#60).
+ */
+const perConfig = <T extends object>(compute: (ast: ConfigNode[]) => T): ((ast: ConfigNode[]) => T) => {
+  const cache = new WeakMap<ConfigNode[], T>();
+  return (ast) => {
+    const hit = cache.get(ast);
+    if (hit !== undefined) return hit;
+    const value = compute(ast);
+    cache.set(ast, value);
+    return value;
+  };
+};
+
 interface GlobalSetting {
   /** Top-level lines with the rule's prefix, in configuration order. */
   lines: Set<ConfigNode>;
@@ -735,6 +750,12 @@ export const EvpnConfigured: IRule = {
 // Spanning Tree Rules
 // ============================================================================
 
+/** Top-level spanning-tree lines and the configured mode. */
+const spanningTreeOf = perConfig((ast) => {
+  const lines = ast.filter((n) => startsWithIgnoreCase(n.id, 'spanning-tree '));
+  return { globalStp: new Set(lines), first: lines[0], mode: getSpanningTreeMode(ast) };
+});
+
 /**
  * ARI-STP-001: Spanning-tree mode should be configured
  */
@@ -761,19 +782,17 @@ export const SpanningTreeMode: IRule = {
 
     // Only global (top-level) spanning-tree lines describe the STP configuration;
     // interface-level lines such as "spanning-tree portfast" do not (gecko#79).
-    const ast = context.getAst?.() ?? [node];
-    const globalStp = ast.filter((n) => startsWithIgnoreCase(n.id, 'spanning-tree '));
-    if (!globalStp.includes(node)) {
+    const { globalStp, first, mode } = spanningTreeOf(context.getAst?.() ?? [node]);
+    if (!globalStp.has(node)) {
       return pass('Interface-level spanning-tree command.');
     }
 
-    const mode = getSpanningTreeMode(ast);
     if (mode) {
       return pass(`Spanning-tree mode is set to: ${mode}`);
     }
 
     // Report the missing mode once per configuration, on the first global line.
-    if (globalStp[0] !== node) {
+    if (first !== node) {
       return pass('Missing spanning-tree mode already reported.');
     }
 
@@ -1121,30 +1140,36 @@ const bgpAuthFinding = (
  * parser nests address-family lines: an activation line is attributed to the
  * last "address-family" header above it. An unindented line ends the section.
  */
-const activatedNeighbors = (node: ConfigNode, context: Context, family: RegExp): Set<string> => {
-  const all: ConfigNode[] = [];
-  const collect = (n: ConfigNode): void => {
-    all.push(n);
-    n.children.forEach(collect);
-  };
-  (context.getAst?.() ?? [node]).forEach(collect);
-  all.sort((a, b) => a.loc.startLine - b.loc.startLine);
+const activatedNeighbors = (family: RegExp): ((node: ConfigNode, context: Context) => ReadonlySet<string>) => {
+  // The whole configuration is read, once per configuration (gecko#60)
+  const activated = perConfig((ast) => {
+    const all: ConfigNode[] = [];
+    const collect = (n: ConfigNode): void => {
+      all.push(n);
+      n.children.forEach(collect);
+    };
+    ast.forEach(collect);
+    all.sort((a, b) => a.loc.startLine - b.loc.startLine);
 
-  const ids = new Set<string>();
-  let inFamily = false;
-  for (const n of all) {
-    if (!/^\s/.test(n.rawText)) inFamily = false;
-    if (/^address-family\s/i.test(n.id)) {
-      inFamily = family.test(n.params[1] ?? '');
-      continue;
+    const ids = new Set<string>();
+    let inFamily = false;
+    for (const n of all) {
+      if (!/^\s/.test(n.rawText)) inFamily = false;
+      if (/^address-family\s/i.test(n.id)) {
+        inFamily = family.test(n.params[1] ?? '');
+        continue;
+      }
+      const id = n.params[1];
+      if (inFamily && n.params[0]?.toLowerCase() === 'neighbor' && id && n.params[2]?.toLowerCase() === 'activate') {
+        ids.add(id);
+      }
     }
-    const id = n.params[1];
-    if (inFamily && n.params[0]?.toLowerCase() === 'neighbor' && id && n.params[2]?.toLowerCase() === 'activate') {
-      ids.add(id);
-    }
-  }
-  return ids;
+    return ids;
+  });
+  return (node, context) => activated(context.getAst?.() ?? [node]);
 };
+const overlayActivated = activatedNeighbors(/^(evpn|vpn-ipv4|vpn-ipv6)$/i);
+const evpnActivated = activatedNeighbors(/^evpn$/i);
 
 const generalTags = (...labels: string[]) => labels.map((label) => ({ type: 'general' as const, label }));
 
@@ -1398,6 +1423,21 @@ export const EosAaaCentralAuthentication: IRule = {
   },
 };
 
+/** Top-level "aaa" lines: server-based login or exec AAA, and command or exec accounting. */
+const aaaLinesOf = perConfig((ast) => {
+  const lines = ast.filter((n) => /^aaa\s/i.test(n.id));
+  return {
+    lines: new Set(lines),
+    first: lines[0],
+    centralAaa: lines.some(
+      (n) =>
+        /^aaa\s+(authentication\s+login|authorization\s+(exec|commands))\s/i.test(n.id) &&
+        n.params.some((p) => p.toLowerCase() === 'group')
+    ),
+    accounting: lines.some((n) => /^aaa\s+accounting\s+(commands|exec)\s/i.test(n.id)),
+  };
+});
+
 /**
  * ARISTA-MGMT-008: AAA accounting must be configured
  */
@@ -1422,19 +1462,11 @@ export const EosAaaAccounting: IRule = {
   // or exec AAA uses a server group (TACACS+/RADIUS) but no command or exec
   // accounting is configured. Local-only AAA and dot1x RADIUS do not trigger it.
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const ast = context.getAst?.() ?? [node];
-    const lines = ast.filter((n) => /^aaa\s/i.test(n.id));
-    if (!lines.includes(node)) return passResult('ARISTA-MGMT-008', node, 'Not a global command.');
-    const centralAaa = lines.some(
-      (n) =>
-        /^aaa\s+(authentication\s+login|authorization\s+(exec|commands))\s/i.test(n.id) &&
-        n.params.some((p) => p.toLowerCase() === 'group')
-    );
+    const { lines, first, centralAaa, accounting } = aaaLinesOf(context.getAst?.() ?? [node]);
+    if (!lines.has(node)) return passResult('ARISTA-MGMT-008', node, 'Not a global command.');
     if (!centralAaa) return passResult('ARISTA-MGMT-008', node, 'No server-based login AAA configured.');
-    if (lines.some((n) => /^aaa\s+accounting\s+(commands|exec)\s/i.test(n.id))) {
-      return passResult('ARISTA-MGMT-008', node, 'AAA accounting is configured.');
-    }
-    if (lines[0] !== node) return passResult('ARISTA-MGMT-008', node, 'Already reported for this configuration.');
+    if (accounting) return passResult('ARISTA-MGMT-008', node, 'AAA accounting is configured.');
+    if (first !== node) return passResult('ARISTA-MGMT-008', node, 'Already reported for this configuration.');
     return failResult(
       'ARISTA-MGMT-008',
       node,
@@ -1740,10 +1772,15 @@ export const EosNoIcmpRedirects: IRule = {
 };
 
 /** Any interface in the configuration carries a line matching `pattern`. */
-const anyInterfaceHas = (context: Context, pattern: RegExp): boolean =>
-  (context.getAst?.() ?? []).some(
-    (n) => /^interface\s/i.test(n.id) && n.children.some((child) => pattern.test(child.id))
-  );
+/** Whether any interface has a child line matching `pattern`, computed once per configuration. */
+const anyInterfaceHas = (pattern: RegExp): ((context: Context) => boolean) => {
+  const has = perConfig((ast) => ({
+    value: ast.some((n) => /^interface\s/i.test(n.id) && n.children.some((child) => pattern.test(child.id))),
+  }));
+  return (context) => has(context.getAst?.() ?? []).value;
+};
+const ospfAuthOnInterface = anyInterfaceHas(/^ip\s+ospf\s+authentication\b/i);
+const isisAuthOnInterface = anyInterfaceHas(/^isis\s+authentication\b/i);
 
 /**
  * ARISTA-CTRL-003: OSPF must use authentication
@@ -1768,7 +1805,7 @@ export const EosOspfAuthentication: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     // EOS usually configures OSPF authentication on the interfaces.
-    if (hasRoutingProtocolAuth(node) || anyInterfaceHas(context, /^ip\s+ospf\s+authentication\b/i)) {
+    if (hasRoutingProtocolAuth(node) || ospfAuthOnInterface(context)) {
       return passResult('ARISTA-CTRL-003', node, 'OSPF authentication is configured.');
     }
     return failResult(
@@ -1802,7 +1839,7 @@ export const EosIsisAuthentication: IRule = {
     tags: generalTags('routing', 'authentication', 'isis'),
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    if (hasRoutingProtocolAuth(node) || anyInterfaceHas(context, /^isis\s+authentication\b/i)) {
+    if (hasRoutingProtocolAuth(node) || isisAuthOnInterface(context)) {
       return passResult('ARISTA-CTRL-004', node, 'IS-IS authentication is configured.');
     }
     return failResult(
@@ -2002,7 +2039,7 @@ export const EosBgpMaxRoutes: IRule = {
     // Overlay sessions (EVPN, VPN-IPv4/IPv6) are exempt: they carry the fabric's or the
     // VPNs' own routes, which outgrow the default, and "maximum-routes 0" is the
     // recommended setting there.
-    const overlay = activatedNeighbors(node, context, /^(evpn|vpn-ipv4|vpn-ipv6)$/i);
+    const overlay = overlayActivated(node, context);
     const findings = bgpPeers(node)
       .filter((p) => !overlay.has(p.id) && !(p.group !== undefined && overlay.has(p.group)))
       .filter((p) => findBgpNeighborCommand(p.lines, 'maximum-routes')?.params[3] === '0')
@@ -2257,7 +2294,7 @@ export const EosEvpnPeerAuthentication: IRule = {
     tags: generalTags('bgp', 'evpn', 'authentication'),
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
-    const activated = activatedNeighbors(node, context, /^evpn$/i);
+    const activated = evpnActivated(node, context);
     if (!hasEvpnAddressFamily(node) && activated.size === 0) {
       return passResult('ARISTA-VXLAN-002', node, 'EVPN not configured.');
     }
@@ -2321,6 +2358,17 @@ export const EosLoggingLevel: IRule = {
   },
 };
 
+/** Top-level "logging" lines: a remote host and a source interface. */
+const loggingLinesOf = perConfig((ast) => {
+  const lines = ast.filter((n) => /^logging\s/i.test(n.id));
+  return {
+    lines: new Set(lines),
+    first: lines[0],
+    host: lines.some((n) => /^logging\s+(vrf\s+\S+\s+)?host\s/i.test(n.id)),
+    sourceInterface: lines.some((n) => /^logging\s+(vrf\s+\S+\s+)?source-interface\s/i.test(n.id)),
+  };
+});
+
 /**
  * ARISTA-LOG-003: Logging source-interface should be configured
  */
@@ -2338,16 +2386,11 @@ export const EosLoggingSourceInterface: IRule = {
   // Reported once per configuration, on its first top-level "logging" line,
   // when a remote logging host is configured without a source interface.
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const ast = context.getAst?.() ?? [node];
-    const lines = ast.filter((n) => /^logging\s/i.test(n.id));
-    if (!lines.includes(node)) return passResult('ARISTA-LOG-003', node, 'Not a global command.');
-    if (!lines.some((n) => /^logging\s+(vrf\s+\S+\s+)?host\s/i.test(n.id))) {
-      return passResult('ARISTA-LOG-003', node, 'No remote logging host configured.');
-    }
-    if (lines.some((n) => /^logging\s+(vrf\s+\S+\s+)?source-interface\s/i.test(n.id))) {
-      return passResult('ARISTA-LOG-003', node, 'Logging source-interface is configured.');
-    }
-    if (lines[0] !== node) return passResult('ARISTA-LOG-003', node, 'Already reported for this configuration.');
+    const { lines, first, host, sourceInterface } = loggingLinesOf(context.getAst?.() ?? [node]);
+    if (!lines.has(node)) return passResult('ARISTA-LOG-003', node, 'Not a global command.');
+    if (!host) return passResult('ARISTA-LOG-003', node, 'No remote logging host configured.');
+    if (sourceInterface) return passResult('ARISTA-LOG-003', node, 'Logging source-interface is configured.');
+    if (first !== node) return passResult('ARISTA-LOG-003', node, 'Already reported for this configuration.');
     return failResult(
       'ARISTA-LOG-003',
       node,

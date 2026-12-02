@@ -443,3 +443,45 @@ describe('Arista EOS rules: verified EOS defaults', () => {
     expect(failures('ARISTA-BGP-005', 'router bgp 65000\n   no bgp log-neighbor-changes\n')).toHaveLength(1);
   });
 });
+
+// Rules that searched the whole configuration again for each matched line
+// were quadratic: 2 s to 28 s for 10,000 lines, and minutes for 10,000
+// "router bgp" blocks (gecko#60).
+describe('Arista rules on many matching lines', () => {
+  const many = (line: (i: number) => string): string => Array.from({ length: 10_000 }, (_, i) => line(i)).join('\n');
+  const cases: [string, string, string, number, number][] = [
+    ['ARI-STP-001', many((i) => `spanning-tree mst ${i} priority 4096`), 'spanning-tree mode mstp', 1, 0],
+    ['ARISTA-MGMT-008', many((i) => `aaa authentication login L${i} group tacacs+ local`), 'aaa accounting commands all default start-stop group tacacs+', 1, 0],
+    ['ARISTA-LOG-003', many((i) => `logging host 10.0.${i >> 8}.${i & 255}`), 'logging source-interface Loopback0', 1, 0],
+    ['ARISTA-CTRL-003', many((i) => `router ospf ${i + 1}`), 'interface Ethernet1\n   ip ospf authentication message-digest', 10_000, 0],
+    ['ARISTA-CTRL-004', many((i) => `router isis I${i}`), 'interface Ethernet1\n   isis authentication mode sha key-id 1', 10_000, 0],
+    [
+      'ARISTA-BGP-003',
+      many(() => 'router bgp 65000\n   neighbor 10.0.0.1 remote-as 65001\n   neighbor 10.0.0.1 maximum-routes 0'),
+      'router bgp 65000\n   address-family evpn\n      neighbor 10.0.0.1 activate',
+      10_000,
+      0,
+    ],
+    [
+      'ARISTA-VXLAN-002',
+      many(() => 'router bgp 65000\n   neighbor 10.0.0.1 remote-as 65000'),
+      'router bgp 65000\n   address-family evpn\n      neighbor 10.0.0.1 activate',
+      0,
+      10_001,
+    ],
+  ];
+  for (const [id, lines, extra, without, withExtra] of cases) {
+    test(`${id} is linear in the number of matching lines`, () => {
+      const rule = allAristaRules.find((r) => r.id === id);
+      if (!rule) throw new Error(`${id} not found`);
+      for (const [config, failed] of [[lines, without], [`${extra}\n${lines}`, withExtra]] as const) {
+        const ast = parseArista(config);
+        const start = performance.now();
+        const results = new RuleEngine().run(ast, [rule]);
+        const ms = performance.now() - start;
+        expect(results.filter((r) => !r.passed)).toHaveLength(failed);
+        expect(ms).toBeLessThan(500);
+      }
+    });
+  }
+});
