@@ -7,14 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **More findings from existing rules:** SRX `logical-systems` are now checked, so configurations that use them can get new `JUN-ZONE-001`, `JUN-ZONE-002` and `JUN-LOG-002` findings, and `CISCO-CTRL-003` now reports each non-md5 HSRP group. Either can fail runs that use `--fail-on warning`.
+
 ### Changed
 
-- `JUN-LOG-002` now says what a missing `security log` stanza means: the SRX keeps its default logging mode, so no security or traffic logs are sent off the device. Checked against the Junos documentation (see `docs/vendor-defaults.md`); the rule stays a `warning`. The message and remediation change, so SARIF fingerprints for it change too.
+- `JUN-LOG-002` now says what a missing `security log` stanza means: no security log stream to a log host is configured (the SRX keeps its default logging mode; event-mode logs stay on the device unless forwarded). Checked against the Junos documentation (see `docs/vendor-defaults.md`); the rule stays a `warning`. The message and remediation change, so SARIF fingerprints for it change too.
 
 ### Fixed
 
 - `JUN-ZONE-001`, `JUN-ZONE-002` and `JUN-LOG-002` now evaluate `logical-systems <name> { security { ... } }`: each logical system that holds SRX security statements is judged on its own and reported on its own `security` stanza. A router with logical systems and no SRX security statements is still not reported.
-- `CISCO-CTRL-003` now checks each HSRP group: it reports every `standby <group> authentication` line (a line without a group number is group 0) whose authentication is not `md5`, even when another group on the interface uses `md5`. A group with no authentication line is still left to `NET-FHRP-002`.
+- `CISCO-CTRL-003` now checks each HSRP group: it reports every `standby <group> authentication` line (a line without a group number is group 0) whose authentication is not `md5`, even when another group on the interface uses `md5`. A group with no authentication line is still left to `NET-FHRP-002`. The message changes and the finding moves from the `interface` line to the `standby ... authentication` line, so SARIF fingerprints for it change; an inline `sentriflow-disable-next-line CISCO-CTRL-003` placed above the `interface` line, and suppression-file entries keyed to that line, stop matching.
+
+### Known issues
+
+- `NET-FHRP-002` is interface-level, so an HSRP group with no authentication line, on an interface where another group has authentication, is reported by neither `NET-FHRP-002` nor `CISCO-CTRL-003`.
 
 ## [0.11.0-rc.1] - 2026-12-02
 
