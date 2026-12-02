@@ -127,6 +127,11 @@ export const AosCxTrunkAllowedVlans: IRule = {
       return { passed: true, message: 'Not a trunk port.', ruleId: 'AOSCX-L2-001', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
+    // `vlan trunk allowed all` is an explicit choice, not an empty list
+    if (node.children.some((child) => /^vlan\s+trunk\s+allowed\s+all$/i.test(child.id.trim()))) {
+      return { passed: true, message: `Trunk interface ${ifName} allows all VLANs.`, ruleId: 'AOSCX-L2-001', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
     const allowedVlans = getAosCxTrunkAllowed(node);
     if (allowedVlans.length === 0) {
       return {

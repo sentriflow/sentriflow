@@ -241,6 +241,16 @@ describe('AOS-CX Rules', () => {
         expect(result.passed).toBe(true);
       }
     });
+
+    it('should pass when trunk allows all VLANs explicitly', () => {
+      const ast = parser.parse('interface 1/1/1\n    no routing\n    vlan trunk native 1\n    vlan trunk allowed all\n');
+      const node = ast.find((n) => n.id.includes('interface 1/1/1'));
+      expect(node).toBeDefined();
+      if (node) {
+        const result = single(AosCxTrunkAllowedVlans.check(node, { getAst: () => ast }));
+        expect(result.passed).toBe(true);
+      }
+    });
   });
 
   describe('AOSCX-L2-002: Access VLAN Assigned', () => {
