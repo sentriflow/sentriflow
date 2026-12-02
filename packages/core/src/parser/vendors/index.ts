@@ -720,10 +720,10 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
   }
 
   // ============ Nokia SR OS markers no other vendor uses ============
-  // MD-CLI full-context flat lines (`/configure system name "pe1"`) and the
-  // TiMOS version header. Checked first: the rest of an SR OS file can look
+  // MD-CLI full-context flat lines (`/configure system name "pe1"`, indented
+  // as the CLI shows them or not) and the TiMOS version header. Checked first: the rest of an SR OS file can look
   // like other CLIs. The main SR OS checks come later.
-  if (/^\/configure\s+\S/m.test(sampleText) || /^#\s*TiMOS-/m.test(sampleText)) {
+  if (/^[ \t]*\/configure\s+\S/m.test(sampleText) || /^#\s*TiMOS-/m.test(sampleText)) {
     return NokiaSROSSchema;
   }
 

@@ -144,14 +144,42 @@ export interface VendorSchema {
   opaqueBlocks?: OpaqueBlockDef[];
 
   /**
-   * Lines in a flat, full-path form that this schema does not rebuild into
-   * the hierarchy (Nokia SR OS MD-CLI `/configure system name "pe1"`). They
-   * are kept as top-level commands and reported as
-   * FLAT_FORMAT_UNSTRUCTURED_LINES, because rules that select hierarchy nodes
-   * do not see them. Matched against sanitized, non-comment lines. Only used
-   * when `useBraceHierarchy` is false.
+   * Lines in a flat, full-path form (Nokia SR OS MD-CLI
+   * `/configure system name "pe1"`). When every configuration line has this
+   * form and `flatFormat` is set, the lines are rebuilt into the hierarchy
+   * (see parser/flatPathFormat.ts). Otherwise they are kept as top-level
+   * commands and reported as FLAT_FORMAT_UNSTRUCTURED_LINES, because rules
+   * that select hierarchy nodes do not see them. Matched against sanitized,
+   * non-comment lines. Only used when `useBraceHierarchy` is false.
    */
   flatFormatLine?: RegExp;
+
+  /**
+   * How the path of a `flatFormatLine` line splits into blocks, list entries
+   * and leaves. See parser/flatPathFormat.ts.
+   */
+  flatFormat?: FlatPathHints;
+}
+
+/**
+ * Vendor knowledge used to rebuild hierarchy from full-path lines
+ * (`/configure router "Base" interface "i" ipv4 primary address 10.0.0.1`).
+ * A path mixes containers (`ipv4`), list entries (`router "Base"`) and a
+ * final leaf (`address 10.0.0.1`), which only the vendor's data model tells
+ * apart; these hints approximate it.
+ */
+export interface FlatPathHints {
+  /** A token that names a list entry after its keyword (`"Base"`, `1`, `1/1/c1`). */
+  keyToken: RegExp;
+  /** Keywords whose next token is always a list key, whatever it looks like (`sap lag-1:10`). */
+  keyKeywords?: readonly string[];
+  /**
+   * List keys of two parts: keyword to the keyword of the second part
+   * (`server 192.0.2.1 router-instance "Base"`).
+   */
+  compoundKeys?: Readonly<Record<string, string>>;
+  /** A last token that belongs to the leaf value before it (`authentication-key "k" hash2`). */
+  valueSuffix?: RegExp;
 }
 
 /**

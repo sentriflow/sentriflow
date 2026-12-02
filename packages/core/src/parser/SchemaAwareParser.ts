@@ -1,7 +1,7 @@
 // packages/core/src/parser/SchemaAwareParser.ts
 
 import type { ConfigNode, NodeType } from '../types/ConfigNode';
-import type { VendorSchema, BlockStarterDef, OpaqueBlockDef } from './VendorSchema';
+import type { VendorSchema, BlockStarterDef, FlatPathHints, OpaqueBlockDef } from './VendorSchema';
 import { defaultVendor } from './vendors';
 import { sanitizeText, parseParameters } from './Sanitizer';
 import {
@@ -19,6 +19,7 @@ import {
   type SetSourceLine,
 } from './setFormat';
 import { buildXmlStatements, looksLikeXml, parseXml } from './xmlFormat';
+import { buildFlatPathHierarchy } from './flatPathFormat';
 
 /**
  * Options for the SchemaAwareParser.
@@ -47,8 +48,10 @@ export interface ParserOptions {
  * - 'brace': brace-based hierarchy (JunOS/VyOS/PAN-OS display format)
  * - 'set': flat `set` commands, rebuilt into the brace hierarchy
  * - 'xml': an XML export (PAN-OS), rebuilt into the brace hierarchy
+ * - 'flat': full-path lines (Nokia SR OS MD-CLI `/configure ...`), rebuilt
+ *   into the brace hierarchy
  */
-export type ParseInputFormat = 'indent' | 'brace' | 'set' | 'xml';
+export type ParseInputFormat = 'indent' | 'brace' | 'set' | 'xml' | 'flat';
 
 /**
  * A non-fatal problem found while parsing. Callers (e.g. the CLI) should
@@ -72,10 +75,10 @@ export interface ParseWarning {
    * - LINE_TOO_LONG: configuration lines were longer than MAX_LINE_LENGTH even
    *   without trailing whitespace; they were kept, but shortened (see
    *   boundLine()), so rules may not see their end.
-   * - FLAT_FORMAT_UNSTRUCTURED_LINES: lines in a flat, full-path form the
-   *   vendor schema does not rebuild into a hierarchy (Nokia SR OS MD-CLI
-   *   `/configure ...`, see VendorSchema.flatFormatLine); they were kept as
-   *   top-level commands.
+   * - FLAT_FORMAT_UNSTRUCTURED_LINES: lines in a flat, full-path form
+   *   (Nokia SR OS MD-CLI `/configure ...`, see VendorSchema.flatFormatLine)
+   *   that were not rebuilt into a hierarchy (mixed with other lines, or the
+   *   lines of a block not together); they were kept as top-level commands.
    * - XML_MALFORMED: XML input is not well-formed (mismatched or unclosed
    *   tags, an unterminated comment, text outside the root element); the
    *   parser recovered, but the hierarchy around those lines may be wrong.
@@ -265,6 +268,20 @@ export class SchemaAwareParser {
       );
     }
 
+    // Full-path lines only (Nokia SR OS MD-CLI `info full-context`)
+    const pathLines = this.flatPathLines(lines);
+    const flatNodes =
+      pathLines && this.vendor.flatFormat
+        ? this.parseFlatPathFormat(lines, pathLines, this.vendor.flatFormat)
+        : undefined;
+    if (pathLines && flatNodes) {
+      this.inputFormat = 'flat';
+      for (const line of pathLines) {
+        if (shortened.has(line.lineIndex)) this.longLines.push(this.options.startLine + line.lineIndex);
+      }
+      return flatNodes;
+    }
+
     this.reportFlatFormatLines(lines);
 
     // Brace display of a vendor that is otherwise laid out by indentation
@@ -304,8 +321,8 @@ export class SchemaAwareParser {
   }
 
   /**
-   * Reports lines in a flat, full-path form the vendor schema cannot
-   * structure (see VendorSchema.flatFormatLine).
+   * Reports lines in a flat, full-path form that were not rebuilt into a
+   * hierarchy (see VendorSchema.flatFormatLine).
    */
   private reportFlatFormatLines(lines: string[]): void {
     const pattern = this.vendor.flatFormatLine;
@@ -395,33 +412,7 @@ export class SchemaAwareParser {
     const unstructured = [...unapplied, ...otherLines].sort((a, b) => a - b);
     const terminator = this.vendor.setFormat?.statementTerminator ?? '';
 
-    const toNode = (statement: SetFormatStatement, depth: number): ConfigNode => {
-      // Block starters are matched as the brace parser sees the statement:
-      // block headers without the brace, statements with their terminator.
-      const contentLine = statement.block ? statement.text : statement.text + terminator;
-      const blockStarterDepth = this.getBlockStarterDepth(contentLine);
-      const isSection = statement.block || blockStarterDepth >= 0;
-      const originalLine = lines[statement.lineIndex] ?? statement.text;
-
-      const node = this.createConfigNode(
-        {
-          original: originalLine,
-          sanitized: statement.text,
-          lineNumber: this.options.startLine + statement.lineIndex,
-          indent: originalLine.search(/\S|$/),
-          isBlockStarter: isSection,
-          blockStarterDepth: blockStarterDepth >= 0 ? blockStarterDepth : depth,
-          isBlockEnder: false,
-          hasBraceOpen: statement.block,
-          hasBraceClose: false,
-        },
-        isSection ? 'section' : 'command'
-      );
-      node.children = statement.children.map((child) => toNode(child, depth + 1));
-      return node;
-    };
-
-    const nodes = statements.map((statement) => toNode(statement, 0));
+    const nodes = statements.map((statement) => this.statementToNode(lines, statement, 0, terminator));
 
     if (unstructured.length > 0) {
       for (const lineIndex of unstructured) {
@@ -530,6 +521,98 @@ export class SchemaAwareParser {
     }
 
     return this.applyVirtualContext(nodes);
+  }
+
+  /**
+   * Turns a statement rebuilt from flat lines (set commands, full paths) into
+   * a node as parseBraceHierarchy would for the brace display. The node keeps
+   * the line number of the line that introduced it, and its text (`set`
+   * commands) or, with `display`, the statement as the brace display shows
+   * it, indented four spaces per level (full paths: SR OS rules read a
+   * statement's own text and indentation).
+   */
+  private statementToNode(
+    lines: string[],
+    statement: SetFormatStatement,
+    depth: number,
+    terminator: string,
+    display = false,
+    parent?: ConfigNode
+  ): ConfigNode {
+    // Block starters are matched as the brace parser sees the statement:
+    // block headers without the brace, statements with their terminator
+    // (with `display`, only those allowed under the parent, as it does)
+    const contentLine = statement.block ? statement.text : statement.text + terminator;
+    const blockStarterDepth = display
+      ? (this.blockStarterDepthsUnder(contentLine, parent)[0] ?? -1)
+      : this.getBlockStarterDepth(contentLine);
+    const isSection = statement.block || blockStarterDepth >= 0;
+    const originalLine = display
+      ? `${' '.repeat(depth * 4)}${statement.text}${statement.block ? ' {' : ''}`
+      : (lines[statement.lineIndex] ?? statement.text);
+
+    const node = this.createConfigNode(
+      {
+        original: originalLine,
+        sanitized: statement.text,
+        lineNumber: this.options.startLine + statement.lineIndex,
+        indent: originalLine.search(/\S|$/),
+        isBlockStarter: isSection,
+        blockStarterDepth: blockStarterDepth >= 0 ? blockStarterDepth : depth,
+        isBlockEnder: false,
+        hasBraceOpen: statement.block,
+        hasBraceClose: false,
+      },
+      isSection ? 'section' : 'command'
+    );
+    node.children = statement.children.map((child) =>
+      this.statementToNode(lines, child, depth + 1, terminator, display, node)
+    );
+    return node;
+  }
+
+  /**
+   * The lines of a configuration in the vendor's full-path format (see
+   * VendorSchema.flatFormat), or undefined when some configuration line is
+   * not a full path (those are reported by reportFlatFormatLines instead).
+   */
+  private flatPathLines(lines: string[]): SetSourceLine[] | undefined {
+    const pattern = this.vendor.flatFormatLine;
+    if (!pattern || !this.vendor.flatFormat) return undefined;
+    const pathLines: SetSourceLine[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const sanitizedLine = sanitizeText(lines[i] ?? '');
+      if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) continue;
+      if (!pattern.test(sanitizedLine)) return undefined;
+      pathLines.push({ text: sanitizedLine, lineIndex: i });
+    }
+    return pathLines.length > 0 ? pathLines : undefined;
+  }
+
+  /**
+   * Parses a configuration in full-path format: the paths are rebuilt into
+   * the brace hierarchy (see parser/flatPathFormat.ts). Undefined when the
+   * lines of a block are not together (`info full-context` output keeps
+   * them together): read in line order, the indentation of the statements
+   * would then put some of them under the wrong block.
+   */
+  private parseFlatPathFormat(
+    lines: string[],
+    pathLines: SetSourceLine[],
+    hints: FlatPathHints
+  ): ConfigNode[] | undefined {
+    const statements = buildFlatPathHierarchy(pathLines, hints);
+    let last = -1;
+    const inLineOrder = (list: SetFormatStatement[]): boolean =>
+      list.every((statement) => {
+        if (statement.lineIndex < last) return false;
+        last = statement.lineIndex;
+        return inLineOrder(statement.children);
+      });
+    if (!inLineOrder(statements)) return undefined;
+    return this.applyVirtualContext(
+      statements.map((statement) => this.statementToNode(lines, statement, 0, '', true))
+    );
   }
 
   /**

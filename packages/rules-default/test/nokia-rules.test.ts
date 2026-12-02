@@ -1848,12 +1848,29 @@ exit`;
   });
 });
 
-describe('Nokia MD-CLI flat format (unsupported)', () => {
-  test('`/configure ...` lines are not rebuilt into a hierarchy, so no Nokia rule judges them', () => {
-    // The parser reports them as FLAT_FORMAT_UNSTRUCTURED_LINES; see the
-    // flatFormatLine comment in the SR OS schema for why they are not rebuilt
+describe('Nokia MD-CLI flat format', () => {
+  test('`info full-context` output gets the same findings as `info` output', () => {
+    const findings = (name: string): string[] =>
+      new RuleEngine()
+        .run(parseNokia(nokiaFixture(name)), allNokiaRules)
+        .filter((r) => !r.passed)
+        .map((r) => `${r.ruleId} ${r.nodeId}: ${r.message}`);
+    const brace = findings('md-cli-info.txt');
+    expect(brace.length).toBeGreaterThan(5);
+    expect(findings('md-cli-full-context.txt')).toEqual(brace);
+  });
+
+  test('`/configure ...` lines are judged like the brace display', () => {
     const ast = parseNokia(nokiaFixture('md-cli-flat.txt'));
-    expect(new RuleEngine().run(ast, allNokiaRules)).toEqual([]);
+    const failed = new RuleEngine()
+      .run(ast, allNokiaRules)
+      .filter((r) => !r.passed)
+      .map((r) => `${r.ruleId} ${r.nodeId} ${r.loc?.startLine}`);
+    // `to-pe2` has no description; the `system` interface needs none
+    expect(failed).toContain('NOKIA-IF-001 interface "to-pe2" 9');
+    expect(failed.some((f) => f.includes('interface "system"'))).toBe(false);
+    // The system name is read from `/configure system name "pe1"`
+    expect(failed.some((f) => f.startsWith('NOKIA-SYS-001'))).toBe(false);
   });
 });
 

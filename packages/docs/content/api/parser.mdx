@@ -79,8 +79,8 @@ class SchemaAwareParser {
   /** Non-fatal problems found by the last parse() call. */
   getWarnings(): readonly ParseWarning[];
 
-  /** Layout of the last parsed text: 'indent', 'brace', 'set' or 'xml'. */
-  getInputFormat(): 'indent' | 'brace' | 'set' | 'xml' | undefined;
+  /** Layout of the last parsed text: 'indent', 'brace', 'set', 'xml' or 'flat' (full-path lines). */
+  getInputFormat(): 'indent' | 'brace' | 'set' | 'xml' | 'flat' | undefined;
 
   /** The vendor schema this parser uses. */
   getVendor(): VendorSchema;
@@ -112,7 +112,7 @@ import { SchemaAwareParser, getVendor } from '@sentriflow/core';
 const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
 const ast = parser.parse(config);
 
-parser.getInputFormat(); // 'set' | 'brace' | 'indent' | 'xml'
+parser.getInputFormat(); // 'set' | 'brace' | 'indent' | 'xml' | 'flat'
 for (const warning of parser.getWarnings()) {
   console.warn(warning.code, warning.message, warning.lines);
 }
@@ -175,8 +175,14 @@ Nokia SR OS configurations are read in both CLI engines: MD-CLI output
 braces, like JunOS (`getInputFormat()` returns `'brace'`), and classic CLI
 output (`admin display-config`) by its indentation alone (each line belongs
 to the closest line above it indented less; `exit` lines are not kept as
-nodes). MD-CLI configurations in full-context flat form (lines starting with
-`/configure`) are not yet rebuilt into a hierarchy: the lines are kept as
+nodes). MD-CLI configurations in full-context flat form (`info full-context`,
+every line starting with `/configure`) are rebuilt into the brace hierarchy
+(`getInputFormat()` returns `'flat'`): a quoted or numeric token after a
+keyword is read as a list key (`router "Base"`, `card 1`) and the last two
+tokens as a leaf (`address 10.0.0.1`). Each node points at the line that
+introduced it, and its `rawText` is the statement as `info` would show it.
+`/configure` lines mixed with other text, or whose blocks are not kept
+together (`card 1 ...`, `card 2 ...`, `card 1 mda 1 ...`), are kept as
 top-level commands and reported as `FLAT_FORMAT_UNSTRUCTURED_LINES`.
 
 In Huawei VRP `display current-configuration` output, an unindented `#` ends
@@ -295,8 +301,10 @@ interface VendorSchema {
   setFormat?: SetFormatHints;
   /** Statements followed by free text: delimited banners, certificates (indented vendors only). */
   opaqueBlocks?: OpaqueBlockDef[];
-  /** Flat full-path lines kept as top-level commands and reported (indented vendors only). */
+  /** Flat full-path lines (indented vendors only): rebuilt with flatFormat, else reported. */
   flatFormatLine?: RegExp;
+  /** How a full path splits into list entries, containers and a leaf. */
+  flatFormat?: FlatPathHints;
 }
 
 interface BlockStarterDef {

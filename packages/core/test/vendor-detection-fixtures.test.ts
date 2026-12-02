@@ -137,6 +137,11 @@ describe('detectVendorWithConfidence', () => {
     );
     expect(r.vendor?.id).toBe('nokia-sros');
     expect(r.confidence).toBe('high');
+    // `info full-context` as the CLI shows it, indented
+    expect(
+      detectVendorWithConfidence('    /configure port 1/1/c1 admin-state enable\n    /configure system name "pe1"\n')
+        .vendor?.id
+    ).toBe('nokia-sros');
     expect(detectVendorWithConfidence('# TiMOS-B-23.10.R1 both/x86_64\n').vendor?.id).toBe(
       'nokia-sros'
     );

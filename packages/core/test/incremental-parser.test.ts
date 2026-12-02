@@ -510,6 +510,17 @@ describe('IncrementalParser matches a full parse after edits inside blocks (geck
     expectEditMatchesFullParse(NokiaSROSSchema, `${head}${nokiaPad}`, `${head}${nokiaPad}}\n`);
   });
 
+  test('Nokia MD-CLI full-context lines: an edit matches a full parse', () => {
+    // The lines of one path are spread over the document, so it is re-parsed in full
+    const flat = repeat(12, (i) => `/configure port 1/1/c${i + 1} admin-state enable\n`);
+    const parser = expectEditMatchesFullParse(
+      NokiaSROSSchema,
+      `${flat}/configure system name "pe1"\n${flat.replace(/port/g, 'lag')}`,
+      `${flat}/configure system name "pe1"\n/configure system location "lab"\n${flat.replace(/port/g, 'lag')}`
+    );
+    expect(parser.getLastStats()?.fullParse).toBe(true);
+  });
+
   describe('single-line edits on every fixture equal a full parse', () => {
     const fixturesDir = join(import.meta.dir, 'fixtures');
     const fixtures: { name: string; path: string }[] = [];
