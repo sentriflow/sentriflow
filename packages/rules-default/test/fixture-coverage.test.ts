@@ -6482,6 +6482,131 @@ create mlag peer P2
 configure mlag peer "P1" ipaddress 10.0.0.2 vr VR-Default
 `,
     },
+    // ---- Secret storage (gecko#60) ----------------------------------------
+    'CISCO-SEC-001': {
+        vendor: 'cisco',
+        fail: `tacacs-server key 7 0822455D0A16
+crypto isakmp key cisco123 address 10.1.1.1
+router bgp 65000
+ neighbor 192.0.2.1 password bgpplain
+`,
+        failCount: 3,
+        pass: `key config-key password-encrypt
+password encryption aes
+tacacs-server key 6 FLgBaJHXdYY_AUHbDQfmgYAeBWAEE
+crypto isakmp key 6 FLgBaJHXdYY_Vcd address 10.1.1.1
+username admin privilege 15 algorithm-type scrypt secret 9 $9$abc$def
+`,
+    },
+    'CISCO-SEC-002': {
+        vendor: 'cisco',
+        fail: `tacacs-server key 7 "0822455D0A16"
+radius-server host 10.0.0.2 key 0 "plainkey" authentication accounting
+`,
+        failCount: 2,
+        pass: `feature password encryption aes
+tacacs-server key 6 "FLgBaJHXdYY"
+radius-server host 10.0.0.2 key 6 "FLgBaJHXdYZ" authentication accounting
+`,
+    },
+    'JUN-SEC-002': {
+        vendor: 'junos',
+        fail: `system {
+    radius-server {
+        10.0.0.1 {
+            secret "$9$abcdefgh"; ## SECRET-DATA
+        }
+    }
+    tacplus-server {
+        10.0.0.2 {
+            secret "tacplain";
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `system {
+    master-password {
+        pseudorandom-function hmac-sha2-256;
+    }
+    radius-server {
+        10.0.0.1 {
+            secret "$8$aes256-gcm$hmac-sha2-256$100$abc$def$ghi$jkl"; ## SECRET-DATA
+        }
+    }
+}`,
+    },
+    'HUAWEI-SEC-001': {
+        vendor: 'huawei',
+        fail: `bgp 100
+ peer 10.1.1.1 password simple bgpplain
+snmp-agent community read public-ro
+`,
+        failCount: 2,
+        pass: `bgp 100
+ peer 10.1.1.1 password cipher %^%#abcdef%^%#
+snmp-agent community read cipher %^%#ghijkl%^%#
+`,
+    },
+    'NOKIA-SEC-003': {
+        vendor: 'nokia',
+        fail: `configure
+    router
+        bgp
+            group "EBGP"
+                authentication-key "bgpplain"
+                neighbor 192.0.2.1
+                    authentication-key "neighborplain"
+                exit
+            exit
+        exit
+    exit
+exit`,
+        failCount: 2,
+        pass: `configure
+    router
+        bgp
+            group "EBGP"
+                authentication-key "Kd8sh2xYzz" hash2
+            exit
+        exit
+    exit
+exit`,
+    },
+    'AOSSW-SEC-004': {
+        vendor: 'aosswitch',
+        fail: `include-credentials
+radius-server host 10.0.0.20 key "radhost"
+tacacs-server key "tacglobal"
+`,
+        failCount: 2,
+        pass: `include-credentials
+encrypt-credentials
+radius-server host 10.0.0.20 encrypted-key "U2FsdGVkX1RADhostkey000000="
+tacacs-server encrypted-key "U2FsdGVkX1TACglobalkey0000="
+`,
+    },
+    'CUM-SEC-001': {
+        vendor: 'cumulus',
+        fail: `nv set system hostname leaf1
+nv set system security encryption db state disabled
+`,
+        failCount: 1,
+        pass: `nv set system hostname leaf1
+nv set system security encryption db state enabled
+`,
+    },
+    'ARISTA-SEC-001': {
+        vendor: 'arista',
+        fail: `tacacs-server host 10.0.0.1 key 0 tacplain
+router bgp 65000
+   neighbor 192.0.2.1 password 0 bgpplain
+`,
+        failCount: 2,
+        pass: `tacacs-server host 10.0.0.1 key 8a abcdefABCDEF==
+router bgp 65000
+   neighbor 192.0.2.1 password 8a ghijklGHIJKL==
+`,
+    },
 };
 
 describe('Fixture coverage: registry fixtures behave', () => {

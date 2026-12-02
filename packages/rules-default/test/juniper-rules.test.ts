@@ -291,7 +291,7 @@ describe('Juniper Firewall Rules', () => {
 
 describe('Juniper Rules Integration', () => {
   test('allJuniperRules array should contain expected rules', () => {
-    expect(allJuniperRules.length).toBe(35);
+    expect(allJuniperRules.length).toBe(36);
 
     const ruleIds = allJuniperRules.map((r) => r.id);
     expect(ruleIds).toContain('JUN-SYS-001');

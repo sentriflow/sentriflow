@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T06:40:05.649Z",
-  "totalRules": 545,
+  "generatedAt": "2026-12-02T07:27:12.940Z",
+  "totalRules": 553,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -1066,6 +1066,70 @@
       }
     },
     {
+      "id": "CISCO-SEC-001",
+      "vendor": "cisco-ios",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Secrets (AAA, routing, key chain, NTP and IKE keys) must not be stored in plain text or as type 7",
+        "remediation": "Configure a master key with \"key config-key password-encrypt <master-key>\" and enable \"password encryption aes\", then re-enter each secret so it is saved as type 6 (for example \"key 0 <secret>\" becomes \"key 6 ...\"). Keep the master key outside the configuration. Type 7 (\"service password-encryption\") is a reversible encoding, not protection. For BGP, OSPF and IS-IS authentication use a key chain so the key can be stored as type 6. Cisco IOS XE 26.x deprecates type 0 and type 7 secrets.",
+        "security": {
+          "cwe": [
+            "CWE-256",
+            "CWE-261"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "password-storage"
+          },
+          {
+            "type": "general",
+            "label": "cleartext"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-SEC-002",
+      "vendor": "cisco-nxos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "RADIUS and TACACS+ keys must not be stored in plain text or as type 7 (NX-OS)",
+        "remediation": "Configure a master key with \"key config-key ascii\" and enable \"feature password encryption aes\", so RADIUS and TACACS+ keys are stored as type 6 (AES). Then re-enter each key so it is saved as type 6.",
+        "security": {
+          "cwe": [
+            "CWE-256",
+            "CWE-261"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "password-storage"
+          },
+          {
+            "type": "general",
+            "label": "cleartext"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
       "id": "JUN-SYS-001",
       "selector": "system",
       "vendor": "juniper-junos",
@@ -1847,6 +1911,38 @@
         "obu": "Network Engineering",
         "owner": "NetOps",
         "remediation": "Configure nonstop-routing under routing-options for protocol state sync."
+      }
+    },
+    {
+      "id": "JUN-SEC-002",
+      "vendor": "juniper-junos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Secrets must not be in plain text; $9$ secrets need a master password so they are stored as $8$",
+        "remediation": "A plain-text secret in the file is exposed even though Junos encrypts it on commit: use the committed $9$/$8$ value or inject the secret at deploy time. $9$ is a reversible obfuscation, not encryption: configure \"set system master-password plain-text-password\" (on TPM platforms \"request security tpm master-encryption-password set plain-text-password\") so secrets are stored as $8$ (AES-256-GCM). $8$ secrets load only on devices with the same master password; check that the platform and release support it.",
+        "security": {
+          "cwe": [
+            "CWE-256",
+            "CWE-261"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "password-storage"
+          },
+          {
+            "type": "general",
+            "label": "cleartext"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
       }
     },
     {
@@ -3006,6 +3102,37 @@
           {
             "type": "general",
             "label": "web-management"
+          }
+        ]
+      }
+    },
+    {
+      "id": "AOSSW-SEC-004",
+      "vendor": "aruba-aosswitch",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Credentials in the configuration must be encrypted (\"encrypt-credentials\"), not plain text",
+        "remediation": "Enable credential encryption with a site-specific key: \"encrypt-credentials pre-shared-key plaintext <key>\" (or \"hex <64-hex>\"); without a pre-shared key the switch uses a key common to all Aruba switches. Keys are then stored as \"encrypted-key\", \"encrypted-secret\" and \"encrypted-password\". Alternatively keep credentials out of the configuration with \"no include-credentials\".",
+        "security": {
+          "cwe": [
+            "CWE-256"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "password-storage"
+          },
+          {
+            "type": "general",
+            "label": "cleartext"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
           }
         ]
       }
@@ -4991,6 +5118,38 @@
         "obu": "Network Engineering",
         "owner": "NetOps",
         "remediation": "Configure virtual-router MAC: ip virtual-router mac-address <mac>"
+      }
+    },
+    {
+      "id": "ARISTA-SEC-001",
+      "vendor": "arista-eos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "AAA, NTP, BGP, OSPF and IS-IS secrets must not be stored in clear text (type 0)",
+        "remediation": "Re-enter the secret without the \"0\" type, or with its encrypted value, so EOS stores it encrypted. Type 7 is a reversible encoding: where the feature supports it, use type 8a with the common encryption key (\"management security\" / \"password encryption-key common\"), and check CVE-2025-3456 if a custom key is configured.",
+        "security": {
+          "cwe": [
+            "CWE-256",
+            "CWE-261"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "password-storage"
+          },
+          {
+            "type": "general",
+            "label": "cleartext"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
       }
     },
     {
@@ -8530,6 +8689,38 @@
       }
     },
     {
+      "id": "HUAWEI-SEC-001",
+      "vendor": "huawei-vrp",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Secrets must not be stored with \"simple\"/\"plain\"; SNMP communities need \"cipher\", local users \"irreversible-cipher\"",
+        "remediation": "Re-enter each key with the \"cipher\" keyword (for example \"peer 10.1.1.1 password cipher <key>\", \"radius-server shared-key cipher <key>\", \"ospf authentication-mode md5 1 cipher <key>\", \"snmp-agent community read cipher <name>\"). For local users use \"local-user <name> password irreversible-cipher <password>\": a reversible \"cipher\" password can be recovered by a privileged user (CVE-2015-8085).",
+        "security": {
+          "cwe": [
+            "CWE-256",
+            "CWE-261"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "password-storage"
+          },
+          {
+            "type": "general",
+            "label": "cleartext"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
       "id": "MIK-SYS-001",
       "vendor": "mikrotik-routeros",
       "category": "Documentation",
@@ -10347,6 +10538,37 @@
       }
     },
     {
+      "id": "NOKIA-SEC-003",
+      "vendor": "nokia-sros",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Secrets must be saved with a hash, hash2 or custom suffix, not in clear text",
+        "remediation": "Do not save secrets with the \"cleartext\" write algorithm. Set the management interface hash control to write hash2 (or custom with a site key), for example classic \"configure system security hash-control read-version all write-version 2\", then save the configuration so keys are stored as \"<value>\" hash2.",
+        "security": {
+          "cwe": [
+            "CWE-256"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "password-storage"
+          },
+          {
+            "type": "general",
+            "label": "cleartext"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
       "id": "CUM-IF-001",
       "selector": "iface",
       "vendor": "cumulus-linux",
@@ -10791,6 +11013,37 @@
       }
     },
     {
+      "id": "CUM-SEC-001",
+      "vendor": "cumulus-linux",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "NVUE secret encryption (\"system security encryption db\") must not be disabled",
+        "remediation": "Run \"nv set system security encryption db state enabled\" and \"nv config apply\", so NVUE stores RADIUS/TACACS+ secrets, BGP peer passwords, OSPF MD5 keys and SNMP strings encrypted in startup.yaml (Cumulus Linux 5.10 and later).",
+        "security": {
+          "cwe": [
+            "CWE-256"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "password-storage"
+          },
+          {
+            "type": "general",
+            "label": "cleartext"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
       "id": "JSON-CISCO-001",
       "selector": "interface",
       "vendor": "cisco-ios",
@@ -10971,26 +11224,26 @@
   "summary": {
     "byVendor": {
       "common": 2,
-      "cisco-ios": 47,
-      "cisco-nxos": 13,
-      "juniper-junos": 40,
+      "cisco-ios": 48,
+      "cisco-nxos": 14,
+      "juniper-junos": 41,
       "aruba-aoscx": 42,
-      "aruba-aosswitch": 21,
+      "aruba-aosswitch": 22,
       "aruba-wlc": 27,
       "paloalto-panos": 34,
-      "arista-eos": 50,
+      "arista-eos": 51,
       "vyos": 22,
       "fortinet-fortigate": 42,
       "extreme-exos": 36,
       "extreme-voss": 33,
-      "huawei-vrp": 42,
+      "huawei-vrp": 43,
       "mikrotik-routeros": 45,
-      "nokia-sros": 49,
-      "cumulus-linux": 32
+      "nokia-sros": 50,
+      "cumulus-linux": 33
     },
     "bySeverity": {
-      "error": 115,
-      "warning": 312,
+      "error": 122,
+      "warning": 313,
       "info": 118
     },
     "byCategory": {
@@ -11002,7 +11255,7 @@
       "Routing": 91,
       "Protocol-Security": 36,
       "High-Availability": 34,
-      "Authentication": 47,
+      "Authentication": 55,
       "Logging": 29,
       "Time-Synchronization": 18,
       "VPN": 12,

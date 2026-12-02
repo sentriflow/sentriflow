@@ -1877,7 +1877,7 @@ describe('Nokia MD-CLI flat format', () => {
 describe('Nokia Rules Export', () => {
   test('should export all Nokia rules', () => {
     expect(allNokiaRules.length).toBeGreaterThan(0);
-    expect(allNokiaRules.length).toBe(49);
+    expect(allNokiaRules.length).toBe(50);
   });
 
   test('should have unique rule IDs', () => {

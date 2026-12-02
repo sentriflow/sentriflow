@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->545<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->553<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -103,6 +103,8 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CISCO-REF-003` | cisco-ios | warning | Routing | Commands that name a route-map (BGP policies, redistribution, policy routing, NAT) must name a route-map that is defined. |
 | `CISCO-REF-004` | cisco-ios | warning | Routing | Commands that name a prefix-list (BGP neighbors, route-map matches, distribute-lists) must name a prefix-list that is defined. |
 | `CISCO-REF-005` | cisco-ios | info | Documentation | ACLs, prefix-lists and route-maps should be referenced somewhere; an unused one is dead configuration or a filter that was never applied. |
+| `CISCO-SEC-001` | cisco-ios | error | Authentication | Secrets (AAA, routing, key chain, NTP and IKE keys) must not be stored in plain text or as type 7 |
+| `CISCO-SEC-002` | cisco-nxos | error | Authentication | RADIUS and TACACS+ keys must not be stored in plain text or as type 7 (NX-OS) |
 | `JUN-SYS-001` | juniper-junos | error | Authentication | - |
 | `JUN-SYS-002` | juniper-junos | warning | Session-Management | - |
 | `JUN-SYS-003` | juniper-junos | warning | Logging | - |
@@ -138,6 +140,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `JUN-VPN-003` | juniper-junos | info | High-Availability | - |
 | `JUN-LOG-003` | juniper-junos | info | Logging | - |
 | `JUN-HA-001` | juniper-junos | info | High-Availability | - |
+| `JUN-SEC-002` | juniper-junos | error | Authentication | Secrets must not be in plain text; $9$ secrets need a master password so they are stored as $8$ |
 | `ARU-SEC-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Session-Management | - |
 | `ARU-SEC-002` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Protocol-Security | - |
 | `ARU-SEC-003` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Service-Hardening | - |
@@ -191,6 +194,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `AOSSW-MGMT-002` | aruba-aosswitch | warning | Session-Management | - |
 | `AOSSW-TIME-001` | aruba-aosswitch | warning | Time-Synchronization | - |
 | `ARU-HTTP-001` | aruba-aosswitch | warning | Service-Hardening | - |
+| `AOSSW-SEC-004` | aruba-aosswitch | error | Authentication | Credentials in the configuration must be encrypted ("encrypt-credentials"), not plain text |
 | `ARUWLC-WLAN-001` | aruba-wlc | error | Wireless | - |
 | `ARUWLC-WLAN-002` | aruba-wlc | warning | Wireless | - |
 | `ARUWLC-WLAN-003` | aruba-wlc | error | Wireless | - |
@@ -293,6 +297,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARISTA-LOG-003` | arista-eos | info | Logging | - |
 | `ARISTA-HA-001` | arista-eos | warning | High-Availability | - |
 | `ARISTA-HA-002` | arista-eos | info | High-Availability | - |
+| `ARISTA-SEC-001` | arista-eos | error | Authentication | AAA, NTP, BGP, OSPF and IS-IS secrets must not be stored in clear text (type 0) |
 | `VYOS-SYS-001` | vyos | warning | Documentation | - |
 | `VYOS-SYS-002` | vyos | warning | Time-Synchronization | - |
 | `VYOS-SYS-003` | vyos | warning | Logging | - |
@@ -468,6 +473,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `HUAWEI-AAA-004` | huawei-vrp | warning | High-Availability | - |
 | `HUAWEI-SYS-005` | huawei-vrp | info | Documentation | - |
 | `HUAWEI-SYS-006` | huawei-vrp | warning | Protocol-Security | - |
+| `HUAWEI-SEC-001` | huawei-vrp | error | Authentication | Secrets must not be stored with "simple"/"plain"; SNMP communities need "cipher", local users "irreversible-cipher" |
 | `MIK-SYS-001` | mikrotik-routeros | warning | Documentation | - |
 | `MIK-SYS-002` | mikrotik-routeros | warning | Time-Synchronization | The NTP client should be enabled so logs and certificates use the correct time. |
 | `MIK-SYS-003` | mikrotik-routeros | info | IP-Addressing | The router should have DNS servers, configured or learned from a DHCP or PPPoE client. |
@@ -562,6 +568,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NOKIA-LOG-003` | nokia-sros | info | Logging | - |
 | `NOKIA-LOG-004` | nokia-sros | info | Logging | - |
 | `NOKIA-LAG-003` | nokia-sros | warning | Link-Aggregation | - |
+| `NOKIA-SEC-003` | nokia-sros | error | Authentication | Secrets must be saved with a hash, hash2 or custom suffix, not in clear text |
 | `CUM-IF-001` | cumulus-linux | warning | Documentation | - |
 | `CUM-IF-002` | cumulus-linux | warning | Network-Segmentation | - |
 | `CUM-IF-003` | cumulus-linux | info | Network-Segmentation | - |
@@ -594,6 +601,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CUM-EVPN-004` | cumulus-linux | error | Network-Segmentation | - |
 | `CUM-EVPN-005` | cumulus-linux | info | Network-Segmentation | - |
 | `CUM-DATA-001` | cumulus-linux | info | Network-Segmentation | - |
+| `CUM-SEC-001` | cumulus-linux | warning | Authentication | NVUE secret encryption ("system security encryption db") must not be disabled |
 | `JSON-CISCO-001` | cisco-ios | warning | Network-Segmentation | Trunk ports should have explicit allowed VLAN list |
 | `JSON-CISCO-002` | cisco-ios | info | Network-Segmentation | Access ports should have spanning-tree portfast enabled |
 | `JSON-CISCO-004` | cisco-ios | error | Protocol-Security | Trunk ports should disable DTP (Dynamic Trunking Protocol) |

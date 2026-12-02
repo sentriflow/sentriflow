@@ -54,6 +54,13 @@ import {
   resolveBgpNeighbors,
   findBgpNeighborCommand,
 } from '@sentriflow/core/helpers/arista';
+import {
+  isPlaceholderSecret,
+  judgeWholeConfig,
+  maskParams,
+  walkStatements,
+  type SecretFinding,
+} from '../common/secret-storage';
 
 /**
  * For a rule about one global setting whose selector also matches unrelated
@@ -2352,6 +2359,111 @@ export const EosVirtualRouterMac: IRule = {
 };
 
 // ============================================================================
+// Secret storage (gecko#60)
+// ============================================================================
+
+/** EOS secret types: 0 (clear text), 7 (reversible), 8a (AES with the common key). */
+const EOS_TYPES: ReadonlySet<string> = new Set(['0', '7', '8a']);
+
+/** Storage and index of the secret value that starts at `params[at]`, if any. */
+const eosTypedValue = (params: readonly string[], at: number): { type: string; index: number } | null => {
+  const first = params[at];
+  if (first === undefined) return null;
+  const second = params[at + 1];
+  if (EOS_TYPES.has(first.toLowerCase()) && second !== undefined) return { type: first.toLowerCase(), index: at + 1 };
+  return { type: 'none', index: at };
+};
+
+/** The secret an EOS line stores, if any. "username" and "enable" lines belong to ARISTA-MGMT-001/002. */
+const eosSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]): { label: string; type: string; index: number } | null => {
+  const p = node.params.map((w) => w.toLowerCase());
+  const [p0, p1, p2] = p;
+  const at = (label: string, i: number) => {
+    const v = i < 0 ? null : eosTypedValue(node.params, i);
+    return v ? { label, ...v } : null;
+  };
+  if (p0 === 'tacacs-server' || p0 === 'radius-server') {
+    const label = p0 === 'tacacs-server' ? 'TACACS+ key' : 'RADIUS key';
+    if (p1 === 'key') return at(label, 2);
+    if (p1 === 'host') {
+      const k = p.indexOf('key', 3);
+      return k < 0 ? null : at(label, k + 1);
+    }
+    return null;
+  }
+  if (p0 === 'ntp' && p1 === 'authentication-key' && p.length >= 5) return at('NTP authentication key', 4);
+  if (p0 === 'neighbor' && p2 === 'password' && ancestors.some((a) => startsWithIgnoreCase(a.id, 'router bgp'))) {
+    return at('BGP neighbor password', 3);
+  }
+  if (p0 === 'ip' && p1 === 'ospf') {
+    if (p2 === 'authentication-key') return at('OSPF authentication key', 3);
+    if (p2 === 'message-digest-key' && p[4] === 'md5') return at('OSPF message-digest key', 5);
+    return null;
+  }
+  if (p0 === 'isis' && p1 === 'authentication' && p2 === 'key') return at('IS-IS authentication key', 3);
+  if (p0 === 'authentication' && p1 === 'key' && ancestors.some((a) => startsWithIgnoreCase(a.id, 'router isis'))) {
+    return at('IS-IS authentication key', 2);
+  }
+  return null;
+};
+
+/**
+ * ARISTA-SEC-001: secrets must not be stored in clear text (Arista EOS).
+ *
+ * EOS saves a key entered without a type as type 7, so "key 0 ..." or a bare
+ * value in a file is clear text: error. Type 7 is a reversible encoding and
+ * is reported at info level: type 8a (AES with the common key) exists, but
+ * which features accept it is not confirmed for every release.
+ */
+export const EosSecretStorage: IRule = {
+  id: 'ARISTA-SEC-001',
+  vendor: 'arista-eos',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'AAA, NTP, BGP, OSPF and IS-IS secrets must not be stored in clear text (type 0)',
+    remediation:
+      'Re-enter the secret without the "0" type, or with its encrypted value, so EOS stores it encrypted. Type 7 is a reversible encoding: where the feature supports it, use type 8a with the common encryption key ("management security" / "password encryption-key common"), and check CVE-2025-3456 if a custom key is configured.',
+    security: {
+      cwe: ['CWE-256', 'CWE-261'],
+    },
+    tags: [
+      { type: 'general', label: 'password-storage' },
+      { type: 'general', label: 'cleartext' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: judgeWholeConfig('ARISTA-SEC-001', 'No secret is stored in clear text.', (ast) => {
+    const findings: SecretFinding[] = [];
+    walkStatements(ast, (node, ancestors) => {
+      const secret = eosSecret(node, ancestors);
+      const value = secret ? node.params[secret.index] : undefined;
+      if (!secret || value === undefined || secret.type === '8a') return;
+      if (secret.type !== '7' && isPlaceholderSecret(value)) return;
+      const masked = maskParams(node.params, secret.index, secret.index + 1);
+      if (secret.type === '7') {
+        findings.push({
+          node,
+          level: 'info',
+          message: `${secret.label} is stored as type 7, a reversible encoding: "${masked}". Use type 8a where the feature supports it.`,
+          masked,
+        });
+        return;
+      }
+      findings.push({
+        node,
+        level: 'error',
+        message: `${secret.label} is stored in clear text: "${masked}". Re-enter it so EOS stores it encrypted.`,
+        masked,
+      });
+    });
+    return findings;
+  }),
+};
+
+// ============================================================================
 // Export all Arista EOS rules
 // ============================================================================
 
@@ -2407,4 +2519,5 @@ export const allAristaRules: IRule[] = [
   EosLoggingSourceInterface,
   EosVrrpAuthentication,
   EosVirtualRouterMac,
+  EosSecretStorage,
 ];

@@ -834,7 +834,7 @@ ntp-service unicast-server 10.0.0.1 authentication-keyid 1
 describe('Huawei Rules Export', () => {
   test('should export all Huawei rules', () => {
     expect(allHuaweiRules.length).toBeGreaterThan(0);
-    expect(allHuaweiRules.length).toBe(42);
+    expect(allHuaweiRules.length).toBe(43);
   });
 
   test('should have unique rule IDs', () => {

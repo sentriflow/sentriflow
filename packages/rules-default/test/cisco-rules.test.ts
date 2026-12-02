@@ -1126,7 +1126,8 @@ describe('Cisco Rules Integration', () => {
     test('allCiscoRules array should contain all expected rules', () => {
         // 24 open rules + 14 ported from the former commercial set (decision 0001 S3a)
         // + 5 reference rules on the symbol table (gecko#59)
-        expect(allCiscoRules.length).toBe(43);
+        // + 2 secret storage rules (gecko#60)
+        expect(allCiscoRules.length).toBe(45);
     });
 
     test('compliant configuration should pass all rules', () => {
@@ -1173,7 +1174,7 @@ router ospf 1
 router bgp 65000
  bgp router-id 10.255.0.1
  neighbor 192.168.1.1 remote-as 65001
- neighbor 192.168.1.1 password BgpKey1
+ neighbor 192.168.1.1 password 7 0822455D0A16
 !
 ip access-list standard SNMP-ACL
  permit 10.255.0.10

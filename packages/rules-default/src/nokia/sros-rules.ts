@@ -33,6 +33,13 @@ import {
   getServiceId,
   hasCustomer,
 } from '@sentriflow/core/helpers/nokia';
+import {
+  isPlaceholderSecret,
+  judgeWholeConfig,
+  maskParams,
+  walkStatements,
+  type SecretFinding,
+} from '../common/secret-storage';
 
 // ============================================================================
 // Configuration tree helpers
@@ -2562,6 +2569,110 @@ export const LagLacpRequired: IRule = {
 };
 
 // ============================================================================
+// Secret storage (gecko#60)
+// ============================================================================
+
+/** Leaves whose value is a secret saved with a hash/hash2/custom suffix. */
+const NOKIA_SECRET_LEAVES: ReadonlySet<string> = new Set([
+  'authentication-key',
+  'hello-authentication-key',
+  'secret',
+  'pre-shared-key',
+  'cak',
+]);
+
+const NOKIA_SUFFIXES: ReadonlySet<string> = new Set(['hash', 'hash2', 'custom']);
+
+/**
+ * Index in `t` (the statement's path, ancestors first) of a secret value in
+ * the statement's own words (index >= `own`), or -1. User passwords (bcrypt
+ * or PBKDF2 hashes) and SNMP communities are not judged.
+ */
+const nokiaSecretIndex = (t: readonly string[], own: number, section: boolean): number => {
+  for (let v = Math.max(own, 1); v < t.length; v++) {
+    const kw = t[v - 1];
+    if (kw === undefined) continue;
+    if (NOKIA_SECRET_LEAVES.has(kw)) {
+      // NTP "authentication-key <id> key ..." names a key id first
+      if (kw === 'authentication-key' && /^\d+$/.test(t[v] ?? '') && (t[v + 1] === 'key' || (section && v + 1 === t.length))) continue;
+      return v;
+    }
+    if (kw === 'md5' && t[v - 3] === 'message-digest-key') return v; // OSPF "message-digest-key N md5 ..."
+    if (kw === 'key' && (t[v - 3] === 'authentication-key' || t[v - 3] === 'entry')) return v; // NTP key, keychain entry
+  }
+  return -1;
+};
+
+/**
+ * NOKIA-SEC-003: secrets must be saved hashed (hash, hash2 or custom), not in
+ * clear text (Nokia SR OS).
+ *
+ * SR OS saves secrets with a hash/hash2/custom suffix (classic CLI: after
+ * the quoted value; MD-CLI: inside the quotes) unless the management
+ * interface's write algorithm is "cleartext". A value without the suffix,
+ * and "write-algorithm cleartext" itself, are reported.
+ */
+export const NokiaSecretStorage: IRule = {
+  id: 'NOKIA-SEC-003',
+  vendor: 'nokia-sros',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Secrets must be saved with a hash, hash2 or custom suffix, not in clear text',
+    remediation:
+      'Do not save secrets with the "cleartext" write algorithm. Set the management interface hash control to write hash2 (or custom with a site key), for example classic "configure system security hash-control read-version all write-version 2", then save the configuration so keys are stored as "<value>" hash2.',
+    security: {
+      cwe: ['CWE-256'],
+    },
+    tags: [
+      { type: 'general', label: 'password-storage' },
+      { type: 'general', label: 'cleartext' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: judgeWholeConfig('NOKIA-SEC-003', 'Every secret is saved hashed.', (ast) => {
+    const findings: SecretFinding[] = [];
+    walkStatements(ast, (node, ancestors) => {
+      const lower = node.params.map((w) => w.toLowerCase());
+      const wa = lower.indexOf('write-algorithm');
+      if (wa >= 0 && lower[wa + 1] === 'cleartext') {
+        findings.push({
+          node,
+          level: 'error',
+          message: 'The management interface saves secrets in clear text ("write-algorithm cleartext"). Write hash2 or custom instead.',
+          masked: node.id,
+        });
+        return;
+      }
+      // The path without the leading "configure" gives the finding its context
+      const path = [...ancestors.flatMap((a) => a.params), ...node.params];
+      const start = Math.max(0, path.findIndex((w) => !/^\/?configure$/i.test(w)));
+      const words = path.slice(start);
+      const own = Math.max(0, path.length - node.params.length - start);
+      const v = nokiaSecretIndex(
+        words.map((w) => w.toLowerCase()),
+        own,
+        node.children.length > 0
+      );
+      const value = words[v];
+      if (v < 0 || value === undefined || isPlaceholderSecret(value)) return;
+      const suffix = (words[v + 1] ?? '').toLowerCase();
+      if (NOKIA_SUFFIXES.has(suffix) || /\s(?:hash2?|custom)$/i.test(value)) return;
+      const masked = maskParams(words, v, v + 1);
+      findings.push({
+        node,
+        level: 'error',
+        message: `Secret saved in clear text (no hash, hash2 or custom suffix): "${masked}". Write secrets with hash2 or custom and save the configuration again.`,
+        masked,
+      });
+    });
+    return findings;
+  }),
+};
+
+// ============================================================================
 // Export all rules
 // ============================================================================
 
@@ -2616,4 +2727,5 @@ export const allNokiaRules: IRule[] = [
   EventControlRequired,
   AccountingRequired,
   LagLacpRequired,
+  NokiaSecretStorage,
 ];

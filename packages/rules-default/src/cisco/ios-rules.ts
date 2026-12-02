@@ -46,6 +46,13 @@ import {
   resolveBgpNeighbors,
   findBgpNeighborCommand,
 } from '@sentriflow/core/helpers/cisco';
+import {
+  isPlaceholderSecret,
+  judgeWholeConfig,
+  maskParams,
+  walkStatements,
+  type SecretFinding,
+} from '../common/secret-storage';
 
 /**
  * A failed result for one offending entry, anchored on its header line.
@@ -2467,6 +2474,332 @@ export const CiscoUnusedObject: IRule = {
 };
 
 // ============================================================================
+// Secret storage (gecko#60): secrets kept in plain text, or as reversible
+// type 7, where the platform can store them as type 6 (AES). The research
+// behind the commands and levels is in docs/vendor-defaults.md.
+// ============================================================================
+
+type CiscoKeyStorage = 'plain' | 'type7' | 'ok';
+
+/** How a secret is written on a line: its storage and the index range of the value. */
+interface CiscoKeyValue {
+  storage: CiscoKeyStorage;
+  from: number;
+  to: number;
+}
+
+/**
+ * Reads `[type] value` from `params[at..end)`. A leading type keyword counts
+ * only when a value follows it; a single token is the secret itself.
+ */
+const ciscoTypedValue = (
+  params: readonly string[],
+  at: number,
+  types: readonly string[],
+  end: number = params.length
+): CiscoKeyValue | null => {
+  const first = params[at];
+  if (first === undefined || at >= end) return null;
+  if (end - at >= 2 && types.includes(first)) {
+    return { storage: first === '0' ? 'plain' : first === '7' ? 'type7' : 'ok', from: at + 1, to: end };
+  }
+  return { storage: 'plain', from: at, to: end };
+};
+
+/** Kinds of secret, for the fix the finding names. */
+type CiscoKeyFamily = 'aaa' | 'keychain' | 'ntp' | 'ike' | 'bgp' | 'ospf' | 'isis' | 'other';
+
+interface CiscoKeyMatch {
+  label: string;
+  family: CiscoKeyFamily;
+  value: CiscoKeyValue | null;
+}
+
+const lowerParams = (node: ConfigNode): string[] => node.params.map((p) => p.toLowerCase());
+
+const hasAncestor = (ancestors: readonly ConfigNode[], prefix: string): boolean =>
+  ancestors.some((a) => startsWithIgnoreCase(a.id, prefix));
+
+/** Index of `word` in `p` at or after `from`, or -1. */
+const indexFrom = (p: readonly string[], word: string, from: number): number => {
+  for (let i = from; i < p.length; i++) if (p[i] === word) return i;
+  return -1;
+};
+
+const AAA_LABEL: Record<string, string> = { 'radius-server': 'RADIUS key', 'tacacs-server': 'TACACS+ key' };
+const T067 = ['0', '6', '7'] as const;
+const T06 = ['0', '6'] as const;
+const T07 = ['0', '7'] as const;
+
+/** The secret a Cisco IOS / IOS XE line stores, if any. */
+const ciscoIosSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]): CiscoKeyMatch | null => {
+  const raw = node.params;
+  const p = lowerParams(node);
+  const [p0, p1, p2] = p;
+  if (p0 === undefined) return null;
+  const parent = ancestors[ancestors.length - 1];
+
+  // radius-server key / tacacs-server key, and the per-host form
+  const aaaLabel = AAA_LABEL[p0];
+  if (aaaLabel) {
+    if (p1 === 'key') return { label: aaaLabel, family: 'aaa', value: ciscoTypedValue(raw, 2, T067) };
+    if (p1 === 'host') {
+      const k = indexFrom(p, 'key', 3);
+      return k < 0 ? null : { label: aaaLabel, family: 'aaa', value: ciscoTypedValue(raw, k + 1, T067) };
+    }
+    return null;
+  }
+  // radius server NAME / tacacs server NAME -> key, pac key
+  if (parent && (startsWithIgnoreCase(parent.id, 'radius server ') || startsWithIgnoreCase(parent.id, 'tacacs server '))) {
+    const label = startsWithIgnoreCase(parent.id, 'radius') ? 'RADIUS key' : 'TACACS+ key';
+    if (p0 === 'key') return { label, family: 'aaa', value: ciscoTypedValue(raw, 1, T067) };
+    if (p0 === 'pac' && p1 === 'key') return { label: `${label} (PAC)`, family: 'aaa', value: ciscoTypedValue(raw, 2, T067) };
+    return null;
+  }
+  // aaa group server ... -> server-private ADDR ... key
+  if (p0 === 'server-private') {
+    const k = indexFrom(p, 'key', 2);
+    return k < 0 ? null : { label: 'AAA server-private key', family: 'aaa', value: ciscoTypedValue(raw, k + 1, T067) };
+  }
+  // aaa server radius dynamic-author -> [client X ...] server-key
+  if (hasAncestor(ancestors, 'aaa server radius dynamic-author')) {
+    const k = p0 === 'server-key' ? 0 : p0 === 'client' ? indexFrom(p, 'server-key', 2) : -1;
+    return k < 0 ? null : { label: 'RADIUS dynamic-author key', family: 'aaa', value: ciscoTypedValue(raw, k + 1, T067) };
+  }
+  // router bgp -> neighbor X password
+  if (p0 === 'neighbor' && p2 === 'password' && hasAncestor(ancestors, 'router bgp')) {
+    return { label: 'BGP neighbor password', family: 'bgp', value: ciscoTypedValue(raw, 3, T067) };
+  }
+  // interface -> ip ospf message-digest-key N md5 / ip ospf authentication-key
+  if (p0 === 'ip' && p1 === 'ospf') {
+    if (p2 === 'message-digest-key' && p[4] === 'md5') {
+      return { label: 'OSPF message-digest key', family: 'ospf', value: ciscoTypedValue(raw, 5, T07) };
+    }
+    if (p2 === 'authentication-key') return { label: 'OSPF authentication key', family: 'ospf', value: ciscoTypedValue(raw, 3, T07) };
+    return null;
+  }
+  // router ospf -> area X virtual-link Y ... message-digest-key N md5 | authentication-key
+  if (p0 === 'area' && p2 === 'virtual-link') {
+    const md = indexFrom(p, 'message-digest-key', 4);
+    if (md >= 0 && p[md + 2] === 'md5') {
+      return { label: 'OSPF virtual-link key', family: 'ospf', value: ciscoTypedValue(raw, md + 3, T07) };
+    }
+    const ak = indexFrom(p, 'authentication-key', 4);
+    return ak < 0 ? null : { label: 'OSPF virtual-link key', family: 'ospf', value: ciscoTypedValue(raw, ak + 1, T07) };
+  }
+  // IS-IS passwords have no encrypted form: the value is the next token only
+  if ((p0 === 'area-password' || p0 === 'domain-password') && hasAncestor(ancestors, 'router isis')) {
+    return { label: `IS-IS ${p0}`, family: 'isis', value: ciscoTypedValue(raw, 1, [], 2) };
+  }
+  if (p0 === 'isis' && p1 === 'password') return { label: 'IS-IS password', family: 'isis', value: ciscoTypedValue(raw, 2, [], 3) };
+  // key chain -> key N -> key-string
+  if (p0 === 'key-string' && hasAncestor(ancestors, 'key chain')) {
+    return { label: 'Key chain key-string', family: 'keychain', value: ciscoTypedValue(raw, 1, T067) };
+  }
+  // ntp authentication-key N ALG VALUE [type]: the type comes last
+  if (p0 === 'ntp' && p1 === 'authentication-key') {
+    if (raw.length < 5) return null;
+    const last = raw[raw.length - 1] ?? '';
+    if (raw.length >= 6 && (T067 as readonly string[]).includes(last)) {
+      const storage: CiscoKeyStorage = last === '0' ? 'plain' : last === '7' ? 'type7' : 'ok';
+      return { label: 'NTP authentication key', family: 'ntp', value: { storage, from: 4, to: raw.length - 1 } };
+    }
+    return { label: 'NTP authentication key', family: 'ntp', value: { storage: 'plain', from: 4, to: raw.length } };
+  }
+  // crypto isakmp key [0|6] VALUE address|hostname X
+  if (p0 === 'crypto' && p1 === 'isakmp' && p2 === 'key') {
+    const a = p.findIndex((t, i) => i >= 4 && (t === 'address' || t === 'hostname'));
+    return { label: 'IKE pre-shared key', family: 'ike', value: ciscoTypedValue(raw, 3, T06, a < 0 ? raw.length : a) };
+  }
+  if (p0 === 'pre-shared-key') {
+    // crypto keyring -> pre-shared-key address|hostname X [mask] key [0|6] VALUE
+    if ((p1 === 'address' || p1 === 'hostname') && hasAncestor(ancestors, 'crypto keyring')) {
+      const k = indexFrom(p, 'key', 3);
+      return k < 0 ? null : { label: 'IKE pre-shared key', family: 'ike', value: ciscoTypedValue(raw, k + 1, T06) };
+    }
+    // crypto ikev2 keyring -> peer -> pre-shared-key [local|remote] [0|6] VALUE
+    if (hasAncestor(ancestors, 'crypto ikev2 keyring')) {
+      const at = p1 === 'local' || p1 === 'remote' ? 2 : 1;
+      return { label: 'IKEv2 pre-shared key', family: 'ike', value: ciscoTypedValue(raw, at, T06) };
+    }
+    return null;
+  }
+  // crypto ikev2 profile -> authentication local|remote pre-share key [0|6] VALUE
+  if (p0 === 'authentication' && (p1 === 'local' || p1 === 'remote') && p2 === 'pre-share' && p[3] === 'key') {
+    return { label: 'IKEv2 pre-shared key', family: 'ike', value: ciscoTypedValue(raw, 4, T06) };
+  }
+  // Other commands that take [0|7] VALUE
+  if (p0 === 'ppp' && p1 === 'chap' && p2 === 'password') {
+    return { label: 'PPP CHAP password', family: 'other', value: ciscoTypedValue(raw, 3, T07) };
+  }
+  if (p0 === 'ip' && p1 === 'ftp' && p2 === 'password') return { label: 'FTP client password', family: 'other', value: ciscoTypedValue(raw, 3, T07) };
+  if (p0 === 'ip' && p1 === 'http' && p2 === 'client' && p[3] === 'password') {
+    return { label: 'HTTP client password', family: 'other', value: ciscoTypedValue(raw, 4, T07) };
+  }
+  if (p0 === 'mpls' && p1 === 'ldp' && p2 === 'neighbor' && p[4] === 'password') {
+    return { label: 'LDP neighbor password', family: 'other', value: ciscoTypedValue(raw, 5, T07) };
+  }
+  return null;
+};
+
+const CISCO_TYPE6 = 'Store it as type 6 (AES): configure "key config-key password-encrypt" and "password encryption aes", then re-enter it.';
+const CISCO_FIX: Record<CiscoKeyFamily, { plain: string; type7: string }> = {
+  aaa: { plain: CISCO_TYPE6, type7: `Type 7 can be decoded by anyone who reads the configuration. ${CISCO_TYPE6}` },
+  keychain: { plain: CISCO_TYPE6, type7: `Type 7 can be decoded by anyone who reads the configuration. ${CISCO_TYPE6}` },
+  ntp: { plain: CISCO_TYPE6, type7: `Type 7 can be decoded by anyone who reads the configuration. ${CISCO_TYPE6}` },
+  ike: { plain: `"service password-encryption" does not cover pre-shared keys. ${CISCO_TYPE6}`, type7: CISCO_TYPE6 },
+  bgp: {
+    plain:
+      'Move the key to a key chain used with TCP-AO ("neighbor <ip> ao <key-chain>") and store its key-string as type 6; at the least enable "service password-encryption".',
+    type7:
+      'Type 7 can be decoded by anyone who reads the configuration. "neighbor ... password" has no type 6 form: move the key to a key chain used with TCP-AO and store its key-string as type 6.',
+  },
+  ospf: {
+    plain:
+      'Move the key to a key chain ("ip ospf authentication key-chain <name>") and store its key-string as type 6; at the least enable "service password-encryption".',
+    type7:
+      'Type 7 can be decoded by anyone who reads the configuration. The OSPF key commands have no type 6 form: move the key to a key chain ("ip ospf authentication key-chain") with a type 6 key-string.',
+  },
+  isis: {
+    plain: 'IS-IS passwords cannot be encrypted: use a key chain ("isis authentication key-chain" / "authentication key-chain") with a type 6 key-string.',
+    type7: '',
+  },
+  other: { plain: 'Enable "service password-encryption" at the least, and store it as type 6 where the command accepts it.', type7: '' },
+};
+
+const CISCO_NO_AES = ' This configuration has no "password encryption aes".';
+
+/**
+ * CISCO-SEC-001: secrets must not be stored in plain text, or as type 7 where
+ * type 6 exists (Cisco IOS / IOS XE).
+ *
+ * Judges RADIUS/TACACS+ keys, BGP and OSPF keys, IS-IS passwords, key chain
+ * key-strings, NTP keys, IKE pre-shared keys and a few client passwords.
+ * "enable", "username" and bare "password" lines belong to NET-AAA-003,
+ * NET-SEC-004 and NET-SEC-001; SNMP communities have no encrypted form.
+ */
+export const CiscoSecretStorage: IRule = {
+  id: 'CISCO-SEC-001',
+  vendor: 'cisco-ios',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Secrets (AAA, routing, key chain, NTP and IKE keys) must not be stored in plain text or as type 7',
+    remediation:
+      'Configure a master key with "key config-key password-encrypt <master-key>" and enable "password encryption aes", then re-enter each secret so it is saved as type 6 (for example "key 0 <secret>" becomes "key 6 ..."). Keep the master key outside the configuration. Type 7 ("service password-encryption") is a reversible encoding, not protection. For BGP, OSPF and IS-IS authentication use a key chain so the key can be stored as type 6. Cisco IOS XE 26.x deprecates type 0 and type 7 secrets.',
+    security: {
+      cwe: ['CWE-256', 'CWE-261'],
+    },
+    tags: [
+      { type: 'general', label: 'password-storage' },
+      { type: 'general', label: 'cleartext' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: judgeWholeConfig('CISCO-SEC-001', 'No secret is stored in plain text or as type 7.', (ast, scope) => {
+    const findings: SecretFinding[] = [];
+    const needsAes: SecretFinding[] = [];
+    let aes = false;
+    walkStatements(ast, (node, ancestors) => {
+      if (/^password\s+encryption\s+aes\b/i.test(node.id)) aes = true;
+      const match = ciscoIosSecret(node, ancestors);
+      const value = match?.value;
+      if (!match || !value || value.storage === 'ok') return;
+      // A sanitised or templated value says nothing about plain-text storage; a type 7 marker still does
+      if (value.storage === 'plain' && isPlaceholderSecret(node.params.slice(value.from, value.to).join(' '))) return;
+      const fix = CISCO_FIX[match.family][value.storage === 'plain' ? 'plain' : 'type7'];
+      if (fix === '') return; // type 7 is the strongest form this command is known to take
+      const masked = maskParams(node.params, value.from, value.to);
+      const problem =
+        value.storage === 'plain'
+          ? `${match.label} is stored in plain text: "${masked}".`
+          : `${match.label} is stored as type 7, a reversible encoding: "${masked}".`;
+      const finding: SecretFinding = { node, level: value.storage === 'plain' ? 'error' : 'warning', message: `${problem} ${fix}`, masked };
+      findings.push(finding);
+      if (match.family !== 'other') needsAes.push(finding);
+    });
+    if (!aes && !scope.snippet) {
+      for (const f of needsAes) f.message += CISCO_NO_AES;
+    }
+    return findings;
+  }),
+};
+
+/** "radius-server|tacacs-server [host X] key [0|6|7] VALUE ..." on NX-OS: the value is one token. */
+const nxosAaaSecret = (node: ConfigNode): { label: string; value: CiscoKeyValue | null } | null => {
+  const p = lowerParams(node);
+  const label = p[0] === undefined ? undefined : AAA_LABEL[p[0]];
+  if (!label) return null;
+  const k = p[1] === 'key' ? 1 : p[1] === 'host' ? indexFrom(p, 'key', 3) : -1;
+  if (k < 0) return null;
+  const first = node.params[k + 1];
+  if (first === undefined) return null;
+  if ((T067 as readonly string[]).includes(first) && node.params[k + 2] !== undefined) {
+    return { label, value: { storage: first === '0' ? 'plain' : first === '7' ? 'type7' : 'ok', from: k + 2, to: k + 3 } };
+  }
+  return { label, value: { storage: 'plain', from: k + 1, to: k + 2 } };
+};
+
+const NXOS_TYPE6 =
+  'Enable type 6 (AES) encryption: "key config-key ascii" (the master key stays outside the configuration), then "feature password encryption aes", and re-enter the key.';
+
+/**
+ * CISCO-SEC-002: RADIUS and TACACS+ keys must not be stored in plain text, or
+ * as type 7 where type 6 exists (Cisco NX-OS).
+ *
+ * NX-OS stores BGP and OSPF keys as type 3 or 7 with no stronger form, so
+ * only the AAA keys, which take type 6, are judged.
+ */
+export const NxosSecretStorage: IRule = {
+  id: 'CISCO-SEC-002',
+  vendor: 'cisco-nxos',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'RADIUS and TACACS+ keys must not be stored in plain text or as type 7 (NX-OS)',
+    remediation:
+      'Configure a master key with "key config-key ascii" and enable "feature password encryption aes", so RADIUS and TACACS+ keys are stored as type 6 (AES). Then re-enter each key so it is saved as type 6.',
+    security: {
+      cwe: ['CWE-256', 'CWE-261'],
+    },
+    tags: [
+      { type: 'general', label: 'password-storage' },
+      { type: 'general', label: 'cleartext' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: judgeWholeConfig('CISCO-SEC-002', 'No RADIUS or TACACS+ key is stored in plain text or as type 7.', (ast, scope) => {
+    const findings: SecretFinding[] = [];
+    let aes = false;
+    walkStatements(ast, (node) => {
+      if (/^feature\s+password\s+encryption\s+aes\b/i.test(node.id)) aes = true;
+      const match = nxosAaaSecret(node);
+      const value = match?.value;
+      if (!match || !value || value.storage === 'ok') return;
+      if (value.storage === 'plain' && isPlaceholderSecret(node.params.slice(value.from, value.to).join(' '))) return;
+      const masked = maskParams(node.params, value.from, value.to);
+      const plain = value.storage === 'plain';
+      findings.push({
+        node,
+        level: plain ? 'error' : 'warning',
+        message: plain
+          ? `${match.label} is stored in plain text: "${masked}". ${NXOS_TYPE6}`
+          : `${match.label} is stored as type 7, a reversible encoding: "${masked}". ${NXOS_TYPE6}`,
+        masked,
+      });
+    });
+    if (!aes && !scope.snippet) {
+      for (const f of findings) f.message += ' This configuration has no "feature password encryption aes".';
+    }
+    return findings;
+  }),
+};
+
+// ============================================================================
 // Export all Cisco IOS rules
 // ============================================================================
 
@@ -2516,4 +2849,7 @@ export const allCiscoRules: IRule[] = [
   CiscoUndefinedRouteMap,
   CiscoUndefinedPrefixList,
   CiscoUnusedObject,
+  // Secret storage (gecko#60)
+  CiscoSecretStorage,
+  NxosSecretStorage,
 ];

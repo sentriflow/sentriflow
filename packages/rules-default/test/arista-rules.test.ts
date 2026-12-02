@@ -389,7 +389,8 @@ describe('Arista Rules Export', () => {
   test('all rules should have required metadata', () => {
     for (const rule of allAristaRules) {
       expect(rule.id).toBeDefined();
-      expect(rule.selector).toBeDefined();
+      // ARISTA-SEC-001 judges the whole configuration and has no selector (gecko#60)
+      if (rule.id !== 'ARISTA-SEC-001') expect(rule.selector).toBeDefined();
       expect(rule.metadata).toBeDefined();
       expect(rule.metadata.level).toBeDefined();
       expect(rule.metadata.obu).toBeDefined();

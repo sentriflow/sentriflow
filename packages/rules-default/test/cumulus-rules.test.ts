@@ -401,7 +401,7 @@ iface lo inet loopback
 describe('Cumulus Rules Export', () => {
   test('should export all Cumulus rules', () => {
     expect(allCumulusRules.length).toBeGreaterThan(0);
-    expect(allCumulusRules.length).toBe(32);
+    expect(allCumulusRules.length).toBe(33);
   });
 
   test('should have unique rule IDs', () => {

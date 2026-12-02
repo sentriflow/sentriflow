@@ -1,0 +1,668 @@
+// Secret storage rules (gecko#60): one rule per vendor reports secrets kept
+// in plain text (error) or in a reversible encoding where a stronger form
+// exists (warning), one finding per line, without echoing the secret.
+
+import { describe, expect, test } from 'bun:test';
+import {
+    AristaEOSSchema,
+    ArubaAOSSwitchSchema,
+    CumulusLinuxSchema,
+    ExtremeEXOSSchema,
+    ExtremeVOSSSchema,
+    FortinetFortiGateSchema,
+    HuaweiVRPSchema,
+    JuniperJunOSSchema,
+    MikroTikRouterOSSchema,
+    NokiaSROSSchema,
+    PaloAltoPANOSSchema,
+    RuleEngine,
+    SchemaAwareParser,
+    VyOSSchema,
+    ArubaAOSCXSchema,
+} from '@sentriflow/core';
+import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
+import { CiscoSecretStorage, NxosSecretStorage, allCiscoRules } from '../src/cisco/ios-rules';
+import { isPlaceholderSecret, maskParams, SECRET_MASK } from '../src/common/secret-storage';
+import { JunosSecretStorage } from '../src/juniper/junos-rules';
+import { HuaweiSecretStorage } from '../src/huawei/vrp-rules';
+import { NokiaSecretStorage } from '../src/nokia/sros-rules';
+import { AosSwitchSecretStorage } from '../src/aruba/aosswitch-rules';
+import { CumulusSecretEncryption } from '../src/cumulus/cumulus-rules';
+import { EosSecretStorage } from '../src/arista/eos-rules';
+import { allRules, getRulesByVendor } from '../src/index';
+import { braceAstToSet } from '../../core/test/helpers/brace-to-set';
+
+const run = (rule: IRule, config: string, vendor?: VendorSchema): RuleResult[] =>
+    new RuleEngine()
+        .run((vendor ? new SchemaAwareParser({ vendor }) : new SchemaAwareParser()).parse(config), [rule])
+        .filter((r) => r.ruleId === rule.id);
+
+const failures = (rule: IRule, config: string, vendor?: VendorSchema) =>
+    run(rule, config, vendor)
+        .filter((r) => !r.passed)
+        .map((r) => ({ line: r.loc?.startLine, level: r.level, nodeId: r.nodeId }));
+
+/** Every failed result must leave the secret out of its message and nodeId. */
+const expectNoLeak = (results: RuleResult[], secrets: string[]) => {
+    for (const r of results) {
+        for (const s of secrets) {
+            expect(r.message).not.toContain(s);
+            expect(r.nodeId).not.toContain(s);
+        }
+    }
+};
+
+describe('secret masking helpers', () => {
+    test('maskParams replaces the value range with one mask and quotes spaced values', () => {
+        expect(maskParams(['tacacs-server', 'key', '7', '0822455D0A16'], 3)).toBe(`tacacs-server key 7 ${SECRET_MASK}`);
+        expect(maskParams(['crypto', 'isakmp', 'key', 'cisco123', 'address', '10.1.1.1'], 3, 4)).toBe(
+            `crypto isakmp key ${SECRET_MASK} address 10.1.1.1`
+        );
+        expect(maskParams(['group', 'my group', 'secret', 'x'], 3)).toBe(`group "my group" secret ${SECRET_MASK}`);
+    });
+
+    test('placeholders and template variables are not secrets', () => {
+        for (const v of ['<RADIUS_SECRET>', '<secret hidden>', '{{ tacacs_key }}', '${KEY}', '$TACACS_KEY', '******', 'XXXXXX', 'REDACTED', '']) {
+            expect(isPlaceholderSecret(v)).toBe(true);
+        }
+        for (const v of ['cisco123', '$9$abc', '$8$aes256-gcm$x', 'secret', 'xyz']) {
+            expect(isPlaceholderSecret(v)).toBe(false);
+        }
+    });
+});
+
+describe('CISCO-SEC-001 (Cisco IOS / IOS XE)', () => {
+    const rule = CiscoSecretStorage;
+
+    test('plain-text keys are errors, type 7 keys are warnings, type 6 keys pass', () => {
+        const config = `service password-encryption
+tacacs-server key cisco
+tacacs-server key 7 0822455D0A16
+radius-server host 10.0.0.5 auth-port 1812 acct-port 1813 key 0 radkey1
+radius server R1
+ address ipv4 10.0.0.1 auth-port 1812 acct-port 1813
+ key 6 FLgBaJHXdYY_AUHbDQfmgYAeBWAEE
+tacacs server T1
+ address ipv4 10.0.0.2
+ key 7 070C285F4D06
+`;
+        expect(failures(rule, config)).toEqual([
+            { line: 1, level: 'error', nodeId: 'tacacs-server key ****' },
+            { line: 2, level: 'warning', nodeId: 'tacacs-server key 7 ****' },
+            { line: 3, level: 'error', nodeId: 'radius-server host 10.0.0.5 auth-port 1812 acct-port 1813 key 0 ****' },
+            { line: 9, level: 'warning', nodeId: 'key 7 ****' },
+        ]);
+    });
+
+    test('IKE pre-shared keys in plain text are errors even with service password-encryption', () => {
+        const config = `service password-encryption
+crypto isakmp key cisco123 address 10.1.1.1
+crypto isakmp key 6 FLgBaJHXdYY_Vcd address 10.0.0.2
+crypto keyring KR
+ pre-shared-key address 10.2.2.2 key psk-two
+crypto ikev2 keyring KR2
+ peer P1
+  address 10.3.3.3
+  pre-shared-key local psk-three
+  pre-shared-key remote 6 FLgBaJHXdYY
+crypto ikev2 profile PROF
+ authentication local pre-share key 0 psk-four
+`;
+        const results = run(rule, config);
+        expect(failures(rule, config)).toEqual([
+            { line: 1, level: 'error', nodeId: 'crypto isakmp key **** address 10.1.1.1' },
+            { line: 4, level: 'error', nodeId: 'pre-shared-key address 10.2.2.2 key ****' },
+            { line: 8, level: 'error', nodeId: 'pre-shared-key local ****' },
+            { line: 11, level: 'error', nodeId: 'authentication local pre-share key 0 ****' },
+        ]);
+        expect(results.find((r) => r.loc?.startLine === 1)?.message).toContain('does not cover pre-shared keys');
+        expectNoLeak(results, ['cisco123', 'psk-two', 'psk-three', 'psk-four']);
+    });
+
+    test('NTP keys carry their type last', () => {
+        expect(failures(rule, 'ntp authentication-key 1 md5 0822455D0A16 7\n')).toEqual([
+            { line: 0, level: 'warning', nodeId: 'ntp authentication-key 1 md5 **** 7' },
+        ]);
+        expect(failures(rule, 'ntp authentication-key 2 md5 ntpsecret\n')).toEqual([
+            { line: 0, level: 'error', nodeId: 'ntp authentication-key 2 md5 ****' },
+        ]);
+        expect(failures(rule, 'ntp authentication-key 3 sha1 FLgBaJHXdYY 6\n')).toEqual([]);
+    });
+
+    test('BGP, OSPF and IS-IS keys point at a key chain', () => {
+        const config = `interface GigabitEthernet1
+ ip ospf message-digest-key 1 md5 7 0822455D0A16
+ ip ospf authentication-key ospfplain
+ isis password isispw level-1
+router isis CORE
+ area-password areapw authenticate snp validate
+router ospf 1
+ area 1 virtual-link 2.2.2.2 message-digest-key 1 md5 vlinkpw
+router bgp 65000
+ neighbor 192.0.2.1 password bgp secret
+ address-family ipv4 vrf RED
+  neighbor 192.0.2.2 password 7 0822455D0A16
+key chain KC
+ key 1
+  key-string 7 0822455D0A16
+ key 2
+  key-string 6 FLgBaJHXdYY
+`;
+        const results = run(rule, config);
+        expect(failures(rule, config)).toEqual([
+            { line: 1, level: 'warning', nodeId: 'ip ospf message-digest-key 1 md5 7 ****' },
+            { line: 2, level: 'error', nodeId: 'ip ospf authentication-key ****' },
+            { line: 3, level: 'error', nodeId: 'isis password **** level-1' },
+            { line: 5, level: 'error', nodeId: 'area-password **** authenticate snp validate' },
+            { line: 7, level: 'error', nodeId: 'area 1 virtual-link 2.2.2.2 message-digest-key 1 md5 ****' },
+            { line: 9, level: 'error', nodeId: 'neighbor 192.0.2.1 password ****' },
+            { line: 11, level: 'warning', nodeId: 'neighbor 192.0.2.2 password 7 ****' },
+            { line: 14, level: 'warning', nodeId: 'key-string 7 ****' },
+        ]);
+        expect(results.find((r) => r.loc?.startLine === 11)?.message).toContain('key chain');
+        expectNoLeak(results, ['ospfplain', 'isispw', 'areapw', 'vlinkpw', 'bgp secret']);
+    });
+
+    test('the missing "password encryption aes" is named only when the file is complete', () => {
+        const without = run(rule, 'tacacs-server key 7 0822455D0A16\n');
+        expect(without[0]?.message).toContain('no "password encryption aes"');
+        const withAes = run(rule, 'key config-key password-encrypt\npassword encryption aes\ntacacs-server key 7 0822455D0A16\n');
+        expect(withAes.filter((r) => !r.passed)[0]?.message).not.toContain('no "password encryption aes"');
+    });
+
+    test('lines owned by other rules, SNMP communities and placeholders are not reported', () => {
+        const config = `enable password cisco
+username admin password 0 cisco
+line vty 0 4
+ password cisco
+snmp-server community public RO
+tacacs-server key <removed>
+radius-server key {{ radius_key }}
+ppp chap password 7 0822455D0A16
+`;
+        const results = run(rule, config);
+        expect(results.filter((r) => !r.passed)).toEqual([]);
+        expect(results).toHaveLength(1);
+        expect(results[0]?.passed).toBe(true);
+    });
+
+    test('other client passwords: plain text is an error, type 7 is not judged', () => {
+        expect(failures(rule, 'interface Serial0\n ppp chap password chappw\nip ftp password 7 0822455D0A16\n')).toEqual([
+            { line: 1, level: 'error', nodeId: 'ppp chap password ****' },
+        ]);
+    });
+
+    test('applies to Cisco IOS only', () => {
+        expect(rule.vendor).toBe('cisco-ios');
+        expect(allCiscoRules).toContain(rule);
+        expect(allRules).toContain(rule);
+    });
+});
+
+describe('CISCO-SEC-001: corpus forms (gecko#60)', () => {
+    test('RADIUS dynamic-author keys are judged like other AAA keys', () => {
+        const config = `aaa server radius dynamic-author
+ client 10.10.10.10 server-key coaplain
+ client 10.10.20.20 server-key 7 0822455D0A16
+`;
+        expect(failures(CiscoSecretStorage, config)).toEqual([
+            { line: 1, level: 'error', nodeId: 'client 10.10.10.10 server-key ****' },
+            { line: 2, level: 'warning', nodeId: 'client 10.10.20.20 server-key 7 ****' },
+        ]);
+    });
+
+    test('a sanitised type 7 value is still type 7; a sanitised untyped value is not judged', () => {
+        const config = `tacacs-server key 7 <removed>
+tacacs-server host 10.0.0.1 key <secret hidden>
+`;
+        expect(failures(CiscoSecretStorage, config)).toEqual([{ line: 0, level: 'warning', nodeId: 'tacacs-server key 7 ****' }]);
+    });
+});
+
+describe('CISCO-SEC-002 (Cisco NX-OS)', () => {
+    const rule = NxosSecretStorage;
+
+    test('key 0 is an error, key 7 a warning, key 6 passes', () => {
+        const config = `tacacs-server key 7 "0822455D0A16"
+tacacs-server host 10.0.0.1 key 0 "plainkey" port 49
+radius-server host 10.0.0.2 key 6 "FLgBaJHXdYY" authentication accounting
+radius-server host 10.0.0.3 key rawkey
+`;
+        const results = run(rule, config);
+        expect(failures(rule, config)).toEqual([
+            { line: 0, level: 'warning', nodeId: 'tacacs-server key 7 ****' },
+            { line: 1, level: 'error', nodeId: 'tacacs-server host 10.0.0.1 key 0 **** port 49' },
+            { line: 3, level: 'error', nodeId: 'radius-server host 10.0.0.3 key ****' },
+        ]);
+        expect(results[0]?.message).toContain('feature password encryption aes');
+        expectNoLeak(results, ['plainkey', 'rawkey', '0822455D0A16']);
+    });
+
+    test('BGP type 3/7 passwords have no stronger form on NX-OS and are not judged', () => {
+        const config = 'router bgp 65000\n  neighbor 10.1.1.1\n    password 3 5b4e2a9e0c\n';
+        expect(failures(rule, config)).toEqual([]);
+    });
+
+    test('applies to NX-OS only', () => {
+        expect(rule.vendor).toBe('cisco-nxos');
+    });
+});
+
+describe('JUN-SEC-002 (Junos)', () => {
+    const rule = JunosSecretStorage;
+    const obfuscated = `system {
+    radius-server {
+        10.0.0.1 {
+            secret "$9$abcdefgh"; ## SECRET-DATA
+        }
+    }
+    ntp {
+        authentication-key 1 type md5 value "$9$ijklmnop"; ## SECRET-DATA
+    }
+}
+protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0 {
+                authentication {
+                    md5 1 key "$9$qrstuvwx"; ## SECRET-DATA
+                }
+            }
+        }
+    }
+    bgp {
+        group EBGP {
+            authentication-key "$9$yzABCDEF"; ## SECRET-DATA
+            authentication-key-chain KC;
+        }
+    }
+}`;
+
+    test('$9$ secrets without a master password give one warning for the file', () => {
+        const results = run(rule, obfuscated, JuniperJunOSSchema);
+        const failed = results.filter((r) => !r.passed);
+        expect(failed).toHaveLength(1);
+        expect(failed[0]?.level).toBe('warning');
+        expect(failed[0]?.loc?.startLine).toBe(3);
+        expect(failed[0]?.message).toContain('4 secrets are stored as $9$');
+        expect(failed[0]?.message).toContain('"system radius-server 10.0.0.1 secret ****"');
+        expect(failed[0]?.message).toContain('and 1 more');
+        expectNoLeak(results, ['$9$abcdefgh', '$9$ijklmnop', '$9$qrstuvwx', '$9$yzABCDEF']);
+    });
+
+    test('a master password or $8$ secrets suppress the $9$ warning', () => {
+        const withMaster = obfuscated.replace('system {', 'system {\n    master-password {\n        pseudorandom-function hmac-sha2-256;\n    }');
+        expect(failures(rule, withMaster, JuniperJunOSSchema)).toEqual([]);
+        const with8 = obfuscated.replace('"$9$abcdefgh"', '"$8$aes256-gcm$hmac-sha2-256$100$abc$def$ghi$jkl"');
+        expect(failures(rule, with8, JuniperJunOSSchema)).toEqual([]);
+    });
+
+    test('plain-text secrets are errors, one per line, in brace and set form', () => {
+        const config = `system {
+    tacplus-server {
+        10.0.0.2 {
+            secret "tacacs plain";
+        }
+    }
+}
+security {
+    ike {
+        policy P1 {
+            pre-shared-key ascii-text "psk-plain";
+        }
+    }
+    authentication-key-chains {
+        key-chain KC {
+            key 0 {
+                secret "$8$aes256-gcm$x";
+                start-time "2020-1-1.00:00:00 +0000";
+            }
+        }
+    }
+}
+protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/1.0 {
+                authentication {
+                    md5 1 key "ospf-plain";
+                }
+            }
+        }
+    }
+}`;
+        const brace = failures(rule, config, JuniperJunOSSchema);
+        expect(brace).toEqual([
+            { line: 3, level: 'error', nodeId: 'system tacplus-server 10.0.0.2 secret ****' },
+            { line: 10, level: 'error', nodeId: 'security ike policy P1 pre-shared-key ascii-text ****' },
+            { line: 27, level: 'error', nodeId: 'protocols ospf area 0.0.0.0 interface ge-0/0/1.0 authentication md5 1 key ****' },
+        ]);
+        const setConfig = braceAstToSet(new SchemaAwareParser({ vendor: JuniperJunOSSchema }).parse(config), { expandLists: true });
+        expect(failures(rule, setConfig, JuniperJunOSSchema).map((f) => f.nodeId)).toEqual(brace.map((f) => f.nodeId));
+        expectNoLeak(run(rule, config, JuniperJunOSSchema), ['tacacs plain', 'psk-plain', 'ospf-plain']);
+    });
+
+    test('NTP keys without a type, flag lists and censored values', () => {
+        const config = `set system ntp authentication-key 1 value "$9$secret1"
+set system ntp authentication-key 2 value ntpplain
+set system login class backup-class permissions [ secret trace view ]
+set system tacplus-server 2.3.4.5 secret "%CENSORED%"
+`;
+        const results = run(rule, config, JuniperJunOSSchema);
+        expect(failures(rule, config, JuniperJunOSSchema)).toEqual([
+            { line: 1, level: 'error', nodeId: 'system ntp authentication-key 2 value ****' },
+            { line: 0, level: 'warning', nodeId: 'system ntp authentication-key 1 value ****' },
+        ]);
+        expectNoLeak(results, ['$9$secret1', 'ntpplain']);
+    });
+
+    test('hashes, key-chain names and placeholders are not secrets', () => {
+        const config = `system {
+    root-authentication {
+        encrypted-password "$6$abc$def";
+    }
+    radius-server {
+        10.0.0.3 {
+            secret "<RADIUS_SECRET>";
+        }
+    }
+}
+protocols {
+    bgp {
+        group G {
+            authentication-key-chain BGP-KC;
+        }
+    }
+}`;
+        const results = run(rule, config, JuniperJunOSSchema);
+        expect(results).toHaveLength(1);
+        expect(results[0]?.passed).toBe(true);
+    });
+});
+
+describe('HUAWEI-SEC-001 (Huawei VRP)', () => {
+    const rule = HuaweiSecretStorage;
+
+    test('"simple" and "plain" keys are errors; cipher keys pass', () => {
+        const config = `bgp 100
+ peer 10.1.1.1 password simple bgpplain
+ peer 10.1.1.2 password cipher %^%#abcdef%^%#
+ospf 1
+ area 0.0.0.0
+  authentication-mode md5 1 plain ospfplain
+interface GigabitEthernet0/0/1
+ isis authentication-mode md5 plain isisplain
+ ospf authentication-mode hmac-sha256 2 cipher %^%#xyz%^%#
+radius-server template RT
+ radius-server shared-key simple radplain
+ike peer P1
+ pre-shared-key simple pskplain
+ntp-service authentication-keyid 1 authentication-mode md5 plain ntpplain
+super password level 15 simple superplain
+user-interface vty 0 4
+ set authentication password simple vtyplain
+`;
+        const results = run(rule, config, HuaweiVRPSchema);
+        expect(failures(rule, config, HuaweiVRPSchema)).toEqual([
+            { line: 1, level: 'error', nodeId: 'peer 10.1.1.1 password simple ****' },
+            { line: 5, level: 'error', nodeId: 'authentication-mode md5 1 plain ****' },
+            { line: 7, level: 'error', nodeId: 'isis authentication-mode md5 plain ****' },
+            { line: 10, level: 'error', nodeId: 'radius-server shared-key simple ****' },
+            { line: 12, level: 'error', nodeId: 'pre-shared-key simple ****' },
+            { line: 13, level: 'error', nodeId: 'ntp-service authentication-keyid 1 authentication-mode md5 plain ****' },
+            { line: 14, level: 'error', nodeId: 'super password level 15 simple ****' },
+            { line: 16, level: 'error', nodeId: 'set authentication password simple ****' },
+        ]);
+        expectNoLeak(results, ['bgpplain', 'ospfplain', 'isisplain', 'radplain', 'pskplain', 'ntpplain', 'superplain', 'vtyplain']);
+    });
+
+    test('SNMP communities without cipher and reversible local-user passwords are warnings', () => {
+        const config = `snmp-agent community read public-ro
+snmp-agent community write cipher %^%#abc%^%#
+snmp-agent community complexity-check disable
+aaa
+ local-user admin password cipher %$%$K8m.Nt84DZ%$%$
+ local-user ops password irreversible-cipher $1a$abc$
+`;
+        expect(failures(rule, config, HuaweiVRPSchema)).toEqual([
+            { line: 0, level: 'warning', nodeId: 'snmp-agent community read ****' },
+            { line: 4, level: 'warning', nodeId: 'local-user admin password cipher ****' },
+        ]);
+    });
+
+    test('lines owned by HUAWEI-AAA-001 / HUAWEI-AAA-003 and auth modes are not reported', () => {
+        const config = `aaa
+ local-user admin password simple admin123
+hwtacacs-server template HT
+ hwtacacs-server shared-key simple tacplain
+user-interface vty 0 4
+ authentication-mode aaa
+`;
+        expect(failures(rule, config, HuaweiVRPSchema)).toEqual([]);
+    });
+});
+
+describe('NOKIA-SEC-003 (Nokia SR OS)', () => {
+    const rule = NokiaSecretStorage;
+
+    test('classic CLI: a value without hash/hash2/custom is an error', () => {
+        const config = `configure
+    router
+        bgp
+            group "EBGP"
+                authentication-key "bgpplain"
+                neighbor 192.0.2.1
+                    authentication-key "Kd8sh2xY" hash2
+                exit
+            exit
+        exit
+    exit
+    system
+        security
+            radius
+                server 1 address 10.0.0.1 secret "radplain"
+                server 2 address 10.0.0.2 secret "abcd" hash
+            exit
+        exit
+        time
+            ntp
+                authentication-key 1 key "ntpplain" type message-digest
+            exit
+        exit
+    exit
+exit`;
+        const results = run(rule, config, NokiaSROSSchema);
+        expect(failures(rule, config, NokiaSROSSchema)).toEqual([
+            { line: 4, level: 'error', nodeId: 'router bgp group EBGP authentication-key ****' },
+            { line: 14, level: 'error', nodeId: 'system security radius server 1 address 10.0.0.1 secret ****' },
+            { line: 20, level: 'error', nodeId: 'system time ntp authentication-key 1 key **** type message-digest' },
+        ]);
+        expectNoLeak(results, ['bgpplain', 'radplain', 'ntpplain']);
+    });
+
+    test('MD-CLI: the suffix sits inside the quotes; user password hashes are not judged', () => {
+        const config = `configure {
+    system {
+        security {
+            aaa {
+                remote-servers {
+                    tacplus {
+                        server 1 {
+                            address 10.0.0.1
+                            secret "tacplain"
+                        }
+                        server 2 {
+                            address 10.0.0.2
+                            secret "G08OmFGXGZjnMgeFRMlrNp8Odc0s hash2"
+                        }
+                    }
+                }
+            }
+            user-params {
+                local-user {
+                    user "admin" {
+                        password "$2y$10$TQrZlpBDra86.qoexZUzQe"
+                    }
+                }
+            }
+        }
+    }
+}`;
+        expect(failures(rule, config, NokiaSROSSchema)).toEqual([
+            { line: 8, level: 'error', nodeId: 'system security aaa remote-servers tacplus server 1 secret ****' },
+        ]);
+    });
+
+    test('a cleartext write algorithm is an error', () => {
+        const config = `configure {
+    system {
+        security {
+            hash-control {
+                management-interface {
+                    md-cli {
+                        write-algorithm cleartext
+                    }
+                }
+            }
+        }
+    }
+}`;
+        expect(failures(rule, config, NokiaSROSSchema)).toEqual([
+            { line: 6, level: 'error', nodeId: 'write-algorithm cleartext' },
+        ]);
+    });
+});
+
+describe('AOSSW-SEC-004 (Aruba AOS-Switch)', () => {
+    const rule = AosSwitchSecretStorage;
+
+    test('include-credentials without encrypt-credentials shows plain-text credentials', () => {
+        const config = `hostname "sw1"
+include-credentials
+password manager user-name "manager" sha256 "aaaaaaaaaaaaaaaa"
+password operator user-name "operator" plaintext "opplain"
+radius-server host 10.0.0.20 key "radhost"
+radius-server key "radglobal"
+tacacs-server host 10.0.0.21 key "tachost"
+sntp authentication key-id 1 authentication-mode md5 key-value "sntpplain"
+aaa port-access supplicant 1 identity "supp" secret "suppplain"
+key-chain "ospf-auth"
+   key 1
+      key-string "kcplain"
+      exit
+   exit
+`;
+        const results = run(rule, config, ArubaAOSSwitchSchema);
+        expect(failures(rule, config, ArubaAOSSwitchSchema)).toEqual([
+            { line: 3, level: 'error', nodeId: 'password operator user-name operator plaintext ****' },
+            { line: 4, level: 'error', nodeId: 'radius-server host 10.0.0.20 key ****' },
+            { line: 5, level: 'error', nodeId: 'radius-server key ****' },
+            { line: 6, level: 'error', nodeId: 'tacacs-server host 10.0.0.21 key ****' },
+            { line: 7, level: 'error', nodeId: 'sntp authentication key-id 1 authentication-mode md5 key-value ****' },
+            { line: 8, level: 'error', nodeId: 'aaa port-access supplicant 1 identity supp secret ****' },
+            { line: 11, level: 'error', nodeId: 'key-string ****' },
+        ]);
+        expect(results[0]?.message).toContain('no "encrypt-credentials"');
+        expectNoLeak(results, ['opplain', 'radhost', 'radglobal', 'tachost', 'sntpplain', 'suppplain', 'kcplain']);
+    });
+
+    test('encrypted forms pass', () => {
+        const config = `include-credentials
+encrypt-credentials
+encrypted-password manager user-name "manager" U2FsdGVkX1MGRpwManager00000=
+radius-server host 10.0.0.20 encrypted-key "U2FsdGVkX1RADhostkey000000="
+radius-server encrypted-key "U2FsdGVkX1RADglobalkey0000="
+sntp authentication key-id 1 authentication-mode md5 encrypted-key "U2FsdGVkX1SNTP="
+aaa port-access supplicant 1 identity "supp" encrypted-secret "U2FsdGVkX1SUPP="
+`;
+        expect(failures(rule, config, ArubaAOSSwitchSchema)).toEqual([]);
+    });
+});
+
+describe('CUM-SEC-001 (Cumulus Linux)', () => {
+    test('disabling NVUE secret encryption is a warning', () => {
+        const config = `nv set system hostname leaf1
+nv set system security encryption db state disabled
+`;
+        expect(failures(CumulusSecretEncryption, config, CumulusLinuxSchema)).toEqual([
+            { line: 1, level: 'warning', nodeId: 'nv set system security encryption db state disabled' },
+        ]);
+        expect(failures(CumulusSecretEncryption, 'nv set system security encryption db state enabled\n', CumulusLinuxSchema)).toEqual([]);
+    });
+});
+
+describe('ARISTA-SEC-001 (Arista EOS)', () => {
+    const rule = EosSecretStorage;
+
+    test('type 0 and untyped keys are errors, type 7 is info, type 8a passes', () => {
+        const config = `tacacs-server host 10.0.0.1 key 0 tacplain
+radius-server key 7 070C285F4D06
+ntp authentication-key 1 md5 8a abcdefABCDEF==
+router bgp 65000
+   neighbor 192.0.2.1 password bgpplain
+   neighbor 192.0.2.2 password 7 abc123==
+interface Ethernet1
+   ip ospf message-digest-key 1 md5 0 ospfplain
+username admin secret 0 adminpw
+`;
+        const results = run(rule, config, AristaEOSSchema);
+        expect(failures(rule, config, AristaEOSSchema)).toEqual([
+            { line: 0, level: 'error', nodeId: 'tacacs-server host 10.0.0.1 key 0 ****' },
+            { line: 1, level: 'info', nodeId: 'radius-server key 7 ****' },
+            { line: 4, level: 'error', nodeId: 'neighbor 192.0.2.1 password ****' },
+            { line: 5, level: 'info', nodeId: 'neighbor 192.0.2.2 password 7 ****' },
+            { line: 7, level: 'error', nodeId: 'ip ospf message-digest-key 1 md5 0 ****' },
+        ]);
+        expectNoLeak(results, ['tacplain', 'bgpplain', 'ospfplain', '070C285F4D06']);
+    });
+});
+
+describe('secret storage rules: vendor coverage', () => {
+    const SECRET_RULES = ['CISCO-SEC-001', 'CISCO-SEC-002', 'JUN-SEC-002', 'HUAWEI-SEC-001', 'NOKIA-SEC-003', 'AOSSW-SEC-004', 'CUM-SEC-001', 'ARISTA-SEC-001'];
+
+    test('each vendor gets only its own secret storage rule', () => {
+        const expected: Record<string, string[]> = {
+            'cisco-ios': ['CISCO-SEC-001'],
+            'cisco-nxos': ['CISCO-SEC-002'],
+            'juniper-junos': ['JUN-SEC-002'],
+            'huawei-vrp': ['HUAWEI-SEC-001'],
+            'nokia-sros': ['NOKIA-SEC-003'],
+            'aruba-aosswitch': ['AOSSW-SEC-004'],
+            'cumulus-linux': ['CUM-SEC-001'],
+            'arista-eos': ['ARISTA-SEC-001'],
+            // Platforms that always encrypt or offer no stronger form: no rule
+            'paloalto-panos': [],
+            'fortinet-fortigate': [],
+            'extreme-exos': [],
+            'extreme-voss': [],
+            'aruba-wlc': [],
+            'aruba-aoscx': [],
+            'mikrotik-routeros': [],
+            vyos: [],
+        };
+        for (const [vendor, ids] of Object.entries(expected)) {
+            const got = getRulesByVendor(vendor)
+                .map((r) => r.id)
+                .filter((id) => SECRET_RULES.includes(id));
+            expect({ vendor, ids: got }).toEqual({ vendor, ids });
+        }
+    });
+
+    test('no secret storage rule fires on configurations of platforms without a stronger form', () => {
+        const samples: Array<[VendorSchema, string]> = [
+            [VyOSSchema, "set system login radius server 10.0.0.1 key 'radplain'\nset protocols bgp neighbor 192.0.2.1 password 'bgpplain'\n"],
+            [PaloAltoPANOSSchema, 'deviceconfig {\n  system {\n    hostname fw1;\n  }\n}\n'],
+            [FortinetFortiGateSchema, 'config user radius\n    edit "R1"\n        set secret ENC abc==\n    next\nend\n'],
+            [ExtremeEXOSSchema, 'configure radius mgmt-access primary shared-secret encrypted "abc"\n'],
+            [ExtremeVOSSSchema, 'radius server host 10.0.0.30 key ****** used-by cli\n'],
+            [ArubaAOSCXSchema, 'radius-server host 10.0.0.1 key ciphertext AQBapABC\n'],
+            [MikroTikRouterOSSchema, '/radius\nadd address=10.0.0.1 secret=radplain service=login\n'],
+        ];
+        const secretRules = allRules.filter((r) => SECRET_RULES.includes(r.id));
+        expect(secretRules).toHaveLength(SECRET_RULES.length);
+        for (const [schema, config] of samples) {
+            const vendorRules = secretRules.filter((r) => getRulesByVendor(schema.id).includes(r));
+            expect(vendorRules).toEqual([]);
+        }
+    });
+});

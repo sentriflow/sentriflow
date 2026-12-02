@@ -44,6 +44,13 @@ import {
   hasFlowMonitoring,
 } from '@sentriflow/core/helpers/juniper';
 import type { JunosBgpPeer } from '@sentriflow/core/helpers/juniper';
+import {
+  isPlaceholderSecret,
+  judgeWholeConfig,
+  maskParams,
+  walkStatements,
+  type SecretFinding,
+} from '../common/secret-storage';
 
 /**
  * A failed result for one offending entry, anchored on its header line.
@@ -1909,6 +1916,132 @@ export const JunosNonstopRouting: IRule = {
 };
 
 // ============================================================================
+// Secret storage (gecko#60)
+// ============================================================================
+
+/** Leaves whose single value is a secret. */
+const JUNOS_SECRET_LEAVES: ReadonlySet<string> = new Set([
+  'secret',
+  'shared-secret',
+  'chap-secret',
+  'default-chap-secret',
+  'pap-password',
+  'default-pap-password',
+  'authentication-key',
+  'hello-authentication-key',
+  'simple-password',
+  'authentication-password',
+  'privacy-password',
+  'privacy-key',
+  'cak',
+]);
+
+/**
+ * Index in `t` (the statement's full path, ancestors first) of a secret value
+ * that belongs to the statement's own words (index >= `own`), or -1. Paths
+ * are compared rather than single lines because the brace and set displays
+ * split some statements differently (`md5 1 key "..."` is one line in braces
+ * and `md5` > `1` > `key` in a set display).
+ */
+const junosSecretIndex = (t: readonly string[], own: number): number => {
+  // A list ("permissions [ secret ... ]") holds flags, not values
+  if (t.slice(own).some((w) => w === '[' || w === ']')) return -1;
+  for (let v = Math.max(own, 1); v < t.length; v++) {
+    const kw = t[v - 1];
+    if (kw === undefined) continue;
+    if (JUNOS_SECRET_LEAVES.has(kw)) {
+      // NTP: "authentication-key <id> [type <alg>] value ..." names a key id first
+      if (kw === 'authentication-key' && (t[v + 1] === 'type' || t[v + 1] === 'value')) continue;
+      return v;
+    }
+    if (kw === 'value') {
+      const ak = t.lastIndexOf('authentication-key', v);
+      if (ak >= 0 && ak >= v - 5) return v; // NTP "authentication-key <id> [type <alg>] value ..."
+      continue;
+    }
+    if (kw === 'key' && t[v - 3] === 'md5') return v; // OSPF "md5 N key ..."
+    if ((kw === 'ascii-text' || kw === 'hexadecimal') && (t[v - 2] === 'pre-shared-key' || t[v - 2] === 'key')) return v;
+  }
+  return -1;
+};
+
+/**
+ * JUN-SEC-002: secrets must not be in plain text, and $9$ secrets need a
+ * master password.
+ *
+ * Junos converts every secret to $9$ (reversible obfuscation) on commit, or
+ * to $8$ (AES-256-GCM) when "system master-password" is configured. A value
+ * in neither form is a plain-text secret in the file (a template or a file
+ * for "load"): error. $9$ secrets in a configuration without a master
+ * password get one warning for the whole file.
+ */
+export const JunosSecretStorage: IRule = {
+  id: 'JUN-SEC-002',
+  vendor: 'juniper-junos',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Secrets must not be in plain text; $9$ secrets need a master password so they are stored as $8$',
+    remediation:
+      'A plain-text secret in the file is exposed even though Junos encrypts it on commit: use the committed $9$/$8$ value or inject the secret at deploy time. $9$ is a reversible obfuscation, not encryption: configure "set system master-password plain-text-password" (on TPM platforms "request security tpm master-encryption-password set plain-text-password") so secrets are stored as $8$ (AES-256-GCM). $8$ secrets load only on devices with the same master password; check that the platform and release support it.',
+    security: {
+      cwe: ['CWE-256', 'CWE-261'],
+    },
+    tags: [
+      { type: 'general', label: 'password-storage' },
+      { type: 'general', label: 'cleartext' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: judgeWholeConfig('JUN-SEC-002', 'No secret is in plain text or in $9$ form without a master password.', (ast, scope) => {
+    const findings: SecretFinding[] = [];
+    const obfuscated: { node: ConfigNode; masked: string }[] = [];
+    let masterPassword = false;
+    walkStatements(ast, (node, ancestors) => {
+      if (startsWithIgnoreCase(node.id, 'master-password')) masterPassword = true;
+      const words = [...ancestors.flatMap((a) => a.params), ...node.params];
+      const own = words.length - node.params.length;
+      const v = junosSecretIndex(
+        words.map((w) => w.toLowerCase()),
+        own
+      );
+      const value = words[v];
+      if (v < 0 || value === undefined || isPlaceholderSecret(value)) return;
+      if (value.startsWith('$8$')) {
+        masterPassword = true;
+        return;
+      }
+      const masked = maskParams(words, v, v + 1);
+      if (value.startsWith('$9$')) {
+        obfuscated.push({ node, masked });
+        return;
+      }
+      findings.push({
+        node,
+        level: 'error',
+        message: `Secret in plain text: "${masked}". Junos stores a committed secret as $9$ or $8$; this file exposes it. Use the committed value or inject the secret at deploy time.`,
+        masked,
+      });
+    });
+    const first = obfuscated[0];
+    if (first && !masterPassword && !scope.snippet) {
+      const examples = obfuscated.slice(0, 3).map((o) => `"${o.masked}"`).join(', ');
+      const more = obfuscated.length > 3 ? ` and ${obfuscated.length - 3} more` : '';
+      const count = obfuscated.length === 1 ? '1 secret is' : `${obfuscated.length} secrets are`;
+      findings.push({
+        node: first.node,
+        level: 'warning',
+        message: `${count} stored as $9$, a reversible encoding, and no "system master-password" is configured: ${examples}${more}. Configure a master password so secrets are stored as $8$ (AES-256-GCM).`,
+        masked: first.masked,
+      });
+    }
+    return findings;
+  }),
+};
+
+// ============================================================================
 // Export all Juniper JunOS rules
 // ============================================================================
 
@@ -1949,4 +2082,5 @@ export const allJuniperRules: IRule[] = [
   JunosIkeDpd,
   JunosFlowMonitoring,
   JunosNonstopRouting,
+  JunosSecretStorage,
 ];
