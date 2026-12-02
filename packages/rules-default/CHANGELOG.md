@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking
 
 - EXOS-EAPS-001 and EXOS-MLAG-001 (`error`) now fail on configurations they used to pass: an EAPS domain with no control VLAN, or an MLAG peer with no `ipaddress`.
+- VOSS-SPBM-001 (`error`) fails an SPBM instance without B-VIDs, and VOSS-ISIS-001 (`error`) fails IS-IS configuration without `router isis enable`. Both previously passed every configuration.
 
 ### Added
 
@@ -35,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - NOKIA-IF-001 and NOKIA-IF-002 judge only router, VPRN and IES interfaces, not protocol interface references.
 - AOSCX-L2-002 no longer warns "no VLAN assigned" on AOS-CX ports that are LAG members (`lag N`), whose VLAN is set on the LAG interface; `interface lag N` (including `multi-chassis`) is now judged like an access port instead of being skipped.
 - NOKIA-IF-002 finds MD-CLI (`ipv4 > primary`) and IPv6 interface addresses. NOKIA-BGP-003, NOKIA-PORT-001/002, NOKIA-LAG-001/002, NOKIA-SVC-001/003/004, NOKIA-LOG-001, NOKIA-SYS-001/002 and NOKIA-BGP-001/002 judge only definitions, not references or other contexts with the same keyword. NOKIA-BGP-001 accepts the router's or VPRN's router-id; NOKIA-SVC-001/002 accept the classic service-header customer; NOKIA-SVC messages name MD-CLI services.
+- VOSS-SYS-001..003 and VOSS-SEC-001 judge the whole configuration once and report an absent system name, NTP server or global `ntp`, enabled syslog host or SSH server (VOSS-SYS-003 reads `syslog host <n> address` / `enable`); VOSS-ISIS-001 reads `router isis enable`; VOSS-ISIS-002 accepts SPBM in any `router isis` block; VOSS-SPBM-002 accepts hexadecimal nicknames; VOSS-DVR-001 fails `dvr leaf`/`dvr controller` without a domain ID; VOSS-VLAN-001 fails (info) a C-VLAN without an I-SID when SPBM is configured; VOSS-INT-001/002 and VOSS-MLT-001 judge a port or MLT once across its blocks; VOSS-VLAN-002 accepts I-SIDs from 0 to 16777214.
 
 ## [0.8.0] - 2026-12-02
 

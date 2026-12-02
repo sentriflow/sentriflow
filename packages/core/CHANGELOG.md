@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Huawei VRP schema: an unindented `#` ends every open view (new `VendorSchema.delimiterEndsBlocks`), and BGP `group` lines are commands, not sections.
 - Nokia SR OS schema: MD-CLI brace output is detected per file (new `VendorSchema.braceFormatLine`; `getInputFormat()` returns `'brace'`) and parsed like JunOS; classic CLI output is nested by indentation (new `VendorSchema.nestByIndentation`; `exit` lines are not kept as nodes); brace parsing honours `BlockStarterDef.parents`.
 - `nokia.hasIpAddress` and `nokia.getIpAddress` also read addresses in an interface's `ipv4`/`ipv6` blocks (MD-CLI `ipv4 > primary > address`, `ipv6 > address`); `getIpAddress` appends the MD-CLI `prefix-length` as `/N`. `nokia.hasCustomer` and `nokia.getCustomerId` read the customer in a classic service header, and `getCustomerId` reads the quoted MD-CLI `customer "X"`. Classic CLI results are unchanged.
+- `ExtremeVOSSSchema` starts blocks only at VOSS configuration modes, which end at `exit`. `router isis enable`, `router bgp <as> enable`, `i-sid name …`, `mlt N …`, `ssh`, `boot …`, `snmp-server …`, `logging …`, `radius server …` and `ip vrrp …` are commands, so unindented running-configs keep global lines at the top level and `ip vrrp` inside its `interface Vlan` block; VRF route-maps nest under `router vrf`.
 
 ## [0.8.0] - 2026-12-02
 

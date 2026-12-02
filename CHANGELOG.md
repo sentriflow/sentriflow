@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking
 
 - **Extreme EXOS: EXOS-EAPS-001 and EXOS-MLAG-001 (`error`) can now fail.** An EAPS domain with no control VLAN, or an MLAG peer with no peer IP address, used to pass and now fails CI with the default `--fail-on error`. EXOS-SYS-001..004, EXOS-SEC-001 and EXOS-SEC-002 (`warning`) also report missing settings, for example a configuration without `disable telnet`.
+- **Extreme VOSS: VOSS-SPBM-001 and VOSS-ISIS-001 (`error`) can now fail.** VOSS-SPBM-001 fails an SPBM instance without `spbm <n> b-vid`, and VOSS-ISIS-001 fails IS-IS configuration without `router isis enable`. Both used to pass every configuration.
 
 ### Added
 
@@ -40,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nokia SR OS: MD-CLI configurations (`info`, `admin show configuration`) are parsed by their braces and classic CLI configurations by their indentation, so `interface`, `area`, `group`, `neighbor` and `level` blocks stay in place and `exit` no longer closes the wrong level; NOKIA-IF-001 and NOKIA-IF-002 judge only router, VPRN and IES interfaces, not OSPF/MPLS/RSVP/LDP/IS-IS interface references.
 - AOSCX-L2-002 no longer warns "no VLAN assigned" on AOS-CX ports that are LAG members (`lag N`), whose VLAN is set on the LAG interface; `interface lag N` (including `multi-chassis`) is now judged like an access port instead of being skipped.
 - Nokia SR OS: NOKIA-IF-002 finds MD-CLI interface addresses (`ipv4 > primary > address` with `prefix-length`) and IPv6 addresses, so addressed MD-CLI interfaces no longer fail. The open Nokia rules judge only definitions, not references: NOKIA-BGP-003 skips `group "X"` under a BGP neighbor; NOKIA-PORT-001/002 skip ports under router interfaces and LAGs; NOKIA-LAG-001/002 skip MC-LAG `lag` references; NOKIA-SVC-001/003/004 skip routed-VPLS bindings under VPRN/IES interfaces; NOKIA-LOG-001 skips filter-entry `log <id>`; NOKIA-SYS-001 skips `service > system`; NOKIA-SYS-002 skips SNMP security, user and VPRN settings; NOKIA-BGP-001/002 skip the `bgp` context of VPLS/Epipe services. NOKIA-BGP-001 accepts the router-id configured on the router or VPRN, NOKIA-SVC-001/002 accept the customer in a classic service header (`vpls 1000 customer 100 create`), and MD-CLI services are named in NOKIA-SVC messages instead of "undefined".
+- Extreme VOSS: configurations are parsed the way `show running-config` writes them, unindented, with configuration modes (`interface`, `router`, `mgmt`, `i-sid … elan`, `route-map`, …) ending at `exit`. One-line commands such as `ssh`, `boot config flags …`, `snmp-server …` and `ip vrrp …` no longer start blocks that swallowed the following lines.
+- Extreme VOSS: the original open rules VOSS-SYS-001..003, VOSS-SEC-001, VOSS-SPBM-001, VOSS-ISIS-001/002 and VOSS-DVR-001 report missing settings, judged once per configuration against the VOSS 9.1 defaults; VOSS-SYS-003 reads `syslog host`; VOSS-SPBM-002 accepts hexadecimal nicknames; VOSS-INT-001/002 and VOSS-MLT-001 judge a port or MLT once across its blocks; VOSS-VLAN-002 accepts I-SIDs from 0 to 16777214 (it failed every I-SID below 256 at `error`).
 
 ## [0.8.0] - 2026-12-02
 
