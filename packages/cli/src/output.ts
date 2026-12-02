@@ -8,7 +8,8 @@
 // was not 0. Bun cuts output the same way after process.stdout.write. Reports
 // are therefore written through one OutputWriter, and the CLI ends a run with
 // a non-zero code through exitAfterOutput(), which waits until the last write
-// has been handed to the operating system before exiting.
+// has been handed to the operating system before exiting. The same holds for
+// stderr: the warnings that explain an exit code 2 were cut too.
 //
 // JSON.stringify of a very large report exceeds V8's maximum string length
 // (Node failed with "An unexpected error occurred"). JSON and SARIF reports
@@ -219,6 +220,7 @@ export function* jsonChunks(
 }
 
 let stdoutWriter: OutputWriter | undefined;
+let stderrWriter: OutputWriter | undefined;
 
 /** The writer for process.stdout (created on first use). */
 export function stdout(): OutputWriter {
@@ -226,13 +228,39 @@ export function stdout(): OutputWriter {
   return stdoutWriter;
 }
 
+/** The writer for process.stderr (created on first use), for raw text that is not written with console.*. */
+export function stderr(): OutputWriter {
+  stderrWriter ??= new OutputWriter(process.stderr);
+  return stderrWriter;
+}
+
 /**
- * Exits with `code` once everything written through {@link stdout} has been
- * flushed. `process.exitCode` is set first, so if the process ends on its own
- * while waiting, it still ends with this code.
+ * Resolves once the writes already queued on `stream` (console.error and
+ * console.warn) have been handed to the operating system. Under Node, a
+ * write waits behind the earlier ones, so an empty write's callback marks
+ * them done. Bun writes console output synchronously (its empty-write
+ * callback can run early, which does not matter for it); text written with
+ * process.stderr.write under Bun goes through {@link stderr}, whose own
+ * non-empty writes are tracked.
+ */
+function queuedWritesDone(stream: OutputStream): Promise<void> {
+  return new Promise<void>((resolve) => {
+    try {
+      stream.write('', () => resolve());
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/**
+ * Exits with `code` once everything written to stdout and stderr (through
+ * {@link stdout}, {@link stderr} or console.*) has been flushed.
+ * `process.exitCode` is set first, so if the process ends on its own while
+ * waiting, it still ends with this code.
  */
 export async function exitAfterOutput(code: number): Promise<never> {
   process.exitCode = code;
-  await stdoutWriter?.flushed();
+  await Promise.all([stdoutWriter?.flushed(), stderrWriter?.flushed(), queuedWritesDone(process.stderr)]);
   process.exit(code);
 }

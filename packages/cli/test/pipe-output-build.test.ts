@@ -106,3 +106,65 @@ describe.skipIf(!bundleExists)('large reports piped from the built CLI', () => {
     expectComplete([bin], ['-f', 'json'], 2);
   }, 120_000);
 });
+
+// stderr too (0.10.0 review M1): the warnings that explain an exit code 2 were
+// cut when stderr was piped to a reader slower than the CLI.
+// Needs a POSIX shell for the slow reader.
+describe.skipIf(!bundleExists || process.platform === 'win32')('large stderr piped from the built CLI', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pipe-stderr-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  // Files whose vendor cannot be detected: one warning each, about 400 KB, exit 2.
+  mkdirSync(join(dir, 'cfg'));
+  for (let i = 0; i < 900; i++) {
+    writeFileSync(join(dir, 'cfg', `undetectable-file-with-a-long-name-${String(i).padStart(4, '0')}.txt`), 'nothing\n');
+  }
+  const env = { ...process.env, SENTRIFLOW_PLUGINS: '', NO_COLOR: '1' };
+
+  /** stderr read by a reader that starts late (a shell pipeline), and stderr written to a file. */
+  function run(cmd: string[], args: string[]) {
+    const full = [...cmd, '-D', 'cfg', '--no-config', '--no-suppressions', ...args];
+    // Bun reads a child's pipe as soon as data arrives, so the slow reader is `sleep; cat`.
+    // The CLI's exit code is the pipeline's last line.
+    const slow = Bun.spawnSync(
+      ['sh', '-c', '{ "$@" 2>&1 >/dev/null; echo "exit=$?" >&2; } 2>&1 | { sleep 1.5; cat; }', 'sh', ...full],
+      { cwd: dir, stdout: 'pipe', stderr: 'pipe', env }
+    );
+    const out = String(slow.stdout);
+    const m = /exit=(\d+)\n$/.exec(out);
+    const errFile = join(dir, 'err.txt');
+    const fd = openSync(errFile, 'w');
+    let toFile: ReturnType<typeof Bun.spawnSync>;
+    try {
+      toFile = Bun.spawnSync(full, { cwd: dir, stdout: 'ignore', stderr: fd, env });
+    } finally {
+      closeSync(fd);
+    }
+    return {
+      code: m?.[1] === undefined ? undefined : Number(m[1]),
+      piped: m ? out.slice(0, m.index) : out,
+      fileCode: toFile.exitCode,
+      fileStderr: readFileSync(errFile, 'utf-8'),
+    };
+  }
+
+  function expectComplete(cmd: string[], args: string[]): void {
+    const r = run(cmd, args);
+    expect(r.fileStderr.length).toBeGreaterThan(300 * 1024);
+    expect(r.piped.length).toBe(r.fileStderr.length);
+    expect(r.code).toBe(2);
+    expect(r.fileCode).toBe(2);
+  }
+
+  test('node: --jobs 1', () => {
+    expectComplete(['node', distPath], ['--jobs', '1']);
+  }, 60_000);
+
+  test('node: --jobs 4', () => {
+    expectComplete(['node', distPath], ['--jobs', '4']);
+  }, 60_000);
+
+  test('bun (source): --jobs 4', () => {
+    expectComplete(['bun', sourcePath], ['--jobs', '4']);
+  }, 60_000);
+});
