@@ -136,6 +136,46 @@ describe('Nokia System Rules', () => {
       // Rule runs - check it executes without error
       expect(results).toBeDefined();
     });
+
+    test('does not judge SNMP security, user or VPRN settings (MD-CLI)', () => {
+      const config = `configure {
+    service {
+        vprn "CUST-A" {
+            snmp {
+                access true
+            }
+        }
+    }
+    system {
+        management-interface {
+            snmp {
+                admin-state enable
+            }
+        }
+        security {
+            snmp {
+                community "monitor" {
+                    access-permissions r
+                }
+            }
+            user-params {
+                local-user {
+                    user "nms" {
+                        snmp {
+                            authentication {
+                                protocol hmac-sha1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}`;
+      const results = runRule(SnmpConfigured, config);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+      expect(results.filter((r) => r.message === 'SNMP is enabled.').map((r) => r.loc?.startLine)).toEqual([10]);
+    });
   });
 
   describe('NOKIA-SYS-003: NTP Enabled', () => {

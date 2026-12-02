@@ -147,7 +147,15 @@ export const SnmpConfigured: IRule = {
     owner: 'NetOps',
     remediation: 'Configure SNMP with admin-state enable for network monitoring.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    // `snmp` under security (communities, USM, views), a local user or a
+    // VPRN configures SNMP access, not the SNMP agent
+    const parent = parsedParentOf(context, node);
+    const parentWord = (parent?.id.split(/\s+/)[0] ?? '').toLowerCase();
+    if (['security', 'user', 'vprn'].includes(parentWord)) {
+      return referencePass('NOKIA-SYS-002', node, 'SNMP access settings, not the SNMP agent.');
+    }
+
     if (!isAdminStateEnabled(node)) {
       return {
         passed: false,
