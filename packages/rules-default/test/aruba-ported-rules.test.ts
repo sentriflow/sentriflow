@@ -332,6 +332,14 @@ radius-server host 10.0.0.20 key ciphertext AQBapXN0dXZ3eHl6YWJjZGVmZ2hpamts vrf
         expect(failures(RadiusKeyConfigured, config, ArubaAOSSwitchSchema)).toEqual([]);
     });
 
+    test('AOS-Switch: encrypted-key (encrypt-credentials) on the host line or globally is a key', () => {
+        const inline = `${SW}tacacs-server host 10.0.0.5 encrypted-key "U2FsdGVk"\nradius-server host 10.0.0.6 encrypted-key "U2FsdGVk"\n`;
+        expect(failures(TacacsKeyConfigured, inline, ArubaAOSSwitchSchema)).toEqual([]);
+        expect(failures(RadiusKeyConfigured, inline, ArubaAOSSwitchSchema)).toEqual([]);
+        const global = `${SW}radius-server host 10.0.0.6\nradius-server encrypted-key "U2FsdGVk"\n`;
+        expect(failures(RadiusKeyConfigured, global, ArubaAOSSwitchSchema)).toEqual([]);
+    });
+
     test('a global server key covers keyless hosts; settings lines are not servers', () => {
         const config = `${SW}tacacs-server host 10.0.0.5\ntacacs-server key secret\ntacacs-server timeout 5\n`;
         expect(failures(TacacsKeyConfigured, config, ArubaAOSSwitchSchema)).toEqual([]);

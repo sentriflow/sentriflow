@@ -392,9 +392,11 @@ const serverKeyMissing = (
 ): boolean | undefined => {
   const words = wordsOf(node);
   if (words[0] !== `${kind}-server` || words[1] !== 'host') return undefined;
-  if (words.slice(2).includes('key') || hasChildCommand(node, 'key')) return false;
-  const globalKey = `${kind}-server key `;
-  return !indexOf(context)?.statements.some((s) => textOf(s).startsWith(globalKey));
+  // AOS-Switch with `encrypt-credentials` writes `encrypted-key` instead of `key`
+  const rest = words.slice(2);
+  if (rest.includes('key') || rest.includes('encrypted-key') || hasChildCommand(node, 'key')) return false;
+  const globalKeys = [`${kind}-server key `, `${kind}-server encrypted-key `];
+  return !indexOf(context)?.statements.some((s) => globalKeys.some((g) => textOf(s).startsWith(g)));
 };
 
 /**
