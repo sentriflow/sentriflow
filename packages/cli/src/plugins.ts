@@ -50,7 +50,7 @@ import { resolve, isAbsolute } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import type { Command } from 'commander';
 import type { RulePack } from '@sentriflow/core';
-import { describeLoadError, redactPaths } from './errorText';
+import { describeLoadError, redactPath } from './errorText';
 
 /** Context passed to a plugin's pack loader. */
 export interface PackLoadContext {
@@ -143,12 +143,12 @@ export function pluginSpecifiersFromEnv(
 
 /** How messages name a plugin: as written, with absolute paths reduced to file names. */
 function pluginLabel(request: string | PluginRequest): string {
-  if (typeof request !== 'string') return redactPaths(request.label);
-  if (!request.startsWith('file:')) return redactPaths(request);
+  if (typeof request !== 'string') return redactPath(request.label);
+  if (!request.startsWith('file:')) return redactPath(request);
   try {
-    return redactPaths(fileURLToPath(request));
+    return redactPath(fileURLToPath(request));
   } catch {
-    return redactPaths(request);
+    return redactPath(request);
   }
 }
 
