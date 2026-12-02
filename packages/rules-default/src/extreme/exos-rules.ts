@@ -486,8 +486,18 @@ export const ExosVlanNaming: IRule = {
   },
 };
 
+/** `configure [vlan] <name> tag <id>`: a tag set after `create vlan <name>`. */
+const VLAN_TAG = /^configure\s+(?:vlan\s+)?(\S+)\s+tag\s+\d+\b/i;
+
+/** `create vlan <name>`: the name, unquoted and lower-cased. */
+const createdVlanName = (node: ConfigNode): string | undefined => {
+  const raw = /^create\s+vlan\s+(\S+)/i.exec(node.id.trim())?.[1];
+  return raw ? exosName(raw) : undefined;
+};
+
 /**
- * EXOS-VLAN-002: VLANs should have a tag assigned
+ * EXOS-VLAN-002: VLANs should have a tag assigned, on the `create vlan` line
+ * or by a `configure vlan <name> tag <id>` command
  */
 export const ExosVlanTagRequired: IRule = {
   id: 'EXOS-VLAN-002',
@@ -501,7 +511,15 @@ export const ExosVlanTagRequired: IRule = {
     remediation: 'Assign VLAN tag: create vlan "<name>" tag <id>',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const tag = getExosVlanTag(node);
+    const name = createdVlanName(node);
+    const tagLine =
+      name === undefined
+        ? undefined
+        : exosIndexOf(context)?.lines.find((l) => {
+            const target = VLAN_TAG.exec(l.text)?.[1];
+            return target !== undefined && exosName(target) === name;
+          });
+    const tag = getExosVlanTag(tagLine?.node ?? node);
 
     if (tag === undefined) {
       // Check if it's not the default VLAN

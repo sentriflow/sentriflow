@@ -198,6 +198,12 @@ describe('Extreme EXOS VLAN Rules', () => {
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    test('accepts a tag set by a later configure vlan command', () => {
+      const config = ['create vlan "Data"', 'create vlan "Voice-1"', 'create vlan "Spare"', 'configure vlan Data tag 10', 'configure Voice-1 tag 20'].join('\n');
+      const failures = runExosRule(ExosVlanTagRequired, config).filter((r) => !r.passed);
+      expect(failures.map((f) => f.nodeId)).toEqual(['create vlan "Spare"']);
+    });
   });
 });
 
