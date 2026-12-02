@@ -28,7 +28,7 @@ These options are available for all commands and modes.
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `-f, --format <format>` | Output format: `json` or `sarif` | `json` |
+| `-f, --format <format>` | Output format: `json`, `human` or `sarif` | `json` |
 | `-q, --quiet` | Only output failures (suppress passed results) | `false` |
 | `--include-passed` | Include passed checks in SARIF output. SARIF omits passed results by default, with or without `-q` | `false` |
 | `--fail-on <level>` | Exit with code 1 only when a failed rule is at or above this severity: `error`, `warning`, `info`, or `never` | `error` |
@@ -127,19 +127,27 @@ Output:
 ```text
 Supported vendors:
 
-  cisco           - Cisco IOS (indentation-based)
-  cisco-nxos      - Cisco NX-OS (indentation-based)
-  juniper         - Juniper Junos (brace-based)
-  arista          - Arista EOS (indentation-based)
-  mikrotik        - MikroTik RouterOS (indentation-based)
-  vyos            - VyOS (indentation-based)
-  paloalto        - Palo Alto PAN-OS (brace-based)
-  nokia-sros      - Nokia SR OS (brace-based)
-  huawei          - Huawei VRP (indentation-based)
-  extreme-exos    - Extreme EXOS (indentation-based)
-  extreme-voss    - Extreme VOSS (indentation-based)
+  cisco-ios        - Cisco IOS/IOS-XE (indentation-based)
+  cisco-nxos       - Cisco NX-OS (indentation-based)
+  juniper-junos    - Juniper JunOS (brace-based)
+  aruba-aoscx      - Aruba AOS-CX (indentation-based)
+  aruba-aosswitch  - Aruba AOS-Switch (ProVision) (indentation-based)
+  aruba-wlc        - Aruba ArubaOS WLC (indentation-based)
+  paloalto-panos   - Palo Alto PAN-OS (brace-based)
+  arista-eos       - Arista EOS (indentation-based)
+  vyos             - VyOS/EdgeOS (brace-based)
+  fortinet-fortigate - Fortinet FortiGate (FortiOS) (indentation-based)
+  extreme-exos     - Extreme Networks EXOS (indentation-based)
+  extreme-voss     - Extreme Networks VOSS (indentation-based)
+  huawei-vrp       - Huawei VRP (indentation-based)
+  mikrotik-routeros - MikroTik RouterOS (indentation-based)
+  nokia-sros       - Nokia SR OS (indentation-based)
+  cumulus-linux    - NVIDIA Cumulus Linux (indentation-based)
 
-  auto            - Auto-detect vendor from config content
+  auto             - Auto-detect vendor from config content (default).
+                     If no vendor is recognised the file is skipped with a warning
+                     and the run exits with code 2; pass -v <vendor> to force one.
+                     Cisco ASA and IOS-XR are not yet supported.
 
 Use: sentriflow --vendor <vendor> <file>
 ```
@@ -150,7 +158,7 @@ By default, SentriFlow auto-detects the vendor from configuration content:
 
 ```bash
 sentriflow router.conf
-# Output: Detected vendor: Cisco IOS (cisco-ios)
+# stderr: Detected vendor: Cisco IOS/IOS-XE (cisco-ios)
 ```
 
 If the vendor cannot be recognised (or the config is for an unsupported platform such as
@@ -208,28 +216,29 @@ sentriflow --list-rules --list-format json
 ```json
 [
   {
-    "id": "NET-AUTH-001",
-    "category": "authentication",
-    "vendor": "cisco",
+    "id": "NET-IP-001",
+    "category": "IP-Addressing",
+    "vendor": "common",
     "level": "error",
-    "obu": "SHOULD",
-    "description": "Enable authentication for routing protocols",
-    "tags": ["security", "authentication"]
+    "obu": "Network Engineering",
+    "description": "Ensure IP addresses are not Multicast, Broadcast, or Network ID addresses."
   }
 ]
 ```
 
 #### Filter by Category
 
+Category names are case-sensitive; `--list-categories` prints them.
+
 ```bash
-sentriflow --list-rules --category authentication
+sentriflow --list-rules --category Authentication
 ```
 
 ### Loading Rules
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `-r, --rules <path>` | Path to additional rules file (legacy) | - |
+| `-r, --rules <path>` | Path to an additional rules module (`.js`, `.ts`, `.mjs`, `.cjs`; legacy) | - |
 | `--pack <path...>` | Path(s) to rule pack module(s), or formats a plugin handles | - |
 | `--json-rules <path...>` | Path(s) to JSON rules file(s) | - |
 | `--strict-packs` | Deprecated no-op, kept for compatibility (see below) | - |
@@ -237,7 +246,7 @@ sentriflow --list-rules --category authentication
 
 #### Failed rule sources exit 2
 
-A rule source you name explicitly must load, or the run stops before any file is scanned: the CLI prints the validation message and exits with code 2. This covers `--pack`, `--json-rules`, and the `rules`, `rulePacks` and `jsonRules` entries of a config file (whether passed with `--config` or auto-loaded from the working directory). Typical causes are invalid JSON, a schema error, a rule rejected at load time (such as an unsafe expression) and a pack path that cannot be read. `--strict-packs` is deprecated and has no effect, because this is now the default.
+A rule source you name explicitly must load, or the run stops before any file is scanned: the CLI prints the validation message and exits with code 2. This covers `--pack`, `--json-rules`, `--rules`, and the `rules`, `rulePacks` and `jsonRules` entries of a config file (whether passed with `--config` or auto-loaded from the working directory). Typical causes are invalid JSON, a schema error, a rule rejected at load time (such as an unsafe expression) and a pack path that cannot be read. `--strict-packs` is deprecated and has no effect, because this is now the default.
 
 #### Rule Packs
 
@@ -264,7 +273,7 @@ sentriflow router.conf --json-rules ./rules.json
 #### Disable Specific Rules
 
 ```bash
-sentriflow --disable NET-AUTH-001,NET-IP-002 router.conf
+sentriflow --disable NET-DOC-001,NET-SNMP-002 router.conf
 ```
 
 ### Rule Priority
@@ -393,7 +402,15 @@ Keeps:
 
 ## Plugins
 
-The CLI has a plugin hook. Before parsing the command line it imports `@sentriflow/licensing/cli` if that package is installed, plus every module listed in the `SENTRIFLOW_PLUGINS` environment variable (comma-separated package names or file paths). A plugin is trusted code, like a config file.
+The CLI has a plugin hook. Before parsing the command line it imports `@sentriflow/licensing/cli` if that package is installed, plus every module listed in the `SENTRIFLOW_PLUGINS` environment variable (comma-separated package names or file paths; relative paths are resolved against the working directory). A plugin is trusted code, like a config file.
+
+A plugin that fails to load stops the run with exit code 2 before anything is scanned, because continuing would silently drop the commands or pack formats it provides. The message names the plugin as you wrote it, without absolute paths or stack frames:
+
+```text
+Failed to load plugin './my-plugin.js': Cannot find module 'my-plugin.js' imported from plugins.ts
+```
+
+This applies to every module in `SENTRIFLOW_PLUGINS` and to `@sentriflow/licensing/cli` when it is installed but throws on load. When `@sentriflow/licensing/cli` is not installed, the CLI skips it silently.
 
 A plugin module exports one function:
 
@@ -419,7 +436,15 @@ export function registerCommands(program, context) {
 |------|---------|
 | `0` | Success - No failed rules at or above the `--fail-on` severity |
 | `1` | Violations found - At least one failed rule at or above the `--fail-on` severity (default `error`) |
-| `2` | Error occurred - Invalid input, file not found, or configuration error |
+| `2` | Error - the run could not complete as asked (see below) |
+
+Exit code `2` means one of:
+
+- a file that cannot be read (not found, outside the working directory without `--allow-external`, too large);
+- a file whose vendor cannot be auto-detected (it is skipped; pass `-v <vendor>`);
+- a rule source that fails to load: `--rules`, `--pack`, `--json-rules`, or the `rules`, `rulePacks` and `jsonRules` entries of a config file;
+- a plugin that fails to load (see [Plugins](#plugins));
+- an invalid suppression file, a config file that cannot be loaded, or an invalid option value (such as an unknown `--vendor` or `--fail-on` value).
 
 By default only `error`-level findings produce exit code `1`; `warning` and `info` findings are still reported but do not fail the run. Use `--fail-on` to change the threshold:
 
@@ -463,29 +488,36 @@ Single file output:
 ```json
 {
   "vendor": {
-    "id": "cisco",
-    "name": "Cisco IOS"
+    "id": "cisco-ios",
+    "name": "Cisco IOS/IOS-XE"
   },
   "results": [
     {
-      "ruleId": "NET-AUTH-001",
       "passed": false,
-      "message": "Missing enable secret configuration",
-      "line": 1,
-      "category": "authentication",
+      "message": "Default SNMP community string \"public\" detected. Use a complex string.",
+      "ruleId": "NET-SNMP-002",
+      "nodeId": "snmp-server community public RO",
+      "level": "error",
+      "loc": { "startLine": 25, "endLine": 25 },
+      "category": "Protocol-Security",
       "tags": [
-        { "key": "severity", "value": "high" },
-        { "key": "cwe", "value": "CWE-287" }
+        { "type": "general", "label": "snmp" },
+        { "type": "general", "label": "default-credentials" }
       ]
     }
   ],
+  "suppressed": [],
   "ipSummary": {
-    "ipv4": ["10.0.0.1", "192.168.1.1"],
-    "ipv6": ["2001:db8::1"],
-    "subnets": ["10.0.0.0/24"]
+    "ipv4Addresses": ["192.168.1.1"],
+    "ipv6Addresses": [],
+    "ipv4Subnets": ["192.168.1.1/24"],
+    "ipv6Subnets": [],
+    "counts": { "ipv4": 1, "ipv6": 0, "ipv4Subnets": 1, "ipv6Subnets": 0, "total": 2 }
   }
 }
 ```
+
+`loc` line numbers are 0-based; SARIF output converts them to 1-based. A result can also carry `remediation`. Without `-q`, passed results are listed too (`"passed": true`).
 
 Multi-file output:
 
@@ -495,17 +527,37 @@ Multi-file output:
     "filesScanned": 3,
     "totalResults": 15,
     "failures": 2,
-    "passed": 13
+    "passed": 13,
+    "suppressed": 0
   },
   "files": [
     {
       "file": "/path/to/router1.conf",
-      "vendor": { "id": "cisco", "name": "Cisco IOS" },
+      "vendor": { "id": "cisco-ios", "name": "Cisco IOS/IOS-XE" },
       "results": [...],
+      "suppressed": [],
       "ipSummary": {...}
     }
   ]
 }
+```
+
+A file whose vendor cannot be detected is listed with `"vendor": null`, `"skipped": true` and a `skipReason`.
+
+### Human Format
+
+```bash
+sentriflow -f human router.conf
+```
+
+Prints failed results only, one per line, and a summary:
+
+```text
+/path/to/router.conf
+  7:1       error    SSH version 1 is insecure and deprecated. Configure "ip ssh version 2".  CISCO-MGMT-004
+  25:1      error    Default SNMP community string "public" detected. Use a complex string.  NET-SNMP-002
+
+✖ 2 problems (2 errors)
 ```
 
 ### SARIF Format
@@ -534,17 +586,27 @@ Outputs the parsed Abstract Syntax Tree:
 ```json
 {
   "vendor": {
-    "id": "cisco",
-    "name": "Cisco IOS"
+    "id": "cisco-ios",
+    "name": "Cisco IOS/IOS-XE"
   },
   "ast": [
     {
-      "type": "command",
-      "raw": "hostname router1",
-      "keyword": "hostname",
-      "params": ["router1"],
-      "line": 1,
-      "children": []
+      "id": "virtual_root_line_0",
+      "type": "virtual_root",
+      "rawText": "virtual_root",
+      "params": ["virtual_root"],
+      "children": [
+        {
+          "id": "hostname R1",
+          "type": "command",
+          "rawText": "hostname R1",
+          "params": ["hostname", "R1"],
+          "children": [],
+          "source": "base",
+          "loc": { "startLine": 0, "endLine": 0 },
+          "indent": 0
+        }
+      ]
     }
   ]
 }
@@ -601,7 +663,7 @@ sentriflow --pack ./company-rules.js router.conf
 Temporarily disable specific rules:
 
 ```bash
-sentriflow --disable NET-LOG-001,NET-DNS-002 router.conf
+sentriflow --disable NET-DOC-001,NET-SVC-005 router.conf
 ```
 
 ### Export Rule List

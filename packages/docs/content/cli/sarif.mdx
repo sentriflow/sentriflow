@@ -56,7 +56,7 @@ SentriFlow generates SARIF reports conforming to the [SARIF 2.1.0 specification]
       "tool": {
         "driver": {
           "name": "Sentriflow",
-          "version": "1.0.0",
+          "version": "0.8.0",
           "informationUri": "https://github.com/sentriflow/sentriflow",
           "rules": [...],
           "supportedTaxonomies": [...]
@@ -81,7 +81,7 @@ The `tool.driver` object identifies SentriFlow and its version:
   "tool": {
     "driver": {
       "name": "Sentriflow",
-      "version": "1.0.0",
+      "version": "0.8.0",
       "informationUri": "https://github.com/sentriflow/sentriflow",
       "rules": [...]
     }
@@ -97,10 +97,10 @@ Each rule that triggered a result is defined in `tool.driver.rules`:
 {
   "rules": [
     {
-      "id": "NET-SSH-001",
-      "name": "NET-SSH-001",
+      "id": "CISCO-MGMT-004",
+      "name": "CISCO-MGMT-004",
       "shortDescription": {
-        "text": "Configure 'ip ssh version 2' to use SSHv2."
+        "text": "Configure \"ip ssh version 2\" to enforce SSHv2 only."
       },
       "defaultConfiguration": {
         "level": "error"
@@ -115,10 +115,9 @@ Each rule that triggered a result is defined in `tool.driver.rules`:
         }
       ],
       "properties": {
-        "category": "encryption",
+        "category": "Protocol-Security",
         "security-severity": "7.5",
-        "cvss-vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
-        "tags": ["deprecated-protocol", "ssh"]
+        "tags": ["ssh", "encryption", "protocol"]
       }
     }
   ]
@@ -133,11 +132,11 @@ Each finding is represented as a result object:
 {
   "results": [
     {
-      "ruleId": "NET-SSH-001",
+      "ruleId": "CISCO-MGMT-004",
       "ruleIndex": 0,
       "level": "error",
       "message": {
-        "text": "SSH version 1 is deprecated and insecure."
+        "text": "SSH version 1 is insecure and deprecated. Configure \"ip ssh version 2\"."
       },
       "locations": [
         {
@@ -161,6 +160,10 @@ Each finding is represented as a result object:
 ```
 
 `ruleIndex` is the position of the rule in `tool.driver.rules`. `partialFingerprints.primaryLocationLineHash` is a stable hash of the rule ID, the finding's message (whitespace-normalised, numbers ignored), the whitespace-normalised text of the reported line and the file path relative to the working directory. Several findings of one rule on one line (for example one per enabled service on a MikroTik `set telnet,api ...` line) therefore get different fingerprints, and fixing one does not change the others. A `:N` suffix only distinguishes otherwise identical findings in the same file. A finding about configuration that is absent (reported at an anchor line, such as a MikroTik path that is not in the export) is hashed without the anchor line's text. Fingerprints do not depend on absolute paths or line numbers, so GitHub Code Scanning does not create duplicate alerts when you re-run the scan or when lines shift.
+
+<Callout type="warning">
+**Upgrading from 0.7.x or earlier:** 0.8.0 added the finding message to `primaryLocationLineHash`, so every fingerprint changes once. After the first upload with 0.8.0, GitHub Code Scanning closes the existing SentriFlow alerts as fixed and opens the same findings again as new alerts; alerts you dismissed must be dismissed again (or suppressed, see [Suppressions](/cli/suppressions)). Later runs keep stable fingerprints. 0.8.0 also adds rules and reports some rules once per offending entry, so expect new alerts as well.
+</Callout>
 
 <Callout type="info">
 **Line Numbers:** SARIF uses 1-based line numbers. SentriFlow automatically converts from its internal 0-based representation.
@@ -186,6 +189,7 @@ When rules have CWE mappings, SentriFlow includes the CWE taxonomy definition:
     {
       "name": "CWE",
       "version": "4.13",
+      "guid": "1A0F2A4E-3B93-4C4E-8CC7-9A4E3A5B9A3A",
       "informationUri": "https://cwe.mitre.org/",
       "organization": "MITRE",
       "shortDescription": {
@@ -394,14 +398,14 @@ Here is a complete example of SentriFlow SARIF output for a single configuration
       "tool": {
         "driver": {
           "name": "Sentriflow",
-          "version": "1.0.0",
+          "version": "0.8.0",
           "informationUri": "https://github.com/sentriflow/sentriflow",
           "rules": [
             {
-              "id": "NET-SSH-001",
-              "name": "NET-SSH-001",
+              "id": "CISCO-MGMT-004",
+              "name": "CISCO-MGMT-004",
               "shortDescription": {
-                "text": "Configure 'ip ssh version 2' to use SSHv2."
+                "text": "Configure \"ip ssh version 2\" to enforce SSHv2 only."
               },
               "defaultConfiguration": {
                 "level": "error"
@@ -416,19 +420,19 @@ Here is a complete example of SentriFlow SARIF output for a single configuration
                 }
               ],
               "properties": {
-                "category": "encryption",
+                "category": "Protocol-Security",
                 "security-severity": "7.5",
-                "tags": ["deprecated-protocol", "ssh"]
+                "tags": ["ssh", "encryption", "protocol"]
               }
             },
             {
-              "id": "NET-SNMP-001",
-              "name": "NET-SNMP-001",
+              "id": "NET-SNMP-002",
+              "name": "NET-SNMP-002",
               "shortDescription": {
-                "text": "Change SNMP community string from default 'public'."
+                "text": "Use complex, non-default SNMP community strings. Preferably migrate to SNMPv3."
               },
               "defaultConfiguration": {
-                "level": "warning"
+                "level": "error"
               },
               "relationships": [
                 {
@@ -440,9 +444,9 @@ Here is a complete example of SentriFlow SARIF output for a single configuration
                 }
               ],
               "properties": {
-                "category": "authentication",
-                "security-severity": "5.3",
-                "tags": ["default-credentials", "snmp"]
+                "category": "Protocol-Security",
+                "security-severity": "9.8",
+                "tags": ["snmp", "default-credentials"]
               }
             }
           ],
@@ -459,6 +463,7 @@ Here is a complete example of SentriFlow SARIF output for a single configuration
         {
           "name": "CWE",
           "version": "4.13",
+          "guid": "1A0F2A4E-3B93-4C4E-8CC7-9A4E3A5B9A3A",
           "informationUri": "https://cwe.mitre.org/",
           "organization": "MITRE",
           "shortDescription": {
@@ -472,10 +477,10 @@ Here is a complete example of SentriFlow SARIF output for a single configuration
       ],
       "results": [
         {
-          "ruleId": "NET-SSH-001",
+          "ruleId": "CISCO-MGMT-004",
           "level": "error",
           "message": {
-            "text": "SSH version 1 is deprecated and insecure."
+            "text": "SSH version 1 is insecure and deprecated. Configure \"ip ssh version 2\"."
           },
           "locations": [
             {
@@ -492,10 +497,10 @@ Here is a complete example of SentriFlow SARIF output for a single configuration
           ]
         },
         {
-          "ruleId": "NET-SNMP-001",
-          "level": "warning",
+          "ruleId": "NET-SNMP-002",
+          "level": "error",
           "message": {
-            "text": "SNMP community string 'public' is a well-known default."
+            "text": "Default SNMP community string \"public\" detected. Use a complex string."
           },
           "locations": [
             {

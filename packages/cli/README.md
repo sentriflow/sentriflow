@@ -29,6 +29,9 @@ sentriflow -D configs/
 # Scan directory recursively
 sentriflow -D configs/ -R
 
+# Human-readable output for the terminal
+sentriflow -f human router.conf
+
 # Output results in SARIF format
 sentriflow router.conf -f sarif
 
@@ -39,7 +42,7 @@ sentriflow --list-vendors
 sentriflow --list-rules
 
 # List rules by category
-sentriflow --list-rules --category authentication
+sentriflow --list-rules --category Authentication
 
 # List all categories
 sentriflow --list-categories
@@ -51,24 +54,28 @@ cat router.conf | sentriflow -
 ## Usage
 
 ```
-Usage: sentriflow [options] [file]
+Usage: sentriflow [options] [files...]
 
 SentriFlow Network Configuration Validator
 
 Arguments:
-  file                          Path to the configuration file (use - for stdin)
+  files                           Path(s) to configuration file(s) (supports
+                                  multiple files)
 
 Options:
-  -V, --version                 output the version number
-  -h, --help                    display help for command
+  -V, --version                   output the version number
+  -h, --help                      display help for command
 ```
+
+Use `-` as the file to read from stdin.
 
 ### Output Options
 
 | Option | Description |
 |--------|-------------|
-| `-f, --format <format>` | Output format: `json` (default), `sarif` |
+| `-f, --format <format>` | Output format: `json` (default), `human`, `sarif` |
 | `-q, --quiet` | Only output failures (suppress passed results) |
+| `--include-passed` | Include passed results in SARIF output (omitted by default) |
 | `--fail-on <level>` | Exit 1 only if a failed rule is at/above this severity: `error` (default), `warning`, `info`, `never` |
 | `--suppressions <path>` | Suppression file (default: `.sentriflow-suppressions.json` in the current directory, never parent directories) |
 | `--no-suppressions` | Ignore inline `sentriflow-disable` comments and the suppression file |
@@ -82,7 +89,9 @@ Options:
 | `-v, --vendor <vendor>` | Vendor type (default: `auto`) |
 | `--list-vendors` | List all supported vendors and exit |
 
-Supported vendors: `cisco-ios`, `juniper-junos`, `palo-alto`, `fortinet`, `arista-eos`, `mikrotik`, and more.
+Supported vendors: `cisco-ios`, `cisco-nxos`, `juniper-junos`, `aruba-aoscx`, `aruba-aosswitch`, `aruba-wlc`, `paloalto-panos`, `arista-eos`, `vyos`, `fortinet-fortigate`, `extreme-exos`, `extreme-voss`, `huawei-vrp`, `mikrotik-routeros`, `nokia-sros`, `cumulus-linux`.
+
+With `auto`, a file whose vendor cannot be detected is skipped with a warning and the run exits with code 2. Pass `-v <vendor>` to scan it. Cisco ASA and IOS-XR are not yet supported.
 
 ### Rule Configuration
 
@@ -93,29 +102,33 @@ Supported vendors: `cisco-ios`, `juniper-junos`, `palo-alto`, `fortinet`, `arist
 | `-d, --disable <ids>` | Comma-separated rule IDs to disable |
 | `--list-rules` | List all active rules and exit |
 | `--list-categories` | List all rule categories with counts |
-| `--category <name>` | Filter `--list-rules` by category |
+| `--category <name>` | Filter `--list-rules` by category (case-sensitive, e.g. `Authentication`) |
 | `--list-format <fmt>` | Format for `--list-rules`: `table` (default), `json`, `csv` |
-| `-p, --rule-pack <path>` | Rule pack file to load |
 | `--json-rules <path...>` | Path(s) to JSON rules file(s) |
-| `-r, --rules <path>` | Additional rules file (legacy) |
+| `-r, --rules <path>` | Additional rules module (`.js`/`.ts`/`.mjs`/`.cjs`, legacy) |
 
-### IP Extraction
+### IP Summary
+
+JSON and SARIF output include an `ipSummary` of the IP addresses and subnets found in each file.
 
 | Option | Description |
 |--------|-------------|
-| `--extract-ips` | Extract and display all IP addresses/subnets from configuration |
-| `--copy-ips` | Copy extracted IPs to clipboard (requires xclip/pbcopy) |
+| `--filter-special-ips` | Leave loopback, multicast, reserved and broadcast addresses out of the IP summary |
 
 ### Rule Packs and Plugins
 
 | Option | Description |
 |--------|-------------|
 | `--pack <path...>` | Path(s) to rule pack module(s) (`.js`/`.ts`), or formats a plugin handles |
-| `--strict-packs` | Deprecated no-op: a pack or JSON rules file that fails to load always exits 2 |
+| `--strict-packs` | Deprecated no-op: a rule source that fails to load always exits 2 |
+
+A rule source you name must load, or the CLI prints the reason and exits with code 2 before scanning: a `--pack`, `--json-rules` or `--rules` entry that is missing, invalid or unsafe, and the `rules`, `rulePacks` and `jsonRules` entries of a config file.
 
 The CLI loads plain JS/TS rule packs. Encrypted pack files (`.grx2`, `.grpx`) are rejected with `unsupported pack format (encrypted packs need the SentriFlow licensing plugin)` and exit code 2, unless a plugin has registered a loader for them.
 
 Plugins are ES modules the CLI imports before parsing the command line: `@sentriflow/licensing/cli` if it is installed, plus any listed in `SENTRIFLOW_PLUGINS` (comma-separated package names or file paths). A plugin exports `registerCommands(program, context)`; it may add commands and options to `program` and call `context.registerPackLoader({ name, canLoad, load })` to handle extra pack formats. Plugins are trusted code. The contract is documented in [`src/plugins.ts`](src/plugins.ts).
+
+A plugin that fails to load stops the run with exit code 2 and a message such as `Failed to load plugin './my-plugin.js': <reason>`, naming the plugin as written in `SENTRIFLOW_PLUGINS`. This includes `@sentriflow/licensing/cli` when it is installed but throws on load; when it is not installed, the CLI says nothing.
 
 ### Directory Scanning
 
@@ -126,6 +139,8 @@ Plugins are ES modules the CLI imports before parsing the command line: `@sentri
 | `--glob <pattern>` | Glob pattern for file matching (e.g., `"*.cfg"`) |
 | `--extensions <exts>` | File extensions to include (comma-separated; leading dot optional) |
 | `--exclude <patterns>` | Exclude patterns (comma-separated glob patterns) |
+| `--exclude-pattern <pattern...>` | Regex pattern(s) to exclude files |
+| `--max-depth <number>` | Maximum recursion depth (use with `-R`) |
 | `--progress` | Show progress during directory scanning |
 
 ### Security Options
@@ -133,6 +148,29 @@ Plugins are ES modules the CLI imports before parsing the command line: `@sentri
 | Option | Description |
 |--------|-------------|
 | `--allow-external` | Allow reading files outside the current directory |
+
+## Exit Codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | No failed rule at or above the `--fail-on` severity |
+| `1` | At least one failed rule at or above the `--fail-on` severity (default `error`) |
+| `2` | Error: for example a file that cannot be read, a file whose vendor cannot be detected, a rule source (`--rules`, `--pack`, `--json-rules`, config file entries) or plugin that fails to load, or an invalid suppression file |
+
+By default only `error`-level findings exit 1. Use `--fail-on warning` or `--fail-on info` for a stricter threshold, or `--fail-on never` to report without failing.
+
+## Suppressions
+
+Accepted findings can be suppressed with comments in the configuration or in a committed `.sentriflow-suppressions.json` (each entry needs a `reason`):
+
+```text
+! sentriflow-disable-next-line NET-SNMP-002 -- lab router, read-only community
+snmp-server community public RO
+```
+
+Directives: `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable` / `sentriflow-enable` ranges and `sentriflow-disable-file`. When a rule reports several findings on one line, `RULE:word` (inline) or the `message` field (suppression file) targets the finding whose message contains that word; a bare rule ID suppresses all of them. `sentriflow-enable RULE` also ends `RULE:word` ranges.
+
+The suppression file is read from the current working directory only (`--suppressions <path>` picks another; `--no-suppressions` ignores all suppressions). Suppressed findings do not affect the exit code and are counted on stderr. See the [suppressions guide](https://docs.sentriflow.com.au/cli/suppressions).
 
 ## Output Formats
 
@@ -142,25 +180,31 @@ Plugins are ES modules the CLI imports before parsing the command line: `@sentri
 {
   "vendor": {
     "id": "cisco-ios",
-    "name": "Cisco IOS"
+    "name": "Cisco IOS/IOS-XE"
   },
   "results": [
     {
-      "ruleId": "SEC-001",
       "passed": false,
-      "message": "Telnet is enabled - use SSH instead",
-      "line": 12,
-      "column": 1,
-      "category": "authentication",
+      "message": "Default SNMP community string \"public\" detected. Use a complex string.",
+      "ruleId": "NET-SNMP-002",
+      "nodeId": "snmp-server community public RO",
+      "level": "error",
+      "loc": { "startLine": 25, "endLine": 25 },
+      "category": "Protocol-Security",
       "tags": [
-        { "type": "security", "label": "plaintext-protocol" }
+        { "type": "general", "label": "snmp" },
+        { "type": "general", "label": "default-credentials" }
       ]
     }
-  ]
+  ],
+  "suppressed": [],
+  "ipSummary": { ... }
 }
 ```
 
-### JSON (directory mode)
+`loc` line numbers are 0-based (SARIF output is 1-based).
+
+### JSON (multiple files or directory mode)
 
 ```json
 {
@@ -168,39 +212,34 @@ Plugins are ES modules the CLI imports before parsing the command line: `@sentri
     "filesScanned": 3,
     "totalResults": 15,
     "failures": 5,
-    "passed": 10
+    "passed": 10,
+    "suppressed": 0
   },
   "files": [
     {
       "file": "/path/to/router.conf",
-      "vendor": { "id": "cisco-ios", "name": "Cisco IOS" },
-      "results": [...]
+      "vendor": { "id": "cisco-ios", "name": "Cisco IOS/IOS-XE" },
+      "results": [...],
+      "suppressed": [],
+      "ipSummary": { ... }
     }
   ]
 }
 ```
 
+A file whose vendor cannot be detected appears with `"skipped": true` and a `skipReason`.
+
 ### SARIF
 
-Produces SARIF 2.1.0 compliant output for integration with GitHub Code Scanning, VS Code, and other tools.
+Produces SARIF 2.1.0 output for GitHub Code Scanning and other tools. Passed results are left out unless you add `--include-passed`.
 
 ```bash
-sentriflow router.conf -f sarif > results.sarif
+sentriflow router.conf -f sarif --relative-paths > results.sarif
 ```
 
-SARIF output includes rule categories and tags in the `properties` block:
+Each rule carries its category and tags in `properties`; rules with a CWE also carry a `security-severity` and a CWE relationship (`run.taxonomies`). Each result has a `partialFingerprints.primaryLocationLineHash` built from the rule ID, the message (digits ignored), the text of the reported line and the relative file path, so alerts survive line shifts.
 
-```json
-{
-  "rules": [{
-    "id": "SEC-001",
-    "properties": {
-      "category": "authentication",
-      "tags": ["security:plaintext-protocol"]
-    }
-  }]
-}
-```
+> Upgrading from 0.7.x or earlier: fingerprints now include the finding message, so after the upgrade GitHub Code Scanning closes the existing SentriFlow alerts and opens the same findings again as new alerts, once. See the [SARIF guide](https://docs.sentriflow.com.au/cli/sarif).
 
 ## Rule Categories
 
@@ -210,30 +249,42 @@ List all available categories:
 sentriflow --list-categories
 ```
 
-Filter rules by category:
+Filter rules by category (the name is case-sensitive, as `--list-categories` prints it):
 
 ```bash
 # List only authentication rules
-sentriflow --list-rules --category authentication
+sentriflow --list-rules --category Authentication
 
 # Output as JSON
-sentriflow --list-rules --category encryption --list-format json
+sentriflow --list-rules --category VPN --list-format json
 ```
 
 ## CI/CD Integration
 
 ### GitHub Actions
 
+The SentriFlow Action runs the CLI, uploads SARIF to Code Scanning and fails the job by `--fail-on`:
+
+```yaml
+- uses: sentriflow/sentriflow@v0
+  with:
+    path: configs/
+```
+
+Or call the CLI yourself:
+
 ```yaml
 - name: Check network config compliance
-  run: |
-    npx @sentriflow/cli -D configs/ -R -f sarif > results.sarif
+  run: npx @sentriflow/cli -D configs/ -R -f sarif --relative-paths > results.sarif
 
 - name: Upload SARIF
-  uses: github/codeql-action/upload-sarif@v2
+  if: always()
+  uses: github/codeql-action/upload-sarif@v3
   with:
     sarif_file: results.sarif
 ```
+
+A Docker image (`ghcr.io/sentriflow/cli`) and a pre-commit hook are also available. See the [integration docs](https://docs.sentriflow.com.au/integrations/).
 
 ## Configuration File
 
@@ -241,15 +292,16 @@ SentriFlow automatically loads a config file (`sentriflow.config.ts`, `sentriflo
 
 > A config file is trusted code. Do not run the tool from inside a directory you do not trust without `--no-config`. The GitHub Action and the Docker image run with `--no-config` unless you opt in (`config` input / `--config <path>`).
 
-```json
-{
-  "extends": "@sentriflow/rules-default",
-  "rules": {
-    "SEC-001": "error",
-    "NET-003": "off"
-  }
-}
+```js
+// sentriflow.config.js
+export default {
+  disable: ['NET-DOC-001'],
+  jsonRules: ['./rules/org-rules.json'],
+  directory: { recursive: true, extensions: ['cfg', 'conf'] },
+};
 ```
+
+See the [configuration reference](https://docs.sentriflow.com.au/cli/configuration) for all options.
 
 ## Related Packages
 
