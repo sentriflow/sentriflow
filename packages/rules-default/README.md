@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->521<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->540<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -401,6 +401,25 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `VOSS-ISIS-001` | extreme-voss | error | Routing | - |
 | `VOSS-ISIS-002` | extreme-voss | warning | Routing | - |
 | `VOSS-DVR-001` | extreme-voss | warning | Routing | - |
+| `VOSS-MGMT-001` | extreme-voss | error | Service-Hardening | The Telnet server (boot config flags telnetd) sends credentials in cleartext. |
+| `VOSS-MGMT-003` | extreme-voss | warning | Session-Management | Idle CLI sessions should be logged off within 600 seconds (cli timeout). |
+| `VOSS-MGMT-004` | extreme-voss | error | Service-Hardening | An enabled web server (EDM) must not accept plain HTTP. |
+| `VOSS-MGMT-005` | extreme-voss | warning | Authentication | CLI logins should be authenticated by a RADIUS or TACACS+ server. |
+| `VOSS-MGMT-008` | extreme-voss | error | Protocol-Security | SNMPv3 users should use authentication and privacy (authPriv). |
+| `VOSS-MGMT-009` | extreme-voss | error | Protocol-Security | SNMPv1/v2c communities send credentials in cleartext; use SNMPv3 only. |
+| `VOSS-MGMT-010` | extreme-voss | warning | Authentication | Failed CLI logins should lock out the host after at most 5 attempts. |
+| `VOSS-MGMT-011` | extreme-voss | warning | Service-Hardening | A logon banner should warn users that access is restricted and monitored. |
+| `VOSS-DATA-002` | extreme-voss | warning | Protocol-Security | DHCP snooping blocks rogue DHCP servers on untrusted ports. |
+| `VOSS-DATA-003` | extreme-voss | warning | Protocol-Security | IP Source Guard drops traffic from addresses that DHCP snooping has not bound to the port. |
+| `VOSS-DATA-004` | extreme-voss | info | Service-Hardening | Limiting MAC learning per port protects the forwarding database from MAC flooding. |
+| `VOSS-ISIS-003` | extreme-voss | error | Routing | IS-IS adjacencies should be authenticated with HMAC so rogue devices cannot join the fabric. |
+| `VOSS-ISIS-005` | extreme-voss | warning | Routing | Auto-sense ports form IS-IS adjacencies automatically and must authenticate them. |
+| `VOSS-HA-001` | extreme-voss | info | High-Availability | A VRRP master should give up mastership when its critical uplink fails. |
+| `VOSS-HA-002` | extreme-voss | error | High-Availability | SMLT links need a virtual IST to the peer switch. |
+| `VOSS-LOG-002` | extreme-voss | info | Logging | sFlow sampling supports traffic analysis and anomaly detection. |
+| `VOSS-LOG-003` | extreme-voss | warning | Logging | CLI command logging keeps an audit trail of configuration changes. |
+| `VOSS-LOG-004` | extreme-voss | info | Logging | SNMP trap logging copies traps to the system log and syslog servers. |
+| `VOSS-NAC-001` | extreme-voss | info | Authentication | 802.1X (EAPoL) port authentication keeps unknown devices off access ports. |
 | `HUAWEI-SYS-001` | huawei-vrp | warning | Documentation | - |
 | `HUAWEI-SYS-002` | huawei-vrp | warning | Time-Synchronization | - |
 | `HUAWEI-SYS-003` | huawei-vrp | error | Protocol-Security | - |

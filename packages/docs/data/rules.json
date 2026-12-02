@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T02:36:06.540Z",
-  "totalRules": 521,
+  "generatedAt": "2026-12-02T02:43:45.142Z",
+  "totalRules": 540,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -7003,6 +7003,525 @@
       }
     },
     {
+      "id": "VOSS-MGMT-001",
+      "vendor": "extreme-voss",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "The Telnet server (boot config flags telnetd) sends credentials in cleartext.",
+        "remediation": "Disable the Telnet server: no boot config flags telnetd (use SSH: boot config flags sshd)",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "cleartext-transmission"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-MGMT-003",
+      "vendor": "extreme-voss",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Idle CLI sessions should be logged off within 600 seconds (cli timeout).",
+        "remediation": "Configure the CLI idle timeout: cli timeout 600 (or less)",
+        "security": {
+          "cwe": [
+            "CWE-613"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "session-management"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-MGMT-004",
+      "vendor": "extreme-voss",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "An enabled web server (EDM) must not accept plain HTTP.",
+        "remediation": "Restore HTTPS-only web management: web-server secure-only",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "https"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-MGMT-005",
+      "vendor": "extreme-voss",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "CLI logins should be authenticated by a RADIUS or TACACS+ server.",
+        "remediation": "Configure RADIUS (radius server host <ip> key <key> used-by cli; radius enable) or TACACS+ (tacacs server host <ip> key <key>; tacacs protocol enable)",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "aaa"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-MGMT-008",
+      "vendor": "extreme-voss",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "SNMPv3 users should use authentication and privacy (authPriv).",
+        "remediation": "Recreate the user with authentication and privacy: snmp-server user <user> group <group> sha aes",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-MGMT-009",
+      "vendor": "extreme-voss",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "SNMPv1/v2c communities send credentials in cleartext; use SNMPv3 only.",
+        "remediation": "Delete the SNMPv1/v2c communities (no snmp-server community <string>) and use SNMPv3 users, or block SNMP: boot config flags block-snmp",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "cleartext-transmission"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-MGMT-010",
+      "vendor": "extreme-voss",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Failed CLI logins should lock out the host after at most 5 attempts.",
+        "remediation": "Limit login attempts: password default-lockout-retries 5 (VOSS default: 3)",
+        "security": {
+          "cwe": [
+            "CWE-307"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "brute-force-protection"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-MGMT-011",
+      "vendor": "extreme-voss",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "A logon banner should warn users that access is restricted and monitored.",
+        "remediation": "Configure a custom banner: banner custom; banner \"<warning text>\" (or banner motd \"<text>\"; banner displaymotd)",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "compliance"
+          },
+          {
+            "type": "general",
+            "label": "legal"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-DATA-002",
+      "vendor": "extreme-voss",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "DHCP snooping blocks rogue DHCP servers on untrusted ports.",
+        "remediation": "Enable DHCP snooping: ip dhcp-snooping enable; interface Vlan <id>; ip dhcp-snooping enable; exit",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "dhcp-snooping"
+          },
+          {
+            "type": "general",
+            "label": "data-plane"
+          },
+          {
+            "type": "general",
+            "label": "spoofing-prevention"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-DATA-003",
+      "vendor": "extreme-voss",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "IP Source Guard drops traffic from addresses that DHCP snooping has not bound to the port.",
+        "remediation": "Enable IP Source Guard on access ports: interface GigabitEthernet <slot/port>; ip source verify enable; exit",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ip-source-guard"
+          },
+          {
+            "type": "general",
+            "label": "data-plane"
+          },
+          {
+            "type": "general",
+            "label": "spoofing-prevention"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-DATA-004",
+      "vendor": "extreme-voss",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Limiting MAC learning per port protects the forwarding database from MAC flooding.",
+        "remediation": "Limit MAC learning on access ports where the platform supports it: interface GigabitEthernet <slot/port>; mac-security limit-learning max-addrs <n>; mac-security limit-learning enable; exit",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "mac-security"
+          },
+          {
+            "type": "general",
+            "label": "port-security"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-ISIS-003",
+      "vendor": "extreme-voss",
+      "category": "Routing",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "IS-IS adjacencies should be authenticated with HMAC so rogue devices cannot join the fabric.",
+        "remediation": "Authenticate IS-IS hellos on the interface: isis hello-auth type hmac-sha-256 key <key> (the same key on both ends)",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "isis"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "fabric-security"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-ISIS-005",
+      "vendor": "extreme-voss",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "Auto-sense ports form IS-IS adjacencies automatically and must authenticate them.",
+        "remediation": "Authenticate Auto-sense IS-IS: auto-sense isis hello-auth type hmac-sha-256 key <key>; run 9.3 or later; or disable Auto-sense on untrusted ports: no auto-sense enable",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ],
+          "cvssScore": 6.5
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "autosense"
+          },
+          {
+            "type": "general",
+            "label": "fabric-security"
+          },
+          {
+            "type": "general",
+            "label": "authentication-bypass"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-HA-001",
+      "vendor": "extreme-voss",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "A VRRP master should give up mastership when its critical uplink fails.",
+        "remediation": "Track a critical IP: ip vrrp <id> critical-ip-addr <ip>; ip vrrp <id> critical-ip enable (not with backup-master)",
+        "tags": [
+          {
+            "type": "general",
+            "label": "vrrp"
+          },
+          {
+            "type": "general",
+            "label": "high-availability"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-HA-002",
+      "vendor": "extreme-voss",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "SMLT links need a virtual IST to the peer switch.",
+        "remediation": "Configure the virtual IST: virtual-ist peer-ip <peer-ip> vlan <vid>"
+      }
+    },
+    {
+      "id": "VOSS-LOG-002",
+      "vendor": "extreme-voss",
+      "category": "Logging",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "sFlow sampling supports traffic analysis and anomaly detection.",
+        "remediation": "Enable sFlow: sflow enable; sflow collector 1 address <ip>",
+        "tags": [
+          {
+            "type": "general",
+            "label": "monitoring"
+          },
+          {
+            "type": "general",
+            "label": "traffic-analysis"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-LOG-003",
+      "vendor": "extreme-voss",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "CLI command logging keeps an audit trail of configuration changes.",
+        "remediation": "Enable CLI logging: clilog enable",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "audit-trail"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-LOG-004",
+      "vendor": "extreme-voss",
+      "category": "Logging",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "SNMP trap logging copies traps to the system log and syslog servers.",
+        "remediation": "Enable SNMP trap logging: snmplog enable",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "audit-trail"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VOSS-NAC-001",
+      "vendor": "extreme-voss",
+      "category": "Authentication",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "802.1X (EAPoL) port authentication keeps unknown devices off access ports.",
+        "remediation": "Enable EAPoL: eapol enable; then on access ports: eapol status auto",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "802.1x"
+          },
+          {
+            "type": "general",
+            "label": "network-access-control"
+          }
+        ]
+      }
+    },
+    {
       "id": "HUAWEI-SYS-001",
       "selector": "sysname",
       "vendor": "huawei-vrp",
@@ -10345,28 +10864,28 @@
       "vyos": 22,
       "fortinet-fortigate": 42,
       "extreme-exos": 36,
-      "extreme-voss": 14,
+      "extreme-voss": 33,
       "huawei-vrp": 42,
       "mikrotik-routeros": 45,
       "nokia-sros": 49,
       "cumulus-linux": 32
     },
     "bySeverity": {
-      "error": 110,
-      "warning": 299,
-      "info": 112
+      "error": 116,
+      "warning": 307,
+      "info": 117
     },
     "byCategory": {
       "IP-Addressing": 11,
       "Documentation": 48,
       "Network-Segmentation": 91,
-      "Session-Management": 27,
-      "Service-Hardening": 51,
-      "Routing": 87,
-      "Protocol-Security": 32,
-      "High-Availability": 32,
-      "Authentication": 44,
-      "Logging": 26,
+      "Session-Management": 28,
+      "Service-Hardening": 55,
+      "Routing": 89,
+      "Protocol-Security": 36,
+      "High-Availability": 34,
+      "Authentication": 47,
+      "Logging": 29,
       "Time-Synchronization": 18,
       "VPN": 12,
       "Link-Aggregation": 8,
