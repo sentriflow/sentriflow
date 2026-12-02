@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.9.0-rc.1] - 2026-12-02
+## [0.9.0] - 2026-12-02
 
 See the root CHANGELOG for rule, parser and vendor-detection changes (540 rules; a file whose vendor is now detected as unsupported, such as IOS-XR, exits 2 with `-v auto`).
 
