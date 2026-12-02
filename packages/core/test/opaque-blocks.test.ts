@@ -14,6 +14,7 @@ import { CiscoNXOSSchema } from '../src/parser/vendors/cisco-nxos';
 import { AristaEOSSchema } from '../src/parser/vendors/arista-eos';
 import { ArubaAOSCXSchema } from '../src/parser/vendors/aruba-aoscx';
 import { ArubaAOSSwitchSchema } from '../src/parser/vendors/aruba-aosswitch';
+import { ArubaWLCSchema } from '../src/parser/vendors/aruba-wlc';
 import type { ConfigNode } from '../src/types/ConfigNode';
 import type { VendorSchema } from '../src/parser/VendorSchema';
 
@@ -297,6 +298,36 @@ describe('Aruba banners (gecko#43)', () => {
     ]);
     expect(find(ast, 'banner motd')?.loc).toEqual({ startLine: 1, endLine: 3 });
     expect(find(ast, 'banner exec')?.loc).toEqual({ startLine: 4, endLine: 4 });
+    expect(parser.getWarnings()).toEqual([]);
+  });
+
+  test('ArubaOS (WLC) banner motd text up to its delimiter is not configuration', () => {
+    const parser = new SchemaAwareParser({ vendor: ArubaWLCSchema });
+    const ast = parser.parse(
+      [
+        'version 8.10.0.0',
+        'banner motd #',
+        'Authorized use only.',
+        'wlan ssid-profile "evil"',
+        '    opmode opensystem',
+        'See User Agreement for details.#',
+        'banner enforce-accept',
+        'banner motd "Welcome"',
+        'wlan ssid-profile "corp"',
+        '    opmode wpa3-aes-ccm-128',
+        '!',
+      ].join('\n')
+    );
+    expect(outline(ast)).toEqual([
+      'version 8.10.0.0',
+      'banner motd #',
+      'banner enforce-accept',
+      'banner motd "Welcome"',
+      'wlan ssid-profile "corp"',
+      '  opmode wpa3-aes-ccm-128',
+    ]);
+    expect(find(ast, 'banner motd #')?.loc).toEqual({ startLine: 1, endLine: 5 });
+    expect(find(ast, 'banner motd "Welcome"')?.loc).toEqual({ startLine: 7, endLine: 7 });
     expect(parser.getWarnings()).toEqual([]);
   });
 
