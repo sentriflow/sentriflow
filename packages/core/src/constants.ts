@@ -5,8 +5,18 @@
  * Centralized configuration for limits and thresholds.
  */
 
-/** Maximum length of a single line before skipping regex evaluation (ReDoS protection) */
-export const MAX_LINE_LENGTH = 2048;
+/**
+ * Maximum length of a configuration line; longer lines are shortened to it and
+ * reported (LINE_TOO_LONG). It bounds the work regexes in the parser and rules
+ * do per line (ReDoS protection).
+ *
+ * 16 KB: real configurations exceed the former 2,048, such as the 2,583-character
+ * `members [ ... ]` line of 400 VLANs in Juniper Validated Design leaf configs
+ * (gecko#43). With every rule run over lines of this length, the time per byte
+ * stays what it is at 2,048 (rule regexes are linear), and the brace tokenizer
+ * is linear in the line length.
+ */
+export const MAX_LINE_LENGTH = 16 * 1024;
 
 /** Maximum size of configuration content in bytes */
 export const MAX_CONFIG_SIZE = 10 * 1024 * 1024; // 10MB

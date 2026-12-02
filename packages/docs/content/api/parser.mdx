@@ -345,7 +345,7 @@ interface OpaqueBlockDef {
 
 ## Error Handling
 
-The parser is lenient: it does not reject unknown commands. It throws `SentriflowSizeLimitError` when the input is larger than 10 MB or has more than 100,000 lines. A line longer than 2,048 characters is shortened, not dropped, and reported as `LINE_TOO_LONG`.
+The parser is lenient: it does not reject unknown commands. It throws `SentriflowSizeLimitError` when the input is larger than 10 MB or has more than 100,000 lines. A line longer than 16,384 characters (`MAX_LINE_LENGTH`) is shortened, not dropped, and reported as `LINE_TOO_LONG`.
 
 ```typescript
 import { SchemaAwareParser, SentriflowSizeLimitError } from '@sentriflow/core';

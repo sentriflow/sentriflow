@@ -1560,6 +1560,9 @@ type BraceToken =
 function tokenizeBraceLine(line: string, state: BraceScanState): BraceToken[] {
   const tokens: BraceToken[] = [];
   let text = '';
+  // Whether `text` is only whitespace so far: tracked, not recomputed with
+  // trim() for every character, which made a long line quadratic
+  let blank = true;
   let quote: string | null = null;
 
   const flush = (terminated: boolean): void => {
@@ -1568,6 +1571,7 @@ function tokenizeBraceLine(line: string, state: BraceScanState): BraceToken[] {
       tokens.push({ kind: 'statement', text: statement, terminated });
     }
     text = '';
+    blank = true;
   };
 
   for (let i = 0; i < line.length; i++) {
@@ -1594,18 +1598,19 @@ function tokenizeBraceLine(line: string, state: BraceScanState): BraceToken[] {
       continue;
     }
 
-    const atStatementStart = text.trim().length === 0;
     if (char === '"' || (char === "'" && state.singleQuotes)) {
       quote = char;
       text += char;
-    } else if (atStatementStart && char === '/' && next === '*') {
+      blank = false;
+    } else if (blank && char === '/' && next === '*') {
       state.inBlockComment = true;
       i++;
-    } else if (atStatementStart && char === '#') {
+    } else if (blank && char === '#') {
       break;
     } else if (char === '{') {
       tokens.push({ kind: 'open', text: text.trim() });
       text = '';
+      blank = true;
     } else if (char === ';') {
       flush(true);
     } else if (char === '}') {
@@ -1613,6 +1618,7 @@ function tokenizeBraceLine(line: string, state: BraceScanState): BraceToken[] {
       tokens.push({ kind: 'close' });
     } else {
       text += char;
+      if (blank && !/\s/.test(char)) blank = false;
     }
   }
 
