@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - AOSCX-L2-002 no longer warns on routed AOS-CX ports (`routing` or an IP address); a port with no `routing`, `no routing` or `vlan access` line gets an info hint, because the default port mode depends on the platform.
 - EXOS-SYS-001..004, EXOS-SEC-001..003, EXOS-EAPS-001, EXOS-STACK-001 and EXOS-MLAG-001 judge the whole configuration once and report missing settings using the Switch Engine defaults; EXOS-SEC-002 fails an absent `disable telnet` and an `enable telnet` line; EXOS-STACK-001 judges only configurations with stacking commands, at `info`; EXOS-SYS-002 reads the 32.3 `configure sntp-client` syntax and NTP servers.
 - NOKIA-IF-001 and NOKIA-IF-002 judge only router, VPRN and IES interfaces, not protocol interface references.
+- AOSCX-L2-002 no longer warns "no VLAN assigned" on AOS-CX ports that are LAG members (`lag N`), whose VLAN is set on the LAG interface; `interface lag N` (including `multi-chassis`) is now judged like an access port instead of being skipped.
 
 ## [0.8.0] - 2026-12-02
 
