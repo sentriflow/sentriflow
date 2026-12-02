@@ -31,7 +31,10 @@ export interface DirectoryScanOptions {
  * Result of a directory scan.
  */
 export interface DirectoryScanResult {
-    /** Successfully discovered files */
+    /**
+     * Successfully discovered files (canonical paths), sorted in code-unit
+     * order of the path so every runtime and filesystem lists them alike.
+     */
     files: string[];
     /** Errors encountered during scanning */
     errors: ScanError[];
@@ -56,6 +59,13 @@ export const DEFAULT_CONFIG_EXTENSIONS = [
     'routeros', 'vyos', 'panos',
     'sros', 'vrp', 'exos', 'voss',
 ];
+
+/**
+ * Orders strings by UTF-16 code units (the default sort order), independent of locale.
+ */
+function compareCodeUnits(a: string, b: string): number {
+    return a < b ? -1 : a > b ? 1 : 0;
+}
 
 /**
  * Normalizes path separators for cross-platform comparison.
@@ -231,7 +241,8 @@ export async function scanDirectory(
 
         let entries: string[];
         try {
-            entries = await readdir(currentDir);
+            // readdir order depends on the filesystem and the runtime (gecko#60)
+            entries = (await readdir(currentDir)).sort(compareCodeUnits);
         } catch (error) {
             result.errors.push({
                 path: currentDir,
@@ -312,6 +323,9 @@ export async function scanDirectory(
     }
 
     await scan(canonicalDir, 0, '');
+
+    // Canonical paths of symlinked files need not follow the traversal order.
+    result.files.sort(compareCodeUnits);
 
     return result;
 }
