@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->565<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->564<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -142,11 +142,10 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `JUN-HA-001` | juniper-junos | info | High-Availability | - |
 | `JUN-SEC-002` | juniper-junos | error | Authentication | Secrets must not be in plain text; $9$ secrets need a master password so they are stored as $8$ |
 | `JUN-CTRL-001` | juniper-junos | warning | Routing | - |
-| `JUN-CTRL-004` | juniper-junos | warning | Protocol-Security | - |
+| `JUN-CTRL-004` | juniper-junos | info | Protocol-Security | - |
 | `JUN-BGP-004` | juniper-junos | warning | Routing | - |
 | `JUN-ZONE-001` | juniper-junos | warning | Network-Segmentation | - |
 | `JUN-ZONE-002` | juniper-junos | warning | Network-Segmentation | - |
-| `JUN-DDOS-001` | juniper-junos | info | General | - |
 | `JUN-LOG-001` | juniper-junos | warning | Logging | - |
 | `JUN-LOG-002` | juniper-junos | warning | Logging | - |
 | `ARU-SEC-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Session-Management | - |

@@ -261,7 +261,7 @@ describe('--fail-on and set-format input', () => {
   // is reported on the original "set firewall ... filter" line (gecko#29);
   // the other findings sit on line 1.
   const SET = [
-    '# sentriflow-disable-file JUN-SYS-001, JUN-SYS-003, JUN-SYS-004, JUN-MGMT-003, JUN-MGMT-004, JUN-MGMT-008, JUN-MGMT-009, JUN-DATA-003, JSON-JUNOS-001, JSON-JUNOS-003, JSON-JUNOS-005, JUN-CTRL-004, JUN-DDOS-001 -- lab',
+    '# sentriflow-disable-file JUN-SYS-001, JUN-SYS-003, JUN-SYS-004, JUN-MGMT-003, JUN-MGMT-004, JUN-MGMT-008, JUN-MGMT-009, JUN-DATA-003, JSON-JUNOS-001, JSON-JUNOS-003, JSON-JUNOS-005, JUN-CTRL-004 -- lab',
     'set system host-name edge-01',
     'set system services ssh',
     '# sentriflow-disable-next-line JUN-FW-001 -- filter applied upstream',

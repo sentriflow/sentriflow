@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T21:43:34.120Z",
-  "totalRules": 565,
+  "generatedAt": "2026-12-02T22:02:57.663Z",
+  "totalRules": 564,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -2037,7 +2037,7 @@
       "vendor": "juniper-junos",
       "category": "Protocol-Security",
       "metadata": {
-        "level": "warning",
+        "level": "info",
         "obu": "Security",
         "owner": "SecOps",
         "remediation": "Configure ICMP rate limiting under \"system internet-options\" (icmpv4-rate-limit, icmpv6-rate-limit).",
@@ -2133,33 +2133,6 @@
           {
             "type": "general",
             "label": "policies"
-          }
-        ]
-      }
-    },
-    {
-      "id": "JUN-DDOS-001",
-      "selector": "system",
-      "vendor": "juniper-junos",
-      "category": "General",
-      "metadata": {
-        "level": "info",
-        "obu": "Security",
-        "owner": "SecOps",
-        "remediation": "Configure ddos-protection under system for control plane protection.",
-        "security": {
-          "cwe": [
-            "CWE-770"
-          ]
-        },
-        "tags": [
-          {
-            "type": "general",
-            "label": "ddos"
-          },
-          {
-            "type": "general",
-            "label": "control-plane"
           }
         ]
       }
@@ -11554,7 +11527,7 @@
       "common": 2,
       "cisco-ios": 50,
       "cisco-nxos": 14,
-      "juniper-junos": 49,
+      "juniper-junos": 48,
       "aruba-aoscx": 42,
       "aruba-aosswitch": 22,
       "aruba-wlc": 28,
@@ -11571,7 +11544,7 @@
     },
     "bySeverity": {
       "error": 124,
-      "warning": 322,
+      "warning": 321,
       "info": 119
     },
     "byCategory": {
@@ -11587,7 +11560,6 @@
       "Logging": 31,
       "Time-Synchronization": 18,
       "VPN": 12,
-      "General": 1,
       "Link-Aggregation": 8,
       "Wireless": 17,
       "Security-Profiles": 18

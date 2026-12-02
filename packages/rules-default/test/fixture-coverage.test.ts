@@ -392,20 +392,6 @@ policy-options {
     }
 }`,
     },
-    'JUN-DDOS-001': {
-        vendor: 'junos',
-        fail: `system {
-    host-name edge1;
-}`,
-        pass: `system {
-    host-name edge1;
-    ddos-protection {
-        global {
-            violation-trap-interval 60;
-        }
-    }
-}`,
-    },
     // Partial port: no archive and no local file, when syslog is configured.
     // A missing remote host stays with JUN-SYS-003 and JSON-JUNOS-005.
     'JUN-LOG-001': {
@@ -7016,7 +7002,6 @@ const PORTED_DUPLICATE_GUARD_IDS = [
     'JUN-BGP-004',
     'JUN-ZONE-001',
     'JUN-ZONE-002',
-    'JUN-DDOS-001',
     'JUN-LOG-001',
     'JUN-LOG-002',
     'ARISTA-MGMT-014',

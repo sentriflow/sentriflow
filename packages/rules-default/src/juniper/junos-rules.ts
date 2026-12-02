@@ -46,7 +46,6 @@ import {
   hasSecurityZones,
   hasSecurityPolicies,
   hasSecurityLogging,
-  hasDdosProtection,
   hasRemoteSyslog,
   hasSyslogArchive,
 } from '@sentriflow/core/helpers/juniper';
@@ -2204,7 +2203,7 @@ export const JunosIcmpRateLimit: IRule = {
   vendor: 'juniper-junos',
   category: 'Protocol-Security',
   metadata: {
-    level: 'warning',
+    level: 'info',
     obu: 'Security',
     owner: 'SecOps',
     remediation: 'Configure ICMP rate limiting under "system internet-options" (icmpv4-rate-limit, icmpv6-rate-limit).',
@@ -2223,7 +2222,7 @@ export const JunosIcmpRateLimit: IRule = {
         'JUN-CTRL-004',
         node,
         'System internet-options not configured. Configure ICMP rate limiting.',
-        'warning'
+        'info'
       );
     }
     if (!hasChildCommand(internetOptions, 'icmpv4-rate-limit') && !hasChildCommand(internetOptions, 'icmpv6-rate-limit')) {
@@ -2231,7 +2230,7 @@ export const JunosIcmpRateLimit: IRule = {
         'JUN-CTRL-004',
         internetOptions,
         'ICMP rate limiting not configured in internet-options.',
-        'warning'
+        'info'
       );
     }
     return passResult('JUN-CTRL-004', node, 'ICMP rate limiting is configured.');
@@ -2351,40 +2350,6 @@ export const JunosSecurityPoliciesRequired: IRule = {
       );
     }
     return passResult('JUN-ZONE-002', node, 'Security policies are configured.');
-  },
-};
-
-/**
- * JUN-DDOS-001: Control plane DDoS protection should be configured
- */
-export const JunosDdosProtection: IRule = {
-  id: 'JUN-DDOS-001',
-  selector: 'system',
-  vendor: 'juniper-junos',
-  category: 'General',
-  metadata: {
-    level: 'info',
-    obu: 'Security',
-    owner: 'SecOps',
-    remediation: 'Configure ddos-protection under system for control plane protection.',
-    security: {
-      cwe: ['CWE-770'],
-    },
-    tags: generalTags('ddos', 'control-plane'),
-  },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (!isTopLevel(node, context)) {
-      return passResult('JUN-DDOS-001', node, 'Not the top-level system stanza.');
-    }
-    if (!hasDdosProtection(node)) {
-      return failResult(
-        'JUN-DDOS-001',
-        node,
-        'Control plane DDoS protection not configured. Consider enabling ddos-protection.',
-        'info'
-      );
-    }
-    return passResult('JUN-DDOS-001', node, 'DDoS protection is configured.');
   },
 };
 
@@ -2518,7 +2483,6 @@ export const allJuniperRules: IRule[] = [
   JunosBgpTtlSecurity,
   JunosSecurityZonesRequired,
   JunosSecurityPoliciesRequired,
-  JunosDdosProtection,
   JunosSyslogArchiveAndFile,
   JunosSecurityLogging,
 ];
