@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->553<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->555<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -96,6 +96,8 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CISCO-DATA-003` | cisco-ios | warning | Service-Hardening | - |
 | `CISCO-DATA-004` | cisco-ios | warning | Service-Hardening | - |
 | `CISCO-DATA-005` | cisco-ios | error | Service-Hardening | - |
+| `CISCO-SNMP-001` | cisco-ios | error | Protocol-Security | - |
+| `CISCO-CTRL-003` | cisco-ios | warning | High-Availability | - |
 | `CISCO-REF-001` | cisco-ios | error | Network-Segmentation | An interface or line filter (ip access-group, ipv6 traffic-filter, access-class) must name an ACL that is defined; IOS passes all traffic through a missing ACL. |
 | `CISCO-REF-002` | cisco-ios | warning | Network-Segmentation | Commands that name an ACL (SNMP, NTP, route-map and class-map matches, crypto maps, NAT, distribute-lists) must name an ACL that is defined. |
 | `CISCO-REF-003` | cisco-ios | warning | Routing | Commands that name a route-map (BGP policies, redistribution, policy routing, NAT) must name a route-map that is defined. |

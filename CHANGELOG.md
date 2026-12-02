@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - SARIF results and VS Code diagnostics link each built-in rule to `https://www.sentriflow.com.au/rules/<RULE-ID>/`.
+- **Cisco IOS: 2 rules opened from the former commercial set** (`CISCO-SNMP-001`, `CISCO-CTRL-003`). They keep their original ids; framework control mappings are not included. `CISCO-SNMP-001` reports only the extra default community names (`community`, `snmp`, `admin`, `cisco`, `secret`, `test`, `default`); `public` and `private` stay with `NET-SNMP-002`. `CISCO-CTRL-003` reports HSRP authentication that is not `md5`; an interface with no HSRP authentication stays with `NET-FHRP-002`.
 
 ### Changed
 

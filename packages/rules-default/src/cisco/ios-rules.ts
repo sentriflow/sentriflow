@@ -43,6 +43,8 @@ import {
   hasNoIpUnreachables,
   hasNoProxyArp,
   hasNoDirectedBroadcast,
+  isDefaultSnmpCommunity,
+  hasHsrpMd5Auth,
   resolveBgpNeighbors,
   findBgpNeighborCommand,
 } from '@sentriflow/core/helpers/cisco';
@@ -2141,6 +2143,113 @@ export const CiscoNoDirectedBroadcast: IRule = {
   },
 };
 
+/**
+ * CISCO-SNMP-001: No default SNMP community strings beyond public/private
+ *
+ * NET-SNMP-002 already reports `public` and `private` on the same line, so
+ * this rule reports only the other well-known names (community, snmp, admin,
+ * cisco, secret, test, default).
+ */
+export const CiscoSnmpNoDefaultCommunity: IRule = {
+  id: 'CISCO-SNMP-001',
+  selector: 'snmp-server community',
+  vendor: 'cisco-ios',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Use complex, non-default SNMP community strings. Preferably migrate to SNMPv3.',
+    security: {
+      cwe: ['CWE-798'],
+      cvssScore: 9.8,
+    },
+    tags: [
+      { type: 'general', label: 'snmp' },
+      { type: 'general', label: 'default-credentials' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const community = node.params[2]?.toLowerCase();
+
+    // public/private: reported by NET-SNMP-002 on this same line.
+    if (
+      community &&
+      community !== 'public' &&
+      community !== 'private' &&
+      isDefaultSnmpCommunity(community)
+    ) {
+      return {
+        passed: false,
+        message: `Default SNMP community string "${community}" detected. Use a complex string or migrate to SNMPv3.`,
+        ruleId: 'CISCO-SNMP-001',
+        nodeId: node.id,
+        level: 'error',
+        loc: node.loc,
+      };
+    }
+
+    return passResult('CISCO-SNMP-001', node, 'SNMP community is not a default name.');
+  },
+};
+
+/**
+ * CISCO-CTRL-003: HSRP authentication must be MD5
+ *
+ * Reports only an interface whose HSRP authentication exists but is not
+ * `md5` (for example `authentication text`). An interface with no HSRP
+ * authentication at all is NET-FHRP-002's finding, so it passes here.
+ */
+export const CiscoHsrpMd5Authentication: IRule = {
+  id: 'CISCO-CTRL-003',
+  selector: 'interface',
+  vendor: 'cisco-ios',
+  category: 'High-Availability',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Configure "standby <group> authentication md5 key-string <key>" for HSRP.',
+    security: {
+      cwe: ['CWE-306'],
+    },
+    tags: [
+      { type: 'general', label: 'fhrp' },
+      { type: 'general', label: 'authentication' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const hasHsrp = node.children.some(
+      (child) => startsWithIgnoreCase(child.id, 'standby') && includesIgnoreCase(child.id, ' ip ')
+    );
+    if (!hasHsrp) {
+      return passResult('CISCO-CTRL-003', node, 'No HSRP configured.');
+    }
+
+    const hasAuth = node.children.some(
+      (child) =>
+        startsWithIgnoreCase(child.id, 'standby') && includesIgnoreCase(child.id, 'authentication')
+    );
+    if (!hasAuth) {
+      // No authentication at all: NET-FHRP-002 reports it.
+      return passResult('CISCO-CTRL-003', node, 'No HSRP authentication (reported by NET-FHRP-002).');
+    }
+
+    if (!hasHsrpMd5Auth(node)) {
+      return {
+        passed: false,
+        message: `Interface "${node.params.slice(1).join(' ')}" has HSRP authentication that is not MD5. Configure "standby <group> authentication md5 key-string <key>".`,
+        ruleId: 'CISCO-CTRL-003',
+        nodeId: node.id,
+        level: 'warning',
+        loc: node.loc,
+      };
+    }
+
+    return passResult('CISCO-CTRL-003', node, 'HSRP has MD5 authentication configured.');
+  },
+};
+
 // ============================================================================
 // Reference rules: objects referred to but not defined, or defined but unused
 // (gecko#59, EXPERIMENTAL). They read the symbol table from
@@ -2871,6 +2980,9 @@ export const allCiscoRules: IRule[] = [
   CiscoWanNoIpUnreachables,
   CiscoWanNoProxyArp,
   CiscoNoDirectedBroadcast,
+  // Paid-only rules opened (gecko#60)
+  CiscoSnmpNoDefaultCommunity,
+  CiscoHsrpMd5Authentication,
   // Reference rules on the symbol table (gecko#59, experimental)
   CiscoUndefinedFilterAcl,
   CiscoUndefinedAclReference,

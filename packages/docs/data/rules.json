@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T08:18:03.842Z",
-  "totalRules": 553,
+  "generatedAt": "2026-12-02T21:27:45.294Z",
+  "totalRules": 555,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -925,6 +925,61 @@
           {
             "type": "general",
             "label": "smurf-attack"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-SNMP-001",
+      "selector": "snmp-server community",
+      "vendor": "cisco-ios",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use complex, non-default SNMP community strings. Preferably migrate to SNMPv3.",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ],
+          "cvssScore": 9.8
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "default-credentials"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-CTRL-003",
+      "selector": "interface",
+      "vendor": "cisco-ios",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"standby <group> authentication md5 key-string <key>\" for HSRP.",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "fhrp"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
           }
         ]
       }
@@ -11224,7 +11279,7 @@
   "summary": {
     "byVendor": {
       "common": 2,
-      "cisco-ios": 48,
+      "cisco-ios": 50,
       "cisco-nxos": 14,
       "juniper-junos": 41,
       "aruba-aoscx": 42,
@@ -11242,8 +11297,8 @@
       "cumulus-linux": 33
     },
     "bySeverity": {
-      "error": 122,
-      "warning": 313,
+      "error": 123,
+      "warning": 314,
       "info": 118
     },
     "byCategory": {
@@ -11253,8 +11308,8 @@
       "Session-Management": 28,
       "Service-Hardening": 55,
       "Routing": 91,
-      "Protocol-Security": 36,
-      "High-Availability": 34,
+      "Protocol-Security": 37,
+      "High-Availability": 35,
       "Authentication": 55,
       "Logging": 29,
       "Time-Synchronization": 18,

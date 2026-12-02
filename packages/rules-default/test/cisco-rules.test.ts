@@ -1127,7 +1127,8 @@ describe('Cisco Rules Integration', () => {
         // 24 open rules + 14 ported from the former commercial set (decision 0001 S3a)
         // + 5 reference rules on the symbol table (gecko#59)
         // + 2 secret storage rules (gecko#60)
-        expect(allCiscoRules.length).toBe(45);
+        // + 2 paid-only rules opened (gecko#60)
+        expect(allCiscoRules.length).toBe(47);
     });
 
     test('compliant configuration should pass all rules', () => {

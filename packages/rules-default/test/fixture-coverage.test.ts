@@ -38,7 +38,7 @@ import {
     VyOSSchema,
 } from '@sentriflow/core';
 import type { IRule, RuleResult } from '@sentriflow/core';
-import { allJsonRules } from '../src/index';
+import { allJsonRules, getRulesByVendor } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
 import { braceAstToSet } from '../../core/test/helpers/brace-to-set';
 import { braceAstToXml } from '../../core/test/helpers/brace-to-xml';
@@ -858,6 +858,13 @@ Authorized access only. All previous and various sessions are logged.
 ^C
 `,
     },
+    'CISCO-SNMP-001': {
+        vendor: 'cisco',
+        fail: `snmp-server community cisco RO
+`,
+        pass: `snmp-server community Xk9vQ2mLpR7 RO
+`,
+    },
     'CISCO-SNMP-003': {
         vendor: 'cisco',
         fail: `snmp-server user monitor authors v3 auth sha AuthPass1
@@ -870,6 +877,19 @@ Authorized access only. All previous and various sessions are logged.
         fail: `service tcp-small-servers
 `,
         pass: `service timestamps log datetime msec
+`,
+    },
+    'CISCO-CTRL-003': {
+        vendor: 'cisco',
+        fail: `interface Vlan10
+ ip address 10.0.10.2 255.255.255.0
+ standby 1 ip 10.0.10.1
+ standby 1 authentication text hsrpkey
+`,
+        pass: `interface Vlan10
+ ip address 10.0.10.2 255.255.255.0
+ standby 1 ip 10.0.10.1
+ standby 1 authentication md5 key-string hsrpkey
 `,
     },
     'CISCO-CTRL-002': {
@@ -6738,4 +6758,78 @@ describe('Fixture coverage: PAN-OS XML format', () => {
             }
         });
     }
+});
+
+// Duplicate guard for rules opened from the former commercial set (gecko#60).
+// Each id's `fail` fixture, run through every rule of that vendor, must not
+// produce a second finding on the same line with an equivalent message. To
+// guard a new port, add its id here (it must also have a FIXTURES entry).
+const PORTED_DUPLICATE_GUARD_IDS = [
+    'CISCO-SNMP-001',
+    'CISCO-CTRL-003',
+];
+
+const normaliseMessage = (message: string): string =>
+    message.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+describe('Fixture coverage: ported rules do not duplicate open rules', () => {
+    const rulesPromise = collectAllExportedRules();
+
+    for (const ruleId of PORTED_DUPLICATE_GUARD_IDS) {
+        test(`${ruleId} fail fixture yields no equivalent finding from another rule`, async () => {
+            const fixture = FIXTURES[ruleId];
+            expect(fixture).toBeDefined();
+            const rule = (await rulesPromise).find((r) => r.id === ruleId);
+            expect(rule).toBeDefined();
+            if (!fixture || !rule) return;
+
+            const vendorId = Array.isArray(rule.vendor) ? rule.vendor[0] : rule.vendor;
+            expect(vendorId).toBeDefined();
+            if (!vendorId) return;
+
+            const results = new RuleEngine()
+                .run(parse(fixture.vendor, fixture.fail), getRulesByVendor(vendorId))
+                .filter((r) => !r.passed);
+            const own = results.filter((r) => r.ruleId === ruleId);
+            expect(own.length).toBeGreaterThan(0);
+
+            const dupes = results
+                .filter((r) => r.ruleId !== ruleId)
+                .filter((other) =>
+                    own.some(
+                        (mine) =>
+                            mine.loc?.startLine === other.loc?.startLine &&
+                            normaliseMessage(mine.message) === normaliseMessage(other.message)
+                    )
+                )
+                .map((r) => `${r.ruleId}@${r.loc?.startLine}: ${r.message}`);
+            expect(dupes).toEqual([]);
+        });
+    }
+});
+
+describe('Fixture coverage: partial ports keep to their boundary (gecko#60)', () => {
+    const rulesPromise = collectAllExportedRules();
+    const run = async (id: string, config: string) => {
+        const rule = (await rulesPromise).find((r) => r.id === id);
+        if (!rule) throw new Error(`missing rule ${id}`);
+        return runRule(rule, { vendor: 'cisco', fail: '', pass: '' }, config);
+    };
+
+    test('CISCO-SNMP-001 leaves public/private to NET-SNMP-002', async () => {
+        const results = await run(
+            'CISCO-SNMP-001',
+            'snmp-server community public RO\nsnmp-server community private RW\nsnmp-server community test RO\n'
+        );
+        expect(results.filter((r) => !r.passed)).toHaveLength(1);
+    });
+
+    test('CISCO-CTRL-003 leaves missing HSRP authentication to NET-FHRP-002', async () => {
+        const results = await run(
+            'CISCO-CTRL-003',
+            'interface Vlan10\n ip address 10.0.10.2 255.255.255.0\n standby 1 ip 10.0.10.1\n'
+        );
+        expect(results.length).toBeGreaterThan(0);
+        expect(results.filter((r) => !r.passed)).toEqual([]);
+    });
 });
