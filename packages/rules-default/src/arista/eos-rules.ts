@@ -476,9 +476,9 @@ export const ManagementApiHttps: IRule = {
     }
 
     // Check if HTTP (insecure) protocol is enabled without HTTPS
-    const hasHttp = node.children.some((child) =>
-      /^protocol\s+http$/i.test(child.id.trim())
-    );
+    const hasHttp =
+      node.children.some((child) => /^protocol\s+http$/i.test(child.id.trim())) &&
+      !node.children.some((child) => /^no\s+protocol\s+http$/i.test(child.id.trim()));
     const hasHttps = hasHttpsTransport(node);
 
     if (hasHttp && !hasHttps) {

@@ -139,6 +139,15 @@ describe('Arista Management API Rules', () => {
       expect(failures.length).toBe(0);
     });
 
+    test('should not fire when protocol http is later turned off by no protocol http', () => {
+      const config = `management api http-commands
+   protocol http
+   no protocol http
+   no shutdown`;
+      const failures = runRule(ManagementApiHttps, config).filter((r) => !r.passed);
+      expect(failures.length).toBe(0);
+    });
+
     test('should not fire for loopback-only protocol http localhost without HTTPS', () => {
       const config = `management api http-commands
    protocol http localhost
