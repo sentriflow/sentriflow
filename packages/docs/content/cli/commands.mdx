@@ -517,7 +517,7 @@ Single file output:
 }
 ```
 
-`loc` line numbers are 0-based; SARIF output converts them to 1-based. A result can also carry `remediation`. Without `-q`, passed results are listed too (`"passed": true`).
+`loc` line numbers are 0-based; SARIF and human output convert them to 1-based. A result can also carry `remediation`. Without `-q`, passed results are listed too (`"passed": true`).
 
 Multi-file output:
 
@@ -554,10 +554,14 @@ Prints failed results only, one per line, and a summary:
 
 ```text
 /path/to/router.conf
-  7:1       error    SSH version 1 is insecure and deprecated. Configure "ip ssh version 2".  CISCO-MGMT-004
-  25:1      error    Default SNMP community string "public" detected. Use a complex string.  NET-SNMP-002
+  8:1       error    SSH version 1 is insecure and deprecated. Configure "ip ssh version 2".  CISCO-MGMT-004
+  11:1      warning  VTY lines have no transport input; the default allows Telnet on many IOS/IOS XE releases. Configure "transport input ssh".  NET-MGMT-001
+  11:1      error    VTY line line vty 0 4 is missing access-class for SSH access control  JSON-CISCO-005
+  12:1      error    Plaintext password detected in line password. Line passwords cannot use strong storage: use "login local" with "username <name> secret" (type 8/9) or AAA instead.  NET-SEC-001
+  20:1      info     Access port interface GigabitEthernet0/1 should have spanning-tree portfast enabled  JSON-CISCO-002
+  26:1      error    Default SNMP community string "public" detected. Use a complex string.  NET-SNMP-002
 
-✖ 2 problems (2 errors)
+✖ 6 problems (4 errors, 1 warning, 1 info)
 ```
 
 ### SARIF Format

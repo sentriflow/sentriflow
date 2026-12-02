@@ -69,10 +69,11 @@ sentriflow router.conf
 
 # Human-readable output for terminal
 sentriflow -f human router.conf
-# Output:
+# Output (router.conf has an interface without a description on line 3
+# and "line vty 0 4" with no access-class on line 6):
 #   /path/to/router.conf
-#     3:1   warning  Interface "GigabitEthernet0/0" is missing a description.  NET-DOC-001
-#     6:1   error    VTY line vty 0 4 is missing access-class for SSH access   JSON-CISCO-005
+#     3:1       warning  Interface "GigabitEthernet0/0" is missing a description.  NET-DOC-001
+#     6:1       error    VTY line line vty 0 4 is missing access-class for SSH access control  JSON-CISCO-005
 #
 #   ✖ 2 problems (1 error, 1 warning)
 #

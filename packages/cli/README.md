@@ -202,7 +202,7 @@ The suppression file is read from the current working directory only (`--suppres
 }
 ```
 
-`loc` line numbers are 0-based (SARIF output is 1-based).
+`loc` line numbers are 0-based (SARIF and human output are 1-based).
 
 ### JSON (multiple files or directory mode)
 

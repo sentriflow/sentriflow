@@ -156,11 +156,13 @@ sentriflow router.conf --json-rules my-rules.json
 
 # Human-readable output for terminal
 sentriflow --json-rules my-rules.json -f human router.conf
-# Output:
+# Output (router.conf has an interface without a description on line 3; the
+# default rules run too, so NET-DOC-001 also reports it):
 #   /path/to/router.conf
-#     3:1   warning  Interface GigabitEthernet0/0 is missing a description  MY-001
+#     3:1       warning  Interface "GigabitEthernet0/0" is missing a description.  NET-DOC-001
+#     3:1       warning  Interface interface GigabitEthernet0/0 is missing a description  MY-001
 #
-#   ✖ 1 problem (0 errors, 1 warning)
+#   ✖ 2 problems (2 warnings)
 #
 # Format: <line>:<column>  <severity>  <message>  <rule-id>
 

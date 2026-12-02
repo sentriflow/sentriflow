@@ -102,9 +102,15 @@ describe('countSeverities', () => {
 });
 
 describe('formatFinding', () => {
-  test('includes line number', () => {
+  test('prints the 1-based line number (loc is 0-based)', () => {
     const output = formatFinding(mockResults[0]!, false);
-    expect(output).toContain('3:1');
+    expect(output).toContain('  4:1 ');
+    expect(output).not.toContain('3:1');
+  });
+
+  test('the first line of the file is line 1', () => {
+    const output = formatFinding({ ...mockResults[0]!, loc: { startLine: 0, endLine: 0 } }, false);
+    expect(output.trimStart().startsWith('1:1 ')).toBe(true);
   });
 
   test('includes severity level', () => {
@@ -209,8 +215,8 @@ describe('formatHuman', () => {
 
   test('includes line numbers', () => {
     const output = formatHuman(mockResults, 'router.conf', { color: false });
-    expect(output).toContain('3:1');
-    expect(output).toContain('6:1');
+    expect(output).toContain('4:1');
+    expect(output).toContain('7:1');
   });
 
   test('adds colors when enabled', () => {
