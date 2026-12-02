@@ -384,12 +384,11 @@ describe('Extreme VOSS VLAN Rules', () => {
       expect(failures.length).toBe(0);
     });
 
-    test('should fail for I-SID below minimum', () => {
-      const config = `vlan i-sid 100 100`;
-      const results = runVossRule(VossVlanIsidRange, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('outside valid range');
+    test('should pass for low I-SIDs and 0 (VOSS accepts 0 to 16777214)', () => {
+      for (const isid of ['100', '1', '0']) {
+        const results = runVossRule(VossVlanIsidRange, `vlan i-sid 100 ${isid}`);
+        expect(results.filter((r) => !r.passed).length).toBe(0);
+      }
     });
 
     test('should fail for I-SID above maximum', () => {
@@ -397,7 +396,7 @@ describe('Extreme VOSS VLAN Rules', () => {
       const results = runVossRule(VossVlanIsidRange, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('outside valid range');
+      expect(failures[0]?.message).toContain('outside the valid range');
     });
   });
 });

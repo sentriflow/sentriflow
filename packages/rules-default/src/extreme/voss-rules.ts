@@ -549,7 +549,7 @@ export const VossVlanIsidRange: IRule = {
     level: 'error',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Use I-SID within valid range (256 - 16777214)',
+    remediation: 'Use an I-SID from 1 to 16777214 (0 removes the mapping; 16777215 is reserved)',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     const match = node.id.match(/vlan\s+i-sid\s+\d+\s+(\d+)/i);
@@ -559,9 +559,10 @@ export const VossVlanIsidRange: IRule = {
     }
 
     const isid = parseInteger(isidStr);
-    // I-SID range: 256 to 16777214 (0x100 to 0xFFFFFE)
-    if (isid === null || isid < 256 || isid > 16777214) {
-      return vossFail('VOSS-VLAN-002', 'error', `I-SID ${isid} is outside valid range (256-16777214).`, node);
+    // VOSS 9.1 CR `vlan i-sid`: 0 to 16777215; 0 removes the mapping and
+    // 16777215 (0xFFFFFF) is reserved, so 0 to 16777214 is valid.
+    if (isid === null || isid > 16777214) {
+      return vossFail('VOSS-VLAN-002', 'error', `I-SID ${isid ?? isidStr} is outside the valid range (0-16777214).`, node);
     }
 
     return vossPass('VOSS-VLAN-002', node, `I-SID ${isid} is within valid range.`);
