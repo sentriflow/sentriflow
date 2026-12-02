@@ -7458,7 +7458,7 @@ security {
 describe('Fixture coverage: JUN-LOG-002 says what the missing stanza means (gecko#60)', () => {
     const rulesPromise = collectAllExportedRules();
 
-    test('JUN-LOG-002 names the off-box consequence, not a blanket "logging not configured"', async () => {
+    test('JUN-LOG-002 says no log stream is configured, without claiming logs never leave the device', async () => {
         const rule = (await rulesPromise).find((r) => r.id === 'JUN-LOG-002');
         if (!rule) throw new Error('missing rule JUN-LOG-002');
         const results = await runRule(
@@ -7468,7 +7468,8 @@ describe('Fixture coverage: JUN-LOG-002 says what the missing stanza means (geck
         );
         const failed = results.filter((r) => !r.passed);
         expect(failed).toHaveLength(1);
-        expect(failed[0]?.message).toMatch(/off the device|off-box/i);
+        expect(failed[0]?.message).toMatch(/no security log stream to a log host is configured/i);
+        expect(failed[0]?.message).not.toMatch(/not sent|never|off the device/i);
         expect(failed[0]?.message).not.toMatch(/logging not configured/i);
     });
 });
