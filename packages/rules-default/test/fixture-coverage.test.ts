@@ -6156,6 +6156,155 @@ eapol status auto
 exit
 `,
     },
+    // ---- Extreme VOSS original open rules, unindented running-config (gecko#60)
+    'VOSS-SYS-001': {
+        vendor: 'voss',
+        fail: `ssh
+`,
+        pass: `snmp-server name "VSP-CORE-01"
+`,
+    },
+    'VOSS-SYS-002': {
+        vendor: 'voss',
+        fail: `ntp server 10.0.0.10 enable
+`,
+        // NTP is disabled by default: servers alone fail.
+        pass: `ntp
+ntp server 10.0.0.10 enable
+`,
+    },
+    'VOSS-SYS-003': {
+        vendor: 'voss',
+        fail: `syslog host 1 address 10.0.0.20
+`,
+        // Syslog hosts are disabled by default.
+        pass: `syslog host 1 address 10.0.0.20
+syslog host 1 enable
+`,
+    },
+    'VOSS-SEC-001': {
+        vendor: 'voss',
+        fail: `ssh timeout 60
+`,
+        pass: `ssh
+`,
+    },
+    'VOSS-VLAN-001': {
+        vendor: 'voss',
+        fail: `router isis
+spbm 1
+spbm 1 b-vid 4051 primary 4051
+exit
+vlan create 10 type port-mstprstp 0
+`,
+        pass: `router isis
+spbm 1
+spbm 1 b-vid 4051 primary 4051
+exit
+vlan create 10 type port-mstprstp 0
+vlan i-sid 10 20010
+`,
+    },
+    'VOSS-VLAN-002': {
+        vendor: 'voss',
+        fail: `vlan i-sid 10 16777215
+`,
+        pass: `vlan i-sid 10 20010
+`,
+    },
+    'VOSS-INT-001': {
+        vendor: 'voss',
+        fail: `interface GigabitEthernet 1/1
+no shutdown
+exit
+`,
+        pass: `interface GigabitEthernet 1/1
+default-vlan-id 10
+no shutdown
+exit
+`,
+    },
+    'VOSS-INT-002': {
+        vendor: 'voss',
+        fail: `interface GigabitEthernet 1/1
+shutdown
+exit
+`,
+        pass: `interface GigabitEthernet 1/1
+no shutdown
+exit
+`,
+    },
+    'VOSS-MLT-001': {
+        vendor: 'voss',
+        fail: `interface mlt 1
+lacp key 1
+exit
+`,
+        pass: `interface mlt 1
+lacp enable key 1
+exit
+`,
+    },
+    'VOSS-SPBM-001': {
+        vendor: 'voss',
+        fail: `router isis
+spbm 1
+spbm 1 nick-name 1.00.01
+exit
+`,
+        pass: `router isis
+spbm 1
+spbm 1 b-vid 4051-4052 primary 4051
+exit
+`,
+    },
+    'VOSS-SPBM-002': {
+        vendor: 'voss',
+        fail: `router isis
+spbm 1 nick-name 10.00.01
+exit
+`,
+        // Nicknames are hexadecimal x.xx.xx.
+        pass: `router isis
+spbm 1 nick-name f.30.13
+exit
+`,
+    },
+    'VOSS-ISIS-001': {
+        vendor: 'voss',
+        fail: `router isis
+spbm 1
+exit
+`,
+        // IS-IS is disabled by default.
+        pass: `router isis
+spbm 1
+exit
+router isis enable
+`,
+    },
+    'VOSS-ISIS-002': {
+        vendor: 'voss',
+        fail: `router isis
+is-type l1
+exit
+router isis enable
+`,
+        pass: `router isis
+spbm 1
+exit
+router isis enable
+`,
+    },
+    'VOSS-DVR-001': {
+        vendor: 'voss',
+        fail: `boot config flags dvr-leaf-mode
+`,
+        pass: `boot config flags dvr-leaf-mode
+dvr leaf 1
+`,
+    },
     // ---- Extreme EXOS original open rules, judged once per configuration (gecko#60)
     'EXOS-SYS-001': {
         vendor: 'exos',

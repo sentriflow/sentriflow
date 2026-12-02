@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T02:58:41.386Z",
+  "generatedAt": "2026-12-02T03:02:12.585Z",
   "totalRules": 540,
   "rules": [
     {
@@ -6796,7 +6796,6 @@
     },
     {
       "id": "VOSS-SYS-001",
-      "selector": "snmp-server name",
       "vendor": "extreme-voss",
       "category": "Documentation",
       "metadata": {
@@ -6808,26 +6807,24 @@
     },
     {
       "id": "VOSS-SYS-002",
-      "selector": "ntp server",
       "vendor": "extreme-voss",
       "category": "Time-Synchronization",
       "metadata": {
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure NTP server: ntp server <ip-address>"
+        "remediation": "Configure an NTP server and enable NTP: ntp server <ip-address> enable; ntp"
       }
     },
     {
       "id": "VOSS-SYS-003",
-      "selector": "logging",
       "vendor": "extreme-voss",
       "category": "Logging",
       "metadata": {
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure logging: logging host <ip-address>",
+        "remediation": "Configure a syslog host: syslog host <1-10> address <ip-address>; syslog host <1-10> enable",
         "security": {
           "cwe": [
             "CWE-778"
@@ -6847,14 +6844,13 @@
     },
     {
       "id": "VOSS-SEC-001",
-      "selector": "ssh",
       "vendor": "extreme-voss",
       "category": "Session-Management",
       "metadata": {
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable SSH: ssh / no shutdown",
+        "remediation": "Enable SSH: ssh (and boot config flags sshd)",
         "security": {
           "cwe": [
             "CWE-319"
@@ -6934,7 +6930,6 @@
     },
     {
       "id": "VOSS-SPBM-001",
-      "selector": "spbm",
       "vendor": "extreme-voss",
       "category": "Routing",
       "metadata": {
@@ -6958,19 +6953,17 @@
     },
     {
       "id": "VOSS-ISIS-001",
-      "selector": "router isis",
       "vendor": "extreme-voss",
       "category": "Routing",
       "metadata": {
         "level": "error",
         "obu": "Network Engineering",
         "owner": "NetOps",
-        "remediation": "Enable ISIS: router isis / no shutdown"
+        "remediation": "Enable IS-IS globally: router isis enable"
       }
     },
     {
       "id": "VOSS-ISIS-002",
-      "selector": "router isis",
       "vendor": "extreme-voss",
       "category": "Routing",
       "metadata": {
@@ -6982,14 +6975,13 @@
     },
     {
       "id": "VOSS-DVR-001",
-      "selector": "dvr",
       "vendor": "extreme-voss",
       "category": "Routing",
       "metadata": {
         "level": "warning",
         "obu": "Network Engineering",
         "owner": "NetOps",
-        "remediation": "Configure DVR domain-id: dvr domain-id <id>"
+        "remediation": "Configure DVR domain-id: dvr leaf <domain-id> or dvr controller <domain-id>"
       }
     },
     {

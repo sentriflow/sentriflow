@@ -312,7 +312,8 @@ describe('Extreme VOSS System Rules', () => {
 
   describe('VOSS-SYS-002: NTP Required', () => {
     test('should pass when NTP server is configured', () => {
-      const config = `ntp server 10.0.1.10`;
+      const config = `ntp
+ntp server 10.0.1.10 enable`;
       const results = runVossRule(VossNtpRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
@@ -320,8 +321,9 @@ describe('Extreme VOSS System Rules', () => {
   });
 
   describe('VOSS-SYS-003: Logging Required', () => {
-    test('should pass when logging host is configured', () => {
-      const config = `logging host 10.0.1.100`;
+    test('should pass when an enabled syslog host is configured', () => {
+      const config = `syslog host 1 address 10.0.1.100
+syslog host 1 enable`;
       const results = runVossRule(VossLoggingRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
@@ -335,21 +337,20 @@ describe('Extreme VOSS System Rules', () => {
 
 describe('Extreme VOSS Security Rules', () => {
   describe('VOSS-SEC-001: SSH Enabled', () => {
-    test('should pass when SSH is configured without shutdown', () => {
-      const config = `ssh
-    no shutdown`;
+    test('should pass when SSH is enabled', () => {
+      const config = `ssh`;
       const results = runVossRule(VossSshEnabled, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
 
-    test('should fail when SSH is shutdown', () => {
+    test('should fail when SSH is disabled', () => {
       const config = `ssh
-    shutdown`;
+no ssh`;
       const results = runVossRule(VossSshEnabled, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('shutdown');
+      expect(failures[0]?.message).toContain('disabled');
     });
   });
 });
@@ -500,21 +501,24 @@ describe('Extreme VOSS SPBM Rules', () => {
 
 describe('Extreme VOSS ISIS Rules', () => {
   describe('VOSS-ISIS-001: ISIS Enabled', () => {
-    test('should pass when ISIS is not shutdown', () => {
+    test('should pass when ISIS is enabled', () => {
       const config = `router isis
-    no shutdown`;
+spbm 1
+exit
+router isis enable`;
       const results = runVossRule(VossIsisEnabled, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
 
-    test('should fail when ISIS is shutdown', () => {
+    test('should fail when ISIS is not enabled', () => {
       const config = `router isis
-    shutdown`;
+spbm 1
+exit`;
       const results = runVossRule(VossIsisEnabled, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('shutdown');
+      expect(failures[0]?.message).toContain('router isis enable');
     });
   });
 
@@ -546,7 +550,7 @@ describe('Extreme VOSS ISIS Rules', () => {
 describe('Extreme VOSS DVR Rules', () => {
   describe('VOSS-DVR-001: DVR Domain-ID', () => {
     test('should pass when DVR leaf is configured', () => {
-      const config = `dvr leaf`;
+      const config = `dvr leaf 1`;
       const results = runVossRule(VossDvrDomainId, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
