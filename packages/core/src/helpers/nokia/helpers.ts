@@ -175,35 +175,75 @@ export const getSystemName = (node: ConfigNode): string | undefined => {
   return undefined;
 };
 
+/** An interface `address` command and the block that holds it. */
+interface AddressEntry {
+  command: ConfigNode;
+  block: ConfigNode;
+}
+
 /**
- * Check if interface has IP address configured
+ * An interface's `address` commands: directly under the interface (classic
+ * CLI `address 10.0.0.1/31`), or in its `ipv4`/`ipv6` blocks, including the
+ * MD-CLI `ipv4 { primary { address ...; prefix-length ... } }` and
+ * `ipv6 { address ... { prefix-length ... } }` forms.
  */
-export const hasIpAddress = (node: ConfigNode): boolean => {
-  if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.startsWith('address') ?? false;
-  });
+const addressEntries = (node: ConfigNode): AddressEntry[] => {
+  if (!node?.children) return [];
+  const entries: AddressEntry[] = node.children
+    .filter((child) => child?.rawText?.toLowerCase().trim().startsWith('address') ?? false)
+    .map((command) => ({ command, block: node }));
+  const isAddress = (child: ConfigNode): boolean => /^address\s+\S/i.test(child?.id ?? '');
+  for (const family of node.children) {
+    const familyWord = family?.id?.toLowerCase();
+    if (familyWord !== 'ipv4' && familyWord !== 'ipv6') continue;
+    for (const child of family.children ?? []) {
+      if (isAddress(child)) {
+        entries.push({ command: child, block: family });
+      } else if (child?.id?.toLowerCase() === 'primary') {
+        for (const command of child.children ?? []) {
+          if (isAddress(command)) entries.push({ command, block: child });
+        }
+      }
+    }
+  }
+  return entries;
 };
 
 /**
- * Get interface IP address
+ * Check if interface has IP address configured: a classic CLI `address`
+ * directly under the interface, or an address in its `ipv4`/`ipv6` blocks
+ * (MD-CLI `ipv4 > primary > address`, `ipv6 > address`).
  */
-export const getIpAddress = (node: ConfigNode): string | undefined => {
-  if (!node?.children) return undefined;
-  const addrCmd = node.children.find((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.startsWith('address') ?? false;
-  });
+export const hasIpAddress = (node: ConfigNode): boolean => {
+  return addressEntries(node).length > 0;
+};
 
-  if (addrCmd?.rawText) {
-    // Match IPv4 or IPv6 address with optional prefix
-    const match = addrCmd.rawText.match(/address\s+([\d./:a-fA-F]+)/i);
-    if (match) {
-      return match[1];
-    }
+/** The `prefix-length N` value among `nodes`, if any. */
+const prefixLengthIn = (nodes: ConfigNode[] | undefined): string | undefined => {
+  for (const node of nodes ?? []) {
+    const match = node?.id?.match(/^prefix-length\s+(\d+)/i);
+    if (match?.[1]) return match[1];
   }
   return undefined;
+};
+
+/**
+ * Get interface IP address (with its prefix length when configured), from
+ * the same places as `hasIpAddress`. MD-CLI keeps the prefix length in a
+ * separate `prefix-length` command, which is appended as `/N`.
+ */
+export const getIpAddress = (node: ConfigNode): string | undefined => {
+  const entry = addressEntries(node)[0];
+  if (!entry?.command.rawText) return undefined;
+
+  // Match IPv4 or IPv6 address with optional prefix
+  const match = entry.command.rawText.match(/address\s+([\d./:a-fA-F]+)/i);
+  const address = match?.[1];
+  if (!address) return undefined;
+  if (address.includes('/')) return address;
+
+  const prefixLength = prefixLengthIn(entry.command.children) ?? prefixLengthIn(entry.block.children);
+  return prefixLength ? `${address}/${prefixLength}` : address;
 };
 
 /**

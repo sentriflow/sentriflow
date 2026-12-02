@@ -418,7 +418,7 @@ export const InterfaceAddressRequired: IRule = {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure IP address: interface "<name>" > address <ip-prefix>',
+    remediation: 'Configure IP address: interface "<name>" > address <ip-prefix> (classic CLI) or > ipv4 > primary > address <ip> and prefix-length <n> (MD-CLI)',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     const interfaceName = getInterfaceName(node);

@@ -1,6 +1,8 @@
 // packages/rules-default/test/nokia-rules.test.ts
 
 import { describe, test, expect } from 'bun:test';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { SchemaAwareParser, NokiaSROSSchema, RuleEngine } from '@sentriflow/core';
 import {
   allNokiaRules,
@@ -65,6 +67,12 @@ const runRule = (rule: typeof SystemNameRequired, config: string) => {
   const engine = new RuleEngine();
   return engine.run(ast, [rule]);
 };
+
+/** A configuration from the core parser's Nokia SR OS fixtures. */
+const nokiaFixture = (name: string): string =>
+  readFileSync(join(import.meta.dir, '../../core/test/fixtures/nokia-sros', name), 'utf8');
+const MD_CLI_INFO = nokiaFixture('md-cli-info.txt');
+const CLASSIC_DISPLAY = nokiaFixture('classic-display-config.txt');
 
 // ============================================================================
 // System Rules Tests
@@ -356,7 +364,7 @@ exit`;
       expect(failures[0]?.message).toContain('IP address');
     });
 
-    test('should process interface with IP address', () => {
+    test('finds the MD-CLI ipv4 primary address', () => {
       const config = `configure {
     router "Base" {
         interface "to-CORE-01" {
@@ -370,8 +378,72 @@ exit`;
     }
 }`;
       const results = runRule(InterfaceAddressRequired, config);
-      // Rule runs - check it executes without error
-      expect(results).toBeDefined();
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+      expect(results[0]?.message).toContain('10.0.0.1/30');
+    });
+
+    test('finds an MD-CLI ipv6 address', () => {
+      const config = `configure {
+    service {
+        vprn "CUST-A" {
+            interface "to-CE" {
+                ipv6 {
+                    address 2001:db8::1 {
+                        prefix-length 64
+                    }
+                }
+            }
+        }
+    }
+}`;
+      const results = runRule(InterfaceAddressRequired, config);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+      expect(results[0]?.message).toContain('2001:db8::1/64');
+    });
+
+    test('finds a classic CLI ipv6 address', () => {
+      const config = `configure
+    router Base
+        interface "to-P1"
+            port 1/1/1
+            ipv6
+                address 2001:db8::1/64
+            exit
+            no shutdown
+        exit
+    exit
+exit`;
+      const results = runRule(InterfaceAddressRequired, config);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+      expect(results[0]?.message).toContain('2001:db8::1/64');
+    });
+
+    test('fails an MD-CLI interface whose ipv4 block has no address', () => {
+      const config = `configure {
+    router "Base" {
+        interface "to-CORE-01" {
+            ipv4 {
+                icmp {
+                    redirects {
+                        admin-state disable
+                    }
+                }
+            }
+        }
+    }
+}`;
+      const failures = runRule(InterfaceAddressRequired, config).filter((r) => !r.passed);
+      expect(failures.map((f) => f.loc?.startLine)).toEqual([2]);
+    });
+
+    test('passes every addressed interface in the MD-CLI and classic fixtures', () => {
+      for (const config of [MD_CLI_INFO, CLASSIC_DISPLAY]) {
+        const results = runRule(InterfaceAddressRequired, config);
+        expect(results.filter((r) => !r.passed)).toEqual([]);
+      }
+      const messages = runRule(InterfaceAddressRequired, MD_CLI_INFO).map((r) => r.message);
+      expect(messages).toContain('Interface "to-P1" has IP address: 10.0.0.1/31');
+      expect(messages).toContain('Interface "system" has IP address: 10.255.0.1/32');
     });
   });
 });
