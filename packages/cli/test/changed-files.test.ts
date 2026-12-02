@@ -5,7 +5,7 @@
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'child_process';
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { ChangedFilesError, filterToChanged, getChangedFiles } from '../src/changedFiles';
@@ -144,6 +144,50 @@ describe('getChangedFiles', () => {
     git(root, 'clone', '-q', '--depth', '1', '--branch', 'feature', `file://${upstream}`, shallow);
     git(shallow, 'fetch', '-q', '--depth', '1', 'origin', 'main:refs/remotes/origin/main');
     expect(() => getChangedFiles(shallow, 'origin/main')).toThrow('fetch-depth: 0');
+  });
+
+  test("never runs commands from the repository's git config (filters, textconv, external diff)", () => {
+    const dir = makeRepo('hostile');
+    write(dir, '.gitattributes', '*.cfg filter=evil diff=evil\n*.txt filter=proc\n*.ini filter=dotted.name\n');
+    write(dir, 'notes.txt', 'n\n');
+    write(dir, 'x.ini', 'i\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'attributes');
+    // Configured after the commits, so setting the repository up ran none of it.
+    const marker = join(root, 'hostile-PWNED');
+    // Double-quoted: an unquoted ';' starts a comment in git config.
+    const touch = `"sh -c 'touch ${marker}; cat'"`;
+    writeFileSync(
+      join(dir, '.git/config'),
+      [
+        '[core]',
+        `\tfsmonitor = ${touch}`,
+        `\tpager = ${touch}`,
+        '[filter "evil"]',
+        `\tclean = ${touch}`,
+        `\tsmudge = ${touch}`,
+        '\trequired = true',
+        '[filter "proc"]',
+        `\tprocess = ${touch}`,
+        '[filter "dotted.name"]',
+        `\tclean = ${touch}`,
+        '[diff "evil"]',
+        `\ttextconv = ${touch}`,
+        `\tcommand = ${touch}`,
+        '[diff]',
+        `\texternal = ${touch}`,
+        '',
+      ].join('\n'),
+      { flag: 'a' }
+    );
+    write(dir, 'cfg/a.cfg', IOS('a2')); // modified
+    write(dir, 'cfg/b.cfg', IOS('b')); // rewritten with the same content: stat-dirty only
+    write(dir, 'notes.txt', 'n2\n'); // modified, process filter
+    write(dir, 'x.ini', 'i2\n'); // modified, filter name with a dot
+
+    const changed = getChangedFiles(dir);
+    expect(rel(dir, changed.files)).toEqual(['cfg/a.cfg', 'notes.txt', 'x.ini']);
+    expect(existsSync(marker)).toBe(false);
   });
 });
 
