@@ -6,6 +6,7 @@ import { VendorBadge } from './VendorBadge';
 export interface RuleData {
   id: string;
   selector?: string;
+  selectors?: string[];
   vendor?: string | string[];
   category?: string | string[];
   metadata: {
@@ -65,6 +66,7 @@ export function RuleCard({ rule, compact = false }: RuleCardProps) {
   const vendorId = getVendorId(rule.vendor);
   const severity = mapSeverity(rule.metadata.level);
   const category = getCategoryDisplay(rule.category);
+  const selectors = [...new Set([...(rule.selector ? [rule.selector] : []), ...(rule.selectors ?? [])])];
   const hasSecurityMetadata = rule.metadata.security?.cwe?.length || rule.metadata.security?.cvssScore;
 
   if (compact) {
@@ -100,10 +102,10 @@ export function RuleCard({ rule, compact = false }: RuleCardProps) {
           </div>
           <div className="flex items-center gap-2 text-sm text-zinc-500">
             <span>{category}</span>
-            {rule.selector && (
+            {selectors.length > 0 && (
               <>
                 <span className="text-zinc-600">|</span>
-                <code className="text-xs bg-zinc-800 px-1.5 py-0.5 rounded">{rule.selector}</code>
+                <code className="text-xs bg-zinc-800 px-1.5 py-0.5 rounded">{selectors.join(', ')}</code>
               </>
             )}
           </div>

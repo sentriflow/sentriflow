@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T00:18:13.054Z",
+  "generatedAt": "2026-12-02T00:23:29.230Z",
   "totalRules": 406,
   "rules": [
     {
@@ -649,6 +649,12 @@
     },
     {
       "id": "CISCO-SVC-002",
+      "selectors": [
+        "service",
+        "ip finger",
+        "ip bootp server",
+        "boot network"
+      ],
       "vendor": "cisco-ios",
       "category": "Service-Hardening",
       "metadata": {

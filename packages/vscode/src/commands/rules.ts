@@ -19,7 +19,7 @@ import {
 import { rescanActiveEditor, scheduleScan, runScan } from '../services/scanner';
 import { updateVendorStatusBar } from '../ui/statusBar';
 import { saveDocumentVendorOverrides } from '../extension';
-import { getUniqueCategoriesFromRules } from '../utils/helpers';
+import { formatSelectors, getUniqueCategoriesFromRules } from '../utils/helpers';
 import { DEFAULT_PACK_NAME } from './packs';
 
 /** Pack name for custom rules (must match RulesTreeProvider.CUSTOM_RULES_PACK) */
@@ -345,7 +345,7 @@ export async function cmdViewRuleDetails(item: RuleTreeItem): Promise<void> {
       state.outputChannel.appendLine(`${'='.repeat(60)}`);
       state.outputChannel.appendLine(`Level:       ${rule.metadata.level}`);
       state.outputChannel.appendLine(`Vendor:      ${rule.vendor ?? 'common'}`);
-      state.outputChannel.appendLine(`Selector:    ${rule.selector ?? '(none)'}`);
+      state.outputChannel.appendLine(`Selector:    ${formatSelectors(rule)}`);
       state.outputChannel.appendLine(
         `Status:      ${item.isEnabled ? 'Enabled' : 'DISABLED'}`
       );
