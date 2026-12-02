@@ -133,7 +133,9 @@ For JunOS, VyOS and PAN-OS, flat `set` command configurations (for example
 JunOS `show configuration | display set`) are detected automatically and
 rebuilt into the same hierarchy as the brace format, so rules that select
 `system`, `interfaces` or `rulebase` match either format. Nodes keep the line
-number and text of the `set` command that introduced them.
+number and text of the `set` command that introduced them. A quoted value that
+spans several lines (a PAN-OS `login-banner "` shown verbatim) is read as
+part of its `set` command; the lines after it keep their own line numbers.
 
 Lines that a captured CLI session adds around the output are skipped like
 comments: JunOS context lines such as `{master:0}`, `{primary:node0}` and

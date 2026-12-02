@@ -14,7 +14,9 @@ import { SentriflowParseError, SentriflowSizeLimitError } from '../errors';
 import {
   buildSetHierarchy,
   classifySetLine,
+  endsInOpenQuote,
   isSetFormat,
+  QuotedValueScanner,
   type SetFormatStatement,
   type SetSourceLine,
 } from './setFormat';
@@ -365,22 +367,38 @@ export class SchemaAwareParser {
     const operationLines: SetSourceLine[] = [];
     const otherLines: number[] = [];
     const longLines: number[] = [];
+    const singleQuotes = this.vendor.setFormat?.singleQuoteStrings ?? false;
+    const quotedValues = new QuotedValueScanner(lines, MAX_LINE_LENGTH);
     let total = 0;
 
     for (let i = 0; i < lines.length; i++) {
       const originalLine = lines[i];
       if (!originalLine) continue;
 
-      const sanitizedLine = sanitizeText(originalLine);
+      let sanitizedLine = sanitizeText(originalLine);
       if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) continue;
 
       if (shortened.has(i)) longLines.push(this.options.startLine + i);
       total++;
       const kind = classifySetLine(sanitizedLine);
+      const lineIndex = i;
+      if (kind !== 'other' && endsInOpenQuote(sanitizedLine, singleQuotes)) {
+        // A value quoted over several lines (a PAN-OS banner) is one command;
+        // it keeps the line number of its first line.
+        const end = quotedValues.end(i);
+        if (end > i) {
+          const continued = lines.slice(i + 1, end + 1).map((line) => line.replace(/\r$/, ''));
+          sanitizedLine = sanitizeText([sanitizedLine, ...continued].join('\n'));
+          for (let j = i + 1; j <= end; j++) {
+            if (shortened.has(j)) longLines.push(this.options.startLine + j);
+          }
+          i = end;
+        }
+      }
       if (kind === 'set') {
-        setLines.push({ text: sanitizedLine, lineIndex: i });
+        setLines.push({ text: sanitizedLine, lineIndex });
       } else if (kind === 'operation') {
-        operationLines.push({ text: sanitizedLine, lineIndex: i });
+        operationLines.push({ text: sanitizedLine, lineIndex });
       } else {
         otherLines.push(i);
       }
