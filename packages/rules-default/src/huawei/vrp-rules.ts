@@ -2223,6 +2223,11 @@ export const SnmpV3StrongAuth: IRule = {
 /** Keywords after which "simple <value>" stores a plain-text secret. */
 const HUAWEI_SIMPLE_AFTER: ReadonlySet<string> = new Set(['password', 'shared-key', 'pre-shared-key']);
 
+/** Words after which the rest of a line is free text, not a command. */
+const HUAWEI_FREE_TEXT: ReadonlySet<string> = new Set(['description', 'remark', 'alias']);
+/** Commands whose whole line is free text or a name. */
+const HUAWEI_TEXT_COMMANDS: ReadonlySet<string> = new Set(['header', 'sysname', 'description', 'remark', 'alias']);
+
 /** Words a secret value may be followed by (SNMP views and ACLs, RADIUS server options, IS-IS levels). */
 const HUAWEI_TRAILERS: readonly Trailer[] = [
   ['mib-view', ANY_WORD],
@@ -2253,9 +2258,12 @@ const HUAWEI_CIPHER_FIX = 'Re-enter it with the "cipher" keyword (for example "p
 
 /** The secret a VRP line stores in a weak form, if any. */
 const huaweiSecret = (node: ConfigNode): HuaweiSecret | null => {
-  const p = node.params.map((w) => w.toLowerCase());
+  const lower = node.params.map((w) => w.toLowerCase());
+  // Free text ("description uplink password simple x") is not a command
+  const text = lower.findIndex((w) => HUAWEI_FREE_TEXT.has(w));
+  const p = text < 0 ? lower : lower.slice(0, text);
   const [p0, p1, p2] = p;
-  if (p0 === undefined) return null;
+  if (p0 === undefined || HUAWEI_TEXT_COMMANDS.has(p0)) return null;
   // HUAWEI-AAA-003 owns HWTACACS keys
   if (p0.startsWith('hwtacacs-server')) return null;
   if (p0 === 'local-user') {

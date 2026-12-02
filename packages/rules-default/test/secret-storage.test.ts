@@ -712,7 +712,7 @@ radius-server host 10.1.1.2 key 7 "CANARY6" authentication accounting
     });
 });
 
-describe('secret keywords used as names (gecko#60 review M1)', () => {
+describe('secret keywords used as names or free text (gecko#60 review M1, M2)', () => {
     test('Junos objects named like a secret keyword are not secrets', () => {
         const config = `set system login user secret class super-user
 set protocols bgp group "secret" type internal
@@ -738,6 +738,16 @@ set interfaces ge-0/0/0 description "secret uplink"
         const config = 'system {\n    radius-server {\n        10.1.1.4 { secret CANARY7 CANARY8; }\n    }\n}\n';
         expect(failures(JunosSecretStorage, config, JuniperJunOSSchema)).toEqual([]);
         expectNoLeak(run(JunosSecretStorage, config, JuniperJunOSSchema), ['CANARY7', 'CANARY8']);
+    });
+
+    test('VRP free text is not a command', () => {
+        const config = `interface GigabitEthernet0/0/1
+ description uplink password simple test
+bgp 100
+ peer 10.1.1.1 description password simple x
+ peer 10.1.1.1 password simple bgpplain
+`;
+        expect(failures(HuaweiSecretStorage, config, HuaweiVRPSchema)).toEqual([{ line: 4, level: 'error', nodeId: 'peer 10.1.1.1 password simple ****' }]);
     });
 });
 
