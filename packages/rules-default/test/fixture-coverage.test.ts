@@ -6030,6 +6030,20 @@ wlan ssid-profile "staff"
 !
 `,
     },
+    'ARU-WIFI-002': {
+        vendor: 'arubawlc',
+        fail: `wlan ssid-profile "corp-sae"
+   essid "Corp SAE"
+   opmode wpa3-sae-aes
+!
+`,
+        pass: `wlan ssid-profile "corp-sae"
+   essid "Corp SAE"
+   opmode wpa3-sae-aes
+   wpa-passphrase ********
+!
+`,
+    },
     'ARUWLC-WLAN-004': {
         vendor: 'arubawlc',
         fail: `wlan ssid-profile "corp"
@@ -7006,6 +7020,7 @@ const PORTED_DUPLICATE_GUARD_IDS = [
     'JUN-LOG-001',
     'JUN-LOG-002',
     'ARISTA-MGMT-014',
+    'ARU-WIFI-002',
 ];
 
 const normaliseMessage = (message: string): string =>

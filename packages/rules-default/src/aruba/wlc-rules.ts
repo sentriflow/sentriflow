@@ -749,6 +749,43 @@ export const WlcWpa3Enterprise: IRule = {
 };
 
 /**
+ * ARU-WIFI-002: a WPA3-SAE SSID must have a passphrase.
+ *
+ * SAE (`opmode wpa3-sae-aes`) authenticates with the SSID profile's
+ * `wpa-passphrase`. Reports a profile that offers an SAE opmode but has no
+ * `wpa-passphrase` statement. The passphrase is stored encrypted in the
+ * configuration, so its length or strength cannot be judged and its value is
+ * never shown.
+ */
+export const WlcWpa3SaePassphrase: IRule = {
+  id: 'ARU-WIFI-002',
+  selector: 'wlan ssid-profile',
+  vendor: 'aruba-wlc',
+  category: 'Wireless',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation:
+      'Set the SAE passphrase on the SSID profile with "wpa-passphrase <passphrase>". Choose a long, random passphrase; its strength cannot be checked from the configuration.',
+    security: {
+      cwe: ['CWE-521'],
+    },
+    tags: generalTags('wireless-security', 'wpa3', 'password-policy'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (node.type !== 'section') return [];
+    if (!opmodesOf(node).some((m) => m.startsWith('wpa3') && m.includes('sae'))) return [];
+    const name = profileNameOf(node);
+    const hasPassphrase = node.children.some((c) => wordsOf(c)[0] === 'wpa-passphrase' && c.params.length > 1);
+    if (!hasPassphrase) {
+      return failAt('ARU-WIFI-002', node, `WPA3-SAE SSID profile "${name}" has no wpa-passphrase configured.`, 'warning');
+    }
+    return passAt('ARU-WIFI-002', node, `WPA3-SAE SSID profile "${name}" has a passphrase configured.`);
+  },
+};
+
+/**
  * ARUWLC-WLAN-004: SSID profiles should have max-clients configured.
  *
  * Without `max-clients` the limit is the AP's maximum in current ArubaOS 8
@@ -803,5 +840,6 @@ export const allWlcRules: IRule[] = [
   WlcUserRoleFirewall,
   WlcSsidLimit,
   WlcWpa3Enterprise,
+  WlcWpa3SaePassphrase,
   WlcSsidMaxClients,
 ];

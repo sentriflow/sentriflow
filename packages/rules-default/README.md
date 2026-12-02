@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->564<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->565<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -220,6 +220,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARU-WLC-004` | aruba-wlc | warning | Wireless | - |
 | `ARU-WLC-005` | aruba-wlc | warning | Wireless | - |
 | `ARU-WIFI-001` | aruba-wlc | info | Wireless | - |
+| `ARU-WIFI-002` | aruba-wlc | warning | Wireless | - |
 | `ARUWLC-WLAN-004` | aruba-wlc | info | Wireless | - |
 | `PAN-SYS-001` | paloalto-panos | warning | Documentation | - |
 | `PAN-SYS-002` | paloalto-panos | warning | Time-Synchronization | - |

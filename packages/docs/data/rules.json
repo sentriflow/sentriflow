@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T21:40:11.203Z",
-  "totalRules": 564,
+  "generatedAt": "2026-12-02T21:43:34.120Z",
+  "totalRules": 565,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -3685,6 +3685,37 @@
           {
             "type": "general",
             "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-WIFI-002",
+      "selector": "wlan ssid-profile",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Set the SAE passphrase on the SSID profile with \"wpa-passphrase <passphrase>\". Choose a long, random passphrase; its strength cannot be checked from the configuration.",
+        "security": {
+          "cwe": [
+            "CWE-521"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "wireless-security"
+          },
+          {
+            "type": "general",
+            "label": "wpa3"
+          },
+          {
+            "type": "general",
+            "label": "password-policy"
           }
         ]
       }
@@ -11526,7 +11557,7 @@
       "juniper-junos": 49,
       "aruba-aoscx": 42,
       "aruba-aosswitch": 22,
-      "aruba-wlc": 27,
+      "aruba-wlc": 28,
       "paloalto-panos": 34,
       "arista-eos": 52,
       "vyos": 22,
@@ -11540,7 +11571,7 @@
     },
     "bySeverity": {
       "error": 124,
-      "warning": 321,
+      "warning": 322,
       "info": 119
     },
     "byCategory": {
@@ -11558,7 +11589,7 @@
       "VPN": 12,
       "General": 1,
       "Link-Aggregation": 8,
-      "Wireless": 16,
+      "Wireless": 17,
       "Security-Profiles": 18
     }
   }
