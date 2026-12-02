@@ -72,6 +72,7 @@ import { SCAN_WORKER_MARKER, isScanWorkerInit, ruleFingerprint } from './src/par
 import type { ScanWorkerInit } from './src/parallel/protocol';
 import { runScanWorker } from './src/parallel/worker';
 import { ChangedFilesError, filterToChanged, getChangedFiles } from './src/changedFiles';
+import { exitAfterOutput, stdout } from './src/output';
 
 /**
  * Enriched rule result with category and tags from the rule definition.
@@ -159,7 +160,7 @@ async function scanFiles(inputs: readonly string[], ctx: FileScanContext): Promi
         onOutcome: (i, outcome, output) => {
           announce(i, inputs[i] ?? outcome.fileResult.filePath);
           for (const line of output) {
-            if (line.stream === 'out') console.log(line.text);
+            if (line.stream === 'out') stdout().writeNow(`${line.text}\n`);
             else console.error(line.text);
           }
           addSuppressionStats(ctx.suppressor.stats, outcome.fileResult.suppressed);
@@ -176,7 +177,7 @@ async function scanFiles(inputs: readonly string[], ctx: FileScanContext): Promi
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`Error: parallel scan failed: ${redactPaths(msg)}. Re-run with --jobs 1.`);
-      process.exit(2);
+      await exitAfterOutput(2);
     }
   }
 
@@ -191,10 +192,10 @@ async function scanFiles(inputs: readonly string[], ctx: FileScanContext): Promi
   return totals;
 }
 
-/** Exit with code 2 if any file was skipped for undetectable vendor. */
-function exitIfVendorUndetected(): void {
+/** Exit with code 2 (after the report is flushed) if any file was skipped for undetectable vendor. */
+async function exitIfVendorUndetected(): Promise<void> {
   if (undetectedVendorFiles > 0) {
-    process.exit(2);
+    await exitAfterOutput(2);
   }
 }
 
@@ -803,12 +804,12 @@ program
             },
             files: allAsts,
           };
-          console.log(JSON.stringify(output, null, 2));
+          await stdout().writeLine(JSON.stringify(output, null, 2));
 
           if (options.progress) {
             console.error(`\nParsing complete: ${allAsts.length} files`);
           }
-          exitIfVendorUndetected();
+          await exitIfVendorUndetected();
           return;
         }
 
@@ -826,7 +827,7 @@ program
             baseDir: process.cwd(),
             includePassed: !!options.includePassed,
           };
-          console.log(
+          await stdout().writeLine(
             generateMultiFileSarif(allFileResults, rules, sarifOptions)
           );
         } else if (options.format === 'human') {
@@ -836,7 +837,7 @@ program
             file: fr.filePath,
             results: fr.results,
           }));
-          console.log(formatMultiFileHuman(humanFiles, { color: isColorEnabled }));
+          await stdout().writeLine(formatMultiFileHuman(humanFiles, { color: isColorEnabled }));
         } else {
           // Combined JSON output with summary (default)
           const output = {
@@ -860,7 +861,7 @@ program
               ipSummary: fr.ipSummary,
             })),
           };
-          console.log(JSON.stringify(output, null, 2));
+          await stdout().writeLine(JSON.stringify(output, null, 2));
         }
 
         // Show summary in progress mode
@@ -872,9 +873,9 @@ program
 
         // Exit with error code if there are failures
         printSuppressionSummary(suppressor);
-        exitIfVendorUndetected();
+        await exitIfVendorUndetected();
         if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
-          process.exit(1);
+          await exitAfterOutput(1);
         }
         return;
       }
@@ -910,7 +911,7 @@ program
           if (!detected.vendor) {
             if (!options.ast) {
               if (options.format === 'sarif') {
-                console.log(
+                await stdout().writeLine(
                   generateMultiFileSarif(
                     [{ filePath: '<stdin>', results: [], skipped: { reason: detected.reason } }],
                     [],
@@ -918,7 +919,7 @@ program
                   )
                 );
               } else if (options.format !== 'human') {
-                console.log(
+                await stdout().writeLine(
                   JSON.stringify(
                     { file: '<stdin>', vendor: null, skipped: true, skipReason: detected.reason, results: [] },
                     null,
@@ -927,7 +928,7 @@ program
                 );
               }
             }
-            process.exit(2);
+            return exitAfterOutput(2);
           }
           vendor = detected.vendor;
           if (!options.quiet && !options.ast) {
@@ -970,7 +971,7 @@ program
             vendor: { id: vendor.id, name: vendor.name },
             ast: nodes,
           };
-          console.log(JSON.stringify(output, null, 2));
+          await stdout().writeLine(JSON.stringify(output, null, 2));
           return;
         }
 
@@ -1022,11 +1023,11 @@ program
             sourceText: content,
             suppressed: stdinSuppressed,
           };
-          console.log(generateSarif(results, '<stdin>', stdinRules, sarifOptions, stdinIpSummary));
+          await stdout().writeLine(generateSarif(results, '<stdin>', stdinRules, sarifOptions, stdinIpSummary));
         } else if (options.format === 'human') {
           // Human-readable output with TTY color detection
           const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
-          console.log(formatHuman(results, '<stdin>', { color: isColorEnabled }));
+          await stdout().writeLine(formatHuman(results, '<stdin>', { color: isColorEnabled }));
         } else {
           // JSON output (default)
           const output = {
@@ -1038,12 +1039,12 @@ program
             ),
             ipSummary: stdinIpSummary,
           };
-          console.log(JSON.stringify(output, null, 2));
+          await stdout().writeLine(JSON.stringify(output, null, 2));
         }
 
         printSuppressionSummary(suppressor);
         if (shouldFail(results, options.failOn)) {
-          process.exit(1);
+          await exitAfterOutput(1);
         }
         return;
       }
@@ -1063,7 +1064,7 @@ program
             baseDir: process.cwd(),
             includePassed: !!options.includePassed,
           };
-          console.log(
+          await stdout().writeLine(
             generateMultiFileSarif(allFileResults, rules, sarifOptions)
           );
         } else if (options.format === 'human') {
@@ -1073,7 +1074,7 @@ program
             file: fr.filePath,
             results: fr.results,
           }));
-          console.log(formatMultiFileHuman(humanFiles, { color: isColorEnabled }));
+          await stdout().writeLine(formatMultiFileHuman(humanFiles, { color: isColorEnabled }));
         } else {
           // JSON output (default)
           const output = {
@@ -1097,13 +1098,13 @@ program
               ipSummary: fr.ipSummary,
             })),
           };
-          console.log(JSON.stringify(output, null, 2));
+          await stdout().writeLine(JSON.stringify(output, null, 2));
         }
 
         printSuppressionSummary(suppressor);
-        exitIfVendorUndetected();
+        await exitIfVendorUndetected();
         if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
-          process.exit(1);
+          await exitAfterOutput(1);
         }
         return;
       }
@@ -1149,7 +1150,7 @@ program
         if (!detected.vendor) {
           if (!options.ast) {
             if (options.format === 'sarif') {
-              console.log(
+              await stdout().writeLine(
                 generateMultiFileSarif(
                   [{ filePath, results: [], skipped: { reason: detected.reason } }],
                   [],
@@ -1157,7 +1158,7 @@ program
                 )
               );
             } else if (options.format !== 'human') {
-              console.log(
+              await stdout().writeLine(
                 JSON.stringify(
                   { file: filePath, vendor: null, skipped: true, skipReason: detected.reason, results: [] },
                   null,
@@ -1166,7 +1167,7 @@ program
               );
             }
           }
-          process.exit(2);
+          return exitAfterOutput(2);
         }
         vendor = detected.vendor;
         // Show detected vendor in non-quiet mode
@@ -1216,7 +1217,7 @@ program
           },
           ast: nodes,
         };
-        console.log(JSON.stringify(output, null, 2));
+        await stdout().writeLine(JSON.stringify(output, null, 2));
         return;
       }
 
@@ -1262,13 +1263,13 @@ program
           sourceText: content,
           suppressed,
         };
-        console.log(
+        await stdout().writeLine(
           generateSarif(results, filePath, singleFileRules, sarifOptions, ipSummary)
         );
       } else if (options.format === 'human') {
         // Human-readable output with TTY color detection
         const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
-        console.log(formatHuman(results, filePath, { color: isColorEnabled }));
+        await stdout().writeLine(formatHuman(results, filePath, { color: isColorEnabled }));
       } else {
         // Include vendor info and IP summary in JSON output (default)
         const output = {
@@ -1282,13 +1283,13 @@ program
           ),
           ipSummary,
         };
-        console.log(JSON.stringify(output, null, 2));
+        await stdout().writeLine(JSON.stringify(output, null, 2));
       }
 
       // Exit with error code if there are failures
       printSuppressionSummary(suppressor);
       if (shouldFail(results, options.failOn)) {
-        process.exit(1);
+        await exitAfterOutput(1);
       }
     } catch (error) {
       // Structured error handling (L-1 fix)
@@ -1300,7 +1301,8 @@ program
       } else {
         console.error('Error: An unexpected error occurred');
       }
-      process.exit(2);
+      // Part of a report may already be on stdout.
+      await exitAfterOutput(2);
     }
   });
 

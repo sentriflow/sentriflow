@@ -47,7 +47,7 @@ export default { name: 'thread-pack', version: '1.0.0', publisher: 'tests', prio
 
   function run(cmd: string[], jobs: string) {
     rmSync(threadLog, { force: true });
-    // stdout goes to a file: Node may cut output to a pipe short when the CLI exits non-zero.
+    // stdout goes to a file (pipe-output-build.test.ts checks output to a pipe).
     const outFile = join(dir, `out-${jobs}.txt`);
     const fd = openSync(outFile, 'w');
     let p: ReturnType<typeof Bun.spawnSync>;
