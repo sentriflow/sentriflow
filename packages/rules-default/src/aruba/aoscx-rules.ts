@@ -152,6 +152,12 @@ export const AosCxTrunkAllowedVlans: IRule = {
 
 /**
  * AOSCX-L2-002: Access ports must have a VLAN assigned (not default VLAN 1).
+ *
+ * Only layer 2 ports are judged. A port with "routing" or an IP address is
+ * routed and passes. Whether a port is routed by default depends on the
+ * platform (layer 3 on 83xx, 9300 and 10000; layer 2 on 6300 and 6400), so a
+ * port with no "routing", "no routing" or "vlan access" line gets an info
+ * hint, marked absent, instead of a warning (docs/vendor-defaults.md).
  */
 export const AosCxAccessVlanAssigned: IRule = {
   id: 'AOSCX-L2-002',
@@ -185,7 +191,21 @@ export const AosCxAccessVlanAssigned: IRule = {
       return { passed: true, message: 'Interface is shutdown.', ruleId: 'AOSCX-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
+    const lines = node.children.map(textOf);
+    const layer2 = lines.includes('no routing');
+    if (!layer2 && lines.some((l) => l === 'routing' || /^(ip|ipv6) address\b/.test(l))) {
+      return { passed: true, message: `${ifName} is a routed port.`, ruleId: 'AOSCX-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
     const vlanId = getAosCxVlanAccess(node);
+    if (vlanId === null && !layer2) {
+      return failAbsent(
+        'AOSCX-L2-002',
+        node,
+        `Port ${ifName} has no "routing", "no routing" or "vlan access" line; its mode is the platform default (layer 2 on 6300/6400, routed on 83xx/9300/10000). Set "no routing" with "vlan access <vlan-id>", or "routing".`,
+        'info'
+      );
+    }
     if (vlanId === null) {
       return {
         passed: false,

@@ -272,6 +272,32 @@ describe('AOS-CX Rules', () => {
         expect(result.passed).toBe(true);
       }
     });
+
+    const l2002 = (config: string) => {
+      const ast = parser.parse(config);
+      const node = ast.find((n) => n.id.includes('interface 1/1/1'));
+      if (!node) throw new Error('interface 1/1/1 not parsed');
+      return single(AosCxAccessVlanAssigned.check(node, { getAst: () => ast }));
+    };
+
+    it('should pass a routed port ("routing" or an IP address)', () => {
+      expect(l2002('interface 1/1/1\n    no shutdown\n    routing\n    ip address 10.0.0.1/31\n').passed).toBe(true);
+      expect(l2002('interface 1/1/1\n    no shutdown\n    ip address 10.0.0.1/31\n').passed).toBe(true);
+      expect(l2002('interface 1/1/1\n    no shutdown\n    ipv6 address 2001:db8::1/127\n').passed).toBe(true);
+    });
+
+    it('should fail an L2 port ("no routing") without a VLAN', () => {
+      const result = l2002('interface 1/1/1\n    no shutdown\n    no routing\n');
+      expect(result.passed).toBe(false);
+      expect(result.level).toBe('warning');
+    });
+
+    it('should give only an info hint when the port mode is the platform default', () => {
+      const result = l2002('interface 1/1/1\n    no shutdown\n');
+      expect(result.passed).toBe(false);
+      expect(result.level).toBe('info');
+      expect(result.absent).toBe(true);
+    });
   });
 
   describe('AOSCX-L2-003: Native VLAN Not Default', () => {
