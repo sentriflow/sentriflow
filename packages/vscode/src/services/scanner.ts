@@ -9,6 +9,14 @@ import * as vscode from 'vscode';
 import type { VendorSchema } from '@sentriflow/core';
 import { getState } from '../state/context';
 import { diagnosticCode } from './diagnosticCode';
+
+/** Diagnostic code for a rule id, linked to its docs page when it has one. */
+export function linkedDiagnosticCode(ruleId: string): string | { value: string; target: vscode.Uri } {
+  const code = diagnosticCode(ruleId);
+  return typeof code === 'string'
+    ? code
+    : { value: code.value, target: vscode.Uri.parse(code.target) };
+}
 import {
   SUPPORTED_LANGUAGES,
   MAX_FILE_SIZE,
@@ -287,11 +295,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
             severity
           );
           diagnostic.source = 'SentriFlow';
-          const code = diagnosticCode(result.ruleId);
-          diagnostic.code =
-            typeof code === 'string'
-              ? code
-              : { value: code.value, target: vscode.Uri.parse(code.target) };
+          diagnostic.code = linkedDiagnosticCode(result.ruleId);
           diagnostics.push(diagnostic);
 
           if (result.level === 'error') errorCount++;

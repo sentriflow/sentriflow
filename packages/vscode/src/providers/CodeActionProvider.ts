@@ -7,6 +7,7 @@
 
 import * as vscode from 'vscode';
 import { VENDOR_NOTICE_SOURCE } from '../services/vendorDetection';
+import { ruleIdOf } from '../services/diagnosticCode';
 
 /**
  * Code action provider for SentriFlow diagnostics.
@@ -52,7 +53,7 @@ export class SentriFlowCodeActionProvider implements vscode.CodeActionProvider {
         continue;
       }
 
-      const ruleId = typeof diagnostic.code === 'string' ? diagnostic.code : undefined;
+      const ruleId = ruleIdOf(diagnostic.code);
       if (!ruleId) {
         continue;
       }

@@ -14,7 +14,7 @@ import {
 } from '@sentriflow/core';
 import type { VendorSchema } from '@sentriflow/core';
 import { getState } from '../state/context';
-import { runScan, scheduleScan, mapSeverity, noticeToDiagnostic } from '../services/scanner';
+import { runScan, scheduleScan, mapSeverity, noticeToDiagnostic, linkedDiagnosticCode } from '../services/scanner';
 import { vendorNotice } from '../services/vendorDetection';
 import { getAllRules, getRuleById } from '../services/ruleManager';
 import {
@@ -173,7 +173,7 @@ export function cmdScanSelection(): void {
             severity
           );
           diagnostic.source = 'SentriFlow';
-          diagnostic.code = result.ruleId;
+          diagnostic.code = linkedDiagnosticCode(result.ruleId);
           diagnostics.push(diagnostic);
 
           if (result.level === 'error') errorCount++;
@@ -367,7 +367,7 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkScanFileResult> {
           severity
         );
         diagnostic.source = 'SentriFlow';
-        diagnostic.code = result.ruleId;
+        diagnostic.code = linkedDiagnosticCode(result.ruleId);
         diagnostics.push(diagnostic);
       }
     }

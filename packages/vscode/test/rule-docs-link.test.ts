@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { diagnosticCode } from '../src/services/diagnosticCode';
+import { diagnosticCode, ruleIdOf } from '../src/services/diagnosticCode';
 
 describe('diagnosticCode', () => {
   test('built-in id links to its rule page', () => {
@@ -12,5 +12,15 @@ describe('diagnosticCode', () => {
   test('rejected id stays a plain string', () => {
     expect(diagnosticCode('my-rule')).toBe('my-rule');
     expect(diagnosticCode('corp/../x')).toBe('corp/../x');
+  });
+});
+
+describe('ruleIdOf', () => {
+  test('round-trips linked and plain codes', () => {
+    expect(ruleIdOf(diagnosticCode('CISCO-SEC-001'))).toBe('CISCO-SEC-001');
+    expect(ruleIdOf('my-rule')).toBe('my-rule');
+    expect(ruleIdOf(undefined)).toBeUndefined();
+    expect(ruleIdOf({ value: 5 })).toBeUndefined();
+    expect(ruleIdOf(null)).toBeUndefined();
   });
 });
