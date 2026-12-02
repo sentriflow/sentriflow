@@ -38,7 +38,7 @@ Pre-launch marketing plan. Goal: awareness in the network engineering community.
 - **Target:** 50-200 GitHub stars in first month
 
 ### SEO Content (Free, 4-6 hrs/article)
-- **Where:** docs.sentriflow.com.au/guides/
+- **Where:** sentriflow.github.io/sentriflow/guides/
 - **Target keywords:**
   - "cisco ios configuration best practices"
   - "network device hardening checklist"
@@ -87,7 +87,7 @@ Pre-launch marketing plan. Goal: awareness in the network engineering community.
 ## Metrics to Track
 
 - GitHub stars (target: 200 in 90 days)
-- docs.sentriflow.com.au organic traffic (Google Search Console)
+- sentriflow.github.io/sentriflow/ organic traffic (Google Search Console)
 - CLI npm downloads
 - Discord community members
 - LinkedIn follower count
