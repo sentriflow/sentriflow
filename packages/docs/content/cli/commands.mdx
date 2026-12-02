@@ -332,6 +332,8 @@ txt, cfg, conf, config, ios, junos, eos, nxos,
 routeros, vyos, panos, sros, vrp, exos, voss
 ```
 
+`xml` is not in the list. A scanned tree often holds unrelated XML files (`pom.xml`, IDE settings), and each one would be skipped as a file whose vendor cannot be detected, which makes the run exit with code 2. To scan PAN-OS XML exports in a directory, list the extensions yourself, for example `--extensions xml,cfg,txt` (or `directory.extensions` in the config file); `--extensions` replaces the default list. An XML file passed as an argument is always scanned.
+
 ### Examples
 
 Scan with custom extensions:
