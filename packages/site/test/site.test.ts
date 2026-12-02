@@ -7,6 +7,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
+import { ABOUT_PLACEHOLDER } from '../src/lib/flags.mjs';
 
 const SITE = resolve(import.meta.dir, '..');
 const DIST = join(SITE, 'dist');
@@ -15,6 +16,13 @@ const FIXTURE = join(REPO, 'tests', 'fixtures', 'site', 'edge-rtr-01.cfg');
 const ORIGIN = 'https://www.sentriflow.com.au';
 
 const PAGES = ['/', '/about/', '/privacy/', '/legal/', '/community/'];
+/** Pages in the sitemap: About stays out while it is noindex (ABOUT_PLACEHOLDER). */
+const INDEXED = PAGES.filter((p) => !(ABOUT_PLACEHOLDER && p === '/about/'));
+
+// Fail fast, not with a pile of ENOENTs: these tests check the built site.
+if (!existsSync(join(DIST, 'index.html'))) {
+  throw new Error(`${DIST} is missing: run \`bun run build\` in packages/site first`);
+}
 
 function read(path: string): string {
   return readFileSync(join(DIST, path), 'utf8');
@@ -71,12 +79,6 @@ function runCli(format: 'json' | 'human'): { stdout: string; stderr: string } {
   );
   return { stdout: proc.stdout.toString(), stderr: proc.stderr.toString() };
 }
-
-describe('build output', () => {
-  test('dist/ exists (run `bun run build` first)', () => {
-    expect(existsSync(join(DIST, 'index.html'))).toBe(true);
-  });
-});
 
 describe('home page', () => {
   test('canonical tag and a single h1 with the headline', () => {
@@ -153,7 +155,7 @@ describe('other pages', () => {
     expect(html).toContain('<meta name="robots" content="noindex, follow">');
   });
 
-  test('sitemap lists the five pages and not 404', () => {
+  test('sitemap lists the indexable pages (not 404, not About while it is a placeholder)', () => {
     const index = read('sitemap-index.xml');
     const locs: string[] = [];
     for (const m of index.matchAll(/<loc>([^<]+)<\/loc>/g)) {
@@ -162,12 +164,19 @@ describe('other pages', () => {
       const sub = read(url.slice(ORIGIN.length));
       for (const n of sub.matchAll(/<loc>([^<]+)<\/loc>/g)) locs.push(n[1] ?? '');
     }
-    expect(locs.sort()).toEqual(PAGES.map((p) => `${ORIGIN}${p}`).sort());
+    expect(locs.sort()).toEqual(INDEXED.map((p) => `${ORIGIN}${p}`).sort());
+    if (ABOUT_PLACEHOLDER) expect(locs.length).toBe(4);
   });
 
-  test('About names the owner by placeholder and does not mention the former hosted service', () => {
+  test('About is noindex exactly while it shows the placeholder', () => {
+    const html = read('about/index.html');
+    const noindex = html.includes('<meta name="robots" content="noindex">');
+    const placeholder = decode(html).includes('to be supplied');
+    expect({ noindex, placeholder }).toEqual({ noindex: ABOUT_PLACEHOLDER, placeholder: ABOUT_PLACEHOLDER });
+  });
+
+  test('About does not mention the former hosted service', () => {
     const text = decode(read('about/index.html')).toLowerCase();
-    expect(text).toContain('to be supplied');
     for (const word of ['hosted', 'saas', 'licensing service', 'subscription']) {
       expect(text).not.toContain(word);
     }
@@ -187,10 +196,15 @@ describe('Cloudflare Pages files', () => {
       '/discord https://github.com/sentriflow/sentriflow/discussions 302',
       '/github https://github.com/sentriflow/sentriflow 302',
       '/vscode https://marketplace.visualstudio.com/items?itemName=sentriflow.sentriflow-vscode 302',
+      '/rules https://docs.sentriflow.com.au/rules/ 302',
       '/rules/* https://docs.sentriflow.com.au/rules/ 302',
     ]) {
       expect(lines).toContain(want);
     }
+    // /rules (no slash) must come first, so it is not left to the splat.
+    expect(lines.indexOf('/rules https://docs.sentriflow.com.au/rules/ 302')).toBeLessThan(
+      lines.indexOf('/rules/* https://docs.sentriflow.com.au/rules/ 302'),
+    );
   });
 
   test('_headers sets the security headers', () => {
@@ -207,6 +221,8 @@ describe('Cloudflare Pages files', () => {
     expect(read('robots.txt')).toContain(`Sitemap: ${ORIGIN}/sitemap-index.xml`);
     const sec = read('.well-known/security.txt');
     expect(sec).toMatch(/^Contact: https:\/\/github\.com\/sentriflow\/sentriflow\/security\/advisories\/new$/m);
+    // Fails by design once Expires has passed: renew it in
+    // public/.well-known/security.txt before 2027-12-01.
     const expires = sec.match(/^Expires: (.+)$/m)?.[1];
     expect(expires).toBeDefined();
     expect(Date.parse(expires ?? '')).toBeGreaterThan(Date.now());
@@ -225,6 +241,21 @@ describe('every page', () => {
           hit: false,
         });
       }
+    }
+  });
+
+  test('ships no HTML comments (source notes stay in the source)', () => {
+    for (const file of files()) {
+      const name = relative(DIST, file);
+      expect({ name, comment: readFileSync(file, 'utf8').includes('<!--') }).toEqual({ name, comment: false });
+    }
+  });
+
+  test('loads the copy script at most once per page', () => {
+    for (const file of files()) {
+      const name = relative(DIST, file);
+      const n = (readFileSync(file, 'utf8').match(/<script\b[^>]*\ssrc="\/copy\.js"/g) ?? []).length;
+      expect({ name, ok: n <= 1 }).toEqual({ name, ok: true });
     }
   });
 

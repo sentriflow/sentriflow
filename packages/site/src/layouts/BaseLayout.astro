@@ -37,6 +37,8 @@ const canonical = path === undefined ? undefined : `${ORIGIN}${path}`;
 <meta property="og:description" content={description}>
 {canonical && <meta property="og:url" content={canonical}>}
 {jsonLd !== undefined && <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
+{/* Once per page, so a second command chip cannot register duplicate handlers. */}
+<script is:inline src="/copy.js" defer></script>
 </head>
 <body>
 <svg class="sprite" aria-hidden="true" focusable="false">

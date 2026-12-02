@@ -13,4 +13,5 @@
 /portal/signup / 301
 
 # Permanent rule address; the rule pages are not built yet.
+/rules https://docs.sentriflow.com.au/rules/ 302
 /rules/* https://docs.sentriflow.com.au/rules/ 302
