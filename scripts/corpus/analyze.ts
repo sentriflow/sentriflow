@@ -101,7 +101,9 @@ export function countLines(text: string): number {
 }
 
 const BANNER_RE = /^banner\s+\S+/m;
-const ONE_LINE_BRACE_RE = /^(?!\s*#)[^\n{}]*\{[^\n{}]*\}[ \t]*;?[ \t]*$/m;
+// A statement before the brace is required, so a Junos CLI context line
+// captured with the configuration (`{master:0}`, `{primary:node0}`) does not count.
+const ONE_LINE_BRACE_RE = /^(?![ \t]*#)[ \t]*[^\s{}][^\n{}]*\{[^\n{}]*\}[ \t]*;?[ \t]*$/m;
 const INACTIVE_RE = /^(?:deactivate|delete)\s+\S|^\s*inactive:\s/m;
 
 export function detectFeatures(text: string): FeatureFlags {
