@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Documentation moved to https://sentriflow.github.io/sentriflow/; the former `.com.au` website domain is no longer used (docs links, JSON schema `$id`s, Code of Conduct contact, VS Code terms/privacy links).
+
 ## [0.8.0] - 2026-12-02
 
 ### Breaking
