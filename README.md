@@ -118,6 +118,8 @@ sentriflow -f sarif router.conf
 
 Per-vendor numbers, the method and known gaps are in [docs/corpus-results.md](docs/corpus-results.md). Public or sanitised configurations for an Experimental platform are the fastest way to promote it.
 
+PAN-OS configurations are read in brace (`show config running`), `set` and XML (`running-config.xml`) format, and give the same findings in each. Directory scans include `.xml` files only when asked (`--extensions xml`); a file passed by name is always read.
+
 Cisco ASA and Cisco IOS-XR are not yet supported. Vendor auto-detection reports these as unrecognised (it will not silently treat them as Cisco IOS); the CLI skips such files with a warning and exits with code 2.
 
 ---

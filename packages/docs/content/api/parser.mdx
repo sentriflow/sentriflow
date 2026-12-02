@@ -79,8 +79,8 @@ class SchemaAwareParser {
   /** Non-fatal problems found by the last parse() call. */
   getWarnings(): readonly ParseWarning[];
 
-  /** Layout of the last parsed text: 'indent', 'brace' or 'set'. */
-  getInputFormat(): 'indent' | 'brace' | 'set' | undefined;
+  /** Layout of the last parsed text: 'indent', 'brace', 'set' or 'xml'. */
+  getInputFormat(): 'indent' | 'brace' | 'set' | 'xml' | undefined;
 
   /** The vendor schema this parser uses. */
   getVendor(): VendorSchema;
@@ -93,7 +93,9 @@ interface ParseWarning {
     | 'SET_LINES_IN_BRACE_FORMAT'
     | 'UNBALANCED_BRACES'
     | 'UNTERMINATED_BLOCK'
-    | 'LINE_TOO_LONG';
+    | 'LINE_TOO_LONG'
+    | 'XML_MALFORMED'
+    | 'XML_DTD_IGNORED';
   message: string;
   /** Affected line numbers (same numbering as ConfigNode.loc). */
   lines: number[];
@@ -110,7 +112,7 @@ import { SchemaAwareParser, getVendor } from '@sentriflow/core';
 const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
 const ast = parser.parse(config);
 
-parser.getInputFormat(); // 'set' | 'brace' | 'indent'
+parser.getInputFormat(); // 'set' | 'brace' | 'indent' | 'xml'
 for (const warning of parser.getWarnings()) {
   console.warn(warning.code, warning.message, warning.lines);
 }
@@ -139,6 +141,34 @@ like an `inactive:` statement in the brace format, so it is not evaluated.
 Lines that cannot be structured (such as `rename`, or a `deactivate` of a
 path that is not configured) are kept as top-level commands and reported
 through `getWarnings()`.
+
+### PAN-OS XML configurations
+
+PAN-OS XML exports (`running-config.xml`, a saved or exported configuration,
+`show config running` with `set cli config-output-format xml`, or an XML API
+`<response><result>`) are detected automatically and converted into the
+hierarchy the brace display (`show config running`) shows, so they give the
+same findings as the brace export (`getInputFormat()` returns `'xml'`):
+
+- an element with child elements is a block: `<network>` is `network { ... }`;
+- a named entry is labelled with its name: `<entry name="ethernet1/1">` is
+  `ethernet1/1 { ... }`, and an empty one (`<entry name="10.0.0.0/8"/>`) is
+  the statement `10.0.0.0/8;`;
+- a `<member>` list is one statement: `from trust;`, `from [ trust dmz ];`;
+- a text element is a `keyword value` statement: `<hostname>fw1</hostname>`
+  is `hostname fw1;`, and an empty element (`<reset-both/>`) is `reset-both;`.
+
+Attributes other than an entry's `name` (`version`, `uuid`, `loc`, ...) are
+not shown in the brace display and are dropped. Nodes keep the line number and
+text of the XML line where their element starts.
+
+The XML is read by a small built-in reader that does not process DTDs: a
+`<!DOCTYPE>` is skipped and reported as `XML_DTD_IGNORED`, entities it
+declares are never expanded and nothing it references is loaded. Only the
+predefined entities (`&amp;`, `&lt;`, ...) and character references are
+decoded. Malformed XML (mismatched or unclosed tags) is parsed as far as
+possible and reported as `XML_MALFORMED`. XML from other platforms (JunOS
+`| display xml`, NETCONF) is not supported and is not auto-detected.
 
 Nokia SR OS configurations are read in both CLI engines: MD-CLI output
 (`info`, `admin show configuration`, `configure {` ... `}`) is parsed by its
@@ -169,7 +199,7 @@ interface VendorDetectionResult {
 }
 ```
 
-Recognised but unsupported platforms (Cisco ASA, IOS-XR) give `vendor: null`, so they are never parsed as Cisco IOS by mistake.
+Recognised but unsupported platforms (Cisco ASA, IOS-XR, JunOS XML) give `vendor: null`, so they are never parsed as Cisco IOS by mistake. XML is only detected as PAN-OS; other XML gives `vendor: null`.
 
 ### detectVendor()
 
@@ -229,7 +259,7 @@ Each supported platform has a `VendorSchema`:
 | `cisco-ios` | Indented | IOS, IOS-XE (ASA and IOS-XR are not yet supported) |
 | `cisco-nxos` | Indented | Nexus switches |
 | `juniper-junos` | Brace / set | Brace and set formats |
-| `paloalto-panos` | Brace / set | Brace and set formats |
+| `paloalto-panos` | Brace / set / XML | Brace, set and XML formats |
 | `vyos` | Brace / set | VyOS/EdgeOS, brace and set formats |
 | `arista-eos` | Indented | EOS configuration |
 | `fortinet-fortigate` | Indented | FortiOS `config`/`edit`/`end` blocks |
