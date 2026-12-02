@@ -60,8 +60,10 @@
         { "name": "juniper-junos", "kind": "device", "vendor": "juniper-junos", "include": ["tests/unit/mock/config/parser/base/juniper_junos/*_sent.txt"] },
         { "name": "arista-eos", "kind": "device", "vendor": "arista-eos", "include": ["tests/unit/mock/config/parser/base/arista_eos/*_sent.txt"] },
         { "name": "aruba-aoscx", "kind": "device", "vendor": "aruba-aoscx", "include": ["tests/unit/mock/config/parser/base/aruba_aoscx/*_sent.txt"] },
+        { "name": "aruba-wlc", "kind": "device", "vendor": "aruba-wlc", "include": ["tests/unit/mock/config/parser/base/aruba_os/*_sent.txt"] },
         { "name": "fortinet-fortigate", "kind": "device", "vendor": "fortinet-fortigate", "include": ["tests/unit/mock/config/parser/base/fortinet_fortios/*_sent.txt"] },
-        { "name": "paloalto-panos", "kind": "device", "vendor": "paloalto-panos", "include": ["tests/unit/mock/config/parser/base/paloalto_panos/panos_*_sent.txt"] },
+        { "name": "paloalto-panos", "kind": "device", "vendor": "paloalto-panos", "include": ["tests/unit/mock/config/parser/base/paloalto_panos/panos_*_sent.txt"], "exclude": ["tests/unit/mock/config/parser/base/paloalto_panos/panos_basic_sent.txt"] },
+        { "name": "paloalto-panos-malformed", "kind": "syntax", "vendor": "paloalto-panos", "include": ["tests/unit/mock/config/parser/base/paloalto_panos/panos_basic_sent.txt"] },
         { "name": "paloalto-panos-banners", "kind": "syntax", "vendor": "paloalto-panos", "include": ["tests/unit/mock/config/parser/base/paloalto_panos/paloalto_*banner*_sent.txt"] },
         { "name": "mikrotik-routeros", "kind": "device", "vendor": "mikrotik-routeros", "include": ["tests/unit/mock/config/parser/base/mikrotik_routeros/*_sent.txt"] },
         { "name": "nokia-sros", "kind": "device", "vendor": "nokia-sros", "include": ["tests/unit/mock/config/parser/base/nokia_sros/*_sent.txt"] },
@@ -118,9 +120,108 @@
       "license": "BSD-3-Clause",
       "description": "containerlab lab-example startup configurations",
       "sets": [
-        { "name": "junos", "kind": "device", "vendor": "juniper-junos", "include": ["lab-examples/*/vjunos.cfg", "lab-examples/*/cjunosevo.cfg", "lab-examples/*/vmx.cfg", "lab-examples/*/srx1.cfg"] },
+        { "name": "junos", "kind": "device", "vendor": "juniper-junos", "include": ["lab-examples/*/vjunos.cfg", "lab-examples/*/cjunosevo.cfg", "lab-examples/*/srx1.cfg"] },
+        { "name": "junos-cli-session", "kind": "syntax", "vendor": "juniper-junos", "include": ["lab-examples/*/vmx.cfg"] },
         { "name": "sros", "kind": "device", "vendor": "nokia-sros", "include": ["lab-examples/vr01/sros.cfg", "lab-examples/sr-sim/configs/*.cfg"] },
         { "name": "ios-xr", "kind": "device", "vendor": "unsupported", "include": ["lab-examples/*/xrd.cfg", "lab-examples/*/xrv.cfg", "lab-examples/*/xrv9k.cfg"] }
+      ]
+    },
+    {
+      "id": "lab-validation",
+      "repo": "https://github.com/batfish/lab-validation",
+      "commit": "74d17a6f0628092fd516246177e79a0526ffdcef",
+      "license": "Apache-2.0",
+      "description": "Batfish lab validation snapshots: configurations captured from virtual devices in vendor labs (Linux hosts, FRR containers and Check Point management JSON are not used)",
+      "sets": [
+        { "name": "junos", "kind": "device", "vendor": "juniper-junos", "include": ["snapshots/*/configs/*/show_configuration_|_display_set.txt"], "exclude": ["snapshots/junos_commit_check/**"] },
+        { "name": "junos-snippets", "kind": "syntax", "vendor": "juniper-junos", "include": ["snapshots/junos_commit_check/configs/*/show_configuration_|_display_set.txt", "snapshots/junos_route_filter_bounds/configs/*/case.cfg"] },
+        { "name": "eos", "kind": "device", "vendor": "arista-eos", "include": ["snapshots/eos_*/configs/*/show_running-config.txt", "snapshots/sros_*/configs/*/show_running-config.txt", "snapshots/junos_*/configs/*/show_running-config.txt", "snapshots/cv_demo_base_panos/configs/*/show_running-config.txt", "snapshots/mix_vendor_bgp_vrf/configs/D-AristaEOS/show_running-config.txt"], "exclude": ["snapshots/eos_iosxe_aws_demo/configs/exitgw/show_running-config.txt", "snapshots/eos_multicast_base/configs/fake_rcvr*/show_running-config.txt", "snapshots/eos_ospf_bgp/configs/dlh15/show_running-config.txt"] },
+        { "name": "ios", "kind": "device", "vendor": "cisco-ios", "include": ["snapshots/ios_*/configs/*/show_running-config.txt", "snapshots/iosxe_*/configs/*/show_running-config.txt", "snapshots/cisco_private_asn/configs/*/show_running-config.txt", "snapshots/cisco_xr_ios_vpnv4/configs/CE*/show_running-config.txt", "snapshots/checkpoint_basic_fw_policy/configs/*/show_running-config.txt", "snapshots/checkpoint_simple_routing/configs/*/show_running-config.txt", "snapshots/fortios_first_basic/configs/*/show_running-config.txt", "snapshots/juniper_*/configs/*/show_running-config.txt", "snapshots/ospf_lab_validation/configs/*/show_running-config.txt", "snapshots/ospf_summarization/configs/*/show_running-config.txt", "snapshots/onug_cost_optimized_s3_path/configs/exitgw/show_running-config.txt", "snapshots/nxos_evpn_l2vni/configs/DC*/show_running-config.txt", "snapshots/eos_iosxe_aws_demo/configs/exitgw/show_running-config.txt", "snapshots/eos_multicast_base/configs/fake_rcvr*/show_running-config.txt", "snapshots/eos_ospf_bgp/configs/dlh15/show_running-config.txt", "snapshots/mix_vendor_bgp_vrf/configs/D-IOS*/show_running-config.txt"], "exclude": ["snapshots/ios_nxos_bgp_local_as/configs/nxos1/show_running-config.txt", "snapshots/cisco_private_asn/configs/R-PublicASN100/show_running-config.txt", "snapshots/ospf_lab_validation/configs/R5-nxos/show_running-config.txt"] },
+        { "name": "nxos", "kind": "device", "vendor": "cisco-nxos", "include": ["snapshots/nxos_*/configs/*/show_running-config.txt", "snapshots/a10_static_route/configs/*/show_running-config.txt", "snapshots/checkpoint_bond_vlan/configs/*/show_running-config.txt", "snapshots/ios_nxos_bgp_local_as/configs/nxos1/show_running-config.txt", "snapshots/cisco_private_asn/configs/R-PublicASN100/show_running-config.txt", "snapshots/ospf_lab_validation/configs/R5-nxos/show_running-config.txt", "snapshots/mix_vendor_bgp_vrf/configs/D-NXOS/show_running-config.txt"], "exclude": ["snapshots/nxos_evpn_l2vni/configs/DC*/show_running-config.txt"] },
+        { "name": "cumulus", "kind": "device", "vendor": "cumulus-linux", "include": ["snapshots/cumulusfrr_*/configs/*/*.cfg", "snapshots/onug_cost_optimized_s3_path/configs/*/*.cfg", "snapshots/mix_vendor_bgp_vrf/configs/D-Cumulus/D-Cumulus.cfg"] },
+        { "name": "sros", "kind": "device", "vendor": "nokia-sros", "include": ["snapshots/sros_*/configs/*/*.cfg"] },
+        { "name": "panos", "kind": "device", "vendor": "paloalto-panos", "include": ["snapshots/panos_*/configs/*/show.txt", "snapshots/cv_demo_base_panos/configs/*/show.txt", "snapshots/palo_alto_nat_*/configs/pa"] },
+        { "name": "fortigate", "kind": "device", "vendor": "fortinet-fortigate", "include": ["snapshots/fortios_*/configs/*/show.txt"] },
+        { "name": "aoscx", "kind": "device", "vendor": "aruba-aoscx", "include": ["snapshots/aoscx_*/configs/*/show_running-config.txt"] },
+        { "name": "unsupported", "kind": "device", "vendor": "unsupported", "include": ["snapshots/iosxr_*/configs/*/show_running-config.txt", "snapshots/cisco_xr_ios_vpnv4/configs/PE*/show_running-config.txt", "snapshots/cisco_xr_ios_vpnv4/configs/RR*/show_running-config.txt", "snapshots/checkpoint_*/configs/*/show_configuration.txt", "snapshots/a10_*/configs/*/show_running-config_with-default.txt"] }
+      ]
+    },
+    {
+      "id": "juniper-jvd",
+      "repo": "https://github.com/Juniper/jvd",
+      "commit": "5461734405b9de5883502890803d7a54dd4f2a3a",
+      "license": "Apache-2.0",
+      "description": "Juniper Validated Designs: full device configurations of the validated lab topologies, brace format (the set-format copies of the same devices are not used). Designs whose configurations total more than 2 MB (scale-test configs up to 8 MB per file, about 275 MB in all) are left out to keep the run short.",
+      "sets": [
+        { "name": "junos", "kind": "device", "vendor": "juniper-junos", "include": ["data_center/adc/3stage_dc/configuration/conf/**/*.conf", "data_center/adc/3stage_dc_connected_security/configuration/conf/**/*.conf", "data_center/adc/5stage_evpn_vxlan/configuration/conf/**/*.conf", "data_center/adc/collapsed_dc_fabric/configuration/conf/**/*.conf", "data_center/adc/collapsed_dc_fabric_with_access/configuration/conf/**/*.conf", "data_center/adc/evpn_vxlan_dci/configuration/conf/**/*.conf", "data_center/aidc/aiml_inference_frontend/configuration/conf/**/*.conf", "data_center/aidc/aiml_multitenancy_backend/configuration/conf/**/*.conf", "enterprise_wan/ewan_finance/configuration/conf/**/*.conf", "optical/dci_over_ipodwdm/configuration/conf/**/*.conf", "security/scale_out_firewall_nat/configuration/conf/**/*.conf", "security/scale_out_ipsec/configuration/conf/**/*.conf", "service_provider/broadband_edge/configuration/conf/**/*.conf", "service_provider/metro_as_a_service/configuration/conf/**/*.conf"] }
+      ]
+    },
+    {
+      "id": "oxidized",
+      "repo": "https://github.com/ytti/oxidized",
+      "commit": "5cf96972d56373ee9f7ef7a1eff70cc56afd8e23",
+      "license": "Apache-2.0",
+      "description": "Oxidized model test fixtures: sanitised device backups as Oxidized stores them (show version/inventory as comments, then the configuration). Backups with elided ('(...)') or very short configurations (under 50 lines) are snippets; environment-only fixtures, FortiManager and unsupported platforms are not used.",
+      "sets": [
+        { "name": "aoscx", "kind": "device", "vendor": "aruba-aoscx", "include": ["spec/model/data/aoscx#8325H_HL.10.15.1020#output.txt", "spec/model/data/aoscx#CX6000-8G_10.16.1010_environment#output.txt", "spec/model/data/aoscx#R0X25A-6410_FL.10.10.1100#output.txt", "spec/model/data/aoscx#R8N85A-C6000-48G-CL4_PL.10.08.1010#output.txt"] },
+        { "name": "aoscx-snippets", "kind": "syntax", "vendor": "aruba-aoscx", "include": ["spec/model/data/aoscx#6000-48G_PL.10.13.0005#output.txt", "spec/model/data/aoscx#6100-48G_PL.10.10.1090#output.txt", "spec/model/data/aoscx#6300M-48G-4SFP56_10.13.1101#output.txt", "spec/model/data/aoscx#8100-48XF4C_LL.10.13.1050#output.txt"] },
+        { "name": "aruba-wlc", "kind": "device", "vendor": "aruba-wlc", "include": ["spec/model/data/aosw#Aruba7210_8.10.0.7#output.txt"] },
+        { "name": "aosswitch", "kind": "device", "vendor": "aruba-aosswitch", "include": ["spec/model/data/procurve#2930M-48G-PoE+_JL322A_WC.16.11.0028#output.txt"] },
+        { "name": "aosswitch-snippets", "kind": "syntax", "vendor": "aruba-aosswitch", "include": ["spec/model/data/procurve#encrypt-credentials#output.txt", "spec/model/data/procurve#include-credentials#output.txt"] },
+        { "name": "eos-snippets", "kind": "syntax", "vendor": "arista-eos", "include": ["spec/model/data/eos#DCS-7050SX3-48YC8_4.29.2F#output.txt"] },
+        { "name": "fortigate", "kind": "device", "vendor": "fortinet-fortigate", "include": ["spec/model/data/fortigate#FortiGate-501E_vdomHAdown#output.txt", "spec/model/data/fortigate#FortiGate-91G_7.4.7#output.txt"] },
+        { "name": "fortigate-snippets", "kind": "syntax", "vendor": "fortinet-fortigate", "include": ["spec/model/data/fortigate#FortiGate-3001F_7.4.8_HA#output.txt"] },
+        { "name": "ios", "kind": "device", "vendor": "cisco-ios", "include": ["spec/model/data/ios#asr920_16.8.1b#output.txt"] },
+        { "name": "ios-snippets", "kind": "syntax", "vendor": "cisco-ios", "include": ["spec/model/data/ios#C9200L-24P-4G_17.09.04a#output.txt", "spec/model/data/ios#C9800-L-F-K9_17.06.05#output.txt"] },
+        { "name": "junos", "kind": "device", "vendor": "juniper-junos", "include": ["spec/model/data/junos#qfx10002-72q_23.4R2.13#output.txt", "spec/model/data/junos#srx300_22.4#output.txt", "spec/model/data/junos#srx300_22.4_wo_cluster#output.txt"] },
+        { "name": "nxos-snippets", "kind": "syntax", "vendor": "cisco-nxos", "include": ["spec/model/data/nxos#C93180YC-FX3J_10.4.5#output.txt", "spec/model/data/nxos#N5548_7.3.13#output.txt", "spec/model/data/nxos#dummy_no_show_inventory_all#output.txt"] },
+        { "name": "routeros", "kind": "device", "vendor": "mikrotik-routeros", "include": ["spec/model/data/routeros#CHR_7.10.1#output.txt", "spec/model/data/routeros#L009UiGS_7.15.2#output.txt", "spec/model/data/routeros#RB5009UPr+S+_7.18.2#output.txt"] },
+        { "name": "routeros-snippets", "kind": "syntax", "vendor": "mikrotik-routeros", "include": ["spec/model/data/routeros#CHR_7.16#output.txt"] },
+        { "name": "vrp", "kind": "device", "vendor": "huawei-vrp", "include": ["spec/model/data/vrp#S5700_Huawei-YunShan-OS-V600R024#output.txt"] },
+        { "name": "vyos", "kind": "device", "vendor": "vyos", "include": ["spec/model/data/vyos#Supermicro_1.4.3#output.txt"] },
+        { "name": "vyos-snippets", "kind": "syntax", "vendor": "vyos", "include": ["spec/model/data/vyos#proxmox_1.5.1#output.txt"] }
+      ]
+    },
+    {
+      "id": "iron-skillet",
+      "repo": "https://github.com/PaloAltoNetworks/iron-skillet",
+      "commit": "98333734ab43f889507572413b63aafbcb351f5e",
+      "license": "MIT",
+      "description": "Palo Alto Networks IronSkillet day-one PAN-OS configurations (rendered loadable XML; the three cloud variants differ from the DHCP one only in the admin hash and are not used, nor are Panorama configs). The set-command file is a load script (it deletes the default admin) and counts as a snippet.",
+      "sets": [
+        { "name": "panos-xml", "kind": "device", "vendor": "paloalto-panos", "include": ["loadable_configs/sample-mgmt-dhcp/panos/iron_skillet_panos_full.xml", "loadable_configs/sample-mgmt-static/panos/iron_skillet_panos_full.xml"] },
+        { "name": "panos-set-script", "kind": "syntax", "vendor": "paloalto-panos", "include": ["loadable_configs/sample-set-commands/panos/iron_skillet_panos_full.conf"] }
+      ]
+    },
+    {
+      "id": "fortios-xutils",
+      "repo": "https://github.com/ssato/fortios-xutils",
+      "commit": "26a837764cb7014883e92e9c2e960b1e824b4673",
+      "license": "MIT",
+      "description": "fortios-xutils test data: FortiGate-VM 'show' output with redacted secrets",
+      "sets": [
+        { "name": "fortigate", "kind": "device", "vendor": "fortinet-fortigate", "include": ["tests/res/show_configs/fortigate_cli_show_sample_*.txt"] }
+      ]
+    },
+    {
+      "id": "ixp-learnings",
+      "repo": "https://github.com/JulioPDX/IXP_Learnings",
+      "commit": "9d42ea22138c6116b7f038cad8f0bfb69b8cca00",
+      "license": "MIT",
+      "description": "IXP lab: captured IOS 'show run' and Cumulus 'net show configuration commands' output",
+      "sets": [
+        { "name": "ios", "kind": "device", "vendor": "cisco-ios", "include": ["Configs/ISP-*.conf", "Configs/IXP*.conf"] },
+        { "name": "cumulus", "kind": "device", "vendor": "cumulus-linux", "include": ["Configs/RS*.conf"] }
+      ]
+    },
+    {
+      "id": "internet-keshe",
+      "repo": "https://github.com/AresDown/internet_keshe",
+      "commit": "5c745a5dc1b141df5d5d0430dcbc75c4bb0f06a3",
+      "license": "MIT",
+      "description": "Huawei eNSP campus-network course project: saved VRP configurations (the copies under the per-device project folders are not used)",
+      "sets": [
+        { "name": "vrp", "kind": "device", "vendor": "huawei-vrp", "include": ["*/*.cfg"] }
       ]
     }
   ]

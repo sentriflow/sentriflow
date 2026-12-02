@@ -97,7 +97,7 @@ sentriflow -f sarif router.conf
 | Vendor | Platforms | Support |
 |--------|-----------|---------|
 | Cisco | IOS, IOS-XE | Tier 1 |
-| Cisco | NX-OS | Experimental |
+| Cisco | NX-OS | Tier 1 |
 | Juniper | JunOS | Experimental |
 | Arista | EOS | Tier 1 |
 | Palo Alto | PAN-OS | Experimental |
@@ -107,7 +107,7 @@ sentriflow -f sarif router.conf
 | Huawei | VRP | Experimental |
 | MikroTik | RouterOS | Experimental |
 | VyOS | VyOS | Tier 1 |
-| Cumulus | Linux | Experimental |
+| Cumulus | Linux | Tier 1 |
 | Extreme | EXOS, VOSS | Experimental |
 
 ### Vendor support
