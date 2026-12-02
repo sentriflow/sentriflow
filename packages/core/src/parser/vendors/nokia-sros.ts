@@ -261,7 +261,14 @@ export const NokiaSROSSchema: VendorSchema = {
     /^back$/i,
   ],
 
-  // MD-CLI full-context flat lines (`/configure system name "pe1"`) are not
-  // rebuilt into the hierarchy yet; the parser reports them.
+  // MD-CLI full-context flat lines (`/configure system name "pe1"`, from
+  // `info full-context`) are not rebuilt into the hierarchy; the parser keeps
+  // them as top-level commands and reports them, and no Nokia rule judges
+  // them. A path does not say where its blocks end: `card 1 mda 1 mda-type x`
+  // and `router "Base" interface "i" ipv4 primary address a` mix list keys
+  // (`card 1`, `router "Base"`), containers (`ipv4`, `primary`) and leaves
+  // (`address a`), which only the SR OS YANG model tells apart. Rebuilding
+  // needs that keyword table and a parser pass like the set-format one
+  // (parser/setFormat.ts), which serves brace vendors' `set` lines only.
   flatFormatLine: /^\/configure(\s|$)/,
 };

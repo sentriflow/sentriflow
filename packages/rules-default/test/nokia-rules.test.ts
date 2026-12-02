@@ -1718,6 +1718,15 @@ exit`;
   });
 });
 
+describe('Nokia MD-CLI flat format (unsupported)', () => {
+  test('`/configure ...` lines are not rebuilt into a hierarchy, so no Nokia rule judges them', () => {
+    // The parser reports them as FLAT_FORMAT_UNSTRUCTURED_LINES; see the
+    // flatFormatLine comment in the SR OS schema for why they are not rebuilt
+    const ast = parseNokia(nokiaFixture('md-cli-flat.txt'));
+    expect(new RuleEngine().run(ast, allNokiaRules)).toEqual([]);
+  });
+});
+
 describe('Nokia Rules Export', () => {
   test('should export all Nokia rules', () => {
     expect(allNokiaRules.length).toBeGreaterThan(0);
