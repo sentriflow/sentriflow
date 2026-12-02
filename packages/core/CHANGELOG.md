@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `aruba.hasAosCxStormControl` reads the AOS-CX `rate-limit broadcast|multicast|unknown-unicast` commands.
+- Huawei VRP schema: an unindented `#` ends every open view (new `VendorSchema.delimiterEndsBlocks`), and BGP `group` lines are commands, not sections.
+- Nokia SR OS schema: MD-CLI brace output is detected per file (new `VendorSchema.braceFormatLine`; `getInputFormat()` returns `'brace'`) and parsed like JunOS; classic CLI output is nested by indentation (new `VendorSchema.nestByIndentation`; `exit` lines are not kept as nodes); brace parsing honours `BlockStarterDef.parents`.
 
 ## [0.8.0] - 2026-12-02
 
