@@ -316,7 +316,7 @@ export function summarizeRules(
   });
 }
 
-/** Provisional Tier 1 bar from decision 0013, plus a minimum sample size. */
+/** Tier 1 bar from decision 0013, plus a minimum sample size (docs/corpus-results.md rulings). */
 export const TIER1_BAR = {
   parseClean: 0.99,
   detectionCorrect: 0.95,
@@ -325,7 +325,7 @@ export const TIER1_BAR = {
 } as const;
 
 export interface TierProposal {
-  tier: 'Tier 1 candidate' | 'Experimental' | 'No corpus';
+  tier: 'Tier 1' | 'Experimental' | 'No corpus';
   reason: string;
 }
 
@@ -342,7 +342,7 @@ export function proposeTier(device: VendorSummary | undefined, sourceCount: numb
     misses.push(`sample too small (${device.files} files from ${sourceCount} source${sourceCount === 1 ? '' : 's'})`);
   }
   if (misses.length > 0) return { tier: 'Experimental', reason: misses.join('; ') };
-  return { tier: 'Tier 1 candidate', reason: 'meets the 0013 bar' };
+  return { tier: 'Tier 1', reason: 'meets the 0013 bar' };
 }
 
 // ---------------------------------------------------------------------------
@@ -384,7 +384,7 @@ export function renderMarkdown(report: CorpusReport): string {
 
   out.push('', '### Per-vendor results: device configurations', '');
   out.push(
-    '| Vendor | Files | kLOC | Sources | Detection correct | Parse clean | Crashes | Parser warnings (files) | Parse ms p50 / p95 | Findings/kLOC (shipped rules) | Findings/kLOC (all defined rules) | Proposed tier |',
+    '| Vendor | Files | kLOC | Sources | Detection correct | Parse clean | Crashes | Parser warnings (files) | Parse ms p50 / p95 | Findings/kLOC (shipped rules) | Findings/kLOC (all defined rules) | Tier |',
     '|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---|'
   );
   for (const v of device) {
@@ -396,7 +396,7 @@ export function renderMarkdown(report: CorpusReport): string {
       )} | ${v.crashes} | ${fmtWarnings(v.warningFiles)} | ${ms(v.parseMsP50)} / ${ms(v.parseMsP95)} | ${perKloc(
         v.findingsExported,
         v.lines
-      )} | ${perKloc(v.findings, v.lines)} | ${tier.tier}${tier.tier === 'Tier 1 candidate' ? '' : ` (${tier.reason})`} |`
+      )} | ${perKloc(v.findings, v.lines)} | ${tier.tier}${tier.tier === 'Tier 1' ? '' : ` (${tier.reason})`} |`
     );
   }
   const covered = new Set(device.map((v) => v.vendor));
