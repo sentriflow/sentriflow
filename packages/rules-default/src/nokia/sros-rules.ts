@@ -6,6 +6,7 @@ import { startsWithIgnoreCase, locOf } from '@sentriflow/core';
 import {
   hasChildCommand,
   getChildCommand,
+  getAdminState,
   isAdminStateEnabled,
   isAdminStateDisabled,
   isEnabled,
@@ -156,7 +157,10 @@ export const SnmpConfigured: IRule = {
       return referencePass('NOKIA-SYS-002', node, 'SNMP access settings, not the SNMP agent.');
     }
 
-    if (!isAdminStateEnabled(node)) {
+    // The SNMP agent is enabled by default (MD-CLI `admin-state enable`,
+    // classic `no shutdown`; docs/vendor-defaults.md)
+    const state = getAdminState(node);
+    if (state === 'disable') {
       return {
         passed: false,
         message: 'SNMP is not enabled. Enable for network monitoring.',
@@ -169,7 +173,7 @@ export const SnmpConfigured: IRule = {
 
     return {
       passed: true,
-      message: 'SNMP is enabled.',
+      message: state ? 'SNMP is enabled.' : 'SNMP is enabled (default admin-state enable).',
       ruleId: 'NOKIA-SYS-002',
       nodeId: node.id,
       level: 'info',
@@ -268,11 +272,16 @@ export const PortDescriptionRequired: IRule = {
       };
     }
 
-    // Skip disabled ports
-    if (isAdminStateDisabled(node)) {
+    // Skip disabled ports: MD-CLI `admin-state disable`, classic `shutdown`,
+    // or no state at all (ports are disabled until enabled;
+    // docs/vendor-defaults.md)
+    const state = getAdminState(node);
+    if (state !== 'enable') {
       return {
         passed: true,
-        message: 'Port is disabled, description optional.',
+        message: state
+          ? 'Port is disabled, description optional.'
+          : 'Port is disabled (no admin-state: ports are disabled until enabled), description optional.',
         ruleId: 'NOKIA-PORT-001',
         nodeId: node.id,
         level: 'info',
@@ -335,12 +344,8 @@ export const PortAdminStateRequired: IRule = {
       };
     }
 
-    const hasAdminState = node.children.some((child) => {
-      const rawText = child.rawText.trim();
-      return startsWithIgnoreCase(rawText, 'admin-state');
-    });
-
-    if (!hasAdminState) {
+    // MD-CLI `admin-state`, classic CLI `[no] shutdown`
+    if (getAdminState(node) === undefined) {
       return {
         passed: false,
         message: `Port ${portName} does not have explicit admin-state configuration.`,

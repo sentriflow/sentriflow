@@ -4,7 +4,15 @@ import { describe, expect, test } from 'bun:test';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import { NokiaSROSSchema } from '../src/parser/vendors';
 import type { ConfigNode } from '../src/types/ConfigNode';
-import { getCustomerId, getIpAddress, hasCustomer, hasIpAddress } from '../src/helpers/nokia';
+import {
+    getAdminState,
+    getCustomerId,
+    getIpAddress,
+    hasCustomer,
+    hasIpAddress,
+    isAdminStateDisabled,
+    isAdminStateEnabled,
+} from '../src/helpers/nokia';
 
 const parse = (config: string): ConfigNode[] => new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
 
@@ -73,5 +81,42 @@ describe('Nokia service customers', () => {
         const vpls = find(parse('configure {\n    service {\n        vpls "V1" {\n            admin-state enable\n        }\n    }\n}\n'), 'vpls');
         expect(hasCustomer(vpls)).toBe(false);
         expect(getCustomerId(vpls)).toBeUndefined();
+    });
+});
+
+describe('Nokia administrative state', () => {
+    const block = (body: string): ConfigNode => find(parse(`configure\n    router Base\n        bgp\n${body}        exit\n    exit\nexit\n`), 'bgp');
+
+    test('classic CLI: no shutdown is enabled, shutdown is disabled', () => {
+        const on = block('            no shutdown\n');
+        expect(getAdminState(on)).toBe('enable');
+        expect(isAdminStateEnabled(on)).toBe(true);
+        expect(isAdminStateDisabled(on)).toBe(false);
+
+        const off = block('            shutdown\n');
+        expect(getAdminState(off)).toBe('disable');
+        expect(isAdminStateEnabled(off, true)).toBe(false);
+        expect(isAdminStateDisabled(off)).toBe(true);
+    });
+
+    test('MD-CLI: admin-state enable and disable', () => {
+        const on = find(parse('configure {\n    router "Base" {\n        bgp {\n            admin-state enable\n        }\n    }\n}\n'), 'bgp');
+        expect(getAdminState(on)).toBe('enable');
+        const off = find(parse('configure {\n    router "Base" {\n        bgp {\n            admin-state disable\n        }\n    }\n}\n'), 'bgp');
+        expect(getAdminState(off)).toBe('disable');
+        expect(isAdminStateEnabled(off, true)).toBe(false);
+    });
+
+    test('neither form: the caller\'s documented default', () => {
+        const unset = block('            router-id 10.0.0.1\n');
+        expect(getAdminState(unset)).toBeUndefined();
+        expect(isAdminStateEnabled(unset)).toBe(false);
+        expect(isAdminStateEnabled(unset, true)).toBe(true);
+        expect(isAdminStateDisabled(unset)).toBe(false);
+    });
+
+    test('a nested shutdown does not set the block\'s state', () => {
+        const bgp = block('            group "G"\n                shutdown\n            exit\n');
+        expect(getAdminState(bgp)).toBeUndefined();
     });
 });

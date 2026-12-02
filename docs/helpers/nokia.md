@@ -29,25 +29,39 @@ import * as nokia from '@sentriflow/core/helpers/nokia';
 
 ### 1. Administrative State Helpers
 
-Functions for checking Nokia SR OS admin-state configuration. Nokia uses `admin-state enable/disable` for controlling component activation.
+Functions for checking Nokia SR OS administrative state. MD-CLI uses `admin-state enable/disable`; classic CLI uses `no shutdown` / `shutdown`. MD-CLI output leaves out an element at its default, so a node that sets neither takes the element's documented default (see `docs/vendor-defaults.md`).
+
+---
+
+#### getAdminState
+
+The administrative state a node sets with a direct child statement: `admin-state enable` / `admin-state up` / `no shutdown` give `'enable'`, `admin-state disable` / `admin-state down` / `shutdown` give `'disable'`. The last statement wins.
+
+**Signature:**
+```typescript
+function getAdminState(node: ConfigNode): 'enable' | 'disable' | undefined
+```
+
+**Returns:** the state, or `undefined` when the node sets neither form.
 
 ---
 
 #### isAdminStateEnabled
 
-Check if admin-state is enabled (`admin-state enable` or `admin-state up`). Nokia SR OS uses admin-state for enabling/disabling most components.
+Check if a component is administratively enabled (`admin-state enable`, `admin-state up` or classic `no shutdown`). When the node sets neither form, returns `defaultEnabled`.
 
 **Signature:**
 ```typescript
-function isAdminStateEnabled(node: ConfigNode): boolean
+function isAdminStateEnabled(node: ConfigNode, defaultEnabled?: boolean): boolean
 ```
 
 **Parameters:**
 | Name | Type | Description |
 |------|------|-------------|
 | node | `ConfigNode` | The configuration node to check |
+| defaultEnabled | `boolean` | The element's documented default when no state is set (default `false`) |
 
-**Returns:** `boolean` - `true` if admin-state is enable or up.
+**Returns:** `boolean` - `true` if enabled, or unset with `defaultEnabled` true.
 
 **Example:**
 ```typescript
@@ -62,7 +76,7 @@ if (!isAdminStateEnabled(interfaceNode)) {
 
 #### isAdminStateDisabled
 
-Check if admin-state is disabled (`admin-state disable`).
+Check if a component is explicitly disabled (`admin-state disable`, `admin-state down` or classic `shutdown`).
 
 **Signature:**
 ```typescript

@@ -8,38 +8,44 @@ import { hasChildCommand, getChildCommand, getChildCommands } from '../common/he
 export { hasChildCommand, getChildCommand, getChildCommands } from '../common/helpers';
 
 /**
- * Check if admin-state is enabled (admin-state enable or admin-state up)
- * Nokia SR OS uses admin-state for enabling/disabling most components
+ * The administrative state a node sets with a direct child statement:
+ * MD-CLI `admin-state enable|disable` (or `up|down`), classic CLI
+ * `no shutdown` / `shutdown`. The last statement wins. Undefined when the
+ * node sets neither: MD-CLI output leaves out an element at its default, so
+ * callers apply the element's documented default (docs/vendor-defaults.md).
  */
-export const isAdminStateEnabled = (node: ConfigNode): boolean => {
-  if (!node?.children) return false;
-  // Check direct children first (more common case)
-  const directCheck = node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText === 'admin-state enable' || rawText === 'admin-state up';
-  });
-  if (directCheck) return true;
+export const getAdminState = (node: ConfigNode): 'enable' | 'disable' | undefined => {
+  let state: 'enable' | 'disable' | undefined;
+  for (const child of node?.children ?? []) {
+    const text = child?.rawText?.toLowerCase().trim().replace(/\s+/g, ' ');
+    if (text === 'admin-state enable' || text === 'admin-state up' || text === 'no shutdown') state = 'enable';
+    if (text === 'admin-state disable' || text === 'admin-state down' || text === 'shutdown') state = 'disable';
+  }
+  if (state) return state;
 
-  // Also check if admin-state is in the node's own rawText (for compact configs)
+  // Also check the node's own rawText (for compact configs)
   const nodeText = node?.rawText?.toLowerCase() ?? '';
-  return nodeText.includes('admin-state enable') || nodeText.includes('admin-state up');
+  if (nodeText.includes('admin-state enable') || nodeText.includes('admin-state up')) return 'enable';
+  if (nodeText.includes('admin-state disable')) return 'disable';
+  return undefined;
 };
 
 /**
- * Check if admin-state is disabled (admin-state disable or no admin-state command)
+ * Check if a component is administratively enabled: MD-CLI
+ * `admin-state enable` (or `up`), classic CLI `no shutdown`. When the node
+ * sets neither, returns `defaultEnabled`, the element's documented default
+ * (false unless given).
  */
-export const isAdminStateDisabled = (node: ConfigNode): boolean => {
-  if (!node?.children) return false;
-  // Check direct children first
-  const directCheck = node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText === 'admin-state disable';
-  });
-  if (directCheck) return true;
-
-  // Also check node's own rawText
-  return node?.rawText?.toLowerCase().includes('admin-state disable') ?? false;
+export const isAdminStateEnabled = (node: ConfigNode, defaultEnabled = false): boolean => {
+  const state = getAdminState(node);
+  return state === undefined ? defaultEnabled : state === 'enable';
 };
+
+/**
+ * Check if a component is explicitly disabled: MD-CLI `admin-state disable`
+ * (or `down`), classic CLI `shutdown`.
+ */
+export const isAdminStateDisabled = (node: ConfigNode): boolean => getAdminState(node) === 'disable';
 
 /**
  * Check if component is shutdown (has shutdown command)

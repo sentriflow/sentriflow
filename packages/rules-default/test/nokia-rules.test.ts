@@ -1510,6 +1510,83 @@ exit`;
   });
 });
 
+describe('Nokia classic CLI administrative state', () => {
+  const failures = (rule: typeof SystemNameRequired, config: string) =>
+    runRule(rule, config).filter((r) => r.ruleId === rule.id && !r.passed);
+
+  test('admin display-config: no shutdown enables SNMP, OSPF, BGP and ports', () => {
+    for (const rule of [SnmpConfigured, OspfAdminStateRequired, BgpAdminStateRequired, PortAdminStateRequired]) {
+      expect({ rule: rule.id, failures: failures(rule, CLASSIC_DISPLAY) }).toEqual({ rule: rule.id, failures: [] });
+    }
+  });
+
+  test('NOKIA-PORT-001: a classic shutdown port is disabled', () => {
+    const results = runRule(PortDescriptionRequired, CLASSIC_DISPLAY).filter((r) => r.nodeId === 'port 1/1/2');
+    expect(results.map((r) => [r.passed, r.message])).toEqual([[true, 'Port is disabled, description optional.']]);
+  });
+
+  test('NOKIA-PORT-001: a port without an administrative state is disabled', () => {
+    const mdCli = `configure {
+    port 1/1/3 {
+        ethernet {
+            mode access
+        }
+    }
+}`;
+    const results = runRule(PortDescriptionRequired, mdCli);
+    expect(results.map((r) => [r.passed, r.message])).toEqual([
+      [true, 'Port is disabled (no admin-state: ports are disabled until enabled), description optional.'],
+    ]);
+  });
+
+  test('classic shutdown fails SNMP, OSPF and BGP', () => {
+    const config = `configure
+    system
+        snmp
+            shutdown
+        exit
+    exit
+    router Base
+        ospf 0
+            shutdown
+        exit
+        bgp
+            shutdown
+        exit
+    exit
+exit`;
+    for (const rule of [SnmpConfigured, OspfAdminStateRequired, BgpAdminStateRequired]) {
+      expect({ rule: rule.id, failures: failures(rule, config).length }).toEqual({ rule: rule.id, failures: 1 });
+    }
+  });
+
+  test('NOKIA-SYS-002: the SNMP agent is enabled by default (classic no shutdown, MD-CLI enable)', () => {
+    const mdCli = `configure {
+    system {
+        management-interface {
+            snmp {
+                packet-size 9216
+            }
+        }
+    }
+}`;
+    expect(failures(SnmpConfigured, mdCli)).toEqual([]);
+    expect(runRule(SnmpConfigured, mdCli)[0]?.message).toBe('SNMP is enabled (default admin-state enable).');
+  });
+
+  test('NOKIA-OSPF-001: OSPF is disabled by default', () => {
+    const mdCli = `configure {
+    router "Base" {
+        ospf 0 {
+            area 0.0.0.0 {
+            }
+        }
+    }
+}`;
+    expect(failures(OspfAdminStateRequired, mdCli).length).toBe(1);
+  });
+});
+
 describe('Nokia Rules Export', () => {
   test('should export all Nokia rules', () => {
     expect(allNokiaRules.length).toBeGreaterThan(0);
