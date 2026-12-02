@@ -1587,6 +1587,52 @@ exit`;
   });
 });
 
+describe('Nokia classic CLI repeated system blocks', () => {
+  // `admin display-config` writes one `system` section per topic
+  const REPEATED = `configure
+    system
+        name "PE1"
+        security
+            per-peer-queuing
+        exit
+    exit
+    system
+        security
+            ssh
+                preserve-key
+            exit
+        exit
+    exit
+    system
+        time
+            zone UTC
+        exit
+    exit
+exit`;
+
+  test('NOKIA-SYS-001: the name in any system block counts, reported once', () => {
+    for (const config of [CLASSIC_DISPLAY, REPEATED]) {
+      const results = runRule(SystemNameRequired, config);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+      expect(results.filter((r) => r.level !== 'info' || r.message.startsWith('System name')).map((r) => r.message)).toEqual([
+        'System name is configured: PE1',
+      ]);
+    }
+  });
+
+  test('NOKIA-SYS-001: no name in any system block fails once, at the first block', () => {
+    const config = REPEATED.replace('        name "PE1"\n', '');
+    const failures = runRule(SystemNameRequired, config).filter((r) => !r.passed);
+    expect(failures.map((r) => r.loc?.startLine)).toEqual([1]);
+  });
+
+  test('NOKIA-SEC-001: the security blocks of every system block are judged together, once', () => {
+    const results = runRule(SshEnabled, REPEATED);
+    expect(results.filter((r) => !r.passed)).toEqual([]);
+    expect(results.filter((r) => r.message === 'SSH is enabled.').map((r) => r.loc?.startLine)).toEqual([3]);
+  });
+});
+
 describe('Nokia Rules Export', () => {
   test('should export all Nokia rules', () => {
     expect(allNokiaRules.length).toBeGreaterThan(0);

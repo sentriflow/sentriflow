@@ -90,6 +90,46 @@ const referencePass = (ruleId: string, node: ConfigNode, message: string): RuleR
 // System Configuration Rules
 // ============================================================================
 
+const systemBlockCache = new WeakMap<ConfigNode[], ConfigNode[]>();
+
+/**
+ * The node's system configuration: every `system` block defined under
+ * `configure` (or at the top level). Classic CLI `admin display-config`
+ * writes one `system` section per topic (system, security, login control,
+ * ...), so a setting in any of them counts. Without an AST, only `node`.
+ */
+const systemBlocksOf = (context: Context | undefined, node: ConfigNode): ConfigNode[] => {
+  const ast = context?.getAst?.();
+  if (!ast) return [node];
+  let blocks = systemBlockCache.get(ast);
+  if (!blocks) {
+    const found: ConfigNode[] = [];
+    const walk = (n: ConfigNode): void => {
+      if (n.type === 'section' && /^system$/i.test(n.id) && isDefinedUnder(context, n, ['configure'])) {
+        found.push(n);
+      }
+      n.children.forEach(walk);
+    };
+    ast.forEach(walk);
+    systemBlockCache.set(ast, found);
+    blocks = found;
+  }
+  return blocks.includes(node) ? blocks : [node];
+};
+
+/**
+ * Passing result for a block after the first of the merged system context:
+ * the first block reports the verdict for all of them.
+ */
+const mergedPass = (ruleId: string, node: ConfigNode, first: ConfigNode): RuleResult => ({
+  passed: true,
+  message: `Judged with the first block (line ${first.loc.startLine + 1}).`,
+  ruleId,
+  nodeId: node.id,
+  level: 'info',
+  loc: node.loc,
+});
+
 /**
  * NOKIA-SYS-001: System name must be configured
  */
@@ -111,8 +151,13 @@ export const SystemNameRequired: IRule = {
       return referencePass('NOKIA-SYS-001', node, 'Not the system configuration.');
     }
 
-    const name = getSystemName(node);
-    if (!name || name.length === 0) {
+    // Judge the merged system context once, at its first block
+    const blocks = systemBlocksOf(context, node);
+    const first = blocks[0] ?? node;
+    if (first !== node) return mergedPass('NOKIA-SYS-001', node, first);
+
+    const name = blocks.map(getSystemName).find((n) => n !== undefined && n.length > 0);
+    if (!name) {
       return {
         passed: false,
         message: 'System name is not configured.',
@@ -1017,8 +1062,20 @@ export const SshEnabled: IRule = {
       cwe: ['CWE-319'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (!isSshEnabled(node)) {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    // The security blocks of the merged system context are judged together,
+    // once, at the first of them
+    const parent = parsedParentOf(context, node);
+    const securityBlocks = parent
+      ? systemBlocksOf(context, parent)
+          .flatMap((system) => system.children)
+          .filter((child) => child.type === 'section' && /^security$/i.test(child.id))
+      : [];
+    const group = securityBlocks.includes(node) ? securityBlocks : [node];
+    const first = group[0] ?? node;
+    if (first !== node) return mergedPass('NOKIA-SEC-001', node, first);
+
+    if (!group.some((block) => isSshEnabled(block))) {
       return {
         passed: false,
         message: 'SSH does not appear to be enabled. Enable SSH for secure management.',
