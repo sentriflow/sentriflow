@@ -146,6 +146,40 @@ line vty 0 4
         expect(new RuleEngine().run(nodes, REFERENCE_RULES)).toEqual([]);
     });
 
+    test('valid IKEv2, GETVPN, OSPFv3, QoS and free-text lines give no warnings', () => {
+        const results = run(
+            REFERENCE_RULES,
+            `hostname edge-2
+ip access-list extended GET-ACL
+ 10 remark see route-map OLD-RM
+ 20 permit ip 10.0.0.0 0.255.255.255 10.0.0.0 0.255.255.255
+ipv6 prefix-list V6PL seq 5 permit 2001:db8::/32
+route-map ISP-OUT permit 10
+crypto ikev2 policy IKEV2-POL
+ match address local 192.0.2.1
+crypto ikev2 profile IKEV2-PROF
+ match address local interface GigabitEthernet0/0/0
+crypto gdoi group GETVPN
+ identity number 1
+ server local
+  sa ipsec 1
+   match address ipv4 GET-ACL
+interface GigabitEthernet0/0/0
+ description ISP uplink - route-map ISP-IN applied
+table-map DSCP-TO-COS
+ map from 46 to 5
+router ospfv3 1
+ address-family ipv6 unicast
+  area 1 filter-list prefix V6PL in
+ exit-address-family
+router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+ neighbor 192.0.2.1 route-map ISP-OUT out
+`
+        );
+        expect(summary(results.filter((r) => !r.passed))).toEqual([]);
+    });
+
     test('stay linear on many definitions and many undefined references', () => {
         // 60,000 prefix-list lines (15,000 lists) and 15,000 undefined references,
         // half of them differing from a defined list only in case.

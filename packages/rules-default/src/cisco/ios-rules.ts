@@ -2295,7 +2295,7 @@ const ACL_USAGE_EFFECTS: Partial<Record<SymbolReference['usage'], string>> = {
     'IOS does not document what a missing ACL does here; it may admit every host or none.',
   'route-map-match': 'The route-map entry does not match what was intended.',
   'class-map-match': 'The class does not classify the intended traffic.',
-  'crypto-match': 'The crypto map protects no traffic, or not the intended traffic.',
+  'crypto-match': 'The crypto map (or GETVPN group) protects no traffic, or not the intended traffic.',
   nat: 'The NAT rule does not translate the intended traffic.',
   'distribute-list': 'The routing filter does not filter as intended.',
   'bgp-neighbor': 'The BGP filter does not filter as intended.',

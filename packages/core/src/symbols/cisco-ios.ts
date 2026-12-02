@@ -39,6 +39,7 @@ const CLASS_ACL: readonly SymbolKind[] = ['acl', 'ipv6-acl', 'mac-acl'];
 const PREFIX_LIST: readonly SymbolKind[] = ['prefix-list'];
 const IPV6_PREFIX_LIST: readonly SymbolKind[] = ['ipv6-prefix-list'];
 const ANY_PREFIX_LIST: readonly SymbolKind[] = ['prefix-list', 'ipv6-prefix-list'];
+const V6_OR_V4_PREFIX_LIST: readonly SymbolKind[] = ['ipv6-prefix-list', 'prefix-list'];
 const ROUTE_MAP: readonly SymbolKind[] = ['route-map'];
 
 const DIRECTIONS = new Set(['in', 'out']);
@@ -227,23 +228,38 @@ const matchIpReferences = (line: Line, usage: SymbolUsage): Found[] => {
   return namesFrom(line, prefixList ? 4 : 3).map((name) => ({ kinds, name, usage }));
 };
 
+/**
+ * `match address ...` names an ACL only in a crypto map or dynamic-map entry
+ * (`match address ACL`) and in a GETVPN key server's `sa ipsec`
+ * (`match address ipv4|ipv6 ACL`). IKEv2 policies and profiles use
+ * `match address local IP|interface IF`, an address, not an ACL.
+ */
+const matchAddressReferences = (line: Line, scope: Scope): Found[] => {
+  const parent = parentOf(scope);
+  if (parent.startsWith('crypto map') || parent.startsWith('crypto dynamic-map')) {
+    return ref(ANY_ACL, at(line, 2), 'crypto-match');
+  }
+  if (parent.startsWith('sa ipsec') && within(scope, 'crypto gdoi')) {
+    if (kw(line, 2) === 'ipv4') return ref(ACL, at(line, 3), 'crypto-match');
+    if (kw(line, 2) === 'ipv6') return ref(IPV6_ACL, at(line, 3), 'crypto-match');
+  }
+  return [];
+};
+
 const matchReferences = (line: Line, scope: Scope): Found[] => {
   const parent = parentOf(scope);
   const usage: SymbolUsage = parent.startsWith('route-map')
     ? 'route-map-match'
     : parent.startsWith('class-map')
       ? 'class-map-match'
-      : parent.startsWith('crypto map')
-        ? 'crypto-match'
-        : 'other';
+      : 'other';
   const first = kw(line, 1) === 'not' ? 2 : 1; // class-map "match not ..."
   switch (kw(line, first)) {
     case 'ip':
     case 'ipv6':
       return first === 1 ? matchIpReferences(line, usage) : [];
     case 'address':
-      // crypto map "match address ACL"
-      return ref(ANY_ACL, at(line, first + 1), usage === 'other' ? 'crypto-match' : usage);
+      return first === 1 ? matchAddressReferences(line, scope) : [];
     case 'access-group': {
       // class-map "match access-group N" / "match access-group name NAME"
       let i = first + 1;
@@ -296,9 +312,12 @@ const distributeListReferences = (line: Line): Found[] => {
   return found;
 };
 
-/** Words after which the next word names a route-map. */
-const ROUTE_MAP_WORDS = new Set([
-  'route-map',
+/**
+ * Words after which the next word names a route-map inside `router bgp`.
+ * Elsewhere they name other objects: a top-level `table-map NAME` defines a
+ * QoS table-map, `ldap attribute-map NAME` an LDAP attribute map.
+ */
+const BGP_ROUTE_MAP_WORDS = new Set([
   'table-map',
   'unsuppress-map',
   'advertise-map',
@@ -331,13 +350,17 @@ const routeMapUsage = (line: Line, scope: Scope): SymbolUsage => {
   }
 };
 
-/** Route-maps named anywhere on a line (`... route-map NAME`, `table-map NAME`, ...). */
+/**
+ * Route-maps named anywhere on a line (`... route-map NAME`, and in BGP
+ * `table-map NAME`, `advertise-map NAME`, ...).
+ */
 const routeMapWords = (line: Line, scope: Scope): Found[] => {
   const found: Found[] = [];
   const usage = routeMapUsage(line, scope);
+  const inBgp = within(scope, 'router bgp');
   for (let i = 0; i < line.lc.length; i++) {
     const word = line.lc[i] ?? '';
-    if (!ROUTE_MAP_WORDS.has(word)) continue;
+    if (word !== 'route-map' && !(inBgp && BGP_ROUTE_MAP_WORDS.has(word))) continue;
     // "route-map NAME ..." at the start of a line is a definition, except a
     // peer-policy template's "route-map NAME in|out" (handled by the caller).
     if (i === 0 && word === 'route-map') continue;
@@ -371,6 +394,22 @@ const policyClassReferences = (line: Line, scope: Scope): Found[] => {
   const name = at(line, i);
   if (!name || name.toLowerCase() === 'class-default') return [];
   return ref(['class-map'], name, 'policy-map-class');
+};
+
+/**
+ * The prefix-list kinds an OSPF `area N filter-list prefix NAME` accepts:
+ * IPv6 under `ipv6 router ospf` and an OSPFv3 IPv6 address family, IPv4 under
+ * `router ospf` and an OSPFv3 IPv4 address family.
+ */
+const areaFilterKinds = (scope: Scope): readonly SymbolKind[] => {
+  if (within(scope, 'router ospfv3')) {
+    if (within(scope, 'address-family ipv4')) return PREFIX_LIST;
+    if (within(scope, 'address-family ipv6')) return IPV6_PREFIX_LIST;
+    return V6_OR_V4_PREFIX_LIST;
+  }
+  if (within(scope, 'ipv6 router ospf')) return IPV6_PREFIX_LIST;
+  if (within(scope, 'router ospf')) return PREFIX_LIST;
+  return ANY_PREFIX_LIST;
 };
 
 /** The references on one (non-definition) line. */
@@ -442,9 +481,9 @@ const referencesOf = (line: Line, scope: Scope): Found[] => {
       found.push(...distributeListReferences(line));
       break;
     case 'area':
-      // OSPF: area N filter-list prefix NAME in|out
+      // OSPF / OSPFv3: area N filter-list prefix NAME in|out
       if (kw(line, 2) === 'filter-list' && kw(line, 3) === 'prefix') {
-        found.push(...ref(PREFIX_LIST, at(line, 4), 'distribute-list'));
+        found.push(...ref(areaFilterKinds(scope), at(line, 4), 'distribute-list'));
       }
       break;
     case 'import':
@@ -469,6 +508,26 @@ const referencesOf = (line: Line, scope: Scope): Found[] => {
 // ---------------------------------------------------------------------------
 
 const NOT_MENTIONS = new Set(['description', 'remark']);
+
+/** Commands whose words are free text, never references. */
+const FREE_TEXT = new Set(['description', 'remark', 'alias', 'banner']);
+
+/**
+ * True for a line of free text or of a quoted command: descriptions, ACL
+ * remarks (also `10 remark ...`, `sequence 10 remark ...`), aliases,
+ * banners, SNMP location and contact, EEM applet `action` and kron `cli`
+ * lines. A name in them is not a reference.
+ */
+const isFreeText = (line: Line, scope: Scope): boolean => {
+  const command = /^\d+$/.test(kw(line, 0)) ? kw(line, 1) : kw(line, 0) === 'sequence' ? kw(line, 2) : kw(line, 0);
+  if (FREE_TEXT.has(command)) return true;
+  if (command === 'snmp-server') return kw(line, 1) === 'location' || kw(line, 1) === 'contact';
+  const parent = parentOf(scope);
+  return (
+    (command === 'action' && parent.startsWith('event manager applet')) ||
+    (command === 'cli' && parent.startsWith('kron policy-list'))
+  );
+};
 
 /**
  * Builds the Cisco IOS / IOS XE symbol table of a parsed configuration.
@@ -499,7 +558,9 @@ export const buildCiscoIosSymbolTable = (ast: readonly ConfigNode[]): SymbolTabl
         definitions.push({ kind: def.kind, name: def.name, node, loc: { ...node.loc } });
         childrenAreEntries = ENTRY_KINDS.has(def.kind);
       } else {
-        for (const found of referencesOf(line, scope)) {
+        // ACL and prefix-list entries and free text refer to nothing.
+        const lineRefs = inEntries || isFreeText(line, scope) ? [] : referencesOf(line, scope);
+        for (const found of lineRefs) {
           references.push({
             kind: found.kinds[0] ?? 'acl',
             kinds: Object.freeze([...found.kinds]),

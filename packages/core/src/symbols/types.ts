@@ -53,7 +53,7 @@ export type SymbolKind =
  * - `management-filter`: SNMP community/group/user, NTP and HTTP server ACLs
  * - `route-map-match`: `match ...` inside a route-map
  * - `class-map-match`: `match ...` inside a class-map
- * - `crypto-match`: `match address` inside a crypto map
+ * - `crypto-match`: `match address` inside a crypto map or dynamic map, or a GETVPN `sa ipsec`
  * - `policy-map-class`: `class NAME` inside a policy-map
  * - `service-policy`: `service-policy [input|output] NAME`
  * - `bgp-neighbor`: `neighbor X route-map|prefix-list|distribute-list|filter-list ...`

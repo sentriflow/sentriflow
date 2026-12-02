@@ -321,6 +321,111 @@ ip access-list extended X
     });
 });
 
+describe('Cisco IOS symbol table: no false references (0.10.0 review)', () => {
+    test('IKEv2 "match address local" names a local address, not an ACL', () => {
+        const t = symbolsOf(`crypto ikev2 policy P
+ match address local 192.0.2.1
+crypto ikev2 profile PR
+ match address local interface GigabitEthernet0/0/0
+ match address local 192.0.2.1
+ match identity remote address 198.51.100.1 255.255.255.255
+`);
+        expect(refs(t)).toEqual([]);
+    });
+
+    test('"match address" names an ACL in crypto maps and dynamic maps only', () => {
+        const t = symbolsOf(`crypto dynamic-map DYN 5
+ match address DYN-ACL
+crypto map CMAP 10 ipsec-isakmp
+ match address CRYPTO-ACL
+crypto map CMAP 20 gdoi
+ match address GM-DENY
+crypto ipsec profile PROF
+ match address NOT-AN-ACL
+`);
+        expect(refs(t)).toEqual(['acl:DYN-ACL:crypto-match', 'acl:CRYPTO-ACL:crypto-match', 'acl:GM-DENY:crypto-match']);
+    });
+
+    test('GETVPN key server "match address ipv4|ipv6 ACL" skips the address family', () => {
+        const t = symbolsOf(`crypto gdoi group G
+ identity number 1
+ server local
+  sa ipsec 1
+   profile GDOI-P
+   match address ipv4 GET-ACL
+  sa ipsec 2
+   match address ipv6 GET6-ACL
+ip access-list extended GET-ACL
+ permit ip 10.0.0.0 0.255.255.255 10.0.0.0 0.255.255.255
+`);
+        expect(refs(t)).toEqual(['acl:GET-ACL:crypto-match', 'ipv6-acl:GET6-ACL:crypto-match']);
+        expect(names(t.undefinedReferences())).toEqual(['ipv6-acl:GET6-ACL']);
+    });
+
+    test('no references in descriptions, remarks, aliases, SNMP location, EEM actions or kron commands', () => {
+        const t = symbolsOf(`interface GigabitEthernet0/1
+ description ISP uplink - route-map ISP-IN applied
+ip access-list extended X
+ 10 remark see route-map OLD-RM
+ remark route-map OLD-RM2 and table-map TM
+ 20 permit ip any any
+ipv6 access-list V6
+ sequence 10 remark route-map OLD-RM3
+route-map RM permit 10
+ description replaces route-map OLD-RM4
+alias exec srm show route-map ALIAS-RM
+snmp-server location rack 4, route-map LOC
+snmp-server contact noc (see route-map CONTACT)
+event manager applet SAVE
+ action 1.0 cli command "neighbor 192.0.2.1 route-map EEM-RM in"
+kron policy-list BACKUP
+ cli show route-map KRON-RM
+`);
+        expect(refs(t)).toEqual([]);
+    });
+
+    test('BGP-only map keywords outside BGP are not route-map references', () => {
+        const t = symbolsOf(`table-map QOS-TM
+ map from 46 to 5
+ default copy
+ldap attribute-map LDAP-MAP
+ map type memberOf group-policy
+router bgp 65000
+ address-family ipv4
+  table-map BGP-TM filter
+  aggregate-address 10.0.0.0 255.0.0.0 attribute-map ATTR suppress-map SUP
+  bgp dampening route-map DAMP
+`);
+        expect(refs(t)).toEqual(['route-map:BGP-TM:other', 'route-map:ATTR:other', 'route-map:SUP:other', 'route-map:DAMP:other']);
+    });
+
+    test('OSPFv3 "area filter-list prefix" names a prefix-list of the address family', () => {
+        const t = symbolsOf(`ipv6 prefix-list V6PL seq 5 permit 2001:db8::/32
+ip prefix-list V4PL seq 5 permit 10.0.0.0/8
+router ospfv3 1
+ area 2 filter-list prefix ANY-PL out
+ address-family ipv6 unicast
+  area 1 filter-list prefix V6PL in
+ exit-address-family
+ address-family ipv4 unicast
+  area 1 filter-list prefix V4PL in
+ exit-address-family
+ipv6 router ospf 2
+ area 3 filter-list prefix V6PL-LEGACY out
+router ospf 3
+ area 4 filter-list prefix V4PL in
+`);
+        expect(t.references.map((r) => `${r.kinds.join('|')}:${r.name}`)).toEqual([
+            'ipv6-prefix-list|prefix-list:ANY-PL',
+            'ipv6-prefix-list:V6PL',
+            'prefix-list:V4PL',
+            'ipv6-prefix-list:V6PL-LEGACY',
+            'prefix-list:V4PL',
+        ]);
+        expect(names(t.undefinedReferences())).toEqual(['ipv6-prefix-list:ANY-PL', 'ipv6-prefix-list:V6PL-LEGACY']);
+    });
+});
+
 describe('Cisco IOS symbol table: resolution', () => {
     test('numbered ACLs resolve whichever syntax defines them', () => {
         const t = symbolsOf(`ip access-list standard 10
