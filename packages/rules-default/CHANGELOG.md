@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Cisco IOS reference rules (experimental, gecko#59): CISCO-REF-001 (`error`) interface or line filter naming an undefined ACL, which IOS treats as permit-all; CISCO-REF-002 (`warning`) other undefined ACL references; CISCO-REF-003 (`warning`) undefined route-map; CISCO-REF-004 (`warning`) undefined prefix-list; CISCO-REF-005 (`info`) unused ACL, prefix-list or route-map. Snippets are skipped.
 - The Nokia rules judge MD-CLI full-context flat configurations (same findings as `info` output).
+- Secret storage rules (gecko#60), one per vendor, one finding per line with the secret masked: CISCO-SEC-001 (IOS/IOS XE), CISCO-SEC-002 (NX-OS), JUN-SEC-002 (Junos), HUAWEI-SEC-001 (VRP), NOKIA-SEC-003 (SR OS), AOSSW-SEC-004 (AOS-Switch), CUM-SEC-001 (Cumulus, `warning`) and ARISTA-SEC-001 (EOS, type 7 at `info`). Plain text where an encrypted or hashed form exists is `error`; a reversible encoding where a stronger form exists is `warning`. HUAWEI-AAA-001 now recommends `password irreversible-cipher` only.
 
 ### Changed
 
