@@ -116,7 +116,7 @@ const judgedByDefaults = (
     if (!index || index.anchor !== node || wanted.some((b) => index.blocks.has(b))) return [];
     const note = `(${blocks[0]} is not in the configuration; FortiOS defaults apply.)`;
     return toRuleResults(judge({ ...node, children: [] })).map((r) =>
-      r.passed ? r : { ...r, message: `${r.message}\n${note}` }
+      r.passed ? r : { ...r, message: `${r.message}\n${note}`, absent: true }
     );
   };
 };

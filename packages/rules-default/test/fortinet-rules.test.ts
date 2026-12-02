@@ -1134,6 +1134,7 @@ describe('FortiGate rules: an absent block keeps its FortiOS defaults', () => {
       expect(failure?.level).toBe(level);
       expect(failure?.nodeId).toBe('config system global');
       expect(failure?.message).toContain(`${block} is not in the configuration`);
+      expect(failure?.absent).toBe(true);
     });
 
     test(`${rule.id} reports once, at the first config block, without config system global`, () => {
