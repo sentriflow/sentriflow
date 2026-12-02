@@ -263,16 +263,28 @@ export class SchemaAwareParser {
   }
 
   /**
-   * Whether a non-comment line is in the vendor's alternative brace display
-   * (see VendorSchema.braceFormatLine).
+   * Whether the text is in the vendor's alternative brace display (see
+   * VendorSchema.braceFormatLine): its first non-comment line opens a block,
+   * or a line that opens a block is followed by a line that closes one. A
+   * lone line that happens to end in `{` does not switch the whole text.
    */
   private hasBraceFormatLine(lines: string[]): boolean {
     const pattern = this.vendor.braceFormatLine;
     if (!pattern) return false;
-    return lines.some((line) => {
+    let seenConfigLine = false;
+    let seenOpener = false;
+    for (const line of lines) {
       const sanitizedLine = sanitizeText(line);
-      return sanitizedLine.length > 0 && !this.isComment(sanitizedLine) && pattern.test(sanitizedLine);
-    });
+      if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) continue;
+      if (pattern.test(sanitizedLine)) {
+        if (!seenConfigLine) return true;
+        seenOpener = true;
+      } else if (seenOpener && sanitizedLine.startsWith('}')) {
+        return true;
+      }
+      seenConfigLine = true;
+    }
+    return false;
   }
 
   /**

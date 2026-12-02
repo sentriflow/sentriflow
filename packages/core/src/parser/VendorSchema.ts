@@ -105,9 +105,10 @@ export interface VendorSchema {
   /**
    * For an indentation-based vendor whose configuration can also be
    * displayed with braces (Nokia SR OS MD-CLI `info` and
-   * `admin show configuration`): when a non-comment line matches, the whole
-   * text is parsed like a brace-hierarchy vendor (input format 'brace');
-   * otherwise by indentation. Only used when `useBraceHierarchy` is false.
+   * `admin show configuration`): when the first non-comment line matches, or
+   * a matching line is followed by a line starting with `}`, the whole text
+   * is parsed like a brace-hierarchy vendor (input format 'brace'); otherwise
+   * by indentation. Only used when `useBraceHierarchy` is false.
    */
   braceFormatLine?: RegExp;
 

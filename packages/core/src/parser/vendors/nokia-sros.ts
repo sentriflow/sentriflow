@@ -75,7 +75,9 @@ export const NokiaSROSSchema: VendorSchema = {
   nestByIndentation: true,
 
   // MD-CLI output (`info`, `admin show configuration`) is brace-structured
-  // like JunOS: `configure {` ... `}`. Classic CLI lines never end in `{`.
+  // like JunOS: `configure {` ... `}`. Classic CLI quotes strings, so its
+  // lines do not end in `{`; a hand-edited one alone (no later `}` line)
+  // does not switch the text to brace parsing.
   braceFormatLine: /\{$/,
 
   blockStarters: [

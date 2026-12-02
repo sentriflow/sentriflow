@@ -205,6 +205,22 @@ describe('Nokia SR OS MD-CLI: brace hierarchy', () => {
     expect(children(neighbor)).toContain('command group "EBGP"');
   });
 
+  test('a context `info` snippet that opens a block later is still brace-structured', () => {
+    const { ast, parser } = parse('nokia-sros', [
+      '    admin-state enable',
+      '    interface "to-P1" {',
+      '        port 1/1/1',
+      '    }',
+    ].join('\n'));
+    expect(parser.getInputFormat()).toBe('brace');
+    expect(pathTo(ast, 'port 1/1/1')).toEqual(['interface "to-P1"', 'port 1/1/1']);
+  });
+
+  test('output cut before its first closing brace is brace-structured when it opens with a block', () => {
+    const { parser } = parse('nokia-sros', ['configure {', '    system {', '        name "PE1"'].join('\n'));
+    expect(parser.getInputFormat()).toBe('brace');
+  });
+
   test('`/configure` lines in a brace configuration are still reported', () => {
     const { parser } = parse(
       'nokia-sros',
@@ -318,6 +334,26 @@ describe('Nokia SR OS classic CLI: indentation and exit', () => {
     }
     const { ast } = parse('nokia-sros', lines.join('\n'));
     expect(pathTo(ast, 'location "lab"').slice(-2)).toEqual(['system', 'location "lab"']);
+  });
+
+  test('a classic line that happens to end in `{` does not switch the file to brace parsing', () => {
+    const { ast, parser } = parse('nokia-sros', [
+      'configure',
+      '    router Base',
+      '        interface "system"',
+      '            description core-{',
+      '            address 192.0.2.1/32',
+      '        exit',
+      '        interface "to-P1"',
+      '            address 10.0.0.1/31',
+      '        exit',
+      '    exit',
+      'exit',
+    ].join('\n'));
+    expect(parser.getInputFormat()).toBe('indent');
+    expect(parser.getWarnings()).toEqual([]);
+    expect(ast.map((n) => n.id)).toEqual(['configure']);
+    expect(pathTo(ast, 'address 10.0.0.1/31')).toEqual(['configure', 'router Base', 'interface "to-P1"', 'address 10.0.0.1/31']);
   });
 
   test('the existing classic fixtures keep the hierarchy their indentation shows', () => {
