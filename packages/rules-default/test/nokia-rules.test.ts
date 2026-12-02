@@ -953,6 +953,31 @@ exit`;
     });
   });
 
+  describe('NOKIA-SVC-001/002: classic header with name before customer', () => {
+    const config = [
+      'configure',
+      '    service',
+      '        vprn 100 name "cust-a" customer 1 create',
+      '        exit',
+      '        vpls 200 name "l2-a" customer 1 create',
+      '        exit',
+      '    exit',
+      'exit',
+    ].join('\n');
+
+    test('NOKIA-SVC-002 passes a VPRN whose header names it first', () => {
+      const results = runRule(VprnCustomerRequired, config);
+      expect(results.length).toBe(1);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+    });
+
+    test('NOKIA-SVC-001 passes a VPLS whose header names it first', () => {
+      const results = runRule(ServiceCustomerRequired, config);
+      expect(results.length).toBe(1);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+    });
+  });
+
   describe('NOKIA-SVC-003: Service Admin-State', () => {
     test('should pass when service is enabled', () => {
       const config = `configure {

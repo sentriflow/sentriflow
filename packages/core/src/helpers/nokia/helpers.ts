@@ -510,9 +510,16 @@ export const getServiceId = (node: ConfigNode): string | undefined => {
   return undefined;
 };
 
-/** The customer in a classic CLI service header: `vpls 1000 customer 100 create`. */
+/**
+ * The customer in a classic CLI service header, wherever it sits among the
+ * header keywords: `vpls 1000 customer 100 create` or
+ * `vprn 100 name "cust-a" customer 1 create` (SR OS 16 and later). Quoted
+ * strings (the service name) are blanked first so a name cannot supply it.
+ */
 const headerCustomer = (node: ConfigNode): string | undefined =>
-  node?.id?.match(/^\S+\s+\S+\s+customer\s+"?([^"\s]+)"?/i)?.[1];
+  node?.id
+    ?.replace(/"[^"]*"/g, '""')
+    .match(/^\S+\s+\S+(?:\s+\S+)*?\s+customer\s+([^"\s]+)/i)?.[1];
 
 /**
  * Check if customer is assigned to service: a `customer` command in the

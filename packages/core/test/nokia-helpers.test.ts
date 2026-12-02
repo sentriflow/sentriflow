@@ -76,6 +76,22 @@ describe('Nokia service customers', () => {
         expect(getCustomerId(vpls)).toBe('100');
     });
 
+    test('classic CLI: name before customer in the header (SR OS 16+)', () => {
+        const nodes = parse('configure\n    service\n        vprn 100 name "cust-a" customer 1 create\n        exit\n        vpls 200 name "l2-a" customer 7 create\n        exit\n    exit\nexit\n');
+        const vprn = find(nodes, 'vprn');
+        expect(hasCustomer(vprn)).toBe(true);
+        expect(getCustomerId(vprn)).toBe('1');
+        const vpls = find(nodes, 'vpls');
+        expect(hasCustomer(vpls)).toBe(true);
+        expect(getCustomerId(vpls)).toBe('7');
+    });
+
+    test('classic CLI: the word customer inside a quoted name is not a customer', () => {
+        const vpls = find(parse('configure\n    service\n        vpls 200 name "customer 9" create\n        exit\n    exit\nexit\n'), 'vpls');
+        expect(hasCustomer(vpls)).toBe(false);
+        expect(getCustomerId(vpls)).toBeUndefined();
+    });
+
     test('MD-CLI: customer command, quoted', () => {
         const vprn = find(parse('configure {\n    service {\n        vprn "CUST-A" {\n            customer "1"\n        }\n    }\n}\n'), 'vprn');
         expect(hasCustomer(vprn)).toBe(true);
