@@ -1985,6 +1985,22 @@ describe('Nokia rules on a section with many lines', () => {
     expect(results.filter((r) => !r.passed && r.level === 'warning')).toHaveLength(10_000);
     expect(ms).toBeLessThan(500);
   });
+
+  // NOKIA-SEC-001 collected every security block of the system context again
+  // for each of them: 3 s for 10,000 blocks (gecko#60).
+  test('NOKIA-SEC-001 is linear in the number of security blocks', () => {
+    const blocks = Array.from({ length: 10_000 }, (_, i) => `        security\n            ftp-server ${i % 2 === 0 ? 'true' : 'false'}\n        exit`);
+    for (const [ssh, failed] of [['', 0], ['        security\n            ssh\n                server-shutdown\n            exit\n        exit', 1]] as const) {
+      const config = ['configure', '    system', ...blocks, ssh, '    exit', 'exit'].join('\n');
+      const ast = new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
+      const start = performance.now();
+      const results = new RuleEngine().run(ast, [SshEnabled]);
+      const ms = performance.now() - start;
+      expect(results).toHaveLength(ssh ? 10_001 : 10_000);
+      expect(results.filter((r) => !r.passed)).toHaveLength(failed);
+      expect(ms).toBeLessThan(500);
+    }
+  });
 });
 
 describe('Nokia Rules Export', () => {

@@ -1103,6 +1103,29 @@ export const ServiceSapRequired: IRule = {
 // Security Configuration Rules
 // ============================================================================
 
+interface SecurityBlocks {
+  list: ConfigNode[];
+  set: Set<ConfigNode>;
+}
+
+const securityBlockCache = new WeakMap<ConfigNode[], SecurityBlocks>();
+
+/**
+ * The `security` sections of the merged system context, collected once per
+ * configuration: collecting them for each one made NOKIA-SEC-001 quadratic.
+ */
+const securityBlocksOf = (context: Context | undefined, system: ConfigNode): SecurityBlocks => {
+  const ast = context?.getAst?.();
+  const cached = ast ? securityBlockCache.get(ast) : undefined;
+  if (cached) return cached;
+  const list = systemBlocksOf(context, system)
+    .flatMap((block) => block.children)
+    .filter((child) => child.type === 'section' && /^security$/i.test(child.id));
+  const blocks = { list, set: new Set(list) };
+  if (ast) securityBlockCache.set(ast, blocks);
+  return blocks;
+};
+
 /**
  * NOKIA-SEC-001: SSH should be enabled for secure management
  */
@@ -1124,12 +1147,8 @@ export const SshEnabled: IRule = {
     // The security blocks of the merged system context are judged together,
     // once, at the first of them
     const parent = parsedParentOf(context, node);
-    const securityBlocks = parent
-      ? systemBlocksOf(context, parent)
-          .flatMap((system) => system.children)
-          .filter((child) => child.type === 'section' && /^security$/i.test(child.id))
-      : [];
-    const group = securityBlocks.includes(node) ? securityBlocks : [node];
+    const securityBlocks = parent ? securityBlocksOf(context, parent) : undefined;
+    const group = securityBlocks?.set.has(node) ? securityBlocks.list : [node];
     const first = group[0] ?? node;
     if (first !== node) return mergedPass('NOKIA-SEC-001', node, first);
 
