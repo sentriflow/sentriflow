@@ -317,6 +317,20 @@ export const PortDescriptionRequired: IRule = {
       };
     }
 
+    // A connector in breakout mode carries no traffic itself; its breakout
+    // ports (`1/1/c1/1`) are described
+    const breakout = node.children.find((child) => /^connector$/i.test(child.id));
+    if (breakout?.children.some((child) => /^breakout\s/i.test(child.id))) {
+      return {
+        passed: true,
+        message: `Port ${portName} is a breakout connector; its breakout ports carry the descriptions.`,
+        ruleId: 'NOKIA-PORT-001',
+        nodeId: node.id,
+        level: 'info',
+        loc: node.loc,
+      };
+    }
+
     // Skip disabled ports: MD-CLI `admin-state disable`, classic `shutdown`,
     // or no state at all (ports are disabled until enabled;
     // docs/vendor-defaults.md)

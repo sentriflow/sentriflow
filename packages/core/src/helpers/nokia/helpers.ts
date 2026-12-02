@@ -68,13 +68,22 @@ export const isEnabled = (node: ConfigNode): boolean => {
 };
 
 /**
- * Check if a port is a physical port (not LAG, loopback, or system)
- * Nokia port format: slot/mda/port (e.g., 1/1/1, 1/2/3)
+ * SR OS physical port IDs (Classic CLI Command Reference 25.10, `configure
+ * port`, pp. 6156-6158): `slot/mda/port[.channel]`, an XIOM MDA
+ * (`slot/xiom/mda/port`, xiom `x1`), a connector (`1/1/c1`) and its breakout
+ * ports (`slot/mda/connector/port`, `1/1/c1/1`), and Ethernet satellite
+ * ports (`esat-id/slot/port`, uplinks `esat-1/1/u4`).
+ */
+const PHYSICAL_PORT = /^(?:\d+\/(?:x\d+\/)?\d+|esat-\d+\/\d+)\/(?:[cu]?\d+)(?:\/\d+)?(?:\.\S+)?(?:\s|$)/;
+
+/**
+ * Check if a port is a physical port: not a LAG, a PXC sub-port
+ * (`pxc-1.a`, an internal cross-connect), an APS group or a name
+ * (see PHYSICAL_PORT for the forms)
  */
 export const isPhysicalPort = (portName: string): boolean => {
-  const name = portName.toLowerCase();
-  // Match slot/mda/port pattern
-  return /^\d+\/\d+\/\d+/.test(name);
+  const name = portName.toLowerCase().trim().replace(/^"|"$/g, '');
+  return PHYSICAL_PORT.test(name);
 };
 
 /**
@@ -274,7 +283,8 @@ export const getPortAssignment = (node: ConfigNode): string | undefined => {
   });
 
   if (portCmd?.rawText) {
-    const match = portCmd.rawText.match(/port\s+([\d/]+)/i);
+    // Any SR OS port name (`1/1/1`, `1/1/c1/1`, `lag-1`, `esat-1/1/u4`)
+    const match = portCmd.rawText.match(/port\s+"?([^"\s{]+)/i);
     if (match) {
       return match[1];
     }
@@ -356,7 +366,7 @@ export const getSapId = (node: ConfigNode): string | undefined => {
 
   if (sapCmd?.rawText) {
     // SAP format: sap port:vlan (e.g., sap 1/1/1:100)
-    const match = sapCmd.rawText.match(/sap\s+([\d/:]+)/i);
+    const match = sapCmd.rawText.match(/sap\s+"?([^"\s{]+)/i);
     if (match) {
       return match[1];
     }

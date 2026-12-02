@@ -8,10 +8,13 @@ import {
     getAdminState,
     getCustomerId,
     getIpAddress,
+    getPortAssignment,
+    getSapId,
     hasCustomer,
     hasIpAddress,
     isAdminStateDisabled,
     isAdminStateEnabled,
+    isPhysicalPort,
 } from '../src/helpers/nokia';
 
 const parse = (config: string): ConfigNode[] => new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
@@ -118,5 +121,28 @@ describe('Nokia administrative state', () => {
     test('a nested shutdown does not set the block\'s state', () => {
         const bgp = block('            group "G"\n                shutdown\n            exit\n');
         expect(getAdminState(bgp)).toBeUndefined();
+    });
+});
+
+describe('Nokia physical port names', () => {
+    test('slot/mda/port, connectors, breakout, XIOM and Ethernet satellite ports', () => {
+        for (const name of ['1/1/1', '1/2/3', '1/1/1.1', '1/1/c1', '1/1/c1/1', '2/1/c10/4', '1/x1/1/1', '1/x1/1/c1/1', 'esat-1/1/1', 'esat-1/1/u4', 'esat-1/1/c1/1']) {
+            expect({ name, physical: isPhysicalPort(name) }).toEqual({ name, physical: true });
+        }
+    });
+
+    test('LAGs, PXC sub-ports, APS groups and names are not physical ports', () => {
+        for (const name of ['lag-1', 'lag 1', 'pxc-1.a', 'aps-1', 'system', '"to-P1"', '1/1', 'A/gnss']) {
+            expect({ name, physical: isPhysicalPort(name) }).toEqual({ name, physical: false });
+        }
+    });
+});
+
+describe('Nokia port and SAP references with breakout port names', () => {
+    test('MD-CLI interface port and SAP on a breakout port', () => {
+        const ifc = find(parse('configure {\n    router "Base" {\n        interface "to-P1" {\n            port 1/1/c1/1\n        }\n    }\n}\n'), 'interface');
+        expect(getPortAssignment(ifc)).toBe('1/1/c1/1');
+        const svc = find(parse('configure\n    service\n        ies 10 customer 1 create\n            interface "to-CE1" create\n                sap 1/1/c5/1:200 create\n                exit\n            exit\n        exit\n    exit\nexit\n'), 'interface');
+        expect(getSapId(svc)).toBe('1/1/c5/1:200');
     });
 });

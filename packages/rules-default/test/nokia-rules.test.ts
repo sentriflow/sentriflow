@@ -1633,6 +1633,37 @@ exit`;
   });
 });
 
+describe('Nokia connector and breakout ports', () => {
+  test('NOKIA-PORT-001/002 judge breakout ports (MD-CLI fixture)', () => {
+    const notReference = (r: { message: string }) => !r.message.startsWith('Port reference');
+    const description = runRule(PortDescriptionRequired, MD_CLI_INFO).filter(notReference);
+    expect(description.filter((r) => !r.passed)).toEqual([]);
+    expect(description.map((r) => r.message)).toEqual([
+      'Port 1/1/c1 is a breakout connector; its breakout ports carry the descriptions.',
+      'Port 1/1/c1/1 has description: to-P1',
+    ]);
+    const adminState = runRule(PortAdminStateRequired, MD_CLI_INFO).filter(notReference);
+    expect(adminState.filter((r) => !r.passed)).toEqual([]);
+    expect(adminState.map((r) => r.message)).toEqual([
+      'Port 1/1/c1 has admin-state configured.',
+      'Port 1/1/c1/1 has admin-state configured.',
+    ]);
+  });
+
+  test('NOKIA-PORT-001: an enabled breakout port without a description fails', () => {
+    const config = `configure {
+    port 1/1/c2/1 {
+        admin-state enable
+    }
+    port esat-1/1/u4 {
+        admin-state enable
+    }
+}`;
+    const failures = runRule(PortDescriptionRequired, config).filter((r) => !r.passed);
+    expect(failures.map((r) => r.nodeId)).toEqual(['port 1/1/c2/1', 'port esat-1/1/u4']);
+  });
+});
+
 describe('Nokia Rules Export', () => {
   test('should export all Nokia rules', () => {
     expect(allNokiaRules.length).toBeGreaterThan(0);

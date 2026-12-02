@@ -145,7 +145,7 @@ Functions for classifying Nokia SR OS port and interface types.
 
 #### isPhysicalPort
 
-Check if a port is a physical port (not LAG, loopback, or system). Nokia port format: slot/mda/port (e.g., 1/1/1, 1/2/3).
+Check if a port is a physical port: `slot/mda/port[.channel]` (`1/1/1`), an XIOM MDA port (`1/x1/1/1`), a connector (`1/1/c1`) or its breakout ports (`1/1/c1/1`), or an Ethernet satellite port (`esat-1/1/1`, uplink `esat-1/1/u4`). LAGs, PXC sub-ports (`pxc-1.a`), APS groups and names are not.
 
 **Signature:**
 ```typescript
@@ -165,7 +165,9 @@ import { isPhysicalPort } from '@sentriflow/core/helpers/nokia';
 
 isPhysicalPort('1/1/1');     // true
 isPhysicalPort('1/2/3');     // true
+isPhysicalPort('1/1/c1/1');  // true
 isPhysicalPort('lag-1');     // false
+isPhysicalPort('pxc-1.a');   // false
 isPhysicalPort('system');    // false
 ```
 
