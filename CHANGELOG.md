@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - CLI: `xml` stays out of the default `-D` extensions (unrelated XML files such as `pom.xml` would make a scan exit 2); pass `--extensions xml,...` to scan PAN-OS XML exports in a directory.
+- CISCO-BGP-002 and ARISTA-BGP-001 judge BGP session authentication by session type: an eBGP neighbor without TCP-AO or TCP MD5 is still an `error` (BCP 194 / RFC 7454 §5.1 recommends session protection and prefers TCP-AO), an iBGP neighbor (same AS, or the neighbor's `local-as`) is now an `info` hint, and TCP-AO counts as authentication (IOS XE `neighbor X ao <key-chain>` on the neighbor, peer-group or peer-session template; EOS `neighbor X password shared-secret profile`). Confederation peers and neighbors whose session type cannot be determined are treated as eBGP. On the real-world corpus, CISCO-BGP-002 errors drop from 93 on 32 of 43 IOS files to 39 on 25 files, and ARISTA-BGP-001 errors from 125 to 111 (gecko#43).
 
 ### Fixed
 

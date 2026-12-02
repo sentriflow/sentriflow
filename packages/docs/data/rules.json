@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T05:13:28.970Z",
+  "generatedAt": "2026-12-02T06:04:32.516Z",
   "totalRules": 545,
   "rules": [
     {
@@ -715,7 +715,7 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure \"neighbor <ip> password <strong-password>\" for all BGP peers (or on their peer-group).",
+        "remediation": "Authenticate every eBGP session with TCP-AO (\"neighbor <ip> ao <key-chain>\", IOS XE) or TCP MD5 (\"neighbor <ip> password <key>\"), on the neighbor, its peer-group or peer-session template. iBGP neighbors without authentication are reported as info.",
         "security": {
           "cwe": [
             "CWE-306"
@@ -4682,7 +4682,7 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure BGP authentication: neighbor <ip|peer-group> password <key>",
+        "remediation": "Authenticate every eBGP session: neighbor <ip|peer-group> password <key> (TCP MD5), or neighbor <ip|peer-group> password shared-secret profile <profile> algorithm aes-128-cmac-96 (TCP-AO, EOS 4.28.2F and later; the profile is defined under \"management security\"). iBGP neighbors without authentication are reported as info.",
         "security": {
           "cwe": [
             "CWE-287"

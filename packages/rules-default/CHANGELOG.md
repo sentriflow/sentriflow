@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cisco IOS reference rules (experimental, gecko#59): CISCO-REF-001 (`error`) interface or line filter naming an undefined ACL, which IOS treats as permit-all; CISCO-REF-002 (`warning`) other undefined ACL references; CISCO-REF-003 (`warning`) undefined route-map; CISCO-REF-004 (`warning`) undefined prefix-list; CISCO-REF-005 (`info`) unused ACL, prefix-list or route-map. Snippets are skipped.
 - The Nokia rules judge MD-CLI full-context flat configurations (same findings as `info` output).
 
+### Changed
+
+- CISCO-BGP-002, ARISTA-BGP-001: only eBGP neighbors without session authentication are errors; iBGP neighbors are `info` hints. TCP-AO is accepted (IOS XE `ao <key-chain>` on a neighbor, peer-group or `template peer-session`; EOS `password shared-secret profile … algorithm …`). Session type comes from `remote-as` (own, peer-group or template) against `local-as` or the `router bgp` AS, asdot-aware; `bgp confederation peers` members and undeterminable types count as eBGP (gecko#43).
+
 ### Fixed
 
 - ARU-RAD-001 / ARU-TAC-001 find a global server key nested under a host line by unindented text.
