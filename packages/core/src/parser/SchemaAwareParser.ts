@@ -106,6 +106,11 @@ interface ParsedLine {
   opaque?: boolean;
   /** A blank or comment line (IOS `!`) comes right before this line. */
   afterSeparator?: boolean;
+  /**
+   * An unindented section delimiter line that ends every open block comes
+   * before this line (see VendorSchema.delimiterEndsBlocks).
+   */
+  afterDelimiter?: boolean;
 }
 
 /**
@@ -564,6 +569,8 @@ export class SchemaAwareParser {
     const search = new LineSearch(rawLines);
     const unterminated: number[] = [];
     let afterSeparator = false;
+    let afterDelimiter = false;
+    const delimiter = this.vendor.delimiterEndsBlocks ? this.vendor.sectionDelimiter : undefined;
 
     for (let i = 0; i < lines.length; i++) {
       const originalLine = lines[i];
@@ -577,6 +584,7 @@ export class SchemaAwareParser {
       // Skip empty lines and comments
       if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) {
         afterSeparator = true;
+        if (sanitizedLine === delimiter && !/^\s/.test(originalLine)) afterDelimiter = true;
         continue;
       }
 
@@ -602,8 +610,10 @@ export class SchemaAwareParser {
         hasBraceClose: false,
         opaque: opaque !== undefined,
         afterSeparator,
+        afterDelimiter,
       });
       afterSeparator = false;
+      afterDelimiter = false;
       // The text of the block is not configuration
       i = endIndex;
     }
@@ -770,6 +780,12 @@ export class SchemaAwareParser {
         while (parentStack.length >= MAX_NESTING_DEPTH) {
           parentStack.pop();
         }
+      }
+
+      // An unindented command right after an unindented section delimiter
+      // (VRP `#`) is top level; block starters keep their depth
+      if (currentLine.afterDelimiter && currentLine.indent === 0 && !isBlockStarter) {
+        parentStack.length = 0;
       }
 
       while (parentStack.length > 0) {

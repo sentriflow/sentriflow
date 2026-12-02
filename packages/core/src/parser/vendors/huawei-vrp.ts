@@ -37,6 +37,9 @@ export const HuaweiVRPSchema: VendorSchema = {
   // The # is also used as a section delimiter
   commentPatterns: [/^#$/, /^!/],
   sectionDelimiter: '#',
+  // `display current-configuration` separates top-level views with an
+  // unindented `#`; an indented ` #` separates views inside `bgp`
+  delimiterEndsBlocks: true,
 
   blockStarters: [
     // ============ DEPTH 0: Top-level blocks ============
@@ -161,8 +164,8 @@ export const HuaweiVRPSchema: VendorSchema = {
     { pattern: /^l2vpn-family\s+/i, depth: 1 },
     { pattern: /^vpls-family\s+/i, depth: 1 },
 
-    // BGP peer groups
-    { pattern: /^group\s+\S+/i, depth: 1 },
+    // BGP peer groups: `group X [external|internal]` is a command of the bgp
+    // view (peers are configured with `peer X ...`), not a view of its own
 
     // AAA schemes
     // Schemes are defined in the aaa view; a domain only references them

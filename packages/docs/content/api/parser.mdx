@@ -145,6 +145,9 @@ with `/configure`) are detected as `nokia-sros`, but are not yet rebuilt into
 a hierarchy: the lines are kept as top-level commands and reported as
 `FLAT_FORMAT_UNSTRUCTURED_LINES`.
 
+In Huawei VRP `display current-configuration` output, an unindented `#` ends
+every open view, so the unindented command after it is top level.
+
 ## Vendor Detection
 
 ### detectVendorWithConfidence()
@@ -246,6 +249,8 @@ interface VendorSchema {
   /** Comment lines (`!`, `#`). */
   commentPatterns: RegExp[];
   sectionDelimiter?: string;
+  /** An unindented sectionDelimiter line ends every open block (VRP `#`; indented vendors only). */
+  delimiterEndsBlocks?: boolean;
   /** true: `{ }` hierarchy (JunOS); false: indentation (Cisco). */
   useBraceHierarchy: boolean;
   /** How flat `set` commands are rebuilt (brace vendors only). */

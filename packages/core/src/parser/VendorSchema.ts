@@ -77,6 +77,18 @@ export interface VendorSchema {
   sectionDelimiter?: string;
 
   /**
+   * Whether an unindented `sectionDelimiter` line ends every open block
+   * (indentation-based vendors): the unindented command after it is top
+   * level, even when no block in the text has an indented body to tell
+   * (Huawei VRP `display current-configuration` separates its top-level views
+   * with `#`, and an indented ` #` separates views inside `bgp`). Block
+   * starters are still placed by their depth. Requires `sectionDelimiter` to
+   * be a comment line.
+   * @default false
+   */
+  delimiterEndsBlocks?: boolean;
+
+  /**
    * Whether this vendor uses braces for hierarchy.
    * - true: Juniper JunOS style with { } blocks
    * - false: Cisco style with indentation-based blocks
