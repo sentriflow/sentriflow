@@ -1192,7 +1192,13 @@ export const LogConfigured: IRule = {
       { type: 'general', label: 'audit' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    // Logging is configured under configure; `log <id>` in a filter entry
+    // only names the log that entry's matches go to
+    if (!isDefinedUnder(context, node, ['configure'])) {
+      return referencePass('NOKIA-LOG-001', node, 'Not the logging configuration.');
+    }
+
     const hasLogDestination = node.children.some((child) => {
       const rawText = child.rawText.trim();
       return (

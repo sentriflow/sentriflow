@@ -1153,6 +1153,34 @@ describe('Nokia Logging Rules', () => {
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    test('does not judge the log of a filter entry', () => {
+      const mdCli = `configure {
+    filter {
+        ip-filter "PROTECT" {
+            entry 10 {
+                log 101
+                action {
+                    drop
+                }
+            }
+        }
+    }
+}`;
+      const classic = `configure
+    filter
+        ip-filter 10 create
+            entry 10 create
+                log 101
+                action drop
+            exit
+        exit
+    exit
+exit`;
+      for (const config of [mdCli, classic]) {
+        expect(runRule(LogConfigured, config).filter((r) => !r.passed)).toEqual([]);
+      }
+    });
   });
 });
 
