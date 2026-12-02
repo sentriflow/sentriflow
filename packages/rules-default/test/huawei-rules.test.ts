@@ -97,6 +97,20 @@ describe('Huawei System Rules', () => {
       const failures = runRule(NtpRequired, without).filter((r) => !r.passed);
       expect(failures.map((f) => f.nodeId)).toEqual(['ntp-service server disable']);
     });
+
+    // Each ntp-service line scanned the whole configuration: 4.4 s for
+    // 10,000 lines (gecko#60).
+    test('is linear in the number of ntp-service lines', () => {
+      const lines = Array.from({ length: 10_000 }, (_, i) => `ntp-service unicast-peer 10.${(i >> 8) & 255}.${i & 255}.1`);
+      for (const [last, failed] of [['ntp-service unicast-server 10.0.0.10', 0], ['ntp-service source-interface LoopBack0', 1]] as const) {
+        const ast = parseHuawei([...lines, last].join('\n'));
+        const start = performance.now();
+        const results = new RuleEngine().run(ast, [NtpRequired]);
+        const ms = performance.now() - start;
+        expect(results.filter((r) => !r.passed)).toHaveLength(failed);
+        expect(ms).toBeLessThan(500);
+      }
+    });
   });
 
   describe('HUAWEI-SYS-003: SNMP Community Not Default', () => {

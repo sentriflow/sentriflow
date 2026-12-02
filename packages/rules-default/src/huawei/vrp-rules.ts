@@ -87,6 +87,24 @@ export const SysnameRequired: IRule = {
   },
 };
 
+const ntpServiceCache = new WeakMap<ConfigNode[], ConfigNode[]>();
+
+/**
+ * Every `ntp-service` line, found once per configuration: searching for each
+ * line made HUAWEI-SYS-002 quadratic in the number of such lines.
+ */
+const ntpServiceLinesOf = (context: Context | undefined, node: ConfigNode): ConfigNode[] => {
+  const find = (): ConfigNode[] => allNodesOf(context, node).filter((n) => /^ntp-service(\s|$)/i.test(lineOf(n)));
+  const ast = context?.getAst?.();
+  if (!ast) return find();
+  let lines = ntpServiceCache.get(ast);
+  if (!lines) {
+    lines = find();
+    ntpServiceCache.set(ast, lines);
+  }
+  return lines;
+};
+
 /**
  * HUAWEI-SYS-002: NTP must be configured
  *
@@ -105,7 +123,7 @@ export const NtpRequired: IRule = {
     remediation: 'Configure NTP using "ntp-service unicast-server <ip-address>" command.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
-    const ntpLines = allNodesOf(context, node).filter((n) => /^ntp-service(\s|$)/i.test(lineOf(n)));
+    const ntpLines = ntpServiceLinesOf(context, node);
     if (ntpLines.length > 0 && ntpLines[0] !== node) return [];
     const hasNtpServer =
       node.children.some((child) => includesIgnoreCase(child.rawText, 'unicast-server')) ||
