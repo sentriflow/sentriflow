@@ -11,11 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **CLI: a plugin that fails to load exits 2.** A module named in `SENTRIFLOW_PLUGINS`, or the default `@sentriflow/licensing/cli` plugin when it is installed but throws on load, used to print a warning and continue without it. An absent default plugin stays silent.
 - **CLI: `--rules` with an invalid entry exits 2** (it skipped the entry with a warning), like `--pack` and `--json-rules`. Config `rules` entries were already rejected.
-- Fortinet: rules that judge a whole block also run when plain `show` leaves the block out, reporting once at `config system global` (also under `config global` in a VDOM layout): FGT-MGMT-004 (password policy, `error`), FGT-SYS-002, FGT-DOS-001, FGT-LOG-001 (`warning`), FGT-HA-001 (`info`). A file without `config system global` is a fragment and gets no absent-block findings. FGT-PROF-001..004 still judge only a profile block that is present, since FortiOS ships predefined profiles. With `--fail-on error`, a config with no `config system password-policy` now fails. Exact block match: `system ha-monitor` and `password-policy-guest-admin` no longer count; `DoS-policy6` counts.
-- JUN-MGMT-009 now requires `lockout-period`; `retry-options` without it fails.
+- Fortinet: FGT-SYS-002, FGT-LOG-001 (`warning`) and FGT-HA-001 (`info`) also run when plain `show` leaves their block out, reporting once at `config system global` (also under `config global` in a VDOM layout); the new FGT-MGMT-004 (password policy, `error`) and FGT-DOS-001 (`warning`) work the same way. A file without `config system global` is a fragment and gets no absent-block findings. FGT-PROF-001..004 still judge only a profile block that is present, since FortiOS ships predefined profiles. With `--fail-on error`, a config with no `config system password-policy` now fails. Exact block match: `system ha-monitor` and `password-policy-guest-admin` no longer count; `DoS-policy6` counts.
 - **Core API: `RuleExecutor.execute()` returns `RuleResult[]`** (empty when the rule is disabled) instead of `RuleResult | null`, and `IRule.check` may return an array (`RuleCheckResult`). Use `toRuleResults()` to normalise.
 - **CLI API: `loadPlugins()` no longer takes a `warn` option**; plugin load failures throw `PluginLoadError` (exit 2).
-- **More findings can fail CI with the default `--fail-on error`:** newly ported rules (FortiGate, Juniper, PAN-OS), aggregate rules now reporting one finding per offender, CISCO-SVC-002 reaching `ip finger`/`ip bootp server`/`boot network`, and the FortiGate and JUN-MGMT-009 changes above. Run the new version once and review its findings before upgrading CI.
+- **More findings can fail CI with the default `--fail-on error`:** newly ported rules (FortiGate, Juniper, PAN-OS), aggregate rules now reporting one finding per offender, CISCO-SVC-002 reaching `ip finger`/`ip bootp server`/`boot network`, and the FortiGate change above. Run the new version once and review its findings before upgrading CI.
 - **SARIF fingerprints change once** (they now include the finding message), so GitHub code scanning re-opens existing alerts as new ones after upgrading.
 
 ### Added
@@ -33,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MikroTik: MIK-FW-001 reports a configuration with no `/ip firewall filter` at `warning`, not `error` (a bridge-only switch is legitimate). A configured filter without an input drop is still an `error`.
 - Fortinet: FGT-MGMT-006, FGT-MGMT-009B, FGT-VPN-003, FGT-VPN-005 report each offending entry at its own line.
 - SARIF `primaryLocationLineHash` now includes the finding's message (digits ignored), so results on one line are told apart and stay stable; absent-config findings (new `RuleResult.absent`) hash without the anchor line. Existing code-scanning alerts get new fingerprints once.
-- CISCO-SVC-002 runs only on `service`/`ip`/`boot` lines (engine time on a 50k-line IOS config ~240 ms → ~145 ms).
+- CISCO-SVC-002 runs only on `service`, `ip finger`, `ip bootp server` and `boot network` lines (engine time on a 50k-line IOS config ~240 ms → ~145 ms).
 - JUN-FW-001 is a warning only when the last term accepts everything; otherwise info.
 - JUN-VPN-002/003 give one finding per offender.
 
@@ -53,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Arista EOS: ARISTA-BGP-005 fails only on an explicit `no bgp log-neighbor-changes`.** EOS logs BGP neighbor changes by default and leaves the default out of running-config, so the rule reported every EOS BGP configuration.
 - **Cisco IOS: CISCO-SNMP-003 judges only SNMPv3 user lines.** `snmp-server user X G v2c` (or `v1`) was reported as an SNMPv3 user without auth-priv.
 - **Cisco IOS: CISCO-MGMT-008 no longer flags the word "version" alone** ("see policy version 3"); a dotted software version number ("Version 15.2(4)M3") or the platform name (Cisco, IOS, IOS-XE) still fails.
-- **Cisco IOS: CISCO-SVC-002 reaches `ip finger`, `ip bootp server` and `boot network`.** Its `service` selector meant only `service ...` lines were ever checked; it now has no selector and judges the listed services, also with arguments (`boot network tftp://...`). `ip http server` stays with NET-MGMT-005. With `--fail-on error` these `error` findings can fail a CI job that passed before.
+- **Cisco IOS: CISCO-SVC-002 reaches `ip finger`, `ip bootp server` and `boot network`.** Its `service` selector meant only `service ...` lines were ever checked; it now selects `service`, `ip finger`, `ip bootp server` and `boot network` lines and judges the listed services, also with arguments (`boot network tftp://...`). `ip http server` stays with NET-MGMT-005. With `--fail-on error` these `error` findings can fail a CI job that passed before.
 - **NET-IP-001 reads Arista EOS `ip address virtual <ip>/<n>`** (VARP) and validates the address after the keyword; it reported "Invalid IP address format: virtual" as an error.
 - **JunOS set format**: `internet-options`, `ports console`/`auxiliary`, `web-management`, `chassis redundancy`, `tacplus-server` and `radius-server` holding a single statement are rebuilt as blocks, and NTP `server` options and `authentication-key` stay one statement, as in the brace display.
 - `JUN-SYS-001` accepts a root `ssh-ed25519` key.
@@ -64,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fortinet: FGT-VPN-002 fails only on `set dpd disable` (default `on-demand`, CLI Reference 6.4.16–7.6.0).
 - Plugin load errors name the plugin as written in `SENTRIFLOW_PLUGINS`, without absolute paths or stack frames; `describePackError` no longer garbles relative paths.
 - JUN-BGP-006 false positive when several `import`/`export` set lines are merged.
+- JUN-BGP-006 accepts a missing import (export) policy when `defaults ebgp no-policy receive` (`advertise`) is `reject` or `reject-always`.
 - PAN-SEC-001 fails `log-end no` and passes an absent `log-end` (default enabled, PAN-OS 10.1–12.1 help).
 - JUN-MGMT-003: explicit `root-login allow` is an error; unset is info (default deny-password, or deny on MX from 17.4R1; allow on some MX before 17.4R1).
 - JUN-FW-001: a final term without `from` and without a terminating action (only `count`/`log`, or empty `term X;`) accepts by default and is now a warning, not the "implicit discard" hint.
