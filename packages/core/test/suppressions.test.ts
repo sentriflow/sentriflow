@@ -826,6 +826,52 @@ describe('targeting one of several results on a line', () => {
     expect(parseInlineDirectives(ranged, mikrotik).warnings).toEqual([]);
   });
 
+  test('an enable with a bare rule ID closes that rule\'s RULE:word ranges', () => {
+    // Lines (0-based): 2 is inside the range, 4 is after the enable.
+    const text = [
+      '/ip service',
+      '# sentriflow-disable MIK-SEC-001:telnet',
+      'set telnet,api,www-ssl address=10.0.0.0/8',
+      '# sentriflow-enable MIK-SEC-001',
+      'set telnet address=10.0.0.0/8',
+    ].join('\n');
+    const inline = parseInlineDirectives(text, mikrotik);
+    expect(inline.warnings).toEqual([]);
+    const out = applySuppressions([...onLine, service('telnet', 4)], { inline });
+    expect(out.suppressed.map((s) => s.result.loc?.startLine)).toEqual([2]);
+    expect(out.kept.map((r) => [names([r])[0], r.loc?.startLine])).toEqual([
+      ['api', 2],
+      ['www-ssl', 2],
+      ['telnet', 4],
+    ]);
+  });
+
+  test('an enable RULE:word closes only that word\'s range', () => {
+    const text = [
+      '/ip service',
+      '# sentriflow-disable MIK-SEC-001:telnet, MIK-SEC-001:api',
+      '# sentriflow-enable MIK-SEC-001:api',
+      'set telnet,api,www-ssl address=10.0.0.0/8',
+      '# sentriflow-enable MIK-SEC-001:telnet',
+    ].join('\n');
+    const inline = parseInlineDirectives(text, mikrotik);
+    expect(inline.warnings).toEqual([]);
+    const out = applySuppressions(
+      onLine.map((r) => ({ ...r, loc: { startLine: 3, endLine: 3 } })),
+      { inline }
+    );
+    expect(names(out.kept)).toEqual(['api', 'www-ssl']);
+    // A bare-rule range is not closed by an enable RULE:word.
+    const bare = parseInlineDirectives(
+      ['# sentriflow-disable MIK-SEC-001', '# sentriflow-enable MIK-SEC-001:telnet'].join('\n'),
+      mikrotik
+    );
+    expect(bare.warnings).toEqual([
+      'line 2: sentriflow-enable MIK-SEC-001:TELNET has no matching sentriflow-disable',
+      'line 1: sentriflow-disable MIK-SEC-001 has no matching sentriflow-enable; it applies to the end of the file',
+    ]);
+  });
+
   test('an empty selector is a malformed directive', () => {
     const parsed = parseInlineDirectives(withDirective('sentriflow-disable-next-line MIK-SEC-001:'), mikrotik);
     expect(parsed.directives).toEqual([]);

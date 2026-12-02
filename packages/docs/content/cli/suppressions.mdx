@@ -49,7 +49,7 @@ enable password cisco
 | `sentriflow-disable-next-line <IDs> [-- reason]` | Suppresses the listed rules on the next configuration line (blank lines and other comments are skipped) |
 | `<config line> <comment> sentriflow-disable-line <IDs> [-- reason]` | Suppresses the listed rules on the line it trails. Only where the platform has trailing comments (brace-format JunOS, PAN-OS and VyOS, after the `;`) |
 | `sentriflow-disable <IDs> [-- reason]` | Suppresses the listed rules until a matching `sentriflow-enable`. Without one it runs to the end of the file, with a warning |
-| `sentriflow-enable [<IDs>]` | Ends a `sentriflow-disable` range; without IDs it ends all open ranges |
+| `sentriflow-enable [<IDs>]` | Ends a `sentriflow-disable` range; without IDs it ends all open ranges. A rule ID also ends that rule's `RULE:word` ranges; `RULE:word` ends only that word's range |
 | `sentriflow-disable-file <IDs> [-- reason]` | Suppresses the listed rules for the whole file. Must come before the first configuration line (comments and blank lines may precede it); later ones are ignored with a warning |
 
 Rule IDs are case-insensitive. A rule ID suppresses every finding of that rule

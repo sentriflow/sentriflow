@@ -2,6 +2,7 @@
 
 import type { RuleResult } from '../types/IRule';
 import { matchSuppressionGlob } from './glob';
+import { idsClosedByEnable } from './inline';
 import type {
   ApplySuppressionsOptions,
   ApplySuppressionsResult,
@@ -75,8 +76,7 @@ function buildInlineIndex(inline: ParsedInlineDirectives): InlineIndex {
         for (const id of d.ruleIds) if (!open.has(id)) open.set(id, { start: d.line, directive: d });
         break;
       case 'enable': {
-        const ids = d.ruleIds.length > 0 ? d.ruleIds : [...open.keys()];
-        for (const id of ids) close(id, d.line);
+        for (const id of idsClosedByEnable(d.ruleIds, open.keys())) close(id, d.line);
         break;
       }
     }
