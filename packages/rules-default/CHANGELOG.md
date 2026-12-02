@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Cumulus Linux: 16 rules ported from the former commercial set (decision 0001 S3b): CUM-MGMT-001, CUM-IF-004, CUM-IF-005, CUM-VLAN-003, CUM-MLAG-002..005, CUM-BGP-004, CUM-BGP-005, CUM-EVPN-001..005, CUM-DATA-001.
 
+### Changed
+
+- JSON-JUNOS-002 reports the `telnet` line, and JSON-JUNOS-004 the first OSPF area without authentication, instead of the `system` / `ospf` header (gecko#63).
+
+### Fixed
+
+- JSON-JUNOS-001 fires only when `protocol-version` lists v1, and reports that line; it reported every SSH service without an explicit `protocol-version v2` as an error (gecko#63).
+
 ## [0.8.0] - 2026-12-02
 
 ### Breaking
