@@ -50,17 +50,8 @@ describe('resolveJobs', () => {
     expect(availableCores()).toBeGreaterThanOrEqual(1);
   });
 
-  test('availableCores falls back to os.cpus() without os.availableParallelism (Node < 18.14)', () => {
-    const { availableParallelism, cpus } = os;
-    const patched = os as { availableParallelism?: unknown; cpus: () => unknown[] };
-    patched.availableParallelism = undefined;
-    patched.cpus = () => [{}, {}, {}];
-    try {
-      expect(availableCores()).toBe(3);
-    } finally {
-      patched.availableParallelism = availableParallelism;
-      patched.cpus = cpus;
-    }
+  test('availableCores is os.availableParallelism (Node 22 minimum, decision 0017)', () => {
+    expect(availableCores()).toBe(Math.max(1, os.availableParallelism()));
   });
 });
 

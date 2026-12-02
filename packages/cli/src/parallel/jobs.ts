@@ -2,10 +2,7 @@
 //
 // Worker-count policy for --jobs (gecko#52, decisions 0013 and 0016).
 
-// The default import, not `import { availableParallelism }`: Node 18.0-18.13
-// has no os.availableParallelism, and a named ESM import of a missing export
-// fails at link time, so the CLI would not start at all there.
-import os from 'os';
+import { availableParallelism } from 'os';
 
 /** Largest worker count accepted by --jobs <n>. */
 export const MAX_JOBS = 64;
@@ -36,11 +33,9 @@ export function parseJobs(value: string): JobsOption {
   );
 }
 
-/** Usable CPU count (os.availableParallelism where the runtime has it, Node 18.14+). */
+/** Usable CPU count (os.availableParallelism; Node 22 is the minimum, decision 0017). */
 export function availableCores(): number {
-  const parallelism: unknown = os.availableParallelism;
-  const n = typeof parallelism === 'function' ? os.availableParallelism() : os.cpus().length;
-  return Math.max(1, n);
+  return Math.max(1, availableParallelism());
 }
 
 /** Worker count for --jobs: `auto` is the core count capped at {@link AUTO_JOBS_CAP}. */

@@ -35,5 +35,8 @@
   },
   "devDependencies": {
     "bun-types": "latest"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

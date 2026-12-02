@@ -9,7 +9,7 @@ await esbuild.build({
   outfile: 'dist/index.js',
   format: 'esm',
   platform: 'node',
-  target: 'node18',
+  target: 'node22',
   external: ['commander'],
   banner: {
     js: [
