@@ -4,23 +4,123 @@
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context, Tag } from '@sentriflow/core';
 import { equalsIgnoreCase, locOf } from '@sentriflow/core';
 import {
-  hasChildCommand,
   getExosVlanName,
   getExosVlanTag,
-  hasExosSysname,
-  getExosSysname,
-  hasExosSntp,
-  isExosSntpEnabled,
-  hasExosSyslog,
-  hasExosSsh2,
-  hasExosRadius,
-  hasExosTacacs,
   isExosLag,
   getExosLagMasterPort,
-  hasExosEaps,
-  hasExosStacking,
-  hasExosMlag,
 } from '@sentriflow/core/helpers/extreme';
+
+// ============================================================================
+// Whole-configuration checks
+// ============================================================================
+//
+// An EXOS configuration is a flat list of commands, and most EXOS rules judge
+// the configuration as a whole: a global setting (`enable dos-protect`,
+// `disable telnet`), or settings that refer to each other by name (a BGP
+// neighbor and its peer group, an EAPS domain and its control VLAN). Such a
+// rule has no selector, reads every command once per configuration, and
+// reports from its first command: one result per offender at the offender's
+// own line, or, for a setting that is absent, one result marked `absent` at a
+// sensible anchor. An absent setting is judged by the ExtremeXOS/Switch Engine
+// default recorded in docs/vendor-defaults.md; where the configuration file
+// cannot show the setting, the absent case is an info hint.
+
+const EXOS_TAGS = (...labels: string[]): Tag[] => labels.map((label) => ({ type: 'general', label }));
+
+type Level = RuleResult['level'];
+
+interface ExosLine {
+  node: ConfigNode;
+  /** Command text, trimmed. */
+  text: string;
+}
+
+interface ExosIndex {
+  lines: ExosLine[];
+  /** First command of the configuration: the rules below report from it. */
+  anchor: ConfigNode | undefined;
+}
+
+const exosIndexCache = new WeakMap<ConfigNode[], ExosIndex>();
+
+const buildExosIndex = (ast: ConfigNode[]): ExosIndex => {
+  const lines: ExosLine[] = [];
+  const walk = (node: ConfigNode): void => {
+    if (node.type !== 'virtual_root' && node.type !== 'comment') {
+      lines.push({ node, text: node.id.trim() });
+    }
+    for (const child of node.children) walk(child);
+  };
+  for (const node of ast) walk(node);
+  return { lines, anchor: lines[0]?.node };
+};
+
+const exosIndexOf = (context: Context | undefined): ExosIndex | undefined => {
+  const ast = context?.getAst?.();
+  if (!ast) return undefined;
+  let index = exosIndexCache.get(ast);
+  if (!index) {
+    index = buildExosIndex(ast);
+    exosIndexCache.set(ast, index);
+  }
+  return index;
+};
+
+const passAt = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
+  passed: true,
+  message,
+  ruleId,
+  nodeId: node.id,
+  level: 'info',
+  loc: locOf(node),
+});
+
+const failAt = (ruleId: string, at: ConfigNode, level: Level, message: string, absent = false): RuleResult => ({
+  passed: false,
+  message,
+  ruleId,
+  nodeId: at.id,
+  level,
+  loc: locOf(at),
+  ...(absent ? { absent: true } : {}),
+});
+
+/**
+ * Check of a rule that judges the whole configuration. It runs on every node
+ * (no selector) but judges only at the first command, so it reports once.
+ */
+const judgedOnce = (judge: (index: ExosIndex, anchor: ConfigNode) => RuleResult[]) =>
+  (node: ConfigNode, context: Context): RuleCheckResult => {
+    const index = exosIndexOf(context);
+    if (!index || index.anchor !== node) return [];
+    return judge(index, node);
+  };
+
+const matching = (index: ExosIndex, pattern: RegExp): ExosLine[] => index.lines.filter((l) => pattern.test(l.text));
+
+const lastMatching = (index: ExosIndex, pattern: RegExp): ExosLine | undefined => {
+  const all = matching(index, pattern);
+  return all[all.length - 1];
+};
+
+/** EXOS object names may be quoted; compare them unquoted and lower-cased. */
+const exosName = (raw: string): string => raw.replace(/^["']|["']$/g, '').toLowerCase();
+
+/** `configure [vlan] <name> add ports <ports> [untagged]`: untagged member ports outside the Default VLAN. */
+const VLAN_ADD_PORTS = /^configure\s+(?:vlan\s+)?(\S+)\s+add\s+ports\s+\S+(.*)$/i;
+
+const accessPortLines = (index: ExosIndex): ExosLine[] =>
+  index.lines.filter((l) => {
+    const m = l.text.match(VLAN_ADD_PORTS);
+    if (!m?.[1]) return false;
+    return exosName(m[1]) !== 'default' && !/\btagged\b/i.test(m[2] ?? '');
+  });
+
+/**
+ * Rules for access-port protections apply when untagged ports are assigned
+ * to a VLAN other than Default (ports in Default are the factory state).
+ */
+const firstAccessPort = (index: ExosIndex): ConfigNode | undefined => accessPortLines(index)[0]?.node;
 
 // ============================================================================
 // System Configuration Rules
@@ -28,10 +128,11 @@ import {
 
 /**
  * EXOS-SYS-001: SNMP sysname must be configured
+ *
+ * The sysName defaults to the model name of the device.
  */
 export const ExosSysnameRequired: IRule = {
   id: 'EXOS-SYS-001',
-  selector: 'configure snmp sysname',
   vendor: 'extreme-exos',
   category: 'Documentation',
   metadata: {
@@ -40,119 +141,122 @@ export const ExosSysnameRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure sysname using: configure snmp sysname "<name>"',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    // If configure snmp sysname command exists, it passes
-    if (/^configure\s+snmp\s+sysname\s+/i.test(node.id)) {
-      const match = node.id.match(/sysname\s+["']?([^"'\s]+)["']?/i);
-      const sysname = match ? match[1] : 'configured';
-      return {
-        passed: true,
-        message: `SNMP sysname is configured: ${sysname}`,
-        ruleId: 'EXOS-SYS-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-SYS-001';
+    const sysname = lastMatching(index, /^configure\s+snmp\s+sysname\s+\S/i);
+    if (!sysname) {
+      return [
+        failAt(
+          id,
+          anchor,
+          'warning',
+          'SNMP sysname is not configured; it defaults to the model name of the device. Device identification is important.',
+          true
+        ),
+      ];
     }
-
-    return {
-      passed: false,
-      message: 'SNMP sysname is not configured. Device identification is important.',
-      ruleId: 'EXOS-SYS-001',
-      nodeId: node.id,
-      level: 'warning',
-      loc: node.loc,
-    };
-  },
+    const name = sysname.text.match(/sysname\s+["']?([^"'\s]+)["']?/i)?.[1] ?? 'configured';
+    return [passAt(id, sysname.node, `SNMP sysname is configured: ${name}`)];
+  }),
 };
+
+/** `configure sntp-client [primary | secondary] <host>` (older releases wrote `... server <host>`). */
+const SNTP_SERVER = /^configure\s+sntp-client\s+(?:primary|secondary)\s+(?:server\s+)?\S+/i;
+/** `configure ntp server add <host>`. */
+const NTP_SERVER = /^configure\s+ntp\s+server\s+add\s+\S+/i;
 
 /**
  * EXOS-SYS-002: SNTP must be configured for time synchronization
+ *
+ * An SNTP server (`configure sntp-client primary <host>`) or an NTP server
+ * (`configure ntp server add <host>`) gives the switch a time source; none is
+ * configured by default.
  */
 export const ExosSntpRequired: IRule = {
   id: 'EXOS-SYS-002',
-  selector: 'configure sntp-client',
   vendor: 'extreme-exos',
   category: 'Time-Synchronization',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure SNTP using: configure sntp-client primary server <ip> vr VR-Default',
+    remediation: 'Configure SNTP using: configure sntp-client primary <ip> vr VR-Mgmt (or NTP: configure ntp server add <ip> vr VR-Mgmt)',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (/^configure\s+sntp-client\s+(primary|secondary)\s+server\s+/i.test(node.id)) {
-      return {
-        passed: true,
-        message: 'SNTP server is configured.',
-        ruleId: 'EXOS-SYS-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-SYS-002';
+    const server = matching(index, SNTP_SERVER)[0] ?? matching(index, NTP_SERVER)[0];
+    if (!server) {
+      return [failAt(id, anchor, 'warning', 'No SNTP or NTP server is configured. Time synchronization is critical for logging.', true)];
     }
-
-    return {
-      passed: false,
-      message: 'SNTP server is not configured. Time synchronization is critical for logging.',
-      ruleId: 'EXOS-SYS-002',
-      nodeId: node.id,
-      level: 'warning',
-      loc: node.loc,
-    };
-  },
+    return [passAt(id, server.node, 'A time server is configured.')];
+  }),
 };
 
 /**
  * EXOS-SYS-003: SNTP client should be enabled
+ *
+ * Configured servers are queried only once the client runs: `enable
+ * sntp-client` for SNTP, `enable ntp` for NTP (disabled by default). The rule
+ * judges configurations that configure SNTP or NTP; EXOS-SYS-002 reports a
+ * configuration with no time source.
  */
 export const ExosSntpEnabled: IRule = {
   id: 'EXOS-SYS-003',
-  selector: 'enable sntp-client',
   vendor: 'extreme-exos',
   category: 'Time-Synchronization',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Enable SNTP client: enable sntp-client',
+    remediation: 'Enable SNTP client: enable sntp-client (for NTP servers: enable ntp)',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (/^enable\s+sntp-client/i.test(node.id)) {
-      return {
-        passed: true,
-        message: 'SNTP client is enabled.',
-        ruleId: 'EXOS-SYS-003',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-SYS-003';
+    const sntpServer = matching(index, SNTP_SERVER)[0];
+    const ntpServer = matching(index, NTP_SERVER)[0];
+    const sntp = lastMatching(index, /^(?:enable|disable)\s+sntp-client\s*$/i);
+    const ntp = lastMatching(index, /^(?:enable|disable)\s+ntp\s*$/i);
+
+    const on = [sntp, ntp].find((l) => l !== undefined && /^enable/i.test(l.text));
+    if (on) return [passAt(id, on.node, 'A time synchronization client is enabled.')];
+    if (!sntpServer && !ntpServer && !sntp && !ntp) {
+      return [passAt(id, anchor, 'SNTP and NTP are not configured (a missing time source is reported by EXOS-SYS-002).')];
     }
 
-    return {
-      passed: false,
-      message: 'SNTP client is not enabled. Enable after configuring SNTP servers.',
-      ruleId: 'EXOS-SYS-003',
-      nodeId: node.id,
-      level: 'warning',
-      loc: node.loc,
-    };
-  },
+    const results: RuleResult[] = [];
+    if (sntp) {
+      results.push(failAt(id, sntp.node, 'warning', 'The SNTP client is disabled; the switch clock is not synchronized.'));
+    } else if (sntpServer) {
+      results.push(
+        failAt(id, sntpServer.node, 'warning', 'SNTP servers are configured, but the SNTP client is not enabled: enable sntp-client.', true)
+      );
+    }
+    if (ntp) {
+      results.push(failAt(id, ntp.node, 'warning', 'NTP is disabled; the switch clock is not synchronized.'));
+    } else if (ntpServer) {
+      results.push(
+        failAt(id, ntpServer.node, 'warning', 'NTP servers are configured, but NTP is not enabled (disabled by default): enable ntp.', true)
+      );
+    }
+    return results;
+  }),
 };
 
 /**
  * EXOS-SYS-004: Syslog should be configured for centralized logging
+ *
+ * `configure syslog add` adds a remote server; messages are sent to it only
+ * after `enable syslog` (remote logging is disabled by default).
  */
 export const ExosSyslogRequired: IRule = {
   id: 'EXOS-SYS-004',
-  selector: 'configure syslog',
   vendor: 'extreme-exos',
   category: 'Logging',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure syslog: configure syslog add <ip>:<port> vr VR-Default',
+    remediation: 'Configure syslog: configure syslog add <ip>:<port> vr VR-Mgmt local0, then enable syslog',
     security: {
       cwe: ['CWE-778'],
     },
@@ -161,27 +265,29 @@ export const ExosSyslogRequired: IRule = {
       { type: 'general', label: 'monitoring' },
     ],
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (/^configure\s+(syslog|log\s+target)\s+/i.test(node.id)) {
-      return {
-        passed: true,
-        message: 'Syslog is configured.',
-        ruleId: 'EXOS-SYS-004',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-SYS-004';
+    const server = matching(index, /^configure\s+syslog\s+add\s+\S+/i)[0];
+    if (!server) {
+      return [failAt(id, anchor, 'warning', 'Remote syslog is not configured. Centralized logging is recommended.', true)];
     }
-
-    return {
-      passed: false,
-      message: 'Remote syslog is not configured. Centralized logging is recommended.',
-      ruleId: 'EXOS-SYS-004',
-      nodeId: node.id,
-      level: 'warning',
-      loc: node.loc,
-    };
-  },
+    const state = lastMatching(index, /^(?:enable|disable)\s+syslog\s*$/i);
+    if (!state) {
+      return [
+        failAt(
+          id,
+          server.node,
+          'warning',
+          'A remote syslog server is configured, but remote logging is disabled by default: enable syslog.',
+          true
+        ),
+      ];
+    }
+    if (/^disable/i.test(state.text)) {
+      return [failAt(id, state.node, 'warning', 'Remote syslog is disabled; messages are not sent to the configured servers.')];
+    }
+    return [passAt(id, server.node, 'Remote syslog is configured and enabled.')];
+  }),
 };
 
 // ============================================================================
@@ -190,10 +296,11 @@ export const ExosSyslogRequired: IRule = {
 
 /**
  * EXOS-SEC-001: SSH2 should be enabled
+ *
+ * The SSH2 server is disabled by default.
  */
 export const ExosSsh2Enabled: IRule = {
   id: 'EXOS-SEC-001',
-  selector: 'enable ssh2',
   vendor: 'extreme-exos',
   category: 'Session-Management',
   metadata: {
@@ -209,35 +316,27 @@ export const ExosSsh2Enabled: IRule = {
       { type: 'general', label: 'management-plane' },
     ],
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (/^enable\s+ssh2/i.test(node.id)) {
-      return {
-        passed: true,
-        message: 'SSH2 is enabled for secure management.',
-        ruleId: 'EXOS-SEC-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-SEC-001';
+    const last = lastMatching(index, /^(?:enable|disable)\s+ssh2(?:\s|$)/i);
+    if (!last) {
+      return [failAt(id, anchor, 'warning', 'SSH2 is not enabled (disabled by default). Secure management access is recommended.', true)];
     }
-
-    return {
-      passed: false,
-      message: 'SSH2 is not enabled. Secure management access is recommended.',
-      ruleId: 'EXOS-SEC-001',
-      nodeId: node.id,
-      level: 'warning',
-      loc: node.loc,
-    };
-  },
+    if (/^disable/i.test(last.text)) {
+      return [failAt(id, last.node, 'warning', 'SSH2 is disabled. Secure management access is recommended.')];
+    }
+    return [passAt(id, last.node, 'SSH2 is enabled for secure management.')];
+  }),
 };
 
 /**
  * EXOS-SEC-002: Telnet should be disabled
+ *
+ * The Telnet server is enabled by default, so a configuration without
+ * `disable telnet` accepts Telnet. The last statement wins.
  */
 export const ExosTelnetDisabled: IRule = {
   id: 'EXOS-SEC-002',
-  selector: 'disable telnet',
   vendor: 'extreme-exos',
   category: 'Service-Hardening',
   metadata: {
@@ -255,79 +354,75 @@ export const ExosTelnetDisabled: IRule = {
       { type: 'general', label: 'management-plane' },
     ],
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (/^disable\s+telnet/i.test(node.id)) {
-      return {
-        passed: true,
-        message: 'Telnet is disabled.',
-        ruleId: 'EXOS-SEC-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-SEC-002';
+    const last = lastMatching(index, /^(?:enable|disable)\s+telnet\s*$/i);
+    if (!last) {
+      return [failAt(id, anchor, 'warning', 'Telnet is not disabled (enabled by default). Use SSH2 for secure management.', true)];
     }
-
-    // Check if telnet is explicitly enabled (bad)
-    if (/^enable\s+telnet/i.test(node.id)) {
-      return {
-        passed: false,
-        message: 'Telnet is enabled. Use SSH2 for secure management.',
-        ruleId: 'EXOS-SEC-002',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+    if (/^enable/i.test(last.text)) {
+      return [failAt(id, last.node, 'warning', 'Telnet is enabled. Use SSH2 for secure management.')];
     }
-
-    return {
-      passed: true, // If not mentioned, assume default (often disabled)
-      message: 'Telnet status not explicitly configured.',
-      ruleId: 'EXOS-SEC-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+    return [passAt(id, last.node, 'Telnet is disabled.')];
+  }),
 };
+
+/** RADIUS servers for switch management: `configure radius [mgmt-access] [primary | secondary | <index>] server ...`. */
+const RADIUS_MGMT_SERVER = /^configure\s+radius\s+(?:mgmt-access\s+)?(?:primary|secondary|\d+)\s+server\s+\S+/i;
+const TACACS_SERVER = /^configure\s+tacacs\s+(?:primary|secondary)\s+server\s+\S+/i;
 
 /**
  * EXOS-SEC-003: RADIUS or TACACS should be configured for AAA
+ *
+ * Management logins use RADIUS once a server is configured and `enable radius`
+ * (or `enable radius mgmt-access`) is set, or TACACS+ with `enable tacacs`;
+ * both clients are disabled by default. `enable radius netlogin` covers
+ * network login only.
  */
 export const ExosAaaRequired: IRule = {
   id: 'EXOS-SEC-003',
-  selector: 'configure radius',
   vendor: 'extreme-exos',
   category: 'Authentication',
   metadata: {
     level: 'info',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure RADIUS: configure radius <option> OR configure tacacs <option>',
+    remediation: 'Configure RADIUS: configure radius mgmt-access primary server <ip> client-ip <ip> vr VR-Mgmt and enable radius mgmt-access, OR configure tacacs primary server <ip> client-ip <ip> vr VR-Mgmt and enable tacacs',
     security: {
       cwe: ['CWE-287'],
     },
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (/^configure\s+(radius|tacacs)\s+/i.test(node.id)) {
-      return {
-        passed: true,
-        message: 'AAA (RADIUS/TACACS) is configured.',
-        ruleId: 'EXOS-SEC-003',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-SEC-003';
+    const radius = matching(index, RADIUS_MGMT_SERVER);
+    const tacacs = matching(index, TACACS_SERVER);
+    const radiusState = lastMatching(index, /^(?:enable|disable)\s+radius(?:\s+mgmt-access)?\s*$/i);
+    const tacacsState = lastMatching(index, /^(?:enable|disable)\s+tacacs\s*$/i);
+    const isOn = (l: ExosLine | undefined): boolean => l !== undefined && /^enable/i.test(l.text);
 
-    return {
-      passed: false,
-      message: 'AAA (RADIUS/TACACS) is not configured. Centralized authentication is recommended.',
-      ruleId: 'EXOS-SEC-003',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+    if (radius[0] && isOn(radiusState)) return [passAt(id, radius[0].node, 'AAA (RADIUS) is configured for management access.')];
+    if (tacacs[0] && isOn(tacacsState)) return [passAt(id, tacacs[0].node, 'AAA (TACACS+) is configured for management access.')];
+
+    const off = (radius[0] ? radiusState : undefined) ?? (tacacs[0] ? tacacsState : undefined);
+    if (off) {
+      return [failAt(id, off.node, 'info', 'AAA (RADIUS/TACACS+) servers are configured, but management authentication is disabled.')];
+    }
+    const server = matching(index, new RegExp(`${RADIUS_MGMT_SERVER.source}|${TACACS_SERVER.source}`, 'i'))[0];
+    if (server) {
+      return [
+        failAt(
+          id,
+          server.node,
+          'info',
+          'An AAA (RADIUS/TACACS+) server is configured, but the client is not enabled (disabled by default): enable radius mgmt-access or enable tacacs.',
+          true
+        ),
+      ];
+    }
+    return [
+      failAt(id, anchor, 'info', 'AAA (RADIUS/TACACS) is not configured for management access. Centralized authentication is recommended.', true),
+    ];
+  }),
 };
 
 // ============================================================================
@@ -504,10 +599,12 @@ export const ExosLagLacp: IRule = {
 
 /**
  * EXOS-EAPS-001: EAPS should have control VLAN configured
+ *
+ * Each EAPS domain needs one control VLAN; a domain does not run until it has
+ * one. Judged for every `create eaps <name>` domain.
  */
 export const ExosEapsControlVlan: IRule = {
   id: 'EXOS-EAPS-001',
-  selector: 'configure eaps',
   vendor: 'extreme-exos',
   category: 'Network-Segmentation',
   metadata: {
@@ -516,28 +613,27 @@ export const ExosEapsControlVlan: IRule = {
     owner: 'NetOps',
     remediation: 'Configure EAPS control VLAN: configure eaps <name> add control vlan <vlan>',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (!/^configure\s+eaps\s+\S+\s+add\s+control\s+vlan/i.test(node.id)) {
-      // Only check if it's trying to add control VLAN
-      return {
-        passed: true,
-        message: 'Not an EAPS control VLAN configuration.',
-        ruleId: 'EXOS-EAPS-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-EAPS-001';
+    const domains = index.lines.flatMap((l) => {
+      const name = l.text.match(/^create\s+eaps\s+(\S+)\s*$/i)?.[1];
+      return name ? [{ line: l, name }] : [];
+    });
+    if (domains.length === 0) return [passAt(id, anchor, 'EAPS is not configured.')];
 
-    return {
-      passed: true,
-      message: 'EAPS control VLAN is configured.',
-      ruleId: 'EXOS-EAPS-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+    const withControl = new Set(
+      index.lines.flatMap((l) => {
+        const name = l.text.match(/^configure\s+eaps\s+(\S+)\s+add\s+control\s+(?:vlan\s+)?\S+/i)?.[1];
+        return name ? [exosName(name)] : [];
+      })
+    );
+    const results = domains
+      .filter((d) => !withControl.has(exosName(d.name)))
+      .map((d) =>
+        failAt(id, d.line.node, 'error', `EAPS domain ${d.name} has no control VLAN; the domain does not run without one.`)
+      );
+    return results.length > 0 ? results : [passAt(id, domains[0]?.line.node ?? anchor, 'Every EAPS domain has a control VLAN.')];
+  }),
 };
 
 // ============================================================================
@@ -546,39 +642,55 @@ export const ExosEapsControlVlan: IRule = {
 
 /**
  * EXOS-STACK-001: Stacking should have priority configured for master election
+ *
+ * Stacking settings (stacking mode, slot number, node priority) are stored in
+ * the NVRAM of each node, not in the configuration file, so a saved
+ * configuration cannot show them and the rule cannot fail on one. It judges
+ * only a configuration that contains stacking commands (a provisioning
+ * script): without a numeric node priority, the priority is automatic (the
+ * master-capable node with the lowest slot number becomes master).
  */
 export const ExosStackingPriority: IRule = {
   id: 'EXOS-STACK-001',
-  selector: 'configure stacking',
   vendor: 'extreme-exos',
   category: 'High-Availability',
   metadata: {
     level: 'info',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure stacking priority: configure stacking node-address <mac> priority <1-100>',
+    remediation: 'Configure stacking priority: configure stacking [node-address <mac> | slot <slot>] priority <1-100>; check it with "show stacking configuration"',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (!/^configure\s+stacking\s+node-address\s+\S+\s+priority\s+/i.test(node.id)) {
-      return {
-        passed: true,
-        message: 'Not a stacking priority configuration.',
-        ruleId: 'EXOS-STACK-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-STACK-001';
+    const stacking = matching(index, /^(?:enable|configure)\s+stacking(?:\s|$)/i)[0];
+    if (!stacking) {
+      return [
+        passAt(
+          id,
+          anchor,
+          'No stacking commands in this configuration: stacking settings, including node priority, are stored in the NVRAM of each node, not in the configuration file. Check them with "show stacking configuration".'
+        ),
+      ];
     }
-
-    return {
-      passed: true,
-      message: 'Stacking priority is configured.',
-      ruleId: 'EXOS-STACK-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+    const priorities = matching(index, /^configure\s+stacking\s+(?:(?:node-address|slot)\s+\S+\s+)?priority\s+\S+/i);
+    const numeric = priorities.find((l) => /\bpriority\s+\d+\s*$/i.test(l.text));
+    if (numeric) return [passAt(id, numeric.node, 'Stacking node priority is configured.')];
+    const automatic = priorities[priorities.length - 1];
+    if (automatic) {
+      return [
+        failAt(id, automatic.node, 'info', 'Stacking priority is automatic: the master-capable node with the lowest slot number becomes master.'),
+      ];
+    }
+    return [
+      failAt(
+        id,
+        stacking.node,
+        'info',
+        'Stacking is configured without a node priority; the default is automatic (the master-capable node with the lowest slot number becomes master).',
+        true
+      ),
+    ];
+  }),
 };
 
 // ============================================================================
@@ -587,10 +699,14 @@ export const ExosStackingPriority: IRule = {
 
 /**
  * EXOS-MLAG-001: MLAG peer should have ISC configured
+ *
+ * An MLAG peer (`create mlag peer <name>`) reaches its peer switch over the
+ * Inter-Switch Connection at the address set by
+ * `configure mlag peer <name> ipaddress <ip>`; without it the peers exchange
+ * no keep-alives and checkpoint no state. Judged for every created peer.
  */
 export const ExosMlagIsc: IRule = {
   id: 'EXOS-MLAG-001',
-  selector: 'configure mlag peer',
   vendor: 'extreme-exos',
   category: 'High-Availability',
   metadata: {
@@ -599,140 +715,37 @@ export const ExosMlagIsc: IRule = {
     owner: 'NetOps',
     remediation: 'Configure MLAG ISC: configure mlag peer <name> ipaddress <ip> vr VR-Default',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (!/^configure\s+mlag\s+peer\s+\S+\s+ipaddress\s+/i.test(node.id)) {
-      return {
-        passed: true,
-        message: 'Not an MLAG peer IP configuration.',
-        ruleId: 'EXOS-MLAG-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-MLAG-001';
+    const peers = index.lines.flatMap((l) => {
+      const name = l.text.match(/^create\s+mlag\s+peer\s+(\S+)/i)?.[1];
+      return name ? [{ line: l, name }] : [];
+    });
+    if (peers.length === 0) return [passAt(id, anchor, 'MLAG is not configured.')];
 
-    return {
-      passed: true,
-      message: 'MLAG peer IP address is configured.',
-      ruleId: 'EXOS-MLAG-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+    const withAddress = new Set(
+      index.lines.flatMap((l) => {
+        const name = l.text.match(/^configure\s+mlag\s+peer\s+(\S+)\s+ipaddress\s+\S+/i)?.[1];
+        return name ? [exosName(name)] : [];
+      })
+    );
+    const results = peers
+      .filter((p) => !withAddress.has(exosName(p.name)))
+      .map((p) =>
+        failAt(
+          id,
+          p.line.node,
+          'error',
+          `MLAG peer ${p.name} has no peer IP address; the Inter-Switch Connection cannot exchange keep-alives or checkpoint state.`
+        )
+      );
+    return results.length > 0 ? results : [passAt(id, peers[0]?.line.node ?? anchor, 'Every MLAG peer has a peer IP address.')];
+  }),
 };
 
 // ============================================================================
 // Rules ported from the former commercial set (decision 0001 S3b)
 // ============================================================================
-//
-// An EXOS configuration is a flat list of commands, and most of these rules
-// judge the configuration as a whole: a global setting (`enable dos-protect`),
-// or settings that refer to each other by name (a BGP neighbor and its peer
-// group, an OSPF VLAN and its authentication). Such a rule has no selector,
-// reads every command once per configuration, and reports from its first
-// command: one result per offender at the offender's own line, or, for a
-// setting that is absent, one result marked `absent` at a sensible anchor.
-// An absent setting is judged by the ExtremeXOS/Switch Engine default recorded
-// in docs/vendor-defaults.md; where the configuration file cannot show the
-// setting, the absent case is an info hint.
-
-const EXOS_TAGS = (...labels: string[]): Tag[] => labels.map((label) => ({ type: 'general', label }));
-
-type Level = RuleResult['level'];
-
-interface ExosLine {
-  node: ConfigNode;
-  /** Command text, trimmed. */
-  text: string;
-}
-
-interface ExosIndex {
-  lines: ExosLine[];
-  /** First command of the configuration: the rules below report from it. */
-  anchor: ConfigNode | undefined;
-}
-
-const exosIndexCache = new WeakMap<ConfigNode[], ExosIndex>();
-
-const buildExosIndex = (ast: ConfigNode[]): ExosIndex => {
-  const lines: ExosLine[] = [];
-  const walk = (node: ConfigNode): void => {
-    if (node.type !== 'virtual_root' && node.type !== 'comment') {
-      lines.push({ node, text: node.id.trim() });
-    }
-    for (const child of node.children) walk(child);
-  };
-  for (const node of ast) walk(node);
-  return { lines, anchor: lines[0]?.node };
-};
-
-const exosIndexOf = (context: Context | undefined): ExosIndex | undefined => {
-  const ast = context?.getAst?.();
-  if (!ast) return undefined;
-  let index = exosIndexCache.get(ast);
-  if (!index) {
-    index = buildExosIndex(ast);
-    exosIndexCache.set(ast, index);
-  }
-  return index;
-};
-
-const passAt = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
-  passed: true,
-  message,
-  ruleId,
-  nodeId: node.id,
-  level: 'info',
-  loc: locOf(node),
-});
-
-const failAt = (ruleId: string, at: ConfigNode, level: Level, message: string, absent = false): RuleResult => ({
-  passed: false,
-  message,
-  ruleId,
-  nodeId: at.id,
-  level,
-  loc: locOf(at),
-  ...(absent ? { absent: true } : {}),
-});
-
-/**
- * Check of a rule that judges the whole configuration. It runs on every node
- * (no selector) but judges only at the first command, so it reports once.
- */
-const judgedOnce = (judge: (index: ExosIndex, anchor: ConfigNode) => RuleResult[]) =>
-  (node: ConfigNode, context: Context): RuleCheckResult => {
-    const index = exosIndexOf(context);
-    if (!index || index.anchor !== node) return [];
-    return judge(index, node);
-  };
-
-const matching = (index: ExosIndex, pattern: RegExp): ExosLine[] => index.lines.filter((l) => pattern.test(l.text));
-
-const lastMatching = (index: ExosIndex, pattern: RegExp): ExosLine | undefined => {
-  const all = matching(index, pattern);
-  return all[all.length - 1];
-};
-
-/** EXOS object names may be quoted; compare them unquoted and lower-cased. */
-const exosName = (raw: string): string => raw.replace(/^["']|["']$/g, '').toLowerCase();
-
-/** `configure [vlan] <name> add ports <ports> [untagged]`: untagged member ports outside the Default VLAN. */
-const VLAN_ADD_PORTS = /^configure\s+(?:vlan\s+)?(\S+)\s+add\s+ports\s+\S+(.*)$/i;
-
-const accessPortLines = (index: ExosIndex): ExosLine[] =>
-  index.lines.filter((l) => {
-    const m = l.text.match(VLAN_ADD_PORTS);
-    if (!m?.[1]) return false;
-    return exosName(m[1]) !== 'default' && !/\btagged\b/i.test(m[2] ?? '');
-  });
-
-/**
- * Rules for access-port protections apply when untagged ports are assigned
- * to a VLAN other than Default (ports in Default are the factory state).
- */
-const firstAccessPort = (index: ExosIndex): ConfigNode | undefined => accessPortLines(index)[0]?.node;
 
 // ---------------------------------------------------------------------------
 // Management plane

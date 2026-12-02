@@ -6156,6 +6156,92 @@ eapol status auto
 exit
 `,
     },
+    // ---- Extreme EXOS original open rules, judged once per configuration (gecko#60)
+    'EXOS-SYS-001': {
+        vendor: 'exos',
+        fail: `enable ssh2
+`,
+        pass: `configure snmp sysname "CORE-SW01"
+`,
+    },
+    'EXOS-SYS-002': {
+        vendor: 'exos',
+        fail: `configure sntp-client update-interval 1200
+`,
+        pass: `configure sntp-client primary 10.0.0.1 vr VR-Mgmt
+`,
+    },
+    'EXOS-SYS-003': {
+        vendor: 'exos',
+        fail: `configure sntp-client primary 10.0.0.1 vr VR-Mgmt
+configure ntp server add 10.0.0.2 vr VR-Mgmt
+`,
+        failCount: 2,
+        pass: `configure sntp-client primary 10.0.0.1 vr VR-Mgmt
+enable sntp-client
+`,
+    },
+    'EXOS-SYS-004': {
+        vendor: 'exos',
+        fail: `configure syslog add 10.0.0.2:514 vr VR-Mgmt local0
+`,
+        pass: `configure syslog add 10.0.0.2:514 vr VR-Mgmt local0
+enable syslog
+`,
+    },
+    'EXOS-SEC-001': {
+        vendor: 'exos',
+        fail: `enable ssh2
+disable ssh2
+`,
+        pass: `enable ssh2 vr VR-Mgmt
+`,
+    },
+    'EXOS-SEC-002': {
+        vendor: 'exos',
+        fail: `enable telnet
+`,
+        pass: `disable telnet
+`,
+    },
+    'EXOS-SEC-003': {
+        vendor: 'exos',
+        fail: `configure radius mgmt-access primary server 10.0.0.5 1812 client-ip 10.0.0.1 vr VR-Mgmt
+`,
+        pass: `configure tacacs primary server 10.0.0.6 client-ip 10.0.0.1 vr VR-Mgmt
+enable tacacs
+`,
+    },
+    'EXOS-EAPS-001': {
+        vendor: 'exos',
+        fail: `create eaps RING1
+configure eaps RING1 mode master
+create eaps RING2
+`,
+        failCount: 2,
+        pass: `create eaps RING1
+configure eaps RING1 mode master
+configure eaps RING1 add control vlan ctrl1
+`,
+    },
+    'EXOS-STACK-001': {
+        vendor: 'exos',
+        fail: `enable stacking
+`,
+        pass: `enable stacking
+configure stacking slot 1 priority 100
+`,
+    },
+    'EXOS-MLAG-001': {
+        vendor: 'exos',
+        fail: `create mlag peer P1
+create mlag peer P2
+`,
+        failCount: 2,
+        pass: `create mlag peer "P1"
+configure mlag peer "P1" ipaddress 10.0.0.2 vr VR-Default
+`,
+    },
 };
 
 describe('Fixture coverage: registry fixtures behave', () => {

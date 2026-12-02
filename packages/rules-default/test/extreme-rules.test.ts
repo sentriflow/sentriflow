@@ -100,7 +100,8 @@ describe('Extreme EXOS System Rules', () => {
 
   describe('EXOS-SYS-004: Syslog Required', () => {
     test('should pass when syslog is configured', () => {
-      const config = `configure syslog add 10.0.1.100:514 vr VR-Default local0 warning`;
+      const config = `configure syslog add 10.0.1.100:514 vr VR-Default local0
+enable syslog`;
       const results = runExosRule(ExosSyslogRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
@@ -130,23 +131,22 @@ describe('Extreme EXOS Security Rules', () => {
       expect(failures.length).toBe(0);
     });
 
-    // Note: ExosTelnetDisabled uses selector 'disable telnet', so it only
-    // matches when 'disable telnet' command is found. The rule passes by default
-    // when telnet is not mentioned (assumes default behavior), and warns when
-    // 'enable telnet' is found. The selector approach means the rule is only
-    // evaluated against 'disable telnet' nodes.
+    // Absent and explicit Telnet (enabled by default) are covered in
+    // exos-open-rules.test.ts.
   });
 
   describe('EXOS-SEC-003: AAA Required', () => {
     test('should pass when RADIUS is configured', () => {
-      const config = `configure radius primary server 10.0.1.50`;
+      const config = `configure radius primary server 10.0.1.50 client-ip 10.0.1.1 vr VR-Default
+enable radius mgmt-access`;
       const results = runExosRule(ExosAaaRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
 
     test('should pass when TACACS is configured', () => {
-      const config = `configure tacacs primary server 10.0.1.51`;
+      const config = `configure tacacs primary server 10.0.1.51 client-ip 10.0.1.1 vr VR-Default
+enable tacacs`;
       const results = runExosRule(ExosAaaRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
