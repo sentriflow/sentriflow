@@ -4,7 +4,9 @@
 // Each vendor's secret storage rule judges the whole configuration once, at
 // its first statement, and reports one finding per offending line. A finding
 // never repeats the secret: its message and nodeId carry the command with the
-// value replaced by a mask (CWE-532).
+// value replaced by a mask (CWE-532). Masking fails closed: the mask runs to
+// the end of the statement, and only allowlisted trailing options stay
+// visible (`secretValueEnd`).
 
 import type { ConfigNode, Context, RuleCheckResult, RuleResult } from '@sentriflow/core';
 import { locOf } from '@sentriflow/core';
@@ -30,6 +32,45 @@ const shown = (param: string): string => (param === '' || /\s/.test(param) ? `"$
  */
 export const maskParams = (params: readonly string[], from: number, to: number = params.length): string =>
   [...params.slice(0, from).map(shown), SECRET_MASK, ...params.slice(to).map(shown)].join(' ');
+
+/** A word allowed after a secret value: a keyword (lower case) or a pattern for an argument. */
+export type TrailerWord = string | RegExp;
+
+/** Words allowed after a secret value (`port 1812`, `hash2`); they stay visible in a finding. */
+export type Trailer = readonly TrailerWord[];
+
+/** Any one word, as the argument of a trailing keyword. */
+export const ANY_WORD: RegExp = /^/;
+
+/** A decimal number, as the argument of a trailing keyword. */
+export const NUMBER: RegExp = /^\d+$/;
+
+const wordMatches = (pattern: TrailerWord, word: string | undefined): boolean =>
+  word !== undefined && (typeof pattern === 'string' ? word.toLowerCase() === pattern : pattern.test(word));
+
+/**
+ * End (exclusive) of a secret value that starts at `params[from]`. Fails
+ * closed: the value runs to the end of the statement, except for trailing
+ * words that match one of `trailers` (taken off the end one after another,
+ * longest first). The value always keeps at least one word, so a word that
+ * is not on the allowlist, such as the second half of a value split by an
+ * escaped quote, is masked with it.
+ */
+export const secretValueEnd = (params: readonly string[], from: number, trailers: readonly Trailer[] = []): number => {
+  const sorted = trailers.filter((t) => t.length > 0).sort((a, b) => b.length - a.length);
+  let end = params.length;
+  for (;;) {
+    const trailer = sorted.find(
+      (t) => end - t.length > from && t.every((w, i) => wordMatches(w, params[end - t.length + i]))
+    );
+    if (!trailer) return end;
+    end -= trailer.length;
+  }
+};
+
+/** `params` with the secret value that starts at `params[from]` masked (see `secretValueEnd`). */
+export const maskValue = (params: readonly string[], from: number, trailers: readonly Trailer[] = []): string =>
+  maskParams(params, from, secretValueEnd(params, from, trailers));
 
 const PLACEHOLDERS: readonly RegExp[] = [
   /^<[^<>]*>$/, // <RADIUS_SECRET>, <secret hidden>, <removed>

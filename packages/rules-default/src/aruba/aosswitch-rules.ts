@@ -19,9 +19,12 @@ import { configWide, failAbsent, failAt, generalTags, passAt, textOf } from './p
 import {
   isPlaceholderSecret,
   judgeWholeConfig,
-  maskParams,
+  maskValue,
+  NUMBER,
+  ANY_WORD,
   walkStatements,
   type SecretFinding,
+  type Trailer,
 } from '../common/secret-storage';
 
 // =============================================================================
@@ -529,13 +532,43 @@ export const HttpDisabled: IRule = {
 // Secret storage (gecko#60)
 // =============================================================================
 
+/** Keywords that take one argument: their argument is a name or a number, never a secret keyword. */
+const AOSSW_ARGUMENT_KEYWORDS: ReadonlySet<string> = new Set([
+  'host',
+  'user-name',
+  'identity',
+  'supplicant',
+  'key-id',
+  'authentication-mode',
+  'key-chain',
+  'key',
+  'ckn',
+]);
+
+/** Words a credential may be followed by on its line. */
+const AOSSW_TRAILERS: readonly Trailer[] = [
+  ['dyn-authorization'],
+  ['time-window', ANY_WORD],
+  ['auth-port', NUMBER],
+  ['acct-port', NUMBER],
+  ['oobm'],
+  ['trusted'],
+  ['ckn', ANY_WORD],
+];
+
 /** The plain-text credential an AOS-Switch line carries, if any. */
 const aosSwitchPlainSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]): { label: string; index: number } | null => {
   const p = node.params.map((w) => w.toLowerCase());
   const [p0, p1] = p;
+  // Index of the word after keyword `word`, looking at keyword positions only:
+  // the argument of "user-name", "identity", "host" ... is a name, so a user
+  // named "plaintext" or an identity named "secret" is skipped.
   const after = (word: string, from = 1): number => {
-    const i = p.indexOf(word, from);
-    return i < 0 || i + 1 >= p.length ? -1 : i + 1;
+    for (let i = from; i < p.length; i++) {
+      if (p[i] === word) return i + 1 < p.length ? i + 1 : -1;
+      if (AOSSW_ARGUMENT_KEYWORDS.has(p[i] ?? '')) i++;
+    }
+    return -1;
   };
   let index = -1;
   let label = '';
@@ -551,8 +584,8 @@ const aosSwitchPlainSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]
   } else if (p0 === 'key-string' && ancestors.some((a) => startsWithIgnoreCase(a.id, 'key-chain'))) {
     index = after('key-string', 0);
     label = 'Key chain key-string';
-  } else if (p.includes('pre-shared-key') && p.includes('cak')) {
-    index = after('cak');
+  } else if (p.includes('pre-shared-key')) {
+    index = after('cak', p.indexOf('pre-shared-key') + 1);
     label = 'MACsec CAK';
   } else if (p0 === 'password') {
     index = after('plaintext', 2);
@@ -598,7 +631,8 @@ export const AosSwitchSecretStorage: IRule = {
       const secret = aosSwitchPlainSecret(node, ancestors);
       const value = secret ? node.params[secret.index] : undefined;
       if (!secret || value === undefined || isPlaceholderSecret(value)) return;
-      const masked = maskParams(node.params, secret.index, secret.index + 1);
+      // The value runs to the end of the line, apart from known trailing options (fail closed)
+      const masked = maskValue(node.params, secret.index, AOSSW_TRAILERS);
       findings.push({
         node,
         level: 'error',

@@ -45,11 +45,14 @@ import {
 } from '@sentriflow/core/helpers/juniper';
 import type { JunosBgpPeer } from '@sentriflow/core/helpers/juniper';
 import {
+  ANY_WORD,
   isPlaceholderSecret,
   judgeWholeConfig,
   maskParams,
+  secretValueEnd,
   walkStatements,
   type SecretFinding,
+  type Trailer,
 } from '../common/secret-storage';
 
 /**
@@ -1936,33 +1939,49 @@ const JUNOS_SECRET_LEAVES: ReadonlySet<string> = new Set([
   'cak',
 ]);
 
+/** Words a secret value may be followed by on the same line. */
+const JUNOS_TRAILERS: readonly Trailer[] = [['start-time', ANY_WORD]];
+
+/** A secret value: index `index` of the path, masked up to `end` (exclusive). */
+interface SecretSpan {
+  index: number;
+  end: number;
+}
+
 /**
- * Index in `t` (the statement's full path, ancestors first) of a secret value
- * that belongs to the statement's own words (index >= `own`), or -1. Paths
- * are compared rather than single lines because the brace and set displays
- * split some statements differently (`md5 1 key "..."` is one line in braces
- * and `md5` > `1` > `key` in a set display).
+ * The secret value in `t` (the statement's full path, ancestors first) that
+ * belongs to the statement's own words (index >= `own`), or null. Paths are
+ * compared rather than single lines because the brace and set displays split
+ * some statements differently (`md5 1 key "..."` is one line in braces and
+ * `md5` > `1` > `key` in a set display).
+ *
+ * The value runs to the end of the statement, apart from trailing options
+ * (fail closed), so a value split by an escaped quote (`"ab\" cd"`) is
+ * masked whole.
  */
-const junosSecretIndex = (t: readonly string[], own: number): number => {
+const junosSecretSpan = (t: readonly string[], own: number): SecretSpan | null => {
   // A list ("permissions [ secret ... ]") holds flags, not values
-  if (t.slice(own).some((w) => w === '[' || w === ']')) return -1;
+  if (t.slice(own).some((w) => w === '[' || w === ']')) return null;
+  const leaf = (v: number): SecretSpan => ({ index: v, end: secretValueEnd(t, v, JUNOS_TRAILERS) });
   for (let v = Math.max(own, 1); v < t.length; v++) {
     const kw = t[v - 1];
     if (kw === undefined) continue;
+    let span: SecretSpan | null = null;
     if (JUNOS_SECRET_LEAVES.has(kw)) {
       // NTP: "authentication-key <id> [type <alg>] value ..." names a key id first
       if (kw === 'authentication-key' && (t[v + 1] === 'type' || t[v + 1] === 'value')) continue;
-      return v;
-    }
-    if (kw === 'value') {
+      span = leaf(v);
+    } else if (kw === 'value') {
       const ak = t.lastIndexOf('authentication-key', v);
-      if (ak >= 0 && ak >= v - 5) return v; // NTP "authentication-key <id> [type <alg>] value ..."
-      continue;
+      if (ak >= 0 && ak >= v - 5) span = leaf(v); // NTP "authentication-key <id> [type <alg>] value ..."
+    } else if (kw === 'key' && t[v - 3] === 'md5') {
+      span = leaf(v); // OSPF "md5 N key ..."
+    } else if ((kw === 'ascii-text' || kw === 'hexadecimal') && (t[v - 2] === 'pre-shared-key' || t[v - 2] === 'key')) {
+      span = leaf(v);
     }
-    if (kw === 'key' && t[v - 3] === 'md5') return v; // OSPF "md5 N key ..."
-    if ((kw === 'ascii-text' || kw === 'hexadecimal') && (t[v - 2] === 'pre-shared-key' || t[v - 2] === 'key')) return v;
+    if (span) return span;
   }
-  return -1;
+  return null;
 };
 
 /**
@@ -2003,17 +2022,17 @@ export const JunosSecretStorage: IRule = {
       if (startsWithIgnoreCase(node.id, 'master-password')) masterPassword = true;
       const words = [...ancestors.flatMap((a) => a.params), ...node.params];
       const own = words.length - node.params.length;
-      const v = junosSecretIndex(
+      const span = junosSecretSpan(
         words.map((w) => w.toLowerCase()),
         own
       );
-      const value = words[v];
-      if (v < 0 || value === undefined || isPlaceholderSecret(value)) return;
+      const value = span ? words[span.index] : undefined;
+      if (!span || value === undefined || (span.end === span.index + 1 && isPlaceholderSecret(value))) return;
+      const masked = maskParams(words, span.index, span.end);
       if (value.startsWith('$8$')) {
         masterPassword = true;
         return;
       }
-      const masked = maskParams(words, v, v + 1);
       if (value.startsWith('$9$')) {
         obfuscated.push({ node, masked });
         return;

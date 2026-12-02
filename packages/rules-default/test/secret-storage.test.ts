@@ -6,6 +6,7 @@ import { describe, expect, test } from 'bun:test';
 import {
     AristaEOSSchema,
     ArubaAOSSwitchSchema,
+    CiscoNXOSSchema,
     CumulusLinuxSchema,
     ExtremeEXOSSchema,
     ExtremeVOSSSchema,
@@ -22,7 +23,7 @@ import {
 } from '@sentriflow/core';
 import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
 import { CiscoSecretStorage, NxosSecretStorage, allCiscoRules } from '../src/cisco/ios-rules';
-import { isPlaceholderSecret, maskParams, SECRET_MASK } from '../src/common/secret-storage';
+import { isPlaceholderSecret, maskParams, NUMBER, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
 import { JunosSecretStorage } from '../src/juniper/junos-rules';
 import { HuaweiSecretStorage } from '../src/huawei/vrp-rules';
 import { NokiaSecretStorage } from '../src/nokia/sros-rules';
@@ -664,5 +665,59 @@ describe('secret storage rules: vendor coverage', () => {
             const vendorRules = secretRules.filter((r) => getRulesByVendor(schema.id).includes(r));
             expect(vendorRules).toEqual([]);
         }
+    });
+});
+
+describe('secret masking fails closed (gecko#60 review B1)', () => {
+    const nodeIds = (rule: IRule, config: string, vendor?: VendorSchema) => failures(rule, config, vendor).map((f) => f.nodeId);
+
+    test('a quoted value split by an escaped quote is masked to the end of the statement', () => {
+        const brace = 'system {\n    radius-server {\n        10.1.1.2 { secret "ab\\" CANARY2"; }\n    }\n}\n';
+        expect(nodeIds(JunosSecretStorage, brace, JuniperJunOSSchema)).toEqual(['system radius-server 10.1.1.2 secret ****']);
+        expectNoLeak(run(JunosSecretStorage, brace, JuniperJunOSSchema), ['CANARY2']);
+        const set = 'set system radius-server 10.1.1.2 secret "ab\\" CANARY2"\n';
+        expect(nodeIds(JunosSecretStorage, set, JuniperJunOSSchema)).toEqual(['system radius-server 10.1.1.2 secret ****']);
+        const sros = 'configure\n    system\n        security\n            radius\n                server 4 address 10.1.1.4 secret "CANARY\\" CANARY4"\n            exit\n        exit\n    exit\nexit\n';
+        expect(nodeIds(NokiaSecretStorage, sros, NokiaSROSSchema)).toEqual(['system security radius server 4 address 10.1.1.4 secret ****']);
+        expectNoLeak(run(NokiaSecretStorage, sros, NokiaSROSSchema), ['CANARY4']);
+    });
+
+    test('values in unexpected shapes are masked whole; known trailing options stay visible', () => {
+        const nxos = `radius-server host 10.1.1.1 key 3 CANARY7x
+tacacs-server key 0 CANARY5 with space
+radius-server host 10.1.1.2 key 7 "CANARY6" authentication accounting
+`;
+        expect(nodeIds(NxosSecretStorage, nxos, CiscoNXOSSchema)).toEqual([
+            'radius-server host 10.1.1.1 key ****',
+            'tacacs-server key 0 ****',
+            'radius-server host 10.1.1.2 key 7 **** authentication accounting',
+        ]);
+        expect(nodeIds(HuaweiSecretStorage, 'snmp-agent community read simple CANARY10\n', HuaweiVRPSchema)).toEqual(['snmp-agent community read ****']);
+        expect(nodeIds(AosSwitchSecretStorage, 'password manager user-name "plaintext" plaintext CANARY10\n', ArubaAOSSwitchSchema)).toEqual([
+            'password manager user-name plaintext plaintext ****',
+        ]);
+        expect(nodeIds(CiscoSecretStorage, 'router isis\n area-password CANARY8 more words authenticate snp validate\n')).toEqual([
+            'area-password **** authenticate snp validate',
+        ]);
+        const nokia = 'configure\n    system\n        security\n            radius\n                server 5 address 10.1.1.5 secret "CANARY9" port 1812 create\n            exit\n        exit\n    exit\nexit\n';
+        expect(nodeIds(NokiaSecretStorage, nokia, NokiaSROSSchema)).toEqual(['system security radius server 5 address 10.1.1.5 secret **** port 1812 create']);
+    });
+
+    test('AOS-Switch: a user or identity named like a keyword is skipped', () => {
+        const config = 'aaa port-access supplicant 1 identity "secret" secret CANARY11\n';
+        expect(failures(AosSwitchSecretStorage, config, ArubaAOSSwitchSchema)).toEqual([
+            { line: 0, level: 'error', nodeId: 'aaa port-access supplicant 1 identity secret secret ****' },
+        ]);
+        expectNoLeak(run(AosSwitchSecretStorage, config, ArubaAOSSwitchSchema), ['CANARY11']);
+    });
+});
+
+describe('fail-closed masking helpers', () => {
+    test('secretValueEnd keeps only allowlisted trailing words, and always masks one word', () => {
+        const trailers = [['port', NUMBER], ['hash2']] as const;
+        expect(secretValueEnd(['secret', 'x', 'hash2', 'port', '49'], 1, trailers)).toBe(2);
+        expect(secretValueEnd(['secret', 'ab\\', 'tail', 'port', '49'], 1, trailers)).toBe(3);
+        expect(secretValueEnd(['secret', 'hash2'], 1, trailers)).toBe(2);
+        expect(secretValueEnd(['secret', 'x', 'port', 'abc'], 1, trailers)).toBe(4);
     });
 });

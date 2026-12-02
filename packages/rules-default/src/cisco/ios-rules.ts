@@ -47,11 +47,15 @@ import {
   findBgpNeighborCommand,
 } from '@sentriflow/core/helpers/cisco';
 import {
+  ANY_WORD,
   isPlaceholderSecret,
   judgeWholeConfig,
   maskParams,
+  NUMBER,
+  secretValueEnd,
   walkStatements,
   type SecretFinding,
+  type Trailer,
 } from '../common/secret-storage';
 
 /**
@@ -2527,6 +2531,25 @@ const indexFrom = (p: readonly string[], word: string, from: number): number => 
 };
 
 const AAA_LABEL: Record<string, string> = { 'radius-server': 'RADIUS key', 'tacacs-server': 'TACACS+ key' };
+
+/** IPv4 or IPv6 address, with an optional prefix length. */
+const IP_ADDRESS = /^[0-9a-f:.]+(?:\/\d+)?$/i;
+/** Words an IS-IS password may be followed by. */
+const ISIS_TRAILERS: readonly Trailer[] = [['authenticate', 'snp', 'validate'], ['authenticate', 'snp', 'send-only'], ['level-1'], ['level-2']];
+/** Words a "crypto isakmp key" value may be followed by. */
+const ISAKMP_TRAILERS: readonly Trailer[] = [['address', IP_ADDRESS], ['address', IP_ADDRESS, IP_ADDRESS], ['hostname', ANY_WORD], ['no-xauth']];
+/** Words an NX-OS RADIUS or TACACS+ key may be followed by. */
+const NXOS_AAA_TRAILERS: readonly Trailer[] = [
+  ['authentication'],
+  ['accounting'],
+  ['auth-port', NUMBER],
+  ['acct-port', NUMBER],
+  ['port', NUMBER],
+  ['timeout', NUMBER],
+  ['retransmit', NUMBER],
+  ['single-connection'],
+  ['pac'],
+];
 const T067 = ['0', '6', '7'] as const;
 const T06 = ['0', '6'] as const;
 const T07 = ['0', '7'] as const;
@@ -2589,9 +2612,11 @@ const ciscoIosSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]): Cis
   }
   // IS-IS passwords have no encrypted form: the value is the next token only
   if ((p0 === 'area-password' || p0 === 'domain-password') && hasAncestor(ancestors, 'router isis')) {
-    return { label: `IS-IS ${p0}`, family: 'isis', value: ciscoTypedValue(raw, 1, [], 2) };
+    return { label: `IS-IS ${p0}`, family: 'isis', value: ciscoTypedValue(raw, 1, [], secretValueEnd(raw, 1, ISIS_TRAILERS)) };
   }
-  if (p0 === 'isis' && p1 === 'password') return { label: 'IS-IS password', family: 'isis', value: ciscoTypedValue(raw, 2, [], 3) };
+  if (p0 === 'isis' && p1 === 'password') {
+    return { label: 'IS-IS password', family: 'isis', value: ciscoTypedValue(raw, 2, [], secretValueEnd(raw, 2, ISIS_TRAILERS)) };
+  }
   // key chain -> key N -> key-string
   if (p0 === 'key-string' && hasAncestor(ancestors, 'key chain')) {
     return { label: 'Key chain key-string', family: 'keychain', value: ciscoTypedValue(raw, 1, T067) };
@@ -2608,8 +2633,7 @@ const ciscoIosSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]): Cis
   }
   // crypto isakmp key [0|6] VALUE address|hostname X
   if (p0 === 'crypto' && p1 === 'isakmp' && p2 === 'key') {
-    const a = p.findIndex((t, i) => i >= 4 && (t === 'address' || t === 'hostname'));
-    return { label: 'IKE pre-shared key', family: 'ike', value: ciscoTypedValue(raw, 3, T06, a < 0 ? raw.length : a) };
+    return { label: 'IKE pre-shared key', family: 'ike', value: ciscoTypedValue(raw, 3, T06, secretValueEnd(raw, 3, ISAKMP_TRAILERS)) };
   }
   if (p0 === 'pre-shared-key') {
     // crypto keyring -> pre-shared-key address|hostname X [mask] key [0|6] VALUE
@@ -2727,7 +2751,7 @@ export const CiscoSecretStorage: IRule = {
   }),
 };
 
-/** "radius-server|tacacs-server [host X] key [0|6|7] VALUE ..." on NX-OS: the value is one token. */
+/** "radius-server|tacacs-server [host X] key [0|6|7] VALUE [options]" on NX-OS. */
 const nxosAaaSecret = (node: ConfigNode): { label: string; value: CiscoKeyValue | null } | null => {
   const p = lowerParams(node);
   const label = p[0] === undefined ? undefined : AAA_LABEL[p[0]];
@@ -2736,10 +2760,12 @@ const nxosAaaSecret = (node: ConfigNode): { label: string; value: CiscoKeyValue 
   if (k < 0) return null;
   const first = node.params[k + 1];
   if (first === undefined) return null;
+  // The value runs to the end of the line, apart from known trailing options (fail closed)
   if ((T067 as readonly string[]).includes(first) && node.params[k + 2] !== undefined) {
-    return { label, value: { storage: first === '0' ? 'plain' : first === '7' ? 'type7' : 'ok', from: k + 2, to: k + 3 } };
+    const to = secretValueEnd(node.params, k + 2, NXOS_AAA_TRAILERS);
+    return { label, value: { storage: first === '0' ? 'plain' : first === '7' ? 'type7' : 'ok', from: k + 2, to } };
   }
-  return { label, value: { storage: 'plain', from: k + 1, to: k + 2 } };
+  return { label, value: { storage: 'plain', from: k + 1, to: secretValueEnd(node.params, k + 1, NXOS_AAA_TRAILERS) } };
 };
 
 const NXOS_TYPE6 =

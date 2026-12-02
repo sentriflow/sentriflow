@@ -57,9 +57,10 @@ import {
 import {
   isPlaceholderSecret,
   judgeWholeConfig,
-  maskParams,
+  maskValue,
   walkStatements,
   type SecretFinding,
+  type Trailer,
 } from '../common/secret-storage';
 
 /**
@@ -2405,6 +2406,9 @@ const eosTypedValue = (params: readonly string[], at: number): { type: string; i
   return { type: 'none', index: at };
 };
 
+/** Words a secret value may be followed by: IS-IS levels. */
+const EOS_TRAILERS: readonly Trailer[] = [['level-1'], ['level-2']];
+
 /** The secret an EOS line stores, if any. "username" and "enable" lines belong to ARISTA-MGMT-001/002. */
 const eosSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]): { label: string; type: string; index: number } | null => {
   const p = node.params.map((w) => w.toLowerCase());
@@ -2473,7 +2477,8 @@ export const EosSecretStorage: IRule = {
       const value = secret ? node.params[secret.index] : undefined;
       if (!secret || value === undefined || secret.type === '8a') return;
       if (secret.type !== '7' && isPlaceholderSecret(value)) return;
-      const masked = maskParams(node.params, secret.index, secret.index + 1);
+      // The value runs to the end of the line, apart from known trailing options (fail closed)
+      const masked = maskValue(node.params, secret.index, EOS_TRAILERS);
       if (secret.type === '7') {
         findings.push({
           node,

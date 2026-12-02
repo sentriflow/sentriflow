@@ -34,11 +34,15 @@ import {
   hasCustomer,
 } from '@sentriflow/core/helpers/nokia';
 import {
+  ANY_WORD,
   isPlaceholderSecret,
   judgeWholeConfig,
   maskParams,
+  NUMBER,
+  secretValueEnd,
   walkStatements,
   type SecretFinding,
+  type Trailer,
 } from '../common/secret-storage';
 
 // ============================================================================
@@ -2592,26 +2596,65 @@ const NOKIA_SECRET_LEAVES: ReadonlySet<string> = new Set([
   'cak',
 ]);
 
-const NOKIA_SUFFIXES: ReadonlySet<string> = new Set(['hash', 'hash2', 'custom']);
+const NOKIA_SUFFIXES: ReadonlySet<string> = new Set(['hash', 'hash2', 'hash3', 'custom']);
 
 /**
- * Index in `t` (the statement's path, ancestors first) of a secret value in
- * the statement's own words (index >= `own`), or -1. User passwords (bcrypt
- * or PBKDF2 hashes) and SNMP communities are not judged.
+ * Words a classic CLI secret may be followed by on its line: the suffix,
+ * then options (RADIUS/TACACS+ `server`, NTP `authentication-key`, keychain
+ * and MACsec `entry`, IPsec `key ... reference`).
  */
-const nokiaSecretIndex = (t: readonly string[], own: number, section: boolean): number => {
+const NOKIA_TRAILERS: readonly Trailer[] = [
+  ['hash'],
+  ['hash2'],
+  ['hash3'],
+  ['custom'],
+  ['port', NUMBER],
+  ['auth-port', NUMBER],
+  ['acct-port', NUMBER],
+  ['type', ANY_WORD],
+  ['tls-client-profile', ANY_WORD],
+  ['authenticator', ANY_WORD],
+  ['coa-only'],
+  ['pending-requests-limit', NUMBER],
+  ['algorithm', ANY_WORD],
+  ['ckn', ANY_WORD],
+  ['reference', NUMBER],
+  ['create'],
+];
+
+/** A secret value: index `index` of the path, masked up to `end` (exclusive). */
+interface NokiaSecretSpan {
+  index: number;
+  end: number;
+}
+
+/**
+ * The secret value in `t` (the statement's path, ancestors first) in the
+ * statement's own words (index >= `own`), or null. User passwords (bcrypt or
+ * PBKDF2 hashes) and SNMP communities are not judged.
+ *
+ * The value runs to the end of the statement, apart from the suffix and
+ * trailing options (fail closed), so a value split by an escaped quote is
+ * masked whole.
+ */
+const nokiaSecretSpan = (t: readonly string[], own: number, section: boolean): NokiaSecretSpan | null => {
+  const leaf = (v: number): NokiaSecretSpan => ({ index: v, end: secretValueEnd(t, v, NOKIA_TRAILERS) });
   for (let v = Math.max(own, 1); v < t.length; v++) {
     const kw = t[v - 1];
     if (kw === undefined) continue;
+    let span: NokiaSecretSpan | null = null;
     if (NOKIA_SECRET_LEAVES.has(kw)) {
       // NTP "authentication-key <id> key ..." names a key id first
       if (kw === 'authentication-key' && /^\d+$/.test(t[v] ?? '') && (t[v + 1] === 'key' || (section && v + 1 === t.length))) continue;
-      return v;
+      span = leaf(v);
+    } else if (kw === 'md5' && t[v - 3] === 'message-digest-key') {
+      span = leaf(v); // OSPF "message-digest-key N md5 ..."
+    } else if (kw === 'key' && (t[v - 3] === 'authentication-key' || t[v - 3] === 'entry')) {
+      span = leaf(v); // NTP key, keychain entry
     }
-    if (kw === 'md5' && t[v - 3] === 'message-digest-key') return v; // OSPF "message-digest-key N md5 ..."
-    if (kw === 'key' && (t[v - 3] === 'authentication-key' || t[v - 3] === 'entry')) return v; // NTP key, keychain entry
+    if (span) return span;
   }
-  return -1;
+  return null;
 };
 
 /**
@@ -2662,16 +2705,15 @@ export const NokiaSecretStorage: IRule = {
       const start = Math.max(0, path.findIndex((w) => !/^\/?configure$/i.test(w)));
       const words = path.slice(start);
       const own = Math.max(0, path.length - node.params.length - start);
-      const v = nokiaSecretIndex(
-        words.map((w) => w.toLowerCase()),
-        own,
-        node.children.length > 0
-      );
-      const value = words[v];
-      if (v < 0 || value === undefined || isPlaceholderSecret(value)) return;
-      const suffix = (words[v + 1] ?? '').toLowerCase();
-      if (NOKIA_SUFFIXES.has(suffix) || /\s(?:hash2?|custom)$/i.test(value)) return;
-      const masked = maskParams(words, v, v + 1);
+      const lowerWords = words.map((w) => w.toLowerCase());
+      const span = nokiaSecretSpan(lowerWords, own, node.children.length > 0);
+      const value = span ? words[span.index] : undefined;
+      if (!span || value === undefined) return;
+      const single = span.end === span.index + 1;
+      if (single && isPlaceholderSecret(value)) return;
+      // Classic CLI: the suffix follows the quoted value; MD-CLI: it is inside the quotes
+      if ((single && NOKIA_SUFFIXES.has(lowerWords[span.index + 1] ?? '')) || /\s(?:hash2?|custom)$/i.test(value)) return;
+      const masked = maskParams(words, span.index, span.end);
       findings.push({
         node,
         level: 'error',
