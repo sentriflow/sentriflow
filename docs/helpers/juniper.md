@@ -392,6 +392,26 @@ if (!isSshRootLoginDenied(servicesNode)) {
 
 ---
 
+#### getSshRootLogin
+
+Get the `root-login` value under `system services ssh`.
+
+**Signature:**
+```typescript
+function getSshRootLogin(servicesNode: ConfigNode): string | undefined
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| servicesNode | `ConfigNode` | The system services node |
+
+**Returns:** `string | undefined` - `allow`, `deny` or `deny-password` (lower-cased), or `undefined` when not set.
+
+**Default:** when unset, JunOS uses `deny-password` on most systems, `deny` on MX Series from 17.4R1, and `allow` on MX240/MX480/MX960/MX2010/MX2020 before 17.4R1 (see [vendor-defaults.md](../vendor-defaults.md)). JUN-MGMT-003 reports an unset value at `info` level and an explicit `allow` as an error.
+
+---
+
 #### hasTelnetService
 
 Check if telnet service is configured (insecure).
@@ -416,6 +436,78 @@ if (hasTelnetService(servicesNode)) {
   return { passed: false, message: 'Telnet should be disabled' };
 }
 ```
+
+---
+
+#### hasFingerService
+
+Check if the `finger` service is configured (insecure).
+
+**Signature:**
+```typescript
+function hasFingerService(servicesNode: ConfigNode): boolean
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| servicesNode | `ConfigNode` | The system services node |
+
+**Returns:** `boolean` - `true` if `finger` is configured under system services.
+
+---
+
+#### hasFtpService
+
+Check if the `ftp` service is configured (insecure).
+
+**Signature:**
+```typescript
+function hasFtpService(servicesNode: ConfigNode): boolean
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| servicesNode | `ConfigNode` | The system services node |
+
+**Returns:** `boolean` - `true` if `ftp` is configured under system services.
+
+---
+
+#### hasXnmClearText
+
+Check if the `xnm-clear-text` service is configured (insecure).
+
+**Signature:**
+```typescript
+function hasXnmClearText(servicesNode: ConfigNode): boolean
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| servicesNode | `ConfigNode` | The system services node |
+
+**Returns:** `boolean` - `true` if `xnm-clear-text` is configured under system services.
+
+---
+
+#### hasHttpWebManagement
+
+Check if plain HTTP web management is configured (insecure).
+
+**Signature:**
+```typescript
+function hasHttpWebManagement(servicesNode: ConfigNode): boolean
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| servicesNode | `ConfigNode` | The system services node |
+
+**Returns:** `boolean` - `true` if `web-management` has an `http` statement (`https` does not count).
 
 ---
 
@@ -506,6 +598,24 @@ function hasAuthenticationOrder(systemNode: ConfigNode): boolean
 
 ---
 
+#### getAuthenticationOrder
+
+Get the methods listed in `authentication-order`, in order.
+
+**Signature:**
+```typescript
+function getAuthenticationOrder(systemNode: ConfigNode): string[]
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| systemNode | `ConfigNode` | The system node |
+
+**Returns:** `string[]` - Lower-cased methods (`authentication-order [ tacplus password ]` gives `['tacplus', 'password']`); empty when not configured.
+
+---
+
 #### hasSnmpV3
 
 Check if SNMPv3 is configured.
@@ -539,6 +649,24 @@ function hasNtpAuthentication(ntpNode: ConfigNode): boolean
 | ntpNode | `ConfigNode` | The ntp node |
 
 **Returns:** `boolean` - `true` if authentication-key AND trusted-key are configured.
+
+---
+
+#### getNtpServersWithoutKey
+
+Get the addresses of NTP servers that reference no authentication key.
+
+**Signature:**
+```typescript
+function getNtpServersWithoutKey(ntpNode: ConfigNode): string[]
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| ntpNode | `ConfigNode` | The ntp node |
+
+**Returns:** `string[]` - Server addresses without `key`. Accepts the one-line form (`server 192.0.2.1 key 1 prefer`) and a block (`server 192.0.2.1 { key 1; }`); options split over several set lines count once per address.
 
 ---
 
@@ -605,6 +733,24 @@ function hasLoginRetryOptions(systemNode: ConfigNode): boolean
 
 ---
 
+#### hasLoginLockout
+
+Check if failed logins lock the account (`retry-options lockout-period`).
+
+**Signature:**
+```typescript
+function hasLoginLockout(systemNode: ConfigNode): boolean
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| systemNode | `ConfigNode` | The system node |
+
+**Returns:** `boolean` - `true` if `login retry-options` sets `lockout-period`. Without it JunOS only disconnects the session after `tries-before-disconnect` failures (default 3).
+
+---
+
 ### 4. Control Plane / Routing Helpers
 
 Functions for validating routing protocol security.
@@ -647,6 +793,24 @@ function hasOspfAreaAuth(areaNode: ConfigNode): boolean
 
 ---
 
+#### allOspfAreasAuthenticated
+
+Check that every area under an OSPF node has an authenticated interface.
+
+**Signature:**
+```typescript
+function allOspfAreasAuthenticated(ospfNode: ConfigNode): boolean
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| ospfNode | `ConfigNode` | The `ospf` node (OSPFv3 `ospf3` uses IPsec and is not judged) |
+
+**Returns:** `boolean` - `true` if every area passes `hasOspfAreaAuth`; also `true` when there are no areas.
+
+---
+
 #### hasIsisInterfaceAuth
 
 Check if IS-IS interface has hello authentication.
@@ -655,6 +819,24 @@ Check if IS-IS interface has hello authentication.
 ```typescript
 function hasIsisInterfaceAuth(interfaceNode: ConfigNode): boolean
 ```
+
+---
+
+#### hasIsisLevelHelloAuth
+
+Check if an IS-IS level authenticates hellos for every interface.
+
+**Signature:**
+```typescript
+function hasIsisLevelHelloAuth(isisNode: ConfigNode): boolean
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| isisNode | `ConfigNode` | The `isis` node |
+
+**Returns:** `boolean` - `true` if a `level N` block has `authentication-key` and no `no-hello-authentication` (level authentication covers hellos too).
 
 ---
 
@@ -793,6 +975,86 @@ Check if RPKI validation is configured.
 **Signature:**
 ```typescript
 function hasRpkiValidation(routingOptionsNode: ConfigNode): boolean
+```
+
+---
+
+#### hasBgpFamily
+
+Check if a BGP level (bgp, group or neighbor) configures an address family.
+
+**Signature:**
+```typescript
+function hasBgpFamily(levelNode: ConfigNode): boolean
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| levelNode | `ConfigNode` | The bgp, group or neighbor node |
+
+**Returns:** `boolean` - `true` if the level has a `family ...` statement.
+
+JunOS `family` statements do not merge across levels: the most specific level that has any replaces the others.
+
+---
+
+#### getBgpPeers
+
+List the peers of a `bgp` node, each with the configuration levels that apply to it.
+
+**Signature:**
+```typescript
+function getBgpPeers(bgpNode: ConfigNode): JunosBgpPeer[]
+
+interface JunosBgpPeer {
+  group: string;
+  /** Neighbor address; undefined for a group without neighbors (dynamic peers) */
+  neighbor?: string;
+  groupNode: ConfigNode;
+  neighborNode?: ConfigNode;
+  /** Levels that apply, most specific first: [neighbor, group, bgp] or [group, bgp] */
+  levels: ConfigNode[];
+  /** "type external" on the group */
+  external: boolean;
+}
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| bgpNode | `ConfigNode` | The `protocols bgp` node |
+
+**Returns:** `JunosBgpPeer[]` - Every neighbor of every group; a group without neighbors is one entry.
+
+---
+
+#### bgpPeerHas
+
+Check if any level that applies to a peer (neighbor, group or `bgp`) has a statement starting with one of the prefixes. JunOS inherits settings from `bgp` to the group to the neighbor.
+
+**Signature:**
+```typescript
+function bgpPeerHas(peer: JunosBgpPeer, ...prefixes: string[]): boolean
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| peer | `JunosBgpPeer` | A peer from `getBgpPeers` |
+| prefixes | `string[]` | Statement prefixes; a prefix ending in a space matches the whole keyword (`'import '` matches `import X` and `import [ X Y ]`, not `import-rib`) |
+
+**Returns:** `boolean`
+
+**Example:**
+```typescript
+import { getBgpPeers, bgpPeerHas } from '@sentriflow/core/helpers/juniper';
+
+for (const peer of getBgpPeers(bgpNode)) {
+  if (!bgpPeerHas(peer, 'authentication-key', 'authentication-key-chain')) {
+    // report the peer at locOf(peer.neighborNode ?? peer.groupNode)
+  }
+}
 ```
 
 ---

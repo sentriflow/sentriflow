@@ -249,6 +249,69 @@ if (!isInterfaceDefinition(node)) {
 
 ---
 
+#### findParentSection
+
+Find the section that directly holds a node. Nodes have no parent reference, so this searches the AST.
+
+**Signature:**
+```typescript
+function findParentSection(ast: ConfigNode[], targetNode: ConfigNode): ConfigNode | undefined
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| ast | `ConfigNode[]` | The full AST (`context.getAst()`) |
+| targetNode | `ConfigNode` | The node whose parent you want |
+
+**Returns:** `ConfigNode | undefined` - The section whose children include the node (matched by line number), or `undefined`.
+
+**Example:**
+```typescript
+import { findParentSection } from '@sentriflow/core/helpers/common';
+
+const parent = findParentSection(context.getAst?.() ?? [], node);
+if (parent?.id.startsWith('line vty')) {
+  // the node is set on a VTY line
+}
+```
+
+---
+
+#### locOf
+
+Location of a node's own line (`startLine === endLine`), for a rule result's `loc`.
+
+**Signature:**
+```typescript
+function locOf(node: ConfigNode): { startLine: number; endLine: number }
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| node | `ConfigNode` | The node to point at |
+
+**Returns:** The node's first line as `{ startLine, endLine }`.
+
+**Details:** Pass the offending child for a setting that is present but wrong, or the parent for a child that is missing. A rule that finds several offenders returns one result per offender (a check may return `RuleResult[]`), each with `locOf(offender)`.
+
+**Example:**
+```typescript
+import { locOf } from '@sentriflow/core/helpers/common';
+
+return weakLines.map((line) => ({
+  passed: false,
+  message: `Weak setting: ${line.id}`,
+  ruleId: 'ORG-SEC-001',
+  nodeId: line.id,
+  level: 'warning',
+  loc: locOf(line),
+}));
+```
+
+---
+
 ### 2. IP Address Helpers
 
 Functions for parsing and validating IP addresses.
@@ -1063,6 +1126,85 @@ isFeatureDisabled('disabled');  // true
 isFeatureDisabled('no');        // true
 isFeatureDisabled('0');         // true
 isFeatureDisabled('enabled');   // false
+```
+
+---
+
+### 9. BGP Neighbor Helpers
+
+Functions for Cisco IOS and Arista EOS `router bgp` sections. They are also exported from the `cisco` and `arista` modules.
+
+---
+
+#### resolveBgpNeighbors
+
+Resolve the neighbors of a `router bgp` section and the lines that apply to each.
+
+**Signature:**
+```typescript
+function resolveBgpNeighbors(routerBgp: ConfigNode): BgpNeighborTable
+
+interface BgpNeighborTable {
+  /** Neighbor (address or name) -> its own lines plus the lines of its peer group and peer templates */
+  neighbors: Map<string, ConfigNode[]>;
+  /** Peer-group name -> its own lines */
+  peerGroups: Map<string, ConfigNode[]>;
+  /** Neighbor -> the peer group it joins */
+  peerGroupOf: Map<string, string>;
+}
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| routerBgp | `ConfigNode` | The `router bgp` section |
+
+**Returns:** `BgpNeighborTable`
+
+**Details:**
+- `neighbor <id> ...` lines are collected at any depth, address-family and VRF sub-sections included. Negated (`no neighbor ...`) lines are ignored.
+- A neighbor that joins a peer group (IOS `neighbor X peer-group PG`, EOS `neighbor X peer group PG`) also gets the group's lines. Groups are listed in `peerGroups`, not in `neighbors`.
+- Cisco IOS peer templates are resolved: `neighbor X inherit peer-session T` / `inherit peer-policy T` adds the lines of template `T` and of the templates it inherits, at any depth. Template lines appear in neighbor form (`password 7 K` becomes `neighbor X password 7 K`) and keep the template line's location.
+- IPv6 neighbor addresses are keyed in canonical form (lowercase, compressed), so `2001:DB8::2` and `2001:db8:0::2` are one neighbor.
+
+**Example:**
+```typescript
+import { resolveBgpNeighbors, findBgpNeighborCommand, locOf } from '@sentriflow/core/helpers/common';
+
+const { neighbors } = resolveBgpNeighbors(routerBgpNode);
+for (const [neighbor, lines] of neighbors) {
+  const first = lines[0];
+  if (first && !findBgpNeighborCommand(lines, 'password')) {
+    // report this neighbor at locOf(first)
+  }
+}
+```
+
+---
+
+#### findBgpNeighborCommand
+
+Find the `neighbor <id> <keyword...>` line among a neighbor's lines, matching the keywords after the neighbor id word by word (case-insensitive).
+
+**Signature:**
+```typescript
+function findBgpNeighborCommand(lines: readonly ConfigNode[], ...keywords: string[]): ConfigNode | undefined
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| lines | `readonly ConfigNode[]` | A neighbor's lines from `resolveBgpNeighbors` |
+| keywords | `string[]` | Keywords after the neighbor id, e.g. `'ttl', 'maximum-hops'` |
+
+**Returns:** `ConfigNode | undefined` - The first matching line; `undefined` when none matches or no keyword is given.
+
+**Example:**
+```typescript
+import { findBgpNeighborCommand } from '@sentriflow/core/helpers/common';
+
+const ttl = findBgpNeighborCommand(lines, 'ttl-security');
+const maxPrefix = findBgpNeighborCommand(lines, 'maximum-prefix');
 ```
 
 ---
