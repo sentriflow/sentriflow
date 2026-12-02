@@ -13,6 +13,10 @@ describe('diagnosticCode', () => {
     expect(diagnosticCode('my-rule')).toBe('my-rule');
     expect(diagnosticCode('corp/../x')).toBe('corp/../x');
   });
+
+  test('custom rule id shaped like a built-in one stays a plain string', () => {
+    expect(diagnosticCode('ACME-SEC-001')).toBe('ACME-SEC-001');
+  });
 });
 
 describe('ruleIdOf', () => {

@@ -11,8 +11,13 @@ export const RULE_DOCS_BASE = 'https://www.sentriflow.com.au/rules/';
 const BUILT_IN_RULE_ID = /^[A-Z0-9][A-Z0-9-]*$/;
 
 /**
- * Documentation URL for a rule id, or undefined for ids that are not shaped
- * like built-in rules (custom rules get no link).
+ * Formats the documentation URL for a rule id, or returns undefined for ids
+ * that are not shaped like built-in rule ids.
+ *
+ * This checks the shape only: a custom rule id such as `ACME-SEC-001` is
+ * shaped like a built-in one and still gets a URL here. Links are for
+ * built-in rules only, so callers that show a link must first check that the
+ * id belongs to the default rule set.
  */
 export function ruleDocsUrl(ruleId: string): string | undefined {
   return BUILT_IN_RULE_ID.test(ruleId) ? `${RULE_DOCS_BASE}${ruleId}/` : undefined;

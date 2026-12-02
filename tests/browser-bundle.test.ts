@@ -11,9 +11,9 @@ import { buildBrowserBundle } from '../scripts/browser-bundle';
 
 const root = join(import.meta.dir, '..');
 const fixture = join(root, 'tests/fixtures/site/edge-rtr-01.cfg');
-const GZIP_BUDGET = 260_000;
+const GZIP_BUDGET = 200_000;
 
-type Finding = { ruleId: string; level: string; loc?: { startLine: number } };
+type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };
 
 const outfile = join(mkdtempSync(join(tmpdir(), 'browser-bundle-')), 'bundle.mjs');
@@ -49,7 +49,10 @@ describe('browser bundle', () => {
     vm.runInContext(code, context);
     const bundle = (context as { __bundle: { scanConfig: Scan } }).__bundle;
     const content = readFileSync(fixture, 'utf-8');
-    const browser = bundle.scanConfig(content).findings.map((f) => `${f.ruleId}|${f.level}|${f.loc?.startLine}`).sort();
+    const findings = bundle.scanConfig(content).findings;
+    const browser = findings.map((f) => `${f.ruleId}|${f.level}|${f.loc?.startLine}`).sort();
+    // Every finding of the fixture comes from a built-in rule, so each carries its address.
+    for (const f of findings) expect(f.docsUrl).toBe(`https://www.sentriflow.com.au/rules/${f.ruleId}/`);
 
     const proc = Bun.spawnSync(['bun', join(root, 'packages/cli/index.ts'), '-f', 'json', '-q', fixture], {
       cwd: root,

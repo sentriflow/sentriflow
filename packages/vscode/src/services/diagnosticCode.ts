@@ -1,11 +1,12 @@
 /**
- * Diagnostic code for a rule: links built-in rules to their documentation page.
+ * Diagnostic code for a rule: links built-in rules to their documentation page;
+ * any other rule id (custom rules, rule packs) stays a plain string.
  * Pure (no VS Code API) so it can be tested under bun.
  */
-import { ruleDocsUrl } from '@sentriflow/core';
+import { builtInRuleDocsUrl } from '@sentriflow/rules-default';
 
 export function diagnosticCode(ruleId: string): string | { value: string; target: string } {
-  const target = ruleDocsUrl(ruleId);
+  const target = builtInRuleDocsUrl(ruleId);
   return target === undefined ? ruleId : { value: ruleId, target };
 }
 

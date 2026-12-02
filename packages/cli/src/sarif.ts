@@ -10,7 +10,8 @@ import type {
   SuppressedResult,
   SuppressionInfo,
 } from '@sentriflow/core';
-import { SECRET_MASK, maskSecretWords, ruleDocsUrl } from '@sentriflow/core';
+import { SECRET_MASK, maskSecretWords } from '@sentriflow/core';
+import { builtInRuleDocsUrl } from '@sentriflow/rules-default';
 import { relative } from 'path';
 import { createHash } from 'crypto';
 import { resolveVersion } from './cliOptions';
@@ -283,13 +284,15 @@ function buildRulesAndTaxonomy(rules: IRule[] | undefined) {
         },
       };
 
-      const docsUrl = ruleDocsUrl(rule.id);
+      // Built-in rules only: a custom rule id gets no link.
+      const docsUrl = builtInRuleDocsUrl(rule.id);
       if (docsUrl !== undefined) {
-        const remediation = rule.metadata.remediation ?? rule.id;
+        const remediation = rule.metadata.remediation;
+        const link = `[Rule documentation](${docsUrl})`;
         base.helpUri = docsUrl;
         base.help = {
-          text: `${remediation} See ${docsUrl}`,
-          markdown: `${remediation} [Rule documentation](${docsUrl})`,
+          text: remediation ? `${remediation}\n\nSee ${docsUrl}` : `See ${docsUrl}`,
+          markdown: remediation ? `${remediation}\n\n${link}` : link,
         };
       }
 

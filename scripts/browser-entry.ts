@@ -9,6 +9,7 @@
  *     ruleId: string;
  *     level: 'error' | 'warning' | 'info';
  *     message: string;
+ *     docsUrl?: string;  // https://www.sentriflow.com.au/rules/<RULE-ID>/, built-in rules only
  *     loc?: { startLine: number; endLine: number };  // 0-based, as in CLI `-f json`
  *   };
  *   type ScanOutcome =
@@ -25,12 +26,14 @@ import {
   getVendor,
   ruleAppliesToVendor,
 } from '../packages/core/src/index';
-import { allRules } from '../packages/rules-default/src/index';
+import { allRules, builtInRuleDocsUrl } from '../packages/rules-default/src/index';
 
 export interface BrowserFinding {
   ruleId: string;
   level: 'error' | 'warning' | 'info';
   message: string;
+  /** Rule documentation address; built-in rules only. */
+  docsUrl?: string;
   loc?: { startLine: number; endLine: number };
 }
 
@@ -52,10 +55,12 @@ export function scanConfig(content: string, vendorId?: string): ScanOutcome {
   const findings: BrowserFinding[] = [];
   for (const r of new RuleEngine().run(nodes, rules)) {
     if (r.passed) continue;
+    const docsUrl = builtInRuleDocsUrl(r.ruleId);
     findings.push({
       ruleId: r.ruleId,
       level: r.level,
       message: r.message,
+      ...(docsUrl !== undefined ? { docsUrl } : {}),
       ...(r.loc ? { loc: { startLine: r.loc.startLine, endLine: r.loc.endLine } } : {}),
     });
   }

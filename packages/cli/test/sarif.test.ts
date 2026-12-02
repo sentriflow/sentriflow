@@ -190,18 +190,33 @@ describe('SARIF rule documentation links', () => {
     check: () => ({ passed: true, message: '', ruleId: id, nodeId: '', level: 'error' }),
   });
 
+  type DriverRule = { id: string; helpUri?: string; help?: { text: string; markdown: string } };
+  const driverRules = (rules: IRule[]): DriverRule[] =>
+    JSON.parse(generateSarif([], 'x.cfg', rules)).runs[0].tool.driver.rules as DriverRule[];
+
   test('built-in ids get helpUri and help; custom ids do not', () => {
-    const sarif = JSON.parse(generateSarif([], 'x.cfg', [mk('CISCO-SEC-001'), mk('my-rule')]));
-    const rules = sarif.runs[0].tool.driver.rules as Array<{
-      id: string;
-      helpUri?: string;
-      help?: { text: string; markdown: string };
-    }>;
+    const rules = driverRules([mk('CISCO-SEC-001'), mk('my-rule')]);
     const url = ruleDocsUrl('CISCO-SEC-001')!;
     expect(rules[0]!.helpUri).toBe(url);
-    expect(rules[0]!.help!.text).toBe(`Fix it See ${url}`);
-    expect(rules[0]!.help!.markdown).toContain(`[Rule documentation](${url})`);
+    expect(rules[0]!.help!.text).toBe(`Fix it\n\nSee ${url}`);
+    expect(rules[0]!.help!.markdown).toBe(`Fix it\n\n[Rule documentation](${url})`);
     expect(rules[1]!.helpUri).toBeUndefined();
     expect(rules[1]!.help).toBeUndefined();
+  });
+
+  test('a custom rule id shaped like a built-in one gets no link', () => {
+    const rules = driverRules([mk('ACME-SEC-001')]);
+    expect(rules[0]!.id).toBe('ACME-SEC-001');
+    expect(rules[0]!.helpUri).toBeUndefined();
+    expect(rules[0]!.help).toBeUndefined();
+  });
+
+  test('a built-in rule without remediation gets only the link', () => {
+    const rule = mk('CISCO-SEC-001');
+    const { remediation: _dropped, ...metadata } = rule.metadata;
+    const rules = driverRules([{ ...rule, metadata }]);
+    const url = ruleDocsUrl('CISCO-SEC-001')!;
+    expect(rules[0]!.helpUri).toBe(url);
+    expect(rules[0]!.help).toEqual({ text: `See ${url}`, markdown: `[Rule documentation](${url})` });
   });
 });
