@@ -1,8 +1,9 @@
 // packages/rules-default/src/aruba/common-rules.ts
 // Common rules applicable to all Aruba platforms (AOS-CX, AOS-Switch, WLC)
 
-import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import { hasChildCommand, getChildCommand, findStanzas } from '@sentriflow/core/helpers/aruba';
+import { failAt, generalTags, indexOf, passAt, wordsOf } from './ported-shared';
 
 // =============================================================================
 // Security Rules
@@ -472,6 +473,66 @@ export const TacacsKeyConfigured: IRule = {
 };
 
 // =============================================================================
+// Rules ported from the former commercial set (decision 0001 S3b)
+// =============================================================================
+
+/**
+ * Login authentication that uses a remote server: AOS-CX
+ * `aaa authentication login <list> group ...`, AOS-Switch
+ * `aaa authentication <access> login|enable tacacs|radius ...`.
+ */
+const isRemoteAuthentication = (node: ConfigNode): boolean => {
+  const words = wordsOf(node);
+  if (words[0] !== 'aaa' || words[1] !== 'authentication') return false;
+  return words[2] === 'login' ? words.includes('group') : words.slice(3).some((w) => w === 'tacacs' || w === 'radius');
+};
+
+/** Accounting sent to a server: AOS-CX `... group <name>`, AOS-Switch `... tacacs|radius|syslog`. */
+const isRemoteAccounting = (node: ConfigNode): boolean => {
+  const words = wordsOf(node);
+  if (words[0] !== 'aaa' || words[1] !== 'accounting') return false;
+  return words.slice(2).some((w) => w === 'group' || w === 'tacacs' || w === 'radius' || w === 'syslog');
+};
+
+/**
+ * ARU-AAA-003: AAA accounting should be enabled.
+ *
+ * Judged when login authentication uses a remote server: without accounting
+ * to a server, AOS-CX keeps its (always-on) local accounting only and
+ * AOS-Switch keeps none. Reported once, at the first remote authentication
+ * statement.
+ */
+export const AaaAccountingEnabled: IRule = {
+  id: 'ARU-AAA-003',
+  selector: 'aaa authentication',
+  vendor: ['aruba-aoscx', 'aruba-aosswitch'],
+  category: 'Logging',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable AAA accounting: "aaa accounting all-mgmt default start-stop group <server-group>".',
+    security: {
+      cwe: ['CWE-778'],
+    },
+    tags: generalTags('logging', 'audit', 'aaa'),
+  },
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const index = indexOf(context);
+    if (!index?.platform || !isRemoteAuthentication(node)) return [];
+    if (index.statements.find(isRemoteAuthentication) !== node) return [];
+    const accounting = index.statements.find(isRemoteAccounting);
+    if (accounting) return passAt('ARU-AAA-003', accounting, 'AAA accounting is sent to a server.');
+    return failAt(
+      'ARU-AAA-003',
+      node,
+      'Login authentication uses a remote server, but no "aaa accounting" sends records to one; accounting stays on the switch (or is off).',
+      'warning'
+    );
+  },
+};
+
+// =============================================================================
 // Export all common Aruba rules
 // =============================================================================
 
@@ -485,4 +546,6 @@ export const allArubaCommonRules: IRule[] = [
   AaaConfigured,
   RadiusKeyConfigured,
   TacacsKeyConfigured,
+  // Ported from the former commercial set (decision 0001 S3b)
+  AaaAccountingEnabled,
 ];

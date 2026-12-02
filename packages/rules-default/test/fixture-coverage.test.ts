@@ -4529,6 +4529,20 @@ interface 1/1/1
         pass: `snmpv3 user monitor auth sha auth-pass ciphertext AQBapQ== priv aes priv-pass ciphertext AQBapQ==
 `,
     },
+    'ARU-AAA-003': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+aaa authentication login default group tacacs local
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+aaa authentication login default group tacacs local
+aaa accounting all-mgmt default start-stop group tacacs local
+interface 1/1/1
+    no shutdown
+`,
+    },
 };
 
 describe('Fixture coverage: registry fixtures behave', () => {

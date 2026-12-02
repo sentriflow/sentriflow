@@ -155,7 +155,10 @@ describe('Aruba Rule Collections', () => {
 
   it('should return correct rules for WLC vendor', () => {
     const rules = getRulesByArubaVendor('aruba-wlc');
-    expect(rules.length).toBe(allArubaCommonRules.length + allWlcRules.length);
+    // ARU-AAA-003 is a common rule for AOS-CX and AOS-Switch only.
+    const common = allArubaCommonRules.filter((r) => r.id !== 'ARU-AAA-003');
+    expect(rules.length).toBe(common.length + allWlcRules.length);
+    expect(rules.some((r) => r.id === 'ARU-AAA-003')).toBe(false);
   });
 });
 

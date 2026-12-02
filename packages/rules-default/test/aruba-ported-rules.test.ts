@@ -23,14 +23,16 @@ import {
     AosCxSnmpv3Required,
     AosCxStormControl,
     AosCxUsbDisabled,
+    AaaAccountingEnabled,
     allAosCxRules,
 } from '../src/aruba';
 
-const run = (rule: IRule, config: string, vendor: VendorSchema | undefined = ArubaAOSCXSchema): RuleResult[] => {
+/** Parse with `vendor` (default AOS-CX); null parses with the default (Cisco IOS) parser. */
+const run = (rule: IRule, config: string, vendor: VendorSchema | null = ArubaAOSCXSchema): RuleResult[] => {
     const parser = vendor ? new SchemaAwareParser({ vendor }) : new SchemaAwareParser();
     return new RuleEngine().run(parser.parse(config), [rule]).filter((r) => r.ruleId === rule.id);
 };
-const failures = (rule: IRule, config: string, vendor?: VendorSchema) =>
+const failures = (rule: IRule, config: string, vendor: VendorSchema | null = ArubaAOSCXSchema) =>
     run(rule, config, vendor).filter((r) => !r.passed);
 
 /** Smallest recognisable AOS-CX configuration. */
@@ -67,7 +69,7 @@ describe('AOS-CX: whole-configuration checks', () => {
         const ios = 'hostname R1\ninterface GigabitEthernet0/0\n ip address 10.0.0.1 255.255.255.0\n';
         const fragment = 'vlan 10\n    name users\n';
         for (const rule of configWideRules) {
-            expect(run(rule, ios, undefined)).toEqual([]);
+            expect(run(rule, ios, null)).toEqual([]);
             expect(run(rule, fragment)).toEqual([]);
         }
     });
@@ -186,5 +188,26 @@ describe('AOS-CX: defaults and paths', () => {
 
     test('ARU-LOG-002: auth and priv are whole words, not substrings of the user name', () => {
         expect(failures(AosCxSnmpv3AuthPriv, 'snmpv3 user authpriv-svc\n')).toHaveLength(1);
+    });
+});
+
+describe('Common: ARU-AAA-003 accounting with remote authentication', () => {
+    test('AOS-Switch: remote login without server accounting is reported once', () => {
+        const config = `hostname "SW1"
+module 1 type j9729a
+aaa authentication ssh login tacacs local
+aaa authentication telnet login tacacs local
+tacacs-server host 10.0.0.5 key "secret"
+`;
+        const found = failures(AaaAccountingEnabled, config, ArubaAOSSwitchSchema);
+        expect(found.map((r) => r.nodeId)).toEqual(['aaa authentication ssh login tacacs local']);
+        const ok = `${config}aaa accounting exec start-stop tacacs\n`;
+        expect(failures(AaaAccountingEnabled, ok, ArubaAOSSwitchSchema)).toEqual([]);
+    });
+
+    test('local-only authentication is not judged; a Cisco IOS configuration gets no result', () => {
+        expect(run(AaaAccountingEnabled, `${CX}aaa authentication limit-login-attempts 3 lockout-time 300\n`)).toEqual([]);
+        const ios = 'hostname R1\naaa authentication login default group tacacs+ local\n';
+        expect(run(AaaAccountingEnabled, ios, null)).toEqual([]);
     });
 });
