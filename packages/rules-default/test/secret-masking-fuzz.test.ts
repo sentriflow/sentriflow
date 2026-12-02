@@ -404,6 +404,29 @@ const EXTRA: Readonly<Record<string, readonly string[]>> = {
     ],
 };
 
+/** Weak secrets that are also common words of rule messages and configurations. */
+const WEAK_WORDS: readonly string[] = ['admin', 'router', 'telnet', 'ssh', 'cisco', 'public', 'vlan'];
+
+/** A clean configuration per vendor (a core fixture) and secret lines appended to it, with {W} where a weak secret goes. */
+const WEAK: Readonly<Record<string, readonly [string, readonly string[]]>> = {
+    'cisco-ios': ['comprehensive-router.txt', ['enable password {W}', 'username {W}2 password {W}', 'snmp-server community {W} RO', 'tacacs-server host 10.9.9.9 key {W} timeout 5', 'line vty 5 15\n password {W}\n login']],
+    'cisco-nxos': ['comprehensive-nexus.txt', ['username u1 password 0 {W} role network-admin', 'snmp-server community {W} group network-operator', 'tacacs-server key 0 {W}']],
+    'arista-eos': ['basic-config.txt', ['username u1 secret 0 {W}', 'snmp-server community {W} ro', 'tacacs-server key {W}', 'enable password {W}']],
+    'juniper-junos': ['basic-interface.txt', ['snmp {\n    community {W} {\n        authorization read-only;\n    }\n}', 'system {\n    radius-server {\n        10.1.1.2 secret {W};\n    }\n}']],
+    'nokia-sros': ['basic-config.txt', ['configure\n    system\n        security\n            snmp\n                community {W} r version both\n            exit\n            user "u1"\n                password {W}\n            exit\n        exit\n    exit\nexit']],
+    'huawei-vrp': ['basic-config.txt', ['snmp-agent community read {W}', 'aaa\n local-user u1 password irreversible-cipher {W}', 'bgp 100\n peer 10.1.1.1 password simple {W}']],
+    'aruba-aosswitch': ['basic-vlan.txt', ['snmp-server community "{W}" operator', 'password manager user-name "m" plaintext "{W}"', 'radius-server host 10.0.0.20 key "{W}"']],
+    'aruba-aoscx': ['basic-interface.txt', ['snmp-server community {W}', 'user u1 group administrators password plaintext {W}', 'radius-server host 10.1.1.1 key plaintext {W}']],
+    'aruba-wlc': ['ssid-profiles.txt', ['mgmt-user u1 root {W}', 'snmp-server community {W}', 'wlan ssid-profile S2\n   wpa-passphrase {W}\n!']],
+    'fortinet-fortigate': ['basic-config.txt', ['config system admin\n    edit "u1"\n        set password {W}\n    next\nend', 'config system snmp community\n    edit 9\n        set name "{W}"\n    next\nend']],
+    'paloalto-panos': ['basic-config-set.txt', ['set mgt-config users u1 phash {W}', 'set deviceconfig system snmp-setting access-setting version v2c snmp-community-string {W}']],
+    'mikrotik-routeros': ['basic-config.txt', ['/user\nadd name=u1 password={W} group=full', '/snmp community\nadd addresses=::/0 name={W}']],
+    vyos: ['basic-config-set.txt', ['set system login user u1 authentication plaintext-password {W}', 'set service snmp community {W} authorization ro']],
+    'cumulus-linux': ['nvue-commands.txt', ['nv set system aaa user u1 password {W}', 'nv set service snmp-server readonly-community {W} access any']],
+    'extreme-exos': ['basic-config.txt', ['create account admin u1 {W}', 'configure snmpv3 add community {W} name {W} user v1v2c_ro']],
+    'extreme-voss': ['basic-config.txt', ['snmp-server community {W} index first secname "readview"', 'radius server host 10.1.1.1 key {W}']],
+};
+
 const isRule = (v: unknown): v is IRule =>
     typeof v === 'object' &&
     v !== null &&
@@ -541,11 +564,47 @@ describe('secret masking fails closed (fuzz)', () => {
         });
     }
 
-    test('huawei-vrp: "port trunk allow-pass vlan" is not a secret (HUAWEI-IF-003 keeps its message)', async () => {
-        const text = await Bun.file(join(import.meta.dir, '..', '..', 'core', 'test', 'fixtures', 'huawei-vrp', 'interface-config.txt')).text();
-        const results = runAll(HuaweiVRPSchema, text).results.filter((r) => r.ruleId !== 'FUZZ-THROW');
-        expect(results.some((r) => r.ruleId === 'HUAWEI-IF-003' && r.message === 'Trunk port has VLAN restrictions.')).toBe(true);
-        expect(results.filter((r) => JSON.stringify(r).includes('****')).map((r) => r.ruleId)).toEqual([]);
+    describe('no over-masking: weak secrets elsewhere leave other results as they were (gecko#85 review M5)', () => {
+        const fixtures = join(import.meta.dir, '..', '..', 'core', 'test', 'fixtures');
+
+        test('huawei-vrp: "port trunk allow-pass vlan" is not a secret (HUAWEI-IF-003 keeps its message)', async () => {
+            const text = await Bun.file(join(fixtures, 'huawei-vrp', 'interface-config.txt')).text();
+            const results = runAll(HuaweiVRPSchema, text).results.filter((r) => r.ruleId !== 'FUZZ-THROW');
+            expect(results.some((r) => r.ruleId === 'HUAWEI-IF-003' && r.message === 'Trunk port has VLAN restrictions.')).toBe(true);
+            expect(results.filter((r) => JSON.stringify(r).includes('****')).map((r) => r.ruleId)).toEqual([]);
+        });
+        for (const [vendorId, [fixture, templates]] of Object.entries(WEAK)) {
+            test(`${vendorId}: ${fixture}`, async () => {
+                const vendor = getVendor(vendorId);
+                const reference = (await Bun.file(join(fixtures, vendorId, fixture)).text()).replace(/\s*$/, '\n');
+                const referenceLines = reference.split('\n').length - 1;
+                const keyed = (results: RuleResult[]): Map<string, RuleResult> => {
+                    const out = new Map<string, RuleResult>();
+                    for (const r of results) {
+                        if (!r.loc || r.loc.startLine >= referenceLines) continue;
+                        const base = `${r.ruleId}|${r.passed}|${r.level}|${r.loc.startLine}-${r.loc.endLine}`;
+                        let n = 0;
+                        while (out.has(`${base}#${n}`)) n++;
+                        out.set(`${base}#${n}`, r);
+                    }
+                    return out;
+                };
+                const before = keyed(runAll(vendor, reference).results);
+                const changed: string[] = [];
+                for (const word of WEAK_WORDS) {
+                    const config = `${reference}${templates.map((t) => t.replaceAll('{W}', word)).join('\n')}\n`;
+                    for (const [key, r] of keyed(runAll(vendor, config).results)) {
+                        const old = before.get(key);
+                        // The virtual root's id names its last line, which the appended lines move
+                        if (!old || old.nodeId.startsWith('virtual_root_line_')) continue;
+                        for (const field of ['message', 'remediation', 'nodeId'] as const) {
+                            if (old[field] !== r[field]) changed.push(`${word}: ${key} ${field}: ${JSON.stringify(old[field])} -> ${JSON.stringify(r[field])}`);
+                        }
+                    }
+                }
+                expect(changed).toEqual([]);
+            });
+        }
     });
 
     test('the check finds a leak (a rule that echoes the canary through a field the engine does not mask)', () => {
