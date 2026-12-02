@@ -58,7 +58,7 @@ The action runs `@sentriflow/cli` through `npx`, writes SARIF, uploads it to Git
 | `fail-on` | `error` | Fail the job at this severity: `error`, `warning`, `info` or `never`. |
 | `config` | | Path to a SentriFlow config file, passed as `--config`. By default no config file is loaded (`--no-config`), because a config file is trusted code. |
 | `suppressions` | `auto` | `auto`: honour inline `sentriflow-disable` comments and `.sentriflow-suppressions.json` in the working directory. `none`: ignore all suppressions (`--no-suppressions`). Any other value: a suppression file path, passed as `--suppressions`. See [Suppressions](/cli/suppressions). |
-| `version` | CLI version of the action release (`0.8.0` for `v0.8.0`) | `@sentriflow/cli` version to run (npm version or dist-tag such as `latest`). Each release pins this default to its own CLI version, so `@v0` runs the CLI of the latest 0.x release. |
+| `version` | CLI version of the action release (`0.9.0` for `v0.9.0`) | `@sentriflow/cli` version to run (npm version or dist-tag such as `latest`). Each release pins this default to its own CLI version, so `@v0` runs the CLI of the latest 0.x release. |
 | `upload-sarif` | `true` | Upload SARIF to Code Scanning (only when `format` is `sarif`). |
 | `sarif-file` | `sentriflow.sarif` | File the CLI output is written to. |
 
@@ -76,7 +76,7 @@ Suppressions decide what fails the job, so treat them like code:
 - uses: sentriflow/sentriflow@v0
   with:
     path: configs/routers
-    version: 0.8.0
+    version: 0.9.0
     fail-on: warning
     args: -v cisco-ios --extensions cfg,conf
 ```
