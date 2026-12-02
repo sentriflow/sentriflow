@@ -130,6 +130,22 @@ describe('Arista Management API Rules', () => {
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    test('should not fire when HTTP is disabled with no protocol http', () => {
+      const config = `management api http-commands
+   no protocol http
+   no shutdown`;
+      const failures = runRule(ManagementApiHttps, config).filter((r) => !r.passed);
+      expect(failures.length).toBe(0);
+    });
+
+    test('should not fire for loopback-only protocol http localhost without HTTPS', () => {
+      const config = `management api http-commands
+   protocol http localhost
+   no shutdown`;
+      const failures = runRule(ManagementApiHttps, config).filter((r) => !r.passed);
+      expect(failures.length).toBe(0);
+    });
   });
 
   describe('ARI-API-002: Management API Enabled', () => {

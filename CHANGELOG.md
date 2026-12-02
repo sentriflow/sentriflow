@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `JSON-CISCO-005` no longer prints a doubled word ("VTY line line vty 0 4"); the message is now `"line vty 0 4" is missing access-class for SSH access control`.
 - `NET-MGMT-001` now points at the `transport input` line when VTY allows Telnet or lacks SSH, instead of the `line vty` line. The line number of that finding changes, so SARIF fingerprints for it change too; a missing `transport input` still reports on the `line vty` line.
+- `ARI-API-001` no longer fires on `no protocol http` (HTTP disabled) or on `protocol http localhost` (loopback only); it still reports a bare `protocol http` without HTTPS.
 
 ## [0.10.0] - 2026-12-02
 
