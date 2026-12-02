@@ -7,6 +7,7 @@ import type {
   RuleResult,
   RuleCheckResult,
   Context,
+  SymbolDefinition,
   SymbolKind,
   SymbolReference,
   SymbolTable,
@@ -2199,11 +2200,29 @@ const referenceKindLabel = (ref: SymbolReference): string => {
   return SYMBOL_KIND_LABELS[ref.kind];
 };
 
+/** First definition of each kind and lower-cased name, built once per table. */
+const caseFoldedIndexes = new WeakMap<SymbolTable, Map<string, SymbolDefinition>>();
+
+const caseFoldedKey = (kind: SymbolKind, name: string): string => `${kind}\u0000${name.toLowerCase()}`;
+
+const caseFoldedIndexOf = (symbols: SymbolTable): Map<string, SymbolDefinition> => {
+  let index = caseFoldedIndexes.get(symbols);
+  if (!index) {
+    index = new Map();
+    for (const def of symbols.definitions) {
+      const key = caseFoldedKey(def.kind, def.name);
+      if (!index.has(key)) index.set(key, def);
+    }
+    caseFoldedIndexes.set(symbols, index);
+  }
+  return index;
+};
+
 /** A note when an object of an accepted kind differs from the name only in case. */
 const caseHint = (symbols: SymbolTable, ref: SymbolReference): string => {
-  const lower = ref.name.toLowerCase();
+  const index = caseFoldedIndexOf(symbols);
   for (const kind of ref.kinds) {
-    const near = symbols.definitionsOf(kind).find((d) => d.name.toLowerCase() === lower);
+    const near = index.get(caseFoldedKey(kind, ref.name));
     if (near) return ` ${SYMBOL_KIND_LABELS[kind]} "${near.name}" differs only in case; IOS names are case-sensitive.`;
   }
   return '';

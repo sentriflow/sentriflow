@@ -25,30 +25,49 @@ export interface SymbolScan {
 
 const keyOf = (kind: SymbolKind, name: string): string => `${kind}\u0000${name}`;
 
-const push = <T>(map: Map<string, T[]>, key: string, value: T): void => {
+const push = <K, T>(map: Map<K, T[]>, key: K, value: T): void => {
   const bucket = map.get(key);
   if (bucket) bucket.push(value);
   else map.set(key, [value]);
 };
 
-/** Builds the immutable table that `context.getSymbols()` returns. */
+const EMPTY: readonly never[] = Object.freeze([]);
+
+/** Freezes every bucket of `map` in place and returns it. */
+const freezeBuckets = <K, T>(map: Map<K, T[]>): Map<K, readonly T[]> => {
+  for (const bucket of map.values()) Object.freeze(bucket);
+  return map;
+};
+
+/**
+ * Builds the immutable table that `context.getSymbols()` returns. Definitions
+ * and references are indexed once, by kind and by kind and name, so lookups
+ * return the stored (frozen) lists without copying them (gecko#59).
+ */
 export const createSymbolTable = (vendor: SymbolTableVendor, scan: SymbolScan): SymbolTable => {
   const definitions = Object.freeze([...scan.definitions]);
   const references = Object.freeze([...scan.references]);
 
-  const defsByKey = new Map<string, SymbolDefinition[]>();
-  const defsByKind = new Map<SymbolKind, SymbolDefinition[]>();
+  const defsByKeyBuild = new Map<string, SymbolDefinition[]>();
+  const defsByKindBuild = new Map<SymbolKind, SymbolDefinition[]>();
   for (const def of definitions) {
-    push(defsByKey, keyOf(def.kind, def.name), def);
-    const bucket = defsByKind.get(def.kind);
-    if (bucket) bucket.push(def);
-    else defsByKind.set(def.kind, [def]);
+    push(defsByKeyBuild, keyOf(def.kind, def.name), def);
+    push(defsByKindBuild, def.kind, def);
   }
 
-  const refsByKey = new Map<string, SymbolReference[]>();
+  const refsByKeyBuild = new Map<string, SymbolReference[]>();
+  const refsByKindBuild = new Map<SymbolKind, SymbolReference[]>();
   for (const ref of references) {
-    for (const kind of ref.kinds) push(refsByKey, keyOf(kind, ref.name), ref);
+    for (const kind of ref.kinds) {
+      push(refsByKeyBuild, keyOf(kind, ref.name), ref);
+      push(refsByKindBuild, kind, ref);
+    }
   }
+
+  const defsByKey = freezeBuckets(defsByKeyBuild);
+  const defsByKind = freezeBuckets(defsByKindBuild);
+  const refsByKey = freezeBuckets(refsByKeyBuild);
+  const refsByKind = freezeBuckets(refsByKindBuild);
 
   const isDefined = (kind: SymbolKind, name: string): boolean => defsByKey.has(keyOf(kind, name));
 
@@ -56,12 +75,10 @@ export const createSymbolTable = (vendor: SymbolTableVendor, scan: SymbolScan): 
     vendor,
     definitions,
     references,
-    definitionsOf: (kind: SymbolKind, name?: string): SymbolDefinition[] =>
-      name === undefined ? [...(defsByKind.get(kind) ?? [])] : [...(defsByKey.get(keyOf(kind, name)) ?? [])],
-    referencesTo: (kind: SymbolKind, name?: string): SymbolReference[] =>
-      name === undefined
-        ? references.filter((ref) => ref.kinds.includes(kind))
-        : [...(refsByKey.get(keyOf(kind, name)) ?? [])],
+    definitionsOf: (kind: SymbolKind, name?: string): readonly SymbolDefinition[] =>
+      (name === undefined ? defsByKind.get(kind) : defsByKey.get(keyOf(kind, name))) ?? EMPTY,
+    referencesTo: (kind: SymbolKind, name?: string): readonly SymbolReference[] =>
+      (name === undefined ? refsByKind.get(kind) : refsByKey.get(keyOf(kind, name))) ?? EMPTY,
     isDefined,
     undefinedReferences: (kinds?: readonly SymbolKind[]): SymbolReference[] =>
       references.filter(

@@ -409,6 +409,31 @@ mpls ldp password required for MPLS_ACL
         expect(t.unusedDefinitions()).toEqual([]);
     });
 
+    test('definitionsOf() and referencesTo() return the indexed lists without copying', () => {
+        const t = symbolsOf(`ip prefix-list PL seq 5 permit 10.0.0.0/8
+ip prefix-list PL seq 10 deny 0.0.0.0/0
+router bgp 1
+ neighbor 192.0.2.1 prefix-list PL in
+`);
+        for (const list of [
+            t.definitionsOf('prefix-list'),
+            t.definitionsOf('prefix-list', 'PL'),
+            t.definitionsOf('route-map'),
+            t.referencesTo('prefix-list'),
+            t.referencesTo('prefix-list', 'PL'),
+            t.referencesTo('route-map', 'NONE'),
+        ]) {
+            expect(Object.isFrozen(list)).toBe(true);
+        }
+        expect(t.definitionsOf('prefix-list')).toBe(t.definitionsOf('prefix-list'));
+        expect(t.definitionsOf('prefix-list', 'PL')).toBe(t.definitionsOf('prefix-list', 'PL'));
+        expect(t.referencesTo('prefix-list')).toBe(t.referencesTo('prefix-list'));
+        expect(t.referencesTo('prefix-list', 'PL')).toBe(t.referencesTo('prefix-list', 'PL'));
+        expect(t.definitionsOf('prefix-list', 'PL')).toHaveLength(2);
+        expect(t.referencesTo('ipv6-prefix-list')).toHaveLength(1);
+        expect(t.definitionsOf('prefix-list', 'pl')).toEqual([]);
+    });
+
     test('an ACL used only inside an (unused) route-map is used', () => {
         const t = symbolsOf(`access-list 10 permit any
 route-map RM permit 10

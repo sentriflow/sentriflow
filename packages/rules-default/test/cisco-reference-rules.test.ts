@@ -146,6 +146,26 @@ line vty 0 4
         expect(new RuleEngine().run(nodes, REFERENCE_RULES)).toEqual([]);
     });
 
+    test('stay linear on many definitions and many undefined references', () => {
+        // 60,000 prefix-list lines (15,000 lists) and 15,000 undefined references,
+        // half of them differing from a defined list only in case.
+        const lines = ['hostname big'];
+        for (let i = 0; i < 60000; i++) {
+            lines.push(`ip prefix-list PL-${Math.floor(i / 4)} seq ${((i % 4) + 1) * 5} permit 10.${(i >> 8) & 255}.${i & 255}.0/24`);
+        }
+        lines.push('router bgp 65000', ' address-family ipv4');
+        for (let i = 0; i < 15000; i++) lines.push(`  neighbor 192.0.2.1 prefix-list ${i % 2 ? 'MISSING-' : 'pl-'}${i} in`);
+        const ast = new SchemaAwareParser({ vendor: CiscoIOSSchema }).parse(lines.join('\n'));
+        const started = performance.now();
+        const results = new RuleEngine({ enableTimeoutProtection: false }).run(ast, REFERENCE_RULES);
+        const elapsed = performance.now() - started;
+        const failed = results.filter((r) => !r.passed);
+        expect(failed.filter((r) => r.ruleId === 'CISCO-REF-004')).toHaveLength(15000);
+        expect(failed.filter((r) => r.ruleId === 'CISCO-REF-005')).toHaveLength(15000);
+        expect(failed.find((r) => r.nodeId.includes(' pl-0 '))?.message).toContain('prefix-list "PL-0" differs only in case');
+        expect(elapsed).toBeLessThan(1000);
+    });
+
     test('an empty configuration gives no results', () => {
         expect(run(REFERENCE_RULES, '')).toEqual([]);
     });

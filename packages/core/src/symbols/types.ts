@@ -132,10 +132,16 @@ export interface SymbolTable {
   readonly definitions: readonly SymbolDefinition[];
   /** Every recognised reference, in document order. */
   readonly references: readonly SymbolReference[];
-  /** Definitions of `kind` (only those named `name` when given). */
-  definitionsOf(kind: SymbolKind, name?: string): SymbolDefinition[];
-  /** References that can resolve to `kind` (only to `name` when given). */
-  referencesTo(kind: SymbolKind, name?: string): SymbolReference[];
+  /**
+   * Definitions of `kind` (only those named `name` when given), in document
+   * order. The list is the table's own index, frozen: lookups do not copy.
+   */
+  definitionsOf(kind: SymbolKind, name?: string): readonly SymbolDefinition[];
+  /**
+   * References that can resolve to `kind` (only to `name` when given), in
+   * document order. The list is the table's own index, frozen: lookups do not copy.
+   */
+  referencesTo(kind: SymbolKind, name?: string): readonly SymbolReference[];
   /** True when an object of `kind` named `name` is defined. */
   isDefined(kind: SymbolKind, name: string): boolean;
   /**
