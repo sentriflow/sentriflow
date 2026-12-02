@@ -26,6 +26,7 @@ import {
     AaaAccountingEnabled,
     AosCxBgpRouterId,
     HttpDisabled,
+    TelnetDisabled,
     WlcCpsecEnabled,
     WlcSsidLimit,
     WlcUserRoleFirewall,
@@ -241,6 +242,32 @@ describe('AOS-Switch: ARU-HTTP-001 plaintext web management', () => {
 
     test('is an AOS-Switch rule', () => {
         expect(allAosSwitchRules).toContain(HttpDisabled);
+    });
+});
+
+describe('ARU-SEC-003 Telnet', () => {
+    const SW = 'hostname "SW1"\nmodule 1 type j9729a\n';
+
+    test('AOS-Switch: enabled by default, so an absent setting fails once, marked absent', () => {
+        const found = failures(TelnetDisabled, SW, ArubaAOSSwitchSchema);
+        expect(found).toHaveLength(1);
+        expect(found[0]?.absent).toBe(true);
+    });
+
+    test('AOS-Switch: "no telnet-server" passes; an explicit "telnet-server" fails at its line', () => {
+        expect(failures(TelnetDisabled, `${SW}no telnet-server\n`, ArubaAOSSwitchSchema)).toEqual([]);
+        const explicit = failures(TelnetDisabled, `${SW}telnet-server\n`, ArubaAOSSwitchSchema);
+        expect(explicit.map((r) => [r.nodeId, r.absent])).toEqual([['telnet-server', undefined]]);
+    });
+
+    test('AOS-CX and ArubaOS: off by default, so only an enabling line fails', () => {
+        expect(failures(TelnetDisabled, CX)).toEqual([]);
+        expect(failures(TelnetDisabled, `${CX}telnet server vrf mgmt\n`)).toHaveLength(1);
+        expect(failures(TelnetDisabled, 'hostname "wlc"\n', ArubaWLCSchema)).toEqual([]);
+    });
+
+    test('not judged on an unrecognised configuration', () => {
+        expect(run(TelnetDisabled, 'hostname R1\n', null)).toEqual([]);
     });
 });
 

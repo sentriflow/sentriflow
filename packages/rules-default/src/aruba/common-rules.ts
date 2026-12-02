@@ -3,7 +3,7 @@
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import { hasChildCommand, getChildCommand, findStanzas } from '@sentriflow/core/helpers/aruba';
-import { failAt, generalTags, indexOf, passAt, wordsOf } from './ported-shared';
+import { failAbsent, failAt, generalTags, indexOf, passAt, textOf, wordsOf } from './ported-shared';
 
 // =============================================================================
 // Security Rules
@@ -118,18 +118,24 @@ export const SnmpNotDefault: IRule = {
 
 /**
  * ARU-SEC-003: Telnet should be disabled in favor of SSH.
- * Applies to: AOS-CX, AOS-Switch
+ * Applies to: AOS-CX, AOS-Switch, ArubaOS (WLC)
+ *
+ * A statement that starts with "telnet" (AOS-Switch "telnet-server", AOS-CX
+ * "telnet server vrf <vrf>", ArubaOS "telnet cli") enables Telnet and fails.
+ * AOS-Switch runs the Telnet server by default and writes "no telnet-server"
+ * when it is off, so an AOS-Switch configuration with neither line fails once,
+ * marked absent (docs/vendor-defaults.md). Telnet is off by default on AOS-CX
+ * and ArubaOS, so an absent setting passes there.
  */
 export const TelnetDisabled: IRule = {
   id: 'ARU-SEC-003',
-  selector: 'telnet',
   vendor: ['aruba-aoscx', 'aruba-aosswitch', 'aruba-wlc'],
   category: 'Service-Hardening',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Disable telnet and use SSH for secure remote management.',
+    remediation: 'Disable telnet and use SSH for secure remote management (AOS-Switch: "no telnet-server").',
     security: {
       cwe: ['CWE-319'],
       cvssScore: 7.5,
@@ -139,32 +145,28 @@ export const TelnetDisabled: IRule = {
       { type: 'general', label: 'insecure-protocol' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    const nodeId = node.id.toLowerCase();
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const text = textOf(node);
 
-    // Check if telnet is enabled
-    if (
-      nodeId.includes('telnet-server') ||
-      (nodeId.includes('telnet') && !nodeId.includes('no telnet'))
-    ) {
-      return {
-        passed: false,
-        message: 'Telnet is enabled. Consider disabling and using SSH instead.',
-        ruleId: 'ARU-SEC-003',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+    if (text.startsWith('telnet')) {
+      return failAt('ARU-SEC-003', node, 'Telnet is enabled. Consider disabling and using SSH instead.', 'warning');
+    }
+    if (/^no telnet-server\b/.test(text)) {
+      return passAt('ARU-SEC-003', node, 'Telnet server is disabled.');
     }
 
-    return {
-      passed: true,
-      message: 'Telnet configuration reviewed.',
-      ruleId: 'ARU-SEC-003',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    // AOS-Switch default: judged once, at the first statement, when neither
+    // "telnet-server" nor "no telnet-server" is present.
+    const index = indexOf(context);
+    if (!index || index.statements[0] !== node || index.platform !== 'aosswitch') return [];
+    const configured = index.statements.some((s) => /^(no )?telnet-server\b/.test(textOf(s)));
+    if (configured) return [];
+    return failAbsent(
+      'ARU-SEC-003',
+      node,
+      'Telnet is enabled by default on AOS-Switch; the configuration does not disable it. Use "no telnet-server" and SSH.',
+      'warning'
+    );
   },
 };
 
