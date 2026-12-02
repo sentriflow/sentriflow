@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0-rc.1] - 2026-12-02
+
 ### Breaking
 
 - **New error-level findings:** `CISCO-SNMP-001` and `ARISTA-MGMT-014` fail CI with the default `--fail-on error`.
