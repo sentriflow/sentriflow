@@ -1482,6 +1482,83 @@ const bgpPeers = (node: ConfigNode): Array<{ id: string; lines: ConfigNode[]; re
 const peerLine = (peer: { id: string; lines: ConfigNode[] }, fallback: ConfigNode): ConfigNode =>
   peer.lines.find((l) => l.params[1] === peer.id) ?? peer.lines[0] ?? fallback;
 
+/** An AS number in asplain form (asdot "1.10" is "65546"); undefined when `text` is not one. */
+const asPlain = (text: string | undefined): string | undefined => {
+  if (text === undefined) return undefined;
+  if (/^\d+$/.test(text)) return String(Number(text));
+  const dot = /^(\d+)\.(\d+)$/.exec(text);
+  if (!dot?.[1] || !dot[2]) return undefined;
+  const high = Number(dot[1]);
+  const low = Number(dot[2]);
+  return high < 65536 && low < 65536 ? String(high * 65536 + low) : undefined;
+};
+
+/** Member-AS ranges listed by "bgp confederation peers" (single ASes or "a-b" ranges). */
+const confederationPeers = (routerBgp: ConfigNode): Array<[number, number]> => {
+  const ranges: Array<[number, number]> = [];
+  for (const line of routerBgp.children) {
+    const words = line.params.map((w) => w.toLowerCase());
+    if (words[0] !== 'bgp' || words[1] !== 'confederation' || words[2] !== 'peers') continue;
+    for (const word of words.slice(3)) {
+      const bounds = word.split('-');
+      if (bounds.length > 2) continue;
+      const low = asPlain(bounds[0]);
+      const high = bounds.length === 2 ? asPlain(bounds[1]) : low;
+      if (low !== undefined && high !== undefined) ranges.push([Number(low), Number(high)]);
+    }
+  }
+  return ranges;
+};
+
+/** iBGP, eBGP, eBGP to another member AS of a confederation, or not determinable. */
+type BgpSessionKind = 'ibgp' | 'ebgp' | 'confederation' | 'unknown';
+
+/**
+ * The session type of a BGP neighbor: its remote AS (its own, else its peer group's or
+ * template's) against its "local-as", else the "router bgp" AS. Same AS: iBGP. A remote
+ * AS listed in "bgp confederation peers" is another member AS of the confederation.
+ */
+const bgpSessionKind = (routerBgp: ConfigNode, peer: { lines: ConfigNode[]; remoteAs: string }): BgpSessionKind => {
+  const remote = asPlain(peer.remoteAs);
+  const local = asPlain(findBgpNeighborCommand(peer.lines, 'local-as')?.params[3]) ?? asPlain(routerBgp.params[2]);
+  if (remote === undefined || local === undefined) return 'unknown';
+  if (remote === local) return 'ibgp';
+  const as = Number(remote);
+  return confederationPeers(routerBgp).some(([low, high]) => as >= low && as <= high) ? 'confederation' : 'ebgp';
+};
+
+/**
+ * The finding for a BGP neighbor without session authentication. eBGP sessions (and
+ * sessions whose type cannot be determined) are errors: BCP 194 (RFC 7454 section 5.1)
+ * asks operators to protect them with TCP-AO (RFC 5925), or TCP MD5 (RFC 2385) where
+ * TCP-AO is not available. iBGP inside one AS commonly runs without it: an info hint.
+ */
+const bgpAuthFinding = (
+  kind: BgpSessionKind,
+  id: string,
+  remoteAs: string,
+  fix: string,
+  where: string
+): { level: RuleResult['level']; message: string } => {
+  const missing = 'has no session authentication.';
+  switch (kind) {
+    case 'ibgp':
+      return { level: 'info', message: `iBGP neighbor ${id} ${missing} Optional inside one AS; consider ${fix}.` };
+    case 'confederation':
+      return {
+        level: 'error',
+        message: `Confederation eBGP neighbor ${id} (member AS ${remoteAs}) ${missing} Configure ${fix} ${where}.`,
+      };
+    case 'ebgp':
+      return { level: 'error', message: `eBGP neighbor ${id} (AS ${remoteAs}) ${missing} Configure ${fix} ${where}.` };
+    case 'unknown':
+      return {
+        level: 'error',
+        message: `BGP neighbor ${id} (session type unknown, treated as eBGP) ${missing} Configure ${fix} ${where}.`,
+      };
+  }
+};
+
 /**
  * CISCO-MGMT-004: SSH must be version 2
  */
@@ -1689,7 +1766,8 @@ export const CiscoOspfInterfaceAuthentication: IRule = {
 };
 
 /**
- * CISCO-BGP-002: BGP neighbors must have MD5 authentication
+ * CISCO-BGP-002: BGP sessions must be authenticated (TCP-AO or TCP MD5).
+ * eBGP neighbors without it are errors, iBGP neighbors info hints (gecko#43).
  */
 export const CiscoBgpNeighborAuthentication: IRule = {
   id: 'CISCO-BGP-002',
@@ -1700,7 +1778,8 @@ export const CiscoBgpNeighborAuthentication: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure "neighbor <ip> password <strong-password>" for all BGP peers (or on their peer-group).',
+    remediation:
+      'Authenticate every eBGP session with TCP-AO ("neighbor <ip> ao <key-chain>", IOS XE) or TCP MD5 ("neighbor <ip> password <key>"), on the neighbor, its peer-group or peer-session template. iBGP neighbors without authentication are reported as info.',
     security: {
       cwe: ['CWE-306'],
       cvssScore: 8.1,
@@ -1716,16 +1795,19 @@ export const CiscoBgpNeighborAuthentication: IRule = {
     if (peers.length === 0) {
       return passResult('CISCO-BGP-002', node, 'No BGP neighbors configured.');
     }
+    // TCP-AO ("ao <key-chain>") or TCP MD5 ("password"), own or from a peer-group or template.
     const findings = peers
-      .filter((p) => !findBgpNeighborCommand(p.lines, 'password'))
-      .map((p) =>
-        offenderResult(
-          'CISCO-BGP-002',
-          peerLine(p, node),
-          `BGP neighbor ${p.id} has no MD5 authentication. Configure a password for this peer.`,
-          'error'
-        )
-      );
+      .filter((p) => !findBgpNeighborCommand(p.lines, 'password') && !findBgpNeighborCommand(p.lines, 'ao'))
+      .map((p) => {
+        const { level, message } = bgpAuthFinding(
+          bgpSessionKind(node, p),
+          p.id,
+          p.remoteAs,
+          `TCP-AO ("neighbor ${p.id} ao <key-chain>") or TCP MD5 ("neighbor ${p.id} password <key>")`,
+          'on the neighbor, its peer-group or peer-session template'
+        );
+        return offenderResult('CISCO-BGP-002', peerLine(p, node), message, level);
+      });
     if (findings.length > 0) return findings;
     return passResult('CISCO-BGP-002', node, 'All BGP neighbors have authentication.');
   },

@@ -968,6 +968,83 @@ const bgpPeers = (node: ConfigNode): BgpPeer[] => {
   return peers;
 };
 
+/** An AS number in asplain form (asdot "1.10" is "65546"); undefined when `text` is not one. */
+const asPlain = (text: string | undefined): string | undefined => {
+  if (text === undefined) return undefined;
+  if (/^\d+$/.test(text)) return String(Number(text));
+  const dot = /^(\d+)\.(\d+)$/.exec(text);
+  if (!dot?.[1] || !dot[2]) return undefined;
+  const high = Number(dot[1]);
+  const low = Number(dot[2]);
+  return high < 65536 && low < 65536 ? String(high * 65536 + low) : undefined;
+};
+
+/** Member-AS ranges listed by "bgp confederation peers" (single ASes or "a-b" ranges). */
+const confederationPeers = (routerBgp: ConfigNode): Array<[number, number]> => {
+  const ranges: Array<[number, number]> = [];
+  for (const line of routerBgp.children) {
+    const words = line.params.map((w) => w.toLowerCase());
+    if (words[0] !== 'bgp' || words[1] !== 'confederation' || words[2] !== 'peers') continue;
+    for (const word of words.slice(3)) {
+      const bounds = word.split('-');
+      if (bounds.length > 2) continue;
+      const low = asPlain(bounds[0]);
+      const high = bounds.length === 2 ? asPlain(bounds[1]) : low;
+      if (low !== undefined && high !== undefined) ranges.push([Number(low), Number(high)]);
+    }
+  }
+  return ranges;
+};
+
+/** iBGP, eBGP, eBGP to another member AS of a confederation, or not determinable. */
+type BgpSessionKind = 'ibgp' | 'ebgp' | 'confederation' | 'unknown';
+
+/**
+ * The session type of a BGP neighbor: its remote AS (its own, else its peer group's)
+ * against its "local-as", else the "router bgp" AS. Same AS: iBGP. A remote
+ * AS listed in "bgp confederation peers" is another member AS of the confederation.
+ */
+const bgpSessionKind = (routerBgp: ConfigNode, peer: { lines: ConfigNode[]; remoteAs: string }): BgpSessionKind => {
+  const remote = asPlain(peer.remoteAs);
+  const local = asPlain(findBgpNeighborCommand(peer.lines, 'local-as')?.params[3]) ?? asPlain(routerBgp.params[2]);
+  if (remote === undefined || local === undefined) return 'unknown';
+  if (remote === local) return 'ibgp';
+  const as = Number(remote);
+  return confederationPeers(routerBgp).some(([low, high]) => as >= low && as <= high) ? 'confederation' : 'ebgp';
+};
+
+/**
+ * The finding for a BGP neighbor without session authentication. eBGP sessions (and
+ * sessions whose type cannot be determined) are errors: BCP 194 (RFC 7454 section 5.1)
+ * asks operators to protect them with TCP-AO (RFC 5925), or TCP MD5 (RFC 2385) where
+ * TCP-AO is not available. iBGP inside one AS commonly runs without it: an info hint.
+ */
+const bgpAuthFinding = (
+  kind: BgpSessionKind,
+  id: string,
+  remoteAs: string,
+  fix: string,
+  where: string
+): { level: RuleResult['level']; message: string } => {
+  const missing = 'has no session authentication.';
+  switch (kind) {
+    case 'ibgp':
+      return { level: 'info', message: `iBGP neighbor ${id} ${missing} Optional inside one AS; consider ${fix}.` };
+    case 'confederation':
+      return {
+        level: 'error',
+        message: `Confederation eBGP neighbor ${id} (member AS ${remoteAs}) ${missing} Configure ${fix} ${where}.`,
+      };
+    case 'ebgp':
+      return { level: 'error', message: `eBGP neighbor ${id} (AS ${remoteAs}) ${missing} Configure ${fix} ${where}.` };
+    case 'unknown':
+      return {
+        level: 'error',
+        message: `BGP neighbor ${id} (session type unknown, treated as eBGP) ${missing} Configure ${fix} ${where}.`,
+      };
+  }
+};
+
 /**
  * Neighbors and peer groups activated under an address family whose name matches
  * `family` (e.g. /^evpn$/).
@@ -1757,7 +1834,8 @@ export const EosPortSecurity: IRule = {
 };
 
 /**
- * ARISTA-BGP-001: BGP neighbors must have authentication
+ * ARISTA-BGP-001: BGP sessions must be authenticated (TCP MD5 or TCP-AO).
+ * eBGP neighbors without it are errors, iBGP neighbors info hints (gecko#43).
  */
 export const EosBgpNeighborAuthentication: IRule = {
   id: 'ARISTA-BGP-001',
@@ -1768,7 +1846,8 @@ export const EosBgpNeighborAuthentication: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure BGP authentication: neighbor <ip|peer-group> password <key>',
+    remediation:
+      'Authenticate every eBGP session: neighbor <ip|peer-group> password <key> (TCP MD5), or neighbor <ip|peer-group> password shared-secret profile <profile> algorithm aes-128-cmac-96 (TCP-AO, EOS 4.28.2F and later; the profile is defined under "management security"). iBGP neighbors without authentication are reported as info.',
     security: {
       cwe: ['CWE-287'],
       cvssScore: 8.1,
@@ -1777,12 +1856,20 @@ export const EosBgpNeighborAuthentication: IRule = {
     tags: generalTags('bgp', 'authentication', 'routing'),
   },
   check: (node: ConfigNode): RuleCheckResult => {
-    // A password set on the peer group covers its members.
+    // "password <key>" (TCP MD5) or "password shared-secret profile <p> algorithm <a>" (TCP-AO);
+    // a password set on the peer group covers its members.
     const findings = bgpPeers(node)
       .filter((p) => !findBgpNeighborCommand(p.lines, 'password'))
-      .map((p) =>
-        neighborResult('ARISTA-BGP-001', node, p.id, p.lines, `BGP neighbor ${p.id} has no authentication configured.`, 'error')
-      );
+      .map((p) => {
+        const { level, message } = bgpAuthFinding(
+          bgpSessionKind(node, p),
+          p.id,
+          p.remoteAs,
+          `TCP MD5 ("neighbor ${p.id} password <key>") or TCP-AO ("neighbor ${p.id} password shared-secret profile <profile> algorithm aes-128-cmac-96")`,
+          'on the neighbor or its peer group'
+        );
+        return neighborResult('ARISTA-BGP-001', node, p.id, p.lines, message, level);
+      });
     if (findings.length > 0) return findings;
     return passResult('ARISTA-BGP-001', node, 'All BGP neighbors have authentication configured.');
   },

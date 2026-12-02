@@ -906,6 +906,7 @@ router ospf 1
     },
     'CISCO-BGP-002': {
         vendor: 'cisco',
+        // Two eBGP peers without authentication (errors) and an iBGP peer (info hint).
         fail: `router bgp 65000
  neighbor EBGP peer-group
  neighbor EBGP remote-as 65001
@@ -913,14 +914,17 @@ router ospf 1
  neighbor 192.0.2.5 remote-as 65002
  neighbor 192.0.2.5 password BgpKey2
  neighbor 192.0.2.9 remote-as 65003
+ neighbor 10.0.0.2 remote-as 65000
 `,
-        failCount: 2,
-        // The member inherits the password of its peer-group.
+        failCount: 3,
+        // The member inherits the password of its peer-group; TCP-AO counts as authentication.
         pass: `router bgp 65000
  neighbor EBGP peer-group
  neighbor EBGP remote-as 65001
  neighbor EBGP password BgpKey1
  neighbor 192.0.2.1 peer-group EBGP
+ neighbor 192.0.2.9 remote-as 65003
+ neighbor 192.0.2.9 ao BGP-KEYS include-tcp-options
 `,
     },
     'CISCO-BGP-003': {
@@ -1327,14 +1331,18 @@ router ospf 1
    neighbor 192.0.2.5 remote-as 65002
    neighbor 192.0.2.5 password 7 BgpKey2
    neighbor 192.0.2.9 remote-as 65003
+   neighbor 10.0.0.2 remote-as 65000
 `,
-        failCount: 2,
-        // The member inherits the password of its peer group.
+        // Two eBGP peers without authentication (errors) and an iBGP peer (info hint).
+        failCount: 3,
+        // The member inherits the password of its peer group; TCP-AO counts as authentication.
         pass: `router bgp 65000
    neighbor UNDERLAY peer group
    neighbor UNDERLAY remote-as 65001
    neighbor UNDERLAY password 7 BgpKey1
    neighbor 192.0.2.1 peer group UNDERLAY
+   neighbor 192.0.2.9 remote-as 65003
+   neighbor 192.0.2.9 password shared-secret profile BGP algorithm aes-128-cmac-96
 `,
     },
     'ARISTA-BGP-002': {
