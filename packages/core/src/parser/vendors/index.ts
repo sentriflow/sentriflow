@@ -1652,6 +1652,8 @@ const UNSUPPORTED_PLATFORMS: ReadonlyArray<{ name: string; patterns: readonly Re
       /^interface\s+(MgmtEth\d+\/R?S?P\d+\/CPU\d+\/\d+|Bundle-Ether\d+)/m,
       /^ssh\s+server\s+v2\b/m, // not `ssh server vrf` (also AOS-CX)
       /^\s+group\s+(root-lr|root-system|cisco-support)\s*$/m,
+      // `import route-target` with the values on the following lines (IOS: `route-target import 1:1`)
+      /^\s+(import|export)\s+route-target\s*$/m,
     ],
   },
 ];

@@ -68,6 +68,14 @@ describe('detectVendorWithConfidence', () => {
     expect(r.confidence).toBe('none');
   });
 
+  test('IOS-XR route-target blocks are none, not IOS (gecko#43)', () => {
+    const r = detectVendorWithConfidence(
+      'hostname xr1\nvrf blue\n!\nrouter bgp 65001\n vrf blue\n  address-family ipv4 unicast\n   import route-target\n    65000:100\n   !\n   export route-target\n    65000:100\n   !\n'
+    );
+    expect(r.vendor).toBeNull();
+    expect(r.confidence).toBe('none');
+  });
+
   test('short Arista EOS snippets are detected', () => {
     for (const snippet of [
       'hostname sw1\ninterface Ethernet1\n   no switchport\n',
