@@ -17,9 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Experimental `context.getSymbols()` (Cisco IOS / IOS XE only) and `buildCiscoIosSymbolTable()`: definitions and references of ACLs (numbered, named, IPv6, MAC), prefix-lists, route-maps, community/as-path lists, class-maps and policy-maps, with `undefinedReferences()` and `unusedDefinitions()`. The engine builds the table on first use, once per run (gecko#59).
 - `OpaqueBlockDef.escape` (an escape character for `end: 'delimiter'` blocks) and `VendorSchema.flatFormat` (`FlatPathHints`) with `parser/flatPathFormat.ts`: the Nokia SR OS schema rebuilds full-context `/configure` lines, and `getInputFormat()` returns the new value `'flat'`. Rebuilt nodes keep the line number of the line that introduced them; their `rawText` is the statement as `info` shows it, indented 4 spaces per level.
 
+### Changed
+
+- `MAX_LINE_LENGTH` is 16,384 (was 2,048): real configurations have longer lines (gecko#43). Rule regexes stay linear per byte at this length, and the brace-format tokenizer is now linear in the line length.
+
 ### Fixed
 
 - `detectVendorWithConfidence` recognises headerless MD-CLI sub-tree `info` output and indented `/configure` lines as Nokia SR OS (the VyOS version footer is checked first); AOS-Switch banners honour `\"`; ArubaOS (WLC) `banner motd` is a free-text block.
+- The Junos schema's `commentPatterns` skip CLI context lines (`{master:0}`, `{backup}`, `{primary:node0}`, optionally followed by `[edit ...]`), `[edit ...]` lines and prompts; the PAN-OS schema skips `[edit]` lines and prompts (gecko#43).
+- Set format: a double-quoted value that spans several lines is joined to its `set` command up to the closing quote, keeping line numbers; never past another set or operation line, bounded by `MAX_LINE_LENGTH`, linear time (gecko#43).
+- `detectVendorWithConfidence` / `detectVendor` read 2,000 characters of configuration after a leading blank or comment preamble (`!`, `#`, `;`, `//`; up to 256 KB skipped), plus the first 2,000 characters of the text. `netservice` lines are an Aruba WLC marker and `version N.N(N)` an NX-OS marker (gecko#43).
 
 ## [0.9.0] - 2026-12-02
 

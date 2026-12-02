@@ -21,12 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Nokia SR OS: MD-CLI full-context flat configurations** (`info full-context`, every line `/configure ...`) are rebuilt into the MD-CLI hierarchy and judged by the Nokia rules like `info` output. Flat lines mixed with other text, or whose blocks are not kept together, are still reported as `FLAT_FORMAT_UNSTRUCTURED_LINES`.
 - **`--jobs <n|auto>`** scans the files of a directory or multi-file run in worker threads (`auto`: one per CPU core, at most 8). Results, their order, stderr messages and the exit code are the same for any value. The default stays `--jobs 1` until the feature has been through one release (decision 0016). The GitHub Action has a matching `jobs` input (gecko#52).
 - **`--changed-only [git-ref]`** limits a directory scan to files changed since the merge base with the ref, plus uncommitted and untracked files, for pull request pipelines (check out with `fetch-depth: 0`). Git runs with the repository's filter, diff and hook commands disabled, so scanning an untrusted checkout cannot execute commands from its git configuration. The GitHub Action has a matching `changed-only` input (gecko#52).
-- **Cisco NX-OS and Cumulus Linux are Tier 1** (gecko#43): 859 public device configurations from 7 more licence-compatible sources were added to the real-world corpus; NX-OS (53 device files, 4 sources) and Cumulus (30 files, 2 sources) now meet the decision 0013 bar. Junos and PAN-OS have enough data but stay Experimental on parser defects recorded in `docs/corpus-results.md`.
+- **Cisco NX-OS and Cumulus Linux are Tier 1** (gecko#43): 859 public device configurations from 7 more licence-compatible sources were added to the real-world corpus; NX-OS (53 device files, 4 sources) and Cumulus (30 files, 2 sources) now meet the decision 0013 bar.
+- **Juniper Junos and PAN-OS are Tier 1** (gecko#43): with the parser and detection fixes below, Junos (314 device files, 7 sources) and PAN-OS (27 files, 3 sources) detect and parse every device configuration in the real-world corpus and meet the decision 0013 bar.
 
 ### Changed
 
 - CLI: `xml` stays out of the default `-D` extensions (unrelated XML files such as `pom.xml` would make a scan exit 2); pass `--extensions xml,...` to scan PAN-OS XML exports in a directory.
 - CISCO-BGP-002 and ARISTA-BGP-001 judge BGP session authentication by session type: an eBGP neighbor without TCP-AO or TCP MD5 is now a `warning` (BCP 194 / RFC 7454 §5.1 recommends session protection and prefers TCP-AO, but does not require it), so these findings no longer fail CI with the default `--fail-on error`, an iBGP neighbor (same AS, or the neighbor's `local-as`) is now an `info` hint, and TCP-AO counts as authentication (IOS XE `neighbor X ao <key-chain>` on the neighbor, peer-group or peer-session template; EOS `neighbor X password shared-secret profile`). Confederation peers and neighbors whose session type cannot be determined are treated as eBGP. On the real-world corpus, CISCO-BGP-002 had 93 errors on 32 of 43 IOS files; it now gives 39 warnings on 25 files and 54 info hints. ARISTA-BGP-001 goes from 125 errors to 111 warnings and 14 info hints (gecko#43).
+- Configuration lines up to 16,384 characters (was 2,048) are parsed whole; longer lines are still shortened and reported as `LINE_TOO_LONG` (gecko#43).
 
 ### Fixed
 
@@ -37,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CLI: reports piped to another program are no longer cut short.** Under Node, a JSON or SARIF report (and long stderr) written to a pipe was truncated (often at 64 KiB) whenever the exit code was 1 or 2; the CLI now exits only after stdout and stderr are flushed. Exit codes are unchanged.
 - **CLI: very large JSON and SARIF reports no longer fail with "An unexpected error occurred" (exit 2) under Node.** Reports are written in pieces instead of as one string; the output is byte-identical.
 - **CLI: directory scans list files in path order** (sorted by character code), so Node, Bun, the binaries and every filesystem give the same output order.
+- Junos `show configuration | display set` captured from a switch or cluster no longer reports its trailing CLI context line (`{master:0}`, `{primary:node0}`, `{master:0}[edit]`) as unstructured: context lines, `[edit ...]` lines and prompts (`user@host>`) are skipped like comments in set and brace format, and PAN-OS `[edit]` lines and prompts are too (gecko#43).
+- A PAN-OS set-format configuration with a value quoted over several lines (a verbatim `login-banner "`) is read as set format instead of brace format with every `set` line reported (gecko#43).
+- Vendor auto-detection finds the configuration after a long comment preamble, such as the `show version` and inventory output an Oxidized backup puts first (AOS-CX, AOS-Switch, ArubaOS, Junos and RouterOS backups were detected as no vendor). ArubaOS controller configurations that open with `netservice` lines are detected, and an NX-OS `version 10.4(5)` line is no longer read as Cisco IOS (gecko#43).
 
 ## [0.9.0] - 2026-12-02
 
