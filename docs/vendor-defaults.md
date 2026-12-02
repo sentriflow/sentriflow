@@ -95,7 +95,7 @@ CISCO-CTRL-002 (OSPF interface authentication) was checked for the suspected fal
 
 ## Palo Alto PAN-OS
 
-Rows for `docs/vendor-defaults.md`. `show config running` and the set display list only what was configured, so a rule that meets an absent setting must judge it by its PAN-OS default. Where PAN-OS documents no default, the rule reports an `info` hint and asks for the setting to be written explicitly.
+`show config running` and the set display list only what was configured, so a rule that meets an absent setting must judge it by its PAN-OS default. Where PAN-OS documents no default, the rule reports an `info` hint and asks for the setting to be written explicitly.
 
 Sources checked 2026-12-01. "codegen" is PaloAltoNetworks/pan-os-codegen `specs/` at `ee44e33` (the schema Palo Alto Networks generates its Go SDK and Terraform provider from). "SCM API" is the Strata Cloud Manager NGFW configuration OpenAPI spec in PaloAltoNetworks/pan.dev `openapi-specs/scm/config/ngfw/` at `0ee165d`.
 
@@ -115,3 +115,4 @@ Sources checked 2026-12-01. "codegen" is PaloAltoNetworks/pan-os-codegen `specs/
 | Palo Alto PAN-OS | HA `monitoring link-monitoring enabled`, `path-monitoring enabled` | `no` (each link group / path group: `yes`) | all in SCM API | SCM API `ha-configurations` | PAN-HA-003 |
 | Palo Alto PAN-OS | IKE gateway `protocol version`; `ikev1/ikev2 ike-crypto-profile` | `ikev1`; profile `default` | all in codegen | codegen `network/ike-gateway.yaml` | PAN-VPN-001 |
 | Palo Alto PAN-OS | IPsec tunnel `auto-key ipsec-crypto-profile` | `default` | all in codegen | codegen `network/tunnels/ipsec.yaml` | PAN-VPN-002 |
+| Palo Alto PAN-OS | Security rule `log-end`, `log-start` | `log-end yes`, `log-start no` | 10.1, 10.2, 11.1, 11.2 and 12.1 help | https://docs.paloaltonetworks.com/ngfw/help/11-2/policies/policies-security/building-blocks-in-a-security-policy-rule (same text in the 10-1, 10-2, 11-1 and 12-1 help) — "Log At Session End (enabled by default)—Generates a traffic log entry for the end of a session." and "Log At Session Start (disabled by default)". **Corrected:** PAN-SEC-001 failed every rule without `log-end` and passed `log-end no`; it now reads the value, so `log-end no` fails and an absent `log-end` passes | PAN-SEC-001 |

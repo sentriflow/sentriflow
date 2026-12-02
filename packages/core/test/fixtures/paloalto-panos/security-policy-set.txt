@@ -43,6 +43,7 @@ set rulebase security rules no-logging-rule destination dmz-servers
 set rulebase security rules no-logging-rule application any
 set rulebase security rules no-logging-rule service application-default
 set rulebase security rules no-logging-rule action allow
+set rulebase security rules no-logging-rule log-end no
 set rulebase security rules deny-all description "Default deny rule"
 set rulebase security rules deny-all from any
 set rulebase security rules deny-all to any

@@ -3286,8 +3286,9 @@ end
     security {
         rules {
             good { action allow; log-end yes; }
-            bad-one { action allow; }
-            bad-two { action deny; }
+            bad-one { action allow; log-end no; }
+            bad-two { action deny; log-end no; }
+            default-log-end { action allow; }
         }
     }
 }`,

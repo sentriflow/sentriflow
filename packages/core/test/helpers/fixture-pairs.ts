@@ -295,7 +295,7 @@ export const PALOALTO_PANOS_FIXTURE_PAIRS: TestFixturePair[] = [
     indentedPath: 'test/fixtures/paloalto-panos/security-policy.txt',
     flatPath: 'test/fixtures/paloalto-panos/security-policy-set.txt',
     expectedSections: 19,
-    expectedCommands: 67,
+    expectedCommands: 68,
     coverageCategories: ['rulebase', 'security', 'nat', 'rules'],
     strictEquivalence: true,
   },

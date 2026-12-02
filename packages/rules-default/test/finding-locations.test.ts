@@ -23,7 +23,7 @@ const lineOf = (config: string, needle: string): number =>
   config.split('\n').findIndex((l) => l.includes(needle));
 
 describe('precise finding locations', () => {
-  test('PAN-SEC-001 reports each rule lacking log-end at its own line (gecko#62)', () => {
+  test('PAN-SEC-001 reports each rule with log-end disabled at its own line (gecko#62)', () => {
     const config = `rulebase {
     security {
         rules {
@@ -33,9 +33,11 @@ describe('precise finding locations', () => {
             }
             bad-one {
                 action allow;
+                log-end no;
             }
             bad-two {
                 action allow;
+                log-end no;
             }
         }
     }

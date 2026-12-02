@@ -196,7 +196,32 @@ describe('Palo Alto System Rules', () => {
 
 describe('Palo Alto Security Policy Rules', () => {
   describe('PAN-SEC-001: Security Rule Logging', () => {
-    test('should fail when log-end is not enabled', () => {
+    test('should fail when log-end is disabled ("log-end no")', () => {
+      const config = `rulebase {
+    security {
+        rules {
+            allow-web {
+                from trust;
+                to untrust;
+                action allow;
+                log-end no;
+            }
+        }
+    }
+}`;
+      const results = runRule(SecurityRuleLogging, config);
+      const failures = results.filter((r) => !r.passed);
+      expect(failures.length).toBe(1);
+      expect(failures[0]?.message).toContain('log-end');
+      const set = [
+        'set rulebase security rules allow-web from trust',
+        'set rulebase security rules allow-web action allow',
+        'set rulebase security rules allow-web log-end no',
+      ].join('\n');
+      expect(runRule(SecurityRuleLogging, set).filter((r) => !r.passed)).toHaveLength(1);
+    });
+
+    test('should pass when log-end is absent (PAN-OS logs at session end by default)', () => {
       const config = `rulebase {
     security {
         rules {
@@ -208,10 +233,9 @@ describe('Palo Alto Security Policy Rules', () => {
         }
     }
 }`;
-      const results = runRule(SecurityRuleLogging, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('log-end');
+      expect(runRule(SecurityRuleLogging, config).filter((r) => !r.passed)).toEqual([]);
+      const set = 'set rulebase security rules allow-web action allow';
+      expect(runRule(SecurityRuleLogging, set).filter((r) => !r.passed)).toEqual([]);
     });
 
     test('should pass when log-end is enabled', () => {

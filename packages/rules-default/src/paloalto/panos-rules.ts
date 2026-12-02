@@ -391,7 +391,8 @@ export const SecurityRuleLogging: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Enable log-end (and optionally log-start) on all security rules.',
+    remediation:
+      'Log at session end on all security rules: remove "log-end no" (PAN-OS logs at session end by default) or set "log-end yes".',
   },
   check: (node: ConfigNode): RuleCheckResult => {
     const rules = getSecurityRules(node);
@@ -411,9 +412,10 @@ export const SecurityRuleLogging: IRule = {
     for (const rule of rules) {
       if (isRuleDisabled(rule)) continue;
 
+      // An absent log-end is the PAN-OS default, logging at session end.
       const logging = hasLogging(rule);
       if (!logging.logEnd) {
-        findings.push(offenderResult('PAN-SEC-001', rule, `Rule "${rule.id}" does not have log-end enabled.`, 'warning'));
+        findings.push(offenderResult('PAN-SEC-001', rule, `Rule "${rule.id}" has log-end disabled ("log-end no").`, 'warning'));
       }
     }
 

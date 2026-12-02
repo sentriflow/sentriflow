@@ -166,6 +166,7 @@ describe('SARIF regions for fixed rules', () => {
       '            }',
       '            no-log-rule {',
       '                action allow;',
+      '                log-end no;',
       '            }',
       '        }',
       '    }',

@@ -57,6 +57,7 @@ rulebase {
                 application any;
                 service application-default;
                 action allow;
+                log-end no;
             }
             deny-all {
                 description "Default deny rule";
