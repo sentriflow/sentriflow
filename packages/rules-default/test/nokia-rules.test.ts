@@ -96,6 +96,22 @@ describe('Nokia System Rules', () => {
       // Rule runs - check it executes without error
       expect(results).toBeDefined();
     });
+
+    test('does not judge the service-wide system context (MD-CLI)', () => {
+      const config = `configure {
+    service {
+        system {
+            bgp-auto-rd-range 192.0.2.1 comm-val 1 to 100
+        }
+    }
+    system {
+        name "PE1"
+    }
+}`;
+      const results = runRule(SystemNameRequired, config);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+      expect(results.filter((r) => r.message.startsWith('System name is configured')).map((r) => r.loc?.startLine)).toEqual([6]);
+    });
   });
 
   describe('NOKIA-SYS-002: SNMP Enabled', () => {

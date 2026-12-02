@@ -103,7 +103,13 @@ export const SystemNameRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure system name using: system > name "<hostname>"',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    // The node's system is configured under configure; `service > system`
+    // holds service-wide settings
+    if (!isDefinedUnder(context, node, ['configure'])) {
+      return referencePass('NOKIA-SYS-001', node, 'Not the system configuration.');
+    }
+
     const name = getSystemName(node);
     if (!name || name.length === 0) {
       return {
