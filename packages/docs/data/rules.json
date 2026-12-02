@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-01T23:59:55.286Z",
+  "generatedAt": "2026-12-02T00:07:45.662Z",
   "totalRules": 406,
   "rules": [
     {
@@ -1062,7 +1062,7 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Add a final term with \"then discard\" or \"then reject\" to explicitly deny unmatched traffic.",
+        "remediation": "End each filter with an explicit \"then discard\" (or \"then reject\") term, with count or syslog to see what it drops. JunOS discards unmatched packets implicitly, but a final term without match conditions that accepts lets all remaining traffic through.",
         "security": {
           "cwe": [
             "CWE-284"
@@ -1152,7 +1152,7 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure \"root-login deny\" (or \"deny-password\") under system services ssh.",
+        "remediation": "Configure \"root-login deny\" (or \"deny-password\") under system services ssh explicitly; never \"root-login allow\".",
         "security": {
           "cwe": [
             "CWE-250"
@@ -1297,7 +1297,7 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure login retry-options under system login (tries-before-disconnect, lockout-period).",
+        "remediation": "Configure \"retry-options lockout-period <minutes>\" (and tries-before-disconnect) under system login. JunOS disconnects after 3 failed tries by default but locks no account.",
         "security": {
           "cwe": [
             "CWE-307"
@@ -2524,7 +2524,7 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Enable log-end (and optionally log-start) on all security rules."
+        "remediation": "Log at session end on all security rules: remove \"log-end no\" (PAN-OS logs at session end by default) or set \"log-end yes\"."
       }
     },
     {
