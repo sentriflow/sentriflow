@@ -163,7 +163,7 @@ Secret keywords (a value follows, after optional storage words):
 | Positional | ArubaOS `mgmt-user <name> <role> <v>` and `localip\|masterip <ip> ... ipsec <v>`; EXOS `create account <level> <user> <v>` and `create netlogin local-user <user> <v>` |
 | `name=value` (RouterOS) | a keyword above, `key`, `passphrase`, `secrets`, `pin`, `static-key-0`..`static-key-3`, and `name` of an SNMP community |
 
-The node ids passed to `onTimeout` and `onError` are masked as node ids, and the error's message and stack (or a thrown non-`Error` value, written as text) as the checked node's lines. `maskSecretText(line)` (fail closed) and `SECRET_MASK` are exported for rules that build their own messages.
+The node ids passed to `onTimeout` and `onError` are masked as node ids, and the error's message and stack (or a thrown non-`Error` value, written as text) as the checked node's lines. `maskSecretText(line)` (fail closed), `maskSecretWords(line)` (only the secret words, the rest kept; SARIF fingerprints use it) and `SECRET_MASK` are exported for rules that build their own messages.
 
 Masking only changes text: the same rules fire on the same lines. Suppressions match the message as the rule wrote it, so a suppression written against a secret word keeps working.
 

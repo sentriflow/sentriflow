@@ -11,6 +11,7 @@ import {
   getVendor,
   maskSecretParams,
   maskSecretText,
+  maskSecretWords,
   applySuppressions,
   parseInlineDirectives,
 } from '../src';
@@ -288,6 +289,21 @@ describe('RuleEngine masks every result', () => {
     expect(suppressed.map((s) => s.result.loc?.startLine)).toEqual([1, 2]);
     expect(kept.filter((r) => !r.nodeId.startsWith('virtual_root')).map((r) => r.loc?.startLine)).toEqual([]);
     expect(JSON.stringify(suppressed)).not.toContain('S3cretComm');
+  });
+});
+
+describe('maskSecretWords keeps the words around a secret', () => {
+  test('the secret words of a value, not its options', () => {
+    expect(maskSecretWords('snmp-server community public RO 99')).toBe(`snmp-server community ${M} RO 99`);
+    expect(maskSecretWords('tacacs-server host 10.1.1.2 key Hunter2x port 49 timeout 5')).toBe(`tacacs-server host 10.1.1.2 key ${M} port 49 timeout 5`);
+    expect(maskSecretWords('snmp-server user U G v3 auth sha AuthPw111 priv aes 128 PrivPw222 access NOACL')).toBe(
+      `snmp-server user U G v3 auth sha ${M} priv aes 128 ${M} access NOACL`
+    );
+  });
+
+  test('a mixed-case word after the value, or unclear quoting, counts as the secret', () => {
+    expect(maskSecretWords('secret ZqXV j8KwJ')).toBe(`secret ${M} ${M}`);
+    expect(maskSecretWords('secret "ZqXV\\" port j8KwJ"')).not.toMatch(/ZqXV|j8KwJ/);
   });
 });
 
