@@ -126,7 +126,7 @@ Parser test snippets: PAN-OS parse clean rose from 95.9% to 96.5% (Batfish `comm
 
 ### `ee503a1` to `4ef9234` (this run)
 
-Same 2,512 files and pins. Between the runs the engine gained the 0.10.0 secret-storage rules (JUN-SEC-002, CISCO-SEC-001, ARISTA-SEC-001, HUAWEI-SEC-001: 19, 15, 189 and 4 findings on device files) and the 0.11.0 changes below; the rule count rose from 545 to 564. No detection or parse figure changed. Findings per kLOC with every defined rule: Arista EOS 52.8 to 56.5, Cisco IOS 70.5 to 71.0, Junos 64.5 to 66.9, Huawei VRP 291.3 to 294.8; every other vendor is unchanged.
+Same 2,512 files and pins. Between the runs the engine gained the 0.10.0 secret-storage rules and the 0.11.0 changes below; the rule count rose from 545 to 564 (19 new ids: the 11 rules opened in 0.11.0, and 8 secret-storage rules, AOSSW-SEC-004, ARISTA-SEC-001, CISCO-SEC-001, CISCO-SEC-002, CUM-SEC-001, HUAWEI-SEC-001, JUN-SEC-002 and NOKIA-SEC-003; only JUN-SEC-002, CISCO-SEC-001, ARISTA-SEC-001 and HUAWEI-SEC-001 fire on device files: 19, 15, 189 and 4 findings). No detection or parse figure changed. Findings per kLOC with every defined rule: Arista EOS 52.8 to 56.5, Cisco IOS 70.5 to 71.0, Junos 64.5 to 66.9, Huawei VRP 291.3 to 294.8; every other vendor is unchanged.
 
 #### Rules opened in 0.11.0
 
@@ -153,7 +153,7 @@ JUN-DDOS-001 is not in this table: it is not ported (see below). Two of the elev
 
 JUN-CTRL-004 and JUN-DATA-003 co-fire: all 285 JUN-CTRL-004 findings are on a `system` line that also has a JUN-DATA-003 "internet-options not configured" finding (285 of 285; neither fires alone). They are distinct findings, not duplicates: the stanza is absent in both, but they report different controls (ICMP rate limiting against TCP/IP hardening: `no-source-quench`, `tcp-drop-synfin-set`) with different remediation, so both branches stay.
 
-**JUN-DDOS-001 is not ported (removed before release).** It reported every `system` without `ddos-protection` (273 of 314 device files, 86.9%). Junos control-plane DDoS protection is on by default where supported (MX with MPCs, PTX, QFX), with policers and logging enabled for every supported protocol group, so the finding reported a working default; `docs/vendor-defaults.md` records the source.
+**JUN-DDOS-001 is not ported (removed before release).** It reported every `system` without `ddos-protection` (273 of 314 device files, 86.9%). Control plane DDoS protection is on by default for all supported protocol groups and packet types, with logging, on the platforms that support it (MX Series with MPCs, and listed ACX, EX, PTX and QFX models), so the finding reported a working default; see https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-services/topics/topic-map/configuring-ddos-protection.html. `docs/vendor-defaults.md` records the source.
 
 #### Rules changed in 0.11.0
 
