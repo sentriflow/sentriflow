@@ -153,7 +153,9 @@ export const AosCxTrunkAllowedVlans: IRule = {
 /**
  * AOSCX-L2-002: Access ports must have a VLAN assigned (not default VLAN 1).
  *
- * Only layer 2 ports are judged. A port with "routing" or an IP address is
+ * Physical ports and LAG interfaces ("interface lag N", including
+ * "multi-chassis") are judged; a LAG member port ("lag N" under the port) takes
+ * its VLAN from the LAG interface and passes. Only layer 2 ports are judged. A port with "routing" or an IP address is
  * routed and passes. Whether a port is routed by default depends on the
  * platform (layer 3 on 83xx, 9300 and 10000; layer 2 on 6300 and 6400), so a
  * port with no "routing", "no routing" or "vlan access" line gets an info
@@ -176,9 +178,16 @@ export const AosCxAccessVlanAssigned: IRule = {
       return { passed: true, message: 'Not an interface.', ruleId: 'AOSCX-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    // Only check physical ports
-    if (!isAosCxPhysicalPort(ifName)) {
-      return { passed: true, message: 'Not a physical switchport.', ruleId: 'AOSCX-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
+    // Only check physical ports and LAG interfaces
+    const physical = isAosCxPhysicalPort(ifName);
+    if (!physical && !isAosCxLag(ifName.replace(/\s+multi-chassis$/i, ''))) {
+      return { passed: true, message: 'Not a physical switchport or LAG.', ruleId: 'AOSCX-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
+    // A LAG member port takes its VLAN from the "interface lag"
+    const lagMember = physical ? node.children.map(textOf).find((l) => /^lag\s+\d+$/i.test(l)) : undefined;
+    if (lagMember) {
+      return { passed: true, message: `${ifName} is a member of ${lagMember}; its VLAN is set on the LAG interface.`, ruleId: 'AOSCX-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
     // Skip trunk ports
