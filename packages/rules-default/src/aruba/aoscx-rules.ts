@@ -510,7 +510,8 @@ export const AosCxBgpRouterId: IRule = {
     remediation: 'Configure an explicit router-id under the BGP process.',
   },
   check: (node: ConfigNode): RuleResult => {
-    if (!hasChildCommand(node, 'router-id')) {
+    // AOS-CX writes "bgp router-id <id>" under router bgp.
+    if (!hasChildCommand(node, 'router-id') && !hasChildCommand(node, 'bgp router-id')) {
       return {
         passed: false,
         message: 'BGP process missing explicit router-id.',

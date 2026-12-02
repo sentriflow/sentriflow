@@ -24,6 +24,7 @@ import {
     AosCxStormControl,
     AosCxUsbDisabled,
     AaaAccountingEnabled,
+    AosCxBgpRouterId,
     HttpDisabled,
     WlcCpsecEnabled,
     WlcSsidLimit,
@@ -274,5 +275,13 @@ describe('ArubaOS WLC: ported rules', () => {
         expect(wlc(WlcWpa3Enterprise, 'wlan ssid-profile "o"\n   opmode enhanced-open\n!\n')).toEqual([]);
         expect(wlc(WlcWpa3Enterprise, 'wlan ssid-profile "t"\n   opmode wpa2-psk-aes,wpa3-sae-aes\n!\n')).toEqual([]);
         expect(wlc(WlcWpa3Enterprise, 'wlan ssid-profile "w"\n   opmode wpa-tkip\n!\n')).toHaveLength(1);
+    });
+});
+
+describe('Open rules: false-positive fixes folded in from the former commercial set', () => {
+    test('AOSCX-ROUTE-002 accepts the AOS-CX "bgp router-id" statement', () => {
+        expect(failures(AosCxBgpRouterId, 'router bgp 65000\n    bgp router-id 10.255.0.1\n')).toEqual([]);
+        expect(failures(AosCxBgpRouterId, 'router bgp 65000\n    router-id 10.255.0.1\n')).toEqual([]);
+        expect(failures(AosCxBgpRouterId, 'router bgp 65000\n    neighbor 10.0.0.1 remote-as 65001\n')).toHaveLength(1);
     });
 });
