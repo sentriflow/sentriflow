@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T02:29:09.903Z",
-  "totalRules": 498,
+  "generatedAt": "2026-12-02T02:33:19.960Z",
+  "totalRules": 521,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -6193,6 +6193,619 @@
       }
     },
     {
+      "id": "EXOS-MGMT-004",
+      "vendor": "extreme-exos",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Set idle timeouts of at most 10 minutes: configure cli idle-timeout 10 (before 30.3: configure idletimeout 10); keep the idle timer enabled and do not set \"configure ssh2 idletimeout none\".",
+        "security": {
+          "cwe": [
+            "CWE-613"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "session-management"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-MGMT-007",
+      "vendor": "extreme-exos",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure SNMPv3 users with authentication and AES privacy: configure snmpv3 add user <name> authentication sha <pass> privacy aes 128 <pass>",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-MGMT-008",
+      "vendor": "extreme-exos",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable SNMPv1/v2c: disable snmp access snmp-v1v2c (use SNMPv3 with authentication and privacy)",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "cleartext-transmission"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-MGMT-009",
+      "vendor": "extreme-exos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable account lockout: configure account all password-policy lockout-on-login-failures on",
+        "security": {
+          "cwe": [
+            "CWE-307"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "brute-force-protection"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-MGMT-010",
+      "vendor": "extreme-exos",
+      "category": "Documentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure a pre-login legal banner and keep it in the configuration: configure banner before-login save-to-configuration",
+        "tags": [
+          {
+            "type": "general",
+            "label": "legal"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-CTRL-001",
+      "vendor": "extreme-exos",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable DoS protection: enable dos-protect",
+        "security": {
+          "cwe": [
+            "CWE-770"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "dos-protection"
+          },
+          {
+            "type": "general",
+            "label": "control-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-CTRL-003",
+      "vendor": "extreme-exos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Limit MAC learning on access ports: configure ports <ports> vlan <vlan> limit-learning <n> action blackhole (or enable mac-locking ports <ports>)",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "port-security"
+          },
+          {
+            "type": "general",
+            "label": "mac-flooding"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-CTRL-004",
+      "vendor": "extreme-exos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable MAC locking on the switch and on the access ports: enable mac-locking; enable mac-locking ports <ports>",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "mac-security"
+          },
+          {
+            "type": "general",
+            "label": "port-security"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-DATA-002",
+      "vendor": "extreme-exos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable DHCP snooping on access VLANs: enable ip-security dhcp-snooping vlan <vlan> ports <ports> violation-action drop-packet",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "dhcp-snooping"
+          },
+          {
+            "type": "general",
+            "label": "data-plane"
+          },
+          {
+            "type": "general",
+            "label": "spoofing-prevention"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-DATA-003",
+      "vendor": "extreme-exos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Trust the uplink toward the DHCP server: configure trusted-ports <ports> trust-for dhcp-server (or configure trusted-servers vlan <vlan> add server <ip> trust-for dhcp-server)",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "dhcp-snooping"
+          },
+          {
+            "type": "general",
+            "label": "data-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-DATA-004",
+      "vendor": "extreme-exos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable ARP validation on access VLANs: enable ip-security arp validation vlan <vlan> ports <ports> violation-action drop-packet",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "arp-inspection"
+          },
+          {
+            "type": "general",
+            "label": "data-plane"
+          },
+          {
+            "type": "general",
+            "label": "spoofing-prevention"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-DATA-005",
+      "vendor": "extreme-exos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable source IP lockdown on DHCP client ports: enable ip-security source-ip-lockdown ports <ports>",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ip-source-guard"
+          },
+          {
+            "type": "general",
+            "label": "data-plane"
+          },
+          {
+            "type": "general",
+            "label": "spoofing-prevention"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-BGP-001",
+      "vendor": "extreme-exos",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure BGP authentication: configure bgp neighbor <ip> password <password> (or configure bgp peer-group <name> password <password>)",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "routing-security"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-BGP-002",
+      "vendor": "extreme-exos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure a prefix limit: configure bgp neighbor <ip> maximum-prefix <limit> threshold <pct> (or on the peer group)",
+        "security": {
+          "cwe": [
+            "CWE-770"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "resource-exhaustion"
+          },
+          {
+            "type": "general",
+            "label": "routing-security"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-BGP-003",
+      "vendor": "extreme-exos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Filter received routes: configure bgp neighbor <ip> route-policy in <policy> (or on the peer group)",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "route-filtering"
+          },
+          {
+            "type": "general",
+            "label": "routing-security"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-BGP-004",
+      "vendor": "extreme-exos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure the BGP router ID: configure bgp routerid <ip>",
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "routing-stability"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-BGP-005",
+      "vendor": "extreme-exos",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable graceful restart (with BGP disabled): configure bgp restart both",
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "high-availability"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-OSPF-001",
+      "vendor": "extreme-exos",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure OSPF authentication: configure ospf vlan <vlan> authentication md5 <key-id> <key> (or configure ospf area <area> authentication md5 <key-id> <key>)",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ospf"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "routing-security"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-OSPF-002",
+      "vendor": "extreme-exos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure the OSPF router ID: configure ospf routerid <ip>",
+        "tags": [
+          {
+            "type": "general",
+            "label": "ospf"
+          },
+          {
+            "type": "general",
+            "label": "routing-stability"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-OSPF-003",
+      "vendor": "extreme-exos",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Add host-facing VLANs as passive: configure ospf add vlan <vlan> area <area> passive",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ospf"
+          },
+          {
+            "type": "general",
+            "label": "routing-security"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-SYS-005",
+      "vendor": "extreme-exos",
+      "category": "Logging",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable sFlow: configure sflow collector <ip> port <port> vr VR-Default; enable sflow; enable sflow ports <ports>",
+        "tags": [
+          {
+            "type": "general",
+            "label": "monitoring"
+          },
+          {
+            "type": "general",
+            "label": "traffic-analysis"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-NAC-001",
+      "vendor": "extreme-exos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable 802.1X network login: enable netlogin dot1x; enable netlogin ports <ports> dot1x",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "802.1x"
+          },
+          {
+            "type": "general",
+            "label": "network-access-control"
+          }
+        ]
+      }
+    },
+    {
+      "id": "EXOS-NAC-002",
+      "vendor": "extreme-exos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable 802.1X on the switch and on access ports: enable netlogin dot1x; enable netlogin ports <ports> dot1x",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "802.1x"
+          },
+          {
+            "type": "general",
+            "label": "network-access-control"
+          }
+        ]
+      }
+    },
+    {
       "id": "VOSS-SYS-001",
       "selector": "snmp-server name",
       "vendor": "extreme-voss",
@@ -9732,7 +10345,7 @@
       "arista-eos": 50,
       "vyos": 22,
       "fortinet-fortigate": 42,
-      "extreme-exos": 13,
+      "extreme-exos": 36,
       "extreme-voss": 14,
       "huawei-vrp": 42,
       "mikrotik-routeros": 45,
@@ -9740,21 +10353,21 @@
       "cumulus-linux": 32
     },
     "bySeverity": {
-      "error": 106,
-      "warning": 287,
-      "info": 105
+      "error": 110,
+      "warning": 299,
+      "info": 112
     },
     "byCategory": {
       "IP-Addressing": 11,
-      "Documentation": 47,
-      "Network-Segmentation": 85,
-      "Session-Management": 26,
-      "Service-Hardening": 49,
-      "Routing": 81,
-      "Protocol-Security": 29,
+      "Documentation": 48,
+      "Network-Segmentation": 91,
+      "Session-Management": 27,
+      "Service-Hardening": 51,
+      "Routing": 87,
+      "Protocol-Security": 32,
       "High-Availability": 32,
-      "Authentication": 41,
-      "Logging": 25,
+      "Authentication": 44,
+      "Logging": 26,
       "Time-Synchronization": 18,
       "VPN": 12,
       "Link-Aggregation": 8,

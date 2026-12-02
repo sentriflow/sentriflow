@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->498<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->521<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -364,6 +364,29 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `EXOS-EAPS-001` | extreme-exos | error | Network-Segmentation | - |
 | `EXOS-STACK-001` | extreme-exos | info | High-Availability | - |
 | `EXOS-MLAG-001` | extreme-exos | error | High-Availability | - |
+| `EXOS-MGMT-004` | extreme-exos | warning | Session-Management | - |
+| `EXOS-MGMT-007` | extreme-exos | error | Protocol-Security | - |
+| `EXOS-MGMT-008` | extreme-exos | error | Service-Hardening | - |
+| `EXOS-MGMT-009` | extreme-exos | warning | Authentication | - |
+| `EXOS-MGMT-010` | extreme-exos | warning | Documentation | - |
+| `EXOS-CTRL-001` | extreme-exos | warning | Service-Hardening | - |
+| `EXOS-CTRL-003` | extreme-exos | info | Network-Segmentation | - |
+| `EXOS-CTRL-004` | extreme-exos | info | Network-Segmentation | - |
+| `EXOS-DATA-002` | extreme-exos | warning | Network-Segmentation | - |
+| `EXOS-DATA-003` | extreme-exos | warning | Network-Segmentation | - |
+| `EXOS-DATA-004` | extreme-exos | warning | Network-Segmentation | - |
+| `EXOS-DATA-005` | extreme-exos | warning | Network-Segmentation | - |
+| `EXOS-BGP-001` | extreme-exos | error | Protocol-Security | - |
+| `EXOS-BGP-002` | extreme-exos | warning | Routing | - |
+| `EXOS-BGP-003` | extreme-exos | warning | Routing | - |
+| `EXOS-BGP-004` | extreme-exos | warning | Routing | - |
+| `EXOS-BGP-005` | extreme-exos | info | Routing | - |
+| `EXOS-OSPF-001` | extreme-exos | error | Protocol-Security | - |
+| `EXOS-OSPF-002` | extreme-exos | warning | Routing | - |
+| `EXOS-OSPF-003` | extreme-exos | info | Routing | - |
+| `EXOS-SYS-005` | extreme-exos | info | Logging | - |
+| `EXOS-NAC-001` | extreme-exos | info | Authentication | - |
+| `EXOS-NAC-002` | extreme-exos | info | Authentication | - |
 | `VOSS-SYS-001` | extreme-voss | warning | Documentation | - |
 | `VOSS-SYS-002` | extreme-voss | warning | Time-Synchronization | - |
 | `VOSS-SYS-003` | extreme-voss | warning | Logging | - |
