@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CISCO-SVC-002 runs only on `service`, `ip finger`, `ip bootp server` and `boot network` lines (engine time on a 50k-line IOS config ~240 ms → ~145 ms).
 - JUN-FW-001 is a warning only when the last term accepts everything; otherwise info.
 - JUN-VPN-002/003 give one finding per offender.
+- CLI: an unknown `-f`/`--format` value is an error (exit 2) instead of falling back to JSON.
 
 ### Fixed
 
@@ -74,6 +75,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Parser (Arista EOS, gecko#83): sub-mode lines no longer open blocks.** `neighbor`, `network` and `redistribute` lines, and indented sub-commands that share words with top-level blocks (`spanning-tree portfast`, `lldp receive`, `ip pim sparse-mode`, `mpls ip`), opened blocks, so a second such line in a row moved the rest of its section to the parent or top level. They are now commands; `vrf X` is a block only under a router or management service, and `vlan` lines inside a `vlan-aware-bundle` stay under `router bgp`.
 - Parser: an indented block starter takes its depth from the section it is indented under, not from a sibling block (AOS-CX `spanning-tree ...`, Aruba WLC `vlan 200` under `wlan virtual-ap` moved the rest of their section to the top level).
 - Parser: in indented text, a top-level block that never has an indented body there (`ntp server ...`, `aaa ...`, IOS `control-plane`) ends at the next unindented line instead of adopting every following command.
+- CLI: human output (`-f human`) line numbers are 1-based, like SARIF and editors (they were one line early).
+- CLI: the "unsupported pack format" error for encrypted packs (`.grx2`, `.grpx`) names the file without its absolute path, like other pack and plugin errors.
+- VS Code: the `sentriflow.defaultVendor` VyOS option uses the `vyos` id the engine accepts (`vyos-vyos` fell back to auto-detection).
 
 ## [0.7.0] - 2026-12-01
 

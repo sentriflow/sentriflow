@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Unchanged
 - The extension API (`registerRulePack`, `unregisterRulePack`, `getRegisteredPacks`, `getPackInfo` and the legacy methods) is unchanged, so other extensions can still contribute rules.
 
+### Fixed
+- `sentriflow.defaultVendor` offered `vyos-vyos`, which the engine does not recognise, so VyOS silently fell back to auto-detection; the option is now `vyos`. If you chose VyOS before, select it again.
+
 ## [0.6.0] - 2026-12-01
 
 ### Security

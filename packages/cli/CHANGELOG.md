@@ -22,11 +22,14 @@ See the root CHANGELOG for rule and engine changes.
 
 ### Changed
 - SARIF `primaryLocationLineHash` now includes the finding's message (digits ignored), so results on one line are told apart and stay stable; absent-config findings (new `RuleResult.absent`) hash without the anchor line. Existing code-scanning alerts get new fingerprints once.
+- An unknown `-f`/`--format` value exits 2 and lists the allowed formats (json, human, sarif) instead of silently printing JSON. Format names are case-insensitive.
 
 ### Fixed
 - Plugin load errors name the plugin as written in `SENTRIFLOW_PLUGINS`, without absolute paths or stack frames; `describePackError` no longer garbles relative paths.
 - CLI: pack and plugin errors also reduce quoted paths with spaces, paths with non-ASCII directory names, paths right after `:` and plugin paths with spaces to the file name (URLs are left as written).
 - Suppressions: `sentriflow-enable RULE` also ends `sentriflow-disable RULE:word` ranges (they ran to the end of the file); `sentriflow-enable RULE:word` still ends only that word's range.
+- Human output (`-f human`) printed 0-based line numbers, one line before the finding; it now prints 1-based lines like SARIF and editors. A finding without a location still prints `0:1`.
+- The "unsupported pack format" error for encrypted packs (`.grx2`, `.grpx`) names the file without its absolute path, like other pack and plugin errors.
 
 ## [0.7.0] - 2026-12-01
 
