@@ -226,6 +226,32 @@ describe('Nokia Port Rules', () => {
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    test('does not judge port references under a router interface or LAG', () => {
+      // Every port block sets admin-state; the interfaces and LAGs reference them
+      for (const name of ['basic-config.txt', 'lag-config.txt']) {
+        expect(runRule(PortAdminStateRequired, nokiaFixture(name)).filter((r) => !r.passed)).toEqual([]);
+      }
+
+      const mdCli = `configure {
+    lag "lag-1" {
+        admin-state enable
+        port 1/1/1 {
+        }
+    }
+    port 1/1/1 {
+        admin-state enable
+    }
+    router "Base" {
+        interface "to-P1" {
+            port 1/1/1
+        }
+    }
+}`;
+      const results = runRule(PortAdminStateRequired, mdCli);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+      expect(results.filter((r) => r.message.startsWith('Port 1/1/1 has')).map((r) => r.loc?.startLine)).toEqual([6]);
+    });
   });
 });
 

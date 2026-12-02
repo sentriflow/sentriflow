@@ -34,6 +34,58 @@ import {
 } from '@sentriflow/core/helpers/nokia';
 
 // ============================================================================
+// Configuration tree helpers
+// ============================================================================
+
+const parentMaps = new WeakMap<ConfigNode[], Map<ConfigNode, ConfigNode>>();
+
+/** A node's parent in the parsed configuration (undefined at the top level or without an AST). */
+const parsedParentOf = (context: Context | undefined, node: ConfigNode): ConfigNode | undefined => {
+  const ast = context?.getAst?.();
+  if (!ast) return undefined;
+  let parents = parentMaps.get(ast);
+  if (!parents) {
+    const map = new Map<ConfigNode, ConfigNode>();
+    const walk = (n: ConfigNode): void => {
+      for (const child of n.children) {
+        if (n.type !== 'virtual_root') map.set(child, n);
+        walk(child);
+      }
+    };
+    ast.forEach(walk);
+    parentMaps.set(ast, map);
+    parents = map;
+  }
+  return parents.get(node);
+};
+
+/**
+ * Whether a node sits directly under a parent whose first word is one of
+ * `parents` (or at the top level, or without an AST to tell). The same
+ * keyword elsewhere only references the object (`group "X"` under an MD-CLI
+ * BGP neighbor) or configures something else.
+ */
+const isDefinedUnder = (
+  context: Context | undefined,
+  node: ConfigNode,
+  parents: readonly string[]
+): boolean => {
+  const parent = parsedParentOf(context, node);
+  if (!parent) return true;
+  return parents.includes((parent.id.split(/\s+/)[0] ?? '').toLowerCase());
+};
+
+/** Passing result for a node that references, rather than defines, what a rule checks. */
+const referencePass = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
+  passed: true,
+  message,
+  ruleId,
+  nodeId: node.id,
+  level: 'info',
+  loc: node.loc,
+});
+
+// ============================================================================
 // System Configuration Rules
 // ============================================================================
 
@@ -160,6 +212,14 @@ export const NtpRequired: IRule = {
 // ============================================================================
 
 /**
+ * A port is configured in its own block directly under `configure`;
+ * `port 1/1/1` under a router interface or a LAG (a block in MD-CLI) only
+ * references it.
+ */
+const isPortReference = (context: Context | undefined, node: ConfigNode): boolean =>
+  node.type !== 'section' || !isDefinedUnder(context, node, ['configure']);
+
+/**
  * NOKIA-PORT-001: Physical ports should have descriptions
  */
 export const PortDescriptionRequired: IRule = {
@@ -249,8 +309,12 @@ export const PortAdminStateRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure admin-state for port: port X/Y/Z > admin-state enable',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const portName = node.id.replace(/^port\s+/i, '').trim();
+
+    if (isPortReference(context, node)) {
+      return referencePass('NOKIA-PORT-002', node, 'Port reference, not a port configuration block.');
+    }
 
     // Only check physical ports
     if (!isPhysicalPort(portName)) {
@@ -295,28 +359,6 @@ export const PortAdminStateRequired: IRule = {
 // Router Interface Rules
 // ============================================================================
 
-const parentMaps = new WeakMap<ConfigNode[], Map<ConfigNode, ConfigNode>>();
-
-/** A node's parent in the parsed configuration (undefined at the top level or without an AST). */
-const parsedParentOf = (context: Context | undefined, node: ConfigNode): ConfigNode | undefined => {
-  const ast = context?.getAst?.();
-  if (!ast) return undefined;
-  let parents = parentMaps.get(ast);
-  if (!parents) {
-    const map = new Map<ConfigNode, ConfigNode>();
-    const walk = (n: ConfigNode): void => {
-      for (const child of n.children) {
-        if (n.type !== 'virtual_root') map.set(child, n);
-        walk(child);
-      }
-    };
-    ast.forEach(walk);
-    parentMaps.set(ast, map);
-    parents = map;
-  }
-  return parents.get(node);
-};
-
 /**
  * An `interface` under a protocol (OSPF area, MPLS, RSVP, LDP, IS-IS, ...)
  * only enables the protocol on a router interface; interfaces themselves are
@@ -333,32 +375,6 @@ const isProtocolInterfaceReference = (context: Context | undefined, node: Config
 const protocolReferencePass = (ruleId: string, node: ConfigNode): RuleResult => ({
   passed: true,
   message: 'Protocol interface reference, not a router or service interface.',
-  ruleId,
-  nodeId: node.id,
-  level: 'info',
-  loc: node.loc,
-});
-
-/**
- * Whether a node sits directly under a parent whose first word is one of
- * `parents` (or at the top level, or without an AST to tell). The same
- * keyword elsewhere only references the object (`group "X"` under an MD-CLI
- * BGP neighbor) or configures something else.
- */
-const isDefinedUnder = (
-  context: Context | undefined,
-  node: ConfigNode,
-  parents: readonly string[]
-): boolean => {
-  const parent = parsedParentOf(context, node);
-  if (!parent) return true;
-  return parents.includes((parent.id.split(/\s+/)[0] ?? '').toLowerCase());
-};
-
-/** Passing result for a node that references, rather than defines, what a rule checks. */
-const referencePass = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
-  passed: true,
-  message,
   ruleId,
   nodeId: node.id,
   level: 'info',
