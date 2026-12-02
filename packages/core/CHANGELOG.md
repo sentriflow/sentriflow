@@ -17,10 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PAN-OS XML input (gecko#48): `SchemaAwareParser` converts XML into the brace-display hierarchy (`getInputFormat()` returns `'xml'`; node `loc` and `rawText` are the element's XML line), with the new optional `VendorSchema.xmlFormat` (`XmlFormatHints`) and the parse warnings `XML_MALFORMED` and `XML_DTD_IGNORED`. `detectVendor` / `detectVendorWithConfidence` detect PAN-OS XML and return no vendor for other XML (JunOS XML is listed as unsupported). `IncrementalParser` re-parses XML documents in full.
 - Experimental `context.getSymbols()` (Cisco IOS / IOS XE only) and `buildCiscoIosSymbolTable()`: definitions and references of ACLs (numbered, named, IPv6, MAC), prefix-lists, route-maps, community/as-path lists, class-maps and policy-maps, with `undefinedReferences()` and `unusedDefinitions()`. The engine builds the table on first use, once per run (gecko#59).
 - `OpaqueBlockDef.escape` (an escape character for `end: 'delimiter'` blocks) and `VendorSchema.flatFormat` (`FlatPathHints`) with `parser/flatPathFormat.ts`: the Nokia SR OS schema rebuilds full-context `/configure` lines, and `getInputFormat()` returns the new value `'flat'`. Rebuilt nodes keep the line number of the line that introduced them; their `rawText` is the statement as `info` shows it, indented 4 spaces per level.
+- `maskSecretText`, `maskSecretParams`, `secretValueOffset`, `SECRET_MASK` and `SecretRedactor`: secret masking for every vendor (gecko#85).
 
 ### Changed
 
 - `MAX_LINE_LENGTH` is 16,384 (was 2,048): real configurations have longer lines (gecko#43). Rule regexes stay linear per byte at this length, and the brace-format tokenizer is now linear in the line length.
+- `RuleEngine.run()` masks the `nodeId`, `message` and `remediation` of every result; the `onTimeout`/`onError` callbacks receive a masked node id and a masked copy of the error; `RuleExecutor.execute()` takes an optional `maskLine` argument; `applySuppressions` matches the message as the rule wrote it, before masking (gecko#85).
 
 ### Fixed
 

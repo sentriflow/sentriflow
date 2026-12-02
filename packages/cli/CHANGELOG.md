@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `xml` is not a default `-D` extension; use `--extensions xml,...` for PAN-OS XML exports (see README).
+- SARIF fingerprints hash the reported line with its secret masked (gecko#85).
 
 ### Fixed
 
