@@ -108,7 +108,11 @@ export function isSetFormat(counts: { set: number; operation: number; total: num
 
 const NEEDS_QUOTES = /[\s;{}#]/;
 
-function requote(value: string): string {
+/**
+ * A value as the brace display writes it: double-quoted when it is empty or
+ * holds whitespace or brace syntax, single-quoted when it holds a double quote.
+ */
+export function quoteValue(value: string): string {
   if (value.includes('"')) return `'${value}'`;
   if (value.length === 0 || NEEDS_QUOTES.test(value)) return `"${value}"`;
   return value;
@@ -145,7 +149,7 @@ export function tokenizeSetCommand(text: string, singleQuoteStrings = false): st
     if (ch === "'" && singleQuoteStrings) {
       const end = text.indexOf("'", i + 1);
       const value = end === -1 ? text.slice(i + 1) : text.slice(i + 1, end);
-      tokens.push(requote(value));
+      tokens.push(quoteValue(value));
       i = end === -1 ? n : end + 1;
       continue;
     }

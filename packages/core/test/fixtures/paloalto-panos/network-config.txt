@@ -85,11 +85,7 @@ network {
                     }
                 }
             }
-            interface ethernet1/1;
-            interface ethernet1/2;
-            interface ethernet1/3;
-            interface loopback.1;
-            interface tunnel.1;
+            interface [ ethernet1/1 ethernet1/2 ethernet1/3 loopback.1 tunnel.1 ];
         }
     }
 }

@@ -17,6 +17,7 @@ import { HuaweiVRPSchema } from './huawei-vrp';
 import { MikroTikRouterOSSchema } from './mikrotik-routeros';
 import { NokiaSROSSchema } from './nokia-sros';
 import { CumulusLinuxSchema } from './cumulus-linux';
+import { looksLikeXml } from '../xmlFormat';
 
 // ============================================================================
 // SEC-002: ReDoS-safe helper functions
@@ -640,6 +641,17 @@ function looksLikeNokiaMdCli(lines: string[]): boolean {
   return nokia > junos;
 }
 
+/**
+ * PAN-OS XML (running-config.xml, `show config running` in XML, XML API
+ * output): the `<config ... urldb=...>` root, the firewall's own device entry,
+ * or elements no other platform's XML uses.
+ */
+const PANOS_XML_MARKERS: readonly RegExp[] = [
+  /<config\s[^>]*\b(urldb|detail-version)=/,
+  /<entry\s+name=["']localhost\.localdomain["']/,
+  /<(deviceconfig|mgt-config|rulebase|pre-rulebase|post-rulebase|device-group|template-stack)[\s/>]/,
+];
+
 /** Version footer of a saved VyOS, Vyatta or EdgeOS config */
 const VYOS_VERSION_FOOTER = /^(\/\/|\/\*)\s*(===\s*)?(vyos|vyatta)-config-version:/m;
 
@@ -674,6 +686,13 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
   // SEC-002: Pre-split lines for safe helper functions
   // This is done once and reused by multiple detection functions
   const lines = sampleText.split('\n');
+
+  // ============ XML exports ============
+  // Only PAN-OS XML is supported. Other XML (JunOS `| display xml`, NETCONF)
+  // must not fall through to the line-based checks below.
+  if (looksLikeXml(sampleText)) {
+    return PANOS_XML_MARKERS.some((re) => re.test(sampleText)) ? PaloAltoPANOSSchema : null;
+  }
 
   // ============ Nokia SR OS markers no other vendor uses ============
   // MD-CLI full-context flat lines (`/configure system name "pe1"`) and the
@@ -1630,6 +1649,10 @@ const UNSUPPORTED_PLATFORMS: ReadonlyArray<{ name: string; patterns: readonly Re
     ],
   },
   {
+    name: 'Juniper JunOS XML',
+    patterns: [/^\s*(<\?xml[^>]*>\s*)?<(rpc-reply|configuration)[\s>]/, /\bxmlns:junos=/],
+  },
+  {
     name: 'Cisco IOS-XR',
     patterns: [
       /^!!\s*IOS\s+XR/m,
@@ -1706,6 +1729,15 @@ export function detectVendorWithConfidence(configText: string): VendorDetectionR
       vendor: matched,
       confidence: 'high',
       reason: `Matched ${matched.name} syntax patterns`,
+    };
+  }
+
+  // XML other than PAN-OS: never guessed as a line-based CLI
+  if (looksLikeXml(sampleText)) {
+    return {
+      vendor: null,
+      confidence: 'none',
+      reason: 'XML configuration not recognised; only PAN-OS XML is supported',
     };
   }
 

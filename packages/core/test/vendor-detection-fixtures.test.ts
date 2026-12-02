@@ -40,7 +40,7 @@ describe('vendor detection over fixtures', () => {
 
   for (const [dir, expected] of Object.entries(DIR_TO_VENDOR)) {
     const dirPath = join(FIXTURES, dir);
-    for (const file of readdirSync(dirPath).filter((f) => f.endsWith('.txt'))) {
+    for (const file of readdirSync(dirPath).filter((f) => f.endsWith('.txt') || f.endsWith('.xml'))) {
       test(`${dir}/${file} -> ${expected}`, () => {
         const content = readFileSync(join(dirPath, file), 'utf-8');
         const result = detectVendorWithConfidence(content);

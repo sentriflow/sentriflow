@@ -128,6 +128,14 @@ export interface VendorSchema {
   setFormat?: SetFormatHints;
 
   /**
+   * Present when the vendor exports its configuration as XML (PAN-OS
+   * `running-config.xml`). XML input is converted into the same hierarchy
+   * the brace format produces. Only used when `useBraceHierarchy` is true.
+   * See parser/xmlFormat.ts.
+   */
+  xmlFormat?: XmlFormatHints;
+
+  /**
    * Statements whose following lines are free text, not configuration
    * (delimited banners, certificate hex dumps). Each one becomes a single
    * node with no children: its rawText holds all of its lines and its loc
@@ -250,4 +258,28 @@ export interface SetFormatHints {
    * @default false
    */
   singleQuoteStrings?: boolean;
+}
+
+/**
+ * How a vendor's XML configuration maps to its brace display.
+ */
+export interface XmlFormatHints {
+  /**
+   * Element of a named entry (`<entry name="ethernet1/1">`), displayed as a
+   * block or statement labelled with its name (`ethernet1/1 { ... }`).
+   */
+  entryElement: string;
+  /** Attribute holding an entry's name. */
+  entryNameAttribute: string;
+  /**
+   * Element of a list item (`<member>trust</member>`). An element holding
+   * only list items is one statement: `from trust;`, `from [ trust dmz ];`.
+   */
+  listElement: string;
+  /**
+   * Wrapper elements around the configuration, outermost first (an XML API
+   * `<response><result>`). Each is removed when it is the only top-level
+   * element left.
+   */
+  wrapperElements?: readonly string[];
 }

@@ -18,6 +18,7 @@ import {
   type SetFormatStatement,
   type SetSourceLine,
 } from './setFormat';
+import { buildXmlStatements, looksLikeXml, parseXml } from './xmlFormat';
 
 /**
  * Options for the SchemaAwareParser.
@@ -45,8 +46,9 @@ export interface ParserOptions {
  * - 'indent': indentation-based hierarchy (Cisco style)
  * - 'brace': brace-based hierarchy (JunOS/VyOS/PAN-OS display format)
  * - 'set': flat `set` commands, rebuilt into the brace hierarchy
+ * - 'xml': an XML export (PAN-OS), rebuilt into the brace hierarchy
  */
-export type ParseInputFormat = 'indent' | 'brace' | 'set';
+export type ParseInputFormat = 'indent' | 'brace' | 'set' | 'xml';
 
 /**
  * A non-fatal problem found while parsing. Callers (e.g. the CLI) should
@@ -74,6 +76,12 @@ export interface ParseWarning {
    *   vendor schema does not rebuild into a hierarchy (Nokia SR OS MD-CLI
    *   `/configure ...`, see VendorSchema.flatFormatLine); they were kept as
    *   top-level commands.
+   * - XML_MALFORMED: XML input is not well-formed (mismatched or unclosed
+   *   tags, an unterminated comment, text outside the root element); the
+   *   parser recovered, but the hierarchy around those lines may be wrong.
+   * - XML_DTD_IGNORED: XML input has a DOCTYPE declaration. It is skipped
+   *   without being processed: entities it declares are not expanded and
+   *   nothing it references is loaded.
    */
   code:
     | 'SET_FORMAT_UNSTRUCTURED_LINES'
@@ -81,7 +89,9 @@ export interface ParseWarning {
     | 'SET_LINES_IN_BRACE_FORMAT'
     | 'UNBALANCED_BRACES'
     | 'UNTERMINATED_BLOCK'
-    | 'LINE_TOO_LONG';
+    | 'LINE_TOO_LONG'
+    | 'XML_MALFORMED'
+    | 'XML_DTD_IGNORED';
   message: string;
   /** Affected line numbers (same numbering as ConfigNode.loc). */
   lines: number[];
@@ -203,7 +213,7 @@ export class SchemaAwareParser {
       return bounded.text;
     });
 
-    const nodes = this.parseLines(lines, rawLines, shortened);
+    const nodes = this.parseLines(lines, rawLines, shortened, configText);
 
     if (this.longLines.length > 0) {
       const lineNumbers = this.longLines;
@@ -222,15 +232,21 @@ export class SchemaAwareParser {
   /**
    * Dispatches to the parser for the input's layout. `lines` are the bounded
    * lines; `rawLines` the original ones; `shortened` the indices of lines cut
-   * at MAX_LINE_LENGTH.
+   * at MAX_LINE_LENGTH; `text` the whole configuration.
    */
   private parseLines(
     lines: string[],
     rawLines: string[],
-    shortened: ReadonlySet<number>
+    shortened: ReadonlySet<number>,
+    text: string
   ): ConfigNode[] {
     // Use brace-based parsing for Juniper-style configs
     if (this.vendor.useBraceHierarchy) {
+      // XML export (PAN-OS): parsed from the raw text, not line by line
+      if (this.vendor.xmlFormat && looksLikeXml(text)) {
+        this.inputFormat = 'xml';
+        return this.parseXmlFormat(text, lines);
+      }
       const setFormat = this.scanSetCommands(lines, shortened);
       if (setFormat.isSetFormat) {
         this.inputFormat = 'set';
@@ -438,6 +454,79 @@ export class SchemaAwareParser {
           `and were not evaluated as configuration hierarchy (${formatLineList(lineNumbers)})`,
         lines: lineNumbers,
       });
+    }
+
+    return this.applyVirtualContext(nodes);
+  }
+
+  /**
+   * Parses an XML configuration (see xmlFormat.ts): elements are turned into
+   * the statements of the brace display, then into nodes exactly as
+   * parseBraceHierarchy would for that display. Nodes keep the line number
+   * and text of the XML line where their element starts. `text` is the whole
+   * configuration; `lines` its lines, bounded (see boundLine()).
+   */
+  private parseXmlFormat(text: string, lines: string[]): ConfigNode[] {
+    const hints = this.vendor.xmlFormat;
+    if (!hints) return [];
+    const document = parseXml(text);
+    const { statements, longLines } = buildXmlStatements(document.roots, hints);
+    const terminator = this.vendor.setFormat?.statementTerminator ?? ';';
+
+    const toNode = (
+      statement: SetFormatStatement,
+      parent: ConfigNode | undefined,
+      depth: number
+    ): ConfigNode => {
+      // Block starters see the statement as the brace parser does
+      const contentLine = statement.block ? statement.text : statement.text + terminator;
+      const blockStarterDepth = this.blockStarterDepthsUnder(contentLine, parent)[0] ?? -1;
+      const isSection = statement.block || blockStarterDepth >= 0;
+      const originalLine = lines[statement.lineIndex] ?? statement.text;
+
+      const node = this.createConfigNode(
+        {
+          original: originalLine,
+          sanitized: statement.text,
+          lineNumber: this.options.startLine + statement.lineIndex,
+          indent: originalLine.search(/\S|$/),
+          isBlockStarter: isSection,
+          blockStarterDepth: blockStarterDepth >= 0 ? blockStarterDepth : depth,
+          isBlockEnder: false,
+          hasBraceOpen: statement.block,
+          hasBraceClose: false,
+        },
+        isSection ? 'section' : 'command'
+      );
+      node.children = statement.children.map((child) => toNode(child, node, depth + 1));
+      return node;
+    };
+
+    const nodes = statements.map((statement) => toNode(statement, undefined, 0));
+
+    this.longLines.push(...longLines.map((i) => this.options.startLine + i));
+    for (const kind of ['malformed', 'dtd'] as const) {
+      const problems = document.problems.filter((p) => p.kind === kind);
+      const first = problems[0];
+      if (!first) continue;
+      const lineNumbers = [...new Set(problems.map((p) => this.options.startLine + p.line))];
+      this.warnings.push(
+        kind === 'malformed'
+          ? {
+              code: 'XML_MALFORMED',
+              message:
+                `XML is not well-formed (${first.message}); the hierarchy around ` +
+                `it may be wrong (${formatLineList(lineNumbers)})`,
+              lines: lineNumbers,
+            }
+          : {
+              code: 'XML_DTD_IGNORED',
+              message:
+                `XML DOCTYPE declaration ignored; entities it declares are not ` +
+                `expanded (${formatLineList(lineNumbers)})`,
+              lines: lineNumbers,
+            }
+      );
     }
 
     return this.applyVirtualContext(nodes);

@@ -41,6 +41,7 @@ import type { IRule, RuleResult } from '@sentriflow/core';
 import { allJsonRules } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
 import { braceAstToSet } from '../../core/test/helpers/brace-to-set';
+import { braceAstToXml } from '../../core/test/helpers/brace-to-xml';
 
 type FixtureVendor =
     | 'cisco'
@@ -6492,6 +6493,31 @@ describe('Fixture coverage: PAN-OS set format', () => {
                 const setConfig = braceAstToSet(parse('paloalto', config));
                 expect(setConfig.startsWith('set ')).toBe(true);
                 expect(summarize(runRule(rule, fixture, setConfig))).toEqual(
+                    summarize(runRule(rule, fixture, config))
+                );
+            }
+        });
+    }
+});
+
+describe('Fixture coverage: PAN-OS XML format', () => {
+    // The XML export of each PAN-OS fixture must give the same findings as
+    // the brace display (gecko#48).
+    const rulesPromise = collectAllExportedRules();
+    const summarize = (results: RuleResult[]) =>
+        results.map((r) => `${r.passed ? 'PASS' : 'FAIL'} ${r.level} [${r.nodeId}] ${r.message}`).sort();
+
+    for (const [ruleId, fixture] of Object.entries(FIXTURES)) {
+        if (fixture.vendor !== 'paloalto') continue;
+        test(`${ruleId}: XML fixtures give the brace-format findings`, async () => {
+            const rule = (await rulesPromise).find((r) => r.id === ruleId);
+            expect(rule).toBeDefined();
+            if (!rule) return;
+            for (const config of [fixture.fail, fixture.pass]) {
+                const xmlConfig = braceAstToXml(parse('paloalto', config));
+                expect(xmlConfig).not.toBeNull();
+                if (xmlConfig === null) continue;
+                expect(summarize(runRule(rule, fixture, xmlConfig))).toEqual(
                     summarize(runRule(rule, fixture, config))
                 );
             }
