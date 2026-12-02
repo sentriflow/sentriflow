@@ -214,6 +214,8 @@ interface VendorDetectionResult {
 
 Recognised but unsupported platforms (Cisco ASA, IOS-XR, JunOS XML) give `vendor: null`, so they are never parsed as Cisco IOS by mistake. XML is only detected as PAN-OS; other XML gives `vendor: null`.
 
+Detection reads the first 2,000 characters of configuration. Leading comment and blank lines (`!`, `#`, `;`, `//`), such as the `show version` output an Oxidized backup puts before the configuration, are skipped first, up to 256 KB.
+
 ### detectVendor()
 
 ```typescript

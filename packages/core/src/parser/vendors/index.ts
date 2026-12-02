@@ -683,6 +683,51 @@ const VYOS_VERSION_FOOTER = /^(\/\/|\/\*)\s*(===\s*)?(vyos|vyatta)-config-versio
 /** How much of the end of the text is searched for {@link VYOS_VERSION_FOOTER} */
 const VYOS_FOOTER_SAMPLE = 4000;
 
+/** Characters of configuration the detection patterns read (SEC-002: bounds regex work). */
+const DETECTION_SAMPLE = 2000;
+
+/**
+ * Most leading comment text skipped to reach the configuration. Oxidized
+ * backups put `show version` and inventory output (16 KB on a modular switch)
+ * as comments before it.
+ */
+const MAX_COMMENT_PREAMBLE = 256 * 1024;
+
+/** A blank line, or a whole-line comment in one of the supported CLIs (`!`, `#`, `;`, `//`). */
+const PREAMBLE_LINE = /^[ \t]*(?:!|#|;|\/\/|\r?$)/;
+
+/**
+ * Offset of the first line that is neither blank nor a comment, or -1 when
+ * none starts within the first MAX_COMMENT_PREAMBLE characters.
+ */
+function configurationStart(configText: string): number {
+  let offset = 0;
+  while (offset < configText.length && offset <= MAX_COMMENT_PREAMBLE) {
+    const newline = configText.indexOf('\n', offset);
+    const end = newline === -1 ? configText.length : newline;
+    if (!PREAMBLE_LINE.test(configText.slice(offset, end))) return offset;
+    if (newline === -1) break;
+    offset = newline + 1;
+  }
+  return -1;
+}
+
+/**
+ * The text the detection patterns read: the first DETECTION_SAMPLE
+ * characters of configuration, with the comment lines before them (a
+ * leading comment preamble is skipped, up to MAX_COMMENT_PREAMBLE). When the
+ * preamble is longer than DETECTION_SAMPLE, only its first DETECTION_SAMPLE
+ * characters are kept, so the sample stays under 2 * DETECTION_SAMPLE + 1.
+ * Version headers in the first comments (`# TiMOS-...`) are still seen; a
+ * text that starts with configuration reads the same sample as before.
+ */
+function detectionSample(configText: string): string {
+  const start = configurationStart(configText);
+  if (start <= 0) return configText.slice(0, DETECTION_SAMPLE);
+  if (start <= DETECTION_SAMPLE) return configText.slice(0, start + DETECTION_SAMPLE);
+  return `${configText.slice(0, DETECTION_SAMPLE)}\n${configText.slice(start, start + DETECTION_SAMPLE)}`;
+}
+
 /**
  * Auto-detect vendor from configuration text.
  * Uses heuristics based on syntax patterns unique to each vendor.
@@ -696,7 +741,7 @@ const VYOS_FOOTER_SAMPLE = 4000;
  * 6. Cisco IOS - default fallback
  *
  * SEC-002: ReDoS protection implemented via:
- * - Reduced sample size (2000 chars for initial pass)
+ * - Reduced sample size (2000 chars of configuration, see detectionSample())
  * - Line-by-line processing for complex pattern detection
  * - Replaced dangerous [\s\S]*? patterns with safe helper functions
  *
@@ -705,8 +750,8 @@ const VYOS_FOOTER_SAMPLE = 4000;
  */
 function matchVendorPatterns(configText: string): VendorSchema | null {
   // SEC-002: Analyze first portion of config for detection patterns
-  // Reduced from 4000 to 2000 chars for better ReDoS protection
-  const sampleText = configText.slice(0, 2000);
+  // (2000 chars of configuration after any comment preamble)
+  const sampleText = detectionSample(configText);
 
   // SEC-002: Pre-split lines for safe helper functions
   // This is done once and reused by multiple detection functions
@@ -1108,6 +1153,12 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
     return ArubaWLCSchema;
   }
 
+  // Firewall service aliases (`netservice svc-http tcp 80`), which a
+  // controller configuration can open with for its first 2000 characters
+  if (/^netservice\s+\S+\s+(tcp|udp|\d+)\b/m.test(sampleText)) {
+    return ArubaWLCSchema;
+  }
+
   // ============ Aruba AOS-CX Detection ============
   // AOS-CX uses Cisco-like syntax but with distinctive patterns
 
@@ -1196,6 +1247,12 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
 
   // NX-OS specific: vpc domain
   if (/^vpc\s+domain\s+\d+/m.test(sampleText)) {
+    return CiscoNXOSSchema;
+  }
+
+  // NX-OS version statement (`version 10.4(5) Bios:version 01.11`); IOS
+  // writes `version 15.2`, which must not catch NX-OS 10.x
+  if (/^version\s+\d+\.\d+\(\d+[^)\s]*\)/m.test(sampleText)) {
     return CiscoNXOSSchema;
   }
 
@@ -1736,7 +1793,7 @@ const IOS_WEAK_PATTERNS: readonly RegExp[] = [
  * recognised) the result has `vendor: null` and `confidence: 'none'`.
  */
 export function detectVendorWithConfidence(configText: string): VendorDetectionResult {
-  const sampleText = configText.slice(0, 2000);
+  const sampleText = detectionSample(configText);
 
   for (const platform of UNSUPPORTED_PLATFORMS) {
     if (platform.patterns.some((re) => re.test(sampleText))) {
