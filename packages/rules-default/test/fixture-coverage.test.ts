@@ -22,6 +22,7 @@ import { join } from 'path';
 import {
     AristaEOSSchema,
     CumulusLinuxSchema,
+    ArubaAOSCXSchema,
     FortinetFortiGateSchema,
     HuaweiVRPSchema,
     JuniperJunOSSchema,
@@ -36,7 +37,17 @@ import { allJsonRules } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
 import { braceAstToSet } from '../../core/test/helpers/brace-to-set';
 
-type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista' | 'mikrotik' | 'paloalto' | 'vyos' | 'huawei' | 'cumulus';
+type FixtureVendor =
+    | 'cisco'
+    | 'junos'
+    | 'fortinet'
+    | 'arista'
+    | 'mikrotik'
+    | 'paloalto'
+    | 'vyos'
+    | 'huawei'
+    | 'cumulus'
+    | 'aoscx';
 
 interface Fixture {
     vendor: FixtureVendor;
@@ -60,6 +71,7 @@ const SCHEMAS = {
     vyos: VyOSSchema,
     huawei: HuaweiVRPSchema,
     cumulus: CumulusLinuxSchema,
+    aoscx: ArubaAOSCXSchema,
 } as const;
 
 const parse = (vendor: FixtureVendor, config: string) =>
@@ -4172,6 +4184,349 @@ nv set interface swp2 storm-control broadcast 400
 `,
         pass: `nv set interface swp1-2 bridge domain br_default access 10
 nv set interface swp1-2 storm-control broadcast 400
+`,
+    },
+    // ---- Aruba AOS-CX: ported from the former commercial set (decision 0001 S3b)
+    'ARU-HARD-001': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+no usb
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-HARD-002': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+password complexity
+    enable
+    minimum-length 8
+    lowercase-count 0
+interface 1/1/1
+    no shutdown
+`,
+        failCount: 2,
+        pass: `hostname core-sw-01
+password complexity
+    enable
+    minimum-length 14
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-HARD-003': {
+        vendor: 'aoscx',
+        fail: `hostname switch
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-HARD-004': {
+        vendor: 'aoscx',
+        fail: `ntp server 10.0.0.1 iburst
+ntp server 10.0.0.2
+ntp enable
+interface 1/1/1
+    no shutdown
+`,
+        failCount: 2,
+        pass: `ntp authentication
+ntp authentication-key 1 sha1 ciphertext AQBapQ==
+ntp trusted-key 1
+ntp server 10.0.0.1 key 1 iburst
+ntp enable
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-HARD-006': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+banner motd !
+Authorized access only
+!
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-MGMT-001': {
+        vendor: 'aoscx',
+        fail: `ssh server vrf default
+ssh server vrf mgmt
+`,
+        failCount: 1,
+        pass: `ssh server vrf mgmt
+`,
+    },
+    'ARU-MGMT-004': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+aaa authentication limit-login-attempts 10 lockout-time 60
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+aaa authentication limit-login-attempts 3 lockout-time 300
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-MGMT-005': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+cli-session
+    timeout 0
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+cli-session
+    timeout 15
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-L2-001': {
+        vendor: 'aoscx',
+        fail: `dhcpv4-snooping
+vlan 10
+vlan 20
+    dhcpv4-snooping
+vlan 30
+interface 1/1/1
+    no shutdown
+    vlan access 10
+interface 1/1/2
+    no shutdown
+    vlan access 20
+interface 1/1/3
+    no shutdown
+    vlan access 30
+`,
+        failCount: 2,
+        pass: `dhcp-snooping
+vlan 10
+    dhcp-snooping
+vlan 20
+    dhcpv4-snooping
+interface 1/1/1
+    no shutdown
+    vlan access 10
+interface 1/1/2
+    no shutdown
+    vlan access 20
+`,
+    },
+    'ARU-L2-002': {
+        vendor: 'aoscx',
+        fail: `vlan 10
+vlan 20
+interface 1/1/1
+    no shutdown
+    vlan access 10
+interface 1/1/2
+    no shutdown
+    vlan access 20
+`,
+        failCount: 2,
+        pass: `vlan 10
+    arp inspection
+interface 1/1/1
+    no shutdown
+    vlan access 10
+`,
+    },
+    'ARU-L2-003': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/1
+    no shutdown
+    vlan access 10
+interface 1/1/2
+    no shutdown
+    vlan access 10
+`,
+        failCount: 2,
+        pass: `interface 1/1/1
+    no shutdown
+    vlan access 10
+    port-access port-security
+        enable
+interface 1/1/2
+    no shutdown
+    vlan access 10
+    aaa authentication port-access mac-auth
+        enable
+`,
+    },
+    'ARU-STP-001': {
+        vendor: 'aoscx',
+        fail: `spanning-tree
+spanning-tree mode mstp
+interface 1/1/1
+    no shutdown
+`,
+        pass: `spanning-tree
+spanning-tree config-name REGION1
+spanning-tree config-revision 1
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-STP-003': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/49
+    no shutdown
+    vlan trunk native 99
+    vlan trunk allowed 10,20
+`,
+        pass: `interface 1/1/49
+    no shutdown
+    vlan trunk native 99
+    vlan trunk allowed 10,20
+    spanning-tree root-guard
+`,
+    },
+    'ARU-STP-004': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/1
+    no shutdown
+    vlan access 10
+`,
+        pass: `interface 1/1/1
+    no shutdown
+    vlan access 10
+    loop-protect
+`,
+    },
+    'ARU-STP-005': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/1
+    no shutdown
+    vlan access 10
+`,
+        pass: `interface 1/1/1
+    no shutdown
+    vlan access 10
+    rate-limit broadcast 1000 kbps
+`,
+    },
+    'ARU-DOT1X-001': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/1
+    no shutdown
+    vlan access 10
+`,
+        pass: `interface 1/1/1
+    no shutdown
+    vlan access 10
+    aaa authentication port-access dot1x authenticator
+        enable
+`,
+    },
+    'ARU-RTG-001': {
+        vendor: 'aoscx',
+        fail: `interface vlan 20
+    ip address 10.2.0.1/24
+    ip ospf 1 area 0.0.0.0
+interface 1/1/49
+    no shutdown
+    ip address 10.9.0.1/31
+    ip ospf 1 area 0
+    ip ospf authentication simple-text
+`,
+        failCount: 2,
+        pass: `router ospf 1
+    area 0.0.0.0 authentication message-digest
+interface vlan 20
+    ip address 10.2.0.1/24
+    ip ospf 1 area 0
+interface 1/1/49
+    no shutdown
+    ip address 10.9.0.1/31
+    ip ospf 1 area 0.0.0.1
+    ip ospf authentication message-digest
+    ip ospf message-digest-key 1 md5 ciphertext AQBapQ==
+interface loopback 0
+    ip address 10.255.0.1/32
+    ip ospf 1 area 0.0.0.0
+`,
+    },
+    'ARU-RTG-002': {
+        vendor: 'aoscx',
+        fail: `router bgp 65000
+    bgp router-id 10.255.0.1
+    neighbor PG peer-group
+    neighbor PG password ciphertext AQBapQ==
+    neighbor 10.0.0.1 remote-as 65001
+    neighbor 10.0.0.1 peer-group PG
+    neighbor 10.0.0.2 remote-as 65002
+    vrf RED
+        neighbor 10.1.0.1 remote-as 65003
+`,
+        failCount: 2,
+        pass: `router bgp 65000
+    bgp router-id 10.255.0.1
+    neighbor 10.0.0.2 remote-as 65002
+    neighbor 10.0.0.2 password ciphertext AQBapQ==
+    address-family ipv4 unicast
+        neighbor 10.0.0.2 activate
+    exit-address-family
+`,
+    },
+    'ARU-HA-001': {
+        vendor: 'aoscx',
+        fail: `vsx
+    inter-switch-link lag 256
+    role primary
+    keepalive peer 10.0.0.2 source 10.0.0.1
+`,
+        pass: `vsx
+    inter-switch-link lag 256
+    role primary
+    keepalive peer 10.0.0.2 source 10.0.0.1 vrf KA
+`,
+    },
+    'ARU-MACSEC-001': {
+        vendor: 'aoscx',
+        fail: `macsec policy P1
+    cipher-suite gcm-aes-128
+`,
+        pass: `macsec policy P1
+    cipher-suite gcm-aes-xpn-256
+`,
+    },
+    'ARU-LOG-003': {
+        vendor: 'aoscx',
+        fail: `snmp-server vrf mgmt
+snmp-server community ops-ro
+snmp-server community monitoring
+interface 1/1/1
+    no shutdown
+`,
+        failCount: 2,
+        pass: `hostname core-sw-01
+snmpv3 user monitor auth sha auth-pass ciphertext AQBapQ== priv aes priv-pass ciphertext AQBapQ==
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-LOG-002': {
+        vendor: 'aoscx',
+        fail: `snmpv3 user monitor auth sha auth-pass ciphertext AQBapQ==
+`,
+        pass: `snmpv3 user monitor auth sha auth-pass ciphertext AQBapQ== priv aes priv-pass ciphertext AQBapQ==
 `,
     },
 };

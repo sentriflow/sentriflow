@@ -1,0 +1,133 @@
+// packages/rules-default/src/aruba/ported-shared.ts
+// Shared helpers for the Aruba rules ported from the former commercial set
+// (decision 0001 S3b). Not rules: nothing here is an IRule.
+//
+// `show running-config` on AOS-CX and AOS-Switch lists only what differs from
+// the default, so a setting that is absent is judged by its documented default
+// (docs/vendor-defaults.md). Checks that judge a setting for the whole
+// configuration (configWide) have no selector: they see every node and report
+// once, at the first statement of the configuration, and only when the
+// configuration is recognisably from that platform (a fragment or another
+// vendor's file is not evidence of a default).
+
+import type { ConfigNode, Context, RuleResult, RuleCheckResult } from '@sentriflow/core';
+import { locOf } from '@sentriflow/core';
+
+export type Level = RuleResult['level'];
+
+export const generalTags = (...labels: string[]) => labels.map((label) => ({ type: 'general' as const, label }));
+
+/** Node text with whitespace collapsed, lower-cased. */
+export const textOf = (node: ConfigNode): string => node.id.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** Words of a statement, lower-cased, quotes removed. */
+export const wordsOf = (node: ConfigNode): string[] => node.params.map((p) => p.toLowerCase());
+
+export const passAt = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
+  passed: true,
+  message,
+  ruleId,
+  nodeId: node.id,
+  level: 'info',
+  loc: locOf(node),
+});
+
+/** A failed result anchored on `at` (the offending statement, or the block that lacks it). */
+export const failAt = (ruleId: string, at: ConfigNode, message: string, level: Level): RuleResult => ({
+  passed: false,
+  message,
+  ruleId,
+  nodeId: at.id,
+  level,
+  loc: locOf(at),
+});
+
+/** A failed result for a setting that is absent: anchored on `anchor`, marked absent. */
+export const failAbsent = (ruleId: string, anchor: ConfigNode, message: string, level: Level): RuleResult => ({
+  ...failAt(ruleId, anchor, message, level),
+  absent: true,
+});
+
+// ---------------------------------------------------------------------------
+// Configuration index
+// ---------------------------------------------------------------------------
+
+export type ArubaPlatform = 'aoscx' | 'aosswitch';
+
+interface ConfigIndex {
+  /** Top-level statements in order, with the parser's virtual_root groups flattened. */
+  statements: ConfigNode[];
+  /** Platform recognised from statements only that platform writes. */
+  platform: ArubaPlatform | undefined;
+}
+
+const indexCache = new WeakMap<ConfigNode[], ConfigIndex>();
+
+const AOSCX_MARKERS = [/^interface \d+\/\d+\/\d+$/, /^interface mgmt$/, /^ssh server vrf \S+$/, /^https-server vrf \S+$/];
+const AOSSWITCH_MARKERS = [
+  /^module \d+ type /,
+  /^trunk \S+ trk\d+/,
+  /^oobm$/,
+  /^password (manager|operator)\b/,
+  /^(no )?web-management\b/,
+  /^(no )?telnet-server$/,
+];
+
+const platformOf = (statements: ConfigNode[]): ArubaPlatform | undefined => {
+  for (const statement of statements) {
+    const text = textOf(statement);
+    if (AOSCX_MARKERS.some((m) => m.test(text))) return 'aoscx';
+    if (AOSSWITCH_MARKERS.some((m) => m.test(text))) return 'aosswitch';
+    // AOS-Switch VLANs list their member ports.
+    if (/^vlan \d+$/.test(text) && statement.children.some((c) => /^(no )?(un)?tagged /.test(textOf(c)))) {
+      return 'aosswitch';
+    }
+  }
+  return undefined;
+};
+
+export const indexOf = (context: Context | undefined): ConfigIndex | undefined => {
+  const ast = context?.getAst?.();
+  if (!ast) return undefined;
+  const cached = indexCache.get(ast);
+  if (cached) return cached;
+  const statements = ast.flatMap((node) => (node.type === 'virtual_root' ? node.children : [node]));
+  const index = { statements, platform: platformOf(statements) };
+  indexCache.set(ast, index);
+  return index;
+};
+
+/** Top-level statements whose text starts with `prefix` (whole words). */
+export const statementsStarting = (statements: ConfigNode[], prefix: string): ConfigNode[] =>
+  statements.filter((s) => {
+    const text = textOf(s);
+    return text === prefix || text.startsWith(`${prefix} `);
+  });
+
+/**
+ * Check of a rule that judges a setting for the whole configuration, by the
+ * platform's defaults when it is absent. The rule has no selector; the check
+ * reports once, at the first statement, and only for a configuration of
+ * `platform`. Every other node gets no result.
+ */
+export const configWide =
+  (platform: ArubaPlatform, judge: (statements: ConfigNode[], anchor: ConfigNode) => RuleCheckResult) =>
+  (node: ConfigNode, context: Context): RuleCheckResult => {
+    const index = indexOf(context);
+    const anchor = index?.statements[0];
+    if (!index || anchor !== node || index.platform !== platform) return [];
+    return judge(index.statements, anchor);
+  };
+
+/** All descendants of `node` (depth first), not including `node`. */
+export const descendantsOf = (node: ConfigNode): ConfigNode[] => {
+  const out: ConfigNode[] = [];
+  const visit = (list: ConfigNode[]): void => {
+    for (const child of list) {
+      out.push(child);
+      visit(child.children);
+    }
+  };
+  visit(node.children);
+  return out;
+};

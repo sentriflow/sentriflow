@@ -1,0 +1,190 @@
+// Aruba rules ported from the former commercial set (decision 0001 S3b):
+// corrections made while porting (paths, AOS-CX defaults, absent settings).
+// Fail/pass fixtures for every rule are in fixture-coverage.test.ts.
+
+import { describe, expect, test } from 'bun:test';
+import { ArubaAOSCXSchema, ArubaAOSSwitchSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
+import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
+import {
+    AosCxArpInspection,
+    AosCxBanner,
+    AosCxBgpAuth,
+    AosCxDhcpSnooping,
+    AosCxHostname,
+    AosCxLoginLockout,
+    AosCxMacsecCipher,
+    AosCxMstpRegion,
+    AosCxNtpAuthentication,
+    AosCxOspfAuth,
+    AosCxPasswordComplexity,
+    AosCxPortSecurity,
+    AosCxSessionTimeout,
+    AosCxSnmpv3AuthPriv,
+    AosCxSnmpv3Required,
+    AosCxStormControl,
+    AosCxUsbDisabled,
+    allAosCxRules,
+} from '../src/aruba';
+
+const run = (rule: IRule, config: string, vendor: VendorSchema | undefined = ArubaAOSCXSchema): RuleResult[] => {
+    const parser = vendor ? new SchemaAwareParser({ vendor }) : new SchemaAwareParser();
+    return new RuleEngine().run(parser.parse(config), [rule]).filter((r) => r.ruleId === rule.id);
+};
+const failures = (rule: IRule, config: string, vendor?: VendorSchema) =>
+    run(rule, config, vendor).filter((r) => !r.passed);
+
+/** Smallest recognisable AOS-CX configuration. */
+const CX = `hostname core-sw-01
+interface 1/1/1
+    no shutdown
+`;
+
+describe('AOS-CX: whole-configuration checks', () => {
+    const configWideRules = [
+        AosCxUsbDisabled,
+        AosCxPasswordComplexity,
+        AosCxHostname,
+        AosCxBanner,
+        AosCxLoginLockout,
+        AosCxSessionTimeout,
+        AosCxDhcpSnooping,
+        AosCxArpInspection,
+        AosCxMstpRegion,
+        AosCxSnmpv3Required,
+    ];
+
+    test('report once, at the first statement, marked absent', () => {
+        for (const rule of [AosCxUsbDisabled, AosCxPasswordComplexity, AosCxHostname, AosCxLoginLockout]) {
+            const config = rule === AosCxHostname ? 'interface 1/1/1\n    no shutdown\n' : CX;
+            const found = failures(rule, config);
+            expect(found).toHaveLength(1);
+            expect(found[0]?.absent).toBe(true);
+            expect(found[0]?.nodeId).toBe(rule === AosCxHostname ? 'interface 1/1/1' : 'hostname core-sw-01');
+        }
+    });
+
+    test('give no result on a Cisco IOS configuration or a fragment without AOS-CX statements', () => {
+        const ios = 'hostname R1\ninterface GigabitEthernet0/0\n ip address 10.0.0.1 255.255.255.0\n';
+        const fragment = 'vlan 10\n    name users\n';
+        for (const rule of configWideRules) {
+            expect(run(rule, ios, undefined)).toEqual([]);
+            expect(run(rule, fragment)).toEqual([]);
+        }
+    });
+
+    test('give no result on an AOS-Switch configuration', () => {
+        const aossw = 'hostname "SW1"\nno telnet-server\nvlan 10\n   untagged 1-10\n   exit\n';
+        for (const rule of configWideRules) expect(run(rule, aossw, ArubaAOSSwitchSchema)).toEqual([]);
+    });
+
+    test('every ported AOS-CX rule is exported in allAosCxRules', () => {
+        const ids = new Set(allAosCxRules.map((r) => r.id));
+        for (const id of ['ARU-HARD-001', 'ARU-HARD-006', 'ARU-MGMT-005', 'ARU-L2-001', 'ARU-RTG-002', 'ARU-LOG-003']) {
+            expect(ids.has(id)).toBe(true);
+        }
+    });
+});
+
+describe('AOS-CX: defaults and paths', () => {
+    test('ARU-HARD-002: complexity without "enable" is off; minimum-length defaults to 8', () => {
+        const off = failures(AosCxPasswordComplexity, `${CX}password complexity\n    minimum-length 14\n`);
+        expect(off.map((r) => r.level)).toEqual(['error']);
+        const defaultLength = failures(AosCxPasswordComplexity, `${CX}password complexity\n    enable\n`);
+        expect(defaultLength.map((r) => r.message)).toEqual([
+            'Password minimum length is 8 (the default). Recommended minimum is 12 characters.',
+        ]);
+    });
+
+    test('ARU-HARD-003: no hostname means the default "switch"', () => {
+        const found = failures(AosCxHostname, 'interface 1/1/1\n    no shutdown\n');
+        expect(found[0]?.message).toContain('default name "switch"');
+        expect(failures(AosCxHostname, 'hostname "ARUBA-CX-SW01"\ninterface 1/1/1\n')).toEqual([]);
+    });
+
+    test('ARU-HARD-004: a keyed server without "ntp authentication" is an info hint', () => {
+        const found = failures(AosCxNtpAuthentication, `${CX}ntp server 10.0.0.1 key 1\n`);
+        expect(found.map((r) => r.level)).toEqual(['info']);
+    });
+
+    test('ARU-HARD-006: an absent banner is an info hint', () => {
+        expect(failures(AosCxBanner, CX).map((r) => r.level)).toEqual(['info']);
+        expect(failures(AosCxBanner, `${CX}banner exec !\nWelcome\n!\n`)).toEqual([]);
+    });
+
+    test('ARU-MGMT-004: the lockout statement is read with the AOS-CX syntax', () => {
+        expect(failures(AosCxLoginLockout, `${CX}aaa authentication limit-login-attempts 5 lockout-time 600\n`)).toEqual([]);
+    });
+
+    test('ARU-MGMT-005: no timeout means the 30-minute default; legacy session-timeout is read', () => {
+        expect(failures(AosCxSessionTimeout, CX)).toEqual([]);
+        expect(failures(AosCxSessionTimeout, `${CX}session-timeout 60\n`)).toHaveLength(1);
+        expect(failures(AosCxSessionTimeout, `${CX}cli-session\n    timeout 45\n`)).toHaveLength(1);
+    });
+
+    test('ARU-L2-001: judged only with access ports; a missing global command is reported once', () => {
+        expect(failures(AosCxDhcpSnooping, CX)).toEqual([]);
+        const config = `${CX}vlan 10\nvlan 20\ninterface 1/1/2\n    vlan access 10\ninterface 1/1/3\n    vlan access 20\n`;
+        const found = failures(AosCxDhcpSnooping, config);
+        expect(found).toHaveLength(1);
+        expect(found[0]?.absent).toBe(true);
+    });
+
+    test('ARU-L2-002: VLANs without "arp inspection" are info hints', () => {
+        const config = `${CX}vlan 10\ninterface 1/1/2\n    vlan access 10\n`;
+        expect(failures(AosCxArpInspection, config).map((r) => r.level)).toEqual(['info']);
+    });
+
+    test('ARU-L2-003: a port that authenticates clients with 802.1X needs no port security', () => {
+        const config = `interface 1/1/2
+    no shutdown
+    vlan access 10
+    aaa authentication port-access dot1x authenticator
+        enable
+`;
+        expect(failures(AosCxPortSecurity, config)).toEqual([]);
+    });
+
+    test('ARU-STP-001: an unset mode is an info hint; rpvst is not judged', () => {
+        expect(failures(AosCxMstpRegion, `${CX}spanning-tree\n`).map((r) => r.level)).toEqual(['info']);
+        expect(failures(AosCxMstpRegion, `${CX}spanning-tree\nspanning-tree mode rpvst\n`)).toEqual([]);
+    });
+
+    test('ARU-STP-005: rate-limit counts as storm control; routed ports are not judged', () => {
+        expect(failures(AosCxStormControl, 'interface 1/1/1\n    vlan trunk allowed 10\n    rate-limit multicast 5 percent\n')).toEqual([]);
+        expect(failures(AosCxStormControl, 'interface 1/1/1\n    routing\n    ip address 10.0.0.1/31\n')).toEqual([]);
+    });
+
+    test('ARU-RTG-001: passive interfaces are skipped; area "0" matches "0.0.0.0"', () => {
+        expect(failures(AosCxOspfAuth, 'interface vlan 10\n    ip ospf 1 area 0\n    ip ospf passive\n')).toEqual([]);
+        const area = 'router ospf 1\n    area 0 authentication message-digest\ninterface vlan 10\n    ip ospf 1 area 0.0.0.0\n';
+        expect(failures(AosCxOspfAuth, area)).toEqual([]);
+    });
+
+    test('ARU-RTG-002: one finding per peer without a password', () => {
+        const config = `router bgp 65000
+    neighbor 10.0.0.1 remote-as 65001
+    neighbor 10.0.0.2 remote-as 65002
+    neighbor 10.0.0.2 password ciphertext AQBapQ==
+    neighbor 10.0.0.3 remote-as 65003
+`;
+        expect(failures(AosCxBgpAuth, config).map((r) => r.message)).toEqual([
+            'BGP neighbor 10.0.0.1 has no password configured.',
+            'BGP neighbor 10.0.0.3 has no password configured.',
+        ]);
+    });
+
+    test('ARU-MACSEC-001: without cipher-suite the default gcm-aes-xpn-256 is used', () => {
+        expect(failures(AosCxMacsecCipher, 'macsec policy P1\n    mka key-server priority 10\n')).toEqual([]);
+    });
+
+    test('ARU-LOG-003: SNMP with no community uses the default "public"; explicit public is ARU-SEC-002\'s', () => {
+        const absent = failures(AosCxSnmpv3Required, `${CX}snmp-server vrf mgmt\n`);
+        expect(absent.map((r) => [r.level, r.absent])).toEqual([['error', true]]);
+        expect(failures(AosCxSnmpv3Required, `${CX}snmp-server vrf mgmt\nsnmp-server community public\n`)).toEqual([]);
+        expect(failures(AosCxSnmpv3Required, CX)).toEqual([]);
+    });
+
+    test('ARU-LOG-002: auth and priv are whole words, not substrings of the user name', () => {
+        expect(failures(AosCxSnmpv3AuthPriv, 'snmpv3 user authpriv-svc\n')).toHaveLength(1);
+    });
+});

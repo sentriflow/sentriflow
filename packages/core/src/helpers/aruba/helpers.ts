@@ -153,12 +153,19 @@ export const hasAosCxLoopProtect = (node: ConfigNode): boolean => {
 };
 
 /**
- * Check if an AOS-CX interface has storm-control configured.
+ * Check if an AOS-CX interface has storm control configured.
+ * AOS-CX limits floods with `rate-limit {broadcast|multicast|unknown-unicast}
+ * <rate> ...` on the interface; `storm-control` is also accepted.
  * @param node The interface ConfigNode
  * @returns true if any storm-control setting is configured
  */
 export const hasAosCxStormControl = (node: ConfigNode): boolean => {
-  return hasChildCommand(node, 'storm-control');
+  return (
+    hasChildCommand(node, 'storm-control') ||
+    hasChildCommand(node, 'rate-limit broadcast') ||
+    hasChildCommand(node, 'rate-limit multicast') ||
+    hasChildCommand(node, 'rate-limit unknown-unicast')
+  );
 };
 
 /**
