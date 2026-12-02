@@ -5,7 +5,7 @@
   title: Shutdown interfaces should have a description explaining why
   vendor: common
   removedIn: 0.1.5
-  reason: Removed in commit e65e3a7 because the rule required a description on shutdown interfaces, which most configs do not carry.
+  reason: Removed in commit e65e3a7, together with JSON-COMMON-003, which dropped the description requirement on shutdown interfaces.
 - id: JSON-COMMON-003
   title: NTP should be configured for time synchronization
   vendor: common
@@ -15,13 +15,13 @@
   title: All interfaces should have a description
   vendor: cisco-ios
   removedIn: 0.6.0
-  reason: Removed in 0.6.0 because it reported the same missing interface description as NET-DOC-001, so one interface produced several findings.
+  reason: Removed in 0.6.0 (commit de14f24) because it reported the same missing interface description as NET-DOC-001, so one interface produced several findings.
   replacedBy: NET-DOC-001
 - id: JSON-COMMON-001
   title: Interfaces should have a description for documentation
   vendor: common
   removedIn: 0.6.0
-  reason: Removed in 0.6.0 because it reported the same missing interface description as NET-DOC-001, so one interface produced several findings.
+  reason: Removed in 0.6.0 (commit de14f24) because it reported the same missing interface description as NET-DOC-001, so one interface produced several findings.
   replacedBy: NET-DOC-001
 - id: ARI-INT-001
   title: Physical interfaces should have descriptions
