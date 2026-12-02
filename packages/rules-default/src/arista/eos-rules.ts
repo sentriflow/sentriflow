@@ -2438,7 +2438,7 @@ const eosSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]): { label:
   if (p0 === 'ntp' && p1 === 'authentication-key' && p.length >= 5) return at('NTP authentication key', 4);
   if (p0 === 'neighbor' && p2 === 'password' && ancestors.some((a) => startsWithIgnoreCase(a.id, 'router bgp'))) {
     // TCP-AO: "password shared-secret profile <name> algorithm <alg>" names a profile; its secrets are judged there
-    if (p[3] === 'shared-secret') return null;
+    if (p[3] === 'shared-secret' && p[4] === 'profile') return null;
     return at('BGP neighbor password', 3);
   }
   // management security -> session shared-secret profile <name> -> secret <id> [0|7|8a] <value> <lifetimes>

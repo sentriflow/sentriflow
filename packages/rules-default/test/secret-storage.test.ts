@@ -755,6 +755,24 @@ bgp 100
 `;
         expect(failures(HuaweiSecretStorage, config, HuaweiVRPSchema)).toEqual([{ line: 4, level: 'error', nodeId: 'peer 10.1.1.1 password simple ****' }]);
     });
+
+    test('VRP: a secret that is the word "description", "remark" or "alias" is still judged (gecko#60 review M4)', () => {
+        const config = `bgp 100
+ peer 10.1.1.1 password simple alias
+ peer 10.1.1.2 password simple description
+ peer 10.1.1.3 password simple remark
+ peer 10.1.1.4 description uplink password simple x
+radius-server shared-key description
+snmp-agent community read remark
+`;
+        expect(failures(HuaweiSecretStorage, config, HuaweiVRPSchema)).toEqual([
+            { line: 1, level: 'error', nodeId: 'peer 10.1.1.1 password simple ****' },
+            { line: 2, level: 'error', nodeId: 'peer 10.1.1.2 password simple ****' },
+            { line: 3, level: 'error', nodeId: 'peer 10.1.1.3 password simple ****' },
+            { line: 5, level: 'warning', nodeId: 'radius-server shared-key ****' },
+            { line: 6, level: 'warning', nodeId: 'snmp-agent community read ****' },
+        ]);
+    });
 });
 
 describe('EOS TCP-AO (gecko#60 review I1)', () => {
@@ -771,6 +789,18 @@ management security
         expect(failures(EosSecretStorage, config, AristaEOSSchema)).toEqual([
             { line: 5, level: 'info', nodeId: 'secret 1 7 **** infinite infinite' },
             { line: 6, level: 'error', nodeId: 'secret 2 **** 2022-10-05 14:34:01 2022-12-05 14:34:01' },
+        ]);
+    });
+
+    test('EOS: a neighbor password that is the word "shared-secret" is still judged (gecko#60 review M4)', () => {
+        const config = `router bgp 65000
+   neighbor 10.0.0.2 remote-as 65001
+   neighbor 10.0.0.2 password shared-secret
+   neighbor 10.0.0.3 password 0 shared-secret
+`;
+        expect(failures(EosSecretStorage, config, AristaEOSSchema)).toEqual([
+            { line: 2, level: 'error', nodeId: 'neighbor 10.0.0.2 password ****' },
+            { line: 3, level: 'error', nodeId: 'neighbor 10.0.0.3 password 0 ****' },
         ]);
     });
 });

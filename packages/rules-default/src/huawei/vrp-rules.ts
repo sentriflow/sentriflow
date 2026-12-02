@@ -2226,6 +2226,8 @@ const HUAWEI_SIMPLE_AFTER: ReadonlySet<string> = new Set(['password', 'shared-ke
 
 /** Words after which the rest of a line is free text, not a command. */
 const HUAWEI_FREE_TEXT: ReadonlySet<string> = new Set(['description', 'remark', 'alias']);
+/** Words followed by a secret value: a free-text word there is the value ("password simple alias"). */
+const HUAWEI_VALUE_AFTER: ReadonlySet<string> = new Set(['simple', 'plain', 'cipher', 'read', 'write', 'shared-key']);
 /** Commands whose whole line is free text or a name. */
 const HUAWEI_TEXT_COMMANDS: ReadonlySet<string> = new Set(['header', 'sysname', 'description', 'remark', 'alias']);
 
@@ -2261,7 +2263,7 @@ const HUAWEI_CIPHER_FIX = 'Re-enter it with the "cipher" keyword (for example "p
 const huaweiSecret = (node: ConfigNode): HuaweiSecret | null => {
   const lower = node.params.map((w) => w.toLowerCase());
   // Free text ("description uplink password simple x") is not a command
-  const text = lower.findIndex((w) => HUAWEI_FREE_TEXT.has(w));
+  const text = lower.findIndex((w, i) => HUAWEI_FREE_TEXT.has(w) && !HUAWEI_VALUE_AFTER.has(lower[i - 1] ?? ''));
   const p = text < 0 ? lower : lower.slice(0, text);
   const [p0, p1, p2] = p;
   if (p0 === undefined || HUAWEI_TEXT_COMMANDS.has(p0)) return null;
