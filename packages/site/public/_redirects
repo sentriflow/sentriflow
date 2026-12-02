@@ -1,0 +1,17 @@
+# Cloudflare Pages redirects for www.sentriflow.com.au.
+# Short links used in site copy, so a changed target never needs a content change.
+/discord https://github.com/sentriflow/sentriflow/discussions 302
+/github https://github.com/sentriflow/sentriflow 302
+/vscode https://marketplace.visualstudio.com/items?itemName=sentriflow.sentriflow-vscode 302
+
+# Old commercial-site paths.
+/about /about/ 301
+/contact /community/ 301
+/privacy /privacy/ 301
+/terms /legal/ 301
+/cookies /privacy/ 301
+/portal/signup / 301
+
+# Permanent rule address; the rule pages are not built yet.
+/rules https://docs.sentriflow.com.au/rules/ 302
+/rules/* https://docs.sentriflow.com.au/rules/ 302

@@ -1,0 +1,29 @@
+---
+/** Legal (site design 3.11): licence, no warranty, not a certification, trademarks. */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { SUPPORT_EMAIL, links } from '../../lib/site';
+---
+<BaseLayout
+  title="Legal | SentriFlow"
+  description="SentriFlow's licence, the absence of warranty, what its findings are and are not, and trademarks of the vendors whose configurations it reads."
+  path="/legal/"
+>
+<div class="wrap page"><article class="prose">
+  <h1>Legal</h1>
+
+  <h2>Licence</h2>
+  <p>SentriFlow is open source under the <a class="ext" href={links.apacheLicence}>Apache License, Version 2.0</a>. The licence text and notices are in the <a class="ext" href={links.licence}>repository</a>. Contributions are accepted under the same licence with a Developer Certificate of Origin sign-off.</p>
+
+  <h2>No warranty</h2>
+  <p>As the licence says, SentriFlow is provided "as is", without warranties or conditions of any kind. You are responsible for deciding whether a finding applies to your network and for any change you make to a device.</p>
+
+  <h2>Not a certification</h2>
+  <p>SentriFlow is a linter. It checks configuration settings against its rules and reports what it finds. It does not assess or certify compliance with any standard, and a run with no findings does not mean a device is secure.</p>
+
+  <h2>Trademarks</h2>
+  <p>Vendor and product names, such as Cisco, Juniper, Arista, Palo Alto Networks and Fortinet, are trademarks of their owners and are used only to say which configurations SentriFlow reads. SentriFlow is not affiliated with or endorsed by them.</p>
+
+  <h2>This website</h2>
+  <p>The content of this site is part of the SentriFlow repository and is published under the same licence. Contact: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>
+</article></div>
+</BaseLayout>

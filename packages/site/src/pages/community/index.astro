@@ -1,0 +1,52 @@
+---
+/**
+ * Community (site design 3.8): route each kind of visitor to the one place
+ * that handles their need. GitHub first. Each H2 is the visitor's intent.
+ */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { SUPPORT_EMAIL, links } from '../../lib/site';
+
+const corpusList = 'https://github.com/sentriflow/sentriflow/blob/main/scripts/corpus/corpus.json';
+---
+<BaseLayout
+  title="Community: get help, report a false positive, contribute | SentriFlow"
+  description="Where to ask questions, report a wrong finding, request a rule or platform, and contribute. Everything happens on GitHub, in public."
+  path="/community/"
+  current="community"
+>
+<div class="wrap page"><article class="prose">
+  <h1>Community</h1>
+  <p class="lede">SentriFlow is maintained by one person. Questions, bug reports and pull requests all happen on GitHub, in public. Replies can take a few days.</p>
+
+  <h2>I have a question</h2>
+  <p><a class="ext" href={links.discussions}>Ask in GitHub Discussions</a>. An answer there stays findable for the next person with the same question.</p>
+
+  <h2>A finding is wrong, or one is missing</h2>
+  <p>The most useful report there is. Say which rule fired (or did not), on which lines, and why it is wrong for your platform.</p>
+  <div class="actions"><a class="btn btn-quiet ext" href={links.falseResult}>Report a false positive</a></div>
+  <p>Redact secrets, public IP addresses and hostnames first: issues are public.</p>
+
+  <h2>I want a rule or a platform</h2>
+  <p><a class="ext" href={links.ruleRequest}>Rule request</a> &middot; <a class="ext" href={links.vendorRequest}>Vendor request</a></p>
+
+  <h2>I want to help</h2>
+  <h3>Good first issues</h3>
+  <p>Small, well-described tasks are labelled <a class="ext" href={links.goodFirstIssues}>good first issue</a>.</p>
+  <h3>Donate a config</h3>
+  <p>Links to public or sanitised configurations only, by pull request to the <a class="ext" href={corpusList}>corpus list</a>. Never upload a real config.</p>
+  <h3>How contributions work</h3>
+  <p>Apache-2.0, with a DCO sign-off on every commit (<code>git commit -s</code>). <a class="ext" href={links.contributing}>CONTRIBUTING</a> &middot; <a class="ext" href={links.docsAuthoring}>Rule authoring guide</a></p>
+
+  <h2>Chat</h2>
+  <p><a class="ext" href={links.discord}>Discord</a>. Quiet; GitHub is the better place for anything you want an answer to stay findable.</p>
+
+  <h2>Security issues</h2>
+  <p>Do not open a public issue. <a class="ext" href={links.vulnerability}>Report a vulnerability</a> privately on GitHub, or email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>
+
+  <h2>Conduct</h2>
+  <p>Everyone taking part follows the <a class="ext" href={links.codeOfConduct}>Code of Conduct</a>, which also says how to report a problem.</p>
+
+  <h2>Follow releases</h2>
+  <p><a class="ext" href={links.changelog}>Changelog</a> &middot; <a class="ext" href={links.releasesFeed}>Releases feed (Atom)</a> &middot; or "Watch &gt; Custom &gt; Releases" on GitHub. There is no newsletter.</p>
+</article></div>
+</BaseLayout>

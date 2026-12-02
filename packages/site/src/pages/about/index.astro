@@ -1,0 +1,44 @@
+---
+/**
+ * About (site design 3.9). The owner supplies the maintainer text; until then
+ * the page shows a clearly marked placeholder and, through ABOUT_PLACEHOLDER,
+ * is noindex and left out of the sitemap. Do not guess a name.
+ */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { ABOUT_PLACEHOLDER } from '../../lib/flags.mjs';
+import { SUPPORT_EMAIL, build, links } from '../../lib/site';
+---
+<BaseLayout
+  title="About SentriFlow"
+  description="Who maintains SentriFlow, how it is built and tested, and its licence. An open-source linter for network device configurations."
+  path="/about/"
+  current="about"
+  robots={ABOUT_PLACEHOLDER ? 'noindex' : undefined}
+>
+<div class="wrap page"><article class="prose">
+  <h1>About SentriFlow</h1>
+
+  <h2>Who maintains it</h2>
+  {/* PLACEHOLDER: the owner supplies their name, a one-line role or background, location, and 2 to 4 sentences in the first person. Do not publish a guessed name. */}
+  {ABOUT_PLACEHOLDER && <p class="placeholder">[Owner name and short bio — to be supplied]</p>}
+  <p>Contact: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. For bugs and questions, GitHub is faster: see <a href="/community/">Community</a>.</p>
+
+  <h2>Where it came from</h2>
+  {/* PLACEHOLDER: one short paragraph of project history from the owner. */}
+  {ABOUT_PLACEHOLDER && <p class="placeholder">[Project history — to be supplied]</p>}
+
+  <h2>How it is built and tested</h2>
+  <ul>
+    <li>The engine and the rules are written in TypeScript.</li>
+    <li>{build.ruleCount} rules for {build.platformCount} platforms, counted from the source this site was built from (v{build.version}).</li>
+    <li>The parser and rules are run on public lab and example device configurations before each release. <a href={links.corpusResults}>Corpus results and method</a>.</li>
+    <li>Each rule that has examples is tested against a failing and a passing config.</li>
+  </ul>
+
+  <h2>Licence</h2>
+  <p><a class="ext" href={links.licence}>Apache-2.0</a>. Contributions are accepted under the same licence with a DCO sign-off (<code>git commit -s</code>).</p>
+
+  <h2>What it is not</h2>
+  <p>A linter, not a network model and not an audit product. It reads one device's config at a time. It does not assess or certify compliance with any standard.</p>
+</article></div>
+</BaseLayout>

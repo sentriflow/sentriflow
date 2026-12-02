@@ -1,0 +1,14 @@
+---
+/**
+ * Severity as glyph + word, never colour alone (site design 1.3). With a
+ * count it reads "7 errors", "1 info".
+ */
+interface Props {
+  level: 'error' | 'warning' | 'info' | 'pass';
+  count?: number | undefined;
+}
+const { level, count } = Astro.props;
+const plural: Record<Props['level'], string> = { error: 'errors', warning: 'warnings', info: 'info', pass: 'passes' };
+const word = count === undefined ? level : `${count} ${count === 1 ? level : plural[level]}`;
+---
+<span class={`sev sev-${level}`}><svg class="i" aria-hidden="true" focusable="false"><use href={`#i-${level}`}/></svg>{word}</span>

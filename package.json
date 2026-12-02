@@ -12,7 +12,7 @@
   "scripts": {
     "build:cli": "cd packages/cli && bun run build && cd ../.. && bun build packages/cli/dist/index.js --compile --env=disable --outfile sentriflow.exe",
     "type-check": "tsc --noEmit && tsc --noEmit -p packages/docs",
-    "test": "bun test",
+    "test": "bun test --path-ignore-patterns 'packages/site/**'",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "version": "node scripts/bump-version.mjs",
