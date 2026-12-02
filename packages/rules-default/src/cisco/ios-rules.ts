@@ -2219,9 +2219,9 @@ export const CiscoHsrpMd5Authentication: IRule = {
     ],
   },
   check: (node: ConfigNode): RuleResult => {
-    const hasHsrp = node.children.some(
-      (child) => startsWithIgnoreCase(child.id, 'standby') && includesIgnoreCase(child.id, ' ip ')
-    );
+    // `standby [group] ip [address]`: the address is optional (learned from
+    // the active router), so `standby 1 ip` alone is an HSRP group too.
+    const hasHsrp = node.children.some((child) => /^standby(?:\s+\d+)?\s+ip(?:\s|$)/i.test(child.id.trim()));
     if (!hasHsrp) {
       return passResult('CISCO-CTRL-003', node, 'No HSRP configured.');
     }

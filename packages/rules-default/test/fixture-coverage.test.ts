@@ -7064,6 +7064,21 @@ describe('Fixture coverage: partial ports keep to their boundary (gecko#60)', ()
         expect(results.filter((r) => !r.passed)).toHaveLength(1);
     });
 
+    test('CISCO-CTRL-003 judges a group with standby ip and no address (address learned from the peer)', async () => {
+        for (const config of [
+            'interface Vlan10\n ip address 10.0.10.3 255.255.255.0\n standby 1 ip\n standby 1 authentication text k\n',
+            'interface Vlan10\n ip address 10.0.10.3 255.255.255.0\n standby ip\n standby authentication text k\n',
+        ]) {
+            const results = await run('CISCO-CTRL-003', config);
+            expect(results.filter((r) => !r.passed)).toHaveLength(1);
+        }
+    });
+
+    test('CISCO-CTRL-003 does not read a word that only starts with ip as standby ip', async () => {
+        const results = await run('CISCO-CTRL-003', 'interface Vlan10\n standby 1 iprange\n standby 1 authentication text k\n');
+        expect(results.filter((r) => !r.passed)).toEqual([]);
+    });
+
     test('CISCO-CTRL-003 leaves missing HSRP authentication to NET-FHRP-002', async () => {
         const results = await run(
             'CISCO-CTRL-003',
