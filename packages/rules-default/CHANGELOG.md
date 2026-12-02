@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0-rc.1] - 2026-12-02
+
 ### Breaking
 
 - EXOS-EAPS-001 and EXOS-MLAG-001 (`error`) now fail on configurations they used to pass: an EAPS domain with no control VLAN, or an MLAG peer with no `ipaddress`.

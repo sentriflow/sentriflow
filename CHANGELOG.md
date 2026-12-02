@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0-rc.1] - 2026-12-02
+
 ### Breaking
 
 - **Extreme EXOS: EXOS-EAPS-001 and EXOS-MLAG-001 (`error`) can now fail.** An EAPS domain with no control VLAN, or an MLAG peer with no peer IP address, used to pass and now fails CI with the default `--fail-on error`. EXOS-SYS-001..004, EXOS-SEC-001 and EXOS-SEC-002 (`warning`) also report missing settings, for example a configuration without `disable telnet`.

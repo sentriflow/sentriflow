@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0-rc.1] - 2026-12-02
+
 ### Breaking
 
 - Parse trees change for Huawei VRP (`#` ends top-level views), Nokia SR OS (MD-CLI parsed as braces, classic by indentation, `exit` lines dropped) and Extreme VOSS (blocks only at configuration modes; one-line commands are `command` nodes). Custom rules that relied on the old nesting need updating.
