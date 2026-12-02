@@ -203,7 +203,7 @@ function pushLocateError(rule: unknown, path: string, errors: ValidationError[])
     if (locate === undefined || isJsonLocate(locate)) return;
     errors.push({
         path: `${path}/locate`,
-        message: 'Invalid "locate": expected a non-empty selector string or { "selector": string, "where"?: check }',
+        message: 'Invalid "locate": expected a non-empty selector string without leading or trailing whitespace, or { "selector": string, "where"?: check }',
         severity: 'error',
     });
 }

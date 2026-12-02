@@ -264,7 +264,7 @@ When several descendants share a prefix, use the object form and add `where`: a 
 }
 ```
 
-The `match` condition keeps `area-range` statements out. The result's `nodeId` is the reported descendant's id; `{nodeId}` in messages is still the matched node's id. `locate` is checked when the rule is loaded: a blank selector, unknown keys or an invalid `where` check are rejected like any other invalid field, and an error raised while evaluating `where` makes the result unknown, as for `check` (see [Limits and errors](#limits-and-errors)).
+The `match` condition keeps `area-range` statements out. The result's `nodeId` is the reported descendant's id; `{nodeId}` in messages is still the matched node's id. `locate` is checked when the rule is loaded: a blank selector, a selector with leading or trailing whitespace (node ids never start with whitespace; use `where` to require a word boundary), unknown keys or an invalid `where` check are rejected like any other invalid field, and an error raised while evaluating `where` makes the result unknown, as for `check` (see [Limits and errors](#limits-and-errors)).
 
 ## Complete Example
 

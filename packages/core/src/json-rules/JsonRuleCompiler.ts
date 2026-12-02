@@ -170,7 +170,7 @@ export class JsonRuleCompiler {
             throw new RuleCompileError(
                 jsonRule.id,
                 '/locate',
-                'expected a non-empty selector string or { selector, where? }'
+                'expected a non-empty selector string without leading or trailing whitespace, or { selector, where? }'
             );
         }
         if (typeof locate === 'string') {

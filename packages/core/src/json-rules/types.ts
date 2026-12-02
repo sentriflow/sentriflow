@@ -233,11 +233,13 @@ export function isJsonCheck(obj: unknown): obj is JsonCheck {
 
 /**
  * Type guard to check if a value is a valid JsonLocate: a selector string that
- * is not blank, or `{ selector, where? }` with no other keys.
+ * is not blank and has no leading or trailing whitespace, or
+ * `{ selector, where? }` with no other keys. Node ids never start with
+ * whitespace, so a padded selector would silently never match.
  */
 export function isJsonLocate(obj: unknown): obj is JsonLocate {
     const isSelector = (value: unknown): value is string =>
-        typeof value === 'string' && value.trim().length > 0;
+        typeof value === 'string' && value.length > 0 && value.trim() === value;
     if (typeof obj === 'string') return isSelector(obj);
     if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return false;
 

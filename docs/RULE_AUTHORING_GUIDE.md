@@ -384,7 +384,7 @@ A failing JSON rule is reported at the header line of the node it matched, which
 }
 ```
 
-To choose among descendants with the same prefix, use `{ "selector": ..., "where": <check> }`: `where` is evaluated on each candidate, and the first one it holds for is reported (for example the first OSPF area without authentication, as `JSON-JUNOS-004` does). `where` uses the same check types as `check`. A blank selector, unknown keys or an invalid `where` are rejected when the rule is loaded. The result's `nodeId` is the reported descendant.
+To choose among descendants with the same prefix, use `{ "selector": ..., "where": <check> }`: `where` is evaluated on each candidate, and the first one it holds for is reported (for example the first OSPF area without authentication, as `JSON-JUNOS-004` does). `where` uses the same check types as `check`. A blank selector, a selector with leading or trailing whitespace, unknown keys or an invalid `where` are rejected when the rule is loaded. The result's `nodeId` is the reported descendant.
 
 ### Supported Vendors
 

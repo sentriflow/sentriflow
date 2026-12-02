@@ -1052,6 +1052,13 @@ describe('JSON Rules - locate (gecko#63)', () => {
                 expect(isJsonRule(rule(bad))).toBe(false);
             }
         });
+
+        test('rejects a selector with leading or trailing whitespace', () => {
+            for (const bad of [' telnet', 'telnet ', '\ttelnet', { selector: ' area' }, { selector: 'area\n' }]) {
+                expect(isJsonRule(rule(bad))).toBe(false);
+            }
+            expect(isJsonRule(rule('ip ssh'))).toBe(true);
+        });
     });
 
     describe('validator', () => {
@@ -1066,7 +1073,7 @@ describe('JSON Rules - locate (gecko#63)', () => {
         });
 
         test('reports an invalid locate at /rules/N/locate', () => {
-            for (const bad of ['', 3, { selector: '' }]) {
+            for (const bad of ['', 3, { selector: '' }, ' telnet', 'telnet ', { selector: ' area' }]) {
                 const result = validateJsonRuleFile(file(bad));
                 expect(result.valid).toBe(false);
                 expect(result.errors.some((e) => e.path === '/rules/0/locate')).toBe(true);
@@ -1085,6 +1092,8 @@ describe('JSON Rules - locate (gecko#63)', () => {
         test('rejects an invalid locate at compile time', () => {
             const bad = { id: 'TEST-LOC', ...base, check: { type: 'contains', text: 'x' }, locate: '' } as JsonRule;
             expect(() => compileJsonRule(bad)).toThrow(RuleCompileError);
+            const padded = { id: 'TEST-LOC', ...base, check: { type: 'contains', text: 'x' }, locate: ' telnet' } as JsonRule;
+            expect(() => compileJsonRule(padded)).toThrow(RuleCompileError);
             const badWhere = {
                 id: 'TEST-LOC', ...base, check: { type: 'contains', text: 'x' },
                 locate: { selector: 'area', where: { type: 'helper', helper: 'nope.nothing' } },
@@ -1226,7 +1235,8 @@ describe('JSON Rules - schema.json locate (gecko#63)', () => {
     });
 
     test('rejects a blank selector, a missing selector and unknown keys', () => {
-        for (const locate of ['', '  ', 5, {}, { selector: '' }, { selector: 'area', were: { type: 'contains', text: 'x' } }]) {
+        for (const locate of ['', '  ', 5, {}, { selector: '' }, { selector: 'area', were: { type: 'contains', text: 'x' } },
+            ' telnet', 'telnet ', { selector: 'area ' }, { selector: '\tarea' }]) {
             expect(validate(file({ locate }))).toBe(false);
         }
     });
