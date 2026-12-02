@@ -86,8 +86,9 @@ describe('content files in the repository', () => {
         expect(ios?.guides.length).toBeGreaterThan(0);
     });
 
-    it('has no removed rules yet', () => {
-        expect(content.removed).toEqual([]);
+    it('loads the removed rules with unique ids', () => {
+        expect(content.removed.length).toBeGreaterThan(0);
+        expect(new Set(content.removed.map((r) => r.id)).size).toBe(content.removed.length);
     });
 });
 
