@@ -1,7 +1,16 @@
 // packages/rules-default/src/cisco/ios-rules.ts
 // Cisco IOS/IOS-XE specific rules
 
-import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
+import type {
+  IRule,
+  ConfigNode,
+  RuleResult,
+  RuleCheckResult,
+  Context,
+  SymbolKind,
+  SymbolReference,
+  SymbolTable,
+} from '@sentriflow/core';
 import {
   parseIp,
   parseInteger,
@@ -2038,6 +2047,325 @@ export const CiscoNoDirectedBroadcast: IRule = {
 };
 
 // ============================================================================
+// Reference rules: objects referred to but not defined, or defined but unused
+// (gecko#59, EXPERIMENTAL). They read the symbol table from
+// context.getSymbols(), judge the whole configuration once at its first
+// statement, and report one result per offender at the offender's own line.
+// IOS behaviour for each case is recorded in docs/vendor-defaults.md.
+// ============================================================================
+
+const firstStatementCache = new WeakMap<ConfigNode[], ConfigNode | null>();
+
+/** First configuration statement (not a comment, not a synthetic wrapper). */
+const firstStatementOf = (ast: ConfigNode[]): ConfigNode | null => {
+  const cached = firstStatementCache.get(ast);
+  if (cached !== undefined) return cached;
+  const find = (nodes: ConfigNode[]): ConfigNode | null => {
+    for (const node of nodes) {
+      if (node.type === 'comment') continue;
+      if (node.type === 'virtual_root') {
+        const inner = find(node.children);
+        if (inner) return inner;
+        continue;
+      }
+      return node;
+    }
+    return null;
+  };
+  const first = find(ast);
+  firstStatementCache.set(ast, first);
+  return first;
+};
+
+/**
+ * Check of a reference rule: runs on every node (no selector), judges the
+ * symbol table once at the first statement, and returns one result per
+ * finding, or a single pass at the first statement. A snippet (for example
+ * an editor selection, parsed with source 'snippet') is not judged: the
+ * objects it uses are usually defined outside it.
+ */
+const judgedOnSymbols =
+  (ruleId: string, passMessage: string, judge: (symbols: SymbolTable) => RuleResult[]) =>
+  (node: ConfigNode, context: Context): RuleCheckResult => {
+    const ast = context.getAst?.();
+    if (!ast || firstStatementOf(ast) !== node || node.source === 'snippet') return [];
+    const symbols = context.getSymbols?.('cisco-ios');
+    if (!symbols) return [];
+    const findings = judge(symbols);
+    return findings.length > 0 ? findings : passResult(ruleId, node, passMessage);
+  };
+
+const SYMBOL_KIND_LABELS: Record<SymbolKind, string> = {
+  acl: 'ACL',
+  'ipv6-acl': 'IPv6 ACL',
+  'mac-acl': 'MAC ACL',
+  'prefix-list': 'prefix-list',
+  'ipv6-prefix-list': 'IPv6 prefix-list',
+  'route-map': 'route-map',
+  'community-list': 'community-list',
+  'extcommunity-list': 'extcommunity-list',
+  'as-path-list': 'as-path access-list',
+  'class-map': 'class-map',
+  'policy-map': 'policy-map',
+};
+
+/** "an IPv4 or IPv6 ACL" style label for the kinds a reference accepts. */
+const referenceKindLabel = (ref: SymbolReference): string => {
+  const kinds = new Set(ref.kinds);
+  if (kinds.has('acl') && kinds.has('ipv6-acl')) return kinds.has('mac-acl') ? 'ACL (IPv4, IPv6 or MAC)' : 'ACL (IPv4 or IPv6)';
+  if (kinds.has('prefix-list') && kinds.has('ipv6-prefix-list')) return 'prefix-list (IPv4 or IPv6)';
+  return SYMBOL_KIND_LABELS[ref.kind];
+};
+
+/** A note when an object of an accepted kind differs from the name only in case. */
+const caseHint = (symbols: SymbolTable, ref: SymbolReference): string => {
+  const lower = ref.name.toLowerCase();
+  for (const kind of ref.kinds) {
+    const near = symbols.definitionsOf(kind).find((d) => d.name.toLowerCase() === lower);
+    if (near) return ` ${SYMBOL_KIND_LABELS[kind]} "${near.name}" differs only in case; IOS names are case-sensitive.`;
+  }
+  return '';
+};
+
+const undefinedReferenceResult = (
+  ruleId: string,
+  symbols: SymbolTable,
+  ref: SymbolReference,
+  level: RuleResult['level'],
+  effect: string
+): RuleResult =>
+  offenderResult(
+    ruleId,
+    ref.node,
+    `"${ref.node.id.trim()}" refers to ${referenceKindLabel(ref)} "${ref.name}", which is not defined. ${effect}${caseHint(symbols, ref)}`,
+    level
+  );
+
+const isFilterUsage = (ref: SymbolReference): boolean => ref.usage === 'interface-filter' || ref.usage === 'line-filter';
+
+/**
+ * CISCO-REF-001: An interface or line filter must not name an undefined ACL
+ *
+ * `ip access-group`, `ipv6 traffic-filter`, `access-class` and
+ * `ipv6 access-class` naming an ACL that does not exist. Cisco documents that
+ * IOS passes all packets when the referenced ACL does not exist, so the
+ * filter is silently open.
+ */
+export const CiscoUndefinedFilterAcl: IRule = {
+  id: 'CISCO-REF-001',
+  vendor: 'cisco-ios',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description:
+      'An interface or line filter (ip access-group, ipv6 traffic-filter, access-class) must name an ACL that is defined; IOS passes all traffic through a missing ACL.',
+    remediation:
+      'Define the ACL the filter names (check the spelling and case: IOS ACL names are case-sensitive), or point the filter at the intended ACL.',
+    security: {
+      cwe: ['CWE-284'],
+      cvssScore: 7.5,
+    },
+    tags: [
+      { type: 'general', label: 'acl' },
+      { type: 'general', label: 'reference' },
+      { type: 'general', label: 'experimental' },
+    ],
+  },
+  check: judgedOnSymbols('CISCO-REF-001', 'Every interface and line filter names a defined ACL.', (symbols) =>
+    symbols
+      .undefinedReferences(['acl', 'ipv6-acl'])
+      .filter(isFilterUsage)
+      .map((ref) =>
+        undefinedReferenceResult(
+          'CISCO-REF-001',
+          symbols,
+          ref,
+          'error',
+          'IOS filters nothing when the ACL does not exist: all traffic passes.'
+        )
+      )
+  ),
+};
+
+const ACL_USAGE_EFFECTS: Partial<Record<SymbolReference['usage'], string>> = {
+  'management-filter':
+    'IOS does not document what a missing ACL does here; it may admit every host or none.',
+  'route-map-match': 'The route-map entry does not match what was intended.',
+  'class-map-match': 'The class does not classify the intended traffic.',
+  'crypto-match': 'The crypto map protects no traffic, or not the intended traffic.',
+  nat: 'The NAT rule does not translate the intended traffic.',
+  'distribute-list': 'The routing filter does not filter as intended.',
+  'bgp-neighbor': 'The BGP filter does not filter as intended.',
+};
+
+/**
+ * CISCO-REF-002: ACL references outside interface and line filters must resolve
+ *
+ * SNMP, NTP and HTTP server ACLs, route-map and class-map matches, crypto map
+ * `match address`, NAT `list`, and routing distribute-lists that name an ACL
+ * that does not exist. What IOS does then varies by feature and is often not
+ * documented, so the rule reports a warning.
+ */
+export const CiscoUndefinedAclReference: IRule = {
+  id: 'CISCO-REF-002',
+  vendor: 'cisco-ios',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    description:
+      'Commands that name an ACL (SNMP, NTP, route-map and class-map matches, crypto maps, NAT, distribute-lists) must name an ACL that is defined.',
+    remediation:
+      'Define the ACL the command names (check the spelling and case: IOS ACL names are case-sensitive), or remove the reference.',
+    tags: [
+      { type: 'general', label: 'acl' },
+      { type: 'general', label: 'reference' },
+      { type: 'general', label: 'experimental' },
+    ],
+  },
+  check: judgedOnSymbols('CISCO-REF-002', 'Every ACL reference resolves to a defined ACL.', (symbols) =>
+    symbols
+      .undefinedReferences(['acl', 'ipv6-acl'])
+      .filter((ref) => !isFilterUsage(ref))
+      .map((ref) =>
+        undefinedReferenceResult(
+          'CISCO-REF-002',
+          symbols,
+          ref,
+          'warning',
+          ACL_USAGE_EFFECTS[ref.usage] ?? 'The command does not work as intended.'
+        )
+      )
+  ),
+};
+
+/**
+ * CISCO-REF-003: Route-map references must resolve
+ *
+ * BGP neighbor and template policies, redistribution, default-information,
+ * distribute-lists, policy routing, NAT and VRF import/export maps that name a
+ * route-map that does not exist. A BGP policy naming a missing route-map is
+ * reported to deny every route; redistribution redistributes nothing; policy
+ * routing does not apply.
+ */
+export const CiscoUndefinedRouteMap: IRule = {
+  id: 'CISCO-REF-003',
+  vendor: 'cisco-ios',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    description: 'Commands that name a route-map (BGP policies, redistribution, policy routing, NAT) must name a route-map that is defined.',
+    remediation:
+      'Define the route-map the command names (check the spelling and case: IOS names are case-sensitive), or remove the reference.',
+    tags: [
+      { type: 'general', label: 'route-map' },
+      { type: 'general', label: 'reference' },
+      { type: 'general', label: 'experimental' },
+    ],
+  },
+  check: judgedOnSymbols('CISCO-REF-003', 'Every route-map reference resolves to a defined route-map.', (symbols) =>
+    symbols
+      .undefinedReferences(['route-map'])
+      .map((ref) =>
+        undefinedReferenceResult(
+          'CISCO-REF-003',
+          symbols,
+          ref,
+          'warning',
+          'Routing policy does not apply as intended (a BGP policy naming a missing route-map is reported to deny every route).'
+        )
+      )
+  ),
+};
+
+/**
+ * CISCO-REF-004: Prefix-list references must resolve
+ *
+ * BGP `neighbor ... prefix-list`, route-map `match ... prefix-list`,
+ * `distribute-list prefix` and OSPF `area filter-list prefix` naming a
+ * prefix-list that does not exist. IOS releases differ on whether a missing
+ * prefix-list matches everything or nothing; either way the filter is not the
+ * one intended.
+ */
+export const CiscoUndefinedPrefixList: IRule = {
+  id: 'CISCO-REF-004',
+  vendor: 'cisco-ios',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    description: 'Commands that name a prefix-list (BGP neighbors, route-map matches, distribute-lists) must name a prefix-list that is defined.',
+    remediation:
+      'Define the prefix-list the command names (check the spelling and case: IOS names are case-sensitive), or remove the reference.',
+    tags: [
+      { type: 'general', label: 'prefix-list' },
+      { type: 'general', label: 'reference' },
+      { type: 'general', label: 'experimental' },
+    ],
+  },
+  check: judgedOnSymbols('CISCO-REF-004', 'Every prefix-list reference resolves to a defined prefix-list.', (symbols) =>
+    symbols
+      .undefinedReferences(['prefix-list', 'ipv6-prefix-list'])
+      .map((ref) =>
+        undefinedReferenceResult(
+          'CISCO-REF-004',
+          symbols,
+          ref,
+          'warning',
+          'Route filtering does not apply as intended (IOS releases differ on whether a missing prefix-list matches every route or none).'
+        )
+      )
+  ),
+};
+
+const UNUSED_KINDS: readonly SymbolKind[] = ['acl', 'ipv6-acl', 'prefix-list', 'ipv6-prefix-list', 'route-map'];
+
+/**
+ * CISCO-REF-005: ACLs, prefix-lists and route-maps should be used
+ *
+ * An object that nothing refers to is dead configuration, or a filter someone
+ * meant to apply and did not. Conservative: an object whose name appears on
+ * any other configuration line (except descriptions, remarks and comments)
+ * counts as used, even when the resolver does not know that command.
+ */
+export const CiscoUnusedObject: IRule = {
+  id: 'CISCO-REF-005',
+  vendor: 'cisco-ios',
+  category: 'Documentation',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    description: 'ACLs, prefix-lists and route-maps should be referenced somewhere; an unused one is dead configuration or a filter that was never applied.',
+    remediation:
+      'Apply the object where it was meant to be used, or remove it ("no ip access-list ...", "no ip prefix-list ...", "no route-map ...").',
+    tags: [
+      { type: 'general', label: 'reference' },
+      { type: 'general', label: 'hygiene' },
+      { type: 'general', label: 'experimental' },
+    ],
+  },
+  check: judgedOnSymbols('CISCO-REF-005', 'Every ACL, prefix-list and route-map is referenced.', (symbols) =>
+    symbols.unusedDefinitions(UNUSED_KINDS).map((def) => {
+      const lines = symbols.definitionsOf(def.kind, def.name).length;
+      const count = lines > 1 ? ` (${lines} definition lines)` : '';
+      return offenderResult(
+        'CISCO-REF-005',
+        def.node,
+        `${SYMBOL_KIND_LABELS[def.kind]} "${def.name}"${count} is defined but nothing refers to it.`,
+        'info'
+      );
+    })
+  ),
+};
+
+// ============================================================================
 // Export all Cisco IOS rules
 // ============================================================================
 
@@ -2081,4 +2409,10 @@ export const allCiscoRules: IRule[] = [
   CiscoWanNoIpUnreachables,
   CiscoWanNoProxyArp,
   CiscoNoDirectedBroadcast,
+  // Reference rules on the symbol table (gecko#59, experimental)
+  CiscoUndefinedFilterAcl,
+  CiscoUndefinedAclReference,
+  CiscoUndefinedRouteMap,
+  CiscoUndefinedPrefixList,
+  CiscoUnusedObject,
 ];

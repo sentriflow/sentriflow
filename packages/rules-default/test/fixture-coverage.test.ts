@@ -1028,6 +1028,88 @@ router ospf 1
  no ip directed-broadcast
 `,
     },
+    // gecko#59: reference rules on the Cisco IOS symbol table.
+    'CISCO-REF-001': {
+        vendor: 'cisco',
+        fail: `ip access-list extended Web
+ permit tcp any any eq 80
+interface GigabitEthernet0/1
+ ip access-group WEB in
+line vty 0 4
+ access-class 10 in
+`,
+        failCount: 2,
+        pass: `ip access-list extended WEB
+ permit tcp any any eq 80
+access-list 10 permit 192.0.2.0 0.0.0.255
+interface GigabitEthernet0/1
+ ip access-group WEB in
+line vty 0 4
+ access-class 10 in
+`,
+    },
+    'CISCO-REF-002': {
+        vendor: 'cisco',
+        fail: `snmp-server community s3cret RO 99
+route-map RM permit 10
+ match ip address MISSING
+`,
+        failCount: 2,
+        pass: `access-list 99 permit 192.0.2.10
+ip access-list standard PRESENT
+ permit 10.0.0.0 0.255.255.255
+snmp-server community s3cret RO 99
+route-map RM permit 10
+ match ip address PRESENT
+`,
+    },
+    'CISCO-REF-003': {
+        vendor: 'cisco',
+        fail: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+ address-family ipv4
+  neighbor 192.0.2.1 route-map FROM-PEER in
+  redistribute connected route-map CONNECTED
+ exit-address-family
+`,
+        failCount: 2,
+        pass: `route-map FROM-PEER permit 10
+route-map CONNECTED permit 10
+router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+ address-family ipv4
+  neighbor 192.0.2.1 route-map FROM-PEER in
+  redistribute connected route-map CONNECTED
+ exit-address-family
+`,
+    },
+    'CISCO-REF-004': {
+        vendor: 'cisco',
+        fail: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+ neighbor 192.0.2.1 prefix-list PEER-IN in
+`,
+        pass: `ip prefix-list PEER-IN seq 5 permit 198.51.100.0/24
+router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+ neighbor 192.0.2.1 prefix-list PEER-IN in
+`,
+    },
+    'CISCO-REF-005': {
+        vendor: 'cisco',
+        fail: `ip access-list extended OLD-FILTER
+ permit ip any any
+ip prefix-list STALE seq 5 permit 10.0.0.0/8
+route-map ORPHAN permit 10
+ match ip address prefix-list STALE
+`,
+        failCount: 2,
+        pass: `ip access-list extended FILTER
+ permit ip any any
+interface GigabitEthernet0/1
+ ip access-group FILTER in
+`,
+    },
     // ---- TS: Arista --------------------------------------------------------
     // gecko#79: interface-level spanning-tree lines must not count as a missing mode.
     'ARI-STP-001': {

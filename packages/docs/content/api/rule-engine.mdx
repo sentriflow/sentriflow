@@ -78,7 +78,7 @@ class RuleEngine {
 |-----------|------|----------|-------------|
 | `nodes` | `ConfigNode[]` | Yes | Parsed configuration nodes |
 | `rules` | `IRule[]` | No | Rules to evaluate. Passing a different array rebuilds the selector index; omit it to reuse the rules of the last `buildIndex()` |
-| `context` | `Partial<Context>` | No | Extra context for the checks. The engine adds `getAst()` |
+| `context` | `Partial<Context>` | No | Extra context for the checks. The engine adds `getAst()` and `getSymbols()` |
 
 #### Returns
 
@@ -184,6 +184,17 @@ class RuleExecutor {
 <Callout type="warning">
   `execute()` returns `RuleResult[]` since 0.8.0 (it returned `RuleResult | null`). Code that called it should loop over the array; an empty array replaces `null`.
 </Callout>
+
+## Symbol Table (Experimental)
+
+For Cisco IOS / IOS XE, the context also offers `getSymbols()`: the ACLs, prefix-lists, route-maps and other named objects the configuration defines, and the commands that refer to them. The engine builds it on the first call and keeps it for the rest of the run. It is experimental and may change in a minor release; see [TypeScript Rules](/authoring/typescript-rules#symbol-table-experimental). Outside a run, build the same table with `buildCiscoIosSymbolTable(nodes)`:
+
+```typescript
+import { buildCiscoIosSymbolTable } from '@sentriflow/core';
+
+const symbols = buildCiscoIosSymbolTable(nodes);
+const missing = symbols.undefinedReferences(['acl', 'ipv6-acl']);
+```
 
 ## Calling a Check Directly
 

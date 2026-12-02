@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->540<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->545<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -47,6 +47,7 @@ Besides `allRules` and `getRulesByVendor(vendorId)`, the package exports one get
 - **Absent settings use the vendor default.** Exported configurations often omit defaults (FortiOS plain `show`, MikroTik compact `/export`, `show running-config`), so a rule judges a missing setting by the vendor's documented default. Where releases disagree, the absent setting is reported at `info` level. The defaults and their sources are listed in [docs/vendor-defaults.md](https://github.com/sentriflow/sentriflow/blob/main/docs/vendor-defaults.md).
 - **Missing blocks are reported once.** On FortiGate, a missing block (such as `config system password-policy`) is reported at `config system global`. A file without `config system global` is a fragment and gets no absent-block findings.
 - **One finding per offender.** A rule that inspects many entries (profiles, zones, policies, services) returns one result per offending entry, each at its own line. `check` may return an array of results.
+- **Cisco IOS reference rules are experimental.** `CISCO-REF-001` to `CISCO-REF-005` resolve ACL, prefix-list and route-map names across the whole file (undefined references, unused objects), so run them on complete configurations; they skip a configuration parsed as a snippet.
 - **Ported rules keep their IDs.** Rules ported from the former commercial set keep their original IDs. Rules carry no compliance framework control mappings.
 
 ## Rules
@@ -97,6 +98,11 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CISCO-DATA-003` | cisco-ios | warning | Service-Hardening | - |
 | `CISCO-DATA-004` | cisco-ios | warning | Service-Hardening | - |
 | `CISCO-DATA-005` | cisco-ios | error | Service-Hardening | - |
+| `CISCO-REF-001` | cisco-ios | error | Network-Segmentation | An interface or line filter (ip access-group, ipv6 traffic-filter, access-class) must name an ACL that is defined; IOS passes all traffic through a missing ACL. |
+| `CISCO-REF-002` | cisco-ios | warning | Network-Segmentation | Commands that name an ACL (SNMP, NTP, route-map and class-map matches, crypto maps, NAT, distribute-lists) must name an ACL that is defined. |
+| `CISCO-REF-003` | cisco-ios | warning | Routing | Commands that name a route-map (BGP policies, redistribution, policy routing, NAT) must name a route-map that is defined. |
+| `CISCO-REF-004` | cisco-ios | warning | Routing | Commands that name a prefix-list (BGP neighbors, route-map matches, distribute-lists) must name a prefix-list that is defined. |
+| `CISCO-REF-005` | cisco-ios | info | Documentation | ACLs, prefix-lists and route-maps should be referenced somewhere; an unused one is dead configuration or a filter that was never applied. |
 | `JUN-SYS-001` | juniper-junos | error | Authentication | - |
 | `JUN-SYS-002` | juniper-junos | warning | Session-Management | - |
 | `JUN-SYS-003` | juniper-junos | warning | Logging | - |

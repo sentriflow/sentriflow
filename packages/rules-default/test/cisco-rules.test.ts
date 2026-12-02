@@ -1125,7 +1125,8 @@ describe('Cisco Rules Integration', () => {
 
     test('allCiscoRules array should contain all expected rules', () => {
         // 24 open rules + 14 ported from the former commercial set (decision 0001 S3a)
-        expect(allCiscoRules.length).toBe(38);
+        // + 5 reference rules on the symbol table (gecko#59)
+        expect(allCiscoRules.length).toBe(43);
     });
 
     test('compliant configuration should pass all rules', () => {
@@ -1173,6 +1174,11 @@ router bgp 65000
  bgp router-id 10.255.0.1
  neighbor 192.168.1.1 remote-as 65001
  neighbor 192.168.1.1 password BgpKey1
+!
+ip access-list standard SNMP-ACL
+ permit 10.255.0.10
+ip access-list standard VTY-ACL
+ permit 10.255.0.0 0.0.0.255
 !
 snmp-server community C0mpl3xStr1ng RO SNMP-ACL
 !

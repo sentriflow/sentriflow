@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T03:37:46.869Z",
-  "totalRules": 540,
+  "generatedAt": "2026-12-02T05:09:56.215Z",
+  "totalRules": 545,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -925,6 +925,142 @@
           {
             "type": "general",
             "label": "smurf-attack"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-REF-001",
+      "vendor": "cisco-ios",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "description": "An interface or line filter (ip access-group, ipv6 traffic-filter, access-class) must name an ACL that is defined; IOS passes all traffic through a missing ACL.",
+        "remediation": "Define the ACL the filter names (check the spelling and case: IOS ACL names are case-sensitive), or point the filter at the intended ACL.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ],
+          "cvssScore": 7.5
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "acl"
+          },
+          {
+            "type": "general",
+            "label": "reference"
+          },
+          {
+            "type": "general",
+            "label": "experimental"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-REF-002",
+      "vendor": "cisco-ios",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "Commands that name an ACL (SNMP, NTP, route-map and class-map matches, crypto maps, NAT, distribute-lists) must name an ACL that is defined.",
+        "remediation": "Define the ACL the command names (check the spelling and case: IOS ACL names are case-sensitive), or remove the reference.",
+        "tags": [
+          {
+            "type": "general",
+            "label": "acl"
+          },
+          {
+            "type": "general",
+            "label": "reference"
+          },
+          {
+            "type": "general",
+            "label": "experimental"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-REF-003",
+      "vendor": "cisco-ios",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "Commands that name a route-map (BGP policies, redistribution, policy routing, NAT) must name a route-map that is defined.",
+        "remediation": "Define the route-map the command names (check the spelling and case: IOS names are case-sensitive), or remove the reference.",
+        "tags": [
+          {
+            "type": "general",
+            "label": "route-map"
+          },
+          {
+            "type": "general",
+            "label": "reference"
+          },
+          {
+            "type": "general",
+            "label": "experimental"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-REF-004",
+      "vendor": "cisco-ios",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "Commands that name a prefix-list (BGP neighbors, route-map matches, distribute-lists) must name a prefix-list that is defined.",
+        "remediation": "Define the prefix-list the command names (check the spelling and case: IOS names are case-sensitive), or remove the reference.",
+        "tags": [
+          {
+            "type": "general",
+            "label": "prefix-list"
+          },
+          {
+            "type": "general",
+            "label": "reference"
+          },
+          {
+            "type": "general",
+            "label": "experimental"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-REF-005",
+      "vendor": "cisco-ios",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "ACLs, prefix-lists and route-maps should be referenced somewhere; an unused one is dead configuration or a filter that was never applied.",
+        "remediation": "Apply the object where it was meant to be used, or remove it (\"no ip access-list ...\", \"no ip prefix-list ...\", \"no route-map ...\").",
+        "tags": [
+          {
+            "type": "general",
+            "label": "reference"
+          },
+          {
+            "type": "general",
+            "label": "hygiene"
+          },
+          {
+            "type": "general",
+            "label": "experimental"
           }
         ]
       }
@@ -10835,7 +10971,7 @@
   "summary": {
     "byVendor": {
       "common": 2,
-      "cisco-ios": 42,
+      "cisco-ios": 47,
       "cisco-nxos": 13,
       "juniper-junos": 40,
       "aruba-aoscx": 42,
@@ -10853,17 +10989,17 @@
       "cumulus-linux": 32
     },
     "bySeverity": {
-      "error": 116,
-      "warning": 307,
-      "info": 117
+      "error": 117,
+      "warning": 310,
+      "info": 118
     },
     "byCategory": {
       "IP-Addressing": 11,
-      "Documentation": 48,
-      "Network-Segmentation": 91,
+      "Documentation": 49,
+      "Network-Segmentation": 93,
       "Session-Management": 28,
       "Service-Hardening": 55,
-      "Routing": 89,
+      "Routing": 91,
       "Protocol-Security": 36,
       "High-Availability": 34,
       "Authentication": 47,
