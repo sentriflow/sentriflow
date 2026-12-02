@@ -98,9 +98,9 @@ sentriflow -f sarif router.conf
 |--------|-----------|---------|
 | Cisco | IOS, IOS-XE | Tier 1 |
 | Cisco | NX-OS | Tier 1 |
-| Juniper | JunOS | Experimental |
+| Juniper | JunOS | Tier 1 |
 | Arista | EOS | Tier 1 |
-| Palo Alto | PAN-OS | Experimental |
+| Palo Alto | PAN-OS | Tier 1 |
 | Fortinet | FortiOS | Experimental |
 | Aruba | AOS-CX, AOS-Switch, WLC | Experimental |
 | Nokia | SR OS | Experimental |

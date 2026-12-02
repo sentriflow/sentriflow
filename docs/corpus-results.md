@@ -2,7 +2,7 @@
 
 Results from the real-world configuration corpus (gecko#43). It measures, per vendor, how often SentriFlow detects the vendor correctly, parses the file without warnings or crashes, and how many findings each rule produces per thousand lines (kLOC). It feeds decision 0002 (which newly exported rules are noisy) and decision 0013 (vendor tiers, and the order of the parser fixes #47, #46 and #64). The vendor tiers below are published in the [README](../README.md#supported-vendors).
 
-Current run: 2026-12-02 against engine commit `49f80a6` (the 0.10.0 integration code, gecko#43 part 4), on 2,512 files from 16 public repositories: the 1,652 files of the earlier runs at the same pins, the netutils ArubaOS sample, and 859 files from 7 sources added in this run. Previous runs: 2026-12-02 against `a2671f5` (part 3) and `5d2d0e0` (part 2). Baseline: 2026-12-01 against `c397f45` (part 1). Earlier numbers are quoted below where they changed.
+Current run: 2026-12-02 against engine commit `ee503a1` (the parser and detection fixes of gecko#43 part 5, on the 0.10.0 integration code), on the same 2,512 files from 16 public repositories as the previous run. Previous runs: 2026-12-02 against `49f80a6` (part 4: the 1,652 files of the earlier runs at the same pins, the netutils ArubaOS sample, and 859 files from 7 new sources), `a2671f5` (part 3) and `5d2d0e0` (part 2). Baseline: 2026-12-01 against `c397f45` (part 1). Earlier numbers are quoted below where they changed.
 
 ## How to reproduce
 
@@ -63,7 +63,7 @@ Engine changes that move the numbers: VyOS detection of configs that open with a
 
 Parser test snippets: Nokia SR OS detection rose from 71.9% to 100% (9 Batfish MD-CLI brace tests without a TiMOS header, such as `apply_groups.txt`, were detected as Junos). Batfish IOS-XR snippets reported correctly as unsupported rose from 97.5% to 98.8% (`gh10062rt`).
 
-### `a2671f5` to `49f80a6` (this run)
+### `a2671f5` to `49f80a6`
 
 **Engine changes, same 1,652 files.** Nokia MD-CLI full-context (`/configure ...`) files are now rebuilt into the brace hierarchy (gecko#60), and the Cisco IOS reference rules CISCO-REF-001 to 005 were added (gecko#59; 545 rules). Measured by running the old manifest on `49f80a6`:
 
@@ -109,14 +109,29 @@ Results with the new sources (device files):
 
 The NX-OS and EOS rates rose because `show running-config` on the NX-OS and vEOS lab devices lists every port, configured or not, and NET-DOC-001 reports the empty stanzas: 5,574 of the 5,763 NX-OS and 579 of the 876 EOS NET-DOC-001 findings on lab-validation files (see Rule noise). The Junos rate fell from 300.8 because 655 lines of small lab configs became 283,000 lines of mostly full designs.
 
+### `49f80a6` to `ee503a1` (this run)
+
+Engine changes, same 2,512 files and pins (gecko#43): Junos CLI context lines captured with the configuration (`{master:0}`, `{primary:node0}`, `{master:0}[edit]`, `[edit ...]`) and CLI prompts (`user@host>`) are skipped like comments, as are PAN-OS `[edit]` lines and prompts; a set-format value quoted over several lines (a PAN-OS `login-banner`) is read as part of its `set` command; vendor detection reads 2,000 characters of configuration after a leading comment preamble (up to 256 KB skipped) instead of the first 2,000 characters of the file, and recognises ArubaOS controller `netservice` aliases and the NX-OS `version 10.4(5)` statement (which matched the IOS `version 1x.y` marker); `MAX_LINE_LENGTH` is 16,384 instead of 2,048.
+
+| Vendor (device files) | Detection correct | Parse clean | Findings/kLOC, all defined rules | Why |
+|---|---|---|---|---|
+| Juniper Junos (314) | 99.7% → 100% | 85.0% → 100% | 64.5 (same) | The 44 set captures that end in `{master:0}` parse clean; the 3 JVD leaf configs keep their 2,583-character `members [ ... ]` lines whole (no rule finding changed); the Oxidized QFX backup (7 KB of comments before line 113) is detected. |
+| PAN-OS (27) | 100% (same) | 96.3% → 100% | 23.8 → 24.2 | netutils `panos_basic_set_sent.txt` is read as set format, its banner (lines 7 to 18) one `login-banner` statement, so the PAN-OS rules judge it: 6 posture findings (PAN-HA-001, PAN-MGMT-001, PAN-SYS-002, PAN-SYS-003, PAN-SYS-004, PAN-UPD-001) on a 22-line hand-written fixture. |
+| Aruba AOS-CX (7) | 42.9% → 100% | 100% (same) | same | The 4 Oxidized backups (up to 16 KB of comments before the configuration) are detected. |
+| MikroTik RouterOS (4) | 75.0% → 100% | 100% (same) | same | The Oxidized RB5009 backup (6 KB of comments). |
+| Aruba AOS-Switch (1), Aruba WLC (2) | 0% → 100% | 100% (same) | same | The Oxidized backups, and the netutils ArubaOS sample by its `netservice` lines. |
+| All others | same | same | same | No change. |
+
+Parser test snippets: PAN-OS parse clean rose from 95.9% to 96.5% (Batfish `comment-lines-and-garbage`: an `[edit]` line and a prompt), and the Junos Batfish test `flatten-routing-engine-prompts` no longer turns its `{master}`, `{backup}`, `{master:0}` and `{backup:1}` lines into empty blocks (it raised no warning before either). Snippet detection rose for AOS-CX (0% → 100%, 4 Oxidized backups), NX-OS (38.7% → 42.7%: 4 Batfish tests with a `version 7.0(3)I7(6)` or `9.2(3)` line that read as low-confidence IOS, and 2 Oxidized backups), Cisco IOS (76.6% → 77.1%) and FortiGate (98.2% → 100%), each of the last two an Oxidized backup. No file, device or snippet, is detected worse than before or got a new parser warning. The `Level` column of the generated report now shows CISCO-BGP-002 and ARISTA-BGP-001 as `warning`: that is the BGP authentication change (gecko#43, merged after `49f80a6`), described in the noise review below; their counts did not change.
+
 ## Findings
 
 ### Parser
 
 - No crashes and no rule execution errors on any of the 2,512 files.
-- **New defect: Junos set output ending in a CLI context line.** `show configuration | display set` captured from an EX/QFX switch ends with the prompt context `{master:0}`, and the parser reports that line as `SET_FORMAT_UNSTRUCTURED_LINES` (for example lab-validation `snapshots/junos_ebgp_loop_prevention/configs/d1/show_configuration_|_display_set.txt` line 26). This is 44 of the 47 warned Junos device files and the only thing between Junos and the parse bar: without it Junos would parse 311 of 314 files clean (99.0%). Not fixed here.
-- **New limit seen on real configs: `LINE_TOO_LONG`.** 3 Juniper Validated Design leaf configs have a 2,583-character `interface-range ... members [ vn400 vn401 ... ]` line (`data_center/adc/3stage_dc/configuration/conf/esi-leaf1_qfx5120-48y.conf` line 372, and `esi-leaf2`, `server-leaf1`), longer than `MAX_LINE_LENGTH` (2,048, `packages/core/src/constants.ts:9`). The parser shortens the line and warns, as designed; rules do not see the last members.
-- **New defect: PAN-OS set format with a multi-line quoted banner.** netutils `panos_basic_set_sent.txt` is set format, but its `set deviceconfig system login-banner "` value spans lines 7 to 19, and the file is then read as brace format with 10 unstructured `set` lines (`SET_LINES_IN_BRACE_FORMAT`). The 24 other PAN-OS set and brace files and the 2 IronSkillet XML files parse clean. Not fixed here.
+- **Fixed at `ee503a1`: Junos set output ending in a CLI context line.** `show configuration | display set` captured from an EX/QFX switch ends with the prompt context `{master:0}`, which the parser reported as `SET_FORMAT_UNSTRUCTURED_LINES` (for example lab-validation `snapshots/junos_ebgp_loop_prevention/configs/d1/show_configuration_|_display_set.txt` line 26), in 44 of the 47 warned Junos device files at `49f80a6`. Context lines (`{master}`, `{backup:1}`, `{primary:node0}`, `{master:member0-re0}`, optionally followed by `[edit ...]`), `[edit ...]` lines and CLI prompts are now skipped like comments in set and brace format, and all 314 Junos device files parse clean.
+- **Fixed at `ee503a1`: `LINE_TOO_LONG` on real configs.** 3 Juniper Validated Design leaf configs have a 2,583-character `interface-range ... members [ vn400 vn401 ... ]` line (`data_center/adc/3stage_dc/configuration/conf/esi-leaf1_qfx5120-48y.conf` line 372, and `esi-leaf2`, `server-leaf1`), longer than the former `MAX_LINE_LENGTH` of 2,048, so the parser shortened it and rules did not see the last members. The limit is now 16,384 (`packages/core/src/constants.ts`). It stays a safety bound: all rules run over lines of that length in 15 shapes per vendor took the same time per byte as at 2,048, and the brace tokenizer, which re-trimmed the statement at every character (quadratic in the line length), is now linear.
+- **Fixed at `ee503a1`: PAN-OS set format with a multi-line quoted banner.** netutils `panos_basic_set_sent.txt` is set format, but its `set deviceconfig system login-banner "` value spans lines 7 to 18, so the file was read as brace format with 10 unstructured `set` lines (`SET_LINES_IN_BRACE_FORMAT`). A value quoted over several lines is now joined to its `set` command up to the closing quote, which must end its line (bounded by `MAX_LINE_LENGTH`, never past another `set` line); later lines keep their numbers. All 27 PAN-OS device files parse clean. The brace display of such a banner is still split into one statement per line, without a warning; no corpus file has one.
 - **Nokia SR OS MD-CLI flat format:** the full-context rebuild (gecko#60) parses 2 of the 6 flat files; the 4 left mix `/configure` lines with other CLI text or interleave blocks and are reported, by design. The 32 lab-validation SR OS files (MD-CLI `info` output with the TiMOS header) all parse clean.
 - **#64 is fixed on the corpus:** the 9 Junos device files with `deactivate`, `delete` or `inactive:` parse clean. containerlab `vmx.cfg`, a three-line CLI session, is now a snippet.
 - **#80 is fixed:** no VyOS device file gets `SET_LINES_IN_BRACE_FORMAT` any more.
@@ -128,7 +143,7 @@ The NX-OS and EOS rates rose because `show running-config` on the NX-OS and vEOS
 - **IOS-XR is no longer reported as Cisco IOS** in 80 of 81 Batfish snippets (#81, and `import route-target` blocks at `a2671f5`). The remaining misses are the Batfish XR snippet `gh10062` (34 lines, reported as IOS with high confidence), 2 netutils XR banner samples and 2 containerlab XR files, which are short CLI sessions rather than configurations (one is reported as Huawei VRP).
 - **Nokia SR OS MD-CLI is recognised** (#81, and brace text without the TiMOS header at `a2671f5`): 41 of 41 SR OS device files and 32 of 32 SR OS snippets are detected.
 - **VyOS is no longer detected as Junos:** the 3 smoketest configs that start with a long `firewall {` block (`bgp-big-as-cloud`, `dialup-router-wireguard-ipv6`, `firewall-empty-nodes`) are detected as VyOS with high confidence; 57 of 57 VyOS device files are detected.
-- **New defect: a long comment preamble hides the configuration from detection.** Detection reads only the first 2,000 characters (`matchVendorPatterns`, `packages/core/src/parser/vendors/index.ts:709`; the unsupported-platform check at line 1739). Oxidized backups put `show version` and inventory output as `!` or `#` comments before the configuration, so 8 of the 17 Oxidized device files are detected as no vendor: 4 AOS-CX (`aoscx#R0X25A-6410_FL.10.10.1100#output.txt` has 16 KB of comments before line 271), the Aruba WLC, the AOS-Switch, a Junos QFX (7 KB before line 113) and a MikroTik RB5009 (6 KB before line 94). With the comment lines removed, all 8 are detected correctly. Oxidized is a common way to collect configurations, so this matters beyond the corpus; it is the whole AOS-CX, AOS-Switch and MikroTik detection miss here. The same window misses the netutils ArubaOS (WLC) sample, whose first 2,000 characters are only `netservice` definitions. Not fixed here.
+- **Fixed at `ee503a1`: a long comment preamble hid the configuration from detection.** Detection read only the first 2,000 characters of the file. Oxidized backups put `show version` and inventory output as `!` or `#` comments before the configuration, so 8 of the 17 Oxidized device files were detected as no vendor: 4 AOS-CX (`aoscx#R0X25A-6410_FL.10.10.1100#output.txt` has 16 KB of comments before line 271), the Aruba WLC, the AOS-Switch, a Junos QFX (7 KB before line 113) and a MikroTik RB5009 (6 KB before line 94). Detection now reads 2,000 characters of configuration after any leading blank or comment lines (`!`, `#`, `;`, `//`; at most 256 KB skipped), plus the first 2,000 characters of the preamble so version headers still count; a file that starts with configuration reads the same text as before. All 8 are detected, and no device or snippet file is detected worse. The netutils ArubaOS (WLC) sample, whose first 2,000 characters are only `netservice` definitions, is detected by those lines, which only ArubaOS controllers use. The window change also exposed that NX-OS `version 10.4(5)` matched the IOS `version 1x.y` marker (an Oxidized NX-OS snippet would have become high-confidence IOS); the parenthesised NX-OS form is now an NX-OS marker, which also corrects 4 Batfish NX-OS tests read as low-confidence IOS.
 - Short Arista and NX-OS configs still fall back to low-confidence IOS (pybatfish `snmp_communities_clients`), and one napalm Huawei fixture is a 3-line ACL fragment that matches no vendor.
 - The 17 lab-validation IOS-XR, Check Point Gaia and A10 files are all reported as unsupported or no vendor. The 28 Cumulus files in Batfish's concatenated format (hostname, `/etc/network/interfaces`, `ports.conf`, `frr.conf`) and the 2 NCLU files are detected as Cumulus; `frr.conf` and `interfaces` split out of one of them are each detected as Cumulus too (checked by hand).
 - Detection on snippets is weak for EOS (55%) and NX-OS (39%); expected for fragments, but it means a user pasting part of a config should pass `--vendor`.
@@ -210,7 +225,7 @@ Parser defect seen during the review: on Arista EOS, a `vlan N` line inside `rou
 
 Reading the findings found one false positive among the newly ported rules (JUN-RE-001 on split `interfaces` stanzas, fixed at `a2671f5`); the rest are posture checks that are correct on these configs, so none is proposed for demotion. The Junos rates come from 655 lines of small lab configs and say little about production configs. Not assessed (fewer than 10 applicable device files): MikroTik (one 71-line file, 17 findings), Aruba AOS-CX, FortiGate, PAN-OS, Nokia SR OS and Huawei VRP (3 fragments of 3 or 4 lines); EXOS, VOSS, Cumulus Linux, Aruba AOS-Switch and Aruba WLC have no device files at all, so their ported rules are untested on real configurations. (That was the state at `a2671f5`; the next section reviews the vendors the new sources make assessable.)
 
-### Noise review of the vendors assessed for the first time (this run)
+### Noise review of the vendors assessed for the first time (`49f80a6`)
 
 With the new sources, NX-OS (53 device files), Nokia SR OS (41), Cumulus (30), PAN-OS (27) and Huawei VRP (13) reach the 10 applicable device files a rule rate needs, and Junos grows from 12 to 314. Highest rates, read against a sample of their findings:
 
@@ -226,21 +241,21 @@ With the new sources, NX-OS (53 device files), Nokia SR OS (41), Cumulus (30), P
 | Huawei VRP | HUAWEI-VTY-001/002 | error | 9 / 13 | 10.4 each | VTY lines without AAA authentication / not limited to SSH. Posture. |
 | Nokia SR OS | NOKIA-IF-001, NOKIA-PORT-001 | warning | 34 / 41 | 3.2, 3.1 | Router interface and port without description. Posture. |
 | PAN-OS | PAN-ZONE-001 | error | 23 / 27 | 3.0 | Zone without a zone protection profile. Posture. |
-| PAN-OS | PAN-SYS-004, PAN-HA-001, PAN-NET-001 | error, info, warning | 26, 26, 25 / 27 | 1.9, 1.9, 1.8 | No management `permitted-ip`, no HA, no default route in a virtual router: one finding per file each on day-one and lab firewalls. Posture. |
+| PAN-OS | PAN-SYS-004, PAN-HA-001, PAN-NET-001 | error, info, warning | 27, 27, 25 / 27 | 2.0, 2.0, 1.8 | No management `permitted-ip`, no HA, no default route in a virtual router: one finding per file each on day-one and lab firewalls. Posture. (26, 26 and 25 at `49f80a6`; since `ee503a1` the netutils set fixture is judged too.) |
 
 Apart from NET-DOC-001, no new false positive was found; none of these rules is proposed for demotion. FortiGate (7 files), AOS-CX (7), MikroTik (4), AOS-Switch and WLC (1 each) are still not assessed, and EXOS and VOSS have no device files.
 
 ### Decision 0013 review trigger (order of #47, #46, #64)
 
-Settled: #47, #46 and #64 have all landed. For the record, in this run banners appear in 39 of 165 IOS device files, `deactivate`/`delete`/`inactive:` in 9 of 314 Junos files, and one-line brace blocks only in Nokia SR OS MD-CLI files (11 of 41); no Junos, VyOS or PAN-OS device file has one. (The `{master:0}` line that ends 44 Junos set captures was counted as a one-line brace block until this run's analyzer fix.)
+Settled: #47, #46 and #64 have all landed. For the record, in this run banners appear in 39 of 165 IOS device files, `deactivate`/`delete`/`inactive:` in 9 of 314 Junos files, and one-line brace blocks only in Nokia SR OS MD-CLI files (11 of 41); no Junos, VyOS or PAN-OS device file has one. (The `{master:0}` line that ends 44 Junos set captures was counted as a one-line brace block until the analyzer fix of gecko#43 part 4.)
 
 ## Rulings
 
 - **Ruling: vendor tiers are published in the README.** The baseline held them back until #47, #46 and #64 landed (0013 item 7); they have, and the numbers above are measured after them.
 - **Ruling: the 0013 bar is applied to device files only, with a minimum sample of 20 files from 2 sources.** A vendor is Tier 1 when its device files reach 99% parse clean (no parser warning, no crash) and 95% detection correct, from at least 20 files out of at least 2 sources. Snippets are reported separately; without a minimum, one clean file would qualify a vendor.
-- **Ruling: the bar is applied as written; no vendor is promoted below it.** VyOS missed the detection bar by one file at `5d2d0e0` (94.6%, 53 of 56) and stayed Experimental until the detection defect was fixed; at `a2671f5` it detects 56 of 56 and meets the bar, so it is Tier 1. In this run NX-OS and Cumulus meet the bar with the new sources and are Tier 1. Junos (85.0% parse clean, 311 of 314 without the `{master:0}` defect) and PAN-OS (96.3%, one file) now have the data but miss the parse bar on a parser defect, so they stay Experimental until it is fixed; 0013 expected both, with FortiGate, in Tier 1, and says to label a vendor that misses the bar Experimental rather than add work before launch.
+- **Ruling: the bar is applied as written; no vendor is promoted below it.** VyOS missed the detection bar by one file at `5d2d0e0` (94.6%, 53 of 56) and stayed Experimental until the detection defect was fixed; at `a2671f5` it detects 56 of 56 and meets the bar, so it is Tier 1. At `49f80a6` NX-OS and Cumulus met the bar with the new sources and became Tier 1, while Junos (85.0% parse clean, 311 of 314 without the `{master:0}` defect) and PAN-OS (96.3%, one file) had the data but missed the parse bar on parser defects, so they stayed Experimental (0013 says to label a vendor that misses the bar Experimental rather than add work before launch). With those defects fixed at `ee503a1`, Junos (314 device files from 7 sources) and PAN-OS (27 from 3) detect and parse every device file and are Tier 1. 0013 expected both, with FortiGate, in Tier 1; FortiGate still has too few device files.
 - **Ruling: rule-rate lists need at least 10 applicable device files.** Rates over 1 to 9 files are reported as "not assessed" rather than ranked.
-- **Ruling: licences.** All sources are Apache-2.0, MIT or BSD-3-Clause except `vyos/vyos-1x` (LGPL-2.1-or-later). Its smoketest configs are public sample data that are only fetched at run time, never redistributed, so it is included with its licence recorded. GPL sources were not needed: the GPL-3.0 `ansible-collections/*` fixtures were not used, and the one GPL-2.0 candidate found in this run was rejected for its format (below). Repositories without a licence were skipped, whatever their content.
+- **Ruling: licences.** All sources are Apache-2.0, MIT or BSD-3-Clause except `vyos/vyos-1x` (LGPL-2.1-or-later). Its smoketest configs are public sample data that are only fetched at run time, never redistributed, so it is included with its licence recorded. GPL sources were not needed: the GPL-3.0 `ansible-collections/*` fixtures were not used, and the one GPL-2.0 candidate found at `49f80a6` was rejected for its format (below). Repositories without a licence were skipped, whatever their content.
 - **Ruling: provenance as well as licence.** A licence only counts when the uploader owns the files. `SpyL1nk/fortigate_default_config` (Apache-2.0) holds FortiGate factory defaults extracted from a FortiManager appliance image, so it was not used.
 - **Ruling: mislabelled fixtures are excluded, not counted as detection misses.** The `napalm-huawei-vrp` `show_running_config.txt` fixtures are Cisco IOS output; most of Batfish's `example-juniper` network is Cisco IOS (only `as1border*.cfg` is Junos); the netutils banner tests are snippets, not devices.
 - **Ruling: in mixed-vendor sources the expected vendor comes from each file's own header, never from SentriFlow.** Batfish lab-validation snapshots mix vendors under one file name (`show_running-config.txt` is IOS, NX-OS, EOS, AOS-CX or IOS-XR). Each file was labelled by its banner or version line (`!Command: show running-config` and `version 9.x` for NX-OS, `! device: ... (vEOS` for EOS, `Building configuration` for IOS, `!! IOS XR` for XR, `set version` for Junos, `# TiMOS` for SR OS, `#config-version=FGVMK6` for FortiGate), and the manifest globs encode those labels. Linux hosts and the 42 FRR-container files (Batfish's Cumulus file layout on plain FRR, not Cumulus Linux) are not used; Check Point Gaia, A10 and IOS-XR are measured as unsupported.
@@ -259,13 +274,13 @@ Published in the [README](../README.md#supported-vendors). Tier 1 means the vend
 | Cisco NX-OS | Tier 1 (new) | 53 device files from 4 sources: 98.1% detection (the miss is a 7-line pybatfish config), 100% parse clean. 50 are lab-validation NX-OS 9.2 captures. NET-DOC-001 is noisy on unconfigured ports (Rule noise). |
 | Cumulus Linux | Tier 1 (new) | 30 device files from 2 sources: 100% detection, 100% parse clean. 28 are Cumulus VX 3.x in Batfish's concatenated layout, 2 NCLU; NVUE has no device file. |
 | VyOS | Tier 1 | 57 device files from 3 sources: 100% detection, 100% parse clean. 55 are vyos-1x smoketest configs; production samples are still wanted. |
-| Juniper Junos | Experimental (parser) | 314 device files from 7 sources: 99.7% detection, 85.0% parse clean. 44 set captures end with the CLI context line `{master:0}`, which the parser reports; with that fixed, 99.0%. |
-| PAN-OS | Experimental (parser) | 27 device files from 3 sources: 100% detection, 96.3% parse clean. The miss is a set-format file with a multi-line quoted banner. Brace, set and XML all parse. |
+| Juniper Junos | Tier 1 (new) | 314 device files from 7 sources: 100% detection, 100% parse clean (85.0% at `49f80a6`, before the `{master:0}` and line-length fixes). 200 are Juniper Validated Design configs and 100 lab-validation captures. |
+| PAN-OS | Tier 1 (new) | 27 device files from 3 sources: 100% detection, 100% parse clean (96.3% at `49f80a6`, before the multi-line banner fix). Brace, set and XML all parse. 23 are lab-validation captures; production samples are still wanted. |
 | Nokia SR OS | Experimental | 41 device files from 3 sources: 100% detection, 90.2% parse clean. The 4 warned files are MD-CLI flat output that the rebuild leaves flat by design (mixed with other CLI text, or blocks not kept together). |
 | Huawei VRP | Experimental (data) | 13 device files from 3 sources: 92.3% detection (a 3-line ACL fragment), 100% parse clean. Needs 7 more. |
 | Fortinet FortiGate | Experimental (data) | 7 device files from 4 sources and 56 snippets, all clean; every device file detected. Needs 13 more. |
-| Aruba AOS-CX, MikroTik RouterOS | Experimental (data) | 7 and 4 device files, all clean; 3 of 7 and 3 of 4 detected. Every miss is an Oxidized backup whose comment preamble is longer than the 2,000-character detection window. |
-| Aruba AOS-Switch, Aruba WLC | Experimental (data) | 1 and 2 device files (Oxidized, and the netutils ArubaOS sample), all clean, none detected: the Oxidized ones for the comment preamble, the netutils one because its first 2,000 characters are only `netservice` lines. |
+| Aruba AOS-CX, MikroTik RouterOS | Experimental (data) | 7 and 4 device files, all detected and clean (the Oxidized backups since `ee503a1`). Need 13 and 16 more. |
+| Aruba AOS-Switch, Aruba WLC | Experimental (data) | 1 and 2 device files (Oxidized, and the netutils ArubaOS sample), all detected (since `ee503a1`) and clean. |
 | Extreme EXOS, Extreme VOSS | Experimental (no corpus) | No device configurations found under a usable licence. |
 
 ## Sources tried and not used
@@ -279,7 +294,7 @@ Published in the [README](../README.md#supported-vendors). Tier 1 means the vend
 - `yandy-r/eve-labs` (MIT, FortiGate and IOS): hand-written "paste section by section" scripts with placeholder keys, not captured configurations, from a new single-author repository.
 - `emvaldes/network-resources` (MIT): short hand-written sample configs.
 - `jesustovaarr/huawei-ensp-networking-labs` (MIT): `system-view` ... `quit` / `save` command scripts, not saved configurations.
-- `maxslug/mikrotik_maxslug` (CC0-1.0): RouterOS provisioning scripts with `:global` variables and checkpoint logging, not exports. Three of its v7 scripts (`wap1.rsc` to `wap3.rsc`) open with a 2 KB comment header and are not detected, the same window defect as Oxidized.
+- `maxslug/mikrotik_maxslug` (CC0-1.0): RouterOS provisioning scripts with `:global` variables and checkpoint logging, not exports. Three of its v7 scripts (`wap1.rsc` to `wap3.rsc`) open with a 2 KB comment header and were not detected at `49f80a6`, the same window defect as Oxidized (fixed at `ee503a1`; not re-checked, as the scripts are not in the corpus).
 - `Juniper/jvd` set-format copies and the large designs; IronSkillet Panorama and cloud variants (rulings above).
 - No usable source found for Extreme EXOS or VOSS: `extremenetworks/Virtual_EXOS` and `extremenetworks/ExtremeScripting` have no licence; other hits were course labs without one. Many other candidates (Huawei eNSP labs, MikroTik exports, AOS-CX labs, Cumulus labs, Junos labs) had no licence and were skipped.
 
@@ -287,7 +302,7 @@ Published in the [README](../README.md#supported-vendors). Tier 1 means the vend
 
 Output of `bun scripts/corpus/run.ts` for the current run, unedited.
 
-Generated 2026-12-02T06:18:32.227Z against engine commit `49f80a64efd4`.
+Generated 2026-12-02T07:24:10.449Z against engine commit `ee503a1ec6ef`.
 
 ### Sources
 
@@ -314,20 +329,20 @@ Generated 2026-12-02T06:18:32.227Z against engine commit `49f80a64efd4`.
 
 | Vendor | Files | kLOC | Sources | Detection correct | Parse clean | Crashes | Parser warnings (files) | Parse ms p50 / p95 | Findings/kLOC (shipped rules) | Findings/kLOC (all defined rules) | Tier |
 |---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---|
-| arista-eos | 226 | 51.5 | 5 | 99.6% | 100.0% | 0 | – | 0.24 / 1.65 | 52.8 | 52.8 | Tier 1 |
-| aruba-aoscx | 7 | 2.3 | 3 | 42.9% | 100.0% | 0 | – | 0.29 / 1.54 | 427.1 | 427.1 | Experimental (detection 42.9% < 95%; sample too small (7 files from 3 sources)) |
-| aruba-aosswitch | 1 | 0.1 | 1 | 0.0% | 100.0% | 0 | – | 0.31 / 0.31 | 48.0 | 48.0 | Experimental (detection 0.0% < 95%; sample too small (1 files from 1 source)) |
-| aruba-wlc | 2 | 1.7 | 2 | 0.0% | 100.0% | 0 | – | 0.34 / 3.35 | 19.1 | 19.1 | Experimental (detection 0.0% < 95%; sample too small (2 files from 2 sources)) |
-| cisco-ios | 165 | 33.0 | 7 | 100.0% | 100.0% | 0 | – | 0.28 / 0.57 | 70.5 | 70.5 | Tier 1 |
-| cisco-nxos | 53 | 16.2 | 4 | 98.1% | 100.0% | 0 | – | 0.41 / 0.74 | 366.7 | 366.7 | Tier 1 |
-| cumulus-linux | 30 | 2.7 | 2 | 100.0% | 100.0% | 0 | – | 0.20 / 0.30 | 167.2 | 167.2 | Tier 1 |
-| fortinet-fortigate | 7 | 33.7 | 4 | 100.0% | 100.0% | 0 | – | 11.8 / 27.8 | 3.8 | 3.8 | Experimental (sample too small (7 files from 4 sources)) |
-| huawei-vrp | 13 | 1.1 | 3 | 92.3% | 100.0% | 0 | – | 0.21 / 0.84 | 291.3 | 291.3 | Experimental (detection 92.3% < 95%; sample too small (13 files from 3 sources)) |
-| juniper-junos | 314 | 283.0 | 7 | 99.7% | 85.0% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (44), LINE_TOO_LONG (3) | 1.70 / 9.23 | 64.5 | 64.5 | Experimental (parse clean 85.0% < 99%) |
-| mikrotik-routeros | 4 | 0.5 | 2 | 75.0% | 100.0% | 0 | – | 0.96 / 1.04 | 174.2 | 174.2 | Experimental (detection 75.0% < 95%; sample too small (4 files from 2 sources)) |
-| nokia-sros | 41 | 19.1 | 3 | 100.0% | 90.2% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (4) | 0.85 / 2.70 | 36.3 | 36.3 | Experimental (parse clean 90.2% < 99%) |
-| paloalto-panos | 27 | 13.7 | 3 | 100.0% | 96.3% | 0 | SET_LINES_IN_BRACE_FORMAT (1) | 2.19 / 7.33 | 23.8 | 23.8 | Experimental (parse clean 96.3% < 99%) |
-| vyos | 57 | 14.9 | 3 | 100.0% | 100.0% | 0 | – | 0.69 / 7.13 | 32.1 | 32.1 | Tier 1 |
+| arista-eos | 226 | 51.5 | 5 | 99.6% | 100.0% | 0 | – | 0.23 / 1.48 | 52.8 | 52.8 | Tier 1 |
+| aruba-aoscx | 7 | 2.3 | 3 | 100.0% | 100.0% | 0 | – | 0.26 / 2.87 | 427.1 | 427.1 | Experimental (sample too small (7 files from 3 sources)) |
+| aruba-aosswitch | 1 | 0.1 | 1 | 100.0% | 100.0% | 0 | – | 0.23 / 0.23 | 48.0 | 48.0 | Experimental (sample too small (1 files from 1 source)) |
+| aruba-wlc | 2 | 1.7 | 2 | 100.0% | 100.0% | 0 | – | 0.31 / 3.06 | 19.1 | 19.1 | Experimental (sample too small (2 files from 2 sources)) |
+| cisco-ios | 165 | 33.0 | 7 | 100.0% | 100.0% | 0 | – | 0.24 / 0.60 | 70.5 | 70.5 | Tier 1 |
+| cisco-nxos | 53 | 16.2 | 4 | 98.1% | 100.0% | 0 | – | 0.34 / 0.98 | 366.7 | 366.7 | Tier 1 |
+| cumulus-linux | 30 | 2.7 | 2 | 100.0% | 100.0% | 0 | – | 0.16 / 0.22 | 167.2 | 167.2 | Tier 1 |
+| fortinet-fortigate | 7 | 33.7 | 4 | 100.0% | 100.0% | 0 | – | 9.01 / 36.6 | 3.8 | 3.8 | Experimental (sample too small (7 files from 4 sources)) |
+| huawei-vrp | 13 | 1.1 | 3 | 92.3% | 100.0% | 0 | – | 0.21 / 0.66 | 291.3 | 291.3 | Experimental (detection 92.3% < 95%; sample too small (13 files from 3 sources)) |
+| juniper-junos | 314 | 283.0 | 7 | 100.0% | 100.0% | 0 | – | 1.47 / 8.55 | 64.5 | 64.5 | Tier 1 |
+| mikrotik-routeros | 4 | 0.5 | 2 | 100.0% | 100.0% | 0 | – | 0.73 / 0.86 | 174.2 | 174.2 | Experimental (sample too small (4 files from 2 sources)) |
+| nokia-sros | 41 | 19.1 | 3 | 100.0% | 90.2% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (4) | 0.66 / 2.18 | 36.3 | 36.3 | Experimental (parse clean 90.2% < 99%) |
+| paloalto-panos | 27 | 13.7 | 3 | 100.0% | 100.0% | 0 | – | 1.78 / 5.99 | 24.2 | 24.2 | Tier 1 |
+| vyos | 57 | 14.9 | 3 | 100.0% | 100.0% | 0 | – | 0.58 / 6.21 | 32.1 | 32.1 | Tier 1 |
 
 No device configurations in the corpus: extreme-exos, extreme-voss.
 
@@ -337,18 +352,18 @@ Snippets exercise syntax, not whole devices: detection is expected to be weaker 
 
 | Vendor | Files | kLOC | Detection correct | Parse clean | Crashes | Parser warnings (files) | Parse ms p50 / p95 |
 |---|---:|---:|---:|---:|---:|---|---:|
-| arista-eos | 121 | 6.0 | 54.5% | 100.0% | 0 | – | 0.07 / 0.66 |
-| aruba-aoscx | 4 | 0.6 | 0.0% | 100.0% | 0 | – | 0.07 / 0.13 |
-| aruba-aosswitch | 2 | 0.1 | 0.0% | 100.0% | 0 | – | 0.08 / 0.09 |
-| cisco-ios | 175 | 4.5 | 76.6% | 100.0% | 0 | – | 0.07 / 0.27 |
-| cisco-nxos | 150 | 5.3 | 38.7% | 100.0% | 0 | – | 0.04 / 0.25 |
-| cumulus-linux | 54 | 1.4 | 88.9% | 100.0% | 0 | – | 0.06 / 0.23 |
-| fortinet-fortigate | 56 | 2.8 | 98.2% | 100.0% | 0 | – | 0.17 / 0.47 |
-| juniper-junos | 631 | 9.5 | 99.2% | 99.0% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (3), SET_LINES_IN_BRACE_FORMAT (2), UNBALANCED_BRACES (1) | 0.11 / 0.47 |
-| mikrotik-routeros | 1 | 0.0 | 100.0% | 100.0% | 0 | – | 0.28 / 0.28 |
-| nokia-sros | 32 | 1.4 | 100.0% | 93.8% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (2) | 0.14 / 0.86 |
-| paloalto-panos | 172 | 6.1 | 99.4% | 95.9% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (5), UNBALANCED_BRACES (2) | 0.23 / 0.96 |
-| vyos | 1 | 0.1 | 100.0% | 100.0% | 0 | – | 0.60 / 0.60 |
+| arista-eos | 121 | 6.0 | 54.5% | 100.0% | 0 | – | 0.07 / 0.60 |
+| aruba-aoscx | 4 | 0.6 | 100.0% | 100.0% | 0 | – | 0.05 / 0.11 |
+| aruba-aosswitch | 2 | 0.1 | 0.0% | 100.0% | 0 | – | 0.07 / 0.08 |
+| cisco-ios | 175 | 4.5 | 77.1% | 100.0% | 0 | – | 0.08 / 0.26 |
+| cisco-nxos | 150 | 5.3 | 42.7% | 100.0% | 0 | – | 0.05 / 0.24 |
+| cumulus-linux | 54 | 1.4 | 88.9% | 100.0% | 0 | – | 0.05 / 0.17 |
+| fortinet-fortigate | 56 | 2.8 | 100.0% | 100.0% | 0 | – | 0.20 / 1.55 |
+| juniper-junos | 631 | 9.5 | 99.2% | 99.0% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (3), SET_LINES_IN_BRACE_FORMAT (2), UNBALANCED_BRACES (1) | 0.11 / 0.51 |
+| mikrotik-routeros | 1 | 0.0 | 100.0% | 100.0% | 0 | – | 0.18 / 0.18 |
+| nokia-sros | 32 | 1.4 | 100.0% | 93.8% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (2) | 0.12 / 0.85 |
+| paloalto-panos | 172 | 6.1 | 99.4% | 96.5% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (4), UNBALANCED_BRACES (2) | 0.23 / 0.93 |
+| vyos | 1 | 0.1 | 100.0% | 100.0% | 0 | – | 0.52 / 0.52 |
 
 ### Construct prevalence in device configurations (decision 0013 review trigger)
 
@@ -400,27 +415,31 @@ Snippets exercise syntax, not whole devices: detection is expected to be weaker 
 | HUAWEI-SYS-005 | huawei-vrp | yes | info | 12 / 13 (92.3%) | 12 | 10.4 |
 | HUAWEI-VTY-001 | huawei-vrp | yes | error | 9 / 13 (69.2%) | 12 | 10.4 |
 | HUAWEI-VTY-002 | huawei-vrp | yes | error | 9 / 13 (69.2%) | 12 | 10.4 |
-| CISCO-BGP-002 | cisco-ios | yes | error | 113 / 165 (68.5%) | 337 | 10.2 |
+| CISCO-BGP-002 | cisco-ios | yes | warning | 113 / 165 (68.5%) | 337 | 10.2 |
 | CISCO-BGP-004 | cisco-ios | yes | warning | 110 / 165 (66.7%) | 331 | 10.0 |
 | JSON-CISCO-005 | cisco-ios | yes | error | 164 / 165 (99.4%) | 281 | 8.5 |
 | VYOS-IF-001 | vyos | yes | warning | 56 / 57 (98.2%) | 123 | 8.2 |
 | ARISTA-BGP-002 | arista-eos | yes | warning | 157 / 226 (69.5%) | 368 | 7.1 |
 | JUN-BGP-003 | juniper-junos | yes | warning | 240 / 314 (76.4%) | 1816 | 6.4 |
 | CISCO-BGP-003 | cisco-ios | yes | warning | 88 / 165 (53.3%) | 205 | 6.2 |
-| ARISTA-BGP-001 | arista-eos | yes | error | 125 / 226 (55.3%) | 297 | 5.8 |
+| ARISTA-BGP-001 | arista-eos | yes | warning | 125 / 226 (55.3%) | 297 | 5.8 |
 | HUAWEI-AAA-001 | huawei-vrp | yes | error | 6 / 13 (46.2%) | 6 | 5.2 |
 
 ### Rules firing on more than 90% of their vendor's device files (likely false positives or posture defaults)
 
 | Rule | Vendor | Shipped | Level | Device files fired | Findings | Findings/kLOC |
 |---|---|---|---|---:|---:|---:|
+| PAN-HA-001 | paloalto-panos | yes | info | 27 / 27 (100.0%) | 27 | 2.0 |
+| PAN-SYS-004 | paloalto-panos | yes | error | 27 / 27 (100.0%) | 27 | 2.0 |
 | JSON-CISCO-005 | cisco-ios | yes | error | 164 / 165 (99.4%) | 281 | 8.5 |
 | VYOS-IF-001 | vyos | yes | warning | 56 / 57 (98.2%) | 123 | 8.2 |
-| PAN-HA-001 | paloalto-panos | yes | info | 26 / 27 (96.3%) | 26 | 1.9 |
-| PAN-SYS-004 | paloalto-panos | yes | error | 26 / 27 (96.3%) | 26 | 1.9 |
 | JUN-IF-001 | juniper-junos | yes | warning | 297 / 314 (94.6%) | 9579 | 33.9 |
 | CUM-IF-001 | cumulus-linux | yes | warning | 28 / 30 (93.3%) | 183 | 68.3 |
+| PAN-MGMT-001 | paloalto-panos | yes | error | 25 / 27 (92.6%) | 25 | 1.8 |
 | PAN-NET-001 | paloalto-panos | yes | warning | 25 / 27 (92.6%) | 25 | 1.8 |
+| PAN-SYS-002 | paloalto-panos | yes | warning | 25 / 27 (92.6%) | 25 | 1.8 |
+| PAN-SYS-003 | paloalto-panos | yes | warning | 25 / 27 (92.6%) | 25 | 1.8 |
+| PAN-UPD-001 | paloalto-panos | yes | warning | 25 / 27 (92.6%) | 25 | 1.8 |
 | HUAWEI-SYS-005 | huawei-vrp | yes | info | 12 / 13 (92.3%) | 12 | 10.4 |
 | JSON-JUNOS-003 | juniper-junos | yes | warning | 285 / 314 (90.8%) | 290 | 1.0 |
 | JSON-JUNOS-005 | juniper-junos | yes | warning | 285 / 314 (90.8%) | 290 | 1.0 |
@@ -447,13 +466,4 @@ None.
 
 - pybatfish:docs/networks/snmp_communities_clients/configs/arista: expected arista-eos, detected cisco-ios (low)
 - pybatfish:docs/networks/snmp_communities_clients/configs/nxos: expected cisco-nxos, detected cisco-ios (low)
-- netutils:tests/unit/mock/config/parser/base/aruba_os/os_full_sent.txt: expected aruba-wlc, detected none (none)
 - napalm-huawei-vrp:test/unit/huawei_vrp/merge_good.conf: expected huawei-vrp, detected none (none)
-- oxidized:spec/model/data/aoscx#8325H_HL.10.15.1020#output.txt: expected aruba-aoscx, detected none (none)
-- oxidized:spec/model/data/aoscx#CX6000-8G_10.16.1010_environment#output.txt: expected aruba-aoscx, detected none (none)
-- oxidized:spec/model/data/aoscx#R0X25A-6410_FL.10.10.1100#output.txt: expected aruba-aoscx, detected none (none)
-- oxidized:spec/model/data/aoscx#R8N85A-C6000-48G-CL4_PL.10.08.1010#output.txt: expected aruba-aoscx, detected none (none)
-- oxidized:spec/model/data/aosw#Aruba7210_8.10.0.7#output.txt: expected aruba-wlc, detected none (none)
-- oxidized:spec/model/data/procurve#2930M-48G-PoE+_JL322A_WC.16.11.0028#output.txt: expected aruba-aosswitch, detected none (none)
-- oxidized:spec/model/data/junos#qfx10002-72q_23.4R2.13#output.txt: expected juniper-junos, detected none (none)
-- oxidized:spec/model/data/routeros#RB5009UPr+S+_7.18.2#output.txt: expected mikrotik-routeros, detected none (none)
