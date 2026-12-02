@@ -16,6 +16,7 @@ import {
   parseInlineDirectives,
 } from '../src';
 import type { ConfigNode, IRule, RuleResult } from '../src';
+import { maskError } from '../src/engine/secretMask';
 
 const M = SECRET_MASK;
 
@@ -226,6 +227,21 @@ describe('SecretRedactor', () => {
     const redactor = SecretRedactor.fromAst(nodes);
     expect(redactor.redact('community s3cretcomm is weak; ACL 99')).toBe(`community ${M} is weak; ACL 99`);
     expect(redactor.redact('nothing here')).toBe('nothing here');
+  });
+});
+
+describe('maskError', () => {
+  const mask = (text: string): string => maskSecretText(text);
+  test('an Error: message and stack', () => {
+    const masked = maskError(new Error('bad line enable password Hunter2x'), mask);
+    expect(masked instanceof Error && masked.message).toBe(`bad line enable password ${M}`);
+    expect(JSON.stringify(masked instanceof Error ? masked.stack : '')).not.toContain('Hunter2x');
+  });
+  test('a thrown object or string is turned into masked text', () => {
+    expect(maskError({ line: 'enable password Hunter2x' }, mask)).toBe(`{"line":"enable password ${M}"}`);
+    expect(maskError('enable password Hunter2x', mask)).toBe(`enable password ${M}`);
+    expect(maskError(42, mask)).toBe('42');
+    expect(maskError(undefined, mask)).toBeUndefined();
   });
 });
 

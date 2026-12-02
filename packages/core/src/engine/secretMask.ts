@@ -716,9 +716,30 @@ export const maskRuleResult = (result: RuleResult, redactor: SecretRedactor): Ru
   return masked;
 };
 
-/** An error with its message and stack masked, for engine logs. */
+/** A thrown value as text, each of its strings masked (an object is written as JSON). */
+const stringify = (value: unknown, mask: (text: string) => string): string => {
+  if (typeof value === 'string') return value;
+  try {
+    const json = JSON.stringify(value, (_key, v: unknown) => (typeof v === 'string' ? mask(v) : v));
+    if (typeof json === 'string') return json;
+  } catch {
+    // a cycle or a throwing toJSON: fall back to String()
+  }
+  try {
+    return String(value);
+  } catch {
+    return '[unprintable value]';
+  }
+};
+
+/**
+ * An error with its message and stack masked, for engine logs. A thrown
+ * value that is not an `Error` (an object, a string) is turned into text and
+ * masked; `null` and `undefined` are passed on as they are.
+ */
 export const maskError = (error: unknown, mask: (text: string) => string): unknown => {
-  if (!(error instanceof Error)) return typeof error === 'string' ? mask(error) : error;
+  if (error === null || error === undefined) return error;
+  if (!(error instanceof Error)) return mask(stringify(error, mask));
   const copy = new Error(mask(error.message));
   copy.name = error.name;
   if (error.stack !== undefined) copy.stack = mask(error.stack);
