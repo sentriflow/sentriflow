@@ -39,6 +39,7 @@ import {
   judgeWholeConfig,
   maskParams,
   NUMBER,
+  quotedOwnWords,
   secretValueEnd,
   walkStatements,
   type SecretFinding,
@@ -2622,6 +2623,28 @@ const NOKIA_TRAILERS: readonly Trailer[] = [
   ['create'],
 ];
 
+/**
+ * Keywords whose next word names an object, or is free text: a secret
+ * keyword right after one is a name (`user "secret"`), not a leaf.
+ */
+const NOKIA_NAMING: ReadonlySet<string> = new Set([
+  'user',
+  'group',
+  'interface',
+  'server',
+  'policy-statement',
+  'prefix-list',
+  'keychain',
+  'template',
+  'profile',
+  'policy',
+  'filter',
+  'community',
+  'customer',
+  'description',
+  'name',
+]);
+
 /** A secret value: index `index` of the path, masked up to `end` (exclusive). */
 interface NokiaSecretSpan {
   index: number;
@@ -2633,12 +2656,22 @@ interface NokiaSecretSpan {
  * statement's own words (index >= `own`), or null. User passwords (bcrypt or
  * PBKDF2 hashes) and SNMP communities are not judged.
  *
- * The value runs to the end of the statement, apart from the suffix and
- * trailing options (fail closed), so a value split by an escaped quote is
- * masked whole.
+ * The keyword must be the leaf being set: not an object's name (`user
+ * "secret"`), and with its value last on the statement apart from the suffix
+ * and trailing options, unless the value is quoted (a quoted value split by
+ * an escaped quote is masked to the end of the line).
  */
-const nokiaSecretSpan = (t: readonly string[], own: number, section: boolean): NokiaSecretSpan | null => {
-  const leaf = (v: number): NokiaSecretSpan => ({ index: v, end: secretValueEnd(t, v, NOKIA_TRAILERS) });
+const nokiaSecretSpan = (
+  t: readonly string[],
+  own: number,
+  section: boolean,
+  quoted: (i: number) => boolean
+): NokiaSecretSpan | null => {
+  const leaf = (v: number): NokiaSecretSpan | null => {
+    if (NOKIA_NAMING.has(t[v - 2] ?? '') && !NOKIA_NAMING.has(t[v - 3] ?? '')) return null;
+    const end = secretValueEnd(t, v, NOKIA_TRAILERS);
+    return end === v + 1 || quoted(v) ? { index: v, end } : null;
+  };
   for (let v = Math.max(own, 1); v < t.length; v++) {
     const kw = t[v - 1];
     if (kw === undefined) continue;
@@ -2706,7 +2739,9 @@ export const NokiaSecretStorage: IRule = {
       const words = path.slice(start);
       const own = Math.max(0, path.length - node.params.length - start);
       const lowerWords = words.map((w) => w.toLowerCase());
-      const span = nokiaSecretSpan(lowerWords, own, node.children.length > 0);
+      // Where the statement's own words start in `words` (negative when "configure" itself is cut off)
+      const ownAt = path.length - node.params.length - start;
+      const span = nokiaSecretSpan(lowerWords, own, node.children.length > 0, quotedOwnWords(node, ownAt));
       const value = span ? words[span.index] : undefined;
       if (!span || value === undefined) return;
       const single = span.end === span.index + 1;

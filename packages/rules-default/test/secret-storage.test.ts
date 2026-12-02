@@ -23,7 +23,7 @@ import {
 } from '@sentriflow/core';
 import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
 import { CiscoSecretStorage, NxosSecretStorage, allCiscoRules } from '../src/cisco/ios-rules';
-import { isPlaceholderSecret, maskParams, NUMBER, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
+import { isPlaceholderSecret, maskParams, NUMBER, quotedParams, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
 import { JunosSecretStorage } from '../src/juniper/junos-rules';
 import { HuaweiSecretStorage } from '../src/huawei/vrp-rules';
 import { NokiaSecretStorage } from '../src/nokia/sros-rules';
@@ -712,6 +712,35 @@ radius-server host 10.1.1.2 key 7 "CANARY6" authentication accounting
     });
 });
 
+describe('secret keywords used as names (gecko#60 review M1)', () => {
+    test('Junos objects named like a secret keyword are not secrets', () => {
+        const config = `set system login user secret class super-user
+set protocols bgp group "secret" type internal
+set system syslog file secret any any
+set firewall family inet filter F term secret from protocol tcp
+set groups secret system host-name x
+set policy-options prefix-list secret 10.0.0.0/8
+set interfaces ge-0/0/0 description "secret uplink"
+`;
+        expect(failures(JunosSecretStorage, config, JuniperJunOSSchema)).toEqual([]);
+        const brace = 'system {\n    login {\n        user secret {\n            class super-user;\n        }\n    }\n}\n';
+        expect(failures(JunosSecretStorage, brace, JuniperJunOSSchema)).toEqual([]);
+    });
+
+    test('SR OS objects named like a secret keyword are not secrets', () => {
+        const classic = 'configure\n    system\n        security\n            user "secret"\n                access console\n            exit\n        exit\n    exit\nexit\n';
+        expect(failures(NokiaSecretStorage, classic, NokiaSROSSchema)).toEqual([]);
+        const md = 'configure {\n    router "Base" {\n        bgp {\n            group "secret" {\n                type internal\n            }\n        }\n    }\n}\n';
+        expect(failures(NokiaSecretStorage, md, NokiaSROSSchema)).toEqual([]);
+    });
+
+    test('an unquoted Junos value of several words is not judged (invalid syntax, and the shape of an object name)', () => {
+        const config = 'system {\n    radius-server {\n        10.1.1.4 { secret CANARY7 CANARY8; }\n    }\n}\n';
+        expect(failures(JunosSecretStorage, config, JuniperJunOSSchema)).toEqual([]);
+        expectNoLeak(run(JunosSecretStorage, config, JuniperJunOSSchema), ['CANARY7', 'CANARY8']);
+    });
+});
+
 describe('fail-closed masking helpers', () => {
     test('secretValueEnd keeps only allowlisted trailing words, and always masks one word', () => {
         const trailers = [['port', NUMBER], ['hash2']] as const;
@@ -719,5 +748,11 @@ describe('fail-closed masking helpers', () => {
         expect(secretValueEnd(['secret', 'ab\\', 'tail', 'port', '49'], 1, trailers)).toBe(3);
         expect(secretValueEnd(['secret', 'hash2'], 1, trailers)).toBe(2);
         expect(secretValueEnd(['secret', 'x', 'port', 'abc'], 1, trailers)).toBe(4);
+    });
+
+    test('quotedParams splits like parseParameters', () => {
+        expect(quotedParams('secret "a b" c')).toEqual([false, true, false]);
+        expect(quotedParams('secret "" x')).toEqual([false, false]);
+        expect(quotedParams('key "ab\\" cd"')).toEqual([false, true, false]);
     });
 });

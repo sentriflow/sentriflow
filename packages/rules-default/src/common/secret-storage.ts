@@ -68,9 +68,49 @@ export const secretValueEnd = (params: readonly string[], from: number, trailers
   }
 };
 
+/**
+ * `quoted(i)` for a statement's path: whether word `i` (one of the
+ * statement's own words, from `own`) was written in quotes. When the
+ * statement's text does not split into its parameters, every word counts as
+ * quoted, so a value is masked to the end of the line.
+ */
+export const quotedOwnWords = (node: ConfigNode, own: number): ((i: number) => boolean) => {
+  const flags = quotedParams(node.id);
+  const aligned = flags.length === node.params.length;
+  return (i) => !aligned || (flags[i - own] ?? false);
+};
+
 /** `params` with the secret value that starts at `params[from]` masked (see `secretValueEnd`). */
 export const maskValue = (params: readonly string[], from: number, trailers: readonly Trailer[] = []): string =>
   maskParams(params, from, secretValueEnd(params, from, trailers));
+
+/**
+ * For each parameter of `text`, whether it starts with a quote. Splits the
+ * text as the parser's `parseParameters` does (quotes group words, no
+ * escapes), so index `i` matches `node.params[i]`.
+ */
+export const quotedParams = (text: string): boolean[] => {
+  const out: boolean[] = [];
+  let length = 0;
+  let quotedStart = false;
+  let quote = '';
+  for (const ch of text) {
+    if (quote === '' && (ch === '"' || ch === "'")) {
+      if (length === 0) quotedStart = true;
+      quote = ch;
+    } else if (quote !== '' && ch === quote) {
+      quote = '';
+    } else if (quote === '' && /\s/.test(ch)) {
+      if (length > 0) out.push(quotedStart);
+      length = 0;
+      quotedStart = false;
+    } else {
+      length++;
+    }
+  }
+  if (length > 0) out.push(quotedStart);
+  return out;
+};
 
 const PLACEHOLDERS: readonly RegExp[] = [
   /^<[^<>]*>$/, // <RADIUS_SECRET>, <secret hidden>, <removed>
