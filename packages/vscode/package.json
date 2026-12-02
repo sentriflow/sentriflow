@@ -558,7 +558,7 @@
             "mikrotik-routeros",
             "nokia-sros",
             "paloalto-panos",
-            "vyos-vyos"
+            "vyos"
           ],
           "enumDescriptions": [
             "Auto-detect vendor from configuration content",
