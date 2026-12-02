@@ -21,6 +21,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
     AristaEOSSchema,
+    CumulusLinuxSchema,
     FortinetFortiGateSchema,
     HuaweiVRPSchema,
     JuniperJunOSSchema,
@@ -35,7 +36,7 @@ import { allJsonRules } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
 import { braceAstToSet } from '../../core/test/helpers/brace-to-set';
 
-type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista' | 'mikrotik' | 'paloalto' | 'vyos' | 'huawei';
+type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista' | 'mikrotik' | 'paloalto' | 'vyos' | 'huawei' | 'cumulus';
 
 interface Fixture {
     vendor: FixtureVendor;
@@ -58,6 +59,7 @@ const SCHEMAS = {
     paloalto: PaloAltoPANOSSchema,
     vyos: VyOSSchema,
     huawei: HuaweiVRPSchema,
+    cumulus: CumulusLinuxSchema,
 } as const;
 
 const parse = (vendor: FixtureVendor, config: string) =>
@@ -3903,6 +3905,273 @@ profile-group {
         }
     }
 }`,
+    },
+    // ---- Cumulus Linux rules ported from the former commercial set (decision 0001 S3b)
+    'CUM-MGMT-001': {
+        vendor: 'cumulus',
+        fail: `auto eth0
+iface eth0 inet dhcp
+`,
+        pass: `auto eth0
+iface eth0 inet dhcp
+    vrf mgmt
+`,
+    },
+    'CUM-IF-004': {
+        vendor: 'cumulus',
+        fail: `auto swp51
+iface swp51
+    alias Uplink-to-Spine1
+    mtu 1500
+`,
+        // No mtu line: ifupdown2 applies its 9216 default.
+        pass: `auto swp51
+iface swp51
+    alias Uplink-to-Spine1
+`,
+    },
+    'CUM-IF-005': {
+        vendor: 'cumulus',
+        fail: `auto swp10
+iface swp10
+    bridge-access 100
+`,
+        pass: `auto swp10
+iface swp10
+    bridge-access 100
+    mstpctl-portrestrrole yes
+`,
+    },
+    'CUM-VLAN-003': {
+        vendor: 'cumulus',
+        fail: `auto swp10
+iface swp10
+    bridge-access 1
+
+auto br_default
+iface br_default
+    bridge-ports swp10 swp11
+    bridge-vids 1 10-20
+    bridge-vlan-aware yes
+`,
+        failCount: 2,
+        pass: `auto swp10
+iface swp10
+    bridge-access 10
+
+auto br_default
+iface br_default
+    bridge-ports swp10 swp11
+    bridge-vids 10 20
+    bridge-pvid 1
+    bridge-vlan-aware yes
+`,
+    },
+    'CUM-MLAG-002': {
+        vendor: 'cumulus',
+        fail: `auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+`,
+        pass: `auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+    clagd-backup-ip 10.10.10.2 vrf mgmt
+    clagd-sys-mac 44:38:39:FF:00:AA
+`,
+    },
+    'CUM-MLAG-003': {
+        vendor: 'cumulus',
+        fail: `auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+    clagd-sys-mac 00:11:22:33:44:55
+`,
+        pass: `auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+    clagd-sys-mac 44:38:39:FF:00:AA
+`,
+    },
+    'CUM-MLAG-004': {
+        vendor: 'cumulus',
+        fail: `auto bond1
+iface bond1
+    bond-slaves swp1
+    clag-id 70000
+`,
+        pass: `auto bond1
+iface bond1
+    bond-slaves swp1
+    clag-id 1
+`,
+    },
+    'CUM-MLAG-005': {
+        vendor: 'cumulus',
+        fail: `auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+
+auto vlan10
+iface vlan10
+    address 10.1.10.2/24
+    vlan-raw-device br_default
+    vlan-id 10
+`,
+        pass: `auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+
+auto vlan10
+iface vlan10
+    address 10.1.10.2/24
+    address-virtual 00:00:5e:00:01:01 10.1.10.1/24
+    vlan-raw-device br_default
+    vlan-id 10
+`,
+    },
+    'CUM-BGP-004': {
+        vendor: 'cumulus',
+        fail: `router bgp 65101
+ bgp router-id 10.0.0.11
+ neighbor swp51 interface remote-as external
+ neighbor swp52 interface remote-as external
+`,
+        failCount: 2,
+        pass: `router bgp 65101
+ bgp router-id 10.0.0.11
+ neighbor fabric peer-group
+ neighbor fabric remote-as external
+ neighbor fabric bfd
+ neighbor swp51 interface peer-group fabric
+ neighbor swp52 interface peer-group fabric
+`,
+    },
+    'CUM-BGP-005': {
+        vendor: 'cumulus',
+        fail: `router bgp 65101
+ bgp bestpath as-path multipath-relax
+ neighbor swp51 interface remote-as external
+ address-family ipv4 unicast
+  maximum-paths 1
+ exit-address-family
+`,
+        pass: `router bgp 65101
+ bgp bestpath as-path multipath-relax
+ neighbor swp51 interface remote-as external
+ address-family ipv4 unicast
+  redistribute connected
+ exit-address-family
+`,
+    },
+    'CUM-EVPN-001': {
+        vendor: 'cumulus',
+        fail: `auto lo
+iface lo inet loopback
+    address 10.0.0.11/32
+
+auto vni10
+iface vni10
+    bridge-access 10
+    vxlan-id 10
+`,
+        pass: `auto lo
+iface lo inet loopback
+    address 10.0.0.11/32
+    vxlan-local-tunnelip 10.0.0.11
+
+auto vni10
+iface vni10
+    bridge-access 10
+    vxlan-id 10
+`,
+    },
+    'CUM-EVPN-002': {
+        vendor: 'cumulus',
+        fail: `auto vni10
+iface vni10
+    bridge-access 10
+    bridge-arp-nd-suppress off
+    bridge-learning on
+    mstpctl-bpduguard yes
+    vxlan-id 10
+`,
+        failCount: 2,
+        pass: `auto vni10
+iface vni10
+    bridge-access 10
+    bridge-arp-nd-suppress on
+    bridge-learning off
+    mstpctl-bpduguard yes
+    vxlan-id 10
+`,
+    },
+    'CUM-EVPN-003': {
+        vendor: 'cumulus',
+        fail: `auto vni10
+iface vni10
+    bridge-access 10
+    mstpctl-portbpdufilter no
+    vxlan-id 10
+`,
+        pass: `auto vni10
+iface vni10
+    bridge-access 10
+    mstpctl-portbpdufilter yes
+    vxlan-id 10
+`,
+    },
+    'CUM-EVPN-004': {
+        vendor: 'cumulus',
+        fail: `auto vni10
+iface vni10
+    bridge-access 10
+`,
+        pass: `auto vni10
+iface vni10
+    bridge-access 10
+    vxlan-id 10
+`,
+    },
+    'CUM-EVPN-005': {
+        vendor: 'cumulus',
+        fail: `auto lo
+iface lo inet loopback
+    address 10.0.0.11/32
+    vxlan-local-tunnelip 10.0.0.11
+
+auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+
+auto vni10
+iface vni10
+    vxlan-id 10
+`,
+        pass: `auto lo
+iface lo inet loopback
+    address 10.0.0.11/32
+    vxlan-local-tunnelip 10.0.0.11
+    clagd-vxlan-anycast-ip 10.0.0.112
+
+auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+
+auto vni10
+iface vni10
+    vxlan-id 10
+`,
+    },
+    'CUM-DATA-001': {
+        vendor: 'cumulus',
+        fail: `nv set interface swp1 bridge domain br_default access 10
+nv set interface swp2 bridge domain br_default access 20
+nv set interface swp2 storm-control broadcast 400
+`,
+        pass: `nv set interface swp1-2 bridge domain br_default access 10
+nv set interface swp1-2 storm-control broadcast 400
+`,
     },
 };
 

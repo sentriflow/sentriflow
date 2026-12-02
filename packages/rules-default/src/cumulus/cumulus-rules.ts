@@ -1,10 +1,11 @@
 // packages/rules-default/src/cumulus/cumulus-rules.ts
 // NVIDIA Cumulus Linux specific rules
 
-import type { IRule, ConfigNode, RuleResult } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context, Tag } from '@sentriflow/core';
 import {
   startsWithIgnoreCase,
   parseInteger,
+  locOf,
 } from '@sentriflow/core';
 import {
   hasChildCommand,
@@ -31,6 +32,7 @@ import {
   hasBgpRouterId,
   hasBgpNeighbors,
   getBgpNeighborAddress,
+  isVniInterface,
 } from '@sentriflow/core/helpers/cumulus';
 
 // ============================================================================
@@ -902,6 +904,903 @@ export const CumulusLoopbackAddress: IRule = {
 };
 
 // ============================================================================
+// Rules ported from the former commercial set (decision 0001 S3b)
+// ============================================================================
+//
+// These read the ifupdown2 file (/etc/network/interfaces: `iface` stanzas),
+// the FRR file (/etc/frr/frr.conf: `router bgp`), and, for storm control,
+// NVUE `nv set` commands and /etc/cumulus/switchd.conf lines, which is where
+// Cumulus Linux keeps that setting. An absent setting is judged by the
+// Cumulus Linux default recorded in docs/vendor-defaults.md; where no default
+// is documented, the absent case is an info hint.
+
+const CUMULUS_TAGS = (...labels: string[]): Tag[] => labels.map((label) => ({ type: 'general', label }));
+
+const passResult = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
+  passed: true,
+  message,
+  ruleId,
+  nodeId: node.id,
+  level: 'info',
+  loc: node.loc,
+});
+
+const failResult = (
+  ruleId: string,
+  node: ConfigNode,
+  level: RuleResult['level'],
+  message: string,
+  at: ConfigNode,
+  absent = false
+): RuleResult => ({
+  passed: false,
+  message,
+  ruleId,
+  nodeId: node.id,
+  level,
+  loc: locOf(at),
+  ...(absent ? { absent: true } : {}),
+});
+
+/** First child whose command keyword is `keyword` (whole word). */
+const settingNode = (node: ConfigNode, keyword: string): ConfigNode | undefined => {
+  const lower = keyword.toLowerCase();
+  return node.children.find((child) => {
+    const first = child.id.trim().split(/\s+/)[0];
+    return first !== undefined && first.toLowerCase() === lower;
+  });
+};
+
+/** Value tokens after the keyword of `keyword <value...>`. */
+const settingArgs = (setting: ConfigNode | undefined): string[] =>
+  setting ? setting.id.trim().split(/\s+/).slice(1) : [];
+
+/** Lower-cased first value of `keyword <value>`, or undefined when absent. */
+const settingValue = (node: ConfigNode, keyword: string): string | undefined =>
+  settingArgs(settingNode(node, keyword))[0]?.toLowerCase();
+
+const isYes = (value: string | undefined): boolean =>
+  value === 'yes' || value === 'on' || value === '1' || value === 'true';
+
+const isNo = (value: string | undefined): boolean =>
+  value === 'no' || value === 'off' || value === '0' || value === 'false';
+
+/** Every node below `node` (the parser can nest FRR lines more deeply than FRR does). */
+const descendants = (node: ConfigNode): ConfigNode[] => {
+  const out: ConfigNode[] = [];
+  const walk = (n: ConfigNode): void => {
+    for (const child of n.children) {
+      out.push(child);
+      walk(child);
+    }
+  };
+  walk(node);
+  return out;
+};
+
+/** All nodes of the configuration, when the engine provides it. */
+const allNodes = (context: Context | undefined): ConfigNode[] => {
+  const roots = context?.getAst?.() ?? [];
+  return roots.flatMap((root) => [root, ...descendants(root)]);
+};
+
+const ifaceStanzas = (context: Context | undefined): ConfigNode[] => allNodes(context).filter(isIfaceStanza);
+
+const isSwitchPortName = (name: string): boolean => /^swp\d+(s\d+)?$/i.test(name);
+
+const isAccessPort = (node: ConfigNode): boolean => settingNode(node, 'bridge-access') !== undefined;
+
+/**
+ * A VXLAN device: a traditional VNI stanza (`vxlan-id`), a single VXLAN
+ * device (`bridge-vlan-vni-map`), or a stanza named like a VNI.
+ */
+const isVxlanDevice = (node: ConfigNode): boolean =>
+  settingNode(node, 'vxlan-id') !== undefined ||
+  settingNode(node, 'bridge-vlan-vni-map') !== undefined ||
+  isVniInterface(getInterfaceName(node));
+
+/** MLAG is configured when some stanza (normally peerlink.4094) sets clagd-peer-ip. */
+const configHasMlag = (context: Context | undefined): boolean =>
+  ifaceStanzas(context).some((n) => settingNode(n, 'clagd-peer-ip') !== undefined);
+
+const configVxlanDevices = (context: Context | undefined): ConfigNode[] =>
+  ifaceStanzas(context).filter(isVxlanDevice);
+
+/**
+ * CUM-MGMT-001: Management interface should be in management VRF
+ *
+ * Cumulus Linux enables the management VRF by default: the shipped
+ * /etc/network/interfaces puts eth0 in `vrf mgmt`, and the VRF must be named
+ * mgmt. An eth0 stanza without that line has been taken out of it.
+ */
+export const CumulusManagementVrf: IRule = {
+  id: 'CUM-MGMT-001',
+  selector: 'iface',
+  vendor: 'cumulus-linux',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Security',
+    owner: 'SecOps',
+    remediation: 'Add "vrf mgmt" under the eth0 interface stanza to isolate management traffic.',
+    security: {
+      cwe: ['CWE-653'],
+    },
+    tags: CUMULUS_TAGS('management-plane', 'segmentation'),
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const ifaceName = getInterfaceName(node);
+    if (ifaceName.toLowerCase() !== 'eth0') {
+      return passResult('CUM-MGMT-001', node, 'Not the management interface.');
+    }
+
+    const vrf = settingNode(node, 'vrf');
+    const vrfName = settingArgs(vrf)[0];
+    if (!vrf || vrfName === undefined) {
+      return failResult(
+        'CUM-MGMT-001',
+        node,
+        'warning',
+        'Management interface eth0 is not in the management VRF (vrf mgmt).',
+        node,
+        true
+      );
+    }
+    if (vrfName.toLowerCase() !== 'mgmt') {
+      return failResult(
+        'CUM-MGMT-001',
+        node,
+        'warning',
+        `Management interface eth0 is in VRF "${vrfName}", not the management VRF "mgmt".`,
+        vrf
+      );
+    }
+
+    return passResult('CUM-MGMT-001', node, 'Management interface eth0 is in the management VRF.');
+  },
+};
+
+/**
+ * CUM-IF-004: Uplink interfaces should keep a jumbo MTU
+ *
+ * Uplinks are recognised by the swp51-swp59 naming of NVIDIA reference
+ * leaf/spine designs. ifupdown2 assigns MTU 9216 by default, so only an
+ * explicit lower MTU is reported.
+ */
+export const CumulusUplinkMtu: IRule = {
+  id: 'CUM-IF-004',
+  selector: 'iface',
+  vendor: 'cumulus-linux',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Use "mtu 9216" (the ifupdown2 default) on uplink interfaces so they carry VXLAN and jumbo frames.',
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const ifaceName = getInterfaceName(node);
+    if (!/^swp5\d(s\d+)?$/i.test(ifaceName)) {
+      return passResult('CUM-IF-004', node, 'Not an uplink interface.');
+    }
+
+    const mtuNode = settingNode(node, 'mtu');
+    const mtuText = settingArgs(mtuNode)[0];
+    if (!mtuNode || mtuText === undefined) {
+      return passResult('CUM-IF-004', node, `Uplink "${ifaceName}" uses the default MTU 9216.`);
+    }
+
+    const mtu = parseInteger(mtuText);
+    if (mtu === null || mtu < 9000) {
+      return failResult(
+        'CUM-IF-004',
+        node,
+        'warning',
+        `Uplink "${ifaceName}" MTU ${mtuText} is below the recommended 9216 for VXLAN traffic.`,
+        mtuNode
+      );
+    }
+
+    return passResult('CUM-IF-004', node, `Uplink "${ifaceName}" has MTU ${mtu}.`);
+  },
+};
+
+/**
+ * CUM-IF-005: Root guard on access ports
+ *
+ * Root guard is the STP restricted role (`mstpctl-portrestrrole yes`); it is
+ * off unless set. An access port with BPDU guard already shuts down on any
+ * BPDU, so it needs no root guard.
+ */
+export const CumulusRootGuard: IRule = {
+  id: 'CUM-IF-005',
+  selector: 'iface',
+  vendor: 'cumulus-linux',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Add "mstpctl-portrestrrole yes" (root guard) on access ports, or enable BPDU guard ("mstpctl-bpduguard yes").',
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const ifaceName = getInterfaceName(node);
+    if (!isSwitchPortName(ifaceName) || !isAccessPort(node)) {
+      return passResult('CUM-IF-005', node, 'Not an access switch port.');
+    }
+
+    if (isYes(settingValue(node, 'mstpctl-bpduguard'))) {
+      return passResult('CUM-IF-005', node, `Access port "${ifaceName}" has BPDU guard enabled.`);
+    }
+
+    const restrRole = settingNode(node, 'mstpctl-portrestrrole');
+    const value = settingArgs(restrRole)[0]?.toLowerCase();
+    if (isYes(value)) {
+      return passResult('CUM-IF-005', node, `Access port "${ifaceName}" has root guard configured.`);
+    }
+
+    return failResult(
+      'CUM-IF-005',
+      node,
+      'info',
+      `Access port "${ifaceName}" has neither root guard (mstpctl-portrestrrole yes) nor BPDU guard.`,
+      restrRole ?? node,
+      restrRole === undefined
+    );
+  },
+};
+
+/** VLAN ids listed by `bridge-vids` / `bridge-access` values (ranges like 10-20 expanded lazily). */
+const vlanListContains = (values: string[], vlan: number): boolean =>
+  values.some((value) => {
+    const range = value.match(/^(\d+)-(\d+)$/);
+    if (range?.[1] && range[2]) {
+      return Number(range[1]) <= vlan && vlan <= Number(range[2]);
+    }
+    return /^\d+$/.test(value) && Number(value) === vlan;
+  });
+
+/**
+ * CUM-VLAN-003: Avoid VLAN 1 for production traffic
+ *
+ * Reports `bridge-access 1` and VLAN 1 in `bridge-vids`, each at its line.
+ * The bridge PVID defaults to 1; a PVID of 1 alone only sets the native VLAN
+ * and is not reported.
+ */
+export const CumulusAvoidDefaultVlan: IRule = {
+  id: 'CUM-VLAN-003',
+  selector: 'iface',
+  vendor: 'cumulus-linux',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Security',
+    owner: 'SecOps',
+    remediation: 'Use custom VLAN IDs (not VLAN 1) for production traffic.',
+    security: {
+      cwe: ['CWE-1188'],
+    },
+    tags: CUMULUS_TAGS('vlan-security', 'default-config'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const ifaceName = getInterfaceName(node);
+    const results: RuleResult[] = [];
+
+    const access = settingNode(node, 'bridge-access');
+    if (access && vlanListContains(settingArgs(access), 1)) {
+      results.push(
+        failResult('CUM-VLAN-003', node, 'warning', `Interface "${ifaceName}" is an access port in default VLAN 1.`, access)
+      );
+    }
+
+    const vids = settingNode(node, 'bridge-vids');
+    if (vids && vlanListContains(settingArgs(vids), 1)) {
+      results.push(
+        failResult('CUM-VLAN-003', node, 'warning', `Interface "${ifaceName}" carries default VLAN 1 (bridge-vids).`, vids)
+      );
+    }
+
+    return results.length > 0
+      ? results
+      : passResult('CUM-VLAN-003', node, 'Interface does not use default VLAN 1 for production traffic.');
+  },
+};
+
+const isPeerlink4094 = (node: ConfigNode): boolean => getInterfaceName(node).toLowerCase() === 'peerlink.4094';
+
+/**
+ * CUM-MLAG-002: MLAG peerlink.4094 should have the required clagd settings
+ *
+ * The MLAG guide requires the peer link IP, the system MAC and the backup IP
+ * (the backup IP's VRF is optional).
+ */
+export const CumulusMlagPeerConfig: IRule = {
+  id: 'CUM-MLAG-002',
+  selector: 'iface',
+  vendor: 'cumulus-linux',
+  category: 'High-Availability',
+  metadata: {
+    level: 'error',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Configure clagd-peer-ip, clagd-backup-ip and clagd-sys-mac on the peerlink.4094 interface.',
+  },
+  check: (node: ConfigNode): RuleResult => {
+    if (!isPeerlink4094(node)) {
+      return passResult('CUM-MLAG-002', node, 'Not a peerlink.4094 interface.');
+    }
+
+    const missing = ['clagd-peer-ip', 'clagd-backup-ip', 'clagd-sys-mac'].filter(
+      (keyword) => settingArgs(settingNode(node, keyword)).length === 0
+    );
+    if (missing.length > 0) {
+      return failResult(
+        'CUM-MLAG-002',
+        node,
+        'error',
+        `MLAG peerlink.4094 missing required parameters: ${missing.join(', ')}.`,
+        node,
+        true
+      );
+    }
+
+    return passResult('CUM-MLAG-002', node, 'MLAG peerlink.4094 has all required clagd parameters.');
+  },
+};
+
+/**
+ * CUM-MLAG-003: MLAG clagd-sys-mac should come from the reserved range
+ * 44:38:39:ff:00:00 - 44:38:39:ff:ff:ff.
+ */
+export const CumulusMlagSysMacRange: IRule = {
+  id: 'CUM-MLAG-003',
+  selector: 'iface',
+  vendor: 'cumulus-linux',
+  category: 'High-Availability',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Use a clagd-sys-mac from the reserved range 44:38:39:ff:00:00 - 44:38:39:ff:ff:ff, unique per MLAG pair.',
+  },
+  check: (node: ConfigNode): RuleResult => {
+    if (!isPeerlink4094(node)) {
+      return passResult('CUM-MLAG-003', node, 'Not a peerlink.4094 interface.');
+    }
+
+    const sysMac = settingNode(node, 'clagd-sys-mac');
+    const mac = settingArgs(sysMac)[0]?.toLowerCase();
+    if (!sysMac || mac === undefined) {
+      return passResult('CUM-MLAG-003', node, 'clagd-sys-mac not configured (see CUM-MLAG-002).');
+    }
+
+    if (!/^44:38:39:ff(:[0-9a-f]{2}){2}$/.test(mac)) {
+      return failResult(
+        'CUM-MLAG-003',
+        node,
+        'warning',
+        `clagd-sys-mac ${mac} is outside the reserved MLAG range 44:38:39:ff:00:00 - 44:38:39:ff:ff:ff.`,
+        sysMac
+      );
+    }
+
+    return passResult('CUM-MLAG-003', node, 'clagd-sys-mac uses the reserved MLAG MAC range.');
+  },
+};
+
+/**
+ * CUM-MLAG-004: MLAG bonds should have a valid clag-id
+ *
+ * clag-id takes 1-65535 and must match on both peers; 0 disables MLAG on the
+ * bond. Judged on any stanza that sets clag-id, whatever the bond is named.
+ */
+export const CumulusMlagBondClagId: IRule = {
+  id: 'CUM-MLAG-004',
+  selector: 'iface',
+  vendor: 'cumulus-linux',
+  category: 'High-Availability',
+  metadata: {
+    level: 'error',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Configure clag-id between 1 and 65535 (0 disables MLAG on the bond). clag-id must match on both MLAG peers.',
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const ifaceName = getInterfaceName(node);
+    const clagIdNode = settingNode(node, 'clag-id');
+    const value = settingArgs(clagIdNode)[0];
+    if (!clagIdNode || value === undefined) {
+      return passResult('CUM-MLAG-004', node, `Interface "${ifaceName}" has no clag-id.`);
+    }
+
+    const clagId = /^\d+$/.test(value) ? Number(value) : null;
+    if (clagId === null || clagId > 65535) {
+      return failResult(
+        'CUM-MLAG-004',
+        node,
+        'error',
+        `Bond "${ifaceName}" has invalid clag-id ${value}. Must be 1-65535 (0 disables MLAG).`,
+        clagIdNode
+      );
+    }
+
+    return passResult('CUM-MLAG-004', node, `Bond "${ifaceName}" clag-id ${clagId} is valid.`);
+  },
+};
+
+/**
+ * CUM-MLAG-005: SVIs on an MLAG pair should use VRR for an active-active gateway
+ *
+ * Judged only when the configuration has MLAG peering. VRRP is accepted too.
+ */
+export const CumulusMlagVrr: IRule = {
+  id: 'CUM-MLAG-005',
+  selector: 'iface',
+  vendor: 'cumulus-linux',
+  category: 'High-Availability',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Add "address-virtual <mac> <ip/prefix>" (VRR) for an active-active gateway on the MLAG pair.',
+  },
+  check: (node: ConfigNode, context?: Context): RuleResult => {
+    const ifaceName = getInterfaceName(node);
+    if (!isVlanInterface(ifaceName) || !hasAddress(node)) {
+      return passResult('CUM-MLAG-005', node, 'Not a VLAN interface with an IP address.');
+    }
+    if (!configHasMlag(context)) {
+      return passResult('CUM-MLAG-005', node, 'No MLAG peering in this configuration.');
+    }
+    if (settingNode(node, 'address-virtual') || settingNode(node, 'vrrp')) {
+      return passResult('CUM-MLAG-005', node, `VLAN SVI "${ifaceName}" has a redundant gateway address.`);
+    }
+
+    return failResult(
+      'CUM-MLAG-005',
+      node,
+      'info',
+      `VLAN SVI "${ifaceName}" on an MLAG pair has no VRR (address-virtual) for an active-active gateway.`,
+      node,
+      true
+    );
+  },
+};
+
+interface BgpNeighbor {
+  name: string;
+  declaredAt: ConfigNode;
+  peerGroup?: string;
+  ebgp: boolean;
+}
+
+/** Neighbors (not peer groups) of a router bgp block, with peer-group membership. */
+const bgpNeighbors = (node: ConfigNode): { neighbors: BgpNeighbor[]; groups: Set<string>; bfd: Set<string> } => {
+  const groups = new Set<string>();
+  const bfd = new Set<string>();
+  const byName = new Map<string, BgpNeighbor>();
+  const localAs = node.id.match(/^router\s+bgp\s+(\d+)/i)?.[1];
+  const groupEbgp = new Map<string, boolean>();
+
+  for (const child of node.children) {
+    const id = child.id.trim();
+    const group = id.match(/^neighbor\s+(\S+)\s+peer-group$/i);
+    if (group?.[1]) {
+      groups.add(group[1]);
+      continue;
+    }
+    const bfdMatch = id.match(/^neighbor\s+(\S+)\s+bfd(\s|$)/i);
+    if (bfdMatch?.[1]) {
+      bfd.add(bfdMatch[1]);
+      continue;
+    }
+    const member = id.match(/^neighbor\s+(\S+)\s+(?:interface\s+(?:v6only\s+)?)?peer-group\s+(\S+)/i);
+    const remote = id.match(/^neighbor\s+(\S+)\s+(?:interface\s+(?:v6only\s+)?)?remote-as\s+(\S+)/i);
+    const name = member?.[1] ?? remote?.[1];
+    if (!name) continue;
+
+    const remoteAs = remote?.[2]?.toLowerCase();
+    const ebgp = remoteAs === 'external' || (remoteAs !== undefined && /^\d+$/.test(remoteAs) && remoteAs !== localAs);
+    if (groups.has(name)) {
+      if (remote) groupEbgp.set(name, ebgp);
+      continue;
+    }
+    const existing = byName.get(name);
+    const entry: BgpNeighbor = existing ?? { name, declaredAt: child, ebgp: false };
+    if (member?.[2]) entry.peerGroup = member[2];
+    if (remote) entry.ebgp = ebgp;
+    byName.set(name, entry);
+  }
+
+  const neighbors = [...byName.values()].map((n) => ({
+    ...n,
+    ebgp: n.ebgp || (n.peerGroup !== undefined && groupEbgp.get(n.peerGroup) === true),
+  }));
+  return { neighbors, groups, bfd };
+};
+
+/**
+ * CUM-BGP-004: BGP neighbors should use BFD for fast failure detection
+ *
+ * BFD is opt-in per neighbor or peer group (`neighbor <name> bfd`). Reports
+ * each neighbor that has BFD neither itself nor through its peer group.
+ */
+export const CumulusBgpBfd: IRule = {
+  id: 'CUM-BGP-004',
+  selector: 'router bgp',
+  vendor: 'cumulus-linux',
+  category: 'Routing',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Add "neighbor <neighbor|peer-group> bfd" for fast failure detection.',
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const { neighbors, bfd } = bgpNeighbors(node);
+    if (neighbors.length === 0) {
+      return passResult('CUM-BGP-004', node, 'No BGP neighbors configured.');
+    }
+
+    const results = neighbors
+      .filter((n) => !bfd.has(n.name) && !(n.peerGroup !== undefined && bfd.has(n.peerGroup)))
+      .map((n) =>
+        failResult('CUM-BGP-004', node, 'info', `BGP neighbor ${n.name} has no BFD for fast failure detection.`, n.declaredAt)
+      );
+
+    return results.length > 0 ? results : passResult('CUM-BGP-004', node, 'All BGP neighbors have BFD enabled.');
+  },
+};
+
+/**
+ * CUM-BGP-005: BGP multipath should stay enabled for ECMP
+ *
+ * Cumulus Linux enables BGP multipath with 64 paths by default; `maximum-paths
+ * 1` disables it and is reported at its line. Paths from different neighbor
+ * ASes are only combined with `bgp bestpath as-path multipath-relax`, whose
+ * default the Cumulus guide does not state, so its absence with eBGP
+ * neighbors is an info hint.
+ */
+export const CumulusBgpMultipath: IRule = {
+  id: 'CUM-BGP-005',
+  selector: 'router bgp',
+  vendor: 'cumulus-linux',
+  category: 'Routing',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation:
+      'Keep BGP multipath enabled (remove "maximum-paths 1") and add "bgp bestpath as-path multipath-relax" to load balance across eBGP neighbors in different ASes.',
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const { neighbors } = bgpNeighbors(node);
+    if (neighbors.length === 0) {
+      return passResult('CUM-BGP-005', node, 'No BGP neighbors configured.');
+    }
+
+    const results: RuleResult[] = descendants(node)
+      .filter((child) => /^maximum-paths\s+(ibgp\s+)?1$/i.test(child.id.trim()))
+      .map((child) =>
+        failResult('CUM-BGP-005', node, 'info', `"${child.id.trim()}" disables BGP multipath (ECMP).`, child)
+      );
+
+    const relax = node.children.some((child) => /^bgp\s+bestpath\s+as-path\s+multipath-relax\b/i.test(child.id.trim()));
+    if (!relax && neighbors.some((n) => n.ebgp)) {
+      results.push(
+        failResult(
+          'CUM-BGP-005',
+          node,
+          'info',
+          'BGP has eBGP neighbors but no "bgp bestpath as-path multipath-relax"; paths from different neighbor ASes are not load balanced.',
+          node,
+          true
+        )
+      );
+    }
+
+    return results.length > 0 ? results : passResult('CUM-BGP-005', node, 'BGP multipath is enabled for load balancing.');
+  },
+};
+
+/**
+ * CUM-EVPN-001: VXLAN needs a local tunnel IP
+ *
+ * Judged on the loopback when the configuration has VXLAN devices. The tunnel
+ * IP may sit on the loopback or on the VXLAN devices.
+ */
+export const CumulusEvpnLoopbackTunnelip: IRule = {
+  id: 'CUM-EVPN-001',
+  selector: 'iface',
+  vendor: 'cumulus-linux',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Add "vxlan-local-tunnelip <loopback-ip>" on the lo interface for VXLAN.',
+  },
+  check: (node: ConfigNode, context?: Context): RuleResult => {
+    if (!isLoopback(getInterfaceName(node))) {
+      return passResult('CUM-EVPN-001', node, 'Not a loopback interface.');
+    }
+    const vxlanDevices = configVxlanDevices(context);
+    if (vxlanDevices.length === 0) {
+      return passResult('CUM-EVPN-001', node, 'No VXLAN devices in this configuration.');
+    }
+    if ([node, ...vxlanDevices].some((n) => settingNode(n, 'vxlan-local-tunnelip'))) {
+      return passResult('CUM-EVPN-001', node, 'VXLAN local tunnel IP is configured.');
+    }
+
+    return failResult(
+      'CUM-EVPN-001',
+      node,
+      'warning',
+      'VXLAN devices are configured but the loopback has no vxlan-local-tunnelip.',
+      node,
+      true
+    );
+  },
+};
+
+/**
+ * CUM-EVPN-002: VXLAN devices should suppress ARP/ND, not learn MACs, and use BPDU guard
+ *
+ * ARP suppression is on by default, so only an explicit "off" is reported.
+ * The defaults of bridge-learning and BPDU guard on VXLAN devices are not
+ * documented (ifupdown2 policy can set the latter), so their absence is an
+ * info hint. Static VXLAN (vxlan-remoteip) relies on data-plane learning and
+ * is not asked to turn it off.
+ */
+export const CumulusVniSecuritySettings: IRule = {
+  id: 'CUM-EVPN-002',
+  selector: 'iface',
+  vendor: 'cumulus-linux',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation:
+      'Set bridge-arp-nd-suppress on, bridge-learning off and mstpctl-bpduguard yes on EVPN VXLAN interfaces.',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: CUMULUS_TAGS('vxlan-security', 'evpn'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const ifaceName = getInterfaceName(node);
+    if (!isVxlanDevice(node)) {
+      return passResult('CUM-EVPN-002', node, 'Not a VXLAN interface.');
+    }
+
+    const results: RuleResult[] = [];
+    const absent: string[] = [];
+
+    const suppress = settingNode(node, 'bridge-arp-nd-suppress');
+    if (suppress && isNo(settingArgs(suppress)[0]?.toLowerCase())) {
+      results.push(failResult('CUM-EVPN-002', node, 'warning', `VNI "${ifaceName}" has ARP/ND suppression turned off.`, suppress));
+    }
+
+    if (!settingNode(node, 'vxlan-remoteip')) {
+      const learning = settingNode(node, 'bridge-learning');
+      const value = settingArgs(learning)[0]?.toLowerCase();
+      if (!learning || value === undefined) {
+        absent.push('bridge-learning off');
+      } else if (!isNo(value)) {
+        results.push(failResult('CUM-EVPN-002', node, 'warning', `VNI "${ifaceName}" has MAC learning on (bridge-learning ${value}).`, learning));
+      }
+    }
+
+    const guard = settingNode(node, 'mstpctl-bpduguard');
+    const guardValue = settingArgs(guard)[0]?.toLowerCase();
+    if (!guard || guardValue === undefined) {
+      absent.push('mstpctl-bpduguard yes');
+    } else if (!isYes(guardValue)) {
+      results.push(failResult('CUM-EVPN-002', node, 'warning', `VNI "${ifaceName}" has BPDU guard disabled.`, guard));
+    }
+
+    if (absent.length > 0) {
+      results.push(
+        failResult('CUM-EVPN-002', node, 'info', `VNI "${ifaceName}" does not set ${absent.join(', ')}; set them explicitly.`, node, true)
+      );
+    }
+
+    return results.length > 0 ? results : passResult('CUM-EVPN-002', node, `VNI "${ifaceName}" has proper security settings.`);
+  },
+};
+
+/**
+ * CUM-EVPN-003: VXLAN devices should filter BPDUs
+ *
+ * The default is not documented (ifupdown2 policy can set it), so an absent
+ * mstpctl-portbpdufilter is an info hint; an explicit "no" is reported at its line.
+ */
+export const CumulusVniBpduFilter: IRule = {
+  id: 'CUM-EVPN-003',
+  selector: 'iface',
+  vendor: 'cumulus-linux',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Add "mstpctl-portbpdufilter yes" on VXLAN interfaces so BPDUs do not cross the overlay.',
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const ifaceName = getInterfaceName(node);
+    if (!isVxlanDevice(node)) {
+      return passResult('CUM-EVPN-003', node, 'Not a VXLAN interface.');
+    }
+
+    const filter = settingNode(node, 'mstpctl-portbpdufilter');
+    const value = settingArgs(filter)[0]?.toLowerCase();
+    if (isYes(value)) {
+      return passResult('CUM-EVPN-003', node, `VNI "${ifaceName}" has BPDU filter enabled.`);
+    }
+
+    return failResult(
+      'CUM-EVPN-003',
+      node,
+      'info',
+      filter
+        ? `VNI "${ifaceName}" has BPDU filter disabled; BPDUs can cross the VXLAN overlay.`
+        : `VNI "${ifaceName}" does not set mstpctl-portbpdufilter yes; set it explicitly.`,
+      filter ?? node,
+      filter === undefined
+    );
+  },
+};
+
+/**
+ * CUM-EVPN-004: VNI interfaces should have vxlan-id configured
+ */
+export const CumulusVniVxlanId: IRule = {
+  id: 'CUM-EVPN-004',
+  selector: 'iface',
+  vendor: 'cumulus-linux',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'error',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Add "vxlan-id <id>" on VNI interfaces.',
+  },
+  check: (node: ConfigNode): RuleResult => {
+    const ifaceName = getInterfaceName(node);
+    if (!isVniInterface(ifaceName)) {
+      return passResult('CUM-EVPN-004', node, 'Not a VNI interface.');
+    }
+    if (settingNode(node, 'vxlan-id') || settingNode(node, 'bridge-vlan-vni-map')) {
+      return passResult('CUM-EVPN-004', node, `VNI "${ifaceName}" has a VXLAN id.`);
+    }
+
+    return failResult('CUM-EVPN-004', node, 'error', `VNI "${ifaceName}" missing vxlan-id configuration.`, node, true);
+  },
+};
+
+/**
+ * CUM-EVPN-005: MLAG with VXLAN needs an anycast VTEP IP
+ *
+ * Judged on the loopback when the configuration has both MLAG peering and
+ * VXLAN devices (VXLAN active-active mode).
+ */
+export const CumulusEvpnAnycastIp: IRule = {
+  id: 'CUM-EVPN-005',
+  selector: 'iface',
+  vendor: 'cumulus-linux',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Add "clagd-vxlan-anycast-ip <ip>" on the loopback for MLAG with VXLAN (active-active mode).',
+  },
+  check: (node: ConfigNode, context?: Context): RuleResult => {
+    if (!isLoopback(getInterfaceName(node))) {
+      return passResult('CUM-EVPN-005', node, 'Not a loopback interface.');
+    }
+    if (configVxlanDevices(context).length === 0 || !configHasMlag(context)) {
+      return passResult('CUM-EVPN-005', node, 'Not an MLAG pair with VXLAN.');
+    }
+    if (settingNode(node, 'clagd-vxlan-anycast-ip')) {
+      return passResult('CUM-EVPN-005', node, 'Loopback has the MLAG VXLAN anycast IP.');
+    }
+
+    return failResult(
+      'CUM-EVPN-005',
+      node,
+      'info',
+      'MLAG with VXLAN is configured but the loopback has no clagd-vxlan-anycast-ip.',
+      node,
+      true
+    );
+  },
+};
+
+const MAX_EXPANDED_INTERFACES = 4096;
+
+/** Expand an NVUE interface list such as "swp1-4,swp6" into lower-case names. */
+const expandInterfaceList = (list: string): string[] => {
+  const names: string[] = [];
+  for (const part of list.toLowerCase().split(',')) {
+    const range = part.match(/^([a-z_]+)(\d+)-(\d+)$/);
+    if (range?.[1] && range[2] && range[3]) {
+      const start = Number(range[2]);
+      const end = Number(range[3]);
+      for (let i = start; i <= end && names.length < MAX_EXPANDED_INTERFACES; i++) {
+        names.push(`${range[1]}${i}`);
+      }
+    } else if (part !== '') {
+      names.push(part);
+    }
+  }
+  return names;
+};
+
+/** Interfaces with storm control set by NVUE or in switchd.conf (a value of 0 disables it). */
+const stormControlInterfaces = (context: Context | undefined): Set<string> => {
+  const names = new Set<string>();
+  for (const n of allNodes(context)) {
+    const id = n.id.trim();
+    const nvue = id.match(/^nv\s+set\s+interface\s+(\S+)\s+storm-control\s+(?:broadcast|multicast|unknown-unicast)\s+(\d+)/i);
+    const switchd = id.match(/^interface\.([^.\s]+)\.storm_control\.(?:broadcast|multicast|unknown_unicast)\s*=\s*(\d+)/i);
+    const list = nvue?.[1] ?? switchd?.[1];
+    const rate = nvue?.[2] ?? switchd?.[2];
+    if (list && rate && Number(rate) > 0) {
+      for (const name of expandInterfaceList(list)) names.add(name);
+    }
+  }
+  return names;
+};
+
+/**
+ * CUM-DATA-001: Access ports should have storm control
+ *
+ * Storm control is set with NVUE (`nv set interface <if> storm-control ...`)
+ * or in /etc/cumulus/switchd.conf, never in /etc/network/interfaces, so the
+ * rule reads NVUE access-port assignments and looks for those settings.
+ */
+export const CumulusStormControl: IRule = {
+  id: 'CUM-DATA-001',
+  selector: 'nv set interface',
+  vendor: 'cumulus-linux',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'info',
+    obu: 'Network Security',
+    owner: 'SecOps',
+    remediation:
+      'Configure storm control on access ports, e.g. "nv set interface <port> storm-control broadcast 400" (or interface.<port>.storm_control.* in /etc/cumulus/switchd.conf).',
+    security: {
+      cwe: ['CWE-400'],
+    },
+    tags: CUMULUS_TAGS('dos-protection', 'storm-control'),
+  },
+  check: (node: ConfigNode, context?: Context): RuleResult => {
+    const access = node.id.trim().match(/^nv\s+set\s+interface\s+(\S+)\s+bridge\s+domain\s+\S+\s+access\s+\d+/i);
+    if (!access?.[1]) {
+      return passResult('CUM-DATA-001', node, 'Not an access-port assignment.');
+    }
+
+    const covered = stormControlInterfaces(context);
+    const missing = expandInterfaceList(access[1]).filter((name) => !covered.has(name));
+    if (missing.length > 0) {
+      return failResult(
+        'CUM-DATA-001',
+        node,
+        'info',
+        `Access port(s) ${missing.join(', ')} have no storm control configured.`,
+        node,
+        true
+      );
+    }
+
+    return passResult('CUM-DATA-001', node, 'Access port(s) have storm control configured.');
+  },
+};
+
+// ============================================================================
 // Export all Cumulus rules
 // ============================================================================
 
@@ -922,4 +1821,21 @@ export const allCumulusRules: IRule[] = [
   CumulusNcluCommit,
   CumulusNvueApply,
   CumulusLoopbackAddress,
+  // Ported from the former commercial set (decision 0001 S3b)
+  CumulusManagementVrf,
+  CumulusUplinkMtu,
+  CumulusRootGuard,
+  CumulusAvoidDefaultVlan,
+  CumulusMlagPeerConfig,
+  CumulusMlagSysMacRange,
+  CumulusMlagBondClagId,
+  CumulusMlagVrr,
+  CumulusBgpBfd,
+  CumulusBgpMultipath,
+  CumulusEvpnLoopbackTunnelip,
+  CumulusVniSecuritySettings,
+  CumulusVniBpduFilter,
+  CumulusVniVxlanId,
+  CumulusEvpnAnycastIp,
+  CumulusStormControl,
 ];
