@@ -1,0 +1,113 @@
+firewall {
+    all-ping enable
+    broadcast-ping disable
+    group {
+        address-group BGP-PEERS {
+            address 192.0.2.1
+            address 192.0.2.2
+            address 192.0.2.3
+            address 192.0.2.4
+            address 192.0.2.5
+            address 192.0.2.6
+            address 192.0.2.7
+            address 192.0.2.8
+            address 192.0.2.9
+            address 192.0.2.10
+            address 192.0.2.11
+            address 192.0.2.12
+            address 192.0.2.13
+            address 192.0.2.14
+            address 192.0.2.15
+            address 192.0.2.16
+            address 192.0.2.17
+            address 192.0.2.18
+            address 192.0.2.19
+            address 192.0.2.20
+            address 192.0.2.21
+            address 192.0.2.22
+            address 192.0.2.23
+            address 192.0.2.24
+            address 192.0.2.25
+            address 192.0.2.26
+            address 192.0.2.27
+            address 192.0.2.28
+            address 192.0.2.29
+            address 192.0.2.30
+            address 192.0.2.31
+            address 192.0.2.32
+            address 192.0.2.33
+            address 192.0.2.34
+            address 192.0.2.35
+            address 192.0.2.36
+            address 192.0.2.37
+            address 192.0.2.38
+            address 192.0.2.39
+            address 192.0.2.40
+            address 192.0.2.41
+            address 192.0.2.42
+            address 192.0.2.43
+            address 192.0.2.44
+            address 192.0.2.45
+            address 192.0.2.46
+            address 192.0.2.47
+            address 192.0.2.48
+            address 192.0.2.49
+            address 192.0.2.50
+            address 192.0.2.51
+            address 192.0.2.52
+            address 192.0.2.53
+            address 192.0.2.54
+            address 192.0.2.55
+            address 192.0.2.56
+            address 192.0.2.57
+            address 192.0.2.58
+            address 192.0.2.59
+            address 192.0.2.60
+            address 192.0.2.61
+            address 192.0.2.62
+            address 192.0.2.63
+            address 192.0.2.64
+            address 192.0.2.65
+            address 192.0.2.66
+            address 192.0.2.67
+            address 192.0.2.68
+            address 192.0.2.69
+            address 192.0.2.70
+            address 192.0.2.71
+            address 192.0.2.72
+            address 192.0.2.73
+            address 192.0.2.74
+            address 192.0.2.75
+            address 192.0.2.76
+            address 192.0.2.77
+            address 192.0.2.78
+            address 192.0.2.79
+            address 192.0.2.80
+            address 192.0.2.81
+            address 192.0.2.82
+            address 192.0.2.83
+            address 192.0.2.84
+            address 192.0.2.85
+            address 192.0.2.86
+            address 192.0.2.87
+            address 192.0.2.88
+            address 192.0.2.89
+        }
+    }
+}
+interfaces {
+    ethernet eth0 {
+        address 198.51.100.1/24
+        description WAN
+    }
+    loopback lo {
+    }
+}
+system {
+    host-name edge1
+}
+
+
+// Warning: Do not remove the following line.
+// vyos-config-version: "firewall@5:interfaces@22:system@21"
+// Release version: 1.3.4

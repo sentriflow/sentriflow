@@ -237,9 +237,16 @@ function hasVyOSEthernetBlock(lines: string[]): boolean {
   return false;
 }
 
+/** VyOS-only statements inside `firewall {` (see hasVyOSFirewallRuleBlock) */
+const VYOS_FIREWALL_STATEMENT =
+  /^\s*(rule\s+\d+|(address|network|port|interface|mac|domain|ipv6-address|ipv6-network)-group\s+\S+)\s*\{/;
+
 /**
- * SEC-002: Safe detection for VyOS firewall name ruleset.
+ * SEC-002: Safe detection for VyOS firewall rulesets and groups.
  * Replaces: /^\s*firewall\s*\{[\s\S]*?name\s+\S+\s*\{[\s\S]*?rule\s+\d+/m
+ * Also matches, anywhere inside `firewall {`, a numbered `rule N {` (VyOS 1.4
+ * `ipv4 { forward { filter { rule 1 {`) and VyOS firewall groups
+ * (`address-group X {`). A JunOS firewall has filters, terms and policers.
  */
 function hasVyOSFirewallRuleBlock(lines: string[]): boolean {
   let inFirewall = false;
@@ -258,6 +265,9 @@ function hasVyOSFirewallRuleBlock(lines: string[]): boolean {
         inName = true;
       }
       if (inName && /rule\s+\d+/.test(line)) {
+        return true;
+      }
+      if (VYOS_FIREWALL_STATEMENT.test(line)) {
         return true;
       }
       if (braceDepth <= 0) {
@@ -595,6 +605,12 @@ export function getAvailableVendorInfo(): VendorInfo[] {
   return vendorSchemas.map((v) => ({ id: v.id, name: v.name }));
 }
 
+/** Version footer of a saved VyOS, Vyatta or EdgeOS config */
+const VYOS_VERSION_FOOTER = /^(\/\/|\/\*)\s*(===\s*)?(vyos|vyatta)-config-version:/m;
+
+/** How much of the end of the text is searched for {@link VYOS_VERSION_FOOTER} */
+const VYOS_FOOTER_SAMPLE = 4000;
+
 /**
  * Auto-detect vendor from configuration text.
  * Uses heuristics based on syntax patterns unique to each vendor.
@@ -630,6 +646,14 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
   // like other CLIs. The main SR OS checks come later.
   if (/^\/configure\s+\S/m.test(sampleText) || /^#\s*TiMOS-/m.test(sampleText)) {
     return NokiaSROSSchema;
+  }
+
+  // VyOS / Vyatta / EdgeOS write a version footer at the end of a saved
+  // config (`// vyos-config-version: "..."`, `/* === vyatta-config-version:`).
+  // The start of the file may be a long `firewall {` block that also reads as
+  // JunOS, so check the tail too.
+  if (VYOS_VERSION_FOOTER.test(configText.slice(-VYOS_FOOTER_SAMPLE))) {
+    return VyOSSchema;
   }
 
   // ============ NVIDIA Cumulus Linux Detection ============
