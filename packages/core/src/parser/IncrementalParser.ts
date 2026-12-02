@@ -379,7 +379,10 @@ export class IncrementalParser {
     const newChanged = lines.slice(start, newEnd);
     if (
       vendor.braceFormatLine &&
-      [...oldChanged, ...newChanged].some((line) => this.isBraceFormatLine(vendor, line))
+      [...oldChanged, ...newChanged].some(
+        // A closing `}` line can also switch the layout (see braceFormatLine)
+        (line) => this.isBraceFormatLine(vendor, line) || line.trimStart().startsWith('}')
+      )
     ) {
       return 'layout_changed';
     }

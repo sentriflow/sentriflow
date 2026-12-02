@@ -504,6 +504,12 @@ describe('IncrementalParser matches a full parse after edits inside blocks (geck
     expect(parser.getLastStats()?.fullParse).toBe(false);
   });
 
+  test('Nokia classic: adding a closing brace line after a line ending in `{` matches a full parse', () => {
+    // One classic line ends in `{`; a later `}` line makes the file brace format
+    const head = `port 1/1/1\n    description core-{\n    shutdown\nexit\n`;
+    expectEditMatchesFullParse(NokiaSROSSchema, `${head}${nokiaPad}`, `${head}${nokiaPad}}\n`);
+  });
+
   describe('single-line edits on every fixture equal a full parse', () => {
     const fixturesDir = join(import.meta.dir, 'fixtures');
     const fixtures: { name: string; path: string }[] = [];
