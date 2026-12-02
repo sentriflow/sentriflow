@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T00:23:29.230Z",
-  "totalRules": 406,
+  "generatedAt": "2026-12-02T02:15:53.495Z",
+  "totalRules": 422,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -7403,6 +7403,258 @@
       }
     },
     {
+      "id": "CUM-MGMT-001",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Security",
+        "owner": "SecOps",
+        "remediation": "Add \"vrf mgmt\" under the eth0 interface stanza to isolate management traffic.",
+        "security": {
+          "cwe": [
+            "CWE-653"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "management-plane"
+          },
+          {
+            "type": "general",
+            "label": "segmentation"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CUM-IF-004",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Use \"mtu 9216\" (the ifupdown2 default) on uplink interfaces so they carry VXLAN and jumbo frames."
+      }
+    },
+    {
+      "id": "CUM-IF-005",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"mstpctl-portrestrrole yes\" (root guard) on access ports, or enable BPDU guard (\"mstpctl-bpduguard yes\")."
+      }
+    },
+    {
+      "id": "CUM-VLAN-003",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Security",
+        "owner": "SecOps",
+        "remediation": "Use custom VLAN IDs (not VLAN 1) for production traffic.",
+        "security": {
+          "cwe": [
+            "CWE-1188"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "vlan-security"
+          },
+          {
+            "type": "general",
+            "label": "default-config"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CUM-MLAG-002",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure clagd-peer-ip, clagd-backup-ip and clagd-sys-mac on the peerlink.4094 interface."
+      }
+    },
+    {
+      "id": "CUM-MLAG-003",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Use a clagd-sys-mac from the reserved range 44:38:39:ff:00:00 - 44:38:39:ff:ff:ff, unique per MLAG pair."
+      }
+    },
+    {
+      "id": "CUM-MLAG-004",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure clag-id between 1 and 65535 (0 disables MLAG on the bond). clag-id must match on both MLAG peers."
+      }
+    },
+    {
+      "id": "CUM-MLAG-005",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"address-virtual <mac> <ip/prefix>\" (VRR) for an active-active gateway on the MLAG pair."
+      }
+    },
+    {
+      "id": "CUM-BGP-004",
+      "selector": "router bgp",
+      "vendor": "cumulus-linux",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"neighbor <neighbor|peer-group> bfd\" for fast failure detection."
+      }
+    },
+    {
+      "id": "CUM-BGP-005",
+      "selector": "router bgp",
+      "vendor": "cumulus-linux",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Keep BGP multipath enabled (remove \"maximum-paths 1\") and add \"bgp bestpath as-path multipath-relax\" to load balance across eBGP neighbors in different ASes."
+      }
+    },
+    {
+      "id": "CUM-EVPN-001",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"vxlan-local-tunnelip <loopback-ip>\" on the lo interface for VXLAN."
+      }
+    },
+    {
+      "id": "CUM-EVPN-002",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Set bridge-arp-nd-suppress on, bridge-learning off and mstpctl-bpduguard yes on EVPN VXLAN interfaces.",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "vxlan-security"
+          },
+          {
+            "type": "general",
+            "label": "evpn"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CUM-EVPN-003",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"mstpctl-portbpdufilter yes\" on VXLAN interfaces so BPDUs do not cross the overlay."
+      }
+    },
+    {
+      "id": "CUM-EVPN-004",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "error",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"vxlan-id <id>\" on VNI interfaces."
+      }
+    },
+    {
+      "id": "CUM-EVPN-005",
+      "selector": "iface",
+      "vendor": "cumulus-linux",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Add \"clagd-vxlan-anycast-ip <ip>\" on the loopback for MLAG with VXLAN (active-active mode)."
+      }
+    },
+    {
+      "id": "CUM-DATA-001",
+      "selector": "nv set interface",
+      "vendor": "cumulus-linux",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Security",
+        "owner": "SecOps",
+        "remediation": "Configure storm control on access ports, e.g. \"nv set interface <port> storm-control broadcast 400\" (or interface.<port>.storm_control.* in /etc/cumulus/switchd.conf).",
+        "security": {
+          "cwe": [
+            "CWE-400"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "dos-protection"
+          },
+          {
+            "type": "general",
+            "label": "storm-control"
+          }
+        ]
+      }
+    },
+    {
       "id": "JSON-CISCO-001",
       "selector": "interface",
       "vendor": "cisco-ios",
@@ -7598,22 +7850,22 @@
       "huawei-vrp": 22,
       "mikrotik-routeros": 45,
       "nokia-sros": 22,
-      "cumulus-linux": 16
+      "cumulus-linux": 32
     },
     "bySeverity": {
-      "error": 98,
-      "warning": 228,
-      "info": 80
+      "error": 101,
+      "warning": 234,
+      "info": 87
     },
     "byCategory": {
       "IP-Addressing": 11,
       "Documentation": 44,
-      "Network-Segmentation": 64,
+      "Network-Segmentation": 73,
       "Session-Management": 23,
       "Service-Hardening": 39,
-      "Routing": 59,
+      "Routing": 62,
       "Protocol-Security": 23,
-      "High-Availability": 23,
+      "High-Availability": 27,
       "Authentication": 35,
       "Logging": 21,
       "Time-Synchronization": 16,

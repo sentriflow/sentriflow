@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->406<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->422<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -454,6 +454,22 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CUM-CMD-001` | cumulus-linux | info | Documentation | - |
 | `CUM-CMD-002` | cumulus-linux | info | Documentation | - |
 | `CUM-LO-001` | cumulus-linux | warning | IP-Addressing | - |
+| `CUM-MGMT-001` | cumulus-linux | warning | Network-Segmentation | - |
+| `CUM-IF-004` | cumulus-linux | warning | Routing | - |
+| `CUM-IF-005` | cumulus-linux | info | Network-Segmentation | - |
+| `CUM-VLAN-003` | cumulus-linux | warning | Network-Segmentation | - |
+| `CUM-MLAG-002` | cumulus-linux | error | High-Availability | - |
+| `CUM-MLAG-003` | cumulus-linux | warning | High-Availability | - |
+| `CUM-MLAG-004` | cumulus-linux | error | High-Availability | - |
+| `CUM-MLAG-005` | cumulus-linux | info | High-Availability | - |
+| `CUM-BGP-004` | cumulus-linux | info | Routing | - |
+| `CUM-BGP-005` | cumulus-linux | info | Routing | - |
+| `CUM-EVPN-001` | cumulus-linux | warning | Network-Segmentation | - |
+| `CUM-EVPN-002` | cumulus-linux | warning | Network-Segmentation | - |
+| `CUM-EVPN-003` | cumulus-linux | info | Network-Segmentation | - |
+| `CUM-EVPN-004` | cumulus-linux | error | Network-Segmentation | - |
+| `CUM-EVPN-005` | cumulus-linux | info | Network-Segmentation | - |
+| `CUM-DATA-001` | cumulus-linux | info | Network-Segmentation | - |
 | `JSON-CISCO-001` | cisco-ios | warning | Network-Segmentation | Trunk ports should have explicit allowed VLAN list |
 | `JSON-CISCO-002` | cisco-ios | info | Network-Segmentation | Access ports should have spanning-tree portfast enabled |
 | `JSON-CISCO-004` | cisco-ios | error | Protocol-Security | Trunk ports should disable DTP (Dynamic Trunking Protocol) |

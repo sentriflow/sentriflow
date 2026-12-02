@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Cumulus Linux: 16 rules ported from the former commercial set** (decision 0001 S3b): CUM-MGMT-001, CUM-IF-004, CUM-IF-005, CUM-VLAN-003, CUM-MLAG-002, CUM-MLAG-003, CUM-MLAG-004, CUM-MLAG-005, CUM-BGP-004, CUM-BGP-005, CUM-EVPN-001, CUM-EVPN-002, CUM-EVPN-003, CUM-EVPN-004, CUM-EVPN-005, CUM-DATA-001. They read ifupdown2 `iface` stanzas and FRR `router bgp` blocks; CUM-DATA-001 reads NVUE `nv set interface ... storm-control` and `/etc/cumulus/switchd.conf`. Absent settings are judged by the Cumulus Linux defaults in `docs/vendor-defaults.md` (MTU 9216, BGP multipath 64 paths, ARP suppression on); undocumented defaults give `info` hints. CUM-HA-001 and CUM-HA-002 were not ported (covered by CUM-IF-001 and CUM-MLAG-002).
+
 ### Changed
 
 - Documentation moved to https://sentriflow.github.io/sentriflow/; the former `.com.au` website domain is no longer used (docs links, JSON schema `$id`s, Code of Conduct contact, VS Code terms/privacy links).
