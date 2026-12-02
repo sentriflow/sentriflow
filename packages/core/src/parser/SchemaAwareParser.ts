@@ -412,7 +412,7 @@ export class SchemaAwareParser {
     const unstructured = [...unapplied, ...otherLines].sort((a, b) => a - b);
     const terminator = this.vendor.setFormat?.statementTerminator ?? '';
 
-    const nodes = statements.map((statement) => this.statementToNode(lines, statement, 0, terminator));
+    const nodes = statements.map((statement) => this.statementToNode(lines, statement, 0, terminator, 'set'));
 
     if (unstructured.length > 0) {
       for (const lineIndex of unstructured) {
@@ -463,37 +463,7 @@ export class SchemaAwareParser {
     const document = parseXml(text);
     const { statements, longLines } = buildXmlStatements(document.roots, hints);
     const terminator = this.vendor.setFormat?.statementTerminator ?? ';';
-
-    const toNode = (
-      statement: SetFormatStatement,
-      parent: ConfigNode | undefined,
-      depth: number
-    ): ConfigNode => {
-      // Block starters see the statement as the brace parser does
-      const contentLine = statement.block ? statement.text : statement.text + terminator;
-      const blockStarterDepth = this.blockStarterDepthsUnder(contentLine, parent)[0] ?? -1;
-      const isSection = statement.block || blockStarterDepth >= 0;
-      const originalLine = lines[statement.lineIndex] ?? statement.text;
-
-      const node = this.createConfigNode(
-        {
-          original: originalLine,
-          sanitized: statement.text,
-          lineNumber: this.options.startLine + statement.lineIndex,
-          indent: originalLine.search(/\S|$/),
-          isBlockStarter: isSection,
-          blockStarterDepth: blockStarterDepth >= 0 ? blockStarterDepth : depth,
-          isBlockEnder: false,
-          hasBraceOpen: statement.block,
-          hasBraceClose: false,
-        },
-        isSection ? 'section' : 'command'
-      );
-      node.children = statement.children.map((child) => toNode(child, node, depth + 1));
-      return node;
-    };
-
-    const nodes = statements.map((statement) => toNode(statement, undefined, 0));
+    const nodes = statements.map((statement) => this.statementToNode(lines, statement, 0, terminator, 'xml'));
 
     this.longLines.push(...longLines.map((i) => this.options.startLine + i));
     for (const kind of ['malformed', 'dtd'] as const) {
@@ -524,32 +494,37 @@ export class SchemaAwareParser {
   }
 
   /**
-   * Turns a statement rebuilt from flat lines (set commands, full paths) into
-   * a node as parseBraceHierarchy would for the brace display. The node keeps
-   * the line number of the line that introduced it, and its text (`set`
-   * commands) or, with `display`, the statement as the brace display shows
-   * it, indented four spaces per level (full paths: SR OS rules read a
-   * statement's own text and indentation).
+   * Turns a statement rebuilt from another format into a node as
+   * parseBraceHierarchy would for the brace display. The node keeps the line
+   * number of the line that introduced it. Its text depends on `source`:
+   * - 'set': the set command's line;
+   * - 'xml': the XML line where the element starts;
+   * - 'flat': the statement as the brace display shows it, indented four
+   *   spaces per level (SR OS rules read a statement's own text and
+   *   indentation).
    */
   private statementToNode(
     lines: string[],
     statement: SetFormatStatement,
     depth: number,
     terminator: string,
-    display = false,
+    source: 'set' | 'xml' | 'flat',
     parent?: ConfigNode
   ): ConfigNode {
     // Block starters are matched as the brace parser sees the statement:
     // block headers without the brace, statements with their terminator
-    // (with `display`, only those allowed under the parent, as it does)
+    // (for XML and full paths, only those allowed under the parent, as it
+    // does)
     const contentLine = statement.block ? statement.text : statement.text + terminator;
-    const blockStarterDepth = display
-      ? (this.blockStarterDepthsUnder(contentLine, parent)[0] ?? -1)
-      : this.getBlockStarterDepth(contentLine);
+    const blockStarterDepth =
+      source === 'set'
+        ? this.getBlockStarterDepth(contentLine)
+        : (this.blockStarterDepthsUnder(contentLine, parent)[0] ?? -1);
     const isSection = statement.block || blockStarterDepth >= 0;
-    const originalLine = display
-      ? `${' '.repeat(depth * 4)}${statement.text}${statement.block ? ' {' : ''}`
-      : (lines[statement.lineIndex] ?? statement.text);
+    const originalLine =
+      source === 'flat'
+        ? `${' '.repeat(depth * 4)}${statement.text}${statement.block ? ' {' : ''}`
+        : (lines[statement.lineIndex] ?? statement.text);
 
     const node = this.createConfigNode(
       {
@@ -566,7 +541,7 @@ export class SchemaAwareParser {
       isSection ? 'section' : 'command'
     );
     node.children = statement.children.map((child) =>
-      this.statementToNode(lines, child, depth + 1, terminator, display, node)
+      this.statementToNode(lines, child, depth + 1, terminator, source, node)
     );
     return node;
   }
@@ -613,7 +588,7 @@ export class SchemaAwareParser {
       });
     if (!inLineOrder(statements)) return undefined;
     return this.applyVirtualContext(
-      statements.map((statement) => this.statementToNode(lines, statement, 0, '', true))
+      statements.map((statement) => this.statementToNode(lines, statement, 0, '', 'flat'))
     );
   }
 

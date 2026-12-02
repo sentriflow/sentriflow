@@ -521,6 +521,18 @@ describe('IncrementalParser matches a full parse after edits inside blocks (geck
     expect(parser.getLastStats()?.fullParse).toBe(true);
   });
 
+  test('Nokia MD-CLI full-context lines: an edit is re-parsed in full because the format is flat', () => {
+    // Not because the rebuilt tree has one top-level section: any line can
+    // add to a block that other lines opened
+    const flat = repeat(12, (i) => `/configure port 1/1/c${i + 1} admin-state enable\n`);
+    const parser = expectEditMatchesFullParse(
+      NokiaSROSSchema,
+      flat,
+      flat.replace('c3 admin-state enable', 'c3 admin-state disable')
+    );
+    expect(parser.getLastStats()?.fullParseReason).toBe('flat_format');
+  });
+
   describe('single-line edits on every fixture equal a full parse', () => {
     const fixturesDir = join(import.meta.dir, 'fixtures');
     const fixtures: { name: string; path: string }[] = [];

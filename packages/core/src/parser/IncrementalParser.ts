@@ -217,6 +217,11 @@ export class IncrementalParser {
     if (cached.inputFormat === 'xml' || (resolvedVendor.xmlFormat && looksLikeXml(content))) {
       return parseInFull('xml_format', 1);
     }
+    // Full-path lines (Nokia MD-CLI `info full-context`) are rebuilt into one
+    // tree: any line can add to a block that lines elsewhere opened
+    if (cached.inputFormat === 'flat') {
+      return parseInFull('flat_format', 1);
+    }
     // A document with parser warnings is never self-contained, so it is also
     // re-parsed in full: warnings are only reported from full parses.
     if (cached.warnings.length > 0) {
