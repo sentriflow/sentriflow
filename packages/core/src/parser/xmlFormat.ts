@@ -68,7 +68,16 @@ export function looksLikeXml(text: string): boolean {
   return match !== null;
 }
 
-const NAME_CHAR = /[^\s/>=]/;
+/**
+ * XML name characters (XML 1.0 NameStartChar / NameChar; characters outside
+ * the Basic Multilingual Plane are accepted as surrogate pairs). `<`, `>`,
+ * `/`, `=`, quotes and whitespace are never part of a name, so reading a
+ * name stops at the next tag.
+ */
+const NAME_START_CHAR =
+  /[:A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\uD800-\uDFFF]/;
+const NAME_CHAR =
+  /[-.0-9:A-Z_a-z\u00B7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u037D\u037F-\u1FFF\u200C\u200D\u203F\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\uD800-\uDFFF]/;
 const WHITESPACE = /\s/;
 
 /** Predefined XML entities. */
@@ -113,6 +122,8 @@ export function parseXml(text: string): XmlDocument {
   const roots: XmlElement[] = [];
   const problems: XmlProblem[] = [];
   const stack: Frame[] = [];
+  /** Number of elements on the stack with each name (closeElement reads it before searching). */
+  const openCount = new Map<string, number>();
   const n = text.length;
 
   // Line tracking: positions only move forward
@@ -250,6 +261,7 @@ export function parseXml(text: string): XmlDocument {
         container: deep && parent ? parent.container : element,
         depth: deep ? parentDepth : parentDepth + 1,
       });
+      openCount.set(element.name, (openCount.get(element.name) ?? 0) + 1);
     }
     pos = tag.end;
   }
@@ -267,23 +279,32 @@ export function parseXml(text: string): XmlDocument {
 
   return { roots, problems };
 
+  /**
+   * Closes the nearest open element named `name` and those opened inside it.
+   * The stack is searched only when such an element is open, and then only
+   * down to it, so every frame is passed over once: reading stays linear
+   * however many end tags match nothing.
+   */
   function closeElement(name: string, at: number): void {
-    let index = -1;
-    for (let i = stack.length - 1; i >= 0; i--) {
-      if (stack[i]?.element.name === name) {
-        index = i;
-        break;
-      }
-    }
-    if (index === -1) {
+    if ((openCount.get(name) ?? 0) === 0) {
       malformed(`end tag </${name}> matches no open element`, at);
       return;
     }
-    if (index !== stack.length - 1) {
-      const open = stack[stack.length - 1]?.element.name ?? '';
-      malformed(`end tag </${name}> closes unclosed <${open}>`, at);
+    const top = stack.length - 1;
+    for (let i = top; i >= 0; i--) {
+      const frame = stack[i];
+      if (!frame) continue;
+      const frameName = frame.element.name;
+      openCount.set(frameName, (openCount.get(frameName) ?? 1) - 1);
+      if (frameName === name) {
+        if (i !== top) {
+          const open = stack[top]?.element.name ?? '';
+          malformed(`end tag </${name}> closes unclosed <${open}>`, at);
+        }
+        stack.length = i;
+        return;
+      }
     }
-    stack.length = index;
   }
 }
 
@@ -322,9 +343,9 @@ function readStartTag(text: string, lt: number): StartTag | null {
   const n = text.length;
   let i = lt + 1;
   const nameStart = i;
+  if (!NAME_START_CHAR.test(text[i] ?? '')) return null;
   while (i < n && NAME_CHAR.test(text[i] ?? '')) i++;
   const name = text.slice(nameStart, i);
-  if (name.length === 0 || !/^[A-Za-z_:]/.test(name)) return null;
 
   const attributes = new Map<string, string>();
   for (;;) {
@@ -377,9 +398,14 @@ function skipBadTag(
 // Brace display
 // ============================================================================
 
-/** Character data as one line: line breaks (multi-line certificates, keys) become spaces. */
+/**
+ * Character data as one line: a whitespace run with a line break in it
+ * (multi-line certificates, keys) becomes one space. Each run is matched
+ * once with no backtracking, so long runs take linear time.
+ */
 function normalizeText(text: string): string {
-  return sanitizeText(text.replace(/\s*[\r\n]+\s*/g, ' '));
+  if (!/[\r\n]/.test(text)) return sanitizeText(text);
+  return sanitizeText(text.replace(/\s+/g, (run) => (/[\r\n]/.test(run) ? ' ' : run)));
 }
 
 /** Result of converting an element tree to brace-display statements. */

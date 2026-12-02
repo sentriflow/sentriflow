@@ -445,6 +445,58 @@ describe('PAN-OS XML: parser safety', () => {
   });
 });
 
+describe('PAN-OS XML: hostile input is read in linear time', () => {
+  // Each input took seconds or minutes when some step of the reader was
+  // quadratic in its length; linear reading takes a few milliseconds.
+  const timed = (text: string): { ms: number; parser: SchemaAwareParser; ast: ConfigNode[] } => {
+    const p = parser();
+    const start = performance.now();
+    const ast = p.parse(text);
+    return { ms: performance.now() - start, parser: p, ast };
+  };
+
+  it('a run of `<` characters', () => {
+    const { ms, parser: p } = timed('<config>' + '<'.repeat(200_000));
+    expect(ms).toBeLessThan(1000);
+    expect(p.getWarnings().map((w) => w.code)).toContain('XML_MALFORMED');
+  });
+
+  it('`<` runs between tags are kept as text', () => {
+    const doc = parseXml('<a><<<b/><c>x<< y</c></a>');
+    const root = doc.roots[0];
+    expect(root?.text).toBe('<<');
+    expect(root?.children.map((c) => [c.name, c.text])).toEqual([
+      ['b', ''],
+      ['c', 'x<< y'],
+    ]);
+  });
+
+  it('end tags that match no open element, over a deep stack', () => {
+    const n = 50_000;
+    const { ms, parser: p } = timed('<config>' + '<a>'.repeat(n) + '</x>'.repeat(n));
+    expect(ms).toBeLessThan(1000);
+    expect(p.getWarnings().map((w) => w.code)).toEqual(['XML_MALFORMED']);
+  });
+
+  it('end tags still close the nearest matching element', () => {
+    const doc = parseXml('<a><b><c></b><d/></a>');
+    expect(doc.roots[0]?.children.map((c) => c.name)).toEqual(['b', 'd']);
+    expect(doc.roots[0]?.children[0]?.children.map((c) => c.name)).toEqual(['c']);
+    expect(doc.problems.map((p) => p.message)).toEqual(['end tag </b> closes unclosed <c>']);
+  });
+
+  it('a long whitespace run in a value', () => {
+    const { ms, ast } = timed('<config><a>' + ' '.repeat(200_000) + 'x</a></config>');
+    expect(ms).toBeLessThan(1000);
+    expect(find(ast, 'a x')).toBeDefined();
+  });
+
+  it('whitespace with line breaks in a value becomes one space, other whitespace is kept', () => {
+    const ast = parse('<config><a>p \t\r\n \n q  r\n</a></config>');
+    expect(find(ast, 'a "p q  r"')).toBeDefined();
+  });
+});
+
 describe('PAN-OS XML: vendor detection', () => {
   for (const pair of PALOALTO_PANOS_XML_FIXTURE_PAIRS) {
     it(`${pair.name}: detected as PAN-OS`, () => {
