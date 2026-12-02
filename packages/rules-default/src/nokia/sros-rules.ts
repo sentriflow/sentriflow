@@ -932,8 +932,12 @@ export const ServiceSapRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Add SAP to service: vpls <id> > sap <port>:<vlan>',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const serviceId = getServiceId(node);
+
+    if (isServiceReference(context, node)) {
+      return referencePass('NOKIA-SVC-004', node, SERVICE_REFERENCE_MESSAGE);
+    }
 
     // Skip disabled services
     if (isAdminStateDisabled(node)) {

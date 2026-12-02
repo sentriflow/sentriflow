@@ -947,6 +947,10 @@ exit`;
       // Rule runs - check it executes without error
       expect(results).toBeDefined();
     });
+
+    test('does not judge a routed VPLS binding under a VPRN interface', () => {
+      vplsDefinitionsJudged(ServiceSapRequired);
+    });
   });
 });
 
