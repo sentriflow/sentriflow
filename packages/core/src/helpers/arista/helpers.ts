@@ -943,16 +943,18 @@ export const getManagementApiNodes = (ast: ConfigNode[]): ConfigNode[] => {
 /**
  * Check if management API has HTTPS enabled (secure)
  * @param apiNode The management api configuration node
- * @returns true if HTTPS transport is configured
+ * @returns true if HTTPS transport is configured (`protocol https` or
+ *   `transport https`; a `no protocol https` line does not count)
  */
 export const hasHttpsTransport = (apiNode: ConfigNode): boolean => {
   if (!apiNode?.children) return false;
-  // Check for "protocol https" or "no shutdown" with https
+  const enabled = (child: ConfigNode | undefined): child is ConfigNode =>
+    !!child?.id && !/^no\s/i.test(child.id.trim());
   const hasProtocolHttps = apiNode.children.some((child) =>
-    child?.id && includesIgnoreCase(child.id, 'protocol https')
+    enabled(child) && includesIgnoreCase(child.id, 'protocol https')
   );
   const hasTransportHttps = apiNode.children.some((child) =>
-    child?.id && includesIgnoreCase(child.id, 'transport https')
+    enabled(child) && includesIgnoreCase(child.id, 'transport https')
   );
   return hasProtocolHttps || hasTransportHttps;
 };

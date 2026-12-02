@@ -7209,6 +7209,46 @@ describe('Fixture coverage: Juniper and Arista partial ports keep to their bound
         expect(await failures('ARISTA-MGMT-014', 'arista', config)).toEqual([]);
     });
 
+    test('ARI-API-001 reports protocol http port N without HTTPS', async () => {
+        const config = 'management api http-commands\n   protocol http port 8080\n   no shutdown\n';
+        expect(await failures('ARI-API-001', 'arista', config)).toHaveLength(1);
+        expect(await failures('ARISTA-MGMT-014', 'arista', config)).toEqual([]);
+    });
+
+    test('ARISTA-MGMT-014 reports protocol http port N alongside HTTPS', async () => {
+        const config = 'management api http-commands\n   protocol https\n   protocol http port 8080\n   no shutdown\n';
+        expect(await failures('ARI-API-001', 'arista', config)).toEqual([]);
+        const own = await failures('ARISTA-MGMT-014', 'arista', config);
+        expect(own).toHaveLength(1);
+        expect(own[0]?.nodeId).toBe('protocol http port 8080');
+    });
+
+    test('neither eAPI rule reports protocol http localhost port N', async () => {
+        for (const config of [
+            'management api http-commands\n   protocol http localhost port 8080\n   no shutdown\n',
+            'management api http-commands\n   protocol https\n   protocol http localhost port 8080\n   no shutdown\n',
+        ]) {
+            expect(await failures('ARI-API-001', 'arista', config)).toEqual([]);
+            expect(await failures('ARISTA-MGMT-014', 'arista', config)).toEqual([]);
+        }
+    });
+
+    test('neither eAPI rule reports protocol http port N switched off by no protocol http', async () => {
+        for (const config of [
+            'management api http-commands\n   protocol http port 8080\n   no protocol http\n   no shutdown\n',
+            'management api http-commands\n   protocol https\n   protocol http port 8080\n   no protocol http\n   no shutdown\n',
+        ]) {
+            expect(await failures('ARI-API-001', 'arista', config)).toEqual([]);
+            expect(await failures('ARISTA-MGMT-014', 'arista', config)).toEqual([]);
+        }
+    });
+
+    test('ARI-API-001 reports HTTP when HTTPS is switched off (no protocol https)', async () => {
+        const config = 'management api http-commands\n   protocol http\n   no protocol https\n   no shutdown\n';
+        expect(await failures('ARI-API-001', 'arista', config)).toHaveLength(1);
+        expect(await failures('ARISTA-MGMT-014', 'arista', config)).toEqual([]);
+    });
+
     const bgpGroup = (body: string) => `protocols {
     bgp {
         group TRANSIT {

@@ -440,6 +440,18 @@ export const VxlanVniMappings: IRule = {
 // ============================================================================
 
 /**
+ * The eAPI line that serves plain HTTP on every address, shared by ARI-API-001
+ * and ARISTA-MGMT-014: `protocol http` or `protocol http port <n>`. A form
+ * with `localhost` (`protocol http localhost [port <n>]`) is loopback only and
+ * does not count, and `no protocol http` switches HTTP off.
+ * @returns the `protocol http` line, or undefined when HTTP is not served
+ */
+const eapiPlainHttpLine = (node: ConfigNode): ConfigNode | undefined => {
+  if (node.children.some((child) => /^no\s+protocol\s+http$/i.test(child.id.trim()))) return undefined;
+  return node.children.find((child) => /^protocol\s+http(?:\s+port\s+\d+)?$/i.test(child.id.trim()));
+};
+
+/**
  * ARI-API-001: Management API should use HTTPS
  */
 export const ManagementApiHttps: IRule = {
@@ -476,9 +488,7 @@ export const ManagementApiHttps: IRule = {
     }
 
     // Check if HTTP (insecure) protocol is enabled without HTTPS
-    const hasHttp =
-      node.children.some((child) => /^protocol\s+http$/i.test(child.id.trim())) &&
-      !node.children.some((child) => /^no\s+protocol\s+http$/i.test(child.id.trim()));
+    const hasHttp = eapiPlainHttpLine(node) !== undefined;
     const hasHttps = hasHttpsTransport(node);
 
     if (hasHttp && !hasHttps) {
@@ -2583,9 +2593,10 @@ export const EosSecretStorage: IRule = {
 /**
  * ARISTA-MGMT-014: eAPI should not serve plain HTTP alongside HTTPS
  *
- * Reports only the case where a bare `protocol http` is enabled while HTTPS
- * is too (same `hasHttpsTransport` test as ARI-API-001, so the two rules are
- * exact complements). `protocol http localhost` is loopback-only and passes.
+ * Reports only the case where `protocol http` (or `protocol http port <n>`)
+ * is enabled while HTTPS is too (same `eapiPlainHttpLine` and
+ * `hasHttpsTransport` tests as ARI-API-001, so the two rules are exact
+ * complements). `protocol http localhost [port <n>]` is loopback-only and passes.
  * HTTP without HTTPS is ARI-API-001's finding. No `protocol` line at all
  * means the default transport, HTTPS, so it passes. `no protocol http`
  * switches HTTP off.
@@ -2608,12 +2619,8 @@ export const EosEapiHttpWithHttps: IRule = {
     tags: generalTags('api', 'unencrypted-transport'),
   },
   check: (node: ConfigNode): RuleResult => {
-    const has = (pattern: RegExp): boolean => node.children.some((child) => pattern.test(child.id.trim()));
-    const http = has(/^protocol\s+http$/i);
-    const https = hasHttpsTransport(node);
-    const httpOff = has(/^no\s+protocol\s+http$/i);
-    if (http && https && !httpOff) {
-      const httpNode = node.children.find((child) => /^protocol\s+http$/i.test(child.id.trim())) ?? node;
+    const httpNode = eapiPlainHttpLine(node);
+    if (httpNode && hasHttpsTransport(node)) {
       return failResult(
         'ARISTA-MGMT-014',
         httpNode,

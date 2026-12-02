@@ -198,6 +198,17 @@ describe('arista.hasPlaintextPassword', () => {
     });
 });
 
+describe('arista.hasHttpsTransport', () => {
+    test('reads protocol https and transport https, not their "no" forms', () => {
+        expect(arista.hasHttpsTransport(eosNode('management api http-commands\n   protocol https\n'))).toBe(true);
+        expect(arista.hasHttpsTransport(eosNode('management api http-commands\n   protocol https port 8443\n'))).toBe(true);
+        expect(arista.hasHttpsTransport(eosNode('management api http-commands\n   transport https\n'))).toBe(true);
+        expect(arista.hasHttpsTransport(eosNode('management api http-commands\n   no protocol https\n'))).toBe(false);
+        expect(arista.hasHttpsTransport(eosNode('management api http-commands\n   no transport https\n'))).toBe(false);
+        expect(arista.hasHttpsTransport(eosNode('management api http-commands\n   protocol http\n'))).toBe(false);
+    });
+});
+
 describe('arista.isExternalInterface', () => {
     const withDescription = (text: string) => eosNode(`interface Ethernet1\n   description ${text}\n`);
 
