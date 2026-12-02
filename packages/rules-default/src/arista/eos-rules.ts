@@ -2406,8 +2406,16 @@ const eosTypedValue = (params: readonly string[], at: number): { type: string; i
   return { type: 'none', index: at };
 };
 
-/** Words a secret value may be followed by: IS-IS levels. */
-const EOS_TRAILERS: readonly Trailer[] = [['level-1'], ['level-2']];
+/** Words a secret value may be followed by: IS-IS levels, and shared-secret lifetimes (dates, times, "infinite"). */
+const EOS_TRAILERS: readonly Trailer[] = [
+  ['level-1'],
+  ['level-2'],
+  ['infinite'],
+  ['local'],
+  [/^\d{4}-\d{1,2}-\d{1,2}$/],
+  [/^\d{1,2}\/\d{1,2}\/\d{4}$/],
+  [/^\d{1,2}:\d{2}(?::\d{2})?$/],
+];
 
 /** The secret an EOS line stores, if any. "username" and "enable" lines belong to ARISTA-MGMT-001/002. */
 const eosSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]): { label: string; type: string; index: number } | null => {
@@ -2428,7 +2436,13 @@ const eosSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]): { label:
   }
   if (p0 === 'ntp' && p1 === 'authentication-key' && p.length >= 5) return at('NTP authentication key', 4);
   if (p0 === 'neighbor' && p2 === 'password' && ancestors.some((a) => startsWithIgnoreCase(a.id, 'router bgp'))) {
+    // TCP-AO: "password shared-secret profile <name> algorithm <alg>" names a profile; its secrets are judged there
+    if (p[3] === 'shared-secret') return null;
     return at('BGP neighbor password', 3);
+  }
+  // management security -> session shared-secret profile <name> -> secret <id> [0|7|8a] <value> <lifetimes>
+  if (p0 === 'secret' && p.length >= 3 && ancestors.some((a) => /^session\s+shared-secret\s+profile\s/i.test(a.id))) {
+    return at('Shared-secret profile secret', 2);
   }
   if (p0 === 'ip' && p1 === 'ospf') {
     if (p2 === 'authentication-key') return at('OSPF authentication key', 3);
@@ -2444,6 +2458,10 @@ const eosSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]): { label:
 
 /**
  * ARISTA-SEC-001: secrets must not be stored in clear text (Arista EOS).
+ *
+ * A BGP neighbor using TCP-AO ("password shared-secret profile <name> ...")
+ * names a profile; the profile's own "secret" lines under "management
+ * security" are judged instead.
  *
  * EOS saves a key entered without a type as type 7, so "key 0 ..." or a bare
  * value in a file is clear text: error. Type 7 is a reversible encoding and

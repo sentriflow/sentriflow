@@ -741,6 +741,24 @@ set interfaces ge-0/0/0 description "secret uplink"
     });
 });
 
+describe('EOS TCP-AO (gecko#60 review I1)', () => {
+    test('EOS: a neighbor using a shared-secret profile is not a password; the profile secrets are judged', () => {
+        const config = `router bgp 65000
+   neighbor 10.0.0.2 remote-as 65001
+   neighbor 10.0.0.2 password shared-secret profile P algorithm aes-128-cmac-96
+management security
+   session shared-secret profile P
+      secret 1 7 070C285F4D06 infinite infinite
+      secret 2 profplain 2022-10-05 14:34:01 2022-12-05 14:34:01
+      secret 3 8a abcdEF== infinite infinite
+`;
+        expect(failures(EosSecretStorage, config, AristaEOSSchema)).toEqual([
+            { line: 5, level: 'info', nodeId: 'secret 1 7 **** infinite infinite' },
+            { line: 6, level: 'error', nodeId: 'secret 2 **** 2022-10-05 14:34:01 2022-12-05 14:34:01' },
+        ]);
+    });
+});
+
 describe('secret storage false negatives (gecko#60 review M6)', () => {
     test('SR OS MD-CLI: a clear-text value of several words ending in "hash" is clear text', () => {
         const config = 'configure {\n    system {\n        security {\n            aaa {\n                remote-servers {\n                    tacplus {\n                        server 1 {\n                            secret "my pass hash"\n                        }\n                    }\n                }\n            }\n        }\n    }\n}\n';
