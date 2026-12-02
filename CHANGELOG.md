@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Documentation moved to https://sentriflow.github.io/sentriflow/; the former `.com.au` website domain is no longer used (docs links, JSON schema `$id`s, Code of Conduct contact, VS Code terms/privacy links).
+- CLI: an unknown `--list-format` value exits 2 and lists the allowed formats (table, json, csv) instead of silently printing the table. Format names are case-insensitive, so `--list-format JSON` now prints JSON.
+
+### Fixed
+
+- Documentation site builds again: `zod` is pinned to 4.3.6 (root `overrides`) because `nextra-theme-docs` 4.6.1 fails to prerender any page with zod 4.4 or later. CI now builds the docs, and `bun.lock` is committed so CI installs pinned versions.
 
 ## [0.8.0] - 2026-12-02
 
