@@ -244,7 +244,7 @@ A rule pack is a plain JS, TS or JSON module that exports rules. Encrypted pack 
 
 ### Prerequisites
 
-- [Bun](https://bun.sh/) v1.0+ (or Node.js 18+)
+- [Bun](https://bun.sh/) v1.0+ (or Node.js 22+)
 
 ### Setup
 

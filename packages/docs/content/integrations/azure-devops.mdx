@@ -40,7 +40,7 @@ pool:
 steps:
   - task: NodeTool@0
     inputs:
-      versionSpec: '20.x'
+      versionSpec: '22.x'
     displayName: 'Install Node.js'
 
   - script: npm install -g @sentriflow/cli
@@ -101,7 +101,7 @@ stages:
         steps:
           - task: NodeTool@0
             inputs:
-              versionSpec: '20.x'
+              versionSpec: '22.x'
 
           - script: npm install -g @sentriflow/cli
             displayName: 'Install SentriFlow'
@@ -118,7 +118,7 @@ stages:
         steps:
           - task: NodeTool@0
             inputs:
-              versionSpec: '20.x'
+              versionSpec: '22.x'
 
           - script: npm install -g @sentriflow/cli
 
@@ -134,7 +134,7 @@ stages:
         steps:
           - task: NodeTool@0
             inputs:
-              versionSpec: '20.x'
+              versionSpec: '22.x'
 
           - script: npm install -g @sentriflow/cli
 
@@ -162,7 +162,7 @@ parameters:
 steps:
   - task: NodeTool@0
     inputs:
-      versionSpec: '20.x'
+      versionSpec: '22.x'
     displayName: 'Install Node.js'
 
   - script: npm install -g @sentriflow/cli
@@ -224,7 +224,7 @@ schedules:
     always: true
 
 variables:
-  nodeVersion: '20.x'
+  nodeVersion: '22.x'
   sentriflowVersion: 'latest'
 
 pool:

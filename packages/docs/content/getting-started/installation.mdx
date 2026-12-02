@@ -1,6 +1,6 @@
 ---
 title: "Install SentriFlow CLI and VS Code Extension"
-description: "Step-by-step installation guide for SentriFlow CLI and VS Code extension. Supports npm, yarn, pnpm, and bun on Windows, macOS, and Linux. Requires Node.js 18+ for network configuration validation."
+description: "Step-by-step installation guide for SentriFlow CLI and VS Code extension. Supports npm, yarn, pnpm, and bun on Windows, macOS, and Linux. Requires Node.js 22+ (or Bun) for the npm package."
 ---
 
 import { Callout, Tabs, Steps } from 'nextra/components'
@@ -15,12 +15,12 @@ Before installing SentriFlow, ensure your system meets these requirements:
 
 | Component | Requirement |
 |-----------|-------------|
-| **Node.js** | 18.0.0 or later |
+| **Node.js** | 22 or later (npm package; Bun 1.0+ also works) |
 | **Operating System** | Windows, macOS, or Linux |
 | **VS Code** | 1.80 or later (for extension only) |
 
 <Callout type="info">
-  SentriFlow uses ES modules and requires Node.js 18+ for native module support.
+  The npm package (`@sentriflow/cli`) requires Node.js 22 or later, or Bun. The standalone binaries on [GitHub Releases](https://github.com/sentriflow/sentriflow/releases) and the Docker image (`ghcr.io/sentriflow/cli`) need neither, and the VS Code extension needs no separate Node.js install.
 </Callout>
 
 ## CLI Installation

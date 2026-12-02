@@ -23,7 +23,7 @@ Required Jenkins plugins:
 Configure Node.js in Jenkins:
 1. Navigate to **Manage Jenkins > Global Tool Configuration**
 2. Under **NodeJS installations**, click **Add NodeJS**
-3. Name: `NodeJS-20`, Version: `20.x`
+3. Name: `NodeJS-22`, Version: `22.x` (SentriFlow needs Node.js 22 or later)
 
 ## Basic Pipeline
 
@@ -34,7 +34,7 @@ pipeline {
     agent any
 
     tools {
-        nodejs 'NodeJS-20'
+        nodejs 'NodeJS-22'
     }
 
     stages {
@@ -109,7 +109,7 @@ pipeline {
     agent any
 
     tools {
-        nodejs 'NodeJS-20'
+        nodejs 'NodeJS-22'
     }
 
     stages {
@@ -181,7 +181,7 @@ pipeline {
     agent any
 
     tools {
-        nodejs 'NodeJS-20'
+        nodejs 'NodeJS-22'
     }
 
     environment {
@@ -406,7 +406,7 @@ Ensure NodeJS plugin is configured:
 
 ```groovy
 tools {
-    nodejs 'NodeJS-20'  // Must match name in Global Tool Configuration
+    nodejs 'NodeJS-22'  // Must match name in Global Tool Configuration
 }
 ```
 

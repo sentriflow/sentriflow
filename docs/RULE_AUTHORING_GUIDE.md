@@ -34,7 +34,7 @@ SentriFlow rules are validation checks that run against parsed network device co
 
 ### Prerequisites
 
-- Node.js 18+ or Bun 1.0+
+- Node.js 22+ or Bun 1.0+
 - Basic understanding of network device configurations
 - For TypeScript rules: familiarity with TypeScript
 

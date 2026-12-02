@@ -159,7 +159,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Install SentriFlow
         run: npm install -g @sentriflow/cli
@@ -187,7 +187,7 @@ Engineers see violations directly on the pull request — no context switching t
 ```yaml filename=".gitlab-ci.yml"
 sentriflow:
   stage: test
-  image: node:20
+  image: node:22
   before_script:
     - npm install -g @sentriflow/cli
   script:

@@ -4,7 +4,7 @@ Thank you for your interest in contributing to SentriFlow documentation! This gu
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org/) 18.x or higher
+- [Node.js](https://nodejs.org/) 22 or later
 - [Bun](https://bun.sh/) (recommended) or npm
 - Basic knowledge of Markdown and MDX
 
