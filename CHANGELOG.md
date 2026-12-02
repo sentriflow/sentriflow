@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `JUN-LOG-002` now says what a missing `security log` stanza means: the SRX keeps its default logging mode, so no security or traffic logs are sent off the device. Checked against the Junos documentation (see `docs/vendor-defaults.md`); the rule stays a `warning`. The message and remediation change, so SARIF fingerprints for it change too.
+
+### Fixed
+
+- `JUN-ZONE-001`, `JUN-ZONE-002` and `JUN-LOG-002` now evaluate `logical-systems <name> { security { ... } }`: each logical system that holds SRX security statements is judged on its own and reported on its own `security` stanza. A router with logical systems and no SRX security statements is still not reported.
+- `CISCO-CTRL-003` now checks each HSRP group: it reports every `standby <group> authentication` line (a line without a group number is group 0) whose authentication is not `md5`, even when another group on the interface uses `md5`. A group with no authentication line is still left to `NET-FHRP-002`.
+
 ## [0.11.0-rc.1] - 2026-12-02
 
 ### Breaking
@@ -41,9 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Known issues
 
-- The SRX gate of `JUN-ZONE-001`, `JUN-ZONE-002` and `JUN-LOG-002` does not evaluate `logical-systems`, and an SRX with no `security` stanza is not reported by `JUN-ZONE-*`.
-- The default that `JUN-LOG-002` relies on (security log in event or stream mode) is not yet checked against vendor documentation.
-- `CISCO-CTRL-003` passes an interface where one HSRP group uses `md5` and another plain text.
+- An SRX with no `security` stanza is not reported by `JUN-ZONE-*`: without one the configuration cannot be identified as an SRX. (The other three rc.1 known issues are fixed in 0.11.0; see Unreleased.)
 
 ## [0.10.0] - 2026-12-02
 
