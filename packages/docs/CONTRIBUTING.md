@@ -233,7 +233,7 @@ Then create a Pull Request on GitHub.
 
 ## Need Help?
 
-- Check existing [documentation](https://sentriflow.github.io/sentriflow/)
+- Check existing [documentation](https://docs.sentriflow.com.au)
 - Open an [issue](https://github.com/sentriflow/sentriflow/issues)
 - Join the discussion on GitHub
 
