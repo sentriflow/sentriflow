@@ -10,6 +10,7 @@ export * from './aosswitch-rules';
 export * from './wlc-rules';
 
 import type { IRule } from '@sentriflow/core';
+import { ruleAppliesToVendor } from '@sentriflow/core';
 
 // Import all rule arrays
 import { allArubaCommonRules } from './common-rules';
@@ -34,13 +35,16 @@ export const allArubaRules: IRule[] = [
  * @returns Array of applicable rules for that platform
  */
 export function getRulesByArubaVendor(vendorId: string): IRule[] {
+  // Common rules that declare only some platforms (ARU-AAA-003) are left out
+  // of the others.
+  const common = allArubaCommonRules.filter((rule) => ruleAppliesToVendor(rule, vendorId));
   switch (vendorId) {
     case 'aruba-aoscx':
-      return [...allArubaCommonRules, ...allAosCxRules];
+      return [...common, ...allAosCxRules];
     case 'aruba-aosswitch':
-      return [...allArubaCommonRules, ...allAosSwitchRules];
+      return [...common, ...allAosSwitchRules];
     case 'aruba-wlc':
-      return [...allArubaCommonRules, ...allWlcRules];
+      return [...common, ...allWlcRules];
     default:
       // Return all Aruba rules for unknown variants
       return allArubaRules;

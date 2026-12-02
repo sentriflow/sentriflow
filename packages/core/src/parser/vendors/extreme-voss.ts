@@ -3,50 +3,57 @@
 import type { VendorSchema } from '../VendorSchema';
 
 /**
- * Extreme Networks VOSS (VSP Operating System Software) configuration schema.
+ * Extreme Networks VOSS (VSP Operating System Software) / Fabric Engine
+ * configuration schema.
  *
  * VOSS is used on Extreme Networks VSP (Virtual Services Platform) switches.
- * It uses a Cisco-like CLI syntax with indentation-based hierarchy and
- * multiple command modes (User EXEC, Privileged EXEC, Global Configuration,
- * Interface Configuration, etc.).
+ * Its CLI is mode-based like Cisco IOS, but `show running-config` does not
+ * indent: global commands and the lines of a configuration mode all start in
+ * column 0, and a mode ends at `exit`. Comments start with `#` (the running
+ * configuration's section banners) or `!`.
  *
- * Key characteristics:
- * - **Mode-based**: Similar to Cisco IOS with different CLI modes
- * - **Indentation-based hierarchy**: Nested configuration under blocks
- * - **Interface naming**: Uses GigabitEthernet slot/port (e.g., 1/1, 1/2)
- * - **Comments**: Lines starting with # or ! are comments
- * - **VLAN creation**: vlan create <id> type port-mstprstp <instance>
- * - **SPB/SPBM**: Shortest Path Bridging support
+ * Only the commands that enter a configuration mode start a block (VOSS 9.1
+ * User Guide, "CLI command modes"): `interface ...`, `router isis|bgp|ospf|
+ * rip|vrrp|bfd`, `router isis remote`, `router vrf <name>`, `logical-intf isis
+ * <id>`, `mgmt clip|oob|vlan`, `i-sid <id> elan|elan-transparent`,
+ * `route-map <name> <seq>`, `application`, `ovsdb`, `vnid <id> i-sid <id>`,
+ * `ip dhcp-server subnet <prefix>`, `ipv6 fhs dhcp-guard|ra-guard policy
+ * <name>` and `macsec mka profile <name>`. Everything else is a global
+ * command, including the one-line forms that share a prefix with a mode
+ * (`router isis enable`, `router bgp <as> enable`, `i-sid name <id> <name>`,
+ * `mlt 1 enable`, `ssh`, `boot config flags sshd`, `ip vrrp ...`).
  *
- * Configuration structure:
- * - Global Configuration: configure terminal
- * - Interface mode: interface GigabitEthernet 1/1
- * - VLAN mode: vlan create, vlan members
- * - Router mode: router isis, router bgp
+ * A bare `i-sid <id>` also enters ELAN mode when typed, but inside
+ * `router vrf` the same line sets the Layer 3 VSN I-SID; in unindented text
+ * the two cannot be told apart, so only the `elan` / `elan-transparent` forms
+ * start a block. A route map can be global or belong to a VRF (entered from
+ * `router vrf`), so it is defined at depth 0 and 1.
  *
- * Example config:
+ * Example (`show running-config`):
  * ```
- * !
- * ! VOSS Configuration
- * !
- * snmp-server name "vsp-switch-01"
- * !
- * vlan create 10 type port-mstprstp 0
- * vlan create 20 type port-mstprstp 0
- * vlan members 10 1/1-1/4 portmember
- * !
- * interface GigabitEthernet 1/1
- *    no shutdown
- *    default-vlan-id 10
+ * #
+ * # VLAN CONFIGURATION
+ * #
+ * vlan create 10 name "Data" type port-mstprstp 0
+ * vlan i-sid 10 20010
+ * interface Vlan 10
+ * ip address 10.1.10.2 255.255.255.0 0
+ * ip vrrp address 1 10.1.10.1
+ * ip vrrp 1 enable
  * exit
- * !
+ * #
+ * # ISIS SPBM CONFIGURATION
+ * #
  * router isis
- *    spbm 1 b-vid 4051-4052 primary 4051
- *    no shutdown
+ * spbm 1
+ * spbm 1 nick-name f.30.13
+ * spbm 1 b-vid 4051-4052 primary 4051
  * exit
- * !
+ * router isis enable
  * ```
  */
+const ROUTE_MAP = /^route-map\s+\S+\s+\d+\s*$/i;
+
 export const ExtremeVOSSSchema: VendorSchema = {
   id: 'extreme-voss',
   name: 'Extreme Networks VOSS',
@@ -56,108 +63,32 @@ export const ExtremeVOSSSchema: VendorSchema = {
   sectionDelimiter: '!',
 
   blockStarters: [
-    // ============ DEPTH 0: Top-level blocks ============
+    // Interface modes: GigabitEthernet, mlt, mgmtEthernet, loopback, Vlan
+    { pattern: /^interface\s+\S+/i, depth: 0 },
+    { pattern: /^logical-intf\s+isis\s+\d+/i, depth: 0 },
 
-    // Interface blocks
-    { pattern: /^interface\s+GigabitEthernet\s+\S+/i, depth: 0 },
-    { pattern: /^interface\s+Port-Channel\s+\S+/i, depth: 0 },
-    { pattern: /^interface\s+Loopback\s+\S+/i, depth: 0 },
-    { pattern: /^interface\s+Vlan\s+\d+/i, depth: 0 },
-    { pattern: /^interface\s+mgmtEthernet\s+\S+/i, depth: 0 },
-    { pattern: /^interface\s+mlt\s+\d+/i, depth: 0 },
+    // Router modes (`router isis enable`, `router bgp <as> enable` are commands)
+    { pattern: /^router\s+(isis|bgp|ospf|rip|vrrp|bfd)\s*$/i, depth: 0 },
+    { pattern: /^router\s+isis\s+remote\s*$/i, depth: 0 },
+    { pattern: /^router\s+vrf\s+\S+\s*$/i, depth: 0 },
 
-    // Routing protocols
-    { pattern: /^router\s+isis/i, depth: 0 },
-    { pattern: /^router\s+bgp\s+\d+/i, depth: 0 },
-    { pattern: /^router\s+ospf/i, depth: 0 },
-    { pattern: /^router\s+rip/i, depth: 0 },
-    { pattern: /^router\s+vrf\s+\S+/i, depth: 0 },
+    // Segmented management instances
+    { pattern: /^mgmt\s+(clip|oob|vlan)\b/i, depth: 0 },
 
-    // VLAN configuration
-    { pattern: /^vlan\s+create\s+\d+/i, depth: 0 },
-    { pattern: /^vlan\s+i-sid\s+\d+/i, depth: 0 },
-    { pattern: /^vlan\s+members\s+\d+/i, depth: 0 },
+    // ELAN services (`i-sid name ...` is a command, `i-sid <id>` see above)
+    { pattern: /^i-sid\s+\d+\s+elan(-transparent)?\s*$/i, depth: 0 },
+    { pattern: /^vnid\s+\d+\s+i-sid\s+\d+\s*$/i, depth: 0 },
 
-    // MLT (Multi-Link Trunking)
-    { pattern: /^mlt\s+\d+/i, depth: 0 },
+    // Route maps, global or inside router vrf
+    { pattern: ROUTE_MAP, depth: 0 },
+    { pattern: ROUTE_MAP, depth: 1 },
 
-    // LACP
-    // `lacp key 1`, `lacp enable` under an interface are commands
-    { pattern: /^lacp\s+\S+/i, depth: 0, parents: [] },
-
-    // SPBM (Shortest Path Bridging MAC)
-    { pattern: /^spbm\s+\d+/i, depth: 0 },
-
-    // I-SID (Instance Service ID)
-    { pattern: /^i-sid\s+\d+/i, depth: 0 },
-
-    // IP routing
-    { pattern: /^ip\s+route\s+/i, depth: 0 },
-    { pattern: /^ip\s+prefix-list\s+\S+/i, depth: 0 },
-    { pattern: /^ip\s+route-map\s+\S+/i, depth: 0 },
-
-    // AAA and Security
-    { pattern: /^aaa\s+\S+/i, depth: 0 },
-    { pattern: /^radius\s+server\s+\S+/i, depth: 0 },
-    { pattern: /^tacacs\s+server\s+\S+/i, depth: 0 },
-
-    // ACLs
-    { pattern: /^filter\s+acl\s+\S+/i, depth: 0 },
-    { pattern: /^ip\s+access-list\s+\S+/i, depth: 0 },
-    { pattern: /^ipv6\s+access-list\s+\S+/i, depth: 0 },
-
-    // QoS
-    { pattern: /^qos\s+\S+/i, depth: 0 },
-
-    // Spanning Tree
-    { pattern: /^spanning-tree\s+\S+/i, depth: 0 },
-
-    // SNMP
-    { pattern: /^snmp-server\s+\S+/i, depth: 0 },
-
-    // NTP
-    { pattern: /^ntp\s+server\s+/i, depth: 0 },
-
-    // Logging
-    { pattern: /^logging\s+\S+/i, depth: 0 },
-
-    // SSH/Telnet
-    { pattern: /^ssh\s+\S+/i, depth: 0 },
-
-    // System
-    { pattern: /^sys\s+\S+/i, depth: 0 },
-    { pattern: /^boot\s+\S+/i, depth: 0 },
-
-    // Fabric Connect/DVR
-    { pattern: /^dvr\s+\S+/i, depth: 0 },
-    { pattern: /^cfm\s+\S+/i, depth: 0 },
-
-    // VRRP
-    { pattern: /^ip\s+vrrp\s+\S+/i, depth: 0 },
-
-    // Line/Console
-    { pattern: /^line\s+\S+/i, depth: 0 },
-
-    // LLDP
-    { pattern: /^lldp\s+\S+/i, depth: 0 },
-
-    // ============ DEPTH 1: Inside blocks ============
-
-    // Address family inside BGP
-    { pattern: /^address-family\s+\S+/i, depth: 1 },
-
-    // Area inside OSPF/ISIS
-    { pattern: /^area\s+\S+/i, depth: 1 },
-
-    // SPBM config inside ISIS
-    { pattern: /^spbm\s+\d+/i, depth: 1 },
-
-    // Neighbor inside BGP
-    { pattern: /^neighbor\s+\S+/i, depth: 1 },
-
-    // ============ DEPTH 2: Deeper nesting ============
-
-    { pattern: /^redistribute\s+\S+/i, depth: 2 },
+    // Other configuration modes
+    { pattern: /^application\s*$/i, depth: 0 },
+    { pattern: /^ovsdb\s*$/i, depth: 0 },
+    { pattern: /^ip\s+dhcp-server\s+subnet\s+\S+\s*$/i, depth: 0 },
+    { pattern: /^ipv6\s+fhs\s+(dhcp-guard|ra-guard)\s+policy\s+\S+\s*$/i, depth: 0 },
+    { pattern: /^macsec\s+mka\s+profile\s+\S+\s*$/i, depth: 0 },
   ],
 
   blockEnders: [

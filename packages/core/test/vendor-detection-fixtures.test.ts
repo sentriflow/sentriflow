@@ -68,6 +68,14 @@ describe('detectVendorWithConfidence', () => {
     expect(r.confidence).toBe('none');
   });
 
+  test('IOS-XR route-target blocks are none, not IOS (gecko#43)', () => {
+    const r = detectVendorWithConfidence(
+      'hostname xr1\nvrf blue\n!\nrouter bgp 65001\n vrf blue\n  address-family ipv4 unicast\n   import route-target\n    65000:100\n   !\n   export route-target\n    65000:100\n   !\n'
+    );
+    expect(r.vendor).toBeNull();
+    expect(r.confidence).toBe('none');
+  });
+
   test('short Arista EOS snippets are detected', () => {
     for (const snippet of [
       'hostname sw1\ninterface Ethernet1\n   no switchport\n',
@@ -132,5 +140,58 @@ describe('detectVendorWithConfidence', () => {
     expect(detectVendorWithConfidence('# TiMOS-B-23.10.R1 both/x86_64\n').vendor?.id).toBe(
       'nokia-sros'
     );
+  });
+});
+describe('VyOS versus JunOS when the file starts with a firewall block (gecko#43)', () => {
+  const pad = (n: number): string =>
+    Array.from({ length: n }, (_, i) => `            address 192.0.2.${i + 1}`).join('\n');
+
+  test('a VyOS version footer wins over a JunOS-looking start', () => {
+    const head = `firewall {\n    group {\n        foo {\n${pad(120)}\n        }\n    }\n}\n`;
+    for (const footer of [
+      '// Warning: Do not remove the following line.\n// vyos-config-version: "firewall@5:system@21"\n// Release version: 1.3.4\n',
+      '/* Warning: Do not remove the following line. */\n/* === vyatta-config-version: "firewall@5:system@9" === */\n/* Release version: 1.2.5 */\n',
+    ]) {
+      const r = detectVendorWithConfidence(`${head}system {\n    host-name r1\n}\n${footer}`);
+      expect(r.vendor?.id).toBe('vyos');
+      expect(r.confidence).toBe('high');
+    }
+  });
+
+  test('VyOS firewall groups and numbered rules are VyOS without a footer', () => {
+    const groups = `firewall {\n    all-ping enable\n    group {\n        address-group PEERS {\n${pad(3)}\n        }\n    }\n}\n`;
+    const rules =
+      'firewall {\n    ipv4 {\n        forward {\n            filter {\n                rule 1 {\n                    action "accept"\n                }\n            }\n        }\n    }\n}\n';
+    expect(detectVendorWithConfidence(groups).vendor?.id).toBe('vyos');
+    expect(detectVendorWithConfidence(rules).vendor?.id).toBe('vyos');
+  });
+
+  test('a JunOS firewall filter stays JunOS', () => {
+    const junos =
+      'firewall {\n    family inet {\n        filter PROTECT-RE {\n            term 1 {\n                from {\n                    source-address {\n                        192.0.2.0/24;\n                    }\n                }\n                then accept;\n            }\n        }\n    }\n}\n';
+    expect(detectVendorWithConfidence(junos).vendor?.id).toBe('juniper-junos');
+  });
+});
+describe('Nokia SR OS MD-CLI without the TiMOS header is not JunOS', () => {
+  test('root `configure {` brace text is SR OS', () => {
+    const r = detectVendorWithConfidence(
+      'configure {\n    system {\n        name "pe1"\n        security { telnet-server false }\n    }\n    policy-options { policy-statement "X" { default-action { action-type accept } } }\n    router "Base" { bgp { } }\n}\n'
+    );
+    expect(r.vendor?.id).toBe('nokia-sros');
+    expect(r.confidence).toBe('high');
+  });
+
+  test('`info` output below `configure` is SR OS', () => {
+    const r = detectVendorWithConfidence(
+      '    port 1/1/c1/1 {\n        admin-state enable\n        description "to-P1"\n    }\n    router "Base" {\n        autonomous-system 65001\n    }\n'
+    );
+    expect(r.vendor?.id).toBe('nokia-sros');
+  });
+
+  test('JunOS brace text with the same stanza names stays JunOS', () => {
+    const r = detectVendorWithConfidence(
+      'system {\n    host-name r1;\n}\npolicy-options {\n    policy-statement X {\n        then accept;\n    }\n}\nrouting-instances {\n    Base {\n        instance-type vrf;\n    }\n}\n'
+    );
+    expect(r.vendor?.id).toBe('juniper-junos');
   });
 });

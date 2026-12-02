@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://sentriflow.com.au/schemas/suppressions/v1.json",
+  "$id": "https://raw.githubusercontent.com/sentriflow/sentriflow/main/packages/core/src/suppressions/schema.json",
   "title": "SentriFlow Suppressions",
   "description": "Accepted findings for SentriFlow (.sentriflow-suppressions.json). Shared by the CLI and the VS Code extension; commit it so CI and reviewers see every suppression.",
   "type": "object",

@@ -1,0 +1,171 @@
+firewall {
+    ipv4 {
+        forward {
+            filter {
+                rule 1 {
+                    action "accept"
+                    description "rule number 1 accepts forwarded traffic"
+                }
+                rule 2 {
+                    action "accept"
+                    description "rule number 2 accepts forwarded traffic"
+                }
+                rule 3 {
+                    action "accept"
+                    description "rule number 3 accepts forwarded traffic"
+                }
+                rule 4 {
+                    action "accept"
+                    description "rule number 4 accepts forwarded traffic"
+                }
+                rule 5 {
+                    action "accept"
+                    description "rule number 5 accepts forwarded traffic"
+                }
+                rule 6 {
+                    action "accept"
+                    description "rule number 6 accepts forwarded traffic"
+                }
+                rule 7 {
+                    action "accept"
+                    description "rule number 7 accepts forwarded traffic"
+                }
+                rule 8 {
+                    action "accept"
+                    description "rule number 8 accepts forwarded traffic"
+                }
+                rule 9 {
+                    action "accept"
+                    description "rule number 9 accepts forwarded traffic"
+                }
+                rule 10 {
+                    action "accept"
+                    description "rule number 10 accepts forwarded traffic"
+                }
+                rule 11 {
+                    action "accept"
+                    description "rule number 11 accepts forwarded traffic"
+                }
+                rule 12 {
+                    action "accept"
+                    description "rule number 12 accepts forwarded traffic"
+                }
+                rule 13 {
+                    action "accept"
+                    description "rule number 13 accepts forwarded traffic"
+                }
+                rule 14 {
+                    action "accept"
+                    description "rule number 14 accepts forwarded traffic"
+                }
+                rule 15 {
+                    action "accept"
+                    description "rule number 15 accepts forwarded traffic"
+                }
+                rule 16 {
+                    action "accept"
+                    description "rule number 16 accepts forwarded traffic"
+                }
+                rule 17 {
+                    action "accept"
+                    description "rule number 17 accepts forwarded traffic"
+                }
+                rule 18 {
+                    action "accept"
+                    description "rule number 18 accepts forwarded traffic"
+                }
+                rule 19 {
+                    action "accept"
+                    description "rule number 19 accepts forwarded traffic"
+                }
+                rule 20 {
+                    action "accept"
+                    description "rule number 20 accepts forwarded traffic"
+                }
+                rule 21 {
+                    action "accept"
+                    description "rule number 21 accepts forwarded traffic"
+                }
+                rule 22 {
+                    action "accept"
+                    description "rule number 22 accepts forwarded traffic"
+                }
+                rule 23 {
+                    action "accept"
+                    description "rule number 23 accepts forwarded traffic"
+                }
+                rule 24 {
+                    action "accept"
+                    description "rule number 24 accepts forwarded traffic"
+                }
+                rule 25 {
+                    action "accept"
+                    description "rule number 25 accepts forwarded traffic"
+                }
+                rule 26 {
+                    action "accept"
+                    description "rule number 26 accepts forwarded traffic"
+                }
+                rule 27 {
+                    action "accept"
+                    description "rule number 27 accepts forwarded traffic"
+                }
+                rule 28 {
+                    action "accept"
+                    description "rule number 28 accepts forwarded traffic"
+                }
+                rule 29 {
+                    action "accept"
+                    description "rule number 29 accepts forwarded traffic"
+                }
+                rule 30 {
+                    action "accept"
+                    description "rule number 30 accepts forwarded traffic"
+                }
+                rule 31 {
+                    action "accept"
+                    description "rule number 31 accepts forwarded traffic"
+                }
+                rule 32 {
+                    action "accept"
+                    description "rule number 32 accepts forwarded traffic"
+                }
+                rule 33 {
+                    action "accept"
+                    description "rule number 33 accepts forwarded traffic"
+                }
+                rule 34 {
+                    action "accept"
+                    description "rule number 34 accepts forwarded traffic"
+                }
+                rule 35 {
+                    action "accept"
+                    description "rule number 35 accepts forwarded traffic"
+                }
+                rule 36 {
+                    action "accept"
+                    description "rule number 36 accepts forwarded traffic"
+                }
+                rule 37 {
+                    action "accept"
+                    description "rule number 37 accepts forwarded traffic"
+                }
+                rule 38 {
+                    action "accept"
+                    description "rule number 38 accepts forwarded traffic"
+                }
+                rule 39 {
+                    action "accept"
+                    description "rule number 39 accepts forwarded traffic"
+                }
+            }
+        }
+    }
+}
+system {
+    host-name fw1
+}
+
+/* Warning: Do not remove the following line. */
+/* === vyatta-config-version: "firewall@5:system@9" === */
+/* Release version: 1.2.5 */

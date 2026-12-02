@@ -39,7 +39,6 @@ import {
   hasGracefulRestart,
   hasNsr,
   hasGres,
-  hasLoopbackInputFilter,
   hasZoneScreen,
   hasDpdEnabled,
   hasFlowMonitoring,
@@ -1604,6 +1603,31 @@ export const JunosGracefulRestart: IRule = {
   },
 };
 
+/** A top-level `interfaces { }` container or per-interface `interfaces <name> { }` stanza. */
+const INTERFACES_STANZA = /^interfaces(\s|$)/i;
+
+/** The path an lo0 input filter sits under, as tokens. */
+const LO0_FILTER_PATH = ['interfaces', 'lo0', 'unit', '0', 'family', 'inet', 'filter'];
+
+/**
+ * Whether lo0 unit 0 family inet has an input filter (`input` or
+ * `input-list`), however the path is split across stanzas: `interfaces { lo0
+ * { ... } }`, `interfaces lo0 { ... }`, `family { inet { ... } }`, one-line
+ * braces, or set format (`filter input X`).
+ */
+const hasLo0InputFilter = (stanzas: ConfigNode[]): boolean => {
+  const walk = (node: ConfigNode, path: string[]): boolean => {
+    const tokens = [...path, ...node.id.trim().replace(/;$/, '').toLowerCase().split(/\s+/)];
+    const shared = Math.min(tokens.length, LO0_FILTER_PATH.length);
+    for (let i = 0; i < shared; i++) {
+      if (tokens[i] !== LO0_FILTER_PATH[i]) return false;
+    }
+    if (tokens[LO0_FILTER_PATH.length]?.startsWith('input')) return true;
+    return node.children.some((child) => walk(child, tokens));
+  };
+  return stanzas.some((stanza) => walk(stanza, []));
+};
+
 /**
  * JUN-RE-001: Protect-RE filter should be applied to loopback
  */
@@ -1628,7 +1652,13 @@ export const JunosProtectRe: IRule = {
     if (!isTopLevel(node, context)) {
       return passResult('JUN-RE-001', node, 'Interface references, not definitions.');
     }
-    if (!hasLoopbackInputFilter(node)) {
+    // Interfaces may be written as one container or as one top-level stanza
+    // per interface; judge them together, once, on the first stanza.
+    const stanzas = context.getAst?.()?.filter((n) => INTERFACES_STANZA.test(n.id.trim())) ?? [node];
+    if (stanzas[0] !== node) {
+      return passResult('JUN-RE-001', node, 'Judged with the first top-level interfaces stanza.');
+    }
+    if (!hasLo0InputFilter(stanzas)) {
       return failResult(
         'JUN-RE-001',
         node,

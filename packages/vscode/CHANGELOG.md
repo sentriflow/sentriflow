@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `sentriflow.defaultVendor` offered `vyos-vyos`, which the engine does not recognise, so VyOS silently fell back to auto-detection; the option is now `vyos`. If you chose VyOS before, select it again.
+- Diagnostics no longer go stale after editing a line inside a block: the incremental parser re-parses the whole edited section.
 
 ## [0.6.0] - 2026-12-01
 

@@ -1195,6 +1195,10 @@ create vlan "Data" tag 10`;
 // ============ Extreme VOSS Parser Tests ============
 
 describe('Extreme VOSS Parser', () => {
+  // Global commands are grouped under virtual roots; look at every top-level line
+  const topLevel = (ast: ConfigNode[]): ConfigNode[] =>
+    ast.flatMap((n) => (n.type === 'virtual_root' ? n.children : [n]));
+
   test('should parse basic VOSS config', () => {
     const config = `!
 snmp-server name "vsp-switch-01"
@@ -1209,7 +1213,7 @@ exit
 !`;
 
     const parser = new SchemaAwareParser({ vendor: ExtremeVOSSSchema });
-    const ast = parser.parse(config);
+    const ast = topLevel(parser.parse(config));
 
     expect(ast.length).toBeGreaterThan(0);
     // Should have vlan create commands
@@ -1228,7 +1232,7 @@ interface GigabitEthernet 1/2
 exit`;
 
     const parser = new SchemaAwareParser({ vendor: ExtremeVOSSSchema });
-    const ast = parser.parse(config);
+    const ast = topLevel(parser.parse(config));
 
     expect(ast.length).toBeGreaterThan(0);
     // Find the GigabitEthernet interfaces
@@ -1249,7 +1253,7 @@ interface mlt 1
 exit`;
 
     const parser = new SchemaAwareParser({ vendor: ExtremeVOSSSchema });
-    const ast = parser.parse(config);
+    const ast = topLevel(parser.parse(config));
 
     expect(ast.length).toBeGreaterThan(0);
     const hasMlt = ast.some((n) => n.id.toLowerCase().includes('mlt'));
@@ -1264,7 +1268,7 @@ exit`;
 exit`;
 
     const parser = new SchemaAwareParser({ vendor: ExtremeVOSSSchema });
-    const ast = parser.parse(config);
+    const ast = topLevel(parser.parse(config));
 
     expect(ast.length).toBeGreaterThan(0);
     // Check that router isis is parsed
@@ -1279,7 +1283,7 @@ snmp-server name "vsp-switch-01"
 vlan create 10 type port-mstprstp 0`;
 
     const parser = new SchemaAwareParser({ vendor: ExtremeVOSSSchema });
-    const ast = parser.parse(config);
+    const ast = topLevel(parser.parse(config));
 
     // Comments should be skipped
     expect(ast.length).toBe(2);
@@ -1290,7 +1294,7 @@ vlan create 10 type port-mstprstp 0`;
     const config = readFileSync(fixturePath, 'utf-8');
 
     const parser = new SchemaAwareParser({ vendor: ExtremeVOSSSchema });
-    const ast = parser.parse(config);
+    const ast = topLevel(parser.parse(config));
 
     expect(ast.length).toBeGreaterThan(0);
     // Should have vlan create commands
@@ -1303,7 +1307,7 @@ vlan create 10 type port-mstprstp 0`;
     const config = readFileSync(fixturePath, 'utf-8');
 
     const parser = new SchemaAwareParser({ vendor: ExtremeVOSSSchema });
-    const ast = parser.parse(config);
+    const ast = topLevel(parser.parse(config));
 
     expect(ast.length).toBeGreaterThan(0);
     const hasSpbm = ast.some((n) => n.id.toLowerCase().includes('spbm'));
@@ -1315,7 +1319,7 @@ vlan create 10 type port-mstprstp 0`;
     const config = readFileSync(fixturePath, 'utf-8');
 
     const parser = new SchemaAwareParser({ vendor: ExtremeVOSSSchema });
-    const ast = parser.parse(config);
+    const ast = topLevel(parser.parse(config));
 
     expect(ast.length).toBeGreaterThan(0);
     const hasMlt = ast.some((n) => n.id.toLowerCase().includes('mlt'));
@@ -1327,7 +1331,7 @@ vlan create 10 type port-mstprstp 0`;
     const config = readFileSync(fixturePath, 'utf-8');
 
     const parser = new SchemaAwareParser({ vendor: ExtremeVOSSSchema });
-    const ast = parser.parse(config);
+    const ast = topLevel(parser.parse(config));
 
     expect(ast.length).toBeGreaterThan(0);
     const hasDvr = ast.some((n) => n.id.toLowerCase().includes('dvr'));

@@ -345,6 +345,16 @@ iface peerlink
       expect(failures[0]?.message).toContain('MTU');
     });
 
+    test('should pass when peerlink has no mtu line (ifupdown2 default 9216)', () => {
+      const config = `auto peerlink
+iface peerlink
+    bond-slaves swp49 swp50
+    bond-mode 802.3ad`;
+      const results = runRule(CumulusPeerlinkMtu, config);
+      const failures = results.filter((r) => !r.passed);
+      expect(failures.length).toBe(0);
+    });
+
     test('should pass when peerlink has high MTU', () => {
       const config = `auto peerlink
 iface peerlink
@@ -391,7 +401,7 @@ iface lo inet loopback
 describe('Cumulus Rules Export', () => {
   test('should export all Cumulus rules', () => {
     expect(allCumulusRules.length).toBeGreaterThan(0);
-    expect(allCumulusRules.length).toBe(16);
+    expect(allCumulusRules.length).toBe(32);
   });
 
   test('should have unique rule IDs', () => {

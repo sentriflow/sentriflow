@@ -6,8 +6,6 @@
   "license": "Apache-2.0",
   "qna": "marketplace",
   "privacy": {
-    "termsOfService": "https://sentriflow.com.au/terms",
-    "privacyPolicy": "https://sentriflow.com.au/privacy",
     "dataCollection": {
       "telemetry": {
         "collected": false,

@@ -21,10 +21,17 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
     AristaEOSSchema,
+    CumulusLinuxSchema,
+    ArubaAOSCXSchema,
+    ArubaAOSSwitchSchema,
+    ArubaWLCSchema,
+    ExtremeEXOSSchema,
+    ExtremeVOSSSchema,
     FortinetFortiGateSchema,
     HuaweiVRPSchema,
     JuniperJunOSSchema,
     MikroTikRouterOSSchema,
+    NokiaSROSSchema,
     PaloAltoPANOSSchema,
     RuleEngine,
     SchemaAwareParser,
@@ -35,7 +42,22 @@ import { allJsonRules } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
 import { braceAstToSet } from '../../core/test/helpers/brace-to-set';
 
-type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista' | 'mikrotik' | 'paloalto' | 'vyos' | 'huawei';
+type FixtureVendor =
+    | 'cisco'
+    | 'junos'
+    | 'fortinet'
+    | 'arista'
+    | 'mikrotik'
+    | 'paloalto'
+    | 'vyos'
+    | 'huawei'
+    | 'cumulus'
+    | 'aoscx'
+    | 'aosswitch'
+    | 'arubawlc'
+    | 'nokia'
+    | 'exos'
+    | 'voss';
 
 interface Fixture {
     vendor: FixtureVendor;
@@ -58,6 +80,13 @@ const SCHEMAS = {
     paloalto: PaloAltoPANOSSchema,
     vyos: VyOSSchema,
     huawei: HuaweiVRPSchema,
+    cumulus: CumulusLinuxSchema,
+    aoscx: ArubaAOSCXSchema,
+    aosswitch: ArubaAOSSwitchSchema,
+    arubawlc: ArubaWLCSchema,
+    nokia: NokiaSROSSchema,
+    exos: ExtremeEXOSSchema,
+    voss: ExtremeVOSSSchema,
 } as const;
 
 const parse = (vendor: FixtureVendor, config: string) =>
@@ -120,14 +149,15 @@ const FIXTURES: Record<string, Fixture> = {
         fail: `system {
     services {
         ssh {
-            root-login deny;
+            protocol-version v1;
         }
     }
 }`,
+        // No protocol-version: v2 only is the default since Junos OS 11.4.
         pass: `system {
     services {
         ssh {
-            protocol-version v2;
+            root-login deny;
         }
     }
 }`,
@@ -3280,6 +3310,1059 @@ end
  peer 192.0.2.1 description ISP-A
 `,
     },
+    // ---- Huawei VRP: ported from the former commercial set (decision 0001 S3b)
+    'HUAWEI-BGP-003': {
+        vendor: 'huawei',
+        fail: `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ peer 192.0.2.1 password cipher %^%#key%^%#
+ peer 192.0.2.5 as-number 65002
+ peer 10.255.0.2 as-number 65000
+`,
+        failCount: 2,
+        // 192.0.2.10 has no key of its own but inherits the group's.
+        pass: `bgp 65000
+ group EBGP external
+ peer EBGP as-number 65001
+ peer EBGP password cipher %^%#key%^%#
+ peer 192.0.2.10 group EBGP
+ peer 10.255.0.2 as-number 65000
+ peer 10.255.0.2 keychain IBGP-KEYS
+`,
+    },
+    'HUAWEI-BGP-004': {
+        vendor: 'huawei',
+        fail: `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ peer 192.0.2.5 as-number 65002
+ peer 192.0.2.5 valid-ttl-hops 1
+ peer 192.0.2.9 as-number 65003
+`,
+        failCount: 2,
+        // iBGP peers over loopbacks are multi-hop; GTSM is required of eBGP peers only.
+        pass: `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ peer 192.0.2.1 valid-ttl-hops 1
+ peer 10.255.0.2 as-number 65000
+`,
+    },
+    'HUAWEI-BGP-005': {
+        vendor: 'huawei',
+        fail: `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ peer 192.0.2.5 as-number 65002
+ #
+ ipv4-family unicast
+  peer 192.0.2.1 enable
+  peer 192.0.2.5 enable
+`,
+        failCount: 2,
+        // route-limit is set in the address family view.
+        pass: `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ #
+ ipv4-family unicast
+  peer 192.0.2.1 enable
+  peer 192.0.2.1 route-limit 1000 80
+`,
+    },
+    'HUAWEI-BGP-006': {
+        vendor: 'huawei',
+        fail: `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ peer 192.0.2.5 as-number 65002
+ #
+ ipv4-family unicast
+  peer 192.0.2.1 enable
+  peer 192.0.2.5 enable
+`,
+        failCount: 2,
+        pass: `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ #
+ ipv4-family unicast
+  peer 192.0.2.1 enable
+  peer 192.0.2.1 route-policy ISP-IN import
+`,
+    },
+    'HUAWEI-BGP-007': {
+        vendor: 'huawei',
+        fail: `bgp 65000
+ router-id 10.255.0.1
+`,
+        pass: `bgp 65000
+ router-id 10.255.0.1
+ graceful-restart
+`,
+    },
+    'HUAWEI-OSPF-003': {
+        vendor: 'huawei',
+        fail: `interface GigabitEthernet0/0/1
+ ip address 10.0.0.1 255.255.255.252
+#
+ospf 1 router-id 10.255.0.1
+ area 0.0.0.0
+  network 10.0.0.0 0.0.0.3
+`,
+        // Interface authentication on every interface in the area counts.
+        pass: `interface GigabitEthernet0/0/1
+ ip address 10.0.0.1 255.255.255.252
+ ospf authentication-mode hmac-sha256 1 cipher %^%#key%^%#
+#
+ospf 1 router-id 10.255.0.1
+ area 0.0.0.0
+  network 10.0.0.0 0.0.0.3
+`,
+    },
+    'HUAWEI-ISIS-001': {
+        vendor: 'huawei',
+        fail: `isis 1
+ network-entity 49.0001.0100.0000.0001.00
+`,
+        pass: `isis 1
+ is-level level-1
+ network-entity 49.0001.0100.0000.0001.00
+ area-authentication-mode md5 cipher %^%#key%^%#
+`,
+    },
+    'HUAWEI-ISIS-002': {
+        vendor: 'huawei',
+        fail: `isis 1
+ network-entity 49.0001.0100.0000.0001.00
+ domain-authentication-mode simple cipher %^%#key%^%#
+`,
+        pass: `isis 1
+ network-entity 49.0001.0100.0000.0001.00
+ domain-authentication-mode hmac-sha256 key-id 1 cipher %^%#key%^%#
+`,
+    },
+    'HUAWEI-VRRP-001': {
+        vendor: 'huawei',
+        fail: `interface Vlanif10
+ ip address 10.1.10.2 255.255.255.0
+ vrrp vrid 1 virtual-ip 10.1.10.1
+ vrrp vrid 1 authentication-mode md5 %^%#key%^%#
+ vrrp vrid 2 virtual-ip 10.1.10.254
+ vrrp vrid 3 virtual-ip 10.1.10.253
+ vrrp vrid 3 authentication-mode simple %^%#key%^%#
+`,
+        failCount: 2,
+        pass: `interface Vlanif10
+ ip address 10.1.10.2 255.255.255.0
+ vrrp vrid 1 virtual-ip 10.1.10.1
+ vrrp vrid 1 authentication-mode md5 %^%#key%^%#
+`,
+    },
+    'HUAWEI-IF-005': {
+        vendor: 'huawei',
+        fail: `interface GigabitEthernet0/0/1
+ ip address 192.0.2.1 255.255.255.252
+ icmp redirect send
+`,
+        // Disabled in the system view for every interface.
+        pass: `undo icmp redirect send
+#
+interface GigabitEthernet0/0/1
+ ip address 192.0.2.1 255.255.255.252
+`,
+    },
+    'HUAWEI-IF-006': {
+        vendor: 'huawei',
+        fail: `interface Vlanif10
+ ip address 10.1.10.1 255.255.255.0
+ ip directed-broadcast enable
+`,
+        pass: `interface Vlanif10
+ ip address 10.1.10.1 255.255.255.0
+ undo ip directed-broadcast enable
+`,
+    },
+    'HUAWEI-IF-007': {
+        vendor: 'huawei',
+        fail: `interface Vlanif10
+ ip address 10.1.10.1 255.255.255.0
+ arp-proxy enable
+`,
+        // A Layer 2 port has no ARP proxy.
+        pass: `interface GigabitEthernet0/0/2
+ port link-type access
+#
+interface Vlanif10
+ ip address 10.1.10.1 255.255.255.0
+ undo arp proxy enable
+`,
+    },
+    'HUAWEI-IF-008': {
+        vendor: 'huawei',
+        fail: `interface GigabitEthernet0/0/1
+ ip address 192.0.2.1 255.255.255.252
+`,
+        pass: `interface GigabitEthernet0/0/1
+ ip address 192.0.2.1 255.255.255.252
+ urpf strict
+`,
+    },
+    'HUAWEI-IF-009': {
+        vendor: 'huawei',
+        fail: `interface GigabitEthernet0/0/1
+ description To-ISP-A
+ ip address 192.0.2.1 255.255.255.252
+`,
+        // "SWAN" is not "WAN": descriptions are matched by whole word.
+        pass: `interface GigabitEthernet0/0/1
+ description To-ISP-A
+ undo lldp enable
+#
+interface GigabitEthernet0/0/2
+ description SWAN-LAKE-OFFICE
+`,
+    },
+    'HUAWEI-NTP-001': {
+        vendor: 'huawei',
+        fail: `ntp-service authentication enable
+ntp-service authentication-keyid 1 authentication-mode hmac-sha256 cipher %^%#key%^%#
+ntp-service reliable authentication-keyid 1
+ntp-service unicast-server 10.0.0.1 authentication-keyid 1
+ntp-service unicast-server 10.0.0.2
+ntp-service unicast-server 10.0.0.3
+`,
+        failCount: 2,
+        pass: `ntp-service authentication enable
+ntp-service authentication-keyid 1 authentication-mode hmac-sha256 cipher %^%#key%^%#
+ntp-service reliable authentication-keyid 1
+ntp-service unicast-server 10.0.0.1 authentication-keyid 1
+`,
+    },
+    'HUAWEI-CTRL-001': {
+        vendor: 'huawei',
+        fail: `cpu-defend policy POLICY1
+ undo auto-defend enable
+`,
+        pass: `cpu-defend policy POLICY1
+ auto-defend enable
+`,
+    },
+    'HUAWEI-AAA-003': {
+        vendor: 'huawei',
+        fail: `hwtacacs-server template TAC
+ hwtacacs-server authentication 10.1.1.1
+ hwtacacs-server authentication 10.1.1.2 secondary shared-key cipher %^%#key%^%#
+ hwtacacs-server authorization 10.1.1.1
+`,
+        failCount: 2,
+        pass: `hwtacacs-server template TAC
+ hwtacacs-server authentication 10.1.1.1
+ hwtacacs-server authentication 10.1.1.2 secondary
+ hwtacacs-server shared-key cipher %^%#key%^%#
+`,
+    },
+    'HUAWEI-AAA-004': {
+        vendor: 'huawei',
+        fail: `hwtacacs-server template TAC
+ hwtacacs-server authentication 10.1.1.1
+ hwtacacs-server shared-key cipher %^%#key%^%#
+`,
+        pass: `hwtacacs-server template TAC
+ hwtacacs-server authentication 10.1.1.1
+ hwtacacs-server authentication 10.1.1.2 secondary
+ hwtacacs-server shared-key cipher %^%#key%^%#
+`,
+    },
+    'HUAWEI-SYS-005': {
+        vendor: 'huawei',
+        fail: `sysname CORE-RT01
+`,
+        pass: `sysname CORE-RT01
+#
+header login information "Authorized access only"
+`,
+    },
+    'HUAWEI-SYS-006': {
+        vendor: 'huawei',
+        fail: `snmp-agent usm-user v3 monitor authentication-mode sha cipher %^%#key%^%# privacy-mode aes128 cipher %^%#key%^%#
+`,
+        // "sha2-256" is not SHA-1.
+        pass: `snmp-agent usm-user v3 monitor authentication-mode sha2-256 cipher %^%#key%^%# privacy-mode aes256 cipher %^%#key%^%#
+`,
+    },
+    // ---- Nokia SR OS: ported from the former commercial set (decision 0001 S3b)
+    'NOKIA-MGMT-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+        security {
+            ssh {
+                preserve-key true
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    system {
+        security {
+            aaa {
+                remote-servers {
+                    tacplus {
+                        server 1 {
+                            address 10.0.0.5
+                            secret "x" hash2
+                        }
+                    }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-MGMT-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+        security {
+            ssh {
+                server-cipher-list-v2 {
+                    cipher 190 {
+                        name aes256-ctr
+                    }
+                    cipher 205 {
+                        name 3des-cbc
+                    }
+                    cipher 210 {
+                        name blowfish-cbc
+                    }
+                }
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `configure {
+    system {
+        security {
+            ssh {
+                server-cipher-list-v2 {
+                    cipher 190 {
+                        name aes256-ctr
+                    }
+                    cipher 192 {
+                        name aes192-ctr
+                    }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-MGMT-003': {
+        vendor: 'nokia',
+        fail: `configure
+    system
+        security
+            snmp
+                community "public" r version both
+            exit
+        exit
+    exit
+exit`,
+        // A BGP policy community is not an SNMP community.
+        pass: `configure
+    system
+        security
+            snmp
+                access group "NMS" security-model usm security-level privacy read "iso" write "no-security"
+                community "Xk9#monitor" r version both
+            exit
+        exit
+    exit
+    router
+        policy-options
+            community "public" members "65000:100"
+        exit
+    exit
+exit`,
+    },
+    'NOKIA-MGMT-004': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+        time {
+            ntp {
+                admin-state enable
+                authentication-key 1 {
+                    key "x" hash2
+                    type message-digest
+                }
+                server 10.0.0.1 router-instance "Base" {
+                    key-id 1
+                }
+                server 10.0.0.2 router-instance "Base" {
+                }
+                server 10.0.0.3 router-instance "Base" {
+                    prefer true
+                }
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `configure {
+    system {
+        time {
+            ntp {
+                admin-state enable
+                authentication-key 1 {
+                    key "x" hash2
+                    type message-digest
+                }
+                server 10.0.0.1 router-instance "Base" {
+                    key-id 1
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-MGMT-005': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+        security {
+            ssh {
+                preserve-key true
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    system {
+        security {
+            management-access-filter {
+                ip-filter {
+                    default-action drop
+                    entry 10 {
+                        match {
+                            src-ip {
+                                address 10.10.0.0/16
+                            }
+                        }
+                        action accept
+                    }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-CTRL-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        ospf 0 {
+            admin-state enable
+            area 0.0.0.0 {
+                interface "system" {
+                    passive true
+                }
+                interface "to-r2" {
+                    interface-type point-to-point
+                }
+                interface "to-r3" {
+                    interface-type point-to-point
+                }
+                interface "to-r4" {
+                    authentication-keychain "OSPF-KEYS"
+                }
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `configure {
+    router "Base" {
+        ospf 0 {
+            admin-state enable
+            area 0.0.0.0 {
+                interface "system" {
+                    passive true
+                }
+                interface "to-r2" {
+                    authentication-keychain "OSPF-KEYS"
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-CTRL-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        isis 0 {
+            admin-state enable
+            level 2 {
+                wide-metrics-only true
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        isis 0 {
+            admin-state enable
+            level 2 {
+                authentication-keychain "ISIS-KEYS"
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-CTRL-003': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        ldp {
+            interface-parameters {
+                interface "to-r2" {
+                }
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        ldp {
+            interface-parameters {
+                interface "to-r2" {
+                }
+            }
+            tcp-session-parameters {
+                authentication-keychain "LDP-KEYS"
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-CTRL-004': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        rsvp {
+            admin-state enable
+            interface "system" {
+            }
+            interface "to-r2" {
+            }
+            interface "to-r3" {
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `configure {
+    router "Base" {
+        rsvp {
+            admin-state enable
+            interface "to-r2" {
+                authentication-keychain "RSVP-KEYS"
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-BGP-005': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        bgp {
+            router-id 10.255.0.1
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        bgp {
+            router-id 10.255.0.1
+            graceful-restart {
+                restart-time 120
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-BGP-006': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            group "ISP" {
+                peer-as 65001
+            }
+            group "IBGP" {
+                peer-as 65000
+                authentication-keychain "IBGP-KEYS"
+            }
+            neighbor "192.0.2.1" {
+                group "ISP"
+            }
+            neighbor "192.0.2.5" {
+                group "ISP"
+            }
+            neighbor "10.255.0.2" {
+                group "IBGP"
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        // Classic CLI: neighbors inside the group inherit its keychain.
+        pass: `configure
+    router
+        autonomous-system 65000
+        bgp
+            group "ISP"
+                peer-as 65001
+                auth-keychain "ISP-KEYS"
+                neighbor 192.0.2.1
+                exit
+            exit
+            no shutdown
+        exit
+    exit
+exit`,
+    },
+    'NOKIA-BGP-007': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            group "ISP" {
+                peer-as 65001
+            }
+            neighbor "192.0.2.1" {
+                group "ISP"
+            }
+            neighbor "192.0.2.5" {
+                group "ISP"
+            }
+            neighbor "192.0.2.9" {
+                group "ISP"
+                ttl-security 255
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        // Internal neighbors are multi-hop and need no GTSM.
+        pass: `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            group "ISP" {
+                peer-as 65001
+                ttl-security 255
+            }
+            group "IBGP" {
+                peer-as 65000
+            }
+            neighbor "192.0.2.1" {
+                group "ISP"
+            }
+            neighbor "10.255.0.2" {
+                group "IBGP"
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-BGP-008': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            ebgp-default-reject-policy {
+                import false
+            }
+            group "ISP" {
+                type external
+            }
+            neighbor "192.0.2.1" {
+                group "ISP"
+                peer-as 65001
+            }
+            neighbor "192.0.2.5" {
+                group "ISP"
+                peer-as 65002
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            group "ISP" {
+                type external
+                import {
+                    policy ["ISP-IN"]
+                }
+            }
+            neighbor "192.0.2.1" {
+                group "ISP"
+                peer-as 65001
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-BGP-009': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            group "ISP" {
+                peer-as 65001
+            }
+            neighbor "192.0.2.1" {
+                group "ISP"
+            }
+            neighbor "192.0.2.5" {
+                group "ISP"
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        // A group-level prefix-limit covers its neighbors.
+        pass: `configure {
+    router "Base" {
+        autonomous-system 65000
+        bgp {
+            group "ISP" {
+                peer-as 65001
+                prefix-limit ipv4 {
+                    maximum 1000
+                }
+            }
+            neighbor "192.0.2.1" {
+                group "ISP"
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-CPM-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+        security {
+            cpm-filter {
+                ip-filter {
+                    entry 10 {
+                        action {
+                            accept
+                        }
+                    }
+                }
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    system {
+        security {
+            cpm-filter {
+                default-action drop
+                ip-filter {
+                    admin-state enable
+                    entry 10 {
+                        action {
+                            accept
+                        }
+                    }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-CPM-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        interface "to-isp" {
+            port 1/1/1
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        interface "system" {
+        }
+        interface "to-isp" {
+            port 1/1/1
+            cpu-protection 10
+        }
+    }
+}`,
+    },
+    'NOKIA-CPM-003': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+        security {
+            cpm-filter {
+                ip-filter {
+                    admin-state enable
+                }
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    system {
+        security {
+            cpm-filter {
+                default-action drop
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-DATA-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        interface "to-isp" {
+            port 1/1/1
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        interface "to-isp" {
+            port 1/1/1
+            ingress {
+                filter {
+                    ip "10"
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-URPF-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        interface "to-isp" {
+            port 1/1/1
+        }
+    }
+}`,
+        // OSPF's reference to the interface is not the interface itself.
+        pass: `configure {
+    router "Base" {
+        interface "to-isp" {
+            port 1/1/1
+            ipv4 {
+                urpf-check {
+                    mode strict
+                }
+            }
+        }
+        ospf 0 {
+            area 0.0.0.0 {
+                interface "to-isp" {
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-VPRN-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    service {
+        vprn "CUST-A" {
+            customer "1"
+            interface "lan" {
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    service {
+        vprn "CUST-A" {
+            customer "1"
+            bgp-ipvpn {
+                mpls {
+                    route-distinguisher "65000:100"
+                    vrf-target {
+                        community "target:65000:100"
+                    }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-VPRN-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    service {
+        vprn "CUST-A" {
+            customer "1"
+            grt-leaking {
+                grt-lookup true
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    service {
+        vprn "CUST-A" {
+            customer "1"
+            grt-leaking {
+                grt-lookup true
+                export-grt ["LEAK-OUT"]
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-HA-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    redundancy {
+        multi-chassis {
+            peer 10.0.0.2 {
+                admin-state enable
+                mc-lag {
+                    admin-state enable
+                }
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    redundancy {
+        multi-chassis {
+            peer 10.0.0.2 {
+                admin-state enable
+                authentication-key "x" hash2
+                mc-lag {
+                    admin-state enable
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-HA-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        bgp {
+            group "ISP" {
+                peer-as 65001
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        bgp {
+            group "ISP" {
+                peer-as 65001
+                bfd-liveness true
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-LOG-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    log {
+        syslog "1" {
+            address 10.0.0.9
+        }
+    }
+}`,
+        pass: `configure {
+    log {
+        snmp-trap-group "90" {
+            trap-target "nms" {
+                address 10.0.0.10
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-LOG-003': {
+        vendor: 'nokia',
+        fail: `configure {
+    log {
+        syslog "1" {
+            address 10.0.0.9
+        }
+    }
+}`,
+        pass: `configure {
+    log {
+        log-events {
+            security event 2001 {
+                generate true
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-LOG-004': {
+        vendor: 'nokia',
+        fail: `configure {
+    log {
+        syslog "1" {
+            address 10.0.0.9
+        }
+    }
+}`,
+        pass: `configure {
+    log {
+        accounting-policy 10 {
+            record service-ingress-octets
+        }
+    }
+}`,
+    },
+    'NOKIA-LAG-003': {
+        vendor: 'nokia',
+        fail: `configure {
+    lag "lag-1" {
+        admin-state enable
+        port 1/1/1 {
+        }
+    }
+}`,
+        // A disabled LAG (the MD-CLI default) is not judged.
+        pass: `configure {
+    lag "lag-1" {
+        admin-state enable
+        lacp {
+            mode active
+        }
+    }
+    lag "lag-2" {
+        port 1/1/2 {
+        }
+    }
+}`,
+    },
     // ---- PAN-OS (one finding per offending entry, gecko#62) ---------------
     'PAN-SEC-001': {
         vendor: 'paloalto',
@@ -3903,6 +4986,1410 @@ profile-group {
         }
     }
 }`,
+    },
+    // ---- Cumulus Linux rules ported from the former commercial set (decision 0001 S3b)
+    'CUM-MGMT-001': {
+        vendor: 'cumulus',
+        fail: `auto eth0
+iface eth0 inet dhcp
+`,
+        pass: `auto eth0
+iface eth0 inet dhcp
+    vrf mgmt
+`,
+    },
+    'CUM-IF-004': {
+        vendor: 'cumulus',
+        fail: `auto swp51
+iface swp51
+    alias Uplink-to-Spine1
+    mtu 1500
+`,
+        // No mtu line: ifupdown2 applies its 9216 default.
+        pass: `auto swp51
+iface swp51
+    alias Uplink-to-Spine1
+`,
+    },
+    'CUM-IF-005': {
+        vendor: 'cumulus',
+        fail: `auto swp10
+iface swp10
+    bridge-access 100
+`,
+        pass: `auto swp10
+iface swp10
+    bridge-access 100
+    mstpctl-portrestrrole yes
+`,
+    },
+    'CUM-VLAN-003': {
+        vendor: 'cumulus',
+        fail: `auto swp10
+iface swp10
+    bridge-access 1
+
+auto br_default
+iface br_default
+    bridge-ports swp10 swp11
+    bridge-vids 1 10-20
+    bridge-vlan-aware yes
+`,
+        failCount: 2,
+        pass: `auto swp10
+iface swp10
+    bridge-access 10
+
+auto br_default
+iface br_default
+    bridge-ports swp10 swp11
+    bridge-vids 10 20
+    bridge-pvid 1
+    bridge-vlan-aware yes
+`,
+    },
+    'CUM-MLAG-002': {
+        vendor: 'cumulus',
+        fail: `auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+`,
+        pass: `auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+    clagd-backup-ip 10.10.10.2 vrf mgmt
+    clagd-sys-mac 44:38:39:FF:00:AA
+`,
+    },
+    'CUM-MLAG-003': {
+        vendor: 'cumulus',
+        fail: `auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+    clagd-sys-mac 00:11:22:33:44:55
+`,
+        pass: `auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+    clagd-sys-mac 44:38:39:FF:00:AA
+`,
+    },
+    'CUM-MLAG-004': {
+        vendor: 'cumulus',
+        fail: `auto bond1
+iface bond1
+    bond-slaves swp1
+    clag-id 70000
+`,
+        pass: `auto bond1
+iface bond1
+    bond-slaves swp1
+    clag-id 1
+`,
+    },
+    'CUM-MLAG-005': {
+        vendor: 'cumulus',
+        fail: `auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+
+auto vlan10
+iface vlan10
+    address 10.1.10.2/24
+    vlan-raw-device br_default
+    vlan-id 10
+`,
+        pass: `auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+
+auto vlan10
+iface vlan10
+    address 10.1.10.2/24
+    address-virtual 00:00:5e:00:01:01 10.1.10.1/24
+    vlan-raw-device br_default
+    vlan-id 10
+`,
+    },
+    'CUM-BGP-004': {
+        vendor: 'cumulus',
+        fail: `router bgp 65101
+ bgp router-id 10.0.0.11
+ neighbor swp51 interface remote-as external
+ neighbor swp52 interface remote-as external
+`,
+        failCount: 2,
+        pass: `router bgp 65101
+ bgp router-id 10.0.0.11
+ neighbor fabric peer-group
+ neighbor fabric remote-as external
+ neighbor fabric bfd
+ neighbor swp51 interface peer-group fabric
+ neighbor swp52 interface peer-group fabric
+`,
+    },
+    'CUM-BGP-005': {
+        vendor: 'cumulus',
+        fail: `router bgp 65101
+ bgp bestpath as-path multipath-relax
+ neighbor swp51 interface remote-as external
+ address-family ipv4 unicast
+  maximum-paths 1
+ exit-address-family
+`,
+        pass: `router bgp 65101
+ bgp bestpath as-path multipath-relax
+ neighbor swp51 interface remote-as external
+ address-family ipv4 unicast
+  redistribute connected
+ exit-address-family
+`,
+    },
+    'CUM-EVPN-001': {
+        vendor: 'cumulus',
+        fail: `auto lo
+iface lo inet loopback
+    address 10.0.0.11/32
+
+auto vni10
+iface vni10
+    bridge-access 10
+    vxlan-id 10
+`,
+        pass: `auto lo
+iface lo inet loopback
+    address 10.0.0.11/32
+    vxlan-local-tunnelip 10.0.0.11
+
+auto vni10
+iface vni10
+    bridge-access 10
+    vxlan-id 10
+`,
+    },
+    'CUM-EVPN-002': {
+        vendor: 'cumulus',
+        fail: `auto vni10
+iface vni10
+    bridge-access 10
+    bridge-arp-nd-suppress off
+    bridge-learning on
+    mstpctl-bpduguard yes
+    vxlan-id 10
+`,
+        failCount: 2,
+        pass: `auto vni10
+iface vni10
+    bridge-access 10
+    bridge-arp-nd-suppress on
+    bridge-learning off
+    mstpctl-bpduguard yes
+    vxlan-id 10
+`,
+    },
+    'CUM-EVPN-003': {
+        vendor: 'cumulus',
+        fail: `auto vni10
+iface vni10
+    bridge-access 10
+    mstpctl-portbpdufilter no
+    vxlan-id 10
+`,
+        pass: `auto vni10
+iface vni10
+    bridge-access 10
+    mstpctl-portbpdufilter yes
+    vxlan-id 10
+`,
+    },
+    'CUM-EVPN-004': {
+        vendor: 'cumulus',
+        fail: `auto vni10
+iface vni10
+    bridge-access 10
+`,
+        pass: `auto vni10
+iface vni10
+    bridge-access 10
+    vxlan-id 10
+`,
+    },
+    'CUM-EVPN-005': {
+        vendor: 'cumulus',
+        fail: `auto lo
+iface lo inet loopback
+    address 10.0.0.11/32
+    vxlan-local-tunnelip 10.0.0.11
+
+auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+
+auto vni10
+iface vni10
+    vxlan-id 10
+`,
+        pass: `auto lo
+iface lo inet loopback
+    address 10.0.0.11/32
+    vxlan-local-tunnelip 10.0.0.11
+    clagd-vxlan-anycast-ip 10.0.0.112
+
+auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+
+auto vni10
+iface vni10
+    vxlan-id 10
+`,
+    },
+    'CUM-DATA-001': {
+        vendor: 'cumulus',
+        fail: `nv set interface swp1 bridge domain br_default access 10
+nv set interface swp2 bridge domain br_default access 20
+nv set interface swp2 storm-control broadcast 400
+`,
+        pass: `nv set interface swp1-2 bridge domain br_default access 10
+nv set interface swp1-2 storm-control broadcast 400
+`,
+    },
+    // ---- Aruba AOS-CX: ported from the former commercial set (decision 0001 S3b)
+    'ARU-HARD-001': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+no usb
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-HARD-002': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+password complexity
+    enable
+    minimum-length 8
+    lowercase-count 0
+interface 1/1/1
+    no shutdown
+`,
+        failCount: 2,
+        pass: `hostname core-sw-01
+password complexity
+    enable
+    minimum-length 14
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-HARD-003': {
+        vendor: 'aoscx',
+        fail: `hostname switch
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-HARD-004': {
+        vendor: 'aoscx',
+        fail: `ntp server 10.0.0.1 iburst
+ntp server 10.0.0.2
+ntp enable
+interface 1/1/1
+    no shutdown
+`,
+        failCount: 2,
+        pass: `ntp authentication
+ntp authentication-key 1 sha1 ciphertext AQBapQ==
+ntp trusted-key 1
+ntp server 10.0.0.1 key 1 iburst
+ntp enable
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-HARD-006': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+banner motd !
+Authorized access only
+!
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-MGMT-001': {
+        vendor: 'aoscx',
+        fail: `ssh server vrf default
+ssh server vrf mgmt
+`,
+        failCount: 1,
+        pass: `ssh server vrf mgmt
+`,
+    },
+    'ARU-MGMT-004': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+aaa authentication limit-login-attempts 10 lockout-time 60
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+aaa authentication limit-login-attempts 3 lockout-time 300
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-MGMT-005': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+cli-session
+    timeout 0
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+cli-session
+    timeout 15
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-L2-001': {
+        vendor: 'aoscx',
+        fail: `dhcpv4-snooping
+vlan 10
+vlan 20
+    dhcpv4-snooping
+vlan 30
+interface 1/1/1
+    no shutdown
+    vlan access 10
+interface 1/1/2
+    no shutdown
+    vlan access 20
+interface 1/1/3
+    no shutdown
+    vlan access 30
+`,
+        failCount: 2,
+        pass: `dhcp-snooping
+vlan 10
+    dhcp-snooping
+vlan 20
+    dhcpv4-snooping
+interface 1/1/1
+    no shutdown
+    vlan access 10
+interface 1/1/2
+    no shutdown
+    vlan access 20
+`,
+    },
+    'ARU-L2-002': {
+        vendor: 'aoscx',
+        fail: `vlan 10
+vlan 20
+interface 1/1/1
+    no shutdown
+    vlan access 10
+interface 1/1/2
+    no shutdown
+    vlan access 20
+`,
+        failCount: 2,
+        pass: `vlan 10
+    arp inspection
+interface 1/1/1
+    no shutdown
+    vlan access 10
+`,
+    },
+    'ARU-L2-003': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/1
+    no shutdown
+    vlan access 10
+interface 1/1/2
+    no shutdown
+    vlan access 10
+`,
+        failCount: 2,
+        pass: `interface 1/1/1
+    no shutdown
+    vlan access 10
+    port-access port-security
+        enable
+interface 1/1/2
+    no shutdown
+    vlan access 10
+    aaa authentication port-access mac-auth
+        enable
+`,
+    },
+    'ARU-STP-001': {
+        vendor: 'aoscx',
+        fail: `spanning-tree
+spanning-tree mode mstp
+interface 1/1/1
+    no shutdown
+`,
+        pass: `spanning-tree
+spanning-tree config-name REGION1
+spanning-tree config-revision 1
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-STP-003': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/49
+    no shutdown
+    vlan trunk native 99
+    vlan trunk allowed 10,20
+`,
+        pass: `interface 1/1/49
+    no shutdown
+    vlan trunk native 99
+    vlan trunk allowed 10,20
+    spanning-tree root-guard
+`,
+    },
+    'ARU-STP-004': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/1
+    no shutdown
+    vlan access 10
+`,
+        pass: `interface 1/1/1
+    no shutdown
+    vlan access 10
+    loop-protect
+`,
+    },
+    'ARU-STP-005': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/1
+    no shutdown
+    vlan access 10
+`,
+        pass: `interface 1/1/1
+    no shutdown
+    vlan access 10
+    rate-limit broadcast 1000 kbps
+`,
+    },
+    'ARU-DOT1X-001': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/1
+    no shutdown
+    vlan access 10
+`,
+        pass: `interface 1/1/1
+    no shutdown
+    vlan access 10
+    aaa authentication port-access dot1x authenticator
+        enable
+`,
+    },
+    'ARU-RTG-001': {
+        vendor: 'aoscx',
+        fail: `interface vlan 20
+    ip address 10.2.0.1/24
+    ip ospf 1 area 0.0.0.0
+interface 1/1/49
+    no shutdown
+    ip address 10.9.0.1/31
+    ip ospf 1 area 0
+    ip ospf authentication simple-text
+`,
+        failCount: 2,
+        pass: `router ospf 1
+    area 0.0.0.0 authentication message-digest
+interface vlan 20
+    ip address 10.2.0.1/24
+    ip ospf 1 area 0
+interface 1/1/49
+    no shutdown
+    ip address 10.9.0.1/31
+    ip ospf 1 area 0.0.0.1
+    ip ospf authentication message-digest
+    ip ospf message-digest-key 1 md5 ciphertext AQBapQ==
+interface loopback 0
+    ip address 10.255.0.1/32
+    ip ospf 1 area 0.0.0.0
+`,
+    },
+    'ARU-RTG-002': {
+        vendor: 'aoscx',
+        fail: `router bgp 65000
+    bgp router-id 10.255.0.1
+    neighbor PG peer-group
+    neighbor PG password ciphertext AQBapQ==
+    neighbor 10.0.0.1 remote-as 65001
+    neighbor 10.0.0.1 peer-group PG
+    neighbor 10.0.0.2 remote-as 65002
+    vrf RED
+        neighbor 10.1.0.1 remote-as 65003
+`,
+        failCount: 2,
+        pass: `router bgp 65000
+    bgp router-id 10.255.0.1
+    neighbor 10.0.0.2 remote-as 65002
+    neighbor 10.0.0.2 password ciphertext AQBapQ==
+    address-family ipv4 unicast
+        neighbor 10.0.0.2 activate
+    exit-address-family
+`,
+    },
+    'ARU-HA-001': {
+        vendor: 'aoscx',
+        fail: `vsx
+    inter-switch-link lag 256
+    role primary
+    keepalive peer 10.0.0.2 source 10.0.0.1
+`,
+        pass: `vsx
+    inter-switch-link lag 256
+    role primary
+    keepalive peer 10.0.0.2 source 10.0.0.1 vrf KA
+`,
+    },
+    'ARU-MACSEC-001': {
+        vendor: 'aoscx',
+        fail: `macsec policy P1
+    cipher-suite gcm-aes-128
+`,
+        pass: `macsec policy P1
+    cipher-suite gcm-aes-xpn-256
+`,
+    },
+    'ARU-LOG-003': {
+        vendor: 'aoscx',
+        fail: `snmp-server vrf mgmt
+snmp-server community ops-ro
+snmp-server community monitoring
+interface 1/1/1
+    no shutdown
+`,
+        failCount: 2,
+        pass: `hostname core-sw-01
+snmpv3 user monitor auth sha auth-pass ciphertext AQBapQ== priv aes priv-pass ciphertext AQBapQ==
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-LOG-002': {
+        vendor: 'aoscx',
+        fail: `snmpv3 user monitor auth sha auth-pass ciphertext AQBapQ==
+`,
+        pass: `snmpv3 user monitor auth sha auth-pass ciphertext AQBapQ== priv aes priv-pass ciphertext AQBapQ==
+`,
+    },
+    'ARU-AAA-003': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+aaa authentication login default group tacacs local
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+aaa authentication login default group tacacs local
+aaa accounting all-mgmt default start-stop group tacacs local
+interface 1/1/1
+    no shutdown
+`,
+    },
+    // ---- Aruba AOS-Switch: ported from the former commercial set (decision 0001 S3b)
+    'ARU-HTTP-001': {
+        vendor: 'aosswitch',
+        fail: `; J9729A Configuration Editor; Created on release #WC.16.10.0010
+hostname "SW1"
+module 1 type j9729a
+web-management ssl
+`,
+        pass: `; J9729A Configuration Editor; Created on release #WC.16.10.0010
+hostname "SW1"
+module 1 type j9729a
+web-management ssl
+no web-management plaintext
+`,
+    },
+    // ---- Aruba WLC (ArubaOS): ported from the former commercial set (decision 0001 S3b)
+    'ARU-WLC-001': {
+        vendor: 'arubawlc',
+        fail: `control-plane-security
+   no cpsec-enable
+!
+`,
+        pass: `control-plane-security
+   auto-cert-prov
+!
+`,
+    },
+    'ARU-WLC-004': {
+        vendor: 'arubawlc',
+        fail: `user-role contractor
+   vlan 30
+!
+user-role guest
+   access-list session guest-acl position 1
+!
+user-role iot
+!
+`,
+        failCount: 2,
+        pass: `user-role guest
+   access-list session guest-acl position 1
+!
+`,
+    },
+    'ARU-WLC-005': {
+        vendor: 'arubawlc',
+        fail: `ap-group "campus"
+   virtual-ap "corp"
+   virtual-ap "guest"
+   virtual-ap "iot"
+   virtual-ap "voice"
+   virtual-ap "byod"
+!
+`,
+        pass: `ap-group "campus"
+   virtual-ap "corp"
+   virtual-ap "guest"
+!
+`,
+    },
+    'ARU-WIFI-001': {
+        vendor: 'arubawlc',
+        fail: `wlan ssid-profile "corp"
+   essid "Corp"
+   opmode wpa2-aes
+!
+wlan ssid-profile "staff"
+   essid "Staff"
+   opmode wpa2-psk-aes
+!
+`,
+        failCount: 2,
+        pass: `wlan ssid-profile "corp"
+   essid "Corp"
+   opmode wpa3-aes-ccm-128
+!
+`,
+    },
+    'ARUWLC-WLAN-004': {
+        vendor: 'arubawlc',
+        fail: `wlan ssid-profile "corp"
+   essid "Corp"
+   opmode wpa3-aes-ccm-128
+!
+`,
+        pass: `wlan ssid-profile "corp"
+   essid "Corp"
+   opmode wpa3-aes-ccm-128
+   max-clients 100
+!
+`,
+    },
+    // ---- Extreme EXOS rules ported from the former commercial set (decision 0001 S3b)
+    'EXOS-MGMT-004': {
+        vendor: 'exos',
+        fail: `configure snmp sysname "sw1"
+configure cli idle-timeout 30
+configure ssh2 idletimeout none
+`,
+        failCount: 2,
+        pass: `configure snmp sysname "sw1"
+configure cli idle-timeout 10
+`,
+    },
+    'EXOS-MGMT-007': {
+        vendor: 'exos',
+        fail: `configure snmpv3 add user "monitor"
+configure snmpv3 add user "noc" authentication encrypted sha "x1"
+`,
+        failCount: 2,
+        pass: `configure snmpv3 add user "noc" authentication encrypted sha "x1" privacy encrypted aes 128 "x2"
+`,
+    },
+    'EXOS-MGMT-008': {
+        vendor: 'exos',
+        fail: `configure snmp sysname "sw1"
+enable snmp access snmp-v1v2c
+`,
+        pass: `configure snmp sysname "sw1"
+enable snmp access
+disable snmp access snmp-v1v2c
+`,
+    },
+    'EXOS-MGMT-009': {
+        vendor: 'exos',
+        fail: `configure snmp sysname "sw1"
+`,
+        pass: `configure account all password-policy lockout-on-login-failures on
+`,
+    },
+    'EXOS-MGMT-010': {
+        vendor: 'exos',
+        fail: `configure banner after-login
+Welcome
+`,
+        pass: `configure banner before-login save-to-configuration
+Authorized access only
+`,
+    },
+    'EXOS-CTRL-001': {
+        vendor: 'exos',
+        fail: `configure snmp sysname "sw1"
+enable dos-protect simulated
+`,
+        pass: `enable dos-protect
+`,
+    },
+    'EXOS-CTRL-003': {
+        vendor: 'exos',
+        fail: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+`,
+        pass: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+configure ports 1:1-1:24 vlan Users limit-learning 4 action blackhole
+`,
+    },
+    'EXOS-CTRL-004': {
+        vendor: 'exos',
+        fail: `enable mac-locking ports 1:1-1:12
+enable mac-locking ports 1:13-1:24
+`,
+        failCount: 2,
+        pass: `enable mac-locking
+enable mac-locking ports 1:1-1:24
+`,
+    },
+    'EXOS-DATA-002': {
+        vendor: 'exos',
+        fail: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+`,
+        pass: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+enable ip-security dhcp-snooping vlan Users ports 1:1-1:24 violation-action drop-packet
+`,
+    },
+    'EXOS-DATA-003': {
+        vendor: 'exos',
+        fail: `create vlan "Users" tag 20
+enable ip-security dhcp-snooping vlan Users ports 1:1-1:24 violation-action drop-packet
+`,
+        pass: `create vlan "Users" tag 20
+enable ip-security dhcp-snooping vlan Users ports 1:1-1:24 violation-action drop-packet
+configure trusted-ports 1:49 trust-for dhcp-server
+`,
+    },
+    'EXOS-DATA-004': {
+        vendor: 'exos',
+        fail: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+`,
+        pass: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+enable ip-security arp validation vlan Users ports 1:1-1:24 violation-action drop-packet
+`,
+    },
+    'EXOS-DATA-005': {
+        vendor: 'exos',
+        fail: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+`,
+        pass: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+enable ip-security source-ip-lockdown ports 1:1-1:24
+`,
+    },
+    'EXOS-BGP-001': {
+        vendor: 'exos',
+        fail: `configure bgp AS-number 65000
+create bgp neighbor 192.0.2.1 remote-AS-number 65001
+create bgp neighbor 192.0.2.5 remote-AS-number 65002
+configure bgp neighbor 192.0.2.5 password none
+`,
+        failCount: 2,
+        pass: `configure bgp AS-number 65000
+create bgp peer-group transit
+configure bgp peer-group transit remote-AS-number 65001
+configure bgp peer-group transit password encrypted "x1"
+create bgp neighbor 192.0.2.1 peer-group transit
+`,
+    },
+    'EXOS-BGP-002': {
+        vendor: 'exos',
+        fail: `configure bgp AS-number 65000
+create bgp neighbor 192.0.2.1 remote-AS-number 65001
+create bgp neighbor 192.0.2.5 remote-AS-number 65002
+configure bgp neighbor 192.0.2.5 maximum-prefix 0
+`,
+        failCount: 2,
+        pass: `configure bgp AS-number 65000
+create bgp neighbor 192.0.2.1 remote-AS-number 65001
+configure bgp neighbor 192.0.2.1 maximum-prefix 1000 threshold 80
+create bgp neighbor 10.0.0.2 remote-AS-number 65000
+`,
+    },
+    'EXOS-BGP-003': {
+        vendor: 'exos',
+        fail: `configure bgp AS-number 65000
+create bgp neighbor 192.0.2.1 remote-AS-number 65001
+create bgp neighbor 192.0.2.5 remote-AS-number 65002
+configure bgp neighbor 192.0.2.5 route-policy out export-only
+`,
+        failCount: 2,
+        pass: `configure bgp AS-number 65000
+create bgp neighbor 192.0.2.1 remote-AS-number 65001
+configure bgp neighbor 192.0.2.1 route-policy in transit-in
+create bgp neighbor 10.0.0.2 remote-AS-number 65000
+`,
+    },
+    'EXOS-BGP-004': {
+        vendor: 'exos',
+        fail: `configure bgp AS-number 65000
+create bgp neighbor 192.0.2.1 remote-AS-number 65001
+`,
+        pass: `configure bgp AS-number 65000
+configure bgp routerid 10.255.0.1
+create bgp neighbor 192.0.2.1 remote-AS-number 65001
+`,
+    },
+    'EXOS-BGP-005': {
+        vendor: 'exos',
+        fail: `configure bgp AS-number 65000
+configure bgp restart none
+`,
+        pass: `configure bgp AS-number 65000
+configure bgp restart both
+`,
+    },
+    'EXOS-OSPF-001': {
+        vendor: 'exos',
+        fail: `configure ospf add vlan core1 area 0.0.0.0
+configure ospf add vlan core2 area 0.0.0.0
+configure ospf vlan core2 authentication simple-password secret
+configure ospf add vlan users area 0.0.0.0 passive
+`,
+        failCount: 2,
+        pass: `configure ospf add vlan core1 area 0.0.0.0
+configure ospf vlan core1 authentication encrypted md5 1 "x1"
+configure ospf add vlan users area 0.0.0.0 passive
+`,
+    },
+    'EXOS-OSPF-002': {
+        vendor: 'exos',
+        fail: `configure ospf routerid automatic
+configure ospf add vlan core1 area 0.0.0.0
+`,
+        pass: `configure ospf routerid 10.255.0.1
+configure ospf add vlan core1 area 0.0.0.0
+`,
+    },
+    'EXOS-OSPF-003': {
+        vendor: 'exos',
+        fail: `configure ospf add vlan all area 0.0.0.0
+`,
+        pass: `configure ospf add vlan core1 area 0.0.0.0
+configure ospf add vlan users area 0.0.0.0 passive
+`,
+    },
+    'EXOS-SYS-005': {
+        vendor: 'exos',
+        fail: `enable sflow
+`,
+        pass: `configure sflow collector 10.0.0.50 port 6343 vr VR-Default
+enable sflow
+`,
+    },
+    'EXOS-NAC-001': {
+        vendor: 'exos',
+        fail: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+`,
+        pass: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+enable netlogin dot1x
+enable netlogin ports 1:1-1:24 dot1x
+`,
+    },
+    'EXOS-NAC-002': {
+        vendor: 'exos',
+        fail: `enable netlogin ports 1:1-1:12 dot1x
+enable netlogin ports 1:13-1:24 dot1x mac
+`,
+        failCount: 2,
+        pass: `enable netlogin dot1x
+enable netlogin ports 1:1-1:24 dot1x
+`,
+    },
+    // ---- Extreme VOSS rules ported from the former commercial set (decision 0001 S3b)
+    'VOSS-MGMT-001': {
+        vendor: 'voss',
+        fail: `boot config flags sshd
+boot config flags telnetd
+`,
+        // No telnetd flag: the Telnet server is disabled by default.
+        pass: `boot config flags sshd
+`,
+    },
+    'VOSS-MGMT-003': {
+        vendor: 'voss',
+        fail: `ssh
+cli timeout 1800
+`,
+        pass: `ssh
+cli timeout 600
+`,
+    },
+    'VOSS-MGMT-004': {
+        vendor: 'voss',
+        fail: `web-server enable
+no web-server secure-only
+`,
+        // secure-only is on by default.
+        pass: `web-server enable
+`,
+    },
+    'VOSS-MGMT-005': {
+        vendor: 'voss',
+        fail: `radius server host 10.0.0.5 key secret used-by cli
+`,
+        pass: `radius enable
+radius server host 10.0.0.5 key secret used-by cli
+`,
+    },
+    'VOSS-MGMT-008': {
+        vendor: 'voss',
+        fail: `snmp-server user "noauth" group "grp"
+snmp-server user "authonly" group "grp" sha
+snmp-server user "good" group "grp" sha aes
+`,
+        failCount: 2,
+        pass: `snmp-server user "good" group "grp" sha aes
+`,
+    },
+    'VOSS-MGMT-009': {
+        vendor: 'voss',
+        fail: `snmp-server name "vsp-01"
+`,
+        pass: `snmp-server name "vsp-01"
+boot config flags block-snmp
+`,
+    },
+    'VOSS-MGMT-010': {
+        vendor: 'voss',
+        fail: `password default-lockout-retries 10
+`,
+        // Absent: VOSS locks out after 3 failed attempts by default.
+        pass: `password default-lockout-time 300
+`,
+    },
+    'VOSS-MGMT-011': {
+        vendor: 'voss',
+        fail: `banner motd "Authorized use only"
+`,
+        pass: `banner custom
+banner "Authorized use only. Activity is monitored."
+`,
+    },
+    'VOSS-DATA-002': {
+        vendor: 'voss',
+        fail: `ip dhcp-snooping enable
+interface Vlan 10
+ip address 192.0.2.1 255.255.255.0 0
+exit
+`,
+        pass: `ip dhcp-snooping enable
+interface Vlan 10
+ip dhcp-snooping enable
+exit
+`,
+    },
+    'VOSS-DATA-003': {
+        vendor: 'voss',
+        fail: `ip dhcp-snooping enable
+interface Vlan 10
+ip dhcp-snooping enable
+exit
+interface GigabitEthernet 1/1
+no shutdown
+exit
+`,
+        pass: `ip dhcp-snooping enable
+interface Vlan 10
+ip dhcp-snooping enable
+exit
+interface GigabitEthernet 1/1
+ip source verify enable
+exit
+`,
+    },
+    'VOSS-DATA-004': {
+        vendor: 'voss',
+        fail: `interface GigabitEthernet 1/1
+no shutdown
+exit
+`,
+        pass: `interface GigabitEthernet 1/1
+mac-security limit-learning enable
+exit
+`,
+    },
+    'VOSS-ISIS-003': {
+        vendor: 'voss',
+        fail: `interface mlt 2
+isis
+isis spbm 1
+isis enable
+exit
+interface GigabitEthernet 1/1
+isis
+isis spbm 1
+isis hello-auth type simple key k1
+isis enable
+exit
+`,
+        failCount: 2,
+        pass: `interface GigabitEthernet 1/1
+isis
+isis spbm 1
+isis hello-auth type hmac-sha-256 key k1
+isis enable
+exit
+`,
+    },
+    'VOSS-ISIS-005': {
+        vendor: 'voss',
+        fail: `interface GigabitEthernet 1/1
+auto-sense enable
+exit
+interface GigabitEthernet 1/2
+auto-sense enable
+exit
+`,
+        failCount: 2,
+        pass: `auto-sense isis hello-auth type hmac-sha-256 key k1
+interface GigabitEthernet 1/1
+auto-sense enable
+exit
+`,
+    },
+    'VOSS-HA-001': {
+        vendor: 'voss',
+        fail: `interface Vlan 100
+ip vrrp address 1 192.0.2.254
+ip vrrp 1 enable
+exit
+`,
+        pass: `interface Vlan 100
+ip vrrp address 1 192.0.2.254
+ip vrrp 1 critical-ip-addr 192.0.2.2
+ip vrrp 1 critical-ip enable
+ip vrrp 1 enable
+exit
+`,
+    },
+    'VOSS-HA-002': {
+        vendor: 'voss',
+        fail: `interface mlt 1
+smlt
+exit
+interface mlt 3
+smlt
+exit
+`,
+        failCount: 2,
+        pass: `virtual-ist peer-ip 192.0.2.1 vlan 100
+interface mlt 1
+smlt
+exit
+`,
+    },
+    'VOSS-LOG-002': {
+        vendor: 'voss',
+        fail: `sflow enable
+`,
+        pass: `sflow enable
+sflow collector 1 address 10.0.0.7
+`,
+    },
+    'VOSS-LOG-003': {
+        vendor: 'voss',
+        fail: `syslog enable
+`,
+        pass: `clilog enable
+`,
+    },
+    'VOSS-LOG-004': {
+        vendor: 'voss',
+        fail: `syslog enable
+`,
+        pass: `snmplog enable
+`,
+    },
+    'VOSS-NAC-001': {
+        vendor: 'voss',
+        fail: `interface GigabitEthernet 1/1
+eapol status auto
+exit
+`,
+        pass: `eapol enable
+interface GigabitEthernet 1/1
+eapol status auto
+exit
+`,
+    },
+    // ---- Extreme VOSS original open rules, unindented running-config (gecko#60)
+    'VOSS-SYS-001': {
+        vendor: 'voss',
+        fail: `ssh
+`,
+        pass: `snmp-server name "VSP-CORE-01"
+`,
+    },
+    'VOSS-SYS-002': {
+        vendor: 'voss',
+        fail: `ntp server 10.0.0.10 enable
+`,
+        // NTP is disabled by default: servers alone fail.
+        pass: `ntp
+ntp server 10.0.0.10 enable
+`,
+    },
+    'VOSS-SYS-003': {
+        vendor: 'voss',
+        fail: `syslog host 1 address 10.0.0.20
+`,
+        // Syslog hosts are disabled by default.
+        pass: `syslog host 1 address 10.0.0.20
+syslog host 1 enable
+`,
+    },
+    'VOSS-SEC-001': {
+        vendor: 'voss',
+        fail: `ssh timeout 60
+`,
+        pass: `ssh
+`,
+    },
+    'VOSS-VLAN-001': {
+        vendor: 'voss',
+        fail: `router isis
+spbm 1
+spbm 1 b-vid 4051 primary 4051
+exit
+vlan create 10 type port-mstprstp 0
+`,
+        pass: `router isis
+spbm 1
+spbm 1 b-vid 4051 primary 4051
+exit
+vlan create 10 type port-mstprstp 0
+vlan i-sid 10 20010
+`,
+    },
+    'VOSS-VLAN-002': {
+        vendor: 'voss',
+        fail: `vlan i-sid 10 16777215
+`,
+        pass: `vlan i-sid 10 20010
+`,
+    },
+    'VOSS-INT-001': {
+        vendor: 'voss',
+        fail: `interface GigabitEthernet 1/1
+no shutdown
+exit
+`,
+        pass: `interface GigabitEthernet 1/1
+default-vlan-id 10
+no shutdown
+exit
+`,
+    },
+    'VOSS-INT-002': {
+        vendor: 'voss',
+        fail: `interface GigabitEthernet 1/1
+shutdown
+exit
+`,
+        pass: `interface GigabitEthernet 1/1
+no shutdown
+exit
+`,
+    },
+    'VOSS-MLT-001': {
+        vendor: 'voss',
+        fail: `interface mlt 1
+lacp key 1
+exit
+`,
+        pass: `interface mlt 1
+lacp enable key 1
+exit
+`,
+    },
+    'VOSS-SPBM-001': {
+        vendor: 'voss',
+        fail: `router isis
+spbm 1
+spbm 1 nick-name 1.00.01
+exit
+`,
+        pass: `router isis
+spbm 1
+spbm 1 b-vid 4051-4052 primary 4051
+exit
+`,
+    },
+    'VOSS-SPBM-002': {
+        vendor: 'voss',
+        fail: `router isis
+spbm 1 nick-name 10.00.01
+exit
+`,
+        // Nicknames are hexadecimal x.xx.xx.
+        pass: `router isis
+spbm 1 nick-name f.30.13
+exit
+`,
+    },
+    'VOSS-ISIS-001': {
+        vendor: 'voss',
+        fail: `router isis
+spbm 1
+exit
+`,
+        // IS-IS is disabled by default.
+        pass: `router isis
+spbm 1
+exit
+router isis enable
+`,
+    },
+    'VOSS-ISIS-002': {
+        vendor: 'voss',
+        fail: `router isis
+is-type l1
+exit
+router isis enable
+`,
+        pass: `router isis
+spbm 1
+exit
+router isis enable
+`,
+    },
+    'VOSS-DVR-001': {
+        vendor: 'voss',
+        fail: `boot config flags dvr-leaf-mode
+`,
+        pass: `boot config flags dvr-leaf-mode
+dvr leaf 1
+`,
+    },
+    // ---- Extreme EXOS original open rules, judged once per configuration (gecko#60)
+    'EXOS-SYS-001': {
+        vendor: 'exos',
+        fail: `enable ssh2
+`,
+        pass: `configure snmp sysname "CORE-SW01"
+`,
+    },
+    'EXOS-SYS-002': {
+        vendor: 'exos',
+        fail: `configure sntp-client update-interval 1200
+`,
+        pass: `configure sntp-client primary 10.0.0.1 vr VR-Mgmt
+`,
+    },
+    'EXOS-SYS-003': {
+        vendor: 'exos',
+        fail: `configure sntp-client primary 10.0.0.1 vr VR-Mgmt
+configure ntp server add 10.0.0.2 vr VR-Mgmt
+`,
+        failCount: 2,
+        pass: `configure sntp-client primary 10.0.0.1 vr VR-Mgmt
+enable sntp-client
+`,
+    },
+    'EXOS-SYS-004': {
+        vendor: 'exos',
+        fail: `configure syslog add 10.0.0.2:514 vr VR-Mgmt local0
+`,
+        pass: `configure syslog add 10.0.0.2:514 vr VR-Mgmt local0
+enable syslog
+`,
+    },
+    'EXOS-SEC-001': {
+        vendor: 'exos',
+        fail: `enable ssh2
+disable ssh2
+`,
+        pass: `enable ssh2 vr VR-Mgmt
+`,
+    },
+    'EXOS-SEC-002': {
+        vendor: 'exos',
+        fail: `enable telnet
+`,
+        pass: `disable telnet
+`,
+    },
+    'EXOS-SEC-003': {
+        vendor: 'exos',
+        fail: `configure radius mgmt-access primary server 10.0.0.5 1812 client-ip 10.0.0.1 vr VR-Mgmt
+`,
+        pass: `configure tacacs primary server 10.0.0.6 client-ip 10.0.0.1 vr VR-Mgmt
+enable tacacs
+`,
+    },
+    'EXOS-EAPS-001': {
+        vendor: 'exos',
+        fail: `create eaps RING1
+configure eaps RING1 mode master
+create eaps RING2
+`,
+        failCount: 2,
+        pass: `create eaps RING1
+configure eaps RING1 mode master
+configure eaps RING1 add control vlan ctrl1
+`,
+    },
+    'EXOS-STACK-001': {
+        vendor: 'exos',
+        fail: `enable stacking
+`,
+        pass: `enable stacking
+configure stacking slot 1 priority 100
+`,
+    },
+    'EXOS-MLAG-001': {
+        vendor: 'exos',
+        fail: `create mlag peer P1
+create mlag peer P2
+`,
+        failCount: 2,
+        pass: `create mlag peer "P1"
+configure mlag peer "P1" ipaddress 10.0.0.2 vr VR-Default
+`,
     },
 };
 

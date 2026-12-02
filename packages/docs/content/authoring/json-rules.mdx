@@ -73,7 +73,8 @@ A JSON rule gives one result for each node it checks, located at that node's lin
 | `category` | string \| string[] | No | Category used for grouping |
 | `metadata` | object | Yes | Rule metadata (below) |
 | `check` | object | Yes | The check to evaluate (below) |
-| `failureMessage` | string | No | Message on failure. Supports `{nodeId}` and `{ruleId}` |
+| `locate` | string \| object | No | Report a failure at a child line instead of the matched node's header (see [Reporting a child line](#reporting-a-child-line)) |
+| `failureMessage` | string | No | Message on failure. Supports `{nodeId}` (the matched node's id) and `{ruleId}` |
 | `successMessage` | string | No | Message on pass. Supports `{nodeId}` and `{ruleId}` |
 
 ### Metadata Object
@@ -214,6 +215,56 @@ JSON rules cannot run arbitrary code; the limits on time and memory are best-eff
   ]
 }
 ```
+
+## Reporting a child line
+
+A failing rule is reported at the header line of the node it matched (`system`, `interface Gi0/1`). That is right when a statement is missing. When a child statement is present but wrong, `locate` points the finding at that child instead.
+
+`locate` is a selector: a case-insensitive prefix of a descendant's id, matched like the rule `selector`. The matched node's descendants (children, their children, and so on) are searched depth-first in document order, and the first one whose id starts with the selector is reported. If none matches, the finding stays on the matched node. `locate` only moves a failure; passes, and aborted evaluations, stay on the matched node.
+
+```json rule
+{
+  "id": "ORG-JUNOS-SSH-001",
+  "selector": "system",
+  "vendor": "juniper-junos",
+  "metadata": { "level": "error", "obu": "Security", "owner": "SecOps" },
+  "check": {
+    "type": "expr",
+    "expr": "!!juniper.findStanza(juniper.findStanza(node, 'services'), 'ssh') && !juniper.isSshV2Only(juniper.findStanza(node, 'services'))"
+  },
+  "locate": "protocol-version",
+  "failureMessage": "SSH accepts protocol version 1"
+}
+```
+
+When several descendants share a prefix, use the object form and add `where`: a check, written like `check`, that is evaluated on each candidate descendant. The first descendant whose id starts with `selector` and for which `where` is true is reported. This reports the first OSPF area without authentication, not simply the first area:
+
+```json rule
+{
+  "id": "ORG-JUNOS-OSPF-001",
+  "selector": "ospf",
+  "vendor": "juniper-junos",
+  "metadata": { "level": "warning", "obu": "Network", "owner": "NetOps" },
+  "check": {
+    "type": "helper",
+    "helper": "juniper.allOspfAreasAuthenticated",
+    "args": [{ "$ref": "node" }],
+    "negate": true
+  },
+  "locate": {
+    "selector": "area",
+    "where": {
+      "type": "and",
+      "conditions": [
+        { "type": "match", "pattern": "^area\\s" },
+        { "type": "helper", "helper": "juniper.hasOspfAreaAuth", "args": [{ "$ref": "node" }], "negate": true }
+      ]
+    }
+  }
+}
+```
+
+The `match` condition keeps `area-range` statements out. The result's `nodeId` is the reported descendant's id; `{nodeId}` in messages is still the matched node's id. `locate` is checked when the rule is loaded: a blank selector, a selector with leading or trailing whitespace (node ids never start with whitespace; use `where` to require a word boundary), unknown keys or an invalid `where` check are rejected like any other invalid field, and an error raised while evaluating `where` makes the result unknown, as for `check` (see [Limits and errors](#limits-and-errors)).
 
 ## Complete Example
 

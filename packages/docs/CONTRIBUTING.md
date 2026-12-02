@@ -174,6 +174,8 @@ bun run build
 
 This generates a static site in the `out/` directory.
 
+The root `package.json` pins `zod` to 4.3.6 through `overrides`: `nextra-theme-docs` 4.6.1 fails to prerender any page with zod 4.4 or later ("expected nonoptional ... at children", shuding/nextra#4989). Drop the override once a fixed `nextra-theme-docs` release is out and `NODE_ENV=production bun run build` passes without it.
+
 ### Type Checking
 
 ```bash
@@ -231,7 +233,7 @@ Then create a Pull Request on GitHub.
 
 ## Need Help?
 
-- Check existing [documentation](https://docs.sentriflow.com.au)
+- Check existing [documentation](https://sentriflow.github.io/sentriflow/)
 - Open an [issue](https://github.com/sentriflow/sentriflow/issues)
 - Join the discussion on GitHub
 

@@ -4,7 +4,7 @@ contact_links:
     url: https://discord.gg/ZWsEfUW5
     about: Ask questions and discuss SentriFlow with the community.
   - name: Documentation
-    url: https://docs.sentriflow.com.au
+    url: https://sentriflow.github.io/sentriflow/
     about: Read the docs before opening an issue.
   - name: Report a security vulnerability (private)
     url: https://github.com/sentriflow/sentriflow/security/advisories/new

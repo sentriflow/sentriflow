@@ -181,7 +181,7 @@ describe('summaries', () => {
       Array.from({ length: 30 }, (_, i) => rec({ source: i % 2 ? 's1' : 's2' })),
       ruleInfo
     )[0];
-    expect(proposeTier(good, 2).tier).toBe('Tier 1 candidate');
+    expect(proposeTier(good, 2).tier).toBe('Tier 1');
     expect(proposeTier(good, 1).tier).toBe('Experimental');
     expect(proposeTier(undefined, 0).tier).toBe('No corpus');
   });

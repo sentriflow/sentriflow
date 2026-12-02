@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0-rc.1] - 2026-12-02
+
+See the root CHANGELOG for rule, parser and vendor-detection changes (540 rules; a file whose vendor is now detected as unsupported, such as IOS-XR, exits 2 with `-v auto`).
+
+### Changed
+- An unknown `--list-format` value exits 2 and lists the allowed formats (table, json, csv) instead of silently printing the table. Format names are case-insensitive, so `--list-format JSON` now prints JSON.
+
 ## [0.8.0] - 2026-12-02
 
 See the root CHANGELOG for rule and engine changes.
@@ -58,7 +65,7 @@ See the root CHANGELOG for rule and engine changes.
 - GitHub Action `config` input (empty by default, passed as `--config`).
 - **`--fail-on <level>`** - Choose the severity at which the CLI exits with code 1: `error` (default), `warning`, `info`, or `never`. Exit codes: 0 = no failed rules at/above the threshold, 1 = failed rules at/above the threshold, 2 = error.
 - **`--include-passed`** - Opt back in to passed results in SARIF output.
-- **Suppressions** ([docs](https://docs.sentriflow.com.au/cli/suppressions)) - Inline `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable`/`sentriflow-enable` and `sentriflow-disable-file` comments (in each vendor's comment syntax, optional `-- reason`) and a committed `.sentriflow-suppressions.json` (required `reason`, optional `match`/`line`/`expires`), loaded from the working directory only (like the config file, ADR 0008; `Using suppressions: <path>` is printed to stderr) and shared with the VS Code extension. Applied in single-file, multi-file, directory and stdin modes; `--suppressions <path>` picks a file and `--no-suppressions` ignores all suppressions. Suppressed findings do not affect the exit code, are omitted from human output, are counted on stderr in every format (inline vs suppression file), are listed in a per-file `suppressed` array in JSON, and carry SARIF `suppressions` (`inSource`/`external`, `justification`) so Code Scanning shows them as dismissed. An invalid suppression file exits 2.
+- **Suppressions** ([docs](https://sentriflow.github.io/sentriflow/cli/suppressions)) - Inline `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable`/`sentriflow-enable` and `sentriflow-disable-file` comments (in each vendor's comment syntax, optional `-- reason`) and a committed `.sentriflow-suppressions.json` (required `reason`, optional `match`/`line`/`expires`), loaded from the working directory only (like the config file, ADR 0008; `Using suppressions: <path>` is printed to stderr) and shared with the VS Code extension. Applied in single-file, multi-file, directory and stdin modes; `--suppressions <path>` picks a file and `--no-suppressions` ignores all suppressions. Suppressed findings do not affect the exit code, are omitted from human output, are counted on stderr in every format (inline vs suppression file), are listed in a per-file `suppressed` array in JSON, and carry SARIF `suppressions` (`inSource`/`external`, `justification`) so Code Scanning shows them as dismissed. An invalid suppression file exits 2.
 
 ### Changed
 - **SARIF output is ready for GitHub Code Scanning**: passed results are omitted by default (regardless of `-q`); each result has `partialFingerprints.primaryLocationLineHash` (stable across line shifts and absolute paths, so re-runs do not create duplicate alerts) and a `ruleIndex`; CWE references use `run.taxonomies` with `taxa` (ids are bare CWE numbers) and relationship kind `relevant` instead of `superset`. Output is validated against the SARIF 2.1.0 schema in tests.

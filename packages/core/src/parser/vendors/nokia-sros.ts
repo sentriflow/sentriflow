@@ -69,6 +69,17 @@ export const NokiaSROSSchema: VendorSchema = {
   commentPatterns: [/^#/, /^echo\s+".*"$/],
   sectionDelimiter: undefined,
 
+  // Classic CLI output (`admin display-config`) indents every block's body
+  // and closes it with `exit` at the header's indentation, so indentation
+  // gives the hierarchy whatever the block starter depths say.
+  nestByIndentation: true,
+
+  // MD-CLI output (`info`, `admin show configuration`) is brace-structured
+  // like JunOS: `configure {` ... `}`. Classic CLI quotes strings, so its
+  // lines do not end in `{`; a hand-edited one alone (no later `}` line)
+  // does not switch the text to brace parsing.
+  braceFormatLine: /\{$/,
+
   blockStarters: [
     // ============ DEPTH 0: Top-level configuration blocks ============
 
@@ -122,8 +133,8 @@ export const NokiaSROSSchema: VendorSchema = {
 
     // ============ DEPTH 1: Inside configure or major blocks ============
 
-    // System sub-blocks
-    { pattern: /^name\s+"[^"]*"$/i, depth: 1 },
+    // System sub-blocks. `name "X"` (the system name) is a command: no SR OS
+    // context opens with `name`.
     { pattern: /^snmp$/i, depth: 1 },
     { pattern: /^security$/i, depth: 1 },
     { pattern: /^time$/i, depth: 1 },
@@ -188,7 +199,9 @@ export const NokiaSROSSchema: VendorSchema = {
     // ============ DEPTH 2: Deeply nested blocks ============
 
     // BGP groups and neighbors
-    { pattern: /^group\s+"[^"]*"/i, depth: 2 },
+    // A BGP group is defined under bgp; under an MD-CLI neighbor `group "X"`
+    // only references it
+    { pattern: /^group\s+"[^"]*"/i, depth: 2, parents: [/^bgp$/i] },
     { pattern: /^neighbor\s+[\d.:a-fA-F]+/i, depth: 2 },
 
     // OSPF areas
@@ -250,7 +263,14 @@ export const NokiaSROSSchema: VendorSchema = {
     /^back$/i,
   ],
 
-  // MD-CLI full-context flat lines (`/configure system name "pe1"`) are not
-  // rebuilt into the hierarchy yet; the parser reports them.
+  // MD-CLI full-context flat lines (`/configure system name "pe1"`, from
+  // `info full-context`) are not rebuilt into the hierarchy; the parser keeps
+  // them as top-level commands and reports them, and no Nokia rule judges
+  // them. A path does not say where its blocks end: `card 1 mda 1 mda-type x`
+  // and `router "Base" interface "i" ipv4 primary address a` mix list keys
+  // (`card 1`, `router "Base"`), containers (`ipv4`, `primary`) and leaves
+  // (`address a`), which only the SR OS YANG model tells apart. Rebuilding
+  // needs that keyword table and a parser pass like the set-format one
+  // (parser/setFormat.ts), which serves brace vendors' `set` lines only.
   flatFormatLine: /^\/configure(\s|$)/,
 };

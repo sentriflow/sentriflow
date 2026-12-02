@@ -1,0 +1,88 @@
+!Software Version V200R019C10SPC500
+!Last configuration was updated at 2026-12-01 10:00:00+00:00
+#
+sysname CORE-SW1
+#
+vlan batch 10 20 100
+#
+stp mode rstp
+stp enable
+#
+hwtacacs-server template TAC1
+ hwtacacs-server authentication 192.0.2.10
+ hwtacacs-server authorization 192.0.2.10
+ hwtacacs-server shared-key cipher %^%#tacacskey%^%#
+#
+aaa
+ authentication-scheme default
+  authentication-mode hwtacacs local
+ domain default
+  authentication-scheme default
+  hwtacacs-server TAC1
+ local-user admin password irreversible-cipher $1a$abcdef$
+ local-user admin privilege level 15
+ local-user admin service-type ssh
+#
+interface Vlanif10
+ ip address 10.0.10.1 255.255.255.0
+#
+interface GigabitEthernet0/0/1
+ port link-type access
+ port default vlan 10
+#
+interface GigabitEthernet0/0/2
+#
+interface LoopBack0
+ ip address 10.255.255.1 255.255.255.255
+#
+interface NULL0
+#
+bgp 65001
+ router-id 10.255.255.1
+ group EBGP external
+ peer EBGP as-number 65002
+ peer EBGP password cipher %^%#bgpkey%^%#
+ peer 192.0.2.1 group EBGP
+ group IBGP internal
+ peer IBGP connect-interface LoopBack0
+ peer 10.255.255.2 as-number 65001
+ peer 10.255.255.2 group IBGP
+ #
+ ipv4-family unicast
+  undo synchronization
+  peer EBGP enable
+  peer EBGP route-limit 1000
+  peer 192.0.2.1 enable
+  peer 192.0.2.1 group EBGP
+  peer 10.255.255.2 enable
+#
+ospf 1 router-id 10.255.255.1
+ area 0.0.0.0
+  authentication-mode md5 1 cipher %^%#ospfkey%^%#
+  network 10.0.10.0 0.0.0.255
+#
+snmp-agent
+snmp-agent local-engineid 800007DB03001122334455
+snmp-agent sys-info version v3
+snmp-agent group v3 ADMIN privacy
+#
+stelnet server enable
+ssh user admin authentication-type password
+ssh user admin service-type stelnet
+#
+ip route-static 0.0.0.0 0.0.0.0 10.0.10.254
+#
+ntp-service authentication enable
+ntp-service unicast-server 192.0.2.123 authentication-keyid 1
+#
+info-center loghost 192.0.2.50
+#
+header login information "Authorized access only"
+#
+user-interface con 0
+ authentication-mode password
+user-interface vty 0 4
+ authentication-mode aaa
+ protocol inbound ssh
+#
+return

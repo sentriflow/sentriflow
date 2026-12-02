@@ -106,6 +106,11 @@ interface ParsedLine {
   opaque?: boolean;
   /** A blank or comment line (IOS `!`) comes right before this line. */
   afterSeparator?: boolean;
+  /**
+   * An unindented section delimiter line that ends every open block comes
+   * before this line (see VendorSchema.delimiterEndsBlocks).
+   */
+  afterDelimiter?: boolean;
 }
 
 /**
@@ -244,10 +249,42 @@ export class SchemaAwareParser {
       );
     }
 
+    this.reportFlatFormatLines(lines);
+
+    // Brace display of a vendor that is otherwise laid out by indentation
+    if (this.hasBraceFormatLine(lines)) {
+      this.inputFormat = 'brace';
+      return this.parseBraceHierarchy(lines, shortened);
+    }
+
     // Use indentation-based parsing for Cisco-style configs
     this.inputFormat = 'indent';
-    this.reportFlatFormatLines(lines);
     return this.parseIndentationHierarchy(lines, rawLines, shortened);
+  }
+
+  /**
+   * Whether the text is in the vendor's alternative brace display (see
+   * VendorSchema.braceFormatLine): its first non-comment line opens a block,
+   * or a line that opens a block is followed by a line that closes one. A
+   * lone line that happens to end in `{` does not switch the whole text.
+   */
+  private hasBraceFormatLine(lines: string[]): boolean {
+    const pattern = this.vendor.braceFormatLine;
+    if (!pattern) return false;
+    let seenConfigLine = false;
+    let seenOpener = false;
+    for (const line of lines) {
+      const sanitizedLine = sanitizeText(line);
+      if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) continue;
+      if (pattern.test(sanitizedLine)) {
+        if (!seenConfigLine) return true;
+        seenOpener = true;
+      } else if (seenOpener && sanitizedLine.startsWith('}')) {
+        return true;
+      }
+      seenConfigLine = true;
+    }
+    return false;
   }
 
   /**
@@ -481,10 +518,12 @@ export class SchemaAwareParser {
           continue;
         }
 
-        // Block starters see statements as written, with their terminator
+        // Block starters see statements as written, with their terminator,
+        // and only those allowed under the enclosing block apply
         const contentLine =
           token.kind === 'statement' && token.terminated ? `${token.text};` : token.text;
-        const blockStarterDepth = this.getBlockStarterDepth(contentLine);
+        const blockStarterDepth =
+          this.blockStarterDepthsUnder(contentLine, currentParent ?? undefined)[0] ?? -1;
         const isSection = opensBlock || blockStarterDepth >= 0;
         const nodeType: NodeType = isSection ? 'section' : 'command';
 
@@ -564,6 +603,8 @@ export class SchemaAwareParser {
     const search = new LineSearch(rawLines);
     const unterminated: number[] = [];
     let afterSeparator = false;
+    let afterDelimiter = false;
+    const delimiter = this.vendor.delimiterEndsBlocks ? this.vendor.sectionDelimiter : undefined;
 
     for (let i = 0; i < lines.length; i++) {
       const originalLine = lines[i];
@@ -577,6 +618,7 @@ export class SchemaAwareParser {
       // Skip empty lines and comments
       if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) {
         afterSeparator = true;
+        if (sanitizedLine === delimiter && !/^\s/.test(originalLine)) afterDelimiter = true;
         continue;
       }
 
@@ -602,8 +644,10 @@ export class SchemaAwareParser {
         hasBraceClose: false,
         opaque: opaque !== undefined,
         afterSeparator,
+        afterDelimiter,
       });
       afterSeparator = false;
+      afterDelimiter = false;
       // The text of the block is not configuration
       i = endIndex;
     }
@@ -616,6 +660,10 @@ export class SchemaAwareParser {
           `the lines after them were parsed as configuration (${formatLineList(unterminated)})`,
         lines: unterminated,
       });
+    }
+
+    if (this.vendor.nestByIndentation && lineContexts.some((line) => line.indent > 0)) {
+      return this.nestByIndentation(lineContexts);
     }
 
     const rootNodes: ConfigNode[] = [];
@@ -772,6 +820,12 @@ export class SchemaAwareParser {
         }
       }
 
+      // An unindented command right after an unindented section delimiter
+      // (VRP `#`) is top level; block starters keep their depth
+      if (currentLine.afterDelimiter && currentLine.indent === 0 && !isBlockStarter) {
+        parentStack.length = 0;
+      }
+
       while (parentStack.length > 0) {
         const topOfStack = parentStack.at(-1)!;
 
@@ -826,6 +880,50 @@ export class SchemaAwareParser {
   }
 
   /**
+   * Nests indented text by indentation alone (see
+   * VendorSchema.nestByIndentation): each line is a child of the closest
+   * line above it indented less. A line with an indented body is a section;
+   * a childless line is one when a block starter allowed under its parent
+   * matches it. Block enders are not kept: the indentation of the next line
+   * already says which blocks it closes, even when an `exit` is misindented
+   * (e.g. with tabs).
+   */
+  private nestByIndentation(lineContexts: readonly ParsedLine[]): ConfigNode[] {
+    const rootNodes: ConfigNode[] = [];
+    const stack: ConfigNode[] = [];
+
+    for (const line of lineContexts) {
+      if (line.isBlockEnder) continue;
+
+      while ((stack.at(-1)?.indent ?? -1) >= line.indent) stack.pop();
+      while (stack.length >= MAX_NESTING_DEPTH) stack.pop();
+
+      const parent = stack.at(-1);
+      if (parent && parent.type !== 'section') {
+        parent.type = 'section';
+        parent.blockDepth = stack.length - 1;
+      }
+
+      const isSection =
+        line.isBlockStarter && this.blockStarterDepthsUnder(line.sanitized, parent).length > 0;
+      const node = this.createConfigNode(
+        { ...line, isBlockStarter: isSection, blockStarterDepth: isSection ? stack.length : -1 },
+        isSection ? 'section' : 'command'
+      );
+
+      if (parent) {
+        parent.children.push(node);
+      } else {
+        rootNodes.push(node);
+      }
+      // A free-text block has no children: following lines go to its parent
+      if (!line.opaque) stack.push(node);
+    }
+
+    return this.applyVirtualContext(rootNodes);
+  }
+
+  /**
    * Matches the vendor's free-text blocks (banners, certificates) at line
    * `start` and finds where the block ends. Returns undefined when the line
    * does not start one. An unterminated block is reported with
@@ -845,9 +943,11 @@ export class SchemaAwareParser {
     for (const def of defs) {
       const match = def.pattern.exec(firstLine);
       if (!match) continue;
-      if (def.end === 'delimiter') {
+      if (def.end === 'delimiter' || def.end === 'delimiter-line') {
         const rest = firstLine.slice(match.index + match[0].length);
-        return findDelimitedEnd(lines, start, rest, search);
+        return def.end === 'delimiter'
+          ? findDelimitedEnd(lines, start, rest, search)
+          : findDelimiterLineEnd(start, rest, search);
       }
       return findTerminatedEnd(lines, start, def, indent, search);
     }
@@ -1133,6 +1233,28 @@ function findDelimitedEnd(
 }
 
 /**
+ * Finds the line that closes a block whose delimiter ends it alone on a line
+ * (AOS-CX `banner motd !` ... `!`). `rest` is the first line's text after the
+ * statement keywords; its first character is the delimiter.
+ */
+function findDelimiterLineEnd(
+  start: number,
+  rest: string,
+  search: LineSearch
+): { endIndex: number; terminated: boolean } {
+  const text = rest.trim();
+  const delimiter = text[0];
+  // No delimiter, or a word: one-line text
+  if (delimiter === undefined || text.length > 1) return { endIndex: start, terminated: true };
+  const endIndex = search.next(`delimiter-line:${delimiter}`, start + 1, (line) =>
+    sanitizeText(line).trim() === delimiter
+  );
+  return endIndex >= 0
+    ? { endIndex, terminated: true }
+    : { endIndex: start, terminated: false };
+}
+
+/**
  * Finds the line that ends a block closed by a terminator line (Arista
  * `EOF`, certificate `quit`).
  */
@@ -1144,7 +1266,9 @@ function findTerminatedEnd(
   search: LineSearch
 ): { endIndex: number; terminated: boolean } {
   const end = def.end;
-  if (end === 'delimiter') return { endIndex: start, terminated: false };
+  if (end === 'delimiter' || end === 'delimiter-line') {
+    return { endIndex: start, terminated: false };
+  }
 
   if (!def.indentedBody) {
     const endIndex = search.next(`terminator:${end.source}/${end.flags}`, start + 1, (line) =>

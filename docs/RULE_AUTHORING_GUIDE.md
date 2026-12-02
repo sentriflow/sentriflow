@@ -266,7 +266,7 @@ const ipAddresses = node.children.filter(c =>
 
 ```json
 {
-  "$schema": "https://sentriflow.com.au/schemas/json-rules/v1.0.json",
+  "$schema": "https://raw.githubusercontent.com/sentriflow/sentriflow/main/packages/core/src/json-rules/schema.json",
   "version": "1.0",
   "meta": {
     "name": "Rule Pack Name",
@@ -339,7 +339,8 @@ Tag objects support:
 | `category` | No | Category for tree view grouping (string or array of strings) |
 | `metadata` | Yes | Rule metadata (level, obu, owner required) |
 | `check` | Yes | The validation logic |
-| `failureMessage` | No | Custom message for failures (supports `{nodeId}`, `{ruleId}` placeholders) |
+| `locate` | No | Report a failure at a descendant line instead of the matched node's header (see [Reporting a Child Line](#reporting-a-child-line)) |
+| `failureMessage` | No | Custom message for failures (supports `{nodeId}`, `{ruleId}` placeholders; `{nodeId}` is the matched node) |
 | `successMessage` | No | Custom message for passes (supports `{nodeId}`, `{ruleId}` placeholders) |
 
 ### Category Field
@@ -367,6 +368,23 @@ Multiple categories are supported:
 When omitted, rules are grouped under "Uncategorized" if category grouping is enabled in VS Code settings.
 
 Framework categories and `compliance` tags are for your own rules. The built-in rules carry none (see [CWE, CVSS and security categories](#cwe-cvss-and-security-categories)).
+
+### Reporting a Child Line
+
+A failing JSON rule is reported at the header line of the node it matched, which suits a missing statement. When a child statement is present but wrong, add `locate` so the finding points at that child. `locate` is a case-insensitive prefix of a descendant's id (matched like `selector`); descendants are searched depth-first in document order, and the first match is reported. With no match the finding stays on the matched node. Passes and aborted evaluations always stay on the matched node.
+
+```json rule
+{
+  "id": "ORG-JUNOS-TELNET-001",
+  "selector": "system",
+  "vendor": "juniper-junos",
+  "metadata": { "level": "error", "obu": "Security", "owner": "SecOps" },
+  "check": { "type": "expr", "expr": "juniper.hasTelnetService(juniper.findStanza(node, 'services'))" },
+  "locate": "telnet"
+}
+```
+
+To choose among descendants with the same prefix, use `{ "selector": ..., "where": <check> }`: `where` is evaluated on each candidate, and the first one it holds for is reported (for example the first OSPF area without authentication, as `JSON-JUNOS-004` does). `where` uses the same check types as `check`. A blank selector, a selector with leading or trailing whitespace, unknown keys or an invalid `where` are rejected when the rule is loaded. The result's `nodeId` is the reported descendant.
 
 ### Supported Vendors
 
@@ -1142,7 +1160,7 @@ export const NoMulticastBroadcastIp: IRule = {
 |----------|-------------|
 | `findStanza(node, name)` | Find child stanza by name |
 | `findStanzas(node, pattern)` | Find stanzas matching regex |
-| `isSshV2Only(node)` | SSH configured for v2 only |
+| `isSshV2Only(node)` | SSH configured and accepting v2 only (no `protocol-version` lists v1; v2 only is the default) |
 | `hasTelnetService(node)` | Telnet service enabled |
 | `hasLoginBanner(node)` | Login banner configured |
 | `hasOspfAreaAuth(node)` | OSPF area has authentication |

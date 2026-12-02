@@ -9,7 +9,7 @@
 
 import type { ConfigNode } from '../types/ConfigNode';
 import type { IRule, Context, RuleResult } from '../types/IRule';
-import type { JsonRule, JsonCheck, JsonArgValue } from './types';
+import { isJsonLocate, type JsonRule, type JsonCheck, type JsonArgValue } from './types';
 import {
     type HelperRegistry,
     type HelperFunction,
@@ -33,6 +33,13 @@ export interface JsonRuleCompilerOptions {
      * its result is reported as an aborted evaluation.
      */
     precompileExpressions?: boolean;
+}
+
+/** A rule's `locate`, normalised at compile time. */
+interface CompiledLocate {
+    /** Lower-cased selector prefix */
+    selector: string;
+    where?: JsonCheck;
 }
 
 /**
@@ -99,6 +106,7 @@ export class JsonRuleCompiler {
      */
     compile(jsonRule: JsonRule): IRule {
         this.prepareCheck(jsonRule.check, jsonRule.id, '/check');
+        const locate = this.prepareLocate(jsonRule);
 
         return {
             id: jsonRule.id,
@@ -110,9 +118,14 @@ export class JsonRuleCompiler {
                 // Check defines failure conditions - invert to get pass status.
                 // A failed evaluation has no pass/fail answer: report it as
                 // aborted, whatever the polarity of the enclosing conditions.
+                // A failure is reported at the located descendant, if any.
                 let passed: boolean;
+                let reported = node;
                 try {
                     passed = !this.evaluateCheck(jsonRule.check, node);
+                    if (!passed && locate) {
+                        reported = this.locateNode(node, locate) ?? node;
+                    }
                 } catch (error) {
                     return abortedRuleResult(jsonRule.id, node, error, locOf(node));
                 }
@@ -127,9 +140,9 @@ export class JsonRuleCompiler {
                     passed,
                     message,
                     ruleId: jsonRule.id,
-                    nodeId: node.id,
+                    nodeId: reported.id,
                     level: passed ? 'info' : jsonRule.metadata.level,
-                    loc: locOf(node),
+                    loc: locOf(reported),
                     remediation: passed ? undefined : jsonRule.metadata.remediation,
                 };
             },
@@ -144,6 +157,52 @@ export class JsonRuleCompiler {
      */
     compileAll(jsonRules: JsonRule[]): IRule[] {
         return jsonRules.map((rule) => this.compile(rule));
+    }
+
+    /**
+     * Validate and normalise a rule's `locate` field.
+     * @throws RuleCompileError for a malformed locate or an invalid `where` check
+     */
+    private prepareLocate(jsonRule: JsonRule): CompiledLocate | undefined {
+        const locate: unknown = jsonRule.locate;
+        if (locate === undefined) return undefined;
+        if (!isJsonLocate(locate)) {
+            throw new RuleCompileError(
+                jsonRule.id,
+                '/locate',
+                'expected a non-empty selector string without leading or trailing whitespace, or { selector, where? }'
+            );
+        }
+        if (typeof locate === 'string') {
+            return { selector: locate.toLowerCase() };
+        }
+        if (locate.where !== undefined) {
+            this.prepareCheck(locate.where, jsonRule.id, '/locate/where');
+        }
+        return { selector: locate.selector.toLowerCase(), where: locate.where };
+    }
+
+    /**
+     * Find the first descendant of `node` (depth-first, document order) whose
+     * id starts with the locate selector and, with `where`, satisfies it.
+     */
+    private locateNode(node: ConfigNode, locate: CompiledLocate): ConfigNode | undefined {
+        const stack: ConfigNode[] = [...node.children].reverse();
+        let candidate = stack.pop();
+        while (candidate) {
+            if (
+                candidate.id.toLowerCase().startsWith(locate.selector) &&
+                (locate.where === undefined || this.evaluateCheck(locate.where, candidate))
+            ) {
+                return candidate;
+            }
+            for (let i = candidate.children.length - 1; i >= 0; i--) {
+                const child = candidate.children[i];
+                if (child) stack.push(child);
+            }
+            candidate = stack.pop();
+        }
+        return undefined;
     }
 
     /**

@@ -155,7 +155,10 @@ describe('Aruba Rule Collections', () => {
 
   it('should return correct rules for WLC vendor', () => {
     const rules = getRulesByArubaVendor('aruba-wlc');
-    expect(rules.length).toBe(allArubaCommonRules.length + allWlcRules.length);
+    // ARU-AAA-003 is a common rule for AOS-CX and AOS-Switch only.
+    const common = allArubaCommonRules.filter((r) => r.id !== 'ARU-AAA-003');
+    expect(rules.length).toBe(common.length + allWlcRules.length);
+    expect(rules.some((r) => r.id === 'ARU-AAA-003')).toBe(false);
   });
 });
 
@@ -238,6 +241,16 @@ describe('AOS-CX Rules', () => {
         expect(result.passed).toBe(true);
       }
     });
+
+    it('should pass when trunk allows all VLANs explicitly', () => {
+      const ast = parser.parse('interface 1/1/1\n    no routing\n    vlan trunk native 1\n    vlan trunk allowed all\n');
+      const node = ast.find((n) => n.id.includes('interface 1/1/1'));
+      expect(node).toBeDefined();
+      if (node) {
+        const result = single(AosCxTrunkAllowedVlans.check(node, { getAst: () => ast }));
+        expect(result.passed).toBe(true);
+      }
+    });
   });
 
   describe('AOSCX-L2-002: Access VLAN Assigned', () => {
@@ -268,6 +281,71 @@ describe('AOS-CX Rules', () => {
         const result = single(AosCxAccessVlanAssigned.check(node, { getAst: () => ast }));
         expect(result.passed).toBe(true);
       }
+    });
+
+    const l2002 = (config: string) => {
+      const ast = parser.parse(config);
+      const node = ast.find((n) => n.id.includes('interface 1/1/1'));
+      if (!node) throw new Error('interface 1/1/1 not parsed');
+      return single(AosCxAccessVlanAssigned.check(node, { getAst: () => ast }));
+    };
+
+    it('should pass a routed port ("routing" or an IP address)', () => {
+      expect(l2002('interface 1/1/1\n    no shutdown\n    routing\n    ip address 10.0.0.1/31\n').passed).toBe(true);
+      expect(l2002('interface 1/1/1\n    no shutdown\n    ip address 10.0.0.1/31\n').passed).toBe(true);
+      expect(l2002('interface 1/1/1\n    no shutdown\n    ipv6 address 2001:db8::1/127\n').passed).toBe(true);
+    });
+
+    it('should fail an L2 port ("no routing") without a VLAN', () => {
+      const result = l2002('interface 1/1/1\n    no shutdown\n    no routing\n');
+      expect(result.passed).toBe(false);
+      expect(result.level).toBe('warning');
+    });
+
+    it('should give only an info hint when the port mode is the platform default', () => {
+      const result = l2002('interface 1/1/1\n    no shutdown\n');
+      expect(result.passed).toBe(false);
+      expect(result.level).toBe('info');
+      expect(result.absent).toBe(true);
+    });
+
+    const l2002On = (config: string, ifId: string) => {
+      const ast = parser.parse(config);
+      const node = ast.find((n) => n.id === ifId);
+      if (!node) throw new Error(`${ifId} not parsed`);
+      return single(AosCxAccessVlanAssigned.check(node, { getAst: () => ast }));
+    };
+
+    it('should pass a LAG member port (its VLAN is set on the "interface lag")', () => {
+      expect(l2002('interface 1/1/1\n    no shutdown\n    lag 1\n').passed).toBe(true);
+      expect(l2002('interface 1/1/1\n    no shutdown\n    no routing\n    lag 1\n').passed).toBe(true);
+    });
+
+    it('should judge an access "interface lag" like an access port', () => {
+      const vlan1 = l2002On('interface lag 1\n    no shutdown\n    no routing\n    vlan access 1\n    lacp mode active\n', 'interface lag 1');
+      expect(vlan1.passed).toBe(false);
+      expect(vlan1.message).toContain('default VLAN 1');
+
+      const noVlan = l2002On('interface lag 1\n    no shutdown\n    no routing\n    lacp mode active\n', 'interface lag 1');
+      expect(noVlan.passed).toBe(false);
+      expect(noVlan.level).toBe('warning');
+
+      const mc = l2002On('interface lag 2 multi-chassis\n    no shutdown\n    no routing\n    vlan access 1\n', 'interface lag 2 multi-chassis');
+      expect(mc.passed).toBe(false);
+      expect(mc.message).toContain('default VLAN 1');
+    });
+
+    it('should pass an "interface lag" with a VLAN, a trunk or routing', () => {
+      expect(l2002On('interface lag 1\n    no shutdown\n    no routing\n    vlan access 100\n', 'interface lag 1').passed).toBe(true);
+      expect(l2002On('interface lag 1\n    no shutdown\n    no routing\n    vlan trunk allowed 10,20\n', 'interface lag 1').passed).toBe(true);
+      expect(l2002On('interface lag 1\n    no shutdown\n    routing\n    ip address 10.0.0.1/31\n', 'interface lag 1').passed).toBe(true);
+    });
+
+    it('should not judge mgmt, loopback, VLAN interfaces or subinterfaces', () => {
+      expect(l2002On('interface mgmt\n    no shutdown\n    ip static 10.0.0.5/24\n', 'interface mgmt').passed).toBe(true);
+      expect(l2002On('interface loopback 0\n    ip address 10.255.0.1/32\n', 'interface loopback 0').passed).toBe(true);
+      expect(l2002On('interface vlan 10\n    ip address 10.10.0.1/24\n', 'interface vlan 10').passed).toBe(true);
+      expect(l2002On('interface 1/1/1.10\n    no shutdown\n    encapsulation dot1q 10\n', 'interface 1/1/1.10').passed).toBe(true);
     });
   });
 

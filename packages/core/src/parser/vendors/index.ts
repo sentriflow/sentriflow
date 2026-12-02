@@ -237,9 +237,16 @@ function hasVyOSEthernetBlock(lines: string[]): boolean {
   return false;
 }
 
+/** VyOS-only statements inside `firewall {` (see hasVyOSFirewallRuleBlock) */
+const VYOS_FIREWALL_STATEMENT =
+  /^\s*(rule\s+\d+|(address|network|port|interface|mac|domain|ipv6-address|ipv6-network)-group\s+\S+)\s*\{/;
+
 /**
- * SEC-002: Safe detection for VyOS firewall name ruleset.
+ * SEC-002: Safe detection for VyOS firewall rulesets and groups.
  * Replaces: /^\s*firewall\s*\{[\s\S]*?name\s+\S+\s*\{[\s\S]*?rule\s+\d+/m
+ * Also matches, anywhere inside `firewall {`, a numbered `rule N {` (VyOS 1.4
+ * `ipv4 { forward { filter { rule 1 {`) and VyOS firewall groups
+ * (`address-group X {`). A JunOS firewall has filters, terms and policers.
  */
 function hasVyOSFirewallRuleBlock(lines: string[]): boolean {
   let inFirewall = false;
@@ -258,6 +265,9 @@ function hasVyOSFirewallRuleBlock(lines: string[]): boolean {
         inName = true;
       }
       if (inName && /rule\s+\d+/.test(line)) {
+        return true;
+      }
+      if (VYOS_FIREWALL_STATEMENT.test(line)) {
         return true;
       }
       if (braceDepth <= 0) {
@@ -595,6 +605,47 @@ export function getAvailableVendorInfo(): VendorInfo[] {
   return vendorSchemas.map((v) => ({ id: v.id, name: v.name }));
 }
 
+/** Statements in Nokia SR OS MD-CLI brace text that JunOS never has */
+const NOKIA_MD_CLI_MARKERS: readonly RegExp[] = [
+  /^configure\s*\{\s*$/,
+  /^#\s*Configuration format version\b/,
+  /^\s*admin-state\s+(enable|disable)\s*$/,
+  /^\s*router\s+"[^"]+"\s*\{/,
+  /^\s*(service\s+)?(vprn|vpls|epipe|ies)\s+"[^"]+"\s*\{/,
+  /^\s*port\s+\d+\/\d+\/(c\d+\/)?\d+\s*\{/,
+  /^\s*(card|mda)\s+\d+\s*\{/,
+  /^\s*sap\s+(\d+\/\d+\/\S+|lag-\d+):\d+/,
+];
+
+/** JunOS statements: `;`-terminated lines, commit header, units and families */
+const JUNOS_MARKERS: readonly RegExp[] = [
+  /;\s*$/,
+  /^##\s*Last (commit|changed)\b/,
+  /^\s*unit\s+\d+\s*\{/,
+  /^\s*family\s+(inet6?|iso|mpls|ethernet-switching)\b/,
+];
+
+/**
+ * True when the lines have more Nokia SR OS MD-CLI markers than JunOS ones.
+ * Both use brace blocks with the same top-level names (`system`,
+ * `policy-options`); JunOS ends statements with `;`, MD-CLI does not.
+ */
+function looksLikeNokiaMdCli(lines: string[]): boolean {
+  let nokia = 0;
+  let junos = 0;
+  for (const line of lines) {
+    if (NOKIA_MD_CLI_MARKERS.some((re) => re.test(line))) nokia++;
+    else if (JUNOS_MARKERS.some((re) => re.test(line))) junos++;
+  }
+  return nokia > junos;
+}
+
+/** Version footer of a saved VyOS, Vyatta or EdgeOS config */
+const VYOS_VERSION_FOOTER = /^(\/\/|\/\*)\s*(===\s*)?(vyos|vyatta)-config-version:/m;
+
+/** How much of the end of the text is searched for {@link VYOS_VERSION_FOOTER} */
+const VYOS_FOOTER_SAMPLE = 4000;
+
 /**
  * Auto-detect vendor from configuration text.
  * Uses heuristics based on syntax patterns unique to each vendor.
@@ -630,6 +681,21 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
   // like other CLIs. The main SR OS checks come later.
   if (/^\/configure\s+\S/m.test(sampleText) || /^#\s*TiMOS-/m.test(sampleText)) {
     return NokiaSROSSchema;
+  }
+
+  // MD-CLI brace text without the TiMOS header (`info` output, or a config
+  // with its comments removed) also uses `system {` and `policy-options {`.
+  // Score SR OS-only statements against JunOS ones before the JunOS checks.
+  if (looksLikeNokiaMdCli(lines)) {
+    return NokiaSROSSchema;
+  }
+
+  // VyOS / Vyatta / EdgeOS write a version footer at the end of a saved
+  // config (`// vyos-config-version: "..."`, `/* === vyatta-config-version:`).
+  // The start of the file may be a long `firewall {` block that also reads as
+  // JunOS, so check the tail too.
+  if (VYOS_VERSION_FOOTER.test(configText.slice(-VYOS_FOOTER_SAMPLE))) {
+    return VyOSSchema;
   }
 
   // ============ NVIDIA Cumulus Linux Detection ============
@@ -1586,6 +1652,8 @@ const UNSUPPORTED_PLATFORMS: ReadonlyArray<{ name: string; patterns: readonly Re
       /^interface\s+(MgmtEth\d+\/R?S?P\d+\/CPU\d+\/\d+|Bundle-Ether\d+)/m,
       /^ssh\s+server\s+v2\b/m, // not `ssh server vrf` (also AOS-CX)
       /^\s+group\s+(root-lr|root-system|cisco-support)\s*$/m,
+      // `import route-target` with the values on the following lines (IOS: `route-target import 1:1`)
+      /^\s+(import|export)\s+route-target\s*$/m,
     ],
   },
 ];

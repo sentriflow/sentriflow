@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->406<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->540<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -141,6 +141,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARU-AAA-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Authentication | - |
 | `ARU-RAD-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Authentication | - |
 | `ARU-TAC-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Authentication | - |
+| `ARU-AAA-003` | aruba-aoscx, aruba-aosswitch | warning | Logging | - |
 | `AOSCX-IF-001` | aruba-aoscx | warning | Documentation | - |
 | `AOSCX-L2-001` | aruba-aoscx | warning | Network-Segmentation | - |
 | `AOSCX-L2-002` | aruba-aoscx | warning | Network-Segmentation | - |
@@ -151,6 +152,28 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `AOSCX-ROUTE-001` | aruba-aoscx | warning | Routing | - |
 | `AOSCX-ROUTE-002` | aruba-aoscx | warning | Routing | - |
 | `AOSCX-LAG-001` | aruba-aoscx | warning | Link-Aggregation | - |
+| `ARU-HARD-001` | aruba-aoscx | warning | Service-Hardening | - |
+| `ARU-HARD-002` | aruba-aoscx | error | Authentication | - |
+| `ARU-HARD-003` | aruba-aoscx | warning | Documentation | - |
+| `ARU-HARD-004` | aruba-aoscx | warning | Time-Synchronization | - |
+| `ARU-HARD-006` | aruba-aoscx | warning | Documentation | - |
+| `ARU-MGMT-001` | aruba-aoscx | warning | Session-Management | - |
+| `ARU-MGMT-004` | aruba-aoscx | warning | Authentication | - |
+| `ARU-MGMT-005` | aruba-aoscx | warning | Session-Management | - |
+| `ARU-L2-001` | aruba-aoscx | warning | Network-Segmentation | - |
+| `ARU-L2-002` | aruba-aoscx | warning | Network-Segmentation | - |
+| `ARU-L2-003` | aruba-aoscx | warning | Network-Segmentation | - |
+| `ARU-STP-001` | aruba-aoscx | warning | Network-Segmentation | - |
+| `ARU-STP-003` | aruba-aoscx | info | Network-Segmentation | - |
+| `ARU-STP-004` | aruba-aoscx | warning | Network-Segmentation | - |
+| `ARU-STP-005` | aruba-aoscx | warning | Network-Segmentation | - |
+| `ARU-DOT1X-001` | aruba-aoscx | info | Authentication | - |
+| `ARU-RTG-001` | aruba-aoscx | warning | Routing | - |
+| `ARU-RTG-002` | aruba-aoscx | warning | Routing | - |
+| `ARU-HA-001` | aruba-aoscx | warning | High-Availability | - |
+| `ARU-MACSEC-001` | aruba-aoscx | warning | Protocol-Security | - |
+| `ARU-LOG-003` | aruba-aoscx | error | Protocol-Security | - |
+| `ARU-LOG-002` | aruba-aoscx | warning | Protocol-Security | - |
 | `AOSSW-L2-001` | aruba-aosswitch | warning | Documentation | - |
 | `AOSSW-L2-002` | aruba-aosswitch | warning | Network-Segmentation | - |
 | `AOSSW-SEC-001` | aruba-aosswitch | error | Authentication | - |
@@ -161,6 +184,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `AOSSW-MGMT-001` | aruba-aosswitch | info | IP-Addressing | - |
 | `AOSSW-MGMT-002` | aruba-aosswitch | warning | Session-Management | - |
 | `AOSSW-TIME-001` | aruba-aosswitch | warning | Time-Synchronization | - |
+| `ARU-HTTP-001` | aruba-aosswitch | warning | Service-Hardening | - |
 | `ARUWLC-WLAN-001` | aruba-wlc | error | Wireless | - |
 | `ARUWLC-WLAN-002` | aruba-wlc | warning | Wireless | - |
 | `ARUWLC-WLAN-003` | aruba-wlc | error | Wireless | - |
@@ -174,6 +198,11 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARUWLC-AP-002` | aruba-wlc | warning | Wireless | - |
 | `ARUWLC-RF-001` | aruba-wlc | info | Wireless | - |
 | `ARUWLC-RF-002` | aruba-wlc | info | Wireless | - |
+| `ARU-WLC-001` | aruba-wlc | warning | Wireless | - |
+| `ARU-WLC-004` | aruba-wlc | warning | Wireless | - |
+| `ARU-WLC-005` | aruba-wlc | warning | Wireless | - |
+| `ARU-WIFI-001` | aruba-wlc | info | Wireless | - |
+| `ARUWLC-WLAN-004` | aruba-wlc | info | Wireless | - |
 | `PAN-SYS-001` | paloalto-panos | warning | Documentation | - |
 | `PAN-SYS-002` | paloalto-panos | warning | Time-Synchronization | - |
 | `PAN-SYS-003` | paloalto-panos | warning | IP-Addressing | - |
@@ -335,6 +364,29 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `EXOS-EAPS-001` | extreme-exos | error | Network-Segmentation | - |
 | `EXOS-STACK-001` | extreme-exos | info | High-Availability | - |
 | `EXOS-MLAG-001` | extreme-exos | error | High-Availability | - |
+| `EXOS-MGMT-004` | extreme-exos | warning | Session-Management | - |
+| `EXOS-MGMT-007` | extreme-exos | error | Protocol-Security | - |
+| `EXOS-MGMT-008` | extreme-exos | error | Service-Hardening | - |
+| `EXOS-MGMT-009` | extreme-exos | warning | Authentication | - |
+| `EXOS-MGMT-010` | extreme-exos | warning | Documentation | - |
+| `EXOS-CTRL-001` | extreme-exos | warning | Service-Hardening | - |
+| `EXOS-CTRL-003` | extreme-exos | info | Network-Segmentation | - |
+| `EXOS-CTRL-004` | extreme-exos | info | Network-Segmentation | - |
+| `EXOS-DATA-002` | extreme-exos | warning | Network-Segmentation | - |
+| `EXOS-DATA-003` | extreme-exos | warning | Network-Segmentation | - |
+| `EXOS-DATA-004` | extreme-exos | warning | Network-Segmentation | - |
+| `EXOS-DATA-005` | extreme-exos | warning | Network-Segmentation | - |
+| `EXOS-BGP-001` | extreme-exos | error | Protocol-Security | - |
+| `EXOS-BGP-002` | extreme-exos | warning | Routing | - |
+| `EXOS-BGP-003` | extreme-exos | warning | Routing | - |
+| `EXOS-BGP-004` | extreme-exos | warning | Routing | - |
+| `EXOS-BGP-005` | extreme-exos | info | Routing | - |
+| `EXOS-OSPF-001` | extreme-exos | error | Protocol-Security | - |
+| `EXOS-OSPF-002` | extreme-exos | warning | Routing | - |
+| `EXOS-OSPF-003` | extreme-exos | info | Routing | - |
+| `EXOS-SYS-005` | extreme-exos | info | Logging | - |
+| `EXOS-NAC-001` | extreme-exos | info | Authentication | - |
+| `EXOS-NAC-002` | extreme-exos | info | Authentication | - |
 | `VOSS-SYS-001` | extreme-voss | warning | Documentation | - |
 | `VOSS-SYS-002` | extreme-voss | warning | Time-Synchronization | - |
 | `VOSS-SYS-003` | extreme-voss | warning | Logging | - |
@@ -349,6 +401,25 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `VOSS-ISIS-001` | extreme-voss | error | Routing | - |
 | `VOSS-ISIS-002` | extreme-voss | warning | Routing | - |
 | `VOSS-DVR-001` | extreme-voss | warning | Routing | - |
+| `VOSS-MGMT-001` | extreme-voss | error | Service-Hardening | The Telnet server (boot config flags telnetd) sends credentials in cleartext. |
+| `VOSS-MGMT-003` | extreme-voss | warning | Session-Management | Idle CLI sessions should be logged off within 600 seconds (cli timeout). |
+| `VOSS-MGMT-004` | extreme-voss | error | Service-Hardening | An enabled web server (EDM) must not accept plain HTTP. |
+| `VOSS-MGMT-005` | extreme-voss | warning | Authentication | CLI logins should be authenticated by a RADIUS or TACACS+ server. |
+| `VOSS-MGMT-008` | extreme-voss | error | Protocol-Security | SNMPv3 users should use authentication and privacy (authPriv). |
+| `VOSS-MGMT-009` | extreme-voss | error | Protocol-Security | SNMPv1/v2c communities send credentials in cleartext; use SNMPv3 only. |
+| `VOSS-MGMT-010` | extreme-voss | warning | Authentication | Failed CLI logins should lock out the host after at most 5 attempts. |
+| `VOSS-MGMT-011` | extreme-voss | warning | Service-Hardening | A logon banner should warn users that access is restricted and monitored. |
+| `VOSS-DATA-002` | extreme-voss | warning | Protocol-Security | DHCP snooping blocks rogue DHCP servers on untrusted ports. |
+| `VOSS-DATA-003` | extreme-voss | warning | Protocol-Security | IP Source Guard drops traffic from addresses that DHCP snooping has not bound to the port. |
+| `VOSS-DATA-004` | extreme-voss | info | Service-Hardening | Limiting MAC learning per port protects the forwarding database from MAC flooding. |
+| `VOSS-ISIS-003` | extreme-voss | error | Routing | IS-IS adjacencies should be authenticated with HMAC so rogue devices cannot join the fabric. |
+| `VOSS-ISIS-005` | extreme-voss | warning | Routing | Auto-sense ports form IS-IS adjacencies automatically and must authenticate them. |
+| `VOSS-HA-001` | extreme-voss | info | High-Availability | A VRRP master should give up mastership when its critical uplink fails. |
+| `VOSS-HA-002` | extreme-voss | error | High-Availability | SMLT links need a virtual IST to the peer switch. |
+| `VOSS-LOG-002` | extreme-voss | info | Logging | sFlow sampling supports traffic analysis and anomaly detection. |
+| `VOSS-LOG-003` | extreme-voss | warning | Logging | CLI command logging keeps an audit trail of configuration changes. |
+| `VOSS-LOG-004` | extreme-voss | info | Logging | SNMP trap logging copies traps to the system log and syslog servers. |
+| `VOSS-NAC-001` | extreme-voss | info | Authentication | 802.1X (EAPoL) port authentication keeps unknown devices off access ports. |
 | `HUAWEI-SYS-001` | huawei-vrp | warning | Documentation | - |
 | `HUAWEI-SYS-002` | huawei-vrp | warning | Time-Synchronization | - |
 | `HUAWEI-SYS-003` | huawei-vrp | error | Protocol-Security | - |
@@ -371,6 +442,26 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `HUAWEI-LOG-002` | huawei-vrp | warning | Logging | - |
 | `HUAWEI-SSH-001` | huawei-vrp | info | Service-Hardening | - |
 | `HUAWEI-SSH-002` | huawei-vrp | info | Service-Hardening | - |
+| `HUAWEI-BGP-003` | huawei-vrp | error | Routing | - |
+| `HUAWEI-BGP-004` | huawei-vrp | warning | Routing | - |
+| `HUAWEI-BGP-005` | huawei-vrp | warning | Routing | - |
+| `HUAWEI-BGP-006` | huawei-vrp | warning | Routing | - |
+| `HUAWEI-BGP-007` | huawei-vrp | info | Routing | - |
+| `HUAWEI-OSPF-003` | huawei-vrp | warning | Routing | - |
+| `HUAWEI-ISIS-001` | huawei-vrp | warning | Routing | - |
+| `HUAWEI-ISIS-002` | huawei-vrp | warning | Routing | - |
+| `HUAWEI-VRRP-001` | huawei-vrp | warning | High-Availability | - |
+| `HUAWEI-IF-005` | huawei-vrp | warning | Service-Hardening | - |
+| `HUAWEI-IF-006` | huawei-vrp | warning | Service-Hardening | - |
+| `HUAWEI-IF-007` | huawei-vrp | info | Service-Hardening | - |
+| `HUAWEI-IF-008` | huawei-vrp | info | Network-Segmentation | - |
+| `HUAWEI-IF-009` | huawei-vrp | info | Service-Hardening | - |
+| `HUAWEI-NTP-001` | huawei-vrp | warning | Time-Synchronization | - |
+| `HUAWEI-CTRL-001` | huawei-vrp | warning | Service-Hardening | - |
+| `HUAWEI-AAA-003` | huawei-vrp | error | Authentication | - |
+| `HUAWEI-AAA-004` | huawei-vrp | warning | High-Availability | - |
+| `HUAWEI-SYS-005` | huawei-vrp | info | Documentation | - |
+| `HUAWEI-SYS-006` | huawei-vrp | warning | Protocol-Security | - |
 | `MIK-SYS-001` | mikrotik-routeros | warning | Documentation | - |
 | `MIK-SYS-002` | mikrotik-routeros | warning | Time-Synchronization | The NTP client should be enabled so logs and certificates use the correct time. |
 | `MIK-SYS-003` | mikrotik-routeros | info | IP-Addressing | The router should have DNS servers, configured or learned from a DHCP or PPPoE client. |
@@ -438,6 +529,33 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NOKIA-LAG-001` | nokia-sros | warning | Link-Aggregation | - |
 | `NOKIA-LAG-002` | nokia-sros | info | Link-Aggregation | - |
 | `NOKIA-LOG-001` | nokia-sros | warning | Logging | - |
+| `NOKIA-MGMT-001` | nokia-sros | warning | Authentication | - |
+| `NOKIA-MGMT-002` | nokia-sros | error | Protocol-Security | - |
+| `NOKIA-MGMT-003` | nokia-sros | warning | Protocol-Security | - |
+| `NOKIA-MGMT-004` | nokia-sros | warning | Authentication | - |
+| `NOKIA-MGMT-005` | nokia-sros | warning | Session-Management | - |
+| `NOKIA-CTRL-001` | nokia-sros | warning | Routing | - |
+| `NOKIA-CTRL-002` | nokia-sros | warning | Routing | - |
+| `NOKIA-CTRL-003` | nokia-sros | warning | Routing | - |
+| `NOKIA-CTRL-004` | nokia-sros | warning | Routing | - |
+| `NOKIA-BGP-005` | nokia-sros | info | Routing | - |
+| `NOKIA-BGP-006` | nokia-sros | warning | Routing | - |
+| `NOKIA-BGP-007` | nokia-sros | warning | Routing | - |
+| `NOKIA-BGP-008` | nokia-sros | warning | Routing | - |
+| `NOKIA-BGP-009` | nokia-sros | warning | Routing | - |
+| `NOKIA-CPM-001` | nokia-sros | warning | Service-Hardening | - |
+| `NOKIA-CPM-002` | nokia-sros | info | Service-Hardening | - |
+| `NOKIA-CPM-003` | nokia-sros | warning | Service-Hardening | - |
+| `NOKIA-DATA-001` | nokia-sros | info | Network-Segmentation | - |
+| `NOKIA-URPF-001` | nokia-sros | info | Network-Segmentation | - |
+| `NOKIA-VPRN-001` | nokia-sros | warning | Network-Segmentation | - |
+| `NOKIA-VPRN-002` | nokia-sros | info | Network-Segmentation | - |
+| `NOKIA-HA-001` | nokia-sros | warning | High-Availability | - |
+| `NOKIA-HA-002` | nokia-sros | info | High-Availability | - |
+| `NOKIA-LOG-002` | nokia-sros | info | Logging | - |
+| `NOKIA-LOG-003` | nokia-sros | info | Logging | - |
+| `NOKIA-LOG-004` | nokia-sros | info | Logging | - |
+| `NOKIA-LAG-003` | nokia-sros | warning | Link-Aggregation | - |
 | `CUM-IF-001` | cumulus-linux | warning | Documentation | - |
 | `CUM-IF-002` | cumulus-linux | warning | Network-Segmentation | - |
 | `CUM-IF-003` | cumulus-linux | info | Network-Segmentation | - |
@@ -454,11 +572,27 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CUM-CMD-001` | cumulus-linux | info | Documentation | - |
 | `CUM-CMD-002` | cumulus-linux | info | Documentation | - |
 | `CUM-LO-001` | cumulus-linux | warning | IP-Addressing | - |
+| `CUM-MGMT-001` | cumulus-linux | warning | Network-Segmentation | - |
+| `CUM-IF-004` | cumulus-linux | warning | Routing | - |
+| `CUM-IF-005` | cumulus-linux | info | Network-Segmentation | - |
+| `CUM-VLAN-003` | cumulus-linux | warning | Network-Segmentation | - |
+| `CUM-MLAG-002` | cumulus-linux | error | High-Availability | - |
+| `CUM-MLAG-003` | cumulus-linux | warning | High-Availability | - |
+| `CUM-MLAG-004` | cumulus-linux | error | High-Availability | - |
+| `CUM-MLAG-005` | cumulus-linux | info | High-Availability | - |
+| `CUM-BGP-004` | cumulus-linux | info | Routing | - |
+| `CUM-BGP-005` | cumulus-linux | info | Routing | - |
+| `CUM-EVPN-001` | cumulus-linux | warning | Network-Segmentation | - |
+| `CUM-EVPN-002` | cumulus-linux | warning | Network-Segmentation | - |
+| `CUM-EVPN-003` | cumulus-linux | info | Network-Segmentation | - |
+| `CUM-EVPN-004` | cumulus-linux | error | Network-Segmentation | - |
+| `CUM-EVPN-005` | cumulus-linux | info | Network-Segmentation | - |
+| `CUM-DATA-001` | cumulus-linux | info | Network-Segmentation | - |
 | `JSON-CISCO-001` | cisco-ios | warning | Network-Segmentation | Trunk ports should have explicit allowed VLAN list |
 | `JSON-CISCO-002` | cisco-ios | info | Network-Segmentation | Access ports should have spanning-tree portfast enabled |
 | `JSON-CISCO-004` | cisco-ios | error | Protocol-Security | Trunk ports should disable DTP (Dynamic Trunking Protocol) |
 | `JSON-CISCO-005` | cisco-ios | error | Session-Management | VTY lines should have access-class configured for SSH access control |
-| `JSON-JUNOS-001` | juniper-junos | error | Session-Management | SSH should be configured for version 2 only |
+| `JSON-JUNOS-001` | juniper-junos | error | Session-Management | SSH should not accept protocol version 1 |
 | `JSON-JUNOS-002` | juniper-junos | error | Service-Hardening | Telnet service should be disabled |
 | `JSON-JUNOS-003` | juniper-junos | warning | Documentation | Login banner should be configured |
 | `JSON-JUNOS-004` | juniper-junos | warning | Routing | OSPF areas should have authentication configured |

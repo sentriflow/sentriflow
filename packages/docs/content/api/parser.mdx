@@ -140,10 +140,17 @@ Lines that cannot be structured (such as `rename`, or a `deactivate` of a
 path that is not configured) are kept as top-level commands and reported
 through `getWarnings()`.
 
-Nokia SR OS MD-CLI configurations in full-context flat form (lines starting
-with `/configure`) are detected as `nokia-sros`, but are not yet rebuilt into
-a hierarchy: the lines are kept as top-level commands and reported as
-`FLAT_FORMAT_UNSTRUCTURED_LINES`.
+Nokia SR OS configurations are read in both CLI engines: MD-CLI output
+(`info`, `admin show configuration`, `configure {` ... `}`) is parsed by its
+braces, like JunOS (`getInputFormat()` returns `'brace'`), and classic CLI
+output (`admin display-config`) by its indentation alone (each line belongs
+to the closest line above it indented less; `exit` lines are not kept as
+nodes). MD-CLI configurations in full-context flat form (lines starting with
+`/configure`) are not yet rebuilt into a hierarchy: the lines are kept as
+top-level commands and reported as `FLAT_FORMAT_UNSTRUCTURED_LINES`.
+
+In Huawei VRP `display current-configuration` output, an unindented `#` ends
+every open view, so the unindented command after it is top level.
 
 ## Vendor Detection
 
@@ -230,7 +237,7 @@ Each supported platform has a `VendorSchema`:
 | `extreme-exos`, `extreme-voss` | Indented | EXOS, VOSS |
 | `huawei-vrp` | Indented | VRP |
 | `mikrotik-routeros` | Indented | RouterOS `/export` |
-| `nokia-sros` | Indented | SR OS (MD-CLI flat form: see above) |
+| `nokia-sros` | Indented / brace | SR OS classic CLI and MD-CLI (MD-CLI flat form: see above) |
 | `cumulus-linux` | Indented | Cumulus Linux |
 
 The schema fields that shape the tree:
@@ -246,6 +253,12 @@ interface VendorSchema {
   /** Comment lines (`!`, `#`). */
   commentPatterns: RegExp[];
   sectionDelimiter?: string;
+  /** An unindented sectionDelimiter line ends every open block (VRP `#`; indented vendors only). */
+  delimiterEndsBlocks?: boolean;
+  /** Indented text is nested by indentation alone; block enders are dropped (SR OS classic). */
+  nestByIndentation?: boolean;
+  /** A line matching it switches the text to brace parsing (SR OS MD-CLI; indented vendors only). */
+  braceFormatLine?: RegExp;
   /** true: `{ }` hierarchy (JunOS); false: indentation (Cisco). */
   useBraceHierarchy: boolean;
   /** How flat `set` commands are rebuilt (brace vendors only). */

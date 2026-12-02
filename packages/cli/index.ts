@@ -36,10 +36,12 @@ import {
   resolveVersion,
   parseFailOn,
   parseFormat,
+  parseListFormat,
   shouldFail,
   OUTPUT_FORMATS,
+  LIST_FORMATS,
 } from './src/cliOptions';
-import type { FailOnLevel, OutputFormat } from './src/cliOptions';
+import type { FailOnLevel, ListFormat, OutputFormat } from './src/cliOptions';
 import {
   scanDirectory,
   validateDirectoryPath,
@@ -198,8 +200,16 @@ program
   )
   .option(
     '--list-format <format>',
-    'Output format for --list-rules: table, json, csv (default: table)',
-    'table'
+    `Output format for --list-rules (${LIST_FORMATS.join(', ')})`,
+    (val: string): ListFormat => {
+      try {
+        return parseListFormat(val);
+      } catch (e) {
+        console.error(`Error: ${e instanceof Error ? e.message : String(e)}`);
+        process.exit(2);
+      }
+    },
+    'table' as ListFormat
   )
   .option('--relative-paths', 'Use relative paths in SARIF output')
   .option(
@@ -258,7 +268,9 @@ program
           const vendor = getVendor(vendorId);
           const braceInfo = vendor.useBraceHierarchy
             ? '(brace-based)'
-            : '(indentation-based)';
+            : vendor.braceFormatLine
+              ? '(indentation- or brace-based)'
+              : '(indentation-based)';
           console.log(`  ${vendorId.padEnd(16)} - ${vendor.name} ${braceInfo}`);
         }
         console.log(

@@ -100,7 +100,8 @@ describe('Extreme EXOS System Rules', () => {
 
   describe('EXOS-SYS-004: Syslog Required', () => {
     test('should pass when syslog is configured', () => {
-      const config = `configure syslog add 10.0.1.100:514 vr VR-Default local0 warning`;
+      const config = `configure syslog add 10.0.1.100:514 vr VR-Default local0
+enable syslog`;
       const results = runExosRule(ExosSyslogRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
@@ -130,23 +131,22 @@ describe('Extreme EXOS Security Rules', () => {
       expect(failures.length).toBe(0);
     });
 
-    // Note: ExosTelnetDisabled uses selector 'disable telnet', so it only
-    // matches when 'disable telnet' command is found. The rule passes by default
-    // when telnet is not mentioned (assumes default behavior), and warns when
-    // 'enable telnet' is found. The selector approach means the rule is only
-    // evaluated against 'disable telnet' nodes.
+    // Absent and explicit Telnet (enabled by default) are covered in
+    // exos-open-rules.test.ts.
   });
 
   describe('EXOS-SEC-003: AAA Required', () => {
     test('should pass when RADIUS is configured', () => {
-      const config = `configure radius primary server 10.0.1.50`;
+      const config = `configure radius primary server 10.0.1.50 client-ip 10.0.1.1 vr VR-Default
+enable radius mgmt-access`;
       const results = runExosRule(ExosAaaRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
 
     test('should pass when TACACS is configured', () => {
-      const config = `configure tacacs primary server 10.0.1.51`;
+      const config = `configure tacacs primary server 10.0.1.51 client-ip 10.0.1.1 vr VR-Default
+enable tacacs`;
       const results = runExosRule(ExosAaaRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
@@ -197,6 +197,12 @@ describe('Extreme EXOS VLAN Rules', () => {
       const results = runExosRule(ExosVlanTagRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    test('accepts a tag set by a later configure vlan command', () => {
+      const config = ['create vlan "Data"', 'create vlan "Voice-1"', 'create vlan "Spare"', 'configure vlan Data tag 10', 'configure Voice-1 tag 20'].join('\n');
+      const failures = runExosRule(ExosVlanTagRequired, config).filter((r) => !r.passed);
+      expect(failures.map((f) => f.nodeId)).toEqual(['create vlan "Spare"']);
     });
   });
 });
@@ -276,7 +282,7 @@ describe('Extreme EXOS MLAG Rules', () => {
 describe('Extreme EXOS Rules Export', () => {
   test('should export all EXOS rules', () => {
     expect(allExosRules.length).toBeGreaterThan(0);
-    expect(allExosRules.length).toBe(13);
+    expect(allExosRules.length).toBe(36);
   });
 
   test('should have unique rule IDs', () => {
@@ -312,7 +318,8 @@ describe('Extreme VOSS System Rules', () => {
 
   describe('VOSS-SYS-002: NTP Required', () => {
     test('should pass when NTP server is configured', () => {
-      const config = `ntp server 10.0.1.10`;
+      const config = `ntp
+ntp server 10.0.1.10 enable`;
       const results = runVossRule(VossNtpRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
@@ -320,8 +327,9 @@ describe('Extreme VOSS System Rules', () => {
   });
 
   describe('VOSS-SYS-003: Logging Required', () => {
-    test('should pass when logging host is configured', () => {
-      const config = `logging host 10.0.1.100`;
+    test('should pass when an enabled syslog host is configured', () => {
+      const config = `syslog host 1 address 10.0.1.100
+syslog host 1 enable`;
       const results = runVossRule(VossLoggingRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
@@ -335,21 +343,20 @@ describe('Extreme VOSS System Rules', () => {
 
 describe('Extreme VOSS Security Rules', () => {
   describe('VOSS-SEC-001: SSH Enabled', () => {
-    test('should pass when SSH is configured without shutdown', () => {
-      const config = `ssh
-    no shutdown`;
+    test('should pass when SSH is enabled', () => {
+      const config = `ssh`;
       const results = runVossRule(VossSshEnabled, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
 
-    test('should fail when SSH is shutdown', () => {
+    test('should fail when SSH is disabled', () => {
       const config = `ssh
-    shutdown`;
+no ssh`;
       const results = runVossRule(VossSshEnabled, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('shutdown');
+      expect(failures[0]?.message).toContain('disabled');
     });
   });
 });
@@ -383,12 +390,11 @@ describe('Extreme VOSS VLAN Rules', () => {
       expect(failures.length).toBe(0);
     });
 
-    test('should fail for I-SID below minimum', () => {
-      const config = `vlan i-sid 100 100`;
-      const results = runVossRule(VossVlanIsidRange, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('outside valid range');
+    test('should pass for low I-SIDs and 0 (VOSS accepts 0 to 16777214)', () => {
+      for (const isid of ['100', '1', '0']) {
+        const results = runVossRule(VossVlanIsidRange, `vlan i-sid 100 ${isid}`);
+        expect(results.filter((r) => !r.passed).length).toBe(0);
+      }
     });
 
     test('should fail for I-SID above maximum', () => {
@@ -396,7 +402,7 @@ describe('Extreme VOSS VLAN Rules', () => {
       const results = runVossRule(VossVlanIsidRange, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('outside valid range');
+      expect(failures[0]?.message).toContain('outside the valid range');
     });
   });
 });
@@ -500,21 +506,24 @@ describe('Extreme VOSS SPBM Rules', () => {
 
 describe('Extreme VOSS ISIS Rules', () => {
   describe('VOSS-ISIS-001: ISIS Enabled', () => {
-    test('should pass when ISIS is not shutdown', () => {
+    test('should pass when ISIS is enabled', () => {
       const config = `router isis
-    no shutdown`;
+spbm 1
+exit
+router isis enable`;
       const results = runVossRule(VossIsisEnabled, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
 
-    test('should fail when ISIS is shutdown', () => {
+    test('should fail when ISIS is not enabled', () => {
       const config = `router isis
-    shutdown`;
+spbm 1
+exit`;
       const results = runVossRule(VossIsisEnabled, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('shutdown');
+      expect(failures[0]?.message).toContain('router isis enable');
     });
   });
 
@@ -546,7 +555,7 @@ describe('Extreme VOSS ISIS Rules', () => {
 describe('Extreme VOSS DVR Rules', () => {
   describe('VOSS-DVR-001: DVR Domain-ID', () => {
     test('should pass when DVR leaf is configured', () => {
-      const config = `dvr leaf`;
+      const config = `dvr leaf 1`;
       const results = runVossRule(VossDvrDomainId, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
@@ -561,7 +570,7 @@ describe('Extreme VOSS DVR Rules', () => {
 describe('Extreme VOSS Rules Export', () => {
   test('should export all VOSS rules', () => {
     expect(allVossRules.length).toBeGreaterThan(0);
-    expect(allVossRules.length).toBe(14);
+    expect(allVossRules.length).toBe(33);
   });
 
   test('should have unique rule IDs', () => {

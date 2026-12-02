@@ -1,10 +1,11 @@
 // packages/rules-default/src/aruba/wlc-rules.ts
 // Aruba ArubaOS WLC specific rules for wireless LAN controllers
 
-import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import {
   hasChildCommand,
   getChildCommand,
+  getMaxClients,
   getWlanEncryption,
   hasSecureEncryption,
   isOpenSsid,
@@ -17,6 +18,7 @@ import {
   extractProfileName,
   findStanzas,
 } from '@sentriflow/core/helpers/aruba';
+import { failAt, generalTags, passAt, textOf, wordsOf } from './ported-shared';
 
 // =============================================================================
 // WLAN Security Rules
@@ -592,6 +594,193 @@ export const WlcRadioArmProfile: IRule = {
 };
 
 // =============================================================================
+// Rules ported from the former commercial set (decision 0001 S3b)
+// =============================================================================
+
+/** Quoted or bare profile name of a block (`wlan ssid-profile "corp"` gives corp). */
+const profileNameOf = (node: ConfigNode): string => extractProfileName(node.id) ?? node.params.slice(1).join(' ');
+
+/**
+ * ARU-WLC-001: Control Plane Security (CPsec) should be enabled.
+ *
+ * CPsec is enabled by default (ArubaOS 8); only `no cpsec-enable` in the
+ * `control-plane-security` context turns it off.
+ */
+export const WlcCpsecEnabled: IRule = {
+  id: 'ARU-WLC-001',
+  selector: 'control-plane-security',
+  vendor: 'aruba-wlc',
+  category: 'Wireless',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'CPsec should be enabled to protect control/management messages between controllers and APs using IPsec.',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: generalTags('wireless-security', 'cpsec'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (textOf(node) !== 'control-plane-security') return [];
+    const disabled = node.children.find((c) => textOf(c) === 'no cpsec-enable');
+    if (disabled) {
+      return failAt('ARU-WLC-001', disabled, 'Control Plane Security (CPsec) is disabled. Enable for secure AP communication.', 'warning');
+    }
+    return passAt('ARU-WLC-001', node, 'Control Plane Security (CPsec) is enabled.');
+  },
+};
+
+/**
+ * ARU-WLC-004: User roles must have firewall policies.
+ *
+ * ArubaOS attaches policies to a role with `access-list session|eth|mac <acl>`.
+ */
+export const WlcUserRoleFirewall: IRule = {
+  id: 'ARU-WLC-004',
+  selector: 'user-role',
+  vendor: 'aruba-wlc',
+  category: 'Wireless',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure "access-list session <acl-name>" for each user role.',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: generalTags('wireless-security', 'access-control'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (node.type !== 'section') return [];
+    const name = profileNameOf(node);
+    const hasPolicy = node.children.some((c) => {
+      const words = wordsOf(c);
+      return words[0] === 'access-list' && ['session', 'eth', 'mac'].includes(words[1] ?? '') && words[2] !== undefined;
+    });
+    if (!hasPolicy) {
+      return failAt('ARU-WLC-004', node, `User role "${name}" has no firewall policy (access-list session) configured.`, 'warning');
+    }
+    return passAt('ARU-WLC-004', node, `User role "${name}" has firewall policy configured.`);
+  },
+};
+
+/**
+ * ARU-WLC-005: Limit number of SSIDs per radio.
+ */
+export const WlcSsidLimit: IRule = {
+  id: 'ARU-WLC-005',
+  selector: 'ap-group',
+  vendor: 'aruba-wlc',
+  category: 'Wireless',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Limit SSIDs to 4 or fewer per radio to preserve airtime and reduce complexity.',
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (node.type !== 'section') return [];
+    const name = profileNameOf(node);
+    const vaps = new Set(getApGroupVirtualAps(node).map((v) => v.trim().toLowerCase()));
+    if (vaps.size > 4) {
+      return failAt(
+        'ARU-WLC-005',
+        node,
+        `AP group "${name}" has ${vaps.size} virtual-APs. Best practice is 4 or fewer.`,
+        'warning'
+      );
+    }
+    return passAt('ARU-WLC-005', node, `AP group "${name}" has ${vaps.size} virtual-AP(s).`);
+  },
+};
+
+/** Values of the `opmode` statement (one or more, space or comma separated), lower-cased. */
+const opmodesOf = (node: ConfigNode): string[] => {
+  const statement = node.children.find((c) => wordsOf(c)[0] === 'opmode');
+  if (!statement) return [];
+  return statement.params
+    .slice(1)
+    .join(' ')
+    .split(/[\s,]+/)
+    .filter((v) => v.length > 0)
+    .map((v) => v.toLowerCase());
+};
+
+const isWpa3OrOwe = (mode: string): boolean => mode.startsWith('wpa3') || mode === 'enhanced-open';
+
+/**
+ * ARU-WIFI-001: SSID profiles should use WPA3-Enterprise for corporate.
+ *
+ * Reports encrypted SSIDs that offer no WPA3 opmode. Open SSIDs (no opmode:
+ * the default is opensystem) are ARUWLC-WLAN-001's finding.
+ */
+export const WlcWpa3Enterprise: IRule = {
+  id: 'ARU-WIFI-001',
+  selector: 'wlan ssid-profile',
+  vendor: 'aruba-wlc',
+  category: 'Wireless',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Consider WPA3-Enterprise: "opmode wpa3-aes-ccm-128" or "opmode wpa3-aes-gcm-256" for enhanced security.',
+    security: {
+      cwe: ['CWE-327'],
+    },
+    tags: generalTags('wireless-security', 'wpa3', 'encryption'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const name = profileNameOf(node);
+    const modes = opmodesOf(node);
+    if (modes.length === 0 || modes.every((m) => m === 'opensystem' || m === 'open')) {
+      return passAt('ARU-WIFI-001', node, `SSID profile "${name}" is open; reported by ARUWLC-WLAN-001.`);
+    }
+    if (modes.some(isWpa3OrOwe)) {
+      return passAt('ARU-WIFI-001', node, `SSID profile "${name}" offers WPA3 (${modes.join(', ')}).`);
+    }
+    return failAt(
+      'ARU-WIFI-001',
+      node,
+      `SSID profile "${name}" uses ${modes.join(', ')} without WPA3. Consider WPA3-Enterprise for enhanced security.`,
+      'info'
+    );
+  },
+};
+
+/**
+ * ARUWLC-WLAN-004: SSID profiles should have max-clients configured.
+ *
+ * Without `max-clients` the limit is the AP's maximum in current ArubaOS 8
+ * (older releases documented 64).
+ */
+export const WlcSsidMaxClients: IRule = {
+  id: 'ARUWLC-WLAN-004',
+  selector: 'wlan ssid-profile',
+  vendor: 'aruba-wlc',
+  category: 'Wireless',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Configure "max-clients <number>" to limit clients per SSID.',
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const name = profileNameOf(node);
+    const maxClients = getMaxClients(node);
+    if (maxClients === null) {
+      return failAt(
+        'ARUWLC-WLAN-004',
+        node,
+        `SSID profile "${name}" has no max-clients limit (the default is the AP maximum). Consider setting one.`,
+        'info'
+      );
+    }
+    return passAt('ARUWLC-WLAN-004', node, `SSID profile "${name}" has max-clients ${maxClients}.`);
+  },
+};
+
+// =============================================================================
 // Export all WLC rules
 // =============================================================================
 
@@ -609,4 +798,10 @@ export const allWlcRules: IRule[] = [
   WlcApGroupRegDomain,
   WlcArmProfile,
   WlcRadioArmProfile,
+  // Ported from the former commercial set (decision 0001 S3b)
+  WlcCpsecEnabled,
+  WlcUserRoleFirewall,
+  WlcSsidLimit,
+  WlcWpa3Enterprise,
+  WlcSsidMaxClients,
 ];

@@ -734,6 +734,69 @@ protocols {
     expect(fails(JunosProtectRe, 'set interfaces lo0 unit 0 family inet filter output COUNT')).toHaveLength(1);
   });
 
+  test('JUN-RE-001: per-interface top-level stanzas are judged once, together (gecko#43)', () => {
+    const geStanzas = `interfaces ge-0/0/0 {
+    unit 0 {
+        family {
+            inet {
+                address 192.168.1.1/30;
+            }
+        }
+    }
+}
+interfaces ge-0/0/1 {
+    unit 0 {
+        family {
+            inet {
+                address 192.168.2.1/30;
+            }
+        }
+    }
+}
+security {
+    zones {
+        security-zone trust {
+            interfaces ge-0/0/0 {
+                host-inbound-traffic {
+                    system-services all;
+                }
+            }
+        }
+    }
+}
+`;
+    const missing = fails(JunosProtectRe, geStanzas);
+    expect(missing.map((r) => r.nodeId)).toEqual(['interfaces ge-0/0/0']);
+
+    const inline = `${geStanzas}interfaces lo0 { unit 0 { family inet { filter { input PROTECT-RE; } } } }\n`;
+    expect(fails(JunosProtectRe, inline)).toEqual([]);
+
+    const splitFamily = `${geStanzas}interfaces lo0 {
+    unit 0 {
+        family {
+            inet {
+                filter {
+                    input PROTECT-RE;
+                }
+            }
+        }
+    }
+}
+`;
+    expect(fails(JunosProtectRe, splitFamily)).toEqual([]);
+  });
+
+  test('JUN-RE-001: the filter must be an input filter on lo0 unit 0 family inet (gecko#43)', () => {
+    const wrapped = (body: string) => `interfaces ge-0/0/0 {
+    unit 0;
+}
+${body}`;
+    expect(fails(JunosProtectRe, wrapped('interfaces lo0 { unit 0 { family inet { filter { output COUNT; } } } }\n'))).toHaveLength(1);
+    expect(fails(JunosProtectRe, wrapped('interfaces lo0 { unit 1 { family inet { filter { input PROTECT-RE; } } } }\n'))).toHaveLength(1);
+    expect(fails(JunosProtectRe, wrapped('interfaces lo0 { unit 0 { family inet6 { filter { input PROTECT-RE6; } } } }\n'))).toHaveLength(1);
+    expect(fails(JunosProtectRe, wrapped('interfaces ge-0/0/1 { unit 0 { family inet { filter { input EDGE; } } } }\n'))).toHaveLength(1);
+  });
+
   test('JUN-VPN-001 / JUN-VPN-002: predefined proposal sets with weak algorithms', () => {
     const config = `security {
     ike {

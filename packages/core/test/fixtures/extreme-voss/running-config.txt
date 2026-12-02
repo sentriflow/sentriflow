@@ -1,0 +1,233 @@
+#
+# Tue Dec 01 10:00:00 2026 UTC
+# box type             : VSP-7254XSQ
+# software version     : 9.1.0.0
+# cli mode             : ECLI
+#
+# Layout of VOSS show running-config: global commands are not indented and
+# configuration modes (interface, router, mgmt, i-sid, route-map, ...) are
+# not indented either; each mode ends at exit.
+#
+
+#
+#!end
+#
+config terminal
+
+#
+# BOOT CONFIGURATION
+#
+
+boot config flags sshd
+spbm
+spbm ethertype 0x8100
+# end boot flags
+
+#
+# CLI CONFIGURATION
+#
+
+cli timeout 600
+password default-lockout-retries 3
+
+#
+# SYSTEM CONFIGURATION
+#
+
+prompt "VSP-CORE-01"
+clilog enable
+
+#
+# PORT CONFIGURATION - PHASE I
+#
+
+interface GigabitEthernet 1/49-1/50
+encapsulation dot1q
+exit
+
+#
+# MLT CONFIGURATION
+#
+
+mlt 1 enable
+mlt 1 member 1/47-1/48
+mlt 1 encapsulation dot1q
+
+#
+# VLAN CONFIGURATION
+#
+
+vlan members remove 1 1/1-1/46
+vlan create 10 name "Data" type port-mstprstp 0
+vlan members 10 1/1-1/20 portmember
+vlan i-sid 10 20010
+vlan create 101 type port-mstprstp 0
+vlan i-sid 101 20101
+vlan create 4051 name "B-VLAN-1" type spbm-bvlan
+vlan create 4052 name "B-VLAN-2" type spbm-bvlan
+interface Vlan 10
+ip address 10.1.10.2 255.255.255.0 0
+ip vrrp version 2
+ip vrrp address 1 10.1.10.1
+ip vrrp 1 backup-master enable
+ip vrrp 1 enable
+exit
+interface Vlan 101
+vrf green
+ip address 10.1.101.1 255.255.255.0 1
+exit
+
+#
+# I-SID CONFIGURATION
+#
+
+i-sid 20030 elan
+c-vid 30 port 1/21
+untagged-traffic port 1/22
+exit
+i-sid name 20030 "Voice"
+
+#
+# LOOPBACK CONFIGURATION
+#
+
+interface loopback 1
+ip address 1 10.255.0.1/255.255.255.255
+exit
+
+#
+# MGMT CLIP CONFIGURATION
+#
+
+mgmt clip
+ip address 10.255.1.1/32
+enable
+exit
+
+#
+# ISIS SPBM CONFIGURATION
+#
+
+router isis
+spbm 1
+spbm 1 nick-name f.30.13
+spbm 1 b-vid 4051-4052 primary 4051
+exit
+
+#
+# ISIS CONFIGURATION
+#
+
+router isis
+is-type l1
+manual-area 49.0001
+sys-name "VSP-CORE-01"
+exit
+router isis enable
+
+#
+# SNMP CONFIGURATION
+#
+
+snmp-server name "VSP-CORE-01"
+snmp-server location "DC1"
+
+#
+# PORT CONFIGURATION - PHASE II
+#
+
+interface GigabitEthernet 1/1
+default-vlan-id 10
+no shutdown
+exit
+interface GigabitEthernet 1/49
+isis
+isis spbm 1
+isis enable
+no shutdown
+exit
+
+#
+# MLT INTERFACE CONFIGURATION
+#
+
+interface mlt 1
+lacp enable key 1
+exit
+
+#
+# LOGICAL INTERFACE CONFIGURATION
+#
+
+logical-intf isis 1 dest-ip 192.0.2.10 name "remote-site"
+isis spbm 1 l1-metric 100
+exit
+
+#
+# ISIS PLSB IPVPN CONFIGURATION
+#
+
+router vrf green
+ipvpn
+i-sid 13990001
+ipvpn enable
+exit
+
+#
+# IP ROUTE MAP CONFIGURATION - GlobalRouter
+#
+
+route-map "reject" 1
+no permit
+enable
+match protocol local
+exit
+
+#
+# IP REDISTRIBUTION CONFIGURATION - VRF
+#
+
+router vrf green
+isis redistribute direct
+isis redistribute direct enable
+exit
+
+#
+# BGP CONFIGURATION - GlobalRouter
+#
+
+router bgp 65001 enable
+router bgp
+neighbor 10.0.0.2 remote-as 65002
+neighbor 10.0.0.2 enable
+exit
+
+#
+# NTP CONFIGURATION
+#
+
+ntp
+ntp server 10.0.0.10 enable
+
+#
+# SYSLOG CONFIGURATION
+#
+
+syslog host 1
+syslog host 1 address 10.0.0.20
+syslog host 1 enable
+
+#
+# RADIUS CONFIGURATION
+#
+
+radius server host 10.0.0.30 key ****** used-by cli
+radius enable
+
+#
+# SSH CONFIGURATION
+#
+
+ssh
+
+end

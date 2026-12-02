@@ -1,8 +1,9 @@
 // packages/rules-default/src/aruba/common-rules.ts
 // Common rules applicable to all Aruba platforms (AOS-CX, AOS-Switch, WLC)
 
-import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import { hasChildCommand, getChildCommand, findStanzas } from '@sentriflow/core/helpers/aruba';
+import { failAbsent, failAt, generalTags, indexOf, passAt, textOf, wordsOf } from './ported-shared';
 
 // =============================================================================
 // Security Rules
@@ -117,18 +118,24 @@ export const SnmpNotDefault: IRule = {
 
 /**
  * ARU-SEC-003: Telnet should be disabled in favor of SSH.
- * Applies to: AOS-CX, AOS-Switch
+ * Applies to: AOS-CX, AOS-Switch, ArubaOS (WLC)
+ *
+ * A statement that starts with "telnet" (AOS-Switch "telnet-server", AOS-CX
+ * "telnet server vrf <vrf>", ArubaOS "telnet cli") enables Telnet and fails.
+ * AOS-Switch runs the Telnet server by default and writes "no telnet-server"
+ * when it is off, so an AOS-Switch configuration with neither line fails once,
+ * marked absent (docs/vendor-defaults.md). Telnet is off by default on AOS-CX
+ * and ArubaOS, so an absent setting passes there.
  */
 export const TelnetDisabled: IRule = {
   id: 'ARU-SEC-003',
-  selector: 'telnet',
   vendor: ['aruba-aoscx', 'aruba-aosswitch', 'aruba-wlc'],
   category: 'Service-Hardening',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Disable telnet and use SSH for secure remote management.',
+    remediation: 'Disable telnet and use SSH for secure remote management (AOS-Switch: "no telnet-server").',
     security: {
       cwe: ['CWE-319'],
       cvssScore: 7.5,
@@ -138,32 +145,28 @@ export const TelnetDisabled: IRule = {
       { type: 'general', label: 'insecure-protocol' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    const nodeId = node.id.toLowerCase();
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const text = textOf(node);
 
-    // Check if telnet is enabled
-    if (
-      nodeId.includes('telnet-server') ||
-      (nodeId.includes('telnet') && !nodeId.includes('no telnet'))
-    ) {
-      return {
-        passed: false,
-        message: 'Telnet is enabled. Consider disabling and using SSH instead.',
-        ruleId: 'ARU-SEC-003',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+    if (text.startsWith('telnet')) {
+      return failAt('ARU-SEC-003', node, 'Telnet is enabled. Consider disabling and using SSH instead.', 'warning');
+    }
+    if (/^no telnet-server\b/.test(text)) {
+      return passAt('ARU-SEC-003', node, 'Telnet server is disabled.');
     }
 
-    return {
-      passed: true,
-      message: 'Telnet configuration reviewed.',
-      ruleId: 'ARU-SEC-003',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    // AOS-Switch default: judged once, at the first statement, when neither
+    // "telnet-server" nor "no telnet-server" is present.
+    const index = indexOf(context);
+    if (!index || index.statements[0] !== node || index.platform !== 'aosswitch') return [];
+    const configured = index.statements.some((s) => /^(no )?telnet-server\b/.test(textOf(s)));
+    if (configured) return [];
+    return failAbsent(
+      'ARU-SEC-003',
+      node,
+      'Telnet is enabled by default on AOS-Switch; the configuration does not disable it. Use "no telnet-server" and SSH.',
+      'warning'
+    );
   },
 };
 
@@ -376,6 +379,27 @@ export const AaaConfigured: IRule = {
 // =============================================================================
 
 /**
+ * Whether a `radius-server` / `tacacs-server` statement lacks its shared
+ * secret. Only `host` statements name a server (`key`, `timeout`, ... are
+ * settings). A host has its key inline (AOS-CX `key ciphertext|plaintext <k>`,
+ * AOS-Switch `key "<k>"`), as a `key` child, or from a global
+ * `<kind>-server key` statement. Undefined for a statement that is not a host.
+ */
+const serverKeyMissing = (
+  node: ConfigNode,
+  context: Context | undefined,
+  kind: 'radius' | 'tacacs'
+): boolean | undefined => {
+  const words = wordsOf(node);
+  if (words[0] !== `${kind}-server` || words[1] !== 'host') return undefined;
+  // AOS-Switch with `encrypt-credentials` writes `encrypted-key` instead of `key`
+  const rest = words.slice(2);
+  if (rest.includes('key') || rest.includes('encrypted-key') || hasChildCommand(node, 'key')) return false;
+  const globalKeys = [`${kind}-server key `, `${kind}-server encrypted-key `];
+  return !indexOf(context)?.statements.some((s) => globalKeys.some((g) => textOf(s).startsWith(g)));
+};
+
+/**
  * ARU-RAD-001: RADIUS server must have a key configured.
  * Applies to: AOS-CX, AOS-Switch, WLC
  */
@@ -397,11 +421,13 @@ export const RadiusKeyConfigured: IRule = {
       { type: 'general', label: 'radius' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    // Check if key is configured
-    const hasKey = hasChildCommand(node, 'key');
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const missing = serverKeyMissing(node, context, 'radius');
+    if (missing === undefined) {
+      return passAt('ARU-RAD-001', node, 'Not a RADIUS server host statement.');
+    }
 
-    if (!hasKey) {
+    if (missing) {
       return {
         passed: false,
         message: 'RADIUS server missing shared secret key.',
@@ -445,11 +471,13 @@ export const TacacsKeyConfigured: IRule = {
       { type: 'general', label: 'tacacs' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    // Check if key is configured
-    const hasKey = hasChildCommand(node, 'key');
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const missing = serverKeyMissing(node, context, 'tacacs');
+    if (missing === undefined) {
+      return passAt('ARU-TAC-001', node, 'Not a TACACS+ server host statement.');
+    }
 
-    if (!hasKey) {
+    if (missing) {
       return {
         passed: false,
         message: 'TACACS+ server missing shared secret key.',
@@ -472,6 +500,66 @@ export const TacacsKeyConfigured: IRule = {
 };
 
 // =============================================================================
+// Rules ported from the former commercial set (decision 0001 S3b)
+// =============================================================================
+
+/**
+ * Login authentication that uses a remote server: AOS-CX
+ * `aaa authentication login <list> group ...`, AOS-Switch
+ * `aaa authentication <access> login|enable tacacs|radius ...`.
+ */
+const isRemoteAuthentication = (node: ConfigNode): boolean => {
+  const words = wordsOf(node);
+  if (words[0] !== 'aaa' || words[1] !== 'authentication') return false;
+  return words[2] === 'login' ? words.includes('group') : words.slice(3).some((w) => w === 'tacacs' || w === 'radius');
+};
+
+/** Accounting sent to a server: AOS-CX `... group <name>`, AOS-Switch `... tacacs|radius|syslog`. */
+const isRemoteAccounting = (node: ConfigNode): boolean => {
+  const words = wordsOf(node);
+  if (words[0] !== 'aaa' || words[1] !== 'accounting') return false;
+  return words.slice(2).some((w) => w === 'group' || w === 'tacacs' || w === 'radius' || w === 'syslog');
+};
+
+/**
+ * ARU-AAA-003: AAA accounting should be enabled.
+ *
+ * Judged when login authentication uses a remote server: without accounting
+ * to a server, AOS-CX keeps its (always-on) local accounting only and
+ * AOS-Switch keeps none. Reported once, at the first remote authentication
+ * statement.
+ */
+export const AaaAccountingEnabled: IRule = {
+  id: 'ARU-AAA-003',
+  selector: 'aaa authentication',
+  vendor: ['aruba-aoscx', 'aruba-aosswitch'],
+  category: 'Logging',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable AAA accounting: "aaa accounting all-mgmt default start-stop group <server-group>".',
+    security: {
+      cwe: ['CWE-778'],
+    },
+    tags: generalTags('logging', 'audit', 'aaa'),
+  },
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const index = indexOf(context);
+    if (!index?.platform || !isRemoteAuthentication(node)) return [];
+    if (index.statements.find(isRemoteAuthentication) !== node) return [];
+    const accounting = index.statements.find(isRemoteAccounting);
+    if (accounting) return passAt('ARU-AAA-003', accounting, 'AAA accounting is sent to a server.');
+    return failAt(
+      'ARU-AAA-003',
+      node,
+      'Login authentication uses a remote server, but no "aaa accounting" sends records to one; accounting stays on the switch (or is off).',
+      'warning'
+    );
+  },
+};
+
+// =============================================================================
 // Export all common Aruba rules
 // =============================================================================
 
@@ -485,4 +573,6 @@ export const allArubaCommonRules: IRule[] = [
   AaaConfigured,
   RadiusKeyConfigured,
   TacacsKeyConfigured,
+  // Ported from the former commercial set (decision 0001 S3b)
+  AaaAccountingEnabled,
 ];

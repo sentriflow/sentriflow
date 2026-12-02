@@ -1,7 +1,7 @@
 // packages/rules-default/src/aruba/aoscx-rules.ts
 // Aruba AOS-CX specific rules for CX series switches
 
-import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import { parseInteger, isDefaultVlan } from '@sentriflow/core';
 import {
   hasChildCommand,
@@ -19,7 +19,23 @@ import {
   isAosCxVlanInterface,
   hasDescription,
   isShutdown,
+  hasAosCxPortSecurity,
+  hasAosCxDot1x,
+  hasAosCxMacAuth,
+  hasAosCxRootGuard,
+  hasAosCxLoopProtect,
+  hasAosCxStormControl,
 } from '@sentriflow/core/helpers/aruba';
+import {
+  configWide,
+  failAbsent,
+  failAt,
+  generalTags,
+  indexOf,
+  passAt,
+  textOf,
+  wordsOf,
+} from './ported-shared';
 
 // =============================================================================
 // Interface Rules
@@ -111,6 +127,11 @@ export const AosCxTrunkAllowedVlans: IRule = {
       return { passed: true, message: 'Not a trunk port.', ruleId: 'AOSCX-L2-001', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
+    // `vlan trunk allowed all` is an explicit choice, not an empty list
+    if (node.children.some((child) => /^vlan\s+trunk\s+allowed\s+all$/i.test(child.id.trim()))) {
+      return { passed: true, message: `Trunk interface ${ifName} allows all VLANs.`, ruleId: 'AOSCX-L2-001', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
     const allowedVlans = getAosCxTrunkAllowed(node);
     if (allowedVlans.length === 0) {
       return {
@@ -136,6 +157,14 @@ export const AosCxTrunkAllowedVlans: IRule = {
 
 /**
  * AOSCX-L2-002: Access ports must have a VLAN assigned (not default VLAN 1).
+ *
+ * Physical ports and LAG interfaces ("interface lag N", including
+ * "multi-chassis") are judged; a LAG member port ("lag N" under the port) takes
+ * its VLAN from the LAG interface and passes. Only layer 2 ports are judged. A port with "routing" or an IP address is
+ * routed and passes. Whether a port is routed by default depends on the
+ * platform (layer 3 on 83xx, 9300 and 10000; layer 2 on 6300 and 6400), so a
+ * port with no "routing", "no routing" or "vlan access" line gets an info
+ * hint, marked absent, instead of a warning (docs/vendor-defaults.md).
  */
 export const AosCxAccessVlanAssigned: IRule = {
   id: 'AOSCX-L2-002',
@@ -154,9 +183,16 @@ export const AosCxAccessVlanAssigned: IRule = {
       return { passed: true, message: 'Not an interface.', ruleId: 'AOSCX-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    // Only check physical ports
-    if (!isAosCxPhysicalPort(ifName)) {
-      return { passed: true, message: 'Not a physical switchport.', ruleId: 'AOSCX-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
+    // Only check physical ports and LAG interfaces
+    const physical = isAosCxPhysicalPort(ifName);
+    if (!physical && !isAosCxLag(ifName.replace(/\s+multi-chassis$/i, ''))) {
+      return { passed: true, message: 'Not a physical switchport or LAG.', ruleId: 'AOSCX-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
+    // A LAG member port takes its VLAN from the "interface lag"
+    const lagMember = physical ? node.children.map(textOf).find((l) => /^lag\s+\d+$/i.test(l)) : undefined;
+    if (lagMember) {
+      return { passed: true, message: `${ifName} is a member of ${lagMember}; its VLAN is set on the LAG interface.`, ruleId: 'AOSCX-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
     // Skip trunk ports
@@ -169,7 +205,21 @@ export const AosCxAccessVlanAssigned: IRule = {
       return { passed: true, message: 'Interface is shutdown.', ruleId: 'AOSCX-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
+    const lines = node.children.map(textOf);
+    const layer2 = lines.includes('no routing');
+    if (!layer2 && lines.some((l) => l === 'routing' || /^(ip|ipv6) address\b/.test(l))) {
+      return { passed: true, message: `${ifName} is a routed port.`, ruleId: 'AOSCX-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
     const vlanId = getAosCxVlanAccess(node);
+    if (vlanId === null && !layer2) {
+      return failAbsent(
+        'AOSCX-L2-002',
+        node,
+        `Port ${ifName} has no "routing", "no routing" or "vlan access" line; its mode is the platform default (layer 2 on 6300/6400, routed on 83xx/9300/10000). Set "no routing" with "vlan access <vlan-id>", or "routing".`,
+        'info'
+      );
+    }
     if (vlanId === null) {
       return {
         passed: false,
@@ -494,7 +544,8 @@ export const AosCxBgpRouterId: IRule = {
     remediation: 'Configure an explicit router-id under the BGP process.',
   },
   check: (node: ConfigNode): RuleResult => {
-    if (!hasChildCommand(node, 'router-id')) {
+    // AOS-CX writes "bgp router-id <id>" under router bgp.
+    if (!hasChildCommand(node, 'router-id') && !hasChildCommand(node, 'bgp router-id')) {
       return {
         passed: false,
         message: 'BGP process missing explicit router-id.',
@@ -558,6 +609,917 @@ export const AosCxLagLacp: IRule = {
 };
 
 // =============================================================================
+// Rules ported from the former commercial set (decision 0001 S3b)
+// =============================================================================
+//
+// Absent settings are judged by their AOS-CX default (docs/vendor-defaults.md):
+// `show running-config` lists only what was configured. Checks that judge a
+// setting for the whole configuration report once, at its first statement.
+
+const isActive = (node: ConfigNode): boolean => !isShutdown(node);
+
+/** Active physical access port: N/N/N with `vlan access`, not shut down. */
+const isActiveAccessPort = (node: ConfigNode): boolean => {
+  const ifName = getInterfaceName(node);
+  return ifName !== undefined && isAosCxPhysicalPort(ifName) && isAosCxAccess(node) && !isAosCxTrunk(node) && isActive(node);
+};
+
+/** VLAN ids used by active access ports (physical ports and LAGs). */
+const accessVlansOf = (statements: ConfigNode[]): Map<number, ConfigNode> => {
+  const vlans = new Map<number, ConfigNode>();
+  for (const s of statements) {
+    const ifName = getInterfaceName(s);
+    if (!ifName || !(isAosCxPhysicalPort(ifName) || isAosCxLag(ifName)) || isAosCxTrunk(s) || !isActive(s)) continue;
+    const vlan = getAosCxVlanAccess(s);
+    if (vlan !== null && !vlans.has(vlan)) vlans.set(vlan, s);
+  }
+  return vlans;
+};
+
+/** The `vlan N` block of a VLAN id. */
+const vlanBlockOf = (statements: ConfigNode[], vlan: number): ConfigNode | undefined =>
+  statements.find((s) => textOf(s) === `vlan ${vlan}`);
+
+/** A child statement equal to `text` or starting with it as whole words. */
+const childStarting = (node: ConfigNode, text: string): ConfigNode | undefined =>
+  node.children.find((c) => {
+    const t = textOf(c);
+    return t === text || t.startsWith(`${text} `);
+  });
+
+/**
+ * ARU-HARD-001: USB auxiliary port should be disabled.
+ *
+ * The USB port is enabled on a factory-default switch; only `no usb` disables it.
+ */
+export const AosCxUsbDisabled: IRule = {
+  id: 'ARU-HARD-001',
+  vendor: 'aruba-aoscx',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Disable USB auxiliary port with "no usb" when not in use.',
+    security: {
+      cwe: ['CWE-1299'],
+    },
+    tags: generalTags('physical-security', 'hardening'),
+  },
+  check: configWide('aoscx', (statements, anchor) => {
+    const disabled = statements.find((s) => textOf(s) === 'no usb');
+    if (disabled) return passAt('ARU-HARD-001', disabled, 'USB auxiliary port is disabled.');
+    const enabled = statements.find((s) => textOf(s) === 'usb');
+    if (enabled) {
+      return failAt('ARU-HARD-001', enabled, 'USB auxiliary port is enabled. Disable with "no usb" when not in use.', 'warning');
+    }
+    return failAbsent(
+      'ARU-HARD-001',
+      anchor,
+      'USB auxiliary port is enabled (the default; no "no usb" in the configuration). Disable it when not in use.',
+      'warning'
+    );
+  }),
+};
+
+/** Character-class subcommands of `password complexity` set to 0 (no requirement). */
+const COMPLEXITY_CLASS = /^(?:minimum-)?(?:lowercase|uppercase|numeric|special)\S* 0$/;
+
+/**
+ * ARU-HARD-002: Password complexity must be enabled.
+ *
+ * `password complexity` is a context; complexity is off until `enable` is set
+ * in it. minimum-length defaults to 8 and each character class to 1.
+ */
+export const AosCxPasswordComplexity: IRule = {
+  id: 'ARU-HARD-002',
+  vendor: 'aruba-aoscx',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable password complexity with minimum-length 12, mixed case, numeric, and special characters.',
+    security: {
+      cwe: ['CWE-521'],
+      cvssScore: 5.3,
+    },
+    tags: generalTags('authentication', 'password-policy'),
+  },
+  check: configWide('aoscx', (statements, anchor) => {
+    const block = statements.find((s) => textOf(s) === 'password complexity');
+    if (!block) {
+      return failAbsent(
+        'ARU-HARD-002',
+        anchor,
+        'Password complexity is not configured; it is disabled by default. Configure "password complexity" with "enable".',
+        'error'
+      );
+    }
+    if (!block.children.some((c) => textOf(c) === 'enable')) {
+      return failAt(
+        'ARU-HARD-002',
+        block,
+        'Password complexity is not enabled: add "enable" in the password complexity context.',
+        'error'
+      );
+    }
+
+    const results: RuleResult[] = [];
+    const lengthCmd = childStarting(block, 'minimum-length');
+    const lengthValue = lengthCmd?.params[1];
+    const minLength = lengthValue === undefined ? 8 : parseInteger(lengthValue);
+    if (minLength === null || minLength < 12) {
+      const shown = lengthValue === undefined ? '8 (the default)' : lengthValue;
+      results.push(
+        failAt(
+          'ARU-HARD-002',
+          lengthCmd ?? block,
+          `Password minimum length is ${shown}. Recommended minimum is 12 characters.`,
+          'warning'
+        )
+      );
+    }
+    for (const child of block.children) {
+      if (COMPLEXITY_CLASS.test(textOf(child))) {
+        results.push(
+          failAt(
+            'ARU-HARD-002',
+            child,
+            `"${child.id.trim()}" removes a character-class requirement. Require uppercase, lowercase, numeric, and special characters.`,
+            'warning'
+          )
+        );
+      }
+    }
+    return results.length > 0 ? results : passAt('ARU-HARD-002', block, 'Password complexity is properly configured.');
+  }),
+};
+
+const GENERIC_HOSTNAME = /^(?:switch|aruba|cx\d*)$/i;
+
+/**
+ * ARU-HARD-003: Hostname should be configured.
+ *
+ * Without a `hostname` statement the switch uses the default name "switch".
+ */
+export const AosCxHostname: IRule = {
+  id: 'ARU-HARD-003',
+  vendor: 'aruba-aoscx',
+  category: 'Documentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Configure a descriptive hostname for identification.',
+  },
+  check: configWide('aoscx', (statements, anchor) => {
+    const statement = statements.find((s) => wordsOf(s)[0] === 'hostname');
+    const hostname = statement?.params[1];
+    if (!statement || hostname === undefined) {
+      return failAbsent('ARU-HARD-003', anchor, 'Hostname is not configured; the switch uses the default name "switch".', 'warning');
+    }
+    if (GENERIC_HOSTNAME.test(hostname)) {
+      return failAt('ARU-HARD-003', statement, `Generic hostname "${hostname}" detected. Use a descriptive hostname.`, 'warning');
+    }
+    return passAt('ARU-HARD-003', statement, `Hostname "${hostname}" is configured.`);
+  }),
+};
+
+/**
+ * ARU-HARD-004: NTP must be configured with authentication.
+ *
+ * Each `ntp server` needs `key <id>`; the keys are used only with
+ * `ntp authentication` enabled.
+ */
+export const AosCxNtpAuthentication: IRule = {
+  id: 'ARU-HARD-004',
+  selector: 'ntp server',
+  vendor: 'aruba-aoscx',
+  category: 'Time-Synchronization',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure NTP with authentication using "ntp authentication" and "ntp authentication-key".',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: generalTags('time-sync', 'authentication'),
+  },
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const words = wordsOf(node);
+    if (words[1] !== 'server' || words[2] === undefined) return [];
+    if (!words.slice(3).includes('key')) {
+      return failAt(
+        'ARU-HARD-004',
+        node,
+        `NTP server ${node.params[2] ?? ''} configured without authentication key. Use "ntp server <ip> key <id>".`,
+        'warning'
+      );
+    }
+    const statements = indexOf(context)?.statements;
+    if (statements && !statements.some((s) => textOf(s) === 'ntp authentication')) {
+      return failAt(
+        'ARU-HARD-004',
+        node,
+        'NTP server has a key, but "ntp authentication" is not in the configuration. Enable it so the key is checked.',
+        'info'
+      );
+    }
+    return passAt('ARU-HARD-004', node, 'NTP server uses an authentication key.');
+  },
+};
+
+/**
+ * ARU-HARD-006: Login banner must be configured.
+ */
+export const AosCxBanner: IRule = {
+  id: 'ARU-HARD-006',
+  vendor: 'aruba-aoscx',
+  category: 'Documentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure login banner with legal warning using "banner motd".',
+    tags: generalTags('compliance', 'legal'),
+  },
+  check: configWide('aoscx', (statements, anchor) => {
+    const banner = statements.find((s) => /^banner (motd|exec)\b/.test(textOf(s)));
+    if (banner) return passAt('ARU-HARD-006', banner, 'Login banner is configured.');
+    return failAbsent(
+      'ARU-HARD-006',
+      anchor,
+      'No login banner is configured ("banner motd" or "banner exec"). Add a legal warning banner.',
+      'info'
+    );
+  }),
+};
+
+/**
+ * ARU-MGMT-001: SSH should be restricted to management VRF.
+ */
+export const AosCxSshVrfMgmt: IRule = {
+  id: 'ARU-MGMT-001',
+  selector: 'ssh server vrf',
+  vendor: 'aruba-aoscx',
+  category: 'Session-Management',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Restrict SSH to management VRF: "ssh server vrf mgmt" instead of "ssh server vrf default".',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: generalTags('access-control', 'network-segmentation'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const vrf = wordsOf(node)[3];
+    if (vrf === undefined) return [];
+    if (vrf === 'default') {
+      return failAt('ARU-MGMT-001', node, 'SSH is enabled on default VRF. Restrict to management VRF for security.', 'warning');
+    }
+    return passAt('ARU-MGMT-001', node, `SSH is enabled on VRF ${node.params[3] ?? vrf}.`);
+  },
+};
+
+/**
+ * ARU-MGMT-004: Login lockout must be configured.
+ *
+ * `aaa authentication limit-login-attempts <n> lockout-time <s>`; not set by
+ * default, so failed logins are never locked out.
+ */
+export const AosCxLoginLockout: IRule = {
+  id: 'ARU-MGMT-004',
+  vendor: 'aruba-aoscx',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation:
+      'Configure account lockout: "aaa authentication limit-login-attempts 3 lockout-time 300".',
+    security: {
+      cwe: ['CWE-307'],
+    },
+    tags: generalTags('brute-force', 'authentication'),
+  },
+  check: configWide('aoscx', (statements, anchor) => {
+    const statement = statements.find((s) => wordsOf(s).slice(0, 3).join(' ') === 'aaa authentication limit-login-attempts');
+    if (!statement) {
+      return failAbsent(
+        'ARU-MGMT-004',
+        anchor,
+        'Login attempts are not limited (aaa authentication limit-login-attempts is not set by default).',
+        'warning'
+      );
+    }
+    const attempts = parseInteger(statement.params[3] ?? '');
+    if (attempts === null || attempts > 5) {
+      return failAt(
+        'ARU-MGMT-004',
+        statement,
+        `Max login attempts is ${statement.params[3] ?? 'unset'}. Recommended maximum is 3-5.`,
+        'warning'
+      );
+    }
+    return passAt('ARU-MGMT-004', statement, `Login attempt limit set to ${attempts}.`);
+  }),
+};
+
+/**
+ * ARU-MGMT-005: Session timeout must be configured.
+ *
+ * The CLI idle timeout is `timeout <minutes>` in the `cli-session` context
+ * (the older `session-timeout <minutes>` before it); the default is 30.
+ */
+export const AosCxSessionTimeout: IRule = {
+  id: 'ARU-MGMT-005',
+  vendor: 'aruba-aoscx',
+  category: 'Session-Management',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure an idle timeout of 10-15 minutes: "cli-session" > "timeout 15" (older releases: "session-timeout 15").',
+    security: {
+      cwe: ['CWE-613'],
+    },
+    tags: generalTags('session-management'),
+  },
+  check: configWide('aoscx', (statements, anchor) => {
+    const cliSession = statements.find((s) => textOf(s) === 'cli-session');
+    const timeoutCmd =
+      (cliSession && childStarting(cliSession, 'timeout')) ?? statements.find((s) => wordsOf(s)[0] === 'session-timeout');
+    if (!timeoutCmd) {
+      return passAt('ARU-MGMT-005', anchor, 'CLI session idle timeout is the default of 30 minutes.');
+    }
+    const timeout = parseInteger(timeoutCmd.params[1] ?? '');
+    if (timeout === 0) {
+      return failAt('ARU-MGMT-005', timeoutCmd, 'Session timeout is disabled (0). Configure a reasonable timeout.', 'warning');
+    }
+    if (timeout !== null && timeout > 30) {
+      return failAt(
+        'ARU-MGMT-005',
+        timeoutCmd,
+        `Session timeout is ${timeout} minutes. Recommended is 10-15 minutes.`,
+        'warning'
+      );
+    }
+    return passAt('ARU-MGMT-005', timeoutCmd, 'Session timeout is configured.');
+  }),
+};
+
+const isDhcpSnoopingOn = (text: string): boolean => text === 'dhcpv4-snooping' || text === 'dhcp-snooping';
+
+/**
+ * ARU-L2-001: DHCP snooping must be enabled on VLANs.
+ *
+ * Needs the global `dhcpv4-snooping` (10.14+: `dhcp-snooping`) and the same
+ * command in each access VLAN; both are off by default. Judged only when the
+ * switch has active access ports.
+ */
+export const AosCxDhcpSnooping: IRule = {
+  id: 'ARU-L2-001',
+  vendor: 'aruba-aoscx',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable DHCP snooping: "dhcpv4-snooping" (10.14+: "dhcp-snooping") globally and in each access VLAN.',
+    security: {
+      cwe: ['CWE-290'],
+    },
+    tags: generalTags('layer2-security', 'spoofing'),
+  },
+  check: configWide('aoscx', (statements, anchor) => {
+    const vlans = accessVlansOf(statements);
+    if (vlans.size === 0) return passAt('ARU-L2-001', anchor, 'No active access ports.');
+    const global = statements.find((s) => isDhcpSnoopingOn(textOf(s)));
+    if (!global) {
+      return failAbsent(
+        'ARU-L2-001',
+        anchor,
+        'DHCP snooping is not enabled ("dhcpv4-snooping" / "dhcp-snooping"; off by default) on a switch with access ports.',
+        'warning'
+      );
+    }
+    const results: RuleResult[] = [];
+    for (const [vlan, port] of vlans) {
+      const block = vlanBlockOf(statements, vlan);
+      if (block?.children.some((c) => isDhcpSnoopingOn(textOf(c)))) continue;
+      results.push(
+        failAt('ARU-L2-001', block ?? port, `DHCP snooping is not enabled in access VLAN ${vlan}.`, 'warning')
+      );
+    }
+    return results.length > 0 ? results : passAt('ARU-L2-001', global, 'DHCP snooping is enabled on every access VLAN.');
+  }),
+};
+
+/**
+ * ARU-L2-002: Dynamic ARP inspection must be enabled.
+ *
+ * `arp inspection` in each access VLAN's context; reported as a hint, since
+ * the documentation does not state its default outright.
+ */
+export const AosCxArpInspection: IRule = {
+  id: 'ARU-L2-002',
+  vendor: 'aruba-aoscx',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable Dynamic ARP Inspection: "arp inspection" in each access VLAN, with DHCP snooping for the bindings.',
+    security: {
+      cwe: ['CWE-290'],
+    },
+    tags: generalTags('layer2-security', 'arp-spoofing'),
+  },
+  check: configWide('aoscx', (statements, anchor) => {
+    const vlans = accessVlansOf(statements);
+    if (vlans.size === 0) return passAt('ARU-L2-002', anchor, 'No active access ports.');
+    const results: RuleResult[] = [];
+    for (const [vlan, port] of vlans) {
+      const block = vlanBlockOf(statements, vlan);
+      if (block?.children.some((c) => textOf(c) === 'arp inspection')) continue;
+      results.push(
+        failAt('ARU-L2-002', block ?? port, `Dynamic ARP inspection is not enabled in access VLAN ${vlan} ("arp inspection").`, 'info')
+      );
+    }
+    return results.length > 0 ? results : passAt('ARU-L2-002', anchor, 'ARP inspection is enabled on every access VLAN.');
+  }),
+};
+
+/**
+ * ARU-L2-003: Access ports should have port security enabled.
+ *
+ * Port security and MAC authentication are mutually exclusive on a port, so a
+ * port that authenticates its clients (802.1X or MAC auth) is accepted.
+ */
+export const AosCxPortSecurity: IRule = {
+  id: 'ARU-L2-003',
+  selector: 'interface',
+  vendor: 'aruba-aoscx',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable port security: "port-access port-security" and "port-access port-security mac-limit <n>".',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: generalTags('layer2-security', 'mac-flooding'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (!isActiveAccessPort(node)) return passAt('ARU-L2-003', node, 'Not an active access port.');
+    if (hasAosCxPortSecurity(node) || hasAosCxDot1x(node) || hasAosCxMacAuth(node)) {
+      return passAt('ARU-L2-003', node, 'Port security or port-access authentication is enabled.');
+    }
+    return failAt('ARU-L2-003', node, `Access port ${getInterfaceName(node) ?? ''} should have port security enabled.`, 'warning');
+  },
+};
+
+/**
+ * ARU-STP-001: MSTP region should be configured.
+ *
+ * The default region name is the switch's MAC address, so switches left at
+ * the default are each in their own region. Judged with spanning tree enabled
+ * in MSTP mode.
+ */
+export const AosCxMstpRegion: IRule = {
+  id: 'ARU-STP-001',
+  vendor: 'aruba-aoscx',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Configure MSTP region: "spanning-tree config-name <name>" and "spanning-tree config-revision <num>".',
+  },
+  check: configWide('aoscx', (statements, anchor) => {
+    const enabled = statements.find((s) => textOf(s) === 'spanning-tree');
+    if (!enabled) return passAt('ARU-STP-001', anchor, 'Spanning tree is not enabled.');
+    const mode = statements.find((s) => wordsOf(s).slice(0, 2).join(' ') === 'spanning-tree mode')?.params[2]?.toLowerCase();
+    if (mode !== undefined && mode !== 'mstp') return passAt('ARU-STP-001', enabled, `Spanning tree runs in ${mode} mode.`);
+    const name = statements.find((s) => wordsOf(s).slice(0, 2).join(' ') === 'spanning-tree config-name');
+    if (name) return passAt('ARU-STP-001', name, 'MSTP region name is configured.');
+    return failAt(
+      'ARU-STP-001',
+      enabled,
+      'MSTP region name is not configured; the default (the switch MAC address) puts each switch in its own region.',
+      mode === 'mstp' ? 'warning' : 'info'
+    );
+  }),
+};
+
+/**
+ * ARU-STP-003: Root guard should be enabled on designated ports.
+ */
+export const AosCxRootGuard: IRule = {
+  id: 'ARU-STP-003',
+  selector: 'interface',
+  vendor: 'aruba-aoscx',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'NetOps',
+    remediation: 'Enable "spanning-tree root-guard enable" on downstream ports to prevent root bridge takeover.',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: generalTags('layer2-security', 'spanning-tree'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const ifName = getInterfaceName(node);
+    if (!ifName || !(isAosCxPhysicalPort(ifName) || isAosCxLag(ifName)) || !isAosCxTrunk(node) || !isActive(node)) {
+      return passAt('ARU-STP-003', node, 'Not an active trunk port.');
+    }
+    if (hasAosCxRootGuard(node)) return passAt('ARU-STP-003', node, 'Root guard is enabled.');
+    return failAt('ARU-STP-003', node, `Trunk port ${ifName} should consider root-guard for downstream switch protection.`, 'info');
+  },
+};
+
+/**
+ * ARU-STP-004: Loop protection should be enabled on access ports.
+ */
+export const AosCxLoopProtect: IRule = {
+  id: 'ARU-STP-004',
+  selector: 'interface',
+  vendor: 'aruba-aoscx',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'NetOps',
+    remediation: 'Enable "loop-protect" on access ports to prevent loops from unmanaged switches.',
+    security: {
+      cwe: ['CWE-400'],
+    },
+    tags: generalTags('layer2-security', 'loop-prevention'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (!isActiveAccessPort(node)) return passAt('ARU-STP-004', node, 'Not an active access port.');
+    if (hasAosCxLoopProtect(node)) return passAt('ARU-STP-004', node, 'Loop protection is enabled.');
+    return failAt('ARU-STP-004', node, `Access port ${getInterfaceName(node) ?? ''} should have loop-protect enabled.`, 'warning');
+  },
+};
+
+/**
+ * ARU-STP-005: Storm control should be configured.
+ *
+ * AOS-CX limits broadcast, multicast and unknown-unicast floods with
+ * `rate-limit <type> <rate> ...` on the interface. Judged on active layer 2
+ * physical ports (access or trunk).
+ */
+export const AosCxStormControl: IRule = {
+  id: 'ARU-STP-005',
+  selector: 'interface',
+  vendor: 'aruba-aoscx',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'NetOps',
+    remediation: 'Configure storm control: "rate-limit broadcast <rate> kbps" (and multicast / unknown-unicast) on switchports.',
+    security: {
+      cwe: ['CWE-400'],
+    },
+    tags: generalTags('layer2-security', 'dos-prevention'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const ifName = getInterfaceName(node);
+    if (!ifName || !isAosCxPhysicalPort(ifName) || !(isAosCxAccess(node) || isAosCxTrunk(node)) || !isActive(node)) {
+      return passAt('ARU-STP-005', node, 'Not an active layer 2 port.');
+    }
+    if (hasAosCxStormControl(node)) return passAt('ARU-STP-005', node, 'Storm control is configured.');
+    return failAt('ARU-STP-005', node, `Interface ${ifName} should have storm control (rate-limit) configured.`, 'warning');
+  },
+};
+
+/**
+ * ARU-DOT1X-001: Access ports should have 802.1X enabled.
+ */
+export const AosCxDot1xOnAccess: IRule = {
+  id: 'ARU-DOT1X-001',
+  selector: 'interface',
+  vendor: 'aruba-aoscx',
+  category: 'Authentication',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable 802.1X authentication: "aaa authentication port-access dot1x authenticator".',
+    security: {
+      cwe: ['CWE-287'],
+    },
+    tags: generalTags('authentication', 'network-access-control'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (!isActiveAccessPort(node)) return passAt('ARU-DOT1X-001', node, 'Not an active access port.');
+    if (hasAosCxDot1x(node) || hasAosCxMacAuth(node)) {
+      return passAt('ARU-DOT1X-001', node, 'Port access authentication is enabled.');
+    }
+    return failAt(
+      'ARU-DOT1X-001',
+      node,
+      `Access port ${getInterfaceName(node) ?? ''} should have 802.1X or MAC authentication enabled.`,
+      'info'
+    );
+  },
+};
+
+/** OSPF area id in dotted form ("0" and "0.0.0.0" are the same area). */
+const normalizeArea = (area: string): string => {
+  if (!/^\d+$/.test(area)) return area.toLowerCase();
+  const n = Number(area);
+  return [24, 16, 8, 0].map((shift) => Math.floor(n / 2 ** shift) % 256).join('.');
+};
+
+/** Authentication type of an `ip ospf authentication <type>` or `area <id> authentication <type>` line. */
+const ospfAuthType = (words: string[], at: number): string | undefined =>
+  words[at] === 'authentication' ? (words[at + 1] ?? 'simple-text') : undefined;
+
+/**
+ * ARU-RTG-001: OSPF must use authentication.
+ *
+ * Judged on every interface that runs OSPF (`ip ospf <process> area <area>`),
+ * except loopbacks and passive interfaces. Interface-level authentication or
+ * area-level authentication in `router ospf` counts; simple-text sends the key
+ * in clear text, and `null` turns authentication off.
+ */
+export const AosCxOspfAuth: IRule = {
+  id: 'ARU-RTG-001',
+  selector: 'interface',
+  vendor: 'aruba-aoscx',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'NetOps',
+    remediation: 'Enable OSPF authentication: "ip ospf authentication message-digest" or "ip ospf authentication keychain <name>".',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: generalTags('routing-security', 'authentication'),
+  },
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const ifName = getInterfaceName(node) ?? '';
+    const ospf = node.children.map(wordsOf).find((w) => w[0] === 'ip' && w[1] === 'ospf' && /^\d+$/.test(w[2] ?? '') && w[3] === 'area');
+    if (!ospf || /^loopback/i.test(ifName) || node.children.some((c) => textOf(c) === 'ip ospf passive')) {
+      return passAt('ARU-RTG-001', node, 'No active OSPF adjacency on this interface.');
+    }
+
+    let type = node.children.map(wordsOf).map((w) => (w[0] === 'ip' && w[1] === 'ospf' ? ospfAuthType(w, 2) : undefined)).find((t) => t !== undefined);
+    if (type === undefined) {
+      const area = normalizeArea(ospf[4] ?? '');
+      const router = indexOf(context)?.statements.find((s) => textOf(s) === `router ospf ${ospf[2] ?? ''}`);
+      type = router?.children
+        .map(wordsOf)
+        .map((w) => (w[0] === 'area' && normalizeArea(w[1] ?? '') === area ? ospfAuthType(w, 2) : undefined))
+        .find((t) => t !== undefined);
+    }
+
+    if (type === undefined || type === 'null') {
+      return failAt(
+        'ARU-RTG-001',
+        node,
+        'OSPF interface has no authentication configured. Enable message-digest or keychain authentication.',
+        'warning'
+      );
+    }
+    if (type === 'simple-text') {
+      return failAt('ARU-RTG-001', node, 'OSPF uses simple-text authentication, which sends the key in clear text. Use message-digest or keychain.', 'warning');
+    }
+    return passAt('ARU-RTG-001', node, 'OSPF authentication is configured.');
+  },
+};
+
+interface BgpNeighbor {
+  /** Statement that makes it a peer (remote-as or peer-group membership). */
+  peer?: ConfigNode;
+  password: boolean;
+  peerGroup?: string;
+  isGroup: boolean;
+}
+
+/**
+ * ARU-RTG-002: BGP must use authentication.
+ *
+ * Each peer (a neighbor with remote-as or a peer-group) needs a password of
+ * its own or from its peer group. Neighbors are scoped by VRF; address-family
+ * lines are not peer definitions.
+ */
+export const AosCxBgpAuth: IRule = {
+  id: 'ARU-RTG-002',
+  selector: 'router bgp',
+  vendor: 'aruba-aoscx',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'NetOps',
+    remediation: 'Configure BGP neighbor authentication: "neighbor <ip> password <key>" and consider TTL security.',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: generalTags('routing-security', 'authentication'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const neighbors = new Map<string, BgpNeighbor>();
+    const visit = (list: ConfigNode[], vrf: string): void => {
+      for (const child of list) {
+        const words = wordsOf(child);
+        if (words[0] === 'address-family') continue;
+        const scope = words[0] === 'vrf' && words[1] ? words[1] : vrf;
+        const name = words[1];
+        if (words[0] === 'neighbor' && name) {
+          const key = `${scope} ${name}`;
+          const entry = neighbors.get(key) ?? { password: false, isGroup: false };
+          if (words[2] === 'remote-as') entry.peer ??= child;
+          if (words[2] === 'password') entry.password = true;
+          if (words[2] === 'peer-group' && words[3] === undefined) entry.isGroup = true;
+          if (words[2] === 'peer-group' && words[3] !== undefined) {
+            entry.peerGroup = `${scope} ${words[3]}`;
+            entry.peer ??= child;
+          }
+          neighbors.set(key, entry);
+        }
+        visit(child.children, scope);
+      }
+    };
+    visit(node.children, 'default');
+
+    const results: RuleResult[] = [];
+    for (const [key, entry] of neighbors) {
+      if (entry.isGroup || !entry.peer) continue;
+      const group = entry.peerGroup ? neighbors.get(entry.peerGroup) : undefined;
+      if (entry.password || group?.password) continue;
+      const name = key.split(' ')[1] ?? key;
+      results.push(failAt('ARU-RTG-002', entry.peer, `BGP neighbor ${name} has no password configured.`, 'warning'));
+    }
+    return results.length > 0 ? results : passAt('ARU-RTG-002', node, 'BGP authentication is configured.');
+  },
+};
+
+/**
+ * ARU-HA-001: VSX keepalive must use dedicated VRF.
+ *
+ * `keepalive peer <ip> source <ip> [vrf <name>]`; without `vrf` the keepalive
+ * runs in the default VRF.
+ */
+export const AosCxVsxKeepaliveVrf: IRule = {
+  id: 'ARU-HA-001',
+  selector: 'vsx',
+  vendor: 'aruba-aoscx',
+  category: 'High-Availability',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Configure VSX keepalive in dedicated VRF: "keepalive peer <ip> source <ip> vrf keepalive".',
+    tags: generalTags('high-availability', 'vsx'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (textOf(node) !== 'vsx') return [];
+    const keepalive = node.children.find((c) => wordsOf(c)[0] === 'keepalive' && wordsOf(c)[1] === 'peer');
+    if (!keepalive) return failAt('ARU-HA-001', node, 'VSX keepalive is not configured.', 'warning');
+    const words = wordsOf(keepalive);
+    const vrf = words[words.indexOf('vrf') + 1];
+    if (!words.includes('vrf') || vrf === undefined || vrf === 'default') {
+      return failAt(
+        'ARU-HA-001',
+        keepalive,
+        'VSX keepalive runs in the default VRF; use a dedicated VRF so it does not traverse VSX LAG paths.',
+        'warning'
+      );
+    }
+    return passAt('ARU-HA-001', keepalive, `VSX keepalive is configured in VRF ${vrf}.`);
+  },
+};
+
+/**
+ * ARU-MACSEC-001: MACsec should use secure cipher suites.
+ *
+ * Without `cipher-suite` AOS-CX negotiates gcm-aes-xpn-256.
+ */
+export const AosCxMacsecCipher: IRule = {
+  id: 'ARU-MACSEC-001',
+  selector: 'macsec policy',
+  vendor: 'aruba-aoscx',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure MACsec with secure cipher: "cipher-suite gcm-aes-256" for best security.',
+    security: {
+      cwe: ['CWE-327'],
+    },
+    tags: generalTags('encryption', 'layer2-security'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const cipher = childStarting(node, 'cipher-suite');
+    if (!cipher) return passAt('ARU-MACSEC-001', node, 'MACsec uses the default cipher suite gcm-aes-xpn-256.');
+    const weak = wordsOf(cipher).slice(1).filter((suite) => suite.endsWith('-128'));
+    if (weak.length > 0) {
+      return failAt(
+        'ARU-MACSEC-001',
+        cipher,
+        `MACsec policy allows ${weak.join(', ')}. Consider using gcm-aes-256 (or gcm-aes-xpn-256) for strongest MACsec encryption.`,
+        'warning'
+      );
+    }
+    return passAt('ARU-MACSEC-001', cipher, 'MACsec is using 256-bit encryption.');
+  },
+};
+
+const DEFAULT_COMMUNITIES = new Set(['public', 'private']);
+
+/**
+ * ARU-LOG-003: SNMPv3 must be used instead of SNMPv2c.
+ *
+ * Ported from the AOS-CX "ARU-LOG-001" of the former commercial set (that id
+ * is the common syslog rule here). SNMP runs once `snmp-server vrf <vrf>` is
+ * set; with no `snmp-server community` the default community "public" is in
+ * effect. Explicit public/private communities are ARU-SEC-002's finding.
+ */
+export const AosCxSnmpv3Required: IRule = {
+  id: 'ARU-LOG-003',
+  vendor: 'aruba-aoscx',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation:
+      'Use SNMPv3 with auth and priv: "snmpv3 user <name> auth sha auth-pass <pass> priv aes priv-pass <pass>", and replace the default community.',
+    security: {
+      cwe: ['CWE-319'],
+      cvssScore: 5.9,
+    },
+    tags: generalTags('snmp', 'cleartext'),
+  },
+  check: configWide('aoscx', (statements, anchor) => {
+    const agent = statements.find((s) => wordsOf(s).slice(0, 2).join(' ') === 'snmp-server vrf');
+    if (!agent) return passAt('ARU-LOG-003', anchor, 'SNMP is not enabled (no snmp-server vrf).');
+    const communities = statements.filter((s) => wordsOf(s).slice(0, 2).join(' ') === 'snmp-server community');
+    if (communities.length === 0) {
+      return failAbsent(
+        'ARU-LOG-003',
+        anchor,
+        'SNMP is enabled with no community configured, so the default SNMPv2c community "public" is in effect. Configure SNMPv3 and replace the community.',
+        'error'
+      );
+    }
+    const results = communities
+      .filter((c) => !DEFAULT_COMMUNITIES.has((c.params[2] ?? '').toLowerCase()))
+      .map((c) =>
+        failAt(
+          'ARU-LOG-003',
+          c,
+          'SNMPv2c community string detected. Consider using SNMPv3 with authentication and privacy.',
+          'warning'
+        )
+      );
+    return results.length > 0 ? results : passAt('ARU-LOG-003', agent, 'Only default-named communities, reported by ARU-SEC-002.');
+  }),
+};
+
+/**
+ * ARU-LOG-002: SNMPv3 user must have auth and priv.
+ */
+export const AosCxSnmpv3AuthPriv: IRule = {
+  id: 'ARU-LOG-002',
+  selector: 'snmpv3 user',
+  vendor: 'aruba-aoscx',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure SNMPv3 with both authentication and privacy (authPriv).',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: generalTags('snmp', 'authentication', 'encryption'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const words = wordsOf(node).slice(3);
+    if (!words.includes('auth')) return failAt('ARU-LOG-002', node, 'SNMPv3 user has no authentication configured.', 'warning');
+    if (!words.includes('priv')) {
+      return failAt('ARU-LOG-002', node, 'SNMPv3 user has authentication but no privacy (encryption).', 'warning');
+    }
+    return passAt('ARU-LOG-002', node, 'SNMPv3 user has authentication and privacy enabled.');
+  },
+};
+
+// =============================================================================
 // Export all AOS-CX rules
 // =============================================================================
 
@@ -572,4 +1534,27 @@ export const allAosCxRules: IRule[] = [
   AosCxOspfRouterId,
   AosCxBgpRouterId,
   AosCxLagLacp,
+  // Ported from the former commercial set (decision 0001 S3b)
+  AosCxUsbDisabled,
+  AosCxPasswordComplexity,
+  AosCxHostname,
+  AosCxNtpAuthentication,
+  AosCxBanner,
+  AosCxSshVrfMgmt,
+  AosCxLoginLockout,
+  AosCxSessionTimeout,
+  AosCxDhcpSnooping,
+  AosCxArpInspection,
+  AosCxPortSecurity,
+  AosCxMstpRegion,
+  AosCxRootGuard,
+  AosCxLoopProtect,
+  AosCxStormControl,
+  AosCxDot1xOnAccess,
+  AosCxOspfAuth,
+  AosCxBgpAuth,
+  AosCxVsxKeepaliveVrf,
+  AosCxMacsecCipher,
+  AosCxSnmpv3Required,
+  AosCxSnmpv3AuthPriv,
 ];

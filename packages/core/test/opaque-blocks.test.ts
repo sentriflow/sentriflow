@@ -12,6 +12,8 @@ import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import { CiscoIOSSchema } from '../src/parser/vendors/cisco-ios';
 import { CiscoNXOSSchema } from '../src/parser/vendors/cisco-nxos';
 import { AristaEOSSchema } from '../src/parser/vendors/arista-eos';
+import { ArubaAOSCXSchema } from '../src/parser/vendors/aruba-aoscx';
+import { ArubaAOSSwitchSchema } from '../src/parser/vendors/aruba-aosswitch';
 import type { ConfigNode } from '../src/types/ConfigNode';
 import type { VendorSchema } from '../src/parser/VendorSchema';
 
@@ -226,6 +228,76 @@ describe('Other vendors', () => {
     expect(banner?.children).toEqual([]);
     expect(banner?.loc).toEqual({ startLine: 0, endLine: 3 });
     expect(banner?.rawText).toContain('Authorized access only');
+  });
+});
+
+describe('Aruba banners (gecko#43)', () => {
+  test('AOS-CX banner ends at a line holding only its delimiter', () => {
+    const parser = new SchemaAwareParser({ vendor: ArubaAOSCXSchema });
+    const ast = parser.parse(
+      [
+        '!Version ArubaOS-CX GL.10.09.0010',
+        'hostname spine-01',
+        'banner motd !',
+        '#####',
+        'interface 1/1/1 is evil!',
+        '#####',
+        '!',
+        'banner exec $',
+        'Welcome',
+        '$',
+        'vlan 10',
+        '    name users',
+      ].join('\n')
+    );
+    expect(outline(ast)).toEqual([
+      'hostname spine-01',
+      'banner motd !',
+      'banner exec $',
+      'vlan 10',
+      '  name users',
+    ]);
+    const motd = find(ast, 'banner motd');
+    expect(motd?.children).toEqual([]);
+    expect(motd?.loc).toEqual({ startLine: 2, endLine: 6 });
+    expect(motd?.rawText).toContain('interface 1/1/1 is evil!');
+    expect(find(ast, 'banner exec')?.loc).toEqual({ startLine: 7, endLine: 9 });
+    expect(parser.getWarnings()).toEqual([]);
+  });
+
+  test('AOS-CX: incremental result equals a full parse', () => {
+    const v1 = 'hostname sw1\nbanner motd !\nWelcome\n!\nvlan 10\n    name users\n';
+    const v2 = v1.replace('Welcome', 'vlan 20 is evil');
+    const incremental = new IncrementalParser({ vendor: ArubaAOSCXSchema });
+    incremental.parse('doc', v1, 1);
+    expect(incremental.parse('doc', v2, 2)).toEqual(parse(v2, ArubaAOSCXSchema));
+  });
+
+  test('an unterminated AOS-CX banner is reported', () => {
+    const parser = new SchemaAwareParser({ vendor: ArubaAOSCXSchema });
+    const ast = parser.parse('banner motd %\nWelcome %\nvlan 10\n    name users\n');
+    expect(parser.getWarnings().map((w) => [w.code, w.lines])).toEqual([
+      ['UNTERMINATED_BLOCK', [0]],
+    ]);
+    expect(find(ast, 'vlan 10')?.children.map((n) => n.id)).toEqual(['name users']);
+  });
+
+  test('AOS-Switch quoted banner may span lines', () => {
+    const parser = new SchemaAwareParser({ vendor: ArubaAOSSwitchSchema });
+    const ast = parser.parse(
+      'hostname "sw1"\nbanner motd "This is a private system\nvlan 1 is evil\ncivil and criminal penalties!"\nbanner exec "Welcome"\nvlan 10\n   name "users"\n   exit\n'
+    );
+    expect(outline(ast)).toEqual([
+      'hostname "sw1"',
+      'banner motd "This is a private system',
+      'banner exec "Welcome"',
+      'vlan 10',
+      '  name "users"',
+      'exit',
+    ]);
+    expect(find(ast, 'banner motd')?.loc).toEqual({ startLine: 1, endLine: 3 });
+    expect(find(ast, 'banner exec')?.loc).toEqual({ startLine: 4, endLine: 4 });
+    expect(parser.getWarnings()).toEqual([]);
   });
 });
 

@@ -1,0 +1,79 @@
+configure {
+    card 1 {
+        card-type iom-1
+        mda 1 {
+            mda-type me6-100gb-qsfp28
+        }
+    }
+    port 1/1/c1 {
+        admin-state enable
+        connector {
+            breakout c1-100g
+        }
+    }
+    port 1/1/c1/1 {
+        admin-state enable
+        description "to-P1"
+        ethernet {
+            mode network
+        }
+    }
+    router "Base" {
+        autonomous-system 65001
+        router-id 10.255.0.1
+        interface "system" {
+            ipv4 {
+                primary {
+                    address 10.255.0.1
+                    prefix-length 32
+                }
+            }
+        }
+        interface "to-P1" {
+            description "core link to P1"
+            port 1/1/c1/1
+            ipv4 {
+                primary {
+                    address 10.0.0.1
+                    prefix-length 31
+                }
+            }
+        }
+        bgp {
+            group "EBGP" {
+                type external
+                peer-as 65002
+            }
+            neighbor "192.0.2.1" {
+                group "EBGP"
+                description "ISP-A"
+                authentication-key "bgp-key" hash2
+            }
+        }
+        ospf 0 {
+            admin-state enable
+            area 0.0.0.0 {
+                interface "system" {
+                    passive true
+                }
+                interface "to-P1" {
+                    interface-type point-to-point
+                    authentication-type message-digest
+                }
+            }
+        }
+        rsvp {
+            admin-state enable
+            interface "to-P1" { }
+        }
+    }
+    system {
+        name "PE1"
+        time {
+            ntp {
+                admin-state enable
+                server 192.0.2.123 router-instance "Base" { }
+            }
+        }
+    }
+}

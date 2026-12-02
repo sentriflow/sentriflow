@@ -39,6 +39,22 @@ export function parseFormat(value: string): OutputFormat {
   return match;
 }
 
+/** Output formats accepted by --list-format (for --list-rules). */
+export const LIST_FORMATS = ['table', 'json', 'csv'] as const;
+export type ListFormat = (typeof LIST_FORMATS)[number];
+
+/** Parse and validate a --list-format value (case-insensitive). */
+export function parseListFormat(value: string): ListFormat {
+  const v = value.trim().toLowerCase();
+  const match = LIST_FORMATS.find((f) => f === v);
+  if (!match) {
+    throw new Error(
+      `Invalid --list-format value '${value}'. Expected one of: ${LIST_FORMATS.join(', ')}`
+    );
+  }
+  return match;
+}
+
 /** True when any failed result is at or above the threshold. */
 export function shouldFail(results: readonly RuleResult[], threshold: FailOnLevel): boolean {
   if (threshold === 'never') return false;

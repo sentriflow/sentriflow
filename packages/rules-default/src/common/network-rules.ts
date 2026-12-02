@@ -13,6 +13,10 @@ import {
   includesIgnoreCase,
 } from '@sentriflow/core';
 
+/** A subnet mask must be contiguous 1-bits followed by 0-bits. */
+const isContiguousMask = (mask: number | null): boolean =>
+  mask !== null && (((~mask >>> 0) + 1) & (~mask >>> 0)) === 0;
+
 /**
  * NET-IP-001: Ensure IP addresses are not Multicast, Global Broadcast,
  * or the Subnet Broadcast/Network ID addresses.
@@ -35,8 +39,20 @@ export const NoMulticastBroadcastIp: IRule = {
   },
   check: (node: ConfigNode): RuleResult => {
     // Standard Cisco format: "ip address <IP> <MASK>". Arista EOS VARP adds a
-    // keyword: "ip address virtual <IP>/<N> [secondary]".
-    const at = node.params[2]?.toLowerCase() === 'virtual' ? 3 : 2;
+    // keyword: "ip address virtual <IP>/<N> [secondary]", and EOS VRF source
+    // NAT names the address after one: "ip address virtual source-nat
+    // [vrf <name>] address <IP>".
+    let at = 2;
+    if (node.params[2]?.toLowerCase() === 'virtual') {
+      at = 3;
+      if (node.params[3]?.toLowerCase() === 'source-nat') {
+        at = node.params[4]?.toLowerCase() === 'vrf' ? 6 : 4;
+        at = node.params[at]?.toLowerCase() === 'address' ? at + 1 : node.params.length;
+      }
+    } else if (/^\d+$/.test(node.params[2] ?? '') && node.params[3] !== undefined) {
+      // Extreme VOSS loopback: "ip address <index> <IP>/<MASK>".
+      at = 3;
+    }
     const ipStr = node.params[at];
     const maskStr = node.params[at + 1];
 
@@ -66,14 +82,34 @@ export const NoMulticastBroadcastIp: IRule = {
       };
     }
 
-    // Address forms: "A.B.C.D" + dotted mask (IOS), or "A.B.C.D/N" (CIDR: EOS,
-    // NX-OS, JunOS-style). For CIDR the prefix supplies the mask.
+    // Other keyword forms ("unnumbered <interface>", Huawei "ppp-negotiate")
+    // carry no address. An address always starts with a digit.
+    if (/^[a-z]/i.test(ipStr)) {
+      return {
+        passed: true,
+        message: `"ip address ${ipStr}" carries no address - validation skipped.`,
+        ruleId: 'NET-IP-001',
+        nodeId: node.id,
+        level: 'info',
+        loc: node.loc,
+      };
+    }
+
+    // Address forms: "A.B.C.D" + dotted mask (IOS), "A.B.C.D/N" (CIDR: EOS,
+    // NX-OS, JunOS-style), or "A.B.C.D/M.M.M.M" (VOSS). For CIDR the prefix
+    // supplies the mask.
     let ipNum: number | null;
     let maskNum: number | null = null;
     let maskLabel = maskStr ?? '';
     let maskInvalid = false;
+    const slashMask = ipStr.match(/^(\d+(?:\.\d+){3})\/(\d+(?:\.\d+){3})$/);
 
-    if (ipStr.includes('/')) {
+    if (slashMask?.[1] && slashMask[2]) {
+      ipNum = parseIp(slashMask[1]);
+      maskNum = parseIp(slashMask[2]);
+      maskLabel = slashMask[2];
+      maskInvalid = !isContiguousMask(maskNum);
+    } else if (ipStr.includes('/')) {
       const cidr = parseCidr(ipStr);
       ipNum = cidr ? parseIp(ipStr.slice(0, ipStr.indexOf('/'))) : null;
       if (cidr) {
@@ -85,9 +121,7 @@ export const NoMulticastBroadcastIp: IRule = {
       // Only a dotted-quad token is a mask; later tokens may be keywords (e.g. "secondary").
       if (maskStr && /^\d+(\.\d+){3}$/.test(maskStr)) {
         maskNum = parseIp(maskStr);
-        // Masks must be contiguous 1-bits followed by 0-bits.
-        maskInvalid =
-          maskNum === null || (((~maskNum >>> 0) + 1) & (~maskNum >>> 0)) !== 0;
+        maskInvalid = !isContiguousMask(maskNum);
       }
     }
 
@@ -129,7 +163,7 @@ export const NoMulticastBroadcastIp: IRule = {
     if (maskInvalid) {
       return {
         passed: false,
-        message: `Invalid subnet mask: ${maskStr}`,
+        message: `Invalid subnet mask: ${maskLabel}`,
         ruleId: 'NET-IP-001',
         nodeId: node.id,
         level: 'error',
@@ -191,9 +225,53 @@ export const NoMulticastBroadcastIp: IRule = {
   },
 };
 
+const parentMaps = new WeakMap<ConfigNode[], Map<ConfigNode, ConfigNode>>();
+
+/** A node's parent in the parsed configuration (undefined at the top level or without an AST). */
+const parsedParentOf = (context: Context | undefined, node: ConfigNode): ConfigNode | undefined => {
+  const ast = context?.getAst?.();
+  if (!ast) return undefined;
+  let parents = parentMaps.get(ast);
+  if (!parents) {
+    const map = new Map<ConfigNode, ConfigNode>();
+    const walk = (n: ConfigNode): void => {
+      for (const child of n.children) {
+        if (n.type !== 'virtual_root') map.set(child, n);
+        walk(child);
+      }
+    };
+    ast.forEach(walk);
+    parentMaps.set(ast, map);
+    parents = map;
+  }
+  return parents.get(node);
+};
+
+/**
+ * Whether an `interface` node defines an interface rather than referencing
+ * one. Cisco-like vendors define interfaces at the top level and Nokia SR OS
+ * under a routing instance (`router ["Base"]`, `vprn`, `ies`). Everywhere else
+ * (OSPF areas, PIM, LDP, LLDP, VRRP groups, IOS XR `router isis`, JunOS and
+ * VyOS protocol and service blocks) `interface` names an interface defined
+ * elsewhere; JunOS and VyOS define theirs under `interfaces`.
+ */
+const isDefinitionScope = (context: Context | undefined, node: ConfigNode): boolean => {
+  const parent = parsedParentOf(context, node);
+  if (!parent) return true;
+  const [word = '', instance, ...rest] = parent.id.trim().toLowerCase().split(/\s+/);
+  if (word === 'vprn' || word === 'ies') return true;
+  // Nokia `router`, `router Base`, `router "Base"`; not IOS XR `router isis 1`, `router hsrp`.
+  return (
+    word === 'router' &&
+    rest.length === 0 &&
+    (instance === undefined || instance.startsWith('"') || instance === 'base' || instance === 'management')
+  );
+};
+
 /**
  * NET-DOC-001: Ensure interfaces have a description configured.
- * Applies to both Cisco and Juniper interface sections.
+ * Judges interface definitions only, not references inside protocol or
+ * service blocks.
  */
 export const InterfaceDescriptionRequired: IRule = {
   id: 'NET-DOC-001',
@@ -208,11 +286,11 @@ export const InterfaceDescriptionRequired: IRule = {
     remediation:
       'Add a description to the interface using the "description" command.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const interfaceName = node.id;
 
     // Skip nodes that aren't actual interface definitions
-    if (!isInterfaceDefinition(node)) {
+    if (!isInterfaceDefinition(node) || !isDefinitionScope(context, node)) {
       return {
         passed: true,
         message: 'Not an interface definition.',

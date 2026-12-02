@@ -77,6 +77,42 @@ export interface VendorSchema {
   sectionDelimiter?: string;
 
   /**
+   * Whether an unindented `sectionDelimiter` line ends every open block
+   * (indentation-based vendors): the unindented command after it is top
+   * level, even when no block in the text has an indented body to tell
+   * (Huawei VRP `display current-configuration` separates its top-level views
+   * with `#`, and an indented ` #` separates views inside `bgp`). Block
+   * starters are still placed by their depth. Requires `sectionDelimiter` to
+   * be a comment line.
+   * @default false
+   */
+  delimiterEndsBlocks?: boolean;
+
+  /**
+   * Whether indentation alone gives the hierarchy of indented text
+   * (indentation-based vendors whose display always indents a block's body
+   * deeper than its header and closes it at the header's indentation, such
+   * as Nokia SR OS classic CLI `exit`). Each line is a child of the closest
+   * line above it indented less; a line with an indented body is a section;
+   * block starters only make childless lines sections, and their depths are
+   * not used. Block enders are not kept as nodes: the indentation of the
+   * next line already closes the blocks. Text without any indentation (a
+   * flattened snippet) is still nested by block starters.
+   * @default false
+   */
+  nestByIndentation?: boolean;
+
+  /**
+   * For an indentation-based vendor whose configuration can also be
+   * displayed with braces (Nokia SR OS MD-CLI `info` and
+   * `admin show configuration`): when the first non-comment line matches, or
+   * a matching line is followed by a line starting with `}`, the whole text
+   * is parsed like a brace-hierarchy vendor (input format 'brace'); otherwise
+   * by indentation. Only used when `useBraceHierarchy` is false.
+   */
+  braceFormatLine?: RegExp;
+
+  /**
    * Whether this vendor uses braces for hierarchy.
    * - true: Juniper JunOS style with { } blocks
    * - false: Cisco style with indentation-based blocks
@@ -125,10 +161,13 @@ export interface OpaqueBlockDef {
    *   first line (IOS `banner motd ^C ... ^C`). A letter or digit directly
    *   followed by more text is not a delimiter: the line is a one-line
    *   statement (ASA `banner motd Authorized access only`).
+   * - 'delimiter-line': as 'delimiter', but the block ends on the first
+   *   following line holding only the delimiter (AOS-CX `banner motd !` ...
+   *   `!`), so the text may contain the delimiter.
    * - a RegExp: the block ends with the first following line that matches it,
    *   sanitized (Arista `EOF`, certificate `quit`).
    */
-  end: 'delimiter' | RegExp;
+  end: 'delimiter' | 'delimiter-line' | RegExp;
 
   /**
    * The text lines are indented deeper than the first line, so the block

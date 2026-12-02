@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0-rc.1] - 2026-12-02
+
+### Breaking
+
+- EXOS-EAPS-001 and EXOS-MLAG-001 (`error`) now fail on configurations they used to pass: an EAPS domain with no control VLAN, or an MLAG peer with no `ipaddress`.
+- VOSS-SPBM-001 (`error`) fails an SPBM instance without B-VIDs, and VOSS-ISIS-001 (`error`) fails IS-IS configuration without `router isis enable`. Both previously passed every configuration.
+- HUAWEI-AAA-001 (`error`) reports an inline `local-user <name> password simple ...` as a plaintext password.
+
+### Added
+
+- Cumulus Linux: 16 rules ported from the former commercial set (decision 0001 S3b): CUM-MGMT-001, CUM-IF-004, CUM-IF-005, CUM-VLAN-003, CUM-MLAG-002..005, CUM-BGP-004, CUM-BGP-005, CUM-EVPN-001..005, CUM-DATA-001.
+- Aruba: 29 rules ported from the former commercial set (decision 0001 S3b): AOS-CX ARU-HARD-001..004, ARU-HARD-006, ARU-MGMT-001, ARU-MGMT-004, ARU-MGMT-005, ARU-L2-001..003, ARU-STP-001, ARU-STP-003..005, ARU-DOT1X-001, ARU-RTG-001, ARU-RTG-002, ARU-HA-001, ARU-MACSEC-001, ARU-LOG-002, ARU-LOG-003; ARU-AAA-003; ARU-HTTP-001; ARU-WLC-001, ARU-WLC-004, ARU-WLC-005, ARU-WIFI-001, ARUWLC-WLAN-004.
+- **Huawei VRP: 20 rules ported from the former commercial set** (decision 0001 S3b): HUAWEI-BGP-003..007, HUAWEI-OSPF-003, HUAWEI-ISIS-001, HUAWEI-ISIS-002, HUAWEI-VRRP-001, HUAWEI-IF-005..009, HUAWEI-NTP-001, HUAWEI-CTRL-001, HUAWEI-AAA-003, HUAWEI-AAA-004, HUAWEI-SYS-005, HUAWEI-SYS-006. Huawei defaults could not be verified against Huawei documentation, so absent settings give `info` hints.
+- **Nokia SR OS: 27 rules ported from the former commercial set** (decision 0001 S3b): NOKIA-MGMT-001..005, NOKIA-CTRL-001..004, NOKIA-BGP-005, NOKIA-CPM-001..003, NOKIA-DATA-001, NOKIA-URPF-001, NOKIA-VPRN-001, NOKIA-VPRN-002, NOKIA-HA-001, NOKIA-HA-002, NOKIA-LOG-002..004, and, under new ids because the commercial ids are used by other open rules, NOKIA-BGP-006 (BGP authentication, was NOKIA-BGP-001), NOKIA-BGP-007 (TTL security, was NOKIA-BGP-002), NOKIA-BGP-008 (import policy, was NOKIA-BGP-003), NOKIA-BGP-009 (prefix limit, was NOKIA-BGP-004) and NOKIA-LAG-003 (LACP, was NOKIA-LAG-001). They read MD-CLI and classic CLI output; defaults follow the SR OS 25.10 command references (`docs/vendor-defaults.md`).
+- **Extreme EXOS: 23 rules ported from the former commercial set** (decision 0001 S3b): EXOS-MGMT-004, EXOS-MGMT-007..010, EXOS-CTRL-001, EXOS-CTRL-003, EXOS-CTRL-004, EXOS-DATA-002..005, EXOS-BGP-001..005, EXOS-OSPF-001..003, EXOS-SYS-005, EXOS-NAC-001, EXOS-NAC-002 (idle timeouts, SNMPv3 and SNMPv1/v2c access, login lockout, banner, DoS protection, MAC learning limits and locking, DHCP snooping and trust, ARP validation, source IP lockdown, BGP authentication, prefix limits, inbound policy, router ID and graceful restart, OSPF authentication, router ID and passive VLANs, sFlow, 802.1X). Command paths were corrected against the Switch Engine 32.3 command reference; missing settings are judged by the defaults in `docs/vendor-defaults.md`.
+- **Extreme VOSS: 19 rules ported from the former commercial set** (decision 0001 S3b): VOSS-MGMT-001, VOSS-MGMT-003, VOSS-MGMT-004, VOSS-MGMT-005, VOSS-MGMT-008..011, VOSS-DATA-002..004, VOSS-ISIS-003, VOSS-ISIS-005, VOSS-HA-001, VOSS-HA-002, VOSS-LOG-002..004, VOSS-NAC-001 (Telnet boot flag, web-server secure-only, RADIUS/TACACS+, SNMPv3 auth/priv, login lockout, logon banner, DHCP snooping, IP Source Guard, MAC learning limit, IS-IS hello authentication, Auto-sense IS-IS authentication (CVE-2025-11192), VRRP critical IP, SMLT virtual IST, sFlow, CLI and SNMP logging, EAPoL). Command paths were corrected against the VOSS 9.1 command reference; missing settings are judged by the defaults in `docs/vendor-defaults.md`.
+
+### Changed
+
+- JSON-JUNOS-002 reports the `telnet` line, and JSON-JUNOS-004 the first OSPF area without authentication, instead of the `system` / `ospf` header (gecko#63).
+
+### Fixed
+
+- JSON-JUNOS-001 fires only when `protocol-version` lists v1, and reports that line; it reported every SSH service without an explicit `protocol-version v2` as an error (gecko#63).
+- AOSCX-ROUTE-002 accepts `bgp router-id`; `getRulesByArubaVendor` serves a common rule only to the platforms it declares.
+- CUM-MLAG-001 no longer fails a Cumulus peerlink that has no `mtu` line; ifupdown2's default MTU is 9216, so only an explicit MTU below 9000 is reported.
+- ARU-SEC-003 reports Telnet left on by default in AOS-Switch configurations that have neither `telnet-server` nor `no telnet-server` (once per file, marked absent); AOS-CX and ArubaOS still fail only on an enabling line.
+- AOSCX-L2-002 no longer warns on routed AOS-CX ports (`routing` or an IP address); a port with no `routing`, `no routing` or `vlan access` line gets an info hint, because the default port mode depends on the platform.
+- EXOS-SYS-001..004, EXOS-SEC-001..003, EXOS-EAPS-001, EXOS-STACK-001 and EXOS-MLAG-001 judge the whole configuration once and report missing settings using the Switch Engine defaults; EXOS-SEC-002 fails an absent `disable telnet` and an `enable telnet` line; EXOS-STACK-001 judges only configurations with stacking commands, at `info`; EXOS-SYS-002 reads the 32.3 `configure sntp-client` syntax and NTP servers.
+- NOKIA-IF-001 and NOKIA-IF-002 judge only router, VPRN and IES interfaces, not protocol interface references.
+- AOSCX-L2-002 no longer warns "no VLAN assigned" on AOS-CX ports that are LAG members (`lag N`), whose VLAN is set on the LAG interface; `interface lag N` (including `multi-chassis`) is now judged like an access port instead of being skipped.
+- NOKIA-IF-002 finds MD-CLI (`ipv4 > primary`) and IPv6 interface addresses. NOKIA-BGP-003, NOKIA-PORT-001/002, NOKIA-LAG-001/002, NOKIA-SVC-001/003/004, NOKIA-LOG-001, NOKIA-SYS-001/002 and NOKIA-BGP-001/002 judge only definitions, not references or other contexts with the same keyword. NOKIA-BGP-001 accepts the router's or VPRN's router-id; NOKIA-SVC-001/002 accept the classic service-header customer; NOKIA-SVC messages name MD-CLI services.
+- VOSS-SYS-001..003 and VOSS-SEC-001 judge the whole configuration once and report an absent system name, NTP server or global `ntp`, enabled syslog host or SSH server (VOSS-SYS-003 reads `syslog host <n> address` / `enable`); VOSS-ISIS-001 reads `router isis enable`; VOSS-ISIS-002 accepts SPBM in any `router isis` block; VOSS-SPBM-002 accepts hexadecimal nicknames; VOSS-DVR-001 fails `dvr leaf`/`dvr controller` without a domain ID; VOSS-VLAN-001 fails (info) a C-VLAN without an I-SID when SPBM is configured; VOSS-INT-001/002 and VOSS-MLT-001 judge a port or MLT once across its blocks; VOSS-VLAN-002 accepts I-SIDs from 0 to 16777214.
+- Nokia SR OS: NOKIA-SYS-002, NOKIA-OSPF-001, NOKIA-BGP-002 and NOKIA-PORT-001/002 read classic `[no] shutdown`, and absent settings take the documented default (SNMP and BGP on, OSPF off, ports off until enabled). NOKIA-SYS-001 and NOKIA-SEC-001 judge all classic `system` sections together and report once. NOKIA-SEC-001 fails only a disabled SSH server, and now fails `ssh { server-admin-state disable }`, which it used to pass. NOKIA-SEC-002 no longer fails `telnet-server false`. NOKIA-PORT-001/002 judge breakout, connector, XIOM and satellite ports; a breakout connector needs no description.
+- NET-IP-001 no longer reports Arista EOS `ip address virtual source-nat vrf X address A` or Extreme VOSS `ip address 1 A/M.M.M.M` as invalid addresses: it validates the address in each form, and skips forms with no address such as `ip address unnumbered` (gecko#43).
+- NET-DOC-001 judges interface definitions only: `interface X` references inside VyOS, JunOS and Nokia protocol and service blocks, and in IOS XR router blocks, are no longer reported as undocumented interfaces (gecko#43).
+- JUN-RE-001 judges a JunOS configuration once, even when interfaces are written as separate top-level `interfaces <name> { }` stanzas, and finds the lo0 input filter when written inline or under `family { inet { } }` (gecko#43).
+- ARU-RAD-001 and ARU-TAC-001 accept a key given on the server line (AOS-CX `key ciphertext|plaintext …`, AOS-Switch `key "…"`) or globally (`tacacs-server key …`), and no longer judge settings lines such as `tacacs-server timeout` (gecko#43).
+- Nokia SR OS: NOKIA-SVC-001/002 accept the customer anywhere in a classic service header, including `vprn 100 name "cust-a" customer 1 create`. NOKIA-BGP-001 accepts the base router's router-id for a VPRN, which inherits it (classic reference, `configure service vprn router-id`). NOKIA-BGP-006/007/008/009 skip BGP neighbors that are shut down or in a shut-down group. A classic configuration with one line ending in `{` is no longer parsed as MD-CLI braces.
+- Huawei VRP: HUAWEI-SYS-002 judges one-line `ntp-service` commands once and passes with any `ntp-service unicast-server` line; HUAWEI-AAA-001 reads one-line `local-user <name> password ...` commands and reports a user without a password once; HUAWEI-OSPF-001 no longer judges interface `ospf` commands.
+- Extreme EXOS: EXOS-VLAN-002 accepts a tag set by `configure vlan <name> tag <id>`. Aruba AOS-CX: AOSCX-L2-001 passes `vlan trunk allowed all`.
+- ARU-RAD-001 and ARU-TAC-001 accept the AOS-Switch `encrypted-key` form (written when `encrypt-credentials` is on), on the host line or globally.
+
 ## [0.8.0] - 2026-12-02
 
 ### Breaking

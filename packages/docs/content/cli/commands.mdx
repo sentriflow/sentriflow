@@ -141,7 +141,7 @@ Supported vendors:
   extreme-voss     - Extreme Networks VOSS (indentation-based)
   huawei-vrp       - Huawei VRP (indentation-based)
   mikrotik-routeros - MikroTik RouterOS (indentation-based)
-  nokia-sros       - Nokia SR OS (indentation-based)
+  nokia-sros       - Nokia SR OS (indentation- or brace-based)
   cumulus-linux    - NVIDIA Cumulus Linux (indentation-based)
 
   auto             - Auto-detect vendor from config content (default).
@@ -203,7 +203,7 @@ NET-TRUNK-002     Network-Segmentation  cisco-ios       error    Network Enginee
 NET-TRUNK-003     Network-Segmentation  cisco-ios       warning  Network Engineering
 ...
 ─────────────────────────────────────────────────────────────────────────────────────
-Total: 406 rules
+Total: 540 rules
 ```
 {/* rule-sample:end */}
 
@@ -444,7 +444,7 @@ Exit code `2` means one of:
 - a file whose vendor cannot be auto-detected (it is skipped; pass `-v <vendor>`);
 - a rule source that fails to load: `--rules`, `--pack`, `--json-rules`, or the `rules`, `rulePacks` and `jsonRules` entries of a config file;
 - a plugin that fails to load (see [Plugins](#plugins));
-- an invalid suppression file, a config file that cannot be loaded, or an invalid option value (such as an unknown `--vendor`, `--format` or `--fail-on` value).
+- an invalid suppression file, a config file that cannot be loaded, or an invalid option value (such as an unknown `--vendor`, `--format`, `--list-format` or `--fail-on` value).
 
 By default only `error`-level findings produce exit code `1`; `warning` and `info` findings are still reported but do not fail the run. Use `--fail-on` to change the threshold:
 

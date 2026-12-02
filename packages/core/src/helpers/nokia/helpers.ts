@@ -8,38 +8,44 @@ import { hasChildCommand, getChildCommand, getChildCommands } from '../common/he
 export { hasChildCommand, getChildCommand, getChildCommands } from '../common/helpers';
 
 /**
- * Check if admin-state is enabled (admin-state enable or admin-state up)
- * Nokia SR OS uses admin-state for enabling/disabling most components
+ * The administrative state a node sets with a direct child statement:
+ * MD-CLI `admin-state enable|disable` (or `up|down`), classic CLI
+ * `no shutdown` / `shutdown`. The last statement wins. Undefined when the
+ * node sets neither: MD-CLI output leaves out an element at its default, so
+ * callers apply the element's documented default (docs/vendor-defaults.md).
  */
-export const isAdminStateEnabled = (node: ConfigNode): boolean => {
-  if (!node?.children) return false;
-  // Check direct children first (more common case)
-  const directCheck = node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText === 'admin-state enable' || rawText === 'admin-state up';
-  });
-  if (directCheck) return true;
+export const getAdminState = (node: ConfigNode): 'enable' | 'disable' | undefined => {
+  let state: 'enable' | 'disable' | undefined;
+  for (const child of node?.children ?? []) {
+    const text = child?.rawText?.toLowerCase().trim().replace(/\s+/g, ' ');
+    if (text === 'admin-state enable' || text === 'admin-state up' || text === 'no shutdown') state = 'enable';
+    if (text === 'admin-state disable' || text === 'admin-state down' || text === 'shutdown') state = 'disable';
+  }
+  if (state) return state;
 
-  // Also check if admin-state is in the node's own rawText (for compact configs)
+  // Also check the node's own rawText (for compact configs)
   const nodeText = node?.rawText?.toLowerCase() ?? '';
-  return nodeText.includes('admin-state enable') || nodeText.includes('admin-state up');
+  if (nodeText.includes('admin-state enable') || nodeText.includes('admin-state up')) return 'enable';
+  if (nodeText.includes('admin-state disable')) return 'disable';
+  return undefined;
 };
 
 /**
- * Check if admin-state is disabled (admin-state disable or no admin-state command)
+ * Check if a component is administratively enabled: MD-CLI
+ * `admin-state enable` (or `up`), classic CLI `no shutdown`. When the node
+ * sets neither, returns `defaultEnabled`, the element's documented default
+ * (false unless given).
  */
-export const isAdminStateDisabled = (node: ConfigNode): boolean => {
-  if (!node?.children) return false;
-  // Check direct children first
-  const directCheck = node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText === 'admin-state disable';
-  });
-  if (directCheck) return true;
-
-  // Also check node's own rawText
-  return node?.rawText?.toLowerCase().includes('admin-state disable') ?? false;
+export const isAdminStateEnabled = (node: ConfigNode, defaultEnabled = false): boolean => {
+  const state = getAdminState(node);
+  return state === undefined ? defaultEnabled : state === 'enable';
 };
+
+/**
+ * Check if a component is explicitly disabled: MD-CLI `admin-state disable`
+ * (or `down`), classic CLI `shutdown`.
+ */
+export const isAdminStateDisabled = (node: ConfigNode): boolean => getAdminState(node) === 'disable';
 
 /**
  * Check if component is shutdown (has shutdown command)
@@ -62,13 +68,22 @@ export const isEnabled = (node: ConfigNode): boolean => {
 };
 
 /**
- * Check if a port is a physical port (not LAG, loopback, or system)
- * Nokia port format: slot/mda/port (e.g., 1/1/1, 1/2/3)
+ * SR OS physical port IDs (Classic CLI Command Reference 25.10, `configure
+ * port`, pp. 6156-6158): `slot/mda/port[.channel]`, an XIOM MDA
+ * (`slot/xiom/mda/port`, xiom `x1`), a connector (`1/1/c1`) and its breakout
+ * ports (`slot/mda/connector/port`, `1/1/c1/1`), and Ethernet satellite
+ * ports (`esat-id/slot/port`, uplinks `esat-1/1/u4`).
+ */
+const PHYSICAL_PORT = /^(?:\d+\/(?:x\d+\/)?\d+|esat-\d+\/\d+)\/(?:[cu]?\d+)(?:\/\d+)?(?:\.\S+)?(?:\s|$)/;
+
+/**
+ * Check if a port is a physical port: not a LAG, a PXC sub-port
+ * (`pxc-1.a`, an internal cross-connect), an APS group or a name
+ * (see PHYSICAL_PORT for the forms)
  */
 export const isPhysicalPort = (portName: string): boolean => {
-  const name = portName.toLowerCase();
-  // Match slot/mda/port pattern
-  return /^\d+\/\d+\/\d+/.test(name);
+  const name = portName.toLowerCase().trim().replace(/^"|"$/g, '');
+  return PHYSICAL_PORT.test(name);
 };
 
 /**
@@ -175,35 +190,75 @@ export const getSystemName = (node: ConfigNode): string | undefined => {
   return undefined;
 };
 
+/** An interface `address` command and the block that holds it. */
+interface AddressEntry {
+  command: ConfigNode;
+  block: ConfigNode;
+}
+
 /**
- * Check if interface has IP address configured
+ * An interface's `address` commands: directly under the interface (classic
+ * CLI `address 10.0.0.1/31`), or in its `ipv4`/`ipv6` blocks, including the
+ * MD-CLI `ipv4 { primary { address ...; prefix-length ... } }` and
+ * `ipv6 { address ... { prefix-length ... } }` forms.
  */
-export const hasIpAddress = (node: ConfigNode): boolean => {
-  if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.startsWith('address') ?? false;
-  });
+const addressEntries = (node: ConfigNode): AddressEntry[] => {
+  if (!node?.children) return [];
+  const entries: AddressEntry[] = node.children
+    .filter((child) => child?.rawText?.toLowerCase().trim().startsWith('address') ?? false)
+    .map((command) => ({ command, block: node }));
+  const isAddress = (child: ConfigNode): boolean => /^address\s+\S/i.test(child?.id ?? '');
+  for (const family of node.children) {
+    const familyWord = family?.id?.toLowerCase();
+    if (familyWord !== 'ipv4' && familyWord !== 'ipv6') continue;
+    for (const child of family.children ?? []) {
+      if (isAddress(child)) {
+        entries.push({ command: child, block: family });
+      } else if (child?.id?.toLowerCase() === 'primary') {
+        for (const command of child.children ?? []) {
+          if (isAddress(command)) entries.push({ command, block: child });
+        }
+      }
+    }
+  }
+  return entries;
 };
 
 /**
- * Get interface IP address
+ * Check if interface has IP address configured: a classic CLI `address`
+ * directly under the interface, or an address in its `ipv4`/`ipv6` blocks
+ * (MD-CLI `ipv4 > primary > address`, `ipv6 > address`).
  */
-export const getIpAddress = (node: ConfigNode): string | undefined => {
-  if (!node?.children) return undefined;
-  const addrCmd = node.children.find((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.startsWith('address') ?? false;
-  });
+export const hasIpAddress = (node: ConfigNode): boolean => {
+  return addressEntries(node).length > 0;
+};
 
-  if (addrCmd?.rawText) {
-    // Match IPv4 or IPv6 address with optional prefix
-    const match = addrCmd.rawText.match(/address\s+([\d./:a-fA-F]+)/i);
-    if (match) {
-      return match[1];
-    }
+/** The `prefix-length N` value among `nodes`, if any. */
+const prefixLengthIn = (nodes: ConfigNode[] | undefined): string | undefined => {
+  for (const node of nodes ?? []) {
+    const match = node?.id?.match(/^prefix-length\s+(\d+)/i);
+    if (match?.[1]) return match[1];
   }
   return undefined;
+};
+
+/**
+ * Get interface IP address (with its prefix length when configured), from
+ * the same places as `hasIpAddress`. MD-CLI keeps the prefix length in a
+ * separate `prefix-length` command, which is appended as `/N`.
+ */
+export const getIpAddress = (node: ConfigNode): string | undefined => {
+  const entry = addressEntries(node)[0];
+  if (!entry?.command.rawText) return undefined;
+
+  // Match IPv4 or IPv6 address with optional prefix
+  const match = entry.command.rawText.match(/address\s+([\d./:a-fA-F]+)/i);
+  const address = match?.[1];
+  if (!address) return undefined;
+  if (address.includes('/')) return address;
+
+  const prefixLength = prefixLengthIn(entry.command.children) ?? prefixLengthIn(entry.block.children);
+  return prefixLength ? `${address}/${prefixLength}` : address;
 };
 
 /**
@@ -228,7 +283,8 @@ export const getPortAssignment = (node: ConfigNode): string | undefined => {
   });
 
   if (portCmd?.rawText) {
-    const match = portCmd.rawText.match(/port\s+([\d/]+)/i);
+    // Any SR OS port name (`1/1/1`, `1/1/c1/1`, `lag-1`, `esat-1/1/u4`)
+    const match = portCmd.rawText.match(/port\s+"?([^"\s{]+)/i);
     if (match) {
       return match[1];
     }
@@ -310,7 +366,7 @@ export const getSapId = (node: ConfigNode): string | undefined => {
 
   if (sapCmd?.rawText) {
     // SAP format: sap port:vlan (e.g., sap 1/1/1:100)
-    const match = sapCmd.rawText.match(/sap\s+([\d/:]+)/i);
+    const match = sapCmd.rawText.match(/sap\s+"?([^"\s{]+)/i);
     if (match) {
       return match[1];
     }
@@ -341,15 +397,20 @@ export const hasNtpServer = (node: ConfigNode): boolean => {
 };
 
 /**
- * Check if SSH is enabled in security settings
+ * Check if the SSH server is enabled in security settings. It is on unless
+ * disabled: MD-CLI `ssh server-admin-state` defaults to enable, classic CLI
+ * `ssh` to `no server-shutdown` (docs/vendor-defaults.md).
  */
 export const isSshEnabled = (node: ConfigNode): boolean => {
   if (!node?.id || !node?.children) return false;
   if (node.id.toLowerCase().includes('security') || node.id.toLowerCase().includes('management-interface')) {
-    return node.children.some((child) => {
-      const rawText = child?.rawText?.toLowerCase().trim() ?? '';
-      return rawText.includes('ssh') && !rawText.includes('no ssh');
-    });
+    const ssh = node.children.filter((child) => /^ssh$/i.test(child?.id ?? ''));
+    return !ssh.some((block) =>
+      (block.children ?? []).some((child) => {
+        const rawText = child?.rawText?.toLowerCase().trim().replace(/\s+/g, ' ') ?? '';
+        return rawText === 'server-admin-state disable' || rawText === 'server-shutdown';
+      })
+    );
   }
   return false;
 };
@@ -360,9 +421,11 @@ export const isSshEnabled = (node: ConfigNode): boolean => {
 export const isTelnetEnabled = (node: ConfigNode): boolean => {
   if (!node?.id || !node?.children) return false;
   if (node.id.toLowerCase().includes('security') || node.id.toLowerCase().includes('management-interface')) {
+    // Classic: a bare `telnet-server` / `telnet6-server` enables it (`no ...` or no
+    // line: off, the default). MD-CLI: `telnet-server true` (default false).
     return node.children.some((child) => {
-      const rawText = child?.rawText?.toLowerCase().trim() ?? '';
-      return rawText.includes('telnet') && !rawText.includes('no telnet');
+      const text = (child?.rawText ?? child?.id ?? '').trim().replace(/;$/, '');
+      return /^telnet6?-server(\s+true)?$/i.test(text);
     });
   }
   return false;
@@ -448,9 +511,23 @@ export const getServiceId = (node: ConfigNode): string | undefined => {
 };
 
 /**
- * Check if customer is assigned to service
+ * The customer in a classic CLI service header, wherever it sits among the
+ * header keywords: `vpls 1000 customer 100 create` or
+ * `vprn 100 name "cust-a" customer 1 create` (SR OS 16 and later). Quoted
+ * strings (the service name) are blanked first so a name cannot supply it.
+ */
+const headerCustomer = (node: ConfigNode): string | undefined =>
+  node?.id
+    ?.replace(/"[^"]*"/g, '""')
+    .match(/^\S+\s+\S+(?:\s+\S+)*?\s+customer\s+([^"\s]+)/i)?.[1];
+
+/**
+ * Check if customer is assigned to service: a `customer` command in the
+ * service (MD-CLI) or the customer in the classic CLI service header
+ * (`vpls 1000 customer 100 create`)
  */
 export const hasCustomer = (node: ConfigNode): boolean => {
+  if (headerCustomer(node)) return true;
   if (!node?.children) return false;
   return node.children.some((child) => {
     const rawText = child?.rawText?.toLowerCase().trim();
@@ -459,9 +536,12 @@ export const hasCustomer = (node: ConfigNode): boolean => {
 };
 
 /**
- * Get customer ID
+ * Get customer ID, from the classic CLI service header or a `customer`
+ * command (quoted in MD-CLI: `customer "1"`)
  */
 export const getCustomerId = (node: ConfigNode): string | undefined => {
+  const fromHeader = headerCustomer(node);
+  if (fromHeader) return fromHeader;
   if (!node?.children) return undefined;
   const customerCmd = node.children.find((child) => {
     const rawText = child?.rawText?.toLowerCase().trim();
@@ -469,9 +549,10 @@ export const getCustomerId = (node: ConfigNode): string | undefined => {
   });
 
   if (customerCmd?.rawText) {
-    const match = customerCmd.rawText.match(/customer\s+(\d+)/i);
-    if (match) {
-      return match[1];
+    const match = customerCmd.rawText.match(/customer\s+(?:"([^"]+)"|(\d+))/i);
+    const customerId = match?.[1] ?? match?.[2];
+    if (customerId) {
+      return customerId;
     }
   }
   return undefined;

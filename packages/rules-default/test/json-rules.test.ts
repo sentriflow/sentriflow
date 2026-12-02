@@ -183,3 +183,83 @@ describe('JSON Rules - JunOS nested matching', () => {
         expect(failures).toHaveLength(1);
     });
 });
+
+describe('JSON Rules - JunOS findings point at the offending child (gecko#63)', () => {
+    const failures = (ruleId: string, config: string) => {
+        const rule = juniperJsonRules.find((r) => r.id === ruleId);
+        if (!rule) throw new Error(`missing rule ${ruleId}`);
+        const ast = new SchemaAwareParser({ vendor: JuniperJunOSSchema }).parse(config);
+        return new RuleEngine().run(ast, [rule]).filter((r) => !r.passed);
+    };
+    const lineOf = (config: string, needle: string): number =>
+        config.split('\n').findIndex((l) => l.includes(needle));
+    const at = (line: number) => ({ startLine: line, endLine: line });
+
+    test('JSON-JUNOS-001 reports the protocol-version line that enables SSHv1 (brace)', () => {
+        const config = `system {
+    host-name r1;
+    services {
+        ssh {
+            root-login deny;
+            protocol-version [ v1 v2 ];
+        }
+    }
+}`;
+        const results = failures('JSON-JUNOS-001', config);
+        expect(results).toHaveLength(1);
+        expect(results[0]?.loc).toEqual(at(lineOf(config, 'protocol-version')));
+    });
+
+    test('JSON-JUNOS-001 reports the protocol-version line that enables SSHv1 (set)', () => {
+        const config = 'set system host-name r1\nset system services ssh root-login deny\nset system services ssh protocol-version v1';
+        const results = failures('JSON-JUNOS-001', config);
+        expect(results).toHaveLength(1);
+        expect(results[0]?.loc).toEqual(at(2));
+    });
+
+    test('JSON-JUNOS-001 passes SSH without protocol-version: v2 only is the default', () => {
+        expect(failures('JSON-JUNOS-001', 'system {\n    services {\n        ssh {\n            root-login deny;\n        }\n    }\n}')).toHaveLength(0);
+        expect(failures('JSON-JUNOS-001', 'set system services ssh root-login deny')).toHaveLength(0);
+        expect(failures('JSON-JUNOS-001', 'set system services ssh protocol-version v2')).toHaveLength(0);
+    });
+
+    test('JSON-JUNOS-002 reports the telnet line (brace and set)', () => {
+        const brace = 'system {\n    host-name r1;\n    services {\n        ssh;\n        telnet;\n    }\n}';
+        expect(failures('JSON-JUNOS-002', brace).map((r) => r.loc)).toEqual([at(lineOf(brace, 'telnet'))]);
+        const set = 'set system host-name r1\nset system services ssh\nset system services telnet';
+        expect(failures('JSON-JUNOS-002', set).map((r) => r.loc)).toEqual([at(2)]);
+    });
+
+    test('JSON-JUNOS-004 reports the first area without authentication (brace)', () => {
+        const config = `protocols {
+    ospf {
+        area 0.0.0.0 {
+            area-range 10.0.0.0/8;
+            interface ge-0/0/0.0 {
+                authentication {
+                    md5 1 key "$9$abc";
+                }
+            }
+        }
+        area 0.0.0.1 {
+            interface ge-0/0/1.0 {
+                passive;
+            }
+        }
+    }
+}`;
+        const results = failures('JSON-JUNOS-004', config);
+        expect(results).toHaveLength(1);
+        expect(results[0]?.loc).toEqual(at(lineOf(config, 'area 0.0.0.1')));
+    });
+
+    test('JSON-JUNOS-004 reports the first area without authentication (set)', () => {
+        const config = [
+            'set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 authentication md5 1 key "$9$abc"',
+            'set protocols ospf area 0.0.0.1 interface ge-0/0/1.0 passive',
+        ].join('\n');
+        const results = failures('JSON-JUNOS-004', config);
+        expect(results).toHaveLength(1);
+        expect(results[0]?.loc).toEqual(at(1));
+    });
+});

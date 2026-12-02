@@ -2,7 +2,7 @@
 
 **Policy validation for network device configurations.**
 
-**[Documentation](https://docs.sentriflow.com.au)** | **[Discord](https://discord.gg/ZWsEfUW5)**
+**[Documentation](https://sentriflow.github.io/sentriflow/)** | **[Discord](https://discord.gg/ZWsEfUW5)**
 
 ---
 
@@ -46,7 +46,7 @@ line vty 0 4                           ← No access-class (unrestricted access)
 
 *Output formats: JSON (default), human-readable for terminal, or SARIF for CI/CD integration. JSON `loc` lines are 0-based; human and SARIF output count from 1.*
 
-**CI/CD:** use the GitHub Action (`uses: sentriflow/sentriflow@v0`), the Docker image (`docker run -v "$PWD:/work" ghcr.io/sentriflow/cli -D . -R`) or the pre-commit hook (`id: sentriflow`). See the [integration docs](https://docs.sentriflow.com.au/integrations/).
+**CI/CD:** use the GitHub Action (`uses: sentriflow/sentriflow@v0`), the Docker image (`docker run -v "$PWD:/work" ghcr.io/sentriflow/cli -D . -R`) or the pre-commit hook (`id: sentriflow`). See the [integration docs](https://sentriflow.github.io/sentriflow/integrations/).
 
 **Use cases:**
 - Pre-deployment validation in CI/CD pipelines
@@ -86,7 +86,7 @@ sentriflow -v cisco-ios switch.conf
 sentriflow -f sarif router.conf
 ```
 
-**Exit codes:** `0` when no failed rule reaches the `--fail-on` severity (default `error`), `1` when one does, `2` on an error (for example a file whose vendor cannot be detected, or a rule source or plugin that fails to load). See [exit codes](https://docs.sentriflow.com.au/cli/commands#exit-codes).
+**Exit codes:** `0` when no failed rule reaches the `--fail-on` severity (default `error`), `1` when one does, `2` on an error (for example a file whose vendor cannot be detected, or a rule source or plugin that fails to load). See [exit codes](https://sentriflow.github.io/sentriflow/cli/commands#exit-codes).
 
 **VS Code Extension:** Search "SentriFlow" in the marketplace for real-time validation as you edit.
 
@@ -94,20 +94,29 @@ sentriflow -f sarif router.conf
 
 ## Supported Vendors
 
-| Vendor | Platforms |
-|--------|-----------|
-| Cisco | IOS, IOS-XE, NX-OS |
-| Juniper | JunOS |
-| Arista | EOS |
-| Palo Alto | PAN-OS |
-| Fortinet | FortiOS |
-| Aruba | AOS-CX, AOS-Switch, WLC |
-| Nokia | SR OS |
-| Huawei | VRP |
-| MikroTik | RouterOS |
-| VyOS | VyOS |
-| Cumulus | Linux |
-| Extreme | EXOS, VOSS |
+| Vendor | Platforms | Support |
+|--------|-----------|---------|
+| Cisco | IOS, IOS-XE | Tier 1 |
+| Cisco | NX-OS | Experimental |
+| Juniper | JunOS | Experimental |
+| Arista | EOS | Tier 1 |
+| Palo Alto | PAN-OS | Experimental |
+| Fortinet | FortiOS | Experimental |
+| Aruba | AOS-CX, AOS-Switch, WLC | Experimental |
+| Nokia | SR OS | Experimental |
+| Huawei | VRP | Experimental |
+| MikroTik | RouterOS | Experimental |
+| VyOS | VyOS | Tier 1 |
+| Cumulus | Linux | Experimental |
+| Extreme | EXOS, VOSS | Experimental |
+
+### Vendor support
+
+**Tier 1** platforms are validated on a corpus of public real-world configurations: at least 20 device configurations from at least 2 independent sources, of which 99% parse without parser warnings and 95% are auto-detected as the right vendor. The bar covers parsing and detection, not the accuracy of every rule.
+
+**Experimental** platforms run on the same engine and rules but have not met that bar, mostly because few public device configurations exist for them. Expect more parser gaps and false positives, and pass `--vendor` if auto-detection gets it wrong.
+
+Per-vendor numbers, the method and known gaps are in [docs/corpus-results.md](docs/corpus-results.md). Public or sanitised configurations for an Experimental platform are the fastest way to promote it.
 
 Cisco ASA and Cisco IOS-XR are not yet supported. Vendor auto-detection reports these as unrecognised (it will not silently treat them as Cisco IOS); the CLI skips such files with a warning and exits with code 2.
 
@@ -119,7 +128,7 @@ Cisco ASA and Cisco IOS-XR are not yet supported. Vendor auto-detection reports 
 |---------|-------------|
 | [@sentriflow/core](packages/core) | Parsing engine and rule runtime. Zero dependencies. |
 | [@sentriflow/cli](packages/cli) | Command-line interface with JSON/SARIF output. |
-| [@sentriflow/rules-default](packages/rules-default) | <!-- rule-count:total -->406<!-- /rule-count --> built-in rules for every supported vendor. |
+| [@sentriflow/rules-default](packages/rules-default) | <!-- rule-count:total -->540<!-- /rule-count --> built-in rules for every supported vendor. |
 | [sentriflow-vscode](packages/vscode) | VS Code extension for real-time validation. |
 
 ---
@@ -263,7 +272,7 @@ Contributions are welcome! Please read our [Contributing Guide](CONTRIBUTING.md)
 
 - [Discord](https://discord.gg/ZWsEfUW5) — Chat with us and other network engineers
 - [GitHub Issues](https://github.com/sentriflow/sentriflow/issues) — Bug reports and feature requests
-- [Documentation](https://docs.sentriflow.com.au) — Guides and API reference
+- [Documentation](https://sentriflow.github.io/sentriflow/) — Guides and API reference
 - [Changelog](CHANGELOG.md) — Release history
 
 ---
@@ -275,7 +284,6 @@ Apache 2.0 — see [LICENSE](LICENSE) for details.
 ---
 
 <p align="center">
-  <a href="https://sentriflow.com.au">sentriflow.com.au</a> ·
-  <a href="https://docs.sentriflow.com.au">Documentation</a> ·
+  <a href="https://sentriflow.github.io/sentriflow/">Documentation</a> ·
   <a href="https://discord.gg/ZWsEfUW5">Discord</a>
 </p>

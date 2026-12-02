@@ -30,7 +30,7 @@ The hierarchical TreeView shows all rules organized by Pack, Vendor/Category, an
 <!-- rule-sample:start -->
 ```
 SENTRIFLOW RULES
-├── sf-default (406 rules)
+├── sf-default (540 rules)
 │   ├── cisco-ios (44 rules)
 │   │   ├── Network-Segmentation
 │   │   │   ├── ✓ NET-TRUNK-001 [warning]
@@ -245,7 +245,7 @@ Some findings are accepted risks. Hover a diagnostic or open the quick fix menu 
 
 Inline comments work as in the CLI: `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable`/`sentriflow-enable` and `sentriflow-disable-file`, for example `! sentriflow-disable-next-line NET-SNMP-002 -- lab router`. When a rule reports several findings on one line, `RULE:word` suppresses only the one whose message contains that word.
 
-The **Suppressions** view lists and removes entries. Suppressions created by versions before 0.6.0 were stored only in VS Code; run **SentriFlow: Migrate Suppressions to Shared File** to move them. See the [suppressions guide](https://docs.sentriflow.com.au/cli/suppressions).
+The **Suppressions** view lists and removes entries. Suppressions created by versions before 0.6.0 were stored only in VS Code; run **SentriFlow: Migrate Suppressions to Shared File** to move them. See the [suppressions guide](https://sentriflow.github.io/sentriflow/cli/suppressions).
 
 | Command | Description |
 |---------|-------------|

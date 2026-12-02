@@ -104,6 +104,9 @@ export const ArubaAOSCXSchema: VendorSchema = {
     // DHCP
     { pattern: /^dhcp-server\s+\S+/i, depth: 0 },
 
+    // Banners (text up to a line holding only the delimiter, see opaqueBlocks)
+    { pattern: /^banner\s+(motd|exec)\b/i, depth: 0 },
+
     // ============ DEPTH 1: Inside routing protocols ============
 
     { pattern: /^address-family\s+\S+/i, depth: 1 },
@@ -119,5 +122,10 @@ export const ArubaAOSCXSchema: VendorSchema = {
     /^exit-address-family$/i,
     /^exit-vrf$/i,
     /^exit$/i,
+  ],
+
+  opaqueBlocks: [
+    // banner motd !: the text up to a line holding only `!` is not configuration
+    { pattern: /^banner\s+(?:motd|exec)\b/i, end: 'delimiter-line' },
   ],
 };

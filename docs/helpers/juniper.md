@@ -337,7 +337,7 @@ Functions for validating management access security.
 
 #### isSshV2Only
 
-Check if SSH is configured for version 2 only.
+Check if SSH is configured and accepts protocol version 2 only: no `protocol-version` statement lists `v1`. v2 only is the Junos OS default since 11.4, so an `ssh` stanza without `protocol-version` passes. Returns `false` when SSH is not configured.
 
 **Signature:**
 ```typescript
@@ -349,7 +349,7 @@ function isSshV2Only(servicesNode: ConfigNode): boolean
 |------|------|-------------|
 | servicesNode | `ConfigNode` | The system services node |
 
-**Returns:** `boolean` - `true` if SSH v2 only is configured.
+**Returns:** `boolean` - `true` if SSH is configured and does not accept v1.
 
 **Example:**
 ```typescript
@@ -358,8 +358,8 @@ import { isSshV2Only, findStanza } from '@sentriflow/core/helpers/juniper';
 const system = findStanza(rootNode, 'system');
 const services = findStanza(system, 'services');
 
-if (!isSshV2Only(services)) {
-  return { passed: false, message: 'SSH should use protocol-version v2' };
+if (findStanza(services, 'ssh') && !isSshV2Only(services)) {
+  return { passed: false, message: 'SSH accepts protocol version 1' };
 }
 ```
 
