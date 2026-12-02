@@ -553,6 +553,19 @@ describe('Nokia BGP Rules', () => {
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
     });
+
+    test('does not judge the BGP context of a VPLS', () => {
+      const config = `configure {
+    service {
+        vpls "VPLS-1" {
+            bgp 1 {
+                route-distinguisher "65000:1"
+            }
+        }
+    }
+}`;
+      expect(runRule(BgpAdminStateRequired, config).filter((r) => !r.passed)).toEqual([]);
+    });
   });
 
   describe('NOKIA-BGP-003: BGP Group Description', () => {

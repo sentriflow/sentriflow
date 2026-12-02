@@ -568,7 +568,11 @@ export const BgpAdminStateRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Enable BGP: bgp > admin-state enable',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isDefinedUnder(context, node, BGP_INSTANCE_PARENTS)) {
+      return referencePass('NOKIA-BGP-002', node, 'Not a BGP routing instance.');
+    }
+
     if (!isAdminStateEnabled(node)) {
       return {
         passed: false,
