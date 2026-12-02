@@ -204,7 +204,7 @@ To block external rule packs from loading:
   "sentriflow.treeGrouping": "vendor-category",
   "sentriflow.showTagsSection": true,
   "sentriflow.enableDefaultRules": true,
-  "sentriflow.disabledRules": ["NET-DOC-001", "NET-DOC-002"]
+  "sentriflow.disabledRules": ["NET-DOC-001", "NET-SVC-005"]
 }
 ```
 

@@ -54,9 +54,7 @@ SentriFlow does not search parent directories and never looks relative to the fi
 <Tabs items={['TypeScript', 'JavaScript']}>
   <Tabs.Tab>
 ```typescript filename="sentriflow.config.ts"
-import type { SentriflowConfig } from '@sentriflow/cli';
-
-const config: SentriflowConfig = {
+export default {
   // Include default rules (true by default)
   includeDefaults: true,
 
@@ -78,13 +76,10 @@ const config: SentriflowConfig = {
   // Filter special IP ranges from IP summary output
   filterSpecialIps: false,
 };
-
-export default config;
 ```
   </Tabs.Tab>
   <Tabs.Tab>
 ```javascript filename="sentriflow.config.js"
-/** @type {import('@sentriflow/cli').SentriflowConfig} */
 const config = {
   includeDefaults: true,
   disable: ['NET-DOC-001', 'NET-SVC-005'],
@@ -212,9 +207,7 @@ export default {
 ### Organization-Wide Standards
 
 ```typescript filename="sentriflow.config.ts"
-import type { SentriflowConfig } from '@sentriflow/cli';
-
-const config: SentriflowConfig = {
+export default {
   // Disable rules not applicable to our environment
   disable: [
     'NET-DOC-001',    // We use external documentation
@@ -243,16 +236,12 @@ const config: SentriflowConfig = {
     ],
   },
 };
-
-export default config;
 ```
 
 ### Multi-Vendor Environment
 
 ```typescript filename="sentriflow.config.ts"
-import type { SentriflowConfig } from '@sentriflow/cli';
-
-const config: SentriflowConfig = {
+export default {
   // Organization rules for all vendors
   jsonRules: ['./rules/org-standards.json'],
 
@@ -273,16 +262,12 @@ const config: SentriflowConfig = {
     ],
   },
 };
-
-export default config;
 ```
 
 ### CI/CD Pipeline Configuration
 
 ```typescript filename="sentriflow.config.ts"
-import type { SentriflowConfig } from '@sentriflow/cli';
-
-const config: SentriflowConfig = {
+export default {
   // Strict mode: fail on any issues
   includeDefaults: true,
 
@@ -299,8 +284,6 @@ const config: SentriflowConfig = {
     ],
   },
 };
-
-export default config;
 ```
 
 ### Air-Gapped Environment
@@ -308,10 +291,9 @@ export default config;
 The CLI makes no network calls. Keep your own rules in a local rule pack:
 
 ```typescript filename="sentriflow.config.ts"
-import type { SentriflowConfig } from '@sentriflow/cli';
 import orgRules from './packs/org-rules';
 
-const config: SentriflowConfig = {
+export default {
   // Include the built-in rules
   includeDefaults: true,
 
@@ -321,8 +303,6 @@ const config: SentriflowConfig = {
   // Disable rules that do not apply
   disable: ['NET-DOC-001'],
 };
-
-export default config;
 ```
 
 ## Validating Configuration
