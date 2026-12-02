@@ -106,7 +106,7 @@ sentriflow -f sarif router.conf
 | Nokia | SR OS | Experimental |
 | Huawei | VRP | Experimental |
 | MikroTik | RouterOS | Experimental |
-| VyOS | VyOS | Experimental |
+| VyOS | VyOS | Tier 1 |
 | Cumulus | Linux | Experimental |
 | Extreme | EXOS, VOSS | Experimental |
 
