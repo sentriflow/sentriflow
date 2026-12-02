@@ -21,6 +21,7 @@
  * semver prerelease suffixes, so --vscode rejects them.
  */
 
+import { execFileSync } from 'child_process';
 import { readFileSync, writeFileSync } from 'fs';
 import { join, dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
@@ -113,6 +114,15 @@ function main() {
       writeFileSync(actionPath, setActionVersionDefault(readFileSync(actionPath, 'utf-8'), version));
       console.log(`  action.yml: version input default → ${version}`);
     }
+  }
+
+  // bun.lock records the workspace package versions; refresh it so CI's
+  // `bun install --frozen-lockfile` sees a lockfile that matches
+  try {
+    execFileSync('bun', ['install'], { cwd: rootDir, stdio: 'ignore' });
+    console.log('  bun.lock: workspace versions refreshed');
+  } catch {
+    console.log('  bun.lock: run `bun install` to refresh the workspace versions');
   }
 
   console.log('\nDone! Remember to rebuild packages before publishing.');
