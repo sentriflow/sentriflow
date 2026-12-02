@@ -378,7 +378,7 @@ describe('PAN-OS XML: parser safety', () => {
 
   it('bounds nesting depth without recursion limits', () => {
     const depth = 20_000;
-    const xml = '<a>'.repeat(depth) + '<leaf>x</leaf>' + '</a>'.repeat(depth);
+    const xml = '<config>' + '<a>'.repeat(depth) + '<leaf>x</leaf>' + '</a>'.repeat(depth) + '</config>';
     const p = parser();
     const ast = p.parse(xml);
     expect(p.getWarnings()).toEqual([]);
@@ -421,13 +421,22 @@ describe('PAN-OS XML: parser safety', () => {
     expect(doc.problems.map((p) => p.kind)).toEqual(['malformed']);
   });
 
-  it('detects XML by its first character only', () => {
+  it('detects XML by its start: a declaration, a comment or markup inside the root', () => {
     expect(looksLikeXml('<?xml version="1.0"?><config/>')).toBe(true);
-    expect(looksLikeXml('\uFEFF\n  <config>')).toBe(true);
+    expect(looksLikeXml('\uFEFF\n  <config>\n  <zone/>\n</config>')).toBe(true);
     expect(looksLikeXml('<!-- exported -->\n<config/>')).toBe(true);
+    expect(looksLikeXml('<config version="10.1.0"/>')).toBe(true);
+    expect(looksLikeXml('<config version="10.1.0">\n  <mgt-config>')).toBe(true);
     expect(looksLikeXml('deviceconfig {\n  system { hostname "<fw>"; }\n}')).toBe(false);
     expect(looksLikeXml('set deviceconfig system hostname fw1')).toBe(false);
     expect(looksLikeXml('< not a tag')).toBe(false);
+  });
+
+  it('does not take a CLI prompt or an HTML wrapper for XML', () => {
+    expect(looksLikeXml('<HUAWEI>display current-configuration\n#\nsysname HUAWEI\n')).toBe(false);
+    expect(looksLikeXml('<HUAWEI>\n<HUAWEI>display current-configuration\n#\nsysname HUAWEI\n')).toBe(false);
+    expect(looksLikeXml('<Core-SW01>dis cur\n#\nsysname Core-SW01\n')).toBe(false);
+    expect(looksLikeXml('<pre>\nhostname r1\n!\ninterface Gi0/1\n</pre>\n')).toBe(false);
   });
 
   it('parses a large export quickly', () => {

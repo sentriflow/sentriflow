@@ -58,14 +58,46 @@ export interface XmlDocument {
   problems: XmlProblem[];
 }
 
+/** Root elements of the XML exports detection knows (PAN-OS, JunOS, NETCONF). */
+const XML_EXPORT_ROOTS: ReadonlySet<string> = new Set(['config', 'response', 'rpc-reply', 'configuration']);
+
+/** How much of the start of a text {@link looksLikeXml} reads. */
+const XML_SAMPLE = 1024;
+
 /**
- * Whether a configuration text is XML: its first non-blank character opens
- * a tag, an XML declaration, a comment or a DOCTYPE. A byte order mark is
- * ignored. Brace, set and indentation formats never start with `<`.
+ * Whether a configuration text is XML. A byte order mark and leading blank
+ * lines are ignored; then the text must start with
+ * - an XML declaration, a comment or a DOCTYPE, or
+ * - an empty root element (`<config version="10.1.0"/>`), or
+ * - a root start tag followed by markup, not text: `<config>` then `<`, and
+ *   either an end tag or empty-element tag further on or a root that XML
+ *   exports use (config, response, rpc-reply, configuration).
+ *
+ * A CLI prompt (`<HUAWEI>display current-configuration`) or an HTML wrapper
+ * (`<pre>` around an IOS configuration) has text after its first tag, so it
+ * is left to the line-based formats.
  */
 export function looksLikeXml(text: string): boolean {
-  const match = /^\uFEFF?\s*<([?!A-Za-z_:])/.exec(text.slice(0, 1024));
-  return match !== null;
+  let start = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const sample = text.slice(0, XML_SAMPLE);
+  while (start < sample.length && WHITESPACE.test(sample[start] ?? '')) start++;
+  if (sample[start] !== '<') return false;
+  if (
+    sample.startsWith('<!--', start) ||
+    /^<\?xml[\s?]/.test(sample.slice(start, start + 6)) ||
+    /^<!DOCTYPE\s/i.test(sample.slice(start, start + 10))
+  ) {
+    return true;
+  }
+
+  const root = readStartTag(sample, start);
+  if (!root || root.error !== undefined) return false;
+  if (root.selfClosing) return true;
+
+  let next = root.end;
+  while (next < sample.length && WHITESPACE.test(sample[next] ?? '')) next++;
+  if (sample[next] !== '<') return false;
+  return XML_EXPORT_ROOTS.has(root.name) || /<\/|\/>/.test(sample.slice(next));
 }
 
 /**

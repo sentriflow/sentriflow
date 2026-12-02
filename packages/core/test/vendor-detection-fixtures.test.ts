@@ -147,6 +147,32 @@ describe('detectVendorWithConfidence', () => {
     );
   });
 });
+describe('captures that start with a `<...>` prompt or wrapper are not XML (gecko#48)', () => {
+  const fixture = (dir: string, file: string): string => readFileSync(join(FIXTURES, dir, file), 'utf-8');
+
+  test('a Huawei VRP capture starting with the user-view prompt is VRP', () => {
+    const vrp = fixture('huawei-vrp', 'basic-config.txt');
+    for (const prompt of [
+      '<HUAWEI>display current-configuration\n',
+      '<Core-SW01>dis cur\n',
+      '<HUAWEI>\n<HUAWEI>display current-configuration\n',
+    ]) {
+      const r = detectVendorWithConfidence(prompt + vrp);
+      expect(r.vendor?.id).toBe('huawei-vrp');
+      expect(r.confidence).toBe('high');
+    }
+  });
+
+  test('an IOS configuration wrapped in <pre> is IOS', () => {
+    const ios = fixture('cisco-ios', 'comprehensive-router.txt');
+    for (const text of [`<pre>\n${ios}`, `<pre>\n${ios}</pre>\n`, `<pre>\n${ios.slice(0, 600)}\n</pre>\n`]) {
+      const r = detectVendorWithConfidence(text);
+      expect(r.vendor?.id).toBe('cisco-ios');
+      expect(r.confidence).toBe('high');
+    }
+  });
+});
+
 describe('VyOS versus JunOS when the file starts with a firewall block (gecko#43)', () => {
   const pad = (n: number): string =>
     Array.from({ length: n }, (_, i) => `            address 192.0.2.${i + 1}`).join('\n');
