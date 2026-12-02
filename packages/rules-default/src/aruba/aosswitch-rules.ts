@@ -15,6 +15,7 @@ import {
   getVlanTaggedPorts,
   getVlanUntaggedPorts,
 } from '@sentriflow/core/helpers/aruba';
+import { configWide, failAbsent, failAt, generalTags, passAt, textOf } from './ported-shared';
 
 // =============================================================================
 // VLAN Rules
@@ -476,6 +477,48 @@ export const AosSwitchTimesync: IRule = {
 };
 
 // =============================================================================
+// Rules ported from the former commercial set (decision 0001 S3b)
+// =============================================================================
+
+/**
+ * ARU-HTTP-001: HTTP server should be disabled in favor of HTTPS.
+ *
+ * AOS-Switch: plaintext web management (WebAgent over HTTP, port 80) is on by
+ * default; "no web-management" (or "no web-management plaintext") turns it
+ * off. AOS-CX has no HTTP server and ArubaOS serves its web UI over HTTPS, so
+ * the rule applies to AOS-Switch only.
+ */
+export const HttpDisabled: IRule = {
+  id: 'ARU-HTTP-001',
+  vendor: 'aruba-aosswitch',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Disable plaintext web management and use HTTPS only: "no web-management plaintext" (or "no web-management") and "web-management ssl".',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: generalTags('cleartext', 'web-management'),
+  },
+  check: configWide('aosswitch', (statements, anchor) => {
+    const disabled = statements.find((s) => ['no web-management', 'no web-management plaintext'].includes(textOf(s)));
+    if (disabled) return passAt('ARU-HTTP-001', disabled, 'Plaintext web management (HTTP) is disabled.');
+    const enabled = statements.find((s) => textOf(s) === 'web-management' || textOf(s) === 'web-management plaintext');
+    if (enabled) {
+      return failAt('ARU-HTTP-001', enabled, 'Plaintext web management (HTTP) is enabled. Disable it and use HTTPS only.', 'warning');
+    }
+    return failAbsent(
+      'ARU-HTTP-001',
+      anchor,
+      'Plaintext web management (HTTP, port 80) is enabled by default; the configuration does not disable it. Use "no web-management plaintext" and HTTPS.',
+      'warning'
+    );
+  }),
+};
+
+// =============================================================================
 // Export all AOS-Switch rules
 // =============================================================================
 
@@ -490,4 +533,6 @@ export const allAosSwitchRules: IRule[] = [
   AosSwitchMgmtVlanIp,
   AosSwitchConsoleTimeout,
   AosSwitchTimesync,
+  // Ported from the former commercial set (decision 0001 S3b)
+  HttpDisabled,
 ];

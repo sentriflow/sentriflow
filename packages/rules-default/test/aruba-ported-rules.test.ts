@@ -24,7 +24,9 @@ import {
     AosCxStormControl,
     AosCxUsbDisabled,
     AaaAccountingEnabled,
+    HttpDisabled,
     allAosCxRules,
+    allAosSwitchRules,
 } from '../src/aruba';
 
 /** Parse with `vendor` (default AOS-CX); null parses with the default (Cisco IOS) parser. */
@@ -209,5 +211,30 @@ tacacs-server host 10.0.0.5 key "secret"
         expect(run(AaaAccountingEnabled, `${CX}aaa authentication limit-login-attempts 3 lockout-time 300\n`)).toEqual([]);
         const ios = 'hostname R1\naaa authentication login default group tacacs+ local\n';
         expect(run(AaaAccountingEnabled, ios, null)).toEqual([]);
+    });
+});
+
+describe('AOS-Switch: ARU-HTTP-001 plaintext web management', () => {
+    const SW = 'hostname "SW1"\nmodule 1 type j9729a\n';
+
+    test('enabled by default: an absent setting fails once, marked absent', () => {
+        const found = failures(HttpDisabled, SW, ArubaAOSSwitchSchema);
+        expect(found).toHaveLength(1);
+        expect(found[0]?.absent).toBe(true);
+    });
+
+    test('"no web-management" passes; an explicit "web-management" fails at its line', () => {
+        expect(failures(HttpDisabled, `${SW}no web-management\n`, ArubaAOSSwitchSchema)).toEqual([]);
+        const explicit = failures(HttpDisabled, `${SW}web-management\n`, ArubaAOSSwitchSchema);
+        expect(explicit.map((r) => [r.nodeId, r.absent])).toEqual([['web-management', undefined]]);
+    });
+
+    test('not judged on AOS-CX or Cisco IOS configurations', () => {
+        expect(run(HttpDisabled, CX)).toEqual([]);
+        expect(run(HttpDisabled, 'hostname R1\nip http server\n', null)).toEqual([]);
+    });
+
+    test('is an AOS-Switch rule', () => {
+        expect(allAosSwitchRules).toContain(HttpDisabled);
     });
 });

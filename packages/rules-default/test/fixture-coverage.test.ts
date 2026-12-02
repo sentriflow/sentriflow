@@ -23,6 +23,7 @@ import {
     AristaEOSSchema,
     CumulusLinuxSchema,
     ArubaAOSCXSchema,
+    ArubaAOSSwitchSchema,
     FortinetFortiGateSchema,
     HuaweiVRPSchema,
     JuniperJunOSSchema,
@@ -47,7 +48,8 @@ type FixtureVendor =
     | 'vyos'
     | 'huawei'
     | 'cumulus'
-    | 'aoscx';
+    | 'aoscx'
+    | 'aosswitch';
 
 interface Fixture {
     vendor: FixtureVendor;
@@ -72,6 +74,7 @@ const SCHEMAS = {
     huawei: HuaweiVRPSchema,
     cumulus: CumulusLinuxSchema,
     aoscx: ArubaAOSCXSchema,
+    aosswitch: ArubaAOSSwitchSchema,
 } as const;
 
 const parse = (vendor: FixtureVendor, config: string) =>
@@ -4541,6 +4544,21 @@ aaa authentication login default group tacacs local
 aaa accounting all-mgmt default start-stop group tacacs local
 interface 1/1/1
     no shutdown
+`,
+    },
+    // ---- Aruba AOS-Switch: ported from the former commercial set (decision 0001 S3b)
+    'ARU-HTTP-001': {
+        vendor: 'aosswitch',
+        fail: `; J9729A Configuration Editor; Created on release #WC.16.10.0010
+hostname "SW1"
+module 1 type j9729a
+web-management ssl
+`,
+        pass: `; J9729A Configuration Editor; Created on release #WC.16.10.0010
+hostname "SW1"
+module 1 type j9729a
+web-management ssl
+no web-management plaintext
 `,
     },
 };
