@@ -16,7 +16,8 @@ TypeScript rules provide full access to the configuration AST and SentriFlow's t
 ## Basic Structure
 
 ```typescript filename="rules/custom-rule.ts"
-import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleCheckResult, Context } from '@sentriflow/core';
+import { hasChildCommand, locOf } from '@sentriflow/core';
 
 export const MyCustomRule: IRule = {
   id: 'ORG-CUSTOM-001',
@@ -28,31 +29,29 @@ export const MyCustomRule: IRule = {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'neteng@example.com',
-    description: 'Custom validation rule',
-    remediation: 'Follow organization security policy',
+    description: 'Interfaces must have a description',
+    remediation: 'Add "description <purpose>" to the interface',
   },
 
-  check(node: ConfigNode, context: Context): RuleResult {
-    // Validation logic here
-
-    if (/* violation detected */) {
+  check(node: ConfigNode, context: Context): RuleCheckResult {
+    if (!hasChildCommand(node, 'description')) {
       return {
         passed: false,
-        message: 'Violation message',
-        ruleId: this.id,
+        message: `${node.id} has no description`,
+        ruleId: 'ORG-CUSTOM-001',
         nodeId: node.id,
-        level: this.metadata.level,
-        loc: node.loc,
+        level: 'warning',
+        loc: locOf(node),
       };
     }
 
     return {
       passed: true,
       message: 'Check passed',
-      ruleId: this.id,
+      ruleId: 'ORG-CUSTOM-001',
       nodeId: node.id,
       level: 'info',
-      loc: node.loc,
+      loc: locOf(node),
     };
   },
 };
@@ -65,7 +64,7 @@ interface IRule {
   /** Unique rule identifier */
   id: string;
 
-  /** Command selector for optimization */
+  /** Case-insensitive prefix of the node ids this rule runs on */
   selector?: string;
 
   /** More selectors, for a rule on several kinds of node (e.g. ['service', 'ip finger']) */
@@ -74,16 +73,47 @@ interface IRule {
   /** Target vendor(s) or 'common' for all */
   vendor?: RuleVendor | RuleVendor[];
 
-  /** Compliance category or framework */
+  /** Category or categories, for grouping */
   category?: string | string[];
 
   /** Rule metadata */
   metadata: RuleMetadata;
 
   /** Validation function: one result, or one per finding */
-  check: (node: ConfigNode, context: Context) => RuleResult | RuleResult[];
+  check: (node: ConfigNode, context: Context) => RuleCheckResult;
+}
+
+/** One result, or an array of them */
+type RuleCheckResult = RuleResult | RuleResult[];
+```
+
+The rule runs on every node whose `id` starts with `selector` or with one of `selectors`; a rule with neither runs on every node. `selectors` lets one rule cover lines that start differently:
+
+```typescript
+selector: 'service',
+selectors: ['ip finger', 'ip bootp server', 'boot network'],
+```
+
+A selector is a prefix, so `service` also matches `service-policy`. Check the node in `check` when that matters.
+
+## RuleResult
+
+```typescript
+interface RuleResult {
+  passed: boolean;
+  message: string;
+  ruleId: string;
+  nodeId: string;
+  level: 'error' | 'warning' | 'info';
+  remediation?: string;
+  /** 0-based line numbers */
+  loc?: { startLine: number; endLine: number };
+  /** The finding is about configuration that is absent (see below) */
+  absent?: boolean;
 }
 ```
+
+Use `locOf(node)` for `loc`: it always points at one line, the node's first (`node.loc` of a multi-line node such as a banner spans all its lines). Point at the offending line itself, or at the parent's line when a child is missing.
 
 ## ConfigNode Structure
 
@@ -91,11 +121,14 @@ The `ConfigNode` represents a parsed configuration element:
 
 ```typescript
 interface ConfigNode {
-  /** Node identifier (command prefix) */
+  /** Node identifier: the line's text, trimmed */
   id: string;
 
   /** Node type */
   type: 'command' | 'section' | 'comment' | 'virtual_root';
+
+  /** Original text of the line(s) */
+  rawText: string;
 
   /** Command parameters (split by whitespace) */
   params: string[];
@@ -103,54 +136,63 @@ interface ConfigNode {
   /** Child nodes (for sections) */
   children: ConfigNode[];
 
-  /** Parent node reference */
-  parent?: ConfigNode;
+  /** 'base' or 'snippet' */
+  source: 'base' | 'snippet';
 
-  /** Source location */
+  /** Source location (0-based line numbers) */
   loc: {
     startLine: number;
     endLine: number;
   };
 
-  /** Raw text of the command */
-  raw: string;
+  /** Indentation of rawText */
+  indent: number;
+
+  /** For sections: block depth */
+  blockDepth?: number;
 }
 ```
+
+Nodes have no parent reference; see the [ConfigNode API](/api/config-node).
 
 ## Using Context
 
 The `Context` object provides access to the full AST for cross-reference validation:
 
 ```typescript
-check(node: ConfigNode, context: Context): RuleResult {
+check(node: ConfigNode, context: Context): RuleCheckResult {
   // Get full AST for cross-reference checks
-  const ast = context.getAst?.();
+  const ast = context.getAst?.() ?? [];
 
-  if (ast) {
-    // Find all interfaces
-    const interfaces = ast.filter(n => n.type === 'section' && n.id.startsWith('interface'));
+  // Find all interfaces
+  const interfaces = ast.filter(n => n.type === 'section' && n.id.startsWith('interface'));
 
-    // Check if referenced IP exists
-    const referencedIp = node.params[2];
-    const ipExists = interfaces.some(iface =>
-      iface.children.some(c => c.raw.includes(referencedIp))
-    );
+  // Check if the referenced IP exists
+  const referencedIp = node.params[2];
+  if (!referencedIp) {
+    return { passed: true, message: 'No address to check', ruleId: 'ORG-REF-001', nodeId: node.id, level: 'info' };
+  }
+  const ipExists = interfaces.some(iface =>
+    iface.children.some(c => c.params.includes(referencedIp))
+  );
 
-    if (!ipExists) {
-      return {
-        passed: false,
-        message: `Referenced IP ${referencedIp} not found on any interface`,
-        // ...
-      };
-    }
+  if (!ipExists) {
+    return {
+      passed: false,
+      message: `Referenced IP ${referencedIp} not found on any interface`,
+      ruleId: 'ORG-REF-001',
+      nodeId: node.id,
+      level: 'warning',
+      loc: locOf(node),
+    };
   }
 
-  return { passed: true, /* ... */ };
+  return { passed: true, message: 'Referenced IP found', ruleId: 'ORG-REF-001', nodeId: node.id, level: 'info' };
 }
 ```
 
 <Callout type="warning">
-  Only use `context.getAst()` when necessary. It loads the full AST into memory and can impact performance on large configurations.
+  Only use `context.getAst()` when necessary. A rule that searches the whole AST on every node it runs on can slow down large configurations; cache what you compute per AST (for example in a `WeakMap` keyed by the AST array).
 </Callout>
 
 ## Reporting Several Findings
@@ -158,9 +200,10 @@ check(node: ConfigNode, context: Context): RuleResult {
 A rule that inspects many entries at once (every policy under a rulebase, every zone, every peer) should report each offending entry separately: return an array with one failed result per entry, each with that entry's `loc`. Editors, SARIF and per-line suppressions can then address each finding. When nothing is wrong, return a single passed result so the check still shows as evaluated; an empty array adds no result.
 
 ```typescript
-import { locOf } from '@sentriflow/core';
+import { hasChildCommand, locOf } from '@sentriflow/core';
+import type { ConfigNode, RuleCheckResult, RuleResult } from '@sentriflow/core';
 
-check(node: ConfigNode): RuleResult | RuleResult[] {
+check(node: ConfigNode): RuleCheckResult {
   const findings: RuleResult[] = [];
   for (const policy of node.children) {
     if (!hasChildCommand(policy, 'description')) {
@@ -179,48 +222,67 @@ check(node: ConfigNode): RuleResult | RuleResult[] {
 }
 ```
 
-Code that calls `rule.check()` directly can normalise its output with `toRuleResults()`.
+Return an empty array from nodes the rule does not judge, so they add no result. Code that calls `rule.check()` directly can normalise its output with `toRuleResults()`, which always returns an array.
+
+## Settings Absent from the Configuration
+
+Many exports leave out settings that are at their default (FortiOS plain `show`, MikroTik compact `/export`, `show running-config`). Judge an absent setting by the vendor's documented default, not by its absence:
+
+- Read the effective value: an explicit line wins, otherwise use the default. For FortiOS, `getEffectiveSetting(node, key, undefined, path)` from `@sentriflow/core/helpers/fortinet` reads `FORTINET_VENDOR_DEFAULTS` (for example `getEffectiveSetting(phase2, 'pfs', undefined, 'vpn ipsec phase2-interface')`).
+- When the default differs between releases, report the unset value at `info` level and tell the user to set it explicitly.
+- When a whole block is missing because all its settings are at their defaults, the rule must still run. The built-in FortiGate and MikroTik rules judge an empty block and report once at an anchor line (`config system global`, or the first RouterOS path line). Such a result sets `absent: true`, since its line does not show the problem.
+
+```typescript
+return {
+  passed: false,
+  message: 'Password policy is disabled.\n(config system password-policy is not in the configuration; FortiOS defaults apply.)',
+  ruleId: 'ORG-FGT-001',
+  nodeId: anchor.id,
+  level: 'error',
+  loc: locOf(anchor),
+  absent: true,
+};
+```
+
+Record every default a rule relies on, with its source, in [`docs/vendor-defaults.md`](https://github.com/sentriflow/sentriflow/blob/main/docs/vendor-defaults.md).
 
 ## Using Helper Functions
 
 SentriFlow provides vendor-specific helper functions for common checks:
 
 ```typescript
+import type { IRule, ConfigNode, RuleCheckResult } from '@sentriflow/core';
 import {
   hasChildCommand,
-  getChildCommand,
-  isShutdown,
   isPhysicalPort,
   isTrunkPort,
-  isAccessPort,
 } from '@sentriflow/core/helpers/cisco';
+import { isShutdown, locOf } from '@sentriflow/core';
 
 export const TrunkSecurityRule: IRule = {
   id: 'ORG-TRUNK-001',
   selector: 'interface',
   vendor: 'cisco-ios',
+  metadata: { level: 'warning', obu: 'Network Engineering', owner: 'neteng@example.com' },
 
-  check(node: ConfigNode): RuleResult {
-    // Skip non-physical or shutdown interfaces
-    if (!isPhysicalPort(node.id) || isShutdown(node)) {
-      return { passed: true, message: 'Not applicable', /* ... */ };
+  check(node: ConfigNode): RuleCheckResult {
+    // Skip non-physical, shutdown and non-trunk interfaces
+    if (!isPhysicalPort(node.id) || isShutdown(node) || !isTrunkPort(node)) {
+      return [];
     }
 
-    // Only check trunk ports
-    if (!isTrunkPort(node)) {
-      return { passed: true, message: 'Not a trunk port', /* ... */ };
-    }
-
-    // Check for required configuration
     if (!hasChildCommand(node, 'switchport nonegotiate')) {
       return {
         passed: false,
         message: 'Trunk port missing "switchport nonegotiate"',
-        // ...
+        ruleId: 'ORG-TRUNK-001',
+        nodeId: node.id,
+        level: 'warning',
+        loc: locOf(node),
       };
     }
 
-    return { passed: true, /* ... */ };
+    return { passed: true, message: 'Trunk does not negotiate', ruleId: 'ORG-TRUNK-001', nodeId: node.id, level: 'info' };
   },
 };
 ```
@@ -228,13 +290,8 @@ export const TrunkSecurityRule: IRule = {
 ## Complete Example
 
 ```typescript filename="rules/enterprise-security.ts"
-import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
-import {
-  hasChildCommand,
-  getChildCommand,
-  isShutdown,
-  isPhysicalPort,
-} from '@sentriflow/core/helpers/cisco';
+import type { IRule, ConfigNode, RuleCheckResult, Context } from '@sentriflow/core';
+import { getChildCommand, locOf } from '@sentriflow/core';
 
 /**
  * ORG-AUTH-001: All VTY lines must use SSH with version 2
@@ -243,7 +300,7 @@ export const VTYSSHRequired: IRule = {
   id: 'ORG-AUTH-001',
   selector: 'line vty',
   vendor: 'cisco-ios',
-  category: ['Authentication', 'NIST-AC'],
+  category: 'Authentication',
 
   metadata: {
     level: 'error',
@@ -258,7 +315,7 @@ export const VTYSSHRequired: IRule = {
     },
   },
 
-  check(node: ConfigNode, context: Context): RuleResult {
+  check(node: ConfigNode, context: Context): RuleCheckResult {
     // Check transport input
     const transportCmd = getChildCommand(node, 'transport input');
 
@@ -266,10 +323,10 @@ export const VTYSSHRequired: IRule = {
       return {
         passed: false,
         message: 'VTY line missing transport input configuration',
-        ruleId: this.id,
+        ruleId: 'ORG-AUTH-001',
         nodeId: node.id,
         level: 'error',
-        loc: node.loc,
+        loc: locOf(node),
       };
     }
 
@@ -279,36 +336,37 @@ export const VTYSSHRequired: IRule = {
       return {
         passed: false,
         message: `VTY transport should be "ssh" only, found "${transportValue}"`,
-        ruleId: this.id,
+        ruleId: 'ORG-AUTH-001',
         nodeId: node.id,
         level: 'error',
-        loc: transportCmd.loc,
+        loc: locOf(transportCmd),
       };
     }
 
-    // Check SSH version 2 is enabled globally
-    const ast = context.getAst?.();
-    if (ast) {
-      const sshVersion = ast.find(n => n.id === 'ip ssh version');
-      if (!sshVersion || !sshVersion.params.includes('2')) {
-        return {
-          passed: false,
-          message: 'SSH version 2 must be enabled (ip ssh version 2)',
-          ruleId: this.id,
-          nodeId: node.id,
-          level: 'error',
-          loc: node.loc,
-        };
-      }
+    // Check SSH version 2 is enabled globally. Top-level commands such as
+    // "ip ssh version 2" are children of virtual_root nodes.
+    const globals = (context.getAst?.() ?? [])
+      .filter(n => n.type === 'virtual_root')
+      .flatMap(n => n.children);
+    const sshVersion = globals.find(n => n.id.startsWith('ip ssh version'));
+    if (!sshVersion || !sshVersion.params.includes('2')) {
+      return {
+        passed: false,
+        message: 'SSH version 2 must be enabled (ip ssh version 2)',
+        ruleId: 'ORG-AUTH-001',
+        nodeId: node.id,
+        level: 'error',
+        loc: locOf(node),
+      };
     }
 
     return {
       passed: true,
       message: 'VTY line correctly configured for SSH v2',
-      ruleId: this.id,
+      ruleId: 'ORG-AUTH-001',
       nodeId: node.id,
       level: 'info',
-      loc: node.loc,
+      loc: locOf(node),
     };
   },
 };
@@ -330,7 +388,7 @@ export const SyslogServerRequired: IRule = {
     remediation: 'Configure logging to siem.example.com (10.1.1.100)',
   },
 
-  check(node: ConfigNode): RuleResult {
+  check(node: ConfigNode): RuleCheckResult {
     const APPROVED_SERVERS = ['10.1.1.100', '10.1.1.101', 'siem.example.com'];
 
     const server = node.params[2];
@@ -338,20 +396,20 @@ export const SyslogServerRequired: IRule = {
       return {
         passed: false,
         message: `Unapproved syslog server "${server}". Use: ${APPROVED_SERVERS.join(', ')}`,
-        ruleId: this.id,
+        ruleId: 'ORG-LOG-001',
         nodeId: node.id,
         level: 'warning',
-        loc: node.loc,
+        loc: locOf(node),
       };
     }
 
     return {
       passed: true,
       message: `Logging correctly configured to ${server}`,
-      ruleId: this.id,
+      ruleId: 'ORG-LOG-001',
       nodeId: node.id,
       level: 'info',
-      loc: node.loc,
+      loc: locOf(node),
     };
   },
 };
@@ -367,7 +425,7 @@ export const allEnterpriseRules: IRule[] = [
 
 `security.cwe` takes CWE ids formatted `CWE-<number>`; SARIF output turns them into CWE taxonomy relationships. `cvssScore` and `cvssVector` are **author-assigned rankings of a misconfiguration's worst plausible impact**, not scores of a published vulnerability. Leave them out when you can't defend a ranking: for a rule with a CWE and no CVSS score, SARIF `security-severity` falls back to a fixed table by level (`error` 8.0, `warning` 5.0, `info` 2.0).
 
-Built-in rules in a security category (`Authentication`, `Session-Management`, `Service-Hardening`, `Protocol-Security`, `Security-Profiles`, `VPN`) always carry at least one CWE, and carry no compliance-framework tags (`nist-`, `pci-dss-`, `cis-net-`).
+Built-in rules in a security category (`Authentication`, `Session-Management`, `Service-Hardening`, `Protocol-Security`, `Security-Profiles`, `VPN`) always carry at least one CWE, and carry no compliance-framework tags or categories (`compliance` tags, labels starting `nist-`, `pci-dss-`, `cis-net-`). Your own rules may use them.
 
 ## Building a Rule Pack
 
@@ -401,14 +459,21 @@ npm install -D typescript
 
 ### Create Entry Point
 
+A pack's default export is a `RulePack`: the rules plus a name, version, publisher and priority.
+
 ```typescript filename="src/index.ts"
+import type { RulePack } from '@sentriflow/core';
 import { allEnterpriseRules } from './enterprise-security';
 
-export const allRules = [
-  ...allEnterpriseRules,
-];
+const pack: RulePack = {
+  name: 'acme-enterprise',
+  version: '1.0.0',
+  publisher: 'ACME Network Engineering',
+  priority: 100,
+  rules: allEnterpriseRules,
+};
 
-export * from './enterprise-security';
+export default pack;
 ```
 
 ### Build and Use
@@ -425,42 +490,40 @@ sentriflow --pack ./dist/index.js -D configs/ -R
 
 ## Testing Rules
 
-Create unit tests for your rules:
+Create unit tests for your rules. `toRuleResults()` turns a check's output into an array, whether the rule returned one result or several:
 
 ```typescript filename="tests/enterprise-security.test.ts"
 import { describe, it, expect } from 'vitest';
-import { SchemaAwareParser } from '@sentriflow/core';
+import { SchemaAwareParser, getVendor, toRuleResults } from '@sentriflow/core';
 import { VTYSSHRequired } from '../src/enterprise-security';
+
+function runOnVty(config: string) {
+  const parser = new SchemaAwareParser({ vendor: getVendor('cisco-ios') });
+  const ast = parser.parse(config);
+  const vtyNode = ast.find(n => n.id.startsWith('line vty'));
+  if (!vtyNode) throw new Error('no line vty in test config');
+  return toRuleResults(VTYSSHRequired.check(vtyNode, { getAst: () => ast }));
+}
 
 describe('VTYSSHRequired', () => {
   it('passes when SSH transport is configured', () => {
-    const config = `
+    const results = runOnVty(`
+ip ssh version 2
 line vty 0 4
  transport input ssh
  login local
-`;
-    const parser = new SchemaAwareParser();
-    const ast = parser.parse(config);
-    const vtyNode = ast.find(n => n.id.startsWith('line vty'));
-
-    const result = VTYSSHRequired.check(vtyNode!, { getAst: () => ast });
-
-    expect(result.passed).toBe(true);
+`);
+    expect(results.every(r => r.passed)).toBe(true);
   });
 
   it('fails when telnet is allowed', () => {
-    const config = `
+    const results = runOnVty(`
+ip ssh version 2
 line vty 0 4
  transport input telnet ssh
-`;
-    const parser = new SchemaAwareParser();
-    const ast = parser.parse(config);
-    const vtyNode = ast.find(n => n.id.startsWith('line vty'));
-
-    const result = VTYSSHRequired.check(vtyNode!, { getAst: () => ast });
-
-    expect(result.passed).toBe(false);
-    expect(result.message).toContain('telnet');
+`);
+    expect(results[0]?.passed).toBe(false);
+    expect(results[0]?.message).toContain('telnet');
   });
 });
 ```
@@ -468,19 +531,15 @@ line vty 0 4
 ## Performance Tips
 
 1. **Use specific selectors** - Narrow selectors reduce rule evaluations
-2. **Avoid getAst() when possible** - It loads the full configuration into memory
+2. **Avoid getAst() when possible** - Searching the whole AST from every node is slow on large configurations
 3. **Cache expensive computations** - Use closures for values needed across checks
 4. **Return early** - Check applicability conditions first
 
 ```typescript
 // Good: Returns early for non-applicable nodes
-check(node: ConfigNode): RuleResult {
-  if (!isPhysicalPort(node.id)) {
-    return { passed: true, message: 'Not applicable', /* ... */ };
-  }
-
-  if (isShutdown(node)) {
-    return { passed: true, message: 'Interface shutdown', /* ... */ };
+check(node: ConfigNode): RuleCheckResult {
+  if (!isPhysicalPort(node.id) || isShutdown(node)) {
+    return []; // not judged: no result
   }
 
   // Actual validation logic...

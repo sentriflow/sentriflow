@@ -77,16 +77,20 @@ bun run build:cli
 
 When contributing validation rules:
 
-1. Place rules in the appropriate vendor file under `packages/rules-default/src/`
+1. Place rules in the appropriate vendor file under `packages/rules-default/src/` and add them to that vendor's rule array, so they are in `allRules` (`test/export-guard.test.ts` fails for a rule that is defined but not exported)
 2. Follow the rule ID format: `[A-Z][A-Z0-9_-]{2,49}` (e.g., `SEC-001`, `NET-TRUNK-001`)
-3. Include metadata: `severity`, `remediation`
-4. Add test fixtures in `packages/rules-default/test/fixtures/`
+3. Include metadata: `level`, `description`, `remediation`. A rule in a security category (`Authentication`, `Session-Management`, `Service-Hardening`, `Protocol-Security`, `Security-Profiles`, `VPN`) needs at least one CWE in `security.cwe`; built-in rules carry no compliance-framework tags or categories (`test/security-metadata.test.ts`)
+4. Add a failing and a passing fixture for the rule to the registry in `packages/rules-default/test/fixture-coverage.test.ts`
+5. A rule that inspects many entries reports one finding per offending entry, at that entry's line (`locOf()`), not one finding that lists them all
+6. A rule that judges an absent setting by the vendor's default records that default and its source in `docs/vendor-defaults.md`
+
+See the [Rule Authoring Guide](docs/RULE_AUTHORING_GUIDE.md).
 
 ## Adding Vendor Support
 
 When adding a new vendor:
 
-1. Create vendor schema in `packages/core/src/parser/`
+1. Create the vendor schema in `packages/core/src/parser/vendors/` and register it in `vendorSchemas` (`packages/core/src/parser/vendors/index.ts`)
 2. Add helper functions in `packages/core/src/helpers/<vendor>/`
 3. Add vendor identifier to the supported vendors list
 4. Include test configurations
