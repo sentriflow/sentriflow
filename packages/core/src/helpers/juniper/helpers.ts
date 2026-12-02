@@ -198,19 +198,28 @@ export const isFilterTermDrop = (termNode: ConfigNode): boolean => {
 // ============================================================================
 
 /**
- * Check if SSH v2 only is configured (protocol-version v2)
- * JUNOS-MGMT-003: SSH must be version 2 only
+ * Check that the SSH service accepts protocol version 2 only.
+ * True when "ssh" is configured under the services node and no
+ * "protocol-version" statement lists v1: v2 only is the Junos OS default since
+ * 11.4, and v1 was removed on SRX Series in 19.3R1 and 18.3R3 (see
+ * docs/vendor-defaults.md). False when SSH is not configured.
+ * Reads "protocol-version v1;", "protocol-version [ v1 v2 ];" and the set-format
+ * form where several "protocol-version" lines become one stanza.
  */
 export const isSshV2Only = (servicesNode: ConfigNode): boolean => {
   const ssh = findStanza(servicesNode, 'ssh');
-  if (!ssh?.children) return false;
+  if (!ssh) return false;
 
-  for (const child of ssh.children) {
-    if (child?.id && includesIgnoreCase(child.id, 'protocol-version') && includesIgnoreCase(child.id, 'v2') && !includesIgnoreCase(child.id, 'v1')) {
-      return true;
+  const versions: string[] = [];
+  for (const statement of ssh.children ?? []) {
+    const id = statement?.id?.trim() ?? '';
+    if (!/^protocol-version\b/i.test(id)) continue;
+    const values = [id.slice('protocol-version'.length), ...(statement.children ?? []).map((value) => value.id)];
+    for (const value of values) {
+      versions.push(...value.toLowerCase().split(/[\s[\];]+/).filter(Boolean));
     }
   }
-  return false;
+  return !versions.includes('v1');
 };
 
 /**

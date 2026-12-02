@@ -474,7 +474,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `JSON-CISCO-002` | cisco-ios | info | Network-Segmentation | Access ports should have spanning-tree portfast enabled |
 | `JSON-CISCO-004` | cisco-ios | error | Protocol-Security | Trunk ports should disable DTP (Dynamic Trunking Protocol) |
 | `JSON-CISCO-005` | cisco-ios | error | Session-Management | VTY lines should have access-class configured for SSH access control |
-| `JSON-JUNOS-001` | juniper-junos | error | Session-Management | SSH should be configured for version 2 only |
+| `JSON-JUNOS-001` | juniper-junos | error | Session-Management | SSH should not accept protocol version 1 |
 | `JSON-JUNOS-002` | juniper-junos | error | Service-Hardening | Telnet service should be disabled |
 | `JSON-JUNOS-003` | juniper-junos | warning | Documentation | Login banner should be configured |
 | `JSON-JUNOS-004` | juniper-junos | warning | Routing | OSPF areas should have authentication configured |

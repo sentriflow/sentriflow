@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T02:15:53.495Z",
+  "generatedAt": "2026-12-02T02:25:18.283Z",
   "totalRules": 422,
   "rules": [
     {
@@ -7745,8 +7745,8 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "description": "SSH should be configured for version 2 only",
-        "remediation": "Configure 'set system services ssh protocol-version v2'",
+        "description": "SSH should not accept protocol version 1",
+        "remediation": "Remove v1 from 'protocol-version' under system services ssh ('set system services ssh protocol-version v2', or delete the statement: v2 only is the Junos OS default since 11.4)",
         "security": {
           "cwe": [
             "CWE-327"

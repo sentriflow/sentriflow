@@ -1160,7 +1160,7 @@ export const NoMulticastBroadcastIp: IRule = {
 |----------|-------------|
 | `findStanza(node, name)` | Find child stanza by name |
 | `findStanzas(node, pattern)` | Find stanzas matching regex |
-| `isSshV2Only(node)` | SSH configured for v2 only |
+| `isSshV2Only(node)` | SSH configured and accepting v2 only (no `protocol-version` lists v1; v2 only is the default) |
 | `hasTelnetService(node)` | Telnet service enabled |
 | `hasLoginBanner(node)` | Login banner configured |
 | `hasOspfAreaAuth(node)` | OSPF area has authentication |

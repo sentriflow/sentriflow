@@ -122,14 +122,15 @@ const FIXTURES: Record<string, Fixture> = {
         fail: `system {
     services {
         ssh {
-            root-login deny;
+            protocol-version v1;
         }
     }
 }`,
+        // No protocol-version: v2 only is the default since Junos OS 11.4.
         pass: `system {
     services {
         ssh {
-            protocol-version v2;
+            root-login deny;
         }
     }
 }`,

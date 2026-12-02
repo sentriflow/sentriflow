@@ -17,8 +17,8 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "description": "SSH should be configured for version 2 only",
-        "remediation": "Configure 'set system services ssh protocol-version v2'",
+        "description": "SSH should not accept protocol version 1",
+        "remediation": "Remove v1 from 'protocol-version' under system services ssh ('set system services ssh protocol-version v2', or delete the statement: v2 only is the Junos OS default since 11.4)",
         "security": {
           "cwe": ["CWE-327"]
         },
@@ -31,7 +31,8 @@
         "type": "expr",
         "expr": "!!juniper.findStanza(juniper.findStanza(node, 'services'), 'ssh') && !juniper.isSshV2Only(juniper.findStanza(node, 'services'))"
       },
-      "failureMessage": "SSH is not configured for protocol version 2 only"
+      "locate": "protocol-version",
+      "failureMessage": "SSH accepts protocol version 1 (protocol-version lists v1)"
     },
     {
       "id": "JSON-JUNOS-002",
@@ -56,6 +57,7 @@
         "type": "expr",
         "expr": "juniper.hasTelnetService(juniper.findStanza(node, 'services'))"
       },
+      "locate": "telnet",
       "failureMessage": "Telnet service is enabled - use SSH instead"
     },
     {
@@ -105,6 +107,21 @@
             "negate": true
           }
         ]
+      },
+      "locate": {
+        "selector": "area",
+        "where": {
+          "type": "and",
+          "conditions": [
+            { "type": "match", "pattern": "^area\\s", "flags": "i" },
+            {
+              "type": "helper",
+              "helper": "juniper.hasOspfAreaAuth",
+              "args": [{ "$ref": "node" }],
+              "negate": true
+            }
+          ]
+        }
       },
       "failureMessage": "One or more OSPF areas under {nodeId} do not have authentication configured"
     },

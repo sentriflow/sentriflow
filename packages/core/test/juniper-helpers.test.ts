@@ -17,6 +17,7 @@ import {
     hasIsisLevelHelloAuth,
     hasRpfCheck,
     isAuxPortDisabled,
+    isSshV2Only,
 } from '../src/helpers/juniper';
 
 const parse = (config: string): ConfigNode[] => new SchemaAwareParser({ vendor: JuniperJunOSSchema }).parse(config);
@@ -150,5 +151,32 @@ describe('JunOS routing helpers', () => {
         const other = at('set protocols bgp group T import-rib X', 'protocols', 'bgp');
         const [p2] = getBgpPeers(other);
         expect(p2 && bgpPeerHas(p2, 'import ')).toBe(false);
+    });
+});
+
+describe('isSshV2Only (gecko#63)', () => {
+    const services = (config: string) => at(config, 'system', 'services');
+
+    test('SSH without protocol-version accepts only v2 (the default since Junos OS 11.4)', () => {
+        expect(isSshV2Only(services('system {\n    services {\n        ssh;\n    }\n}'))).toBe(true);
+        expect(isSshV2Only(services('system {\n    services {\n        ssh {\n            root-login deny;\n        }\n    }\n}'))).toBe(true);
+        expect(isSshV2Only(services('set system services ssh root-login deny'))).toBe(true);
+        expect(isSshV2Only(services('set system services ssh protocol-version v2'))).toBe(true);
+    });
+
+    test('any protocol-version that lists v1 is not v2-only, in brace and set format', () => {
+        for (const config of [
+            'system {\n    services {\n        ssh {\n            protocol-version v1;\n        }\n    }\n}',
+            'system {\n    services {\n        ssh {\n            protocol-version [ v1 v2 ];\n        }\n    }\n}',
+            'set system services ssh protocol-version v1',
+            'set system services ssh protocol-version [ v1 v2 ]',
+            'set system services ssh protocol-version v2\nset system services ssh protocol-version v1',
+        ]) {
+            expect(isSshV2Only(services(config))).toBe(false);
+        }
+    });
+
+    test('no SSH service is not "SSH v2 only"', () => {
+        expect(isSshV2Only(services('system {\n    services {\n        telnet;\n    }\n}'))).toBe(false);
     });
 });
