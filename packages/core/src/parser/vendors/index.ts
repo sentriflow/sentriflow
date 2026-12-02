@@ -618,6 +618,17 @@ const NOKIA_MD_CLI_MARKERS: readonly RegExp[] = [
   /^\s*sap\s+(\d+\/\d+\/\S+|lag-\d+):\d+/,
 ];
 
+/**
+ * MD-CLI block opener with a quoted key (`interface "system" {`,
+ * `group "ebgp" {`), common in `info` output taken below the root. JunOS and
+ * VyOS leave keys unquoted.
+ */
+const NOKIA_MD_CLI_QUOTED_OPENER = /^\s*[a-z][a-z0-9-]*\s+"[^"]+"\s*\{\s*$/;
+
+/** `system {` opener; under it, MD-CLI has `name "pe1"` (JunOS `host-name r1;`) */
+const SYSTEM_OPENER = /^(\s*)system\s*\{\s*$/;
+const NOKIA_MD_CLI_SYSTEM_NAME = /^\s*name\s+"[^"]*"\s*$/;
+
 /** JunOS statements: `;`-terminated lines, commit header, units and families */
 const JUNOS_MARKERS: readonly RegExp[] = [
   /;\s*$/,
@@ -634,9 +645,23 @@ const JUNOS_MARKERS: readonly RegExp[] = [
 function looksLikeNokiaMdCli(lines: string[]): boolean {
   let nokia = 0;
   let junos = 0;
+  // Indentation of the enclosing `system {` line, or -1 outside one
+  let systemIndent = -1;
   for (const line of lines) {
-    if (NOKIA_MD_CLI_MARKERS.some((re) => re.test(line))) nokia++;
-    else if (JUNOS_MARKERS.some((re) => re.test(line))) junos++;
+    const indent = line.length - line.trimStart().length;
+    if (systemIndent >= 0 && line.trim() && indent <= systemIndent) systemIndent = -1;
+    const system = SYSTEM_OPENER.exec(line);
+    if (system) systemIndent = system[1]?.length ?? 0;
+
+    if (
+      NOKIA_MD_CLI_MARKERS.some((re) => re.test(line)) ||
+      NOKIA_MD_CLI_QUOTED_OPENER.test(line) ||
+      (systemIndent >= 0 && NOKIA_MD_CLI_SYSTEM_NAME.test(line))
+    ) {
+      nokia++;
+    } else if (JUNOS_MARKERS.some((re) => re.test(line))) {
+      junos++;
+    }
   }
   return nokia > junos;
 }
@@ -702,19 +727,19 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
     return NokiaSROSSchema;
   }
 
+  // VyOS / Vyatta / EdgeOS write a version footer at the end of a saved
+  // config (`// vyos-config-version: "..."`, `/* === vyatta-config-version:`).
+  // The start of the file may be a long `firewall {` block that also reads as
+  // JunOS or SR OS MD-CLI, so check the tail too.
+  if (VYOS_VERSION_FOOTER.test(configText.slice(-VYOS_FOOTER_SAMPLE))) {
+    return VyOSSchema;
+  }
+
   // MD-CLI brace text without the TiMOS header (`info` output, or a config
   // with its comments removed) also uses `system {` and `policy-options {`.
   // Score SR OS-only statements against JunOS ones before the JunOS checks.
   if (looksLikeNokiaMdCli(lines)) {
     return NokiaSROSSchema;
-  }
-
-  // VyOS / Vyatta / EdgeOS write a version footer at the end of a saved
-  // config (`// vyos-config-version: "..."`, `/* === vyatta-config-version:`).
-  // The start of the file may be a long `firewall {` block that also reads as
-  // JunOS, so check the tail too.
-  if (VYOS_VERSION_FOOTER.test(configText.slice(-VYOS_FOOTER_SAMPLE))) {
-    return VyOSSchema;
   }
 
   // ============ NVIDIA Cumulus Linux Detection ============

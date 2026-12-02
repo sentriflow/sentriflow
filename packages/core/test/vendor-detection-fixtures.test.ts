@@ -188,6 +188,28 @@ describe('Nokia SR OS MD-CLI without the TiMOS header is not JunOS', () => {
     expect(r.vendor?.id).toBe('nokia-sros');
   });
 
+  test('`info` output taken below the root is SR OS, not JunOS', () => {
+    const system = detectVendorWithConfidence(
+      'system {\n    name "pe1"\n    security {\n        telnet-server false\n    }\n}\n'
+    );
+    expect(system.vendor?.id).toBe('nokia-sros');
+    const iface = detectVendorWithConfidence(
+      'interface "system" {\n    ipv4 {\n        primary {\n            address 10.0.0.1\n            prefix-length 32\n        }\n    }\n}\n'
+    );
+    expect(iface.vendor?.id).toBe('nokia-sros');
+    const bgp = detectVendorWithConfidence(
+      'bgp {\n    group "ebgp" {\n        peer-as 65002\n    }\n    neighbor "192.0.2.1" {\n        group "ebgp"\n    }\n}\n'
+    );
+    expect(bgp.vendor?.id).toBe('nokia-sros');
+  });
+
+  test('JunOS with quoted values and `;` stays JunOS', () => {
+    const r = detectVendorWithConfidence(
+      'system {\n    host-name "r1";\n    login {\n        message "authorised use only";\n    }\n}\ninterfaces {\n    ge-0/0/0 {\n        description "uplink";\n    }\n}\n'
+    );
+    expect(r.vendor?.id).toBe('juniper-junos');
+  });
+
   test('JunOS brace text with the same stanza names stays JunOS', () => {
     const r = detectVendorWithConfidence(
       'system {\n    host-name r1;\n}\npolicy-options {\n    policy-statement X {\n        then accept;\n    }\n}\nrouting-instances {\n    Base {\n        instance-type vrf;\n    }\n}\n'
