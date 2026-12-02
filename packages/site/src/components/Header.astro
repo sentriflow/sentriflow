@@ -1,0 +1,41 @@
+---
+/**
+ * Site header (site design 2.1). Not sticky; the mobile menu is a <details>,
+ * so there is no JavaScript. Pages that do not exist yet (playground, rule
+ * catalogue, vendors, CI) are not linked: the rule catalogue lives in the docs.
+ */
+import { links } from '../lib/site';
+
+export type NavKey = 'community' | 'about';
+interface Props {
+  current?: NavKey | undefined;
+}
+const { current } = Astro.props;
+const items: Array<{ key: NavKey | 'install'; href: string; label: string }> = [
+  { key: 'install', href: '/#install', label: 'Install' },
+  { key: 'community', href: '/community/', label: 'Community' },
+  { key: 'about', href: '/about/', label: 'About' },
+];
+const aux = [
+  { href: links.docsRules, label: 'Rules', title: 'Rule catalogue on docs.sentriflow.com.au' },
+  { href: links.docs, label: 'Docs', title: 'docs.sentriflow.com.au' },
+  { href: links.github, label: 'GitHub', title: 'github.com/sentriflow/sentriflow' },
+];
+---
+<header class="site-head"><div class="wrap head-in">
+  <a class="brand" href="/"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>SentriFlow</a>
+  <nav class="nav" aria-label="Main">
+    {items.map((i) => <a href={i.href} aria-current={i.key === current ? 'page' : undefined}>{i.label}</a>)}
+  </nav>
+  <div class="head-aux">
+    {aux.map((a) => <a class="ext" href={a.href} title={a.title}>{a.label}</a>)}
+  </div>
+  <a class="head-quick" href="/#install">Install</a>
+  <details class="menu">
+    <summary>Menu</summary>
+    <nav class="menu-panel" aria-label="Main">
+      {items.map((i) => <a href={i.href} aria-current={i.key === current ? 'page' : undefined}>{i.label}</a>)}
+      {aux.map((a) => <a class="ext" href={a.href}>{a.label}</a>)}
+    </nav>
+  </details>
+</div></header>

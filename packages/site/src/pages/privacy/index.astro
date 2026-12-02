@@ -1,0 +1,40 @@
+---
+/** Privacy (site design 3.11): short, in the form of questions. */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { SUPPORT_EMAIL, links } from '../../lib/site';
+---
+<BaseLayout
+  title="Privacy | SentriFlow"
+  description="No cookies, no accounts and no tracking scripts. What happens when you visit this site, and what SentriFlow does with the configs you check."
+  path="/privacy/"
+>
+<div class="wrap page"><article class="prose">
+  <h1>Privacy</h1>
+  <p class="lede">The short version: this site sets no cookies, has no accounts and runs no tracking scripts, and SentriFlow does not upload your configs.</p>
+
+  <h2>This website</h2>
+  <dl class="qa">
+    <dt>Do you use cookies?</dt>
+    <dd>No. The site sets no cookies and stores nothing in your browser.</dd>
+    <dt>Do you run analytics or tracking scripts?</dt>
+    <dd>No. The only script on the site is the optional Copy button next to the install command, which copies the command to your clipboard and sends nothing anywhere.</dd>
+    <dt>Are there accounts or forms?</dt>
+    <dd>No. There is nothing to sign up for and nothing to fill in.</dd>
+    <dt>Who serves the pages?</dt>
+    <dd>The site is a set of static files served by Cloudflare Pages. To deliver the pages and protect the site from abuse, Cloudflare processes each request, including your IP address and browser details. What Cloudflare keeps is covered by <a class="ext" href={links.cloudflarePrivacy}>Cloudflare's privacy policy</a>.</dd>
+    <dt>What about the links to other sites?</dt>
+    <dd>Links to the docs, GitHub, the VS Code Marketplace and Discord take you to those services, which have their own privacy policies.</dd>
+  </dl>
+
+  <h2>The tool</h2>
+  <dl class="qa">
+    <dt>Does SentriFlow upload my configs?</dt>
+    <dd>No. The CLI and the VS Code extension read the files on your machine and report findings there. The GitHub Action runs on your own CI runner and reports to code scanning in your own repository. Nothing is sent to the SentriFlow project.</dd>
+    <dt>What should I remove before I share a config in an issue?</dt>
+    <dd>Issues on GitHub are public. Redact passwords, hashes, keys, SNMP communities, public IP addresses and hostnames first.</dd>
+  </dl>
+
+  <h2>Contact</h2>
+  <p>Questions about this page: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. If you email, the message and your address are kept in that mailbox to answer you.</p>
+</article></div>
+</BaseLayout>
