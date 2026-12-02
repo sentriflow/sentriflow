@@ -6,7 +6,12 @@ import '../styles/globals.css'
 import type { ReactNode } from 'react'
 import type { Metadata } from 'next'
 
+// Public URL of the static export (GitHub Pages, see next.config.mjs basePath)
+const DOCS_URL = 'https://sentriflow.github.io/sentriflow'
+const OG_IMAGE_URL = `${DOCS_URL}/og-image.png`
+
 export const metadata: Metadata = {
+  metadataBase: new URL(`${DOCS_URL}/`),
   title: {
     template: '%s – SentriFlow Docs',
     default: 'SentriFlow Docs',
@@ -21,7 +26,7 @@ export const metadata: Metadata = {
     type: 'website',
     images: [
       {
-        url: 'https://docs.sentriflow.com.au/og-image.png',
+        url: OG_IMAGE_URL,
         width: 1200,
         height: 630,
         alt: 'SentriFlow - Network Configuration Compliance Validation',
@@ -32,7 +37,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'SentriFlow Documentation',
     description: 'Network configuration compliance validation framework',
-    images: ['https://docs.sentriflow.com.au/og-image.png'],
+    images: [OG_IMAGE_URL],
   },
 }
 
@@ -97,8 +102,8 @@ const jsonLd = {
   '@context': 'https://schema.org',
   '@type': 'Organization',
   name: 'SentriFlow',
-  url: 'https://sentriflow.com.au',
-  logo: 'https://docs.sentriflow.com.au/og-image.png',
+  url: 'https://github.com/sentriflow/sentriflow',
+  logo: OG_IMAGE_URL,
   description: 'Open-source network configuration compliance validation framework.',
   sameAs: [
     'https://github.com/sentriflow/sentriflow',
