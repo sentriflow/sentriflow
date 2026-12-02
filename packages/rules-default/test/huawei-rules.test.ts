@@ -90,6 +90,13 @@ describe('Huawei System Rules', () => {
       expect(failures.length).toBe(1);
       expect(failures[0]?.message).toContain('NTP server');
     });
+    test('judges one-line ntp-service commands once, by any unicast-server line', () => {
+      const withServer = ['ntp-service server disable', 'ntp-service unicast-server 10.0.0.10', 'ntp-service source-interface LoopBack0'].join('\n');
+      expect(runRule(NtpRequired, withServer).filter((r) => !r.passed)).toEqual([]);
+      const without = ['ntp-service server disable', 'ntp-service source-interface LoopBack0'].join('\n');
+      const failures = runRule(NtpRequired, without).filter((r) => !r.passed);
+      expect(failures.map((f) => f.nodeId)).toEqual(['ntp-service server disable']);
+    });
   });
 
   describe('HUAWEI-SYS-003: SNMP Community Not Default', () => {
@@ -402,6 +409,22 @@ describe('Huawei AAA Rules', () => {
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+    test('reads one-line local-user commands per user', () => {
+      const config = [
+        'aaa',
+        ' local-user admin password irreversible-cipher $1c$abc$',
+        ' local-user admin privilege level 15',
+        ' local-user admin service-type ssh terminal',
+        ' local-user nopw privilege level 3',
+        ' local-user nopw service-type ssh',
+        ' local-user plain password simple admin123',
+      ].join('\n');
+      const failures = runRule(LocalUserEncryptedPassword, config).filter((r) => !r.passed);
+      expect(failures.map((f) => [f.nodeId, f.level])).toEqual([
+        ['local-user nopw privilege level 3', 'warning'],
+        ['local-user plain password simple admin123', 'error'],
+      ]);
+    });
   });
 
   describe('HUAWEI-AAA-002: High Privilege User Warning', () => {
@@ -482,6 +505,20 @@ describe('Huawei Routing Protocol Rules', () => {
       const results = runRule(OspfRouterIdRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+    test('does not judge interface ospf commands', () => {
+      const config = [
+        'interface GigabitEthernet0/0/1',
+        ' ip address 10.1.1.1 255.255.255.0',
+        ' ospf authentication-mode hmac-sha256 1 cipher xyz',
+        ' ospf enable 1 area 0.0.0.0',
+        ' ospf cost 10',
+        '#',
+        'ospf 1 router-id 1.1.1.1',
+        ' area 0.0.0.0',
+      ].join('\n');
+      const results = runRule(OspfRouterIdRequired, config);
+      expect(results.map((r) => [r.nodeId, r.passed])).toEqual([['ospf 1 router-id 1.1.1.1', true]]);
     });
   });
 

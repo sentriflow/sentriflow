@@ -78,6 +78,9 @@ export const SysnameRequired: IRule = {
 
 /**
  * HUAWEI-SYS-002: NTP must be configured
+ *
+ * VRP writes NTP as one-line `ntp-service ...` commands; the configuration is
+ * judged once, at its first `ntp-service` line, by any `unicast-server` line.
  */
 export const NtpRequired: IRule = {
   id: 'HUAWEI-SYS-002',
@@ -90,10 +93,12 @@ export const NtpRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure NTP using "ntp-service unicast-server <ip-address>" command.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const hasNtpServer = node.children.some((child) => {
-      return includesIgnoreCase(child.rawText, 'unicast-server');
-    });
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const ntpLines = allNodesOf(context, node).filter((n) => /^ntp-service(\s|$)/i.test(lineOf(n)));
+    if (ntpLines.length > 0 && ntpLines[0] !== node) return [];
+    const hasNtpServer =
+      node.children.some((child) => includesIgnoreCase(child.rawText, 'unicast-server')) ||
+      ntpLines.some((n) => /^ntp-service\s+(?:ipv6\s+)?unicast-server\s+\S/i.test(lineOf(n)));
 
     if (!hasNtpServer) {
       return {
@@ -659,6 +664,11 @@ export const VtyAclRequired: IRule = {
 
 /**
  * HUAWEI-AAA-001: Local users should use encrypted passwords
+ *
+ * VRP writes each user attribute as its own line (`local-user admin password
+ * irreversible-cipher ...`, `local-user admin privilege level 15`): a
+ * password line is judged itself, and a user without one is reported once,
+ * at its first line.
  */
 export const LocalUserEncryptedPassword: IRule = {
   id: 'HUAWEI-AAA-001',
@@ -674,8 +684,20 @@ export const LocalUserEncryptedPassword: IRule = {
       cwe: ['CWE-256'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (hasPlaintextPassword(node)) {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const line = lineOf(node);
+    const plaintextLine = (text: string): boolean => /\bpassword\s+simple\b/i.test(text);
+    const encryptedLine = (text: string): boolean => /\bpassword\s+(?:cipher|irreversible-cipher)\b/i.test(text);
+    const user = /^local-user\s+(\S+)/i.exec(line)?.[1];
+    if (user && node.children.length === 0 && !/\bpassword\b/i.test(line)) {
+      const userLines = allNodesOf(context, node).filter(
+        (n) => n.children.length === 0 && /^local-user\s+(\S+)/i.exec(lineOf(n))?.[1] === user
+      );
+      if (userLines.some((n) => /\bpassword\b/i.test(lineOf(n)))) return [];
+      if (userLines.length > 0 && userLines[0] !== node) return [];
+    }
+
+    if (hasPlaintextPassword(node) || plaintextLine(line)) {
       return {
         passed: false,
         message: 'Local user has plaintext password. Use encrypted password (cipher or irreversible-cipher).',
@@ -686,7 +708,7 @@ export const LocalUserEncryptedPassword: IRule = {
       };
     }
 
-    if (!hasEncryptedPassword(node)) {
+    if (!hasEncryptedPassword(node) && !encryptedLine(line)) {
       return {
         passed: false,
         message: 'Local user does not have a password configured.',
@@ -865,7 +887,11 @@ export const OspfRouterIdRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure OSPF router-id in the process definition: "ospf <process-id> router-id <ip>".',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
+    // Only an OSPF process (`ospf`, `ospf 1 ...`), not interface commands
+    // such as `ospf enable 1 area 0` or `ospf authentication-mode ...`
+    if (!/^ospf(?:\s+\d+(?:\s|$)|$)/i.test(node.id.trim())) return [];
+
     // Check if router-id is in the ospf command line itself
     const hasRouterId = node.rawText.toLowerCase().includes('router-id');
 
