@@ -11,8 +11,8 @@
 //   found, everything from its value to the end of the line is replaced by
 //   one mask. Only storage type words right after the keyword (`0`, `7`,
 //   `sha512`, `cipher`, `simple` ...) stay visible, and only while a value
-//   follows them. Hashes and encrypted blobs (`$9$...`, `ENC ...`) are
-//   masked anywhere. It is applied to node ids, engine logs and the source
+//   follows them. Hashes, encrypted blobs (`$9$...`, `ENC ...`), URL
+//   passwords and XML secret elements are masked anywhere. It is applied to node ids, engine logs and the source
 //   line text that SARIF fingerprints hash.
 // - `SecretRedactor` masks free text (rule messages): it collects the secret
 //   values of the configuration being scanned (the words `maskSecretText`
@@ -34,16 +34,17 @@ interface Token {
   start: number;
   /** Offset after the token's last character. */
   end: number;
-  /** Lower-cased word without quotes and without a trailing `;` or `{`. */
+  /** Lower-cased word without quotes and without a trailing `;` or `{` (for comparing only: its length may differ). */
   word: string;
   /** The token starts with a quote. */
   quoted: boolean;
 }
 
-const isSpace = (c: string): boolean => c === ' ' || c === '\t' || c === '\r' || c === '\n' || c === '\f' || c === '\v';
-
-/** ASCII lower case, so offsets stay valid for any text. */
-const asciiLower = (s: string): string => s.replace(/[A-Z]+/g, (m) => m.toLowerCase());
+/**
+ * Lower case with offsets kept: `toLowerCase` keeps the length of every
+ * character but U+0130 (dotted capital I), which is lowered as ASCII only.
+ */
+const asciiLower = (s: string): string => (s.includes('\u0130') ? s.replace(/[A-Z]+/g, (m) => m.toLowerCase()) : s.toLowerCase());
 
 /**
  * Splits a line like the parser's `parseParameters`: whitespace separates
@@ -53,29 +54,33 @@ const asciiLower = (s: string): string => s.replace(/[A-Z]+/g, (m) => m.toLowerC
 const tokenize = (line: string): Token[] => {
   const tokens: Token[] = [];
   let start = -1;
-  let quote = '';
+  let quote = 0;
   let quoted = false;
   const push = (end: number): void => {
-    const raw = line.slice(start, end);
-    const word = asciiLower(raw.replace(/["']/g, '')).replace(/[;{]+$/, '');
+    let word = line.slice(start, end).toLowerCase();
+    if (quoted || word.includes('"') || word.includes("'")) word = word.replace(/["']/g, '');
+    const last = word.charCodeAt(word.length - 1);
+    if (last === 59 || last === 123) word = word.replace(/[;{]+$/, ''); // `;` or `{`
     tokens.push({ start, end, word, quoted });
     start = -1;
   };
   for (let i = 0; i < line.length; i++) {
-    const c = line[i] ?? '';
-    if (quote !== '') {
-      if (c === quote) quote = '';
+    const c = line.charCodeAt(i);
+    if (quote !== 0) {
+      if (c === quote) quote = 0;
       continue;
     }
-    if (isSpace(c)) {
+    // space, tab, line feed, vertical tab, form feed, carriage return
+    if (c === 32 || (c >= 9 && c <= 13)) {
       if (start >= 0) push(i);
       continue;
     }
+    const isQuote = c === 34 || c === 39; // `"` or `'`
     if (start < 0) {
       start = i;
-      quoted = c === '"' || c === "'";
+      quoted = isQuote;
     }
-    if (c === '"' || c === "'") quote = c;
+    if (isQuote) quote = c;
   }
   if (start >= 0) push(line.length);
   return tokens;
@@ -88,42 +93,84 @@ const tokenize = (line: string): Token[] => {
 const KEYWORDS: ReadonlySet<string> = new Set([
   'password',
   'passwd',
+  'password2',
+  'password3',
   'secret',
   'psksecret',
   'phash',
   'key-string',
   'key-value',
+  'key-octet-string',
+  'key-hex-string',
+  'set-key',
+  'string-key',
+  'ascii-key',
+  'connectivity-association-key',
   'cak',
   'ckn',
   'securityname',
   'plaintext',
+  'plain-text-password-value',
+  'pass-phrase',
+  'authentication-hex',
+  'encryption-hex',
+  // SNMPv3 users: Cumulus `auth-sha X encrypt-aes Y`, Aruba `auth-prot sha X priv-prot aes Y`, AOS-CX `auth-pass`/`priv-pass`
+  'auth-md5',
+  'auth-sha',
+  'encrypt-aes',
+  'encrypt-des',
+  'auth-prot',
+  'priv-prot',
+  'auth-pass',
+  'priv-pass',
+  // FortiOS, PAN-OS SNMPv3 and keys
+  'auth-pwd',
+  'priv-pwd',
+  'authpwd',
+  'privpwd',
+  'authkey',
+  'enckey',
+  'keypass',
+  'authpasswd',
+  'auth-string',
+  'secondary-key',
+  'tertiary-key',
+  'fixed-key',
+  'ddns-key',
+  'inter-controller-key',
+  // IOS `ip pim hello-authentication ah-md5 <v>`
+  'ah-md5',
+  // ArubaOS
+  'wpa-hexkey',
+  'ikepsk',
 ]);
 
 /** Suffixes of words followed by a secret (`authentication-key`, `encrypted-password`, `trap-community`). */
-const KEYWORD_SUFFIXES: readonly string[] = [
-  '-password',
-  '-passwd',
-  '-secret',
-  '-key',
-  '-pass',
-  '-psk',
-  '-passphrase',
-];
+const KEYWORD_SUFFIXES: readonly string[] = ['-password', '-passwd', '-secret', '-key', '-psk', '-passphrase'];
 
 /** Words with a secret suffix that name a public key (`assign ecc-key <name>`, `peer-public-key <name>`). */
 const PUBLIC_KEY_WORD = /^(?:(?:peer-)?public|rsa|dsa|ecc|ecdsa|sm2|host)-key$/;
 
 /**
  * A `...-key` word is a secret keyword when it says so (`authentication-key`,
- * `pre-shared-key`, `md5-key`, `private-key`); `route-key`, `sort-key` and
- * other options are not.
+ * `pre-shared-key`, `md5-key`, `private-key`, SR OS `des-key`/`aes-128-cfb-key`);
+ * `route-key`, `sort-key` and other options are not.
  */
-const SECRET_KEY_WORD = /(?:auth|md5|sha|share|private|secret|crypt|priv|psk|server|master|api|wpa|pass|hmac|cak|session|digest)[a-z0-9-]*-key$/;
+const SECRET_KEY_WORD =
+  /(?:auth|md5|sha|share|private|secret|crypt|priv|psk|server|master|api|wpa|pass|hmac|cak|session|digest|(?:^|-)des|(?:^|-)aes)[a-z0-9-]*-key$/;
 
-/** SNMP community words (`trap-community`, `readonly-community`); not BGP `send-community`. */
-const COMMUNITY_SUFFIX = /-community(?:-string)?$/;
+/** Numbered keywords: ArubaOS `wep-key1 <v>`, FortiOS `passwd1 <v>`, `auth-password-l1 <v>`. */
+const NUMBERED_KEYWORD = /^(?:wep-key[1-4]|passwd[1-9]|[a-z-]*-password-l[12])$/;
+
+/** Longest word tested as a keyword: no keyword is longer, and longer words skip the suffix regexes. */
+const MAX_KEYWORD_LENGTH = 64;
+
+/** SNMP community words (`trap-community`, `readonly-community`, Cumulus `readonly-community-v6`); not BGP `send-community`. */
+const COMMUNITY_SUFFIX = /-community(?:-string|-v6)?$/;
 const isCommunityWord = (w: string): boolean =>
-  COMMUNITY_SUFFIX.test(w) && !/^(?:send|ext|extended|large|remove|add|delete|match|set|additive)-/.test(w);
+  w.length <= MAX_KEYWORD_LENGTH &&
+  COMMUNITY_SUFFIX.test(w) &&
+  !/^(?:send|ext|extended|large|remove|add|delete|match|set|additive)-/.test(w);
 
 /** Modes named by `authentication-mode`/`privacy-mode` that are not followed by a secret. */
 const MODES_WITHOUT_SECRET: ReadonlySet<string> = new Set([
@@ -170,6 +217,7 @@ const AUTH_ALGORITHMS: ReadonlySet<string> = new Set([
   'hmac-sm3',
   'cmac-aes-128',
   'aes-128-cmac',
+  'ietf-md5',
 ]);
 
 /** Privacy algorithms (`priv aes 128 <secret>`, `privacy-mode aes128 <secret>`). */
@@ -209,6 +257,7 @@ const STORAGE_WORDS: ReadonlySet<string> = new Set([
   'irreversible-cipher',
   'encrypted',
   'unencrypted',
+  'ascii',
   'ascii-text',
   'hexadecimal',
   'enc',
@@ -228,6 +277,12 @@ const SNMP_HOST_OPTIONS: ReadonlySet<string> = new Set(['vrf', 'version']);
 /** `snmp-server host H use-vrf X` (NX-OS) and similar lines hold no community. */
 const SNMP_HOST_NO_SECRET: ReadonlySet<string> = new Set(['use-vrf', 'filter-vrf', 'source-interface']);
 
+/** First-hop redundancy protocols: `standby 1 authentication [text|md5 key-string] <v>`, `vrrp 1 [peer] authentication text <v>`. */
+const FHRP: ReadonlySet<string> = new Set(['standby', 'vrrp', 'glbp', 'hsrp']);
+
+/** VOSS `snmp-server user U [group G] md5|sha <v> [aes|des <v>]`. */
+const VOSS_SNMP_ALGORITHMS: ReadonlySet<string> = new Set(['md5', 'sha', 'aes', 'des', '3des']);
+
 const isNumber = (w: string): boolean => /^\d+$/.test(w);
 
 const isSnmpWord = (w: string): boolean => w.startsWith('snmp') || w.startsWith('/snmp');
@@ -235,10 +290,16 @@ const isSnmpWord = (w: string): boolean => w.startsWith('snmp') || w.startsWith(
 /** True for a word that is always followed by a secret. */
 const isKeyword = (w: string): boolean => {
   if (KEYWORDS.has(w)) return true;
+  if (w.length > MAX_KEYWORD_LENGTH) return false;
+  if (NUMBERED_KEYWORD.test(w)) return true;
   if (PUBLIC_KEY_WORD.test(w)) return false;
   if (w.endsWith('-key')) return SECRET_KEY_WORD.test(w);
   return KEYWORD_SUFFIXES.some((s) => w.length > s.length && w.endsWith(s));
 };
+
+/** Names of RouterOS-style `name=value` settings that hold a secret, besides the keywords. */
+const isSecretSetting = (name: string): boolean =>
+  isKeyword(name) || name === 'key' || name === 'passphrase' || name === 'secrets' || name === 'pin' || /^static-key-[0-3]$/.test(name);
 
 /** SNMP access words after a community (`community "x" r version both`, `community x authorization read-only`). */
 const SNMP_ACCESS: ReadonlySet<string> = new Set(['r', 'rw', 'rwa', 'ro', 'read', 'write', 'read-only', 'read-write', 'version', 'access-permissions', 'authorization', 'view', 'clients']);
@@ -256,17 +317,56 @@ export interface SecretLineContext {
 /** RouterOS verbs: `/snmp community add name=<v>` names the community with `name=`. */
 const ROUTEROS_VERBS: ReadonlySet<string> = new Set(['add', 'set', 'edit']);
 
+/** One line being scanned: its tokens and facts worked out once. */
+interface LineScan {
+  tokens: readonly Token[];
+  snmp: boolean | undefined;
+  /** The line has an `snmp...` word (worked out on first use). */
+  snmpLine?: boolean;
+}
+
+const hasSnmpWord = (scan: LineScan): boolean => (scan.snmpLine ??= scan.tokens.some((t) => isSnmpWord(t.word)));
+
+/** Words with an argument that may sit before a value: `level 15`, `user-name x`, `address <ip>` (`pre-shared-key address <ip> key <v>`), `type <alg>`. */
+const SKIP_PAIRS: ReadonlySet<string> = new Set(['level', 'user-name', 'address', 'hostname', 'type']);
+
+/** Words that may sit before any value: a chained `key`/`value` (`pre-shared-key key <v>`, `type md5 value <v>`). */
+const SKIP_ALWAYS: ReadonlySet<string> = new Set(['key', 'value']);
+/** AOS-Switch `password manager|operator|port-access [user-name U] plaintext <v>`. */
+const SKIP_AOS_PASSWORD: ReadonlySet<string> = new Set([...SKIP_ALWAYS, 'manager', 'operator', 'port-access']);
+/** IKEv2 `pre-shared-key local|remote <v>`. */
+const SKIP_IKE: ReadonlySet<string> = new Set([...SKIP_ALWAYS, 'local', 'remote']);
+/** Huawei VRP `snmp-agent community read|write [cipher] <v>`. */
+const SKIP_VRP_COMMUNITY: ReadonlySet<string> = new Set([...SKIP_ALWAYS, 'read', 'write']);
+/** `standby 1 authentication text <v>`, NX-OS `authentication text <v>`. */
+const SKIP_TEXT: ReadonlySet<string> = new Set([...SKIP_ALWAYS, 'text']);
+const SKIP_NONE: ReadonlySet<string> = new Set();
+
 /**
  * Index of the token where the secret value starts, after the keyword at
  * `i` and its storage words; -1 when `tokens[i]` does not start a secret.
  */
-const valueAfter = (tokens: readonly Token[], i: number, snmp: boolean | undefined): number => {
+const valueAfter = (scan: LineScan, i: number): number => {
+  const { tokens, snmp } = scan;
   const word = tokens[i]?.word ?? '';
   const next = tokens[i + 1];
   if (!next) return -1;
   const nextWord = next.word;
+  const first = tokens[0]?.word ?? '';
   let from: number;
-  if (isKeyword(word)) {
+  let skip: ReadonlySet<string> = SKIP_ALWAYS;
+  let storage = true;
+  if (word === 'password' && i === 0) {
+    from = i + 1;
+    skip = SKIP_AOS_PASSWORD;
+  } else if (word === 'pre-shared-key') {
+    from = i + 1;
+    skip = SKIP_IKE;
+  } else if (word === 'psk') {
+    // FortiOS `set psk <v>`; not VyOS `authentication psk <name> secret <v>`
+    if (tokens[i - 1]?.word !== 'set') return -1;
+    from = i + 1;
+  } else if (isKeyword(word)) {
     from = i + 1;
   } else if (word === 'key') {
     if (KEY_NOT_SECRET.has(nextWord)) return -1;
@@ -274,12 +374,19 @@ const valueAfter = (tokens: readonly Token[], i: number, snmp: boolean | undefin
     if (i === 0 && tokens.length === 2 && isNumber(nextWord)) return -1;
     from = i + 1;
   } else if (word === 'community' || isCommunityWord(word)) {
-    const snmpLine = word !== 'community' || tokens.some((t) => isSnmpWord(t.word));
+    const snmpLine = word !== 'community' || hasSnmpWord(scan);
     // Unknown context: `community "x"` or `community x r|version|authorization ...` (SR OS, Junos)
     const guess = snmp === undefined && word === 'community' && (next.quoted || SNMP_ACCESS.has(tokens[i + 2]?.word ?? ''));
     if (snmp !== true && !snmpLine && !guess) return -1;
     if (ROUTEROS_VERBS.has(nextWord)) return -1; // the value is a `name=` word
     from = i + 1;
+    // Only Huawei `snmp-agent community read|write [cipher|simple] <v>` (or `community read <v>` in its
+    // `snmp-agent` section) puts words before the community
+    if (first === 'snmp-agent' || (i === 0 && snmp === true)) skip = SKIP_VRP_COMMUNITY;
+    else {
+      skip = SKIP_NONE;
+      storage = false;
+    }
   } else if (word === 'encrypted') {
     // EXOS `create account admin NAME encrypted <v>`; not PEM armor (`-----BEGIN ENCRYPTED PRIVATE KEY-----`)
     if (tokens.some((t) => t.word.includes('-----'))) return -1;
@@ -290,11 +397,34 @@ const valueAfter = (tokens: readonly Token[], i: number, snmp: boolean | undefin
   } else if (word === 'priv') {
     if (!PRIV_ALGORITHMS.has(nextWord)) return -1;
     from = i + 2;
+  } else if (word === 'authentication') {
+    if (tokens.some((t) => t.word === 'key-chain' || t.word === 'keychain')) return -1;
+    if (FHRP.has(first) || (first === 'ip' && tokens[1]?.word === 'nhrp')) {
+      // `standby 1 authentication [text | md5 key-string [7]] <v>`, `ip nhrp authentication <v>`
+      from = i + 1;
+      skip = SKIP_TEXT;
+    } else if (nextWord === 'text') {
+      // NX-OS `vrrp 1` > `authentication text <v>`
+      from = i + 2;
+    } else {
+      // EXOS/SR OS SNMPv3 `authentication [hash] sha <v>`, EXOS `authentication md5 <id> <v>`, Junos `authentication md5 1 key <v>`
+      let a = i + 1;
+      if (tokens[a]?.word === 'hash') a += 1;
+      if (!AUTH_ALGORITHMS.has(tokens[a]?.word ?? '')) return -1;
+      from = a + 1;
+      if (isNumber(tokens[from]?.word ?? '') && from + 1 < tokens.length) from += 1;
+    }
+  } else if (word === 'privacy') {
+    // EXOS `privacy aes 128 <v>`
+    if (!PRIV_ALGORITHMS.has(nextWord)) return -1;
+    from = i + 2;
   } else if (word === 'authentication-mode' || word.endsWith('-authentication-mode') || word === 'privacy-mode') {
     if (MODES_WITHOUT_SECRET.has(nextWord)) return -1;
     from = i + 1;
   } else if (word === 'passphrase') {
     if (PASSPHRASE_POLICY.has(nextWord)) return -1;
+    from = i + 1;
+  } else if (VOSS_SNMP_ALGORITHMS.has(word) && i >= 3 && first === 'snmp-server' && tokens[1]?.word === 'user') {
     from = i + 1;
   } else if (word === 'md5') {
     // `message-digest-key 1 md5 <v>`, `authentication-key 1 md5 <v>`, SR OS MD-CLI `md5 <v>` (first word)
@@ -303,33 +433,30 @@ const valueAfter = (tokens: readonly Token[], i: number, snmp: boolean | undefin
   } else {
     return -1;
   }
-  return skipStorageWords(tokens, from);
+  return skipStorageWords(tokens, from, skip, storage);
 };
 
 /** A key number sits before a storage word, an algorithm or another keyword (`1 md5 <v>`, `1 7 <v>`, `1 key-string <v>`). */
-const isKeyNumberBefore = (next: string): boolean =>
-  STORAGE_WORDS.has(next) || isKeyword(next) || SKIP_WORDS.has(next) || next === 'type';
-
-/** Words with an argument that may sit before a value: `level 15`, `user-name x`, `address <ip>` (`pre-shared-key address <ip> key <v>`), `type <alg>`. */
-const SKIP_PAIRS: ReadonlySet<string> = new Set(['level', 'user-name', 'address', 'hostname', 'type']);
-/** Single words that may sit before a value: `key`, `value`, AOS-Switch `manager`/`operator`, IKEv2 `local`/`remote`, VRP `community read|write`. */
-const SKIP_WORDS: ReadonlySet<string> = new Set(['key', 'value', 'manager', 'operator', 'port-access', 'local', 'remote', 'read', 'write']);
+const isKeyNumberBefore = (next: string): boolean => STORAGE_WORDS.has(next) || isKeyword(next) || SKIP_ALWAYS.has(next) || next === 'type';
 
 /**
  * Skips storage words, chained keywords (`pre-shared-key key <v>`,
- * `auth-pass plaintext <v>`), `level <n>`, `user-name <x>`, AOS-Switch
- * `manager`/`operator` and a key number before an algorithm, while a value
- * still follows.
+ * `auth-pass plaintext <v>`), `level <n>`, `user-name <x>`, the skip words
+ * of the keyword and a key number before an algorithm, while a value still
+ * follows. -1 when only a skip word is left (`password manager`, which
+ * prompts for the password).
  */
-const skipStorageWords = (tokens: readonly Token[], from: number): number => {
+const skipStorageWords = (tokens: readonly Token[], from: number, skip: ReadonlySet<string>, storage: boolean): number => {
   let v = from;
   for (;;) {
     const w = tokens[v]?.word;
     if (w === undefined) return v;
     const rest = tokens.length - v;
+    if (rest === 1 && skip.has(w) && !SKIP_ALWAYS.has(w)) return -1;
+    if (!storage) return v;
     if (rest >= 3 && SKIP_PAIRS.has(w) && (w !== 'level' || isNumber(tokens[v + 1]?.word ?? ''))) {
       v += 2;
-    } else if (rest >= 2 && (STORAGE_WORDS.has(w) || isKeyword(w) || SKIP_WORDS.has(w))) {
+    } else if (rest >= 2 && tokens[v + 1]?.word !== '' && (STORAGE_WORDS.has(w) || isKeyword(w) || skip.has(w))) {
       v += 1;
     } else if (rest >= 3 && isNumber(w) && isKeyNumberBefore(tokens[v + 1]?.word ?? '')) {
       v += 1;
@@ -354,11 +481,26 @@ const snmpHostValue = (tokens: readonly Token[]): number => {
   }
 };
 
-/** Lines whose value is positional: ArubaOS `mgmt-user <name> <role> <hash>`, `localip|masterip <ip> ipsec <psk>`. */
+/** EXOS `create netlogin local-user U <v>` options that are not the password. */
+const NETLOGIN_OPTIONS: ReadonlySet<string> = new Set(['vlan-vsa', 'security-profile', 'encrypted']);
+
+/**
+ * Lines whose value is positional: ArubaOS `mgmt-user <name> <role> <hash>`,
+ * `localip|masterip <ip> ... ipsec <psk>`, EXOS `create account <level> <user> <pw>`
+ * and `create netlogin local-user <user> <pw>`.
+ */
 const positionalValue = (tokens: readonly Token[]): number => {
   const first = tokens[0]?.word ?? '';
   if (first === 'mgmt-user' && tokens.length >= 4) return 3;
-  if ((first === 'localip' || first === 'masterip') && tokens[2]?.word === 'ipsec' && tokens.length >= 4) return 3;
+  if (first === 'localip' || first === 'masterip') {
+    const at = tokens.findIndex((t, i) => i >= 2 && t.word === 'ipsec');
+    return at > 0 && at + 1 < tokens.length ? at + 1 : -1;
+  }
+  if (first === 'create') {
+    const second = tokens[1]?.word;
+    if (second === 'account' && tokens.length >= 5 && tokens[4]?.word !== 'encrypted') return 4;
+    if (second === 'netlogin' && tokens[2]?.word === 'local-user' && tokens.length >= 5 && !NETLOGIN_OPTIONS.has(tokens[4]?.word ?? '')) return 4;
+  }
   return -1;
 };
 
@@ -370,61 +512,83 @@ const isBareKeyword = (text: string, snmp: boolean): boolean => {
 };
 
 /** Every line with a secret keyword holds one of these (a cheap test before tokenizing). */
-const SECRET_HINT = /pass|secret|key|cak|ckn|securityname|plaintext|encrypted|phash|psk|communit|auth|priv|md5|snmp|mgmt-user|ipsec/i;
+const SECRET_HINT = /pass|secret|key|cak|ckn|securityname|plaintext|encrypt|phash|psk|communit|auth|priv|md5|snmp|mgmt-user|ipsec|pwd|-hex|account|local-user|pin=/i;
+
+/** A word `valueAfter` may accept (a cheap test before it). */
+const mayStartSecret = (word: string): boolean => SECRET_HINT.test(word) || VOSS_SNMP_ALGORITHMS.has(word);
 
 /** `name=` names an SNMP community: in an SNMP section, or on a RouterOS `/snmp community add|set` line. */
 const snmpCommunity = (tokens: readonly Token[], snmp: boolean | undefined): boolean =>
   snmp === true || tokens.some((t, i) => t.word === 'community' && isSnmpWord(tokens[i - 1]?.word ?? ''));
 
+/** Where a secret value starts in a line. */
+interface ValueStart {
+  /** Offset in the line. */
+  at: number;
+  /** Index of the token holding it. */
+  token: number;
+  /** A `name=value` setting: the value is one word, the next words are other settings. */
+  setting: boolean;
+}
+
 /**
- * Offset in `line` where its secret value starts (the value runs to the end
- * of the line), or -1 when the line holds no secret keyword.
+ * Every secret value of a line, in line order: the value of each secret
+ * keyword (`snmp-server user U auth sha <v> priv aes <v>` has two).
  */
-export const secretValueOffset = (line: string, context: SecretLineContext = {}): number => {
-  if (context.snmp !== true && !SECRET_HINT.test(line)) return -1;
+const findValues = (line: string, context: SecretLineContext, firstOnly = false): { tokens: Token[]; values: ValueStart[] } => {
+  const none = { tokens: [], values: [] };
+  if (context.snmp !== true && !SECRET_HINT.test(line)) return none;
   const tokens = tokenize(line);
-  if (tokens.length === 0) return -1;
-  const snmp = context.snmp;
-  let best = -1;
-  const take = (v: number): void => {
-    const t = tokens[v];
-    if (t && (best < 0 || t.start < best)) best = t.start;
-  };
-  take(snmpHostValue(tokens));
-  take(positionalValue(tokens));
+  if (tokens.length === 0) return none;
+  const scan: LineScan = { tokens, snmp: context.snmp };
+  const fixed = [snmpHostValue(tokens), positionalValue(tokens)].filter((v) => v >= 0);
+  const values: ValueStart[] = fixed.map((v) => ({ at: tokens[v]?.start ?? 0, token: v, setting: false }));
+  let community: boolean | undefined;
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
-    if (!token || (best >= 0 && token.start >= best)) break;
+    if (!token) break;
+    // Only the first value is wanted: a keyword from here on has its value further on
+    if (firstOnly && values.some((v) => v.token < i)) break;
+    if (fixed.includes(i)) continue;
     // MikroTik and similar `name=value` words: `password=<v>`, `wpa2-pre-shared-key=<v>`
     const eq = token.word.indexOf('=');
     if (eq > 0 && !token.quoted) {
       const name = token.word.slice(0, eq);
-      const community = name === 'community' || name === 'name' ? snmpCommunity(tokens, snmp) : isCommunityWord(name);
-      if (isKeyword(name) || name === 'key' || name === 'passphrase' || community) {
+      const secret =
+        name === 'community' || name === 'name' ? (community ??= snmpCommunity(tokens, scan.snmp)) : isCommunityWord(name) || isSecretSetting(name);
+      if (secret) {
         const at = line.indexOf('=', token.start) + 1;
-        if (at > 0 && at < token.end) {
-          best = at;
-          break;
-        }
+        if (at > 0 && at < token.end) values.push({ at, token: i, setting: true });
       }
       continue;
     }
-    if (snmp === true && token.word === 'name' && tokens[i - 1]?.word === 'set' && tokens[i + 1]) {
+    if (scan.snmp === true && token.word === 'name' && tokens[i - 1]?.word === 'set' && tokens[i + 1]) {
       // FortiGate `config system snmp community` > `edit 1` > `set name "public"`
-      take(i + 1);
-      break;
+      const at = tokens[i + 1]?.start ?? 0;
+      values.push({ at, token: i + 1, setting: false });
+      i += 1;
+      continue;
     }
-    const v = valueAfter(tokens, i, snmp);
+    if (!mayStartSecret(token.word)) continue;
+    const v = valueAfter(scan, i);
     if (v >= 0 && v < tokens.length) {
-      take(v);
-      break;
+      values.push({ at: tokens[v]?.start ?? 0, token: v, setting: false });
+      i = v;
     }
   }
-  return best;
+  values.sort((a, b) => a.at - b.at);
+  return { tokens, values };
 };
 
+/**
+ * Offset in `line` where its secret value starts (the value runs to the end
+ * of the line), or -1 when the line holds no secret keyword.
+ */
+export const secretValueOffset = (line: string, context: SecretLineContext = {}): number =>
+  findValues(line, context, true).values[0]?.at ?? -1;
+
 // ---------------------------------------------------------------------------
-// Blobs
+// Secrets masked anywhere
 
 /**
  * Hashes and encrypted values masked wherever they appear: crypt hashes and
@@ -444,15 +608,36 @@ const BLOBS: readonly RegExp[] = [
 /** Characters one of `BLOBS` starts with (a cheap test before the regexes). */
 const BLOB_HINT = /[$%@]|ENC|-AQ==|7\s|0x/;
 
-const maskBlobs = (text: string): string => {
-  if (!BLOB_HINT.test(text)) return text;
+/** The password of a URL (`ftp://user:pw@host/`), up to its `@` (a space or quote in it included). */
+const URL_PASSWORD = /(\b[A-Za-z][A-Za-z0-9+.-]{0,30}:\/\/[^\s:@/"']+:)[^@/\r\n]+@/g;
+
+/** An XML element whose name is a secret keyword (PAN-OS `<phash>...</phash>`, `<key>...</key>`). */
+const XML_SECRET = /<([A-Za-z][\w.-]{0,63})(\s[^<>]*)?>([^<]+|<!\[CDATA\[[\s\S]*?\]\]>)<\/\1>/g;
+const isXmlSecretName = (name: string): boolean => {
+  const w = asciiLower(name);
+  return isKeyword(w) || w === 'key' || w === 'passphrase' || w === 'community' || isCommunityWord(w);
+};
+
+/** `text` with URL passwords masked. Done before anything else, which could cut a URL at its password. */
+const maskUrls = (text: string): string =>
+  text.includes('://') ? text.replace(URL_PASSWORD, (_m, head: string) => `${head}${SECRET_MASK}@`) : text;
+
+const maskAnywhere = (text: string): string => {
   let out = text;
-  for (const re of BLOBS) {
-    out = out.replace(re, (m) => {
-      if (m.startsWith('ENC')) return `ENC ${SECRET_MASK}`;
-      if (m.startsWith('7')) return `7 ${SECRET_MASK}`;
-      return SECRET_MASK;
-    });
+  if (BLOB_HINT.test(out)) {
+    for (const re of BLOBS) {
+      out = out.replace(re, (m) => {
+        if (m.startsWith('ENC')) return `ENC ${SECRET_MASK}`;
+        if (m.startsWith('7')) return `7 ${SECRET_MASK}`;
+        return SECRET_MASK;
+      });
+    }
+  }
+  out = maskUrls(out);
+  if (out.includes('</')) {
+    out = out.replace(XML_SECRET, (m, name: string, attrs: string | undefined) =>
+      isXmlSecretName(name) ? `<${name}${attrs ?? ''}>${SECRET_MASK}</${name}>` : m
+    );
   }
   return out;
 };
@@ -460,26 +645,25 @@ const maskBlobs = (text: string): string => {
 // ---------------------------------------------------------------------------
 // Line masking
 
-const maskLine = (line: string, context: SecretLineContext): string => {
+const maskLine = (text: string, context: SecretLineContext): string => {
+  const line = maskUrls(text);
   const at = secretValueOffset(line, context);
   const kept = at < 0 ? line : `${line.slice(0, at)}${SECRET_MASK}`;
-  return maskBlobs(kept);
+  return maskAnywhere(kept);
 };
+
+const eachLine = (text: string, mask: (line: string) => string): string =>
+  text.includes('\n') ? text.split('\n').map(mask).join('\n') : mask(text);
 
 /**
  * `text` with every secret masked, fail closed: on each line, everything
  * from the value of the first secret keyword to the end of the line is one
  * mask (`username admin password 0 ****`, `snmp-server community ****`);
- * hashes and encrypted blobs are masked anywhere. Text without a secret is
- * returned unchanged.
+ * hashes, encrypted blobs, URL passwords and XML secret elements are masked
+ * anywhere. Text without a secret is returned unchanged.
  */
-export const maskSecretText = (text: string, context: SecretLineContext = {}): string => {
-  if (!text.includes('\n')) return maskLine(text, context);
-  return text
-    .split('\n')
-    .map((line) => maskLine(line, context))
-    .join('\n');
-};
+export const maskSecretText = (text: string, context: SecretLineContext = {}): string =>
+  eachLine(text, (line) => maskLine(line, context));
 
 const shown = (param: string): string => (param === '' || /\s/.test(param) ? `"${param}"` : param);
 
@@ -652,7 +836,7 @@ export class SecretRedactor {
   redact(text: string): string {
     const cached = this.redacted.get(text);
     if (cached !== undefined) return cached;
-    const masked = maskBlobs(this.byPrefix.size === 0 ? text : this.redactValues(text));
+    const masked = maskAnywhere(this.byPrefix.size === 0 ? text : this.redactValues(text));
     this.redacted.set(text, masked);
     return masked;
   }

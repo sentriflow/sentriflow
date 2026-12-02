@@ -247,12 +247,21 @@ const EXTRA: Readonly<Record<string, readonly string[]>> = {
         'interface Gi1\n description uplink password {V}',
         'router bgp 65000\n neighbor 10.1.1.1 remote-as 65001\n neighbor 10.1.1.1 password {V} secret {V}',
         'aaa new-model\naaa group server tacacs+ T\n server-private 10.1.1.1 key {V}\nline vty 0 4\n access-class NOACL in',
+        'interface Gi1\n standby 1 authentication {V}\n standby 2 authentication text {V}\n standby 3 authentication md5 key-string 7 {V}',
+        'interface Gi1\n vrrp 1 authentication text {V}\n glbp 1 authentication md5 key-string {V}',
+        'interface Tunnel0\n ip nhrp authentication {V}',
+        'interface Gi1\n ip pim hello-authentication ah-md5 {V}',
+        'key chain K macsec\n key 01\n  key-octet-string {V}\n key 02\n  key-hex-string {V}',
+        'archive\n path ftp://admin:{V}@10.1.1.1/cfg',
+        'snmp-server community read RO\nsnmp-server community {V} RO',
     ],
     'cisco-nxos': [
         'snmp-server community {V} group network-operator',
         'snmp-server user admin network-admin auth md5 {V} priv {V} localizedkey',
         'snmp-server host 10.1.1.1 traps version 2c {V}',
         'snmp-server host 10.1.1.1 use-vrf management\nsnmp-server host 10.1.1.1 traps version 2c {V}',
+        'interface Vlan10\n  hsrp 1\n    authentication md5 key-string {V}\n  vrrp 2\n    authentication text {V}',
+        'set-key ascii 0 {V}',
     ],
     'arista-eos': [
         'snmp-server host 10.1.1.1 version 2c {V}',
@@ -262,6 +271,7 @@ const EXTRA: Readonly<Record<string, readonly string[]>> = {
         'username admin secret sha512 {V}',
         'router bgp 65000\n   neighbor 10.1.1.1 password {V} secret {V}',
         'router bgp 65000\n   neighbor 10.1.1.1 password shared-secret profile {V}',
+        'interface Vlan10\n   vrrp 1 peer authentication text {V}\n   vrrp 2 peer authentication {V}',
     ],
     'juniper-junos': [
         'snmp {\n    community {V} {\n        authorization read-only;\n    }\n}',
@@ -270,19 +280,26 @@ const EXTRA: Readonly<Record<string, readonly string[]>> = {
         'set system login user u authentication encrypted-password {V}',
         'set system radius-server 10.1.1.2 secret {V} secret {V}',
         'system {\n    radius-server {\n        10.1.1.2 secret {V} port 1812;\n    }\n}',
+        'set system login user u authentication plain-text-password-value {V}',
     ],
     'nokia-sros': [
         'configure\n    system\n        security\n            snmp\n                community {V} r version both\n            exit\n        exit\n    exit\nexit',
         'configure {\n    system {\n        security {\n            snmp {\n                community {V} {\n                    access-permissions r\n                }\n            }\n        }\n    }\n}',
         'configure\n    system\n        security\n            user "admin"\n                password {V}\n            exit\n        exit\n    exit\nexit',
         'configure\n    system\n        security\n            radius\n                server 1 address 10.0.0.1 secret {V} secret {V}\n            exit\n        exit\n    exit\nexit',
+        'configure\n    system\n        security\n            user "u"\n                snmp\n                    authentication hash md5 {V} privacy des-key {V}\n                exit\n            exit\n        exit\n    exit\nexit',
+        'configure\n    system\n        security\n            keychain "K"\n                direction\n                    bi\n                        entry 1 ascii-key {V}\n                    exit\n                exit\n            exit\n        exit\n    exit\nexit',
     ],
     'huawei-vrp': [
         'snmp-agent target-host trap address udp-domain 10.1.1.1 params securityname {V} v2c',
         'snmp-agent community read {V} mib-view all acl 2000',
+        'snmp-agent\n community read {V}\n community write cipher {V}',
         'snmp-agent usm-user v3 U authentication-mode sha {V} privacy-mode aes128 {V}',
         'aaa\n local-user admin password irreversible-cipher {V}',
         'bgp 100\n peer 10.1.1.1 password simple {V} acl {V}',
+        'keychain K mode periodic weekly\n key-id 1\n  string-key {V}',
+        'mka keychain K\n authentication-hex {V}\n encryption-hex {V}',
+        'wlan\n security-profile name S\n  security wpa2 psk pass-phrase {V} aes',
     ],
     'aruba-aosswitch': [
         'snmp-server community {V} operator',
@@ -306,17 +323,34 @@ const EXTRA: Readonly<Record<string, readonly string[]>> = {
         'wlan ssid-profile S\n   wpa-passphrase {V}\n!',
         'localip 0.0.0.0 ipsec {V}',
         'masterip 10.1.1.1 ipsec {V}',
+        'snmp-server user monitor auth-prot sha {V} priv-prot AES {V}',
+        'wlan ssid-profile S\n   wpa-hexkey {V}\n   wep-key1 {V}\n!',
+        'crypto-local ipsec-map M 10\n   ikepsk {V}\n!',
+        'masterip 10.1.1.1 vlan-name V ipsec {V}',
     ],
     'fortinet-fortigate': [
         'config system admin\n    edit "admin"\n        set password {V}\n    next\nend',
         'config vpn ipsec phase1-interface\n    edit "p1"\n        set psksecret {V}\n    next\nend',
         'config system snmp community\n    edit 1\n        set name {V}\n    next\nend',
         'config user radius\n    edit "r"\n        set secret {V}\n    next\nend',
+        'config system snmp user\n    edit "u"\n        set auth-pwd {V}\n        set priv-pwd {V}\n    next\nend',
+        'config wireless-controller vap\n    edit "v"\n        set psk {V}\n        set keypass {V}\n    next\nend',
+        'config router ospf\n    config ospf-interface\n        edit "o"\n            set authkey {V}\n            set enckey {V}\n        next\n    end\nend',
+        'config system ha\n    set password2 {V}\n    set password3 {V}\nend',
+        'config vpn ipsec phase1-interface\n    edit "p1"\n        set authpasswd {V}\n    next\nend',
+        'config user tacacs+\n    edit "t"\n        set secondary-key {V}\n        set tertiary-key {V}\n    next\nend',
+        'config router rip\n    config interface\n        edit "port1"\n            set auth-string {V}\n        next\n    end\nend',
+        'config router isis\n    set auth-password-l1 {V}\n    set auth-password-l2 {V}\nend',
+        'config system modem\n    set passwd1 {V}\n    set passwd2 {V}\nend',
+        'config system csf\n    set fixed-key {V}\nend',
+        'config system ddns\n    edit 1\n        set ddns-key {V}\n    next\nend',
+        'config wireless-controller inter-controller\n    set inter-controller-key {V}\nend',
     ],
     'paloalto-panos': [
         'set mgt-config users admin phash {V}',
         'set deviceconfig system snmp-setting access-setting version v2c snmp-community-string {V}',
         'set network ike gateway G authentication pre-shared-key key {V}',
+        'set deviceconfig system snmp-setting access-setting version v3 users u authpwd {V} privpwd {V}',
     ],
     'mikrotik-routeros': [
         '/user\nadd name=admin password={V} group=full',
@@ -325,6 +359,10 @@ const EXTRA: Readonly<Record<string, readonly string[]>> = {
         '/ip ipsec peer\nadd address=10.1.1.1 secret={V}',
         '/interface wireless security-profiles\nset [ find default=yes ] wpa2-pre-shared-key={V}',
         '/snmp\nset enabled=yes trap-community={V}',
+        '/ip ipsec identity\nadd peer=p secret={V}',
+        '/interface wireless security-profiles\nset [ find default=yes ] static-key-0={V} static-key-1={V} static-key-2={V} static-key-3={V}',
+        '/interface lte apn\nset pin={V}',
+        '/ip ipsec identity\nadd peer=p secrets={V}',
     ],
     vyos: [
         'set system login user vyos authentication plaintext-password {V}',
@@ -337,15 +375,31 @@ const EXTRA: Readonly<Record<string, readonly string[]>> = {
         'nv set system aaa user u password {V}',
         'nv set service snmp-server readonly-community {V} access any',
         'router bgp 65000\n neighbor 10.1.1.1 password {V}',
+        'nv set system snmp-server username monitor auth-sha {V} encrypt-aes {V}',
+        'nv set service snmp-server username monitor auth-md5 {V} encrypt-des {V}',
+        'nv set service snmp-server readonly-community-v6 {V} access any',
+        'nv set service snmp-server trap-destination 10.1.1.1 community-password {V} version 2c',
+        'net add snmp-server readonly-community {V} access any',
+        'net add snmp-server readonly-community-v6 {V} access any',
+        'net add snmp-server username u auth-md5 {V} encrypt-des {V}',
+        'net add snmp-server trap-destination 10.1.1.1 community-password {V} version 2c',
     ],
     'extreme-exos': [
         'configure snmpv3 add community {V} name {V} user v1v2c_ro',
         'create account admin admin2 encrypted {V}',
         'configure radius primary server 10.1.1.1 1812 client-ip 10.2.2.2 vr VR-Mgmt shared-secret {V}',
+        'configure snmpv3 add user "monitor" authentication sha {V} privacy aes 128 {V}',
+        'configure snmpv3 add user u authentication md5 {V} privacy des {V}',
+        'create account admin ops {V}',
+        'create netlogin local-user U {V}',
+        'configure ospf vlan v10 authentication md5 1 {V}',
     ],
     'extreme-voss': [
         'snmp-server community {V} index first secname "readview"',
         'radius server host 10.1.1.1 key {V}',
+        'snmp-server user monitor md5 {V}',
+        'snmp-server user mon2 group g sha {V} aes {V}',
+        'macsec connectivity-association ca1 connectivity-association-key {V}',
     ],
 };
 
@@ -485,6 +539,13 @@ describe('secret masking fails closed (fuzz)', () => {
             expect(fuzz(getVendor(vendorId), templates)).toEqual([]);
         });
     }
+
+    test('huawei-vrp: "port trunk allow-pass vlan" is not a secret (HUAWEI-IF-003 keeps its message)', async () => {
+        const text = await Bun.file(join(import.meta.dir, '..', '..', 'core', 'test', 'fixtures', 'huawei-vrp', 'interface-config.txt')).text();
+        const results = runAll(HuaweiVRPSchema, text).results.filter((r) => r.ruleId !== 'FUZZ-THROW');
+        expect(results.some((r) => r.ruleId === 'HUAWEI-IF-003' && r.message === 'Trunk port has VLAN restrictions.')).toBe(true);
+        expect(results.filter((r) => JSON.stringify(r).includes('****')).map((r) => r.ruleId)).toEqual([]);
+    });
 
     test('the check finds a leak (a rule that echoes the canary through a field the engine does not mask)', () => {
         const echo: IRule = {

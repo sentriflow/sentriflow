@@ -63,6 +63,64 @@ describe('maskSecretText: keyword lines', () => {
     ['set psksecret ENC abcdefghijklmnop', `set psksecret ENC ${M}`],
     ['/user add name=admin password=Hunter2x group=full', `/user add name=admin password=${M}`],
     ['mgmt-user admin root 3d5f6a7b8c9d', `mgmt-user admin root ${M}`],
+    // SNMPv3 users: Aruba WLC, Cumulus (NVUE, NCLU), EXOS, SR OS classic, VOSS
+    ['snmp-server user monitor auth-prot sha AuthPw111 priv-prot AES PrivPw222', `snmp-server user monitor auth-prot sha ${M}`],
+    ['nv set system snmp-server username monitor auth-sha AuthPw111 encrypt-aes PrivPw222', `nv set system snmp-server username monitor auth-sha ${M}`],
+    ['net add snmp-server username u auth-md5 AuthPw111 encrypt-des PrivPw222', `net add snmp-server username u auth-md5 ${M}`],
+    ['nv set system snmp-server readonly-community-v6 S3cretComm access any', `nv set system snmp-server readonly-community-v6 ${M}`],
+    ['configure snmpv3 add user "monitor" authentication sha AuthPw111 privacy aes 128 PrivPw222', `configure snmpv3 add user "monitor" authentication sha ${M}`],
+    ['authentication hash md5 AuthPw111 privacy des-key PrivPw222', `authentication hash md5 ${M}`],
+    ['snmp-server user monitor md5 AuthPw111', `snmp-server user monitor md5 ${M}`],
+    ['snmp-server user mon2 group g sha AuthPw111 aes PrivPw222', `snmp-server user mon2 group g sha ${M}`],
+    // A secret that is a skip or storage word of another keyword or vendor
+    ['snmp-server community read RO', `snmp-server community ${M}`],
+    ['username admin password local role x', `username admin password ${M}`],
+    ['tacacs-server host 10.1.1.1 key remote timeout 5', `tacacs-server host 10.1.1.1 key ${M}`],
+    ['snmp-agent community read cipher Hunter2x', `snmp-agent community read cipher ${M}`],
+    ['pre-shared-key local Hunter2x', `pre-shared-key local ${M}`],
+    // More keywords (gecko#85 review M1)
+    ['standby 1 authentication text Hunter2x', `standby 1 authentication text ${M}`],
+    ['standby 1 authentication md5 key-string 7 Hunter2x', `standby 1 authentication md5 key-string 7 ${M}`],
+    ['vrrp 1 authentication Hunter2x', `vrrp 1 authentication ${M}`],
+    ['glbp 1 authentication md5 key-string Hunter2x', `glbp 1 authentication md5 key-string ${M}`],
+    ['vrrp 1 peer authentication text Hunter2x', `vrrp 1 peer authentication text ${M}`],
+    ['ip nhrp authentication Hunter2x', `ip nhrp authentication ${M}`],
+    ['key-octet-string Hunter2x', `key-octet-string ${M}`],
+    ['key-hex-string Hunter2x', `key-hex-string ${M}`],
+    ['set-key ascii 0 Hunter2x', `set-key ascii 0 ${M}`],
+    ['copy ftp://user:Hunter2x@10.1.1.1/f flash:', `copy ftp://user:${M}@10.1.1.1/f flash:`],
+    ['set system login user u authentication plain-text-password-value Hunter2x', `set system login user u authentication plain-text-password-value ${M}`],
+    ['wpa-hexkey Hunter2x', `wpa-hexkey ${M}`],
+    ['wep-key2 Hunter2x', `wep-key2 ${M}`],
+    ['ikepsk Hunter2x', `ikepsk ${M}`],
+    ['masterip 10.1.1.1 vlan-name V ipsec Hunter2x', `masterip 10.1.1.1 vlan-name V ipsec ${M}`],
+    ['string-key Hunter2x', `string-key ${M}`],
+    ['authentication-hex Hunter2x', `authentication-hex ${M}`],
+    ['encryption-hex Hunter2x', `encryption-hex ${M}`],
+    ['security wpa2 psk pass-phrase Hunter2x aes', `security wpa2 psk pass-phrase ${M}`],
+    ['ascii-key Hunter2x', `ascii-key ${M}`],
+    ['create account admin ops Hunter2x', `create account admin ops ${M}`],
+    ['create netlogin local-user U Hunter2x', `create netlogin local-user U ${M}`],
+    ['connectivity-association-key Hunter2x', `connectivity-association-key ${M}`],
+    ['set psk Hunter2x', `set psk ${M}`],
+    ['set auth-pwd Hunter2x', `set auth-pwd ${M}`],
+    ['set priv-pwd Hunter2x', `set priv-pwd ${M}`],
+    ['set authkey Hunter2x', `set authkey ${M}`],
+    ['set enckey Hunter2x', `set enckey ${M}`],
+    ['set keypass Hunter2x', `set keypass ${M}`],
+    ['set password2 Hunter2x', `set password2 ${M}`],
+    ['set authpwd Hunter2x', `set authpwd ${M}`],
+    ['set privpwd Hunter2x', `set privpwd ${M}`],
+    ['set authpasswd Hunter2x', `set authpasswd ${M}`],
+    ['set passwd1 Hunter2x', `set passwd1 ${M}`],
+    ['set auth-password-l2 Hunter2x', `set auth-password-l2 ${M}`],
+    ['set secondary-key Hunter2x', `set secondary-key ${M}`],
+    ['ip pim hello-authentication ah-md5 Hunter2x', `ip pim hello-authentication ah-md5 ${M}`],
+    ['/ip ipsec peer add address=10.1.1.1 secret=Hunter2x', `/ip ipsec peer add address=10.1.1.1 secret=${M}`],
+    ['/interface wireless security-profiles set [ find ] static-key-0=Hunter2x mode=x', `/interface wireless security-profiles set [ find ] static-key-0=${M}`],
+    ['/ip ipsec identity add peer=p secrets=Hunter2x', `/ip ipsec identity add peer=p secrets=${M}`],
+    ['/interface lte apn set pin=1234', `/interface lte apn set pin=${M}`],
+    ['<entry name="admin"><phash>Hunter2x</phash></entry>', `<entry name="admin"><phash>${M}</phash></entry>`],
   ];
   for (const [input, expected] of cases) {
     test(input, () => expect(maskSecretText(input)).toBe(expected));
@@ -83,6 +141,12 @@ describe('maskSecretText: keyword lines', () => {
     'snmp-server host 10.1.1.1 use-vrf management',
     'snmp-server group G v3 priv',
     'hash sha256',
+    'port trunk allow-pass vlan 10 20',
+    'password manager',
+    'password operator',
+    'standby 1 authentication md5 key-chain KC',
+    'create account admin ops',
+    'set vpn ipsec authentication psk P id x',
   ];
   for (const input of untouched) {
     test(`untouched: ${input}`, () => expect(maskSecretText(input)).toBe(input));
@@ -154,6 +218,13 @@ describe('RuleEngine masks every result', () => {
     const nodes = parse('juniper-junos', 'snmp {\n    community S3cretComm {\n        authorization read-only;\n    }\n}\n');
     const text = JSON.stringify(new RuleEngine().run(nodes, [echo]));
     expect(text).not.toContain('S3cretComm');
+  });
+
+  test('Huawei community in an snmp-agent section; a Junos community named like an access word', () => {
+    const vrp = JSON.stringify(new RuleEngine().run(parse('huawei-vrp', 'snmp-agent\n community read S3cretComm\n community write cipher S3cretTwo\n'), [echo]));
+    expect(vrp).not.toContain('S3cretComm');
+    expect(vrp).not.toContain('S3cretTwo');
+    expect(maskSecretText('community read {', { snmp: true })).toBe(`community ${M}`);
   });
 
   test('FortiGate SNMP community name', () => {
