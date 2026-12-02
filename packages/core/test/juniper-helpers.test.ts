@@ -128,4 +128,27 @@ describe('JunOS routing helpers', () => {
         expect(peers.every((p) => bgpPeerHas(p, 'authentication-key'))).toBe(true);
         expect(peers.some((p) => bgpPeerHas(p, 'import '))).toBe(false);
     });
+
+    test('bgpPeerHas: a trailing space matches the whole word, also a set-format list merged under it', () => {
+        // Two "import" set lines are merged into one "import" node holding both policy names.
+        const merged = at(
+            'set protocols bgp group T type external\nset protocols bgp group T import A\nset protocols bgp group T import B\nset protocols bgp group T neighbor 198.51.100.1',
+            'protocols',
+            'bgp'
+        );
+        const brace = at('protocols {\n    bgp {\n        group T {\n            type external;\n            import [ A B ];\n            neighbor 198.51.100.1;\n        }\n    }\n}', 'protocols', 'bgp');
+        for (const bgp of [merged, brace]) {
+            const [peer] = getBgpPeers(bgp);
+            expect(peer && bgpPeerHas(peer, 'import ')).toBe(true);
+            expect(peer && bgpPeerHas(peer, 'export ')).toBe(false);
+        }
+        // Without a trailing space the prefix still matches longer keywords.
+        const chain = at('set protocols bgp group T authentication-key-chain KC', 'protocols', 'bgp');
+        const [peer] = getBgpPeers(chain);
+        expect(peer && bgpPeerHas(peer, 'authentication-key')).toBe(true);
+        // "import " does not match an unrelated longer keyword.
+        const other = at('set protocols bgp group T import-rib X', 'protocols', 'bgp');
+        const [p2] = getBgpPeers(other);
+        expect(p2 && bgpPeerHas(p2, 'import ')).toBe(false);
+    });
 });

@@ -617,11 +617,27 @@ export const getBgpPeers = (bgpNode: ConfigNode): JunosBgpPeer[] => {
 };
 
 /**
+ * True when a statement id starts with the prefix. A prefix ending in a space
+ * names a whole keyword: "import " matches "import X", "import [ X Y ]" and a
+ * bare "import", the node set format builds when several "import" lines are
+ * merged under it.
+ */
+const statementStartsWith = (id: string, prefix: string): boolean => {
+  const keyword = prefix.trimEnd().toLowerCase();
+  const statement = id.trim().toLowerCase();
+  if (keyword.length === prefix.length) return statement.startsWith(keyword);
+  return statement === keyword || (statement.startsWith(keyword) && /[\s;[]/.test(statement.charAt(keyword.length)));
+};
+
+/**
  * True when any level that applies to a peer configures a statement starting
- * with one of the prefixes (JunOS inherits bgp -> group -> neighbor).
+ * with one of the prefixes (JunOS inherits bgp -> group -> neighbor). A prefix
+ * ending in a space matches the whole keyword (see statementStartsWith).
  */
 export const bgpPeerHas = (peer: JunosBgpPeer, ...prefixes: string[]): boolean => {
-  return peer.levels.some((level) => prefixes.some((prefix) => hasChildCommand(level, prefix)));
+  return peer.levels.some((level) =>
+    level.children.some((child) => prefixes.some((prefix) => prefix.trim() !== '' && statementStartsWith(child.id, prefix)))
+  );
 };
 
 /**

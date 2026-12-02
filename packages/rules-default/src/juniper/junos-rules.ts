@@ -1428,6 +1428,7 @@ export const JunosBgpPolicies: IRule = {
     // Without policies JunOS accepts every eBGP route and advertises all active BGP routes.
     const external = activeBgpPeers(bgp).filter((p) => p.external);
     const findings: RuleResult[] = [];
+    // "import " / "export " match the keyword only, also a set-format list merged under it.
     for (const [direction, what] of [
       ['import ', 'no import policy configured'],
       ['export ', 'no export policy configured'],

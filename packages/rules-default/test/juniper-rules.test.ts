@@ -458,6 +458,33 @@ ${level}        }
     expect(messages(JunosBgpPolicies, config)).toEqual(['eBGP group TRANSIT has no export policy configured.']);
   });
 
+  test('JUN-BGP-006: two import set lines give the same result as the brace list', () => {
+    const brace = `protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            import [ RPKI-CHECK TRANSIT-IN ];
+            export TRANSIT-OUT;
+            peer-as 64500;
+            neighbor 203.0.113.2;
+        }
+    }
+}`;
+    const set = [
+      'set protocols bgp group TRANSIT type external',
+      'set protocols bgp group TRANSIT import RPKI-CHECK',
+      'set protocols bgp group TRANSIT import TRANSIT-IN',
+      'set protocols bgp group TRANSIT export TRANSIT-OUT',
+      'set protocols bgp group TRANSIT peer-as 64500',
+      'set protocols bgp group TRANSIT neighbor 203.0.113.2',
+    ].join('\n');
+    expect(fails(JunosBgpPolicies, brace)).toEqual([]);
+    expect(fails(JunosBgpPolicies, set)).toEqual([]);
+    // Two export lines and no import: only the import finding, in both formats.
+    const setExports = set.replace(/import (RPKI-CHECK|TRANSIT-IN)/g, 'export $1');
+    expect(messages(JunosBgpPolicies, setExports)).toEqual(['eBGP group TRANSIT has no import policy configured.']);
+  });
+
   test('JUN-BGP-007: only routers with an eBGP peer in a public AS, routing instances included', () => {
     const privatePeer = `routing-options {
     autonomous-system 65000;
