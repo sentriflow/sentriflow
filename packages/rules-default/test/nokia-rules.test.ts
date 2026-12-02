@@ -940,6 +940,44 @@ describe('Nokia Security Rules', () => {
 // ============================================================================
 
 describe('Nokia LAG Rules', () => {
+  // MC-LAG peers reference LAGs; the LAGs themselves are defined under configure
+  const mcLagMdCli = `configure {
+    lag "lag-1" {
+        admin-state enable
+        description "to CE"
+    }
+    redundancy {
+        multi-chassis {
+            peer 10.0.0.2 {
+                mc-lag {
+                    lag "lag-1" {
+                        lacp-key 1
+                        system-id 00:00:00:00:00:01
+                        system-priority 100
+                    }
+                }
+            }
+        }
+    }
+}`;
+  const mcLagClassic = `configure
+    lag 1
+        description "to CE"
+        admin-state enable
+    exit
+    redundancy
+        multi-chassis
+            peer 10.0.0.2 create
+                mc-lag
+                    lag 1 lacp-key 1 system-id 00:00:00:00:00:01 system-priority 100
+                    no shutdown
+                exit
+                no shutdown
+            exit
+        exit
+    exit
+exit`;
+
   describe('NOKIA-LAG-001: LAG Description', () => {
     test('should fail when LAG has no description', () => {
       const config = `configure {
@@ -967,6 +1005,14 @@ describe('Nokia LAG Rules', () => {
       const results = runRule(LagDescriptionRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    test('does not judge LAG references under an MC-LAG peer', () => {
+      for (const config of [mcLagMdCli, mcLagClassic]) {
+        const results = runRule(LagDescriptionRequired, config);
+        expect(results.filter((r) => !r.passed)).toEqual([]);
+        expect(results.filter((r) => r.message.endsWith('has description.')).map((r) => r.loc?.startLine)).toEqual([1]);
+      }
     });
   });
 

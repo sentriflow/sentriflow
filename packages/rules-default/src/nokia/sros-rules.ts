@@ -1040,6 +1040,10 @@ export const TelnetDisabled: IRule = {
 // LAG Configuration Rules
 // ============================================================================
 
+/** A LAG is defined under configure; `lag` under an MC-LAG peer only references it. */
+const isLagReference = (context: Context | undefined, node: ConfigNode): boolean =>
+  !isDefinedUnder(context, node, ['configure']);
+
 /**
  * NOKIA-LAG-001: LAGs should have descriptions
  */
@@ -1054,8 +1058,12 @@ export const LagDescriptionRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Add description to LAG: lag <id> > description "<description>"',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const lagId = node.id.replace(/^lag\s+/i, '').trim();
+
+    if (isLagReference(context, node)) {
+      return referencePass('NOKIA-LAG-001', node, 'LAG reference, not a LAG definition.');
+    }
 
     // Skip disabled LAGs
     if (isAdminStateDisabled(node)) {
