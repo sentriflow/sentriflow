@@ -26,6 +26,26 @@ import {
   SyslogServerRequired,
   SshServerEnabled,
   TelnetDisabled,
+  BgpPeerAuthenticationRequired,
+  BgpPeerGtsmRequired,
+  BgpPeerMaxPrefixRequired,
+  BgpPeerPrefixFilterRequired,
+  BgpGracefulRestartRequired,
+  OspfAreaAuthenticationRequired,
+  IsisAreaAuthenticationRequired,
+  IsisDomainAuthenticationRequired,
+  VrrpAuthenticationRequired,
+  InterfaceIcmpRedirectDisabled,
+  InterfaceDirectedBroadcastDisabled,
+  InterfaceArpProxyDisabled,
+  InterfaceUrpfRequired,
+  InterfaceLldpDisabled,
+  NtpAuthenticationRequired,
+  CpuDefendAutoDefendEnabled,
+  HwtacacsSharedKeyEncrypted,
+  HwtacacsSecondaryServer,
+  LoginBannerRequired,
+  SnmpV3StrongAuth,
 } from '../src/huawei/vrp-rules';
 
 const parseHuawei = (config: string) => {
@@ -539,10 +559,245 @@ describe('Huawei SSH Rules', () => {
 // Rules Export Tests
 // ============================================================================
 
+// ============================================================================
+// Rules ported from the former commercial set (decision 0001 S3b)
+// ============================================================================
+
+describe('Huawei ported rules', () => {
+  const failuresOf = (rule: typeof SysnameRequired, config: string) =>
+    runRule(rule, config).filter((r) => r.ruleId === rule.id && !r.passed);
+
+  describe('HUAWEI-BGP-003..006: per-peer BGP checks', () => {
+    test('a key on 192.0.2.1 does not cover 192.0.2.10 (whole address, not substring)', () => {
+      const config = `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ peer 192.0.2.1 password cipher %^%#key%^%#
+ peer 192.0.2.10 as-number 65001
+`;
+      const failures = failuresOf(BgpPeerAuthenticationRequired, config);
+      expect(failures.map((f) => f.message)).toEqual([expect.stringContaining('192.0.2.10')]);
+      expect(failures[0]?.loc?.startLine).toBe(3);
+    });
+
+    test('a peer inherits authentication and route-limit from its group', () => {
+      const config = `bgp 65000
+ group ISP external
+ peer ISP as-number 65001
+ peer ISP password cipher %^%#key%^%#
+ peer 192.0.2.1 group ISP
+ #
+ ipv4-family unicast
+  peer ISP route-limit 1000
+`;
+      expect(failuresOf(BgpPeerAuthenticationRequired, config)).toEqual([]);
+      expect(failuresOf(BgpPeerMaxPrefixRequired, config)).toEqual([]);
+    });
+
+    test('GTSM, route-limit and prefix filters are required of external peers only', () => {
+      const config = `bgp 65000
+ peer 10.255.0.2 as-number 65000
+ peer 10.255.0.3 as-number 65000
+`;
+      expect(failuresOf(BgpPeerGtsmRequired, config)).toEqual([]);
+      expect(failuresOf(BgpPeerMaxPrefixRequired, config)).toEqual([]);
+      expect(failuresOf(BgpPeerPrefixFilterRequired, config)).toEqual([]);
+    });
+
+    test('import/export policies in the address family view count as prefix filtering', () => {
+      const config = `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ #
+ ipv4-family unicast
+  peer 192.0.2.1 ip-prefix BOGONS import
+`;
+      expect(failuresOf(BgpPeerPrefixFilterRequired, config)).toEqual([]);
+    });
+  });
+
+  describe('HUAWEI-OSPF-003: OSPF Area Authentication', () => {
+    test('plain-text (simple) area authentication fails', () => {
+      const config = `ospf 1
+ area 0.0.0.0
+  authentication-mode simple cipher %^%#key%^%#
+`;
+      const failures = failuresOf(OspfAreaAuthenticationRequired, config);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('plain-text');
+    });
+
+    test('an interface in the area without authentication fails the area', () => {
+      const config = `interface GigabitEthernet0/0/1
+ ip address 10.0.0.1 255.255.255.252
+ ospf authentication-mode md5 1 cipher %^%#key%^%#
+#
+interface GigabitEthernet0/0/2
+ ip address 10.0.0.5 255.255.255.252
+#
+ospf 1
+ area 0
+  network 10.0.0.0 0.0.0.7
+`;
+      expect(failuresOf(OspfAreaAuthenticationRequired, config)).toHaveLength(1);
+    });
+
+    test('"ospf enable <process> area <area>" places an interface in the area', () => {
+      const config = `interface GigabitEthernet0/0/1
+ ip address 10.0.0.1 255.255.255.252
+ ospf enable 1 area 0.0.0.0
+ ospf authentication-mode hmac-sha256 1 cipher %^%#key%^%#
+#
+ospf 1
+ area 0.0.0.0
+`;
+      expect(failuresOf(OspfAreaAuthenticationRequired, config)).toEqual([]);
+    });
+  });
+
+  describe('HUAWEI-ISIS-001/002: IS-IS Authentication', () => {
+    test('domain authentication is not required of a level-1 process, area of a level-2 one', () => {
+      expect(failuresOf(IsisDomainAuthenticationRequired, 'isis 1\n is-level level-1\n')).toEqual([]);
+      expect(failuresOf(IsisAreaAuthenticationRequired, 'isis 1\n is-level level-2\n')).toEqual([]);
+      expect(failuresOf(IsisAreaAuthenticationRequired, 'isis 1\n is-level level-1\n')).toHaveLength(1);
+    });
+
+    test('interface-level "isis enable" lines are not IS-IS processes', () => {
+      const config = `interface GigabitEthernet0/0/1
+ ip address 10.0.0.1 255.255.255.252
+ isis enable 1
+`;
+      expect(runRule(IsisAreaAuthenticationRequired, config).filter((r) => r.ruleId === 'HUAWEI-ISIS-001')).toEqual([]);
+    });
+  });
+
+  describe('HUAWEI-VRRP-001: VRRP Authentication', () => {
+    test('authentication of one VRID does not cover another', () => {
+      const config = `interface Vlanif10
+ ip address 10.1.10.2 255.255.255.0
+ vrrp vrid 1 virtual-ip 10.1.10.1
+ vrrp vrid 1 authentication-mode md5 %^%#key%^%#
+ vrrp vrid 2 virtual-ip 10.1.10.254
+`;
+      const failures = failuresOf(VrrpAuthenticationRequired, config);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('VRID 2');
+    });
+  });
+
+  describe('HUAWEI-IF-005..009: interface hardening', () => {
+    test('an L3 interface without directed-broadcast or ICMP redirect settings gets info hints', () => {
+      const config = `interface GigabitEthernet0/0/1
+ ip address 192.0.2.1 255.255.255.252
+`;
+      for (const rule of [InterfaceIcmpRedirectDisabled, InterfaceDirectedBroadcastDisabled]) {
+        const failures = failuresOf(rule, config);
+        expect(failures.map((f) => [f.level, f.absent])).toEqual([['info', true]]);
+      }
+    });
+
+    test('Layer 2 ports are not judged', () => {
+      const config = `interface GigabitEthernet0/0/2
+ port link-type access
+ port default vlan 10
+`;
+      for (const rule of [InterfaceIcmpRedirectDisabled, InterfaceDirectedBroadcastDisabled, InterfaceArpProxyDisabled, InterfaceUrpfRequired]) {
+        expect(failuresOf(rule, config)).toEqual([]);
+      }
+    });
+
+    test('an explicitly shut down interface is not judged', () => {
+      const config = `interface GigabitEthernet0/0/1
+ ip address 192.0.2.1 255.255.255.252
+ shutdown
+`;
+      expect(failuresOf(InterfaceUrpfRequired, config)).toEqual([]);
+    });
+
+    test('"ip urpf strict" counts as uRPF', () => {
+      const config = `interface GigabitEthernet0/0/1
+ ip address 192.0.2.1 255.255.255.252
+ ip urpf strict
+`;
+      expect(failuresOf(InterfaceUrpfRequired, config)).toEqual([]);
+    });
+
+    test('LLDP: description words are matched whole; global "undo lldp enable" covers all ports', () => {
+      expect(failuresOf(InterfaceLldpDisabled, 'interface GigabitEthernet0/0/1\n description SWAN-LAKE\n')).toEqual([]);
+      expect(failuresOf(InterfaceLldpDisabled, 'interface GigabitEthernet0/0/1\n description WAN uplink\n')).toHaveLength(1);
+      expect(failuresOf(InterfaceLldpDisabled, 'undo lldp enable\n#\ninterface GigabitEthernet0/0/1\n description WAN uplink\n')).toEqual([]);
+    });
+  });
+
+  describe('HUAWEI-NTP-001: NTP Authentication', () => {
+    test('servers without "ntp-service authentication enable" give one finding', () => {
+      const config = `ntp-service unicast-server 10.0.0.1
+ntp-service unicast-server 10.0.0.2
+`;
+      const failures = failuresOf(NtpAuthenticationRequired, config);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('authentication enable');
+    });
+
+    test('flat ntp-service lines are found wherever the parser places them', () => {
+      const config = `interface GigabitEthernet0/0/1
+ ip address 192.0.2.1 255.255.255.252
+#
+ntp-service authentication enable
+ntp-service authentication-keyid 1 authentication-mode hmac-sha256 cipher %^%#key%^%#
+ntp-service unicast-server 10.0.0.1 authentication-keyid 1
+`;
+      const results = runRule(NtpAuthenticationRequired, config).filter((r) => r.ruleId === 'HUAWEI-NTP-001');
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(true);
+    });
+
+    test('no unicast server or peer: nothing to authenticate', () => {
+      expect(failuresOf(NtpAuthenticationRequired, 'ntp-service server disable\n')).toEqual([]);
+    });
+  });
+
+  describe('HUAWEI-AAA-003/004: HWTACACS', () => {
+    test('a plain-text shared key is an error', () => {
+      const config = `hwtacacs-server template TAC
+ hwtacacs-server authentication 10.1.1.1
+ hwtacacs-server shared-key simple Secret123
+`;
+      const failures = failuresOf(HwtacacsSharedKeyEncrypted, config);
+      expect(failures.map((f) => f.level)).toContain('error');
+      expect(failures.some((f) => f.message.includes('plain text'))).toBe(true);
+    });
+  });
+
+  describe('HUAWEI-SYS-005 / HUAWEI-SYS-006', () => {
+    test('a configuration without "header login" gets one info finding at sysname', () => {
+      const failures = failuresOf(LoginBannerRequired, 'sysname R1\n#\nheader shell information "x"\n');
+      expect(failures.map((f) => [f.level, f.absent])).toEqual([['info', true]]);
+    });
+
+    test('SNMPv3: SHA-1 and DES are weak, SHA2 and AES are not', () => {
+      expect(failuresOf(SnmpV3StrongAuth, 'snmp-agent usm-user v3 u1 authentication-mode md5 cipher x\n')).toHaveLength(1);
+      expect(failuresOf(SnmpV3StrongAuth, 'snmp-agent usm-user v3 u1 authentication-mode sha2-512 cipher x privacy-mode des56 cipher y\n')).toHaveLength(1);
+      expect(failuresOf(SnmpV3StrongAuth, 'snmp-agent usm-user v3 u1 authentication-mode sha2-512 cipher x privacy-mode aes128 cipher y\n')).toEqual([]);
+    });
+  });
+
+  describe('HUAWEI-CTRL-001: CPU-defend auto-defend', () => {
+    test('a policy without an auto-defend line is an info hint', () => {
+      const failures = failuresOf(CpuDefendAutoDefendEnabled, 'cpu-defend policy P1\n car packet-type arp cir 64\n');
+      expect(failures.map((f) => [f.level, f.absent])).toEqual([['info', true]]);
+    });
+  });
+
+  describe('HUAWEI-BGP-007: BGP Graceful Restart', () => {
+    test('BGP without graceful-restart gets an info finding', () => {
+      expect(failuresOf(BgpGracefulRestartRequired, 'bgp 65000\n router-id 10.255.0.1\n').map((f) => f.level)).toEqual(['info']);
+    });
+  });
+});
+
 describe('Huawei Rules Export', () => {
   test('should export all Huawei rules', () => {
     expect(allHuaweiRules.length).toBeGreaterThan(0);
-    expect(allHuaweiRules.length).toBe(22);
+    expect(allHuaweiRules.length).toBe(42);
   });
 
   test('should have unique rule IDs', () => {

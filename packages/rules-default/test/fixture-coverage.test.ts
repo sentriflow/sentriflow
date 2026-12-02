@@ -3301,6 +3301,281 @@ end
  peer 192.0.2.1 description ISP-A
 `,
     },
+    // ---- Huawei VRP: ported from the former commercial set (decision 0001 S3b)
+    'HUAWEI-BGP-003': {
+        vendor: 'huawei',
+        fail: `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ peer 192.0.2.1 password cipher %^%#key%^%#
+ peer 192.0.2.5 as-number 65002
+ peer 10.255.0.2 as-number 65000
+`,
+        failCount: 2,
+        // 192.0.2.10 has no key of its own but inherits the group's.
+        pass: `bgp 65000
+ group EBGP external
+ peer EBGP as-number 65001
+ peer EBGP password cipher %^%#key%^%#
+ peer 192.0.2.10 group EBGP
+ peer 10.255.0.2 as-number 65000
+ peer 10.255.0.2 keychain IBGP-KEYS
+`,
+    },
+    'HUAWEI-BGP-004': {
+        vendor: 'huawei',
+        fail: `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ peer 192.0.2.5 as-number 65002
+ peer 192.0.2.5 valid-ttl-hops 1
+ peer 192.0.2.9 as-number 65003
+`,
+        failCount: 2,
+        // iBGP peers over loopbacks are multi-hop; GTSM is required of eBGP peers only.
+        pass: `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ peer 192.0.2.1 valid-ttl-hops 1
+ peer 10.255.0.2 as-number 65000
+`,
+    },
+    'HUAWEI-BGP-005': {
+        vendor: 'huawei',
+        fail: `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ peer 192.0.2.5 as-number 65002
+ #
+ ipv4-family unicast
+  peer 192.0.2.1 enable
+  peer 192.0.2.5 enable
+`,
+        failCount: 2,
+        // route-limit is set in the address family view.
+        pass: `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ #
+ ipv4-family unicast
+  peer 192.0.2.1 enable
+  peer 192.0.2.1 route-limit 1000 80
+`,
+    },
+    'HUAWEI-BGP-006': {
+        vendor: 'huawei',
+        fail: `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ peer 192.0.2.5 as-number 65002
+ #
+ ipv4-family unicast
+  peer 192.0.2.1 enable
+  peer 192.0.2.5 enable
+`,
+        failCount: 2,
+        pass: `bgp 65000
+ peer 192.0.2.1 as-number 65001
+ #
+ ipv4-family unicast
+  peer 192.0.2.1 enable
+  peer 192.0.2.1 route-policy ISP-IN import
+`,
+    },
+    'HUAWEI-BGP-007': {
+        vendor: 'huawei',
+        fail: `bgp 65000
+ router-id 10.255.0.1
+`,
+        pass: `bgp 65000
+ router-id 10.255.0.1
+ graceful-restart
+`,
+    },
+    'HUAWEI-OSPF-003': {
+        vendor: 'huawei',
+        fail: `interface GigabitEthernet0/0/1
+ ip address 10.0.0.1 255.255.255.252
+#
+ospf 1 router-id 10.255.0.1
+ area 0.0.0.0
+  network 10.0.0.0 0.0.0.3
+`,
+        // Interface authentication on every interface in the area counts.
+        pass: `interface GigabitEthernet0/0/1
+ ip address 10.0.0.1 255.255.255.252
+ ospf authentication-mode hmac-sha256 1 cipher %^%#key%^%#
+#
+ospf 1 router-id 10.255.0.1
+ area 0.0.0.0
+  network 10.0.0.0 0.0.0.3
+`,
+    },
+    'HUAWEI-ISIS-001': {
+        vendor: 'huawei',
+        fail: `isis 1
+ network-entity 49.0001.0100.0000.0001.00
+`,
+        pass: `isis 1
+ is-level level-1
+ network-entity 49.0001.0100.0000.0001.00
+ area-authentication-mode md5 cipher %^%#key%^%#
+`,
+    },
+    'HUAWEI-ISIS-002': {
+        vendor: 'huawei',
+        fail: `isis 1
+ network-entity 49.0001.0100.0000.0001.00
+ domain-authentication-mode simple cipher %^%#key%^%#
+`,
+        pass: `isis 1
+ network-entity 49.0001.0100.0000.0001.00
+ domain-authentication-mode hmac-sha256 key-id 1 cipher %^%#key%^%#
+`,
+    },
+    'HUAWEI-VRRP-001': {
+        vendor: 'huawei',
+        fail: `interface Vlanif10
+ ip address 10.1.10.2 255.255.255.0
+ vrrp vrid 1 virtual-ip 10.1.10.1
+ vrrp vrid 1 authentication-mode md5 %^%#key%^%#
+ vrrp vrid 2 virtual-ip 10.1.10.254
+ vrrp vrid 3 virtual-ip 10.1.10.253
+ vrrp vrid 3 authentication-mode simple %^%#key%^%#
+`,
+        failCount: 2,
+        pass: `interface Vlanif10
+ ip address 10.1.10.2 255.255.255.0
+ vrrp vrid 1 virtual-ip 10.1.10.1
+ vrrp vrid 1 authentication-mode md5 %^%#key%^%#
+`,
+    },
+    'HUAWEI-IF-005': {
+        vendor: 'huawei',
+        fail: `interface GigabitEthernet0/0/1
+ ip address 192.0.2.1 255.255.255.252
+ icmp redirect send
+`,
+        // Disabled in the system view for every interface.
+        pass: `undo icmp redirect send
+#
+interface GigabitEthernet0/0/1
+ ip address 192.0.2.1 255.255.255.252
+`,
+    },
+    'HUAWEI-IF-006': {
+        vendor: 'huawei',
+        fail: `interface Vlanif10
+ ip address 10.1.10.1 255.255.255.0
+ ip directed-broadcast enable
+`,
+        pass: `interface Vlanif10
+ ip address 10.1.10.1 255.255.255.0
+ undo ip directed-broadcast enable
+`,
+    },
+    'HUAWEI-IF-007': {
+        vendor: 'huawei',
+        fail: `interface Vlanif10
+ ip address 10.1.10.1 255.255.255.0
+ arp-proxy enable
+`,
+        // A Layer 2 port has no ARP proxy.
+        pass: `interface GigabitEthernet0/0/2
+ port link-type access
+#
+interface Vlanif10
+ ip address 10.1.10.1 255.255.255.0
+ undo arp proxy enable
+`,
+    },
+    'HUAWEI-IF-008': {
+        vendor: 'huawei',
+        fail: `interface GigabitEthernet0/0/1
+ ip address 192.0.2.1 255.255.255.252
+`,
+        pass: `interface GigabitEthernet0/0/1
+ ip address 192.0.2.1 255.255.255.252
+ urpf strict
+`,
+    },
+    'HUAWEI-IF-009': {
+        vendor: 'huawei',
+        fail: `interface GigabitEthernet0/0/1
+ description To-ISP-A
+ ip address 192.0.2.1 255.255.255.252
+`,
+        // "SWAN" is not "WAN": descriptions are matched by whole word.
+        pass: `interface GigabitEthernet0/0/1
+ description To-ISP-A
+ undo lldp enable
+#
+interface GigabitEthernet0/0/2
+ description SWAN-LAKE-OFFICE
+`,
+    },
+    'HUAWEI-NTP-001': {
+        vendor: 'huawei',
+        fail: `ntp-service authentication enable
+ntp-service authentication-keyid 1 authentication-mode hmac-sha256 cipher %^%#key%^%#
+ntp-service reliable authentication-keyid 1
+ntp-service unicast-server 10.0.0.1 authentication-keyid 1
+ntp-service unicast-server 10.0.0.2
+ntp-service unicast-server 10.0.0.3
+`,
+        failCount: 2,
+        pass: `ntp-service authentication enable
+ntp-service authentication-keyid 1 authentication-mode hmac-sha256 cipher %^%#key%^%#
+ntp-service reliable authentication-keyid 1
+ntp-service unicast-server 10.0.0.1 authentication-keyid 1
+`,
+    },
+    'HUAWEI-CTRL-001': {
+        vendor: 'huawei',
+        fail: `cpu-defend policy POLICY1
+ undo auto-defend enable
+`,
+        pass: `cpu-defend policy POLICY1
+ auto-defend enable
+`,
+    },
+    'HUAWEI-AAA-003': {
+        vendor: 'huawei',
+        fail: `hwtacacs-server template TAC
+ hwtacacs-server authentication 10.1.1.1
+ hwtacacs-server authentication 10.1.1.2 secondary shared-key cipher %^%#key%^%#
+ hwtacacs-server authorization 10.1.1.1
+`,
+        failCount: 2,
+        pass: `hwtacacs-server template TAC
+ hwtacacs-server authentication 10.1.1.1
+ hwtacacs-server authentication 10.1.1.2 secondary
+ hwtacacs-server shared-key cipher %^%#key%^%#
+`,
+    },
+    'HUAWEI-AAA-004': {
+        vendor: 'huawei',
+        fail: `hwtacacs-server template TAC
+ hwtacacs-server authentication 10.1.1.1
+ hwtacacs-server shared-key cipher %^%#key%^%#
+`,
+        pass: `hwtacacs-server template TAC
+ hwtacacs-server authentication 10.1.1.1
+ hwtacacs-server authentication 10.1.1.2 secondary
+ hwtacacs-server shared-key cipher %^%#key%^%#
+`,
+    },
+    'HUAWEI-SYS-005': {
+        vendor: 'huawei',
+        fail: `sysname CORE-RT01
+`,
+        pass: `sysname CORE-RT01
+#
+header login information "Authorized access only"
+`,
+    },
+    'HUAWEI-SYS-006': {
+        vendor: 'huawei',
+        fail: `snmp-agent usm-user v3 monitor authentication-mode sha cipher %^%#key%^%# privacy-mode aes128 cipher %^%#key%^%#
+`,
+        // "sha2-256" is not SHA-1.
+        pass: `snmp-agent usm-user v3 monitor authentication-mode sha2-256 cipher %^%#key%^%# privacy-mode aes256 cipher %^%#key%^%#
+`,
+    },
     // ---- PAN-OS (one finding per offending entry, gecko#62) ---------------
     'PAN-SEC-001': {
         vendor: 'paloalto',
