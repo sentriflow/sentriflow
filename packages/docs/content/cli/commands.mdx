@@ -444,7 +444,7 @@ Exit code `2` means one of:
 - a file whose vendor cannot be auto-detected (it is skipped; pass `-v <vendor>`);
 - a rule source that fails to load: `--rules`, `--pack`, `--json-rules`, or the `rules`, `rulePacks` and `jsonRules` entries of a config file;
 - a plugin that fails to load (see [Plugins](#plugins));
-- an invalid suppression file, a config file that cannot be loaded, or an invalid option value (such as an unknown `--vendor` or `--fail-on` value).
+- an invalid suppression file, a config file that cannot be loaded, or an invalid option value (such as an unknown `--vendor`, `--format` or `--fail-on` value).
 
 By default only `error`-level findings produce exit code `1`; `warning` and `info` findings are still reported but do not fail the run. Use `--fail-on` to change the threshold:
 

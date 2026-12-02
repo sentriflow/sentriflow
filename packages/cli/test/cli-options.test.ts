@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import type { RuleResult } from '@sentriflow/core';
 import {
   FAIL_ON_LEVELS,
+  OUTPUT_FORMATS,
   parseFailOn,
+  parseFormat,
   shouldFail,
   normalizeExtensions,
   resolveVersion,
@@ -43,6 +45,24 @@ describe('--fail-on threshold', () => {
   test('parseFailOn validates and is case-insensitive', () => {
     expect(parseFailOn('Warning')).toBe('warning');
     expect(() => parseFailOn('bogus')).toThrow();
+  });
+});
+
+describe('--format', () => {
+  test('formats list', () => {
+    expect([...OUTPUT_FORMATS]).toEqual(['json', 'human', 'sarif']);
+  });
+
+  test('parseFormat accepts the known formats, case-insensitively', () => {
+    expect(parseFormat('json')).toBe('json');
+    expect(parseFormat('HUMAN')).toBe('human');
+    expect(parseFormat(' sarif ')).toBe('sarif');
+  });
+
+  test('parseFormat rejects unknown formats and names the allowed ones', () => {
+    expect(() => parseFormat('xml')).toThrow(
+      "Invalid --format value 'xml'. Expected one of: json, human, sarif"
+    );
   });
 });
 

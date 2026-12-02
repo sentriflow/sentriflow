@@ -23,6 +23,22 @@ export function parseFailOn(value: string): FailOnLevel {
   return match;
 }
 
+/** Output formats accepted by -f/--format. */
+export const OUTPUT_FORMATS = ['json', 'human', 'sarif'] as const;
+export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
+
+/** Parse and validate a -f/--format value (case-insensitive). */
+export function parseFormat(value: string): OutputFormat {
+  const v = value.trim().toLowerCase();
+  const match = OUTPUT_FORMATS.find((f) => f === v);
+  if (!match) {
+    throw new Error(
+      `Invalid --format value '${value}'. Expected one of: ${OUTPUT_FORMATS.join(', ')}`
+    );
+  }
+  return match;
+}
+
 /** True when any failed result is at or above the threshold. */
 export function shouldFail(results: readonly RuleResult[], threshold: FailOnLevel): boolean {
   if (threshold === 'never') return false;
