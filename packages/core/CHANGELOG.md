@@ -10,10 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Optional `locate` on JSON rules (`string | { selector, where? }`), the `JsonLocate` type and the `isJsonLocate` guard. Checked when the rule is loaded (validator error at `/rules/N/locate`; `RuleCompileError` at `/locate` or `/locate/where`). On failure, the result's `loc` and `nodeId` are the first matching descendant (depth-first); `{nodeId}` in messages is still the matched node. `json-rules/schema.json` gains `locate` and `category`; the VS Code schema copy is identical to it (gecko#63).
+- `nokia.getAdminState()` reads `admin-state` and classic `[no] shutdown`.
 
 ### Changed
 
 - `juniper.isSshV2Only` is true for an `ssh` stanza with no `protocol-version` listing v1 (v2 only is the default since Junos OS 11.4); it required an explicit `protocol-version v2`. It also reads the set-format list form (gecko#63).
+- Nokia helpers: `isAdminStateEnabled(node, defaultEnabled?)` takes the element's documented default, and `isAdminStateDisabled` reads `shutdown`; `isPhysicalPort` accepts connector, breakout, XIOM and Ethernet satellite ports but not PXC sub-ports; `getPortAssignment` and `getSapId` keep breakout port names whole; `isSshEnabled` is true unless the SSH server is disabled; `isTelnetEnabled` is true only for classic `telnet-server`/`telnet6-server` or MD-CLI `telnet-server true` (it matched any line containing "telnet"). The schema no longer treats `name "X"` as a block starter.
 
 ### Fixed
 
