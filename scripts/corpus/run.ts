@@ -8,7 +8,7 @@
  * For every file: vendor detection vs the expected vendor, a parse with the
  * expected vendor (warnings by code, crashes, time), and every rule defined in
  * rules-default (shipped or not) that applies to that vendor. Files are
- * processed one at a time. Writes results.json and report.md to --out.
+ * processed one at a time. Writes results.json, report.md and summary.json to --out.
  */
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs';
@@ -17,6 +17,7 @@ import { Glob } from 'bun';
 import { analyzeFile, renderMarkdown, type CorpusReport, type FileRecord, type SourceStatus } from './analyze';
 import { parseArgs } from './args';
 import { matchesSet, parseManifest } from './manifest';
+import { buildSummary } from './summary';
 import { loadCorpusRules } from './rules';
 import type { FetchStatus } from './fetch';
 
@@ -91,6 +92,7 @@ async function main(): Promise<void> {
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'results.json'), `${JSON.stringify(report, null, 1)}\n`);
   writeFileSync(join(out, 'report.md'), renderMarkdown(report));
+  writeFileSync(join(out, 'summary.json'), `${JSON.stringify(buildSummary(report), null, 1)}\n`);
   console.log(`\n${files.length} files -> ${join(out, 'report.md')}`);
   if (files.length === 0) {
     console.error('no corpus files were analysed: run scripts/corpus/fetch.ts first');

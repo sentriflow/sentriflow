@@ -42,4 +42,5 @@ jobs:
           path: |
             corpus-results/report.md
             corpus-results/results.json
+            corpus-results/summary.json
           retention-days: 30
