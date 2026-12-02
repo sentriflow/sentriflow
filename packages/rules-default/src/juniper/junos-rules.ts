@@ -1672,30 +1672,35 @@ export const JunosIpsecEncryption: IRule = {
     },
     tags: generalTags('ipsec', 'encryption'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const ipsec = findStanza(node, 'ipsec');
     if (!ipsec) {
       return passResult('JUN-VPN-002', node, 'IPsec not configured.');
     }
-    const issues: string[] = [];
+    // One finding per offending proposal or proposal-set, at its own line (gecko#62).
+    const findings: RuleResult[] = [];
+    const advice = 'Use AES-256-CBC or AES-256-GCM.';
     for (const proposal of findStanzas(ipsec, /^proposal\s/i)) {
       const proposalName = proposal.id.replace(/^proposal\s+/i, '').trim();
-      const weak = getChildCommands(proposal, 'encryption-algorithm').some((child) => {
-        const algorithm = (child.id.trim().split(/\s+/)[1] ?? '').toLowerCase();
-        return algorithm.includes('des') || algorithm === 'aes-128-cbc';
-      });
-      if (weak) issues.push(`IPsec proposal "${proposalName}" uses weak encryption`);
+      const weak = getChildCommands(proposal, 'encryption-algorithm')
+        .map((child) => (child.id.trim().split(/\s+/)[1] ?? '').replace(/;$/, '').toLowerCase())
+        .find((algorithm) => algorithm.includes('des') || algorithm === 'aes-128-cbc');
+      if (weak) {
+        findings.push(
+          offenderResult('JUN-VPN-002', proposal, `IPsec proposal "${proposalName}" uses weak encryption (${weak}). ${advice}`, 'warning')
+        );
+      }
     }
     for (const policy of findStanzas(ipsec, /^policy\s/i)) {
       const set = policy.children.find((c) => WEAK_PROPOSAL_SET.test(c.id.trim()));
       if (set) {
         const policyName = policy.id.replace(/^policy\s+/i, '').trim();
-        issues.push(`IPsec policy "${policyName}" uses "${set.id.trim()}" (DES/3DES)`);
+        findings.push(
+          offenderResult('JUN-VPN-002', set, `IPsec policy "${policyName}" uses "${set.id.trim()}" (DES/3DES). ${advice}`, 'warning')
+        );
       }
     }
-    if (issues.length > 0) {
-      return failResult('JUN-VPN-002', node, issues.join('. ') + '. Use AES-256-CBC or AES-256-GCM.', 'warning');
-    }
+    if (findings.length > 0) return findings;
     return passResult('JUN-VPN-002', node, 'IPsec proposals use acceptable encryption.');
   },
 };
@@ -1714,17 +1719,23 @@ export const JunosIkeDpd: IRule = {
     owner: 'NetOps',
     remediation: 'Enable dead-peer-detection on IKE gateways for tunnel health monitoring.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const ike = findStanza(node, 'ike');
     if (!ike) {
       return passResult('JUN-VPN-003', node, 'IKE not configured.');
     }
-    const issues = findStanzas(ike, /^gateway\s/i)
+    // One finding per gateway, at its own line (gecko#62).
+    const findings = findStanzas(ike, /^gateway\s/i)
       .filter((gateway) => !hasDpdEnabled(gateway))
-      .map((gateway) => `IKE gateway "${gateway.id.replace(/^gateway\s+/i, '').trim()}" has no dead-peer-detection configured`);
-    if (issues.length > 0) {
-      return failResult('JUN-VPN-003', node, issues.join('. ') + '.', 'info');
-    }
+      .map((gateway) =>
+        offenderResult(
+          'JUN-VPN-003',
+          gateway,
+          `IKE gateway "${gateway.id.replace(/^gateway\s+/i, '').trim()}" has no dead-peer-detection configured.`,
+          'info'
+        )
+      );
+    if (findings.length > 0) return findings;
     return passResult('JUN-VPN-003', node, 'IKE gateways have DPD configured.');
   },
 };

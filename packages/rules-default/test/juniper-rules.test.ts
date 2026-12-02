@@ -590,7 +590,8 @@ protocols {
       'IKE policy "IKE-POL" uses "proposal-set standard" (DH group 1 or 2).',
     ]);
     expect(messages(JunosIpsecEncryption, config)).toEqual([
-      'IPsec proposal "CBC128" uses weak encryption. IPsec policy "IPSEC-POL" uses "proposal-set compatible" (DES/3DES). Use AES-256-CBC or AES-256-GCM.',
+      'IPsec proposal "CBC128" uses weak encryption (aes-128-cbc). Use AES-256-CBC or AES-256-GCM.',
+      'IPsec policy "IPSEC-POL" uses "proposal-set compatible" (DES/3DES). Use AES-256-CBC or AES-256-GCM.',
     ]);
   });
 
