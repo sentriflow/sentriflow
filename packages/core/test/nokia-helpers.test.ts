@@ -16,6 +16,7 @@ import {
     isAdminStateEnabled,
     isPhysicalPort,
     isSshEnabled,
+    isTelnetEnabled,
 } from '../src/helpers/nokia';
 
 const parse = (config: string): ConfigNode[] => new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
@@ -161,5 +162,27 @@ describe('Nokia SSH server state', () => {
         expect(isSshEnabled(security('            ssh {\n                server-admin-state disable\n            }\n'))).toBe(false);
         const classic = find(parse('configure\n    system\n        security\n            ssh\n                server-shutdown\n            exit\n        exit\n    exit\nexit\n'), 'security');
         expect(isSshEnabled(classic)).toBe(false);
+    });
+});
+
+describe('Nokia Telnet server', () => {
+    const security = (body: string): ConfigNode =>
+        find(parse(`configure\n    system\n        security\n${body}        exit\n    exit\nexit\n`), 'security');
+
+    test('classic: bare telnet-server or telnet6-server enables it', () => {
+        expect(isTelnetEnabled(security('            telnet-server\n'))).toBe(true);
+        expect(isTelnetEnabled(security('            telnet6-server\n'))).toBe(true);
+    });
+
+    test('classic: no telnet-server, or no line (the default), is off', () => {
+        expect(isTelnetEnabled(security('            no telnet-server\n'))).toBe(false);
+        expect(isTelnetEnabled(security('            ftp-server\n'))).toBe(false);
+    });
+
+    test('MD-CLI: telnet-server true enables it; false (the default) does not', () => {
+        const md = (value: string): ConfigNode =>
+            find(parse(`configure {\n    system {\n        security {\n            telnet-server ${value}\n        }\n    }\n}\n`), 'security');
+        expect(isTelnetEnabled(md('true'))).toBe(true);
+        expect(isTelnetEnabled(md('false'))).toBe(false);
     });
 });

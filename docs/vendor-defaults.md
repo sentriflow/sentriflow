@@ -240,6 +240,7 @@ Rules that only check whether an optional feature is configured (authentication 
 | Nokia | RSVP `admin-state` | disable | 25.10 | MD-CLI p. 5647 — "Administrative state of RSVP … Default disable" | NOKIA-CTRL-004 |
 | Nokia | LAG `admin-state`; `lacp mode` | disable; passive (no `lacp` context: static LAG) | 25.10 | MD-CLI p. 2217 — "Context configure lag lag-interface admin-state keyword … Default disable"; p. 2241 — "Mode in which LACP operates … Default passive" | NOKIA-LAG-003 |
 | Nokia | `redundancy multi-chassis peer admin-state` | disable | 25.10 | MD-CLI, `configure redundancy multi-chassis peer … admin-state` — "Options enable, disable … Default disable" | NOKIA-HA-001 |
+| Nokia | `system security telnet-server`, `telnet6-server` | off | 25.10 | Classic p. 8542 — "Telnet servers are shut down by default. At system startup, only SSH servers are enabled." MD-CLI — "configure system security telnet-server boolean … Default false". Classic enables it with a bare `telnet-server`, MD-CLI with `telnet-server true` | NOKIA-SEC-002 (**Corrected**: `isTelnetEnabled` matched any line containing "telnet", so `telnet-server false` failed) |
 
 ## Extreme Networks ExtremeXOS / Switch Engine
 

@@ -421,9 +421,11 @@ export const isSshEnabled = (node: ConfigNode): boolean => {
 export const isTelnetEnabled = (node: ConfigNode): boolean => {
   if (!node?.id || !node?.children) return false;
   if (node.id.toLowerCase().includes('security') || node.id.toLowerCase().includes('management-interface')) {
+    // Classic: a bare `telnet-server` / `telnet6-server` enables it (`no ...` or no
+    // line: off, the default). MD-CLI: `telnet-server true` (default false).
     return node.children.some((child) => {
-      const rawText = child?.rawText?.toLowerCase().trim() ?? '';
-      return rawText.includes('telnet') && !rawText.includes('no telnet');
+      const text = (child?.rawText ?? child?.id ?? '').trim().replace(/;$/, '');
+      return /^telnet6?-server(\s+true)?$/i.test(text);
     });
   }
   return false;
