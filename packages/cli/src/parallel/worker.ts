@@ -6,11 +6,11 @@
 // suppressions from the main thread's resolved inputs, checks that it got the
 // same rule set, then scans the files it is sent one at a time.
 //
-// Console output is captured: output while loading is dropped (the main
-// thread already printed it once), and each file's lines are sent back with
-// its result so the main thread prints them in input order.
+// Output (console.* and process.stdout/stderr.write) is captured: output
+// while loading is dropped (the main thread already printed it once), and
+// each file's output is sent back with its result so the main thread prints
+// it in input order (see capture.ts).
 
-import { format } from 'util';
 import type { MessagePort } from 'worker_threads';
 import { Command } from 'commander';
 import { RuleEngine } from '@sentriflow/core';
@@ -19,25 +19,12 @@ import { loadPlugins } from '../plugins';
 import { loadCliSuppressions } from '../suppressions';
 import { describeLoadError } from '../errorText';
 import { omitPassedResults, scanOneFile } from '../scanFile';
+import { redirectOutput } from './capture';
 import { ruleFingerprint } from './protocol';
 import type { CapturedLine, MainToWorker, ScanWorkerInit, WorkerToMain } from './protocol';
 
-/** Where console output goes: a file's line buffer, or nowhere. */
+/** Where output goes: a file's line buffer, or nowhere. */
 let sink: CapturedLine[] | null = null;
-
-function captureConsole(): void {
-  const writer =
-    (stream: CapturedLine['stream']) =>
-    (...args: unknown[]): void => {
-      const text = args.length === 1 && typeof args[0] === 'string' ? args[0] : format(...args);
-      sink?.push({ stream, text });
-    };
-  console.log = writer('out');
-  console.info = writer('out');
-  console.debug = writer('out');
-  console.error = writer('err');
-  console.warn = writer('err');
-}
 
 function post(port: MessagePort, msg: WorkerToMain): void {
   port.postMessage(msg);
@@ -49,7 +36,7 @@ function sameFingerprint(a: readonly string[], b: readonly string[]): boolean {
 
 /** Runs a scan worker until the main thread terminates it. */
 export async function runScanWorker(init: ScanWorkerInit, port: MessagePort): Promise<void> {
-  captureConsole();
+  redirectOutput((line) => sink?.push(line));
 
   let scan: (input: string) => ReturnType<typeof scanOneFile>;
   try {

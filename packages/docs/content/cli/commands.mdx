@@ -375,7 +375,7 @@ sentriflow -D ./configs/ -R --jobs 4
 sentriflow -D ./configs/ -R --jobs auto
 ```
 
-The output is the same for any `--jobs` value: results, their order, stderr messages and the exit code. Each worker loads the same rules, rule packs, JSON rules, plugins (`SENTRIFLOW_PLUGINS`), config file and suppressions as the main process. Rules must not keep state from one file to the next, because each worker has its own copy of them.
+The output is the same for any `--jobs` value: results, their order, stderr messages and the exit code. Each worker loads the same rules, rule packs, JSON rules, plugins (`SENTRIFLOW_PLUGINS`), config file and suppressions as the main process. Rules must not keep state from one file to the next, because each worker has its own copy of them. Text that rules print while a file is scanned (with `console.*` or `process.stdout.write` / `process.stderr.write`) is printed after that file's scan, in input order; `console.*` arguments are formatted with `util.format` (as Node prints them, without colors).
 
 - The default is `--jobs 1` (serial) until parallel scanning has been through one release.
 - Scans of fewer than 8 files, `--ast` output, stdin and single files are always serial.

@@ -67,6 +67,7 @@ import {
 import type { ScanSettings, ScanTotals } from './src/scanFile';
 import { parseJobs, resolveJobs, workersForScan } from './src/parallel/jobs';
 import type { JobsOption } from './src/parallel/jobs';
+import { captureOutput, printCaptured } from './src/parallel/capture';
 import { scanInWorkers } from './src/parallel/pool';
 import { SCAN_WORKER_MARKER, isScanWorkerInit, ruleFingerprint } from './src/parallel/protocol';
 import type { ScanWorkerInit } from './src/parallel/protocol';
@@ -138,8 +139,9 @@ interface FileScanContext {
 
 /**
  * Scans files for a directory or multi-file run, serially or in worker
- * threads (gecko#52). Outcomes are recorded and their stderr lines printed in
- * input order either way, so output does not depend on --jobs.
+ * threads (gecko#52). Outcomes are recorded, and the output printed while each
+ * file was scanned is printed (see src/parallel/capture.ts), in input order
+ * either way, so output does not depend on --jobs.
  */
 async function scanFiles(inputs: readonly string[], ctx: FileScanContext): Promise<ScanTotals> {
   const totals = createScanTotals();
@@ -159,10 +161,7 @@ async function scanFiles(inputs: readonly string[], ctx: FileScanContext): Promi
         init: ctx.workerInit(),
         onOutcome: (i, outcome, output) => {
           announce(i, inputs[i] ?? outcome.fileResult.filePath);
-          for (const line of output) {
-            if (line.stream === 'out') stdout().writeNow(`${line.text}\n`);
-            else console.error(line.text);
-          }
+          printCaptured(output);
           addSuppressionStats(ctx.suppressor.stats, outcome.fileResult.suppressed);
           recordOutcome(totals, outcome);
         },
@@ -186,7 +185,12 @@ async function scanFiles(inputs: readonly string[], ctx: FileScanContext): Promi
     const input = inputs[i];
     if (input === undefined) continue;
     announce(i, input);
-    recordOutcome(totals, await scanOneFile(input, ctx.settings, ctx.rules, engine, ctx.suppressor));
+    // Captured and printed like a worker's output, so it is the same for any --jobs.
+    const { value: outcome, output } = await captureOutput(() =>
+      scanOneFile(input, ctx.settings, ctx.rules, engine, ctx.suppressor)
+    );
+    printCaptured(output);
+    recordOutcome(totals, outcome);
   }
   undetectedVendorFiles += totals.undetected;
   return totals;

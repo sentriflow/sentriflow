@@ -39,9 +39,10 @@ export interface ScanWorkerInit {
   ruleFingerprint: string[];
 }
 
-/** One console line written while a worker scanned a file. */
+/** Output written while a file was scanned: one console.* call or stream write. */
 export interface CapturedLine {
   stream: 'out' | 'err';
+  /** The text as written, with the newline console.* adds. */
   text: string;
 }
 

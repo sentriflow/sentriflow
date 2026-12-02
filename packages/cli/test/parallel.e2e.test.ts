@@ -203,6 +203,42 @@ export default {
     expect(serial.stdout).toContain('token=abc');
   });
 
+  // 0.10.0 review M2: console output of objects was formatted differently in
+  // workers under Bun, and process.stdout/stderr.write from a rule was not
+  // captured, so it arrived out of file order.
+  test('a pack that prints objects and writes to process.stdout/stderr directly', () => {
+    writeFileSync(
+      join(dir, 'noisy.mjs'),
+      `export default {
+  name: 'noisy', version: '1.0.0', publisher: 'tests', priority: 0,
+  rules: [{
+    id: 'TEST-NOISY-001', selector: 'hostname',
+    metadata: { level: 'info', obu: 'tests', owner: 'tests' },
+    check: (node) => {
+      const host = node.params[1] ?? '?';
+      console.warn({ host, list: [1, 2, { deep: 'x' }] });
+      console.log('%s seen at line %d', host, node.loc.startLine);
+      process.stderr.write('raw-err ' + host + '\\n');
+      process.stderr.write('partial-');
+      process.stderr.write(new TextEncoder().encode('bytes ' + host + '\\n'));
+      process.stdout.write('raw-out ' + host + '\\n', () => {});
+      return { passed: true, message: 'ok', ruleId: 'TEST-NOISY-001', nodeId: node.id, level: 'info' };
+    },
+  }],
+};
+`
+    );
+    const args = ['-D', 'cfg', '-R', '--no-config', '--pack', 'noisy.mjs', '-f', 'json'];
+    const serial = run(dir, [...args, '--jobs', '1']);
+    const parallel = run(dir, [...args, '--jobs', '4']);
+    expect(parallel.stdout).toBe(serial.stdout);
+    expect(parallel.stderr).toBe(serial.stderr);
+    expect(parallel.code).toBe(serial.code);
+    expect(serial.stderr).toContain("{ host: 'r1', list: [ 1, 2, { deep: 'x' } ] }");
+    expect(serial.stderr).toContain('raw-err r1\npartial-bytes r1\n');
+    expect(serial.stdout).toContain('raw-out r1\n');
+  });
+
   test('small scans do not start workers', () => {
     const r = run(dir, ['cfg/r1.cfg', 'cfg/r2.cfg', '--no-config', '--pack', 'pack.mjs', '--jobs', '4'], {
       THREAD_LOG: threadLog,
