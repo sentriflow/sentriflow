@@ -952,6 +952,26 @@ exit`;
       vplsDefinitionsJudged(ServiceSapRequired);
     });
   });
+
+  test('names MD-CLI services in messages', () => {
+    const config = `configure {
+    service {
+        vpls "CUST-A-L2" {
+        }
+        vprn "CUST-A-L3" {
+        }
+    }
+}`;
+    const messages = [ServiceCustomerRequired, VprnCustomerRequired, ServiceAdminStateRequired, ServiceSapRequired]
+      .flatMap((rule) => runRule(rule, config))
+      .map((r) => r.message);
+    expect(messages).toEqual([
+      'VPLS "CUST-A-L2" does not have a customer assigned.',
+      'VPRN "CUST-A-L3" does not have a customer assigned.',
+      'VPLS "CUST-A-L2" is not enabled.',
+      'VPLS "CUST-A-L2" has no SAPs configured.',
+    ]);
+  });
 });
 
 // ============================================================================

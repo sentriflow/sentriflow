@@ -792,6 +792,10 @@ const isServiceReference = (context: Context | undefined, node: ConfigNode): boo
 
 const SERVICE_REFERENCE_MESSAGE = 'Service reference, not a service definition.';
 
+/** A service's number (classic CLI `vpls 100`) or quoted name (MD-CLI `vpls "CUST-A"`). */
+const serviceLabel = (node: ConfigNode): string =>
+  getServiceId(node) ?? node.id.match(/^\S+\s+("[^"]*"|\S+)/)?.[1] ?? node.id;
+
 /**
  * NOKIA-SVC-001: Services should have customer ID configured
  */
@@ -807,7 +811,7 @@ export const ServiceCustomerRequired: IRule = {
     remediation: 'Assign customer to service: vpls <id> > customer <customer-id>',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const serviceId = getServiceId(node);
+    const serviceId = serviceLabel(node);
 
     if (isServiceReference(context, node)) {
       return referencePass('NOKIA-SVC-001', node, SERVICE_REFERENCE_MESSAGE);
@@ -850,7 +854,7 @@ export const VprnCustomerRequired: IRule = {
     remediation: 'Assign customer to service: vprn <id> > customer <customer-id>',
   },
   check: (node: ConfigNode): RuleResult => {
-    const serviceId = getServiceId(node);
+    const serviceId = serviceLabel(node);
 
     if (!hasCustomer(node)) {
       return {
@@ -889,7 +893,7 @@ export const ServiceAdminStateRequired: IRule = {
     remediation: 'Enable service: <service-type> <id> > admin-state enable',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const serviceId = getServiceId(node);
+    const serviceId = serviceLabel(node);
     const serviceType = getServiceType(node);
 
     if (isServiceReference(context, node)) {
@@ -933,7 +937,7 @@ export const ServiceSapRequired: IRule = {
     remediation: 'Add SAP to service: vpls <id> > sap <port>:<vlan>',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const serviceId = getServiceId(node);
+    const serviceId = serviceLabel(node);
 
     if (isServiceReference(context, node)) {
       return referencePass('NOKIA-SVC-004', node, SERVICE_REFERENCE_MESSAGE);
