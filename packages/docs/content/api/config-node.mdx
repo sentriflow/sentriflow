@@ -13,11 +13,14 @@ The `ConfigNode` interface represents a parsed configuration element in SentriFl
 
 ```typescript
 interface ConfigNode {
-  /** Node identifier (command prefix) */
+  /** Node identifier: the line's text, trimmed (e.g. "interface GigabitEthernet0/0") */
   id: string;
 
   /** Node type */
   type: 'command' | 'section' | 'comment' | 'virtual_root';
+
+  /** Original text of the line(s), with indentation */
+  rawText: string;
 
   /** Command parameters (split by whitespace) */
   params: string[];
@@ -25,31 +28,36 @@ interface ConfigNode {
   /** Child nodes (for sections) */
   children: ConfigNode[];
 
-  /** Parent node reference */
-  parent?: ConfigNode;
+  /** Whether the node came from a full configuration or a snippet */
+  source: 'base' | 'snippet';
 
-  /** Source location */
+  /** Source location (0-based line numbers) */
   loc: {
     startLine: number;
     endLine: number;
   };
 
-  /** Raw text of the command */
-  raw: string;
+  /** Number of leading whitespace characters */
+  indent: number;
+
+  /** For sections: block depth from the vendor schema (0 = top level) */
+  blockDepth?: number;
 }
 ```
+
+Nodes have no `parent` reference. To find the section that holds a node, use [`findParentSection()`](#findparentsection) or keep track of the parent while you walk the tree.
 
 ## Properties
 
 ### id
 
-The node identifier, which is the command prefix used for selector matching.
+The node identifier, which is the text matched by rule selectors.
 
 ```typescript
 // For "interface GigabitEthernet0/0"
 node.id === 'interface GigabitEthernet0/0'
 
-// For "ip address 192.168.1.1 255.255.255.0"
+// For " ip address 192.168.1.1 255.255.255.0"
 node.id === 'ip address 192.168.1.1 255.255.255.0'
 ```
 
@@ -66,7 +74,7 @@ The node type:
 | `command` | A single configuration command |
 | `section` | A configuration block with children |
 | `comment` | A comment line |
-| `virtual_root` | Synthetic root node (internal use) |
+| `virtual_root` | Synthetic node that holds a run of top-level commands (`hostname`, `ip routing`, ...) |
 
 ### params
 
@@ -74,10 +82,10 @@ Command split by whitespace:
 
 ```typescript
 // For "ip address 192.168.1.1 255.255.255.0"
-node.params === ['ip', 'address', '192.168.1.1', '255.255.255.0']
+node.params // ['ip', 'address', '192.168.1.1', '255.255.255.0']
 
 // For "interface GigabitEthernet0/0"
-node.params === ['interface', 'GigabitEthernet0/0']
+node.params // ['interface', 'GigabitEthernet0/0']
 ```
 
 ### children
@@ -86,36 +94,27 @@ Child nodes for section-type nodes:
 
 ```typescript
 const interfaceNode = ast.find(n => n.id.startsWith('interface'));
-for (const child of interfaceNode.children) {
+for (const child of interfaceNode?.children ?? []) {
   console.log(child.id); // "ip address ...", "no shutdown", etc.
 }
 ```
 
-### parent
-
-Reference to parent node (undefined for root nodes):
-
-```typescript
-const ipAddressNode = ast.find(n => n.id.startsWith('ip address'));
-console.log(ipAddressNode?.parent?.id); // "interface GigabitEthernet0/0"
-```
-
 ### loc
 
-Source location in the original configuration:
+Source location in the original configuration. Line numbers are 0-based indexes into `configText.split('\n')`; add 1 to show them to a user.
 
 ```typescript
 const node = ast[0];
-console.log(`Lines ${node.loc.startLine}-${node.loc.endLine}`);
+console.log(`Line ${node.loc.startLine + 1}`);
 ```
 
-### raw
+### rawText
 
-Original text of the configuration line:
+Original text of the configuration line, with its indentation:
 
 ```typescript
-// For indented command
-node.raw === ' ip address 192.168.1.1 255.255.255.0'
+// For an indented command
+node.rawText === ' ip address 192.168.1.1 255.255.255.0'
 ```
 
 ## Parsing Configuration
@@ -123,7 +122,7 @@ node.raw === ' ip address 192.168.1.1 255.255.255.0'
 Use the `SchemaAwareParser` class to parse configuration text into an AST:
 
 ```typescript
-import { SchemaAwareParser } from '@sentriflow/core';
+import { SchemaAwareParser, getVendor } from '@sentriflow/core';
 
 const config = `
 interface GigabitEthernet0/0
@@ -131,17 +130,32 @@ interface GigabitEthernet0/0
  no shutdown
 `;
 
-const parser = new SchemaAwareParser();
+const parser = new SchemaAwareParser({ vendor: getVendor('cisco-ios') });
 const ast = parser.parse(config);
 ```
 
 ## Traversing the AST
 
-Since the AST is returned as an array of `ConfigNode` objects, you can use standard JavaScript array methods to traverse and query it.
+The AST is an array of top-level `ConfigNode` objects. Top-level commands that are not blocks sit inside `virtual_root` nodes, and section contents sit in `children`, so search recursively when the node can be anywhere:
 
-### Finding Nodes
+```typescript
+import type { ConfigNode } from '@sentriflow/core';
 
-Use `Array.filter()` to find all nodes matching a condition:
+function findAll(nodes: ConfigNode[], match: (n: ConfigNode) => boolean): ConfigNode[] {
+  const found: ConfigNode[] = [];
+  const visit = (node: ConfigNode): void => {
+    if (match(node)) found.push(node);
+    node.children.forEach(visit);
+  };
+  nodes.forEach(visit);
+  return found;
+}
+
+// Every "ip route" command, wherever it is
+const routes = findAll(ast, n => n.id.startsWith('ip route'));
+```
+
+### Finding Top-Level Sections
 
 ```typescript
 // Find all interface sections
@@ -149,44 +163,32 @@ const interfaces = ast.filter(n =>
   n.type === 'section' && n.id.startsWith('interface')
 );
 
-// Find all BGP router sections
-const bgpRouters = ast.filter(n => n.id.startsWith('router bgp'));
-```
-
-Use `Array.find()` to find the first matching node:
-
-```typescript
-const interfaceNode = ast.find(n =>
-  n.type === 'section' && n.id.startsWith('interface')
-);
+// Find the first BGP router section
+const bgp = ast.find(n => n.id.startsWith('router bgp'));
 ```
 
 ## Query Helpers
 
-SentriFlow provides helper functions for common node queries. Import them from `@sentriflow/core`:
+SentriFlow provides helper functions for common node queries. Import them from `@sentriflow/core` (or `@sentriflow/core/helpers/common`):
 
 ```typescript
-import { hasChildCommand, getChildCommand, getChildCommands } from '@sentriflow/core';
+import { hasChildCommand, getChildCommand, getChildCommands, findParentSection, locOf } from '@sentriflow/core';
 ```
 
 ### hasChildCommand()
 
-Check if a node has a child matching a prefix:
+Check if a node has a direct child whose id starts with a prefix (case-insensitive):
 
 ```typescript
-import { hasChildCommand } from '@sentriflow/core';
-
 const hasDescription = hasChildCommand(interfaceNode, 'description');
 const isShutdown = hasChildCommand(interfaceNode, 'shutdown');
 ```
 
 ### getChildCommand()
 
-Get a child node by prefix:
+Get the first matching child node:
 
 ```typescript
-import { getChildCommand } from '@sentriflow/core';
-
 const descNode = getChildCommand(interfaceNode, 'description');
 if (descNode) {
   const description = descNode.params.slice(1).join(' ');
@@ -195,23 +197,41 @@ if (descNode) {
 
 ### getChildCommands()
 
-Get all children matching a prefix:
+Get all matching children:
 
 ```typescript
-import { getChildCommands } from '@sentriflow/core';
-
 const aclEntries = getChildCommands(aclNode, 'permit');
 const denyEntries = getChildCommands(aclNode, 'deny');
 ```
 
+### findParentSection()
+
+Find the section that directly holds a node:
+
+```typescript
+const parent = findParentSection(ast, passwordNode);
+if (parent?.id.startsWith('line vty')) {
+  // the password is set on a VTY line
+}
+```
+
+### locOf()
+
+The location of a node's own line (`startLine === endLine`). Use it in a rule result to point at one line rather than a whole block:
+
+```typescript
+loc: locOf(offendingChild)
+```
+
 ## Working with Parameters
 
-Access parameter values directly from the `params` array:
+Access parameter values directly from the `params` array. Indexed access can be `undefined`, so check it:
 
 ```typescript
 // For "ip address 192.168.1.1 255.255.255.0"
 const ip = node.params[2];      // "192.168.1.1"
 const mask = node.params[3];    // "255.255.255.0"
+if (!ip || !mask) return;
 ```
 
 For more complex parameter extraction, use standard array methods:
@@ -225,7 +245,7 @@ const vlanId = vlanIndex !== -1 ? params[vlanIndex + 1] : undefined;
 
 ## Selector Matching
 
-Selectors use case-insensitive prefix matching:
+A rule's `selector` (and each entry of `selectors`) is a case-insensitive prefix of `node.id`. The rule runs on every node, at any depth, that matches one of them:
 
 ```typescript
 // Simple selectors
@@ -235,12 +255,17 @@ Selectors use case-insensitive prefix matching:
 // Multi-word selectors
 'router bgp'          // Matches: "router bgp 65000"
 'ip access-list'      // Matches: "ip access-list extended ..."
+
+// Several selectors on one rule
+selectors: ['service', 'ip finger', 'boot network']
 ```
+
+A selector is a plain prefix: `service` also matches `service-policy ...`. Check the node in `check` when that matters.
 
 ## Example: Finding Security Issues
 
 ```typescript
-import { SchemaAwareParser, hasChildCommand, getChildCommand } from '@sentriflow/core';
+import { SchemaAwareParser, getVendor, hasChildCommand } from '@sentriflow/core';
 
 const config = `
 interface GigabitEthernet0/0
@@ -253,7 +278,7 @@ interface GigabitEthernet0/1
  no shutdown
 `;
 
-const parser = new SchemaAwareParser();
+const parser = new SchemaAwareParser({ vendor: getVendor('cisco-ios') });
 const ast = parser.parse(config);
 
 // Find interfaces without descriptions
@@ -264,16 +289,16 @@ const missingDescription = interfaces.filter(iface =>
 );
 
 for (const iface of missingDescription) {
-  console.log(`Missing description: ${iface.id} (line ${iface.loc.startLine})`);
+  console.log(`Missing description: ${iface.id} (line ${iface.loc.startLine + 1})`);
 }
 ```
 
 ## Example: Cross-Reference Check
 
 ```typescript
-import { SchemaAwareParser } from '@sentriflow/core';
+import type { ConfigNode } from '@sentriflow/core';
 
-// Check if referenced IPs exist on interfaces
+// List static route next-hops that are not addresses of a local interface
 function checkIpReferences(ast: ConfigNode[]): string[] {
   const issues: string[] = [];
 
@@ -283,19 +308,20 @@ function checkIpReferences(ast: ConfigNode[]): string[] {
 
   for (const iface of interfaces) {
     const ipNode = iface.children.find(c => c.id.startsWith('ip address'));
-    if (ipNode) {
-      const ip = ipNode.params[2];
-      if (ip) interfaceIps.add(ip);
-    }
+    const ip = ipNode?.params[2];
+    if (ip) interfaceIps.add(ip);
   }
 
-  // Check route next-hops
-  const routes = ast.filter(n => n.id.startsWith('ip route'));
+  // "ip route" lines are top-level commands, inside virtual_root nodes
+  const routes = ast
+    .filter(n => n.type === 'virtual_root')
+    .flatMap(n => n.children)
+    .filter(n => n.id.startsWith('ip route'));
+
   for (const route of routes) {
     const nextHop = route.params[4]; // ip route <dest> <mask> <next-hop>
     if (nextHop && !interfaceIps.has(nextHop)) {
-      // Next-hop not on local interface (might be external - just log)
-      console.log(`Route next-hop ${nextHop} not on local interface`);
+      issues.push(`Route next-hop ${nextHop} is not a local interface address (line ${route.loc.startLine + 1})`);
     }
   }
 

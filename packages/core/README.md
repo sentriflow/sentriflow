@@ -21,6 +21,7 @@ bun add @sentriflow/core
 - **Multi-vendor support**: Cisco IOS/NX-OS, Juniper JunOS, Arista EOS, Fortinet FortiGate, Palo Alto PAN-OS, and more
 - **AST-based parsing**: Converts configurations into a vendor-agnostic Abstract Syntax Tree
 - **Extensible rule engine**: Define validation rules for best practices or organization-specific policies
+- **Rule helpers**: Vendor-specific helper functions for rule authors (`@sentriflow/core/helpers/<vendor>`)
 - **IP/Subnet Extraction**: Extract and deduplicate IP addresses and CIDR subnets from configurations
 - **Zero runtime dependencies**: Nothing beyond the Node.js/Bun standard library
 - **TypeScript native**: Full type safety with comprehensive type definitions
@@ -39,45 +40,95 @@ bun add @sentriflow/core
 | MikroTik | RouterOS | Supported |
 | Cumulus | Linux | Supported |
 | VyOS | VyOS | Supported |
-| Extreme | EXOS | Supported |
-| Aruba | AOS-CX | Supported |
+| Extreme | EXOS, VOSS | Supported |
+| Aruba | AOS-CX, AOS-Switch, WLC | Supported |
+
+`getAvailableVendors()` returns the vendor ids.
 
 ## Basic Usage
 
 ```typescript
-import { parse, validate } from '@sentriflow/core';
-import { defaultRules } from '@sentriflow/rules-default';
+import { SchemaAwareParser, RuleEngine, detectVendorWithConfidence } from '@sentriflow/core';
+import { getRulesByVendor } from '@sentriflow/rules-default';
 
-// Parse a configuration file
 const config = `
+hostname edge1
+!
 interface GigabitEthernet0/1
-  ip address 192.168.1.1 255.255.255.0
-  no shutdown
+ ip address 192.168.1.1 255.255.255.0
+ no shutdown
 `;
 
-const ast = parse(config, { vendor: 'cisco-ios' });
+// Detect the vendor (or pick one with getVendor('cisco-ios'))
+const detected = detectVendorWithConfidence(config);
+if (!detected.vendor) throw new Error(detected.reason);
 
-// Check compliance against rules
-const results = validate(ast, defaultRules);
+// Parse the configuration into an AST
+const parser = new SchemaAwareParser({ vendor: detected.vendor });
+const ast = parser.parse(config);
 
-for (const issue of results) {
-  console.log(`${issue.severity}: ${issue.message}`);
+// Run the rules for that vendor
+const engine = new RuleEngine();
+const results = engine.run(ast, getRulesByVendor(detected.vendor.id));
+
+for (const result of results.filter((r) => !r.passed)) {
+  console.log(`${result.level} ${result.ruleId}: ${result.message}`);
 }
 ```
 
 ## API Reference
 
-### `parse(config: string, options: ParseOptions): AST`
+### `new SchemaAwareParser(options?)` / `parser.parse(configText): ConfigNode[]`
 
-Parses a network configuration string into an AST.
+Parses a configuration string into an AST. `options.vendor` is a `VendorSchema` (default: Cisco IOS); the parser does not detect the vendor itself. `parser.getWarnings()` lists non-fatal parse problems.
 
-### `validate(ast: AST, rules: Rule[]): ValidationResult[]`
+### `detectVendorWithConfidence(configText): VendorDetectionResult`
 
-Checks an AST for compliance against a set of rules.
+Detects the vendor from configuration content. Returns `{ vendor, confidence, reason }`; `vendor` is `null` when nothing matched. `detectVendor()` returns a schema and falls back to Cisco IOS.
 
-### `detect(config: string): VendorInfo | null`
+### `new RuleEngine(options?)` / `engine.run(nodes, rules, context?): RuleResult[]`
 
-Auto-detects the vendor/platform from configuration content.
+Runs rules against an AST. A rule runs on every node whose id starts (case-insensitively) with its `selector` or one of its `selectors`, or on every node when it has neither. With `{ enableTimeoutProtection: true }` rules run through a `RuleExecutor`; its `execute(rule, node, context)` returns `RuleResult[]` (empty for a disabled rule).
+
+### Rules: `IRule` and `RuleResult`
+
+A rule's `check(node, context)` returns a `RuleCheckResult`: one `RuleResult`, or an array of them. A rule that inspects many entries at once returns one failed result per offending entry, each located with `locOf(entry)`. An empty array adds no result. `toRuleResults()` turns any check output into an array.
+
+```typescript
+import { locOf, hasChildCommand } from '@sentriflow/core';
+import type { IRule, RuleResult } from '@sentriflow/core';
+
+export const PolicyDescription: IRule = {
+  id: 'ORG-POL-001',
+  selector: 'rules',
+  vendor: 'paloalto-panos',
+  metadata: { level: 'info', obu: 'Security', owner: 'secops@example.com' },
+  check(node) {
+    const findings: RuleResult[] = node.children
+      .filter((policy) => !hasChildCommand(policy, 'description'))
+      .map((policy) => ({
+        passed: false,
+        message: `Policy "${policy.id}" has no description.`,
+        ruleId: 'ORG-POL-001',
+        nodeId: policy.id,
+        level: 'info',
+        loc: locOf(policy),
+      }));
+    if (findings.length > 0) return findings;
+    return { passed: true, message: 'All policies have descriptions.', ruleId: 'ORG-POL-001', nodeId: node.id, level: 'info' };
+  },
+};
+```
+
+`RuleResult.absent` marks a finding about configuration that is missing (judged by the vendor's defaults); its `loc` only anchors it to a line, so SARIF fingerprints leave that line's text out. `validateRule()` checks a rule's shape, including `selectors`.
+
+### Helpers
+
+Common helpers (`hasChildCommand`, `getChildCommand`, `parseIp`, `locOf`, `resolveBgpNeighbors`, ...) are exported from `@sentriflow/core` and `@sentriflow/core/helpers/common`. Vendor helpers are in `@sentriflow/core/helpers/<vendor>` (`cisco`, `juniper`, `arista`, `fortinet`, `paloalto`, `mikrotik`, ...) and in the `helpers` namespace export. Fortinet's `FORTINET_VENDOR_DEFAULTS` and `getEffectiveSetting(node, key, undefined, path)` give the FortiOS default of a setting that plain `show` leaves out.
+
+### Suppressions
+
+`parseInlineDirectives(configText, vendor)`, `loadSuppressionFile(jsonText)` and `applySuppressions(results, options)` implement inline `sentriflow-disable` directives and `.sentriflow-suppressions.json` for any host; `applySuppressions` returns `{ kept, suppressed }`.
 
 ### `extractIPSummary(content: string, options?: ExtractOptions): IPSummary`
 
@@ -94,13 +145,15 @@ interface GigabitEthernet0/1
 
 const summary = extractIPSummary(config);
 // {
-//   ipv4Addresses: ['192.168.1.1', '192.168.1.254'],
+//   ipv4Addresses: ['192.168.1.254'],
 //   ipv6Addresses: [],
-//   ipv4Subnets: ['10.0.0.0/24'],
+//   ipv4Subnets: ['10.0.0.0/24', '192.168.1.1/24'],
 //   ipv6Subnets: [],
-//   counts: { total: 3, ipv4: 2, ipv6: 0, ipv4Subnets: 1, ipv6Subnets: 0 }
+//   counts: { ipv4: 1, ipv6: 0, ipv4Subnets: 2, ipv6Subnets: 0, total: 3 }
 // }
 ```
+
+An address written with a mask is reported as a subnet (`192.168.1.1/24`).
 
 **Options:**
 - `maxContentSize`: Maximum input size in bytes (default: 50MB) - prevents DoS
@@ -111,11 +164,15 @@ const summary = extractIPSummary(config);
 
 Rule packs are plain objects (`RulePack`) validated with `validateRulePack` / `isValidRulePack`. Core does not read pack files and contains no encrypted-pack, licensing or machine-binding code. A host that loads packs from elsewhere can register an `IPackProvider` with `setPackProvider()`; core ships no provider of its own.
 
+## Security
+
+Rules written in TypeScript or JavaScript, and rule packs, are trusted code: they run with the privileges of the host. JSON rules cannot run code; their `expr` checks use a restricted expression interpreter. See [SECURITY.md](https://github.com/sentriflow/sentriflow/blob/main/SECURITY.md).
+
 ## Related Packages
 
 - [`@sentriflow/cli`](https://github.com/sentriflow/sentriflow/tree/main/packages/cli) - Command-line interface
 - [`@sentriflow/rules-default`](https://github.com/sentriflow/sentriflow/tree/main/packages/rules-default) - Default validation rules
-- [`@sentriflow/rule-helpers`](https://github.com/sentriflow/sentriflow/tree/main/packages/rule-helpers) - Helper functions for rule development
+- [Rule Authoring Guide](https://github.com/sentriflow/sentriflow/blob/main/docs/RULE_AUTHORING_GUIDE.md) and [helper reference](https://github.com/sentriflow/sentriflow/tree/main/docs/helpers) - Writing rules
 
 ## Disclaimer
 
