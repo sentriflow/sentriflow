@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T22:02:57.663Z",
+  "generatedAt": "2026-12-02T22:20:06.119Z",
   "totalRules": 564,
   "rules": [
     {
@@ -2009,7 +2009,7 @@
         "level": "warning",
         "obu": "Security",
         "owner": "NetOps",
-        "remediation": "Configure OSPF authentication (MD5 or IPsec for OSPFv3) on all OSPF interfaces.",
+        "remediation": "Configure OSPF authentication (MD5) on every non-passive OSPF interface in the area.",
         "security": {
           "cwe": [
             "CWE-287"
@@ -2146,7 +2146,7 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure syslog \"archive\" and at least one local \"file\" in addition to the remote host.",
+        "remediation": "Configure at least one local syslog \"file\" in addition to the remote host.",
         "security": {
           "cwe": [
             "CWE-778"

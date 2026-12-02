@@ -392,7 +392,8 @@ policy-options {
     }
 }`,
     },
-    // Partial port: no archive and no local file, when syslog is configured.
+    // Partial port: no local file when syslog sends to a remote host. A
+    // missing archive is not reported (Junos archives its files by default).
     // A missing remote host stays with JUN-SYS-003 and JSON-JUNOS-005.
     'JUN-LOG-001': {
         vendor: 'junos',
@@ -7092,6 +7093,29 @@ describe('Fixture coverage: Juniper and Arista partial ports keep to their bound
     }
 }`;
 
+    test('JUN-CTRL-001 skips loopback interfaces, passive or not', async () => {
+        const config = `protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0 {
+                authentication {
+                    md5 1 key "ospfkey";
+                }
+            }
+            interface lo0.1;
+            interface lo0.0;
+        }
+    }
+}`;
+        expect(await failures('JUN-CTRL-001', 'junos', config)).toEqual([]);
+    });
+
+    test('JUN-CTRL-001 remediation does not mention OSPFv3', async () => {
+        const rule = (await rulesPromise).find((r) => r.id === 'JUN-CTRL-001');
+        expect(rule?.metadata.remediation).toBeDefined();
+        expect(rule?.metadata.remediation).not.toMatch(/ospfv3|ospf3/i);
+    });
+
     test('JUN-CTRL-001 leaves an area with no authentication to JSON-JUNOS-004', async () => {
         expect(await failures('JSON-JUNOS-004', 'junos', OSPF_NO_AUTH_AREA)).toHaveLength(1);
         expect(await failures('JUN-CTRL-001', 'junos', OSPF_NO_AUTH_AREA)).toEqual([]);
@@ -7153,7 +7177,7 @@ describe('Fixture coverage: Juniper and Arista partial ports keep to their bound
         expect(own.map((r) => r.message).join(' ')).not.toMatch(/local/i);
     });
 
-    test('JUN-LOG-001 reports a missing archive and a missing local file when a host exists', async () => {
+    test('JUN-LOG-001 reports a missing local file when a host exists, and nothing about archive', async () => {
         const config = `system {
     syslog {
         host 192.0.2.10 {
@@ -7165,8 +7189,22 @@ describe('Fixture coverage: Juniper and Arista partial ports keep to their bound
         expect(await failures('JSON-JUNOS-005', 'junos', config)).toEqual([]);
         const own = await failures('JUN-LOG-001', 'junos', config);
         expect(own).toHaveLength(1);
-        expect(own[0]?.message).toMatch(/archive/i);
+        expect(own[0]?.message).not.toMatch(/archive/i);
         expect(own[0]?.message).toMatch(/local/i);
+    });
+
+    test('JUN-LOG-001 accepts a local file without an archive statement (Junos archives by default)', async () => {
+        const config = `system {
+    syslog {
+        host 192.0.2.10 {
+            any notice;
+        }
+        file messages {
+            any notice;
+        }
+    }
+}`;
+        expect(await failures('JUN-LOG-001', 'junos', config)).toEqual([]);
     });
 
     test('JUN-LOG-001 accepts an archive set on the file', async () => {
@@ -7260,15 +7298,49 @@ ${body}
     }
 }`;
 
-    test('JUN-BGP-004 rejects multihop and any ttl other than 255', async () => {
-        for (const body of [
-            '            multihop {\n                ttl 2;\n            }',
-            '            ttl 1;',
-            '            ttl 254;',
-            '            multihop;',
-        ]) {
-            expect(await failures('JUN-BGP-004', 'junos', bgpGroup(body))).toHaveLength(1);
+    const MULTIHOP_MESSAGE =
+        'TTL security (GTSM) does not apply to multihop sessions; restrict BGP with a TTL-aware firewall filter or suppress';
+
+    test('JUN-BGP-004 warns on a single-hop eBGP group without ttl 255', async () => {
+        for (const body of ['            ttl 1;', '            ttl 254;', '            description "transit";']) {
+            const own = await failures('JUN-BGP-004', 'junos', bgpGroup(body));
+            expect(own).toHaveLength(1);
+            expect(own[0]?.level).toBe('warning');
+            expect(own[0]?.message).toContain('no TTL security (ttl 255)');
         }
+    });
+
+    test('JUN-BGP-004 reports a multihop group at info with its own message', async () => {
+        for (const body of ['            multihop {\n                ttl 2;\n            }', '            multihop;']) {
+            const own = await failures('JUN-BGP-004', 'junos', bgpGroup(body));
+            expect(own).toHaveLength(1);
+            expect(own[0]?.level).toBe('info');
+            expect(own[0]?.message).toContain(MULTIHOP_MESSAGE);
+            expect(own[0]?.message).not.toContain('ttl 255');
+        }
+    });
+
+    test('JUN-BGP-004 reports a multihop neighbor at info and its single-hop sibling as a warning', async () => {
+        const config = `protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            peer-as 64999;
+            neighbor 198.51.100.1 {
+                multihop {
+                    ttl 3;
+                }
+            }
+            neighbor 198.51.100.2;
+        }
+    }
+}`;
+        const own = await failures('JUN-BGP-004', 'junos', config);
+        expect(own).toHaveLength(2);
+        const byNode = new Map(own.map((r) => [r.nodeId.trim(), r]));
+        expect(byNode.get('neighbor 198.51.100.1')?.level).toBe('info');
+        expect(byNode.get('neighbor 198.51.100.1')?.message).toContain(MULTIHOP_MESSAGE);
+        expect(byNode.get('neighbor 198.51.100.2')?.level).toBe('warning');
     });
 
     test('JUN-BGP-004 accepts ttl 255 and apply-macro ttl-security', async () => {
@@ -7339,7 +7411,24 @@ security {
     }
 }`;
 
+    // A router in packet mode has security forwarding-options and nothing else.
+    const PACKET_MODE_ROUTER = `${ROUTER}
+security {
+    forwarding-options {
+        family {
+            mpls {
+                mode packet-based;
+            }
+        }
+    }
+}`;
+
     for (const id of ['JUN-ZONE-001', 'JUN-ZONE-002', 'JUN-LOG-002']) {
+        test(`${id} does not fire on a packet-mode router (security forwarding-options only)`, async () => {
+            const results = await run(id, 'junos', PACKET_MODE_ROUTER);
+            expect(results.filter((r) => !r.passed)).toEqual([]);
+        });
+
         test(`${id} does not fire on a router config without a security stanza`, async () => {
             expect(await run(id, 'junos', ROUTER)).toEqual([]);
         });

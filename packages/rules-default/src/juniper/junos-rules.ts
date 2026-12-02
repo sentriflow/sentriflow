@@ -47,7 +47,6 @@ import {
   hasSecurityPolicies,
   hasSecurityLogging,
   hasRemoteSyslog,
-  hasSyslogArchive,
 } from '@sentriflow/core/helpers/juniper';
 import type { JunosBgpPeer } from '@sentriflow/core/helpers/juniper';
 import {
@@ -884,7 +883,8 @@ const groupPeerFindings = (
   ruleId: string,
   peers: JunosBgpPeer[],
   failing: JunosBgpPeer[],
-  what: string
+  what: string,
+  level: RuleResult['level'] = 'warning'
 ): RuleResult[] => {
   const findings: RuleResult[] = [];
   const groups = [...new Set(failing.map((p) => p.group))];
@@ -893,12 +893,12 @@ const groupPeerFindings = (
     const bad = failing.filter((p) => p.group === group);
     const groupNode = bad[0]?.groupNode;
     if (bad.length === all.length && groupNode) {
-      findings.push(offenderResult(ruleId, groupNode, `eBGP group ${group} has ${what}.`, 'warning'));
+      findings.push(offenderResult(ruleId, groupNode, `eBGP group ${group} has ${what}.`, level));
       continue;
     }
     for (const peer of bad) {
       findings.push(
-        offenderResult(ruleId, peer.neighborNode ?? peer.groupNode, `eBGP group ${group}: neighbor ${peer.neighbor ?? '(dynamic)'} has ${what}.`, 'warning')
+        offenderResult(ruleId, peer.neighborNode ?? peer.groupNode, `eBGP group ${group}: neighbor ${peer.neighbor ?? '(dynamic)'} has ${what}.`, level)
       );
     }
   }
@@ -2130,10 +2130,12 @@ export const JunosSecretStorage: IRule = {
  * Statements that only an SRX puts directly under a top-level `security`
  * stanza. Routers and switches can have a `security` stanza too (for example
  * `authentication-key-chains`, `ike` or `ipsec`), so its presence alone does
- * not make the device an SRX.
+ * not make the device an SRX. `forwarding-options` is not an SRX statement
+ * either: an MX or other router in packet mode has
+ * `security forwarding-options family mpls mode packet-based`.
  */
 const SRX_SECURITY_STATEMENT =
-  /^(zones|policies|screen|nat|flow|address-book|utm|alg|idp|application-firewall|forwarding-options|log)\b/i;
+  /^(zones|policies|screen|nat|flow|address-book|utm|alg|idp|application-firewall|log)\b/i;
 
 /** True for a top-level `security` stanza that holds SRX statements. */
 const isSrxSecurityStanza = (node: ConfigNode, context: Context): boolean =>
@@ -2144,8 +2146,9 @@ const isSrxSecurityStanza = (node: ConfigNode, context: Context): boolean =>
  *
  * Reports each interface without `authentication` in an area where other
  * interfaces have it. An area with no authenticated interface at all is
- * JSON-JUNOS-004's finding, so it is skipped here. Passive and disabled
- * interfaces send no hellos and need none.
+ * JSON-JUNOS-004's finding, so it is skipped here. Loopback, passive and
+ * disabled interfaces form no adjacency and need none. OSPFv3 (`ospf3`) is
+ * not judged.
  */
 export const JunosOspfInterfaceAuth: IRule = {
   id: 'JUN-CTRL-001',
@@ -2157,7 +2160,7 @@ export const JunosOspfInterfaceAuth: IRule = {
     obu: 'Security',
     owner: 'NetOps',
     remediation:
-      'Configure OSPF authentication (MD5 or IPsec for OSPFv3) on all OSPF interfaces.',
+      'Configure OSPF authentication (MD5) on every non-passive OSPF interface in the area.',
     security: {
       cwe: ['CWE-287'],
     },
@@ -2177,8 +2180,9 @@ export const JunosOspfInterfaceAuth: IRule = {
       // No authenticated interface in the area: JSON-JUNOS-004 reports the area.
       if (!interfaces.some((iface) => hasOspfInterfaceAuth(iface))) continue;
       for (const iface of interfaces) {
-        if (hasOspfInterfaceAuth(iface) || hasChildCommand(iface, 'passive') || isDisabled(iface)) continue;
         const ifaceName = iface.id.replace(/^interface\s+/i, '').trim();
+        // Loopback and passive interfaces form no adjacency.
+        if (isLoopback(ifaceName) || hasOspfInterfaceAuth(iface) || hasChildCommand(iface, 'passive') || isDisabled(iface)) continue;
         findings.push(
           offenderResult(
             'JUN-CTRL-001',
@@ -2237,6 +2241,10 @@ export const JunosIcmpRateLimit: IRule = {
   },
 };
 
+/** True when a peer has `multihop` at any level (neighbor, group or bgp). */
+const isMultihopPeer = (peer: JunosBgpPeer): boolean =>
+  peer.levels.some((level) => level.children.some((child) => /^multihop\b/i.test(child.id.trim())));
+
 /** True when a peer has `ttl 255` or `apply-macro ttl-security` at any level. */
 const hasGtsmTtl = (peer: JunosBgpPeer): boolean =>
   peer.levels.some((level) =>
@@ -2247,11 +2255,12 @@ const hasGtsmTtl = (peer: JunosBgpPeer): boolean =>
  * JUN-BGP-004: eBGP groups should use TTL security (GTSM)
  *
  * Junos GTSM is `ttl 255` on the eBGP group plus an inbound firewall filter
- * that discards BGP packets with a lower TTL (`ttl-except 255`). `multihop`
- * is not TTL security (it widens the accepted hop count), so it does not
- * pass. An external group passes when `ttl 255` or `apply-macro ttl-security`
- * is set at the neighbor, group or bgp level. The firewall filter is not
- * checked.
+ * that discards BGP packets with a lower TTL (`ttl-except 255`). An external
+ * group passes when `ttl 255` or `apply-macro ttl-security` is set at the
+ * neighbor, group or bgp level; a single-hop one without either is a
+ * `warning`. GTSM does not apply to a multihop session (`multihop` at any
+ * level), so such a peer is reported at `info` with its own advice instead.
+ * The firewall filter is not checked.
  */
 export const JunosBgpTtlSecurity: IRule = {
   id: 'JUN-BGP-004',
@@ -2279,9 +2288,19 @@ export const JunosBgpTtlSecurity: IRule = {
     }
     const external = activeBgpPeers(bgp).filter((p) => p.external);
     const failing = external.filter((peer) => !hasGtsmTtl(peer));
-    if (failing.length > 0) {
-      return groupPeerFindings('JUN-BGP-004', external, failing, 'no TTL security (ttl 255) configured');
-    }
+    const multihop = failing.filter((peer) => isMultihopPeer(peer));
+    const singleHop = failing.filter((peer) => !isMultihopPeer(peer));
+    const findings = [
+      ...groupPeerFindings('JUN-BGP-004', external, singleHop, 'no TTL security (ttl 255) configured'),
+      ...groupPeerFindings(
+        'JUN-BGP-004',
+        external,
+        multihop,
+        'multihop: TTL security (GTSM) does not apply to multihop sessions; restrict BGP with a TTL-aware firewall filter or suppress',
+        'info'
+      ),
+    ];
+    if (findings.length > 0) return findings;
     return passResult('JUN-BGP-004', node, 'eBGP groups have TTL security configured.');
   },
 };
@@ -2354,15 +2373,15 @@ export const JunosSecurityPoliciesRequired: IRule = {
 };
 
 /**
- * JUN-LOG-001: Syslog should archive its files and keep a local file
+ * JUN-LOG-001: Syslog should keep a local file when it sends to a remote host
  *
  * Applies only when `syslog` exists. A missing syslog stanza is JUN-SYS-003's
  * finding and a missing remote host is JSON-JUNOS-005's, so neither is reported
- * here; a syslog with neither host nor file is also JUN-SYS-003's, so the
- * local file condition is skipped for it. An `archive` statement counts at the
- * syslog level or inside a `file`.
+ * here; a syslog with neither host nor file is also JUN-SYS-003's. A missing
+ * `archive` statement is not reported: Junos archives syslog files by default
+ * (see docs/vendor-defaults.md).
  */
-export const JunosSyslogArchiveAndFile: IRule = {
+export const JunosSyslogLocalFile: IRule = {
   id: 'JUN-LOG-001',
   selector: 'system',
   vendor: 'juniper-junos',
@@ -2372,7 +2391,7 @@ export const JunosSyslogArchiveAndFile: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation:
-      'Configure syslog "archive" and at least one local "file" in addition to the remote host.',
+      'Configure at least one local syslog "file" in addition to the remote host.',
     security: {
       cwe: ['CWE-778'],
     },
@@ -2386,19 +2405,17 @@ export const JunosSyslogArchiveAndFile: IRule = {
     if (!syslog) {
       return passResult('JUN-LOG-001', node, 'No syslog stanza (reported by JUN-SYS-003).');
     }
-    const files = findStanzas(syslog, /^file\b/i);
-    const hasFile = files.length > 0 || hasChildCommand(syslog, 'file');
-    const hasHost = hasRemoteSyslog(syslog);
-    const hasArchive = hasSyslogArchive(syslog) || files.some((file) => hasSyslogArchive(file));
-
-    const issues: string[] = [];
-    if (!hasArchive) issues.push('Syslog archive not configured');
+    const hasFile = findStanzas(syslog, /^file\b/i).length > 0 || hasChildCommand(syslog, 'file');
     // No host and no file: JUN-SYS-003 reports the missing destinations.
-    if (!hasFile && hasHost) issues.push('No local syslog file configured');
-    if (issues.length > 0) {
-      return failResult('JUN-LOG-001', syslog, `${issues.join('. ')}.`, 'warning');
+    if (!hasFile && hasRemoteSyslog(syslog)) {
+      return failResult(
+        'JUN-LOG-001',
+        syslog,
+        'No local syslog file configured; logs go only to the remote host.',
+        'warning'
+      );
     }
-    return passResult('JUN-LOG-001', node, 'Syslog has an archive and a local file.');
+    return passResult('JUN-LOG-001', node, 'Syslog keeps a local file.');
   },
 };
 
@@ -2483,6 +2500,6 @@ export const allJuniperRules: IRule[] = [
   JunosBgpTtlSecurity,
   JunosSecurityZonesRequired,
   JunosSecurityPoliciesRequired,
-  JunosSyslogArchiveAndFile,
+  JunosSyslogLocalFile,
   JunosSecurityLogging,
 ];
