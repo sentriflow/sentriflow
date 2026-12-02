@@ -1,0 +1,146 @@
+/**
+ * Website content files (gecko#60): the per-rule YAML, vendors.yaml and
+ * removed-rules.yaml are read by `scripts/site-data/content.ts`, which rejects
+ * malformed files and names each one in its error.
+ */
+import { describe, it, expect } from 'bun:test';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { allRules } from '@sentriflow/rules-default';
+import { getAvailableVendors } from '@sentriflow/core';
+import { ContentError, loadContent } from '../../scripts/site-data/content';
+
+const CONTENT_DIR = 'packages/rules-default/content';
+
+const TIER1 = ['cisco-ios', 'cisco-nxos', 'juniper-junos', 'arista-eos', 'paloalto-panos', 'vyos', 'cumulus-linux'];
+
+const VALID_SOURCE = `sources:\n  - title: Vendor manual\n    url: https://example.com/manual\n`;
+
+/** Write a content dir holding one rule file and empty vendors/removed files. */
+function withRule(yaml: string, run: (dir: string) => void): void {
+    const dir = mkdtempSync(join(tmpdir(), 'content-'));
+    try {
+        mkdirSync(join(dir, 'rules'));
+        writeFileSync(join(dir, 'rules', 'TEST-001.yaml'), yaml);
+        writeFileSync(join(dir, 'vendors.yaml'), '[]\n');
+        writeFileSync(join(dir, 'removed-rules.yaml'), '[]\n');
+        run(dir);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+function problemsFor(yaml: string): string[] {
+    let problems: string[] = [];
+    withRule(yaml, (dir) => {
+        try {
+            loadContent(dir);
+        } catch (e) {
+            expect(e).toBeInstanceOf(ContentError);
+            problems = (e as ContentError).problems;
+        }
+    });
+    return problems;
+}
+
+describe('content files in the repository', () => {
+    const content = loadContent(CONTENT_DIR);
+
+    it('loads without throwing', () => {
+        expect(content.rules.size).toBeGreaterThan(0);
+    });
+
+    it('has a file for every rule id and no file for anything else', () => {
+        const ids = new Set(allRules.map((r) => r.id));
+        const files = readdirSync(join(CONTENT_DIR, 'rules'))
+            .filter((f) => f.endsWith('.yaml'))
+            .map((f) => f.replace(/\.yaml$/, ''));
+        expect(files.filter((f) => !ids.has(f))).toEqual([]);
+        expect([...ids].filter((id) => !existsSync(join(CONTENT_DIR, 'rules', `${id}.yaml`)))).toEqual([]);
+        expect(content.rules.size).toBe(ids.size);
+    });
+
+    it('seeds at least one title, each at most 90 characters', () => {
+        const titles = [...content.rules.values()].map((r) => r.title).filter((t): t is string => t !== undefined);
+        expect(titles.length).toBeGreaterThanOrEqual(1);
+        for (const t of titles) {
+            expect(t.length).toBeLessThanOrEqual(90);
+            expect(t.endsWith('.')).toBe(false);
+        }
+    });
+
+    it('lists every vendor, Tier 1 first', () => {
+        const ids = content.vendors.map((v) => v.id);
+        expect([...ids].sort()).toEqual([...getAvailableVendors()].sort());
+        const tiers = content.vendors.map((v) => v.tier);
+        const firstExperimental = tiers.indexOf('experimental');
+        expect(tiers.slice(firstExperimental).every((t) => t === 'experimental')).toBe(true);
+        expect(content.vendors.filter((v) => v.tier === 'tier1').map((v) => v.id).sort()).toEqual([...TIER1].sort());
+        for (const v of content.vendors) expect(v.exportCommands.length).toBeGreaterThan(0);
+    });
+
+    it('records the Cisco ASA and IOS-XR gap on cisco-ios', () => {
+        const ios = content.vendors.find((v) => v.id === 'cisco-ios');
+        expect(ios?.knownGaps).toContain('Cisco ASA and IOS-XR are not supported; the tool reports them as unrecognised.');
+        expect(ios?.guides.length).toBeGreaterThan(0);
+    });
+
+    it('has no removed rules yet', () => {
+        expect(content.removed).toEqual([]);
+    });
+});
+
+describe('content validation', () => {
+    it('accepts a comment-only rule file as empty content', () => {
+        withRule('# Needs a title.\n', (dir) => {
+            expect(loadContent(dir).rules.get('TEST-001')).toEqual({ sources: [] });
+        });
+    });
+
+    it('accepts a complete rule file', () => {
+        const yaml = `title: Telnet is disabled\nchecks: |\n  Looks for telnet.\n\n  Second paragraph.\nwhy: Cleartext.\n${VALID_SOURCE}checked:\n  against: https://example.com/manual\n  date: 2026-12-01\ntopic: remote-access\n`;
+        withRule(yaml, (dir) => {
+            const rule = loadContent(dir).rules.get('TEST-001');
+            expect(rule?.title).toBe('Telnet is disabled');
+            expect(rule?.checked?.date).toBe('2026-12-01');
+            expect(rule?.topic).toBe('remote-access');
+        });
+    });
+
+    it('rejects why without sources, naming the file', () => {
+        const p = problemsFor('why: Cleartext.\n');
+        expect(p.length).toBeGreaterThan(0);
+        expect(p.every((m) => m.includes('TEST-001.yaml'))).toBe(true);
+    });
+
+    it('rejects checked.against that is not one of the sources', () => {
+        const p = problemsFor(`${VALID_SOURCE}checked:\n  against: https://example.com/other\n  date: 2026-12-01\n`);
+        expect(p.some((m) => m.includes('TEST-001.yaml') && m.includes('against'))).toBe(true);
+    });
+
+    it('rejects an http:// source url', () => {
+        const p = problemsFor('sources:\n  - title: Manual\n    url: http://example.com/manual\n');
+        expect(p.some((m) => m.includes('TEST-001.yaml') && m.includes('https://'))).toBe(true);
+    });
+
+    it('rejects a title that ends with a full stop', () => {
+        const p = problemsFor('title: Telnet is disabled.\n');
+        expect(p.some((m) => m.includes('TEST-001.yaml') && m.includes('title'))).toBe(true);
+    });
+
+    it('rejects a title over 90 characters', () => {
+        const p = problemsFor(`title: ${'a'.repeat(91)}\n`);
+        expect(p.some((m) => m.includes('TEST-001.yaml') && m.includes('title'))).toBe(true);
+    });
+
+    it('rejects an unknown key', () => {
+        const p = problemsFor('summary: nope\n');
+        expect(p.some((m) => m.includes('TEST-001.yaml') && m.includes('summary'))).toBe(true);
+    });
+
+    it('rejects a topic that is not kebab-case', () => {
+        const p = problemsFor('topic: Remote_Access\n');
+        expect(p.some((m) => m.includes('TEST-001.yaml') && m.includes('topic'))).toBe(true);
+    });
+});

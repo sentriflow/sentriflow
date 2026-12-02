@@ -102,6 +102,33 @@ When adding a new vendor:
 - Tag a complete JSON rule or rule file with ```` ```json rule ````, and a bare check object with ```` ```json check ````. Tagged blocks are validated against the JSON rule schema and compiled.
 - Lines starting with `sentriflow` in any other code block (shell, YAML, Jenkinsfile) are checked for real CLI flags, valid `-v` vendor ids, file (not directory) positional arguments and `.json` paths for `--json-rules`. Put the file operands before `--json-rules`, which accepts several paths.
 
+## Finishing a rule page
+
+Every rule has a page on the website, built from the rule itself, its example and a content file at `packages/rules-default/content/rules/<RULE-ID>.yaml`. A page is indexable by search engines only when it is complete: a title, a "why it matters" paragraph and at least one source. Until then the page is marked `noindex`.
+
+A content file holds these keys (unknown keys are errors):
+
+```yaml
+title: Telnet must be disabled on VTY lines   # at most 90 characters, no trailing full stop
+checks: |
+  What the rule looks at, in plain text.
+
+  Paragraphs are separated by a blank line; put commands in `backticks`.
+why: |
+  Why the setting matters, in plain text.
+sources:                                      # https:// only; required when `why` is present
+  - title: Cisco IOS hardening guide
+    url: https://example.com/guide
+checked:                                      # when the claim was last checked, and against which source
+  against: https://example.com/guide          # must be one of the sources urls
+  date: 2026-12-01                            # YYYY-MM-DD
+topic: remote-access                          # optional, kebab-case
+```
+
+A file may hold only comments; it is read as empty. `vendors.yaml` and `removed-rules.yaml` in the same folder describe the platforms and the rules that were removed. `tests/site-data/content.test.ts` checks every file, and the error names the file and the key.
+
+To add an example, add the rule's id to `RULE_EXAMPLES` in `packages/rules-default/examples/index.ts` with a failing and a passing config (see "Adding New Rules").
+
 ## Questions?
 
 Open an issue with the `question` label if you need clarification on anything.
