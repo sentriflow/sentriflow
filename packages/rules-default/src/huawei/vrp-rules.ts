@@ -686,7 +686,7 @@ export const LocalUserEncryptedPassword: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Use encrypted passwords with "password irreversible-cipher" or "password cipher".',
+    remediation: 'Use "local-user <name> password irreversible-cipher <password>": a reversible "cipher" password can be recovered by a privileged user (HUAWEI-SEC-001 warns on it).',
     security: {
       cwe: ['CWE-256'],
     },
@@ -707,7 +707,7 @@ export const LocalUserEncryptedPassword: IRule = {
     if (hasPlaintextPassword(node) || plaintextLine(line)) {
       return {
         passed: false,
-        message: 'Local user has plaintext password. Use encrypted password (cipher or irreversible-cipher).',
+        message: 'Local user has plaintext password. Use "password irreversible-cipher".',
         ruleId: 'HUAWEI-AAA-001',
         nodeId: node.id,
         level: 'error',

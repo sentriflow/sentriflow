@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T07:27:12.940Z",
+  "generatedAt": "2026-12-02T07:30:56.376Z",
   "totalRules": 553,
   "rules": [
     {
@@ -7981,7 +7981,7 @@
         "level": "error",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Use encrypted passwords with \"password irreversible-cipher\" or \"password cipher\".",
+        "remediation": "Use \"local-user <name> password irreversible-cipher <password>\": a reversible \"cipher\" password can be recovered by a privileged user (HUAWEI-SEC-001 warns on it).",
         "security": {
           "cwe": [
             "CWE-256"
