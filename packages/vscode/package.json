@@ -678,7 +678,7 @@
         "sentriflow.customRules.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Enable loading of custom rules from workspace .sentriflow/rules/ directory"
+          "description": "Enable loading of custom rules from ~/.sentriflow/rules/*.json in your home directory"
         },
         "sentriflow.customRules.disabledRules": {
           "type": "array",

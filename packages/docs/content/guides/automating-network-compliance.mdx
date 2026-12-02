@@ -282,7 +282,7 @@ Every organization has unique requirements beyond generic best practices. Sentri
 
 ### JSON Rules (No Code Required)
 
-Create a JSON rules file in your repository, for example in `.sentriflow/rules/` (the folder the VS Code extension reads custom rules from):
+Create a JSON rules file in your repository, for example in `.sentriflow/rules/` (the VS Code extension does not read this folder; it loads custom rules from `~/.sentriflow/rules/` in your home directory):
 
 ```json rule filename=".sentriflow/rules/corporate-standards.json"
 {

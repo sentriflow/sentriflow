@@ -134,7 +134,7 @@ The extension automatically activates for files with these extensions:
 | `sentriflow.disabledRules` | List of rule IDs to disable globally | `[]` |
 | `sentriflow.blockedPacks` | List of rule pack names to block | `[]` |
 | `sentriflow.packVendorOverrides` | Per-pack vendor settings | `{}` |
-| `sentriflow.customRules.enabled` | Load custom JSON rules from `.sentriflow/rules/` in the workspace | `true` |
+| `sentriflow.customRules.enabled` | Load custom JSON rules from `~/.sentriflow/rules/` in your home directory | `true` |
 | `sentriflow.customRules.disabledRules` | List of custom rule IDs to disable | `[]` |
 | `sentriflow.ipAddresses.filterSpecialRanges` | Hide loopback, multicast, reserved and broadcast addresses in the IP Addresses view | `false` |
 | `sentriflow.debug` | Enable debug logging in the SentriFlow output channel | `false` |
@@ -280,7 +280,7 @@ The extension shows two status bar items:
 
 ## Custom JSON Rules
 
-Create organization-specific validation rules without writing TypeScript. Custom rules are stored in `.sentriflow/rules/*.json` files in your workspace.
+Create organization-specific validation rules without writing TypeScript. Custom rules are stored in `~/.sentriflow/rules/*.json` files in your home directory.
 
 ### Quick Start
 
