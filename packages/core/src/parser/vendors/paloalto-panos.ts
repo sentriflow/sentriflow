@@ -62,6 +62,11 @@ export const PaloAltoPANOSSchema: VendorSchema = {
     /^\/\//,                 // Double-slash comments
     /^\/\*.*\*\/$/,          // Block comments
     /^!.*$/,                 // Exclamation comments (some CLI modes)
+    // CLI output captured with the configuration (gecko#43): the
+    // configuration-mode path (`[edit]`) and the prompt
+    // (`admin@fw1>`, `admin@fw1(active-secondary)#`)
+    /^\[edit(?:\s[^\]]*)?\]$/,
+    /^[\w.-]+@[\w.-]+(?:\([\w-]+\))?[>#](?:\s|$)/,
   ],
   sectionDelimiter: '}',
 

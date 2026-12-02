@@ -516,3 +516,90 @@ describe('Set-format delete / deactivate / activate (gecko#64)', () => {
     expect(path(set, 'system', 'services')?.type).toBe('section');
   });
 });
+
+describe('CLI context and prompt lines captured with the configuration (gecko#43)', () => {
+  const JUNOS_SET = ['set version 17.4R1.16', 'set system host-name d1', 'set system services ssh'];
+
+  // Junos prints the routing-engine or cluster-node state on the line before
+  // the prompt; `show configuration | display set` captured from a switch
+  // ends with it.
+  const CONTEXT_LINES = [
+    '{master:0}',
+    '{backup:1}',
+    '{linecard:2}',
+    '{master}',
+    '{backup}',
+    '{primary:node0}',
+    '{secondary:node1}',
+    '{secondary-hold:node1}',
+    '{master:member0-re0}',
+    '{master:0}[edit]',
+    '{primary:node0}[edit interfaces ge-0/0/0]',
+    '[edit]',
+    '[edit system services]',
+  ];
+
+  for (const context of CONTEXT_LINES) {
+    it(`Junos set output ending in ${context} parses without warnings`, () => {
+      const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
+      const ast = parser.parse([...JUNOS_SET, '', context, ''].join('\n'));
+      expect(parser.getInputFormat()).toBe('set');
+      expect(parser.getWarnings()).toEqual([]);
+      expect(ast.map((n) => n.id)).toEqual(['version 17.4R1.16', 'system']);
+    });
+  }
+
+  it('Junos prompt lines around a set capture are not configuration', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
+    const ast = parser.parse(
+      [
+        'admin@d1> show configuration | display set | no-more',
+        ...JUNOS_SET,
+        '',
+        '{master:0}',
+        'admin@d1>',
+        'root@d1:RE:0%',
+        'admin@d1#',
+      ].join('\n')
+    );
+    expect(parser.getInputFormat()).toBe('set');
+    expect(parser.getWarnings()).toEqual([]);
+    expect(ast.map((n) => n.id)).toEqual(['version 17.4R1.16', 'system']);
+  });
+
+  it('a Junos context line after a brace configuration is not a block', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
+    const ast = parser.parse(
+      ['admin@d1> show configuration', 'system {', '    host-name d1;', '}', '', '{master:0}', 'admin@d1>'].join('\n')
+    );
+    expect(parser.getInputFormat()).toBe('brace');
+    expect(parser.getWarnings()).toEqual([]);
+    expect(ast.map((n) => n.id)).toEqual(['system']);
+    expect(path(ast, 'system')?.children.map((c) => c.id)).toEqual(['host-name d1']);
+  });
+
+  it('brace statements that only look like context lines stay configuration', () => {
+    const ast = parse(
+      ['interfaces {', '    interface-range R1 {', '        member-range [ ge-0/0/0 ge-0/0/1 ];', '    }', '}'].join('\n'),
+      'juniper-junos'
+    );
+    expect(path(ast, 'interfaces', 'interface-range R1')?.children).toHaveLength(1);
+  });
+
+  it('PAN-OS configure-mode context and prompt lines are not configuration', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('paloalto-panos') });
+    const ast = parser.parse(
+      [
+        'set deviceconfig system hostname fw1',
+        'set deviceconfig system timezone UTC',
+        '[edit]',
+        'admin@fw1(active-secondary)#',
+        'admin@fw1> configure',
+        'admin@fw1#',
+      ].join('\n')
+    );
+    expect(parser.getInputFormat()).toBe('set');
+    expect(parser.getWarnings()).toEqual([]);
+    expect(ast.map((n) => n.id)).toEqual(['deviceconfig']);
+  });
+});

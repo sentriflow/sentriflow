@@ -135,6 +135,11 @@ rebuilt into the same hierarchy as the brace format, so rules that select
 `system`, `interfaces` or `rulebase` match either format. Nodes keep the line
 number and text of the `set` command that introduced them.
 
+Lines that a captured CLI session adds around the output are skipped like
+comments: JunOS context lines such as `{master:0}`, `{primary:node0}` and
+`[edit]`, and prompts such as `user@host> show configuration | display set`
+(PAN-OS: `[edit]`, `admin@fw1(active)#`). This applies to the brace format too.
+
 `delete`, `deactivate` and `activate` lines are applied in file order:
 a deleted or deactivated statement or subtree is left out of the hierarchy,
 like an `inactive:` statement in the brace format, so it is not evaluated.
