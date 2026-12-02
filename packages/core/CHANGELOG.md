@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `juniper.isSshV2Only` is true for an `ssh` stanza with no `protocol-version` listing v1 (v2 only is the default since Junos OS 11.4); it required an explicit `protocol-version v2`. It also reads the set-format list form (gecko#63).
 - Nokia helpers: `isAdminStateEnabled(node, defaultEnabled?)` takes the element's documented default, and `isAdminStateDisabled` reads `shutdown`; `isPhysicalPort` accepts connector, breakout, XIOM and Ethernet satellite ports but not PXC sub-ports; `getPortAssignment` and `getSapId` keep breakout port names whole; `isSshEnabled` is true unless the SSH server is disabled; `isTelnetEnabled` is true only for classic `telnet-server`/`telnet6-server` or MD-CLI `telnet-server true` (it matched any line containing "telnet"). The schema no longer treats `name "X"` as a block starter.
+- JSON rules: `isJsonLocate`, the validator, the compiler and `schema.json` reject a `locate` selector with leading or trailing whitespace.
 
 ### Fixed
 
@@ -31,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ExtremeVOSSSchema` starts blocks only at VOSS configuration modes, which end at `exit`. `router isis enable`, `router bgp <as> enable`, `i-sid name …`, `mlt N …`, `ssh`, `boot …`, `snmp-server …`, `logging …`, `radius server …` and `ip vrrp …` are commands, so unindented running-configs keep global lines at the top level and `ip vrrp` inside its `interface Vlan` block; VRF route-maps nest under `router vrf`.
 - `detectVendor`/`detectVendorWithConfidence`: VyOS configs that start with a `firewall` block are detected as VyOS (the VyOS/Vyatta version footer is checked, and VyOS firewall groups and numbered `rule N {` count as VyOS syntax); Nokia SR OS MD-CLI brace text without the TiMOS header is detected as `nokia-sros` (SR OS-only statements are scored against JunOS `;` statements); indented `import route-target` / `export route-target` lines mark IOS-XR, which is unsupported (gecko#43).
 - Aruba AOS-CX banners (`banner motd !` … `!`) are opaque blocks via a new `OpaqueBlockDef` end mode, `'delimiter-line'` (the block ends at a line holding only the delimiter). AOS-Switch `banner motd|exec "…"` may span lines (gecko#43).
+- `nokia.hasCustomer` and `nokia.getCustomerId` find `customer <id>` anywhere in a classic service header, ignoring quoted names. Nokia brace (MD-CLI) parsing needs the first configuration line to open a block, or a block-opening line followed by a closing `}` line, so one classic line ending in `{` no longer switches a file to braces.
 
 ## [0.8.0] - 2026-12-02
 

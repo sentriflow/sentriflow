@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **New `error`-level rules can fail CI with the default `--fail-on error`.** Aruba ARU-HARD-002 (fails every AOS-CX configuration without a `password complexity` block) and ARU-LOG-003 (SNMP enabled with no community); Cumulus CUM-MLAG-002, CUM-MLAG-004, CUM-EVPN-004; Extreme EXOS EXOS-MGMT-007, EXOS-MGMT-008, EXOS-BGP-001, EXOS-OSPF-001; Huawei HUAWEI-BGP-003, HUAWEI-AAA-003; Nokia NOKIA-MGMT-002 and NOKIA-MGMT-003 (`error` for a `public`/`private` community); Extreme VOSS VOSS-MGMT-001, VOSS-MGMT-004, VOSS-MGMT-008, VOSS-MGMT-009, VOSS-ISIS-003, VOSS-HA-002. Run the new version once and review its findings before upgrading CI.
 - **Some findings are reported on a different line**, so line-anchored suppressions and SARIF baselines for them need updating: JSON-JUNOS-001/002/004 report the offending child line (`protocol-version`, `telnet`, the OSPF `area`) instead of the block header, and the reworked open EXOS, VOSS and Nokia rules report once per configuration at the first or deciding line.
 - **Custom rules: parse trees change for Huawei VRP, Nokia SR OS and Extreme VOSS.** VOSS one-line commands (`snmp-server ...`, `vlan create ...`, `mlt 1 ...`, `ip vrrp ...`) are `command` nodes, not sections; Nokia classic `exit` lines are no longer nodes and MD-CLI input reports format `brace`; Huawei global lines after `#` are top-level. Rules that relied on the old nesting need updating.
+- **Huawei VRP: HUAWEI-AAA-001 (`error`) now reports an inline `local-user <name> password simple ...`** as a plaintext password; it used to miss one-line `local-user` commands.
 
 ### Added
 
@@ -32,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documentation moved to https://sentriflow.github.io/sentriflow/; the former `.com.au` website domain is no longer used (docs links, JSON schema `$id`s, Code of Conduct contact, VS Code terms/privacy links).
 - CLI: an unknown `--list-format` value exits 2 and lists the allowed formats (table, json, csv) instead of silently printing the table. Format names are case-insensitive, so `--list-format JSON` now prints JSON.
 - Core helpers changed meaning: `juniper.isSshV2Only` is true when `protocol-version` is absent (v2 only is the default); `nokia.isAdminStateEnabled`/`isAdminStateDisabled` read classic `[no] shutdown` and take a default; `nokia.isSshEnabled` is true unless the SSH server is disabled; `nokia.isTelnetEnabled` reads only `telnet-server`. See `packages/core/CHANGELOG.md`.
+- JSON rules: a `locate` selector with leading or trailing whitespace is rejected by the validator, the compiler and the rule schema (it was accepted and never matched). Use `where` for a word boundary.
 
 ### Fixed
 
@@ -58,6 +60,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - NET-DOC-001 judges interface definitions only: `interface X` references inside VyOS, JunOS and Nokia protocol and service blocks, and in IOS XR router blocks, are no longer reported as undocumented interfaces (gecko#43).
 - JUN-RE-001 judges a JunOS configuration once, even when interfaces are written as separate top-level `interfaces <name> { }` stanzas, and finds the lo0 input filter when written inline or under `family { inet { } }` (gecko#43).
 - ARU-RAD-001 and ARU-TAC-001 accept a key given on the server line (AOS-CX `key ciphertext|plaintext …`, AOS-Switch `key "…"`) or globally (`tacacs-server key …`), and no longer judge settings lines such as `tacacs-server timeout` (gecko#43).
+- Nokia SR OS: NOKIA-SVC-001/002 accept the customer anywhere in a classic service header, including `vprn 100 name "cust-a" customer 1 create`. NOKIA-BGP-001 accepts the base router's router-id for a VPRN, which inherits it (classic reference, `configure service vprn router-id`). NOKIA-BGP-006/007/008/009 skip BGP neighbors that are shut down or in a shut-down group. A classic configuration with one line ending in `{` is no longer parsed as MD-CLI braces.
+- Huawei VRP: HUAWEI-SYS-002 judges one-line `ntp-service` commands once and passes with any `ntp-service unicast-server` line; HUAWEI-AAA-001 reads one-line `local-user <name> password ...` commands and reports a user without a password once; HUAWEI-OSPF-001 no longer judges interface `ospf` commands.
+- Extreme EXOS: EXOS-VLAN-002 accepts a tag set by `configure vlan <name> tag <id>`. Aruba AOS-CX: AOSCX-L2-001 passes `vlan trunk allowed all`.
 
 ## [0.8.0] - 2026-12-02
 
