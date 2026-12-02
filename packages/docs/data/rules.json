@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T22:20:06.119Z",
+  "generatedAt": "2026-12-02T22:53:02.057Z",
   "totalRules": 564,
   "rules": [
     {
@@ -2173,7 +2173,7 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Configure security log with stream destination for traffic analysis.",
+        "remediation": "Configure security log with a stream destination so security and traffic logs reach a log host.",
         "tags": [
           {
             "type": "general",

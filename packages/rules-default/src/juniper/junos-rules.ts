@@ -2423,6 +2423,12 @@ export const JunosSyslogLocalFile: IRule = {
  * JUN-LOG-002: Security logging should be enabled (SRX)
  *
  * SRX only, gated the same way as JUN-ZONE-001.
+ *
+ * Without a `security log` stanza the SRX keeps its default logging mode
+ * (event or stream, by platform): event mode logs on the box, and stream mode
+ * has no `stream` destination, so no security or traffic logs leave the
+ * device. The finding says that, not that logging is off (see
+ * docs/vendor-defaults.md).
  */
 export const JunosSecurityLogging: IRule = {
   id: 'JUN-LOG-002',
@@ -2433,7 +2439,7 @@ export const JunosSecurityLogging: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure security log with stream destination for traffic analysis.',
+    remediation: 'Configure security log with a stream destination so security and traffic logs reach a log host.',
     tags: generalTags('logging', 'monitoring'),
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
@@ -2444,7 +2450,7 @@ export const JunosSecurityLogging: IRule = {
       return failResult(
         'JUN-LOG-002',
         node,
-        'Security logging not configured. Enable security log for traffic analysis.',
+        'No security log stanza: security and traffic logs are not sent off the device. Add a security log stream to a log host.',
         'warning'
       );
     }
