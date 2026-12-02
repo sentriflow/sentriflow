@@ -492,6 +492,12 @@ export const InterfaceAddressRequired: IRule = {
 // ============================================================================
 
 /**
+ * BGP routing instances live under a router or VPRN; `bgp` in a VPLS or
+ * Epipe configures BGP auto-discovery/signalling for that service.
+ */
+const BGP_INSTANCE_PARENTS = ['router', 'vprn'] as const;
+
+/**
  * NOKIA-BGP-001: BGP should have router-id configured
  */
 export const BgpRouterIdRequired: IRule = {
@@ -503,9 +509,13 @@ export const BgpRouterIdRequired: IRule = {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure BGP router-id: bgp > router-id <ip-address>',
+    remediation: 'Configure BGP router-id: bgp > router-id <ip-address>, or router-id on the router or VPRN',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isDefinedUnder(context, node, BGP_INSTANCE_PARENTS)) {
+      return referencePass('NOKIA-BGP-001', node, 'Not a BGP routing instance.');
+    }
+
     // Skip if BGP is disabled
     if (isAdminStateDisabled(node)) {
       return {
@@ -518,7 +528,11 @@ export const BgpRouterIdRequired: IRule = {
       };
     }
 
-    if (!hasBgpRouterId(node)) {
+    // BGP uses its own router-id, else the router's (or VPRN's)
+    const parent = parsedParentOf(context, node);
+    const routerIdSource = hasBgpRouterId(node) ? node : parent && hasBgpRouterId(parent) ? parent : undefined;
+
+    if (!routerIdSource) {
       return {
         passed: false,
         message: 'BGP router-id is not configured. Configure a stable router-id.',
@@ -531,7 +545,7 @@ export const BgpRouterIdRequired: IRule = {
 
     return {
       passed: true,
-      message: `BGP router-id is configured: ${getBgpRouterId(node)}`,
+      message: `BGP router-id is configured: ${getBgpRouterId(routerIdSource)}`,
       ruleId: 'NOKIA-BGP-001',
       nodeId: node.id,
       level: 'info',

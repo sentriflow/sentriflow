@@ -490,6 +490,41 @@ describe('Nokia BGP Rules', () => {
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    test('accepts the router-id of the router or VPRN that holds BGP', () => {
+      const config = `configure {
+    service {
+        vprn "CUST-A" {
+            router-id 10.1.1.1
+            bgp {
+                admin-state enable
+            }
+        }
+    }
+}`;
+      const results = runRule(BgpRouterIdRequired, config);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+      expect(results[0]?.message).toContain('10.1.1.1');
+
+      for (const fixture of [MD_CLI_INFO, CLASSIC_DISPLAY]) {
+        const fixtureResults = runRule(BgpRouterIdRequired, fixture);
+        expect(fixtureResults.filter((r) => !r.passed)).toEqual([]);
+        expect(fixtureResults[0]?.message).toContain('10.255.0.1');
+      }
+    });
+
+    test('does not judge the BGP context of a VPLS', () => {
+      const config = `configure {
+    service {
+        vpls "VPLS-1" {
+            bgp 1 {
+                route-distinguisher "65000:1"
+            }
+        }
+    }
+}`;
+      expect(runRule(BgpRouterIdRequired, config).filter((r) => !r.passed)).toEqual([]);
+    });
   });
 
   describe('NOKIA-BGP-002: BGP Admin-State', () => {
