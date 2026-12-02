@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Documentation is served at https://docs.sentriflow.com.au again (the `sentriflow.github.io/sentriflow` address redirects there); `sentriflow.com.au` stays as the open project's website. JSON schema `$id`s, the Code of Conduct contact and the VS Code extension are unchanged from 0.10.0.
+- `@sentriflow/rules-default` is no longer published to npm (it is marked private; its 0.1.x releases were already deprecated). The rules are bundled in `@sentriflow/cli` and the VS Code extension as before; the docs now say so, and the release workflow no longer tries to publish the package.
 
 ## [0.10.0] - 2026-12-02
 

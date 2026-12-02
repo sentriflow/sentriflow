@@ -47,6 +47,8 @@ bun add @sentriflow/core
 
 ## Basic Usage
 
+The built-in rules (`@sentriflow/rules-default`) are not published to npm; they ship inside `@sentriflow/cli` and the VS Code extension. This example imports them in a checkout of the [sentriflow repository](https://github.com/sentriflow/sentriflow); with only `@sentriflow/core` installed, pass your own rules.
+
 ```typescript
 import { SchemaAwareParser, RuleEngine, detectVendorWithConfidence } from '@sentriflow/core';
 import { getRulesByVendor } from '@sentriflow/rules-default';
@@ -171,7 +173,7 @@ Rules written in TypeScript or JavaScript, and rule packs, are trusted code: the
 ## Related Packages
 
 - [`@sentriflow/cli`](https://github.com/sentriflow/sentriflow/tree/main/packages/cli) - Command-line interface
-- [`@sentriflow/rules-default`](https://github.com/sentriflow/sentriflow/tree/main/packages/rules-default) - Default validation rules
+- [`@sentriflow/rules-default`](https://github.com/sentriflow/sentriflow/tree/main/packages/rules-default) - Default validation rules (bundled in the CLI and VS Code extension; not published to npm)
 - [Rule Authoring Guide](https://github.com/sentriflow/sentriflow/blob/main/docs/RULE_AUTHORING_GUIDE.md) and [helper reference](https://github.com/sentriflow/sentriflow/tree/main/docs/helpers) - Writing rules
 
 ## Disclaimer

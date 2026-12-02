@@ -10,11 +10,9 @@ The rules also serve as examples of rule structure and patterns when you write r
 
 ## Installation
 
-```bash
-npm install @sentriflow/rules-default
-# or
-bun add @sentriflow/rules-default
-```
+This package is not published to npm (its old 0.1.x releases are deprecated). The rules ship inside [`@sentriflow/cli`](../cli) and the VS Code extension, so both run every rule with nothing else to install.
+
+To use the rules from your own code, work in a checkout of this repository (a Bun workspace, where `@sentriflow/rules-default` resolves to this package), or copy the rules you need: they are Apache-2.0.
 
 ## Usage
 

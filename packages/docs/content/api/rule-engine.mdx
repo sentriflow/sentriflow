@@ -13,8 +13,11 @@ The rule engine evaluates validation rules against parsed configuration nodes. T
 
 ```bash
 npm install @sentriflow/core
-npm install @sentriflow/rules-default  # Optional: default rules
 ```
+
+<Callout type="info">
+`@sentriflow/rules-default` is not published to npm (its old 0.1.x releases are deprecated). The rules ship inside `@sentriflow/cli` and the VS Code extension. The examples on this page import them as a workspace package, which works in a checkout of the [sentriflow repository](https://github.com/sentriflow/sentriflow). With only `@sentriflow/core` installed, pass your own rules to the engine (see [TypeScript rules](/authoring/typescript-rules) and [JSON rules](/authoring/json-rules)).
+</Callout>
 
 ## Basic Usage
 
