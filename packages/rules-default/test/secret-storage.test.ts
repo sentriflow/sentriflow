@@ -759,6 +759,64 @@ management security
     });
 });
 
+describe('SR OS MACsec (gecko#60 review I2)', () => {
+    test('SR OS: the MACsec pre-shared-key index is not a secret; its cak is', () => {
+        const classic = `configure
+    macsec
+        connectivity-association "ca1" create
+            static-cak
+                pre-shared-key 1 encryption-type aes-128-cmac create
+                    cak "0102030405060708" hash2
+                exit
+                pre-shared-key 2 encryption-type aes-128-cmac create
+                    cak "plaincak"
+                exit
+            exit
+        exit
+    exit
+exit
+`;
+        expect(failures(NokiaSecretStorage, classic, NokiaSROSSchema)).toEqual([
+            { line: 8, level: 'error', nodeId: 'macsec connectivity-association ca1 create static-cak pre-shared-key 2 encryption-type aes-128-cmac create cak ****' },
+        ]);
+        const md = `configure {
+    macsec {
+        connectivity-association "ca1" {
+            static-cak {
+                pre-shared-key 1 {
+                    encryption-type aes-128-cmac
+                    cak "0102 hash2"
+                }
+            }
+        }
+    }
+}
+`;
+        expect(failures(NokiaSecretStorage, md, NokiaSROSSchema)).toEqual([]);
+    });
+
+    test('SR OS: an IPsec pre-shared-key value is still judged', () => {
+        const config = `configure
+    service
+        ies 1 customer 1 create
+            interface "i1" create
+                sap 1/1/1 create
+                    ipsec-gw "g1"
+                        pre-shared-key "psk1"
+                        pre-shared-key "abcd" hash2
+                    exit
+                exit
+            exit
+        exit
+    exit
+exit
+`;
+        expect(failures(NokiaSecretStorage, config, NokiaSROSSchema)).toEqual([
+            { line: 6, level: 'error', nodeId: 'service ies 1 customer 1 create interface i1 create sap 1/1/1 create ipsec-gw g1 pre-shared-key ****' },
+        ]);
+    });
+});
+
 describe('secret storage false negatives (gecko#60 review M6)', () => {
     test('SR OS MD-CLI: a clear-text value of several words ending in "hash" is clear text', () => {
         const config = 'configure {\n    system {\n        security {\n            aaa {\n                remote-servers {\n                    tacplus {\n                        server 1 {\n                            secret "my pass hash"\n                        }\n                    }\n                }\n            }\n        }\n    }\n}\n';

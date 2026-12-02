@@ -2682,6 +2682,8 @@ const nokiaSecretSpan = (
     if (NOKIA_SECRET_LEAVES.has(kw)) {
       // NTP "authentication-key <id> key ..." names a key id first
       if (kw === 'authentication-key' && /^\d+$/.test(t[v] ?? '') && (t[v + 1] === 'key' || (section && v + 1 === t.length))) continue;
+      // MACsec "static-cak pre-shared-key <index>": a list index (1 or 2); the secret is its "cak"
+      if (kw === 'pre-shared-key' && t[v - 2] === 'static-cak') continue;
       span = leaf(v);
     } else if (kw === 'md5' && t[v - 3] === 'message-digest-key') {
       span = leaf(v); // OSPF "message-digest-key N md5 ..."
