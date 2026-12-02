@@ -61,3 +61,55 @@ describe('NET-IP-001 address forms (gecko#76)', () => {
     expect(failures[0]?.message).toContain('Invalid');
   });
 });
+
+describe('NET-IP-001 keyword forms (gecko#43)', () => {
+  const globalFailures = (config: string) =>
+    engine.run(parser.parse(config), [NoMulticastBroadcastIp]).filter((r) => !r.passed);
+
+  test('validates the address of an EOS VRF source-NAT address', () => {
+    const config =
+      'ip virtual-router mac-address 00:1c:73:00:00:99\n!\n' +
+      'ip address virtual source-nat vrf VRF10 address 10.255.10.5\n' +
+      'ip address virtual source-nat address 10.255.0.5\n';
+    expect(globalFailures(config)).toEqual([]);
+  });
+
+  test('still rejects a bad EOS source-NAT address', () => {
+    const failures = globalFailures('ip address virtual source-nat vrf VRF10 address 224.0.0.5\n');
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain('224.0.0.5 is a Multicast address');
+  });
+
+  test('a VRF named "address" does not hide the source-NAT address', () => {
+    const failures = globalFailures('ip address virtual source-nat vrf address address 300.1.1.1\n');
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain('Invalid IP address format: 300.1.1.1');
+  });
+
+  test.each([
+    ['unnumbered', 'ip address unnumbered Loopback0'],
+    ['Huawei unnumbered', 'ip address unnumbered interface LoopBack0'],
+    ['Huawei PPP negotiation', 'ip address ppp-negotiate'],
+    ['Huawei DHCP allocation', 'ip address dhcp-alloc'],
+  ])('carries no address to validate: %s', (_name, line) => {
+    expect(failuresFor(line)).toEqual([]);
+  });
+
+  test.each([
+    ['VOSS loopback with an index and slash-dotted mask', 'ip address 1 10.255.0.1/255.255.255.255'],
+    ['VOSS slash-dotted mask', 'ip address 10.1.20.1/255.255.255.0'],
+    ['VOSS VLAN address with trailing VRRP index', 'ip address 10.1.10.2 255.255.255.0 0'],
+  ])('accepts %s', (_name, line) => {
+    expect(failuresFor(line)).toEqual([]);
+  });
+
+  test.each([
+    ['VOSS indexed network ID', 'ip address 1 10.1.20.0/255.255.255.0', 'Network ID'],
+    ['VOSS slash-dotted broadcast', 'ip address 10.1.20.255/255.255.255.0', 'Broadcast'],
+    ['VOSS slash-dotted bad mask', 'ip address 10.1.20.1/255.0.255.0', 'Invalid subnet mask'],
+  ])('still rejects %s', (_name, line, text) => {
+    const failures = failuresFor(line);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain(text);
+  });
+});
