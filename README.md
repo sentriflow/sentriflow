@@ -36,7 +36,7 @@ line vty 0 4                           ← No access-class (unrestricted access)
     {
       "ruleId": "JSON-CISCO-005",
       "level": "error",
-      "message": "VTY line line vty 0 4 is missing access-class for SSH access control",
+      "message": "\"line vty 0 4\" is missing access-class for SSH access control",
       "loc": { "startLine": 5 },
       "remediation": "Add 'access-class <acl> in' to restrict VTY access"
     }
@@ -73,7 +73,7 @@ sentriflow -f human router.conf
 # and "line vty 0 4" with no access-class on line 6):
 #   /path/to/router.conf
 #     3:1       warning  Interface "GigabitEthernet0/0" is missing a description.  NET-DOC-001
-#     6:1       error    VTY line line vty 0 4 is missing access-class for SSH access control  JSON-CISCO-005
+#     6:1       error    "line vty 0 4" is missing access-class for SSH access control  JSON-CISCO-005
 #
 #   ✖ 2 problems (1 error, 1 warning)
 #

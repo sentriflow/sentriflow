@@ -112,6 +112,14 @@ line vty 5 15
             expect(vty04Result?.passed).toBe(false); // Violation: no access-class
             expect(vty515Result?.passed).toBe(true); // No violation: has access-class
         });
+
+        test('JSON-CISCO-005 message does not double the word "line"', () => {
+            const nodes = parser.parse('line vty 0 4\n transport input ssh\n');
+            const vtyRule = ciscoJsonRules.find(r => r.id === 'JSON-CISCO-005');
+            const results = engine.run(nodes, [vtyRule!]);
+            const failure = results.find(r => !r.passed);
+            expect(failure?.message).toBe('"line vty 0 4" is missing access-class for SSH access control');
+        });
     });
 });
 

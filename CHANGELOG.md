@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documentation is served at https://docs.sentriflow.com.au again (the `sentriflow.github.io/sentriflow` address redirects there); `sentriflow.com.au` stays as the open project's website. JSON schema `$id`s, the Code of Conduct contact and the VS Code extension are unchanged from 0.10.0.
 - `@sentriflow/rules-default` is no longer published to npm (it is marked private; its 0.1.x releases were already deprecated). The rules are bundled in `@sentriflow/cli` and the VS Code extension as before; the docs now say so, and the release workflow no longer tries to publish the package.
 
+### Fixed
+
+- `JSON-CISCO-005` no longer prints a doubled word ("VTY line line vty 0 4"); the message is now `"line vty 0 4" is missing access-class for SSH access control`.
+- `NET-MGMT-001` now points at the `transport input` line when VTY allows Telnet or lacks SSH, instead of the `line vty` line. The line number of that finding changes, so SARIF fingerprints for it change too; a missing `transport input` still reports on the `line vty` line.
+
 ## [0.10.0] - 2026-12-02
 
 ### Breaking

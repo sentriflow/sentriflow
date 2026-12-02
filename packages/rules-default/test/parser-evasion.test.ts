@@ -40,7 +40,7 @@ describe('Over-long lines are still evaluated', () => {
     const config = (padding: string): string =>
       `line vty 0 4\n transport input telnet${padding}\n login local\n`;
     const plain = failures(config(''), 'cisco-ios', cisco);
-    expect(plain).toContain('NET-MGMT-001 0 VTY allows Telnet. Configure "transport input ssh" only.');
+    expect(plain).toContain('NET-MGMT-001 1 VTY allows Telnet. Configure "transport input ssh" only.');
     expect(failures(config(pad), 'cisco-ios', cisco)).toEqual(plain);
   });
 });

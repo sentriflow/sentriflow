@@ -501,6 +501,30 @@ describe('Management Plane Rules', () => {
     describe('NET-MGMT-001: SSH Only', () => {
         const rules = [VtyNoTelnet];
 
+        test('points explicit Telnet at the transport input line', () => {
+            const nodes = parser.parse('line vty 0 4\n transport input telnet ssh\n');
+            const failures = engine.run(nodes, rules).filter(r => !r.passed);
+            expect(failures).toHaveLength(1);
+            expect(failures[0]?.level).toBe('error');
+            expect(failures[0]?.loc?.startLine).toBe(1);
+        });
+
+        test('points a transport list without SSH at the transport input line', () => {
+            const nodes = parser.parse('line vty 0 4\n transport input none\n');
+            const failures = engine.run(nodes, rules).filter(r => !r.passed);
+            expect(failures).toHaveLength(1);
+            expect(failures[0]?.level).toBe('error');
+            expect(failures[0]?.loc?.startLine).toBe(1);
+        });
+
+        test('keeps the line vty location when transport input is missing', () => {
+            const nodes = parser.parse('line vty 0 4\n login local\n');
+            const failures = engine.run(nodes, rules).filter(r => !r.passed);
+            expect(failures).toHaveLength(1);
+            expect(failures[0]?.level).toBe('warning');
+            expect(failures[0]?.loc?.startLine).toBe(0);
+        });
+
         test('should fail when VTY allows telnet', () => {
             const config = `
 line vty 0 4

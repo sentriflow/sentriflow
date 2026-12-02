@@ -449,7 +449,7 @@ export const VtyNoTelnet: IRule = {
         ruleId: 'NET-MGMT-001',
         nodeId: node.id,
         level: 'error',
-        loc: node.loc,
+        loc: transportCmd.loc,
       };
     }
 
@@ -460,7 +460,7 @@ export const VtyNoTelnet: IRule = {
         ruleId: 'NET-MGMT-001',
         nodeId: node.id,
         level: 'error',
-        loc: node.loc,
+        loc: transportCmd.loc,
       };
     }
 
