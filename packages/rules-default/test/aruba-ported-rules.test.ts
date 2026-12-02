@@ -26,6 +26,8 @@ import {
     AaaAccountingEnabled,
     AosCxBgpRouterId,
     HttpDisabled,
+    RadiusKeyConfigured,
+    TacacsKeyConfigured,
     TelnetDisabled,
     WlcCpsecEnabled,
     WlcSsidLimit,
@@ -310,5 +312,37 @@ describe('Open rules: false-positive fixes folded in from the former commercial 
         expect(failures(AosCxBgpRouterId, 'router bgp 65000\n    bgp router-id 10.255.0.1\n')).toEqual([]);
         expect(failures(AosCxBgpRouterId, 'router bgp 65000\n    router-id 10.255.0.1\n')).toEqual([]);
         expect(failures(AosCxBgpRouterId, 'router bgp 65000\n    neighbor 10.0.0.1 remote-as 65001\n')).toHaveLength(1);
+    });
+});
+
+describe('Common: ARU-RAD-001 / ARU-TAC-001 server keys (gecko#43)', () => {
+    const SW = 'hostname "SW1"\nmodule 1 type j9729a\n';
+
+    test('AOS-CX: an inline ciphertext key on the host line is a key', () => {
+        const config = `${CX}tacacs-server host 10.0.0.30 key ciphertext AQBapWJhY2RlZmdoaWprbG1ub3BxcnN0 vrf mgmt
+radius-server host 10.0.0.20 key ciphertext AQBapXN0dXZ3eHl6YWJjZGVmZ2hpamts vrf mgmt
+`;
+        expect(failures(TacacsKeyConfigured, config)).toEqual([]);
+        expect(failures(RadiusKeyConfigured, config)).toEqual([]);
+    });
+
+    test('AOS-Switch: an inline quoted key on the host line is a key', () => {
+        const config = `${SW}tacacs-server host 10.0.0.5 key "secret"\nradius-server host 10.0.0.6 key "secret"\n`;
+        expect(failures(TacacsKeyConfigured, config, ArubaAOSSwitchSchema)).toEqual([]);
+        expect(failures(RadiusKeyConfigured, config, ArubaAOSSwitchSchema)).toEqual([]);
+    });
+
+    test('a global server key covers keyless hosts; settings lines are not servers', () => {
+        const config = `${SW}tacacs-server host 10.0.0.5\ntacacs-server key secret\ntacacs-server timeout 5\n`;
+        expect(failures(TacacsKeyConfigured, config, ArubaAOSSwitchSchema)).toEqual([]);
+        const radius = `${CX}radius-server host 10.0.0.20 vrf mgmt\nradius-server key ciphertext AQBapXN0dXZ3\nradius-server timeout 5\n`;
+        expect(failures(RadiusKeyConfigured, radius)).toEqual([]);
+    });
+
+    test('a host with no key anywhere still fails, once, on the host line', () => {
+        const config = `${CX}tacacs-server host 10.0.0.30 vrf mgmt\ntacacs-server timeout 5\n`;
+        expect(failures(TacacsKeyConfigured, config).map((r) => r.nodeId)).toEqual(['tacacs-server host 10.0.0.30 vrf mgmt']);
+        const radius = `${CX}radius-server host 10.0.0.20 vrf mgmt\nradius-server retries 3\n`;
+        expect(failures(RadiusKeyConfigured, radius).map((r) => r.nodeId)).toEqual(['radius-server host 10.0.0.20 vrf mgmt']);
     });
 });

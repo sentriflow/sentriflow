@@ -379,6 +379,25 @@ export const AaaConfigured: IRule = {
 // =============================================================================
 
 /**
+ * Whether a `radius-server` / `tacacs-server` statement lacks its shared
+ * secret. Only `host` statements name a server (`key`, `timeout`, ... are
+ * settings). A host has its key inline (AOS-CX `key ciphertext|plaintext <k>`,
+ * AOS-Switch `key "<k>"`), as a `key` child, or from a global
+ * `<kind>-server key` statement. Undefined for a statement that is not a host.
+ */
+const serverKeyMissing = (
+  node: ConfigNode,
+  context: Context | undefined,
+  kind: 'radius' | 'tacacs'
+): boolean | undefined => {
+  const words = wordsOf(node);
+  if (words[0] !== `${kind}-server` || words[1] !== 'host') return undefined;
+  if (words.slice(2).includes('key') || hasChildCommand(node, 'key')) return false;
+  const globalKey = `${kind}-server key `;
+  return !indexOf(context)?.statements.some((s) => textOf(s).startsWith(globalKey));
+};
+
+/**
  * ARU-RAD-001: RADIUS server must have a key configured.
  * Applies to: AOS-CX, AOS-Switch, WLC
  */
@@ -400,11 +419,13 @@ export const RadiusKeyConfigured: IRule = {
       { type: 'general', label: 'radius' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    // Check if key is configured
-    const hasKey = hasChildCommand(node, 'key');
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const missing = serverKeyMissing(node, context, 'radius');
+    if (missing === undefined) {
+      return passAt('ARU-RAD-001', node, 'Not a RADIUS server host statement.');
+    }
 
-    if (!hasKey) {
+    if (missing) {
       return {
         passed: false,
         message: 'RADIUS server missing shared secret key.',
@@ -448,11 +469,13 @@ export const TacacsKeyConfigured: IRule = {
       { type: 'general', label: 'tacacs' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    // Check if key is configured
-    const hasKey = hasChildCommand(node, 'key');
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const missing = serverKeyMissing(node, context, 'tacacs');
+    if (missing === undefined) {
+      return passAt('ARU-TAC-001', node, 'Not a TACACS+ server host statement.');
+    }
 
-    if (!hasKey) {
+    if (missing) {
       return {
         passed: false,
         message: 'TACACS+ server missing shared secret key.',
