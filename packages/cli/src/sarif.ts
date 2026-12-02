@@ -10,6 +10,7 @@ import type {
   SuppressedResult,
   SuppressionInfo,
 } from '@sentriflow/core';
+import { maskSecretText } from '@sentriflow/core';
 import { relative } from 'path';
 import { createHash } from 'crypto';
 import { resolveVersion } from './cliOptions';
@@ -147,7 +148,8 @@ function normaliseMessage(message: string): string {
 /**
  * Builds SARIF results for one file. Each result carries a
  * `primaryLocationLineHash` partial fingerprint derived from the rule id, the
- * normalised message, the normalised text of the reported line and the
+ * normalised message, the normalised text of the reported line (with its
+ * secret masked, so the hash neither depends on nor confirms a secret) and the
  * relative file path, so alerts survive line shifts and absolute-path
  * differences, and several results of one rule on one line (one per service,
  * say) are told apart by their messages. A finding about absent configuration
@@ -182,7 +184,7 @@ function buildSarifResults(
     const where = result.absent
       ? ''
       : normaliseText(
-          lineText !== undefined && lineText.trim() !== '' ? lineText : result.nodeId
+          lineText !== undefined && lineText.trim() !== '' ? maskSecretText(lineText) : result.nodeId
         );
     return createHash('sha256')
       .update(`${result.ruleId}\n${normaliseMessage(result.message)}\n${where}\n${fpPath}`)

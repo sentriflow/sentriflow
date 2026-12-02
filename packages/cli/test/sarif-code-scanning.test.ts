@@ -116,6 +116,16 @@ describe('SARIF Code Scanning readiness', () => {
     expect(run.results[1].ruleIndex).toBe(1);
   });
 
+  test('fingerprints hash the line with its secret masked (gecko#85)', () => {
+    // The fingerprint never depends on (or confirms) the secret: rotating it keeps the alert
+    const hash = (text: string) =>
+      JSON.parse(generateSarif([failA(2)], 'cfg.txt', [ruleA], { sourceText: text })).runs[0].results[0]
+        .partialFingerprints.primaryLocationLineHash;
+    const one = hash('hostname r1\ninterface Gi1\nusername admin password Hunter2x\n');
+    expect(one).toBe(hash('hostname r1\ninterface Gi1\nusername admin password Other99zz\n'));
+    expect(one).not.toBe(hash('hostname r1\ninterface Gi1\nusername other password Hunter2x\n'));
+  });
+
   test('partialFingerprints survive line shifts and absolute path changes', () => {
     const shifted = '# banner\n# banner2\n' + source;
     const a = JSON.parse(
