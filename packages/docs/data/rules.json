@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T06:04:32.516Z",
+  "generatedAt": "2026-12-02T06:40:05.649Z",
   "totalRules": 545,
   "rules": [
     {
@@ -712,7 +712,7 @@
       "vendor": "cisco-ios",
       "category": "Routing",
       "metadata": {
-        "level": "error",
+        "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
         "remediation": "Authenticate every eBGP session with TCP-AO (\"neighbor <ip> ao <key-chain>\", IOS XE) or TCP MD5 (\"neighbor <ip> password <key>\"), on the neighbor, its peer-group or peer-session template. iBGP neighbors without authentication are reported as info.",
@@ -4679,7 +4679,7 @@
       "vendor": "arista-eos",
       "category": "Routing",
       "metadata": {
-        "level": "error",
+        "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
         "remediation": "Authenticate every eBGP session: neighbor <ip|peer-group> password <key> (TCP MD5), or neighbor <ip|peer-group> password shared-secret profile <profile> algorithm aes-128-cmac-96 (TCP-AO, EOS 4.28.2F and later; the profile is defined under \"management security\"). iBGP neighbors without authentication are reported as info.",
@@ -10989,8 +10989,8 @@
       "cumulus-linux": 32
     },
     "bySeverity": {
-      "error": 117,
-      "warning": 310,
+      "error": 115,
+      "warning": 312,
       "info": 118
     },
     "byCategory": {

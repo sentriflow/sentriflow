@@ -1,5 +1,5 @@
 // BGP session authentication by session type (gecko#43): eBGP peers without
-// TCP-AO or TCP MD5 are errors (BCP 194 / RFC 7454 section 5.1); iBGP peers
+// TCP-AO or TCP MD5 are warnings (BCP 194 / RFC 7454 section 5.1); iBGP peers
 // without it are info hints. TCP-AO counts as authentication.
 
 import { describe, expect, test } from 'bun:test';
@@ -19,12 +19,12 @@ const summary = (results: RuleResult[]): string[] => results.map((r) => `${r.lev
 describe('CISCO-BGP-002: BGP session authentication by session type', () => {
     const ios = (config: string) => failures(CiscoBgpNeighborAuthentication, config);
 
-    test('an eBGP peer without authentication is an error that names TCP-AO and MD5', () => {
+    test('an eBGP peer without authentication is a warning that names TCP-AO and MD5', () => {
         const out = ios(`router bgp 65000
  neighbor 192.0.2.1 remote-as 65001
 `);
         expect(summary(out)).toEqual([
-            'error eBGP neighbor 192.0.2.1 (AS 65001) has no session authentication. Configure TCP-AO ("neighbor 192.0.2.1 ao <key-chain>") or TCP MD5 ("neighbor 192.0.2.1 password <key>") on the neighbor, its peer-group or peer-session template.',
+            'warning eBGP neighbor 192.0.2.1 (AS 65001) has no session authentication. Configure TCP-AO ("neighbor 192.0.2.1 ao <key-chain>") or TCP MD5 ("neighbor 192.0.2.1 password <key>") on the neighbor, its peer-group or peer-session template.',
         ]);
         expect(out[0]?.loc?.startLine).toBe(1); // 0-based: the neighbor line
     });
@@ -50,7 +50,7 @@ describe('CISCO-BGP-002: BGP session authentication by session type', () => {
 `);
         expect(out.map((r) => `${r.level} ${r.message.split(' has ')[0]}`)).toEqual([
             'info iBGP neighbor 10.0.0.2',
-            'error eBGP neighbor 192.0.2.1 (AS 64999)',
+            'warning eBGP neighbor 192.0.2.1 (AS 64999)',
         ]);
     });
 
@@ -104,7 +104,7 @@ describe('CISCO-BGP-002: BGP session authentication by session type', () => {
 `);
         expect(out.map((r) => `${r.level} ${r.message.split(' has ')[0]}`)).toEqual([
             'info iBGP neighbor 10.0.0.2',
-            'error eBGP neighbor 192.0.2.1 (AS 65000)',
+            'warning eBGP neighbor 192.0.2.1 (AS 65000)',
         ]);
     });
 
@@ -115,14 +115,14 @@ describe('CISCO-BGP-002: BGP session authentication by session type', () => {
         expect(out.map((r) => r.level)).toEqual(['info']);
     });
 
-    test('a confederation peer (another member AS) is an error, labelled as such', () => {
+    test('a confederation peer (another member AS) is a warning, labelled as such', () => {
         const out = ios(`router bgp 65001
  bgp confederation identifier 100
  bgp confederation peers 65002 65003
  neighbor 10.0.0.2 remote-as 65002
 `);
         expect(summary(out)).toEqual([
-            'error Confederation eBGP neighbor 10.0.0.2 (member AS 65002) has no session authentication. Configure TCP-AO ("neighbor 10.0.0.2 ao <key-chain>") or TCP MD5 ("neighbor 10.0.0.2 password <key>") on the neighbor, its peer-group or peer-session template.',
+            'warning Confederation eBGP neighbor 10.0.0.2 (member AS 65002) has no session authentication. Configure TCP-AO ("neighbor 10.0.0.2 ao <key-chain>") or TCP MD5 ("neighbor 10.0.0.2 password <key>") on the neighbor, its peer-group or peer-session template.',
         ]);
     });
 
@@ -136,7 +136,7 @@ describe('CISCO-BGP-002: BGP session authentication by session type', () => {
  exit-address-family
 `);
         expect(out.map((r) => `${r.level} ${r.message.split(' has ')[0]}`)).toEqual([
-            'error eBGP neighbor 203.0.113.2 (AS 65010)',
+            'warning eBGP neighbor 203.0.113.2 (AS 65010)',
             'info iBGP neighbor 10.9.9.9',
         ]);
     });
@@ -145,7 +145,7 @@ describe('CISCO-BGP-002: BGP session authentication by session type', () => {
         const out = ios(`router bgp 65000
  neighbor 192.0.2.1 remote-as BOGUS
 `);
-        expect(out.map((r) => r.level)).toEqual(['error']);
+        expect(out.map((r) => r.level)).toEqual(['warning']);
         expect(out[0]?.message).toStartWith(
             'BGP neighbor 192.0.2.1 (session type unknown, treated as eBGP) has no session authentication.'
         );
@@ -155,12 +155,12 @@ describe('CISCO-BGP-002: BGP session authentication by session type', () => {
 describe('ARISTA-BGP-001: BGP session authentication by session type', () => {
     const eos = (config: string) => failures(EosBgpNeighborAuthentication, config, AristaEOSSchema);
 
-    test('an eBGP peer without authentication is an error that names TCP-AO and MD5', () => {
+    test('an eBGP peer without authentication is a warning that names TCP-AO and MD5', () => {
         const out = eos(`router bgp 65101
    neighbor 192.0.2.1 remote-as 65001
 `);
         expect(summary(out)).toEqual([
-            'error eBGP neighbor 192.0.2.1 (AS 65001) has no session authentication. Configure TCP MD5 ("neighbor 192.0.2.1 password <key>") or TCP-AO ("neighbor 192.0.2.1 password shared-secret profile <profile> algorithm aes-128-cmac-96") on the neighbor or its peer group.',
+            'warning eBGP neighbor 192.0.2.1 (AS 65001) has no session authentication. Configure TCP MD5 ("neighbor 192.0.2.1 password <key>") or TCP-AO ("neighbor 192.0.2.1 password shared-secret profile <profile> algorithm aes-128-cmac-96") on the neighbor or its peer group.',
         ]);
         expect(out[0]?.loc?.startLine).toBe(1); // 0-based: the neighbor line
     });
@@ -202,7 +202,7 @@ describe('ARISTA-BGP-001: BGP session authentication by session type', () => {
    neighbor 192.0.2.1 remote-as 65200
 `);
         expect(out.map((r) => `${r.level} ${r.message.split(' has ')[0]}`)).toEqual([
-            'error eBGP neighbor 192.0.2.1 (AS 65200)',
+            'warning eBGP neighbor 192.0.2.1 (AS 65200)',
         ]);
     });
 
@@ -214,14 +214,14 @@ describe('ARISTA-BGP-001: BGP session authentication by session type', () => {
         expect(out.map((r) => r.level)).toEqual(['info']);
     });
 
-    test('a confederation peer is an error, labelled as such', () => {
+    test('a confederation peer is a warning, labelled as such', () => {
         const out = eos(`router bgp 65001
    bgp confederation identifier 100
    bgp confederation peers 65002-65004
    neighbor 10.0.0.2 remote-as 65003
 `);
         expect(out.map((r) => `${r.level} ${r.message.split(' has ')[0]}`)).toEqual([
-            'error Confederation eBGP neighbor 10.0.0.2 (member AS 65003)',
+            'warning Confederation eBGP neighbor 10.0.0.2 (member AS 65003)',
         ]);
     });
 
@@ -232,7 +232,7 @@ describe('ARISTA-BGP-001: BGP session authentication by session type', () => {
       neighbor 10.0.0.9 remote-as 65101
 `);
         expect(out.map((r) => `${r.level} ${r.message.split(' has ')[0]}`)).toEqual([
-            'error eBGP neighbor 203.0.113.2 (AS 65010)',
+            'warning eBGP neighbor 203.0.113.2 (AS 65010)',
             'info iBGP neighbor 10.0.0.9',
         ]);
     });

@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- CISCO-BGP-002, ARISTA-BGP-001: only eBGP neighbors without session authentication are errors; iBGP neighbors are `info` hints. TCP-AO is accepted (IOS XE `ao <key-chain>` on a neighbor, peer-group or `template peer-session`; EOS `password shared-secret profile … algorithm …`). Session type comes from `remote-as` (own, peer-group or template) against `local-as` or the `router bgp` AS, asdot-aware; `bgp confederation peers` members and undeterminable types count as eBGP (gecko#43).
+- CISCO-BGP-002, ARISTA-BGP-001: eBGP neighbors without session authentication are `warning` (were `error`); iBGP neighbors are `info` hints. TCP-AO is accepted (IOS XE `ao <key-chain>` on a neighbor, peer-group or `template peer-session`; EOS `password shared-secret profile … algorithm …`). Session type comes from `remote-as` (own, peer-group or template) against `local-as` or the `router bgp` AS, asdot-aware; `bgp confederation peers` members and undeterminable types count as eBGP (gecko#43).
 
 ### Fixed
 

@@ -1015,7 +1015,7 @@ const bgpSessionKind = (routerBgp: ConfigNode, peer: { lines: ConfigNode[]; remo
 
 /**
  * The finding for a BGP neighbor without session authentication. eBGP sessions (and
- * sessions whose type cannot be determined) are errors: BCP 194 (RFC 7454 section 5.1)
+ * sessions whose type cannot be determined) are warnings: BCP 194 (RFC 7454 section 5.1)
  * asks operators to protect them with TCP-AO (RFC 5925), or TCP MD5 (RFC 2385) where
  * TCP-AO is not available. iBGP inside one AS commonly runs without it: an info hint.
  */
@@ -1032,14 +1032,14 @@ const bgpAuthFinding = (
       return { level: 'info', message: `iBGP neighbor ${id} ${missing} Optional inside one AS; consider ${fix}.` };
     case 'confederation':
       return {
-        level: 'error',
+        level: 'warning',
         message: `Confederation eBGP neighbor ${id} (member AS ${remoteAs}) ${missing} Configure ${fix} ${where}.`,
       };
     case 'ebgp':
-      return { level: 'error', message: `eBGP neighbor ${id} (AS ${remoteAs}) ${missing} Configure ${fix} ${where}.` };
+      return { level: 'warning', message: `eBGP neighbor ${id} (AS ${remoteAs}) ${missing} Configure ${fix} ${where}.` };
     case 'unknown':
       return {
-        level: 'error',
+        level: 'warning',
         message: `BGP neighbor ${id} (session type unknown, treated as eBGP) ${missing} Configure ${fix} ${where}.`,
       };
   }
@@ -1835,7 +1835,7 @@ export const EosPortSecurity: IRule = {
 
 /**
  * ARISTA-BGP-001: BGP sessions must be authenticated (TCP MD5 or TCP-AO).
- * eBGP neighbors without it are errors, iBGP neighbors info hints (gecko#43).
+ * eBGP neighbors without it are warnings, iBGP neighbors info hints (gecko#43).
  */
 export const EosBgpNeighborAuthentication: IRule = {
   id: 'ARISTA-BGP-001',
@@ -1843,7 +1843,7 @@ export const EosBgpNeighborAuthentication: IRule = {
   vendor: 'arista-eos',
   category: 'Routing',
   metadata: {
-    level: 'error',
+    level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
     remediation:

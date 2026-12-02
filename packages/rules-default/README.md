@@ -89,7 +89,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CISCO-SNMP-003` | cisco-ios | warning | Protocol-Security | - |
 | `CISCO-SVC-002` | cisco-ios | error | Service-Hardening | - |
 | `CISCO-CTRL-002` | cisco-ios | warning | Routing | - |
-| `CISCO-BGP-002` | cisco-ios | error | Routing | - |
+| `CISCO-BGP-002` | cisco-ios | warning | Routing | - |
 | `CISCO-BGP-003` | cisco-ios | warning | Routing | - |
 | `CISCO-BGP-004` | cisco-ios | warning | Routing | - |
 | `CISCO-BGP-005` | cisco-ios | info | Routing | - |
@@ -279,7 +279,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARISTA-CTRL-005` | arista-eos | info | High-Availability | - |
 | `ARISTA-DATA-001` | arista-eos | warning | Network-Segmentation | - |
 | `ARISTA-DATA-004` | arista-eos | info | Network-Segmentation | - |
-| `ARISTA-BGP-001` | arista-eos | error | Routing | - |
+| `ARISTA-BGP-001` | arista-eos | warning | Routing | - |
 | `ARISTA-BGP-002` | arista-eos | warning | Routing | - |
 | `ARISTA-BGP-003` | arista-eos | error | Routing | - |
 | `ARISTA-BGP-005` | arista-eos | info | Routing | - |
