@@ -1,8 +1,8 @@
 // packages/rules-default/src/extreme/exos-rules.ts
 // Extreme Networks ExtremeXOS (EXOS) specific rules
 
-import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
-import { equalsIgnoreCase } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context, Tag } from '@sentriflow/core';
+import { equalsIgnoreCase, locOf } from '@sentriflow/core';
 import {
   hasChildCommand,
   getExosVlanName,
@@ -623,6 +623,1091 @@ export const ExosMlagIsc: IRule = {
 };
 
 // ============================================================================
+// Rules ported from the former commercial set (decision 0001 S3b)
+// ============================================================================
+//
+// An EXOS configuration is a flat list of commands, and most of these rules
+// judge the configuration as a whole: a global setting (`enable dos-protect`),
+// or settings that refer to each other by name (a BGP neighbor and its peer
+// group, an OSPF VLAN and its authentication). Such a rule has no selector,
+// reads every command once per configuration, and reports from its first
+// command: one result per offender at the offender's own line, or, for a
+// setting that is absent, one result marked `absent` at a sensible anchor.
+// An absent setting is judged by the ExtremeXOS/Switch Engine default recorded
+// in docs/vendor-defaults.md; where the configuration file cannot show the
+// setting, the absent case is an info hint.
+
+const EXOS_TAGS = (...labels: string[]): Tag[] => labels.map((label) => ({ type: 'general', label }));
+
+type Level = RuleResult['level'];
+
+interface ExosLine {
+  node: ConfigNode;
+  /** Command text, trimmed. */
+  text: string;
+}
+
+interface ExosIndex {
+  lines: ExosLine[];
+  /** First command of the configuration: the rules below report from it. */
+  anchor: ConfigNode | undefined;
+}
+
+const exosIndexCache = new WeakMap<ConfigNode[], ExosIndex>();
+
+const buildExosIndex = (ast: ConfigNode[]): ExosIndex => {
+  const lines: ExosLine[] = [];
+  const walk = (node: ConfigNode): void => {
+    if (node.type !== 'virtual_root' && node.type !== 'comment') {
+      lines.push({ node, text: node.id.trim() });
+    }
+    for (const child of node.children) walk(child);
+  };
+  for (const node of ast) walk(node);
+  return { lines, anchor: lines[0]?.node };
+};
+
+const exosIndexOf = (context: Context | undefined): ExosIndex | undefined => {
+  const ast = context?.getAst?.();
+  if (!ast) return undefined;
+  let index = exosIndexCache.get(ast);
+  if (!index) {
+    index = buildExosIndex(ast);
+    exosIndexCache.set(ast, index);
+  }
+  return index;
+};
+
+const passAt = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
+  passed: true,
+  message,
+  ruleId,
+  nodeId: node.id,
+  level: 'info',
+  loc: locOf(node),
+});
+
+const failAt = (ruleId: string, at: ConfigNode, level: Level, message: string, absent = false): RuleResult => ({
+  passed: false,
+  message,
+  ruleId,
+  nodeId: at.id,
+  level,
+  loc: locOf(at),
+  ...(absent ? { absent: true } : {}),
+});
+
+/**
+ * Check of a rule that judges the whole configuration. It runs on every node
+ * (no selector) but judges only at the first command, so it reports once.
+ */
+const judgedOnce = (judge: (index: ExosIndex, anchor: ConfigNode) => RuleResult[]) =>
+  (node: ConfigNode, context: Context): RuleCheckResult => {
+    const index = exosIndexOf(context);
+    if (!index || index.anchor !== node) return [];
+    return judge(index, node);
+  };
+
+const matching = (index: ExosIndex, pattern: RegExp): ExosLine[] => index.lines.filter((l) => pattern.test(l.text));
+
+const lastMatching = (index: ExosIndex, pattern: RegExp): ExosLine | undefined => {
+  const all = matching(index, pattern);
+  return all[all.length - 1];
+};
+
+/** EXOS object names may be quoted; compare them unquoted and lower-cased. */
+const exosName = (raw: string): string => raw.replace(/^["']|["']$/g, '').toLowerCase();
+
+/** `configure [vlan] <name> add ports <ports> [untagged]`: untagged member ports outside the Default VLAN. */
+const VLAN_ADD_PORTS = /^configure\s+(?:vlan\s+)?(\S+)\s+add\s+ports\s+\S+(.*)$/i;
+
+const accessPortLines = (index: ExosIndex): ExosLine[] =>
+  index.lines.filter((l) => {
+    const m = l.text.match(VLAN_ADD_PORTS);
+    if (!m?.[1]) return false;
+    return exosName(m[1]) !== 'default' && !/\btagged\b/i.test(m[2] ?? '');
+  });
+
+/**
+ * Rules for access-port protections apply when untagged ports are assigned
+ * to a VLAN other than Default (ports in Default are the factory state).
+ */
+const firstAccessPort = (index: ExosIndex): ConfigNode | undefined => accessPortLines(index)[0]?.node;
+
+// ---------------------------------------------------------------------------
+// Management plane
+// ---------------------------------------------------------------------------
+
+const MAX_IDLE_MINUTES = 10;
+const DEFAULT_CLI_IDLE_MINUTES = 20;
+
+/**
+ * EXOS-MGMT-004: Idle management sessions should time out
+ *
+ * The CLI idle timer is enabled by default with a 20-minute timeout
+ * (`configure cli idle-timeout`, `configure idletimeout` before 30.3); SSH2
+ * sessions follow it unless `configure ssh2 idletimeout` sets their own value.
+ * Both values are in minutes.
+ */
+export const ExosIdleTimeout: IRule = {
+  id: 'EXOS-MGMT-004',
+  vendor: 'extreme-exos',
+  category: 'Session-Management',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: `Set idle timeouts of at most ${MAX_IDLE_MINUTES} minutes: configure cli idle-timeout ${MAX_IDLE_MINUTES} (before 30.3: configure idletimeout ${MAX_IDLE_MINUTES}); keep the idle timer enabled and do not set "configure ssh2 idletimeout none".`,
+    security: {
+      cwe: ['CWE-613'],
+    },
+    tags: EXOS_TAGS('session-management', 'management-plane'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-MGMT-004';
+    const results: RuleResult[] = [];
+
+    const timer = lastMatching(index, /^(?:enable|disable)\s+(?:cli\s+)?idle-?timeout\s*$/i);
+    if (timer && /^disable/i.test(timer.text)) {
+      results.push(failAt(id, timer.node, 'warning', 'The CLI idle timer is disabled: console and Telnet sessions never time out, SSH2 sessions only after 60 minutes.'));
+    }
+
+    const cli = lastMatching(index, /^configure\s+(?:cli\s+idle-timeout|idletimeout)\s+\d+/i);
+    const cliValue = cli?.text.match(/(?:idle-timeout|idletimeout)\s+(\d+)/i)?.[1];
+    const cliMinutes = cliValue === undefined ? undefined : Number(cliValue);
+    if (cli && cliMinutes !== undefined && cliMinutes > MAX_IDLE_MINUTES) {
+      results.push(failAt(id, cli.node, 'warning', `CLI idle timeout is ${cliMinutes} minutes; the recommended maximum is ${MAX_IDLE_MINUTES}.`));
+    }
+
+    const ssh = lastMatching(index, /^configure\s+ssh2\s+idletimeout\s+\S+/i);
+    const sshValue = ssh?.text.match(/idletimeout\s+(\S+)/i)?.[1]?.toLowerCase();
+    if (ssh && sshValue === 'none') {
+      results.push(failAt(id, ssh.node, 'warning', 'SSH2 idle timeout is disabled (none).'));
+    } else if (ssh && sshValue !== undefined && Number(sshValue) > MAX_IDLE_MINUTES) {
+      results.push(failAt(id, ssh.node, 'warning', `SSH2 idle timeout is ${sshValue} minutes; the recommended maximum is ${MAX_IDLE_MINUTES}.`));
+    }
+
+    if (!cli && results.length === 0) {
+      results.push(
+        failAt(
+          id,
+          anchor,
+          'warning',
+          `CLI idle timeout is not configured; the default of ${DEFAULT_CLI_IDLE_MINUTES} minutes exceeds the recommended maximum of ${MAX_IDLE_MINUTES}.`,
+          true
+        )
+      );
+    }
+
+    return results.length > 0 ? results : [passAt(id, cli?.node ?? anchor, 'Idle management sessions time out.')];
+  }),
+};
+
+/**
+ * EXOS-MGMT-007: SNMPv3 users should use authentication and privacy
+ *
+ * `configure snmpv3 add user` defaults to no authentication and no privacy;
+ * `privacy` without an algorithm is 56-bit DES. A saved configuration writes
+ * the secrets as `authentication encrypted sha ...`, so the algorithm is
+ * looked up after the `encrypted`/`hex`/`localized-key` markers.
+ */
+export const ExosSnmpv3UserSecurity: IRule = {
+  id: 'EXOS-MGMT-007',
+  vendor: 'extreme-exos',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure SNMPv3 users with authentication and AES privacy: configure snmpv3 add user <name> authentication sha <pass> privacy aes 128 <pass>',
+    security: {
+      cwe: ['CWE-319'],
+      cvssScore: 7.5,
+      cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N',
+    },
+    tags: EXOS_TAGS('snmp', 'encryption', 'management-plane'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-MGMT-007';
+    const users = matching(index, /^configure\s+snmpv3\s+add\s+user\s+/i).filter((l) => !/\bclone-from\b/i.test(l.text));
+    if (users.length === 0) return [passAt(id, anchor, 'No SNMPv3 users are configured.')];
+
+    const results: RuleResult[] = [];
+    for (const l of users) {
+      const tokens = l.text.split(/\s+/).map((t) => t.toLowerCase());
+      const name = l.text.split(/\s+/)[4] ?? 'unknown';
+      const authAt = tokens.indexOf('authentication');
+      const privAt = tokens.indexOf('privacy');
+      if (authAt < 0 || privAt < 0) {
+        results.push(failAt(id, l.node, 'error', `SNMPv3 user ${name} has no ${authAt < 0 ? 'authentication or privacy' : 'privacy (encryption)'}.`));
+        continue;
+      }
+      const algorithm = tokens.slice(privAt + 1).find((t) => !['encrypted', 'hex', 'localized-key'].includes(t));
+      if (algorithm !== 'aes' && algorithm !== '3des') {
+        results.push(failAt(id, l.node, 'warning', `SNMPv3 user ${name} uses DES privacy (the default); use AES.`));
+      }
+    }
+    return results.length > 0 ? results : [passAt(id, anchor, 'SNMPv3 users use authentication and privacy.')];
+  }),
+};
+
+/**
+ * EXOS-MGMT-008: SNMPv1/v2c access should be disabled
+ *
+ * SNMP access is disabled by default; `enable snmp access` (all versions) or
+ * `enable snmp access snmp-v1v2c` turns v1/v2c on. The last statement wins.
+ */
+export const ExosSnmpV1V2cDisabled: IRule = {
+  id: 'EXOS-MGMT-008',
+  vendor: 'extreme-exos',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Disable SNMPv1/v2c: disable snmp access snmp-v1v2c (use SNMPv3 with authentication and privacy)',
+    security: {
+      cwe: ['CWE-319'],
+      cvssScore: 7.5,
+      cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N',
+    },
+    tags: EXOS_TAGS('snmp', 'cleartext-transmission'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-MGMT-008';
+    const last = lastMatching(index, /^(?:enable|disable)\s+snmp\s+access(?:\s+snmp-v1v2c)?\s*$/i);
+    if (last && /^enable/i.test(last.text)) {
+      return [failAt(id, last.node, 'error', 'SNMPv1/v2c access is enabled; community strings travel in cleartext. Disable it and use SNMPv3.')];
+    }
+    return [passAt(id, last?.node ?? anchor, last ? 'SNMPv1/v2c access is disabled.' : 'SNMP access is not enabled (disabled by default).')];
+  }),
+};
+
+/**
+ * EXOS-MGMT-009: Accounts should lock out after failed logins
+ *
+ * By default three failed logins end the session but never lock the account;
+ * `configure account [all | <name>] password-policy lockout-on-login-failures on`
+ * locks it.
+ */
+export const ExosLoginLockout: IRule = {
+  id: 'EXOS-MGMT-009',
+  vendor: 'extreme-exos',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable account lockout: configure account all password-policy lockout-on-login-failures on',
+    security: {
+      cwe: ['CWE-307'],
+    },
+    tags: EXOS_TAGS('authentication', 'brute-force-protection'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-MGMT-009';
+    const lines = matching(index, /^configure\s+account\s+\S+\s+password-policy\s+lockout-on-login-failures\s+(?:on|off)\b/i);
+    const results = lines
+      .filter((l) => /\boff\b/i.test(l.text))
+      .map((l) => failAt(id, l.node, 'warning', `Account lockout is turned off: ${l.text}`));
+    const on = lines.find((l) => /\bon\b/i.test(l.text));
+    if (!on && results.length === 0) {
+      results.push(failAt(id, anchor, 'warning', 'Account lockout after failed logins is not configured (by default accounts are never locked out).', true));
+    }
+    return results.length > 0 ? results : [passAt(id, on?.node ?? anchor, 'Accounts lock out after failed logins.')];
+  }),
+};
+
+/**
+ * EXOS-MGMT-010: A pre-login banner should be configured
+ *
+ * `configure banner` (or `configure banner before-login`) sets the pre-login
+ * banner. The banner is written to the configuration file only with
+ * `save-to-configuration`; otherwise it lives in non-volatile memory, so an
+ * absent banner is an info hint.
+ */
+export const ExosLoginBanner: IRule = {
+  id: 'EXOS-MGMT-010',
+  vendor: 'extreme-exos',
+  category: 'Documentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure a pre-login legal banner and keep it in the configuration: configure banner before-login save-to-configuration',
+    tags: EXOS_TAGS('legal', 'management-plane'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-MGMT-010';
+    const banners = matching(index, /^configure\s+banner\b/i);
+    const beforeLogin = banners.find((l) => !/\bafter-login\b/i.test(l.text));
+    if (beforeLogin) return [passAt(id, beforeLogin.node, 'A pre-login banner is configured.')];
+    const afterLogin = banners[0];
+    if (afterLogin) {
+      return [failAt(id, afterLogin.node, 'warning', 'Only an after-login banner is configured; the legal warning must be shown before login.')];
+    }
+    return [
+      failAt(
+        id,
+        anchor,
+        'info',
+        'No pre-login banner is in this configuration. A banner saved without save-to-configuration is kept only in non-volatile memory; check it with "show banner".',
+        true
+      ),
+    ];
+  }),
+};
+
+// ---------------------------------------------------------------------------
+// Control plane
+// ---------------------------------------------------------------------------
+
+/**
+ * EXOS-CTRL-001: DoS protection should be enabled
+ *
+ * DoS protection is disabled by default; `enable dos-protect simulated` only
+ * measures traffic and creates no ACLs.
+ */
+export const ExosDosProtection: IRule = {
+  id: 'EXOS-CTRL-001',
+  vendor: 'extreme-exos',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable DoS protection: enable dos-protect',
+    security: {
+      cwe: ['CWE-770'],
+    },
+    tags: EXOS_TAGS('dos-protection', 'control-plane'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-CTRL-001';
+    const last = lastMatching(index, /^(?:enable|disable)\s+dos-protect(?:\s+simulated)?\s*$/i);
+    if (!last) {
+      return [failAt(id, anchor, 'warning', 'DoS protection is not enabled (disabled by default).', true)];
+    }
+    if (/^disable/i.test(last.text)) {
+      return [failAt(id, last.node, 'warning', 'DoS protection is disabled.')];
+    }
+    if (/\bsimulated\b/i.test(last.text)) {
+      return [failAt(id, last.node, 'warning', 'DoS protection runs in simulated mode, which creates no ACLs.')];
+    }
+    return [passAt(id, last.node, 'DoS protection is enabled.')];
+  }),
+};
+
+/**
+ * EXOS-CTRL-003: Access ports should limit MAC learning
+ *
+ * Learning is unlimited by default. A limit is set per port and VLAN
+ * (`configure ports <ports> vlan <vlan> limit-learning <n>` or
+ * `lock-learning`) or with MAC locking (`enable mac-locking ports`).
+ */
+export const ExosMacLearningLimit: IRule = {
+  id: 'EXOS-CTRL-003',
+  vendor: 'extreme-exos',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Limit MAC learning on access ports: configure ports <ports> vlan <vlan> limit-learning <n> action blackhole (or enable mac-locking ports <ports>)',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: EXOS_TAGS('port-security', 'mac-flooding'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-CTRL-003';
+    const access = firstAccessPort(index);
+    if (!access) return [passAt(id, anchor, 'No untagged access ports outside the Default VLAN.')];
+    const limit = index.lines.find(
+      (l) =>
+        /^configure\s+ports\s+\S+\s+(?:tagged\s+\S+\s+)?vlan\s+\S+\s+(?:limit-learning|lock-learning)\b/i.test(l.text) ||
+        /^enable\s+mac-locking\s+ports\s+\S+/i.test(l.text)
+    );
+    if (limit) return [passAt(id, limit.node, 'MAC learning is limited on ports.')];
+    return [failAt(id, access, 'info', 'Access ports learn an unlimited number of MAC addresses (no limit-learning, lock-learning or MAC locking).', true)];
+  }),
+};
+
+/**
+ * EXOS-CTRL-004: MAC locking must be enabled globally and on ports
+ *
+ * MAC locking works only when enabled both on the switch (`enable
+ * mac-locking`) and on the port (`enable mac-locking ports`); it is disabled
+ * by default. Configurations without MAC locking are judged by EXOS-CTRL-003.
+ */
+export const ExosMacLocking: IRule = {
+  id: 'EXOS-CTRL-004',
+  vendor: 'extreme-exos',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable MAC locking on the switch and on the access ports: enable mac-locking; enable mac-locking ports <ports>',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: EXOS_TAGS('mac-security', 'port-security'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-CTRL-004';
+    const ports = matching(index, /^enable\s+mac-locking\s+ports\s+\S+/i);
+    const global = lastMatching(index, /^(?:enable|disable)\s+mac-locking\s*$/i);
+    const globalOn = global !== undefined && /^enable/i.test(global.text);
+    if (ports.length > 0 && !globalOn) {
+      return ports.map((l) => failAt(id, l.node, 'info', 'MAC locking is enabled on ports but not on the switch (enable mac-locking), so it has no effect.'));
+    }
+    if (globalOn && global && ports.length === 0) {
+      return [failAt(id, global.node, 'info', 'MAC locking is enabled on the switch but on no port.')];
+    }
+    if (globalOn) return [passAt(id, global?.node ?? anchor, 'MAC locking is enabled on the switch and on ports.')];
+    return [passAt(id, anchor, 'MAC locking is not configured (MAC learning limits are judged by EXOS-CTRL-003).')];
+  }),
+};
+
+// ---------------------------------------------------------------------------
+// Data plane (access ports)
+// ---------------------------------------------------------------------------
+
+/**
+ * EXOS-DATA-002: DHCP snooping should be enabled
+ *
+ * DHCP snooping is disabled by default. `violation-action none` snoops but
+ * lets rogue server packets through.
+ */
+export const ExosDhcpSnooping: IRule = {
+  id: 'EXOS-DATA-002',
+  vendor: 'extreme-exos',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable DHCP snooping on access VLANs: enable ip-security dhcp-snooping vlan <vlan> ports <ports> violation-action drop-packet',
+    security: {
+      cwe: ['CWE-290'],
+    },
+    tags: EXOS_TAGS('dhcp-snooping', 'data-plane', 'spoofing-prevention'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-DATA-002';
+    const snooping = matching(index, /^enable\s+ip-security\s+dhcp-snooping\s+/i);
+    const results = snooping
+      .filter((l) => /\bviolation-action\s+none\b/i.test(l.text))
+      .map((l) => failAt(id, l.node, 'warning', 'DHCP snooping uses violation-action none, so rogue DHCP server packets are not dropped.'));
+    if (results.length > 0) return results;
+    const first = snooping[0];
+    if (first) return [passAt(id, first.node, 'DHCP snooping is enabled.')];
+    const access = firstAccessPort(index);
+    if (!access) return [passAt(id, anchor, 'No untagged access ports outside the Default VLAN.')];
+    return [failAt(id, access, 'warning', 'DHCP snooping is not enabled (disabled by default); rogue DHCP servers are not blocked.', true)];
+  }),
+};
+
+/**
+ * EXOS-DATA-003: DHCP snooping needs trusted ports or trusted servers
+ *
+ * With DHCP snooping on, server packets are accepted only from trusted ports
+ * (`configure trusted-ports <ports> trust-for dhcp-server`) or trusted servers
+ * (`configure trusted-servers vlan <vlan> add server <ip> trust-for dhcp-server`).
+ */
+export const ExosDhcpTrustedPorts: IRule = {
+  id: 'EXOS-DATA-003',
+  vendor: 'extreme-exos',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Trust the uplink toward the DHCP server: configure trusted-ports <ports> trust-for dhcp-server (or configure trusted-servers vlan <vlan> add server <ip> trust-for dhcp-server)',
+    security: {
+      cwe: ['CWE-290'],
+    },
+    tags: EXOS_TAGS('dhcp-snooping', 'data-plane'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-DATA-003';
+    const snooping = matching(index, /^enable\s+ip-security\s+dhcp-snooping\s+/i)[0];
+    if (!snooping) return [passAt(id, anchor, 'DHCP snooping is not enabled.')];
+    const trusted = index.lines.find(
+      (l) =>
+        /^configure\s+trusted-ports\s+\S+\s+trust-for\s+dhcp-server\b/i.test(l.text) ||
+        /^configure\s+trusted-servers\s+.*\badd\s+server\s+\S+\s+trust-for\s+dhcp-server\b/i.test(l.text)
+    );
+    if (trusted) return [passAt(id, trusted.node, 'DHCP snooping has trusted ports or servers.')];
+    return [failAt(id, snooping.node, 'warning', 'DHCP snooping is enabled but no trusted port or trusted DHCP server is configured.', true)];
+  }),
+};
+
+/**
+ * EXOS-DATA-004: ARP validation should be enabled
+ *
+ * EXOS calls dynamic ARP inspection "ARP validation"
+ * (`enable ip-security arp validation ... violation-action ...`); it is
+ * disabled by default.
+ */
+export const ExosArpValidation: IRule = {
+  id: 'EXOS-DATA-004',
+  vendor: 'extreme-exos',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable ARP validation on access VLANs: enable ip-security arp validation vlan <vlan> ports <ports> violation-action drop-packet',
+    security: {
+      cwe: ['CWE-290'],
+    },
+    tags: EXOS_TAGS('arp-inspection', 'data-plane', 'spoofing-prevention'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-DATA-004';
+    const validation = matching(index, /^enable\s+ip-security\s+arp\s+validation\b/i)[0];
+    if (validation) return [passAt(id, validation.node, 'ARP validation is enabled.')];
+    const access = firstAccessPort(index);
+    if (!access) return [passAt(id, anchor, 'No untagged access ports outside the Default VLAN.')];
+    return [failAt(id, access, 'warning', 'ARP validation is not enabled (disabled by default); ARP spoofing is not blocked.', true)];
+  }),
+};
+
+/**
+ * EXOS-DATA-005: Source IP lockdown should be enabled
+ *
+ * EXOS's IP source guard is source IP lockdown
+ * (`enable ip-security source-ip-lockdown ports <ports>`), disabled by default.
+ */
+export const ExosSourceIpLockdown: IRule = {
+  id: 'EXOS-DATA-005',
+  vendor: 'extreme-exos',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable source IP lockdown on DHCP client ports: enable ip-security source-ip-lockdown ports <ports>',
+    security: {
+      cwe: ['CWE-290'],
+    },
+    tags: EXOS_TAGS('ip-source-guard', 'data-plane', 'spoofing-prevention'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-DATA-005';
+    const lockdown = matching(index, /^enable\s+ip-security\s+source-ip-lockdown\s+ports\s+\S+/i)[0];
+    if (lockdown) return [passAt(id, lockdown.node, 'Source IP lockdown is enabled.')];
+    const access = firstAccessPort(index);
+    if (!access) return [passAt(id, anchor, 'No untagged access ports outside the Default VLAN.')];
+    return [failAt(id, access, 'warning', 'Source IP lockdown is not enabled (disabled by default); IP spoofing is not blocked.', true)];
+  }),
+};
+
+// ---------------------------------------------------------------------------
+// BGP
+// ---------------------------------------------------------------------------
+
+interface ExosBgpNeighbor {
+  address: string;
+  node: ConfigNode;
+  remoteAs: string | undefined;
+  group: string | undefined;
+}
+
+interface ExosBgp {
+  /** First BGP command: absent BGP settings report here. */
+  first: ConfigNode | undefined;
+  localAs: string | undefined;
+  neighbors: ExosBgpNeighbor[];
+  groupRemoteAs: Map<string, string>;
+}
+
+const BGP_LINE = /^(?:create\s+bgp\s+neighbor|configure\s+bgp\s+as-number|enable\s+bgp\s*$)/i;
+
+const exosBgp = (index: ExosIndex): ExosBgp => {
+  const neighbors = new Map<string, ExosBgpNeighbor>();
+  const groupRemoteAs = new Map<string, string>();
+  let localAs: string | undefined;
+  for (const l of index.lines) {
+    const asn = l.text.match(/^configure\s+bgp\s+as-number\s+(\S+)/i);
+    if (asn?.[1]) localAs = asn[1];
+    const created = l.text.match(/^create\s+bgp\s+neighbor\s+(\S+)\s+(remote-as-number|peer-group)\s+(\S+)/i);
+    if (created?.[1] && created[2] && created[3]) {
+      const byAs = created[2].toLowerCase() === 'remote-as-number';
+      neighbors.set(created[1].toLowerCase(), {
+        address: created[1],
+        node: l.node,
+        remoteAs: byAs ? created[3] : undefined,
+        group: byAs ? undefined : exosName(created[3]),
+      });
+    }
+    const joined = l.text.match(/^configure\s+bgp\s+neighbor\s+(\S+)\s+peer-group\s+(\S+)/i);
+    const member = joined?.[1] ? neighbors.get(joined[1].toLowerCase()) : undefined;
+    if (member && joined?.[2]) member.group = joined[2].toLowerCase() === 'none' ? undefined : exosName(joined[2]);
+    const groupAs = l.text.match(/^configure\s+bgp\s+peer-group\s+(\S+)\s+remote-as-number\s+(\S+)/i);
+    if (groupAs?.[1] && groupAs[2]) groupRemoteAs.set(exosName(groupAs[1]), groupAs[2]);
+  }
+  return { first: matching(index, BGP_LINE)[0]?.node, localAs, neighbors: [...neighbors.values()], groupRemoteAs };
+};
+
+/**
+ * Value of a per-neighbor BGP setting `configure bgp [neighbor <addr|all> |
+ * peer-group <name>] {address-family <af>} <keyword> <value>`: the
+ * neighbor's own setting, else its peer group's, else `neighbor all`.
+ * The last statement of each scope wins.
+ */
+const bgpSetting = (index: ExosIndex, neighbor: ExosBgpNeighbor, keyword: string): string | undefined => {
+  const pattern = new RegExp(
+    `^configure\\s+bgp\\s+(neighbor|peer-group)\\s+(\\S+)\\s+(?:address-family\\s+\\S+\\s+)?${keyword}\\s+(\\S+)`,
+    'i'
+  );
+  let own: string | undefined;
+  let group: string | undefined;
+  let all: string | undefined;
+  for (const l of index.lines) {
+    const m = l.text.match(pattern);
+    if (!m?.[1] || !m[2] || !m[3]) continue;
+    const scope = m[1].toLowerCase();
+    const target = exosName(m[2]);
+    if (scope === 'neighbor' && target === neighbor.address.toLowerCase()) own = m[3];
+    else if (scope === 'neighbor' && target === 'all') all = m[3];
+    else if (scope === 'peer-group' && target === neighbor.group) group = m[3];
+  }
+  return own ?? group ?? all;
+};
+
+/** iBGP only when both AS numbers are known and equal; anything else is judged as eBGP. */
+const isIbgp = (bgp: ExosBgp, neighbor: ExosBgpNeighbor): boolean => {
+  const remote = neighbor.remoteAs ?? (neighbor.group ? bgp.groupRemoteAs.get(neighbor.group) : undefined);
+  return remote !== undefined && bgp.localAs !== undefined && remote === bgp.localAs;
+};
+
+/**
+ * EXOS-BGP-001: BGP neighbors should use MD5 authentication
+ *
+ * Neighbors are created with `create bgp neighbor <addr> remote-AS-number`
+ * (or `peer-group`); the password comes from `configure bgp neighbor
+ * <addr|all> password` or the neighbor's peer group.
+ */
+export const ExosBgpAuthentication: IRule = {
+  id: 'EXOS-BGP-001',
+  vendor: 'extreme-exos',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure BGP authentication: configure bgp neighbor <ip> password <password> (or configure bgp peer-group <name> password <password>)',
+    security: {
+      cwe: ['CWE-306'],
+      cvssScore: 7.5,
+      cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N',
+    },
+    tags: EXOS_TAGS('bgp', 'authentication', 'routing-security'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-BGP-001';
+    const bgp = exosBgp(index);
+    if (bgp.neighbors.length === 0) return [passAt(id, anchor, 'No BGP neighbors are configured.')];
+    const results = bgp.neighbors
+      .filter((n) => {
+        const password = bgpSetting(index, n, 'password');
+        return password === undefined || password.toLowerCase() === 'none';
+      })
+      .map((n) => failAt(id, n.node, 'error', `BGP neighbor ${n.address} has no MD5 password.`));
+    return results.length > 0 ? results : [passAt(id, bgp.first ?? anchor, 'All BGP neighbors use MD5 authentication.')];
+  }),
+};
+
+/**
+ * EXOS-BGP-002: eBGP neighbors should have a maximum-prefix limit
+ *
+ * No limit applies by default; `maximum-prefix 0` disables the limit.
+ */
+export const ExosBgpMaxPrefix: IRule = {
+  id: 'EXOS-BGP-002',
+  vendor: 'extreme-exos',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure a prefix limit: configure bgp neighbor <ip> maximum-prefix <limit> threshold <pct> (or on the peer group)',
+    security: {
+      cwe: ['CWE-770'],
+    },
+    tags: EXOS_TAGS('bgp', 'resource-exhaustion', 'routing-security'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-BGP-002';
+    const bgp = exosBgp(index);
+    const ebgp = bgp.neighbors.filter((n) => !isIbgp(bgp, n));
+    if (ebgp.length === 0) return [passAt(id, anchor, 'No eBGP neighbors are configured.')];
+    const results = ebgp
+      .filter((n) => {
+        const limit = bgpSetting(index, n, 'maximum-prefix');
+        return limit === undefined || Number(limit) === 0;
+      })
+      .map((n) => failAt(id, n.node, 'warning', `eBGP neighbor ${n.address} has no maximum-prefix limit.`));
+    return results.length > 0 ? results : [passAt(id, bgp.first ?? anchor, 'eBGP neighbors have maximum-prefix limits.')];
+  }),
+};
+
+/**
+ * EXOS-BGP-003: eBGP neighbors should filter received routes
+ *
+ * The inbound filter is `configure bgp neighbor <addr> route-policy in
+ * <policy>` (or on the peer group); `route-policy in none` removes it.
+ */
+export const ExosBgpRoutePolicy: IRule = {
+  id: 'EXOS-BGP-003',
+  vendor: 'extreme-exos',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Filter received routes: configure bgp neighbor <ip> route-policy in <policy> (or on the peer group)',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: EXOS_TAGS('bgp', 'route-filtering', 'routing-security'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-BGP-003';
+    const bgp = exosBgp(index);
+    const ebgp = bgp.neighbors.filter((n) => !isIbgp(bgp, n));
+    if (ebgp.length === 0) return [passAt(id, anchor, 'No eBGP neighbors are configured.')];
+    const results = ebgp
+      .filter((n) => {
+        const policy = bgpSetting(index, n, 'route-policy\\s+in');
+        return policy === undefined || policy.toLowerCase() === 'none';
+      })
+      .map((n) => failAt(id, n.node, 'warning', `eBGP neighbor ${n.address} has no inbound route policy.`));
+    return results.length > 0 ? results : [passAt(id, bgp.first ?? anchor, 'eBGP neighbors have inbound route policies.')];
+  }),
+};
+
+/**
+ * EXOS-BGP-004: BGP router ID should be configured
+ *
+ * The local AS number and router ID must be configured before `enable bgp`;
+ * `configure bgp routerid 0.0.0.0` removes the router ID.
+ */
+export const ExosBgpRouterId: IRule = {
+  id: 'EXOS-BGP-004',
+  vendor: 'extreme-exos',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Configure the BGP router ID: configure bgp routerid <ip>',
+    tags: EXOS_TAGS('bgp', 'routing-stability'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-BGP-004';
+    const bgp = exosBgp(index);
+    if (!bgp.first) return [passAt(id, anchor, 'BGP is not configured.')];
+    const routerId = lastMatching(index, /^configure\s+bgp\s+routerid\s+\S+/i);
+    if (!routerId) return [failAt(id, bgp.first, 'warning', 'BGP router ID is not configured.', true)];
+    if (/\s0\.0\.0\.0\s*$/.test(routerId.text)) {
+      return [failAt(id, routerId.node, 'warning', 'BGP router ID is 0.0.0.0 (removed).')];
+    }
+    return [passAt(id, routerId.node, 'BGP router ID is configured.')];
+  }),
+};
+
+/**
+ * EXOS-BGP-005: BGP graceful restart should be enabled
+ *
+ * `configure bgp restart` defaults to none (graceful restart disabled).
+ */
+export const ExosBgpGracefulRestart: IRule = {
+  id: 'EXOS-BGP-005',
+  vendor: 'extreme-exos',
+  category: 'Routing',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Enable graceful restart (with BGP disabled): configure bgp restart both',
+    tags: EXOS_TAGS('bgp', 'high-availability'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-BGP-005';
+    const bgp = exosBgp(index);
+    if (!bgp.first) return [passAt(id, anchor, 'BGP is not configured.')];
+    const restart = lastMatching(index, /^configure\s+bgp\s+restart\s+(?:none|planned|unplanned|both|aware-only)\s*$/i);
+    if (!restart) return [failAt(id, bgp.first, 'info', 'BGP graceful restart is not configured (default none).', true)];
+    if (/\snone\s*$/i.test(restart.text)) return [failAt(id, restart.node, 'info', 'BGP graceful restart is disabled.')];
+    return [passAt(id, restart.node, 'BGP graceful restart is configured.')];
+  }),
+};
+
+// ---------------------------------------------------------------------------
+// OSPF
+// ---------------------------------------------------------------------------
+
+interface ExosOspfInterface {
+  vlan: string;
+  area: string;
+  passive: boolean;
+  node: ConfigNode;
+}
+
+const exosOspfInterfaces = (index: ExosIndex): ExosOspfInterface[] =>
+  index.lines.flatMap((l) => {
+    const m = l.text.match(/^configure\s+ospf\s+add\s+vlan\s+(\S+)\s+area\s+(\S+)(.*)$/i);
+    if (!m?.[1] || !m[2]) return [];
+    return [{ vlan: exosName(m[1]), area: m[2], passive: /\bpassive\b/i.test(m[3] ?? ''), node: l.node }];
+  });
+
+type OspfAuth = 'md5' | 'simple' | 'none';
+
+/**
+ * Authentication of an OSPF VLAN: its own `configure ospf vlan <vlan>
+ * authentication`, else `vlan all`, else its area's. The last statement of
+ * each scope wins.
+ */
+const ospfAuthOf = (index: ExosIndex, intf: ExosOspfInterface): OspfAuth => {
+  let own: OspfAuth | undefined;
+  let all: OspfAuth | undefined;
+  let area: OspfAuth | undefined;
+  for (const l of index.lines) {
+    const m = l.text.match(/^configure\s+ospf\s+(vlan|area)\s+(\S+)\s+authentication\s+(.*)$/i);
+    if (!m?.[1] || !m[2] || m[3] === undefined) continue;
+    const kind: OspfAuth = /\bmd5\b/i.test(m[3]) ? 'md5' : /\bsimple-password\b/i.test(m[3]) ? 'simple' : 'none';
+    const target = exosName(m[2]);
+    if (m[1].toLowerCase() === 'area') {
+      if (target === intf.area.toLowerCase()) area = kind;
+    } else if (target === intf.vlan) {
+      own = kind;
+    } else if (target === 'all') {
+      all = kind;
+    }
+  }
+  return own ?? all ?? area ?? 'none';
+};
+
+/**
+ * EXOS-OSPF-001: OSPF interfaces should use MD5 authentication
+ *
+ * Interfaces are added with `configure ospf add vlan <vlan> area <area>`;
+ * authentication is set per VLAN, for all VLANs or per area. Passive
+ * interfaces send no hellos and are not judged; simple-password is cleartext.
+ */
+export const ExosOspfAuthentication: IRule = {
+  id: 'EXOS-OSPF-001',
+  vendor: 'extreme-exos',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure OSPF authentication: configure ospf vlan <vlan> authentication md5 <key-id> <key> (or configure ospf area <area> authentication md5 <key-id> <key>)',
+    security: {
+      cwe: ['CWE-306'],
+      cvssScore: 7.5,
+      cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N',
+    },
+    tags: EXOS_TAGS('ospf', 'authentication', 'routing-security'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-OSPF-001';
+    const active = exosOspfInterfaces(index).filter((i) => !i.passive);
+    if (active.length === 0) return [passAt(id, anchor, 'No active OSPF interfaces are configured.')];
+    const results: RuleResult[] = [];
+    for (const intf of active) {
+      const auth = ospfAuthOf(index, intf);
+      if (auth === 'simple') {
+        results.push(failAt(id, intf.node, 'error', `OSPF VLAN ${intf.vlan} uses cleartext simple-password authentication; use MD5.`));
+      } else if (auth === 'none') {
+        results.push(failAt(id, intf.node, 'error', `OSPF VLAN ${intf.vlan} has no authentication.`));
+      }
+    }
+    return results.length > 0 ? results : [passAt(id, active[0]?.node ?? anchor, 'Active OSPF interfaces use MD5 authentication.')];
+  }),
+};
+
+/**
+ * EXOS-OSPF-002: OSPF router ID should be set explicitly
+ *
+ * The default is `automatic` (the highest interface address), which Extreme
+ * recommends against.
+ */
+export const ExosOspfRouterId: IRule = {
+  id: 'EXOS-OSPF-002',
+  vendor: 'extreme-exos',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    remediation: 'Configure the OSPF router ID: configure ospf routerid <ip>',
+    tags: EXOS_TAGS('ospf', 'routing-stability'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-OSPF-002';
+    const first = exosOspfInterfaces(index)[0]?.node ?? matching(index, /^enable\s+ospf\s*$/i)[0]?.node;
+    if (!first) return [passAt(id, anchor, 'OSPF is not configured.')];
+    const routerId = lastMatching(index, /^configure\s+ospf\s+routerid\s+\S+/i);
+    if (!routerId) return [failAt(id, first, 'warning', 'OSPF router ID is not configured (default automatic).', true)];
+    if (/\s(?:automatic|0\.0\.0\.0)\s*$/i.test(routerId.text)) {
+      return [failAt(id, routerId.node, 'warning', 'OSPF router ID is chosen automatically; set it explicitly.')];
+    }
+    return [passAt(id, routerId.node, 'OSPF router ID is configured.')];
+  }),
+};
+
+/**
+ * EXOS-OSPF-003: Host-facing OSPF VLANs should be passive
+ *
+ * `configure ospf add vlan all` without `passive` runs OSPF hellos on every
+ * VLAN; when no OSPF VLAN is passive the rule gives a hint.
+ */
+export const ExosOspfPassive: IRule = {
+  id: 'EXOS-OSPF-003',
+  vendor: 'extreme-exos',
+  category: 'Routing',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Add host-facing VLANs as passive: configure ospf add vlan <vlan> area <area> passive',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: EXOS_TAGS('ospf', 'routing-security'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-OSPF-003';
+    const interfaces = exosOspfInterfaces(index);
+    const first = interfaces[0];
+    if (!first) return [passAt(id, anchor, 'No OSPF interfaces are configured.')];
+    const allActive = interfaces.filter((i) => i.vlan === 'all' && !i.passive);
+    if (allActive.length > 0) {
+      return allActive.map((i) => failAt(id, i.node, 'info', 'OSPF is enabled on all VLANs, including host-facing ones; add those as passive.'));
+    }
+    const passive = interfaces.find((i) => i.passive);
+    if (passive) return [passAt(id, passive.node, 'Some OSPF VLANs are passive.')];
+    return [failAt(id, first.node, 'info', 'No OSPF VLAN is passive; add host-facing VLANs as passive.', true)];
+  }),
+};
+
+// ---------------------------------------------------------------------------
+// Monitoring and network access control
+// ---------------------------------------------------------------------------
+
+/**
+ * EXOS-SYS-005: sFlow should be enabled with a collector
+ *
+ * sFlow is disabled by default; sampled packets go nowhere without
+ * `configure sflow collector`.
+ */
+export const ExosSflow: IRule = {
+  id: 'EXOS-SYS-005',
+  vendor: 'extreme-exos',
+  category: 'Logging',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable sFlow: configure sflow collector <ip> port <port> vr VR-Default; enable sflow; enable sflow ports <ports>',
+    tags: EXOS_TAGS('monitoring', 'traffic-analysis'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-SYS-005';
+    const enabled = lastMatching(index, /^(?:enable|disable)\s+sflow\s*$/i);
+    if (!enabled || /^disable/i.test(enabled.text)) {
+      return [failAt(id, enabled?.node ?? anchor, 'info', 'sFlow is not enabled (disabled by default).', !enabled)];
+    }
+    if (!matching(index, /^configure\s+sflow\s+collector\s+/i)[0]) {
+      return [failAt(id, enabled.node, 'info', 'sFlow is enabled but no collector is configured.', true)];
+    }
+    return [passAt(id, enabled.node, 'sFlow is enabled with a collector.')];
+  }),
+};
+
+/** `enable netlogin <methods>` (not `enable netlogin ports ...`) that includes dot1x. */
+const isGlobalDot1x = (text: string): boolean => {
+  const tokens = text.toLowerCase().split(/\s+/);
+  if (tokens[0] !== 'enable' || tokens[1] !== 'netlogin') return false;
+  const methods = tokens.slice(2);
+  return methods.includes('dot1x') && methods.every((t) => t === 'dot1x' || t === 'mac' || t === 'web-based');
+};
+
+const isPortDot1x = (text: string): boolean => /^enable\s+netlogin\s+ports\s+\S+\s+(?:\S+\s+)*?dot1x\b/i.test(text);
+
+/**
+ * EXOS-NAC-001: 802.1X network login should be enabled
+ *
+ * All network login methods are disabled by default. The rule applies when
+ * the switch has untagged access ports outside the Default VLAN.
+ */
+export const ExosDot1xEnabled: IRule = {
+  id: 'EXOS-NAC-001',
+  vendor: 'extreme-exos',
+  category: 'Authentication',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable 802.1X network login: enable netlogin dot1x; enable netlogin ports <ports> dot1x',
+    security: {
+      cwe: ['CWE-287'],
+    },
+    tags: EXOS_TAGS('802.1x', 'network-access-control'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-NAC-001';
+    const dot1x = index.lines.find((l) => isGlobalDot1x(l.text));
+    if (dot1x) return [passAt(id, dot1x.node, '802.1X network login is enabled.')];
+    const access = firstAccessPort(index);
+    if (!access) return [passAt(id, anchor, 'No untagged access ports outside the Default VLAN.')];
+    return [failAt(id, access, 'info', '802.1X network login is not enabled (disabled by default).', true)];
+  }),
+};
+
+/**
+ * EXOS-NAC-002: 802.1X must be enabled both globally and on ports
+ *
+ * Network login takes effect on a port only when the method is enabled on
+ * the switch (`enable netlogin dot1x`) and on the port (`enable netlogin
+ * ports <ports> dot1x`).
+ */
+export const ExosNetloginPorts: IRule = {
+  id: 'EXOS-NAC-002',
+  vendor: 'extreme-exos',
+  category: 'Authentication',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Enable 802.1X on the switch and on access ports: enable netlogin dot1x; enable netlogin ports <ports> dot1x',
+    security: {
+      cwe: ['CWE-287'],
+    },
+    tags: EXOS_TAGS('802.1x', 'network-access-control'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'EXOS-NAC-002';
+    const global = index.lines.find((l) => isGlobalDot1x(l.text));
+    const ports = index.lines.filter((l) => isPortDot1x(l.text));
+    if (ports.length > 0 && !global) {
+      return ports.map((l) => failAt(id, l.node, 'info', '802.1X is enabled on ports but not on the switch (enable netlogin dot1x), so it has no effect.'));
+    }
+    if (global && ports.length === 0) {
+      return [failAt(id, global.node, 'info', '802.1X is enabled on the switch but on no port (enable netlogin ports <ports> dot1x).', true)];
+    }
+    if (global) return [passAt(id, ports[0]?.node ?? global.node, '802.1X is enabled on the switch and on ports.')];
+    return [passAt(id, anchor, '802.1X is not configured (judged by EXOS-NAC-001).')];
+  }),
+};
+
+// ============================================================================
 // Export all EXOS rules
 // ============================================================================
 
@@ -640,4 +1725,28 @@ export const allExosRules: IRule[] = [
   ExosEapsControlVlan,
   ExosStackingPriority,
   ExosMlagIsc,
+  // Ported from the former commercial set (decision 0001 S3b)
+  ExosIdleTimeout,
+  ExosSnmpv3UserSecurity,
+  ExosSnmpV1V2cDisabled,
+  ExosLoginLockout,
+  ExosLoginBanner,
+  ExosDosProtection,
+  ExosMacLearningLimit,
+  ExosMacLocking,
+  ExosDhcpSnooping,
+  ExosDhcpTrustedPorts,
+  ExosArpValidation,
+  ExosSourceIpLockdown,
+  ExosBgpAuthentication,
+  ExosBgpMaxPrefix,
+  ExosBgpRoutePolicy,
+  ExosBgpRouterId,
+  ExosBgpGracefulRestart,
+  ExosOspfAuthentication,
+  ExosOspfRouterId,
+  ExosOspfPassive,
+  ExosSflow,
+  ExosDot1xEnabled,
+  ExosNetloginPorts,
 ];

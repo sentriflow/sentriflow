@@ -276,7 +276,7 @@ describe('Extreme EXOS MLAG Rules', () => {
 describe('Extreme EXOS Rules Export', () => {
   test('should export all EXOS rules', () => {
     expect(allExosRules.length).toBeGreaterThan(0);
-    expect(allExosRules.length).toBe(13);
+    expect(allExosRules.length).toBe(36);
   });
 
   test('should have unique rule IDs', () => {

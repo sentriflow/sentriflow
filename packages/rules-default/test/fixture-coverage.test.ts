@@ -25,6 +25,7 @@ import {
     ArubaAOSCXSchema,
     ArubaAOSSwitchSchema,
     ArubaWLCSchema,
+    ExtremeEXOSSchema,
     FortinetFortiGateSchema,
     HuaweiVRPSchema,
     JuniperJunOSSchema,
@@ -53,7 +54,8 @@ type FixtureVendor =
     | 'aoscx'
     | 'aosswitch'
     | 'arubawlc'
-    | 'nokia';
+    | 'nokia'
+    | 'exos';
 
 interface Fixture {
     vendor: FixtureVendor;
@@ -81,6 +83,7 @@ const SCHEMAS = {
     aosswitch: ArubaAOSSwitchSchema,
     arubawlc: ArubaWLCSchema,
     nokia: NokiaSROSSchema,
+    exos: ExtremeEXOSSchema,
 } as const;
 
 const parse = (vendor: FixtureVendor, config: string) =>
@@ -5695,6 +5698,242 @@ wlan ssid-profile "staff"
    opmode wpa3-aes-ccm-128
    max-clients 100
 !
+`,
+    },
+    // ---- Extreme EXOS rules ported from the former commercial set (decision 0001 S3b)
+    'EXOS-MGMT-004': {
+        vendor: 'exos',
+        fail: `configure snmp sysname "sw1"
+configure cli idle-timeout 30
+configure ssh2 idletimeout none
+`,
+        failCount: 2,
+        pass: `configure snmp sysname "sw1"
+configure cli idle-timeout 10
+`,
+    },
+    'EXOS-MGMT-007': {
+        vendor: 'exos',
+        fail: `configure snmpv3 add user "monitor"
+configure snmpv3 add user "noc" authentication encrypted sha "x1"
+`,
+        failCount: 2,
+        pass: `configure snmpv3 add user "noc" authentication encrypted sha "x1" privacy encrypted aes 128 "x2"
+`,
+    },
+    'EXOS-MGMT-008': {
+        vendor: 'exos',
+        fail: `configure snmp sysname "sw1"
+enable snmp access snmp-v1v2c
+`,
+        pass: `configure snmp sysname "sw1"
+enable snmp access
+disable snmp access snmp-v1v2c
+`,
+    },
+    'EXOS-MGMT-009': {
+        vendor: 'exos',
+        fail: `configure snmp sysname "sw1"
+`,
+        pass: `configure account all password-policy lockout-on-login-failures on
+`,
+    },
+    'EXOS-MGMT-010': {
+        vendor: 'exos',
+        fail: `configure banner after-login
+Welcome
+`,
+        pass: `configure banner before-login save-to-configuration
+Authorized access only
+`,
+    },
+    'EXOS-CTRL-001': {
+        vendor: 'exos',
+        fail: `configure snmp sysname "sw1"
+enable dos-protect simulated
+`,
+        pass: `enable dos-protect
+`,
+    },
+    'EXOS-CTRL-003': {
+        vendor: 'exos',
+        fail: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+`,
+        pass: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+configure ports 1:1-1:24 vlan Users limit-learning 4 action blackhole
+`,
+    },
+    'EXOS-CTRL-004': {
+        vendor: 'exos',
+        fail: `enable mac-locking ports 1:1-1:12
+enable mac-locking ports 1:13-1:24
+`,
+        failCount: 2,
+        pass: `enable mac-locking
+enable mac-locking ports 1:1-1:24
+`,
+    },
+    'EXOS-DATA-002': {
+        vendor: 'exos',
+        fail: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+`,
+        pass: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+enable ip-security dhcp-snooping vlan Users ports 1:1-1:24 violation-action drop-packet
+`,
+    },
+    'EXOS-DATA-003': {
+        vendor: 'exos',
+        fail: `create vlan "Users" tag 20
+enable ip-security dhcp-snooping vlan Users ports 1:1-1:24 violation-action drop-packet
+`,
+        pass: `create vlan "Users" tag 20
+enable ip-security dhcp-snooping vlan Users ports 1:1-1:24 violation-action drop-packet
+configure trusted-ports 1:49 trust-for dhcp-server
+`,
+    },
+    'EXOS-DATA-004': {
+        vendor: 'exos',
+        fail: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+`,
+        pass: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+enable ip-security arp validation vlan Users ports 1:1-1:24 violation-action drop-packet
+`,
+    },
+    'EXOS-DATA-005': {
+        vendor: 'exos',
+        fail: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+`,
+        pass: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+enable ip-security source-ip-lockdown ports 1:1-1:24
+`,
+    },
+    'EXOS-BGP-001': {
+        vendor: 'exos',
+        fail: `configure bgp AS-number 65000
+create bgp neighbor 192.0.2.1 remote-AS-number 65001
+create bgp neighbor 192.0.2.5 remote-AS-number 65002
+configure bgp neighbor 192.0.2.5 password none
+`,
+        failCount: 2,
+        pass: `configure bgp AS-number 65000
+create bgp peer-group transit
+configure bgp peer-group transit remote-AS-number 65001
+configure bgp peer-group transit password encrypted "x1"
+create bgp neighbor 192.0.2.1 peer-group transit
+`,
+    },
+    'EXOS-BGP-002': {
+        vendor: 'exos',
+        fail: `configure bgp AS-number 65000
+create bgp neighbor 192.0.2.1 remote-AS-number 65001
+create bgp neighbor 192.0.2.5 remote-AS-number 65002
+configure bgp neighbor 192.0.2.5 maximum-prefix 0
+`,
+        failCount: 2,
+        pass: `configure bgp AS-number 65000
+create bgp neighbor 192.0.2.1 remote-AS-number 65001
+configure bgp neighbor 192.0.2.1 maximum-prefix 1000 threshold 80
+create bgp neighbor 10.0.0.2 remote-AS-number 65000
+`,
+    },
+    'EXOS-BGP-003': {
+        vendor: 'exos',
+        fail: `configure bgp AS-number 65000
+create bgp neighbor 192.0.2.1 remote-AS-number 65001
+create bgp neighbor 192.0.2.5 remote-AS-number 65002
+configure bgp neighbor 192.0.2.5 route-policy out export-only
+`,
+        failCount: 2,
+        pass: `configure bgp AS-number 65000
+create bgp neighbor 192.0.2.1 remote-AS-number 65001
+configure bgp neighbor 192.0.2.1 route-policy in transit-in
+create bgp neighbor 10.0.0.2 remote-AS-number 65000
+`,
+    },
+    'EXOS-BGP-004': {
+        vendor: 'exos',
+        fail: `configure bgp AS-number 65000
+create bgp neighbor 192.0.2.1 remote-AS-number 65001
+`,
+        pass: `configure bgp AS-number 65000
+configure bgp routerid 10.255.0.1
+create bgp neighbor 192.0.2.1 remote-AS-number 65001
+`,
+    },
+    'EXOS-BGP-005': {
+        vendor: 'exos',
+        fail: `configure bgp AS-number 65000
+configure bgp restart none
+`,
+        pass: `configure bgp AS-number 65000
+configure bgp restart both
+`,
+    },
+    'EXOS-OSPF-001': {
+        vendor: 'exos',
+        fail: `configure ospf add vlan core1 area 0.0.0.0
+configure ospf add vlan core2 area 0.0.0.0
+configure ospf vlan core2 authentication simple-password secret
+configure ospf add vlan users area 0.0.0.0 passive
+`,
+        failCount: 2,
+        pass: `configure ospf add vlan core1 area 0.0.0.0
+configure ospf vlan core1 authentication encrypted md5 1 "x1"
+configure ospf add vlan users area 0.0.0.0 passive
+`,
+    },
+    'EXOS-OSPF-002': {
+        vendor: 'exos',
+        fail: `configure ospf routerid automatic
+configure ospf add vlan core1 area 0.0.0.0
+`,
+        pass: `configure ospf routerid 10.255.0.1
+configure ospf add vlan core1 area 0.0.0.0
+`,
+    },
+    'EXOS-OSPF-003': {
+        vendor: 'exos',
+        fail: `configure ospf add vlan all area 0.0.0.0
+`,
+        pass: `configure ospf add vlan core1 area 0.0.0.0
+configure ospf add vlan users area 0.0.0.0 passive
+`,
+    },
+    'EXOS-SYS-005': {
+        vendor: 'exos',
+        fail: `enable sflow
+`,
+        pass: `configure sflow collector 10.0.0.50 port 6343 vr VR-Default
+enable sflow
+`,
+    },
+    'EXOS-NAC-001': {
+        vendor: 'exos',
+        fail: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+`,
+        pass: `create vlan "Users" tag 20
+configure vlan Users add ports 1:1-1:24 untagged
+enable netlogin dot1x
+enable netlogin ports 1:1-1:24 dot1x
+`,
+    },
+    'EXOS-NAC-002': {
+        vendor: 'exos',
+        fail: `enable netlogin ports 1:1-1:12 dot1x
+enable netlogin ports 1:13-1:24 dot1x mac
+`,
+        failCount: 2,
+        pass: `enable netlogin dot1x
+enable netlogin ports 1:1-1:24 dot1x
 `,
     },
 };
