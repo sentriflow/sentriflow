@@ -37,3 +37,6 @@ export * from './validation';
 
 // Inline and file-based suppressions (shared by CLI and VS Code)
 export * from './suppressions';
+
+// Symbol tables: defined and referenced named objects (EXPERIMENTAL, Cisco IOS only)
+export * from './symbols';

@@ -4,6 +4,8 @@ import type { ConfigNode } from '../types/ConfigNode';
 import type { IRule, RuleResult, Context } from '../types/IRule';
 import { toRuleResults } from '../types/IRule';
 import { RuleExecutor } from './RuleExecutor';
+import { buildCiscoIosSymbolTable } from '../symbols/cisco-ios';
+import type { SymbolTable } from '../symbols/types';
 import type { ExecutionOptions } from './RuleExecutor';
 
 /**
@@ -170,10 +172,13 @@ export class RuleEngine {
 
     const results: RuleResult[] = [];
 
-    // Create context once with lazy AST getter
+    // Create context once with lazy AST and symbol table getters. The symbol
+    // table is built on the first getSymbols() call and kept for this run.
+    let symbols: SymbolTable | undefined;
     const ruleContext: Context = {
       ...context,
       getAst: () => nodes,
+      getSymbols: () => (symbols ??= buildCiscoIosSymbolTable(nodes)),
     };
 
     const visit = (node: ConfigNode): void => {
