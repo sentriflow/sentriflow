@@ -59,6 +59,8 @@ The action runs `@sentriflow/cli` through `npx`, writes SARIF, uploads it to Git
 | `config` | | Path to a SentriFlow config file, passed as `--config`. By default no config file is loaded (`--no-config`), because a config file is trusted code. |
 | `suppressions` | `auto` | `auto`: honour inline `sentriflow-disable` comments and `.sentriflow-suppressions.json` in the working directory. `none`: ignore all suppressions (`--no-suppressions`). Any other value: a suppression file path, passed as `--suppressions`. See [Suppressions](/cli/suppressions). |
 | `version` | CLI version of the action release (`0.9.0` for `v0.9.0`) | `@sentriflow/cli` version to run (npm version or dist-tag such as `latest`). Each release pins this default to its own CLI version, so `@v0` runs the CLI of the latest 0.x release. |
+| `jobs` | `1` | Worker threads for scanning: a number or `auto` (one per CPU core, at most 8), passed as `--jobs`. Output is the same for any value. Needs CLI 0.10.0 or later. |
+| `changed-only` | | A git ref such as `origin/main`: scan only the files changed since the branch left it, passed as `--changed-only`. Needs a directory `path`, the ref's history (see [Pull Requests](#pull-requests-scan-changed-files-only)) and CLI 0.10.0 or later. |
 | `upload-sarif` | `true` | Upload SARIF to Code Scanning (only when `format` is `sarif`). |
 | `sarif-file` | `sentriflow.sarif` | File the CLI output is written to. |
 
@@ -84,6 +86,41 @@ Suppressions decide what fails the job, so treat them like code:
 <Callout type="warning">
 **Upgrading to 0.8.0:** `@v0` moves to each new release, so review new findings before they fail your pull requests. 0.8.0 adds FortiGate, Juniper and PAN-OS rules (some at `error` level), reports some rules once per offending entry, and judges more absent settings by their vendor defaults. Its SARIF fingerprints also include the finding message, so Code Scanning closes the existing SentriFlow alerts and opens them again as new alerts once (see [SARIF Output](/cli/sarif)). To upgrade on your own schedule, pin an `@vX.Y.Z` tag.
 </Callout>
+
+## Pull Requests: Scan Changed Files Only
+
+In a repository with many configurations, a pull request pipeline can scan only the files the pull request changed. `--changed-only <ref>` compares the working tree with the merge base of `<ref>` and `HEAD`, so `git` needs the history of both: `actions/checkout` fetches a single commit by default, so set `fetch-depth: 0`.
+
+```yaml filename=".github/workflows/sentriflow-pr.yml"
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # history for the merge base with the target branch
+
+      - uses: sentriflow/sentriflow@v0
+        with:
+          path: configs/
+          changed-only: origin/${{ github.base_ref }}
+          jobs: auto
+```
+
+With the raw CLI: `sentriflow -D configs/ -R --changed-only origin/${{ github.base_ref }} -f sarif > results.sarif`.
+
+- Only changed files that the directory scan would select are scanned (extensions, `--glob` and excludes still apply). Deleted files are skipped.
+- When no configuration changed, the CLI writes an empty report and exits 0.
+- Without `fetch-depth: 0` (or enough history to reach the merge base), the CLI exits with code 2 and names `fetch-depth`. An unknown ref also exits 2.
+- Always pass the ref in CI. Without one, the CLI compares with `origin/HEAD`, which `actions/checkout` does not create, and then falls back to uncommitted changes only.
+- Keep a full scan on pushes to the default branch (or on a schedule): a changed-only scan does not see findings that a new rule or a rule pack update raises in unchanged files.
 
 ## Alternative: Raw CLI
 

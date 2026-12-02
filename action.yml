@@ -35,6 +35,14 @@ inputs:
     description: 'Suppressions: "auto" uses inline sentriflow-disable comments and .sentriflow-suppressions.json in the working directory; "none" ignores all suppressions (use it for fork pull requests or configurations you do not own); any other value is a suppression file path, passed as --suppressions.'
     required: false
     default: 'auto'
+  jobs:
+    description: 'Worker threads for scanning a directory: a number (1 = serial) or "auto" (one per CPU core, at most 8). Passed as --jobs when not 1; needs CLI 0.10.0 or later.'
+    required: false
+    default: '1'
+  changed-only:
+    description: 'Scan only files changed since this git ref (for pull requests, e.g. origin/main with actions/checkout fetch-depth: 0). Passed as --changed-only; empty scans every file. Needs a directory path and CLI 0.10.0 or later.'
+    required: false
+    default: ''
   upload-sarif:
     description: 'Upload the SARIF file to GitHub Code Scanning (only when format is sarif). Needs "security-events: write".'
     required: false
@@ -71,6 +79,8 @@ runs:
         SF_VERSION: ${{ inputs.version }}
         SF_CONFIG: ${{ inputs.config }}
         SF_SUPPRESSIONS: ${{ inputs.suppressions }}
+        SF_JOBS: ${{ inputs.jobs }}
+        SF_CHANGED_ONLY: ${{ inputs.changed-only }}
         SF_OUT: ${{ inputs.sarif-file }}
       run: |
         set +e
@@ -94,9 +104,17 @@ runs:
         else
           target=("$SF_PATH")
         fi
+        # gecko#52: only passed when set, so older CLI versions keep working
+        scan=()
+        if [ -n "$SF_JOBS" ] && [ "$SF_JOBS" != "1" ]; then
+          scan+=(--jobs "$SF_JOBS")
+        fi
+        if [ -n "$SF_CHANGED_ONLY" ]; then
+          scan+=(--changed-only "$SF_CHANGED_ONLY")
+        fi
         errlog=$(mktemp)
         npx -y "@sentriflow/cli@${SF_VERSION}" "${target[@]}" \
-          -f "$SF_FORMAT" --fail-on "$SF_FAIL_ON" "${cfg[@]}" "${sup[@]}" "${extra[@]}" \
+          -f "$SF_FORMAT" --fail-on "$SF_FAIL_ON" "${cfg[@]}" "${sup[@]}" "${scan[@]}" "${extra[@]}" \
           > "$SF_OUT" 2> "$errlog"
         code=$?
         cat "$errlog" >&2
