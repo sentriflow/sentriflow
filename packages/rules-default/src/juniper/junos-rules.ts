@@ -2238,11 +2238,21 @@ export const JunosIcmpRateLimit: IRule = {
   },
 };
 
+/** True when a peer has `ttl 255` or `apply-macro ttl-security` at any level. */
+const hasGtsmTtl = (peer: JunosBgpPeer): boolean =>
+  peer.levels.some((level) =>
+    level.children.some((child) => /^ttl\s+255\s*;?$|^apply-macro\s+ttl-security\b/i.test(child.id.trim()))
+  );
+
 /**
- * JUN-BGP-004: eBGP groups should control the TTL of BGP packets
+ * JUN-BGP-004: eBGP groups should use TTL security (GTSM)
  *
- * An external group passes when `ttl` or `multihop` is set at the neighbor,
- * group or bgp level.
+ * Junos GTSM is `ttl 255` on the eBGP group plus an inbound firewall filter
+ * that discards BGP packets with a lower TTL (`ttl-except 255`). `multihop`
+ * is not TTL security (it widens the accepted hop count), so it does not
+ * pass. An external group passes when `ttl 255` or `apply-macro ttl-security`
+ * is set at the neighbor, group or bgp level. The firewall filter is not
+ * checked.
  */
 export const JunosBgpTtlSecurity: IRule = {
   id: 'JUN-BGP-004',
@@ -2254,7 +2264,7 @@ export const JunosBgpTtlSecurity: IRule = {
     obu: 'Security',
     owner: 'NetOps',
     remediation:
-      'Configure "ttl" (or "multihop { ttl <n>; }") for external BGP groups so the TTL of BGP packets is controlled.',
+      'Set "ttl 255" on the eBGP group and apply an inbound firewall filter that discards BGP packets with a TTL below 255 (ttl-except 255).',
     security: {
       cwe: ['CWE-346'],
     },
@@ -2269,9 +2279,9 @@ export const JunosBgpTtlSecurity: IRule = {
       return passResult('JUN-BGP-004', node, 'BGP not configured.');
     }
     const external = activeBgpPeers(bgp).filter((p) => p.external);
-    const failing = external.filter((peer) => !bgpPeerHas(peer, 'ttl ', 'multihop'));
+    const failing = external.filter((peer) => !hasGtsmTtl(peer));
     if (failing.length > 0) {
-      return groupPeerFindings('JUN-BGP-004', external, failing, 'no TTL security (ttl or multihop) configured');
+      return groupPeerFindings('JUN-BGP-004', external, failing, 'no TTL security (ttl 255) configured');
     }
     return passResult('JUN-BGP-004', node, 'eBGP groups have TTL security configured.');
   },

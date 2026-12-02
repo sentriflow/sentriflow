@@ -7209,6 +7209,65 @@ describe('Fixture coverage: Juniper and Arista partial ports keep to their bound
         expect(await failures('ARISTA-MGMT-014', 'arista', config)).toEqual([]);
     });
 
+    const bgpGroup = (body: string) => `protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            peer-as 64999;
+${body}
+            neighbor 198.51.100.1;
+        }
+    }
+}`;
+
+    test('JUN-BGP-004 rejects multihop and any ttl other than 255', async () => {
+        for (const body of [
+            '            multihop {\n                ttl 2;\n            }',
+            '            ttl 1;',
+            '            ttl 254;',
+            '            multihop;',
+        ]) {
+            expect(await failures('JUN-BGP-004', 'junos', bgpGroup(body))).toHaveLength(1);
+        }
+    });
+
+    test('JUN-BGP-004 accepts ttl 255 and apply-macro ttl-security', async () => {
+        for (const body of [
+            '            ttl 255;',
+            '            apply-macro ttl-security {\n                enabled;\n            }',
+        ]) {
+            expect(await failures('JUN-BGP-004', 'junos', bgpGroup(body))).toEqual([]);
+        }
+    });
+
+    test('JUN-BGP-004 accepts ttl 255 set at the bgp level', async () => {
+        const config = `protocols {
+    bgp {
+        ttl 255;
+        group TRANSIT {
+            type external;
+            peer-as 64999;
+            neighbor 198.51.100.1;
+        }
+    }
+}`;
+        expect(await failures('JUN-BGP-004', 'junos', config)).toEqual([]);
+    });
+
+    test('ARISTA-MGMT-014 accepts loopback-only HTTP (protocol http localhost) with HTTPS', async () => {
+        const config = 'management api http-commands\n   protocol https\n   protocol http localhost\n   no shutdown\n';
+        expect(await failures('ARISTA-MGMT-014', 'arista', config)).toEqual([]);
+        expect(await failures('ARI-API-001', 'arista', config)).toEqual([]);
+    });
+
+    test('ARISTA-MGMT-014 and ARI-API-001 are exact complements for protocol http + transport https', async () => {
+        const config = 'management api http-commands\n   protocol http\n   transport https\n   no shutdown\n';
+        const a = await failures('ARISTA-MGMT-014', 'arista', config);
+        const b = await failures('ARI-API-001', 'arista', config);
+        expect(a.length + b.length).toBe(1);
+        expect(a).toHaveLength(1);
+    });
+
     // SRX-only rules never evaluate a router or switch config.
     const ROUTER = `system {
     host-name mx1;

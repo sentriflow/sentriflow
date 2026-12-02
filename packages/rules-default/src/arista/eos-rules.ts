@@ -2583,10 +2583,12 @@ export const EosSecretStorage: IRule = {
 /**
  * ARISTA-MGMT-014: eAPI should not serve plain HTTP alongside HTTPS
  *
- * Reports only the case where `protocol http` is enabled while
- * `protocol https` is too. HTTP without HTTPS is ARI-API-001's finding. No
- * `protocol` line at all means the default transport, HTTPS, so it passes.
- * `no protocol http` switches HTTP off.
+ * Reports only the case where a bare `protocol http` is enabled while HTTPS
+ * is too (same `hasHttpsTransport` test as ARI-API-001, so the two rules are
+ * exact complements). `protocol http localhost` is loopback-only and passes.
+ * HTTP without HTTPS is ARI-API-001's finding. No `protocol` line at all
+ * means the default transport, HTTPS, so it passes. `no protocol http`
+ * switches HTTP off.
  */
 export const EosEapiHttpWithHttps: IRule = {
   id: 'ARISTA-MGMT-014',
@@ -2607,11 +2609,11 @@ export const EosEapiHttpWithHttps: IRule = {
   },
   check: (node: ConfigNode): RuleResult => {
     const has = (pattern: RegExp): boolean => node.children.some((child) => pattern.test(child.id.trim()));
-    const http = has(/^protocol\s+http(?!s)\b/i);
-    const https = has(/^protocol\s+https\b/i);
-    const httpOff = has(/^no\s+protocol\s+http(?!s)\b/i);
+    const http = has(/^protocol\s+http$/i);
+    const https = hasHttpsTransport(node);
+    const httpOff = has(/^no\s+protocol\s+http$/i);
     if (http && https && !httpOff) {
-      const httpNode = node.children.find((child) => /^protocol\s+http(?!s)\b/i.test(child.id.trim())) ?? node;
+      const httpNode = node.children.find((child) => /^protocol\s+http$/i.test(child.id.trim())) ?? node;
       return failResult(
         'ARISTA-MGMT-014',
         httpNode,
