@@ -59,8 +59,11 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at
-support@sentriflow.com.au.
+reported to the community leaders responsible for enforcement privately: send a
+direct message to a moderator on the
+[SentriFlow Discord server](https://discord.gg/ZWsEfUW5), or open an issue asking
+a maintainer to contact you privately, without any details of the incident in
+the issue.
 All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the
