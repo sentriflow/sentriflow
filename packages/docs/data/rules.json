@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T00:07:45.662Z",
+  "generatedAt": "2026-12-02T00:18:13.054Z",
   "totalRules": 406,
   "rules": [
     {
@@ -4721,7 +4721,7 @@
     },
     {
       "id": "FGT-PROF-001",
-      "selector": "config",
+      "selector": "config antivirus profile",
       "vendor": "fortinet-fortigate",
       "category": "Security-Profiles",
       "metadata": {
@@ -4738,7 +4738,7 @@
     },
     {
       "id": "FGT-PROF-002",
-      "selector": "config",
+      "selector": "config ips sensor",
       "vendor": "fortinet-fortigate",
       "category": "Security-Profiles",
       "metadata": {
@@ -4755,7 +4755,7 @@
     },
     {
       "id": "FGT-PROF-003",
-      "selector": "config",
+      "selector": "config webfilter profile",
       "vendor": "fortinet-fortigate",
       "category": "Security-Profiles",
       "metadata": {
@@ -4772,7 +4772,7 @@
     },
     {
       "id": "FGT-PROF-004",
-      "selector": "config",
+      "selector": "config application list",
       "vendor": "fortinet-fortigate",
       "category": "Security-Profiles",
       "metadata": {

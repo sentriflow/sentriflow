@@ -1119,10 +1119,6 @@ describe('FortiGate rules: an absent block keeps its FortiOS defaults', () => {
     [DosPolicyRequired, 'config firewall DoS-policy', 'warning'],
     [SyslogRequired, 'config log syslogd setting', 'warning'],
     [HARecommended, 'config system ha', 'info'],
-    [AntivirusProfileRequired, 'config antivirus profile', 'warning'],
-    [IpsSensorRequired, 'config ips sensor', 'warning'],
-    [WebFilterProfileRequired, 'config webfilter profile', 'warning'],
-    [ApplicationListRequired, 'config application list', 'warning'],
   ];
 
   for (const [rule, block, level] of absent) {
@@ -1137,11 +1133,57 @@ describe('FortiGate rules: an absent block keeps its FortiOS defaults', () => {
       expect(failure?.absent).toBe(true);
     });
 
-    test(`${rule.id} reports once, at the first config block, without config system global`, () => {
-      const results = runRule(rule, policy);
+    test(`${rule.id} gives no result for a fragment without config system global`, () => {
+      expect(runRule(rule, policy)).toEqual([]);
+    });
+
+    test(`${rule.id} finds config system global under config global (VDOM layout)`, () => {
+      const vdom = `config global\n${global}end\nconfig vdom\nedit root\n${policy}next\nend\n`;
+      const results = runRule(rule, vdom);
       expect(results).toHaveLength(1);
-      expect(results[0]?.nodeId).toBe('config firewall policy');
+      expect(results[0]?.nodeId).toBe('config system global');
       expect(results[0]?.passed).toBe(false);
+      expect(results[0]?.absent).toBe(true);
+    });
+  }
+
+  test('a fragment holding only a firewall address block gets no absent-block findings', () => {
+    const fragment = `config firewall address\n    edit "h1"\n        set subnet 10.0.0.1 255.255.255.255\n    next\nend\n`;
+    const rules = [PasswordPolicyEnabled, NtpRequired, DosPolicyRequired, SyslogRequired, HARecommended];
+    const results = new RuleEngine().run(parseFortigate(fragment), rules);
+    expect(results).toEqual([]);
+  });
+
+  test('FGT-MGMT-004: a full configuration without password-policy is an error at config system global', () => {
+    const results = runRule(PasswordPolicyEnabled, `${global}config firewall address\n    edit "h1"\n    next\nend\n`);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.passed).toBe(false);
+    expect(results[0]?.level).toBe('error');
+    expect(results[0]?.nodeId).toBe('config system global');
+    expect(results[0]?.absent).toBe(true);
+  });
+
+  // FortiOS ships predefined security profiles, so an absent profile block in
+  // a `show` export is not evidence that no profile exists: only a present
+  // block is judged.
+  const profiles: Array<[typeof HostnameRequired, string]> = [
+    [AntivirusProfileRequired, 'config antivirus profile'],
+    [IpsSensorRequired, 'config ips sensor'],
+    [WebFilterProfileRequired, 'config webfilter profile'],
+    [ApplicationListRequired, 'config application list'],
+  ];
+
+  for (const [rule, block] of profiles) {
+    test(`${rule.id} gives no result when ${block} is absent`, () => {
+      expect(runRule(rule, `${policy}${global}`)).toEqual([]);
+    });
+
+    test(`${rule.id} judges ${block} where it is present`, () => {
+      const results = runRule(rule, `${global}${block}\nend\n`);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.nodeId).toBe(block);
+      expect(results[0]?.passed).toBe(false);
+      expect(results[0]?.absent).toBeUndefined();
     });
   }
 

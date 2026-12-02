@@ -62,15 +62,17 @@ const offenderResult = (
 // Plain `show` leaves out a block whose settings are all at their defaults
 // (no `config system password-policy` while the policy is disabled). Rules
 // that judge a whole block by its FortiOS defaults (judgedByDefaults) also run
-// when the block is absent: they report once, at `config system global` (or
-// the first config block when there is no global block).
+// when the block is absent: they report once, at `config system global`. A
+// file without `config system global` (also looked for under `config global`
+// in a VDOM layout) is a fragment, not a full `show`, so an absent block there
+// is not evidence of anything and gets no result.
 
 const normaliseId = (node: ConfigNode): string => node.id.trim().replace(/\s+/g, ' ').toLowerCase();
 
 interface BlockIndex {
   /** Normalised ids of every config block, at any depth. */
   blocks: Set<string>;
-  /** The node that reports for absent blocks. */
+  /** `config system global`, which reports for absent blocks; none in a fragment. */
   anchor: ConfigNode | undefined;
 }
 
@@ -92,8 +94,7 @@ const blockIndexOf = (context: Context | undefined): BlockIndex | undefined => {
     for (const child of node.children) visit(child);
   };
   for (const node of ast) visit(node);
-  const anchor = global ?? ast.find((node) => normaliseId(node).startsWith('config '));
-  const index = { blocks, anchor };
+  const index = { blocks, anchor: global };
   blockIndexCache.set(ast, index);
   return index;
 };
@@ -102,8 +103,8 @@ const blockIndexOf = (context: Context | undefined): BlockIndex | undefined => {
  * Check of a rule that judges a whole block (`blocks[0]`, or any of its
  * alternatives) by its FortiOS defaults. Such rules select every config block:
  * the block itself is judged where it appears; when the configuration has
- * none of `blocks`, the anchor judges an empty block (all defaults) and says
- * so in its failures. Every other node gets no result.
+ * `config system global` but none of `blocks`, global judges an empty block
+ * (all defaults) and says so in its failures. Every other node gets no result.
  */
 const judgedByDefaults = (
   blocks: readonly [string, ...string[]],
@@ -1198,7 +1199,7 @@ export const SyslogRequired: IRule = {
  */
 export const AntivirusProfileRequired: IRule = {
   id: 'FGT-PROF-001',
-  selector: 'config',
+  selector: 'config antivirus profile',
   vendor: 'fortinet-fortigate',
   category: 'Security-Profiles',
   metadata: {
@@ -1210,7 +1211,7 @@ export const AntivirusProfileRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: judgedByDefaults(['config antivirus profile'], (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleResult => {
     const profiles = getEditEntries(node);
     if (profiles.length === 0) {
       return {
@@ -1231,7 +1232,7 @@ export const AntivirusProfileRequired: IRule = {
       level: 'info',
       loc: node.loc,
     };
-  }),
+  },
 };
 
 /**
@@ -1239,7 +1240,7 @@ export const AntivirusProfileRequired: IRule = {
  */
 export const IpsSensorRequired: IRule = {
   id: 'FGT-PROF-002',
-  selector: 'config',
+  selector: 'config ips sensor',
   vendor: 'fortinet-fortigate',
   category: 'Security-Profiles',
   metadata: {
@@ -1251,7 +1252,7 @@ export const IpsSensorRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: judgedByDefaults(['config ips sensor'], (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleResult => {
     const sensors = getEditEntries(node);
     if (sensors.length === 0) {
       return {
@@ -1272,7 +1273,7 @@ export const IpsSensorRequired: IRule = {
       level: 'info',
       loc: node.loc,
     };
-  }),
+  },
 };
 
 /**
@@ -1280,7 +1281,7 @@ export const IpsSensorRequired: IRule = {
  */
 export const WebFilterProfileRequired: IRule = {
   id: 'FGT-PROF-003',
-  selector: 'config',
+  selector: 'config webfilter profile',
   vendor: 'fortinet-fortigate',
   category: 'Security-Profiles',
   metadata: {
@@ -1292,7 +1293,7 @@ export const WebFilterProfileRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: judgedByDefaults(['config webfilter profile'], (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleResult => {
     const profiles = getEditEntries(node);
     if (profiles.length === 0) {
       return {
@@ -1313,7 +1314,7 @@ export const WebFilterProfileRequired: IRule = {
       level: 'info',
       loc: node.loc,
     };
-  }),
+  },
 };
 
 /**
@@ -1321,7 +1322,7 @@ export const WebFilterProfileRequired: IRule = {
  */
 export const ApplicationListRequired: IRule = {
   id: 'FGT-PROF-004',
-  selector: 'config',
+  selector: 'config application list',
   vendor: 'fortinet-fortigate',
   category: 'Security-Profiles',
   metadata: {
@@ -1333,7 +1334,7 @@ export const ApplicationListRequired: IRule = {
       cwe: ['CWE-693'],
     },
   },
-  check: judgedByDefaults(['config application list'], (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleResult => {
     const lists = getEditEntries(node);
     if (lists.length === 0) {
       return {
@@ -1354,7 +1355,7 @@ export const ApplicationListRequired: IRule = {
       level: 'info',
       loc: node.loc,
     };
-  }),
+  },
 };
 
 // ============================================================================
