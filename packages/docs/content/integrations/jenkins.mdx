@@ -389,7 +389,7 @@ pipeline {
         stage('Validate') {
             steps {
                 sentriflowValidate(
-                    vendor: 'cisco',
+                    vendor: 'cisco-ios',
                     configPath: 'configs/cisco/'
                 )
             }

@@ -85,6 +85,8 @@ sentriflow -v cisco-ios switch.conf
 sentriflow -f sarif router.conf
 ```
 
+**Exit codes:** `0` when no failed rule reaches the `--fail-on` severity (default `error`), `1` when one does, `2` on an error (for example a file whose vendor cannot be detected, or a rule source or plugin that fails to load). See [exit codes](https://docs.sentriflow.com.au/cli/commands#exit-codes).
+
 **VS Code Extension:** Search "SentriFlow" in the marketplace for real-time validation as you edit.
 
 ---
@@ -98,7 +100,7 @@ sentriflow -f sarif router.conf
 | Arista | EOS |
 | Palo Alto | PAN-OS |
 | Fortinet | FortiOS |
-| Aruba | AOS-CX, AOS-Switch |
+| Aruba | AOS-CX, AOS-Switch, WLC |
 | Nokia | SR OS |
 | Huawei | VRP |
 | MikroTik | RouterOS |
@@ -182,12 +184,17 @@ export const interfaceDescription: IRule = {
   selector: 'interface',
   vendor: 'cisco-ios',
   metadata: { level: 'warning', obu: 'NetOps', owner: 'Team' },
-  check: (node: ConfigNode): RuleResult => ({
-    passed: hasChildCommand(node, 'description'),
-    message: hasChildCommand(node, 'description')
-      ? 'Has description'
-      : `Interface ${node.id} missing description`,
-  }),
+  check: (node: ConfigNode): RuleResult => {
+    const passed = hasChildCommand(node, 'description');
+    return {
+      passed,
+      message: passed ? 'Has description' : `${node.id} has no description`,
+      ruleId: 'CORP-001',
+      nodeId: node.id,
+      level: 'warning',
+      loc: node.loc,
+    };
+  },
 };
 ```
 

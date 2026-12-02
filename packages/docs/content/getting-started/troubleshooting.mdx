@@ -62,7 +62,9 @@ sentriflow --ast router.conf
 - Config file encoding issues (try UTF-8)
 - Rules disabled in configuration
 
-### "Unknown Vendor"
+### "Could not auto-detect vendor"
+
+A file whose vendor cannot be detected is skipped with a warning, and the run exits with code 2. SentriFlow does not fall back to Cisco IOS. Cisco ASA and IOS-XR are not yet supported.
 
 ```bash
 # Explicitly specify the vendor
@@ -72,7 +74,7 @@ sentriflow -v cisco-ios router.conf
 sentriflow --list-vendors
 ```
 
-Supported vendors: `cisco`, `cisco-nxos`, `juniper`, `paloalto`, `arista`, `fortinet`, `vyos`, `mikrotik`, `nokia-sros`, `huawei`, `extreme-exos`, `extreme-voss`
+Supported vendors: `cisco-ios`, `cisco-nxos`, `juniper-junos`, `aruba-aoscx`, `aruba-aosswitch`, `aruba-wlc`, `paloalto-panos`, `arista-eos`, `vyos`, `fortinet-fortigate`, `extreme-exos`, `extreme-voss`, `huawei-vrp`, `mikrotik-routeros`, `nokia-sros`, `cumulus-linux`
 
 ### Understanding Rule Selectors
 
@@ -89,7 +91,7 @@ sentriflow --ast router.conf
 
 # Example output shows how config is parsed
 # {
-#   "vendor": { "id": "cisco", "name": "Cisco IOS" },
+#   "vendor": { "id": "cisco-ios", "name": "Cisco IOS/IOS-XE" },
 #   "ast": [
 #     {
 #       "type": "section",
@@ -109,6 +111,30 @@ interface Gi       → Matches GigabitEthernet interfaces
 router bgp         → Matches BGP configuration
 ip access-list     → Matches IP ACLs
 ```
+
+### Exit Code 2
+
+Exit code 2 means the run could not complete as asked; the reason is printed on stderr. Common causes:
+
+- A file was not found, is outside the working directory (add `--allow-external`) or is larger than 10MB.
+- A file's vendor could not be detected (pass `-v <vendor>`).
+- A rule source failed to load: a `--rules`, `--pack` or `--json-rules` file, or a `rules`, `rulePacks` or `jsonRules` entry in the config file. The CLI does not skip a broken source with a warning; fix or remove it.
+- A plugin failed to load, for example `Failed to load plugin './my-plugin.js': <reason>`. Check the `SENTRIFLOW_PLUGINS` environment variable, or the installed `@sentriflow/licensing` package if the message names `@sentriflow/licensing/cli`.
+- The suppression file is invalid (for example an entry without a `reason`).
+
+See [Exit Codes](/cli/commands#exit-codes) for the full list.
+
+### More Findings After Upgrading
+
+New releases can add findings to a configuration that passed before. 0.8.0, for example:
+
+- adds rules for FortiGate, Juniper and PAN-OS (some at `error` level);
+- reports rules that inspect many entries once per offending entry, each at its own line;
+- judges absent settings by the vendor default. Exported configurations often leave defaults out (FortiOS plain `show`, MikroTik `/export`, `show running-config`), so a rule may report a setting that is not in the file. The defaults and their sources are listed in [vendor-defaults.md](https://github.com/sentriflow/sentriflow/blob/main/docs/vendor-defaults.md).
+
+FortiGate rules about a block that is missing entirely (for example no `config system password-policy`) report once at `config system global`. A file without `config system global` is treated as a fragment and gets no such findings.
+
+Run the new version once and review its findings before you upgrade CI. To accept a finding, see [Suppressions](/cli/suppressions).
 
 ## Output Format Issues
 
@@ -186,30 +212,22 @@ sentriflow -D ./configs/ -R --extensions cfg,conf,txt
 // settings.json
 {
   "files.associations": {
-    "*.conf": "sentriflow-config",
-    "*.cfg": "sentriflow-config"
+    "*.conf": "network-config",
+    "*.cfg": "network-config"
   }
 }
 ```
 
-**Check enabled vendors:**
+**Check the vendor setting** (`auto` detects the vendor per file; a file whose vendor cannot be detected shows a hint at line 1 with a "Choose vendor" quick fix instead of diagnostics):
 ```json
 {
-  "sentriflow.enabledVendors": [
-    "cisco",
-    "cisco-nxos",
-    "juniper"
-  ]
+  "sentriflow.defaultVendor": "auto"
 }
 ```
 
 ### Quick Fixes Not Available
 
-Quick fixes are only available for rules that provide remediation:
-
-- Not all rules have automated fixes
-- Some fixes require manual review
-- Check if the rule's `remediation` field is populated
+The extension does not rewrite configurations. Its quick fixes suppress a finding (**Suppress This Occurrence**, **Suppress Rule in This File**) or choose the vendor for a file it could not detect. The fix itself is described in the hover tooltip, from the rule's `remediation` text.
 
 ## Custom Rules Issues
 
@@ -230,7 +248,7 @@ sentriflow router.conf --json-rules ./my-rule.json
 {
   "id": "MY-RULE-001",        // Must be unique
   "selector": "interface",     // Must match config sections
-  "vendor": "cisco",           // Must be valid vendor
+  "vendor": "cisco-ios",       // Must be a valid vendor ID (see --list-vendors)
   // ...
 }
 ```
@@ -244,7 +262,8 @@ For TypeScript rules that fail to load:
 npx tsc --noEmit ./my-rule.ts
 
 # Ensure correct exports
-# Rule file must export default: export default myRule
+# A --rules file exports an array of rules (export default [myRule])
+# A --pack file exports a rule pack
 ```
 
 ### Disabling Specific Rules
@@ -252,11 +271,11 @@ npx tsc --noEmit ./my-rule.ts
 To skip rules that are causing issues:
 
 ```bash
-# Disable specific rules by ID
-sentriflow -d NET-AUTH-001,NET-IP-002 router.conf
+# Disable specific rules by ID (comma-separated)
+sentriflow -d NET-DOC-001,NET-SVC-005 router.conf
 
-# Or use comma-separated list
-sentriflow --disable NET-LOG-001 router.conf
+# Long form
+sentriflow --disable NET-DOC-001 router.conf
 ```
 
 ## Getting More Help

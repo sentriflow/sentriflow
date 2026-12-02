@@ -42,6 +42,13 @@ console.log(all.length, cisco.length);
 
 Besides `allRules` and `getRulesByVendor(vendorId)`, the package exports one getter per vendor (`getCiscoRules()`, `getJuniperRules()`, `getAristaRules()`, `getCommonRules()` and so on).
 
+## How Rules Judge a Configuration
+
+- **Absent settings use the vendor default.** Exported configurations often omit defaults (FortiOS plain `show`, MikroTik compact `/export`, `show running-config`), so a rule judges a missing setting by the vendor's documented default. Where releases disagree, the absent setting is reported at `info` level. The defaults and their sources are listed in [docs/vendor-defaults.md](https://github.com/sentriflow/sentriflow/blob/main/docs/vendor-defaults.md).
+- **Missing blocks are reported once.** On FortiGate, a missing block (such as `config system password-policy`) is reported at `config system global`. A file without `config system global` is a fragment and gets no absent-block findings.
+- **One finding per offender.** A rule that inspects many entries (profiles, zones, policies, services) returns one result per offending entry, each at its own line. `check` may return an array of results.
+- **Ported rules keep their IDs.** Rules ported from the former commercial set keep their original IDs. Rules carry no compliance framework control mappings.
+
 ## Rules
 
 The table below is generated from `sentriflow --list-rules`. Regenerate it with `bun scripts/rule-table.ts --write` in the repository root.

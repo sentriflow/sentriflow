@@ -3,6 +3,8 @@ title: "CI/CD Integration: Automated Network Config Validation"
 description: "Integrate SentriFlow into CI/CD pipelines for automated network configuration compliance validation. Supports GitHub Actions, GitLab CI, Azure DevOps, and Jenkins with SARIF reporting and pre-commit hooks."
 ---
 
+import { Callout } from 'nextra/components'
+
 # CI/CD Integration
 
 Automate network configuration validation in your continuous integration and deployment pipelines. SentriFlow integrates with all major CI/CD platforms.
@@ -35,8 +37,12 @@ SentriFlow uses standard exit codes for CI/CD integration:
 
 | Code | Meaning |
 |------|---------|
-| `0` | All checks passed |
+| `0` | No rule failures at or above `--fail-on` severity (default `error`) |
 | `1` | Rule failures at or above `--fail-on` severity (default `error`) |
-| `2` | Error (invalid input, file not found, etc.) |
+| `2` | Error: a file that cannot be read or whose vendor cannot be detected, a rule source (`--rules`, `--pack`, `--json-rules`) or plugin that fails to load, an invalid suppression file, and so on. See [Exit Codes](/cli/commands#exit-codes) |
+
+<Callout type="warning">
+Upgrading a pipeline to a new release can add findings: 0.8.0 adds FortiGate, Juniper and PAN-OS rules, reports some rules once per offending entry, and judges more absent settings by their vendor defaults. Run the new version once and review its findings before you upgrade CI. SARIF fingerprints also change once in 0.8.0 (see [SARIF Output](/cli/sarif)).
+</Callout>
 
 Choose your platform from the sidebar to get started.

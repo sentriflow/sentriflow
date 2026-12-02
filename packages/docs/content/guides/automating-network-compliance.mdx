@@ -57,18 +57,24 @@ SentriFlow is an open-source validation framework that parses network device con
 ### Validate a Single Configuration
 
 ```bash
-sentriflow router.conf
+sentriflow -f human router.conf
 ```
 
 SentriFlow auto-detects the vendor and applies the appropriate rule set. You'll see results like:
 
 ```text
-router.conf:45:3 error NET-SEC-001  Plaintext password detected
-router.conf:12:1 warning NET-TRUNK-001  Trunk port missing 'switchport nonegotiate'
-router.conf:67:1 warning NET-DOC-001  Interface missing description
+/path/to/router.conf
+  7:1       error    SSH version 1 is insecure and deprecated. Configure "ip ssh version 2".  CISCO-MGMT-004
+  10:1      warning  VTY lines have no transport input; the default allows Telnet on many IOS/IOS XE releases. Configure "transport input ssh".  NET-MGMT-001
+  10:1      error    VTY line line vty 0 4 is missing access-class for SSH access control  JSON-CISCO-005
+  11:1      error    Plaintext password detected in line password. Line passwords cannot use strong storage: use "login local" with "username <name> secret" (type 8/9) or AAA instead.  NET-SEC-001
+  19:1      info     Access port interface GigabitEthernet0/1 should have spanning-tree portfast enabled  JSON-CISCO-002
+  25:1      error    Default SNMP community string "public" detected. Use a complex string.  NET-SNMP-002
 
-3 issues (1 error, 2 warnings) in router.conf
+✖ 6 problems (4 errors, 1 warning, 1 info)
 ```
+
+Without `-f human` the output is JSON. The exit code is 1 when a finding reaches the `--fail-on` severity (default `error`) and 2 when the run fails, for example when a file's vendor cannot be detected.
 
 ### Scan an Entire Directory
 
@@ -276,67 +282,89 @@ Every organization has unique requirements beyond generic best practices. Sentri
 
 ### JSON Rules (No Code Required)
 
-Create a `.sentriflow/rules/` directory in your repository:
+Create a JSON rules file in your repository, for example in `.sentriflow/rules/` (the folder the VS Code extension reads custom rules from):
 
-```json filename=".sentriflow/rules/corporate-standards.json"
-[
-  {
-    "id": "CORP-NTP-001",
-    "name": "Corporate NTP servers required",
-    "description": "All devices must use the corporate NTP servers",
-    "severity": "warning",
-    "vendor": "cisco-ios",
-    "selector": "ntp server",
-    "condition": {
-      "type": "must-exist"
+```json rule filename=".sentriflow/rules/corporate-standards.json"
+{
+  "version": "1.0",
+  "rules": [
+    {
+      "id": "CORP-VTY-001",
+      "selector": "line vty",
+      "vendor": "cisco-ios",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "VTY lines must set an explicit exec-timeout",
+        "remediation": "Add 'exec-timeout 10 0' under each line vty"
+      },
+      "check": {
+        "type": "child_not_exists",
+        "selector": "exec-timeout"
+      },
+      "failureMessage": "{nodeId} has no exec-timeout"
     },
-    "remediation": "Configure: ntp server 10.1.1.10 / ntp server 10.1.1.11"
-  },
-  {
-    "id": "CORP-BANNER-001",
-    "name": "Legal banner required",
-    "description": "All devices must display the corporate login banner",
-    "severity": "warning",
-    "vendor": "cisco-ios",
-    "selector": "banner login",
-    "condition": {
-      "type": "must-exist"
-    },
-    "remediation": "Configure a banner login with the corporate legal notice"
-  }
-]
+    {
+      "id": "CORP-IF-001",
+      "selector": "interface",
+      "vendor": "cisco-ios",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "description": "Interfaces must have a description",
+        "remediation": "Add 'description <purpose>' to the interface"
+      },
+      "check": {
+        "type": "child_not_exists",
+        "selector": "description"
+      },
+      "failureMessage": "{nodeId} has no description"
+    }
+  ]
+}
 ```
+
+The CLI loads it with `--json-rules .sentriflow/rules/corporate-standards.json` or the `jsonRules` option of a config file. A file that fails to load stops the run with exit code 2.
 
 ### TypeScript Rules (Full Control)
 
 For complex logic that JSON can't express:
 
-```typescript filename=".sentriflow/rules/password-complexity.ts"
-import { defineRule } from '@sentriflow/core';
+```typescript filename="rules/password.ts"
+import type { IRule, ConfigNode, RuleResult } from '@sentriflow/core';
 
-export default defineRule({
+// Flags "username X password ..." (reversible) where "username X secret ..." should be used.
+export const usernameSecret: IRule = {
   id: 'CORP-PWD-001',
-  name: 'Password complexity check',
-  severity: 'error',
   selector: 'username',
-
-  check(node, context) {
-    // Ensure no username has a simple password
-    const hasSecret = context.findChild(node, 'secret');
-    const hasPassword = context.findChild(node, 'password');
-
-    if (hasPassword && !hasSecret) {
-      return {
-        passed: false,
-        message: `User "${node.params[0]}" uses weak password type`,
-        line: node.line,
-      };
-    }
-
-    return { passed: true };
+  vendor: 'cisco-ios',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'NetSec',
+    remediation: 'Use "username <name> secret <password>" instead of "password".',
   },
-});
+  check: (node: ConfigNode): RuleResult => {
+    const passed = !node.params.includes('password');
+    return {
+      passed,
+      message: passed
+        ? `User "${node.params[1] ?? ''}" uses a secret.`
+        : `User "${node.params[1] ?? ''}" uses a reversible password.`,
+      ruleId: 'CORP-PWD-001',
+      nodeId: node.id,
+      level: 'error',
+      loc: node.loc,
+    };
+  },
+};
+
+export default [usernameSecret];
 ```
+
+Load it with `sentriflow --rules rules/password.ts`. TypeScript and JavaScript rules are trusted code.
 
 See the full [JSON Rules Guide](/authoring/json-rules) and [TypeScript Rules Guide](/authoring/typescript-rules) for more.
 
@@ -367,10 +395,10 @@ Pipe JSON output into your existing tools — SIEM, ticketing systems, or custom
 ### Human-Readable (for Reviews)
 
 ```bash
-sentriflow -D ./configs -R
+sentriflow -D ./configs -R -f human
 ```
 
-The default output is formatted for human reading with file paths, line numbers, and severity indicators.
+`-f human` prints file paths, line numbers and severities for reading in a terminal. The default output format is JSON.
 
 ---
 
@@ -379,12 +407,6 @@ The default output is formatted for human reading with file paths, line numbers,
 The built-in rules check the settings that hardening guides such as the CIS Network Device Benchmarks commonly ask for: authentication, access control, logging and service hardening. The rules do not carry framework control mappings (which rule maps to which NIST, PCI DSS or CIS control), so SentriFlow does not report framework coverage on its own.
 
 If your auditors need that mapping, keep it alongside your configuration and key it by rule ID. The `category` field on [custom rules](/authoring/json-rules) can also carry your own framework labels.
-
------------|----------|-----------|
-| **CIS Benchmarks** | Cisco IOS, Juniper Junos | Authentication, access control, logging |
-| **NIST 800-53** | Multi-vendor | AC (Access Control), AU (Audit), IA (Identification/Authentication) |
-| **PCI DSS** | Multi-vendor | Requirement 1 (firewalls), Requirement 2 (defaults), Requirement 10 (logging) |
-| **HIPAA** | Multi-vendor | Administrative, technical, and physical safeguards |
 
 ---
 
