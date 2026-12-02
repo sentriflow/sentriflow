@@ -299,6 +299,24 @@ describe('Aruba banners (gecko#43)', () => {
     expect(find(ast, 'banner exec')?.loc).toEqual({ startLine: 4, endLine: 4 });
     expect(parser.getWarnings()).toEqual([]);
   });
+
+  test('AOS-Switch: an escaped quote does not end the banner', () => {
+    const parser = new SchemaAwareParser({ vendor: ArubaAOSSwitchSchema });
+    const ast = parser.parse(
+      'banner motd "say \\"hi\\"\nvlan 1 is \\"evil\\"\nmore"\nbanner exec "a \\\\"\nvlan 10\n   name "users"\n   exit\n'
+    );
+    expect(outline(ast)).toEqual([
+      'banner motd "say \\"hi\\"',
+      'banner exec "a \\\\"',
+      'vlan 10',
+      '  name "users"',
+      'exit',
+    ]);
+    expect(find(ast, 'banner motd')?.loc).toEqual({ startLine: 0, endLine: 2 });
+    // `\\` is an escaped backslash: the quote after it ends the banner
+    expect(find(ast, 'banner exec')?.loc).toEqual({ startLine: 3, endLine: 3 });
+    expect(parser.getWarnings()).toEqual([]);
+  });
 });
 
 describe('Opaque blocks: incremental parsing', () => {

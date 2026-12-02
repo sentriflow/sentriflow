@@ -314,8 +314,13 @@ interface BlockStarterDef {
 interface OpaqueBlockDef {
   /** Matched against the first line. */
   pattern: RegExp;
-  /** 'delimiter' (IOS `banner motd ^C ... ^C`) or the RegExp of the end line (`EOF`, `quit`). */
-  end: 'delimiter' | RegExp;
+  /**
+   * 'delimiter' (IOS `banner motd ^C ... ^C`), 'delimiter-line' (the delimiter alone on
+   * the last line, AOS-CX `banner motd !`) or the RegExp of the end line (`EOF`, `quit`).
+   */
+  end: 'delimiter' | 'delimiter-line' | RegExp;
+  /** With 'delimiter': a character that escapes the next one (AOS-Switch `\"`). */
+  escape?: string;
   /** The text lines are indented deeper than the first line. */
   indentedBody?: boolean;
 }

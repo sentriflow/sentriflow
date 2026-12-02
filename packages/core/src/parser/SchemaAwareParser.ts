@@ -1035,7 +1035,7 @@ export class SchemaAwareParser {
       if (def.end === 'delimiter' || def.end === 'delimiter-line') {
         const rest = firstLine.slice(match.index + match[0].length);
         return def.end === 'delimiter'
-          ? findDelimitedEnd(lines, start, rest, search)
+          ? findDelimitedEnd(lines, start, rest, search, def.escape)
           : findDelimiterLineEnd(start, rest, search);
       }
       return findTerminatedEnd(lines, start, def, indent, search);
@@ -1296,7 +1296,8 @@ function findDelimitedEnd(
   lines: string[],
   start: number,
   rest: string,
-  search: LineSearch
+  search: LineSearch,
+  escape?: string
 ): { endIndex: number; terminated: boolean } {
   const text = rest.trimStart();
   const first = text[0];
@@ -1312,13 +1313,26 @@ function findDelimitedEnd(
   // `^C` is IOS's display of Ctrl-C; `^Text` is a caret delimiter
   const candidates = text.startsWith('^C') ? ['^C', '^'] : [first];
   for (const delimiter of candidates) {
-    if (text.slice(delimiter.length).includes(delimiter)) return single;
-    const endIndex = search.next(`delimiter:${delimiter}`, start + 1, (line) =>
-      withCaretC(line).includes(delimiter)
+    if (holdsDelimiter(text.slice(delimiter.length), delimiter, escape)) return single;
+    const endIndex = search.next(`delimiter:${delimiter}:${escape ?? ''}`, start + 1, (line) =>
+      holdsDelimiter(withCaretC(line), delimiter, escape)
     );
     if (endIndex >= 0) return { endIndex, terminated: true };
   }
   return { endIndex: start, terminated: false };
+}
+
+/**
+ * Whether `text` holds `delimiter`, not counting one right after an `escape`
+ * character (which also escapes itself: `\\"` ends a `"` block).
+ */
+function holdsDelimiter(text: string, delimiter: string, escape: string | undefined): boolean {
+  if (escape === undefined) return text.includes(delimiter);
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === escape) i++;
+    else if (text.startsWith(delimiter, i)) return true;
+  }
+  return false;
 }
 
 /**

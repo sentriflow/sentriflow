@@ -178,6 +178,13 @@ export interface OpaqueBlockDef {
   end: 'delimiter' | 'delimiter-line' | RegExp;
 
   /**
+   * With `end: 'delimiter'`: a character that escapes the one after it, so an
+   * escaped delimiter does not end the block (AOS-Switch `banner motd "say
+   * \"hi\""`).
+   */
+  escape?: string;
+
+  /**
    * The text lines are indented deeper than the first line, so the block
    * also ends, without a warning, before the first line that is not.
    * @default false
