@@ -1,7 +1,17 @@
 // packages/rules-default/src/cisco/ios-rules.ts
 // Cisco IOS/IOS-XE specific rules
 
-import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
+import type {
+  IRule,
+  ConfigNode,
+  RuleResult,
+  RuleCheckResult,
+  Context,
+  SymbolDefinition,
+  SymbolKind,
+  SymbolReference,
+  SymbolTable,
+} from '@sentriflow/core';
 import {
   parseIp,
   parseInteger,
@@ -36,6 +46,18 @@ import {
   resolveBgpNeighbors,
   findBgpNeighborCommand,
 } from '@sentriflow/core/helpers/cisco';
+import {
+  ANY_WORD,
+  isPlaceholderSecret,
+  judgeWholeConfig,
+  maskSecretLine,
+  maskSecretParams,
+  NUMBER,
+  secretValueEnd,
+  walkStatements,
+  type SecretFinding,
+  type Trailer,
+} from '../common/secret-storage';
 
 /**
  * A failed result for one offending entry, anchored on its header line.
@@ -552,7 +574,7 @@ export const NoHttpServer: IRule = {
         passed: false,
         message: 'HTTP server is enabled. Disable with "no ip http server".',
         ruleId: 'NET-MGMT-005',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'warning',
         loc: node.loc,
       };
@@ -563,13 +585,13 @@ export const NoHttpServer: IRule = {
         passed: false,
         message: 'HTTPS server is enabled. Disable with "no ip http secure-server".',
         ruleId: 'NET-MGMT-005',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'warning',
         loc: node.loc,
       };
     }
 
-    return { passed: true, message: 'HTTP check passed.', ruleId: 'NET-MGMT-005', nodeId: node.id, level: 'info', loc: node.loc };
+    return { passed: true, message: 'HTTP check passed.', ruleId: 'NET-MGMT-005', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
   },
 };
 
@@ -1254,7 +1276,7 @@ export const EnableSecretStrong: IRule = {
           passed: false,
           message: 'Enable password uses weak type 7 encryption. Use "enable secret" with strong algorithm.',
           ruleId: 'NET-AAA-003',
-          nodeId: node.id,
+          nodeId: maskSecretLine(node),
           level: 'error',
           loc: node.loc,
         };
@@ -1263,13 +1285,13 @@ export const EnableSecretStrong: IRule = {
         passed: false,
         message: 'Enable password is configured. Use "enable secret" instead.',
         ruleId: 'NET-AAA-003',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'error',
         loc: node.loc,
       };
     }
 
-    return { passed: true, message: 'Enable secret check passed.', ruleId: 'NET-AAA-003', nodeId: node.id, level: 'info', loc: node.loc };
+    return { passed: true, message: 'Enable secret check passed.', ruleId: 'NET-AAA-003', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
   },
 };
 
@@ -1321,7 +1343,7 @@ const evaluatePasswordStorage = ({ ruleId, node, label, fix, args }: PasswordCon
       passed: false,
       message: `${problem} ${fix}`,
       ruleId,
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'error',
       loc: node.loc,
     };
@@ -1330,7 +1352,7 @@ const evaluatePasswordStorage = ({ ruleId, node, label, fix, args }: PasswordCon
     passed: true,
     message: storage === 'ok' ? `Password in ${label} is hashed.` : 'No password to evaluate.',
     ruleId,
-    nodeId: node.id,
+    nodeId: maskSecretLine(node),
     level: 'info',
     loc: node.loc,
   };
@@ -1374,7 +1396,7 @@ export const CiscoNoPlaintextPasswords: IRule = {
       passed: true,
       message: 'Global password configuration.',
       ruleId: 'NET-SEC-001',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -1430,7 +1452,7 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
     const params = node.params;
     const idx = params.findIndex((p, i) => i >= 2 && p.toLowerCase() === 'password');
     if (params[0]?.toLowerCase() !== 'username' || idx === -1) {
-      return { passed: true, message: 'Username does not use a "password" keyword.', ruleId: 'NET-SEC-004', nodeId: node.id, level: 'info', loc: node.loc };
+      return { passed: true, message: 'Username does not use a "password" keyword.', ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
     }
     return evaluatePasswordStorage({
       ruleId: 'NET-SEC-004',
@@ -1472,6 +1494,84 @@ const bgpPeers = (node: ConfigNode): Array<{ id: string; lines: ConfigNode[]; re
 /** The line a BGP neighbor finding points at: the neighbor's own first line (not its peer group's). */
 const peerLine = (peer: { id: string; lines: ConfigNode[] }, fallback: ConfigNode): ConfigNode =>
   peer.lines.find((l) => l.params[1] === peer.id) ?? peer.lines[0] ?? fallback;
+
+/** An AS number in asplain form (asdot "1.10" is "65546"); undefined when `text` is not one. */
+const asPlain = (text: string | undefined): string | undefined => {
+  if (text === undefined) return undefined;
+  if (/^\d+$/.test(text)) return String(Number(text));
+  const dot = /^(\d+)\.(\d+)$/.exec(text);
+  if (!dot?.[1] || !dot[2]) return undefined;
+  const high = Number(dot[1]);
+  const low = Number(dot[2]);
+  return high < 65536 && low < 65536 ? String(high * 65536 + low) : undefined;
+};
+
+/** Member-AS ranges listed by "bgp confederation peers" (single ASes or "a-b" ranges). */
+const confederationPeers = (routerBgp: ConfigNode): Array<[number, number]> => {
+  const ranges: Array<[number, number]> = [];
+  for (const line of routerBgp.children) {
+    const words = line.params.map((w) => w.toLowerCase());
+    if (words[0] !== 'bgp' || words[1] !== 'confederation' || words[2] !== 'peers') continue;
+    for (const word of words.slice(3)) {
+      const bounds = word.split('-');
+      if (bounds.length > 2) continue;
+      const low = asPlain(bounds[0]);
+      const high = bounds.length === 2 ? asPlain(bounds[1]) : low;
+      if (low !== undefined && high !== undefined) ranges.push([Number(low), Number(high)]);
+    }
+  }
+  return ranges;
+};
+
+/** iBGP, eBGP, eBGP to another member AS of a confederation, or not determinable. */
+type BgpSessionKind = 'ibgp' | 'ebgp' | 'confederation' | 'unknown';
+
+/**
+ * The session type of a BGP neighbor: its remote AS (its own, else its peer group's or
+ * template's) against its "local-as", else the "router bgp" AS. Same AS: iBGP. A remote
+ * AS listed in "bgp confederation peers" is another member AS of the confederation.
+ * IOS and IOS XE have no VRF-wide local AS: a VRF neighbor's own "local-as" is the form.
+ */
+const bgpSessionKind = (routerBgp: ConfigNode, peer: { lines: ConfigNode[]; remoteAs: string }): BgpSessionKind => {
+  const remote = asPlain(peer.remoteAs);
+  const local = asPlain(findBgpNeighborCommand(peer.lines, 'local-as')?.params[3]) ?? asPlain(routerBgp.params[2]);
+  if (remote === undefined || local === undefined) return 'unknown';
+  if (remote === local) return 'ibgp';
+  const as = Number(remote);
+  return confederationPeers(routerBgp).some(([low, high]) => as >= low && as <= high) ? 'confederation' : 'ebgp';
+};
+
+/**
+ * The finding for a BGP neighbor without session authentication. eBGP sessions (and
+ * sessions whose type cannot be determined) are warnings: BCP 194 (RFC 7454 section 5.1)
+ * asks operators to protect them with TCP-AO (RFC 5925), or TCP MD5 (RFC 2385) where
+ * TCP-AO is not available. iBGP inside one AS commonly runs without it: an info hint.
+ */
+const bgpAuthFinding = (
+  kind: BgpSessionKind,
+  id: string,
+  remoteAs: string,
+  fix: string,
+  where: string
+): { level: RuleResult['level']; message: string } => {
+  const missing = 'has no session authentication.';
+  switch (kind) {
+    case 'ibgp':
+      return { level: 'info', message: `iBGP neighbor ${id} ${missing} Optional inside one AS; consider ${fix}.` };
+    case 'confederation':
+      return {
+        level: 'warning',
+        message: `Confederation eBGP neighbor ${id} (member AS ${remoteAs}) ${missing} Configure ${fix} ${where}.`,
+      };
+    case 'ebgp':
+      return { level: 'warning', message: `eBGP neighbor ${id} (AS ${remoteAs}) ${missing} Configure ${fix} ${where}.` };
+    case 'unknown':
+      return {
+        level: 'warning',
+        message: `BGP neighbor ${id} (session type unknown, treated as eBGP) ${missing} Configure ${fix} ${where}.`,
+      };
+  }
+};
 
 /**
  * CISCO-MGMT-004: SSH must be version 2
@@ -1680,7 +1780,8 @@ export const CiscoOspfInterfaceAuthentication: IRule = {
 };
 
 /**
- * CISCO-BGP-002: BGP neighbors must have MD5 authentication
+ * CISCO-BGP-002: BGP sessions must be authenticated (TCP-AO or TCP MD5).
+ * eBGP neighbors without it are warnings, iBGP neighbors info hints (gecko#43).
  */
 export const CiscoBgpNeighborAuthentication: IRule = {
   id: 'CISCO-BGP-002',
@@ -1688,10 +1789,11 @@ export const CiscoBgpNeighborAuthentication: IRule = {
   vendor: 'cisco-ios',
   category: 'Routing',
   metadata: {
-    level: 'error',
+    level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure "neighbor <ip> password <strong-password>" for all BGP peers (or on their peer-group).',
+    remediation:
+      'Authenticate every eBGP session with TCP-AO ("neighbor <ip> ao <key-chain>", IOS XE) or TCP MD5 ("neighbor <ip> password <key>"), on the neighbor, its peer-group or peer-session template. iBGP neighbors without authentication are reported as info.',
     security: {
       cwe: ['CWE-306'],
       cvssScore: 8.1,
@@ -1707,16 +1809,19 @@ export const CiscoBgpNeighborAuthentication: IRule = {
     if (peers.length === 0) {
       return passResult('CISCO-BGP-002', node, 'No BGP neighbors configured.');
     }
+    // TCP-AO ("ao <key-chain>") or TCP MD5 ("password"), own or from a peer-group or template.
     const findings = peers
-      .filter((p) => !findBgpNeighborCommand(p.lines, 'password'))
-      .map((p) =>
-        offenderResult(
-          'CISCO-BGP-002',
-          peerLine(p, node),
-          `BGP neighbor ${p.id} has no MD5 authentication. Configure a password for this peer.`,
-          'error'
-        )
-      );
+      .filter((p) => !findBgpNeighborCommand(p.lines, 'password') && !findBgpNeighborCommand(p.lines, 'ao'))
+      .map((p) => {
+        const { level, message } = bgpAuthFinding(
+          bgpSessionKind(node, p),
+          p.id,
+          p.remoteAs,
+          `TCP-AO ("neighbor ${p.id} ao <key-chain>") or TCP MD5 ("neighbor ${p.id} password <key>")`,
+          'on the neighbor, its peer-group or peer-session template'
+        );
+        return offenderResult('CISCO-BGP-002', peerLine(p, node), message, level);
+      });
     if (findings.length > 0) return findings;
     return passResult('CISCO-BGP-002', node, 'All BGP neighbors have authentication.');
   },
@@ -1744,11 +1849,10 @@ export const CiscoBgpTtlSecurity: IRule = {
     ],
   },
   check: (node: ConfigNode): RuleCheckResult => {
-    const localAs = node.params[2];
     // GTSM protects single-hop eBGP sessions: iBGP peers (same AS) are not checked, nor
     // multihop peers ("ttl-security" and "ebgp-multihop" are mutually exclusive on IOS).
     const ebgp = bgpPeers(node).filter(
-      (p) => p.remoteAs !== localAs && !findBgpNeighborCommand(p.lines, 'ebgp-multihop')
+      (p) => bgpSessionKind(node, p) !== 'ibgp' && !findBgpNeighborCommand(p.lines, 'ebgp-multihop')
     );
     if (ebgp.length === 0) {
       return passResult('CISCO-BGP-003', node, 'No eBGP neighbors configured.');
@@ -2038,6 +2142,692 @@ export const CiscoNoDirectedBroadcast: IRule = {
 };
 
 // ============================================================================
+// Reference rules: objects referred to but not defined, or defined but unused
+// (gecko#59, EXPERIMENTAL). They read the symbol table from
+// context.getSymbols(), judge the whole configuration once at its first
+// statement, and report one result per offender at the offender's own line.
+// IOS behaviour for each case is recorded in docs/vendor-defaults.md.
+// ============================================================================
+
+const firstStatementCache = new WeakMap<ConfigNode[], ConfigNode | null>();
+
+/** First configuration statement (not a comment, not a synthetic wrapper). */
+const firstStatementOf = (ast: ConfigNode[]): ConfigNode | null => {
+  const cached = firstStatementCache.get(ast);
+  if (cached !== undefined) return cached;
+  const find = (nodes: ConfigNode[]): ConfigNode | null => {
+    for (const node of nodes) {
+      if (node.type === 'comment') continue;
+      if (node.type === 'virtual_root') {
+        const inner = find(node.children);
+        if (inner) return inner;
+        continue;
+      }
+      return node;
+    }
+    return null;
+  };
+  const first = find(ast);
+  firstStatementCache.set(ast, first);
+  return first;
+};
+
+/**
+ * Check of a reference rule: runs on every node (no selector), judges the
+ * symbol table once at the first statement, and returns one result per
+ * finding, or a single pass at the first statement. A snippet (for example
+ * an editor selection, parsed with source 'snippet') is not judged: the
+ * objects it uses are usually defined outside it.
+ */
+const judgedOnSymbols =
+  (ruleId: string, passMessage: string, judge: (symbols: SymbolTable) => RuleResult[]) =>
+  (node: ConfigNode, context: Context): RuleCheckResult => {
+    const ast = context.getAst?.();
+    if (!ast || firstStatementOf(ast) !== node || node.source === 'snippet') return [];
+    const symbols = context.getSymbols?.('cisco-ios');
+    if (!symbols) return [];
+    const findings = judge(symbols);
+    // The anchor is the first statement, which can be a secret line
+    return findings.length > 0 ? findings : { ...passResult(ruleId, node, passMessage), nodeId: maskSecretLine(node) };
+  };
+
+const SYMBOL_KIND_LABELS: Record<SymbolKind, string> = {
+  acl: 'ACL',
+  'ipv6-acl': 'IPv6 ACL',
+  'mac-acl': 'MAC ACL',
+  'prefix-list': 'prefix-list',
+  'ipv6-prefix-list': 'IPv6 prefix-list',
+  'route-map': 'route-map',
+  'community-list': 'community-list',
+  'extcommunity-list': 'extcommunity-list',
+  'as-path-list': 'as-path access-list',
+  'class-map': 'class-map',
+  'policy-map': 'policy-map',
+};
+
+/** "an IPv4 or IPv6 ACL" style label for the kinds a reference accepts. */
+const referenceKindLabel = (ref: SymbolReference): string => {
+  const kinds = new Set(ref.kinds);
+  if (kinds.has('acl') && kinds.has('ipv6-acl')) return kinds.has('mac-acl') ? 'ACL (IPv4, IPv6 or MAC)' : 'ACL (IPv4 or IPv6)';
+  if (kinds.has('prefix-list') && kinds.has('ipv6-prefix-list')) return 'prefix-list (IPv4 or IPv6)';
+  return SYMBOL_KIND_LABELS[ref.kind];
+};
+
+/** First definition of each kind and lower-cased name, built once per table. */
+const caseFoldedIndexes = new WeakMap<SymbolTable, Map<string, SymbolDefinition>>();
+
+const caseFoldedKey = (kind: SymbolKind, name: string): string => `${kind}\u0000${name.toLowerCase()}`;
+
+const caseFoldedIndexOf = (symbols: SymbolTable): Map<string, SymbolDefinition> => {
+  let index = caseFoldedIndexes.get(symbols);
+  if (!index) {
+    index = new Map();
+    for (const def of symbols.definitions) {
+      const key = caseFoldedKey(def.kind, def.name);
+      if (!index.has(key)) index.set(key, def);
+    }
+    caseFoldedIndexes.set(symbols, index);
+  }
+  return index;
+};
+
+/** A note when an object of an accepted kind differs from the name only in case. */
+const caseHint = (symbols: SymbolTable, ref: SymbolReference): string => {
+  const index = caseFoldedIndexOf(symbols);
+  for (const kind of ref.kinds) {
+    const near = index.get(caseFoldedKey(kind, ref.name));
+    if (near) return ` ${SYMBOL_KIND_LABELS[kind]} "${near.name}" differs only in case; IOS names are case-sensitive.`;
+  }
+  return '';
+};
+
+const undefinedReferenceResult = (
+  ruleId: string,
+  symbols: SymbolTable,
+  ref: SymbolReference,
+  level: RuleResult['level'],
+  effect: string
+): RuleResult =>
+  offenderResult(
+    ruleId,
+    ref.node,
+    `"${ref.node.id.trim()}" refers to ${referenceKindLabel(ref)} "${ref.name}", which is not defined. ${effect}${caseHint(symbols, ref)}`,
+    level
+  );
+
+const isFilterUsage = (ref: SymbolReference): boolean => ref.usage === 'interface-filter' || ref.usage === 'line-filter';
+
+/**
+ * CISCO-REF-001: An interface or line filter must not name an undefined ACL
+ *
+ * `ip access-group`, `ipv6 traffic-filter`, `access-class` and
+ * `ipv6 access-class` naming an ACL that does not exist. Cisco documents that
+ * IOS passes all packets when the referenced ACL does not exist, so the
+ * filter is silently open.
+ */
+export const CiscoUndefinedFilterAcl: IRule = {
+  id: 'CISCO-REF-001',
+  vendor: 'cisco-ios',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description:
+      'An interface or line filter (ip access-group, ipv6 traffic-filter, access-class) must name an ACL that is defined; IOS passes all traffic through a missing ACL.',
+    remediation:
+      'Define the ACL the filter names (check the spelling and case: IOS ACL names are case-sensitive), or point the filter at the intended ACL.',
+    security: {
+      cwe: ['CWE-284'],
+      cvssScore: 7.5,
+    },
+    tags: [
+      { type: 'general', label: 'acl' },
+      { type: 'general', label: 'reference' },
+      { type: 'general', label: 'experimental' },
+    ],
+  },
+  check: judgedOnSymbols('CISCO-REF-001', 'Every interface and line filter names a defined ACL.', (symbols) =>
+    symbols
+      .undefinedReferences(['acl', 'ipv6-acl'])
+      .filter(isFilterUsage)
+      .map((ref) =>
+        undefinedReferenceResult(
+          'CISCO-REF-001',
+          symbols,
+          ref,
+          'error',
+          'IOS filters nothing when the ACL does not exist: all traffic passes.'
+        )
+      )
+  ),
+};
+
+const ACL_USAGE_EFFECTS: Partial<Record<SymbolReference['usage'], string>> = {
+  'management-filter':
+    'IOS does not document what a missing ACL does here; it may admit every host or none.',
+  'route-map-match': 'The route-map entry does not match what was intended.',
+  'class-map-match': 'The class does not classify the intended traffic.',
+  'crypto-match': 'The crypto map (or GETVPN group) protects no traffic, or not the intended traffic.',
+  nat: 'The NAT rule does not translate the intended traffic.',
+  'distribute-list': 'The routing filter does not filter as intended.',
+  'bgp-neighbor': 'The BGP filter does not filter as intended.',
+};
+
+/**
+ * CISCO-REF-002: ACL references outside interface and line filters must resolve
+ *
+ * SNMP, NTP and HTTP server ACLs, route-map and class-map matches, crypto map
+ * `match address`, NAT `list`, and routing distribute-lists that name an ACL
+ * that does not exist. What IOS does then varies by feature and is often not
+ * documented, so the rule reports a warning.
+ */
+export const CiscoUndefinedAclReference: IRule = {
+  id: 'CISCO-REF-002',
+  vendor: 'cisco-ios',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    description:
+      'Commands that name an ACL (SNMP, NTP, route-map and class-map matches, crypto maps, NAT, distribute-lists) must name an ACL that is defined.',
+    remediation:
+      'Define the ACL the command names (check the spelling and case: IOS ACL names are case-sensitive), or remove the reference.',
+    tags: [
+      { type: 'general', label: 'acl' },
+      { type: 'general', label: 'reference' },
+      { type: 'general', label: 'experimental' },
+    ],
+  },
+  check: judgedOnSymbols('CISCO-REF-002', 'Every ACL reference resolves to a defined ACL.', (symbols) =>
+    symbols
+      .undefinedReferences(['acl', 'ipv6-acl'])
+      .filter((ref) => !isFilterUsage(ref))
+      .map((ref) =>
+        undefinedReferenceResult(
+          'CISCO-REF-002',
+          symbols,
+          ref,
+          'warning',
+          ACL_USAGE_EFFECTS[ref.usage] ?? 'The command does not work as intended.'
+        )
+      )
+  ),
+};
+
+/**
+ * CISCO-REF-003: Route-map references must resolve
+ *
+ * BGP neighbor and template policies, redistribution, default-information,
+ * distribute-lists, policy routing, NAT and VRF import/export maps that name a
+ * route-map that does not exist. A BGP policy naming a missing route-map is
+ * reported to deny every route; redistribution redistributes nothing; policy
+ * routing does not apply.
+ */
+export const CiscoUndefinedRouteMap: IRule = {
+  id: 'CISCO-REF-003',
+  vendor: 'cisco-ios',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    description: 'Commands that name a route-map (BGP policies, redistribution, policy routing, NAT) must name a route-map that is defined.',
+    remediation:
+      'Define the route-map the command names (check the spelling and case: IOS names are case-sensitive), or remove the reference.',
+    tags: [
+      { type: 'general', label: 'route-map' },
+      { type: 'general', label: 'reference' },
+      { type: 'general', label: 'experimental' },
+    ],
+  },
+  check: judgedOnSymbols('CISCO-REF-003', 'Every route-map reference resolves to a defined route-map.', (symbols) =>
+    symbols
+      .undefinedReferences(['route-map'])
+      .map((ref) =>
+        undefinedReferenceResult(
+          'CISCO-REF-003',
+          symbols,
+          ref,
+          'warning',
+          'Routing policy does not apply as intended (a BGP policy naming a missing route-map is reported to deny every route).'
+        )
+      )
+  ),
+};
+
+/**
+ * CISCO-REF-004: Prefix-list references must resolve
+ *
+ * BGP `neighbor ... prefix-list`, route-map `match ... prefix-list`,
+ * `distribute-list prefix` and OSPF `area filter-list prefix` naming a
+ * prefix-list that does not exist. IOS releases differ on whether a missing
+ * prefix-list matches everything or nothing; either way the filter is not the
+ * one intended.
+ */
+export const CiscoUndefinedPrefixList: IRule = {
+  id: 'CISCO-REF-004',
+  vendor: 'cisco-ios',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    description: 'Commands that name a prefix-list (BGP neighbors, route-map matches, distribute-lists) must name a prefix-list that is defined.',
+    remediation:
+      'Define the prefix-list the command names (check the spelling and case: IOS names are case-sensitive), or remove the reference.',
+    tags: [
+      { type: 'general', label: 'prefix-list' },
+      { type: 'general', label: 'reference' },
+      { type: 'general', label: 'experimental' },
+    ],
+  },
+  check: judgedOnSymbols('CISCO-REF-004', 'Every prefix-list reference resolves to a defined prefix-list.', (symbols) =>
+    symbols
+      .undefinedReferences(['prefix-list', 'ipv6-prefix-list'])
+      .map((ref) =>
+        undefinedReferenceResult(
+          'CISCO-REF-004',
+          symbols,
+          ref,
+          'warning',
+          'Route filtering does not apply as intended (IOS releases differ on whether a missing prefix-list matches every route or none).'
+        )
+      )
+  ),
+};
+
+const UNUSED_KINDS: readonly SymbolKind[] = ['acl', 'ipv6-acl', 'prefix-list', 'ipv6-prefix-list', 'route-map'];
+
+/**
+ * CISCO-REF-005: ACLs, prefix-lists and route-maps should be used
+ *
+ * An object that nothing refers to is dead configuration, or a filter someone
+ * meant to apply and did not. Conservative: an object whose name appears on
+ * any other configuration line (except descriptions, remarks and comments)
+ * counts as used, even when the resolver does not know that command.
+ */
+export const CiscoUnusedObject: IRule = {
+  id: 'CISCO-REF-005',
+  vendor: 'cisco-ios',
+  category: 'Documentation',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    description: 'ACLs, prefix-lists and route-maps should be referenced somewhere; an unused one is dead configuration or a filter that was never applied.',
+    remediation:
+      'Apply the object where it was meant to be used, or remove it ("no ip access-list ...", "no ip prefix-list ...", "no route-map ...").',
+    tags: [
+      { type: 'general', label: 'reference' },
+      { type: 'general', label: 'hygiene' },
+      { type: 'general', label: 'experimental' },
+    ],
+  },
+  check: judgedOnSymbols('CISCO-REF-005', 'Every ACL, prefix-list and route-map is referenced.', (symbols) =>
+    symbols.unusedDefinitions(UNUSED_KINDS).map((def) => {
+      const lines = symbols.definitionsOf(def.kind, def.name).length;
+      const count = lines > 1 ? ` (${lines} definition lines)` : '';
+      return offenderResult(
+        'CISCO-REF-005',
+        def.node,
+        `${SYMBOL_KIND_LABELS[def.kind]} "${def.name}"${count} is defined but nothing refers to it.`,
+        'info'
+      );
+    })
+  ),
+};
+
+// ============================================================================
+// Secret storage (gecko#60): secrets kept in plain text, or as reversible
+// type 7, where the platform can store them as type 6 (AES). The research
+// behind the commands and levels is in docs/vendor-defaults.md.
+// ============================================================================
+
+type CiscoKeyStorage = 'plain' | 'type7' | 'ok';
+
+/** How a secret is written on a line: its storage and the index range of the value. */
+interface CiscoKeyValue {
+  storage: CiscoKeyStorage;
+  from: number;
+  to: number;
+}
+
+/**
+ * Reads `[type] value` from `params[at..end)`. A leading type keyword counts
+ * only when a value follows it; a single token is the secret itself.
+ */
+const ciscoTypedValue = (
+  params: readonly string[],
+  at: number,
+  types: readonly string[],
+  end: number = params.length
+): CiscoKeyValue | null => {
+  const first = params[at];
+  if (first === undefined || at >= end) return null;
+  if (end - at >= 2 && types.includes(first)) {
+    return { storage: first === '0' ? 'plain' : first === '7' ? 'type7' : 'ok', from: at + 1, to: end };
+  }
+  return { storage: 'plain', from: at, to: end };
+};
+
+/** Kinds of secret, for the fix the finding names. */
+type CiscoKeyFamily = 'aaa' | 'keychain' | 'ntp' | 'ike' | 'bgp' | 'ospf' | 'isis' | 'other';
+
+interface CiscoKeyMatch {
+  label: string;
+  family: CiscoKeyFamily;
+  value: CiscoKeyValue | null;
+}
+
+const lowerParams = (node: ConfigNode): string[] => node.params.map((p) => p.toLowerCase());
+
+const hasAncestor = (ancestors: readonly ConfigNode[], prefix: string): boolean =>
+  ancestors.some((a) => startsWithIgnoreCase(a.id, prefix));
+
+/** Index of `word` in `p` at or after `from`, or -1. */
+const indexFrom = (p: readonly string[], word: string, from: number): number => {
+  for (let i = from; i < p.length; i++) if (p[i] === word) return i;
+  return -1;
+};
+
+const AAA_LABEL: Record<string, string> = { 'radius-server': 'RADIUS key', 'tacacs-server': 'TACACS+ key' };
+
+/** IPv4 or IPv6 address, with an optional prefix length. */
+const IP_ADDRESS = /^[0-9a-f:.]+(?:\/\d+)?$/i;
+/** Words an IS-IS password may be followed by. */
+const ISIS_TRAILERS: readonly Trailer[] = [['authenticate', 'snp', 'validate'], ['authenticate', 'snp', 'send-only'], ['level-1'], ['level-2']];
+/** Words a "crypto isakmp key" value may be followed by. */
+const ISAKMP_TRAILERS: readonly Trailer[] = [['address', IP_ADDRESS], ['address', IP_ADDRESS, IP_ADDRESS], ['hostname', ANY_WORD], ['no-xauth']];
+/** Words an NX-OS RADIUS or TACACS+ key may be followed by. */
+const NXOS_AAA_TRAILERS: readonly Trailer[] = [
+  ['authentication'],
+  ['accounting'],
+  ['auth-port', NUMBER],
+  ['acct-port', NUMBER],
+  ['port', NUMBER],
+  ['timeout', NUMBER],
+  ['retransmit', NUMBER],
+  ['single-connection'],
+  ['pac'],
+];
+const T067 = ['0', '6', '7'] as const;
+const T06 = ['0', '6'] as const;
+const T07 = ['0', '7'] as const;
+
+/** The secret a Cisco IOS / IOS XE line stores, if any. */
+const ciscoIosSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]): CiscoKeyMatch | null => {
+  const raw = node.params;
+  const p = lowerParams(node);
+  const [p0, p1, p2] = p;
+  if (p0 === undefined) return null;
+  const parent = ancestors[ancestors.length - 1];
+
+  // radius-server key / tacacs-server key, and the per-host form
+  const aaaLabel = AAA_LABEL[p0];
+  if (aaaLabel) {
+    if (p1 === 'key') return { label: aaaLabel, family: 'aaa', value: ciscoTypedValue(raw, 2, T067) };
+    if (p1 === 'host') {
+      const k = indexFrom(p, 'key', 3);
+      return k < 0 ? null : { label: aaaLabel, family: 'aaa', value: ciscoTypedValue(raw, k + 1, T067) };
+    }
+    return null;
+  }
+  // radius server NAME / tacacs server NAME -> key, pac key
+  if (parent && (startsWithIgnoreCase(parent.id, 'radius server ') || startsWithIgnoreCase(parent.id, 'tacacs server '))) {
+    const label = startsWithIgnoreCase(parent.id, 'radius') ? 'RADIUS key' : 'TACACS+ key';
+    if (p0 === 'key') return { label, family: 'aaa', value: ciscoTypedValue(raw, 1, T067) };
+    if (p0 === 'pac' && p1 === 'key') return { label: `${label} (PAC)`, family: 'aaa', value: ciscoTypedValue(raw, 2, T067) };
+    return null;
+  }
+  // aaa group server ... -> server-private ADDR ... key
+  if (p0 === 'server-private') {
+    const k = indexFrom(p, 'key', 2);
+    return k < 0 ? null : { label: 'AAA server-private key', family: 'aaa', value: ciscoTypedValue(raw, k + 1, T067) };
+  }
+  // aaa server radius dynamic-author -> [client X ...] server-key
+  if (hasAncestor(ancestors, 'aaa server radius dynamic-author')) {
+    const k = p0 === 'server-key' ? 0 : p0 === 'client' ? indexFrom(p, 'server-key', 2) : -1;
+    return k < 0 ? null : { label: 'RADIUS dynamic-author key', family: 'aaa', value: ciscoTypedValue(raw, k + 1, T067) };
+  }
+  // router bgp -> neighbor X password
+  if (p0 === 'neighbor' && p2 === 'password' && hasAncestor(ancestors, 'router bgp')) {
+    return { label: 'BGP neighbor password', family: 'bgp', value: ciscoTypedValue(raw, 3, T067) };
+  }
+  // interface -> ip ospf message-digest-key N md5 / ip ospf authentication-key
+  if (p0 === 'ip' && p1 === 'ospf') {
+    if (p2 === 'message-digest-key' && p[4] === 'md5') {
+      return { label: 'OSPF message-digest key', family: 'ospf', value: ciscoTypedValue(raw, 5, T07) };
+    }
+    if (p2 === 'authentication-key') return { label: 'OSPF authentication key', family: 'ospf', value: ciscoTypedValue(raw, 3, T07) };
+    return null;
+  }
+  // router ospf -> area X virtual-link Y ... message-digest-key N md5 | authentication-key
+  if (p0 === 'area' && p2 === 'virtual-link') {
+    const md = indexFrom(p, 'message-digest-key', 4);
+    if (md >= 0 && p[md + 2] === 'md5') {
+      return { label: 'OSPF virtual-link key', family: 'ospf', value: ciscoTypedValue(raw, md + 3, T07) };
+    }
+    const ak = indexFrom(p, 'authentication-key', 4);
+    return ak < 0 ? null : { label: 'OSPF virtual-link key', family: 'ospf', value: ciscoTypedValue(raw, ak + 1, T07) };
+  }
+  // IS-IS passwords have no encrypted form: the value is the next token only
+  if ((p0 === 'area-password' || p0 === 'domain-password') && hasAncestor(ancestors, 'router isis')) {
+    return { label: `IS-IS ${p0}`, family: 'isis', value: ciscoTypedValue(raw, 1, [], secretValueEnd(raw, 1, ISIS_TRAILERS)) };
+  }
+  if (p0 === 'isis' && p1 === 'password') {
+    return { label: 'IS-IS password', family: 'isis', value: ciscoTypedValue(raw, 2, [], secretValueEnd(raw, 2, ISIS_TRAILERS)) };
+  }
+  // key chain -> key N -> key-string
+  if (p0 === 'key-string' && hasAncestor(ancestors, 'key chain')) {
+    return { label: 'Key chain key-string', family: 'keychain', value: ciscoTypedValue(raw, 1, T067) };
+  }
+  // ntp authentication-key N ALG VALUE [type]: the type comes last
+  if (p0 === 'ntp' && p1 === 'authentication-key') {
+    if (raw.length < 5) return null;
+    const last = raw[raw.length - 1] ?? '';
+    if (raw.length >= 6 && (T067 as readonly string[]).includes(last)) {
+      const storage: CiscoKeyStorage = last === '0' ? 'plain' : last === '7' ? 'type7' : 'ok';
+      return { label: 'NTP authentication key', family: 'ntp', value: { storage, from: 4, to: raw.length - 1 } };
+    }
+    return { label: 'NTP authentication key', family: 'ntp', value: { storage: 'plain', from: 4, to: raw.length } };
+  }
+  // crypto isakmp key [0|6] VALUE address|hostname X
+  if (p0 === 'crypto' && p1 === 'isakmp' && p2 === 'key') {
+    return { label: 'IKE pre-shared key', family: 'ike', value: ciscoTypedValue(raw, 3, T06, secretValueEnd(raw, 3, ISAKMP_TRAILERS)) };
+  }
+  if (p0 === 'pre-shared-key') {
+    // crypto keyring -> pre-shared-key address|hostname X [mask] key [0|6] VALUE
+    if ((p1 === 'address' || p1 === 'hostname') && hasAncestor(ancestors, 'crypto keyring')) {
+      const k = indexFrom(p, 'key', 3);
+      return k < 0 ? null : { label: 'IKE pre-shared key', family: 'ike', value: ciscoTypedValue(raw, k + 1, T06) };
+    }
+    // crypto ikev2 keyring -> peer -> pre-shared-key [local|remote] [0|6] VALUE
+    if (hasAncestor(ancestors, 'crypto ikev2 keyring')) {
+      const at = p1 === 'local' || p1 === 'remote' ? 2 : 1;
+      return { label: 'IKEv2 pre-shared key', family: 'ike', value: ciscoTypedValue(raw, at, T06) };
+    }
+    return null;
+  }
+  // crypto ikev2 profile -> authentication local|remote pre-share key [0|6] VALUE
+  if (p0 === 'authentication' && (p1 === 'local' || p1 === 'remote') && p2 === 'pre-share' && p[3] === 'key') {
+    return { label: 'IKEv2 pre-shared key', family: 'ike', value: ciscoTypedValue(raw, 4, T06) };
+  }
+  // Other commands that take [0|7] VALUE
+  if (p0 === 'ppp' && p1 === 'chap' && p2 === 'password') {
+    return { label: 'PPP CHAP password', family: 'other', value: ciscoTypedValue(raw, 3, T07) };
+  }
+  if (p0 === 'ip' && p1 === 'ftp' && p2 === 'password') return { label: 'FTP client password', family: 'other', value: ciscoTypedValue(raw, 3, T07) };
+  if (p0 === 'ip' && p1 === 'http' && p2 === 'client' && p[3] === 'password') {
+    return { label: 'HTTP client password', family: 'other', value: ciscoTypedValue(raw, 4, T07) };
+  }
+  if (p0 === 'mpls' && p1 === 'ldp' && p2 === 'neighbor' && p[4] === 'password') {
+    return { label: 'LDP neighbor password', family: 'other', value: ciscoTypedValue(raw, 5, T07) };
+  }
+  return null;
+};
+
+const CISCO_TYPE6 = 'Store it as type 6 (AES): configure "key config-key password-encrypt" and "password encryption aes", then re-enter it.';
+const CISCO_FIX: Record<CiscoKeyFamily, { plain: string; type7: string }> = {
+  aaa: { plain: CISCO_TYPE6, type7: `Type 7 can be decoded by anyone who reads the configuration. ${CISCO_TYPE6}` },
+  keychain: { plain: CISCO_TYPE6, type7: `Type 7 can be decoded by anyone who reads the configuration. ${CISCO_TYPE6}` },
+  ntp: { plain: CISCO_TYPE6, type7: `Type 7 can be decoded by anyone who reads the configuration. ${CISCO_TYPE6}` },
+  ike: { plain: `"service password-encryption" does not cover pre-shared keys. ${CISCO_TYPE6}`, type7: CISCO_TYPE6 },
+  bgp: {
+    plain:
+      'Move the key to a key chain used with TCP-AO ("neighbor <ip> ao <key-chain>") and store its key-string as type 6; at the least enable "service password-encryption".',
+    type7:
+      'Type 7 can be decoded by anyone who reads the configuration. "neighbor ... password" has no type 6 form: move the key to a key chain used with TCP-AO and store its key-string as type 6.',
+  },
+  ospf: {
+    plain:
+      'Move the key to a key chain ("ip ospf authentication key-chain <name>") and store its key-string as type 6; at the least enable "service password-encryption".',
+    type7:
+      'Type 7 can be decoded by anyone who reads the configuration. The OSPF key commands have no type 6 form: move the key to a key chain ("ip ospf authentication key-chain") with a type 6 key-string.',
+  },
+  isis: {
+    plain: 'IS-IS passwords cannot be encrypted: use a key chain ("isis authentication key-chain" / "authentication key-chain") with a type 6 key-string.',
+    type7: '',
+  },
+  other: { plain: 'Enable "service password-encryption" at the least, and store it as type 6 where the command accepts it.', type7: '' },
+};
+
+const CISCO_NO_AES = ' This configuration has no "password encryption aes".';
+
+/**
+ * CISCO-SEC-001: secrets must not be stored in plain text, or as type 7 where
+ * type 6 exists (Cisco IOS / IOS XE).
+ *
+ * Judges RADIUS/TACACS+ keys, BGP and OSPF keys, IS-IS passwords, key chain
+ * key-strings, NTP keys, IKE pre-shared keys and a few client passwords.
+ * "enable", "username" and bare "password" lines belong to NET-AAA-003,
+ * NET-SEC-004 and NET-SEC-001; SNMP communities have no encrypted form.
+ */
+export const CiscoSecretStorage: IRule = {
+  id: 'CISCO-SEC-001',
+  vendor: 'cisco-ios',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Secrets (AAA, routing, key chain, NTP and IKE keys) must not be stored in plain text or as type 7',
+    remediation:
+      'Configure a master key with "key config-key password-encrypt <master-key>" and enable "password encryption aes", then re-enter each secret so it is saved as type 6 (for example "key 0 <secret>" becomes "key 6 ..."). Keep the master key outside the configuration. Type 7 ("service password-encryption") is a reversible encoding, not protection. For BGP, OSPF and IS-IS authentication use a key chain so the key can be stored as type 6. Cisco IOS XE 26.x deprecates type 0 and type 7 secrets.',
+    security: {
+      cwe: ['CWE-256', 'CWE-261'],
+    },
+    tags: [
+      { type: 'general', label: 'password-storage' },
+      { type: 'general', label: 'cleartext' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: judgeWholeConfig('CISCO-SEC-001', 'No secret is stored in plain text or as type 7.', (ast, scope) => {
+    const findings: SecretFinding[] = [];
+    const needsAes: SecretFinding[] = [];
+    let aes = false;
+    walkStatements(ast, (node, ancestors) => {
+      if (/^password\s+encryption\s+aes\b/i.test(node.id)) aes = true;
+      const match = ciscoIosSecret(node, ancestors);
+      const value = match?.value;
+      if (!match || !value || value.storage === 'ok') return;
+      // A sanitised or templated value says nothing about plain-text storage; a type 7 marker still does
+      if (value.storage === 'plain' && isPlaceholderSecret(node.params.slice(value.from, value.to).join(' '))) return;
+      const fix = CISCO_FIX[match.family][value.storage === 'plain' ? 'plain' : 'type7'];
+      if (fix === '') return; // type 7 is the strongest form this command is known to take
+      const masked = maskSecretParams(node.params, value.from);
+      const problem =
+        value.storage === 'plain'
+          ? `${match.label} is stored in plain text: "${masked}".`
+          : `${match.label} is stored as type 7, a reversible encoding: "${masked}".`;
+      const finding: SecretFinding = { node, level: value.storage === 'plain' ? 'error' : 'warning', message: `${problem} ${fix}`, masked };
+      findings.push(finding);
+      if (match.family !== 'other') needsAes.push(finding);
+    });
+    if (!aes && !scope.snippet) {
+      for (const f of needsAes) f.message += CISCO_NO_AES;
+    }
+    return findings;
+  }),
+};
+
+/** "radius-server|tacacs-server [host X] key [0|6|7] VALUE [options]" on NX-OS. */
+const nxosAaaSecret = (node: ConfigNode): { label: string; value: CiscoKeyValue | null } | null => {
+  const p = lowerParams(node);
+  const label = p[0] === undefined ? undefined : AAA_LABEL[p[0]];
+  if (!label) return null;
+  const k = p[1] === 'key' ? 1 : p[1] === 'host' ? indexFrom(p, 'key', 3) : -1;
+  if (k < 0) return null;
+  const first = node.params[k + 1];
+  if (first === undefined) return null;
+  // Where the value ends (for the placeholder check): the end of the line, apart from known trailing options
+  if ((T067 as readonly string[]).includes(first) && node.params[k + 2] !== undefined) {
+    const to = secretValueEnd(node.params, k + 2, NXOS_AAA_TRAILERS);
+    return { label, value: { storage: first === '0' ? 'plain' : first === '7' ? 'type7' : 'ok', from: k + 2, to } };
+  }
+  return { label, value: { storage: 'plain', from: k + 1, to: secretValueEnd(node.params, k + 1, NXOS_AAA_TRAILERS) } };
+};
+
+const NXOS_TYPE6 =
+  'Enable type 6 (AES) encryption: "key config-key ascii" (the master key stays outside the configuration), then "feature password encryption aes", and re-enter the key.';
+
+/**
+ * CISCO-SEC-002: RADIUS and TACACS+ keys must not be stored in plain text, or
+ * as type 7 where type 6 exists (Cisco NX-OS).
+ *
+ * NX-OS stores BGP and OSPF keys as type 3 or 7 with no stronger form, so
+ * only the AAA keys, which take type 6, are judged.
+ */
+export const NxosSecretStorage: IRule = {
+  id: 'CISCO-SEC-002',
+  vendor: 'cisco-nxos',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'RADIUS and TACACS+ keys must not be stored in plain text or as type 7 (NX-OS)',
+    remediation:
+      'Configure a master key with "key config-key ascii" and enable "feature password encryption aes", so RADIUS and TACACS+ keys are stored as type 6 (AES). Then re-enter each key so it is saved as type 6.',
+    security: {
+      cwe: ['CWE-256', 'CWE-261'],
+    },
+    tags: [
+      { type: 'general', label: 'password-storage' },
+      { type: 'general', label: 'cleartext' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: judgeWholeConfig('CISCO-SEC-002', 'No RADIUS or TACACS+ key is stored in plain text or as type 7.', (ast, scope) => {
+    const findings: SecretFinding[] = [];
+    let aes = false;
+    walkStatements(ast, (node) => {
+      if (/^feature\s+password\s+encryption\s+aes\b/i.test(node.id)) aes = true;
+      const match = nxosAaaSecret(node);
+      const value = match?.value;
+      if (!match || !value || value.storage === 'ok') return;
+      if (value.storage === 'plain' && isPlaceholderSecret(node.params.slice(value.from, value.to).join(' '))) return;
+      const masked = maskSecretParams(node.params, value.from);
+      const plain = value.storage === 'plain';
+      findings.push({
+        node,
+        level: plain ? 'error' : 'warning',
+        message: plain
+          ? `${match.label} is stored in plain text: "${masked}". ${NXOS_TYPE6}`
+          : `${match.label} is stored as type 7, a reversible encoding: "${masked}". ${NXOS_TYPE6}`,
+        masked,
+      });
+    });
+    if (!aes && !scope.snippet) {
+      for (const f of findings) f.message += ' This configuration has no "feature password encryption aes".';
+    }
+    return findings;
+  }),
+};
+
+// ============================================================================
 // Export all Cisco IOS rules
 // ============================================================================
 
@@ -2081,4 +2871,13 @@ export const allCiscoRules: IRule[] = [
   CiscoWanNoIpUnreachables,
   CiscoWanNoProxyArp,
   CiscoNoDirectedBroadcast,
+  // Reference rules on the symbol table (gecko#59, experimental)
+  CiscoUndefinedFilterAcl,
+  CiscoUndefinedAclReference,
+  CiscoUndefinedRouteMap,
+  CiscoUndefinedPrefixList,
+  CiscoUnusedObject,
+  // Secret storage (gecko#60)
+  CiscoSecretStorage,
+  NxosSecretStorage,
 ];

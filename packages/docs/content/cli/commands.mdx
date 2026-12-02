@@ -203,7 +203,7 @@ NET-TRUNK-002     Network-Segmentation  cisco-ios       error    Network Enginee
 NET-TRUNK-003     Network-Segmentation  cisco-ios       warning  Network Engineering
 ...
 ─────────────────────────────────────────────────────────────────────────────────────
-Total: 540 rules
+Total: 553 rules
 ```
 {/* rule-sample:end */}
 
@@ -318,6 +318,10 @@ Only the current working directory is searched; parent directories and the scann
 | `--exclude <patterns>` | Exclude patterns (comma-separated glob patterns) | - |
 | `--exclude-pattern <pattern...>` | Regex pattern(s) to exclude files | - |
 | `--max-depth <number>` | Maximum recursion depth (use with `-R`) | `100` |
+| `--jobs <n>` | Scan files in `n` worker threads (1 to 64), or `auto` for one per CPU core (at most 8). Also applies to multiple file arguments | `1` |
+| `--changed-only [git-ref]` | Scan only files changed relative to a git ref (see [Changed Files Only](#changed-files-only)) | - |
+
+Files are scanned and reported in order of their path, compared by character code (so `B.cfg` sorts before `a.cfg` and `a.cfg` before `a/x.cfg`). The order is the same on every operating system, filesystem and runtime, and for any `--jobs` value.
 
 ### Default Extensions
 
@@ -327,6 +331,8 @@ When no `--extensions` is specified, SentriFlow scans files with these extension
 txt, cfg, conf, config, ios, junos, eos, nxos,
 routeros, vyos, panos, sros, vrp, exos, voss
 ```
+
+`xml` is not in the list. A scanned tree often holds unrelated XML files (`pom.xml`, IDE settings), and each one would be skipped as a file whose vendor cannot be detected, which makes the run exit with code 2. To scan PAN-OS XML exports in a directory, list the extensions yourself, for example `--extensions xml,cfg,txt` (or `directory.extensions` in the config file); `--extensions` replaces the default list. An XML file passed as an argument is always scanned.
 
 ### Examples
 
@@ -359,6 +365,42 @@ Limited recursion depth:
 ```bash
 sentriflow -D ./configs/ -R --max-depth 3
 ```
+
+### Parallel Scanning
+
+`--jobs` scans the files of a directory (or several file arguments) in worker threads:
+
+```bash
+sentriflow -D ./configs/ -R --jobs 4
+sentriflow -D ./configs/ -R --jobs auto
+```
+
+The output is the same for any `--jobs` value: results, their order, stderr messages and the exit code. Each worker loads the same rules, rule packs, JSON rules, plugins (`SENTRIFLOW_PLUGINS`), config file and suppressions as the main process. Rules must not keep state from one file to the next, because each worker has its own copy of them. Text that rules print while a file is scanned (with `console.*` or `process.stdout.write` / `process.stderr.write`) is printed after that file's scan, in input order; `console.*` arguments are formatted with `util.format` (as Node prints them, without colors).
+
+- The default is `--jobs 1` (serial) until parallel scanning has been through one release.
+- Scans of fewer than 8 files, `--ast` output, stdin and single files are always serial.
+- Starting the workers takes about 0.1 s. On a 4-core machine, 200 files of 9,200 lines each scanned in 11.1 s with `--jobs 1` and 4.0 s with `--jobs 4` (SARIF output). A directory of small files (under about 1 MB in total) scans no faster.
+- If a worker cannot start or loads a different rule set, the CLI prints `Note: parallel scanning is unavailable (...); scanning with --jobs 1.` and scans serially. If a worker fails during the scan, the CLI exits with code 2 and asks you to re-run with `--jobs 1`.
+- `--jobs` works in the npm package, the Docker image and the standalone binaries.
+
+### Changed Files Only
+
+`--changed-only [git-ref]` restricts a directory scan to the files a change touched. Use it in pull request pipelines:
+
+```bash
+# Files changed on this branch since it left origin/main, plus uncommitted and untracked files
+sentriflow -D . -R --changed-only origin/main
+
+# Without a ref: compare with origin/HEAD (the remote's default branch) if it exists, else HEAD
+sentriflow -D . -R --changed-only
+```
+
+- The comparison starts at the merge base of the ref and `HEAD` (like `git diff <ref>...HEAD`), so commits that landed on the ref after the branch was created are not counted. Staged, unstaged and untracked (not ignored) files are included; deleted files are not.
+- The normal file selection still applies: only changed files that `-D`, `-R`, `--extensions`, `--glob` and the exclude options would scan are scanned.
+- Without a ref and without `origin/HEAD`, only uncommitted and untracked files are compared, and a note on stderr says so. In CI, pass the ref explicitly.
+- When no selected file changed, the CLI prints `No changed configuration files to scan` on stderr, writes an empty report and exits 0.
+- It needs `git` on `PATH` and works only with `-D`/`--directory`. The Docker image has no `git`: run `--changed-only` with the npm package or a binary.
+- The CLI exits with code 2 outside a git repository, for an unknown ref, or when the history between the ref and `HEAD` is missing (a shallow clone: fetch it, for example with `fetch-depth: 0`). See [GitHub Actions](/integrations/github-actions#pull-requests-scan-changed-files-only).
 
 ## Security Options
 
@@ -444,7 +486,9 @@ Exit code `2` means one of:
 - a file whose vendor cannot be auto-detected (it is skipped; pass `-v <vendor>`);
 - a rule source that fails to load: `--rules`, `--pack`, `--json-rules`, or the `rules`, `rulePacks` and `jsonRules` entries of a config file;
 - a plugin that fails to load (see [Plugins](#plugins));
-- an invalid suppression file, a config file that cannot be loaded, or an invalid option value (such as an unknown `--vendor`, `--format`, `--list-format` or `--fail-on` value).
+- an invalid suppression file, a config file that cannot be loaded, or an invalid option value (such as an unknown `--vendor`, `--format`, `--list-format`, `--fail-on` or `--jobs` value);
+- `--changed-only` outside a git repository, with an unknown ref, without the history it needs, or without `-D`;
+- a scan worker that fails during a `--jobs` scan.
 
 By default only `error`-level findings produce exit code `1`; `warning` and `info` findings are still reported but do not fail the run. Use `--fail-on` to change the threshold:
 

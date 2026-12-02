@@ -1,0 +1,256 @@
+// packages/cli/src/scanFile.ts
+//
+// The per-file scan pipeline of directory and multi-file scans: read, detect
+// the vendor, parse, run rules, apply suppressions, extract the IP summary.
+// The serial loop and the parallel scan workers (gecko#52) both call
+// scanOneFile, so a file produces the same result and the same stderr lines
+// whichever runs it. Messages go to console.error; a worker captures them and
+// the main thread replays them in input order.
+
+import { readFile } from 'fs/promises';
+import { statSync } from 'fs';
+import { basename } from 'path';
+import {
+  SchemaAwareParser,
+  MAX_CONFIG_SIZE,
+  detectVendorWithConfidence,
+  getVendor,
+  getAvailableVendors,
+  extractIPSummary,
+  filterIPSummary,
+  ruleAppliesToVendor,
+} from '@sentriflow/core';
+import type { IRule, RuleEngine, RuleResult, SuppressedResult, VendorSchema } from '@sentriflow/core';
+import type { FileResults } from './sarif';
+import type { CliSuppressor, SuppressionStats } from './suppressions';
+import { formatParseWarnings } from './parseWarnings';
+import { validateInputFilePath } from './security/pathValidator';
+
+/**
+ * Auto-detect the vendor for a file. Never falls back silently to Cisco IOS:
+ * when nothing matches, warns on stderr (naming the file) and returns a null
+ * vendor; the caller counts the file as skipped (the run then exits with code 2).
+ */
+export function detectVendorForFile(
+  content: string,
+  label: string,
+  quiet: boolean
+): { vendor: VendorSchema | null; reason: string } {
+  const detection = detectVendorWithConfidence(content);
+  if (!detection.vendor) {
+    console.error(
+      `Warning: could not auto-detect vendor for ${label} (${detection.reason}). ` +
+        `Skipping file; re-run with -v <vendor> (${getAvailableVendors().join(', ')}).`
+    );
+    return { vendor: null, reason: detection.reason };
+  }
+  if (detection.confidence === 'low' && !quiet) {
+    console.error(
+      `Warning: low-confidence vendor detection for ${label}: ${detection.vendor.name} ` +
+        `(${detection.reason}). Use -v <vendor> to set it explicitly.`
+    );
+  }
+  return { vendor: detection.vendor, reason: detection.reason };
+}
+
+/** Filters an IP summary down to the addresses kept by --filter-special-ips. */
+export function filterSpecialIpSummary(
+  summary: ReturnType<typeof extractIPSummary>
+): ReturnType<typeof extractIPSummary> {
+  return filterIPSummary(summary, {
+    keepPublic: true,
+    keepPrivate: true,
+    keepCgnat: true,
+    keepLoopback: false,
+    keepLinkLocal: false,
+    keepMulticast: false,
+    keepReserved: false,
+    keepUnspecified: false,
+    keepBroadcast: false,
+    keepDocumentation: false,
+  });
+}
+
+/** Settings of a directory or multi-file scan that every file shares (plain data). */
+export interface ScanSettings {
+  /**
+   * 'directory': inputs are canonical paths found by the directory scanner.
+   * 'files': inputs are command-line arguments, validated here.
+   */
+  mode: 'directory' | 'files';
+  /** -v/--vendor value ('auto' or a vendor id). */
+  vendor: string;
+  quiet: boolean;
+  filterSpecialIps: boolean;
+  /** SEC-011: allowed base directories (undefined with --allow-external). */
+  allowedBaseDirs?: string[];
+}
+
+/** What scanning one file produced. */
+export interface FileScanOutcome {
+  fileResult: FileResults;
+  /** True when the vendor could not be auto-detected (the run exits 2). */
+  undetected: boolean;
+  /** Passed results removed from `fileResult.results` (see {@link omitPassedResults}). */
+  passedOmitted?: number;
+}
+
+/**
+ * Removes passed results from an outcome, keeping their count, for output
+ * formats that only show failures (a scan worker's transfer optimisation).
+ */
+export function omitPassedResults(outcome: FileScanOutcome): FileScanOutcome {
+  const results = outcome.fileResult.results;
+  const failed = results.filter((r) => !r.passed);
+  if (failed.length === results.length) return outcome;
+  return {
+    ...outcome,
+    fileResult: { ...outcome.fileResult, results: failed },
+    passedOmitted: (outcome.passedOmitted ?? 0) + results.length - failed.length,
+  };
+}
+
+/** Scans one file. Errors are reported on stderr and recorded as an empty result. */
+export async function scanOneFile(
+  input: string,
+  settings: ScanSettings,
+  rules: readonly IRule[],
+  engine: RuleEngine,
+  suppressor: CliSuppressor
+): Promise<FileScanOutcome> {
+  let filePath = input;
+  if (settings.mode === 'files') {
+    // Validate file path
+    const fileValidation = validateInputFilePath(input, MAX_CONFIG_SIZE, settings.allowedBaseDirs);
+    if (!fileValidation.valid) {
+      // FR-016: Continue processing remaining files on error
+      console.error(`Error processing ${input}: ${fileValidation.error}`);
+      return { fileResult: { filePath: input, results: [] }, undetected: false };
+    }
+    filePath = fileValidation.canonicalPath!;
+  }
+
+  try {
+    if (settings.mode === 'files') {
+      const stats = statSync(filePath);
+      if (stats.size > MAX_CONFIG_SIZE) {
+        console.error(`Error: ${input} exceeds maximum size`);
+        return { fileResult: { filePath: input, results: [] }, undetected: false };
+      }
+    }
+
+    const content = await readFile(filePath, 'utf-8');
+
+    // Resolve vendor per file
+    let vendor: VendorSchema | null;
+    let skipReason = '';
+    if (settings.vendor === 'auto') {
+      const detected = detectVendorForFile(content, filePath, settings.quiet);
+      vendor = detected.vendor;
+      skipReason = detected.reason;
+    } else {
+      vendor = getVendor(settings.vendor);
+    }
+    if (!vendor) {
+      return {
+        fileResult: { filePath, results: [], skipped: { reason: skipReason } },
+        undetected: true,
+      };
+    }
+
+    // Filter rules by vendor for this file
+    const vendorId = vendor.id;
+    const fileRules = rules.filter((rule) => ruleAppliesToVendor(rule, vendorId));
+
+    const parser = new SchemaAwareParser({ vendor });
+    const nodes = parser.parse(content);
+    for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
+      console.error(warning);
+    }
+    const { kept, suppressed } = suppressor.apply(engine.run(nodes, fileRules), {
+      content,
+      vendor,
+      filePath,
+      ast: nodes,
+    });
+    let results = kept;
+
+    // Filter to failures only if quiet mode
+    if (settings.quiet) {
+      results = results.filter((r) => !r.passed);
+    }
+
+    // Extract IP summary for this file (include subnet network addresses)
+    let fileIpSummary = extractIPSummary(content, { includeSubnetNetworks: true });
+
+    // Apply IP filtering if enabled (via CLI option or config)
+    if (settings.filterSpecialIps) {
+      fileIpSummary = filterSpecialIpSummary(fileIpSummary);
+    }
+
+    return {
+      fileResult: {
+        filePath,
+        results,
+        vendor: { id: vendor.id, name: vendor.name },
+        ipSummary: fileIpSummary,
+        content,
+        suppressed,
+      },
+      undetected: false,
+    };
+  } catch (err) {
+    // Report per-file errors but continue scanning
+    const errMsg = err instanceof Error ? err.message : 'Unknown error';
+    if (settings.mode === 'directory') {
+      console.error(`  Error processing ${basename(filePath)}: ${errMsg}`);
+      return { fileResult: { filePath, results: [] }, undetected: false };
+    }
+    // FR-016: Continue processing remaining files
+    console.error(`Error processing ${basename(input)}: ${errMsg}`);
+    return { fileResult: { filePath: input, results: [] }, undetected: false };
+  }
+}
+
+/** Totals of a directory or multi-file scan, accumulated in input order. */
+export interface ScanTotals {
+  fileResults: FileResults[];
+  failures: number;
+  passed: number;
+  suppressed: number;
+  undetected: number;
+}
+
+export function createScanTotals(): ScanTotals {
+  return { fileResults: [], failures: 0, passed: 0, suppressed: 0, undetected: 0 };
+}
+
+/** Adds one file's outcome to the totals. */
+export function recordOutcome(totals: ScanTotals, outcome: FileScanOutcome): void {
+  const fr = outcome.fileResult;
+  totals.fileResults.push(fr);
+  totals.failures += countWhere(fr.results, (r) => !r.passed);
+  totals.passed += countWhere(fr.results, (r) => r.passed) + (outcome.passedOmitted ?? 0);
+  totals.suppressed += fr.suppressed?.length ?? 0;
+  if (outcome.undetected) totals.undetected++;
+}
+
+/**
+ * Adds suppressions applied by another suppressor instance (a scan worker's)
+ * to this run's statistics, as if this suppressor had applied them.
+ */
+export function addSuppressionStats(
+  stats: SuppressionStats,
+  suppressed: readonly SuppressedResult[] | undefined
+): void {
+  for (const s of suppressed ?? []) {
+    if (s.suppression.source === 'inline') stats.inline++;
+    else stats.file++;
+  }
+}
+
+function countWhere(results: readonly RuleResult[], pred: (r: RuleResult) => boolean): number {
+  let n = 0;
+  for (const r of results) if (pred(r)) n++;
+  return n;
+}

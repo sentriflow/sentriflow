@@ -195,6 +195,61 @@ check(node: ConfigNode, context: Context): RuleCheckResult {
   Only use `context.getAst()` when necessary. A rule that searches the whole AST on every node it runs on can slow down large configurations; cache what you compute per AST (for example in a `WeakMap` keyed by the AST array).
 </Callout>
 
+## Symbol Table (Experimental)
+
+<Callout type="warning">
+  Experimental, Cisco IOS / IOS XE only. The symbol table API may change in a minor release.
+</Callout>
+
+`context.getSymbols()` returns the named objects a Cisco IOS configuration defines and every recognised command that refers to them. The engine builds the table on the first call and returns the same table for the rest of the run, so calling it from many nodes costs nothing extra. Call it only from rules whose `vendor` is `cisco-ios`.
+
+```typescript
+import type { IRule, ConfigNode, Context, RuleCheckResult, RuleResult } from '@sentriflow/core';
+import { locOf } from '@sentriflow/core';
+
+// Every SNMP community must name an ACL that exists.
+export const SnmpAclDefined: IRule = {
+  id: 'ORG-SNMP-ACL',
+  selector: 'snmp-server community',
+  vendor: 'cisco-ios',
+  metadata: { level: 'error', obu: 'Security', owner: 'SecOps' },
+  check(node: ConfigNode, context: Context): RuleCheckResult {
+    const symbols = context.getSymbols?.('cisco-ios');
+    const missing = (symbols?.undefinedReferences(['acl', 'ipv6-acl']) ?? []).filter((ref) => ref.node === node);
+    if (missing.length === 0) {
+      return { passed: true, message: 'Community ACL is defined', ruleId: 'ORG-SNMP-ACL', nodeId: node.id, level: 'info' };
+    }
+    return missing.map((ref): RuleResult => ({
+      passed: false,
+      message: `ACL "${ref.name}" is not defined`,
+      ruleId: 'ORG-SNMP-ACL',
+      nodeId: node.id,
+      level: 'error',
+      loc: locOf(node),
+    }));
+  },
+};
+```
+
+| Member | Returns |
+|--------|---------|
+| `definitions` | Every defining statement, in document order: `{ kind, name, node, loc }` |
+| `references` | Every recognised reference, in document order: `{ kind, kinds, name, node, loc, usage }` |
+| `definitionsOf(kind, name?)` | Definitions of one kind (and name) |
+| `referencesTo(kind, name?)` | References that can resolve to that kind (and name) |
+| `isDefined(kind, name)` | Whether an object of that kind and name is defined |
+| `undefinedReferences(kinds?)` | References that resolve to nothing |
+| `unusedDefinitions(kinds?)` | One entry (the first definition) per object nothing refers to |
+
+- **Kinds:** `acl` (numbered and named IPv4 ACLs), `ipv6-acl`, `mac-acl`, `prefix-list`, `ipv6-prefix-list`, `route-map`, `community-list`, `extcommunity-list`, `as-path-list`, `class-map`, `policy-map`.
+- **Names are exact.** IOS names are case-sensitive, so `mgmt` and `MGMT` are different ACLs. A numbered ACL is the same object whether `access-list 10 ...` or `ip access-list standard 10` defines it.
+- **`kinds`** lists every kind a reference can resolve to: a class-map `match access-group name X` accepts an IPv4, IPv6 or MAC ACL, a BGP `neighbor ... prefix-list X` an IPv4 or IPv6 prefix-list.
+- **`usage`** says what the reference is for: `interface-filter` (`ip access-group`, `ipv6 traffic-filter`), `line-filter` (`access-class`), `management-filter` (SNMP, NTP, HTTP), `route-map-match`, `class-map-match`, `crypto-match`, `policy-map-class`, `service-policy`, `bgp-neighbor` (including peer-policy templates and address families), `redistribute`, `distribute-list`, `policy-routing`, `nat`, `vrf-import-export` or `other`.
+- **Unused is conservative.** An object also counts as used when its name appears as a word on any other line (except comments, `description` and `remark`), so a command the resolver does not know never makes an object look unused.
+- **Whole configurations only.** A snippet that applies an ACL defined elsewhere shows an undefined reference.
+
+The built-in rules `CISCO-REF-001` to `CISCO-REF-005` use this table. They judge the whole file once, report each finding at its own line, and skip a configuration parsed as a snippet (`source: 'snippet'`, as for a VS Code selection scan).
+
 ## Reporting Several Findings
 
 A rule that inspects many entries at once (every policy under a rulebase, every zone, every peer) should report each offending entry separately: return an array with one failed result per entry, each with that entry's `loc`. Editors, SARIF and per-line suppressions can then address each finding. When nothing is wrong, return a single passed result so the check still shows as evaluated; an empty array adds no result.

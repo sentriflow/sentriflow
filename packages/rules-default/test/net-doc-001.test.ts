@@ -9,6 +9,7 @@ import {
 } from '@sentriflow/core';
 import type { VendorSchema } from '@sentriflow/core';
 import { InterfaceDescriptionRequired } from '../src/common/network-rules';
+import { InterfaceDescriptionRequired as NokiaInterfaceDescriptionRequired } from '../src/nokia/sros-rules';
 
 const engine = new RuleEngine();
 
@@ -61,9 +62,12 @@ set protocols lldp interface fe-0/0/0
     expect(flagged(JuniperJunOSSchema, config)).toEqual([]);
   });
 
-  test('Nokia: OSPF, PIM and LDP references pass; router and VPRN interfaces are judged', () => {
+  test('Nokia: no interface is judged; NOKIA-IF-001 owns router and service interfaces', () => {
     const config = `configure
     router
+        interface "system"
+            address 10.255.0.1/32
+        exit
         interface "to-core"
             address 10.0.0.1/31
             port 1/1/1
@@ -104,7 +108,16 @@ set protocols lldp interface fe-0/0/0
     exit
 exit
 `;
-    expect(flagged(NokiaSROSSchema, config)).toEqual(['interface "to-core"', 'interface "cust-a" create']);
+    expect(flagged(NokiaSROSSchema, config)).toEqual([]);
+    // One finding per undocumented interface, from NOKIA-IF-001; none on `system`
+    const findings = engine
+      .run(new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config), [
+        InterfaceDescriptionRequired,
+        NokiaInterfaceDescriptionRequired,
+      ])
+      .filter((r) => !r.passed)
+      .map((r) => `${r.ruleId} ${r.nodeId}`);
+    expect(findings).toEqual(['NOKIA-IF-001 interface "to-core"', 'NOKIA-IF-001 interface "cust-a" create']);
   });
 
   test('Cisco: top-level interfaces are judged, IOS XR protocol references are not', () => {

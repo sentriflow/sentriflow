@@ -32,6 +32,14 @@ import {
   isVlanInterface,
   isLoopbackInterface,
 } from '@sentriflow/core/helpers/huawei';
+import {
+  isPlaceholderSecret,
+  judgeWholeConfig,
+  maskSecretLine,
+  maskSecretParams,
+  walkStatements,
+  type SecretFinding,
+} from '../common/secret-storage';
 
 // ============================================================================
 // System Security Rules
@@ -94,7 +102,7 @@ export const NtpRequired: IRule = {
     remediation: 'Configure NTP using "ntp-service unicast-server <ip-address>" command.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
-    const ntpLines = allNodesOf(context, node).filter((n) => /^ntp-service(\s|$)/i.test(lineOf(n)));
+    const ntpLines = nodesMatching(context, node, 'ntp-service line', (n) => /^ntp-service(\s|$)/i.test(lineOf(n)));
     if (ntpLines.length > 0 && ntpLines[0] !== node) return [];
     const hasNtpServer =
       node.children.some((child) => includesIgnoreCase(child.rawText, 'unicast-server')) ||
@@ -105,7 +113,7 @@ export const NtpRequired: IRule = {
         passed: false,
         message: 'NTP server is not configured. Time synchronization is critical for logging.',
         ruleId: 'HUAWEI-SYS-002',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'warning',
         loc: node.loc,
       };
@@ -115,7 +123,7 @@ export const NtpRequired: IRule = {
       passed: true,
       message: 'NTP server is configured.',
       ruleId: 'HUAWEI-SYS-002',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -157,7 +165,7 @@ export const SnmpCommunityNotDefault: IRule = {
           passed: false,
           message: `SNMP using default community string "${defaultComm}". Use a strong, unique community string.`,
           ruleId: 'HUAWEI-SYS-003',
-          nodeId: cmd.id,
+          nodeId: maskSecretLine(cmd),
           level: 'error',
           loc: locOf(cmd),
         });
@@ -169,7 +177,7 @@ export const SnmpCommunityNotDefault: IRule = {
       passed: true,
       message: 'SNMP community strings are not using default values.',
       ruleId: 'HUAWEI-SYS-003',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -211,7 +219,7 @@ export const SnmpV3Recommended: IRule = {
         passed: false,
         message: 'SNMP v1/v2c is configured without v3. Consider using SNMPv3 for security.',
         ruleId: 'HUAWEI-SYS-004',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'warning',
         loc: node.loc,
       };
@@ -221,7 +229,7 @@ export const SnmpV3Recommended: IRule = {
       passed: true,
       message: 'SNMP configuration is acceptable.',
       ruleId: 'HUAWEI-SYS-004',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -679,7 +687,7 @@ export const LocalUserEncryptedPassword: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Use encrypted passwords with "password irreversible-cipher" or "password cipher".',
+    remediation: 'Use "local-user <name> password irreversible-cipher <password>": a reversible "cipher" password can be recovered by a privileged user (HUAWEI-SEC-001 warns on it).',
     security: {
       cwe: ['CWE-256'],
     },
@@ -700,9 +708,9 @@ export const LocalUserEncryptedPassword: IRule = {
     if (hasPlaintextPassword(node) || plaintextLine(line)) {
       return {
         passed: false,
-        message: 'Local user has plaintext password. Use encrypted password (cipher or irreversible-cipher).',
+        message: 'Local user has plaintext password. Use "password irreversible-cipher".',
         ruleId: 'HUAWEI-AAA-001',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'error',
         loc: node.loc,
       };
@@ -713,7 +721,7 @@ export const LocalUserEncryptedPassword: IRule = {
         passed: false,
         message: 'Local user does not have a password configured.',
         ruleId: 'HUAWEI-AAA-001',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'warning',
         loc: node.loc,
       };
@@ -723,7 +731,7 @@ export const LocalUserEncryptedPassword: IRule = {
       passed: true,
       message: 'Local user has encrypted password.',
       ruleId: 'HUAWEI-AAA-001',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -756,7 +764,7 @@ export const HighPrivilegeUserWarning: IRule = {
         passed: true, // Just informational
         message: `User "${userName}" has privilege level 15 (full access). Ensure this is intended.`,
         ruleId: 'HUAWEI-AAA-002',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'info',
         loc: node.loc,
       };
@@ -766,7 +774,7 @@ export const HighPrivilegeUserWarning: IRule = {
       passed: true,
       message: 'User privilege level is acceptable.',
       ruleId: 'HUAWEI-AAA-002',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -1129,6 +1137,33 @@ const allNodesOf = (context: Context | undefined, fallback: ConfigNode): ConfigN
   return nodes;
 };
 
+const matchingCache = new WeakMap<ConfigNode[], Map<string, ConfigNode[]>>();
+
+/**
+ * Every node that passes `test`, found once per configuration and `key` (one
+ * key per test): searching again for each matched line made rules quadratic.
+ */
+const nodesMatching = (
+  context: Context | undefined,
+  fallback: ConfigNode,
+  key: string,
+  test: (node: ConfigNode) => boolean
+): ConfigNode[] => {
+  const ast = context?.getAst?.();
+  if (!ast) return allNodesOf(context, fallback).filter(test);
+  let byKey = matchingCache.get(ast);
+  if (!byKey) {
+    byKey = new Map();
+    matchingCache.set(ast, byKey);
+  }
+  let nodes = byKey.get(key);
+  if (!nodes) {
+    nodes = allNodesOf(context, fallback).filter(test);
+    byKey.set(key, nodes);
+  }
+  return nodes;
+};
+
 /** Interface name from `interface <name>`. */
 const interfaceNameOf = (node: ConfigNode): string => node.id.replace(/^interface\s+/i, '').trim();
 
@@ -1150,8 +1185,19 @@ const globalLines = (context: Context | undefined, fallback: ConfigNode): Config
   return out;
 };
 
-const hasGlobalLine = (context: Context | undefined, fallback: ConfigNode, text: string): boolean =>
-  globalLines(context, fallback).some((n) => equalsIgnoreCase(lineOf(n), text));
+const globalTextCache = new WeakMap<ConfigNode[], Set<string>>();
+
+/** Whether a global line reads `text` (any case); the lines are read once per configuration. */
+const hasGlobalLine = (context: Context | undefined, fallback: ConfigNode, text: string): boolean => {
+  const textsOf = (): Set<string> => new Set(globalLines(context, fallback).map((n) => lineOf(n).toLowerCase()));
+  const ast = context?.getAst?.();
+  let texts = ast ? globalTextCache.get(ast) : undefined;
+  if (!texts) {
+    texts = textsOf();
+    if (ast) globalTextCache.set(ast, texts);
+  }
+  return texts.has(text.toLowerCase());
+};
 
 const fail = (
   ruleId: string,
@@ -1163,7 +1209,7 @@ const fail = (
   passed: false,
   message,
   ruleId,
-  nodeId: node.id,
+  nodeId: maskSecretLine(node),
   level,
   loc: locOf(node),
   ...(absent ? { absent: true } : {}),
@@ -1173,7 +1219,7 @@ const pass = (ruleId: string, node: ConfigNode, message: string): RuleResult => 
   passed: true,
   message,
   ruleId,
-  nodeId: node.id,
+  nodeId: maskSecretLine(node),
   level: 'info',
   loc: node.loc,
 });
@@ -1989,7 +2035,7 @@ export const NtpAuthenticationRequired: IRule = {
     ],
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
-    const ntpNodes = allNodesOf(context, node).filter((n) => /^ntp-service(\s|$)/i.test(n.id));
+    const ntpNodes = nodesMatching(context, node, 'ntp-service id', (n) => /^ntp-service(\s|$)/i.test(n.id));
     if (ntpNodes[0] !== undefined && ntpNodes[0] !== node) return [];
     const statements = ntpStatementsOf(ntpNodes.length > 0 ? ntpNodes : [node]);
     const servers = statements.filter((s) => /^unicast-(server|peer)\s+\S/i.test(s.text));
@@ -2155,7 +2201,7 @@ export const LoginBannerRequired: IRule = {
     remediation: 'Configure login banner using "header login" command with legal warning text.',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const banner = allNodesOf(context, node).some((n) => /^header\s+login\s+\S/i.test(n.id));
+    const banner = nodesMatching(context, node, 'header login', (n) => /^header\s+login\s+\S/i.test(n.id)).length > 0;
     if (!banner) {
       return fail('HUAWEI-SYS-005', node, 'info', 'Login banner is not configured. Add "header login information" with a legal warning.', true);
     }
@@ -2207,6 +2253,134 @@ export const SnmpV3StrongAuth: IRule = {
 };
 
 // ============================================================================
+// Secret storage (gecko#60)
+// ============================================================================
+
+/** Keywords after which "simple <value>" stores a plain-text secret. */
+const HUAWEI_SIMPLE_AFTER: ReadonlySet<string> = new Set(['password', 'shared-key', 'pre-shared-key']);
+
+/** Words after which the rest of a line is free text, not a command. */
+const HUAWEI_FREE_TEXT: ReadonlySet<string> = new Set(['description', 'remark', 'alias']);
+/** Words followed by a secret value: a free-text word there is the value ("password simple alias"). */
+const HUAWEI_VALUE_AFTER: ReadonlySet<string> = new Set(['simple', 'plain', 'cipher', 'read', 'write', 'shared-key']);
+/** Commands whose whole line is free text or a name. */
+const HUAWEI_TEXT_COMMANDS: ReadonlySet<string> = new Set(['header', 'sysname', 'description', 'remark', 'alias']);
+
+/** VRP cipher text: %^%#...%^%#, %$%$...%$%$, %@%@...%@%@, %#%#...%#%#, @%@%...@%@%. */
+const HUAWEI_CIPHERTEXT = /^(%\^%#|%\$%\$|%@%@|%#%#|@%@%)/;
+
+interface HuaweiSecret {
+  level: RuleResult['level'];
+  index: number;
+  problem: string;
+  fix: string;
+}
+
+const HUAWEI_CIPHER_FIX = 'Re-enter it with the "cipher" keyword (for example "peer <ip> password cipher <key>", "radius-server shared-key cipher <key>", "authentication-mode md5 1 cipher <key>").';
+
+/** The secret a VRP line stores in a weak form, if any. */
+const huaweiSecret = (node: ConfigNode): HuaweiSecret | null => {
+  const lower = node.params.map((w) => w.toLowerCase());
+  // Free text ("description uplink password simple x") is not a command
+  const text = lower.findIndex((w, i) => HUAWEI_FREE_TEXT.has(w) && !HUAWEI_VALUE_AFTER.has(lower[i - 1] ?? ''));
+  const p = text < 0 ? lower : lower.slice(0, text);
+  const [p0, p1, p2] = p;
+  if (p0 === undefined || HUAWEI_TEXT_COMMANDS.has(p0)) return null;
+  // HUAWEI-AAA-003 owns HWTACACS keys
+  if (p0.startsWith('hwtacacs-server')) return null;
+  if (p0 === 'local-user') {
+    // "password simple" is HUAWEI-AAA-001; reversible "cipher" is judged here
+    const pw = p.indexOf('password', 2);
+    if (pw > 0 && p[pw + 1] === 'cipher' && p[pw + 2] !== undefined) {
+      return {
+        level: 'warning',
+        index: pw + 2,
+        problem: 'Local user password is stored with the reversible "cipher" form',
+        fix: 'Use "local-user <name> password irreversible-cipher <password>": a reversible password can be recovered by a privileged user (CVE-2015-8085).',
+      };
+    }
+    return null;
+  }
+  if (p0 === 'snmp-agent' && p1 === 'community' && (p2 === 'read' || p2 === 'write')) {
+    const name = p[3];
+    if (name === undefined || name === 'cipher' || HUAWEI_CIPHERTEXT.test(name)) return null;
+    return {
+      level: 'warning',
+      index: 3,
+      problem: 'SNMP community is stored without "cipher"',
+      fix: `Re-enter it as "snmp-agent community ${p2} cipher <name>", or move to SNMPv3.`,
+    };
+  }
+  for (let j = 1; j + 1 < p.length; j++) {
+    const word = p[j];
+    // "... password|shared-key|pre-shared-key ... simple <value>"
+    if (word === 'simple' && p.slice(0, j).some((w) => HUAWEI_SIMPLE_AFTER.has(w))) {
+      return { level: 'error', index: j + 1, problem: 'Secret is stored in plain text ("simple")', fix: HUAWEI_CIPHER_FIX };
+    }
+    // "... authentication-mode <alg> [key-id] plain <value>" (OSPF, IS-IS, NTP, VRRP)
+    if (word === 'plain' && p.slice(0, j).some((w) => w.endsWith('authentication-mode'))) {
+      return { level: 'error', index: j + 1, problem: 'Secret is stored in plain text ("plain")', fix: HUAWEI_CIPHER_FIX };
+    }
+  }
+  // radius-server ... shared-key <value> with no storage keyword (older VRP)
+  if (p0 === 'radius-server') {
+    const k = p.indexOf('shared-key');
+    const value = k < 0 ? undefined : p[k + 1];
+    if (value !== undefined && value !== 'cipher' && value !== 'simple' && !HUAWEI_CIPHERTEXT.test(value)) {
+      return {
+        level: 'warning',
+        index: k + 1,
+        problem: 'RADIUS shared key has no "cipher" keyword and may be stored in plain text',
+        fix: 'Re-enter it as "radius-server shared-key cipher <key>".',
+      };
+    }
+  }
+  return null;
+};
+
+/**
+ * HUAWEI-SEC-001: secrets must not be stored with "simple" / "plain", SNMP
+ * communities without "cipher", or local-user passwords with reversible
+ * "cipher" (Huawei VRP).
+ *
+ * "local-user ... password simple" belongs to HUAWEI-AAA-001 and HWTACACS
+ * keys to HUAWEI-AAA-003.
+ */
+export const HuaweiSecretStorage: IRule = {
+  id: 'HUAWEI-SEC-001',
+  vendor: 'huawei-vrp',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Secrets must not be stored with "simple"/"plain"; SNMP communities need "cipher", local users "irreversible-cipher"',
+    remediation:
+      'Re-enter each key with the "cipher" keyword (for example "peer 10.1.1.1 password cipher <key>", "radius-server shared-key cipher <key>", "ospf authentication-mode md5 1 cipher <key>", "snmp-agent community read cipher <name>"). For local users use "local-user <name> password irreversible-cipher <password>": a reversible "cipher" password can be recovered by a privileged user (CVE-2015-8085).',
+    security: {
+      cwe: ['CWE-256', 'CWE-261'],
+    },
+    tags: [
+      { type: 'general', label: 'password-storage' },
+      { type: 'general', label: 'cleartext' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: judgeWholeConfig('HUAWEI-SEC-001', 'No secret is stored in plain text or in a weak form.', (ast) => {
+    const findings: SecretFinding[] = [];
+    walkStatements(ast, (node) => {
+      const secret = huaweiSecret(node);
+      const value = secret ? node.params[secret.index] : undefined;
+      if (!secret || value === undefined || isPlaceholderSecret(value)) return;
+      // Fail closed: the mask runs from the value to the end of the line
+      const masked = maskSecretParams(node.params, secret.index);
+      findings.push({ node, level: secret.level, message: `${secret.problem}: "${masked}". ${secret.fix}`, masked });
+    });
+    return findings;
+  }),
+};
+
+// ============================================================================
 // Export all rules
 // ============================================================================
 
@@ -2254,4 +2428,5 @@ export const allHuaweiRules: IRule[] = [
   HwtacacsSecondaryServer,
   LoginBannerRequired,
   SnmpV3StrongAuth,
+  HuaweiSecretStorage,
 ];

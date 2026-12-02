@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0-rc.1] - 2026-12-02
+
+### Breaking
+
+- `ParseInputFormat` / `getInputFormat()` gains `'xml'` and `'flat'`, and `ParseWarning.code` gains `XML_MALFORMED` and `XML_DTD_IGNORED`; exhaustive `switch` statements over them need new cases.
+- Declares `engines.node: ">=22"` (no Node version was declared before; decision 0017). Use Node.js 22 or later, or Bun.
+
+### Added
+
+- PAN-OS XML input (gecko#48): `SchemaAwareParser` converts XML into the brace-display hierarchy (`getInputFormat()` returns `'xml'`; node `loc` and `rawText` are the element's XML line), with the new optional `VendorSchema.xmlFormat` (`XmlFormatHints`) and the parse warnings `XML_MALFORMED` and `XML_DTD_IGNORED`. `detectVendor` / `detectVendorWithConfidence` detect PAN-OS XML and return no vendor for other XML (JunOS XML is listed as unsupported). `IncrementalParser` re-parses XML documents in full.
+- Experimental `context.getSymbols()` (Cisco IOS / IOS XE only) and `buildCiscoIosSymbolTable()`: definitions and references of ACLs (numbered, named, IPv6, MAC), prefix-lists, route-maps, community/as-path lists, class-maps and policy-maps, with `undefinedReferences()` and `unusedDefinitions()`. The engine builds the table on first use, once per run (gecko#59).
+- `OpaqueBlockDef.escape` (an escape character for `end: 'delimiter'` blocks) and `VendorSchema.flatFormat` (`FlatPathHints`) with `parser/flatPathFormat.ts`: the Nokia SR OS schema rebuilds full-context `/configure` lines, and `getInputFormat()` returns the new value `'flat'`. Rebuilt nodes keep the line number of the line that introduced them; their `rawText` is the statement as `info` shows it, indented 4 spaces per level.
+- `maskSecretText` (masks a line from the secret's value to its end, fail closed), `maskSecretWords` (masks only the secret words of a line, as SARIF fingerprints use), `maskSecretParams`, `secretValueOffset` and `SECRET_MASK`: secret masking for every vendor; the keywords are listed under "Secret masking" in the rule engine docs (gecko#85).
+
+### Changed
+
+- `MAX_LINE_LENGTH` is 16,384 (was 2,048): real configurations have longer lines (gecko#43). Rule regexes stay linear per byte at this length, and the brace-format tokenizer is now linear in the line length.
+- `RuleEngine.run()` masks the `nodeId`, `message` and `remediation` of every result: the node id fail closed from the value of the first secret keyword, the message and remediation by the secret values of the lines the result reports on, never by secrets of other lines. The `onTimeout`/`onError` callbacks receive a masked node id and a masked copy of the error (a thrown non-`Error` value becomes masked text); `RuleExecutor.execute()` takes an optional `maskLine` argument; `applySuppressions` matches the message as the rule wrote it, before masking (gecko#85).
+
+### Fixed
+
+- `detectVendorWithConfidence` recognises headerless MD-CLI sub-tree `info` output and indented `/configure` lines as Nokia SR OS (the VyOS version footer is checked first); AOS-Switch banners honour `\"`; ArubaOS (WLC) `banner motd` is a free-text block.
+- The Junos schema's `commentPatterns` skip CLI context lines (`{master:0}`, `{backup}`, `{primary:node0}`, optionally followed by `[edit ...]`), `[edit ...]` lines and prompts; the PAN-OS schema skips `[edit]` lines and prompts (gecko#43).
+- Set format: a double-quoted value that spans several lines is joined to its `set` command up to the closing quote, keeping line numbers; never past another set or operation line, bounded by `MAX_LINE_LENGTH`, linear time (gecko#43).
+- `detectVendorWithConfidence` / `detectVendor` read 2,000 characters of configuration after a leading blank or comment preamble (`!`, `#`, `;`, `//`; up to 256 KB skipped), plus the first 2,000 characters of the text. `netservice` lines are an Aruba WLC marker and `version N.N(N)` an NX-OS marker (gecko#43).
+
 ## [0.9.0] - 2026-12-02
 
 ### Breaking

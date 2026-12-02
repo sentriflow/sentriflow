@@ -17,6 +17,7 @@ import { HuaweiVRPSchema } from './huawei-vrp';
 import { MikroTikRouterOSSchema } from './mikrotik-routeros';
 import { NokiaSROSSchema } from './nokia-sros';
 import { CumulusLinuxSchema } from './cumulus-linux';
+import { looksLikeXml } from '../xmlFormat';
 
 // ============================================================================
 // SEC-002: ReDoS-safe helper functions
@@ -617,6 +618,17 @@ const NOKIA_MD_CLI_MARKERS: readonly RegExp[] = [
   /^\s*sap\s+(\d+\/\d+\/\S+|lag-\d+):\d+/,
 ];
 
+/**
+ * MD-CLI block opener with a quoted key (`interface "system" {`,
+ * `group "ebgp" {`), common in `info` output taken below the root. JunOS and
+ * VyOS leave keys unquoted.
+ */
+const NOKIA_MD_CLI_QUOTED_OPENER = /^\s*[a-z][a-z0-9-]*\s+"[^"]+"\s*\{\s*$/;
+
+/** `system {` opener; under it, MD-CLI has `name "pe1"` (JunOS `host-name r1;`) */
+const SYSTEM_OPENER = /^(\s*)system\s*\{\s*$/;
+const NOKIA_MD_CLI_SYSTEM_NAME = /^\s*name\s+"[^"]*"\s*$/;
+
 /** JunOS statements: `;`-terminated lines, commit header, units and families */
 const JUNOS_MARKERS: readonly RegExp[] = [
   /;\s*$/,
@@ -633,18 +645,88 @@ const JUNOS_MARKERS: readonly RegExp[] = [
 function looksLikeNokiaMdCli(lines: string[]): boolean {
   let nokia = 0;
   let junos = 0;
+  // Indentation of the enclosing `system {` line, or -1 outside one
+  let systemIndent = -1;
   for (const line of lines) {
-    if (NOKIA_MD_CLI_MARKERS.some((re) => re.test(line))) nokia++;
-    else if (JUNOS_MARKERS.some((re) => re.test(line))) junos++;
+    const indent = line.length - line.trimStart().length;
+    if (systemIndent >= 0 && line.trim() && indent <= systemIndent) systemIndent = -1;
+    const system = SYSTEM_OPENER.exec(line);
+    if (system) systemIndent = system[1]?.length ?? 0;
+
+    if (
+      NOKIA_MD_CLI_MARKERS.some((re) => re.test(line)) ||
+      NOKIA_MD_CLI_QUOTED_OPENER.test(line) ||
+      (systemIndent >= 0 && NOKIA_MD_CLI_SYSTEM_NAME.test(line))
+    ) {
+      nokia++;
+    } else if (JUNOS_MARKERS.some((re) => re.test(line))) {
+      junos++;
+    }
   }
   return nokia > junos;
 }
+
+/**
+ * PAN-OS XML (running-config.xml, `show config running` in XML, XML API
+ * output): the `<config ... urldb=...>` root, the firewall's own device entry,
+ * or elements no other platform's XML uses.
+ */
+const PANOS_XML_MARKERS: readonly RegExp[] = [
+  /<config\s[^>]*\b(urldb|detail-version)=/,
+  /<entry\s+name=["']localhost\.localdomain["']/,
+  /<(deviceconfig|mgt-config|rulebase|pre-rulebase|post-rulebase|device-group|template-stack)[\s/>]/,
+];
 
 /** Version footer of a saved VyOS, Vyatta or EdgeOS config */
 const VYOS_VERSION_FOOTER = /^(\/\/|\/\*)\s*(===\s*)?(vyos|vyatta)-config-version:/m;
 
 /** How much of the end of the text is searched for {@link VYOS_VERSION_FOOTER} */
 const VYOS_FOOTER_SAMPLE = 4000;
+
+/** Characters of configuration the detection patterns read (SEC-002: bounds regex work). */
+const DETECTION_SAMPLE = 2000;
+
+/**
+ * Most leading comment text skipped to reach the configuration. Oxidized
+ * backups put `show version` and inventory output (16 KB on a modular switch)
+ * as comments before it.
+ */
+const MAX_COMMENT_PREAMBLE = 256 * 1024;
+
+/** A blank line, or a whole-line comment in one of the supported CLIs (`!`, `#`, `;`, `//`). */
+const PREAMBLE_LINE = /^[ \t]*(?:!|#|;|\/\/|\r?$)/;
+
+/**
+ * Offset of the first line that is neither blank nor a comment, or -1 when
+ * none starts within the first MAX_COMMENT_PREAMBLE characters.
+ */
+function configurationStart(configText: string): number {
+  let offset = 0;
+  while (offset < configText.length && offset <= MAX_COMMENT_PREAMBLE) {
+    const newline = configText.indexOf('\n', offset);
+    const end = newline === -1 ? configText.length : newline;
+    if (!PREAMBLE_LINE.test(configText.slice(offset, end))) return offset;
+    if (newline === -1) break;
+    offset = newline + 1;
+  }
+  return -1;
+}
+
+/**
+ * The text the detection patterns read: the first DETECTION_SAMPLE
+ * characters of configuration, with the comment lines before them (a
+ * leading comment preamble is skipped, up to MAX_COMMENT_PREAMBLE). When the
+ * preamble is longer than DETECTION_SAMPLE, only its first DETECTION_SAMPLE
+ * characters are kept, so the sample stays under 2 * DETECTION_SAMPLE + 1.
+ * Version headers in the first comments (`# TiMOS-...`) are still seen; a
+ * text that starts with configuration reads the same sample as before.
+ */
+function detectionSample(configText: string): string {
+  const start = configurationStart(configText);
+  if (start <= 0) return configText.slice(0, DETECTION_SAMPLE);
+  if (start <= DETECTION_SAMPLE) return configText.slice(0, start + DETECTION_SAMPLE);
+  return `${configText.slice(0, DETECTION_SAMPLE)}\n${configText.slice(start, start + DETECTION_SAMPLE)}`;
+}
 
 /**
  * Auto-detect vendor from configuration text.
@@ -659,7 +741,7 @@ const VYOS_FOOTER_SAMPLE = 4000;
  * 6. Cisco IOS - default fallback
  *
  * SEC-002: ReDoS protection implemented via:
- * - Reduced sample size (2000 chars for initial pass)
+ * - Reduced sample size (2000 chars of configuration, see detectionSample())
  * - Line-by-line processing for complex pattern detection
  * - Replaced dangerous [\s\S]*? patterns with safe helper functions
  *
@@ -668,19 +750,34 @@ const VYOS_FOOTER_SAMPLE = 4000;
  */
 function matchVendorPatterns(configText: string): VendorSchema | null {
   // SEC-002: Analyze first portion of config for detection patterns
-  // Reduced from 4000 to 2000 chars for better ReDoS protection
-  const sampleText = configText.slice(0, 2000);
+  // (2000 chars of configuration after any comment preamble)
+  const sampleText = detectionSample(configText);
 
   // SEC-002: Pre-split lines for safe helper functions
   // This is done once and reused by multiple detection functions
   const lines = sampleText.split('\n');
 
+  // ============ XML exports ============
+  // Only PAN-OS XML is supported. Other XML (JunOS `| display xml`, NETCONF)
+  // must not fall through to the line-based checks below.
+  if (looksLikeXml(sampleText)) {
+    return PANOS_XML_MARKERS.some((re) => re.test(sampleText)) ? PaloAltoPANOSSchema : null;
+  }
+
   // ============ Nokia SR OS markers no other vendor uses ============
-  // MD-CLI full-context flat lines (`/configure system name "pe1"`) and the
-  // TiMOS version header. Checked first: the rest of an SR OS file can look
+  // MD-CLI full-context flat lines (`/configure system name "pe1"`, indented
+  // as the CLI shows them or not) and the TiMOS version header. Checked first: the rest of an SR OS file can look
   // like other CLIs. The main SR OS checks come later.
-  if (/^\/configure\s+\S/m.test(sampleText) || /^#\s*TiMOS-/m.test(sampleText)) {
+  if (/^[ \t]*\/configure\s+\S/m.test(sampleText) || /^#\s*TiMOS-/m.test(sampleText)) {
     return NokiaSROSSchema;
+  }
+
+  // VyOS / Vyatta / EdgeOS write a version footer at the end of a saved
+  // config (`// vyos-config-version: "..."`, `/* === vyatta-config-version:`).
+  // The start of the file may be a long `firewall {` block that also reads as
+  // JunOS or SR OS MD-CLI, so check the tail too.
+  if (VYOS_VERSION_FOOTER.test(configText.slice(-VYOS_FOOTER_SAMPLE))) {
+    return VyOSSchema;
   }
 
   // MD-CLI brace text without the TiMOS header (`info` output, or a config
@@ -688,14 +785,6 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
   // Score SR OS-only statements against JunOS ones before the JunOS checks.
   if (looksLikeNokiaMdCli(lines)) {
     return NokiaSROSSchema;
-  }
-
-  // VyOS / Vyatta / EdgeOS write a version footer at the end of a saved
-  // config (`// vyos-config-version: "..."`, `/* === vyatta-config-version:`).
-  // The start of the file may be a long `firewall {` block that also reads as
-  // JunOS, so check the tail too.
-  if (VYOS_VERSION_FOOTER.test(configText.slice(-VYOS_FOOTER_SAMPLE))) {
-    return VyOSSchema;
   }
 
   // ============ NVIDIA Cumulus Linux Detection ============
@@ -1064,6 +1153,12 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
     return ArubaWLCSchema;
   }
 
+  // Firewall service aliases (`netservice svc-http tcp 80`), which a
+  // controller configuration can open with for its first 2000 characters
+  if (/^netservice\s+\S+\s+(tcp|udp|\d+)\b/m.test(sampleText)) {
+    return ArubaWLCSchema;
+  }
+
   // ============ Aruba AOS-CX Detection ============
   // AOS-CX uses Cisco-like syntax but with distinctive patterns
 
@@ -1152,6 +1247,12 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
 
   // NX-OS specific: vpc domain
   if (/^vpc\s+domain\s+\d+/m.test(sampleText)) {
+    return CiscoNXOSSchema;
+  }
+
+  // NX-OS version statement (`version 10.4(5) Bios:version 01.11`); IOS
+  // writes `version 15.2`, which must not catch NX-OS 10.x
+  if (/^version\s+\d+\.\d+\(\d+[^)\s]*\)/m.test(sampleText)) {
     return CiscoNXOSSchema;
   }
 
@@ -1630,6 +1731,10 @@ const UNSUPPORTED_PLATFORMS: ReadonlyArray<{ name: string; patterns: readonly Re
     ],
   },
   {
+    name: 'Juniper JunOS XML',
+    patterns: [/^\s*(<\?xml[^>]*>\s*)?<(rpc-reply|configuration)[\s>]/, /\bxmlns:junos=/],
+  },
+  {
     name: 'Cisco IOS-XR',
     patterns: [
       /^!!\s*IOS\s+XR/m,
@@ -1688,7 +1793,7 @@ const IOS_WEAK_PATTERNS: readonly RegExp[] = [
  * recognised) the result has `vendor: null` and `confidence: 'none'`.
  */
 export function detectVendorWithConfidence(configText: string): VendorDetectionResult {
-  const sampleText = configText.slice(0, 2000);
+  const sampleText = detectionSample(configText);
 
   for (const platform of UNSUPPORTED_PLATFORMS) {
     if (platform.patterns.some((re) => re.test(sampleText))) {
@@ -1706,6 +1811,15 @@ export function detectVendorWithConfidence(configText: string): VendorDetectionR
       vendor: matched,
       confidence: 'high',
       reason: `Matched ${matched.name} syntax patterns`,
+    };
+  }
+
+  // XML other than PAN-OS: never guessed as a line-based CLI
+  if (looksLikeXml(sampleText)) {
+    return {
+      vendor: null,
+      confidence: 'none',
+      reason: 'XML configuration not recognised; only PAN-OS XML is supported',
     };
   }
 

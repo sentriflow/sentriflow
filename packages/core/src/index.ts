@@ -8,6 +8,8 @@ export * from './parser/VendorSchema';
 export * from './parser/vendors';
 export * from './engine/Runner';
 export * from './engine/RuleExecutor';
+export { SECRET_MASK, maskSecretText, maskSecretWords, maskSecretParams, secretValueOffset } from './engine/secretMask';
+export type { SecretLineContext } from './engine/secretMask';
 export * from './parser/Sanitizer';
 export * from './constants';
 export * from './errors';
@@ -37,3 +39,6 @@ export * from './validation';
 
 // Inline and file-based suppressions (shared by CLI and VS Code)
 export * from './suppressions';
+
+// Symbol tables: defined and referenced named objects (EXPERIMENTAL, Cisco IOS only)
+export * from './symbols';

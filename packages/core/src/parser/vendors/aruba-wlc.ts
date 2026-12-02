@@ -145,6 +145,9 @@ export const ArubaWLCSchema: VendorSchema = {
     // Logging
     { pattern: /^logging\s+\S+/i, depth: 0 },
 
+    // Banner (text up to the delimiter, see opaqueBlocks)
+    { pattern: /^banner\s+motd\b/i, depth: 0 },
+
     // ============ DEPTH 1: Nested within profiles ============
 
     // Authentication methods within AAA profiles
@@ -169,5 +172,12 @@ export const ArubaWLCSchema: VendorSchema = {
 
   blockEnders: [
     /^exit$/i,
+  ],
+
+  opaqueBlocks: [
+    // banner motd #: the text up to the next `#` may span lines (the DISA
+    // STIG fix text for AOS ends it with `...for details.#`); a quoted
+    // `banner motd "Welcome"` is one line
+    { pattern: /^banner\s+motd\b/i, end: 'delimiter' },
   ],
 };

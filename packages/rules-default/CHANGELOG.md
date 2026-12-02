@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0-rc.1] - 2026-12-02
+
+### Breaking
+
+- Declares `engines.node: ">=22"` (no Node version was declared before; decision 0017). Use Node.js 22 or later, or Bun.
+
+### Added
+
+- Cisco IOS reference rules (experimental, gecko#59): CISCO-REF-001 (`error`) interface or line filter naming an undefined ACL, which IOS treats as permit-all; CISCO-REF-002 (`warning`) other undefined ACL references; CISCO-REF-003 (`warning`) undefined route-map; CISCO-REF-004 (`warning`) undefined prefix-list; CISCO-REF-005 (`info`) unused ACL, prefix-list or route-map. Snippets are skipped.
+- The Nokia rules judge MD-CLI full-context flat configurations (same findings as `info` output).
+- Secret storage rules (gecko#60), one per vendor, one finding per line with the secret masked: CISCO-SEC-001 (IOS/IOS XE), CISCO-SEC-002 (NX-OS), JUN-SEC-002 (Junos), HUAWEI-SEC-001 (VRP), NOKIA-SEC-003 (SR OS), AOSSW-SEC-004 (AOS-Switch), CUM-SEC-001 (Cumulus, `warning`) and ARISTA-SEC-001 (EOS, type 7 at `info`). Plain text where an encrypted or hashed form exists is `error`; a reversible encoding where a stronger form exists is `warning`. HUAWEI-AAA-001 now recommends `password irreversible-cipher` only.
+
+### Changed
+
+- CISCO-BGP-002, ARISTA-BGP-001: eBGP neighbors without session authentication are `warning` (were `error`); iBGP neighbors are `info` hints. TCP-AO is accepted (IOS XE `ao <key-chain>` on a neighbor, peer-group or `template peer-session`; EOS `password shared-secret profile … algorithm …`). Session type comes from `remote-as` (own, peer-group or template) against `local-as` or the `router bgp` AS, asdot-aware; `bgp confederation peers` members and undeterminable types count as eBGP (gecko#43).
+- Secret storage findings mask from the value to the end of the line using the core helpers (one implementation); messages of NET-SNMP-002, HUAWEI-SYS-003, ARU-SEC-002, JUN-SNMP-001 and MIK-SEC-006 show the community as `****` (gecko#85).
+
+### Fixed
+
+- ARU-RAD-001 / ARU-TAC-001 find a global server key nested under a host line by unindented text.
+- NET-DOC-001 leaves Nokia SR OS interfaces to NOKIA-IF-001, so each is reported once and the `system` interface is not flagged.
+- Nokia SR OS: NOKIA-MGMT-004, NOKIA-CPM-002, NOKIA-DATA-001 and NOKIA-URPF-001 are linear in whitespace runs (a line-key regex took about 4 s per rule for 40 lines of 16 KB), and the indentation tree the ported Nokia rules read is built in linear time (40,000 lines under one section took 1.8 s, now about 30 ms); AOSCX-L2-002 strips `multi-chassis` in linear time (gecko#60).
+- Arista EOS: ARISTA-BGP-001 judges VRF neighbors against the VRF's `local-as` (`router bgp` → `vrf X` → `local-as M`); iBGP and eBGP were swapped in such VRFs. CISCO-BGP-003 and ARISTA-BGP-002 pick eBGP peers by the same session type as the authentication rules (neighbor `local-as`, VRF `local-as` on EOS, asdot), so a neighbor whose `local-as` differs from its `remote-as` is checked for TTL security (gecko#60).
+- Secret storage rules no longer report objects named like a secret keyword (`user secret`, `group "secret"`, `term secret`), EOS TCP-AO `password shared-secret profile` (the profile's own `secret` lines are judged instead), the SR OS MACsec `pre-shared-key <index>`, or VRP free text (`description`, `remark`, `alias`, `header`, `sysname`).
+- Rules that worked out a whole-configuration value again for each matching line now work it out once: NOKIA-MGMT-003 (10,000 SNMP `community` lines took about 45 s, now well under a second), NOKIA-SEC-001, HUAWEI-IF-009, HUAWEI-SYS-002, HUAWEI-NTP-001, HUAWEI-SYS-005, ARI-SYS-002, ARI-SYS-003, ARI-STP-001, ARISTA-MGMT-008, ARISTA-LOG-003, ARISTA-CTRL-003, ARISTA-CTRL-004, ARISTA-BGP-003 and ARISTA-VXLAN-002 (1 s to 55 s for 10,000 matching lines; each now under half a second). Findings are unchanged.
+- ARISTA-SEC-001 judges a BGP neighbor password that is the word `shared-secret` (only `password shared-secret profile ...`, TCP-AO, is skipped); HUAWEI-SEC-001 judges a secret that is the word `description`, `remark` or `alias`.
+
 ## [0.9.0] - 2026-12-02
 
 ### Breaking

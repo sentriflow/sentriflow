@@ -1,0 +1,118 @@
+<?xml version="1.0"?>
+<config version="10.2.0" urldb="paloaltonetworks">
+  <devices>
+    <entry name="localhost.localdomain">
+      <vsys>
+        <entry name="vsys1">
+          <rulebase>
+            <security>
+              <rules>
+                <entry name="allow-web-traffic" uuid="3f6a1c2e-0b7d-4e51-9a40-1d2e3f405a61">
+                  <description>Allow web traffic from trust to untrust</description>
+                  <from><member>trust</member></from>
+                  <to><member>untrust</member></to>
+                  <source><member>any</member></source>
+                  <destination><member>any</member></destination>
+                  <application>
+                    <member>web-browsing</member>
+                    <member>ssl</member>
+                  </application>
+                  <service><member>application-default</member></service>
+                  <action>allow</action>
+                  <log-end>yes</log-end>
+                  <profile-setting>
+                    <group><member>best-practices</member></group>
+                  </profile-setting>
+                </entry>
+                <entry name="allow-dns" uuid="5b2c9d10-6e3f-4a7b-8c1d-2e3f4a5b6c72">
+                  <description>Allow DNS queries</description>
+                  <from><member>trust</member></from>
+                  <to><member>untrust</member></to>
+                  <source><member>any</member></source>
+                  <destination><member>dns-servers</member></destination>
+                  <application><member>dns</member></application>
+                  <service><member>application-default</member></service>
+                  <action>allow</action>
+                  <log-end>yes</log-end>
+                </entry>
+                <entry name="block-high-risk" uuid="7d4e1f20-8a5b-4c6d-9e0f-3a4b5c6d7e83">
+                  <description>Block high risk applications</description>
+                  <from><member>any</member></from>
+                  <to><member>any</member></to>
+                  <source><member>any</member></source>
+                  <destination><member>any</member></destination>
+                  <application><member>high-risk</member></application>
+                  <service><member>any</member></service>
+                  <action>deny</action>
+                  <log-end>yes</log-end>
+                </entry>
+                <entry name="overly-permissive-rule" uuid="9f6a3b40-0c7d-4e8f-a1b2-4c5d6e7f8094">
+                  <from><member>any</member></from>
+                  <to><member>any</member></to>
+                  <source><member>any</member></source>
+                  <destination><member>any</member></destination>
+                  <application><member>any</member></application>
+                  <service><member>any</member></service>
+                  <action>allow</action>
+                  <log-end>yes</log-end>
+                </entry>
+                <entry name="no-logging-rule" uuid="1a8b5c60-2d9e-4f0a-b3c4-5d6e7f8091a5">
+                  <description>Rule without logging</description>
+                  <from><member>trust</member></from>
+                  <to><member>dmz</member></to>
+                  <source><member>10.0.0.0/8</member></source>
+                  <destination><member>dmz-servers</member></destination>
+                  <application><member>any</member></application>
+                  <service><member>application-default</member></service>
+                  <action>allow</action>
+                  <log-end>no</log-end>
+                </entry>
+                <entry name="deny-all" uuid="3c0d7e80-4f1a-4b2c-c5d6-6e7f8091a2b6">
+                  <description>Default deny rule</description>
+                  <from><member>any</member></from>
+                  <to><member>any</member></to>
+                  <source><member>any</member></source>
+                  <destination><member>any</member></destination>
+                  <application><member>any</member></application>
+                  <service><member>any</member></service>
+                  <action>deny</action>
+                  <log-end>yes</log-end>
+                </entry>
+              </rules>
+            </security>
+            <nat>
+              <rules>
+                <entry name="outbound-nat" uuid="5e2f9fa0-6b3c-4d4e-d7e8-7f8091a2b3c7">
+                  <description>Outbound NAT for internal networks</description>
+                  <from><member>trust</member></from>
+                  <to><member>untrust</member></to>
+                  <source><member>10.0.0.0/8</member></source>
+                  <destination><member>any</member></destination>
+                  <service>any</service>
+                  <source-translation>
+                    <dynamic-ip-and-port>
+                      <interface-address>
+                        <interface>ethernet1/1</interface>
+                      </interface-address>
+                    </dynamic-ip-and-port>
+                  </source-translation>
+                </entry>
+                <entry name="inbound-web-nat" uuid="7a4b1bc0-8d5e-4f6a-e9f0-8091a2b3c4d8">
+                  <from><member>untrust</member></from>
+                  <to><member>untrust</member></to>
+                  <source><member>any</member></source>
+                  <destination><member>1.2.3.4</member></destination>
+                  <service>tcp-80</service>
+                  <destination-translation>
+                    <translated-address>10.0.1.10</translated-address>
+                    <translated-port>80</translated-port>
+                  </destination-translation>
+                </entry>
+              </rules>
+            </nat>
+          </rulebase>
+        </entry>
+      </vsys>
+    </entry>
+  </devices>
+</config>

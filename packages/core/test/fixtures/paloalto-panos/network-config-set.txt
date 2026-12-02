@@ -20,11 +20,7 @@ set network virtual-router default protocol bgp router-id 10.255.255.1
 set network virtual-router default protocol bgp local-as 65001
 set network virtual-router default protocol bgp peer-group ISP peer isp-peer peer-address 1.2.3.5
 set network virtual-router default protocol bgp peer-group ISP peer isp-peer remote-as 12345
-set network virtual-router default interface ethernet1/1
-set network virtual-router default interface ethernet1/2
-set network virtual-router default interface ethernet1/3
-set network virtual-router default interface loopback.1
-set network virtual-router default interface tunnel.1
+set network virtual-router default interface [ ethernet1/1 ethernet1/2 ethernet1/3 loopback.1 tunnel.1 ]
 set zone trust network layer3 ethernet1/2
 set zone trust zone-protection-profile strict-protection
 set zone trust enable-user-identification yes

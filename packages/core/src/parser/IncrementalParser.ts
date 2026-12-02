@@ -3,6 +3,7 @@
 import type { ConfigNode } from '../types/ConfigNode';
 import { SchemaAwareParser } from './SchemaAwareParser';
 import type { ParseInputFormat, ParseWarning, ParserOptions } from './SchemaAwareParser';
+import { looksLikeXml } from './xmlFormat';
 import { sanitizeText } from './Sanitizer';
 import type { VendorSchema } from './VendorSchema';
 import { defaultVendor, detectVendor } from './vendors';
@@ -211,6 +212,15 @@ export class IncrementalParser {
     // is assembled from set lines spread across the whole document.
     if (this.hasSetCommands(resolvedVendor, lines)) {
       return parseInFull('set_format', 1);
+    }
+    // XML is one document: a run of its lines is not well-formed on its own
+    if (cached.inputFormat === 'xml' || (resolvedVendor.xmlFormat && looksLikeXml(content))) {
+      return parseInFull('xml_format', 1);
+    }
+    // Full-path lines (Nokia MD-CLI `info full-context`) are rebuilt into one
+    // tree: any line can add to a block that lines elsewhere opened
+    if (cached.inputFormat === 'flat') {
+      return parseInFull('flat_format', 1);
     }
     // A document with parser warnings is never self-contained, so it is also
     // re-parsed in full: warnings are only reported from full parses.

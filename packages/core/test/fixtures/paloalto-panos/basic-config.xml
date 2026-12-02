@@ -1,0 +1,43 @@
+<?xml version="1.0"?>
+<config version="10.2.0" urldb="paloaltonetworks" detail-version="10.2.4">
+  <devices>
+    <entry name="localhost.localdomain">
+      <deviceconfig>
+        <system>
+          <hostname>firewall-01</hostname>
+          <ip-address>192.168.1.1</ip-address>
+          <netmask>255.255.255.0</netmask>
+          <default-gateway>192.168.1.254</default-gateway>
+          <dns-setting>
+            <servers>
+              <primary>8.8.8.8</primary>
+              <secondary>8.8.4.4</secondary>
+            </servers>
+          </dns-setting>
+          <ntp-servers>
+            <primary-ntp-server>
+              <ntp-server-address>0.pool.ntp.org</ntp-server-address>
+            </primary-ntp-server>
+            <secondary-ntp-server>
+              <ntp-server-address>1.pool.ntp.org</ntp-server-address>
+            </secondary-ntp-server>
+          </ntp-servers>
+          <timezone>America/New_York</timezone>
+          <login-banner>Authorized access only. All activity monitored.</login-banner>
+          <permitted-ip>
+            <entry name="192.168.1.0/24"/>
+            <entry name="10.0.0.0/8"/>
+          </permitted-ip>
+        </system>
+        <setting>
+          <management>
+            <admin-lockout>
+              <failed-attempts>5</failed-attempts>
+              <lockout-time>30</lockout-time>
+            </admin-lockout>
+          </management>
+        </setting>
+      </deviceconfig>
+    </entry>
+  </devices>
+</config>

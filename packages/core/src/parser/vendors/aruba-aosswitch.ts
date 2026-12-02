@@ -112,7 +112,7 @@ export const ArubaAOSSwitchSchema: VendorSchema = {
   ],
 
   opaqueBlocks: [
-    // banner motd "...": the quoted text may span lines
-    { pattern: /^banner\s+(?:motd|exec)\b/i, end: 'delimiter' },
+    // banner motd "...": the quoted text may span lines; `\"` is a quote in it
+    { pattern: /^banner\s+(?:motd|exec)\b/i, end: 'delimiter', escape: '\\' },
   ],
 };

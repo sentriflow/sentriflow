@@ -264,8 +264,8 @@ export const PALOALTO_PANOS_FIXTURE_PAIRS: TestFixturePair[] = [
     vendor: 'paloalto-panos',
     indentedPath: 'test/fixtures/paloalto-panos/network-config.txt',
     flatPath: 'test/fixtures/paloalto-panos/network-config-set.txt',
-    expectedSections: 48,
-    expectedCommands: 30,
+    expectedSections: 43,
+    expectedCommands: 31,
     coverageCategories: ['network', 'interface', 'virtual-router', 'zone'],
     strictEquivalence: true,
   },
@@ -300,6 +300,40 @@ export const PALOALTO_PANOS_FIXTURE_PAIRS: TestFixturePair[] = [
     strictEquivalence: true,
   },
 ];
+
+/**
+ * A PAN-OS configuration as a brace-format fixture and as an XML export
+ * (gecko#48). The XML fixtures use the PAN-OS XML layout (`config` /
+ * `devices` / `localhost.localdomain` / `vsys1` wrappers, `<entry name>`
+ * entries, `<member>` lists), so their hierarchy is not identical to the brace
+ * fixtures (which start below the wrappers and repeat statements where PAN-OS
+ * keeps a member list); the findings must be.
+ */
+export interface XmlFixturePair {
+  name: string;
+  vendor: FixtureVendorId;
+  /** Brace-format fixture (relative to packages/core/) */
+  bracePath: string;
+  /** XML fixture (relative to packages/core/) */
+  xmlPath: string;
+}
+
+/**
+ * Registry of PAN-OS brace/XML fixture pairs.
+ */
+export const PALOALTO_PANOS_XML_FIXTURE_PAIRS: XmlFixturePair[] = [
+  'basic-config',
+  'network-config',
+  'panorama-config',
+  'profiles',
+  'security-policy',
+  'compact-blocks',
+].map((name) => ({
+  name: `paloalto-panos-${name}-xml`,
+  vendor: 'paloalto-panos',
+  bracePath: `test/fixtures/paloalto-panos/${name}.txt`,
+  xmlPath: `test/fixtures/paloalto-panos/${name}.xml`,
+}));
 
 /**
  * Registry of brace-format pairs written two ways: one statement or block per

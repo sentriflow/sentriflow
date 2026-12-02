@@ -1,6 +1,7 @@
 // packages/core/src/types/IRule.ts
 
 import type { ConfigNode } from "./ConfigNode";
+import type { SymbolTable, SymbolTableVendor } from '../symbols/types';
 import { getAvailableVendors } from '../parser/vendors';
 
 /**
@@ -81,6 +82,17 @@ export interface Context {
      * OSPF exists on an interface). Simple single-node rules should not use this.
      */
     getAst?: () => ConfigNode[];
+
+    /**
+     * EXPERIMENTAL (Cisco IOS / IOS XE only): lazy getter for the symbol
+     * table of the configuration, i.e. the named objects it defines (ACLs,
+     * prefix-lists, route-maps, community/as-path lists, class-maps,
+     * policy-maps) and every recognised command that refers to them. The
+     * engine builds it on the first call and returns the same table for the
+     * rest of the run. `vendor` defaults to 'cisco-ios', the only resolver so
+     * far; call it only from rules that target that vendor.
+     */
+    getSymbols?: (vendor?: SymbolTableVendor) => SymbolTable;
 }
 
 /**

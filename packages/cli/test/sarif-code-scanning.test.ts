@@ -116,6 +116,35 @@ describe('SARIF Code Scanning readiness', () => {
     expect(run.results[1].ruleIndex).toBe(1);
   });
 
+  test('fingerprints hash the line with its secret masked (gecko#85)', () => {
+    // The fingerprint never depends on (or confirms) the secret: rotating it keeps the alert
+    const hash = (text: string) =>
+      JSON.parse(generateSarif([failA(2)], 'cfg.txt', [ruleA], { sourceText: text })).runs[0].results[0]
+        .partialFingerprints.primaryLocationLineHash;
+    const one = hash('hostname r1\ninterface Gi1\nusername admin password Hunter2x\n');
+    expect(one).toBe(hash('hostname r1\ninterface Gi1\nusername admin password Other99zz\n'));
+    expect(one).not.toBe(hash('hostname r1\ninterface Gi1\nusername other password Hunter2x\n'));
+  });
+
+  test('lines that differ only outside their secret keep apart fingerprints (gecko#85)', () => {
+    // Only the secret words are masked: "RO" and "RW" still tell the two findings apart
+    const finding = (line: number, nodeId: string): RuleResult => ({ ...failA(line), message: 'Weak community', nodeId });
+    const run = (text: string, nodeIds: string[]) =>
+      JSON.parse(
+        generateSarif(nodeIds.map((n, i) => finding(i, n)), 'cfg.txt', [ruleA], { sourceText: text })
+      ).runs[0].results.map((r: { partialFingerprints: { primaryLocationLineHash: string } }) => r.partialFingerprints.primaryLocationLineHash);
+    const ids = ['snmp-server community **** RO', 'snmp-server community **** RW'];
+    const [ro, rw] = run('snmp-server community public RO\nsnmp-server community private RW\n', ids);
+    expect(ro).toMatch(/:1$/);
+    expect(rw).toMatch(/:1$/);
+    expect(ro).not.toBe(rw);
+    // Rotating the communities keeps both alerts
+    expect(run('snmp-server community Zq9xx RO\nsnmp-server community Yy8ww RW\n', ids)).toEqual([ro, rw]);
+    // A Junos community is a secret only below "snmp": the line is masked as the node id was
+    const junos = (name: string) => run(`    community ${name} {\n`, ['community ****'])[0];
+    expect(junos('S3cretComm')).toBe(junos('Other99zz'));
+  });
+
   test('partialFingerprints survive line shifts and absolute path changes', () => {
     const shifted = '# banner\n# banner2\n' + source;
     const a = JSON.parse(

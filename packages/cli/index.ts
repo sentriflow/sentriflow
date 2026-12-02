@@ -6,7 +6,6 @@ import {
   RuleEngine,
   SentriflowError,
   MAX_CONFIG_SIZE,
-  detectVendorWithConfidence,
   getVendor,
   getAvailableVendors,
   extractIPSummary,
@@ -17,18 +16,18 @@ import type { VendorSchema } from '@sentriflow/core';
 import type { IRule, RuleResult, Tag } from '@sentriflow/core';
 import { readFile } from 'fs/promises';
 import { statSync } from 'fs';
-import { resolve, basename } from 'path';
-import { generateSarif, generateMultiFileSarif } from './src/sarif';
-import type { FileResults } from './src/sarif';
+import { basename } from 'path';
+import { isMainThread, parentPort, workerData } from 'worker_threads';
+import { buildSarif, buildMultiFileSarif } from './src/sarif';
 import { formatHuman, formatMultiFileHuman } from './src/human';
 import { formatParseWarnings } from './src/parseWarnings';
 import {
   resolveRules,
   findConfigFile,
-  ruleAppliesToVendor,
   mergeDirectoryOptions,
   loadConfigFile,
   type DirectoryConfig,
+  type ResolveOptions,
 } from './src/config';
 import { validateInputFilePath } from './src/security/pathValidator';
 import {
@@ -54,8 +53,27 @@ import {
   isStdinRequested,
 } from './src/loaders/stdin';
 import { loadCliSuppressions, printSuppressionSummary, suppressedToJson } from './src/suppressions';
+import type { CliSuppressor } from './src/suppressions';
 import { loadPlugins, pluginRequestsFromEnv } from './src/plugins';
 import type { PackLoaderPlugin } from './src/plugins';
+import { redactPaths } from './src/errorText';
+import {
+  addSuppressionStats,
+  createScanTotals,
+  detectVendorForFile,
+  recordOutcome,
+  scanOneFile,
+} from './src/scanFile';
+import type { ScanSettings, ScanTotals } from './src/scanFile';
+import { parseJobs, resolveJobs, workersForScan } from './src/parallel/jobs';
+import type { JobsOption } from './src/parallel/jobs';
+import { captureOutput, printCaptured } from './src/parallel/capture';
+import { scanInWorkers } from './src/parallel/pool';
+import { SCAN_WORKER_MARKER, isScanWorkerInit, ruleFingerprint } from './src/parallel/protocol';
+import type { ScanWorkerInit } from './src/parallel/protocol';
+import { runScanWorker } from './src/parallel/worker';
+import { ChangedFilesError, filterToChanged, getChangedFiles } from './src/changedFiles';
+import { exitAfterOutput, stdout } from './src/output';
 
 /**
  * Enriched rule result with category and tags from the rule definition.
@@ -102,40 +120,103 @@ function autoDetectVendor(
   label: string,
   quiet: boolean
 ): { vendor: VendorSchema | null; reason: string } {
-  const detection = detectVendorWithConfidence(content);
-  if (!detection.vendor) {
-    undetectedVendorFiles++;
-    console.error(
-      `Warning: could not auto-detect vendor for ${label} (${detection.reason}). ` +
-        `Skipping file; re-run with -v <vendor> (${getAvailableVendors().join(', ')}).`
-    );
-    return { vendor: null, reason: detection.reason };
-  }
-  if (detection.confidence === 'low' && !quiet) {
-    console.error(
-      `Warning: low-confidence vendor detection for ${label}: ${detection.vendor.name} ` +
-        `(${detection.reason}). Use -v <vendor> to set it explicitly.`
-    );
-  }
-  return { vendor: detection.vendor, reason: detection.reason };
+  const detected = detectVendorForFile(content, label, quiet);
+  if (!detected.vendor) undetectedVendorFiles++;
+  return detected;
 }
 
-/** Exit with code 2 if any file was skipped for undetectable vendor. */
-function exitIfVendorUndetected(): void {
+interface FileScanContext {
+  settings: ScanSettings;
+  rules: IRule[];
+  suppressor: CliSuppressor;
+  /** Worker count from --jobs (1 = serial). */
+  jobs: number;
+  /** Print "[i/N] Scanning: <file>" before each file (directory mode with --progress). */
+  progress: boolean;
+  /** Data a scan worker needs to rebuild the same rules, plugins and suppressions. */
+  workerInit: () => ScanWorkerInit;
+}
+
+/**
+ * Scans files for a directory or multi-file run, serially or in worker
+ * threads (gecko#52). Outcomes are recorded, and the output printed while each
+ * file was scanned is printed (see src/parallel/capture.ts), in input order
+ * either way, so output does not depend on --jobs.
+ */
+async function scanFiles(inputs: readonly string[], ctx: FileScanContext): Promise<ScanTotals> {
+  const totals = createScanTotals();
+  const announce = (i: number, input: string): void => {
+    if (ctx.progress) {
+      console.error(`[${i + 1}/${inputs.length}] Scanning: ${basename(input)}`);
+    }
+  };
+
+  const workers = workersForScan(ctx.jobs, inputs.length);
+  if (workers > 1) {
+    try {
+      const result = await scanInWorkers({
+        inputs,
+        workers,
+        workerEntry: new URL(import.meta.url),
+        init: ctx.workerInit(),
+        onOutcome: (i, outcome, output) => {
+          announce(i, inputs[i] ?? outcome.fileResult.filePath);
+          printCaptured(output);
+          addSuppressionStats(ctx.suppressor.stats, outcome.fileResult.suppressed);
+          recordOutcome(totals, outcome);
+        },
+      });
+      if (result.status === 'done') {
+        undetectedVendorFiles += totals.undetected;
+        return totals;
+      }
+      console.error(
+        `Note: parallel scanning is unavailable (${redactPaths(result.reason)}); scanning with --jobs 1.`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`Error: parallel scan failed: ${redactPaths(msg)}. Re-run with --jobs 1.`);
+      await exitAfterOutput(2);
+    }
+  }
+
+  const engine = new RuleEngine();
+  for (let i = 0; i < inputs.length; i++) {
+    const input = inputs[i];
+    if (input === undefined) continue;
+    announce(i, input);
+    // Captured and printed like a worker's output, so it is the same for any --jobs.
+    const { value: outcome, output } = await captureOutput(() =>
+      scanOneFile(input, ctx.settings, ctx.rules, engine, ctx.suppressor)
+    );
+    printCaptured(output);
+    recordOutcome(totals, outcome);
+  }
+  undetectedVendorFiles += totals.undetected;
+  return totals;
+}
+
+/** Exit with code 2 (after the report is flushed) if any file was skipped for undetectable vendor. */
+async function exitIfVendorUndetected(): Promise<void> {
   if (undetectedVendorFiles > 0) {
-    process.exit(2);
+    await exitAfterOutput(2);
   }
 }
 
 const program = new Command();
 
+const cliVersion = resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined);
+
 /** Pack loaders registered by plugins (filled in before the command line is parsed). */
 let pluginPackLoaders: PackLoaderPlugin[] = [];
+
+/** Plugins requested by SENTRIFLOW_PLUGINS (scan workers load the same ones). */
+const pluginRequests = pluginRequestsFromEnv(process.env);
 
 program
   .name('sentriflow')
   .description('SentriFlow Network Configuration Validator')
-  .version(resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined))
+  .version(cliVersion)
   .argument('[files...]', 'Path(s) to configuration file(s) (supports multiple files)')
   .option('--ast', 'Output the AST instead of rule results')
   .option(
@@ -256,6 +337,23 @@ program
   )
   .option('--progress', 'Show progress during directory scanning')
   .option(
+    '--jobs <n|auto>',
+    'Scan files in N worker threads for directory and multi-file scans (auto: one per CPU core, at most 8; default 1). Output is identical for any value',
+    (val: string): JobsOption => {
+      try {
+        return parseJobs(val);
+      } catch (e) {
+        console.error(`Error: ${e instanceof Error ? e.message : String(e)}`);
+        process.exit(2);
+      }
+    },
+    1 as JobsOption
+  )
+  .option(
+    '--changed-only [git-ref]',
+    'With --directory: scan only files changed since the merge base with git-ref (default origin/HEAD, else HEAD), including uncommitted and untracked files'
+  )
+  .option(
     '--filter-special-ips',
     'Filter out special IP ranges (loopback, multicast, reserved, broadcast) from IP summary'
   )
@@ -316,19 +414,23 @@ program
       // ADR 0008: config is only auto-loaded from the working directory,
       // never relative to the scanned path.
       const configSearchDir = workingDir;
-      const rules = await resolveRules({
+      // Plain data, so scan workers (--jobs) can rebuild the same rules from it.
+      const ruleSources: Omit<ResolveOptions, 'packLoaders' | 'pluginOptions'> = {
         configPath: options.config,
         noConfig: options.config === false, // --no-config sets this to false
         rulesPath: options.rules,
         packPaths: options.pack, // JS/TS packs, or formats a plugin loader handles
-        packLoaders: pluginPackLoaders,
-        pluginOptions: options,
         strictPacks: options.strictPacks, // Deprecated no-op (fail-closed is the default)
         jsonRulesPaths: options.jsonRules, // JSON rules files
         disableIds: options.disable ?? [],
         vendorId,
         cwd: configSearchDir,
         allowedBaseDirs, // SEC-011: Pass allowed base dirs for rule file validation
+      };
+      const rules = await resolveRules({
+        ...ruleSources,
+        packLoaders: pluginPackLoaders,
+        pluginOptions: options,
       });
 
       // Load config file for additional options (filterSpecialIps)
@@ -447,18 +549,67 @@ program
 
       // gecko#41: inline + file-based suppressions (shared with VS Code)
       // ADR 0008: the default file is only looked up in the working directory.
+      const suppressionOption: string | boolean | undefined = options.ast
+        ? false
+        : options.suppressions;
+      const runStartedAt = Date.now(); // scan workers judge suppression expiry at the same instant
       const {
         suppressor,
         warnings: suppressionWarnings,
         notice: suppressionNotice,
       } = loadCliSuppressions({
-        option: options.ast ? false : options.suppressions,
+        option: suppressionOption,
         cwd: workingDir,
         allowedBaseDirs,
+        now: new Date(runStartedAt),
         onWarning: (w) => console.error(`Warning: ${w}`),
       });
       if (suppressionNotice) console.error(suppressionNotice);
       for (const w of suppressionWarnings) console.error(`Warning: ${w}`);
+
+      // gecko#52: worker count for directory and multi-file scans
+      const jobs = resolveJobs(options.jobs as JobsOption);
+      const fileScanContext = (mode: ScanSettings['mode']): FileScanContext => {
+        const settings: ScanSettings = {
+          mode,
+          vendor: options.vendor,
+          quiet: !!options.quiet,
+          filterSpecialIps,
+          allowedBaseDirs,
+        };
+        return {
+          settings,
+          rules,
+          suppressor,
+          jobs,
+          progress: mode === 'directory' && !!options.progress,
+          workerInit: () => ({
+            marker: SCAN_WORKER_MARKER,
+            cliVersion,
+            pluginRequests,
+            pluginOptions: { ...options },
+            resolve: ruleSources,
+            suppressions: {
+              option: suppressionOption,
+              cwd: workingDir,
+              allowedBaseDirs,
+              now: runStartedAt,
+            },
+            settings,
+            // Only JSON output and SARIF with --include-passed show passed results
+            keepPassed: options.format === 'json' || !!options.includePassed,
+            ruleFingerprint: ruleFingerprint(rules),
+          }),
+        };
+      };
+
+      // gecko#52: --changed-only selects files of a directory scan
+      if (options.changedOnly !== undefined && !options.directory) {
+        console.error(
+          'Error: --changed-only works with --directory (-D); for single files, pass the changed files instead'
+        );
+        process.exit(2);
+      }
 
       // Directory scanning mode
       if (options.directory) {
@@ -553,6 +704,32 @@ program
           process.exit(2);
         }
 
+        // gecko#52: keep only the files changed relative to the git ref
+        if (options.changedOnly !== undefined) {
+          let changed: ReturnType<typeof getChangedFiles>;
+          try {
+            changed = getChangedFiles(
+              canonicalDir,
+              typeof options.changedOnly === 'string' ? options.changedOnly : undefined
+            );
+          } catch (err) {
+            if (err instanceof ChangedFilesError) {
+              console.error(`Error: ${err.message}`);
+              process.exit(2);
+            }
+            throw err;
+          }
+          if (changed.fellBackToHead) {
+            console.error(
+              'Note: --changed-only: origin/HEAD does not exist, so only uncommitted and untracked files are scanned; pass a ref (e.g. --changed-only origin/main) to compare with a branch'
+            );
+          }
+          scanResult.files = filterToChanged(scanResult.files, changed.files);
+          if (scanResult.files.length === 0) {
+            console.error(`No changed configuration files to scan (compared with ${changed.ref}).`);
+          }
+        }
+
         if (options.progress) {
           console.error(
             `\nFound ${scanResult.files.length} configuration file(s) to scan.\n`
@@ -631,125 +808,21 @@ program
             },
             files: allAsts,
           };
-          console.log(JSON.stringify(output, null, 2));
+          await stdout().writeJson(output);
 
           if (options.progress) {
             console.error(`\nParsing complete: ${allAsts.length} files`);
           }
-          exitIfVendorUndetected();
+          await exitIfVendorUndetected();
           return;
         }
 
-        // Process each file and collect results
-        const allFileResults: FileResults[] = [];
-        let totalFailures = 0;
-        let totalPassed = 0;
-        let totalSuppressed = 0;
-        const engine = new RuleEngine();
-
-        for (let i = 0; i < scanResult.files.length; i++) {
-          const filePath = scanResult.files[i];
-          if (!filePath) continue;
-
-          if (options.progress) {
-            console.error(
-              `[${i + 1}/${scanResult.files.length}] Scanning: ${basename(
-                filePath
-              )}`
-            );
-          }
-
-          try {
-            const content = await readFile(filePath, 'utf-8');
-
-            // Resolve vendor per file
-            let vendor: VendorSchema | null;
-            let skipReason = '';
-            if (options.vendor === 'auto') {
-              const detected = autoDetectVendor(content, filePath, !!options.quiet);
-              vendor = detected.vendor;
-              skipReason = detected.reason;
-            } else {
-              vendor = getVendor(options.vendor);
-            }
-            if (!vendor) {
-              allFileResults.push({
-                filePath,
-                results: [],
-                skipped: { reason: skipReason },
-              });
-              continue;
-            }
-
-            // Filter rules by vendor for this file
-            const fileRules = rules.filter((rule) =>
-              ruleAppliesToVendor(rule, vendor.id)
-            );
-
-            const parser = new SchemaAwareParser({ vendor });
-            const nodes = parser.parse(content);
-            for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
-              console.error(warning);
-            }
-            const { kept, suppressed } = suppressor.apply(engine.run(nodes, fileRules), {
-              content,
-              vendor,
-              filePath,
-              ast: nodes,
-            });
-            let results = kept;
-            totalSuppressed += suppressed.length;
-
-            // Filter to failures only if quiet mode
-            if (options.quiet) {
-              results = results.filter((r) => !r.passed);
-            }
-
-            // Count results
-            const failures = results.filter((r) => !r.passed).length;
-            const passed = results.filter((r) => r.passed).length;
-            totalFailures += failures;
-            totalPassed += passed;
-
-            // Extract IP summary for this file (include subnet network addresses)
-            let fileIpSummary = extractIPSummary(content, { includeSubnetNetworks: true });
-
-            // Apply IP filtering if enabled (via CLI option or config)
-            if (filterSpecialIps) {
-              fileIpSummary = filterIPSummary(fileIpSummary, {
-                keepPublic: true,
-                keepPrivate: true,
-                keepCgnat: true,
-                keepLoopback: false,
-                keepLinkLocal: false,
-                keepMulticast: false,
-                keepReserved: false,
-                keepUnspecified: false,
-                keepBroadcast: false,
-                keepDocumentation: false,
-              });
-            }
-
-            allFileResults.push({
-              filePath,
-              results,
-              vendor: { id: vendor.id, name: vendor.name },
-              ipSummary: fileIpSummary,
-              content,
-              suppressed,
-            });
-          } catch (err) {
-            // Report per-file errors but continue scanning
-            const errMsg = err instanceof Error ? err.message : 'Unknown error';
-            console.error(
-              `  Error processing ${basename(filePath)}: ${errMsg}`
-            );
-            allFileResults.push({
-              filePath,
-              results: [],
-            });
-          }
-        }
+        // Process each file and collect results (gecko#52: in --jobs workers)
+        const totals = await scanFiles(scanResult.files, fileScanContext('directory'));
+        const allFileResults = totals.fileResults;
+        const totalFailures = totals.failures;
+        const totalPassed = totals.passed;
+        const totalSuppressed = totals.suppressed;
 
         // Output combined results
         if (options.format === 'sarif') {
@@ -758,9 +831,7 @@ program
             baseDir: process.cwd(),
             includePassed: !!options.includePassed,
           };
-          console.log(
-            generateMultiFileSarif(allFileResults, rules, sarifOptions)
-          );
+          await stdout().writeJson(buildMultiFileSarif(allFileResults, rules, sarifOptions));
         } else if (options.format === 'human') {
           // Human-readable output with TTY color detection
           const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
@@ -768,7 +839,7 @@ program
             file: fr.filePath,
             results: fr.results,
           }));
-          console.log(formatMultiFileHuman(humanFiles, { color: isColorEnabled }));
+          await stdout().writeLine(formatMultiFileHuman(humanFiles, { color: isColorEnabled }));
         } else {
           // Combined JSON output with summary (default)
           const output = {
@@ -792,7 +863,7 @@ program
               ipSummary: fr.ipSummary,
             })),
           };
-          console.log(JSON.stringify(output, null, 2));
+          await stdout().writeJson(output);
         }
 
         // Show summary in progress mode
@@ -804,9 +875,9 @@ program
 
         // Exit with error code if there are failures
         printSuppressionSummary(suppressor);
-        exitIfVendorUndetected();
+        await exitIfVendorUndetected();
         if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
-          process.exit(1);
+          await exitAfterOutput(1);
         }
         return;
       }
@@ -842,24 +913,24 @@ program
           if (!detected.vendor) {
             if (!options.ast) {
               if (options.format === 'sarif') {
-                console.log(
-                  generateMultiFileSarif(
+                await stdout().writeJson(
+                  buildMultiFileSarif(
                     [{ filePath: '<stdin>', results: [], skipped: { reason: detected.reason } }],
                     [],
                     { relativePaths: options.relativePaths, baseDir: process.cwd() }
                   )
                 );
               } else if (options.format !== 'human') {
-                console.log(
-                  JSON.stringify(
-                    { file: '<stdin>', vendor: null, skipped: true, skipReason: detected.reason, results: [] },
-                    null,
-                    2
-                  )
-                );
+                await stdout().writeJson({
+                  file: '<stdin>',
+                  vendor: null,
+                  skipped: true,
+                  skipReason: detected.reason,
+                  results: [],
+                });
               }
             }
-            process.exit(2);
+            return exitAfterOutput(2);
           }
           vendor = detected.vendor;
           if (!options.quiet && !options.ast) {
@@ -902,7 +973,7 @@ program
             vendor: { id: vendor.id, name: vendor.name },
             ast: nodes,
           };
-          console.log(JSON.stringify(output, null, 2));
+          await stdout().writeJson(output);
           return;
         }
 
@@ -954,11 +1025,11 @@ program
             sourceText: content,
             suppressed: stdinSuppressed,
           };
-          console.log(generateSarif(results, '<stdin>', stdinRules, sarifOptions, stdinIpSummary));
+          await stdout().writeJson(buildSarif(results, '<stdin>', stdinRules, sarifOptions, stdinIpSummary));
         } else if (options.format === 'human') {
           // Human-readable output with TTY color detection
           const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
-          console.log(formatHuman(results, '<stdin>', { color: isColorEnabled }));
+          await stdout().writeLine(formatHuman(results, '<stdin>', { color: isColorEnabled }));
         } else {
           // JSON output (default)
           const output = {
@@ -970,139 +1041,23 @@ program
             ),
             ipSummary: stdinIpSummary,
           };
-          console.log(JSON.stringify(output, null, 2));
+          await stdout().writeJson(output);
         }
 
         printSuppressionSummary(suppressor);
         if (shouldFail(results, options.failOn)) {
-          process.exit(1);
+          await exitAfterOutput(1);
         }
         return;
       }
 
       // FR-014/FR-015: Multi-file mode - process all files and aggregate results
       if (files.length > 1) {
-        const allFileResults: FileResults[] = [];
-        let totalFailures = 0;
-        let totalPassed = 0;
-        let totalSuppressed = 0;
-        const engine = new RuleEngine();
-
-        for (let i = 0; i < files.length; i++) {
-          const file = files[i];
-          if (!file) continue;
-
-          // Validate file path
-          const fileValidation = validateInputFilePath(
-            file,
-            MAX_CONFIG_SIZE,
-            allowedBaseDirs
-          );
-
-          if (!fileValidation.valid) {
-            // FR-016: Continue processing remaining files on error
-            console.error(`Error processing ${file}: ${fileValidation.error}`);
-            allFileResults.push({
-              filePath: file,
-              results: [],
-            });
-            continue;
-          }
-
-          const filePath = fileValidation.canonicalPath!;
-
-          try {
-            const stats = statSync(filePath);
-            if (stats.size > MAX_CONFIG_SIZE) {
-              console.error(`Error: ${file} exceeds maximum size`);
-              allFileResults.push({ filePath: file, results: [] });
-              continue;
-            }
-
-            const content = await readFile(filePath, 'utf-8');
-
-            // Resolve vendor per file
-            let vendor: VendorSchema | null;
-            let skipReason = '';
-            if (options.vendor === 'auto') {
-              const detected = autoDetectVendor(content, filePath, !!options.quiet);
-              vendor = detected.vendor;
-              skipReason = detected.reason;
-            } else {
-              vendor = getVendor(options.vendor);
-            }
-            if (!vendor) {
-              allFileResults.push({
-                filePath,
-                results: [],
-                skipped: { reason: skipReason },
-              });
-              continue;
-            }
-
-            // Filter rules by vendor for this file
-            const fileRules = rules.filter((rule) =>
-              ruleAppliesToVendor(rule, vendor.id)
-            );
-
-            const parser = new SchemaAwareParser({ vendor });
-            const nodes = parser.parse(content);
-            for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
-              console.error(warning);
-            }
-            const { kept, suppressed } = suppressor.apply(engine.run(nodes, fileRules), {
-              content,
-              vendor,
-              filePath,
-              ast: nodes,
-            });
-            let results = kept;
-            totalSuppressed += suppressed.length;
-
-            // Filter to failures only if quiet mode
-            if (options.quiet) {
-              results = results.filter((r) => !r.passed);
-            }
-
-            const failures = results.filter((r) => !r.passed).length;
-            const passed = results.filter((r) => r.passed).length;
-            totalFailures += failures;
-            totalPassed += passed;
-
-            // Extract IP summary for this file (include subnet network addresses)
-            let fileIpSummary = extractIPSummary(content, { includeSubnetNetworks: true });
-
-            // Apply IP filtering if enabled (via CLI option or config)
-            if (filterSpecialIps) {
-              fileIpSummary = filterIPSummary(fileIpSummary, {
-                keepPublic: true,
-                keepPrivate: true,
-                keepCgnat: true,
-                keepLoopback: false,
-                keepLinkLocal: false,
-                keepMulticast: false,
-                keepReserved: false,
-                keepUnspecified: false,
-                keepBroadcast: false,
-                keepDocumentation: false,
-              });
-            }
-
-            allFileResults.push({
-              filePath,
-              results,
-              vendor: { id: vendor.id, name: vendor.name },
-              ipSummary: fileIpSummary,
-              content,
-              suppressed,
-            });
-          } catch (err) {
-            // FR-016: Continue processing remaining files
-            const errMsg = err instanceof Error ? err.message : 'Unknown error';
-            console.error(`Error processing ${basename(file)}: ${errMsg}`);
-            allFileResults.push({ filePath: file, results: [] });
-          }
-        }
+        const totals = await scanFiles(files, fileScanContext('files'));
+        const allFileResults = totals.fileResults;
+        const totalFailures = totals.failures;
+        const totalPassed = totals.passed;
+        const totalSuppressed = totals.suppressed;
 
         // Output combined results (FR-015)
         if (options.format === 'sarif') {
@@ -1111,9 +1066,7 @@ program
             baseDir: process.cwd(),
             includePassed: !!options.includePassed,
           };
-          console.log(
-            generateMultiFileSarif(allFileResults, rules, sarifOptions)
-          );
+          await stdout().writeJson(buildMultiFileSarif(allFileResults, rules, sarifOptions));
         } else if (options.format === 'human') {
           // Human-readable output with TTY color detection
           const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
@@ -1121,7 +1074,7 @@ program
             file: fr.filePath,
             results: fr.results,
           }));
-          console.log(formatMultiFileHuman(humanFiles, { color: isColorEnabled }));
+          await stdout().writeLine(formatMultiFileHuman(humanFiles, { color: isColorEnabled }));
         } else {
           // JSON output (default)
           const output = {
@@ -1145,13 +1098,13 @@ program
               ipSummary: fr.ipSummary,
             })),
           };
-          console.log(JSON.stringify(output, null, 2));
+          await stdout().writeJson(output);
         }
 
         printSuppressionSummary(suppressor);
-        exitIfVendorUndetected();
+        await exitIfVendorUndetected();
         if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
-          process.exit(1);
+          await exitAfterOutput(1);
         }
         return;
       }
@@ -1197,24 +1150,24 @@ program
         if (!detected.vendor) {
           if (!options.ast) {
             if (options.format === 'sarif') {
-              console.log(
-                generateMultiFileSarif(
+              await stdout().writeJson(
+                buildMultiFileSarif(
                   [{ filePath, results: [], skipped: { reason: detected.reason } }],
                   [],
                   { relativePaths: options.relativePaths, baseDir: process.cwd() }
                 )
               );
             } else if (options.format !== 'human') {
-              console.log(
-                JSON.stringify(
-                  { file: filePath, vendor: null, skipped: true, skipReason: detected.reason, results: [] },
-                  null,
-                  2
-                )
-              );
+              await stdout().writeJson({
+                file: filePath,
+                vendor: null,
+                skipped: true,
+                skipReason: detected.reason,
+                results: [],
+              });
             }
           }
-          process.exit(2);
+          return exitAfterOutput(2);
         }
         vendor = detected.vendor;
         // Show detected vendor in non-quiet mode
@@ -1264,7 +1217,7 @@ program
           },
           ast: nodes,
         };
-        console.log(JSON.stringify(output, null, 2));
+        await stdout().writeJson(output);
         return;
       }
 
@@ -1310,13 +1263,13 @@ program
           sourceText: content,
           suppressed,
         };
-        console.log(
-          generateSarif(results, filePath, singleFileRules, sarifOptions, ipSummary)
+        await stdout().writeJson(
+          buildSarif(results, filePath, singleFileRules, sarifOptions, ipSummary)
         );
       } else if (options.format === 'human') {
         // Human-readable output with TTY color detection
         const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
-        console.log(formatHuman(results, filePath, { color: isColorEnabled }));
+        await stdout().writeLine(formatHuman(results, filePath, { color: isColorEnabled }));
       } else {
         // Include vendor info and IP summary in JSON output (default)
         const output = {
@@ -1330,13 +1283,13 @@ program
           ),
           ipSummary,
         };
-        console.log(JSON.stringify(output, null, 2));
+        await stdout().writeJson(output);
       }
 
       // Exit with error code if there are failures
       printSuppressionSummary(suppressor);
       if (shouldFail(results, options.failOn)) {
-        process.exit(1);
+        await exitAfterOutput(1);
       }
     } catch (error) {
       // Structured error handling (L-1 fix)
@@ -1348,7 +1301,8 @@ program
       } else {
         console.error('Error: An unexpected error occurred');
       }
-      process.exit(2);
+      // Part of a report may already be on stdout.
+      await exitAfterOutput(2);
     }
   });
 
@@ -1359,19 +1313,24 @@ program
  * parsed. Without any plugin the CLI works fully; it just cannot read
  * encrypted pack formats. The plugin contract is documented in src/plugins.ts.
  */
-loadPlugins(program, {
-  cliVersion: resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined),
-  requestedModules: pluginRequestsFromEnv(process.env),
-})
-  .then((loaders) => {
-    pluginPackLoaders = loaders;
+if (!isMainThread && parentPort && isScanWorkerInit(workerData)) {
+  // gecko#52: this module was started as a --jobs scan worker (src/parallel/pool.ts)
+  void runScanWorker(workerData, parentPort);
+} else {
+  loadPlugins(program, {
+    cliVersion,
+    requestedModules: pluginRequests,
   })
-  .then(() => {
-    program.parse();
-  })
-  .catch((error: unknown) => {
-    // A plugin that is installed or requested but broken must not be skipped:
-    // the run would proceed without the pack formats or checks it provides.
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exit(2);
-  });
+    .then((loaders) => {
+      pluginPackLoaders = loaders;
+    })
+    .then(() => {
+      program.parse();
+    })
+    .catch((error: unknown) => {
+      // A plugin that is installed or requested but broken must not be skipped:
+      // the run would proceed without the pack formats or checks it provides.
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exit(2);
+    });
+}

@@ -1,6 +1,7 @@
 // packages/core/src/suppressions/apply.ts
 
 import type { RuleResult } from '../types/IRule';
+import { unmaskedMessageOf } from '../engine/secretMask';
 import { matchSuppressionGlob } from './glob';
 import { idsClosedByEnable } from './inline';
 import type {
@@ -124,7 +125,7 @@ function matchInline(result: RuleResult, index: InlineIndex): InlineDirective | 
   const ids = [
     id,
     ...(index.selectors.get(id) ?? [])
-      .filter((s) => messageNames(result.message, s.word))
+      .filter((s) => messageNames(unmaskedMessageOf(result), s.word))
       .map((s) => s.id),
   ];
   for (const k of ids) {
@@ -205,7 +206,7 @@ function matchFileEntry(
   const id = result.ruleId.toUpperCase();
   return entries.find((e) => {
     if (e.ruleId.toUpperCase() !== id) return false;
-    if (e.message !== undefined && !messageNames(result.message, e.message)) return false;
+    if (e.message !== undefined && !messageNames(unmaskedMessageOf(result), e.message)) return false;
     if (e.match !== undefined) {
       if (!result.loc || !lines) return false;
       if (e.line !== undefined) {
@@ -229,6 +230,8 @@ function matchFileEntry(
  * Splits rule results into kept and suppressed ones. Only failed results can
  * be suppressed; passed results are always kept. Inline directives are checked
  * before suppression-file entries. Relative order is preserved in both lists.
+ * Messages are matched as the rule wrote them, before the engine masked their
+ * secrets, so a suppression keeps matching (the output stays masked).
  */
 export function applySuppressions(
   results: RuleResult[],

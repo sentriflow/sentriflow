@@ -103,12 +103,124 @@ export function isSetFormat(counts: { set: number; operation: number; total: num
 }
 
 // ============================================================================
+// Values quoted over several lines
+// ============================================================================
+
+/**
+ * Whether a set command ends inside a double-quoted value, read as
+ * tokenizeSetCommand reads it: backslash escapes inside double quotes, and
+ * (with `singleQuoteStrings`) single-quoted tokens whose content is not
+ * scanned for double quotes.
+ */
+export function endsInOpenQuote(text: string, singleQuoteStrings = false): boolean {
+  let inQuote = false;
+  let tokenStart = true;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i] ?? '';
+    if (inQuote) {
+      if (c === '\\') i++;
+      else if (c === '"') inQuote = false;
+      continue;
+    }
+    if (c === '"') {
+      inQuote = true;
+    } else if (c === "'" && singleQuoteStrings && tokenStart) {
+      const end = text.indexOf("'", i + 1);
+      if (end === -1) return false;
+      i = end;
+    }
+    tokenStart = /\s/.test(c);
+  }
+  return inQuote;
+}
+
+/** A configuration line in set format: a continued value never runs into one. */
+const SET_FORMAT_COMMAND_LINE = /^\s*(?:set|delete|deactivate|activate)\s+[^\s{};]/;
+
+/**
+ * Finds the line that closes a double-quoted value left open at the end of a
+ * set command (PAN-OS shows a multi-line `login-banner "...` verbatim over
+ * several lines). The value is closed by the first line holding an unescaped
+ * double quote, which must end that line; it is not continued past a set or
+ * operation command, the end of the text, or `maxLength` characters in all.
+ *
+ * Every lookup is O(1) after a linear pass over the lines, which is made the
+ * first time it is needed, so a text full of unclosed quotes stays linear.
+ */
+export class QuotedValueScanner {
+  /** Per line: index of the first unescaped `"`, read from inside a quote (-1 if none). */
+  private closeAt: Int32Array | undefined;
+  /** Per line: first line at or after it that closes a value or is a command (-1 if none). */
+  private nextStop: Int32Array | undefined;
+  /** Per line: offset of its first character in the text joined with `\n`. */
+  private offsets: Float64Array | undefined;
+
+  constructor(
+    private readonly lines: readonly string[],
+    private readonly maxLength: number
+  ) {}
+
+  /** Index of the line that closes the value opened at the end of line `start`, or -1. */
+  end(start: number): number {
+    const { closeAt, nextStop, offsets } = this.index();
+    const stop = start + 1 < this.lines.length ? (nextStop[start + 1] ?? -1) : -1;
+    if (stop === -1) return -1;
+    const close = closeAt[stop] ?? -1;
+    if (close === -1) return -1; // a command line before any closing quote
+    const line = this.lines[stop] ?? '';
+    if (line.slice(close + 1).trim().length > 0) return -1;
+    const length = (offsets[stop] ?? 0) + line.length - (offsets[start] ?? 0);
+    return length <= this.maxLength ? stop : -1;
+  }
+
+  private index(): { closeAt: Int32Array; nextStop: Int32Array; offsets: Float64Array } {
+    if (this.closeAt && this.nextStop && this.offsets) {
+      return { closeAt: this.closeAt, nextStop: this.nextStop, offsets: this.offsets };
+    }
+    const n = this.lines.length;
+    const closeAt = new Int32Array(n);
+    const nextStop = new Int32Array(n);
+    const offsets = new Float64Array(n);
+    let offset = 0;
+    for (let i = 0; i < n; i++) {
+      const line = this.lines[i] ?? '';
+      offsets[i] = offset;
+      offset += line.length + 1;
+      closeAt[i] = SET_FORMAT_COMMAND_LINE.test(line) ? -1 : closingQuote(line);
+    }
+    let next = -1;
+    for (let i = n - 1; i >= 0; i--) {
+      if ((closeAt[i] ?? -1) >= 0 || SET_FORMAT_COMMAND_LINE.test(this.lines[i] ?? '')) next = i;
+      nextStop[i] = next;
+    }
+    this.closeAt = closeAt;
+    this.nextStop = nextStop;
+    this.offsets = offsets;
+    return { closeAt, nextStop, offsets };
+  }
+}
+
+/** Index of the first unescaped `"` in a line read from inside a quoted value, or -1. */
+function closingQuote(line: string): number {
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '\\') i++;
+    else if (c === '"') return i;
+  }
+  return -1;
+}
+
+// ============================================================================
 // Tokenization
 // ============================================================================
 
 const NEEDS_QUOTES = /[\s;{}#]/;
 
-function requote(value: string): string {
+/**
+ * A value as the brace display writes it: double-quoted when it is empty or
+ * holds whitespace or brace syntax, single-quoted when it holds a double quote.
+ */
+export function quoteValue(value: string): string {
   if (value.includes('"')) return `'${value}'`;
   if (value.length === 0 || NEEDS_QUOTES.test(value)) return `"${value}"`;
   return value;
@@ -145,7 +257,7 @@ export function tokenizeSetCommand(text: string, singleQuoteStrings = false): st
     if (ch === "'" && singleQuoteStrings) {
       const end = text.indexOf("'", i + 1);
       const value = end === -1 ? text.slice(i + 1) : text.slice(i + 1, end);
-      tokens.push(requote(value));
+      tokens.push(quoteValue(value));
       i = end === -1 ? n : end + 1;
       continue;
     }

@@ -18,7 +18,9 @@ import {
   ExtremeEXOSSchema,
   ExtremeVOSSSchema,
   HuaweiVRPSchema,
+  MAX_NESTING_DEPTH,
 } from '../src';
+import { buildFlatPathHierarchy } from '../src/parser/flatPathFormat';
 
 // ============ Vendor Detection Tests ============
 
@@ -1916,23 +1918,165 @@ describe('Block starters scoped to their parent section', () => {
 describe('Nokia SR OS MD-CLI flat format', () => {
   const fixture = (name: string): string =>
     readFileSync(join(__dirname, 'fixtures', 'nokia-sros', name), 'utf-8');
-
-  test('reports `/configure ...` lines as not structured', () => {
+  const parse = (text: string): { ast: ConfigNode[]; parser: SchemaAwareParser } => {
     const parser = new SchemaAwareParser({ vendor: getVendor('nokia-sros') });
-    const ast = parser.parse(fixture('md-cli-flat.txt'));
-    const warnings = parser.getWarnings();
-    expect(warnings.map((w) => w.code)).toEqual(['FLAT_FORMAT_UNSTRUCTURED_LINES']);
-    expect(warnings[0]?.lines).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-    expect(warnings[0]?.message).toContain('12 line(s)');
-    // The lines are kept, as top-level commands (under the virtual root)
-    const commands = ast.flatMap((n) => (n.type === 'virtual_root' ? n.children : [n]));
-    expect(commands.filter((n) => n.id.startsWith('/configure '))).toHaveLength(12);
+    return { ast: parser.parse(text), parser };
+  };
+  /** `type id` lines indented by depth; virtual_root wrappers left out */
+  const outline = (nodes: ConfigNode[], depth = 0): string[] =>
+    nodes.flatMap((n) =>
+      n.type === 'virtual_root'
+        ? outline(n.children, depth)
+        : [`${'  '.repeat(depth)}${n.type} ${n.id}`, ...outline(n.children, depth + 1)]
+    );
+
+  test('`/configure ...` lines are rebuilt into the MD-CLI hierarchy', () => {
+    const { ast, parser } = parse(fixture('md-cli-flat.txt'));
+    expect(parser.getWarnings()).toEqual([]);
+    expect(parser.getInputFormat()).toBe('flat');
+    expect(outline(ast)).toEqual([
+      'section configure',
+      '  section card 1',
+      '    command card-type iom-1',
+      '    section mda 1',
+      '      command mda-type me12-100gb-qsfp28',
+      '  section port 1/1/c1',
+      '    command admin-state enable',
+      '    section connector',
+      '      command breakout c1-100g',
+      '  section port 1/1/c1/1',
+      '    command admin-state enable',
+      '    command description "to-pe2"',
+      '  section router "Base"',
+      '    section interface "system"',
+      '      section ipv4',
+      '        section primary',
+      '          command address 10.0.0.1',
+      '          command prefix-length 32',
+      '    section interface "to-pe2"',
+      '      command port 1/1/c1/1',
+      '      section ipv4',
+      '        section primary',
+      '          command address 10.1.1.1',
+      '          command prefix-length 31',
+      '  section system',
+      '    command name "pe1"',
+    ]);
+    // Each node points at the line that introduced it
+    const all = (nodes: ConfigNode[]): ConfigNode[] => nodes.flatMap((n) => [n, ...all(n.children)]);
+    const node = (id: string): ConfigNode | undefined => all(ast).find((n) => n.id === id);
+    expect(node('interface "to-pe2"')?.loc.startLine).toBe(9);
+    expect(node('prefix-length 31')?.loc.startLine).toBe(11);
+    expect(node('interface "to-pe2"')?.rawText).toBe('        interface "to-pe2" {');
+  });
+
+  test('`info full-context` output parses to the same tree as `info`', () => {
+    const brace = parse(fixture('md-cli-info.txt'));
+    const flat = parse(fixture('md-cli-full-context.txt'));
+    expect(flat.parser.getWarnings()).toEqual([]);
+    expect(outline(flat.ast)).toEqual(outline(brace.ast));
+    // and the same indentation, which SR OS rules read
+    const indents = (nodes: ConfigNode[]): number[] =>
+      nodes.flatMap((n) => (n.type === 'virtual_root' ? [] : [n.indent]).concat(indents(n.children)));
+    expect(indents(flat.ast)).toEqual(indents(brace.ast));
+  });
+
+  test('braces close a path: `{ }` is an empty block, `{ ... }` continues the path', () => {
+    const { ast } = parse(
+      [
+        '/configure router "Base" interface "i1" { }',
+        '/configure router "Base" interface "i2" { admin-state enable }',
+        '/configure router "Base" bgp neighbor "192.0.2.1" authentication-key "k" hash2',
+        '/configure router "Base" static-routes route 0.0.0.0/0 route-type unicast next-hop 192.0.2.1 admin-state enable',
+        '/configure system time ntp server 192.0.2.123 router-instance "Base" { }',
+        '/configure service vprn "v1" interface "i" sap lag-1:100 { }',
+        '/configure policy-options policy-statement "p" entry 10 from prefix-list ["a" "b"]',
+      ].join('\n')
+    );
+    expect(outline(ast)).toEqual([
+      'section configure',
+      '  section router "Base"',
+      '    section interface "i1"',
+      '    section interface "i2"',
+      '      command admin-state enable',
+      '    section bgp',
+      '      section neighbor "192.0.2.1"',
+      '        command authentication-key "k" hash2',
+      '    section static-routes',
+      '      section route 0.0.0.0/0 route-type unicast',
+      '        section next-hop 192.0.2.1',
+      '          command admin-state enable',
+      '  section system',
+      '    section time',
+      '      section ntp',
+      '        section server 192.0.2.123 router-instance "Base"',
+      '  section service',
+      '    section vprn "v1"',
+      '      section interface "i"',
+      '        section sap lag-1:100',
+      '  section policy-options',
+      '    section policy-statement "p"',
+      '      section entry 10',
+      '        section from',
+      '          command prefix-list ["a" "b"]',
+    ]);
+  });
+
+  test('lines of a block that are not together are reported, not rebuilt', () => {
+    // Read in line order, `mda 1` would land under `card 2`
+    const { parser } = parse(
+      '/configure card 1 card-type iom-1\n/configure card 2 card-type iom-1\n/configure card 1 mda 1 mda-type x\n'
+    );
+    expect(parser.getWarnings().map((w) => [w.code, w.lines])).toEqual([
+      ['FLAT_FORMAT_UNSTRUCTURED_LINES', [0, 1, 2]],
+    ]);
+  });
+
+  test('`/configure` lines among other lines are reported, not rebuilt', () => {
+    const { parser } = parse('/configure system name "pe1"\nedit-config private\n');
+    expect(parser.getWarnings().map((w) => [w.code, w.lines])).toEqual([
+      ['FLAT_FORMAT_UNSTRUCTURED_LINES', [0]],
+    ]);
   });
 
   test('classic SR OS configuration raises no warning', () => {
-    const parser = new SchemaAwareParser({ vendor: getVendor('nokia-sros') });
-    parser.parse(fixture('basic-config.txt'));
+    const { parser } = parse(fixture('basic-config.txt'));
     expect(parser.getWarnings()).toEqual([]);
+  });
+
+  test('a path deeper than the nesting limit keeps the rest of the line as one statement', () => {
+    const tokens = Array.from({ length: 60 }, (_, i) => `k${i + 1}`);
+    const { ast, parser } = parse(`/configure ${tokens.join(' ')}\n`);
+    expect(parser.getInputFormat()).toBe('flat');
+    const lines = outline(ast);
+    expect(lines).toHaveLength(MAX_NESTING_DEPTH);
+    expect(lines[0]).toBe('section configure');
+    expect(lines.at(-2)?.trim()).toBe(`section k${MAX_NESTING_DEPTH - 2}`);
+    expect(lines.at(-1)?.trim()).toBe(`command ${tokens.slice(MAX_NESTING_DEPTH - 2).join(' ')}`);
+  });
+
+  test('long full-path lines are rebuilt in bounded time and memory (gecko#48)', () => {
+    // 4,800 lines of 1,000 one-letter tokens (9.7 MB): every token used to
+    // become a trie node, 4.8 million of them (3 GB, 8 s)
+    const tail = Array.from({ length: 1000 }, (_, i) => String.fromCharCode(97 + (i % 26))).join(' ');
+    const text = Array.from({ length: 4800 }, (_, i) => `/configure x${i} ${tail}`).join('\n');
+    Bun.gc(true);
+    const heapBefore = process.memoryUsage().heapUsed;
+    const start = performance.now();
+    const { ast } = parse(text);
+    const ms = performance.now() - start;
+    const heapGrowth = process.memoryUsage().heapUsed - heapBefore;
+    expect(ms).toBeLessThan(3000);
+    expect(heapGrowth).toBeLessThan(600_000_000);
+    expect(ast.length).toBeGreaterThan(0);
+  });
+
+  test('a trie past its node budget is not rebuilt; the lines are reported instead', () => {
+    const lines = Array.from({ length: 4 }, (_, i) => ({ text: `/configure a${i} b c d`, lineIndex: i }));
+    const hints = getVendor('nokia-sros').flatFormat;
+    if (!hints) throw new Error('nokia-sros has flat-format hints');
+    expect(buildFlatPathHierarchy(lines, hints, 17)).toBeDefined(); // 5 + 3 * 4 nodes
+    expect(buildFlatPathHierarchy(lines, hints, 16)).toBeUndefined();
   });
 });
 

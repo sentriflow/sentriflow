@@ -3,7 +3,7 @@
 import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { SchemaAwareParser, NokiaSROSSchema, RuleEngine } from '@sentriflow/core';
+import { SchemaAwareParser, NokiaSROSSchema, RuleEngine, MAX_LINE_LENGTH } from '@sentriflow/core';
 import {
   allNokiaRules,
   SystemNameRequired,
@@ -1415,6 +1415,39 @@ exit`;
       expect(failuresOf(SnmpV3Required, disabled)).toEqual([]);
       expect(failuresOf(SnmpV3Required, disabled.replace('            shutdown', '            no shutdown')).map((f) => f.level)).toEqual(['error']);
     });
+
+    test('every community gets the verdict of the whole configuration (disabled, default name, privacy)', () => {
+      const config = (state: string, privacy: boolean): string => `configure
+    system
+        snmp
+            ${state}
+        exit
+        security
+            snmp
+                community "public" r version both
+                community "c1" r version both
+                community "private" rw version both
+                community "c2" r version v2c
+            exit
+        exit
+    exit
+${privacy ? '    system\n        security\n            snmp\n                access group "g" security-model usm security-level privacy\n            exit\n        exit\n    exit\n' : ''}exit`;
+      const verdicts = (state: string, privacy: boolean): string[] =>
+        resultsOf(SnmpV3Required, config(state, privacy)).map((r) => `${r.passed ? 'pass' : r.level} ${r.message.slice(0, 20)}`);
+      expect(verdicts('no shutdown', false)).toEqual([
+        'error Default SNMP communi',
+        'warning SNMPv1/v2c community',
+        'error Default SNMP communi',
+        'warning SNMPv1/v2c community',
+      ]);
+      expect(verdicts('no shutdown', true)).toEqual([
+        'error Default SNMP communi',
+        'pass SNMP is configured w',
+        'error Default SNMP communi',
+        'pass SNMP is configured w',
+      ]);
+      expect(verdicts('shutdown', false)).toEqual(Array(4).fill('pass SNMP agent is disabl'));
+    });
   });
 
   describe('NOKIA-CTRL-001..004: IGP and LDP authentication', () => {
@@ -1848,19 +1881,132 @@ exit`;
   });
 });
 
-describe('Nokia MD-CLI flat format (unsupported)', () => {
-  test('`/configure ...` lines are not rebuilt into a hierarchy, so no Nokia rule judges them', () => {
-    // The parser reports them as FLAT_FORMAT_UNSTRUCTURED_LINES; see the
-    // flatFormatLine comment in the SR OS schema for why they are not rebuilt
+describe('Nokia MD-CLI flat format', () => {
+  test('`info full-context` output gets the same findings as `info` output', () => {
+    const findings = (name: string): string[] =>
+      new RuleEngine()
+        .run(parseNokia(nokiaFixture(name)), allNokiaRules)
+        .filter((r) => !r.passed)
+        .map((r) => `${r.ruleId} ${r.nodeId}: ${r.message}`);
+    const brace = findings('md-cli-info.txt');
+    expect(brace.length).toBeGreaterThan(5);
+    expect(findings('md-cli-full-context.txt')).toEqual(brace);
+  });
+
+  test('`/configure ...` lines are judged like the brace display', () => {
     const ast = parseNokia(nokiaFixture('md-cli-flat.txt'));
-    expect(new RuleEngine().run(ast, allNokiaRules)).toEqual([]);
+    const failed = new RuleEngine()
+      .run(ast, allNokiaRules)
+      .filter((r) => !r.passed)
+      .map((r) => `${r.ruleId} ${r.nodeId} ${r.loc?.startLine}`);
+    // `to-pe2` has no description; the `system` interface needs none
+    expect(failed).toContain('NOKIA-IF-001 interface "to-pe2" 9');
+    expect(failed.some((f) => f.includes('interface "system"'))).toBe(false);
+    // The system name is read from `/configure system name "pe1"`
+    expect(failed.some((f) => f.startsWith('NOKIA-SYS-001'))).toBe(false);
+  });
+});
+
+// Lines up to MAX_LINE_LENGTH reach the rules. A regex that backtracks over a
+// whitespace run (`/\s*\{\s*$/` in the line-key helper) made NOKIA-MGMT-004,
+// NOKIA-CPM-002, NOKIA-DATA-001 and NOKIA-URPF-001 quadratic in that run:
+// about 4 s each for the 40 padded lines below (gecko#60).
+describe('Nokia rules on lines of MAX_LINE_LENGTH', () => {
+  // `<indent><words><spaces>b`, MAX_LINE_LENGTH long
+  const pad = (indent: string, words = 'a'): string =>
+    `${indent}${words}${' '.repeat(MAX_LINE_LENGTH - indent.length - words.length - 1)}b`;
+  const config = [
+    'configure',
+    '    system',
+    '        time',
+    '            ntp',
+    ...Array.from({ length: 20 }, (_, i) => pad('                ', `server 10.0.0.${i + 1} a`)),
+    '                no shutdown',
+    '            exit',
+    '        exit',
+    '    exit',
+    '    router',
+    '        interface "to-pe2"',
+    ...Array.from({ length: 20 }, () => pad('            ')),
+    '        exit',
+    '    exit',
+    'exit',
+  ].join('\n');
+  const ast = new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
+
+  test('every Nokia rule stays linear in a whitespace run', () => {
+    const slow: string[] = [];
+    for (const rule of allNokiaRules) {
+      const start = performance.now();
+      new RuleEngine().run(ast, [rule]);
+      const ms = performance.now() - start;
+      // Linear: a few ms per rule. Quadratic: hundreds of ms.
+      if (ms > 150) slow.push(`${rule.id} ${Math.round(ms)} ms`);
+    }
+    expect(slow).toEqual([]);
+  });
+
+  test('the four rules that read every child line still judge the padded configuration', () => {
+    const ids = new RuleEngine()
+      .run(ast, allNokiaRules)
+      .filter((r) => !r.passed)
+      .map((r) => r.ruleId);
+    expect(ids).toEqual(expect.arrayContaining(['NOKIA-MGMT-004', 'NOKIA-CPM-002', 'NOKIA-DATA-001', 'NOKIA-URPF-001']));
+  });
+});
+
+// The indentation tree the ported rules read copied a parent's child list for
+// every child it added: quadratic in the number of siblings, about 1.8 s for
+// 40,000 lines under one section and minutes for a 10 MB file (gecko#60).
+describe('Nokia rules on a section with many lines', () => {
+  test('the indentation tree is built in linear time', () => {
+    const routes = Array.from(
+      { length: 40_000 },
+      (_, i) => `        static-route 10.${(i >> 8) & 255}.${i & 255}.0/24 next-hop 192.0.2.1`
+    );
+    const config = ['configure', '    router', ...routes, '        interface "to-pe2"', '        exit', '    exit', 'exit'].join('\n');
+    const ast = new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
+    const start = performance.now();
+    const results = new RuleEngine().run(ast, [UrpfRequired]);
+    const ms = performance.now() - start;
+    expect(results.filter((r) => !r.passed).map((r) => r.ruleId)).toEqual(['NOKIA-URPF-001']);
+    expect(ms).toBeLessThan(500);
+  });
+
+  // NOKIA-MGMT-003 scanned every line twice for each SNMP community: 48 s for
+  // 10,000 communities (gecko#60).
+  test('NOKIA-MGMT-003 is linear in the number of SNMP communities', () => {
+    const communities = Array.from({ length: 10_000 }, (_, i) => `                community "c${i}" r version both`);
+    const config = ['configure', '    system', '        security', '            snmp', ...communities, '            exit', '        exit', '    exit', 'exit'].join('\n');
+    const ast = new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
+    const start = performance.now();
+    const results = new RuleEngine().run(ast, [SnmpV3Required]);
+    const ms = performance.now() - start;
+    expect(results.filter((r) => !r.passed && r.level === 'warning')).toHaveLength(10_000);
+    expect(ms).toBeLessThan(500);
+  });
+
+  // NOKIA-SEC-001 collected every security block of the system context again
+  // for each of them: 3 s for 10,000 blocks (gecko#60).
+  test('NOKIA-SEC-001 is linear in the number of security blocks', () => {
+    const blocks = Array.from({ length: 10_000 }, (_, i) => `        security\n            ftp-server ${i % 2 === 0 ? 'true' : 'false'}\n        exit`);
+    for (const [ssh, failed] of [['', 0], ['        security\n            ssh\n                server-shutdown\n            exit\n        exit', 1]] as const) {
+      const config = ['configure', '    system', ...blocks, ssh, '    exit', 'exit'].join('\n');
+      const ast = new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
+      const start = performance.now();
+      const results = new RuleEngine().run(ast, [SshEnabled]);
+      const ms = performance.now() - start;
+      expect(results).toHaveLength(ssh ? 10_001 : 10_000);
+      expect(results.filter((r) => !r.passed)).toHaveLength(failed);
+      expect(ms).toBeLessThan(500);
+    }
   });
 });
 
 describe('Nokia Rules Export', () => {
   test('should export all Nokia rules', () => {
     expect(allNokiaRules.length).toBeGreaterThan(0);
-    expect(allNokiaRules.length).toBe(49);
+    expect(allNokiaRules.length).toBe(50);
   });
 
   test('should have unique rule IDs', () => {

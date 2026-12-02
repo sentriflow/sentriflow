@@ -23,7 +23,7 @@ stages:
 
 sentriflow:
   stage: validate
-  image: node:20-alpine
+  image: node:22-alpine
   before_script:
     - npm install -g @sentriflow/cli
   script:
@@ -67,7 +67,7 @@ stages:
 
 .sentriflow-base:
   stage: validate
-  image: node:20-alpine
+  image: node:22-alpine
   before_script:
     - npm install -g @sentriflow/cli
   artifacts:
@@ -123,7 +123,7 @@ stages:
 
 variables:
   SENTRIFLOW_VERSION: "latest"
-  NODE_IMAGE: node:20-alpine
+  NODE_IMAGE: node:22-alpine
 
 # Cache npm packages across jobs
 .npm-cache:

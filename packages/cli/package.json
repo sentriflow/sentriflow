@@ -1,6 +1,6 @@
 {
   "name": "@sentriflow/cli",
-  "version": "0.9.0",
+  "version": "0.10.0-rc.1",
   "description": "SentriFlow CLI - Network configuration linter and validator",
   "license": "Apache-2.0",
   "main": "dist/index.js",
@@ -49,6 +49,6 @@
     "sentriflow": "dist/index.js"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22"
   }
 }

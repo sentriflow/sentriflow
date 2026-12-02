@@ -40,7 +40,7 @@ describe('vendor detection over fixtures', () => {
 
   for (const [dir, expected] of Object.entries(DIR_TO_VENDOR)) {
     const dirPath = join(FIXTURES, dir);
-    for (const file of readdirSync(dirPath).filter((f) => f.endsWith('.txt'))) {
+    for (const file of readdirSync(dirPath).filter((f) => f.endsWith('.txt') || f.endsWith('.xml'))) {
       test(`${dir}/${file} -> ${expected}`, () => {
         const content = readFileSync(join(dirPath, file), 'utf-8');
         const result = detectVendorWithConfidence(content);
@@ -137,11 +137,42 @@ describe('detectVendorWithConfidence', () => {
     );
     expect(r.vendor?.id).toBe('nokia-sros');
     expect(r.confidence).toBe('high');
+    // `info full-context` as the CLI shows it, indented
+    expect(
+      detectVendorWithConfidence('    /configure port 1/1/c1 admin-state enable\n    /configure system name "pe1"\n')
+        .vendor?.id
+    ).toBe('nokia-sros');
     expect(detectVendorWithConfidence('# TiMOS-B-23.10.R1 both/x86_64\n').vendor?.id).toBe(
       'nokia-sros'
     );
   });
 });
+describe('captures that start with a `<...>` prompt or wrapper are not XML (gecko#48)', () => {
+  const fixture = (dir: string, file: string): string => readFileSync(join(FIXTURES, dir, file), 'utf-8');
+
+  test('a Huawei VRP capture starting with the user-view prompt is VRP', () => {
+    const vrp = fixture('huawei-vrp', 'basic-config.txt');
+    for (const prompt of [
+      '<HUAWEI>display current-configuration\n',
+      '<Core-SW01>dis cur\n',
+      '<HUAWEI>\n<HUAWEI>display current-configuration\n',
+    ]) {
+      const r = detectVendorWithConfidence(prompt + vrp);
+      expect(r.vendor?.id).toBe('huawei-vrp');
+      expect(r.confidence).toBe('high');
+    }
+  });
+
+  test('an IOS configuration wrapped in <pre> is IOS', () => {
+    const ios = fixture('cisco-ios', 'comprehensive-router.txt');
+    for (const text of [`<pre>\n${ios}`, `<pre>\n${ios}</pre>\n`, `<pre>\n${ios.slice(0, 600)}\n</pre>\n`]) {
+      const r = detectVendorWithConfidence(text);
+      expect(r.vendor?.id).toBe('cisco-ios');
+      expect(r.confidence).toBe('high');
+    }
+  });
+});
+
 describe('VyOS versus JunOS when the file starts with a firewall block (gecko#43)', () => {
   const pad = (n: number): string =>
     Array.from({ length: n }, (_, i) => `            address 192.0.2.${i + 1}`).join('\n');
@@ -188,10 +219,101 @@ describe('Nokia SR OS MD-CLI without the TiMOS header is not JunOS', () => {
     expect(r.vendor?.id).toBe('nokia-sros');
   });
 
+  test('`info` output taken below the root is SR OS, not JunOS', () => {
+    const system = detectVendorWithConfidence(
+      'system {\n    name "pe1"\n    security {\n        telnet-server false\n    }\n}\n'
+    );
+    expect(system.vendor?.id).toBe('nokia-sros');
+    const iface = detectVendorWithConfidence(
+      'interface "system" {\n    ipv4 {\n        primary {\n            address 10.0.0.1\n            prefix-length 32\n        }\n    }\n}\n'
+    );
+    expect(iface.vendor?.id).toBe('nokia-sros');
+    const bgp = detectVendorWithConfidence(
+      'bgp {\n    group "ebgp" {\n        peer-as 65002\n    }\n    neighbor "192.0.2.1" {\n        group "ebgp"\n    }\n}\n'
+    );
+    expect(bgp.vendor?.id).toBe('nokia-sros');
+  });
+
+  test('JunOS with quoted values and `;` stays JunOS', () => {
+    const r = detectVendorWithConfidence(
+      'system {\n    host-name "r1";\n    login {\n        message "authorised use only";\n    }\n}\ninterfaces {\n    ge-0/0/0 {\n        description "uplink";\n    }\n}\n'
+    );
+    expect(r.vendor?.id).toBe('juniper-junos');
+  });
+
   test('JunOS brace text with the same stanza names stays JunOS', () => {
     const r = detectVendorWithConfidence(
       'system {\n    host-name r1;\n}\npolicy-options {\n    policy-statement X {\n        then accept;\n    }\n}\nrouting-instances {\n    Base {\n        instance-type vrf;\n    }\n}\n'
     );
     expect(r.vendor?.id).toBe('juniper-junos');
+  });
+});
+
+describe('a long comment preamble does not hide the configuration (gecko#43)', () => {
+  // Oxidized backups put `show version` and inventory output, as comments,
+  // before the configuration.
+  const preamble = (leader: string, chars: number): string => {
+    const lines: string[] = [];
+    let length = 0;
+    for (let i = 0; length < chars; i++) {
+      const line = `${leader} Slot ${i}  Model XYZ-${i}  Serial ABC${i}  Uptime 12 days, 3 hours`;
+      lines.push(line);
+      length += line.length + 1;
+    }
+    return `${lines.join('\n')}\n`;
+  };
+
+  const AOSCX =
+    'Current configuration:\n!\n!Version ArubaOS-CX FL.10.10.1100\nhostname sw1\ninterface 1/1/1\n    no shutdown\n    vlan access 10\n';
+  const JUNOS = 'version 23.4R2.13;\nsystem {\n    host-name r1;\n}\n';
+  const ROUTEROS = '/interface bridge\nadd name=bridge1\n/ip address\nadd address=192.0.2.1/24 interface=bridge1\n';
+  const AOS_SWITCH =
+    'Running configuration:\n\n; JL322A Configuration Editor; Created on release #WC.16.11.0028\n\nhostname "sw1"\nvlan 1\n   name "DEFAULT_VLAN"\n   untagged 1-48\n   exit\n';
+
+  test.each([
+    ['aruba-aoscx', '!', 16000, AOSCX],
+    ['juniper-junos', '#', 7000, JUNOS],
+    ['mikrotik-routeros', '#', 6000, ROUTEROS],
+    ['aruba-aosswitch', '!', 1900, AOS_SWITCH],
+  ])('%s after %s comments (%d characters)', (vendor, leader, chars, config) => {
+    const r = detectVendorWithConfidence(preamble(leader, chars) + config);
+    expect(r.vendor?.id).toBe(vendor);
+    expect(r.confidence).toBe('high');
+  });
+
+  test('blank, `;` and `//` lines are part of the preamble', () => {
+    const mixed = `${preamble(';', 1500)}\n${preamble('//', 1500)}\n\n`;
+    expect(detectVendorWithConfidence(mixed + JUNOS).vendor?.id).toBe('juniper-junos');
+  });
+
+  test('a marker in the preamble still counts', () => {
+    const r = detectVendorWithConfidence(`# TiMOS-B-23.10.R1 both/x86_64 Nokia 7750 SR\n${preamble('#', 4000)}${JUNOS}`);
+    expect(r.vendor?.id).toBe('nokia-sros');
+  });
+
+  test('at most 256 KB of preamble is skipped', () => {
+    const r = detectVendorWithConfidence(preamble('!', 300 * 1024) + AOSCX);
+    expect(r.vendor).toBeNull();
+  });
+});
+
+describe('ArubaOS controller service aliases (gecko#43)', () => {
+  test('a configuration that opens with `netservice` lines is Aruba WLC', () => {
+    const services = Array.from({ length: 60 }, (_, i) => `netservice svc-app${i} tcp ${5000 + i} `).join('\n');
+    const r = detectVendorWithConfidence(`!\nip nat pool localip 0.0.0.0 0.0.0.0 \naaa tacacs-accounting \n!\n${services}\n`);
+    expect(r.vendor?.id).toBe('aruba-wlc');
+    expect(r.confidence).toBe('high');
+  });
+});
+
+describe('the NX-OS version statement is NX-OS, not IOS (gecko#43)', () => {
+  test('`version 10.4(5)` is NX-OS', () => {
+    const r = detectVendorWithConfidence('version 10.4(5) Bios:version 01.11\nhostname n1\nclock timezone CST 1 0\n');
+    expect(r.vendor?.id).toBe('cisco-nxos');
+    expect(r.confidence).toBe('high');
+  });
+
+  test('`version 15.2` stays IOS', () => {
+    expect(detectVendorWithConfidence('version 15.2\nhostname r1\n').vendor?.id).toBe('cisco-ios');
   });
 });

@@ -6,11 +6,15 @@ import type { VendorSchema } from '../VendorSchema';
  * Palo Alto PAN-OS configuration schema.
  *
  * PAN-OS uses a hierarchical configuration model that can be viewed in multiple formats:
- * 1. XML format (native storage format)
+ * 1. XML format (native storage format: `running-config.xml`, `show config
+ *    running` with `set cli config-output-format xml`, XML API responses)
  * 2. Set command format (CLI style, similar to JunOS)
  * 3. Hierarchical CLI format (indentation/brace based)
  *
- * This schema primarily targets the hierarchical CLI format and set command format.
+ * This schema targets the hierarchical CLI format. Set commands are rebuilt
+ * into it (see setFormat.ts), and so is XML (see xmlFormat.ts): an element is
+ * a block, `<entry name="X">` is a block labelled `X`, a `<member>` list is a
+ * `key [ a b ];` statement and a text element is a `key value;` statement.
  *
  * Key characteristics:
  * - Hierarchical structure with brace-based blocks in display mode
@@ -58,6 +62,11 @@ export const PaloAltoPANOSSchema: VendorSchema = {
     /^\/\//,                 // Double-slash comments
     /^\/\*.*\*\/$/,          // Block comments
     /^!.*$/,                 // Exclamation comments (some CLI modes)
+    // CLI output captured with the configuration (gecko#43): the
+    // configuration-mode path (`[edit]`) and the prompt
+    // (`admin@fw1>`, `admin@fw1(active-secondary)#`)
+    /^\[edit(?:\s[^\]]*)?\]$/,
+    /^[\w.-]+@[\w.-]+(?:\([\w-]+\))?[>#](?:\s|$)/,
   ],
   sectionDelimiter: '}',
 
@@ -261,6 +270,14 @@ export const PaloAltoPANOSSchema: VendorSchema = {
     /^exit$/i,
     /^quit$/i,
   ],
+
+  // XML export: <entry name="..."> entries and <member> lists
+  xmlFormat: {
+    entryElement: 'entry',
+    entryNameAttribute: 'name',
+    listElement: 'member',
+    wrapperElements: ['response', 'result'],
+  },
 
   // Set-format grouping hints. Keywords not listed fall back to the block
   // starters above, then to `keyword value` statements.

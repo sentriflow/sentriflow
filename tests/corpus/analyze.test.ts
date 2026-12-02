@@ -69,6 +69,12 @@ describe('detectFeatures', () => {
     expect(detectFeatures('interfaces {\n    inactive: ge-0/0/0 {\n')).toMatchObject({ inactive: true, oneLineBrace: false });
     expect(detectFeatures('# a { b }\n')).toMatchObject({ oneLineBrace: false });
   });
+
+  test('a Junos CLI context line such as {master:0} is not a one-line brace block', () => {
+    expect(detectFeatures('set system host-name r1\n\n{master:0}\n')).toMatchObject({ oneLineBrace: false });
+    expect(detectFeatures('{primary:node0}\n')).toMatchObject({ oneLineBrace: false });
+    expect(detectFeatures('    interface "to-p1" { }\n')).toMatchObject({ oneLineBrace: true });
+  });
 });
 
 describe('analyzeFile', () => {

@@ -1,0 +1,522 @@
+// packages/core/src/parser/xmlFormat.ts
+
+/**
+ * XML configuration support (PAN-OS `running-config.xml`, `show config
+ * running` with `set cli config-output-format xml`, XML API `<response>`).
+ *
+ * The XML is read by a small, non-validating tokenizer written for untrusted
+ * input:
+ * - No DTD processing: a `<!DOCTYPE ...>` declaration is skipped whole, so
+ *   entity declarations, external entities and parameter entities are never
+ *   resolved (no XXE, no entity expansion). Only the five predefined entities
+ *   and numeric character references are decoded; any other `&name;` is kept
+ *   as written.
+ * - No network or file access, no namespaces, no schema.
+ * - Size is bounded by the parser's MAX_CONFIG_SIZE / MAX_LINE_COUNT checks;
+ *   elements nested deeper than MAX_NESTING_DEPTH are attached to the deepest
+ *   allowed element (as the brace parser does with deep blocks), so the tree
+ *   it returns is never deeper than that and can be walked recursively.
+ * - Malformed input is recovered from (mismatched or unclosed tags,
+ *   unterminated comments) and reported, never thrown.
+ *
+ * The element tree is then turned into the statements the vendor's brace
+ * display shows for it (see buildXmlStatements), so the XML and brace exports
+ * of one configuration give the same ConfigNode tree, apart from line numbers.
+ */
+
+import type { XmlFormatHints } from './VendorSchema';
+import { sanitizeText } from './Sanitizer';
+import { MAX_LINE_LENGTH, MAX_NESTING_DEPTH } from '../constants';
+import { quoteValue, type SetFormatStatement } from './setFormat';
+
+/** An XML element with its source line (0-based, relative to the parsed text). */
+export interface XmlElement {
+  name: string;
+  attributes: Map<string, string>;
+  children: XmlElement[];
+  /** Character data directly inside the element (entities decoded). */
+  text: string;
+  line: number;
+  /**
+   * Nested deeper than MAX_NESTING_DEPTH: its content was attached to the
+   * deepest allowed element instead (see parseXml).
+   */
+  flattened?: boolean;
+}
+
+/** A recoverable problem found while reading the XML. */
+export interface XmlProblem {
+  kind: 'malformed' | 'dtd';
+  message: string;
+  /** Line (0-based, relative to the parsed text). */
+  line: number;
+}
+
+export interface XmlDocument {
+  /** Top-level elements (one for a well-formed document). */
+  roots: XmlElement[];
+  problems: XmlProblem[];
+}
+
+/** Root elements of the XML exports detection knows (PAN-OS, JunOS, NETCONF). */
+const XML_EXPORT_ROOTS: ReadonlySet<string> = new Set(['config', 'response', 'rpc-reply', 'configuration']);
+
+/** How much of the start of a text {@link looksLikeXml} reads. */
+const XML_SAMPLE = 1024;
+
+/**
+ * Whether a configuration text is XML. A byte order mark and leading blank
+ * lines are ignored; then the text must start with
+ * - an XML declaration, a comment or a DOCTYPE, or
+ * - an empty root element (`<config version="10.1.0"/>`), or
+ * - a root start tag followed by markup, not text: `<config>` then `<`, and
+ *   either an end tag or empty-element tag further on or a root that XML
+ *   exports use (config, response, rpc-reply, configuration).
+ *
+ * A CLI prompt (`<HUAWEI>display current-configuration`) or an HTML wrapper
+ * (`<pre>` around an IOS configuration) has text after its first tag, so it
+ * is left to the line-based formats.
+ */
+export function looksLikeXml(text: string): boolean {
+  let start = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const sample = text.slice(0, XML_SAMPLE);
+  while (start < sample.length && WHITESPACE.test(sample[start] ?? '')) start++;
+  if (sample[start] !== '<') return false;
+  if (
+    sample.startsWith('<!--', start) ||
+    /^<\?xml[\s?]/.test(sample.slice(start, start + 6)) ||
+    /^<!DOCTYPE\s/i.test(sample.slice(start, start + 10))
+  ) {
+    return true;
+  }
+
+  const root = readStartTag(sample, start);
+  if (!root || root.error !== undefined) return false;
+  if (root.selfClosing) return true;
+
+  let next = root.end;
+  while (next < sample.length && WHITESPACE.test(sample[next] ?? '')) next++;
+  if (sample[next] !== '<') return false;
+  return XML_EXPORT_ROOTS.has(root.name) || /<\/|\/>/.test(sample.slice(next));
+}
+
+/**
+ * XML name characters (XML 1.0 NameStartChar / NameChar; characters outside
+ * the Basic Multilingual Plane are accepted as surrogate pairs). `<`, `>`,
+ * `/`, `=`, quotes and whitespace are never part of a name, so reading a
+ * name stops at the next tag.
+ */
+const NAME_START_CHAR =
+  /[:A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\uD800-\uDFFF]/;
+const NAME_CHAR =
+  /[-.0-9:A-Z_a-z\u00B7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u037D\u037F-\u1FFF\u200C\u200D\u203F\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\uD800-\uDFFF]/;
+const WHITESPACE = /\s/;
+
+/** Predefined XML entities. */
+const ENTITIES: ReadonlyMap<string, string> = new Map([
+  ['lt', '<'],
+  ['gt', '>'],
+  ['amp', '&'],
+  ['quot', '"'],
+  ['apos', "'"],
+]);
+
+/**
+ * Decodes the predefined entities and numeric character references. Other
+ * entity references (which only a DTD could define) are kept as written.
+ */
+export function decodeXmlEntities(text: string): string {
+  if (!text.includes('&')) return text;
+  return text.replace(/&(#x[0-9A-Fa-f]{1,6}|#[0-9]{1,7}|[A-Za-z][A-Za-z0-9._-]{0,31});/g, (whole, ref: string) => {
+    if (ref.startsWith('#')) {
+      const code = ref[1] === 'x' ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
+      const valid =
+        Number.isFinite(code) && code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff);
+      return valid ? String.fromCodePoint(code) : whole;
+    }
+    return ENTITIES.get(ref) ?? whole;
+  });
+}
+
+interface Frame {
+  element: XmlElement;
+  /** Element that receives the children of this one (itself unless flattened). */
+  container: XmlElement;
+  /** Number of enclosing elements, this one included, that hold their own children. */
+  depth: number;
+}
+
+/**
+ * Reads an XML document into an element tree. Never throws on malformed
+ * input; see the module comment for the safety limits.
+ */
+export function parseXml(text: string): XmlDocument {
+  const roots: XmlElement[] = [];
+  const problems: XmlProblem[] = [];
+  const stack: Frame[] = [];
+  /** Number of elements on the stack with each name (closeElement reads it before searching). */
+  const openCount = new Map<string, number>();
+  const n = text.length;
+
+  // Line tracking: positions only move forward
+  let lineCursor = 0;
+  let line = 0;
+  const lineAt = (pos: number): number => {
+    const end = Math.min(pos, n);
+    for (let i = lineCursor; i < end; i++) {
+      if (text.charCodeAt(i) === 10) line++;
+    }
+    if (end > lineCursor) lineCursor = end;
+    return line;
+  };
+
+  const malformed = (message: string, pos: number): void => {
+    problems.push({ kind: 'malformed', message, line: lineAt(pos) });
+  };
+
+  let strayText = false;
+  const addText = (value: string, pos: number): void => {
+    const top = stack.at(-1);
+    if (top) {
+      top.element.text += value;
+    } else if (!strayText && value.trim().length > 0) {
+      strayText = true;
+      // Leading whitespace is the same before and after entity decoding
+      malformed('text outside the root element', pos + value.search(/\S/));
+    }
+  };
+
+  let pos = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+
+  while (pos < n) {
+    const lt = text.indexOf('<', pos);
+    if (lt === -1) {
+      addText(decodeXmlEntities(text.slice(pos)), pos);
+      break;
+    }
+    if (lt > pos) addText(decodeXmlEntities(text.slice(pos, lt)), pos);
+
+    if (text.startsWith('<!--', lt)) {
+      const end = text.indexOf('-->', lt + 4);
+      if (end === -1) {
+        malformed('unterminated comment', lt);
+        pos = n;
+        break;
+      }
+      pos = end + 3;
+      continue;
+    }
+
+    if (text.startsWith('<![CDATA[', lt)) {
+      const end = text.indexOf(']]>', lt + 9);
+      if (end === -1) {
+        malformed('unterminated CDATA section', lt);
+        addText(text.slice(lt + 9), lt);
+        pos = n;
+        break;
+      }
+      addText(text.slice(lt + 9, end), lt);
+      pos = end + 3;
+      continue;
+    }
+
+    if (text.startsWith('<?', lt)) {
+      const end = text.indexOf('?>', lt + 2);
+      if (end === -1) {
+        malformed('unterminated processing instruction', lt);
+        pos = n;
+        break;
+      }
+      pos = end + 2;
+      continue;
+    }
+
+    if (text.startsWith('<!', lt)) {
+      // DOCTYPE (or another declaration): skipped whole, never processed
+      const end = declarationEnd(text, lt + 2);
+      problems.push({
+        kind: 'dtd',
+        message: 'DOCTYPE declaration ignored; entities it declares are not expanded',
+        line: lineAt(lt),
+      });
+      if (end === -1) {
+        malformed('unterminated declaration', lt);
+        pos = n;
+        break;
+      }
+      pos = end + 1;
+      continue;
+    }
+
+    if (text.startsWith('</', lt)) {
+      const end = text.indexOf('>', lt + 2);
+      if (end === -1) {
+        malformed('unterminated end tag', lt);
+        pos = n;
+        break;
+      }
+      const name = text.slice(lt + 2, end).trim();
+      closeElement(name, lt);
+      pos = end + 1;
+      continue;
+    }
+
+    // Start tag
+    const tag = readStartTag(text, lt);
+    if (!tag) {
+      // `<` that starts no tag: keep it as text
+      addText('<', lt);
+      pos = lt + 1;
+      continue;
+    }
+    if (tag.error) malformed(tag.error, lt);
+
+    const element: XmlElement = {
+      name: tag.name,
+      attributes: tag.attributes,
+      children: [],
+      text: '',
+      line: lineAt(lt),
+    };
+    const parent = stack.at(-1);
+    if (parent) {
+      parent.container.children.push(element);
+    } else {
+      roots.push(element);
+    }
+    if (!tag.selfClosing) {
+      const parentDepth = parent?.depth ?? 0;
+      const deep = parentDepth >= MAX_NESTING_DEPTH;
+      if (deep && parent) element.flattened = true;
+      stack.push({
+        element,
+        container: deep && parent ? parent.container : element,
+        depth: deep ? parentDepth : parentDepth + 1,
+      });
+      openCount.set(element.name, (openCount.get(element.name) ?? 0) + 1);
+    }
+    pos = tag.end;
+  }
+
+  if (stack.length > 0) {
+    const first = stack[0];
+    if (first) {
+      problems.push({
+        kind: 'malformed',
+        message: `${stack.length} element(s) not closed (<${first.element.name}> first)`,
+        line: first.element.line,
+      });
+    }
+  }
+
+  return { roots, problems };
+
+  /**
+   * Closes the nearest open element named `name` and those opened inside it.
+   * The stack is searched only when such an element is open, and then only
+   * down to it, so every frame is passed over once: reading stays linear
+   * however many end tags match nothing.
+   */
+  function closeElement(name: string, at: number): void {
+    if ((openCount.get(name) ?? 0) === 0) {
+      malformed(`end tag </${name}> matches no open element`, at);
+      return;
+    }
+    const top = stack.length - 1;
+    for (let i = top; i >= 0; i--) {
+      const frame = stack[i];
+      if (!frame) continue;
+      const frameName = frame.element.name;
+      openCount.set(frameName, (openCount.get(frameName) ?? 1) - 1);
+      if (frameName === name) {
+        if (i !== top) {
+          const open = stack[top]?.element.name ?? '';
+          malformed(`end tag </${name}> closes unclosed <${open}>`, at);
+        }
+        stack.length = i;
+        return;
+      }
+    }
+  }
+}
+
+/** Index of the `>` that ends a `<!...` declaration (skipping an internal subset and quotes), or -1. */
+function declarationEnd(text: string, from: number): number {
+  let bracket = 0;
+  let quote: string | null = null;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (quote !== null) {
+      if (c === quote) quote = null;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+    } else if (c === '[') {
+      bracket++;
+    } else if (c === ']') {
+      bracket = Math.max(0, bracket - 1);
+    } else if (c === '>' && bracket === 0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+interface StartTag {
+  name: string;
+  attributes: Map<string, string>;
+  selfClosing: boolean;
+  /** Position after the tag. */
+  end: number;
+  error?: string;
+}
+
+/** Reads a start tag at `lt` (`<name attr="v" ...>` or `.../>`); null when `<` starts no tag. */
+function readStartTag(text: string, lt: number): StartTag | null {
+  const n = text.length;
+  let i = lt + 1;
+  const nameStart = i;
+  if (!NAME_START_CHAR.test(text[i] ?? '')) return null;
+  while (i < n && NAME_CHAR.test(text[i] ?? '')) i++;
+  const name = text.slice(nameStart, i);
+
+  const attributes = new Map<string, string>();
+  for (;;) {
+    while (i < n && WHITESPACE.test(text[i] ?? '')) i++;
+    if (i >= n) {
+      return { name, attributes, selfClosing: false, end: n, error: `unterminated start tag <${name}>` };
+    }
+    const c = text[i];
+    if (c === '>') return { name, attributes, selfClosing: false, end: i + 1 };
+    if (c === '/' && text[i + 1] === '>') return { name, attributes, selfClosing: true, end: i + 2 };
+
+    const attrStart = i;
+    while (i < n && NAME_CHAR.test(text[i] ?? '')) i++;
+    const attrName = text.slice(attrStart, i);
+    while (i < n && WHITESPACE.test(text[i] ?? '')) i++;
+    if (attrName.length === 0 || text[i] !== '=') {
+      return skipBadTag(text, i, name, attributes);
+    }
+    i++;
+    while (i < n && WHITESPACE.test(text[i] ?? '')) i++;
+    const q = text[i];
+    if (q !== '"' && q !== "'") {
+      return skipBadTag(text, i, name, attributes);
+    }
+    const valueEnd = text.indexOf(q, i + 1);
+    if (valueEnd === -1) {
+      return { name, attributes, selfClosing: false, end: n, error: `unterminated attribute in <${name}>` };
+    }
+    if (!attributes.has(attrName)) {
+      attributes.set(attrName, decodeXmlEntities(text.slice(i + 1, valueEnd)));
+    }
+    i = valueEnd + 1;
+  }
+}
+
+/** Recovers from an attribute that cannot be read: the tag ends at the next `>`. */
+function skipBadTag(
+  text: string,
+  from: number,
+  name: string,
+  attributes: Map<string, string>
+): StartTag {
+  const end = text.indexOf('>', from);
+  const error = `malformed attribute in <${name}>`;
+  if (end === -1) return { name, attributes, selfClosing: false, end: text.length, error };
+  return { name, attributes, selfClosing: text[end - 1] === '/', end: end + 1, error };
+}
+
+// ============================================================================
+// Brace display
+// ============================================================================
+
+/**
+ * Character data as one line: a whitespace run with a line break in it
+ * (multi-line certificates, keys) becomes one space. Each run is matched
+ * once with no backtracking, so long runs take linear time.
+ */
+function normalizeText(text: string): string {
+  if (!/[\r\n]/.test(text)) return sanitizeText(text);
+  return sanitizeText(text.replace(/\s+/g, (run) => (/[\r\n]/.test(run) ? ' ' : run)));
+}
+
+/** Result of converting an element tree to brace-display statements. */
+export interface XmlStatements {
+  statements: SetFormatStatement[];
+  /** Lines (0-based) of values cut at MAX_LINE_LENGTH. */
+  longLines: number[];
+}
+
+/**
+ * Converts XML elements to the statements the brace display shows for them:
+ *
+ * - an element with child elements is a block: `network { ... }`
+ * - a named entry (`<entry name="ethernet1/1">`) is a block or statement
+ *   labelled with its name: `ethernet1/1 { ... }`, `10.0.0.1/24;`
+ * - a member list is one statement: `from trust;`, `from [ trust dmz ];`
+ * - a text element is a `keyword value` statement: `hostname fw1;`
+ * - an empty element is a bare statement: `reset-both;`
+ *
+ * Attributes other than the entry name (`version`, `uuid`, `loc`, ...) are
+ * metadata the brace display does not show; they are dropped. Character data
+ * of an element that also has child elements (not used by PAN-OS) is dropped.
+ */
+export function buildXmlStatements(roots: readonly XmlElement[], hints: XmlFormatHints): XmlStatements {
+  const longLines: number[] = [];
+
+  const statement = (text: string, block: boolean, line: number, children: SetFormatStatement[]): SetFormatStatement => {
+    let bounded = text;
+    if (bounded.length > MAX_LINE_LENGTH) {
+      bounded = bounded.slice(0, MAX_LINE_LENGTH);
+      longLines.push(line);
+    }
+    return { text: bounded, block, lineIndex: line, children };
+  };
+
+  const labelOf = (element: XmlElement): string => {
+    if (element.name === hints.entryElement) {
+      const name = element.attributes.get(hints.entryNameAttribute);
+      if (name !== undefined) return quoteValue(normalizeText(name));
+    }
+    return element.name;
+  };
+
+  const isMemberList = (element: XmlElement): boolean =>
+    element.children.length > 0 &&
+    element.children.every((child) => child.name === hints.listElement && child.children.length === 0);
+
+  const convert = (element: XmlElement): SetFormatStatement => {
+    const label = labelOf(element);
+
+    if (element.children.length === 0) {
+      const value = normalizeText(element.text);
+      if (value.length > 0) return statement(`${label} ${quoteValue(value)}`, false, element.line, []);
+      return statement(label, element.flattened === true, element.line, []);
+    }
+
+    if (isMemberList(element)) {
+      const values = element.children.map((child) => quoteValue(normalizeText(child.text)));
+      const text = values.length === 1 ? `${label} ${values[0]}` : `${label} [ ${values.join(' ')} ]`;
+      return statement(text, false, element.line, []);
+    }
+
+    return statement(label, true, element.line, element.children.map(convert));
+  };
+
+  return { statements: unwrap(roots, hints).map(convert), longLines };
+}
+
+/**
+ * The configuration elements of a document: the content of wrapper
+ * elements listed in the hints (an XML API `<response><result>`), or the
+ * roots themselves.
+ */
+function unwrap(roots: readonly XmlElement[], hints: XmlFormatHints): readonly XmlElement[] {
+  let current = roots;
+  for (const wrapper of hints.wrapperElements ?? []) {
+    const only = current.length === 1 ? current[0] : undefined;
+    if (!only || only.name !== wrapper) break;
+    current = only.children;
+  }
+  return current;
+}

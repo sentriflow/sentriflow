@@ -127,3 +127,28 @@ describe('Over-long lines (brace and set formats)', () => {
     expect(parser.getWarnings().map((w) => [w.code, w.lines])).toEqual([['LINE_TOO_LONG', [0]]]);
   });
 });
+
+describe('Line length limit fits real configurations (gecko#43)', () => {
+  test('a Junos interface-range member list from a validated design is not shortened', () => {
+    // Juniper Validated Design leaf configs list 400 VLAN members on one line (2,583 characters)
+    const members = Array.from({ length: 400 }, (_, i) => `vn${400 + i}`).join(' ');
+    const { nodes, parser } = parse(
+      `interfaces {\n    interface-range R1 {\n        unit 0 {\n            family ethernet-switching {\n                vlan {\n                    members [ ${members} ];\n                }\n            }\n        }\n    }\n}\n`,
+      'juniper-junos'
+    );
+    expect(members.length).toBeGreaterThan(2048);
+    expect(find(nodes, 'members')?.id).toBe(`members [ ${members} ]`);
+    expect(parser.getWarnings()).toEqual([]);
+  });
+
+  test('brace statements at the limit are tokenized in linear time', () => {
+    // Whitespace inside a statement was the worst case: the tokenizer trimmed
+    // the statement so far at every character
+    const statement = `    description a${' '.repeat(MAX_LINE_LENGTH - 40)}b;`;
+    const text = Array.from({ length: 40 }, () => `system {\n${statement}\n}`).join('\n');
+    const start = performance.now();
+    const { parser } = parse(text, 'juniper-junos');
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(parser.getWarnings()).toEqual([]);
+  });
+});

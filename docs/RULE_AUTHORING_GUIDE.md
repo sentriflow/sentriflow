@@ -34,7 +34,7 @@ SentriFlow rules are validation checks that run against parsed network device co
 
 ### Prerequisites
 
-- Node.js 18+ or Bun 1.0+
+- Node.js 22+ or Bun 1.0+
 - Basic understanding of network device configurations
 - For TypeScript rules: familiarity with TypeScript
 
@@ -798,10 +798,13 @@ Record every default a rule relies on, with the source you checked and the quote
 ```typescript
 interface Context {
   getAst?: () => ConfigNode[];  // Lazy getter for full AST
+  getSymbols?: (vendor?: 'cisco-ios') => SymbolTable;  // EXPERIMENTAL, Cisco IOS only
 }
 ```
 
 **Note:** Only use `context.getAst()` when you need cross-reference validation. Most rules should only inspect the current node.
+
+**Symbol table (experimental, Cisco IOS / IOS XE only).** `context.getSymbols()` returns the named objects the configuration defines (numbered and named IPv4 ACLs, IPv6 and MAC ACLs, prefix-lists, route-maps, community and as-path lists, class-maps, policy-maps) and every recognised command that refers to them, each with `kind`, `name`, `node` and `loc`; references also carry `kinds` (every kind they can resolve to) and `usage` (for example `interface-filter`, `route-map-match`, `bgp-neighbor`). The engine builds it once per run, on the first call. Ask it `isDefined(kind, name)`, `definitionsOf()`, `referencesTo()`, `undefinedReferences(kinds?)` and `unusedDefinitions(kinds?)`. Names are compared exactly (IOS names are case-sensitive); a numbered ACL is the same object whichever syntax defines it. `unusedDefinitions()` is conservative: a name that appears on any other line (except comments, `description` and `remark`) counts as used. The table describes one file, so a snippet that uses objects defined elsewhere shows undefined references. The built-in rules `CISCO-REF-001` to `CISCO-REF-005` are built on it; see the TypeScript Rules page of the documentation site for an example.
 
 ### Importing Helpers
 

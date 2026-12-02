@@ -12,7 +12,7 @@ npm install -g @sentriflow/cli
 bun add -g @sentriflow/cli
 ```
 
-**Requirements:** Node.js 18+ or Bun 1.0+
+**Requirements:** Node.js 22+ or Bun 1.0+. The standalone binaries on [GitHub Releases](https://github.com/sentriflow/sentriflow/releases) and the Docker image (`ghcr.io/sentriflow/cli`) need neither.
 
 ## Quick Start
 
@@ -142,6 +142,16 @@ A plugin that fails to load stops the run with exit code 2 and a message such as
 | `--exclude-pattern <pattern...>` | Regex pattern(s) to exclude files |
 | `--max-depth <number>` | Maximum recursion depth (use with `-R`) |
 | `--progress` | Show progress during directory scanning |
+| `--jobs <n>` | Scan files in `n` worker threads (1 to 64), or `auto` for one per CPU core (at most 8). Default `1` |
+| `--changed-only [git-ref]` | Scan only files changed since the merge base with `git-ref` (default `origin/HEAD`, else `HEAD`), plus uncommitted and untracked files |
+
+Files found with `-D` are scanned and reported in order of their path, compared by character code (so `B.cfg` sorts before `a.cfg`), on every platform and runtime.
+
+PAN-OS XML exports are not picked up by `-D` unless you list the extension, for example `--extensions xml,cfg,txt` (this replaces the default list). `xml` is left out of the defaults because unrelated XML files such as `pom.xml` would be skipped as undetectable vendors and make the run exit 2. An XML file passed as an argument is always scanned.
+
+`--jobs` gives the same output (results, order, stderr messages, exit code) for any value; each worker loads the same rules, packs, plugins, config and suppressions, and what rules print while a file is scanned is printed after that file, in input order. Scans of fewer than 8 files, `--ast`, stdin and single files stay serial. Worker start-up takes about 0.1 s: on 4 cores, 200 files of 9,200 lines took 11.1 s with `--jobs 1` and 4.0 s with `--jobs 4`, while a directory of small files (under about 1 MB in total) gains nothing. If a worker cannot start, the scan runs serially with a note on stderr; if one fails mid-scan, the CLI exits 2.
+
+`--changed-only` needs `git` and `-D`; the normal file selection (extensions, `--glob`, excludes) still applies, deleted files are skipped, and an empty selection writes an empty report and exits 0. It exits 2 outside a git repository, for an unknown ref, or when a shallow clone lacks the history (in GitHub Actions, check out with `fetch-depth: 0`). In CI, always pass the ref (for example `--changed-only origin/main`). The scanned repository's git configuration cannot make these git calls run programs: filter drivers (clean, smudge, process), fsmonitor, textconv, external diff and transports are disabled for them.
 
 ### Security Options
 
@@ -155,7 +165,7 @@ A plugin that fails to load stops the run with exit code 2 and a message such as
 |------|---------|
 | `0` | No failed rule at or above the `--fail-on` severity |
 | `1` | At least one failed rule at or above the `--fail-on` severity (default `error`) |
-| `2` | Error: for example a file that cannot be read, a file whose vendor cannot be detected, a rule source (`--rules`, `--pack`, `--json-rules`, config file entries) or plugin that fails to load, or an invalid suppression file |
+| `2` | Error: for example a file that cannot be read, a file whose vendor cannot be detected, a rule source (`--rules`, `--pack`, `--json-rules`, config file entries) or plugin that fails to load, an invalid suppression file, a `--changed-only` git error, or a scan worker that fails during a `--jobs` scan |
 
 By default only `error`-level findings exit 1. Use `--fail-on warning` or `--fail-on info` for a stricter threshold, or `--fail-on never` to report without failing.
 
@@ -237,7 +247,7 @@ Produces SARIF 2.1.0 output for GitHub Code Scanning and other tools. Passed res
 sentriflow router.conf -f sarif --relative-paths > results.sarif
 ```
 
-Each rule carries its category and tags in `properties`; rules with a CWE also carry a `security-severity` and a CWE relationship (`run.taxonomies`). Each result has a `partialFingerprints.primaryLocationLineHash` built from the rule ID, the message (digits ignored), the text of the reported line and the relative file path, so alerts survive line shifts.
+Each rule carries its category and tags in `properties`; rules with a CWE also carry a `security-severity` and a CWE relationship (`run.taxonomies`). Each result has a `partialFingerprints.primaryLocationLineHash` built from the rule ID, the message (digits ignored), the text of the reported line with its secret words masked and the relative file path, so alerts survive line shifts.
 
 > Upgrading from 0.7.x or earlier: fingerprints now include the finding message, so after the upgrade GitHub Code Scanning closes the existing SentriFlow alerts and opens the same findings again as new alerts, once. See the [SARIF guide](https://sentriflow.github.io/sentriflow/cli/sarif).
 
@@ -283,6 +293,8 @@ Or call the CLI yourself:
   with:
     sarif_file: results.sarif
 ```
+
+For pull requests, scan only the changed files: check out with `fetch-depth: 0` and add `--changed-only origin/${{ github.base_ref }}` (or the action's `changed-only` input).
 
 A Docker image (`ghcr.io/sentriflow/cli`) and a pre-commit hook are also available. See the [integration docs](https://sentriflow.github.io/sentriflow/integrations/).
 

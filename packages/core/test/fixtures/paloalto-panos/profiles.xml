@@ -1,0 +1,174 @@
+<?xml version="1.0"?>
+<config version="10.2.0" urldb="paloaltonetworks">
+  <devices>
+    <entry name="localhost.localdomain">
+      <vsys>
+        <entry name="vsys1">
+          <profiles>
+            <virus>
+              <entry name="strict-antivirus">
+                <decoder>
+                  <entry name="ftp">
+                    <action>reset-both</action>
+                    <wildfire-action>reset-both</wildfire-action>
+                  </entry>
+                  <entry name="http">
+                    <action>reset-both</action>
+                    <wildfire-action>reset-both</wildfire-action>
+                  </entry>
+                  <entry name="smb">
+                    <action>reset-both</action>
+                    <wildfire-action>reset-both</wildfire-action>
+                  </entry>
+                  <entry name="smtp">
+                    <action>reset-both</action>
+                    <wildfire-action>reset-both</wildfire-action>
+                  </entry>
+                </decoder>
+              </entry>
+            </virus>
+            <spyware>
+              <entry name="strict-antispyware">
+                <botnet-domains>
+                  <lists>
+                    <entry name="default-paloalto-dns"/>
+                  </lists>
+                  <sinkhole>
+                    <ipv4-address>72.5.65.111</ipv4-address>
+                    <ipv6-address>2600:5200::1</ipv6-address>
+                  </sinkhole>
+                </botnet-domains>
+                <rules>
+                  <entry name="block-critical-high">
+                    <severity>
+                      <member>critical</member>
+                      <member>high</member>
+                    </severity>
+                    <action>
+                      <reset-both/>
+                    </action>
+                    <packet-capture>single-packet</packet-capture>
+                  </entry>
+                  <entry name="alert-medium-low">
+                    <severity>
+                      <member>medium</member>
+                      <member>low</member>
+                      <member>informational</member>
+                    </severity>
+                    <action>
+                      <alert/>
+                    </action>
+                  </entry>
+                </rules>
+              </entry>
+            </spyware>
+            <vulnerability>
+              <entry name="strict-vulnerability">
+                <rules>
+                  <entry name="block-critical-high">
+                    <vendor-id><member>any</member></vendor-id>
+                    <severity>
+                      <member>critical</member>
+                      <member>high</member>
+                    </severity>
+                    <action>
+                      <reset-both/>
+                    </action>
+                    <threat-name>any</threat-name>
+                    <host>any</host>
+                    <packet-capture>single-packet</packet-capture>
+                  </entry>
+                  <entry name="block-medium">
+                    <vendor-id><member>any</member></vendor-id>
+                    <severity><member>medium</member></severity>
+                    <action>
+                      <reset-both/>
+                    </action>
+                    <threat-name>any</threat-name>
+                    <host>any</host>
+                  </entry>
+                </rules>
+              </entry>
+            </vulnerability>
+            <url-filtering>
+              <entry name="strict-url-filter">
+                <block>
+                  <member>adult</member>
+                  <member>malware</member>
+                  <member>phishing</member>
+                  <member>command-and-control</member>
+                  <member>cryptocurrency</member>
+                  <member>hacking</member>
+                </block>
+                <alert>
+                  <member>unknown</member>
+                  <member>streaming-media</member>
+                  <member>peer-to-peer</member>
+                </alert>
+                <credential-enforcement>
+                  <mode>
+                    <ip-user/>
+                  </mode>
+                  <block>
+                    <member>adult</member>
+                    <member>malware</member>
+                    <member>phishing</member>
+                  </block>
+                </credential-enforcement>
+                <log-container-page-only>yes</log-container-page-only>
+                <safe-search-enforcement>yes</safe-search-enforcement>
+              </entry>
+            </url-filtering>
+            <wildfire-analysis>
+              <entry name="strict-wildfire">
+                <rules>
+                  <entry name="forward-all">
+                    <application><member>any</member></application>
+                    <file-type><member>any</member></file-type>
+                    <direction>both</direction>
+                    <analysis>public-cloud</analysis>
+                  </entry>
+                </rules>
+              </entry>
+            </wildfire-analysis>
+            <file-blocking>
+              <entry name="strict-file-block">
+                <rules>
+                  <entry name="block-dangerous-files">
+                    <application><member>any</member></application>
+                    <file-type>
+                      <member>bat</member>
+                      <member>dll</member>
+                      <member>exe</member>
+                      <member>hlp</member>
+                      <member>jar</member>
+                      <member>ocx</member>
+                      <member>pif</member>
+                      <member>reg</member>
+                      <member>scr</member>
+                    </file-type>
+                    <direction>both</direction>
+                    <action>block</action>
+                  </entry>
+                  <entry name="alert-office-files">
+                    <application><member>any</member></application>
+                    <file-type>
+                      <member>doc</member>
+                      <member>docx</member>
+                      <member>xls</member>
+                      <member>xlsx</member>
+                      <member>ppt</member>
+                      <member>pptx</member>
+                    </file-type>
+                    <direction>both</direction>
+                    <action>alert</action>
+                  </entry>
+                </rules>
+              </entry>
+            </file-blocking>
+          </profiles>
+        </entry>
+      </vsys>
+    </entry>
+  </devices>
+</config>

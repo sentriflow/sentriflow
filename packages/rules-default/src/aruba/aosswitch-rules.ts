@@ -16,6 +16,14 @@ import {
   getVlanUntaggedPorts,
 } from '@sentriflow/core/helpers/aruba';
 import { configWide, failAbsent, failAt, generalTags, passAt, textOf } from './ported-shared';
+import {
+  isPlaceholderSecret,
+  judgeWholeConfig,
+  maskSecretLine,
+  maskSecretParams,
+  walkStatements,
+  type SecretFinding,
+} from '../common/secret-storage';
 
 // =============================================================================
 // VLAN Rules
@@ -154,7 +162,7 @@ export const AosSwitchManagerPassword: IRule = {
         passed: true,
         message: 'Manager password is configured.',
         ruleId: 'AOSSW-SEC-001',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'info',
         loc: node.loc,
       };
@@ -164,7 +172,7 @@ export const AosSwitchManagerPassword: IRule = {
       passed: true,
       message: 'Password configuration found.',
       ruleId: 'AOSSW-SEC-001',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -196,7 +204,7 @@ export const AosSwitchOperatorPassword: IRule = {
         passed: true,
         message: 'Operator password is configured.',
         ruleId: 'AOSSW-SEC-002',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'info',
         loc: node.loc,
       };
@@ -206,7 +214,7 @@ export const AosSwitchOperatorPassword: IRule = {
       passed: true,
       message: 'Password configuration found.',
       ruleId: 'AOSSW-SEC-002',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -519,6 +527,118 @@ export const HttpDisabled: IRule = {
 };
 
 // =============================================================================
+// Secret storage (gecko#60)
+// =============================================================================
+
+/** Keywords that take one argument: their argument is a name or a number, never a secret keyword. */
+const AOSSW_ARGUMENT_KEYWORDS: ReadonlySet<string> = new Set([
+  'host',
+  'user-name',
+  'identity',
+  'supplicant',
+  'key-id',
+  'authentication-mode',
+  'key-chain',
+  'key',
+  'ckn',
+]);
+
+/** The plain-text credential an AOS-Switch line carries, if any. */
+const aosSwitchPlainSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]): { label: string; index: number } | null => {
+  const p = node.params.map((w) => w.toLowerCase());
+  const [p0, p1] = p;
+  // Index of the word after keyword `word`, looking at keyword positions only:
+  // the argument of "user-name", "identity", "host" ... is a name, so a user
+  // named "plaintext" or an identity named "secret" is skipped.
+  const after = (word: string, from = 1): number => {
+    for (let i = from; i < p.length; i++) {
+      if (p[i] === word) return i + 1 < p.length ? i + 1 : -1;
+      if (AOSSW_ARGUMENT_KEYWORDS.has(p[i] ?? '')) i++;
+    }
+    return -1;
+  };
+  let index = -1;
+  let label = '';
+  if (p0 === 'radius-server' || p0 === 'tacacs-server') {
+    index = after('key');
+    label = p0 === 'radius-server' ? 'RADIUS key' : 'TACACS+ key';
+  } else if (p0 === 'sntp') {
+    index = after('key-value');
+    label = 'SNTP authentication key';
+  } else if (p0 === 'aaa' && p1 === 'port-access') {
+    index = after('secret', 2);
+    label = '802.1X supplicant secret';
+  } else if (p0 === 'key-string' && ancestors.some((a) => startsWithIgnoreCase(a.id, 'key-chain'))) {
+    index = after('key-string', 0);
+    label = 'Key chain key-string';
+  } else if (p0 === 'key-chain') {
+    // One-line form: key-chain "<name>" key <id> key-string <value>
+    index = after('key-string', 0);
+    label = 'Key chain key-string';
+  } else if (p.includes('pre-shared-key')) {
+    index = after('cak', p.indexOf('pre-shared-key') + 1);
+    label = 'MACsec CAK';
+  } else if (p0 === 'password') {
+    index = after('plaintext', 2);
+    label = `Local ${p1 ?? ''} password`.replace(/\s+/g, ' ');
+  }
+  return index < 0 ? null : { label, index };
+};
+
+/**
+ * AOSSW-SEC-004: credentials shown in the configuration must be encrypted
+ * (Aruba AOS-Switch).
+ *
+ * With "include-credentials" the switch writes RADIUS/TACACS+ keys, the SNTP
+ * key, 802.1X secrets, key-chain keys, the MACsec CAK and local passwords
+ * into the configuration; without "encrypt-credentials" they appear in plain
+ * text ("key", "key-value", "secret", "key-string", "cak", "plaintext")
+ * instead of their "encrypted-..." forms.
+ */
+export const AosSwitchSecretStorage: IRule = {
+  id: 'AOSSW-SEC-004',
+  vendor: 'aruba-aosswitch',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Credentials in the configuration must be encrypted ("encrypt-credentials"), not plain text',
+    remediation:
+      'Enable credential encryption with a site-specific key: "encrypt-credentials pre-shared-key plaintext <key>" (or "hex <64-hex>"); without a pre-shared key the switch uses a key common to all Aruba switches. Keys are then stored as "encrypted-key", "encrypted-secret" and "encrypted-password". Alternatively keep credentials out of the configuration with "no include-credentials".',
+    security: {
+      cwe: ['CWE-256'],
+    },
+    tags: generalTags('password-storage', 'cleartext', 'encryption'),
+  },
+  check: judgeWholeConfig('AOSSW-SEC-004', 'No credential is stored in plain text.', (ast, scope) => {
+    const findings: SecretFinding[] = [];
+    let encrypted = false;
+    walkStatements(ast, (node, ancestors) => {
+      if (/^encrypt-credentials\b/i.test(node.id)) {
+        encrypted = true;
+        return;
+      }
+      const secret = aosSwitchPlainSecret(node, ancestors);
+      const value = secret ? node.params[secret.index] : undefined;
+      if (!secret || value === undefined || isPlaceholderSecret(value)) return;
+      // Fail closed: the mask runs from the value to the end of the line
+      const masked = maskSecretParams(node.params, secret.index);
+      findings.push({
+        node,
+        level: 'error',
+        message: `${secret.label} is stored in plain text: "${masked}". Enable "encrypt-credentials" with a site pre-shared key so it is stored encrypted.`,
+        masked,
+      });
+    });
+    if (!encrypted && !scope.snippet) {
+      for (const f of findings) f.message += ' This configuration has no "encrypt-credentials".';
+    }
+    return findings;
+  }),
+};
+
+// =============================================================================
 // Export all AOS-Switch rules
 // =============================================================================
 
@@ -535,4 +655,6 @@ export const allAosSwitchRules: IRule[] = [
   AosSwitchTimesync,
   // Ported from the former commercial set (decision 0001 S3b)
   HttpDisabled,
+  // Secret storage (gecko#60)
+  AosSwitchSecretStorage,
 ];

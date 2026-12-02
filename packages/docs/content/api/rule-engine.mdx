@@ -78,7 +78,7 @@ class RuleEngine {
 |-----------|------|----------|-------------|
 | `nodes` | `ConfigNode[]` | Yes | Parsed configuration nodes |
 | `rules` | `IRule[]` | No | Rules to evaluate. Passing a different array rebuilds the selector index; omit it to reuse the rules of the last `buildIndex()` |
-| `context` | `Partial<Context>` | No | Extra context for the checks. The engine adds `getAst()` |
+| `context` | `Partial<Context>` | No | Extra context for the checks. The engine adds `getAst()` and `getSymbols()` |
 
 #### Returns
 
@@ -144,6 +144,29 @@ interface RuleResult {
 
 An `absent` finding does not describe its anchor line, so SARIF output leaves that line's text out of the finding's fingerprint.
 
+### Secret masking
+
+`run()` masks secrets in every result before returning it, whichever rule produced it, with `****`:
+
+- **`nodeId`** is masked as a configuration line, fail closed: from the value of the first secret keyword to the end of the line, so `snmp-server community S3cret RO 99` becomes `snmp-server community ****`. Only storage and algorithm words right after the keyword (`0`, `7`, `sha512`, `cipher`, `simple`, `md5`) stay visible, and only while a value follows them.
+- **`message` and `remediation`** are masked by the secret values of the lines the result reports on: the node the rule checked, the nodes that start on the result's `loc` line, and the result's own `nodeId`. Each value word of those lines (at least 3 characters; a number at least 4) is masked wherever it appears as a whole word, so `Community "S3cret" is weak` becomes `Community "****" is weak`. Words after the value stay visible when they read as options (`RO`, `port 49`, `hash2`, `level-1`: one-case ASCII words and numbers); with an escaped or unbalanced quote, or a `;`, `{` or `#` inside the value, every word after it is masked. When the rule checked a section (not the whole file), a quoted string in the message that is exactly a secret value of a line below that section is masked too (`community "****" is a default`). Other text about other lines, and the rule's own wording, is never changed: a password `router` elsewhere in the file does not touch `router bgp 65000` in another finding. A result about the secret line itself may lose a word of its own text that equals the secret (`username "****"` for `username cisco password cisco`).
+- **Anywhere** in a node id, message or remediation: crypt hashes and encrypted values (`$1$`, `$5$`, `$6$`, `$8$`, `$9$`, `$2y$`, Huawei `%^%#...`, `%$%$...`, `@%@%...`, FortiOS `ENC ...`, PAN-OS `-AQ==...`, Cisco type 7 hex after `7`, `0x...` localized keys), the password of a URL (`ftp://user:****@host`) and the text of an XML element named after a secret keyword (PAN-OS `<phash>****</phash>`). For PAN-OS XML a node's own line is its node id (`phash ...`), not the one-line document in its raw text.
+
+Secret keywords (a value follows, after optional storage words):
+
+| Kind | Keywords |
+|---|---|
+| Passwords and secrets | `password`, `passwd`, `password2`, `password3`, `passwd1`..`passwd9`, `secret`, `phash`, `plaintext`, `plain-text-password-value`, `passphrase` (not `passphrase lifetime ...`), `pass-phrase`, `authpasswd`, `auth-string`, any word ending in `-password`, `-passwd`, `-secret`, `-psk`, `-passphrase` or `-password-l1`/`-l2`, `encrypted` (EXOS) |
+| Keys | `key` (not `key chain`, `crypto key generate` ...), `key-string`, `key-value`, `key-octet-string`, `key-hex-string`, `set-key`, `string-key`, `ascii-key`, `authentication-hex`, `encryption-hex`, `connectivity-association-key`, `secondary-key`, `tertiary-key`, `fixed-key`, `ddns-key`, `inter-controller-key`, `cak`, `ckn`, `psksecret`, FortiOS `set psk`, `ikepsk`, `wpa-hexkey`, `wep-key1`..`wep-key4`, `authkey`, `enckey`, `keypass`, and `-key` words that name a secret (`authentication-key`, `pre-shared-key`, `md5-key`, `private-key`, `des-key`, ...; not `public-key`, `rsa-key`, `route-key`) |
+| SNMP | `community` (on a line with an `snmp...` word, in an SNMP section, or before a quoted value), `...-community` (`trap-community`, `readonly-community`, `readonly-community-v6`; not BGP `send-community`), `snmp-server host H [vrf V] [traps] [version 2c] <community>`, `securityname`, `auth <alg>`, `priv <alg>`, `authentication [hash] <alg>`, `privacy <alg>`, `auth-md5`, `auth-sha`, `encrypt-aes`, `encrypt-des`, `auth-prot`, `priv-prot`, `auth-pass`, `priv-pass`, `auth-pwd`, `priv-pwd`, `authpwd`, `privpwd`, VOSS `snmp-server user U md5\|sha\|aes\|des <v>`, FortiGate `set name` in an SNMP community |
+| Routing and redundancy | `md5 <v>` after a key number, `authentication-mode <alg>` / `privacy-mode <alg>` (not `aaa`, `local`, `none`, ...), `standby\|vrrp\|glbp\|hsrp N [peer] authentication [text\|md5 key-string] <v>`, `ip nhrp authentication <v>`, NX-OS `authentication text <v>`, `ah-md5` |
+| Positional | ArubaOS `mgmt-user <name> <role> <v>` and `localip\|masterip <ip> ... ipsec <v>`; EXOS `create account <level> <user> <v>` and `create netlogin local-user <user> <v>` |
+| `name=value` (RouterOS) | a keyword above, `key`, `passphrase`, `secrets`, `pin`, `static-key-0`..`static-key-3`, and `name` of an SNMP community |
+
+The node ids passed to `onTimeout` and `onError` are masked as node ids, and the error's message and stack (or a thrown non-`Error` value, written as text) as the checked node's lines. `maskSecretText(line)` (fail closed), `maskSecretWords(line)` (only the secret words, the rest kept; SARIF fingerprints use it) and `SECRET_MASK` are exported for rules that build their own messages.
+
+Masking only changes text: the same rules fire on the same lines. Suppressions match the message as the rule wrote it, so a suppression written against a secret word keeps working.
+
 ## Timeout Protection and RuleExecutor
 
 With `enableTimeoutProtection`, the engine runs each check through a `RuleExecutor`. It times every check, reports slow ones and disables a rule after repeated timeouts:
@@ -184,6 +207,17 @@ class RuleExecutor {
 <Callout type="warning">
   `execute()` returns `RuleResult[]` since 0.8.0 (it returned `RuleResult | null`). Code that called it should loop over the array; an empty array replaces `null`.
 </Callout>
+
+## Symbol Table (Experimental)
+
+For Cisco IOS / IOS XE, the context also offers `getSymbols()`: the ACLs, prefix-lists, route-maps and other named objects the configuration defines, and the commands that refer to them. The engine builds it on the first call and keeps it for the rest of the run. It is experimental and may change in a minor release; see [TypeScript Rules](/authoring/typescript-rules#symbol-table-experimental). Outside a run, build the same table with `buildCiscoIosSymbolTable(nodes)`:
+
+```typescript
+import { buildCiscoIosSymbolTable } from '@sentriflow/core';
+
+const symbols = buildCiscoIosSymbolTable(nodes);
+const missing = symbols.undefinedReferences(['acl', 'ipv6-acl']);
+```
 
 ## Calling a Check Directly
 

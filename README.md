@@ -97,17 +97,17 @@ sentriflow -f sarif router.conf
 | Vendor | Platforms | Support |
 |--------|-----------|---------|
 | Cisco | IOS, IOS-XE | Tier 1 |
-| Cisco | NX-OS | Experimental |
-| Juniper | JunOS | Experimental |
+| Cisco | NX-OS | Tier 1 |
+| Juniper | JunOS | Tier 1 |
 | Arista | EOS | Tier 1 |
-| Palo Alto | PAN-OS | Experimental |
+| Palo Alto | PAN-OS | Tier 1 |
 | Fortinet | FortiOS | Experimental |
 | Aruba | AOS-CX, AOS-Switch, WLC | Experimental |
 | Nokia | SR OS | Experimental |
 | Huawei | VRP | Experimental |
 | MikroTik | RouterOS | Experimental |
 | VyOS | VyOS | Tier 1 |
-| Cumulus | Linux | Experimental |
+| Cumulus | Linux | Tier 1 |
 | Extreme | EXOS, VOSS | Experimental |
 
 ### Vendor support
@@ -117,6 +117,8 @@ sentriflow -f sarif router.conf
 **Experimental** platforms run on the same engine and rules but have not met that bar, mostly because few public device configurations exist for them. Expect more parser gaps and false positives, and pass `--vendor` if auto-detection gets it wrong.
 
 Per-vendor numbers, the method and known gaps are in [docs/corpus-results.md](docs/corpus-results.md). Public or sanitised configurations for an Experimental platform are the fastest way to promote it.
+
+PAN-OS configurations are read in brace (`show config running`), `set` and XML (`running-config.xml`) format, and give the same findings in each. Directory scans include `.xml` files only when asked (`--extensions xml`); a file passed by name is always read.
 
 Cisco ASA and Cisco IOS-XR are not yet supported. Vendor auto-detection reports these as unrecognised (it will not silently treat them as Cisco IOS); the CLI skips such files with a warning and exits with code 2.
 
@@ -128,7 +130,7 @@ Cisco ASA and Cisco IOS-XR are not yet supported. Vendor auto-detection reports 
 |---------|-------------|
 | [@sentriflow/core](packages/core) | Parsing engine and rule runtime. Zero dependencies. |
 | [@sentriflow/cli](packages/cli) | Command-line interface with JSON/SARIF output. |
-| [@sentriflow/rules-default](packages/rules-default) | <!-- rule-count:total -->540<!-- /rule-count --> built-in rules for every supported vendor. |
+| [@sentriflow/rules-default](packages/rules-default) | <!-- rule-count:total -->553<!-- /rule-count --> built-in rules for every supported vendor. |
 | [sentriflow-vscode](packages/vscode) | VS Code extension for real-time validation. |
 
 ---
@@ -242,7 +244,7 @@ A rule pack is a plain JS, TS or JSON module that exports rules. Encrypted pack 
 
 ### Prerequisites
 
-- [Bun](https://bun.sh/) v1.0+ (or Node.js 18+)
+- [Bun](https://bun.sh/) v1.0+ (or Node.js 22+)
 
 ### Setup
 

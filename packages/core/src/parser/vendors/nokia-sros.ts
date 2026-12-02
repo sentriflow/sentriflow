@@ -264,13 +264,26 @@ export const NokiaSROSSchema: VendorSchema = {
   ],
 
   // MD-CLI full-context flat lines (`/configure system name "pe1"`, from
-  // `info full-context`) are not rebuilt into the hierarchy; the parser keeps
-  // them as top-level commands and reports them, and no Nokia rule judges
-  // them. A path does not say where its blocks end: `card 1 mda 1 mda-type x`
-  // and `router "Base" interface "i" ipv4 primary address a` mix list keys
-  // (`card 1`, `router "Base"`), containers (`ipv4`, `primary`) and leaves
-  // (`address a`), which only the SR OS YANG model tells apart. Rebuilding
-  // needs that keyword table and a parser pass like the set-format one
-  // (parser/setFormat.ts), which serves brace vendors' `set` lines only.
+  // `info full-context`). A file of nothing else is rebuilt into the MD-CLI
+  // brace hierarchy; such lines mixed with other text are kept as top-level
+  // commands and reported. A path mixes list keys (`card 1`,
+  // `router "Base"`), containers (`ipv4`, `primary`) and a final leaf
+  // (`address a`), which only the SR OS YANG model tells apart exactly: a
+  // quoted or numeric token after a keyword is taken as a list key.
   flatFormatLine: /^\/configure(\s|$)/,
+  flatFormat: {
+    keyToken: /^("|\d)/,
+    // SAP ids start with a port or LAG name (`sap lag-1:100`)
+    keyKeywords: ['sap'],
+    compoundKeys: {
+      // NTP `server 192.0.2.1 router-instance "Base"`
+      server: 'router-instance',
+      // prefix-list `prefix 10.0.0.0/8 type exact`
+      prefix: 'type',
+      // static-routes `route 0.0.0.0/0 route-type unicast`
+      route: 'route-type',
+    },
+    // `authentication-key "k" hash2`, `md5 "k" hash2`
+    valueSuffix: /^(hash|hash2|custom)$/,
+  },
 };

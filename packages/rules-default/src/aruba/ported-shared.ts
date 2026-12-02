@@ -12,6 +12,7 @@
 
 import type { ConfigNode, Context, RuleResult, RuleCheckResult } from '@sentriflow/core';
 import { locOf } from '@sentriflow/core';
+import { maskSecretLine } from '../common/secret-storage';
 
 export type Level = RuleResult['level'];
 
@@ -27,7 +28,7 @@ export const passAt = (ruleId: string, node: ConfigNode, message: string): RuleR
   passed: true,
   message,
   ruleId,
-  nodeId: node.id,
+  nodeId: maskSecretLine(node),
   level: 'info',
   loc: locOf(node),
 });
@@ -42,9 +43,14 @@ export const failAt = (ruleId: string, at: ConfigNode, message: string, level: L
   loc: locOf(at),
 });
 
-/** A failed result for a setting that is absent: anchored on `anchor`, marked absent. */
+/**
+ * A failed result for a setting that is absent: anchored on `anchor`, marked
+ * absent. The anchor is often the first statement, which can be a credential
+ * line, so its nodeId is masked.
+ */
 export const failAbsent = (ruleId: string, anchor: ConfigNode, message: string, level: Level): RuleResult => ({
   ...failAt(ruleId, anchor, message, level),
+  nodeId: maskSecretLine(anchor),
   absent: true,
 });
 

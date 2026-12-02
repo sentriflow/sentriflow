@@ -4,7 +4,10 @@ import type { ConfigNode } from '../types/ConfigNode';
 import type { IRule, RuleResult, Context } from '../types/IRule';
 import { toRuleResults } from '../types/IRule';
 import { RuleExecutor } from './RuleExecutor';
+import { buildCiscoIosSymbolTable } from '../symbols/cisco-ios';
+import type { SymbolTable } from '../symbols/types';
 import type { ExecutionOptions } from './RuleExecutor';
+import { ResultMasker } from './secretMask';
 
 /**
  * Index structure for fast rule lookup.
@@ -148,6 +151,14 @@ export class RuleEngine {
   /**
    * Run rules against nodes using the index for fast lookup.
    *
+   * Every result leaves the engine with its secrets masked (gecko#85): the
+   * nodeId as a configuration line (`maskSecretText`), and the nodeId,
+   * message and remediation by the secret values of the lines the result
+   * reports on (the checked node, the nodes on the result's line, its
+   * nodeId). Text about other lines is left as the rule wrote it. Node ids
+   * and errors passed to the executor's onTimeout/onError callbacks are
+   * masked by the checked node's secrets.
+   *
    * @param nodes The root nodes of the configuration AST
    * @param rules Optional rules array - if provided and different from indexed rules, rebuilds index
    * @param context Optional global context to pass to rules
@@ -169,11 +180,17 @@ export class RuleEngine {
     }
 
     const results: RuleResult[] = [];
+    /** The node each result was produced for (same index as `results`). */
+    const checked: ConfigNode[] = [];
+    const masker = new ResultMasker(nodes);
 
-    // Create context once with lazy AST getter
+    // Create context once with lazy AST and symbol table getters. The symbol
+    // table is built on the first getSymbols() call and kept for this run.
+    let symbols: SymbolTable | undefined;
     const ruleContext: Context = {
       ...context,
       getAst: () => nodes,
+      getSymbols: () => (symbols ??= buildCiscoIosSymbolTable(nodes)),
     };
 
     const visit = (node: ConfigNode): void => {
@@ -181,12 +198,14 @@ export class RuleEngine {
       const candidates = this.getCandidateRules(node);
 
       const nodeId = node.id.toLowerCase();
+      const maskLine = (text: string): string => masker.maskForNode(node, text);
       for (const rule of candidates) {
         if (this.matchesSelector(nodeId, rule)) {
           // Use executor if timeout protection is enabled
           if (this.executor) {
-            for (const result of this.executor.execute(rule, node, ruleContext)) {
+            for (const result of this.executor.execute(rule, node, ruleContext, maskLine)) {
               results.push(result);
+              checked.push(node);
             }
           } else {
             // Direct execution without timeout protection. A check may
@@ -194,6 +213,7 @@ export class RuleEngine {
             try {
               for (const result of toRuleResults(rule.check(node, ruleContext))) {
                 results.push(result);
+                checked.push(node);
               }
             } catch (error) {
               results.push({
@@ -206,6 +226,7 @@ export class RuleEngine {
                 level: 'error',
                 loc: node.loc,
               });
+              checked.push(node);
             }
           }
         }
@@ -221,7 +242,10 @@ export class RuleEngine {
       visit(node);
     }
 
-    return results;
+    return results.map((result, i) => {
+      const node = checked[i];
+      return node ? masker.mask(result, node) : result;
+    });
   }
 
   /**

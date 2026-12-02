@@ -34,6 +34,7 @@ import {
   getBgpNeighborAddress,
   isVniInterface,
 } from '@sentriflow/core/helpers/cumulus';
+import { judgeWholeConfig, walkStatements, type SecretFinding } from '../common/secret-storage';
 
 // ============================================================================
 // Interface Configuration Rules
@@ -1804,6 +1805,55 @@ export const CumulusStormControl: IRule = {
 };
 
 // ============================================================================
+// Secret storage (gecko#60)
+// ============================================================================
+
+/**
+ * CUM-SEC-001: NVUE secret encryption must not be disabled (Cumulus Linux).
+ *
+ * From Cumulus Linux 5.10 NVUE encrypts the RADIUS and TACACS+ secrets, BGP
+ * peer passwords, OSPF MD5 keys and SNMP strings it saves in startup.yaml.
+ * "nv set system security encryption db state disabled" turns that off.
+ * Secrets in FRR and Linux files have no encrypted form and are not judged.
+ */
+export const CumulusSecretEncryption: IRule = {
+  id: 'CUM-SEC-001',
+  vendor: 'cumulus-linux',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'NVUE secret encryption ("system security encryption db") must not be disabled',
+    remediation:
+      'Run "nv set system security encryption db state enabled" and "nv config apply", so NVUE stores RADIUS/TACACS+ secrets, BGP peer passwords, OSPF MD5 keys and SNMP strings encrypted in startup.yaml (Cumulus Linux 5.10 and later).',
+    security: {
+      cwe: ['CWE-256'],
+    },
+    tags: [
+      { type: 'general', label: 'password-storage' },
+      { type: 'general', label: 'cleartext' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: judgeWholeConfig('CUM-SEC-001', 'NVUE secret encryption is not disabled.', (ast) => {
+    const findings: SecretFinding[] = [];
+    walkStatements(ast, (node) => {
+      if (/^nv\s+set\s+system\s+security\s+encryption\s+db\s+state\s+disabled\b/i.test(node.id)) {
+        findings.push({
+          node,
+          level: 'warning',
+          message:
+            'NVUE secret encryption is disabled: secrets are saved in plain text in startup.yaml. Run "nv set system security encryption db state enabled".',
+          masked: node.id,
+        });
+      }
+    });
+    return findings;
+  }),
+};
+
+// ============================================================================
 // Export all Cumulus rules
 // ============================================================================
 
@@ -1841,4 +1891,5 @@ export const allCumulusRules: IRule[] = [
   CumulusVniVxlanId,
   CumulusEvpnAnycastIp,
   CumulusStormControl,
+  CumulusSecretEncryption,
 ];

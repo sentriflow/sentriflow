@@ -41,6 +41,7 @@ import type { IRule, RuleResult } from '@sentriflow/core';
 import { allJsonRules } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
 import { braceAstToSet } from '../../core/test/helpers/brace-to-set';
+import { braceAstToXml } from '../../core/test/helpers/brace-to-xml';
 
 type FixtureVendor =
     | 'cisco'
@@ -905,6 +906,7 @@ router ospf 1
     },
     'CISCO-BGP-002': {
         vendor: 'cisco',
+        // Two eBGP peers without authentication (errors) and an iBGP peer (info hint).
         fail: `router bgp 65000
  neighbor EBGP peer-group
  neighbor EBGP remote-as 65001
@@ -912,14 +914,17 @@ router ospf 1
  neighbor 192.0.2.5 remote-as 65002
  neighbor 192.0.2.5 password BgpKey2
  neighbor 192.0.2.9 remote-as 65003
+ neighbor 10.0.0.2 remote-as 65000
 `,
-        failCount: 2,
-        // The member inherits the password of its peer-group.
+        failCount: 3,
+        // The member inherits the password of its peer-group; TCP-AO counts as authentication.
         pass: `router bgp 65000
  neighbor EBGP peer-group
  neighbor EBGP remote-as 65001
  neighbor EBGP password BgpKey1
  neighbor 192.0.2.1 peer-group EBGP
+ neighbor 192.0.2.9 remote-as 65003
+ neighbor 192.0.2.9 ao BGP-KEYS include-tcp-options
 `,
     },
     'CISCO-BGP-003': {
@@ -1025,6 +1030,88 @@ router ospf 1
         pass: `interface GigabitEthernet0/1
  ip address 10.1.1.1 255.255.255.0
  no ip directed-broadcast
+`,
+    },
+    // gecko#59: reference rules on the Cisco IOS symbol table.
+    'CISCO-REF-001': {
+        vendor: 'cisco',
+        fail: `ip access-list extended Web
+ permit tcp any any eq 80
+interface GigabitEthernet0/1
+ ip access-group WEB in
+line vty 0 4
+ access-class 10 in
+`,
+        failCount: 2,
+        pass: `ip access-list extended WEB
+ permit tcp any any eq 80
+access-list 10 permit 192.0.2.0 0.0.0.255
+interface GigabitEthernet0/1
+ ip access-group WEB in
+line vty 0 4
+ access-class 10 in
+`,
+    },
+    'CISCO-REF-002': {
+        vendor: 'cisco',
+        fail: `snmp-server community s3cret RO 99
+route-map RM permit 10
+ match ip address MISSING
+`,
+        failCount: 2,
+        pass: `access-list 99 permit 192.0.2.10
+ip access-list standard PRESENT
+ permit 10.0.0.0 0.255.255.255
+snmp-server community s3cret RO 99
+route-map RM permit 10
+ match ip address PRESENT
+`,
+    },
+    'CISCO-REF-003': {
+        vendor: 'cisco',
+        fail: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+ address-family ipv4
+  neighbor 192.0.2.1 route-map FROM-PEER in
+  redistribute connected route-map CONNECTED
+ exit-address-family
+`,
+        failCount: 2,
+        pass: `route-map FROM-PEER permit 10
+route-map CONNECTED permit 10
+router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+ address-family ipv4
+  neighbor 192.0.2.1 route-map FROM-PEER in
+  redistribute connected route-map CONNECTED
+ exit-address-family
+`,
+    },
+    'CISCO-REF-004': {
+        vendor: 'cisco',
+        fail: `router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+ neighbor 192.0.2.1 prefix-list PEER-IN in
+`,
+        pass: `ip prefix-list PEER-IN seq 5 permit 198.51.100.0/24
+router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+ neighbor 192.0.2.1 prefix-list PEER-IN in
+`,
+    },
+    'CISCO-REF-005': {
+        vendor: 'cisco',
+        fail: `ip access-list extended OLD-FILTER
+ permit ip any any
+ip prefix-list STALE seq 5 permit 10.0.0.0/8
+route-map ORPHAN permit 10
+ match ip address prefix-list STALE
+`,
+        failCount: 2,
+        pass: `ip access-list extended FILTER
+ permit ip any any
+interface GigabitEthernet0/1
+ ip access-group FILTER in
 `,
     },
     // ---- TS: Arista --------------------------------------------------------
@@ -1244,14 +1331,18 @@ router ospf 1
    neighbor 192.0.2.5 remote-as 65002
    neighbor 192.0.2.5 password 7 BgpKey2
    neighbor 192.0.2.9 remote-as 65003
+   neighbor 10.0.0.2 remote-as 65000
 `,
-        failCount: 2,
-        // The member inherits the password of its peer group.
+        // Two eBGP peers without authentication (errors) and an iBGP peer (info hint).
+        failCount: 3,
+        // The member inherits the password of its peer group; TCP-AO counts as authentication.
         pass: `router bgp 65000
    neighbor UNDERLAY peer group
    neighbor UNDERLAY remote-as 65001
    neighbor UNDERLAY password 7 BgpKey1
    neighbor 192.0.2.1 peer group UNDERLAY
+   neighbor 192.0.2.9 remote-as 65003
+   neighbor 192.0.2.9 password shared-secret profile BGP algorithm aes-128-cmac-96
 `,
     },
     'ARISTA-BGP-002': {
@@ -6391,6 +6482,131 @@ create mlag peer P2
 configure mlag peer "P1" ipaddress 10.0.0.2 vr VR-Default
 `,
     },
+    // ---- Secret storage (gecko#60) ----------------------------------------
+    'CISCO-SEC-001': {
+        vendor: 'cisco',
+        fail: `tacacs-server key 7 0822455D0A16
+crypto isakmp key cisco123 address 10.1.1.1
+router bgp 65000
+ neighbor 192.0.2.1 password bgpplain
+`,
+        failCount: 3,
+        pass: `key config-key password-encrypt
+password encryption aes
+tacacs-server key 6 FLgBaJHXdYY_AUHbDQfmgYAeBWAEE
+crypto isakmp key 6 FLgBaJHXdYY_Vcd address 10.1.1.1
+username admin privilege 15 algorithm-type scrypt secret 9 $9$abc$def
+`,
+    },
+    'CISCO-SEC-002': {
+        vendor: 'cisco',
+        fail: `tacacs-server key 7 "0822455D0A16"
+radius-server host 10.0.0.2 key 0 "plainkey" authentication accounting
+`,
+        failCount: 2,
+        pass: `feature password encryption aes
+tacacs-server key 6 "FLgBaJHXdYY"
+radius-server host 10.0.0.2 key 6 "FLgBaJHXdYZ" authentication accounting
+`,
+    },
+    'JUN-SEC-002': {
+        vendor: 'junos',
+        fail: `system {
+    radius-server {
+        10.0.0.1 {
+            secret "$9$abcdefgh"; ## SECRET-DATA
+        }
+    }
+    tacplus-server {
+        10.0.0.2 {
+            secret "tacplain";
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `system {
+    master-password {
+        pseudorandom-function hmac-sha2-256;
+    }
+    radius-server {
+        10.0.0.1 {
+            secret "$8$aes256-gcm$hmac-sha2-256$100$abc$def$ghi$jkl"; ## SECRET-DATA
+        }
+    }
+}`,
+    },
+    'HUAWEI-SEC-001': {
+        vendor: 'huawei',
+        fail: `bgp 100
+ peer 10.1.1.1 password simple bgpplain
+snmp-agent community read public-ro
+`,
+        failCount: 2,
+        pass: `bgp 100
+ peer 10.1.1.1 password cipher %^%#abcdef%^%#
+snmp-agent community read cipher %^%#ghijkl%^%#
+`,
+    },
+    'NOKIA-SEC-003': {
+        vendor: 'nokia',
+        fail: `configure
+    router
+        bgp
+            group "EBGP"
+                authentication-key "bgpplain"
+                neighbor 192.0.2.1
+                    authentication-key "neighborplain"
+                exit
+            exit
+        exit
+    exit
+exit`,
+        failCount: 2,
+        pass: `configure
+    router
+        bgp
+            group "EBGP"
+                authentication-key "Kd8sh2xYzz" hash2
+            exit
+        exit
+    exit
+exit`,
+    },
+    'AOSSW-SEC-004': {
+        vendor: 'aosswitch',
+        fail: `include-credentials
+radius-server host 10.0.0.20 key "radhost"
+tacacs-server key "tacglobal"
+`,
+        failCount: 2,
+        pass: `include-credentials
+encrypt-credentials
+radius-server host 10.0.0.20 encrypted-key "U2FsdGVkX1RADhostkey000000="
+tacacs-server encrypted-key "U2FsdGVkX1TACglobalkey0000="
+`,
+    },
+    'CUM-SEC-001': {
+        vendor: 'cumulus',
+        fail: `nv set system hostname leaf1
+nv set system security encryption db state disabled
+`,
+        failCount: 1,
+        pass: `nv set system hostname leaf1
+nv set system security encryption db state enabled
+`,
+    },
+    'ARISTA-SEC-001': {
+        vendor: 'arista',
+        fail: `tacacs-server host 10.0.0.1 key 0 tacplain
+router bgp 65000
+   neighbor 192.0.2.1 password 0 bgpplain
+`,
+        failCount: 2,
+        pass: `tacacs-server host 10.0.0.1 key 8a abcdefABCDEF==
+router bgp 65000
+   neighbor 192.0.2.1 password 8a ghijklGHIJKL==
+`,
+    },
 };
 
 describe('Fixture coverage: registry fixtures behave', () => {
@@ -6492,6 +6708,31 @@ describe('Fixture coverage: PAN-OS set format', () => {
                 const setConfig = braceAstToSet(parse('paloalto', config));
                 expect(setConfig.startsWith('set ')).toBe(true);
                 expect(summarize(runRule(rule, fixture, setConfig))).toEqual(
+                    summarize(runRule(rule, fixture, config))
+                );
+            }
+        });
+    }
+});
+
+describe('Fixture coverage: PAN-OS XML format', () => {
+    // The XML export of each PAN-OS fixture must give the same findings as
+    // the brace display (gecko#48).
+    const rulesPromise = collectAllExportedRules();
+    const summarize = (results: RuleResult[]) =>
+        results.map((r) => `${r.passed ? 'PASS' : 'FAIL'} ${r.level} [${r.nodeId}] ${r.message}`).sort();
+
+    for (const [ruleId, fixture] of Object.entries(FIXTURES)) {
+        if (fixture.vendor !== 'paloalto') continue;
+        test(`${ruleId}: XML fixtures give the brace-format findings`, async () => {
+            const rule = (await rulesPromise).find((r) => r.id === ruleId);
+            expect(rule).toBeDefined();
+            if (!rule) return;
+            for (const config of [fixture.fail, fixture.pass]) {
+                const xmlConfig = braceAstToXml(parse('paloalto', config));
+                expect(xmlConfig).not.toBeNull();
+                if (xmlConfig === null) continue;
+                expect(summarize(runRule(rule, fixture, xmlConfig))).toEqual(
                     summarize(runRule(rule, fixture, config))
                 );
             }

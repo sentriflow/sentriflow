@@ -72,6 +72,26 @@ describe('Arista EOS', () => {
         expect(failures(LoggingRequired, missing, AristaEOSSchema)).toHaveLength(1);
     });
 
+    // Each matching line scanned every top-level line: 2.1 s for 10,000 lines (gecko#60).
+    test('ARI-SYS-002, ARI-SYS-003: linear in the number of ntp and logging lines', () => {
+        const cases: [IRule, string, string, string][] = [
+            [AristaNtpRequired, 'ntp trusted-key', 'ntp server 10.0.0.1', 'ntp authenticate'],
+            [LoggingRequired, 'logging level', 'logging host 10.0.0.9', 'logging buffered 10000'],
+        ];
+        for (const [rule, line, present, other] of cases) {
+            const lines = Array.from({ length: 10_000 }, (_, i) => `${line} ${i}`);
+            for (const [last, failed] of [[present, 0], [other, 1]] as const) {
+                const nodes = new SchemaAwareParser({ vendor: AristaEOSSchema }).parse([...lines, last].join('\n'));
+                const start = performance.now();
+                const results = new RuleEngine().run(nodes, [rule]);
+                const ms = performance.now() - start;
+                expect(results.filter((r) => !r.passed)).toHaveLength(failed);
+                expect(results).toHaveLength(10_001);
+                expect(ms).toBeLessThan(500);
+            }
+        }
+    });
+
     test('ARI-BGP-002: BGP without VXLAN does not need EVPN', () => {
         expect(failures(EvpnConfigured, 'router bgp 65001\n   neighbor 10.0.0.1 remote-as 65000\n', AristaEOSSchema)).toEqual([]);
         const vxlan = 'interface Vxlan1\n   vxlan source-interface Loopback1\n!\nrouter bgp 65001\n   router-id 10.0.0.1\n';

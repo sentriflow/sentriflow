@@ -248,30 +248,36 @@ const parsedParentOf = (context: Context | undefined, node: ConfigNode): ConfigN
 };
 
 /**
- * Whether an `interface` node defines an interface rather than referencing
- * one. Cisco-like vendors define interfaces at the top level and Nokia SR OS
- * under a routing instance (`router ["Base"]`, `vprn`, `ies`). Everywhere else
- * (OSPF areas, PIM, LDP, LLDP, VRRP groups, IOS XR `router isis`, JunOS and
- * VyOS protocol and service blocks) `interface` names an interface defined
- * elsewhere; JunOS and VyOS define theirs under `interfaces`.
+ * Where an `interface` node sits. Cisco-like vendors define interfaces at the
+ * top level ('definition'). Nokia SR OS defines them under a routing instance
+ * (`router ["Base"]`, `vprn`, `ies`): 'nokia', left to NOKIA-IF-001, which
+ * knows that the `system` interface and disabled interfaces need no
+ * description. Everywhere else (OSPF areas, PIM, LDP, LLDP, VRRP groups, IOS
+ * XR `router isis`, JunOS and VyOS protocol and service blocks) `interface`
+ * names an interface defined elsewhere ('reference'); JunOS and VyOS define
+ * theirs under `interfaces`.
  */
-const isDefinitionScope = (context: Context | undefined, node: ConfigNode): boolean => {
+const interfaceScope = (
+  context: Context | undefined,
+  node: ConfigNode
+): 'definition' | 'nokia' | 'reference' => {
   const parent = parsedParentOf(context, node);
-  if (!parent) return true;
+  if (!parent) return 'definition';
   const [word = '', instance, ...rest] = parent.id.trim().toLowerCase().split(/\s+/);
-  if (word === 'vprn' || word === 'ies') return true;
+  if (word === 'vprn' || word === 'ies') return 'nokia';
   // Nokia `router`, `router Base`, `router "Base"`; not IOS XR `router isis 1`, `router hsrp`.
-  return (
+  const nokiaRouter =
     word === 'router' &&
     rest.length === 0 &&
-    (instance === undefined || instance.startsWith('"') || instance === 'base' || instance === 'management')
-  );
+    (instance === undefined || instance.startsWith('"') || instance === 'base' || instance === 'management');
+  return nokiaRouter ? 'nokia' : 'reference';
 };
 
 /**
  * NET-DOC-001: Ensure interfaces have a description configured.
  * Judges interface definitions only, not references inside protocol or
- * service blocks.
+ * service blocks. Nokia SR OS router and service interfaces are judged by
+ * NOKIA-IF-001 instead, so an interface is reported once.
  */
 export const InterfaceDescriptionRequired: IRule = {
   id: 'NET-DOC-001',
@@ -290,7 +296,18 @@ export const InterfaceDescriptionRequired: IRule = {
     const interfaceName = node.id;
 
     // Skip nodes that aren't actual interface definitions
-    if (!isInterfaceDefinition(node) || !isDefinitionScope(context, node)) {
+    const scope = interfaceScope(context, node);
+    if (scope === 'nokia') {
+      return {
+        passed: true,
+        message: 'Nokia SR OS interface, judged by NOKIA-IF-001.',
+        ruleId: 'NET-DOC-001',
+        nodeId: node.id,
+        level: 'info',
+        loc: node.loc,
+      };
+    }
+    if (!isInterfaceDefinition(node) || scope === 'reference') {
       return {
         passed: true,
         message: 'Not an interface definition.',

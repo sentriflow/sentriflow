@@ -41,6 +41,16 @@ export const JuniperJunOSSchema: VendorSchema = {
     /^#/,
     /^\/\*.*\*\/$/,
     /^inactive:/,
+    // CLI context captured with `show configuration` output (gecko#43): the
+    // routing-engine, Virtual Chassis member or cluster-node state printed
+    // above the prompt (`{master:0}`, `{backup}`, `{primary:node0}`,
+    // `{master:member0-re0}`), optionally followed by the configuration-mode
+    // path (`{master:0}[edit]`), or the path alone (`[edit interfaces]`)
+    /^\{[a-z][a-z-]*(?::[a-z0-9-]+)?\}(?:\[edit(?:\s[^\]]*)?\])?$/i,
+    /^\[edit(?:\s[^\]]*)?\]$/,
+    // CLI prompt (`user@host> show configuration | display set`,
+    // `user@host#`, shell `root@host:RE:0%`)
+    /^[\w.-]+@[\w.:-]+[>#%](?:\s|$)/,
   ],
   sectionDelimiter: '}',
 

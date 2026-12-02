@@ -54,6 +54,57 @@ import {
   resolveBgpNeighbors,
   findBgpNeighborCommand,
 } from '@sentriflow/core/helpers/arista';
+import {
+  isPlaceholderSecret,
+  judgeWholeConfig,
+  maskSecretLine,
+  maskSecretParams,
+  walkStatements,
+  type SecretFinding,
+} from '../common/secret-storage';
+
+/**
+ * `compute` of a whole configuration, once per AST: rules that recomputed it
+ * for each matched line were quadratic in those lines (gecko#60).
+ */
+const perConfig = <T extends object>(compute: (ast: ConfigNode[]) => T): ((ast: ConfigNode[]) => T) => {
+  const cache = new WeakMap<ConfigNode[], T>();
+  return (ast) => {
+    const hit = cache.get(ast);
+    if (hit !== undefined) return hit;
+    const value = compute(ast);
+    cache.set(ast, value);
+    return value;
+  };
+};
+
+interface GlobalSetting {
+  /** Top-level lines with the rule's prefix, in configuration order. */
+  lines: Set<ConfigNode>;
+  /** One of them sets the value. */
+  present: boolean;
+}
+
+const globalSettingCache = new WeakMap<ConfigNode[], Map<string, GlobalSetting>>();
+
+/**
+ * A rule's top-level lines, found once per configuration and rule: searching
+ * for each matched line made ARI-SYS-002 and ARI-SYS-003 quadratic.
+ */
+const globalSettingOf = (ast: ConfigNode[], opts: { ruleId: string; prefix: RegExp; present: RegExp }): GlobalSetting => {
+  let byRule = globalSettingCache.get(ast);
+  if (!byRule) {
+    byRule = new Map();
+    globalSettingCache.set(ast, byRule);
+  }
+  let setting = byRule.get(opts.ruleId);
+  if (!setting) {
+    const lines = new Set(ast.filter((n) => opts.prefix.test(n.id)));
+    setting = { lines, present: [...lines].some((n) => opts.present.test(n.id)) };
+    byRule.set(opts.ruleId, setting);
+  }
+  return setting;
+};
 
 /**
  * For a rule about one global setting whose selector also matches unrelated
@@ -70,20 +121,19 @@ const checkGlobalSetting = (
     passed: true,
     message,
     ruleId: opts.ruleId,
-    nodeId: node.id,
+    nodeId: maskSecretLine(node),
     level: 'info',
     loc: node.loc,
   });
-  const ast = context.getAst?.() ?? [node];
-  const lines = ast.filter((n) => opts.prefix.test(n.id));
-  if (!lines.includes(node)) return pass('Not a global command.');
-  if (lines.some((n) => opts.present.test(n.id))) return pass(opts.ok);
-  if (lines[0] !== node) return pass('Already reported for this configuration.');
+  const { lines, present } = globalSettingOf(context.getAst?.() ?? [node], opts);
+  if (!lines.has(node)) return pass('Not a global command.');
+  if (present) return pass(opts.ok);
+  if (lines.values().next().value !== node) return pass('Already reported for this configuration.');
   return {
     passed: false,
     message: opts.missing,
     ruleId: opts.ruleId,
-    nodeId: node.id,
+    nodeId: maskSecretLine(node),
     level: opts.level,
     loc: node.loc,
   };
@@ -699,6 +749,12 @@ export const EvpnConfigured: IRule = {
 // Spanning Tree Rules
 // ============================================================================
 
+/** Top-level spanning-tree lines and the configured mode. */
+const spanningTreeOf = perConfig((ast) => {
+  const lines = ast.filter((n) => startsWithIgnoreCase(n.id, 'spanning-tree '));
+  return { globalStp: new Set(lines), first: lines[0], mode: getSpanningTreeMode(ast) };
+});
+
 /**
  * ARI-STP-001: Spanning-tree mode should be configured
  */
@@ -725,19 +781,17 @@ export const SpanningTreeMode: IRule = {
 
     // Only global (top-level) spanning-tree lines describe the STP configuration;
     // interface-level lines such as "spanning-tree portfast" do not (gecko#79).
-    const ast = context.getAst?.() ?? [node];
-    const globalStp = ast.filter((n) => startsWithIgnoreCase(n.id, 'spanning-tree '));
-    if (!globalStp.includes(node)) {
+    const { globalStp, first, mode } = spanningTreeOf(context.getAst?.() ?? [node]);
+    if (!globalStp.has(node)) {
       return pass('Interface-level spanning-tree command.');
     }
 
-    const mode = getSpanningTreeMode(ast);
     if (mode) {
       return pass(`Spanning-tree mode is set to: ${mode}`);
     }
 
     // Report the missing mode once per configuration, on the first global line.
-    if (globalStp[0] !== node) {
+    if (first !== node) {
       return pass('Missing spanning-tree mode already reported.');
     }
 
@@ -912,7 +966,7 @@ const passResult = (ruleId: string, node: ConfigNode, message: string): RuleResu
   passed: true,
   message,
   ruleId,
-  nodeId: node.id,
+  nodeId: maskSecretLine(node),
   level: 'info',
   loc: node.loc,
 });
@@ -926,7 +980,7 @@ const failResult = (
   passed: false,
   message,
   ruleId,
-  nodeId: node.id,
+  nodeId: maskSecretLine(node),
   level,
   loc: node.loc,
 });
@@ -968,6 +1022,115 @@ const bgpPeers = (node: ConfigNode): BgpPeer[] => {
   return peers;
 };
 
+/** An AS number in asplain form (asdot "1.10" is "65546"); undefined when `text` is not one. */
+const asPlain = (text: string | undefined): string | undefined => {
+  if (text === undefined) return undefined;
+  if (/^\d+$/.test(text)) return String(Number(text));
+  const dot = /^(\d+)\.(\d+)$/.exec(text);
+  if (!dot?.[1] || !dot[2]) return undefined;
+  const high = Number(dot[1]);
+  const low = Number(dot[2]);
+  return high < 65536 && low < 65536 ? String(high * 65536 + low) : undefined;
+};
+
+/** Member-AS ranges listed by "bgp confederation peers" (single ASes or "a-b" ranges). */
+const confederationPeers = (routerBgp: ConfigNode): Array<[number, number]> => {
+  const ranges: Array<[number, number]> = [];
+  for (const line of routerBgp.children) {
+    const words = line.params.map((w) => w.toLowerCase());
+    if (words[0] !== 'bgp' || words[1] !== 'confederation' || words[2] !== 'peers') continue;
+    for (const word of words.slice(3)) {
+      const bounds = word.split('-');
+      if (bounds.length > 2) continue;
+      const low = asPlain(bounds[0]);
+      const high = bounds.length === 2 ? asPlain(bounds[1]) : low;
+      if (low !== undefined && high !== undefined) ranges.push([Number(low), Number(high)]);
+    }
+  }
+  return ranges;
+};
+
+/** iBGP, eBGP, eBGP to another member AS of a confederation, or not determinable. */
+type BgpSessionKind = 'ibgp' | 'ebgp' | 'confederation' | 'unknown';
+
+const vrfLocalAsCache = new WeakMap<ConfigNode, Map<ConfigNode, string>>();
+
+/**
+ * The lines inside each "vrf <name>" of a "router bgp" section whose VRF sets its
+ * own AS ("local-as <asn>" in router-BGP VRF mode), mapped to that AS.
+ */
+const vrfLocalAsOf = (routerBgp: ConfigNode): Map<ConfigNode, string> => {
+  const cached = vrfLocalAsCache.get(routerBgp);
+  if (cached) return cached;
+  const map = new Map<ConfigNode, string>();
+  const mark = (node: ConfigNode, as: string): void => {
+    for (const child of node.children) {
+      map.set(child, as);
+      mark(child, as);
+    }
+  };
+  for (const vrf of routerBgp.children) {
+    if (vrf.params[0]?.toLowerCase() !== 'vrf' || !vrf.params[1]) continue;
+    const line = vrf.children.find((c) => c.params[0]?.toLowerCase() === 'local-as' && c.params.length === 2);
+    const as = line?.params[1];
+    if (as !== undefined) mark(vrf, as);
+  }
+  vrfLocalAsCache.set(routerBgp, map);
+  return map;
+};
+
+/**
+ * The session type of a BGP neighbor: its remote AS (its own, else its peer group's)
+ * against its "local-as", else its VRF's "local-as", else the "router bgp" AS. Same
+ * AS: iBGP. A remote AS listed in "bgp confederation peers" is another member AS of
+ * the confederation.
+ */
+const bgpSessionKind = (routerBgp: ConfigNode, peer: { lines: ConfigNode[]; remoteAs: string }): BgpSessionKind => {
+  const remote = asPlain(peer.remoteAs);
+  const vrfAs = vrfLocalAsOf(routerBgp);
+  const vrfLine = peer.lines.find((l) => vrfAs.has(l));
+  const local =
+    asPlain(findBgpNeighborCommand(peer.lines, 'local-as')?.params[3]) ??
+    asPlain(vrfLine && vrfAs.get(vrfLine)) ??
+    asPlain(routerBgp.params[2]);
+  if (remote === undefined || local === undefined) return 'unknown';
+  if (remote === local) return 'ibgp';
+  const as = Number(remote);
+  return confederationPeers(routerBgp).some(([low, high]) => as >= low && as <= high) ? 'confederation' : 'ebgp';
+};
+
+/**
+ * The finding for a BGP neighbor without session authentication. eBGP sessions (and
+ * sessions whose type cannot be determined) are warnings: BCP 194 (RFC 7454 section 5.1)
+ * asks operators to protect them with TCP-AO (RFC 5925), or TCP MD5 (RFC 2385) where
+ * TCP-AO is not available. iBGP inside one AS commonly runs without it: an info hint.
+ */
+const bgpAuthFinding = (
+  kind: BgpSessionKind,
+  id: string,
+  remoteAs: string,
+  fix: string,
+  where: string
+): { level: RuleResult['level']; message: string } => {
+  const missing = 'has no session authentication.';
+  switch (kind) {
+    case 'ibgp':
+      return { level: 'info', message: `iBGP neighbor ${id} ${missing} Optional inside one AS; consider ${fix}.` };
+    case 'confederation':
+      return {
+        level: 'warning',
+        message: `Confederation eBGP neighbor ${id} (member AS ${remoteAs}) ${missing} Configure ${fix} ${where}.`,
+      };
+    case 'ebgp':
+      return { level: 'warning', message: `eBGP neighbor ${id} (AS ${remoteAs}) ${missing} Configure ${fix} ${where}.` };
+    case 'unknown':
+      return {
+        level: 'warning',
+        message: `BGP neighbor ${id} (session type unknown, treated as eBGP) ${missing} Configure ${fix} ${where}.`,
+      };
+  }
+};
+
 /**
  * Neighbors and peer groups activated under an address family whose name matches
  * `family` (e.g. /^evpn$/).
@@ -976,30 +1139,36 @@ const bgpPeers = (node: ConfigNode): BgpPeer[] => {
  * parser nests address-family lines: an activation line is attributed to the
  * last "address-family" header above it. An unindented line ends the section.
  */
-const activatedNeighbors = (node: ConfigNode, context: Context, family: RegExp): Set<string> => {
-  const all: ConfigNode[] = [];
-  const collect = (n: ConfigNode): void => {
-    all.push(n);
-    n.children.forEach(collect);
-  };
-  (context.getAst?.() ?? [node]).forEach(collect);
-  all.sort((a, b) => a.loc.startLine - b.loc.startLine);
+const activatedNeighbors = (family: RegExp): ((node: ConfigNode, context: Context) => ReadonlySet<string>) => {
+  // The whole configuration is read, once per configuration (gecko#60)
+  const activated = perConfig((ast) => {
+    const all: ConfigNode[] = [];
+    const collect = (n: ConfigNode): void => {
+      all.push(n);
+      n.children.forEach(collect);
+    };
+    ast.forEach(collect);
+    all.sort((a, b) => a.loc.startLine - b.loc.startLine);
 
-  const ids = new Set<string>();
-  let inFamily = false;
-  for (const n of all) {
-    if (!/^\s/.test(n.rawText)) inFamily = false;
-    if (/^address-family\s/i.test(n.id)) {
-      inFamily = family.test(n.params[1] ?? '');
-      continue;
+    const ids = new Set<string>();
+    let inFamily = false;
+    for (const n of all) {
+      if (!/^\s/.test(n.rawText)) inFamily = false;
+      if (/^address-family\s/i.test(n.id)) {
+        inFamily = family.test(n.params[1] ?? '');
+        continue;
+      }
+      const id = n.params[1];
+      if (inFamily && n.params[0]?.toLowerCase() === 'neighbor' && id && n.params[2]?.toLowerCase() === 'activate') {
+        ids.add(id);
+      }
     }
-    const id = n.params[1];
-    if (inFamily && n.params[0]?.toLowerCase() === 'neighbor' && id && n.params[2]?.toLowerCase() === 'activate') {
-      ids.add(id);
-    }
-  }
-  return ids;
+    return ids;
+  });
+  return (node, context) => activated(context.getAst?.() ?? [node]);
 };
+const overlayActivated = activatedNeighbors(/^(evpn|vpn-ipv4|vpn-ipv6)$/i);
+const evpnActivated = activatedNeighbors(/^evpn$/i);
 
 const generalTags = (...labels: string[]) => labels.map((label) => ({ type: 'general' as const, label }));
 
@@ -1253,6 +1422,21 @@ export const EosAaaCentralAuthentication: IRule = {
   },
 };
 
+/** Top-level "aaa" lines: server-based login or exec AAA, and command or exec accounting. */
+const aaaLinesOf = perConfig((ast) => {
+  const lines = ast.filter((n) => /^aaa\s/i.test(n.id));
+  return {
+    lines: new Set(lines),
+    first: lines[0],
+    centralAaa: lines.some(
+      (n) =>
+        /^aaa\s+(authentication\s+login|authorization\s+(exec|commands))\s/i.test(n.id) &&
+        n.params.some((p) => p.toLowerCase() === 'group')
+    ),
+    accounting: lines.some((n) => /^aaa\s+accounting\s+(commands|exec)\s/i.test(n.id)),
+  };
+});
+
 /**
  * ARISTA-MGMT-008: AAA accounting must be configured
  */
@@ -1277,19 +1461,11 @@ export const EosAaaAccounting: IRule = {
   // or exec AAA uses a server group (TACACS+/RADIUS) but no command or exec
   // accounting is configured. Local-only AAA and dot1x RADIUS do not trigger it.
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const ast = context.getAst?.() ?? [node];
-    const lines = ast.filter((n) => /^aaa\s/i.test(n.id));
-    if (!lines.includes(node)) return passResult('ARISTA-MGMT-008', node, 'Not a global command.');
-    const centralAaa = lines.some(
-      (n) =>
-        /^aaa\s+(authentication\s+login|authorization\s+(exec|commands))\s/i.test(n.id) &&
-        n.params.some((p) => p.toLowerCase() === 'group')
-    );
+    const { lines, first, centralAaa, accounting } = aaaLinesOf(context.getAst?.() ?? [node]);
+    if (!lines.has(node)) return passResult('ARISTA-MGMT-008', node, 'Not a global command.');
     if (!centralAaa) return passResult('ARISTA-MGMT-008', node, 'No server-based login AAA configured.');
-    if (lines.some((n) => /^aaa\s+accounting\s+(commands|exec)\s/i.test(n.id))) {
-      return passResult('ARISTA-MGMT-008', node, 'AAA accounting is configured.');
-    }
-    if (lines[0] !== node) return passResult('ARISTA-MGMT-008', node, 'Already reported for this configuration.');
+    if (accounting) return passResult('ARISTA-MGMT-008', node, 'AAA accounting is configured.');
+    if (first !== node) return passResult('ARISTA-MGMT-008', node, 'Already reported for this configuration.');
     return failResult(
       'ARISTA-MGMT-008',
       node,
@@ -1595,10 +1771,15 @@ export const EosNoIcmpRedirects: IRule = {
 };
 
 /** Any interface in the configuration carries a line matching `pattern`. */
-const anyInterfaceHas = (context: Context, pattern: RegExp): boolean =>
-  (context.getAst?.() ?? []).some(
-    (n) => /^interface\s/i.test(n.id) && n.children.some((child) => pattern.test(child.id))
-  );
+/** Whether any interface has a child line matching `pattern`, computed once per configuration. */
+const anyInterfaceHas = (pattern: RegExp): ((context: Context) => boolean) => {
+  const has = perConfig((ast) => ({
+    value: ast.some((n) => /^interface\s/i.test(n.id) && n.children.some((child) => pattern.test(child.id))),
+  }));
+  return (context) => has(context.getAst?.() ?? []).value;
+};
+const ospfAuthOnInterface = anyInterfaceHas(/^ip\s+ospf\s+authentication\b/i);
+const isisAuthOnInterface = anyInterfaceHas(/^isis\s+authentication\b/i);
 
 /**
  * ARISTA-CTRL-003: OSPF must use authentication
@@ -1623,7 +1804,7 @@ export const EosOspfAuthentication: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     // EOS usually configures OSPF authentication on the interfaces.
-    if (hasRoutingProtocolAuth(node) || anyInterfaceHas(context, /^ip\s+ospf\s+authentication\b/i)) {
+    if (hasRoutingProtocolAuth(node) || ospfAuthOnInterface(context)) {
       return passResult('ARISTA-CTRL-003', node, 'OSPF authentication is configured.');
     }
     return failResult(
@@ -1657,7 +1838,7 @@ export const EosIsisAuthentication: IRule = {
     tags: generalTags('routing', 'authentication', 'isis'),
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    if (hasRoutingProtocolAuth(node) || anyInterfaceHas(context, /^isis\s+authentication\b/i)) {
+    if (hasRoutingProtocolAuth(node) || isisAuthOnInterface(context)) {
       return passResult('ARISTA-CTRL-004', node, 'IS-IS authentication is configured.');
     }
     return failResult(
@@ -1757,7 +1938,8 @@ export const EosPortSecurity: IRule = {
 };
 
 /**
- * ARISTA-BGP-001: BGP neighbors must have authentication
+ * ARISTA-BGP-001: BGP sessions must be authenticated (TCP MD5 or TCP-AO).
+ * eBGP neighbors without it are warnings, iBGP neighbors info hints (gecko#43).
  */
 export const EosBgpNeighborAuthentication: IRule = {
   id: 'ARISTA-BGP-001',
@@ -1765,10 +1947,11 @@ export const EosBgpNeighborAuthentication: IRule = {
   vendor: 'arista-eos',
   category: 'Routing',
   metadata: {
-    level: 'error',
+    level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure BGP authentication: neighbor <ip|peer-group> password <key>',
+    remediation:
+      'Authenticate every eBGP session: neighbor <ip|peer-group> password <key> (TCP MD5), or neighbor <ip|peer-group> password shared-secret profile <profile> algorithm aes-128-cmac-96 (TCP-AO, EOS 4.28.2F and later; the profile is defined under "management security"). iBGP neighbors without authentication are reported as info.',
     security: {
       cwe: ['CWE-287'],
       cvssScore: 8.1,
@@ -1777,12 +1960,20 @@ export const EosBgpNeighborAuthentication: IRule = {
     tags: generalTags('bgp', 'authentication', 'routing'),
   },
   check: (node: ConfigNode): RuleCheckResult => {
-    // A password set on the peer group covers its members.
+    // "password <key>" (TCP MD5) or "password shared-secret profile <p> algorithm <a>" (TCP-AO);
+    // a password set on the peer group covers its members.
     const findings = bgpPeers(node)
       .filter((p) => !findBgpNeighborCommand(p.lines, 'password'))
-      .map((p) =>
-        neighborResult('ARISTA-BGP-001', node, p.id, p.lines, `BGP neighbor ${p.id} has no authentication configured.`, 'error')
-      );
+      .map((p) => {
+        const { level, message } = bgpAuthFinding(
+          bgpSessionKind(node, p),
+          p.id,
+          p.remoteAs,
+          `TCP MD5 ("neighbor ${p.id} password <key>") or TCP-AO ("neighbor ${p.id} password shared-secret profile <profile> algorithm aes-128-cmac-96")`,
+          'on the neighbor or its peer group'
+        );
+        return neighborResult('ARISTA-BGP-001', node, p.id, p.lines, message, level);
+      });
     if (findings.length > 0) return findings;
     return passResult('ARISTA-BGP-001', node, 'All BGP neighbors have authentication configured.');
   },
@@ -1809,11 +2000,10 @@ export const EosBgpTtlSecurity: IRule = {
     tags: generalTags('bgp', 'spoofing', 'gtsm'),
   },
   check: (node: ConfigNode): RuleCheckResult => {
-    const localAs = node.params[2];
     // Single-hop eBGP only: iBGP and "ebgp-multihop" sessions (such as an EVPN overlay
     // between loopbacks) cannot use a one-hop TTL check.
     const findings = bgpPeers(node)
-      .filter((p) => p.remoteAs !== localAs && !findBgpNeighborCommand(p.lines, 'ebgp-multihop'))
+      .filter((p) => bgpSessionKind(node, p) !== 'ibgp' && !findBgpNeighborCommand(p.lines, 'ebgp-multihop'))
       .filter((p) => !findBgpNeighborCommand(p.lines, 'ttl', 'maximum-hops'))
       .map((p) =>
         neighborResult('ARISTA-BGP-002', node, p.id, p.lines, `eBGP neighbor ${p.id} has no TTL security (GTSM).`, 'warning')
@@ -1848,7 +2038,7 @@ export const EosBgpMaxRoutes: IRule = {
     // Overlay sessions (EVPN, VPN-IPv4/IPv6) are exempt: they carry the fabric's or the
     // VPNs' own routes, which outgrow the default, and "maximum-routes 0" is the
     // recommended setting there.
-    const overlay = activatedNeighbors(node, context, /^(evpn|vpn-ipv4|vpn-ipv6)$/i);
+    const overlay = overlayActivated(node, context);
     const findings = bgpPeers(node)
       .filter((p) => !overlay.has(p.id) && !(p.group !== undefined && overlay.has(p.group)))
       .filter((p) => findBgpNeighborCommand(p.lines, 'maximum-routes')?.params[3] === '0')
@@ -2103,7 +2293,7 @@ export const EosEvpnPeerAuthentication: IRule = {
     tags: generalTags('bgp', 'evpn', 'authentication'),
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
-    const activated = activatedNeighbors(node, context, /^evpn$/i);
+    const activated = evpnActivated(node, context);
     if (!hasEvpnAddressFamily(node) && activated.size === 0) {
       return passResult('ARISTA-VXLAN-002', node, 'EVPN not configured.');
     }
@@ -2167,6 +2357,17 @@ export const EosLoggingLevel: IRule = {
   },
 };
 
+/** Top-level "logging" lines: a remote host and a source interface. */
+const loggingLinesOf = perConfig((ast) => {
+  const lines = ast.filter((n) => /^logging\s/i.test(n.id));
+  return {
+    lines: new Set(lines),
+    first: lines[0],
+    host: lines.some((n) => /^logging\s+(vrf\s+\S+\s+)?host\s/i.test(n.id)),
+    sourceInterface: lines.some((n) => /^logging\s+(vrf\s+\S+\s+)?source-interface\s/i.test(n.id)),
+  };
+});
+
 /**
  * ARISTA-LOG-003: Logging source-interface should be configured
  */
@@ -2184,16 +2385,11 @@ export const EosLoggingSourceInterface: IRule = {
   // Reported once per configuration, on its first top-level "logging" line,
   // when a remote logging host is configured without a source interface.
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const ast = context.getAst?.() ?? [node];
-    const lines = ast.filter((n) => /^logging\s/i.test(n.id));
-    if (!lines.includes(node)) return passResult('ARISTA-LOG-003', node, 'Not a global command.');
-    if (!lines.some((n) => /^logging\s+(vrf\s+\S+\s+)?host\s/i.test(n.id))) {
-      return passResult('ARISTA-LOG-003', node, 'No remote logging host configured.');
-    }
-    if (lines.some((n) => /^logging\s+(vrf\s+\S+\s+)?source-interface\s/i.test(n.id))) {
-      return passResult('ARISTA-LOG-003', node, 'Logging source-interface is configured.');
-    }
-    if (lines[0] !== node) return passResult('ARISTA-LOG-003', node, 'Already reported for this configuration.');
+    const { lines, first, host, sourceInterface } = loggingLinesOf(context.getAst?.() ?? [node]);
+    if (!lines.has(node)) return passResult('ARISTA-LOG-003', node, 'Not a global command.');
+    if (!host) return passResult('ARISTA-LOG-003', node, 'No remote logging host configured.');
+    if (sourceInterface) return passResult('ARISTA-LOG-003', node, 'Logging source-interface is configured.');
+    if (first !== node) return passResult('ARISTA-LOG-003', node, 'Already reported for this configuration.');
     return failResult(
       'ARISTA-LOG-003',
       node,
@@ -2265,6 +2461,122 @@ export const EosVirtualRouterMac: IRule = {
 };
 
 // ============================================================================
+// Secret storage (gecko#60)
+// ============================================================================
+
+/** EOS secret types: 0 (clear text), 7 (reversible), 8a (AES with the common key). */
+const EOS_TYPES: ReadonlySet<string> = new Set(['0', '7', '8a']);
+
+/** Storage and index of the secret value that starts at `params[at]`, if any. */
+const eosTypedValue = (params: readonly string[], at: number): { type: string; index: number } | null => {
+  const first = params[at];
+  if (first === undefined) return null;
+  const second = params[at + 1];
+  if (EOS_TYPES.has(first.toLowerCase()) && second !== undefined) return { type: first.toLowerCase(), index: at + 1 };
+  return { type: 'none', index: at };
+};
+
+/** The secret an EOS line stores, if any. "username" and "enable" lines belong to ARISTA-MGMT-001/002. */
+const eosSecret = (node: ConfigNode, ancestors: readonly ConfigNode[]): { label: string; type: string; index: number } | null => {
+  const p = node.params.map((w) => w.toLowerCase());
+  const [p0, p1, p2] = p;
+  const at = (label: string, i: number) => {
+    const v = i < 0 ? null : eosTypedValue(node.params, i);
+    return v ? { label, ...v } : null;
+  };
+  if (p0 === 'tacacs-server' || p0 === 'radius-server') {
+    const label = p0 === 'tacacs-server' ? 'TACACS+ key' : 'RADIUS key';
+    if (p1 === 'key') return at(label, 2);
+    if (p1 === 'host') {
+      const k = p.indexOf('key', 3);
+      return k < 0 ? null : at(label, k + 1);
+    }
+    return null;
+  }
+  if (p0 === 'ntp' && p1 === 'authentication-key' && p.length >= 5) return at('NTP authentication key', 4);
+  if (p0 === 'neighbor' && p2 === 'password' && ancestors.some((a) => startsWithIgnoreCase(a.id, 'router bgp'))) {
+    // TCP-AO: "password shared-secret profile <name> algorithm <alg>" names a profile; its secrets are judged there
+    if (p[3] === 'shared-secret' && p[4] === 'profile') return null;
+    return at('BGP neighbor password', 3);
+  }
+  // management security -> session shared-secret profile <name> -> secret <id> [0|7|8a] <value> <lifetimes>
+  if (p0 === 'secret' && p.length >= 3 && ancestors.some((a) => /^session\s+shared-secret\s+profile\s/i.test(a.id))) {
+    return at('Shared-secret profile secret', 2);
+  }
+  if (p0 === 'ip' && p1 === 'ospf') {
+    if (p2 === 'authentication-key') return at('OSPF authentication key', 3);
+    if (p2 === 'message-digest-key' && p[4] === 'md5') return at('OSPF message-digest key', 5);
+    return null;
+  }
+  if (p0 === 'isis' && p1 === 'authentication' && p2 === 'key') return at('IS-IS authentication key', 3);
+  if (p0 === 'authentication' && p1 === 'key' && ancestors.some((a) => startsWithIgnoreCase(a.id, 'router isis'))) {
+    return at('IS-IS authentication key', 2);
+  }
+  return null;
+};
+
+/**
+ * ARISTA-SEC-001: secrets must not be stored in clear text (Arista EOS).
+ *
+ * A BGP neighbor using TCP-AO ("password shared-secret profile <name> ...")
+ * names a profile; the profile's own "secret" lines under "management
+ * security" are judged instead.
+ *
+ * EOS saves a key entered without a type as type 7, so "key 0 ..." or a bare
+ * value in a file is clear text: error. Type 7 is a reversible encoding and
+ * is reported at info level: type 8a (AES with the common key) exists, but
+ * which features accept it is not confirmed for every release.
+ */
+export const EosSecretStorage: IRule = {
+  id: 'ARISTA-SEC-001',
+  vendor: 'arista-eos',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'AAA, NTP, BGP, OSPF and IS-IS secrets must not be stored in clear text (type 0)',
+    remediation:
+      'Re-enter the secret without the "0" type, or with its encrypted value, so EOS stores it encrypted. Type 7 is a reversible encoding: where the feature supports it, use type 8a with the common encryption key ("management security" / "password encryption-key common"), and check CVE-2025-3456 if a custom key is configured.',
+    security: {
+      cwe: ['CWE-256', 'CWE-261'],
+    },
+    tags: [
+      { type: 'general', label: 'password-storage' },
+      { type: 'general', label: 'cleartext' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: judgeWholeConfig('ARISTA-SEC-001', 'No secret is stored in clear text.', (ast) => {
+    const findings: SecretFinding[] = [];
+    walkStatements(ast, (node, ancestors) => {
+      const secret = eosSecret(node, ancestors);
+      const value = secret ? node.params[secret.index] : undefined;
+      if (!secret || value === undefined || secret.type === '8a') return;
+      if (secret.type !== '7' && isPlaceholderSecret(value)) return;
+      // Fail closed: the mask runs from the value to the end of the line
+      const masked = maskSecretParams(node.params, secret.index);
+      if (secret.type === '7') {
+        findings.push({
+          node,
+          level: 'info',
+          message: `${secret.label} is stored as type 7, a reversible encoding: "${masked}". Use type 8a where the feature supports it.`,
+          masked,
+        });
+        return;
+      }
+      findings.push({
+        node,
+        level: 'error',
+        message: `${secret.label} is stored in clear text: "${masked}". Re-enter it so EOS stores it encrypted.`,
+        masked,
+      });
+    });
+    return findings;
+  }),
+};
+
+// ============================================================================
 // Export all Arista EOS rules
 // ============================================================================
 
@@ -2320,4 +2632,5 @@ export const allAristaRules: IRule[] = [
   EosLoggingSourceInterface,
   EosVrrpAuthentication,
   EosVirtualRouterMac,
+  EosSecretStorage,
 ];

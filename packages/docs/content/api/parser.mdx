@@ -79,8 +79,8 @@ class SchemaAwareParser {
   /** Non-fatal problems found by the last parse() call. */
   getWarnings(): readonly ParseWarning[];
 
-  /** Layout of the last parsed text: 'indent', 'brace' or 'set'. */
-  getInputFormat(): 'indent' | 'brace' | 'set' | undefined;
+  /** Layout of the last parsed text: 'indent', 'brace', 'set', 'xml' or 'flat' (full-path lines). */
+  getInputFormat(): 'indent' | 'brace' | 'set' | 'xml' | 'flat' | undefined;
 
   /** The vendor schema this parser uses. */
   getVendor(): VendorSchema;
@@ -93,7 +93,9 @@ interface ParseWarning {
     | 'SET_LINES_IN_BRACE_FORMAT'
     | 'UNBALANCED_BRACES'
     | 'UNTERMINATED_BLOCK'
-    | 'LINE_TOO_LONG';
+    | 'LINE_TOO_LONG'
+    | 'XML_MALFORMED'
+    | 'XML_DTD_IGNORED';
   message: string;
   /** Affected line numbers (same numbering as ConfigNode.loc). */
   lines: number[];
@@ -110,7 +112,7 @@ import { SchemaAwareParser, getVendor } from '@sentriflow/core';
 const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
 const ast = parser.parse(config);
 
-parser.getInputFormat(); // 'set' | 'brace' | 'indent'
+parser.getInputFormat(); // 'set' | 'brace' | 'indent' | 'xml' | 'flat'
 for (const warning of parser.getWarnings()) {
   console.warn(warning.code, warning.message, warning.lines);
 }
@@ -131,7 +133,14 @@ For JunOS, VyOS and PAN-OS, flat `set` command configurations (for example
 JunOS `show configuration | display set`) are detected automatically and
 rebuilt into the same hierarchy as the brace format, so rules that select
 `system`, `interfaces` or `rulebase` match either format. Nodes keep the line
-number and text of the `set` command that introduced them.
+number and text of the `set` command that introduced them. A quoted value that
+spans several lines (a PAN-OS `login-banner "` shown verbatim) is read as
+part of its `set` command; the lines after it keep their own line numbers.
+
+Lines that a captured CLI session adds around the output are skipped like
+comments: JunOS context lines such as `{master:0}`, `{primary:node0}` and
+`[edit]`, and prompts such as `user@host> show configuration | display set`
+(PAN-OS: `[edit]`, `admin@fw1(active)#`). This applies to the brace format too.
 
 `delete`, `deactivate` and `activate` lines are applied in file order:
 a deleted or deactivated statement or subtree is left out of the hierarchy,
@@ -140,13 +149,47 @@ Lines that cannot be structured (such as `rename`, or a `deactivate` of a
 path that is not configured) are kept as top-level commands and reported
 through `getWarnings()`.
 
+### PAN-OS XML configurations
+
+PAN-OS XML exports (`running-config.xml`, a saved or exported configuration,
+`show config running` with `set cli config-output-format xml`, or an XML API
+`<response><result>`) are detected automatically and converted into the
+hierarchy the brace display (`show config running`) shows, so they give the
+same findings as the brace export (`getInputFormat()` returns `'xml'`):
+
+- an element with child elements is a block: `<network>` is `network { ... }`;
+- a named entry is labelled with its name: `<entry name="ethernet1/1">` is
+  `ethernet1/1 { ... }`, and an empty one (`<entry name="10.0.0.0/8"/>`) is
+  the statement `10.0.0.0/8;`;
+- a `<member>` list is one statement: `from trust;`, `from [ trust dmz ];`;
+- a text element is a `keyword value` statement: `<hostname>fw1</hostname>`
+  is `hostname fw1;`, and an empty element (`<reset-both/>`) is `reset-both;`.
+
+Attributes other than an entry's `name` (`version`, `uuid`, `loc`, ...) are
+not shown in the brace display and are dropped. Nodes keep the line number and
+text of the XML line where their element starts.
+
+The XML is read by a small built-in reader that does not process DTDs: a
+`<!DOCTYPE>` is skipped and reported as `XML_DTD_IGNORED`, entities it
+declares are never expanded and nothing it references is loaded. Only the
+predefined entities (`&amp;`, `&lt;`, ...) and character references are
+decoded. Malformed XML (mismatched or unclosed tags) is parsed as far as
+possible and reported as `XML_MALFORMED`. XML from other platforms (JunOS
+`| display xml`, NETCONF) is not supported and is not auto-detected.
+
 Nokia SR OS configurations are read in both CLI engines: MD-CLI output
 (`info`, `admin show configuration`, `configure {` ... `}`) is parsed by its
 braces, like JunOS (`getInputFormat()` returns `'brace'`), and classic CLI
 output (`admin display-config`) by its indentation alone (each line belongs
 to the closest line above it indented less; `exit` lines are not kept as
-nodes). MD-CLI configurations in full-context flat form (lines starting with
-`/configure`) are not yet rebuilt into a hierarchy: the lines are kept as
+nodes). MD-CLI configurations in full-context flat form (`info full-context`,
+every line starting with `/configure`) are rebuilt into the brace hierarchy
+(`getInputFormat()` returns `'flat'`): a quoted or numeric token after a
+keyword is read as a list key (`router "Base"`, `card 1`) and the last two
+tokens as a leaf (`address 10.0.0.1`). Each node points at the line that
+introduced it, and its `rawText` is the statement as `info` would show it.
+`/configure` lines mixed with other text, or whose blocks are not kept
+together (`card 1 ...`, `card 2 ...`, `card 1 mda 1 ...`), are kept as
 top-level commands and reported as `FLAT_FORMAT_UNSTRUCTURED_LINES`.
 
 In Huawei VRP `display current-configuration` output, an unindented `#` ends
@@ -169,7 +212,9 @@ interface VendorDetectionResult {
 }
 ```
 
-Recognised but unsupported platforms (Cisco ASA, IOS-XR) give `vendor: null`, so they are never parsed as Cisco IOS by mistake.
+Recognised but unsupported platforms (Cisco ASA, IOS-XR, JunOS XML) give `vendor: null`, so they are never parsed as Cisco IOS by mistake. XML is only detected as PAN-OS; other XML gives `vendor: null`.
+
+Detection reads the first 2,000 characters of configuration. Leading comment and blank lines (`!`, `#`, `;`, `//`), such as the `show version` output an Oxidized backup puts before the configuration, are skipped first, up to 256 KB.
 
 ### detectVendor()
 
@@ -229,7 +274,7 @@ Each supported platform has a `VendorSchema`:
 | `cisco-ios` | Indented | IOS, IOS-XE (ASA and IOS-XR are not yet supported) |
 | `cisco-nxos` | Indented | Nexus switches |
 | `juniper-junos` | Brace / set | Brace and set formats |
-| `paloalto-panos` | Brace / set | Brace and set formats |
+| `paloalto-panos` | Brace / set / XML | Brace, set and XML formats |
 | `vyos` | Brace / set | VyOS/EdgeOS, brace and set formats |
 | `arista-eos` | Indented | EOS configuration |
 | `fortinet-fortigate` | Indented | FortiOS `config`/`edit`/`end` blocks |
@@ -265,8 +310,10 @@ interface VendorSchema {
   setFormat?: SetFormatHints;
   /** Statements followed by free text: delimited banners, certificates (indented vendors only). */
   opaqueBlocks?: OpaqueBlockDef[];
-  /** Flat full-path lines kept as top-level commands and reported (indented vendors only). */
+  /** Flat full-path lines (indented vendors only): rebuilt with flatFormat, else reported. */
   flatFormatLine?: RegExp;
+  /** How a full path splits into list entries, containers and a leaf. */
+  flatFormat?: FlatPathHints;
 }
 
 interface BlockStarterDef {
@@ -284,8 +331,13 @@ interface BlockStarterDef {
 interface OpaqueBlockDef {
   /** Matched against the first line. */
   pattern: RegExp;
-  /** 'delimiter' (IOS `banner motd ^C ... ^C`) or the RegExp of the end line (`EOF`, `quit`). */
-  end: 'delimiter' | RegExp;
+  /**
+   * 'delimiter' (IOS `banner motd ^C ... ^C`), 'delimiter-line' (the delimiter alone on
+   * the last line, AOS-CX `banner motd !`) or the RegExp of the end line (`EOF`, `quit`).
+   */
+  end: 'delimiter' | 'delimiter-line' | RegExp;
+  /** With 'delimiter': a character that escapes the next one (AOS-Switch `\"`). */
+  escape?: string;
   /** The text lines are indented deeper than the first line. */
   indentedBody?: boolean;
 }
@@ -293,7 +345,7 @@ interface OpaqueBlockDef {
 
 ## Error Handling
 
-The parser is lenient: it does not reject unknown commands. It throws `SentriflowSizeLimitError` when the input is larger than 10 MB or has more than 100,000 lines. A line longer than 2,048 characters is shortened, not dropped, and reported as `LINE_TOO_LONG`.
+The parser is lenient: it does not reject unknown commands. It throws `SentriflowSizeLimitError` when the input is larger than 10 MB or has more than 100,000 lines. A line longer than 16,384 characters (`MAX_LINE_LENGTH`) is shortened, not dropped, and reported as `LINE_TOO_LONG`.
 
 ```typescript
 import { SchemaAwareParser, SentriflowSizeLimitError } from '@sentriflow/core';

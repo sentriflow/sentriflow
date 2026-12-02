@@ -33,6 +33,19 @@ import {
   getServiceId,
   hasCustomer,
 } from '@sentriflow/core/helpers/nokia';
+import {
+  ANY_WORD,
+  isPlaceholderSecret,
+  judgeWholeConfig,
+  maskSecretLine,
+  maskSecretParams,
+  NUMBER,
+  quotedOwnWords,
+  secretValueEnd,
+  walkStatements,
+  type SecretFinding,
+  type Trailer,
+} from '../common/secret-storage';
 
 // ============================================================================
 // Configuration tree helpers
@@ -1090,6 +1103,29 @@ export const ServiceSapRequired: IRule = {
 // Security Configuration Rules
 // ============================================================================
 
+interface SecurityBlocks {
+  list: ConfigNode[];
+  set: Set<ConfigNode>;
+}
+
+const securityBlockCache = new WeakMap<ConfigNode[], SecurityBlocks>();
+
+/**
+ * The `security` sections of the merged system context, collected once per
+ * configuration: collecting them for each one made NOKIA-SEC-001 quadratic.
+ */
+const securityBlocksOf = (context: Context | undefined, system: ConfigNode): SecurityBlocks => {
+  const ast = context?.getAst?.();
+  const cached = ast ? securityBlockCache.get(ast) : undefined;
+  if (cached) return cached;
+  const list = systemBlocksOf(context, system)
+    .flatMap((block) => block.children)
+    .filter((child) => child.type === 'section' && /^security$/i.test(child.id));
+  const blocks = { list, set: new Set(list) };
+  if (ast) securityBlockCache.set(ast, blocks);
+  return blocks;
+};
+
 /**
  * NOKIA-SEC-001: SSH should be enabled for secure management
  */
@@ -1111,12 +1147,8 @@ export const SshEnabled: IRule = {
     // The security blocks of the merged system context are judged together,
     // once, at the first of them
     const parent = parsedParentOf(context, node);
-    const securityBlocks = parent
-      ? systemBlocksOf(context, parent)
-          .flatMap((system) => system.children)
-          .filter((child) => child.type === 'section' && /^security$/i.test(child.id))
-      : [];
-    const group = securityBlocks.includes(node) ? securityBlocks : [node];
+    const securityBlocks = parent ? securityBlocksOf(context, parent) : undefined;
+    const group = securityBlocks?.set.has(node) ? securityBlocks.list : [node];
     const first = group[0] ?? node;
     if (first !== node) return mergedPass('NOKIA-SEC-001', node, first);
 
@@ -1373,8 +1405,15 @@ export const LogConfigured: IRule = {
 // element at its default is not shown; classic output always shows
 // `shutdown` / `no shutdown`.
 
-/** Trimmed line without a trailing MD-CLI `{`. */
-const keyOf = (node: ConfigNode): string => node.rawText.trim().replace(/\s*\{\s*$/, '').trim();
+/**
+ * Trimmed line without a trailing MD-CLI `{`. No regex: one anchored at the end
+ * (`/\s*\{\s*$/`) is retried at every position of a whitespace run, which is
+ * quadratic in the run on lines of up to MAX_LINE_LENGTH.
+ */
+const keyOf = (node: ConfigNode): string => {
+  const text = node.rawText.trim();
+  return text.endsWith('{') ? text.slice(0, -1).trimEnd() : text;
+};
 
 /** First word of a line, lower-cased. */
 const wordOf = (node: ConfigNode): string => (keyOf(node).split(/\s+/)[0] ?? '').toLowerCase();
@@ -1408,7 +1447,11 @@ const buildTree = (roots: ConfigNode[]): IndentTree => {
     while (stack.length > 0 && (stack[stack.length - 1]?.indent ?? -1) >= line.indent) stack.pop();
     const up = stack[stack.length - 1];
     parent.set(line, up);
-    if (up) children.set(up, [...(children.get(up) ?? []), line]);
+    if (up) {
+      const siblings = children.get(up);
+      if (siblings) siblings.push(line);
+      else children.set(up, [line]);
+    }
     stack.push(line);
   }
   return { parent, children, lines };
@@ -1478,7 +1521,7 @@ const nfail = (
   passed: false,
   message,
   ruleId,
-  nodeId: node.id,
+  nodeId: maskSecretLine(node),
   level,
   loc: locOf(node),
   ...(absent ? { absent: true } : {}),
@@ -1488,7 +1531,7 @@ const npass = (ruleId: string, node: ConfigNode, message: string): RuleResult =>
   passed: true,
   message,
   ruleId,
-  nodeId: node.id,
+  nodeId: maskSecretLine(node),
   level: 'info',
   loc: node.loc,
 });
@@ -1603,6 +1646,30 @@ export const SshV2Required: IRule = {
   },
 };
 
+interface SnmpState {
+  /** An `snmp` block with children is administratively disabled. */
+  snmpDisabled: boolean;
+  /** Some line sets `security-level privacy`. */
+  privacy: boolean;
+}
+
+const snmpStateCache = new WeakMap<IndentTree, SnmpState>();
+
+/**
+ * Whole-configuration SNMP state, computed once per tree: computing it for
+ * each `community` line made NOKIA-MGMT-003 quadratic in the communities.
+ */
+const snmpStateOf = (tree: IndentTree): SnmpState => {
+  const cached = snmpStateCache.get(tree);
+  if (cached) return cached;
+  const state: SnmpState = {
+    snmpDisabled: tree.lines.some((n) => wordOf(n) === 'snmp' && kidsOf(tree, n).length > 0 && !adminEnabled(tree, n, true)),
+    privacy: tree.lines.some((n) => /\bsecurity-level\s+privacy\b/i.test(keyOf(n))),
+  };
+  snmpStateCache.set(tree, state);
+  return state;
+};
+
 /**
  * NOKIA-MGMT-003: SNMP communities should not be default and v1/v2c should
  * not be used without SNMPv3 privacy
@@ -1632,13 +1699,12 @@ export const SnmpV3Required: IRule = {
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const tree = treeOf(context, node);
     if (parentWord(tree, node) !== 'snmp') return [];
-    const snmpDisabled = tree.lines.some((n) => wordOf(n) === 'snmp' && kidsOf(tree, n).length > 0 && !adminEnabled(tree, n, true));
+    const { snmpDisabled, privacy } = snmpStateOf(tree);
     if (snmpDisabled) return npass('NOKIA-MGMT-003', node, 'SNMP agent is disabled.');
     const name = nameOf(node);
     if (/^(public|private)$/i.test(name)) {
       return nfail('NOKIA-MGMT-003', node, 'error', `Default SNMP community string "${name}" is configured. Remove it and use SNMPv3.`);
     }
-    const privacy = tree.lines.some((n) => /\bsecurity-level\s+privacy\b/i.test(keyOf(n)) || /^security-level\s+privacy$/i.test(keyOf(n)));
     if (!privacy) {
       return nfail('NOKIA-MGMT-003', node, 'warning', 'SNMPv1/v2c community is configured without SNMPv3 privacy. Configure security-level privacy for auth+encryption.');
     }
@@ -2562,6 +2628,187 @@ export const LagLacpRequired: IRule = {
 };
 
 // ============================================================================
+// Secret storage (gecko#60)
+// ============================================================================
+
+/** Leaves whose value is a secret saved with a hash/hash2/custom suffix. */
+const NOKIA_SECRET_LEAVES: ReadonlySet<string> = new Set([
+  'authentication-key',
+  'hello-authentication-key',
+  'secret',
+  'pre-shared-key',
+  'cak',
+]);
+
+const NOKIA_SUFFIXES: ReadonlySet<string> = new Set(['hash', 'hash2', 'hash3', 'custom']);
+
+/** MD-CLI hashed value: one word and the suffix, inside the quotes ("<hash> hash2"). */
+const NOKIA_HASHED_VALUE = /^\S+\s(?:hash|hash2|hash3|custom)$/i;
+
+/**
+ * Words a classic CLI secret may be followed by on its line: the suffix,
+ * then options (RADIUS/TACACS+ `server`, NTP `authentication-key`, keychain
+ * and MACsec `entry`, IPsec `key ... reference`).
+ */
+const NOKIA_TRAILERS: readonly Trailer[] = [
+  ['hash'],
+  ['hash2'],
+  ['hash3'],
+  ['custom'],
+  ['port', NUMBER],
+  ['auth-port', NUMBER],
+  ['acct-port', NUMBER],
+  ['type', ANY_WORD],
+  ['tls-client-profile', ANY_WORD],
+  ['authenticator', ANY_WORD],
+  ['coa-only'],
+  ['pending-requests-limit', NUMBER],
+  ['algorithm', ANY_WORD],
+  ['ckn', ANY_WORD],
+  ['reference', NUMBER],
+  ['create'],
+];
+
+/**
+ * Keywords whose next word names an object, or is free text: a secret
+ * keyword right after one is a name (`user "secret"`), not a leaf.
+ */
+const NOKIA_NAMING: ReadonlySet<string> = new Set([
+  'user',
+  'group',
+  'interface',
+  'server',
+  'policy-statement',
+  'prefix-list',
+  'keychain',
+  'template',
+  'profile',
+  'policy',
+  'filter',
+  'community',
+  'customer',
+  'description',
+  'name',
+]);
+
+/** A secret value: index `index` of the path, ending before `end` (exclusive; a finding masks to the end of the line). */
+interface NokiaSecretSpan {
+  index: number;
+  end: number;
+}
+
+/**
+ * The secret value in `t` (the statement's path, ancestors first) in the
+ * statement's own words (index >= `own`), or null. User passwords (bcrypt or
+ * PBKDF2 hashes) and SNMP communities are not judged.
+ *
+ * The keyword must be the leaf being set: not an object's name (`user
+ * "secret"`), and with its value last on the statement apart from the suffix
+ * and trailing options, unless the value is quoted (a quoted value split by
+ * an escaped quote is masked to the end of the line).
+ */
+const nokiaSecretSpan = (
+  t: readonly string[],
+  own: number,
+  section: boolean,
+  quoted: (i: number) => boolean
+): NokiaSecretSpan | null => {
+  const leaf = (v: number): NokiaSecretSpan | null => {
+    if (NOKIA_NAMING.has(t[v - 2] ?? '') && !NOKIA_NAMING.has(t[v - 3] ?? '')) return null;
+    const end = secretValueEnd(t, v, NOKIA_TRAILERS);
+    return end === v + 1 || quoted(v) ? { index: v, end } : null;
+  };
+  for (let v = Math.max(own, 1); v < t.length; v++) {
+    const kw = t[v - 1];
+    if (kw === undefined) continue;
+    let span: NokiaSecretSpan | null = null;
+    if (NOKIA_SECRET_LEAVES.has(kw)) {
+      // NTP "authentication-key <id> key ..." names a key id first
+      if (kw === 'authentication-key' && /^\d+$/.test(t[v] ?? '') && (t[v + 1] === 'key' || (section && v + 1 === t.length))) continue;
+      // MACsec "static-cak pre-shared-key <index>": a list index (1 or 2); the secret is its "cak"
+      if (kw === 'pre-shared-key' && t[v - 2] === 'static-cak') continue;
+      span = leaf(v);
+    } else if (kw === 'md5' && t[v - 3] === 'message-digest-key') {
+      span = leaf(v); // OSPF "message-digest-key N md5 ..."
+    } else if (kw === 'key' && (t[v - 3] === 'authentication-key' || t[v - 3] === 'entry')) {
+      span = leaf(v); // NTP key, keychain entry
+    }
+    if (span) return span;
+  }
+  return null;
+};
+
+/**
+ * NOKIA-SEC-003: secrets must be saved hashed (hash, hash2 or custom), not in
+ * clear text (Nokia SR OS).
+ *
+ * SR OS saves secrets with a hash/hash2/custom suffix (classic CLI: after
+ * the quoted value; MD-CLI: inside the quotes) unless the management
+ * interface's write algorithm is "cleartext". A value without the suffix,
+ * and "write-algorithm cleartext" itself, are reported.
+ */
+export const NokiaSecretStorage: IRule = {
+  id: 'NOKIA-SEC-003',
+  vendor: 'nokia-sros',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Secrets must be saved with a hash, hash2 or custom suffix, not in clear text',
+    remediation:
+      'Do not save secrets with the "cleartext" write algorithm. Set the management interface hash control to write hash2 (or custom with a site key), for example classic "configure system security hash-control read-version all write-version 2", then save the configuration so keys are stored as "<value>" hash2.',
+    security: {
+      cwe: ['CWE-256'],
+    },
+    tags: [
+      { type: 'general', label: 'password-storage' },
+      { type: 'general', label: 'cleartext' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: judgeWholeConfig('NOKIA-SEC-003', 'Every secret is saved hashed.', (ast) => {
+    const findings: SecretFinding[] = [];
+    walkStatements(ast, (node, ancestors) => {
+      const lower = node.params.map((w) => w.toLowerCase());
+      const wa = lower.indexOf('write-algorithm');
+      if (wa >= 0 && lower[wa + 1] === 'cleartext') {
+        findings.push({
+          node,
+          level: 'error',
+          message: 'The management interface saves secrets in clear text ("write-algorithm cleartext"). Write hash2 or custom instead.',
+          masked: node.id,
+        });
+        return;
+      }
+      // The path without the leading "configure" gives the finding its context
+      const path = [...ancestors.flatMap((a) => a.params), ...node.params];
+      const start = Math.max(0, path.findIndex((w) => !/^\/?configure$/i.test(w)));
+      const words = path.slice(start);
+      const own = Math.max(0, path.length - node.params.length - start);
+      const lowerWords = words.map((w) => w.toLowerCase());
+      // Where the statement's own words start in `words` (negative when "configure" itself is cut off)
+      const ownAt = path.length - node.params.length - start;
+      const span = nokiaSecretSpan(lowerWords, own, node.children.length > 0, quotedOwnWords(node, ownAt));
+      const value = span ? words[span.index] : undefined;
+      if (!span || value === undefined) return;
+      const single = span.end === span.index + 1;
+      if (single && isPlaceholderSecret(value)) return;
+      // Classic CLI: the suffix follows the quoted value; MD-CLI: it is inside the quotes
+      if ((single && NOKIA_SUFFIXES.has(lowerWords[span.index + 1] ?? '')) || NOKIA_HASHED_VALUE.test(value)) return;
+      const masked = maskSecretParams(words, span.index);
+      findings.push({
+        node,
+        level: 'error',
+        message: `Secret saved in clear text (no hash, hash2 or custom suffix): "${masked}". Write secrets with hash2 or custom and save the configuration again.`,
+        masked,
+      });
+    });
+    return findings;
+  }),
+};
+
+// ============================================================================
 // Export all rules
 // ============================================================================
 
@@ -2616,4 +2863,5 @@ export const allNokiaRules: IRule[] = [
   EventControlRequired,
   AccountingRequired,
   LagLacpRequired,
+  NokiaSecretStorage,
 ];

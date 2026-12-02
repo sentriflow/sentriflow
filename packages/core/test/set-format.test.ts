@@ -8,7 +8,7 @@
 import { describe, it, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { SchemaAwareParser, IncrementalParser, getVendor } from '../src';
+import { SchemaAwareParser, IncrementalParser, getVendor, MAX_LINE_LENGTH } from '../src';
 import type { ConfigNode } from '../src/types/ConfigNode';
 import { tokenizeSetCommand } from '../src/parser/setFormat';
 import { compareAstStructure } from './helpers/ast-compare';
@@ -514,5 +514,210 @@ describe('Set-format delete / deactivate / activate (gecko#64)', () => {
     const set = parse('set system services telnet\ndeactivate system services telnet', 'juniper-junos');
     expect(compareAstStructure(brace, set).differences).toEqual([]);
     expect(path(set, 'system', 'services')?.type).toBe('section');
+  });
+});
+
+describe('CLI context and prompt lines captured with the configuration (gecko#43)', () => {
+  const JUNOS_SET = ['set version 17.4R1.16', 'set system host-name d1', 'set system services ssh'];
+
+  // Junos prints the routing-engine or cluster-node state on the line before
+  // the prompt; `show configuration | display set` captured from a switch
+  // ends with it.
+  const CONTEXT_LINES = [
+    '{master:0}',
+    '{backup:1}',
+    '{linecard:2}',
+    '{master}',
+    '{backup}',
+    '{primary:node0}',
+    '{secondary:node1}',
+    '{secondary-hold:node1}',
+    '{master:member0-re0}',
+    '{master:0}[edit]',
+    '{primary:node0}[edit interfaces ge-0/0/0]',
+    '[edit]',
+    '[edit system services]',
+  ];
+
+  for (const context of CONTEXT_LINES) {
+    it(`Junos set output ending in ${context} parses without warnings`, () => {
+      const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
+      const ast = parser.parse([...JUNOS_SET, '', context, ''].join('\n'));
+      expect(parser.getInputFormat()).toBe('set');
+      expect(parser.getWarnings()).toEqual([]);
+      expect(ast.map((n) => n.id)).toEqual(['version 17.4R1.16', 'system']);
+    });
+  }
+
+  it('Junos prompt lines around a set capture are not configuration', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
+    const ast = parser.parse(
+      [
+        'admin@d1> show configuration | display set | no-more',
+        ...JUNOS_SET,
+        '',
+        '{master:0}',
+        'admin@d1>',
+        'root@d1:RE:0%',
+        'admin@d1#',
+      ].join('\n')
+    );
+    expect(parser.getInputFormat()).toBe('set');
+    expect(parser.getWarnings()).toEqual([]);
+    expect(ast.map((n) => n.id)).toEqual(['version 17.4R1.16', 'system']);
+  });
+
+  it('a Junos context line after a brace configuration is not a block', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
+    const ast = parser.parse(
+      ['admin@d1> show configuration', 'system {', '    host-name d1;', '}', '', '{master:0}', 'admin@d1>'].join('\n')
+    );
+    expect(parser.getInputFormat()).toBe('brace');
+    expect(parser.getWarnings()).toEqual([]);
+    expect(ast.map((n) => n.id)).toEqual(['system']);
+    expect(path(ast, 'system')?.children.map((c) => c.id)).toEqual(['host-name d1']);
+  });
+
+  it('brace statements that only look like context lines stay configuration', () => {
+    const ast = parse(
+      ['interfaces {', '    interface-range R1 {', '        member-range [ ge-0/0/0 ge-0/0/1 ];', '    }', '}'].join('\n'),
+      'juniper-junos'
+    );
+    expect(path(ast, 'interfaces', 'interface-range R1')?.children).toHaveLength(1);
+  });
+
+  it('PAN-OS configure-mode context and prompt lines are not configuration', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('paloalto-panos') });
+    const ast = parser.parse(
+      [
+        'set deviceconfig system hostname fw1',
+        'set deviceconfig system timezone UTC',
+        '[edit]',
+        'admin@fw1(active-secondary)#',
+        'admin@fw1> configure',
+        'admin@fw1#',
+      ].join('\n')
+    );
+    expect(parser.getInputFormat()).toBe('set');
+    expect(parser.getWarnings()).toEqual([]);
+    expect(ast.map((n) => n.id)).toEqual(['deviceconfig']);
+  });
+});
+
+describe('Set-format values quoted over several lines (gecko#43)', () => {
+  // netutils panos_basic_set_sent.txt: PAN-OS shows a multi-line banner verbatim
+  const BANNER = [
+    '****************************************',
+    '*            fw1.example.com           *',
+    '*   Unauthorized access is prohibited  *',
+    '*   Exit now if you are not authorized *',
+    '*                                      *',
+    '****************************************"',
+  ];
+  const PANOS_BANNER = [
+    'set mgt-config users admin phash *',
+    'set deviceconfig system hostname fw1',
+    'set deviceconfig system login-banner "',
+    ...BANNER,
+    '',
+    'set deviceconfig system panorama local-panorama panorama-server 10.0.0.1',
+    'set network interface ethernet ethernet1/15 comment "test curly braces {REMOTE DEVICE}"',
+  ];
+
+  it('a PAN-OS banner spanning lines is one set command', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('paloalto-panos') });
+    const ast = parser.parse(PANOS_BANNER.join('\n'));
+    expect(parser.getInputFormat()).toBe('set');
+    expect(parser.getWarnings()).toEqual([]);
+
+    const system = path(ast, 'deviceconfig', 'system');
+    const banner = system?.children.find((c) => c.id.startsWith('login-banner'));
+    expect(banner?.id).toBe(`login-banner "\n${BANNER.join('\n')}`);
+    expect(banner?.loc.startLine).toBe(2);
+    // Lines after the banner keep their own line numbers
+    const panorama = system?.children.find((c) => c.id === 'panorama');
+    expect(panorama?.loc.startLine).toBe(10);
+    expect(ast.map((n) => n.id)).toEqual(['mgt-config', 'deviceconfig', 'network']);
+  });
+
+  it('the same banner with CRLF line endings', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('paloalto-panos') });
+    const ast = parser.parse(PANOS_BANNER.join('\r\n'));
+    expect(parser.getWarnings()).toEqual([]);
+    const banner = path(ast, 'deviceconfig', 'system')?.children.find((c) => c.id.startsWith('login-banner'));
+    expect(banner?.id).toBe(`login-banner "\n${BANNER.join('\n')}`);
+  });
+
+  it('a Junos value quoted over several lines is one set command', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
+    const ast = parser.parse(
+      ['set system host-name R1', 'set system login message "Authorized', 'use only"', 'set system services ssh'].join('\n')
+    );
+    expect(parser.getWarnings()).toEqual([]);
+    expect(path(ast, 'system', 'login')?.children.map((c) => c.id)).toEqual(['message "Authorized\nuse only"']);
+    expect(path(ast, 'system', 'services')?.loc.startLine).toBe(3);
+  });
+
+  it('a quote left open by a doubled quote does not swallow the next set commands', () => {
+    // Batfish palo_alto quoted-values: `""` at the end of a value
+    const parser = new SchemaAwareParser({ vendor: getVendor('paloalto-panos') });
+    const ast = parser.parse(
+      [
+        'set deviceconfig system hostname quoted-values',
+        'set address "addr1" description "quoted description with a ""',
+        'set address "addr2" description "quoted description with a " and \'"',
+        'set address addr5 description "quoted description"',
+      ].join('\n')
+    );
+    expect(parser.getWarnings()).toEqual([]);
+    expect(path(ast, 'address')?.children).toHaveLength(3);
+  });
+
+  it('a quote never closed is left as it was', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
+    const ast = parser.parse(
+      ['set system host-name R1', 'set system login message "unterminated', 'set system services ssh'].join('\n')
+    );
+    expect(parser.getWarnings()).toEqual([]);
+    expect(path(ast, 'system', 'services')?.children.map((c) => c.id)).toEqual(['ssh']);
+  });
+
+  it('a value is not joined past a following set command', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
+    const ast = parser.parse(
+      ['set system login message "open', 'set system host-name R1', 'set system services ssh "x"'].join('\n')
+    );
+    expect(path(ast, 'system')?.children.map((c) => c.id)).toContain('host-name R1');
+  });
+
+  it('a value longer than the line limit is not joined', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('paloalto-panos') });
+    const long = Array.from({ length: MAX_LINE_LENGTH / 16 + 1 }, () => '*'.repeat(30));
+    parser.parse(['set deviceconfig system hostname fw1', 'set deviceconfig system login-banner "', ...long, '*"'].join('\n'));
+    expect(parser.getInputFormat()).toBe('brace');
+  });
+
+  it('a double quote inside a VyOS single-quoted value does not open a value', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('vyos') });
+    const ast = parser.parse(
+      [
+        "set interfaces ethernet eth0 description 'say \"hi'",
+        'set interfaces ethernet eth0 address 10.0.0.1/24',
+        'set system host-name "r1"',
+      ].join('\n')
+    );
+    expect(parser.getWarnings()).toEqual([]);
+    expect(path(ast, 'interfaces', 'ethernet eth0')?.children).toHaveLength(2);
+  });
+
+  it('many unclosed quotes stay linear', () => {
+    // Each line opens a value (`\"` is not an escape outside quotes) and none
+    // closes one or stops a continuation (upper case), so scanning ahead from
+    // every line would be quadratic.
+    const lines = Array.from({ length: 20000 }, (_, i) => `SET a${i} b \\"`);
+    const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
+    const start = performance.now();
+    parser.parse(lines.join('\n'));
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 });

@@ -128,6 +128,14 @@ export interface VendorSchema {
   setFormat?: SetFormatHints;
 
   /**
+   * Present when the vendor exports its configuration as XML (PAN-OS
+   * `running-config.xml`). XML input is converted into the same hierarchy
+   * the brace format produces. Only used when `useBraceHierarchy` is true.
+   * See parser/xmlFormat.ts.
+   */
+  xmlFormat?: XmlFormatHints;
+
+  /**
    * Statements whose following lines are free text, not configuration
    * (delimited banners, certificate hex dumps). Each one becomes a single
    * node with no children: its rawText holds all of its lines and its loc
@@ -136,14 +144,42 @@ export interface VendorSchema {
   opaqueBlocks?: OpaqueBlockDef[];
 
   /**
-   * Lines in a flat, full-path form that this schema does not rebuild into
-   * the hierarchy (Nokia SR OS MD-CLI `/configure system name "pe1"`). They
-   * are kept as top-level commands and reported as
-   * FLAT_FORMAT_UNSTRUCTURED_LINES, because rules that select hierarchy nodes
-   * do not see them. Matched against sanitized, non-comment lines. Only used
-   * when `useBraceHierarchy` is false.
+   * Lines in a flat, full-path form (Nokia SR OS MD-CLI
+   * `/configure system name "pe1"`). When every configuration line has this
+   * form and `flatFormat` is set, the lines are rebuilt into the hierarchy
+   * (see parser/flatPathFormat.ts). Otherwise they are kept as top-level
+   * commands and reported as FLAT_FORMAT_UNSTRUCTURED_LINES, because rules
+   * that select hierarchy nodes do not see them. Matched against sanitized,
+   * non-comment lines. Only used when `useBraceHierarchy` is false.
    */
   flatFormatLine?: RegExp;
+
+  /**
+   * How the path of a `flatFormatLine` line splits into blocks, list entries
+   * and leaves. See parser/flatPathFormat.ts.
+   */
+  flatFormat?: FlatPathHints;
+}
+
+/**
+ * Vendor knowledge used to rebuild hierarchy from full-path lines
+ * (`/configure router "Base" interface "i" ipv4 primary address 10.0.0.1`).
+ * A path mixes containers (`ipv4`), list entries (`router "Base"`) and a
+ * final leaf (`address 10.0.0.1`), which only the vendor's data model tells
+ * apart; these hints approximate it.
+ */
+export interface FlatPathHints {
+  /** A token that names a list entry after its keyword (`"Base"`, `1`, `1/1/c1`). */
+  keyToken: RegExp;
+  /** Keywords whose next token is always a list key, whatever it looks like (`sap lag-1:10`). */
+  keyKeywords?: readonly string[];
+  /**
+   * List keys of two parts: keyword to the keyword of the second part
+   * (`server 192.0.2.1 router-instance "Base"`).
+   */
+  compoundKeys?: Readonly<Record<string, string>>;
+  /** A last token that belongs to the leaf value before it (`authentication-key "k" hash2`). */
+  valueSuffix?: RegExp;
 }
 
 /**
@@ -168,6 +204,13 @@ export interface OpaqueBlockDef {
    *   sanitized (Arista `EOF`, certificate `quit`).
    */
   end: 'delimiter' | 'delimiter-line' | RegExp;
+
+  /**
+   * With `end: 'delimiter'`: a character that escapes the one after it, so an
+   * escaped delimiter does not end the block (AOS-Switch `banner motd "say
+   * \"hi\""`).
+   */
+  escape?: string;
 
   /**
    * The text lines are indented deeper than the first line, so the block
@@ -250,4 +293,28 @@ export interface SetFormatHints {
    * @default false
    */
   singleQuoteStrings?: boolean;
+}
+
+/**
+ * How a vendor's XML configuration maps to its brace display.
+ */
+export interface XmlFormatHints {
+  /**
+   * Element of a named entry (`<entry name="ethernet1/1">`), displayed as a
+   * block or statement labelled with its name (`ethernet1/1 { ... }`).
+   */
+  entryElement: string;
+  /** Attribute holding an entry's name. */
+  entryNameAttribute: string;
+  /**
+   * Element of a list item (`<member>trust</member>`). An element holding
+   * only list items is one statement: `from trust;`, `from [ trust dmz ];`.
+   */
+  listElement: string;
+  /**
+   * Wrapper elements around the configuration, outermost first (an XML API
+   * `<response><result>`). Each is removed when it is the only top-level
+   * element left.
+   */
+  wrapperElements?: readonly string[];
 }

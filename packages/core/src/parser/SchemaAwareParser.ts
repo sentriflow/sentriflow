@@ -1,7 +1,7 @@
 // packages/core/src/parser/SchemaAwareParser.ts
 
 import type { ConfigNode, NodeType } from '../types/ConfigNode';
-import type { VendorSchema, BlockStarterDef, OpaqueBlockDef } from './VendorSchema';
+import type { VendorSchema, BlockStarterDef, FlatPathHints, OpaqueBlockDef } from './VendorSchema';
 import { defaultVendor } from './vendors';
 import { sanitizeText, parseParameters } from './Sanitizer';
 import {
@@ -14,10 +14,14 @@ import { SentriflowParseError, SentriflowSizeLimitError } from '../errors';
 import {
   buildSetHierarchy,
   classifySetLine,
+  endsInOpenQuote,
   isSetFormat,
+  QuotedValueScanner,
   type SetFormatStatement,
   type SetSourceLine,
 } from './setFormat';
+import { buildXmlStatements, looksLikeXml, parseXml } from './xmlFormat';
+import { buildFlatPathHierarchy } from './flatPathFormat';
 
 /**
  * Options for the SchemaAwareParser.
@@ -45,8 +49,11 @@ export interface ParserOptions {
  * - 'indent': indentation-based hierarchy (Cisco style)
  * - 'brace': brace-based hierarchy (JunOS/VyOS/PAN-OS display format)
  * - 'set': flat `set` commands, rebuilt into the brace hierarchy
+ * - 'xml': an XML export (PAN-OS), rebuilt into the brace hierarchy
+ * - 'flat': full-path lines (Nokia SR OS MD-CLI `/configure ...`), rebuilt
+ *   into the brace hierarchy
  */
-export type ParseInputFormat = 'indent' | 'brace' | 'set';
+export type ParseInputFormat = 'indent' | 'brace' | 'set' | 'xml' | 'flat';
 
 /**
  * A non-fatal problem found while parsing. Callers (e.g. the CLI) should
@@ -70,10 +77,16 @@ export interface ParseWarning {
    * - LINE_TOO_LONG: configuration lines were longer than MAX_LINE_LENGTH even
    *   without trailing whitespace; they were kept, but shortened (see
    *   boundLine()), so rules may not see their end.
-   * - FLAT_FORMAT_UNSTRUCTURED_LINES: lines in a flat, full-path form the
-   *   vendor schema does not rebuild into a hierarchy (Nokia SR OS MD-CLI
-   *   `/configure ...`, see VendorSchema.flatFormatLine); they were kept as
-   *   top-level commands.
+   * - FLAT_FORMAT_UNSTRUCTURED_LINES: lines in a flat, full-path form
+   *   (Nokia SR OS MD-CLI `/configure ...`, see VendorSchema.flatFormatLine)
+   *   that were not rebuilt into a hierarchy (mixed with other lines, or the
+   *   lines of a block not together); they were kept as top-level commands.
+   * - XML_MALFORMED: XML input is not well-formed (mismatched or unclosed
+   *   tags, an unterminated comment, text outside the root element); the
+   *   parser recovered, but the hierarchy around those lines may be wrong.
+   * - XML_DTD_IGNORED: XML input has a DOCTYPE declaration. It is skipped
+   *   without being processed: entities it declares are not expanded and
+   *   nothing it references is loaded.
    */
   code:
     | 'SET_FORMAT_UNSTRUCTURED_LINES'
@@ -81,7 +94,9 @@ export interface ParseWarning {
     | 'SET_LINES_IN_BRACE_FORMAT'
     | 'UNBALANCED_BRACES'
     | 'UNTERMINATED_BLOCK'
-    | 'LINE_TOO_LONG';
+    | 'LINE_TOO_LONG'
+    | 'XML_MALFORMED'
+    | 'XML_DTD_IGNORED';
   message: string;
   /** Affected line numbers (same numbering as ConfigNode.loc). */
   lines: number[];
@@ -203,7 +218,7 @@ export class SchemaAwareParser {
       return bounded.text;
     });
 
-    const nodes = this.parseLines(lines, rawLines, shortened);
+    const nodes = this.parseLines(lines, rawLines, shortened, configText);
 
     if (this.longLines.length > 0) {
       const lineNumbers = this.longLines;
@@ -222,15 +237,21 @@ export class SchemaAwareParser {
   /**
    * Dispatches to the parser for the input's layout. `lines` are the bounded
    * lines; `rawLines` the original ones; `shortened` the indices of lines cut
-   * at MAX_LINE_LENGTH.
+   * at MAX_LINE_LENGTH; `text` the whole configuration.
    */
   private parseLines(
     lines: string[],
     rawLines: string[],
-    shortened: ReadonlySet<number>
+    shortened: ReadonlySet<number>,
+    text: string
   ): ConfigNode[] {
     // Use brace-based parsing for Juniper-style configs
     if (this.vendor.useBraceHierarchy) {
+      // XML export (PAN-OS): parsed from the raw text, not line by line
+      if (this.vendor.xmlFormat && looksLikeXml(text)) {
+        this.inputFormat = 'xml';
+        return this.parseXmlFormat(text, lines);
+      }
       const setFormat = this.scanSetCommands(lines, shortened);
       if (setFormat.isSetFormat) {
         this.inputFormat = 'set';
@@ -247,6 +268,20 @@ export class SchemaAwareParser {
         shortened,
         new Set(setFormat.setLines.map((l) => l.lineIndex))
       );
+    }
+
+    // Full-path lines only (Nokia SR OS MD-CLI `info full-context`)
+    const pathLines = this.flatPathLines(lines);
+    const flatNodes =
+      pathLines && this.vendor.flatFormat
+        ? this.parseFlatPathFormat(lines, pathLines, this.vendor.flatFormat)
+        : undefined;
+    if (pathLines && flatNodes) {
+      this.inputFormat = 'flat';
+      for (const line of pathLines) {
+        if (shortened.has(line.lineIndex)) this.longLines.push(this.options.startLine + line.lineIndex);
+      }
+      return flatNodes;
     }
 
     this.reportFlatFormatLines(lines);
@@ -288,8 +323,8 @@ export class SchemaAwareParser {
   }
 
   /**
-   * Reports lines in a flat, full-path form the vendor schema cannot
-   * structure (see VendorSchema.flatFormatLine).
+   * Reports lines in a flat, full-path form that were not rebuilt into a
+   * hierarchy (see VendorSchema.flatFormatLine).
    */
   private reportFlatFormatLines(lines: string[]): void {
     const pattern = this.vendor.flatFormatLine;
@@ -332,22 +367,38 @@ export class SchemaAwareParser {
     const operationLines: SetSourceLine[] = [];
     const otherLines: number[] = [];
     const longLines: number[] = [];
+    const singleQuotes = this.vendor.setFormat?.singleQuoteStrings ?? false;
+    const quotedValues = new QuotedValueScanner(lines, MAX_LINE_LENGTH);
     let total = 0;
 
     for (let i = 0; i < lines.length; i++) {
       const originalLine = lines[i];
       if (!originalLine) continue;
 
-      const sanitizedLine = sanitizeText(originalLine);
+      let sanitizedLine = sanitizeText(originalLine);
       if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) continue;
 
       if (shortened.has(i)) longLines.push(this.options.startLine + i);
       total++;
       const kind = classifySetLine(sanitizedLine);
+      const lineIndex = i;
+      if (kind !== 'other' && endsInOpenQuote(sanitizedLine, singleQuotes)) {
+        // A value quoted over several lines (a PAN-OS banner) is one command;
+        // it keeps the line number of its first line.
+        const end = quotedValues.end(i);
+        if (end > i) {
+          const continued = lines.slice(i + 1, end + 1).map((line) => line.replace(/\r$/, ''));
+          sanitizedLine = sanitizeText([sanitizedLine, ...continued].join('\n'));
+          for (let j = i + 1; j <= end; j++) {
+            if (shortened.has(j)) longLines.push(this.options.startLine + j);
+          }
+          i = end;
+        }
+      }
       if (kind === 'set') {
-        setLines.push({ text: sanitizedLine, lineIndex: i });
+        setLines.push({ text: sanitizedLine, lineIndex });
       } else if (kind === 'operation') {
-        operationLines.push({ text: sanitizedLine, lineIndex: i });
+        operationLines.push({ text: sanitizedLine, lineIndex });
       } else {
         otherLines.push(i);
       }
@@ -379,33 +430,7 @@ export class SchemaAwareParser {
     const unstructured = [...unapplied, ...otherLines].sort((a, b) => a - b);
     const terminator = this.vendor.setFormat?.statementTerminator ?? '';
 
-    const toNode = (statement: SetFormatStatement, depth: number): ConfigNode => {
-      // Block starters are matched as the brace parser sees the statement:
-      // block headers without the brace, statements with their terminator.
-      const contentLine = statement.block ? statement.text : statement.text + terminator;
-      const blockStarterDepth = this.getBlockStarterDepth(contentLine);
-      const isSection = statement.block || blockStarterDepth >= 0;
-      const originalLine = lines[statement.lineIndex] ?? statement.text;
-
-      const node = this.createConfigNode(
-        {
-          original: originalLine,
-          sanitized: statement.text,
-          lineNumber: this.options.startLine + statement.lineIndex,
-          indent: originalLine.search(/\S|$/),
-          isBlockStarter: isSection,
-          blockStarterDepth: blockStarterDepth >= 0 ? blockStarterDepth : depth,
-          isBlockEnder: false,
-          hasBraceOpen: statement.block,
-          hasBraceClose: false,
-        },
-        isSection ? 'section' : 'command'
-      );
-      node.children = statement.children.map((child) => toNode(child, depth + 1));
-      return node;
-    };
-
-    const nodes = statements.map((statement) => toNode(statement, 0));
+    const nodes = statements.map((statement) => this.statementToNode(lines, statement, 0, terminator, 'set'));
 
     if (unstructured.length > 0) {
       for (const lineIndex of unstructured) {
@@ -441,6 +466,148 @@ export class SchemaAwareParser {
     }
 
     return this.applyVirtualContext(nodes);
+  }
+
+  /**
+   * Parses an XML configuration (see xmlFormat.ts): elements are turned into
+   * the statements of the brace display, then into nodes exactly as
+   * parseBraceHierarchy would for that display. Nodes keep the line number
+   * and text of the XML line where their element starts. `text` is the whole
+   * configuration; `lines` its lines, bounded (see boundLine()).
+   */
+  private parseXmlFormat(text: string, lines: string[]): ConfigNode[] {
+    const hints = this.vendor.xmlFormat;
+    if (!hints) return [];
+    const document = parseXml(text);
+    const { statements, longLines } = buildXmlStatements(document.roots, hints);
+    const terminator = this.vendor.setFormat?.statementTerminator ?? ';';
+    const nodes = statements.map((statement) => this.statementToNode(lines, statement, 0, terminator, 'xml'));
+
+    this.longLines.push(...longLines.map((i) => this.options.startLine + i));
+    for (const kind of ['malformed', 'dtd'] as const) {
+      const problems = document.problems.filter((p) => p.kind === kind);
+      const first = problems[0];
+      if (!first) continue;
+      const lineNumbers = [...new Set(problems.map((p) => this.options.startLine + p.line))];
+      this.warnings.push(
+        kind === 'malformed'
+          ? {
+              code: 'XML_MALFORMED',
+              message:
+                `XML is not well-formed (${first.message}); the hierarchy around ` +
+                `it may be wrong (${formatLineList(lineNumbers)})`,
+              lines: lineNumbers,
+            }
+          : {
+              code: 'XML_DTD_IGNORED',
+              message:
+                `XML DOCTYPE declaration ignored; entities it declares are not ` +
+                `expanded (${formatLineList(lineNumbers)})`,
+              lines: lineNumbers,
+            }
+      );
+    }
+
+    return this.applyVirtualContext(nodes);
+  }
+
+  /**
+   * Turns a statement rebuilt from another format into a node as
+   * parseBraceHierarchy would for the brace display. The node keeps the line
+   * number of the line that introduced it. Its text depends on `source`:
+   * - 'set': the set command's line;
+   * - 'xml': the XML line where the element starts;
+   * - 'flat': the statement as the brace display shows it, indented four
+   *   spaces per level (SR OS rules read a statement's own text and
+   *   indentation).
+   */
+  private statementToNode(
+    lines: string[],
+    statement: SetFormatStatement,
+    depth: number,
+    terminator: string,
+    source: 'set' | 'xml' | 'flat',
+    parent?: ConfigNode
+  ): ConfigNode {
+    // Block starters are matched as the brace parser sees the statement:
+    // block headers without the brace, statements with their terminator
+    // (for XML and full paths, only those allowed under the parent, as it
+    // does)
+    const contentLine = statement.block ? statement.text : statement.text + terminator;
+    const blockStarterDepth =
+      source === 'set'
+        ? this.getBlockStarterDepth(contentLine)
+        : (this.blockStarterDepthsUnder(contentLine, parent)[0] ?? -1);
+    const isSection = statement.block || blockStarterDepth >= 0;
+    const originalLine =
+      source === 'flat'
+        ? `${' '.repeat(depth * 4)}${statement.text}${statement.block ? ' {' : ''}`
+        : (lines[statement.lineIndex] ?? statement.text);
+
+    const node = this.createConfigNode(
+      {
+        original: originalLine,
+        sanitized: statement.text,
+        lineNumber: this.options.startLine + statement.lineIndex,
+        indent: originalLine.search(/\S|$/),
+        isBlockStarter: isSection,
+        blockStarterDepth: blockStarterDepth >= 0 ? blockStarterDepth : depth,
+        isBlockEnder: false,
+        hasBraceOpen: statement.block,
+        hasBraceClose: false,
+      },
+      isSection ? 'section' : 'command'
+    );
+    node.children = statement.children.map((child) =>
+      this.statementToNode(lines, child, depth + 1, terminator, source, node)
+    );
+    return node;
+  }
+
+  /**
+   * The lines of a configuration in the vendor's full-path format (see
+   * VendorSchema.flatFormat), or undefined when some configuration line is
+   * not a full path (those are reported by reportFlatFormatLines instead).
+   */
+  private flatPathLines(lines: string[]): SetSourceLine[] | undefined {
+    const pattern = this.vendor.flatFormatLine;
+    if (!pattern || !this.vendor.flatFormat) return undefined;
+    const pathLines: SetSourceLine[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const sanitizedLine = sanitizeText(lines[i] ?? '');
+      if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) continue;
+      if (!pattern.test(sanitizedLine)) return undefined;
+      pathLines.push({ text: sanitizedLine, lineIndex: i });
+    }
+    return pathLines.length > 0 ? pathLines : undefined;
+  }
+
+  /**
+   * Parses a configuration in full-path format: the paths are rebuilt into
+   * the brace hierarchy (see parser/flatPathFormat.ts). Undefined when the
+   * lines of a block are not together (`info full-context` output keeps
+   * them together): read in line order, the indentation of the statements
+   * would then put some of them under the wrong block. Also undefined when
+   * the paths are too many and too long to rebuild (MAX_PATH_NODES).
+   */
+  private parseFlatPathFormat(
+    lines: string[],
+    pathLines: SetSourceLine[],
+    hints: FlatPathHints
+  ): ConfigNode[] | undefined {
+    const statements = buildFlatPathHierarchy(pathLines, hints);
+    if (!statements) return undefined;
+    let last = -1;
+    const inLineOrder = (list: SetFormatStatement[]): boolean =>
+      list.every((statement) => {
+        if (statement.lineIndex < last) return false;
+        last = statement.lineIndex;
+        return inLineOrder(statement.children);
+      });
+    if (!inLineOrder(statements)) return undefined;
+    return this.applyVirtualContext(
+      statements.map((statement) => this.statementToNode(lines, statement, 0, '', 'flat'))
+    );
   }
 
   /**
@@ -946,7 +1113,7 @@ export class SchemaAwareParser {
       if (def.end === 'delimiter' || def.end === 'delimiter-line') {
         const rest = firstLine.slice(match.index + match[0].length);
         return def.end === 'delimiter'
-          ? findDelimitedEnd(lines, start, rest, search)
+          ? findDelimitedEnd(lines, start, rest, search, def.escape)
           : findDelimiterLineEnd(start, rest, search);
       }
       return findTerminatedEnd(lines, start, def, indent, search);
@@ -1207,7 +1374,8 @@ function findDelimitedEnd(
   lines: string[],
   start: number,
   rest: string,
-  search: LineSearch
+  search: LineSearch,
+  escape?: string
 ): { endIndex: number; terminated: boolean } {
   const text = rest.trimStart();
   const first = text[0];
@@ -1223,13 +1391,26 @@ function findDelimitedEnd(
   // `^C` is IOS's display of Ctrl-C; `^Text` is a caret delimiter
   const candidates = text.startsWith('^C') ? ['^C', '^'] : [first];
   for (const delimiter of candidates) {
-    if (text.slice(delimiter.length).includes(delimiter)) return single;
-    const endIndex = search.next(`delimiter:${delimiter}`, start + 1, (line) =>
-      withCaretC(line).includes(delimiter)
+    if (holdsDelimiter(text.slice(delimiter.length), delimiter, escape)) return single;
+    const endIndex = search.next(`delimiter:${delimiter}:${escape ?? ''}`, start + 1, (line) =>
+      holdsDelimiter(withCaretC(line), delimiter, escape)
     );
     if (endIndex >= 0) return { endIndex, terminated: true };
   }
   return { endIndex: start, terminated: false };
+}
+
+/**
+ * Whether `text` holds `delimiter`, not counting one right after an `escape`
+ * character (which also escapes itself: `\\"` ends a `"` block).
+ */
+function holdsDelimiter(text: string, delimiter: string, escape: string | undefined): boolean {
+  if (escape === undefined) return text.includes(delimiter);
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === escape) i++;
+    else if (text.startsWith(delimiter, i)) return true;
+  }
+  return false;
 }
 
 /**
@@ -1379,6 +1560,9 @@ type BraceToken =
 function tokenizeBraceLine(line: string, state: BraceScanState): BraceToken[] {
   const tokens: BraceToken[] = [];
   let text = '';
+  // Whether `text` is only whitespace so far: tracked, not recomputed with
+  // trim() for every character, which made a long line quadratic
+  let blank = true;
   let quote: string | null = null;
 
   const flush = (terminated: boolean): void => {
@@ -1387,6 +1571,7 @@ function tokenizeBraceLine(line: string, state: BraceScanState): BraceToken[] {
       tokens.push({ kind: 'statement', text: statement, terminated });
     }
     text = '';
+    blank = true;
   };
 
   for (let i = 0; i < line.length; i++) {
@@ -1413,18 +1598,19 @@ function tokenizeBraceLine(line: string, state: BraceScanState): BraceToken[] {
       continue;
     }
 
-    const atStatementStart = text.trim().length === 0;
     if (char === '"' || (char === "'" && state.singleQuotes)) {
       quote = char;
       text += char;
-    } else if (atStatementStart && char === '/' && next === '*') {
+      blank = false;
+    } else if (blank && char === '/' && next === '*') {
       state.inBlockComment = true;
       i++;
-    } else if (atStatementStart && char === '#') {
+    } else if (blank && char === '#') {
       break;
     } else if (char === '{') {
       tokens.push({ kind: 'open', text: text.trim() });
       text = '';
+      blank = true;
     } else if (char === ';') {
       flush(true);
     } else if (char === '}') {
@@ -1432,6 +1618,7 @@ function tokenizeBraceLine(line: string, state: BraceScanState): BraceToken[] {
       tokens.push({ kind: 'close' });
     } else {
       text += char;
+      if (blank && !/\s/.test(char)) blank = false;
     }
   }
 

@@ -63,7 +63,7 @@ describe('Cisco IOS BGP peer templates and IPv6 neighbors', () => {
     test('CISCO-BGP-002/003/004: a neighbor without the template still fails', () => {
         const bare = config.replace(' neighbor 198.51.100.1 inherit peer-session EBGP\n', '');
         expect(failures(CiscoBgpNeighborAuthentication, bare).map((r) => r.message)).toEqual([
-            'BGP neighbor 198.51.100.1 has no MD5 authentication. Configure a password for this peer.',
+            'eBGP neighbor 198.51.100.1 (AS 65002) has no session authentication. Configure TCP-AO ("neighbor 198.51.100.1 ao <key-chain>") or TCP MD5 ("neighbor 198.51.100.1 password <key>") on the neighbor, its peer-group or peer-session template.',
         ]);
         expect(failures(CiscoBgpTtlSecurity, bare)).toHaveLength(1);
         const noPolicy = config.replace('  neighbor 198.51.100.1 inherit peer-policy EBGP-POL\n', '');

@@ -1,0 +1,33 @@
+# TiMOS-B-25.10.R1 both/x86_64 Nokia 7750 SR-1 Copyright (c) 2000-2025 Nokia.
+# All rights reserved. All use subject to applicable license agreements.
+# Configuration format version 25.10 revision 0
+# md-cli-info.txt in full-context flat form (info full-context)
+    /configure card 1 card-type iom-1
+    /configure card 1 mda 1 mda-type me6-100gb-qsfp28
+    /configure port 1/1/c1 admin-state enable
+    /configure port 1/1/c1 connector breakout c1-100g
+    /configure port 1/1/c1/1 admin-state enable
+    /configure port 1/1/c1/1 description "to-P1"
+    /configure port 1/1/c1/1 ethernet mode network
+    /configure router "Base" autonomous-system 65001
+    /configure router "Base" router-id 10.255.0.1
+    /configure router "Base" interface "system" ipv4 primary address 10.255.0.1
+    /configure router "Base" interface "system" ipv4 primary prefix-length 32
+    /configure router "Base" interface "to-P1" description "core link to P1"
+    /configure router "Base" interface "to-P1" port 1/1/c1/1
+    /configure router "Base" interface "to-P1" ipv4 primary address 10.0.0.1
+    /configure router "Base" interface "to-P1" ipv4 primary prefix-length 31
+    /configure router "Base" bgp group "EBGP" type external
+    /configure router "Base" bgp group "EBGP" peer-as 65002
+    /configure router "Base" bgp neighbor "192.0.2.1" group "EBGP"
+    /configure router "Base" bgp neighbor "192.0.2.1" description "ISP-A"
+    /configure router "Base" bgp neighbor "192.0.2.1" authentication-key "bgp-key" hash2
+    /configure router "Base" ospf 0 admin-state enable
+    /configure router "Base" ospf 0 area 0.0.0.0 interface "system" passive true
+    /configure router "Base" ospf 0 area 0.0.0.0 interface "to-P1" interface-type point-to-point
+    /configure router "Base" ospf 0 area 0.0.0.0 interface "to-P1" authentication-type message-digest
+    /configure router "Base" rsvp admin-state enable
+    /configure router "Base" rsvp interface "to-P1" { }
+    /configure system name "PE1"
+    /configure system time ntp admin-state enable
+    /configure system time ntp server 192.0.2.123 router-instance "Base" { }

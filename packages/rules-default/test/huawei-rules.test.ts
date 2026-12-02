@@ -97,6 +97,20 @@ describe('Huawei System Rules', () => {
       const failures = runRule(NtpRequired, without).filter((r) => !r.passed);
       expect(failures.map((f) => f.nodeId)).toEqual(['ntp-service server disable']);
     });
+
+    // Each ntp-service line scanned the whole configuration: 4.4 s for
+    // 10,000 lines (gecko#60).
+    test('is linear in the number of ntp-service lines', () => {
+      const lines = Array.from({ length: 10_000 }, (_, i) => `ntp-service unicast-peer 10.${(i >> 8) & 255}.${i & 255}.1`);
+      for (const [last, failed] of [['ntp-service unicast-server 10.0.0.10', 0], ['ntp-service source-interface LoopBack0', 1]] as const) {
+        const ast = parseHuawei([...lines, last].join('\n'));
+        const start = performance.now();
+        const results = new RuleEngine().run(ast, [NtpRequired]);
+        const ms = performance.now() - start;
+        expect(results.filter((r) => !r.passed)).toHaveLength(failed);
+        expect(ms).toBeLessThan(500);
+      }
+    });
   });
 
   describe('HUAWEI-SYS-003: SNMP Community Not Default', () => {
@@ -106,7 +120,8 @@ describe('Huawei System Rules', () => {
       const results = runRule(SnmpCommunityNotDefault, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('public');
+      // The engine masks the community itself (gecko#85)
+      expect(failures[0]?.message).toContain('default community string "****"');
     });
 
     test('should check custom community strings', () => {
@@ -127,8 +142,8 @@ snmp-agent community read Public mib-view iso-view
 snmp-agent community read s3cret-ro`;
       const failures = runRule(SnmpCommunityNotDefault, config).filter((r) => !r.passed);
       expect(failures.map((r) => r.message)).toEqual([
-        'SNMP using default community string "private". Use a strong, unique community string.',
-        'SNMP using default community string "public". Use a strong, unique community string.',
+        'SNMP using default community string "****". Use a strong, unique community string.',
+        'SNMP using default community string "****". Use a strong, unique community string.',
       ]);
       expect(failures.map((r) => r.loc?.startLine)).toEqual([2, 3]);
     });
@@ -422,7 +437,8 @@ describe('Huawei AAA Rules', () => {
       const failures = runRule(LocalUserEncryptedPassword, config).filter((r) => !r.passed);
       expect(failures.map((f) => [f.nodeId, f.level])).toEqual([
         ['local-user nopw privilege level 3', 'warning'],
-        ['local-user plain password simple admin123', 'error'],
+        // The nodeId never repeats the password (gecko#60)
+        ['local-user plain password simple ****', 'error'],
       ]);
     });
   });
@@ -834,7 +850,7 @@ ntp-service unicast-server 10.0.0.1 authentication-keyid 1
 describe('Huawei Rules Export', () => {
   test('should export all Huawei rules', () => {
     expect(allHuaweiRules.length).toBeGreaterThan(0);
-    expect(allHuaweiRules.length).toBe(42);
+    expect(allHuaweiRules.length).toBe(43);
   });
 
   test('should have unique rule IDs', () => {
@@ -851,4 +867,34 @@ describe('Huawei Rules Export', () => {
       expect(rule.metadata.owner).toBeDefined();
     }
   });
+});
+
+// Rules that searched the whole configuration again for each matched line
+// were quadratic: 1.3 s to 55 s for 10,000 lines (gecko#60).
+describe('Huawei rules on many matching lines', () => {
+  const many = (line: (i: number) => string): string[] => Array.from({ length: 10_000 }, (_, i) => line(i));
+  const cases: [string, typeof NtpRequired, string[], string, number, number][] = [
+    [
+      'HUAWEI-IF-009',
+      InterfaceLldpDisabled,
+      many((i) => `interface GigabitEthernet0/${i >> 6}/${i & 63}\n description uplink to ISP`),
+      'undo lldp enable',
+      10_000,
+      0,
+    ],
+    ['HUAWEI-NTP-001', NtpAuthenticationRequired, many((i) => `ntp-service unicast-server 10.0.${i >> 8}.${i & 255}`), 'ntp-service authentication enable\nntp-service authentication-keyid 1 authentication-mode hmac-sha256 cipher %^%#x%^%#', 1, 10_000],
+    ['HUAWEI-SYS-005', LoginBannerRequired, many((i) => `sysname R${i}`), 'header login information "Authorized access only"', 10_000, 0],
+  ];
+  for (const [id, rule, lines, extra, without, withExtra] of cases) {
+    test(`${id} is linear in the number of matching lines`, () => {
+      for (const [config, failed] of [[lines, without], [[extra, ...lines], withExtra]] as const) {
+        const ast = parseHuawei(config.join('\n'));
+        const start = performance.now();
+        const results = new RuleEngine().run(ast, [rule]);
+        const ms = performance.now() - start;
+        expect(results.filter((r) => !r.passed)).toHaveLength(failed);
+        expect(ms).toBeLessThan(500);
+      }
+    });
+  }
 });

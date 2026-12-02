@@ -10,6 +10,7 @@ import type {
   SuppressedResult,
   SuppressionInfo,
 } from '@sentriflow/core';
+import { SECRET_MASK, maskSecretWords } from '@sentriflow/core';
 import { relative } from 'path';
 import { createHash } from 'crypto';
 import { resolveVersion } from './cliOptions';
@@ -136,6 +137,23 @@ function normaliseText(text: string): string {
 }
 
 /**
+ * The reported line as fingerprinted: its secret words masked and the rest
+ * kept, so two lines that differ only outside their secret
+ * (`snmp-server community **** RO` and `... **** RW`) stay apart. A line
+ * whose secret only its section shows (Junos `community X {` under `snmp`)
+ * is masked as the engine masked the result's node id.
+ */
+function fingerprintLine(lineText: string, nodeId: string): string {
+  const line = normaliseText(maskSecretWords(lineText));
+  const at = nodeId.indexOf(SECRET_MASK);
+  if (at < 0 || line.includes(SECRET_MASK)) return line;
+  const shown = normaliseText(nodeId.slice(0, at));
+  if (shown === '' || !line.startsWith(shown)) return line;
+  const snmp = normaliseText(maskSecretWords(lineText, { snmp: true }));
+  return snmp.includes(SECRET_MASK) ? snmp : `${shown} ${SECRET_MASK}`;
+}
+
+/**
  * Message as fingerprinted: whitespace collapsed and digit runs ignored, so a
  * count or other number in the message does not open a new alert when it
  * changes.
@@ -147,8 +165,9 @@ function normaliseMessage(message: string): string {
 /**
  * Builds SARIF results for one file. Each result carries a
  * `primaryLocationLineHash` partial fingerprint derived from the rule id, the
- * normalised message, the normalised text of the reported line and the
- * relative file path, so alerts survive line shifts and absolute-path
+ * normalised message, the normalised text of the reported line (with its
+ * secret words masked, so the hash neither depends on nor confirms a secret)
+ * and the relative file path, so alerts survive line shifts and absolute-path
  * differences, and several results of one rule on one line (one per service,
  * say) are told apart by their messages. A finding about absent configuration
  * (`absent`) leaves out the line text: its line is only an anchor. Only
@@ -181,9 +200,9 @@ function buildSarifResults(
     const lineText = result.loc ? lines?.[result.loc.startLine] : undefined;
     const where = result.absent
       ? ''
-      : normaliseText(
-          lineText !== undefined && lineText.trim() !== '' ? lineText : result.nodeId
-        );
+      : lineText !== undefined && lineText.trim() !== ''
+        ? fingerprintLine(lineText, result.nodeId)
+        : normaliseText(result.nodeId);
     return createHash('sha256')
       .update(`${result.ruleId}\n${normaliseMessage(result.message)}\n${where}\n${fpPath}`)
       .digest('hex')
@@ -345,6 +364,20 @@ export function generateSarif(
   options: SarifOptions = {},
   ipSummary?: IPSummary
 ): string {
+  return JSON.stringify(buildSarif(results, filePath, rules, options, ipSummary), null, 2);
+}
+
+/**
+ * Builds the SARIF report object that {@link generateSarif} serialises
+ * (the CLI writes it in pieces, so a large report is never one string).
+ */
+export function buildSarif(
+  results: RuleResult[],
+  filePath: string,
+  rules?: IRule[],
+  options: SarifOptions = {},
+  ipSummary?: IPSummary
+) {
   const { sarifRules, ruleIndexById, cweTaxonomy, supportedTaxonomies } =
     buildRulesAndTaxonomy(rules);
   const sarifResults = buildSarifResults(
@@ -382,7 +415,7 @@ export function generateSarif(
     ],
   };
 
-  return JSON.stringify(report, null, 2);
+  return report;
 }
 
 /**
@@ -451,6 +484,17 @@ export function generateMultiFileSarif(
   rules?: IRule[],
   options: SarifOptions = {}
 ): string {
+  return JSON.stringify(buildMultiFileSarif(fileResults, rules, options), null, 2);
+}
+
+/**
+ * Builds the SARIF report object that {@link generateMultiFileSarif} serialises.
+ */
+export function buildMultiFileSarif(
+  fileResults: FileResults[],
+  rules?: IRule[],
+  options: SarifOptions = {}
+) {
   // Aggregate IP summaries from all files
   const aggregatedIpSummary = aggregateIPSummaries(
     fileResults.map((fr) => fr.ipSummary).filter((s): s is IPSummary => !!s)
@@ -527,5 +571,5 @@ export function generateMultiFileSarif(
     ],
   };
 
-  return JSON.stringify(report, null, 2);
+  return report;
 }
