@@ -87,24 +87,6 @@ export const SysnameRequired: IRule = {
   },
 };
 
-const ntpServiceCache = new WeakMap<ConfigNode[], ConfigNode[]>();
-
-/**
- * Every `ntp-service` line, found once per configuration: searching for each
- * line made HUAWEI-SYS-002 quadratic in the number of such lines.
- */
-const ntpServiceLinesOf = (context: Context | undefined, node: ConfigNode): ConfigNode[] => {
-  const find = (): ConfigNode[] => allNodesOf(context, node).filter((n) => /^ntp-service(\s|$)/i.test(lineOf(n)));
-  const ast = context?.getAst?.();
-  if (!ast) return find();
-  let lines = ntpServiceCache.get(ast);
-  if (!lines) {
-    lines = find();
-    ntpServiceCache.set(ast, lines);
-  }
-  return lines;
-};
-
 /**
  * HUAWEI-SYS-002: NTP must be configured
  *
@@ -123,7 +105,7 @@ export const NtpRequired: IRule = {
     remediation: 'Configure NTP using "ntp-service unicast-server <ip-address>" command.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
-    const ntpLines = ntpServiceLinesOf(context, node);
+    const ntpLines = nodesMatching(context, node, 'ntp-service line', (n) => /^ntp-service(\s|$)/i.test(lineOf(n)));
     if (ntpLines.length > 0 && ntpLines[0] !== node) return [];
     const hasNtpServer =
       node.children.some((child) => includesIgnoreCase(child.rawText, 'unicast-server')) ||
@@ -1158,6 +1140,33 @@ const allNodesOf = (context: Context | undefined, fallback: ConfigNode): ConfigN
   return nodes;
 };
 
+const matchingCache = new WeakMap<ConfigNode[], Map<string, ConfigNode[]>>();
+
+/**
+ * Every node that passes `test`, found once per configuration and `key` (one
+ * key per test): searching again for each matched line made rules quadratic.
+ */
+const nodesMatching = (
+  context: Context | undefined,
+  fallback: ConfigNode,
+  key: string,
+  test: (node: ConfigNode) => boolean
+): ConfigNode[] => {
+  const ast = context?.getAst?.();
+  if (!ast) return allNodesOf(context, fallback).filter(test);
+  let byKey = matchingCache.get(ast);
+  if (!byKey) {
+    byKey = new Map();
+    matchingCache.set(ast, byKey);
+  }
+  let nodes = byKey.get(key);
+  if (!nodes) {
+    nodes = allNodesOf(context, fallback).filter(test);
+    byKey.set(key, nodes);
+  }
+  return nodes;
+};
+
 /** Interface name from `interface <name>`. */
 const interfaceNameOf = (node: ConfigNode): string => node.id.replace(/^interface\s+/i, '').trim();
 
@@ -1179,8 +1188,19 @@ const globalLines = (context: Context | undefined, fallback: ConfigNode): Config
   return out;
 };
 
-const hasGlobalLine = (context: Context | undefined, fallback: ConfigNode, text: string): boolean =>
-  globalLines(context, fallback).some((n) => equalsIgnoreCase(lineOf(n), text));
+const globalTextCache = new WeakMap<ConfigNode[], Set<string>>();
+
+/** Whether a global line reads `text` (any case); the lines are read once per configuration. */
+const hasGlobalLine = (context: Context | undefined, fallback: ConfigNode, text: string): boolean => {
+  const textsOf = (): Set<string> => new Set(globalLines(context, fallback).map((n) => lineOf(n).toLowerCase()));
+  const ast = context?.getAst?.();
+  let texts = ast ? globalTextCache.get(ast) : undefined;
+  if (!texts) {
+    texts = textsOf();
+    if (ast) globalTextCache.set(ast, texts);
+  }
+  return texts.has(text.toLowerCase());
+};
 
 const fail = (
   ruleId: string,
@@ -2018,7 +2038,7 @@ export const NtpAuthenticationRequired: IRule = {
     ],
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
-    const ntpNodes = allNodesOf(context, node).filter((n) => /^ntp-service(\s|$)/i.test(n.id));
+    const ntpNodes = nodesMatching(context, node, 'ntp-service id', (n) => /^ntp-service(\s|$)/i.test(n.id));
     if (ntpNodes[0] !== undefined && ntpNodes[0] !== node) return [];
     const statements = ntpStatementsOf(ntpNodes.length > 0 ? ntpNodes : [node]);
     const servers = statements.filter((s) => /^unicast-(server|peer)\s+\S/i.test(s.text));
@@ -2184,7 +2204,7 @@ export const LoginBannerRequired: IRule = {
     remediation: 'Configure login banner using "header login" command with legal warning text.',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const banner = allNodesOf(context, node).some((n) => /^header\s+login\s+\S/i.test(n.id));
+    const banner = nodesMatching(context, node, 'header login', (n) => /^header\s+login\s+\S/i.test(n.id)).length > 0;
     if (!banner) {
       return fail('HUAWEI-SYS-005', node, 'info', 'Login banner is not configured. Add "header login information" with a legal warning.', true);
     }

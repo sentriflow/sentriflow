@@ -867,3 +867,33 @@ describe('Huawei Rules Export', () => {
     }
   });
 });
+
+// Rules that searched the whole configuration again for each matched line
+// were quadratic: 1.3 s to 55 s for 10,000 lines (gecko#60).
+describe('Huawei rules on many matching lines', () => {
+  const many = (line: (i: number) => string): string[] => Array.from({ length: 10_000 }, (_, i) => line(i));
+  const cases: [string, typeof NtpRequired, string[], string, number, number][] = [
+    [
+      'HUAWEI-IF-009',
+      InterfaceLldpDisabled,
+      many((i) => `interface GigabitEthernet0/${i >> 6}/${i & 63}\n description uplink to ISP`),
+      'undo lldp enable',
+      10_000,
+      0,
+    ],
+    ['HUAWEI-NTP-001', NtpAuthenticationRequired, many((i) => `ntp-service unicast-server 10.0.${i >> 8}.${i & 255}`), 'ntp-service authentication enable\nntp-service authentication-keyid 1 authentication-mode hmac-sha256 cipher %^%#x%^%#', 1, 10_000],
+    ['HUAWEI-SYS-005', LoginBannerRequired, many((i) => `sysname R${i}`), 'header login information "Authorized access only"', 10_000, 0],
+  ];
+  for (const [id, rule, lines, extra, without, withExtra] of cases) {
+    test(`${id} is linear in the number of matching lines`, () => {
+      for (const [config, failed] of [[lines, without], [[extra, ...lines], withExtra]] as const) {
+        const ast = parseHuawei(config.join('\n'));
+        const start = performance.now();
+        const results = new RuleEngine().run(ast, [rule]);
+        const ms = performance.now() - start;
+        expect(results.filter((r) => !r.passed)).toHaveLength(failed);
+        expect(ms).toBeLessThan(500);
+      }
+    });
+  }
+});
