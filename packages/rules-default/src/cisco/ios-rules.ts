@@ -1525,6 +1525,7 @@ type BgpSessionKind = 'ibgp' | 'ebgp' | 'confederation' | 'unknown';
  * The session type of a BGP neighbor: its remote AS (its own, else its peer group's or
  * template's) against its "local-as", else the "router bgp" AS. Same AS: iBGP. A remote
  * AS listed in "bgp confederation peers" is another member AS of the confederation.
+ * IOS and IOS XE have no VRF-wide local AS: a VRF neighbor's own "local-as" is the form.
  */
 const bgpSessionKind = (routerBgp: ConfigNode, peer: { lines: ConfigNode[]; remoteAs: string }): BgpSessionKind => {
   const remote = asPlain(peer.remoteAs);
@@ -1843,11 +1844,10 @@ export const CiscoBgpTtlSecurity: IRule = {
     ],
   },
   check: (node: ConfigNode): RuleCheckResult => {
-    const localAs = node.params[2];
     // GTSM protects single-hop eBGP sessions: iBGP peers (same AS) are not checked, nor
     // multihop peers ("ttl-security" and "ebgp-multihop" are mutually exclusive on IOS).
     const ebgp = bgpPeers(node).filter(
-      (p) => p.remoteAs !== localAs && !findBgpNeighborCommand(p.lines, 'ebgp-multihop')
+      (p) => bgpSessionKind(node, p) !== 'ibgp' && !findBgpNeighborCommand(p.lines, 'ebgp-multihop')
     );
     if (ebgp.length === 0) {
       return passResult('CISCO-BGP-003', node, 'No eBGP neighbors configured.');

@@ -5,8 +5,8 @@
 import { describe, expect, test } from 'bun:test';
 import { AristaEOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
 import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
-import { CiscoBgpNeighborAuthentication } from '../src/cisco/ios-rules';
-import { EosBgpNeighborAuthentication } from '../src/arista/eos-rules';
+import { CiscoBgpNeighborAuthentication, CiscoBgpTtlSecurity } from '../src/cisco/ios-rules';
+import { EosBgpNeighborAuthentication, EosBgpTtlSecurity } from '../src/arista/eos-rules';
 
 const failures = (rule: IRule, config: string, vendor?: VendorSchema): RuleResult[] => {
     const nodes = (vendor ? new SchemaAwareParser({ vendor }) : new SchemaAwareParser()).parse(config);
@@ -141,6 +141,22 @@ describe('CISCO-BGP-002: BGP session authentication by session type', () => {
         ]);
     });
 
+    test('local-as on a neighbor in a VRF address family applies to that neighbor', () => {
+        // IOS / IOS XE have no VRF-wide local AS: "neighbor ... local-as" is the per-VRF form.
+        const out = ios(`router bgp 65000
+ address-family ipv4 vrf CUST-A
+  neighbor 10.1.0.1 remote-as 65000
+  neighbor 10.1.0.1 local-as 65500 no-prepend replace-as
+  neighbor 10.1.0.2 remote-as 65500
+  neighbor 10.1.0.2 local-as 65500
+ exit-address-family
+`);
+        expect(out.map((r) => `${r.level} ${r.message.split(' has ')[0]}`)).toEqual([
+            'warning eBGP neighbor 10.1.0.1 (AS 65000)',
+            'info iBGP neighbor 10.1.0.2',
+        ]);
+    });
+
     test('a session type that cannot be determined is treated as eBGP', () => {
         const out = ios(`router bgp 65000
  neighbor 192.0.2.1 remote-as BOGUS
@@ -235,5 +251,106 @@ describe('ARISTA-BGP-001: BGP session authentication by session type', () => {
             'warning eBGP neighbor 203.0.113.2 (AS 65010)',
             'info iBGP neighbor 10.0.0.9',
         ]);
+    });
+
+    test('a VRF local-as is the AS the VRF neighbors are judged against', () => {
+        const out = eos(`router bgp 65000
+   vrf TEN
+      local-as 65500
+      neighbor 10.1.0.1 remote-as 65000
+      neighbor 10.1.0.2 remote-as 65500
+`);
+        expect(out.map((r) => `${r.level} ${r.message.split(' has ')[0]}`)).toEqual([
+            'warning eBGP neighbor 10.1.0.1 (AS 65000)',
+            'info iBGP neighbor 10.1.0.2',
+        ]);
+    });
+
+    test('a VRF local-as applies to its own VRF only', () => {
+        const out = eos(`router bgp 65000
+   neighbor 10.0.0.1 remote-as 65000
+   vrf TEN
+      local-as 65500
+      neighbor 10.1.0.1 remote-as 65500
+   vrf OTHER
+      neighbor 10.2.0.1 remote-as 65000
+      neighbor 10.2.0.2 remote-as 65500
+`);
+        expect(out.map((r) => `${r.level} ${r.message.split(' has ')[0]}`)).toEqual([
+            'info iBGP neighbor 10.0.0.1',
+            'info iBGP neighbor 10.1.0.1',
+            'info iBGP neighbor 10.2.0.1',
+            'warning eBGP neighbor 10.2.0.2 (AS 65500)',
+        ]);
+    });
+
+    test('a neighbor local-as overrides the VRF local-as', () => {
+        const out = eos(`router bgp 65000
+   vrf TEN
+      local-as 65500
+      neighbor 10.1.0.3 remote-as 65300
+      neighbor 10.1.0.3 local-as 65300 no-prepend replace-as
+`);
+        expect(out.map((r) => r.level)).toEqual(['info']);
+    });
+
+    test('a VRF neighbor in a global peer group is judged against the VRF local-as', () => {
+        const out = eos(`router bgp 65000
+   neighbor TENANT peer group
+   neighbor TENANT remote-as 65500
+   vrf TEN
+      local-as 65500
+      neighbor 10.1.0.4 peer group TENANT
+`);
+        expect(out.map((r) => `${r.level} ${r.message.split(' has ')[0]}`)).toEqual(['info iBGP neighbor 10.1.0.4']);
+    });
+
+    test('"remote-as internal" is not an EOS form: session type unknown, treated as eBGP', () => {
+        const out = eos(`router bgp 65000
+   neighbor 10.0.0.1 remote-as internal
+`);
+        expect(out.map((r) => r.level)).toEqual(['warning']);
+        expect(out[0]?.message).toStartWith('BGP neighbor 10.0.0.1 (session type unknown, treated as eBGP)');
+    });
+});
+
+// The TTL-security rules list single-hop eBGP peers by the same session type as
+// the authentication rules (local-as and asdot included).
+describe('CISCO-BGP-003 / ARISTA-BGP-002: eBGP by session type', () => {
+    const ttlPeers = (rule: IRule, config: string, vendor?: VendorSchema): string[] =>
+        failures(rule, config, vendor).map((r) => /neighbor (\S+)|peer (\S+)/.exec(r.message)?.slice(1).find(Boolean) ?? '');
+
+    test('IOS: a neighbor local-as decides whether the session is eBGP', () => {
+        expect(
+            ttlPeers(
+                CiscoBgpTtlSecurity,
+                `router bgp 65000
+ neighbor 10.0.0.1 remote-as 65000
+ neighbor 10.0.0.1 local-as 65100
+ neighbor 10.0.0.2 remote-as 65100
+ neighbor 10.0.0.2 local-as 65100
+ neighbor 10.0.0.3 remote-as 0.65000
+`
+            )
+        ).toEqual(['10.0.0.1']);
+    });
+
+    test('EOS: a neighbor local-as and a VRF local-as decide whether the session is eBGP', () => {
+        expect(
+            ttlPeers(
+                EosBgpTtlSecurity,
+                `router bgp 65000
+   neighbor 10.0.0.1 remote-as 65000
+   neighbor 10.0.0.1 local-as 65100 no-prepend replace-as
+   neighbor 10.0.0.2 remote-as 65100
+   neighbor 10.0.0.2 local-as 65100 no-prepend replace-as
+   vrf TEN
+      local-as 65500
+      neighbor 10.1.0.1 remote-as 65000
+      neighbor 10.1.0.2 remote-as 65500
+`,
+                AristaEOSSchema
+            )
+        ).toEqual(['10.0.0.1', '10.1.0.1']);
     });
 });

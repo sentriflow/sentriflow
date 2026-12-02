@@ -1006,14 +1006,46 @@ const confederationPeers = (routerBgp: ConfigNode): Array<[number, number]> => {
 /** iBGP, eBGP, eBGP to another member AS of a confederation, or not determinable. */
 type BgpSessionKind = 'ibgp' | 'ebgp' | 'confederation' | 'unknown';
 
+const vrfLocalAsCache = new WeakMap<ConfigNode, Map<ConfigNode, string>>();
+
+/**
+ * The lines inside each "vrf <name>" of a "router bgp" section whose VRF sets its
+ * own AS ("local-as <asn>" in router-BGP VRF mode), mapped to that AS.
+ */
+const vrfLocalAsOf = (routerBgp: ConfigNode): Map<ConfigNode, string> => {
+  const cached = vrfLocalAsCache.get(routerBgp);
+  if (cached) return cached;
+  const map = new Map<ConfigNode, string>();
+  const mark = (node: ConfigNode, as: string): void => {
+    for (const child of node.children) {
+      map.set(child, as);
+      mark(child, as);
+    }
+  };
+  for (const vrf of routerBgp.children) {
+    if (vrf.params[0]?.toLowerCase() !== 'vrf' || !vrf.params[1]) continue;
+    const line = vrf.children.find((c) => c.params[0]?.toLowerCase() === 'local-as' && c.params.length === 2);
+    const as = line?.params[1];
+    if (as !== undefined) mark(vrf, as);
+  }
+  vrfLocalAsCache.set(routerBgp, map);
+  return map;
+};
+
 /**
  * The session type of a BGP neighbor: its remote AS (its own, else its peer group's)
- * against its "local-as", else the "router bgp" AS. Same AS: iBGP. A remote
- * AS listed in "bgp confederation peers" is another member AS of the confederation.
+ * against its "local-as", else its VRF's "local-as", else the "router bgp" AS. Same
+ * AS: iBGP. A remote AS listed in "bgp confederation peers" is another member AS of
+ * the confederation.
  */
 const bgpSessionKind = (routerBgp: ConfigNode, peer: { lines: ConfigNode[]; remoteAs: string }): BgpSessionKind => {
   const remote = asPlain(peer.remoteAs);
-  const local = asPlain(findBgpNeighborCommand(peer.lines, 'local-as')?.params[3]) ?? asPlain(routerBgp.params[2]);
+  const vrfAs = vrfLocalAsOf(routerBgp);
+  const vrfLine = peer.lines.find((l) => vrfAs.has(l));
+  const local =
+    asPlain(findBgpNeighborCommand(peer.lines, 'local-as')?.params[3]) ??
+    asPlain(vrfLine && vrfAs.get(vrfLine)) ??
+    asPlain(routerBgp.params[2]);
   if (remote === undefined || local === undefined) return 'unknown';
   if (remote === local) return 'ibgp';
   const as = Number(remote);
@@ -1903,11 +1935,10 @@ export const EosBgpTtlSecurity: IRule = {
     tags: generalTags('bgp', 'spoofing', 'gtsm'),
   },
   check: (node: ConfigNode): RuleCheckResult => {
-    const localAs = node.params[2];
     // Single-hop eBGP only: iBGP and "ebgp-multihop" sessions (such as an EVPN overlay
     // between loopbacks) cannot use a one-hop TTL check.
     const findings = bgpPeers(node)
-      .filter((p) => p.remoteAs !== localAs && !findBgpNeighborCommand(p.lines, 'ebgp-multihop'))
+      .filter((p) => bgpSessionKind(node, p) !== 'ibgp' && !findBgpNeighborCommand(p.lines, 'ebgp-multihop'))
       .filter((p) => !findBgpNeighborCommand(p.lines, 'ttl', 'maximum-hops'))
       .map((p) =>
         neighborResult('ARISTA-BGP-002', node, p.id, p.lines, `eBGP neighbor ${p.id} has no TTL security (GTSM).`, 'warning')
