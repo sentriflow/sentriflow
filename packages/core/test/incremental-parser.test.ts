@@ -1,9 +1,20 @@
 // packages/core/test/incremental-parser.test.ts
 
+import { readdirSync, readFileSync } from 'fs';
+import { join } from 'path';
 import { describe, expect, test, beforeEach } from 'bun:test';
 import { IncrementalParser } from '../src/parser/IncrementalParser';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
-import { JuniperJunOSSchema } from '../src/parser/vendors';
+import type { ConfigNode } from '../src/types/ConfigNode';
+import type { VendorSchema } from '../src/parser/VendorSchema';
+import {
+  CiscoIOSSchema,
+  JuniperJunOSSchema,
+  NokiaSROSSchema,
+  detectVendor,
+  getVendor,
+  isValidVendor,
+} from '../src/parser/vendors';
 
 describe('IncrementalParser', () => {
   let parser: IncrementalParser;
@@ -401,5 +412,160 @@ describe('IncrementalParser warnings (gecko#65)', () => {
     parser.parse('doc', junos, 1);
     parser.invalidate('doc');
     expect(parser.getWarnings('doc')).toEqual([]);
+  });
+});
+
+describe('IncrementalParser matches a full parse after edits inside blocks (gecko#60)', () => {
+  /** Lines `count` copies of `block(i)` long, to keep an edit under the full-reparse threshold. */
+  const repeat = (count: number, block: (i: number) => string): string =>
+    Array.from({ length: count }, (_, i) => block(i)).join('');
+
+  const fullParse = (content: string, vendor: VendorSchema): ConfigNode[] =>
+    new SchemaAwareParser({ vendor }).parse(content);
+
+  /** Parses `before`, then `after` as the next version, and checks it against a full parse. */
+  const expectEditMatchesFullParse = (
+    vendor: VendorSchema,
+    before: string,
+    after: string
+  ): IncrementalParser => {
+    const parser = new IncrementalParser({ vendor });
+    parser.parse('doc', before, 1);
+    const ast = parser.parse('doc', after, 2);
+    expect(ast).toEqual(fullParse(after, vendor));
+    return parser;
+  };
+
+  const ciscoPad = repeat(12, (i) => `interface GigabitEthernet0/${i}\n description d${i}\n!\n`);
+  const junosPad = repeat(12, (i) => `group-${i} {\n    note ${i};\n}\n`);
+  const nokiaPad = repeat(12, (i) => `port 1/1/${i + 2}\n    shutdown\nexit\n`);
+
+  test('Cisco: a line inserted into a line vty block is parsed', () => {
+    const parser = expectEditMatchesFullParse(
+      CiscoIOSSchema,
+      `${ciscoPad}line vty 0 4\n transport input ssh\n!\nend\n`,
+      `${ciscoPad}line vty 0 4\n transport input ssh\n exec-timeout 5 0\n!\nend\n`
+    );
+    const stats = parser.getLastStats();
+    expect(stats?.fullParse).toBe(false);
+  });
+
+  test('Cisco: a line inserted into an interface block in the middle of the config is parsed', () => {
+    const parser = expectEditMatchesFullParse(
+      CiscoIOSSchema,
+      `${ciscoPad}interface Vlan10\n ip address 10.0.0.1 255.255.255.0\n!\n${ciscoPad}`,
+      `${ciscoPad}interface Vlan10\n description users\n ip address 10.0.0.1 255.255.255.0\n!\n${ciscoPad}`
+    );
+    const stats = parser.getLastStats();
+    expect(stats?.fullParse).toBe(false);
+    // The edited section, its neighbours and nothing else
+    expect(stats?.sectionsReparsed).toBeLessThanOrEqual(3);
+  });
+
+  test('Junos: a line inserted into a nested brace block is parsed', () => {
+    expectEditMatchesFullParse(
+      JuniperJunOSSchema,
+      `${junosPad}system {\n    services {\n        ssh;\n    }\n}\nversion 1;\n`,
+      `${junosPad}system {\n    services {\n        ssh;\n        netconf;\n    }\n}\nversion 1;\n`
+    );
+  });
+
+  test('Junos: a line deleted from a nested brace block is parsed', () => {
+    expectEditMatchesFullParse(
+      JuniperJunOSSchema,
+      `${junosPad}system {\n    services {\n        ssh;\n        netconf;\n    }\n}\nversion 1;\n`,
+      `${junosPad}system {\n    services {\n        ssh;\n    }\n}\nversion 1;\n`
+    );
+  });
+
+  test('Nokia classic: a line inserted into a block is parsed', () => {
+    expectEditMatchesFullParse(
+      NokiaSROSSchema,
+      `${nokiaPad}port 1/1/1\n    shutdown\nexit\nlag 1\n    mode access\nexit\n`,
+      `${nokiaPad}port 1/1/1\n    description "uplink"\n    shutdown\nexit\nlag 1\n    mode access\nexit\n`
+    );
+  });
+
+  test('Nokia classic: a line inserted under configure is parsed', () => {
+    const indented = nokiaPad.replace(/^/gm, '    ');
+    expectEditMatchesFullParse(
+      NokiaSROSSchema,
+      `configure\n${indented}    port 1/1/1\n        shutdown\n    exit\nexit all\n`,
+      `configure\n${indented}    port 1/1/1\n        description "uplink"\n        shutdown\n    exit\nexit all\n`
+    );
+  });
+
+  test('Nokia classic: a block whose only child is deleted joins the commands before it', () => {
+    const parser = expectEditMatchesFullParse(
+      NokiaSROSSchema,
+      `${nokiaPad}sample one\nsample two\n    leaf 1\nport 1/1/1\n    shutdown\nexit\n`,
+      `${nokiaPad}sample one\nsample two\nport 1/1/1\n    shutdown\nexit\n`
+    );
+    expect(parser.getLastStats()?.fullParse).toBe(false);
+  });
+
+  describe('single-line edits on every fixture equal a full parse', () => {
+    const fixturesDir = join(import.meta.dir, 'fixtures');
+    const fixtures: { name: string; path: string }[] = [];
+    for (const entry of readdirSync(fixturesDir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        for (const file of readdirSync(join(fixturesDir, entry.name))) {
+          fixtures.push({ name: `${entry.name}/${file}`, path: join(fixturesDir, entry.name, file) });
+        }
+      } else {
+        fixtures.push({ name: entry.name, path: join(fixturesDir, entry.name) });
+      }
+    }
+
+    /** Edits per fixture; keeps the whole sweep at a second or two. */
+    const EDITS_PER_FIXTURE = 16;
+
+    /** Small deterministic PRNG (mulberry32), so a failure reproduces. */
+    const random = (seed: number): (() => number) => {
+      let state = seed >>> 0;
+      return () => {
+        state = (state + 0x6d2b79f5) >>> 0;
+        let t = state;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    };
+
+    test.each(fixtures.map((f) => [f.name, f.path] as const))('%s', (name, path) => {
+      const original = readFileSync(path, 'utf8');
+      const directory = name.split('/')[0] ?? '';
+      const vendor = isValidVendor(directory) ? getVendor(directory) : detectVendor(original);
+      const next = random(name.length * 7919 + original.length);
+      const pick = (max: number): number => Math.floor(next() * max);
+
+      const parser = new IncrementalParser({ vendor });
+      let lines = original.split('\n');
+      parser.parse('doc', lines.join('\n'), 1);
+      const failures: string[] = [];
+
+      for (let edit = 0; edit < EDITS_PER_FIXTURE; edit++) {
+        const donor = lines[pick(lines.length)] ?? '';
+        const at = pick(lines.length);
+        const kind = (['insert', 'delete', 'change'] as const)[pick(3)] ?? 'insert';
+        const edited = [...lines];
+        if (kind === 'insert') edited.splice(at, 0, donor);
+        else if (kind === 'delete') edited.splice(at, 1);
+        else edited.splice(at, 1, next() < 0.5 ? donor : `${edited[at] ?? ''} x`);
+
+        const content = edited.join('\n');
+        const incremental = parser.parse('doc', content, edit + 2);
+        const full = new SchemaAwareParser({ vendor });
+        const expected = full.parse(content);
+        if (JSON.stringify(incremental) !== JSON.stringify(expected)) {
+          failures.push(`${kind} at line ${at}: AST differs from a full parse`);
+        } else if (JSON.stringify(parser.getWarnings('doc')) !== JSON.stringify(full.getWarnings())) {
+          failures.push(`${kind} at line ${at}: warnings differ from a full parse`);
+        }
+        lines = edited;
+      }
+
+      expect(failures).toEqual([]);
+    });
   });
 });
