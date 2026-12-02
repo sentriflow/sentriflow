@@ -888,9 +888,13 @@ export const ServiceAdminStateRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Enable service: <service-type> <id> > admin-state enable',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const serviceId = getServiceId(node);
     const serviceType = getServiceType(node);
+
+    if (isServiceReference(context, node)) {
+      return referencePass('NOKIA-SVC-003', node, SERVICE_REFERENCE_MESSAGE);
+    }
 
     if (!isAdminStateEnabled(node)) {
       return {

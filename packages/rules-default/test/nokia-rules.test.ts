@@ -910,6 +910,10 @@ exit`;
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    test('does not judge a routed VPLS binding under a VPRN interface', () => {
+      vplsDefinitionsJudged(ServiceAdminStateRequired);
+    });
   });
 
   describe('NOKIA-SVC-004: VPLS SAPs', () => {
