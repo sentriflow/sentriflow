@@ -3,7 +3,7 @@
 import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { SchemaAwareParser, NokiaSROSSchema, RuleEngine } from '@sentriflow/core';
+import { SchemaAwareParser, NokiaSROSSchema, RuleEngine, MAX_LINE_LENGTH } from '@sentriflow/core';
 import {
   allNokiaRules,
   SystemNameRequired,
@@ -1871,6 +1871,54 @@ describe('Nokia MD-CLI flat format', () => {
     expect(failed.some((f) => f.includes('interface "system"'))).toBe(false);
     // The system name is read from `/configure system name "pe1"`
     expect(failed.some((f) => f.startsWith('NOKIA-SYS-001'))).toBe(false);
+  });
+});
+
+// Lines up to MAX_LINE_LENGTH reach the rules. A regex that backtracks over a
+// whitespace run (`/\s*\{\s*$/` in the line-key helper) made NOKIA-MGMT-004,
+// NOKIA-CPM-002, NOKIA-DATA-001 and NOKIA-URPF-001 quadratic in that run:
+// about 4 s each for the 40 padded lines below (gecko#60).
+describe('Nokia rules on lines of MAX_LINE_LENGTH', () => {
+  // `<indent><words><spaces>b`, MAX_LINE_LENGTH long
+  const pad = (indent: string, words = 'a'): string =>
+    `${indent}${words}${' '.repeat(MAX_LINE_LENGTH - indent.length - words.length - 1)}b`;
+  const config = [
+    'configure',
+    '    system',
+    '        time',
+    '            ntp',
+    ...Array.from({ length: 20 }, (_, i) => pad('                ', `server 10.0.0.${i + 1} a`)),
+    '                no shutdown',
+    '            exit',
+    '        exit',
+    '    exit',
+    '    router',
+    '        interface "to-pe2"',
+    ...Array.from({ length: 20 }, () => pad('            ')),
+    '        exit',
+    '    exit',
+    'exit',
+  ].join('\n');
+  const ast = new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
+
+  test('every Nokia rule stays linear in a whitespace run', () => {
+    const slow: string[] = [];
+    for (const rule of allNokiaRules) {
+      const start = performance.now();
+      new RuleEngine().run(ast, [rule]);
+      const ms = performance.now() - start;
+      // Linear: a few ms per rule. Quadratic: hundreds of ms.
+      if (ms > 150) slow.push(`${rule.id} ${Math.round(ms)} ms`);
+    }
+    expect(slow).toEqual([]);
+  });
+
+  test('the four rules that read every child line still judge the padded configuration', () => {
+    const ids = new RuleEngine()
+      .run(ast, allNokiaRules)
+      .filter((r) => !r.passed)
+      .map((r) => r.ruleId);
+    expect(ids).toEqual(expect.arrayContaining(['NOKIA-MGMT-004', 'NOKIA-CPM-002', 'NOKIA-DATA-001', 'NOKIA-URPF-001']));
   });
 });
 

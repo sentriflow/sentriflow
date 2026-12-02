@@ -1380,8 +1380,15 @@ export const LogConfigured: IRule = {
 // element at its default is not shown; classic output always shows
 // `shutdown` / `no shutdown`.
 
-/** Trimmed line without a trailing MD-CLI `{`. */
-const keyOf = (node: ConfigNode): string => node.rawText.trim().replace(/\s*\{\s*$/, '').trim();
+/**
+ * Trimmed line without a trailing MD-CLI `{`. No regex: one anchored at the end
+ * (`/\s*\{\s*$/`) is retried at every position of a whitespace run, which is
+ * quadratic in the run on lines of up to MAX_LINE_LENGTH.
+ */
+const keyOf = (node: ConfigNode): string => {
+  const text = node.rawText.trim();
+  return text.endsWith('{') ? text.slice(0, -1).trimEnd() : text;
+};
 
 /** First word of a line, lower-cased. */
 const wordOf = (node: ConfigNode): string => (keyOf(node).split(/\s+/)[0] ?? '').toLowerCase();
