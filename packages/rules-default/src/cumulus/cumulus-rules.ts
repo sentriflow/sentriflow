@@ -695,6 +695,7 @@ export const CumulusBgpUnnumbered: IRule = {
 
 /**
  * CUM-MLAG-001: Peerlink should have appropriate MTU
+ * An absent `mtu` line takes the ifupdown2 default of 9216 and passes.
  */
 export const CumulusPeerlinkMtu: IRule = {
   id: 'CUM-MLAG-001',
@@ -721,13 +722,15 @@ export const CumulusPeerlinkMtu: IRule = {
       };
     }
 
+    // ifupdown2 assigns 9216 when no `mtu` line is present (Cumulus Linux
+    // user guide, Switch Port Attributes), so an absent MTU is the default.
     if (!hasMtu(node)) {
       return {
-        passed: false,
-        message: `Peerlink "${ifaceName}" should have MTU configured (recommended: 9216).`,
+        passed: true,
+        message: `Peerlink "${ifaceName}" uses the ifupdown2 default MTU (9216).`,
         ruleId: 'CUM-MLAG-001',
         nodeId: node.id,
-        level: 'warning',
+        level: 'info',
         loc: node.loc,
       };
     }
