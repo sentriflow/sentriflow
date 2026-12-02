@@ -26,6 +26,7 @@
 export type {
     JsonArgValue,
     JsonCheck,
+    JsonLocate,
     JsonRule,
     JsonRuleFile,
 } from './types';
@@ -33,6 +34,7 @@ export type {
 export {
     isJsonArgValue,
     isJsonCheck,
+    isJsonLocate,
     isJsonRule,
     isJsonRuleFile,
 } from './types';

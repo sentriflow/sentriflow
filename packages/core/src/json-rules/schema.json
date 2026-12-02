@@ -69,11 +69,25 @@
           ],
           "description": "Optional vendor(s) this rule applies to"
         },
+        "category": {
+          "oneOf": [
+            { "type": "string" },
+            {
+              "type": "array",
+              "items": { "type": "string" },
+              "minItems": 1
+            }
+          ],
+          "description": "Optional category for tree view grouping (e.g., 'NIST-AC', 'PCI-DSS')"
+        },
         "metadata": {
           "$ref": "#/definitions/RuleMetadata"
         },
         "check": {
           "$ref": "#/definitions/JsonCheck"
+        },
+        "locate": {
+          "$ref": "#/definitions/JsonLocate"
         },
         "failureMessage": {
           "type": "string",
@@ -193,6 +207,28 @@
           "description": "CVSS v3.1 vector string"
         }
       }
+    },
+    "JsonLocate": {
+      "description": "Report a failure at a descendant of the matched node instead of its header line. Descendants are searched depth-first in document order; the first whose id starts with the selector (case-insensitive) and, when given, satisfies 'where' is reported. Falls back to the matched node when none qualifies. A string is shorthand for { \"selector\": string }.",
+      "oneOf": [
+        { "type": "string", "pattern": "\\S" },
+        {
+          "type": "object",
+          "required": ["selector"],
+          "additionalProperties": false,
+          "properties": {
+            "selector": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "Case-insensitive prefix of the descendant's id"
+            },
+            "where": {
+              "$ref": "#/definitions/JsonCheck",
+              "description": "Check the descendant must satisfy, evaluated on the descendant"
+            }
+          }
+        }
+      ]
     },
     "JsonCheck": {
       "oneOf": [

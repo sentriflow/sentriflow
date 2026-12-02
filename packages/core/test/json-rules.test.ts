@@ -4,6 +4,10 @@ import { describe, expect, test, beforeEach } from 'bun:test';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import { RuleEngine } from '../src/engine/Runner';
 import type { ConfigNode } from '../src/types/ConfigNode';
+import { JuniperJunOSSchema } from '../src/parser/vendors';
+import { RuleCompileError } from '../src/json-rules/RuleErrors';
+import Ajv from 'ajv';
+import ruleSchema from '../src/json-rules/schema.json';
 
 // Types
 import {
@@ -1009,5 +1013,221 @@ interface GigabitEthernet2
         expect(gi1Result?.passed).toBe(false);
         // Gi2 has description → NOT(true) = false → failure condition NOT met → passed = true
         expect(gi2Result?.passed).toBe(true);
+    });
+});
+
+describe('JSON Rules - locate (gecko#63)', () => {
+    const junos = new SchemaAwareParser({ vendor: JuniperJunOSSchema });
+    const base = {
+        metadata: { level: 'warning' as const, obu: 'Net', owner: 'Me' },
+    };
+    const failingAt = (rule: JsonRule, config: string, parser = junos) =>
+        new RuleEngine()
+            .run(parser.parse(config), [compileJsonRule(rule)])
+            .filter((r) => !r.passed);
+    const lineOf = (config: string, needle: string): number =>
+        config.split('\n').findIndex((l) => l.includes(needle));
+
+    beforeEach(() => {
+        clearJsonRuleCompiler();
+    });
+
+    describe('type guard', () => {
+        const rule = (locate: unknown) => ({
+            id: 'TEST-LOC',
+            ...base,
+            check: { type: 'contains', text: 'x' },
+            locate,
+        });
+
+        test('accepts a selector string and a { selector, where } object', () => {
+            expect(isJsonRule(rule('protocol-version'))).toBe(true);
+            expect(isJsonRule(rule({ selector: 'area' }))).toBe(true);
+            expect(isJsonRule(rule({ selector: 'area', where: { type: 'contains', text: '0.0.0.1' } }))).toBe(true);
+        });
+
+        test('rejects empty, blank and non-string selectors, unknown keys and invalid where checks', () => {
+            for (const bad of ['', '   ', 42, null, [], ['area'], {}, { selector: '' }, { selector: 7 },
+                { selector: 'area', where: { type: 'bogus' } }, { selector: 'area', were: { type: 'contains', text: 'x' } }]) {
+                expect(isJsonRule(rule(bad))).toBe(false);
+            }
+        });
+    });
+
+    describe('validator', () => {
+        const file = (locate: unknown) => ({
+            version: '1.0',
+            rules: [{ id: 'TEST-LOC', ...base, metadata: { ...base.metadata, description: 'd', remediation: 'r' }, check: { type: 'contains', text: 'x' }, locate }],
+        });
+
+        test('accepts a valid locate', () => {
+            expect(validateJsonRuleFile(file('protocol-version')).valid).toBe(true);
+            expect(validateJsonRuleFile(file({ selector: 'area', where: { type: 'match', pattern: '^area\\s' } })).valid).toBe(true);
+        });
+
+        test('reports an invalid locate at /rules/N/locate', () => {
+            for (const bad of ['', 3, { selector: '' }]) {
+                const result = validateJsonRuleFile(file(bad));
+                expect(result.valid).toBe(false);
+                expect(result.errors.some((e) => e.path === '/rules/0/locate')).toBe(true);
+            }
+        });
+
+        test('validates the where check like any other check', () => {
+            const badRegex = validateJsonRuleFile(file({ selector: 'area', where: { type: 'match', pattern: '(a+)+' } }));
+            expect(badRegex.errors.map((e) => e.path)).toContain('/rules/0/locate/where/pattern');
+            const badHelper = validateJsonRuleFile(file({ selector: 'area', where: { type: 'helper', helper: 'juniper.noSuchHelper' } }));
+            expect(badHelper.errors.map((e) => e.path)).toContain('/rules/0/locate/where/helper');
+        });
+    });
+
+    describe('compiler', () => {
+        test('rejects an invalid locate at compile time', () => {
+            const bad = { id: 'TEST-LOC', ...base, check: { type: 'contains', text: 'x' }, locate: '' } as JsonRule;
+            expect(() => compileJsonRule(bad)).toThrow(RuleCompileError);
+            const badWhere = {
+                id: 'TEST-LOC', ...base, check: { type: 'contains', text: 'x' },
+                locate: { selector: 'area', where: { type: 'helper', helper: 'nope.nothing' } },
+            } as JsonRule;
+            expect(() => compileJsonRule(badWhere)).toThrow(/locate\/where/);
+        });
+
+        const sshV1 = `system {
+    host-name r1;
+    services {
+        ssh {
+            root-login deny;
+            protocol-version v1;
+        }
+    }
+}`;
+        const sshRule: JsonRule = {
+            id: 'TEST-LOC-SSH',
+            selector: 'system',
+            ...base,
+            check: { type: 'expr', expr: "juniper.findStanza(juniper.findStanza(node, 'services'), 'ssh') !== undefined" },
+            locate: 'Protocol-Version',
+            failureMessage: '{nodeId} has SSH',
+        };
+
+        test('reports at the first descendant matching the selector (case-insensitive prefix)', () => {
+            const results = failingAt(sshRule, sshV1);
+            expect(results).toHaveLength(1);
+            const line = lineOf(sshV1, 'protocol-version v1');
+            expect(results[0]?.loc).toEqual({ startLine: line, endLine: line });
+            expect(results[0]?.nodeId).toBe('protocol-version v1');
+            // Message placeholders still name the node the rule matched
+            expect(results[0]?.message).toBe('system has SSH');
+        });
+
+        test('falls back to the matched node when nothing matches', () => {
+            const config = 'system {\n    services {\n        ssh;\n    }\n}';
+            const results = failingAt(sshRule, config);
+            expect(results).toHaveLength(1);
+            expect(results[0]?.loc).toEqual({ startLine: 0, endLine: 0 });
+            expect(results[0]?.nodeId).toBe('system');
+        });
+
+        test('passing results keep the matched node', () => {
+            const rule: JsonRule = { ...sshRule, check: { type: 'contains', text: 'no-such-text' } };
+            const results = new RuleEngine().run(junos.parse(sshV1), [compileJsonRule(rule)]);
+            expect(results).toHaveLength(1);
+            expect(results[0]?.passed).toBe(true);
+            expect(results[0]?.loc).toEqual({ startLine: 0, endLine: 0 });
+        });
+
+        test('searches depth-first in document order', () => {
+            const config = `protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0 {
+                authentication {
+                    md5 1 key "$9$x";
+                }
+            }
+        }
+        area 0.0.0.1 {
+            interface ge-0/0/1.0;
+        }
+    }
+}`;
+            const rule: JsonRule = {
+                id: 'TEST-LOC-DFS', selector: 'ospf', ...base,
+                check: { type: 'match', pattern: '^ospf$' },
+                locate: 'interface',
+            };
+            const results = failingAt(rule, config);
+            const line = lineOf(config, 'interface ge-0/0/0.0');
+            expect(results[0]?.loc).toEqual({ startLine: line, endLine: line });
+        });
+
+        test('where picks the first descendant the check holds for', () => {
+            const config = `protocols {
+    ospf {
+        area 0.0.0.0 {
+            area-range 10.0.0.0/8;
+            interface ge-0/0/0.0 {
+                authentication {
+                    md5 1 key "$9$x";
+                }
+            }
+        }
+        area 0.0.0.1 {
+            interface ge-0/0/1.0;
+        }
+    }
+}`;
+            const rule: JsonRule = {
+                id: 'TEST-LOC-WHERE', selector: 'ospf', ...base,
+                check: { type: 'match', pattern: '^ospf$' },
+                locate: {
+                    selector: 'area',
+                    where: {
+                        type: 'and',
+                        conditions: [
+                            { type: 'match', pattern: '^area\\s' },
+                            { type: 'helper', helper: 'juniper.hasOspfAreaAuth', args: [{ $ref: 'node' }], negate: true },
+                        ],
+                    },
+                },
+            };
+            const results = failingAt(rule, config);
+            expect(results).toHaveLength(1);
+            const line = lineOf(config, 'area 0.0.0.1');
+            expect(results[0]?.loc).toEqual({ startLine: line, endLine: line });
+            expect(results[0]?.nodeId).toBe('area 0.0.0.1');
+        });
+
+        test('a where check that throws aborts the result like the main check', () => {
+            const rule: JsonRule = {
+                ...sshRule,
+                id: 'TEST-LOC-THROW',
+                locate: { selector: 'protocol-version', where: { type: 'expr', expr: 'node.missing.deeper' } },
+            };
+            const results = new RuleEngine().run(junos.parse(sshV1), [compileJsonRule(rule)]);
+            expect(results).toHaveLength(1);
+            expect(results[0]?.passed).toBe(false);
+            expect(results[0]?.message).toContain('aborted');
+        });
+    });
+});
+
+describe('JSON Rules - schema.json locate (gecko#63)', () => {
+    const validate = new Ajv({ strict: false, allErrors: true }).compile(ruleSchema);
+    const file = (extra: Record<string, unknown>) => ({
+        version: '1.0',
+        rules: [{ id: 'TEST-LOC', metadata: { level: 'info', obu: 'Net', owner: 'Me' }, check: { type: 'contains', text: 'x' }, ...extra }],
+    });
+
+    test('accepts a selector string, a { selector, where } object and a category', () => {
+        expect(validate(file({ locate: 'protocol-version' }))).toBe(true);
+        expect(validate(file({ locate: { selector: 'area', where: { type: 'match', pattern: '^area\\s' } } }))).toBe(true);
+        expect(validate(file({ category: ['Routing'] }))).toBe(true);
+    });
+
+    test('rejects a blank selector, a missing selector and unknown keys', () => {
+        for (const locate of ['', '  ', 5, {}, { selector: '' }, { selector: 'area', were: { type: 'contains', text: 'x' } }]) {
+            expect(validate(file({ locate }))).toBe(false);
+        }
     });
 });

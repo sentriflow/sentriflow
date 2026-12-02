@@ -9,7 +9,7 @@
 
 import { isValidVendorId, VALID_VENDOR_IDS, type RuleVendor } from '../types/IRule';
 import { RULE_ID_PATTERN, MAX_PATTERN_LENGTH, REDOS_PATTERN } from '../constants';
-import { isJsonRule, isJsonRuleFile, isJsonCheck, type JsonRule, type JsonRuleFile, type JsonCheck } from './types';
+import { isJsonRule, isJsonRuleFile, isJsonCheck, isJsonLocate, type JsonRule, type JsonRuleFile, type JsonCheck } from './types';
 import { getHelperRegistry, hasHelper, type HelperRegistry } from './HelperRegistry';
 import { isValidExpression } from './ExpressionEvaluator';
 import { compileRulePattern } from './SafeRegex';
@@ -102,6 +102,10 @@ export function validateJsonRuleFile(
                     message: 'Expected "rules" to be an array',
                     severity: 'error',
                 });
+            } else {
+                obj.rules.forEach((rule: unknown, i) => {
+                    pushLocateError(rule, `/rules/${i}`, errors);
+                });
             }
         }
 
@@ -169,6 +173,7 @@ export function validateJsonRule(
             message: 'Invalid JSON rule structure',
             severity: 'error',
         });
+        pushLocateError(data, '', errors);
         return { valid: false, errors, warnings };
     }
 
@@ -186,6 +191,21 @@ export function validateJsonRule(
         errors,
         warnings,
     };
+}
+
+/**
+ * Name an invalid `locate` field, which otherwise only shows up as an invalid
+ * rule structure.
+ */
+function pushLocateError(rule: unknown, path: string, errors: ValidationError[]): void {
+    if (typeof rule !== 'object' || rule === null) return;
+    const locate = (rule as Record<string, unknown>).locate;
+    if (locate === undefined || isJsonLocate(locate)) return;
+    errors.push({
+        path: `${path}/locate`,
+        message: 'Invalid "locate": expected a non-empty selector string or { "selector": string, "where"?: check }',
+        severity: 'error',
+    });
 }
 
 interface ValidationContext {
@@ -243,6 +263,11 @@ function validateRule(rule: JsonRule, path: string, ctx: ValidationContext): voi
 
     // Validate check
     validateCheck(rule.check, `${path}/check`, ctx);
+
+    // Validate the locate filter like any other check
+    if (typeof rule.locate === 'object' && rule.locate.where !== undefined) {
+        validateCheck(rule.locate.where, `${path}/locate/where`, ctx);
+    }
 }
 
 /**

@@ -67,6 +67,24 @@ export type JsonCheck =
     | { type: 'not'; condition: JsonCheck };
 
 /**
+ * Where to report a failing rule: a descendant of the matched node.
+ *
+ * A string is shorthand for `{ selector }`. `selector` is a case-insensitive
+ * prefix of the descendant's id (the same matching as a rule `selector`);
+ * descendants are searched depth-first in document order. With `where`, the
+ * first descendant for which that check is true is chosen. When no descendant
+ * qualifies, the finding stays on the matched node.
+ */
+export type JsonLocate =
+    | string
+    | {
+          /** Case-insensitive prefix of the descendant's id */
+          selector: string;
+          /** Optional check the descendant must satisfy (evaluated on the descendant) */
+          where?: JsonCheck;
+      };
+
+/**
  * A complete JSON rule definition.
  * Can be serialized to/from JSON for external rule distribution.
  */
@@ -88,6 +106,12 @@ export interface JsonRule {
 
     /** The check condition to evaluate */
     check: JsonCheck;
+
+    /**
+     * Optional: report a failure at a descendant of the matched node (for
+     * example the offending child statement) instead of its header line.
+     */
+    locate?: JsonLocate;
 
     /**
      * Optional: Custom message template for failures.
@@ -208,6 +232,22 @@ export function isJsonCheck(obj: unknown): obj is JsonCheck {
 }
 
 /**
+ * Type guard to check if a value is a valid JsonLocate: a selector string that
+ * is not blank, or `{ selector, where? }` with no other keys.
+ */
+export function isJsonLocate(obj: unknown): obj is JsonLocate {
+    const isSelector = (value: unknown): value is string =>
+        typeof value === 'string' && value.trim().length > 0;
+    if (typeof obj === 'string') return isSelector(obj);
+    if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return false;
+
+    const locate = obj as Record<string, unknown>;
+    if (!Object.keys(locate).every((key) => key === 'selector' || key === 'where')) return false;
+    if (!isSelector(locate.selector)) return false;
+    return locate.where === undefined || isJsonCheck(locate.where);
+}
+
+/**
  * Type guard to check if an object is a valid JsonRule.
  */
 export function isJsonRule(obj: unknown): obj is JsonRule {
@@ -256,6 +296,11 @@ export function isJsonRule(obj: unknown): obj is JsonRule {
 
     // Check the check condition
     if (!isJsonCheck(rule.check)) {
+        return false;
+    }
+
+    // Check optional locate
+    if (rule.locate !== undefined && !isJsonLocate(rule.locate)) {
         return false;
     }
 
