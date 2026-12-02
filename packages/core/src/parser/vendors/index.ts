@@ -605,6 +605,41 @@ export function getAvailableVendorInfo(): VendorInfo[] {
   return vendorSchemas.map((v) => ({ id: v.id, name: v.name }));
 }
 
+/** Statements in Nokia SR OS MD-CLI brace text that JunOS never has */
+const NOKIA_MD_CLI_MARKERS: readonly RegExp[] = [
+  /^configure\s*\{\s*$/,
+  /^#\s*Configuration format version\b/,
+  /^\s*admin-state\s+(enable|disable)\s*$/,
+  /^\s*router\s+"[^"]+"\s*\{/,
+  /^\s*(service\s+)?(vprn|vpls|epipe|ies)\s+"[^"]+"\s*\{/,
+  /^\s*port\s+\d+\/\d+\/(c\d+\/)?\d+\s*\{/,
+  /^\s*(card|mda)\s+\d+\s*\{/,
+  /^\s*sap\s+(\d+\/\d+\/\S+|lag-\d+):\d+/,
+];
+
+/** JunOS statements: `;`-terminated lines, commit header, units and families */
+const JUNOS_MARKERS: readonly RegExp[] = [
+  /;\s*$/,
+  /^##\s*Last (commit|changed)\b/,
+  /^\s*unit\s+\d+\s*\{/,
+  /^\s*family\s+(inet6?|iso|mpls|ethernet-switching)\b/,
+];
+
+/**
+ * True when the lines have more Nokia SR OS MD-CLI markers than JunOS ones.
+ * Both use brace blocks with the same top-level names (`system`,
+ * `policy-options`); JunOS ends statements with `;`, MD-CLI does not.
+ */
+function looksLikeNokiaMdCli(lines: string[]): boolean {
+  let nokia = 0;
+  let junos = 0;
+  for (const line of lines) {
+    if (NOKIA_MD_CLI_MARKERS.some((re) => re.test(line))) nokia++;
+    else if (JUNOS_MARKERS.some((re) => re.test(line))) junos++;
+  }
+  return nokia > junos;
+}
+
 /** Version footer of a saved VyOS, Vyatta or EdgeOS config */
 const VYOS_VERSION_FOOTER = /^(\/\/|\/\*)\s*(===\s*)?(vyos|vyatta)-config-version:/m;
 
@@ -645,6 +680,13 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
   // TiMOS version header. Checked first: the rest of an SR OS file can look
   // like other CLIs. The main SR OS checks come later.
   if (/^\/configure\s+\S/m.test(sampleText) || /^#\s*TiMOS-/m.test(sampleText)) {
+    return NokiaSROSSchema;
+  }
+
+  // MD-CLI brace text without the TiMOS header (`info` output, or a config
+  // with its comments removed) also uses `system {` and `policy-options {`.
+  // Score SR OS-only statements against JunOS ones before the JunOS checks.
+  if (looksLikeNokiaMdCli(lines)) {
     return NokiaSROSSchema;
   }
 

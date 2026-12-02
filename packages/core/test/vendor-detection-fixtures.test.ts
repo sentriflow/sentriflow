@@ -164,3 +164,26 @@ describe('VyOS versus JunOS when the file starts with a firewall block (gecko#43
     expect(detectVendorWithConfidence(junos).vendor?.id).toBe('juniper-junos');
   });
 });
+describe('Nokia SR OS MD-CLI without the TiMOS header is not JunOS', () => {
+  test('root `configure {` brace text is SR OS', () => {
+    const r = detectVendorWithConfidence(
+      'configure {\n    system {\n        name "pe1"\n        security { telnet-server false }\n    }\n    policy-options { policy-statement "X" { default-action { action-type accept } } }\n    router "Base" { bgp { } }\n}\n'
+    );
+    expect(r.vendor?.id).toBe('nokia-sros');
+    expect(r.confidence).toBe('high');
+  });
+
+  test('`info` output below `configure` is SR OS', () => {
+    const r = detectVendorWithConfidence(
+      '    port 1/1/c1/1 {\n        admin-state enable\n        description "to-P1"\n    }\n    router "Base" {\n        autonomous-system 65001\n    }\n'
+    );
+    expect(r.vendor?.id).toBe('nokia-sros');
+  });
+
+  test('JunOS brace text with the same stanza names stays JunOS', () => {
+    const r = detectVendorWithConfidence(
+      'system {\n    host-name r1;\n}\npolicy-options {\n    policy-statement X {\n        then accept;\n    }\n}\nrouting-instances {\n    Base {\n        instance-type vrf;\n    }\n}\n'
+    );
+    expect(r.vendor?.id).toBe('juniper-junos');
+  });
+});
