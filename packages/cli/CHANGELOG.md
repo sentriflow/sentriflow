@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- SARIF rule descriptors link each built-in rule to `https://www.sentriflow.com.au/rules/<RULE-ID>/`.
+- SARIF rule descriptors link each built-in rule to `https://www.sentriflow.com.au/rules/<RULE-ID>/`: `helpUri` is the address, and `help` gives the remediation, a blank line and the link (only the link when a rule has no remediation). Custom rules and rule packs get no link, even when their id is shaped like a built-in one.
 
 ## [0.10.0] - 2026-12-02
 

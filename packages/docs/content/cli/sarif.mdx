@@ -91,7 +91,7 @@ The `tool.driver` object identifies SentriFlow and its version:
 
 #### Rule Definitions
 
-Every active rule is defined in `tool.driver.rules`; results refer to them by `ruleIndex`:
+Every active rule is defined in `tool.driver.rules`; results refer to them by `ruleIndex`. Built-in rules also carry `helpUri`, the rule's page at `https://www.sentriflow.com.au/rules/<RULE-ID>/`, and `help`, the remediation followed by that link (just the link for a rule without remediation). Custom rules and rule packs get neither:
 
 ```json
 {
@@ -104,6 +104,11 @@ Every active rule is defined in `tool.driver.rules`; results refer to them by `r
       },
       "defaultConfiguration": {
         "level": "error"
+      },
+      "helpUri": "https://www.sentriflow.com.au/rules/CISCO-MGMT-004/",
+      "help": {
+        "text": "Configure \"ip ssh version 2\" to enforce SSHv2 only.\n\nSee https://www.sentriflow.com.au/rules/CISCO-MGMT-004/",
+        "markdown": "Configure \"ip ssh version 2\" to enforce SSHv2 only.\n\n[Rule documentation](https://www.sentriflow.com.au/rules/CISCO-MGMT-004/)"
       },
       "relationships": [
         {

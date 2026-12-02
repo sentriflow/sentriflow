@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Bundles the 0.8.0 rule set: 406 rules, including FortiGate, Juniper JunOS and Palo Alto PAN-OS rules ported from the former commercial set.
+- Bundles the 0.11.0 rule set: 564 rules, including the FortiGate, Juniper JunOS and Palo Alto PAN-OS rules ported from the former commercial set in 0.8.0 and the Cisco IOS, Juniper, Arista and Aruba rules opened in 0.11.0.
+- Built-in rule ids in the Problems panel link to `https://www.sentriflow.com.au/rules/<ID>/`. Rules from custom JSON rules and other extensions' rule packs keep a plain id.
 - Rules that inspect many entries report one diagnostic per offending entry at its own line, instead of one for the first.
 - Inline suppressions accept `RULE:word` to silence one of several findings on a line; `sentriflow-enable RULE` also ends `RULE:word` ranges.
 - Rule details list every selector of a rule that has several.
