@@ -63,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nokia SR OS: NOKIA-SVC-001/002 accept the customer anywhere in a classic service header, including `vprn 100 name "cust-a" customer 1 create`. NOKIA-BGP-001 accepts the base router's router-id for a VPRN, which inherits it (classic reference, `configure service vprn router-id`). NOKIA-BGP-006/007/008/009 skip BGP neighbors that are shut down or in a shut-down group. A classic configuration with one line ending in `{` is no longer parsed as MD-CLI braces.
 - Huawei VRP: HUAWEI-SYS-002 judges one-line `ntp-service` commands once and passes with any `ntp-service unicast-server` line; HUAWEI-AAA-001 reads one-line `local-user <name> password ...` commands and reports a user without a password once; HUAWEI-OSPF-001 no longer judges interface `ospf` commands.
 - Extreme EXOS: EXOS-VLAN-002 accepts a tag set by `configure vlan <name> tag <id>`. Aruba AOS-CX: AOSCX-L2-001 passes `vlan trunk allowed all`.
+- The incremental parser (used by the VS Code extension) no longer keeps a stale tree after a line is inserted, deleted or changed inside a block (for example a line added under `line vty`, a Junos brace block or a Nokia classic block); edits re-parse the section's full span and stay incremental.
 
 ## [0.8.0] - 2026-12-02
 

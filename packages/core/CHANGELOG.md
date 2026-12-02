@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `detectVendor`/`detectVendorWithConfidence`: VyOS configs that start with a `firewall` block are detected as VyOS (the VyOS/Vyatta version footer is checked, and VyOS firewall groups and numbered `rule N {` count as VyOS syntax); Nokia SR OS MD-CLI brace text without the TiMOS header is detected as `nokia-sros` (SR OS-only statements are scored against JunOS `;` statements); indented `import route-target` / `export route-target` lines mark IOS-XR, which is unsupported (gecko#43).
 - Aruba AOS-CX banners (`banner motd !` … `!`) are opaque blocks via a new `OpaqueBlockDef` end mode, `'delimiter-line'` (the block ends at a line holding only the delimiter). AOS-Switch `banner motd|exec "…"` may span lines (gecko#43).
 - `nokia.hasCustomer` and `nokia.getCustomerId` find `customer <id>` anywhere in a classic service header, ignoring quoted names. Nokia brace (MD-CLI) parsing needs the first configuration line to open a block, or a block-opening line followed by a closing `}` line, so one classic line ending in `{` no longer switches a file to braces.
+- The incremental parser (used by the VS Code extension) no longer keeps a stale tree after a line is inserted, deleted or changed inside a block (for example a line added under `line vty`, a Junos brace block or a Nokia classic block); edits re-parse the section's full span and stay incremental.
 
 ## [0.8.0] - 2026-12-02
 
