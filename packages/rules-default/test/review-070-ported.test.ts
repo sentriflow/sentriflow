@@ -162,4 +162,19 @@ ip http server
             'boot network tftp://192.0.2.1/net.cfg',
         ]);
     });
+
+    test('CISCO-SVC-002 has selectors, so it does not run on every node (review 0.8.0)', () => {
+        expect(CiscoNoDangerousServices.selector).toBeUndefined();
+        expect(CiscoNoDangerousServices.selectors).toEqual(['service', 'ip finger', 'ip bootp server', 'boot network']);
+        const seen: string[] = [];
+        const spy: IRule = {
+            ...CiscoNoDangerousServices,
+            check: (node, ctx) => {
+                seen.push(node.id);
+                return CiscoNoDangerousServices.check(node, ctx);
+            },
+        };
+        failures(spy, 'interface Gi1\n ip address 192.0.2.1 255.255.255.0\nhostname r1\nip finger\n');
+        expect(seen).toEqual(['ip finger']);
+    });
 });

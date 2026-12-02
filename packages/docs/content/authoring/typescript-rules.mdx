@@ -68,6 +68,9 @@ interface IRule {
   /** Command selector for optimization */
   selector?: string;
 
+  /** More selectors, for a rule on several kinds of node (e.g. ['service', 'ip finger']) */
+  selectors?: readonly string[];
+
   /** Target vendor(s) or 'common' for all */
   vendor?: RuleVendor | RuleVendor[];
 

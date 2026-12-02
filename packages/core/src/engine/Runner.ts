@@ -13,10 +13,18 @@ import type { ExecutionOptions } from './RuleExecutor';
 interface RuleIndex {
   /** Rules indexed by first keyword of selector (lowercase) */
   byPrefix: Map<string, IRule[]>;
-  /** Rules with no selector (global rules that run on all nodes) */
+  /** Rules with no selector or selectors (global rules that run on all nodes) */
   global: IRule[];
   /** Rules indexed by exact selector match (lowercase) */
   exact: Map<string, IRule[]>;
+}
+
+/** A rule's `selector` and `selectors`, lower-cased, without empty ones. */
+function selectorsOf(rule: IRule): string[] {
+  const all = rule.selectors ? [rule.selector, ...rule.selectors] : [rule.selector];
+  return all
+    .filter((s): s is string => typeof s === 'string' && s.length > 0)
+    .map((s) => s.toLowerCase());
 }
 
 /**
@@ -42,6 +50,8 @@ export interface EngineOptions {
  */
 export class RuleEngine {
   private index: RuleIndex | null = null;
+  /** Lower-cased selectors of each indexed rule (`selector` plus `selectors`). */
+  private selectorsByRule = new Map<IRule, string[]>();
   private indexedRules: IRule[] = [];
   private indexVersion = 0;
   private executor: RuleExecutor | null = null;
@@ -72,31 +82,38 @@ export class RuleEngine {
     };
     this.indexedRules = rules;
     this.indexVersion++;
+    this.selectorsByRule = new Map();
 
     for (const rule of rules) {
-      if (!rule.selector) {
+      const selectors = selectorsOf(rule);
+      this.selectorsByRule.set(rule, selectors);
+      if (selectors.length === 0) {
         // No selector = global rule, runs on everything
         this.index.global.push(rule);
         continue;
       }
 
-      const selector = rule.selector.toLowerCase();
-
-      // Index by exact selector
-      const exactBucket = this.index.exact.get(selector);
-      if (exactBucket) {
-        exactBucket.push(rule);
-      } else {
-        this.index.exact.set(selector, [rule]);
+      const prefixes = new Set<string>();
+      for (const selector of selectors) {
+        // Index by exact selector
+        const exactBucket = this.index.exact.get(selector);
+        if (exactBucket) {
+          exactBucket.push(rule);
+        } else {
+          this.index.exact.set(selector, [rule]);
+        }
+        prefixes.add(selector.split(/\s+/)[0] ?? selector);
       }
 
-      // Index by first word (prefix) for partial matches
-      const prefix = selector.split(/\s+/)[0] ?? selector;
-      const prefixBucket = this.index.byPrefix.get(prefix);
-      if (prefixBucket) {
-        prefixBucket.push(rule);
-      } else {
-        this.index.byPrefix.set(prefix, [rule]);
+      // Index by first word (prefix) for partial matches, once per prefix so
+      // selectors sharing a first word do not run the check twice.
+      for (const prefix of prefixes) {
+        const prefixBucket = this.index.byPrefix.get(prefix);
+        if (prefixBucket) {
+          prefixBucket.push(rule);
+        } else {
+          this.index.byPrefix.set(prefix, [rule]);
+        }
       }
     }
   }
@@ -163,8 +180,9 @@ export class RuleEngine {
       // Only check candidate rules, not all rules
       const candidates = this.getCandidateRules(node);
 
+      const nodeId = node.id.toLowerCase();
       for (const rule of candidates) {
-        if (this.matchesSelector(node, rule.selector)) {
+        if (this.matchesSelector(nodeId, rule)) {
           // Use executor if timeout protection is enabled
           if (this.executor) {
             for (const result of this.executor.execute(rule, node, ruleContext)) {
@@ -207,16 +225,17 @@ export class RuleEngine {
   }
 
   /**
-   * Checks if a node matches a rule's selector.
-   * Uses case-insensitive prefix matching.
+   * Checks if a node matches one of a rule's selectors (`selector` plus
+   * `selectors`). Uses case-insensitive prefix matching; a rule without
+   * selectors matches every node.
    *
-   * @param node The configuration node
-   * @param selector The selector string (e.g., "interface", "router bgp")
-   * @returns True if the node matches the selector
+   * @param nodeId The node's id, lower-cased
+   * @param rule The rule
+   * @returns True if the node matches the rule's selectors
    */
-  private matchesSelector(node: ConfigNode, selector?: string): boolean {
-    if (!selector) return true;
-    return node.id.toLowerCase().startsWith(selector.toLowerCase());
+  private matchesSelector(nodeId: string, rule: IRule): boolean {
+    const selectors = this.selectorsByRule.get(rule) ?? selectorsOf(rule);
+    return selectors.length === 0 || selectors.some((s) => nodeId.startsWith(s));
   }
 
   /**

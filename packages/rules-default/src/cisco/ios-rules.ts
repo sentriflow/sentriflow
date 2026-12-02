@@ -1599,7 +1599,8 @@ export const CiscoSnmpv3AuthPriv: IRule = {
  */
 export const CiscoNoDangerousServices: IRule = {
   id: 'CISCO-SVC-002',
-  // No selector: the services checked start with "service", "ip" or "boot".
+  // The services isDangerousService checks ("ip http server" is NET-MGMT-005's).
+  selectors: ['service', 'ip finger', 'ip bootp server', 'boot network'],
   vendor: 'cisco-ios',
   category: 'Service-Hardening',
   metadata: {

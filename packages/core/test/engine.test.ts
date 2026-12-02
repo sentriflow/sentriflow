@@ -227,3 +227,56 @@ interface GigabitEthernet3
         expect(toRuleResults(undefined)).toEqual([]);
     });
 });
+
+describe('RuleEngine: rules with several selectors', () => {
+    const config = [
+        'service pad',
+        'ip finger',
+        'ipv6 unicast-routing',
+        'boot network tftp://192.0.2.1/x',
+        'hostname r1',
+        'interface Gi1',
+        ' ip address 192.0.2.1 255.255.255.0',
+    ].join('\n');
+    const nodes = new SchemaAwareParser().parse(config);
+    const seenBy = (rule: Omit<IRule, 'check'>): string[] => {
+        const seen: string[] = [];
+        const full: IRule = {
+            ...rule,
+            check: (node: ConfigNode): RuleResult[] => {
+                seen.push(node.id);
+                return [];
+            },
+        };
+        const engine = new RuleEngine();
+        engine.run(nodes, [full]);
+        return seen;
+    };
+    const metadata = { level: 'error' as const, obu: 'x', owner: 'y' };
+
+    test('a rule runs only on nodes matching one of its selectors', () => {
+        expect(seenBy({ id: 'T-1', selectors: ['service', 'IP finger', 'boot network'], metadata })).toEqual([
+            'service pad',
+            'ip finger',
+            'boot network tftp://192.0.2.1/x',
+        ]);
+    });
+
+    test('selectors sharing a first word run the check once per node', () => {
+        expect(seenBy({ id: 'T-2', selectors: ['ip', 'ip finger'], metadata })).toEqual([
+            'ip finger',
+            'ip address 192.0.2.1 255.255.255.0',
+        ]);
+    });
+
+    test('selector and selectors combine', () => {
+        expect(seenBy({ id: 'T-3', selector: 'hostname', selectors: ['boot'], metadata })).toEqual([
+            'boot network tftp://192.0.2.1/x',
+            'hostname r1',
+        ]);
+    });
+
+    test('an empty selectors list leaves the rule global', () => {
+        expect(seenBy({ id: 'T-4', selectors: [], metadata })).toEqual(seenBy({ id: 'T-5', metadata }));
+    });
+});

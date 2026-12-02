@@ -296,6 +296,14 @@ export interface IRule {
     selector?: string;
 
     /**
+     * Optional: more selectors, for a rule that applies to nodes of several
+     * kinds (e.g. `['service', 'ip finger', 'boot network']`). The rule runs
+     * on nodes matching `selector` or any of these. A rule with neither runs
+     * on every node.
+     */
+    selectors?: readonly string[];
+
+    /**
      * Optional vendor(s) this rule applies to.
      * - Single vendor: 'cisco-ios'
      * - Multiple vendors: ['cisco-ios', 'cisco-nxos']
