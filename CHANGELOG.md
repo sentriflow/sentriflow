@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - JSON-JUNOS-001 no longer flags SSH without an explicit `protocol-version v2` (v2 only is the Junos OS default since 11.4); it fires only when `protocol-version` lists v1, and reports that line (gecko#63).
 - AOSCX-ROUTE-002 accepts the AOS-CX `bgp router-id` statement; every AOS-CX BGP process was reported as missing a router id.
 - `aruba.hasAosCxStormControl` reads the AOS-CX `rate-limit broadcast|multicast|unknown-unicast` commands, and `getRulesByArubaVendor` serves a common Aruba rule only to the platforms it declares.
+- CUM-MLAG-001 no longer fails a Cumulus peerlink that has no `mtu` line; ifupdown2's default MTU is 9216, so only an explicit MTU below 9000 is reported.
+- ARU-SEC-003 reports Telnet left on by default in AOS-Switch configurations that have neither `telnet-server` nor `no telnet-server` (once per file, marked absent); AOS-CX and ArubaOS still fail only on an enabling line.
+- AOSCX-L2-002 no longer warns on routed AOS-CX ports (`routing` or an IP address); a port with no `routing`, `no routing` or `vlan access` line gets an info hint, because the default port mode depends on the platform.
 
 ## [0.8.0] - 2026-12-02
 

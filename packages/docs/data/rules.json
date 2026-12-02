@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T02:33:19.960Z",
+  "generatedAt": "2026-12-02T02:36:06.540Z",
   "totalRules": 521,
   "rules": [
     {
@@ -1778,7 +1778,6 @@
     },
     {
       "id": "ARU-SEC-003",
-      "selector": "telnet",
       "vendor": [
         "aruba-aoscx",
         "aruba-aosswitch",
@@ -1789,7 +1788,7 @@
         "level": "warning",
         "obu": "Security",
         "owner": "SecOps",
-        "remediation": "Disable telnet and use SSH for secure remote management.",
+        "remediation": "Disable telnet and use SSH for secure remote management (AOS-Switch: \"no telnet-server\").",
         "security": {
           "cwe": [
             "CWE-319"
