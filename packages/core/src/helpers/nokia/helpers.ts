@@ -487,10 +487,17 @@ export const getServiceId = (node: ConfigNode): string | undefined => {
   return undefined;
 };
 
+/** The customer in a classic CLI service header: `vpls 1000 customer 100 create`. */
+const headerCustomer = (node: ConfigNode): string | undefined =>
+  node?.id?.match(/^\S+\s+\S+\s+customer\s+"?([^"\s]+)"?/i)?.[1];
+
 /**
- * Check if customer is assigned to service
+ * Check if customer is assigned to service: a `customer` command in the
+ * service (MD-CLI) or the customer in the classic CLI service header
+ * (`vpls 1000 customer 100 create`)
  */
 export const hasCustomer = (node: ConfigNode): boolean => {
+  if (headerCustomer(node)) return true;
   if (!node?.children) return false;
   return node.children.some((child) => {
     const rawText = child?.rawText?.toLowerCase().trim();
@@ -499,9 +506,12 @@ export const hasCustomer = (node: ConfigNode): boolean => {
 };
 
 /**
- * Get customer ID
+ * Get customer ID, from the classic CLI service header or a `customer`
+ * command (quoted in MD-CLI: `customer "1"`)
  */
 export const getCustomerId = (node: ConfigNode): string | undefined => {
+  const fromHeader = headerCustomer(node);
+  if (fromHeader) return fromHeader;
   if (!node?.children) return undefined;
   const customerCmd = node.children.find((child) => {
     const rawText = child?.rawText?.toLowerCase().trim();
@@ -509,9 +519,10 @@ export const getCustomerId = (node: ConfigNode): string | undefined => {
   });
 
   if (customerCmd?.rawText) {
-    const match = customerCmd.rawText.match(/customer\s+(\d+)/i);
-    if (match) {
-      return match[1];
+    const match = customerCmd.rawText.match(/customer\s+(?:"([^"]+)"|(\d+))/i);
+    const customerId = match?.[1] ?? match?.[2];
+    if (customerId) {
+      return customerId;
     }
   }
   return undefined;

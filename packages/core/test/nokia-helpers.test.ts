@@ -4,7 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import { NokiaSROSSchema } from '../src/parser/vendors';
 import type { ConfigNode } from '../src/types/ConfigNode';
-import { getIpAddress, hasIpAddress } from '../src/helpers/nokia';
+import { getCustomerId, getIpAddress, hasCustomer, hasIpAddress } from '../src/helpers/nokia';
 
 const parse = (config: string): ConfigNode[] => new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
 
@@ -53,5 +53,25 @@ describe('Nokia interface addresses', () => {
         const ifc = find(parse('configure {\n    router "Base" {\n        interface "to-P1" {\n            port 1/1/1\n            ipv4 {\n                icmp { }\n            }\n        }\n    }\n}\n'), 'interface');
         expect(hasIpAddress(ifc)).toBe(false);
         expect(getIpAddress(ifc)).toBeUndefined();
+    });
+});
+
+describe('Nokia service customers', () => {
+    test('classic CLI: customer in the service header', () => {
+        const vpls = find(parse('configure\n    service\n        vpls 1000 customer 100 create\n            admin-state enable\n        exit\n    exit\nexit\n'), 'vpls');
+        expect(hasCustomer(vpls)).toBe(true);
+        expect(getCustomerId(vpls)).toBe('100');
+    });
+
+    test('MD-CLI: customer command, quoted', () => {
+        const vprn = find(parse('configure {\n    service {\n        vprn "CUST-A" {\n            customer "1"\n        }\n    }\n}\n'), 'vprn');
+        expect(hasCustomer(vprn)).toBe(true);
+        expect(getCustomerId(vprn)).toBe('1');
+    });
+
+    test('no customer', () => {
+        const vpls = find(parse('configure {\n    service {\n        vpls "V1" {\n            admin-state enable\n        }\n    }\n}\n'), 'vpls');
+        expect(hasCustomer(vpls)).toBe(false);
+        expect(getCustomerId(vpls)).toBeUndefined();
     });
 });

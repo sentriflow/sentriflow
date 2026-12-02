@@ -802,6 +802,11 @@ describe('Nokia Service Rules', () => {
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    test('accepts the customer in a classic CLI service header', () => {
+      const results = runRule(ServiceCustomerRequired, nokiaFixture('vpls-service.txt'));
+      expect(results.map((r) => [r.nodeId, r.passed])).toEqual([['vpls 1000 customer 100 create', true]]);
+    });
   });
 
   describe('NOKIA-SVC-002: VPRN Customer', () => {
@@ -831,6 +836,14 @@ describe('Nokia Service Rules', () => {
       const results = runRule(VprnCustomerRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    test('accepts the customer in a classic CLI service header', () => {
+      for (const config of [CLASSIC_DISPLAY, nokiaFixture('vpls-service.txt')]) {
+        const results = runRule(VprnCustomerRequired, config);
+        expect(results.length).toBe(1);
+        expect(results.filter((r) => !r.passed)).toEqual([]);
+      }
     });
   });
 
