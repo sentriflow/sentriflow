@@ -175,6 +175,8 @@ Same 2,512 files and pins; no detection or parse figure changed. Device-file cha
 
 Parser test snippets: the SRX gate change removes the JUN-ZONE-001, JUN-ZONE-002 and JUN-LOG-002 findings of 3 Batfish Junos grammar tests whose `security` stanza holds `forwarding-options` and no zones or policies (`security-forwarding-options`, `security-forwarding-options-drop`, `security-services-offload`): JUN-ZONE-001 19 to 16, JUN-ZONE-002 23 to 20 and JUN-LOG-002 45 to 42 snippet findings.
 
+**Known-issue fixes after 0.11.0-rc.1** (JUN-LOG-002 wording, the SRX rules reading `logical-systems`, CISCO-CTRL-003 per HSRP group). Re-run on the same 2,512 files (engine `3fe1bcd`): no rule's finding count or file count changed, device or snippet. No corpus file has a `security` stanza inside a `logical-systems` stanza, and none has an HSRP interface with groups that mix md5 and another authentication type.
+
 ## Findings
 
 ### Parser
