@@ -1113,8 +1113,12 @@ export const LagAdminStateRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Enable LAG: lag <id> > admin-state enable',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const lagId = node.id.replace(/^lag\s+/i, '').trim();
+
+    if (isLagReference(context, node)) {
+      return referencePass('NOKIA-LAG-002', node, 'LAG reference, not a LAG definition.');
+    }
 
     if (!isAdminStateEnabled(node)) {
       return {

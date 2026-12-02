@@ -1027,6 +1027,14 @@ exit`;
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    test('does not judge LAG references under an MC-LAG peer', () => {
+      for (const config of [mcLagMdCli, mcLagClassic]) {
+        const results = runRule(LagAdminStateRequired, config);
+        expect(results.filter((r) => !r.passed)).toEqual([]);
+        expect(results.filter((r) => r.message.endsWith('is enabled.')).map((r) => r.loc?.startLine)).toEqual([1]);
+      }
+    });
   });
 });
 
