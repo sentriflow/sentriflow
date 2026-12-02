@@ -26,6 +26,7 @@ import {
     ArubaAOSSwitchSchema,
     ArubaWLCSchema,
     ExtremeEXOSSchema,
+    ExtremeVOSSSchema,
     FortinetFortiGateSchema,
     HuaweiVRPSchema,
     JuniperJunOSSchema,
@@ -55,7 +56,8 @@ type FixtureVendor =
     | 'aosswitch'
     | 'arubawlc'
     | 'nokia'
-    | 'exos';
+    | 'exos'
+    | 'voss';
 
 interface Fixture {
     vendor: FixtureVendor;
@@ -84,6 +86,7 @@ const SCHEMAS = {
     arubawlc: ArubaWLCSchema,
     nokia: NokiaSROSSchema,
     exos: ExtremeEXOSSchema,
+    voss: ExtremeVOSSSchema,
 } as const;
 
 const parse = (vendor: FixtureVendor, config: string) =>
@@ -5934,6 +5937,223 @@ enable netlogin ports 1:13-1:24 dot1x mac
         failCount: 2,
         pass: `enable netlogin dot1x
 enable netlogin ports 1:1-1:24 dot1x
+`,
+    },
+    // ---- Extreme VOSS rules ported from the former commercial set (decision 0001 S3b)
+    'VOSS-MGMT-001': {
+        vendor: 'voss',
+        fail: `boot config flags sshd
+boot config flags telnetd
+`,
+        // No telnetd flag: the Telnet server is disabled by default.
+        pass: `boot config flags sshd
+`,
+    },
+    'VOSS-MGMT-003': {
+        vendor: 'voss',
+        fail: `ssh
+cli timeout 1800
+`,
+        pass: `ssh
+cli timeout 600
+`,
+    },
+    'VOSS-MGMT-004': {
+        vendor: 'voss',
+        fail: `web-server enable
+no web-server secure-only
+`,
+        // secure-only is on by default.
+        pass: `web-server enable
+`,
+    },
+    'VOSS-MGMT-005': {
+        vendor: 'voss',
+        fail: `radius server host 10.0.0.5 key secret used-by cli
+`,
+        pass: `radius enable
+radius server host 10.0.0.5 key secret used-by cli
+`,
+    },
+    'VOSS-MGMT-008': {
+        vendor: 'voss',
+        fail: `snmp-server user "noauth" group "grp"
+snmp-server user "authonly" group "grp" sha
+snmp-server user "good" group "grp" sha aes
+`,
+        failCount: 2,
+        pass: `snmp-server user "good" group "grp" sha aes
+`,
+    },
+    'VOSS-MGMT-009': {
+        vendor: 'voss',
+        fail: `snmp-server name "vsp-01"
+`,
+        pass: `snmp-server name "vsp-01"
+boot config flags block-snmp
+`,
+    },
+    'VOSS-MGMT-010': {
+        vendor: 'voss',
+        fail: `password default-lockout-retries 10
+`,
+        // Absent: VOSS locks out after 3 failed attempts by default.
+        pass: `password default-lockout-time 300
+`,
+    },
+    'VOSS-MGMT-011': {
+        vendor: 'voss',
+        fail: `banner motd "Authorized use only"
+`,
+        pass: `banner custom
+banner "Authorized use only. Activity is monitored."
+`,
+    },
+    'VOSS-DATA-002': {
+        vendor: 'voss',
+        fail: `ip dhcp-snooping enable
+interface Vlan 10
+ip address 192.0.2.1 255.255.255.0 0
+exit
+`,
+        pass: `ip dhcp-snooping enable
+interface Vlan 10
+ip dhcp-snooping enable
+exit
+`,
+    },
+    'VOSS-DATA-003': {
+        vendor: 'voss',
+        fail: `ip dhcp-snooping enable
+interface Vlan 10
+ip dhcp-snooping enable
+exit
+interface GigabitEthernet 1/1
+no shutdown
+exit
+`,
+        pass: `ip dhcp-snooping enable
+interface Vlan 10
+ip dhcp-snooping enable
+exit
+interface GigabitEthernet 1/1
+ip source verify enable
+exit
+`,
+    },
+    'VOSS-DATA-004': {
+        vendor: 'voss',
+        fail: `interface GigabitEthernet 1/1
+no shutdown
+exit
+`,
+        pass: `interface GigabitEthernet 1/1
+mac-security limit-learning enable
+exit
+`,
+    },
+    'VOSS-ISIS-003': {
+        vendor: 'voss',
+        fail: `interface mlt 2
+isis
+isis spbm 1
+isis enable
+exit
+interface GigabitEthernet 1/1
+isis
+isis spbm 1
+isis hello-auth type simple key k1
+isis enable
+exit
+`,
+        failCount: 2,
+        pass: `interface GigabitEthernet 1/1
+isis
+isis spbm 1
+isis hello-auth type hmac-sha-256 key k1
+isis enable
+exit
+`,
+    },
+    'VOSS-ISIS-005': {
+        vendor: 'voss',
+        fail: `interface GigabitEthernet 1/1
+auto-sense enable
+exit
+interface GigabitEthernet 1/2
+auto-sense enable
+exit
+`,
+        failCount: 2,
+        pass: `auto-sense isis hello-auth type hmac-sha-256 key k1
+interface GigabitEthernet 1/1
+auto-sense enable
+exit
+`,
+    },
+    'VOSS-HA-001': {
+        vendor: 'voss',
+        fail: `interface Vlan 100
+ip vrrp address 1 192.0.2.254
+ip vrrp 1 enable
+exit
+`,
+        pass: `interface Vlan 100
+ip vrrp address 1 192.0.2.254
+ip vrrp 1 critical-ip-addr 192.0.2.2
+ip vrrp 1 critical-ip enable
+ip vrrp 1 enable
+exit
+`,
+    },
+    'VOSS-HA-002': {
+        vendor: 'voss',
+        fail: `interface mlt 1
+smlt
+exit
+interface mlt 3
+smlt
+exit
+`,
+        failCount: 2,
+        pass: `virtual-ist peer-ip 192.0.2.1 vlan 100
+interface mlt 1
+smlt
+exit
+`,
+    },
+    'VOSS-LOG-002': {
+        vendor: 'voss',
+        fail: `sflow enable
+`,
+        pass: `sflow enable
+sflow collector 1 address 10.0.0.7
+`,
+    },
+    'VOSS-LOG-003': {
+        vendor: 'voss',
+        fail: `syslog enable
+`,
+        pass: `clilog enable
+`,
+    },
+    'VOSS-LOG-004': {
+        vendor: 'voss',
+        fail: `syslog enable
+`,
+        pass: `snmplog enable
+`,
+    },
+    'VOSS-NAC-001': {
+        vendor: 'voss',
+        fail: `interface GigabitEthernet 1/1
+eapol status auto
+exit
+`,
+        pass: `eapol enable
+interface GigabitEthernet 1/1
+eapol status auto
+exit
 `,
     },
 };

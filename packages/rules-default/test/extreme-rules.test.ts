@@ -561,7 +561,7 @@ describe('Extreme VOSS DVR Rules', () => {
 describe('Extreme VOSS Rules Export', () => {
   test('should export all VOSS rules', () => {
     expect(allVossRules.length).toBeGreaterThan(0);
-    expect(allVossRules.length).toBe(14);
+    expect(allVossRules.length).toBe(33);
   });
 
   test('should have unique rule IDs', () => {
