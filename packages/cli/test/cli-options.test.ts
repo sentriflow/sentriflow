@@ -5,6 +5,8 @@ import {
   OUTPUT_FORMATS,
   parseFailOn,
   parseFormat,
+  LIST_FORMATS,
+  parseListFormat,
   shouldFail,
   normalizeExtensions,
   resolveVersion,
@@ -62,6 +64,24 @@ describe('--format', () => {
   test('parseFormat rejects unknown formats and names the allowed ones', () => {
     expect(() => parseFormat('xml')).toThrow(
       "Invalid --format value 'xml'. Expected one of: json, human, sarif"
+    );
+  });
+});
+
+describe('--list-format', () => {
+  test('formats list', () => {
+    expect([...LIST_FORMATS]).toEqual(['table', 'json', 'csv']);
+  });
+
+  test('parseListFormat accepts the known formats, case-insensitively', () => {
+    expect(parseListFormat('table')).toBe('table');
+    expect(parseListFormat('JSON')).toBe('json');
+    expect(parseListFormat(' Csv ')).toBe('csv');
+  });
+
+  test('parseListFormat rejects unknown formats and names the allowed ones', () => {
+    expect(() => parseListFormat('xml')).toThrow(
+      "Invalid --list-format value 'xml'. Expected one of: table, json, csv"
     );
   });
 });
