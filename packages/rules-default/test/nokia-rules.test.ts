@@ -1629,7 +1629,7 @@ exit`;
   test('NOKIA-SEC-001: the security blocks of every system block are judged together, once', () => {
     const results = runRule(SshEnabled, REPEATED);
     expect(results.filter((r) => !r.passed)).toEqual([]);
-    expect(results.filter((r) => r.message === 'SSH is enabled.').map((r) => r.loc?.startLine)).toEqual([3]);
+    expect(results.filter((r) => r.message.startsWith('SSH is enabled')).map((r) => r.loc?.startLine)).toEqual([3]);
   });
 });
 
@@ -1661,6 +1661,60 @@ describe('Nokia connector and breakout ports', () => {
 }`;
     const failures = runRule(PortDescriptionRequired, config).filter((r) => !r.passed);
     expect(failures.map((r) => r.nodeId)).toEqual(['port 1/1/c2/1', 'port esat-1/1/u4']);
+  });
+});
+
+describe('Nokia documented defaults: BGP and SSH', () => {
+  test('NOKIA-BGP-002: BGP without admin-state is enabled (MD-CLI default enable)', () => {
+    const results = runRule(BgpAdminStateRequired, MD_CLI_INFO);
+    expect(results.map((r) => [r.passed, r.message])).toEqual([[true, 'BGP is enabled (default admin-state enable).']]);
+  });
+
+  test('NOKIA-SEC-001: SSH is on unless the SSH server is disabled', () => {
+    const mdCli = (ssh: string) => `configure {
+    system {
+        security {
+${ssh}            telnet-server false
+        }
+    }
+}`;
+    const absent = runRule(SshEnabled, mdCli(''));
+    expect(absent.map((r) => [r.passed, r.message])).toEqual([[true, 'SSH is enabled (default server-admin-state enable).']]);
+    expect(runRule(SshEnabled, mdCli('            ssh {\n                preserve-key true\n            }\n')).filter((r) => !r.passed)).toEqual([]);
+
+    const disabled = runRule(SshEnabled, mdCli('            ssh {\n                server-admin-state disable\n            }\n'));
+    expect(disabled.filter((r) => !r.passed).length).toBe(1);
+
+    const classic = `configure
+    system
+        security
+            ssh
+                server-shutdown
+            exit
+        exit
+    exit
+exit`;
+    expect(runRule(SshEnabled, classic).filter((r) => !r.passed).length).toBe(1);
+    expect(runRule(SshEnabled, CLASSIC_DISPLAY).filter((r) => !r.passed)).toEqual([]);
+  });
+
+  test('NOKIA-SEC-001: a disabled SSH server in any system block fails, once', () => {
+    const classic = `configure
+    system
+        security
+            per-peer-queuing
+        exit
+    exit
+    system
+        security
+            ssh
+                server-shutdown
+            exit
+        exit
+    exit
+exit`;
+    const failures = runRule(SshEnabled, classic).filter((r) => !r.passed);
+    expect(failures.map((r) => r.loc?.startLine)).toEqual([2]);
   });
 });
 

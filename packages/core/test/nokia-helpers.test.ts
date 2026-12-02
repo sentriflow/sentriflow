@@ -15,6 +15,7 @@ import {
     isAdminStateDisabled,
     isAdminStateEnabled,
     isPhysicalPort,
+    isSshEnabled,
 } from '../src/helpers/nokia';
 
 const parse = (config: string): ConfigNode[] => new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
@@ -144,5 +145,21 @@ describe('Nokia port and SAP references with breakout port names', () => {
         expect(getPortAssignment(ifc)).toBe('1/1/c1/1');
         const svc = find(parse('configure\n    service\n        ies 10 customer 1 create\n            interface "to-CE1" create\n                sap 1/1/c5/1:200 create\n                exit\n            exit\n        exit\n    exit\nexit\n'), 'interface');
         expect(getSapId(svc)).toBe('1/1/c5/1:200');
+    });
+});
+
+describe('Nokia SSH server state', () => {
+    const security = (body: string): ConfigNode => find(parse(`configure {\n    system {\n        security {\n${body}        }\n    }\n}\n`), 'security');
+
+    test('on by default (MD-CLI server-admin-state enable, classic no server-shutdown)', () => {
+        expect(isSshEnabled(security(''))).toBe(true);
+        expect(isSshEnabled(security('            ssh {\n                preserve-key true\n            }\n'))).toBe(true);
+        expect(isSshEnabled(security('            ssh {\n                server-admin-state enable\n            }\n'))).toBe(true);
+    });
+
+    test('off when the SSH server is disabled', () => {
+        expect(isSshEnabled(security('            ssh {\n                server-admin-state disable\n            }\n'))).toBe(false);
+        const classic = find(parse('configure\n    system\n        security\n            ssh\n                server-shutdown\n            exit\n        exit\n    exit\nexit\n'), 'security');
+        expect(isSshEnabled(classic)).toBe(false);
     });
 });

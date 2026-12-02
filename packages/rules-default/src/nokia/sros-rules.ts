@@ -660,7 +660,10 @@ export const BgpAdminStateRequired: IRule = {
       return referencePass('NOKIA-BGP-002', node, 'Not a BGP routing instance.');
     }
 
-    if (!isAdminStateEnabled(node)) {
+    // BGP is enabled by default (MD-CLI `admin-state enable`;
+    // docs/vendor-defaults.md); classic CLI always shows `[no] shutdown`
+    const state = getAdminState(node);
+    if (state === 'disable') {
       return {
         passed: false,
         message: 'BGP admin-state is not enabled.',
@@ -673,7 +676,7 @@ export const BgpAdminStateRequired: IRule = {
 
     return {
       passed: true,
-      message: 'BGP is enabled.',
+      message: state ? 'BGP is enabled.' : 'BGP is enabled (default admin-state enable).',
       ruleId: 'NOKIA-BGP-002',
       nodeId: node.id,
       level: 'info',
@@ -1089,7 +1092,9 @@ export const SshEnabled: IRule = {
     const first = group[0] ?? node;
     if (first !== node) return mergedPass('NOKIA-SEC-001', node, first);
 
-    if (!group.some((block) => isSshEnabled(block))) {
+    // The SSH server is on unless disabled (MD-CLI `server-admin-state
+    // disable`, classic `server-shutdown`) in any of the blocks
+    if (!group.every((block) => isSshEnabled(block))) {
       return {
         passed: false,
         message: 'SSH does not appear to be enabled. Enable SSH for secure management.',
@@ -1100,9 +1105,14 @@ export const SshEnabled: IRule = {
       };
     }
 
+    const explicit = group.some((block) =>
+      block.children
+        .filter((child) => /^ssh$/i.test(child.id))
+        .some((ssh) => ssh.children.some((child) => /^(server-admin-state\s+enable|no\s+server-shutdown)$/i.test(child.id)))
+    );
     return {
       passed: true,
-      message: 'SSH is enabled.',
+      message: explicit ? 'SSH is enabled.' : 'SSH is enabled (default server-admin-state enable).',
       ruleId: 'NOKIA-SEC-001',
       nodeId: node.id,
       level: 'info',

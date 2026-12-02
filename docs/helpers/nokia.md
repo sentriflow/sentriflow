@@ -767,7 +767,7 @@ function isSshEnabled(node: ConfigNode): boolean
 |------|------|-------------|
 | node | `ConfigNode` | The security or management-interface node |
 
-**Returns:** `boolean` - `true` if SSH is enabled.
+**Returns:** `boolean` - `true` unless an `ssh` block disables the SSH server (MD-CLI `server-admin-state disable`, classic `server-shutdown`); the server is on by default.
 
 ---
 

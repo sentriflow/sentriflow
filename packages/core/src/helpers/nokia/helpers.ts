@@ -397,15 +397,20 @@ export const hasNtpServer = (node: ConfigNode): boolean => {
 };
 
 /**
- * Check if SSH is enabled in security settings
+ * Check if the SSH server is enabled in security settings. It is on unless
+ * disabled: MD-CLI `ssh server-admin-state` defaults to enable, classic CLI
+ * `ssh` to `no server-shutdown` (docs/vendor-defaults.md).
  */
 export const isSshEnabled = (node: ConfigNode): boolean => {
   if (!node?.id || !node?.children) return false;
   if (node.id.toLowerCase().includes('security') || node.id.toLowerCase().includes('management-interface')) {
-    return node.children.some((child) => {
-      const rawText = child?.rawText?.toLowerCase().trim() ?? '';
-      return rawText.includes('ssh') && !rawText.includes('no ssh');
-    });
+    const ssh = node.children.filter((child) => /^ssh$/i.test(child?.id ?? ''));
+    return !ssh.some((block) =>
+      (block.children ?? []).some((child) => {
+        const rawText = child?.rawText?.toLowerCase().trim().replace(/\s+/g, ' ') ?? '';
+        return rawText === 'server-admin-state disable' || rawText === 'server-shutdown';
+      })
+    );
   }
   return false;
 };
