@@ -160,10 +160,13 @@ export interface OpaqueBlockDef {
    *   first line (IOS `banner motd ^C ... ^C`). A letter or digit directly
    *   followed by more text is not a delimiter: the line is a one-line
    *   statement (ASA `banner motd Authorized access only`).
+   * - 'delimiter-line': as 'delimiter', but the block ends on the first
+   *   following line holding only the delimiter (AOS-CX `banner motd !` ...
+   *   `!`), so the text may contain the delimiter.
    * - a RegExp: the block ends with the first following line that matches it,
    *   sanitized (Arista `EOF`, certificate `quit`).
    */
-  end: 'delimiter' | RegExp;
+  end: 'delimiter' | 'delimiter-line' | RegExp;
 
   /**
    * The text lines are indented deeper than the first line, so the block

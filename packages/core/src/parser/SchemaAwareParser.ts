@@ -931,9 +931,11 @@ export class SchemaAwareParser {
     for (const def of defs) {
       const match = def.pattern.exec(firstLine);
       if (!match) continue;
-      if (def.end === 'delimiter') {
+      if (def.end === 'delimiter' || def.end === 'delimiter-line') {
         const rest = firstLine.slice(match.index + match[0].length);
-        return findDelimitedEnd(lines, start, rest, search);
+        return def.end === 'delimiter'
+          ? findDelimitedEnd(lines, start, rest, search)
+          : findDelimiterLineEnd(start, rest, search);
       }
       return findTerminatedEnd(lines, start, def, indent, search);
     }
@@ -1219,6 +1221,28 @@ function findDelimitedEnd(
 }
 
 /**
+ * Finds the line that closes a block whose delimiter ends it alone on a line
+ * (AOS-CX `banner motd !` ... `!`). `rest` is the first line's text after the
+ * statement keywords; its first character is the delimiter.
+ */
+function findDelimiterLineEnd(
+  start: number,
+  rest: string,
+  search: LineSearch
+): { endIndex: number; terminated: boolean } {
+  const text = rest.trim();
+  const delimiter = text[0];
+  // No delimiter, or a word: one-line text
+  if (delimiter === undefined || text.length > 1) return { endIndex: start, terminated: true };
+  const endIndex = search.next(`delimiter-line:${delimiter}`, start + 1, (line) =>
+    sanitizeText(line).trim() === delimiter
+  );
+  return endIndex >= 0
+    ? { endIndex, terminated: true }
+    : { endIndex: start, terminated: false };
+}
+
+/**
  * Finds the line that ends a block closed by a terminator line (Arista
  * `EOF`, certificate `quit`).
  */
@@ -1230,7 +1254,9 @@ function findTerminatedEnd(
   search: LineSearch
 ): { endIndex: number; terminated: boolean } {
   const end = def.end;
-  if (end === 'delimiter') return { endIndex: start, terminated: false };
+  if (end === 'delimiter' || end === 'delimiter-line') {
+    return { endIndex: start, terminated: false };
+  }
 
   if (!def.indentedBody) {
     const endIndex = search.next(`terminator:${end.source}/${end.flags}`, start + 1, (line) =>
