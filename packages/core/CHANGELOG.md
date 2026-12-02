@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - PAN-OS XML input (gecko#48): `SchemaAwareParser` converts XML into the brace-display hierarchy (`getInputFormat()` returns `'xml'`; node `loc` and `rawText` are the element's XML line), with the new optional `VendorSchema.xmlFormat` (`XmlFormatHints`) and the parse warnings `XML_MALFORMED` and `XML_DTD_IGNORED`. `detectVendor` / `detectVendorWithConfidence` detect PAN-OS XML and return no vendor for other XML (JunOS XML is listed as unsupported). `IncrementalParser` re-parses XML documents in full.
 - Experimental `context.getSymbols()` (Cisco IOS / IOS XE only) and `buildCiscoIosSymbolTable()`: definitions and references of ACLs (numbered, named, IPv6, MAC), prefix-lists, route-maps, community/as-path lists, class-maps and policy-maps, with `undefinedReferences()` and `unusedDefinitions()`. The engine builds the table on first use, once per run (gecko#59).
+- `OpaqueBlockDef.escape` (an escape character for `end: 'delimiter'` blocks) and `VendorSchema.flatFormat` (`FlatPathHints`) with `parser/flatPathFormat.ts`: the Nokia SR OS schema rebuilds full-context `/configure` lines, and `getInputFormat()` returns the new value `'flat'`. Rebuilt nodes keep the line number of the line that introduced them; their `rawText` is the statement as `info` shows it, indented 4 spaces per level.
+
+### Fixed
+
+- `detectVendorWithConfidence` recognises headerless MD-CLI sub-tree `info` output and indented `/configure` lines as Nokia SR OS (the VyOS version footer is checked first); AOS-Switch banners honour `\"`; ArubaOS (WLC) `banner motd` is a free-text block.
 
 ## [0.9.0] - 2026-12-02
 

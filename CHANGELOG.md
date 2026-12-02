@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **PAN-OS: XML configurations** (gecko#48). `running-config.xml`, saved or exported configurations, `show config running` in XML and XML API responses are auto-detected and give the same findings as the brace (`show config running`) and `set` exports. The XML is read without DTD processing (no external entities, no entity expansion). JunOS XML is reported as unsupported instead of being guessed.
 - **Experimental reference resolution for Cisco IOS / IOS XE** (gecko#59): rules can read a symbol table of the ACLs, prefix-lists, route-maps and other named objects a configuration defines and the commands that use them, and five new rules report undefined and unused references: CISCO-REF-001 (`error`) interface or line filter naming an undefined ACL, which IOS treats as permit-all; CISCO-REF-002 (`warning`) other undefined ACL references; CISCO-REF-003 (`warning`) undefined route-map; CISCO-REF-004 (`warning`) undefined prefix-list; CISCO-REF-005 (`info`) unused ACL, prefix-list or route-map.
+- **Nokia SR OS: MD-CLI full-context flat configurations** (`info full-context`, every line `/configure ...`) are rebuilt into the MD-CLI hierarchy and judged by the Nokia rules like `info` output. Flat lines mixed with other text, or whose blocks are not kept together, are still reported as `FLAT_FORMAT_UNSTRUCTURED_LINES`.
+
+### Fixed
+
+- Nokia SR OS MD-CLI `info` output taken below the root (for example `system { name "pe1" ... }`) is detected as SR OS instead of JunOS.
+- ARU-RAD-001 / ARU-TAC-001 no longer report a missing key when a global `radius-server key` / `tacacs-server key` follows the host lines in a configuration with no indented lines.
+- An escaped quote (`\"`) no longer ends an AOS-Switch `banner motd "..."` early, and ArubaOS (WLC) `banner motd #` … `#` text is one free-text node instead of configuration lines.
+- An undocumented Nokia SR OS router or service interface is reported once, by NOKIA-IF-001; NET-DOC-001 no longer judges Nokia interfaces (including the optional `system` interface description).
 
 ## [0.9.0] - 2026-12-02
 

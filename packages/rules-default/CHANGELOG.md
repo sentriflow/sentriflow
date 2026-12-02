@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Cisco IOS reference rules (experimental, gecko#59): CISCO-REF-001 (`error`) interface or line filter naming an undefined ACL, which IOS treats as permit-all; CISCO-REF-002 (`warning`) other undefined ACL references; CISCO-REF-003 (`warning`) undefined route-map; CISCO-REF-004 (`warning`) undefined prefix-list; CISCO-REF-005 (`info`) unused ACL, prefix-list or route-map. Snippets are skipped.
+- The Nokia rules judge MD-CLI full-context flat configurations (same findings as `info` output).
+
+### Fixed
+
+- ARU-RAD-001 / ARU-TAC-001 find a global server key nested under a host line by unindented text.
+- NET-DOC-001 leaves Nokia SR OS interfaces to NOKIA-IF-001, so each is reported once and the `system` interface is not flagged.
 
 ## [0.9.0] - 2026-12-02
 
