@@ -225,9 +225,53 @@ export const NoMulticastBroadcastIp: IRule = {
   },
 };
 
+const parentMaps = new WeakMap<ConfigNode[], Map<ConfigNode, ConfigNode>>();
+
+/** A node's parent in the parsed configuration (undefined at the top level or without an AST). */
+const parsedParentOf = (context: Context | undefined, node: ConfigNode): ConfigNode | undefined => {
+  const ast = context?.getAst?.();
+  if (!ast) return undefined;
+  let parents = parentMaps.get(ast);
+  if (!parents) {
+    const map = new Map<ConfigNode, ConfigNode>();
+    const walk = (n: ConfigNode): void => {
+      for (const child of n.children) {
+        if (n.type !== 'virtual_root') map.set(child, n);
+        walk(child);
+      }
+    };
+    ast.forEach(walk);
+    parentMaps.set(ast, map);
+    parents = map;
+  }
+  return parents.get(node);
+};
+
+/**
+ * Whether an `interface` node defines an interface rather than referencing
+ * one. Cisco-like vendors define interfaces at the top level and Nokia SR OS
+ * under a routing instance (`router ["Base"]`, `vprn`, `ies`). Everywhere else
+ * (OSPF areas, PIM, LDP, LLDP, VRRP groups, IOS XR `router isis`, JunOS and
+ * VyOS protocol and service blocks) `interface` names an interface defined
+ * elsewhere; JunOS and VyOS define theirs under `interfaces`.
+ */
+const isDefinitionScope = (context: Context | undefined, node: ConfigNode): boolean => {
+  const parent = parsedParentOf(context, node);
+  if (!parent) return true;
+  const [word = '', instance, ...rest] = parent.id.trim().toLowerCase().split(/\s+/);
+  if (word === 'vprn' || word === 'ies') return true;
+  // Nokia `router`, `router Base`, `router "Base"`; not IOS XR `router isis 1`, `router hsrp`.
+  return (
+    word === 'router' &&
+    rest.length === 0 &&
+    (instance === undefined || instance.startsWith('"') || instance === 'base' || instance === 'management')
+  );
+};
+
 /**
  * NET-DOC-001: Ensure interfaces have a description configured.
- * Applies to both Cisco and Juniper interface sections.
+ * Judges interface definitions only, not references inside protocol or
+ * service blocks.
  */
 export const InterfaceDescriptionRequired: IRule = {
   id: 'NET-DOC-001',
@@ -242,11 +286,11 @@ export const InterfaceDescriptionRequired: IRule = {
     remediation:
       'Add a description to the interface using the "description" command.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const interfaceName = node.id;
 
     // Skip nodes that aren't actual interface definitions
-    if (!isInterfaceDefinition(node)) {
+    if (!isInterfaceDefinition(node) || !isDefinitionScope(context, node)) {
       return {
         passed: true,
         message: 'Not an interface definition.',
