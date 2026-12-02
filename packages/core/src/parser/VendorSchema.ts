@@ -18,7 +18,10 @@ export interface BlockStarterDef {
    * other section it is an ordinary command (e.g. Nokia `port 1/1/1` defines
    * a port under `configure` but only references one under a router
    * interface). An empty list allows the block only at the top level. Lines
-   * that are not indented under any section are not restricted.
+   * that are not indented under any section are not restricted. When several
+   * definitions match an indented line, only those allowed under its section
+   * set its depth (e.g. Arista `vlan 10` is a top-level block, or a depth-1
+   * MAC-VRF under `router bgp`).
    */
   parents?: RegExp[];
 }

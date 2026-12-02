@@ -257,15 +257,17 @@ describe('invalid and expired entries', () => {
 });
 
 describe('--fail-on and set-format input', () => {
-  // JunOS set-format: JUN-FW-001 (warning) is reported on the original
-  // "set firewall ... filter" line (gecko#29); the other findings sit on line 1.
+  // JunOS set-format: JUN-FW-001 (warning: the last term accepts everything)
+  // is reported on the original "set firewall ... filter" line (gecko#29);
+  // the other findings sit on line 1.
   const SET = [
-    '# sentriflow-disable-file JUN-SYS-001, JUN-SYS-003, JUN-SYS-004, JSON-JUNOS-001, JSON-JUNOS-003, JSON-JUNOS-005 -- lab',
+    '# sentriflow-disable-file JUN-SYS-001, JUN-SYS-003, JUN-SYS-004, JUN-MGMT-003, JUN-MGMT-004, JUN-MGMT-008, JUN-MGMT-009, JUN-DATA-003, JSON-JUNOS-001, JSON-JUNOS-003, JSON-JUNOS-005 -- lab',
     'set system host-name edge-01',
     'set system services ssh',
     '# sentriflow-disable-next-line JUN-FW-001 -- filter applied upstream',
     'set firewall family inet filter PROTECT-RE term ALLOW-SSH from protocol tcp',
     'set firewall family inet filter PROTECT-RE term ALLOW-SSH then accept',
+    'set firewall family inet filter PROTECT-RE term REST then accept',
     '',
   ].join('\n');
   const dir = makeProject('set-format', {
@@ -341,5 +343,66 @@ describe('suppression summary on stderr (review)', () => {
 
   test('nothing is printed when nothing was suppressed', () => {
     expect(run(dir, ['clean.cfg', '-q']).stderr).not.toContain('suppressed');
+  });
+});
+
+// gecko#62: PAN-SEC-002 reports each allow rule without profiles separately,
+// so suppressing one leaves the other finding in place.
+describe('several findings of one rule (PAN-OS)', () => {
+  const policy = (name: string, prefix = '') => `${prefix}            ${name} {
+                description "${name}";
+                source 10.0.0.0/8;
+                destination 192.0.2.53;
+                application dns;
+                service application-default;
+                action allow;
+                log-end yes;
+            }
+`;
+  const fw = (second: string) =>
+    `rulebase {\n    security {\n        rules {\n${policy('allow-dns')}${second}        }\n    }\n}\n`;
+  const directive = '            # sentriflow-disable-next-line PAN-SEC-002 -- profiles applied upstream\n';
+  const dir = makeProject('pan-multi', {
+    'both.cfg': fw(policy('allow-ntp')),
+    'one.cfg': fw(policy('allow-ntp', directive)),
+  });
+  const withFile = makeProject('pan-multi-file', {
+    'one.cfg': fw(policy('allow-ntp', directive)),
+    '.sentriflow-suppressions.json': suppressionFile([
+      { ruleId: 'PAN-SEC-002', file: 'one.cfg', match: 'allow-dns', reason: 'profiles applied upstream' },
+    ]),
+  });
+  type Finding = { ruleId: string; nodeId: string; loc: { startLine: number } };
+  const pan002 = (rs: Finding[]) => rs.filter((x) => x.ruleId === 'PAN-SEC-002');
+
+  test('each offending policy is its own finding', () => {
+    const r = run(dir, ['both.cfg', '-q', '-f', 'json']);
+    expect(r.code).toBe(1);
+    const found = pan002(JSON.parse(r.stdout).results);
+    expect(found.map((x) => x.nodeId)).toEqual(['allow-dns', 'allow-ntp']);
+    expect(found.map((x) => x.loc.startLine)).toEqual([3, 12]);
+  });
+
+  test('an inline directive suppresses one finding, the other still fails the run', () => {
+    const r = run(dir, ['one.cfg', '-q', '-f', 'json']);
+    expect(r.code).toBe(1);
+    const out = JSON.parse(r.stdout);
+    expect(pan002(out.results).map((x) => x.nodeId)).toEqual(['allow-dns']);
+    expect(pan002(out.suppressed).map((x) => x.nodeId)).toEqual(['allow-ntp']);
+  });
+
+  test('inline plus file entry suppress both findings; SARIF keeps one result per finding', () => {
+    const r = run(withFile, ['one.cfg', '-q', '-f', 'json']);
+    expect(r.code).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(pan002(out.results)).toEqual([]);
+    expect(pan002(out.suppressed).map((x) => x.nodeId).sort()).toEqual(['allow-dns', 'allow-ntp']);
+
+    const sarif = JSON.parse(run(withFile, ['one.cfg', '-q', '-f', 'sarif']).stdout).runs[0].results;
+    const kinds = sarif
+      .filter((x: { ruleId: string }) => x.ruleId === 'PAN-SEC-002')
+      .map((x: { suppressions: Array<{ kind: string }> }) => x.suppressions[0]?.kind)
+      .sort();
+    expect(kinds).toEqual(['external', 'inSource']);
   });
 });

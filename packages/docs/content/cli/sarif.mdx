@@ -160,7 +160,7 @@ Each finding is represented as a result object:
 }
 ```
 
-`ruleIndex` is the position of the rule in `tool.driver.rules`. `partialFingerprints.primaryLocationLineHash` is a stable hash of the rule ID, the whitespace-normalised text of the reported line and the file path relative to the working directory (a `:N` suffix distinguishes identical lines in the same file). It does not depend on absolute paths or line numbers, so GitHub Code Scanning does not create duplicate alerts when you re-run the scan or when lines shift.
+`ruleIndex` is the position of the rule in `tool.driver.rules`. `partialFingerprints.primaryLocationLineHash` is a stable hash of the rule ID, the finding's message (whitespace-normalised, numbers ignored), the whitespace-normalised text of the reported line and the file path relative to the working directory. Several findings of one rule on one line (for example one per enabled service on a MikroTik `set telnet,api ...` line) therefore get different fingerprints, and fixing one does not change the others. A `:N` suffix only distinguishes otherwise identical findings in the same file. A finding about configuration that is absent (reported at an anchor line, such as a MikroTik path that is not in the export) is hashed without the anchor line's text. Fingerprints do not depend on absolute paths or line numbers, so GitHub Code Scanning does not create duplicate alerts when you re-run the scan or when lines shift.
 
 <Callout type="info">
 **Line Numbers:** SARIF uses 1-based line numbers. SentriFlow automatically converts from its internal 0-based representation.

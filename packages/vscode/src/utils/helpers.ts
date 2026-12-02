@@ -86,6 +86,15 @@ export function formatCategory(rule: IRule | undefined): string {
 }
 
 /**
+ * The selectors a rule runs on (`selector` and `selectors`), joined for
+ * display; `(none)` for a rule that runs on every node.
+ */
+export function formatSelectors(rule: Pick<IRule, 'selector' | 'selectors'>): string {
+  const all = [...(rule.selector ? [rule.selector] : []), ...(rule.selectors ?? [])];
+  return all.length > 0 ? [...new Set(all)].join(', ') : '(none)';
+}
+
+/**
  * Get unique categories from a collection of rules.
  *
  * @param rules The rules to extract categories from

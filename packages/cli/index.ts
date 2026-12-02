@@ -45,7 +45,7 @@ import {
   isStdinRequested,
 } from './src/loaders/stdin';
 import { loadCliSuppressions, printSuppressionSummary, suppressedToJson } from './src/suppressions';
-import { loadPlugins, pluginSpecifiersFromEnv } from './src/plugins';
+import { loadPlugins, pluginRequestsFromEnv } from './src/plugins';
 import type { PackLoaderPlugin } from './src/plugins';
 
 /**
@@ -1330,11 +1330,17 @@ program
  */
 loadPlugins(program, {
   cliVersion: resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined),
-  requestedModules: pluginSpecifiersFromEnv(process.env),
+  requestedModules: pluginRequestsFromEnv(process.env),
 })
   .then((loaders) => {
     pluginPackLoaders = loaders;
   })
-  .finally(() => {
+  .then(() => {
     program.parse();
+  })
+  .catch((error: unknown) => {
+    // A plugin that is installed or requested but broken must not be skipped:
+    // the run would proceed without the pack formats or checks it provides.
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(2);
   });

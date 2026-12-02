@@ -36,7 +36,7 @@ describe('Cisco IOS (ported)', () => {
         expect(failures(CiscoBgpTtlSecurity, config)).toEqual([]);
         const singleHop = `${config} neighbor 192.0.2.1 remote-as 65001\n`;
         expect(failures(CiscoBgpTtlSecurity, singleHop).map((r) => r.message)).toEqual([
-            'eBGP peers without TTL security (GTSM): 192.0.2.1. Configure "neighbor <ip> ttl-security hops 1".',
+            'eBGP peer 192.0.2.1 has no TTL security (GTSM). Configure "neighbor 192.0.2.1 ttl-security hops 1".',
         ]);
     });
 
@@ -128,7 +128,7 @@ describe('Arista EOS (ported)', () => {
       neighbor WAN-RR-OVERLAY-PEERS activate
 `;
         const messages = eos(EosEvpnPeerAuthentication, config).map((r) => r.message);
-        expect(messages).toEqual(['EVPN overlay peers should have authentication configured: WAN-RR-OVERLAY-PEERS']);
+        expect(messages).toEqual(['EVPN overlay peer WAN-RR-OVERLAY-PEERS should have authentication configured.']);
     });
 
     test('ARISTA-MGMT-008: local-only AAA and dot1x RADIUS do not require command accounting', () => {

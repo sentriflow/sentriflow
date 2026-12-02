@@ -16,6 +16,7 @@ import {
 import { rescanActiveEditor } from '../services/scanner';
 import {
   formatPackDetails,
+  formatSelectors,
   getPackVendorCoverage,
 } from '../utils/helpers';
 
@@ -597,7 +598,7 @@ async function showRuleActions(
       );
       state.outputChannel.appendLine(`Level:       ${rule.metadata.level}`);
       state.outputChannel.appendLine(`Vendor:      ${rule.vendor ?? 'common'}`);
-      state.outputChannel.appendLine(`Selector:    ${rule.selector ?? '(none)'}`);
+      state.outputChannel.appendLine(`Selector:    ${formatSelectors(rule)}`);
       if (rule.metadata.description) {
         state.outputChannel.appendLine(`Description: ${rule.metadata.description}`);
       }

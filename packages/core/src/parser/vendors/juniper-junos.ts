@@ -254,8 +254,6 @@ export const JuniperJunOSSchema: VendorSchema = {
       'file': 'tag',
       'host': 'tag',
       'server': 'tag',
-      'radius-server': 'tag',
-      'tacplus-server': 'tag',
       'trap-group': 'tag',
       'security-zone': 'tag',
       'functional-zone': 'tag',
@@ -277,6 +275,9 @@ export const JuniperJunOSSchema: VendorSchema = {
       'interfaces': 'collection',
       'routing-instances': 'collection',
       'groups': 'collection',
+      // Server lists: "tacplus-server { 192.0.2.10 secret ...; }"
+      'radius-server': 'collection',
+      'tacplus-server': 'collection',
       'vlans': 'collection',
       'bridge-domains': 'collection',
       // Always blocks
@@ -292,6 +293,12 @@ export const JuniperJunOSSchema: VendorSchema = {
       'source-address': 'container',
       'destination-address': 'container',
       'from address': 'container',
+      'web-management': 'container',
+      'internet-options': 'container',
+      'ports': 'container',
+      'console': 'container',
+      'auxiliary': 'container',
+      'redundancy': 'container',
       // Security policy match conditions are statements ("source-address any;")
       'match source-address': 'auto',
       'match destination-address': 'auto',
@@ -308,6 +315,9 @@ export const JuniperJunOSSchema: VendorSchema = {
       // Multi-value statements: one statement per set line
       'route-filter': 'leaf',
       'source-address-filter': 'leaf',
+      'authentication-key': 'leaf',
+      // NTP servers are one statement with their options ("server 192.0.2.1 key 1 prefer;")
+      'ntp server': 'leaf',
     },
   },
 };

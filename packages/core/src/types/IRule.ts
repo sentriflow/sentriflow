@@ -38,6 +38,36 @@ export interface RuleResult {
         startLine: number;
         endLine: number;
     };
+    /**
+     * Optional: true when the finding is about configuration that is absent
+     * (judged by the vendor's defaults) and `loc` only anchors it to a line
+     * of the file. The anchor line's text then does not identify the finding
+     * (SARIF fingerprints leave it out).
+     */
+    absent?: boolean;
+}
+
+/**
+ * What a rule's `check` returns: one result, or one result per finding.
+ *
+ * Return an array when a rule inspects many entries at once (for example
+ * every security policy under a rulebase), so each offending entry gets its
+ * own result with its own `loc`. Editors, SARIF and per-line suppressions can
+ * then address each finding. An empty array adds no result; when nothing is
+ * wrong, return a single passed result instead so the check still shows up
+ * as evaluated.
+ */
+export type RuleCheckResult = RuleResult | RuleResult[];
+
+/**
+ * Normalises a check's output to a list of results: a single result becomes
+ * a one-element list, an array is copied without missing entries, and a
+ * missing output (null/undefined) becomes an empty list.
+ */
+export function toRuleResults(output: RuleCheckResult | null | undefined): RuleResult[] {
+    if (!output) return [];
+    if (!Array.isArray(output)) return [output];
+    return output.filter((result): result is RuleResult => !!result);
 }
 
 /**
@@ -266,6 +296,14 @@ export interface IRule {
     selector?: string;
 
     /**
+     * Optional: more selectors, for a rule that applies to nodes of several
+     * kinds (e.g. `['service', 'ip finger', 'boot network']`). The rule runs
+     * on nodes matching `selector` or any of these. A rule with neither runs
+     * on every node.
+     */
+    selectors?: readonly string[];
+
+    /**
      * Optional vendor(s) this rule applies to.
      * - Single vendor: 'cisco-ios'
      * - Multiple vendors: ['cisco-ios', 'cisco-nxos']
@@ -289,9 +327,11 @@ export interface IRule {
 
     /**
      * The function that contains the core logic of the rule.
-     * It takes a `ConfigNode` and a `Context` object, and returns a `RuleResult`.
+     * It takes a `ConfigNode` and a `Context` object, and returns a `RuleResult`,
+     * or an array of them when the rule reports several findings (one per
+     * offending entry). See `RuleCheckResult`.
      */
-    check: (node: ConfigNode, context: Context) => RuleResult;
+    check: (node: ConfigNode, context: Context) => RuleCheckResult;
 
     /**
      * Metadata associated with the rule, used for reporting and categorization.

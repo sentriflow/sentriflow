@@ -31,6 +31,16 @@ describe('validateRule', () => {
     expect(validateRule(rule)).toBeNull();
   });
 
+  it('accepts selectors as a list of non-empty strings', () => {
+    expect(validateRule(createTestRule({ selectors: ['service', 'ip finger'] }))).toBeNull();
+    expect(validateRule(createTestRule({ selectors: 'service' }))).toBe(
+      'Rule NET-001: selectors is not an array of non-empty strings'
+    );
+    expect(validateRule(createTestRule({ selectors: ['service', ''] }))).toBe(
+      'Rule NET-001: selectors is not an array of non-empty strings'
+    );
+  });
+
   it('should return error for null', () => {
     expect(validateRule(null)).toBe('Rule is not an object');
   });

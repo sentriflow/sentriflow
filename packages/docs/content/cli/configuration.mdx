@@ -335,6 +335,7 @@ sentriflow --list-rules
 
 This shows all active rules including those from your configuration file:
 
+{/* rule-sample:start */}
 ```text
 ID                CATEGORY              VENDOR          LEVEL    OBU
 ─────────────────────────────────────────────────────────────────────────────────────
@@ -345,10 +346,11 @@ NET-TRUNK-002     Network-Segmentation  cisco-ios       error    Network Enginee
 NET-TRUNK-003     Network-Segmentation  cisco-ios       warning  Network Engineering
 ...
 ─────────────────────────────────────────────────────────────────────────────────────
-Total: 351 rules
+Total: 406 rules
 
 Config file: /home/user/configs/sentriflow.config.ts
 ```
+{/* rule-sample:end */}
 
 <Callout type="tip">
 Use `--list-rules --list-format json` to get machine-readable output for debugging configuration issues.

@@ -22,21 +22,30 @@ import { join } from 'path';
 import {
     AristaEOSSchema,
     FortinetFortiGateSchema,
+    HuaweiVRPSchema,
     JuniperJunOSSchema,
     MikroTikRouterOSSchema,
+    PaloAltoPANOSSchema,
     RuleEngine,
     SchemaAwareParser,
+    VyOSSchema,
 } from '@sentriflow/core';
 import type { IRule, RuleResult } from '@sentriflow/core';
 import { allJsonRules } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
+import { braceAstToSet } from '../../core/test/helpers/brace-to-set';
 
-type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista' | 'mikrotik';
+type FixtureVendor = 'cisco' | 'junos' | 'fortinet' | 'arista' | 'mikrotik' | 'paloalto' | 'vyos' | 'huawei';
 
 interface Fixture {
     vendor: FixtureVendor;
     /** Config that must make the rule report a failure. */
     fail: string;
+    /**
+     * Number of failed results `fail` must produce. Set it for rules that
+     * report one finding per offending entry (gecko#62).
+     */
+    failCount?: number;
     /** Config the rule must evaluate and accept. */
     pass: string;
 }
@@ -46,6 +55,9 @@ const SCHEMAS = {
     fortinet: FortinetFortiGateSchema,
     arista: AristaEOSSchema,
     mikrotik: MikroTikRouterOSSchema,
+    paloalto: PaloAltoPANOSSchema,
+    vyos: VyOSSchema,
+    huawei: HuaweiVRPSchema,
 } as const;
 
 const parse = (vendor: FixtureVendor, config: string) =>
@@ -200,6 +212,561 @@ policy-options {
     }
 }`,
     },
+    // ---- TS: JunOS (ported from the former commercial set) ----------------
+    'JUN-MGMT-002': {
+        vendor: 'junos',
+        fail: `system {
+    services {
+        ssh;
+        ftp;
+        web-management {
+            http;
+        }
+    }
+}`,
+        pass: `system {
+    services {
+        ssh;
+        netconf {
+            ssh;
+        }
+        web-management {
+            https {
+                system-generated-certificate;
+            }
+        }
+    }
+}`,
+    },
+    'JUN-MGMT-003': {
+        vendor: 'junos',
+        // explicit "root-login allow" (unset is an info hint: default deny-password)
+        fail: `system {
+    services {
+        ssh {
+            root-login allow;
+            protocol-version v2;
+        }
+    }
+}`,
+        pass: `system {
+    services {
+        ssh {
+            root-login deny;
+            protocol-version v2;
+        }
+    }
+}`,
+    },
+    'JUN-MGMT-004': {
+        vendor: 'junos',
+        // without authentication-order only local passwords are used
+        fail: `system {
+    tacplus-server {
+        192.0.2.10 {
+            secret "$9$abc";
+            source-address 192.0.2.1;
+        }
+    }
+}`,
+        pass: `system {
+    authentication-order [ tacplus password ];
+    tacplus-server {
+        192.0.2.10 {
+            secret "$9$abc";
+            source-address 192.0.2.1;
+        }
+    }
+}`,
+    },
+    'JUN-MGMT-005': {
+        vendor: 'junos',
+        fail: `snmp {
+    community n0t-publ1c {
+        authorization read-only;
+    }
+}`,
+        pass: `snmp {
+    v3 {
+        usm {
+            local-engine {
+                user nms {
+                    authentication-sha {
+                        authentication-key "$9$abc";
+                    }
+                    privacy-aes128 {
+                        privacy-key "$9$def";
+                    }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'JUN-MGMT-006': {
+        vendor: 'junos',
+        fail: `system {
+    ntp {
+        server 192.0.2.1;
+    }
+}`,
+        pass: `system {
+    ntp {
+        authentication-key 1 type sha256 value "$9$abc";
+        server 192.0.2.1 key 1 prefer;
+        trusted-key 1;
+    }
+}`,
+    },
+    'JUN-MGMT-008': {
+        vendor: 'junos',
+        fail: `system {
+    ports {
+        auxiliary {
+            type vt100;
+        }
+    }
+}`,
+        pass: `system {
+    ports {
+        console {
+            log-out-on-disconnect;
+        }
+        auxiliary {
+            disable;
+        }
+    }
+}`,
+    },
+    'JUN-MGMT-009': {
+        vendor: 'junos',
+        fail: `system {
+    login {
+        message "Authorized access only";
+    }
+}`,
+        pass: `system {
+    login {
+        retry-options {
+            tries-before-disconnect 3;
+            lockout-period 10;
+        }
+    }
+}`,
+    },
+    'JUN-CTRL-002': {
+        vendor: 'junos',
+        fail: `protocols {
+    isis {
+        interface ge-0/0/0.0 {
+            point-to-point;
+        }
+        interface ge-0/0/1.0 {
+            point-to-point;
+        }
+        interface lo0.0 {
+            passive;
+        }
+    }
+}`,
+        failCount: 2,
+        // the passive loopback forms no adjacency
+        pass: `protocols {
+    isis {
+        interface ge-0/0/0.0 {
+            point-to-point;
+            level 2 {
+                hello-authentication-key "$9$abc";
+                hello-authentication-type md5;
+            }
+        }
+        interface lo0.0 {
+            passive;
+        }
+    }
+}`,
+    },
+    'JUN-CTRL-003': {
+        vendor: 'junos',
+        fail: `protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0;
+        }
+    }
+}`,
+        pass: `protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0 {
+                bfd-liveness-detection {
+                    minimum-interval 300;
+                }
+            }
+        }
+    }
+}`,
+    },
+    'JUN-DATA-002': {
+        vendor: 'junos',
+        fail: `interfaces {
+    ge-0/0/0 {
+        unit 0 {
+            family inet {
+                address 192.0.2.1/30;
+            }
+        }
+    }
+}`,
+        pass: `interfaces {
+    ge-0/0/0 {
+        unit 0 {
+            family inet {
+                rpf-check;
+                address 192.0.2.1/30;
+            }
+        }
+    }
+}`,
+    },
+    'JUN-DATA-003': {
+        vendor: 'junos',
+        fail: `system {
+    internet-options {
+        no-source-quench;
+    }
+}`,
+        pass: `system {
+    internet-options {
+        no-source-quench;
+        tcp-drop-synfin-set;
+    }
+}`,
+    },
+    'JUN-BGP-003': {
+        vendor: 'junos',
+        fail: `protocols {
+    bgp {
+        group IBGP {
+            type internal;
+            local-address 10.255.0.1;
+            neighbor 10.255.0.2;
+            neighbor 10.255.0.3 {
+                authentication-key "$9$abc";
+            }
+            neighbor 10.255.0.4;
+        }
+    }
+}`,
+        failCount: 2,
+        // group-level key is inherited by its neighbors
+        pass: `protocols {
+    bgp {
+        group IBGP {
+            type internal;
+            local-address 10.255.0.1;
+            authentication-key "$9$abc";
+            neighbor 10.255.0.2;
+        }
+    }
+}`,
+    },
+    'JUN-BGP-005': {
+        vendor: 'junos',
+        fail: `protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            peer-as 64999;
+            neighbor 198.51.100.1;
+        }
+        group PEERING {
+            type external;
+            peer-as 64998;
+            neighbor 203.0.113.1;
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            family inet {
+                unicast {
+                    prefix-limit {
+                        maximum 1000000;
+                        teardown 80;
+                    }
+                }
+            }
+            peer-as 64999;
+            neighbor 198.51.100.1;
+        }
+    }
+}`,
+    },
+    'JUN-BGP-006': {
+        vendor: 'junos',
+        // without an import policy every eBGP route is accepted
+        fail: `protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            export TRANSIT-OUT;
+            peer-as 64999;
+            neighbor 198.51.100.1;
+        }
+        group PEERING {
+            type external;
+            export PEERING-OUT;
+            peer-as 64998;
+            neighbor 203.0.113.1;
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            import TRANSIT-IN;
+            export TRANSIT-OUT;
+            peer-as 64999;
+            neighbor 198.51.100.1;
+        }
+    }
+}`,
+    },
+    'JUN-BGP-007': {
+        vendor: 'junos',
+        fail: `routing-options {
+    autonomous-system 65000;
+}
+protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            peer-as 3356;
+            neighbor 198.51.100.1;
+        }
+    }
+}`,
+        pass: `routing-options {
+    autonomous-system 65000;
+    validation {
+        group RPKI {
+            session 192.0.2.80;
+        }
+    }
+}
+protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            peer-as 3356;
+            neighbor 198.51.100.1;
+        }
+    }
+}`,
+    },
+    'JUN-BGP-008': {
+        vendor: 'junos',
+        fail: `routing-options {
+    autonomous-system 65000;
+}
+protocols {
+    bgp {
+        group IBGP {
+            type internal;
+            neighbor 10.255.0.2;
+        }
+    }
+}`,
+        pass: `routing-options {
+    graceful-restart;
+    autonomous-system 65000;
+}
+protocols {
+    bgp {
+        group IBGP {
+            type internal;
+            neighbor 10.255.0.2;
+        }
+    }
+}`,
+    },
+    'JUN-RE-001': {
+        vendor: 'junos',
+        fail: `interfaces {
+    lo0 {
+        unit 0 {
+            family inet {
+                address 10.255.0.1/32;
+            }
+        }
+    }
+}`,
+        pass: `interfaces {
+    lo0 {
+        unit 0 {
+            family inet {
+                filter {
+                    input PROTECT-RE;
+                }
+                address 10.255.0.1/32;
+            }
+        }
+    }
+}`,
+    },
+    'JUN-ZONE-003': {
+        vendor: 'junos',
+        fail: `security {
+    zones {
+        security-zone untrust {
+            interfaces {
+                ge-0/0/0.0;
+            }
+        }
+        security-zone trust {
+            interfaces {
+                ge-0/0/1.0;
+            }
+        }
+        security-zone internet {
+            interfaces {
+                ge-0/0/2.0;
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `security {
+    zones {
+        security-zone untrust {
+            screen untrust-screen;
+            interfaces {
+                ge-0/0/0.0;
+            }
+        }
+    }
+}`,
+    },
+    'JUN-VPN-001': {
+        vendor: 'junos',
+        fail: `security {
+    ike {
+        proposal IKE-P1 {
+            authentication-method pre-shared-keys;
+            dh-group group2;
+            encryption-algorithm aes-256-cbc;
+        }
+        proposal IKE-P2 {
+            authentication-method pre-shared-keys;
+            dh-group group14;
+            encryption-algorithm aes-256-cbc;
+        }
+        proposal IKE-P3 {
+            authentication-method pre-shared-keys;
+            dh-group group5;
+            encryption-algorithm aes-256-cbc;
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `security {
+    ike {
+        proposal IKE-P1 {
+            authentication-method pre-shared-keys;
+            dh-group group14;
+            encryption-algorithm aes-256-cbc;
+        }
+    }
+}`,
+    },
+    'JUN-VPN-002': {
+        vendor: 'junos',
+        fail: `security {
+    ipsec {
+        proposal IPSEC-P1 {
+            protocol esp;
+            authentication-algorithm hmac-sha-256-128;
+            encryption-algorithm 3des-cbc;
+        }
+    }
+}`,
+        pass: `security {
+    ipsec {
+        proposal IPSEC-P1 {
+            protocol esp;
+            encryption-algorithm aes-256-gcm;
+        }
+    }
+}`,
+    },
+    'JUN-VPN-003': {
+        vendor: 'junos',
+        fail: `security {
+    ike {
+        gateway GW-A {
+            ike-policy IKE-POL;
+            address 203.0.113.1;
+            external-interface ge-0/0/0.0;
+        }
+    }
+}`,
+        pass: `security {
+    ike {
+        gateway GW-A {
+            ike-policy IKE-POL;
+            address 203.0.113.1;
+            dead-peer-detection {
+                interval 10;
+                threshold 3;
+            }
+            external-interface ge-0/0/0.0;
+        }
+    }
+}`,
+    },
+    'JUN-LOG-003': {
+        vendor: 'junos',
+        fail: `forwarding-options {
+    helpers {
+        bootp {
+            server 192.0.2.5;
+        }
+    }
+}`,
+        pass: `forwarding-options {
+    sampling {
+        input {
+            rate 1000;
+        }
+    }
+}`,
+    },
+    'JUN-HA-001': {
+        vendor: 'junos',
+        fail: `chassis {
+    redundancy {
+        graceful-switchover;
+    }
+}
+routing-options {
+    autonomous-system 65000;
+}`,
+        pass: `chassis {
+    redundancy {
+        graceful-switchover;
+    }
+}
+routing-options {
+    nonstop-routing;
+    autonomous-system 65000;
+}`,
+    },
     // ---- TS: Cisco routing ------------------------------------------------
     'NET-ROUTE-001': {
         vendor: 'cisco',
@@ -290,11 +857,33 @@ interface Loopback0
  ip ospf network point-to-point
 `,
     },
+    'NET-OSPF-001': {
+        vendor: 'cisco',
+        fail: `interface Loopback0
+ ip address 1.1.1.1 255.255.255.255
+router ospf 1
+ network 1.1.1.1 0.0.0.0 area 0
+ network 2.2.2.2 0.0.0.0 area 0
+ network 10.0.0.0 0.0.0.7 area 1
+`,
+        failCount: 2,
+        pass: `interface Loopback0
+ ip address 1.1.1.1 255.255.255.255
+router ospf 1
+ network 1.1.1.1 0.0.0.0 area 0
+`,
+    },
     'CISCO-BGP-002': {
         vendor: 'cisco',
         fail: `router bgp 65000
- neighbor 192.0.2.1 remote-as 65001
+ neighbor EBGP peer-group
+ neighbor EBGP remote-as 65001
+ neighbor 192.0.2.1 peer-group EBGP
+ neighbor 192.0.2.5 remote-as 65002
+ neighbor 192.0.2.5 password BgpKey2
+ neighbor 192.0.2.9 remote-as 65003
 `,
+        failCount: 2,
         // The member inherits the password of its peer-group.
         pass: `router bgp 65000
  neighbor EBGP peer-group
@@ -307,7 +896,11 @@ interface Loopback0
         vendor: 'cisco',
         fail: `router bgp 65000
  neighbor 192.0.2.1 remote-as 65001
+ neighbor 192.0.2.5 remote-as 65002
+ neighbor 192.0.2.5 ttl-security hops 1
+ neighbor 192.0.2.9 remote-as 65003
 `,
+        failCount: 2,
         // iBGP peers (same AS) need no GTSM.
         pass: `router bgp 65000
  neighbor 192.0.2.1 remote-as 65001
@@ -319,7 +912,13 @@ interface Loopback0
         vendor: 'cisco',
         fail: `router bgp 65000
  neighbor 192.0.2.1 remote-as 65001
+ neighbor 192.0.2.5 remote-as 65002
+ neighbor 192.0.2.9 remote-as 65003
+ address-family ipv4
+  neighbor 192.0.2.5 maximum-prefix 1000 80 restart 5
+ exit-address-family
 `,
+        failCount: 2,
         // maximum-prefix is set under the address family.
         pass: `router bgp 65000
  neighbor 192.0.2.1 remote-as 65001
@@ -609,8 +1208,14 @@ router ospf 1
     'ARISTA-BGP-001': {
         vendor: 'arista',
         fail: `router bgp 65000
-   neighbor 192.0.2.1 remote-as 65001
+   neighbor UNDERLAY peer group
+   neighbor UNDERLAY remote-as 65001
+   neighbor 192.0.2.1 peer group UNDERLAY
+   neighbor 192.0.2.5 remote-as 65002
+   neighbor 192.0.2.5 password 7 BgpKey2
+   neighbor 192.0.2.9 remote-as 65003
 `,
+        failCount: 2,
         // The member inherits the password of its peer group.
         pass: `router bgp 65000
    neighbor UNDERLAY peer group
@@ -623,7 +1228,11 @@ router ospf 1
         vendor: 'arista',
         fail: `router bgp 65000
    neighbor 192.0.2.1 remote-as 65001
+   neighbor 192.0.2.5 remote-as 65002
+   neighbor 192.0.2.5 ttl maximum-hops 1
+   neighbor 192.0.2.9 remote-as 65003
 `,
+        failCount: 2,
         pass: `router bgp 65000
    neighbor 192.0.2.1 remote-as 65001
    neighbor 192.0.2.1 ttl maximum-hops 1
@@ -635,7 +1244,11 @@ router ospf 1
         fail: `router bgp 65000
    neighbor 192.0.2.1 remote-as 65001
    neighbor 192.0.2.1 maximum-routes 0
+   neighbor 192.0.2.5 remote-as 65002
+   neighbor 192.0.2.9 remote-as 65003
+   neighbor 192.0.2.9 maximum-routes 0
 `,
+        failCount: 2,
         // No maximum-routes line keeps the EOS default limit (12,000).
         pass: `router bgp 65000
    neighbor 192.0.2.1 remote-as 65001
@@ -647,10 +1260,11 @@ router ospf 1
         vendor: 'arista',
         fail: `router bgp 65000
    router-id 10.255.0.1
+   no bgp log-neighbor-changes
 `,
+        // EOS logs neighbor changes by default and omits the line from running-config.
         pass: `router bgp 65000
    router-id 10.255.0.1
-   bgp log-neighbor-changes
 `,
     },
     'ARISTA-BGP-006': {
@@ -719,9 +1333,17 @@ router ospf 1
         fail: `router bgp 65000
    neighbor EVPN-OVERLAY peer group
    neighbor EVPN-OVERLAY remote-as 65100
+   neighbor EVPN-RR peer group
+   neighbor EVPN-RR remote-as 65200
+   neighbor EVPN-SECURE peer group
+   neighbor EVPN-SECURE remote-as 65300
+   neighbor EVPN-SECURE password 7 EvpnKey1
    address-family evpn
       neighbor EVPN-OVERLAY activate
+      neighbor EVPN-RR activate
+      neighbor EVPN-SECURE activate
 `,
+        failCount: 2,
         pass: `router bgp 65000
    neighbor EVPN-OVERLAY peer group
    neighbor EVPN-OVERLAY remote-as 65100
@@ -782,8 +1404,29 @@ interface Vlan10
         set service "ALL"
         set logtraffic disable
     next
+    edit 2
+        set srcintf "lan"
+        set dstintf "wan"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set logtraffic all
+    next
+    edit 3
+        set srcintf "dmz"
+        set dstintf "wan"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set logtraffic disable
+    next
 end
 `,
+        failCount: 2,
         // `show` export: defaults (logtraffic utm) are omitted and must not fail.
         pass: `config firewall policy
     edit 1
@@ -794,6 +1437,472 @@ end
         set action accept
         set schedule "always"
         set service "ALL"
+    next
+end
+`,
+    },
+    'FGT-SYS-002': {
+        vendor: 'fortinet',
+        fail: `config system ntp
+    set ntpsync disable
+end
+`,
+        // ntpsync defaults to disable (show prints the enable); type fortiguard needs no servers
+        pass: `config system ntp
+    set ntpsync enable
+end
+`,
+    },
+    'FGT-SYS-004': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set admintimeout 480
+end
+`,
+        // default admintimeout is 5 minutes
+        pass: `config system global
+    set hostname "fw01"
+end
+`,
+    },
+    'FGT-SYS-005': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set admin-lockout-threshold 10
+end
+`,
+        // defaults: admin-lockout-threshold 3, strong-crypto enable
+        pass: `config system global
+    set hostname "fw01"
+end
+`,
+    },
+    // ---- FortiGate rules ported from the former commercial set (0001 S3b) --
+    // Plain `show` omits defaults: absent settings are judged by their FortiOS default.
+    'FGT-HARD-002': {
+        vendor: 'fortinet',
+        // both default to disable, so plain show prints an enabled one
+        fail: `config system auto-install
+    set auto-install-image enable
+end
+`,
+        pass: `config system auto-install
+    set auto-install-config disable
+end
+`,
+    },
+    'FGT-HARD-004': {
+        vendor: 'fortinet',
+        // absent: info hint (default enable up to 7.2.3, account removed in 7.2.4)
+        fail: `config system global
+    set admin-maintainer enable
+end
+`,
+        pass: `config system global
+    set admin-maintainer disable
+end
+`,
+    },
+    'FGT-HARD-006': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set hostname "fw01"
+end
+`,
+        pass: `config system global
+    set private-data-encryption enable
+end
+`,
+    },
+    'FGT-MGMT-004': {
+        vendor: 'fortinet',
+        // status enabled, but minimum-length is the default 8
+        fail: `config system password-policy
+    set status enable
+    set min-lower-case-letter 1
+    set min-upper-case-letter 1
+    set min-non-alphanumeric 1
+    set min-number 1
+end
+`,
+        pass: `config system password-policy
+    set status enable
+    set minimum-length 12
+    set min-lower-case-letter 1
+    set min-upper-case-letter 1
+    set min-non-alphanumeric 1
+    set min-number 1
+end
+`,
+    },
+    'FGT-MGMT-005': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set admin-lockout-threshold 3
+    set admin-lockout-duration 10
+end
+`,
+        // default admin-lockout-duration is 60 seconds
+        pass: `config system global
+    set hostname "fw01"
+end
+`,
+    },
+    'FGT-MGMT-006': {
+        vendor: 'fortinet',
+        fail: `config system admin
+    edit "admin"
+        set accprofile "super_admin"
+        set trusthost1 10.0.0.0 255.0.0.0
+    next
+    edit "ops"
+        set accprofile "prof_admin"
+        set two-factor fortitoken
+        set fortitoken "FTKMOB0000000002"
+    next
+    edit "audit"
+        set accprofile "prof_admin"
+    next
+end
+`,
+        failCount: 2,
+        pass: `config system admin
+    edit "admin"
+        set accprofile "super_admin"
+        set two-factor fortitoken
+        set fortitoken "FTKMOB0000000001"
+    next
+end
+`,
+    },
+    'FGT-MGMT-009': {
+        vendor: 'fortinet',
+        fail: `config system snmp community
+    edit 1
+        set name "public"
+    next
+    edit 2
+        set name "x7-mon-ro"
+    next
+    edit 3
+        set name "private"
+    next
+end
+`,
+        failCount: 2,
+        pass: `config system snmp community
+    edit 1
+        set name "x7-mon-ro"
+    next
+end
+`,
+    },
+    'FGT-MGMT-009B': {
+        vendor: 'fortinet',
+        // default security-level is no-auth-no-priv
+        fail: `config system snmp user
+    edit "nms"
+        set notify-hosts 10.0.0.5
+    next
+    edit "nms-secure"
+        set security-level auth-priv
+    next
+    edit "nms-auth"
+        set security-level auth-no-priv
+    next
+end
+`,
+        failCount: 2,
+        pass: `config system snmp user
+    edit "nms"
+        set notify-hosts 10.0.0.5
+        set security-level auth-priv
+        set auth-proto sha256
+        set priv-proto aes256
+    next
+end
+`,
+    },
+    'FGT-SSL-002': {
+        vendor: 'fortinet',
+        fail: `config firewall ssl-ssh-profile
+    edit "custom-deep"
+        config https
+            set ports 443
+            set status deep-inspection
+            set min-allowed-ssl-version tls-1.0
+        end
+    next
+end
+`,
+        pass: `config firewall ssl-ssh-profile
+    edit "custom-deep"
+        config https
+            set ports 443
+            set status deep-inspection
+            set min-allowed-ssl-version tls-1.2
+        end
+    next
+end
+`,
+    },
+    'FGT-DOS-001': {
+        vendor: 'fortinet',
+        // default anomaly action is pass
+        fail: `config firewall DoS-policy
+    edit 1
+        set interface "wan1"
+        set srcaddr "all"
+        set dstaddr "all"
+        set service "ALL"
+        config anomaly
+            edit "tcp_syn_flood"
+                set status enable
+                set log enable
+            next
+            edit "udp_flood"
+                set status enable
+            next
+        end
+    next
+    edit 2
+        set interface "wan2"
+        set srcaddr "all"
+        set dstaddr "all"
+        set service "ALL"
+        config anomaly
+            edit "tcp_syn_flood"
+                set status enable
+                set action block
+            next
+        end
+    next
+    edit 3
+        set interface "wan3"
+        set srcaddr "all"
+        set dstaddr "all"
+        set service "ALL"
+        config anomaly
+            edit "icmp_flood"
+                set status enable
+            next
+        end
+    next
+end
+`,
+        failCount: 2,
+        pass: `config firewall DoS-policy
+    edit 1
+        set interface "wan1"
+        set srcaddr "all"
+        set dstaddr "all"
+        set service "ALL"
+        config anomaly
+            edit "tcp_syn_flood"
+                set status enable
+                set log enable
+                set action block
+            next
+        end
+    next
+end
+`,
+    },
+    'FGT-SDW-002': {
+        vendor: 'fortinet',
+        fail: `config system sdwan
+    set status enable
+    config members
+        edit 1
+            set interface "wan1"
+        next
+        edit 2
+            set interface "wan2"
+        next
+    end
+end
+`,
+        pass: `config system sdwan
+    set status enable
+    config members
+        edit 1
+            set interface "wan1"
+        next
+    end
+    config health-check
+        edit "ping-check"
+            set server "192.0.2.10"
+            set members 1
+        next
+    end
+end
+`,
+    },
+    'FGT-VPN-003': {
+        vendor: 'fortinet',
+        // default ike-version is 1
+        fail: `config vpn ipsec phase1-interface
+    edit "to-branch"
+        set interface "wan1"
+        set remote-gw 198.51.100.7
+    next
+    edit "to-hq"
+        set interface "wan1"
+        set ike-version 2
+        set remote-gw 198.51.100.8
+    next
+    edit "to-dc"
+        set interface "wan1"
+        set ike-version 1
+        set remote-gw 198.51.100.9
+    next
+end
+`,
+        failCount: 2,
+        pass: `config vpn ipsec phase1-interface
+    edit "to-branch"
+        set interface "wan1"
+        set ike-version 2
+        set remote-gw 198.51.100.7
+    next
+end
+`,
+    },
+    'FGT-VPN-004': {
+        vendor: 'fortinet',
+        fail: `config vpn ipsec phase1-interface
+    edit "to-branch"
+        set interface "wan1"
+        set dhgrp 14 5
+    next
+    edit "to-dc"
+        set interface "wan1"
+        set dhgrp 20 21
+    next
+    edit "to-lab"
+        set interface "wan1"
+        set dhgrp 2
+    next
+end
+`,
+        failCount: 2,
+        pass: `config vpn ipsec phase1-interface
+    edit "to-branch"
+        set interface "wan1"
+        set dhgrp 20 21
+    next
+end
+`,
+    },
+    'FGT-VPN-005': {
+        vendor: 'fortinet',
+        fail: `config vpn ipsec phase2-interface
+    edit "to-branch-p2"
+        set phase1name "to-branch"
+        set pfs disable
+    next
+    edit "to-hq-p2"
+        set phase1name "to-hq"
+    next
+    edit "to-dc-p2"
+        set phase1name "to-dc"
+        set pfs disable
+    next
+end
+`,
+        failCount: 2,
+        // default pfs is enable
+        pass: `config vpn ipsec phase2-interface
+    edit "to-branch-p2"
+        set phase1name "to-branch"
+    next
+end
+`,
+    },
+    'FGT-VPN-006': {
+        vendor: 'fortinet',
+        fail: `config vpn ssl settings
+    set servercert "Fortinet_Factory"
+    set ssl-min-proto-ver tls1-0
+    set source-interface "wan1"
+end
+`,
+        // defaults: login-attempt-limit 2, idle-timeout 300
+        pass: `config vpn ssl settings
+    set servercert "Fortinet_Factory"
+    set ssl-min-proto-ver tls1-2
+    set source-interface "wan1"
+end
+`,
+    },
+    'FGT-NET-003': {
+        vendor: 'fortinet',
+        fail: `config system interface
+    edit "wan1"
+        set ip 203.0.113.2 255.255.255.252
+        set allowaccess ping https ssh
+        set role wan
+    next
+    edit "wan2"
+        set ip 198.51.100.2 255.255.255.252
+        set allowaccess ping
+        set role wan
+    next
+    edit "wan3"
+        set ip 192.0.2.2 255.255.255.252
+        set allowaccess http
+        set role wan
+    next
+end
+`,
+        failCount: 2,
+        pass: `config system interface
+    edit "wan1"
+        set ip 203.0.113.2 255.255.255.252
+        set allowaccess ping
+        set role wan
+    next
+end
+`,
+    },
+    'FGT-POL-006': {
+        vendor: 'fortinet',
+        // default ssl-ssh-profile is no-inspection
+        fail: `config firewall policy
+    edit 1
+        set srcintf "lan"
+        set dstintf "wan1"
+        set action accept
+        set utm-status enable
+        set av-profile "default"
+    next
+    edit 2
+        set srcintf "lan"
+        set dstintf "wan1"
+        set action accept
+        set utm-status enable
+        set ssl-ssh-profile "certificate-inspection"
+        set av-profile "default"
+    next
+    edit 3
+        set srcintf "dmz"
+        set dstintf "wan1"
+        set action accept
+        set utm-status enable
+        set ssl-ssh-profile "no-inspection"
+        set webfilter-profile "default"
+    next
+end
+`,
+        failCount: 2,
+        pass: `config firewall policy
+    edit 1
+        set srcintf "lan"
+        set dstintf "wan1"
+        set action accept
+        set utm-status enable
+        set ssl-ssh-profile "certificate-inspection"
+        set av-profile "default"
     next
 end
 `,
@@ -837,7 +1946,13 @@ set allow-remote-requests=yes
         vendor: 'mikrotik',
         fail: `/ip service
 set telnet disabled=no
+set ssh port=2222
+set ftp disabled=no
+set www disabled=yes
+set api disabled=yes
 `,
+        // a service without a line keeps its default (enabled): see mikrotik-rules.test.ts
+        failCount: 2,
         // api-ssl and www-ssl are separate services from api and www
         pass: `/ip service
 set telnet disabled=yes
@@ -894,7 +2009,10 @@ set host-key-type=ed25519 strong-crypto=yes
 set enabled=yes
 /snmp community
 add addresses=10.0.0.0/8 name=public
+add addresses=10.0.0.0/8 authentication-protocol=SHA1 encryption-protocol=AES name=monitor security=private
+add addresses=10.0.0.0/8 name=legacy
 `,
+        failCount: 2,
         pass: `/snmp
 set enabled=yes
 /snmp community
@@ -1012,8 +2130,11 @@ add action=drop chain=forward connection-state=invalid
     'MIK-FW-003': {
         vendor: 'mikrotik',
         fail: `/ip firewall filter
+add action=accept chain=input connection-state=established,related
 add chain=input protocol=icmp
+add chain=forward protocol=udp
 `,
+        failCount: 2,
         pass: `/ip firewall filter
 add action=accept chain=input protocol=icmp
 `,
@@ -1023,7 +2144,10 @@ add action=accept chain=input protocol=icmp
         fail: `/ip firewall filter
 add action=drop chain=input in-interface-list=!LAN
 add action=accept chain=input connection-state=established,related
+add action=drop chain=forward
+add action=accept chain=forward connection-state=established,related
 `,
+        failCount: 2,
         // a targeted blocklist drop and an invalid drop may come first
         pass: `/ip firewall filter
 add action=drop chain=input src-address-list=blocklist
@@ -1067,7 +2191,10 @@ add action=drop chain=forward connection-nat-state=!dstnat connection-state=new 
         vendor: 'mikrotik',
         fail: `/ip firewall filter
 add action=drop chain=input in-interface-list=!LAN
+add action=drop chain=forward log=yes
+add action=drop chain=forward in-interface-list=WAN
 `,
+        failCount: 2,
         pass: `/ip firewall filter
 add action=drop chain=input connection-state=invalid
 add action=drop chain=input in-interface-list=!LAN log=yes log-prefix=INPUT-DROP
@@ -1077,7 +2204,10 @@ add action=drop chain=input in-interface-list=!LAN log=yes log-prefix=INPUT-DROP
         vendor: 'mikrotik',
         fail: `/ip firewall nat
 add action=masquerade chain=srcnat
+add action=masquerade chain=srcnat out-interface-list=WAN
+add action=masquerade chain=srcnat src-address=10.0.0.0/8
 `,
+        failCount: 2,
         // the default configuration masquerades on the WAN interface list
         pass: `/ip firewall nat
 add action=masquerade chain=srcnat comment="defconf: masquerade" \\
@@ -1088,7 +2218,10 @@ add action=masquerade chain=srcnat comment="defconf: masquerade" \\
         vendor: 'mikrotik',
         fail: `/ip firewall nat
 add action=dst-nat chain=dstnat to-addresses=192.168.88.10
+add action=dst-nat chain=dstnat dst-port=443 protocol=tcp to-addresses=192.168.88.20
+add action=dst-nat chain=dstnat to-addresses=192.168.88.30
 `,
+        failCount: 2,
         pass: `/ip firewall nat
 add action=dst-nat chain=dstnat dst-port=443 in-interface-list=WAN protocol=tcp to-addresses=192.168.88.10
 `,
@@ -1097,7 +2230,10 @@ add action=dst-nat chain=dstnat dst-port=443 in-interface-list=WAN protocol=tcp 
         vendor: 'mikrotik',
         fail: `/interface ethernet
 set [ find default-name=ether1 ] name=wan
+set [ find default-name=ether2 ] comment="LAN uplink" name=lan
+set [ find default-name=ether3 ] name=dmz
 `,
+        failCount: 2,
         pass: `/interface ethernet
 set [ find default-name=ether1 ] comment="ISP uplink" name=wan
 set [ find default-name=ether8 ] disabled=yes
@@ -1107,7 +2243,10 @@ set [ find default-name=ether8 ] disabled=yes
         vendor: 'mikrotik',
         fail: `/interface bridge
 add name=bridge1 protocol-mode=none
+add name=bridge2
+add name=bridge3 protocol-mode=none
 `,
+        failCount: 2,
         // protocol-mode defaults to rstp; bridge ports are not bridges
         pass: `/interface bridge
 add name=bridge1
@@ -1119,7 +2258,10 @@ add bridge=bridge1 interface=ether2
         vendor: 'mikrotik',
         fail: `/ip route
 add dst-address=0.0.0.0/0 gateway=192.0.2.1
+add comment="Lab" dst-address=10.10.0.0/16 gateway=10.0.0.1
+add dst-address=10.20.0.0/16 gateway=10.0.0.2
 `,
+        failCount: 2,
         pass: `/ip route
 add comment="Default via ISP" disabled=no distance=1 dst-address=0.0.0.0/0 \\
     gateway=192.0.2.1 routing-table=main
@@ -1129,7 +2271,10 @@ add comment="Default via ISP" disabled=no distance=1 dst-address=0.0.0.0/0 \\
         vendor: 'mikrotik',
         fail: `/routing bgp connection
 add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+add as=65000 comment="ISP B" local.role=ebgp name=isp-b remote.address=192.0.2.5 .as=65002
+add as=65000 local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
 `,
+        failCount: 2,
         pass: `/routing bgp connection
 add as=65000 comment="ISP-A transit" local.role=ebgp name=isp-a \\
     remote.address=192.0.2.1 .as=65001
@@ -1148,7 +2293,10 @@ add disabled=no name=default-v2
         vendor: 'mikrotik',
         fail: `/ip address
 add address=192.168.88.1/24 interface=bridge network=192.168.88.0
+add address=192.0.2.2/30 comment="WAN" interface=ether1 network=192.0.2.0
+add address=10.0.0.1/24 interface=ether2 network=10.0.0.0
 `,
+        failCount: 2,
         pass: `/ip address
 add address=192.168.88.1/24 comment=defconf interface=bridge network=\\
     192.168.88.0
@@ -1178,7 +2326,10 @@ set enabled=no
         vendor: 'mikrotik',
         fail: `/routing bgp connection
 add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+add as=65000 local.role=ebgp name=isp-b remote.address=192.0.2.5 .as=65002 tcp-md5-key=s3cret
+add as=65000 local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
 `,
+        failCount: 2,
         pass: `/routing bgp connection
 add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001 \\
     tcp-md5-key=s3cr3t-key
@@ -1188,7 +2339,10 @@ add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001 \\
         vendor: 'mikrotik',
         fail: `/routing bgp connection
 add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+add as=65000 input.limit-process-routes-ipv4=1000000 local.role=ebgp name=isp-b remote.address=192.0.2.5 .as=65002
+add as=65000 local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
 `,
+        failCount: 2,
         // RouterOS 7 prints input.limit-process-routes-ipv4 as .limit-... after input.filter
         pass: `/routing bgp connection
 add as=65000 input.filter=bgp-in .limit-process-routes-ipv4=1000 \\
@@ -1199,7 +2353,10 @@ add as=65000 input.filter=bgp-in .limit-process-routes-ipv4=1000 \\
         vendor: 'mikrotik',
         fail: `/routing bgp connection
 add as=65000 input.filter=bgp-in local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+add as=65000 input.filter=bgp-in local.role=ebgp name=isp-b output.filter-chain=bgp-out remote.address=192.0.2.5 .as=65002
+add as=65000 local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
 `,
+        failCount: 2,
         pass: `/routing bgp connection
 add as=65000 input.filter=bgp-in local.role=ebgp name=isp-a \\
     output.filter-chain=bgp-out remote.address=192.0.2.1 .as=65001
@@ -1209,7 +2366,10 @@ add as=65000 input.filter=bgp-in local.role=ebgp name=isp-a \\
         vendor: 'mikrotik',
         fail: `/ip ipsec profile
 set [ find default=yes ] enc-algorithm=aes-128,3des
+add enc-algorithm=aes-256 hash-algorithm=sha256 name=strong
+add enc-algorithm=des hash-algorithm=md5 name=legacy
 `,
+        failCount: 2,
         pass: `/ip ipsec profile
 add dh-group=ecp256 enc-algorithm=aes-256 hash-algorithm=sha256 name=site-b
 `,
@@ -1218,7 +2378,10 @@ add dh-group=ecp256 enc-algorithm=aes-256 hash-algorithm=sha256 name=site-b
         vendor: 'mikrotik',
         fail: `/ip ipsec proposal
 add auth-algorithms=md5 enc-algorithms=aes-256-cbc name=legacy
+add auth-algorithms=sha256 enc-algorithms=aes-256-cbc name=strong
+add auth-algorithms=sha1 enc-algorithms=3des name=old
 `,
+        failCount: 2,
         // GCM needs no separate auth algorithm
         pass: `/ip ipsec proposal
 add auth-algorithms=null enc-algorithms=aes-256-gcm name=site-b pfs-group=ecp256
@@ -1228,9 +2391,14 @@ add auth-algorithms=null enc-algorithms=aes-256-gcm name=site-b pfs-group=ecp256
         vendor: 'mikrotik',
         fail: `/interface bridge
 add name=bridge1
+add name=bridge2 vlan-filtering=yes
+add name=bridge3
 /interface bridge port
 add bridge=bridge1 interface=ether2 pvid=20
+add bridge=bridge2 interface=ether3 pvid=30
+add bridge=bridge3 interface=ether4 pvid=40
 `,
+        failCount: 2,
         // a bridge without VLANs has nothing to filter
         pass: `/interface bridge
 add name=bridge-trunk vlan-filtering=yes
@@ -1243,7 +2411,10 @@ add bridge=bridge-trunk tagged=bridge-trunk,ether1 vlan-ids=20
         vendor: 'mikrotik',
         fail: `/interface vrrp
 add interface=bridge name=vrrp1 version=2 vrid=10
+add authentication=ah interface=bridge name=vrrp2 password=s3cret version=2 vrid=20
+add interface=bridge name=vrrp3 version=2 vrid=30
 `,
+        failCount: 2,
         // VRRPv3 (the default version) has no authentication
         pass: `/interface vrrp
 add interface=bridge name=vrrp1 vrid=10
@@ -1253,7 +2424,10 @@ add interface=bridge name=vrrp1 vrid=10
         vendor: 'mikrotik',
         fail: `/routing ospf interface-template
 add area=backbone-v2 interfaces=ether5 type=ptp
+add area=backbone-v2 auth=md5 auth-id=1 auth-key=s3cret interfaces=ether6 type=ptp
+add area=backbone-v2 interfaces=ether7 type=ptp
 `,
+        failCount: 2,
         // a passive interface forms no adjacency
         pass: `/routing ospf interface-template
 add area=backbone-v2 interfaces=lo passive
@@ -1270,6 +2444,1466 @@ set 0 memory-lines=5000
 set 3 remote=192.0.2.50
 `,
     },
+    // ---- FortiGate (one finding per offending entry, gecko#62) ------------
+    'FGT-ADMIN-001': {
+        vendor: 'fortinet',
+        fail: `config system admin
+    edit "netops"
+        set accprofile "super_admin"
+        set trusthost1 10.0.0.0 255.255.255.0
+    next
+    edit "admin"
+        set accprofile "super_admin"
+    next
+    edit "audit"
+        set accprofile "prof_admin"
+    next
+end
+`,
+        failCount: 2,
+        pass: `config system admin
+    edit "netops"
+        set accprofile "super_admin"
+        set trusthost1 10.0.0.0 255.255.255.0
+    next
+end
+`,
+    },
+    'FGT-IF-001': {
+        vendor: 'fortinet',
+        fail: `config system interface
+    edit "port1"
+        set alias "lan"
+        set allowaccess ping https ssh
+    next
+    edit "port2"
+        set alias "wan"
+        set allowaccess ping telnet
+    next
+    edit "port3"
+        set alias "dmz"
+        set allowaccess telnet
+    next
+end
+`,
+        failCount: 2,
+        pass: `config system interface
+    edit "port1"
+        set alias "lan"
+        set allowaccess ping https ssh
+    next
+end
+`,
+    },
+    'FGT-IF-002': {
+        vendor: 'fortinet',
+        fail: `config system interface
+    edit "port1"
+        set alias "lan"
+        set allowaccess ping https ssh
+    next
+    edit "port2"
+        set alias "wan"
+        set allowaccess ping http
+    next
+    edit "port3"
+        set alias "dmz"
+        set allowaccess http https
+    next
+end
+`,
+        failCount: 2,
+        pass: `config system interface
+    edit "port1"
+        set alias "lan"
+        set allowaccess ping https ssh
+    next
+end
+`,
+    },
+    'FGT-IF-003': {
+        vendor: 'fortinet',
+        fail: `config system interface
+    edit "port1"
+        set alias "lan"
+    next
+    edit "port2"
+        set ip 192.0.2.1 255.255.255.0
+    next
+    edit "port3"
+        set ip 198.51.100.1 255.255.255.0
+    next
+end
+`,
+        failCount: 2,
+        pass: `config system interface
+    edit "port1"
+        set description "LAN uplink"
+    next
+end
+`,
+    },
+    'FGT-POL-002': {
+        vendor: 'fortinet',
+        fail: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "WEB"
+        set action accept
+        set service "HTTPS"
+        set av-profile "default"
+    next
+    edit 2
+        set name "dns"
+        set srcaddr "LAN"
+        set dstaddr "DNS"
+        set action accept
+        set service "DNS"
+    next
+    edit 3
+        set name "ntp"
+        set srcaddr "LAN"
+        set dstaddr "NTP"
+        set action accept
+        set service "NTP"
+    next
+    edit 4
+        set name "block"
+        set srcaddr "all"
+        set dstaddr "all"
+        set service "ALL"
+    next
+end
+`,
+        failCount: 2,
+        pass: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "WEB"
+        set action accept
+        set service "HTTPS"
+        set av-profile "default"
+    next
+end
+`,
+    },
+    'FGT-POL-003': {
+        vendor: 'fortinet',
+        fail: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "all"
+        set action accept
+        set service "HTTPS"
+    next
+    edit 2
+        set name "any-any"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set service "ALL"
+    next
+    edit 3
+        set name "any-web"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set service "HTTPS"
+    next
+end
+`,
+        failCount: 2,
+        pass: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "all"
+        set action accept
+        set service "HTTPS"
+    next
+end
+`,
+    },
+    'FGT-POL-004': {
+        vendor: 'fortinet',
+        fail: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "WEB"
+        set action accept
+        set service "HTTPS"
+    next
+    edit 2
+        set srcaddr "LAN"
+        set dstaddr "DNS"
+        set action accept
+        set service "DNS"
+    next
+    edit 3
+        set srcaddr "LAN"
+        set dstaddr "NTP"
+        set action accept
+        set service "NTP"
+    next
+end
+`,
+        failCount: 2,
+        pass: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "WEB"
+        set action accept
+        set service "HTTPS"
+    next
+    edit 2
+        set srcaddr "LAN"
+        set dstaddr "DNS"
+        set action accept
+        set service "DNS"
+        set comments "Resolvers"
+    next
+end
+`,
+    },
+    'FGT-POL-005': {
+        vendor: 'fortinet',
+        fail: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "WEB"
+        set action accept
+        set service "HTTPS"
+    next
+    edit 2
+        set name "lan-out"
+        set srcaddr "LAN"
+        set dstaddr "WAN"
+        set action accept
+        set service "ALL"
+    next
+    edit 3
+        set name "dmz-out"
+        set srcaddr "DMZ"
+        set dstaddr "WAN"
+        set action accept
+        set service "ALL"
+    next
+end
+`,
+        failCount: 2,
+        pass: `config firewall policy
+    edit 1
+        set name "web"
+        set srcaddr "LAN"
+        set dstaddr "WEB"
+        set action accept
+        set service "HTTPS"
+    next
+end
+`,
+    },
+    'FGT-VPN-001': {
+        vendor: 'fortinet',
+        fail: `config vpn ipsec phase1-interface
+    edit "hq"
+        set interface "wan1"
+        set proposal aes256-sha256
+        set remote-gw 192.0.2.10
+    next
+    edit "legacy-a"
+        set interface "wan1"
+        set proposal des-md5 3des-sha1
+        set remote-gw 192.0.2.20
+    next
+    edit "legacy-b"
+        set interface "wan1"
+        set proposal 3des-sha256
+        set remote-gw 192.0.2.30
+    next
+end
+`,
+        failCount: 2,
+        pass: `config vpn ipsec phase1-interface
+    edit "hq"
+        set interface "wan1"
+        set proposal aes256-sha256
+        set remote-gw 192.0.2.10
+    next
+end
+`,
+    },
+    'FGT-VPN-002': {
+        vendor: 'fortinet',
+        fail: `config vpn ipsec phase1-interface
+    edit "hq"
+        set interface "wan1"
+        set dpd on-idle
+        set remote-gw 192.0.2.10
+    next
+    edit "branch-a"
+        set interface "wan1"
+        set dpd disable
+        set remote-gw 192.0.2.20
+    next
+    edit "branch-b"
+        set interface "wan1"
+        set dpd disable
+        set remote-gw 192.0.2.30
+    next
+end
+`,
+        failCount: 2,
+        // dpd defaults to on-demand, so an absent dpd passes
+        pass: `config vpn ipsec phase1-interface
+    edit "hq"
+        set interface "wan1"
+        set dpd on-idle
+        set remote-gw 192.0.2.10
+    next
+    edit "branch-a"
+        set interface "wan1"
+        set remote-gw 192.0.2.20
+    next
+end
+`,
+    },
+    // ---- JunOS (one finding per offending entry, gecko#62) ----------------
+    'JUN-IF-001': {
+        vendor: 'junos',
+        fail: `interfaces {
+    ge-0/0/0 {
+        description "Uplink";
+        unit 0;
+    }
+    ge-0/0/1 {
+        unit 0;
+    }
+    ge-0/0/2 {
+        unit 0;
+    }
+    lo0 {
+        unit 0;
+    }
+}`,
+        failCount: 2,
+        pass: `interfaces {
+    ge-0/0/0 {
+        description "Uplink";
+        unit 0;
+    }
+    lo0 {
+        unit 0;
+    }
+}`,
+    },
+    'JUN-OSPF-001': {
+        vendor: 'junos',
+        fail: `protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0;
+        }
+        area 0.0.0.1 {
+            stub;
+        }
+        area 0.0.0.2 {
+            nssa;
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `protocols {
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0;
+        }
+    }
+}`,
+    },
+    'JUN-POL-001': {
+        vendor: 'junos',
+        fail: `policy-options {
+    policy-statement EXPORT {
+        term STATIC {
+            from protocol static;
+            then accept;
+        }
+        term DIRECT {
+            from protocol direct;
+        }
+    }
+    policy-statement EMPTY {
+        from protocol bgp;
+    }
+}`,
+        failCount: 2,
+        pass: `policy-options {
+    policy-statement EXPORT {
+        term STATIC {
+            from protocol static;
+            then accept;
+        }
+        term REST {
+            then reject;
+        }
+    }
+}`,
+    },
+    'JUN-FW-001': {
+        vendor: 'junos',
+        fail: `firewall {
+    family inet {
+        filter PROTECT-RE {
+            term SSH {
+                from protocol tcp;
+                then accept;
+            }
+            term DENY {
+                then discard;
+            }
+        }
+        filter MGMT {
+            term SNMP {
+                then accept;
+            }
+        }
+        filter EDGE {
+            term BGP {
+                then accept;
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `firewall {
+    family inet {
+        filter PROTECT-RE {
+            term SSH {
+                from protocol tcp;
+                then accept;
+            }
+            term DENY {
+                then discard;
+            }
+        }
+    }
+}`,
+    },
+    'JUN-SNMP-001': {
+        vendor: 'junos',
+        fail: `snmp {
+    community s3cr3t-ro {
+        authorization read-only;
+    }
+    community public {
+        authorization read-only;
+    }
+    community private {
+        authorization read-write;
+    }
+}`,
+        failCount: 2,
+        pass: `snmp {
+    community s3cr3t-ro {
+        authorization read-only;
+    }
+}`,
+    },
+    // ---- VyOS (one finding per offending entry, gecko#62) -----------------
+    'VYOS-SYS-004': {
+        vendor: 'vyos',
+        fail: `system {
+    login {
+        user vyos {
+            authentication {
+                encrypted-password $6$abc
+            }
+        }
+        user ops {
+            full-name "Operations"
+        }
+        user dev {
+            authentication {
+                otp-key ABC
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `system {
+    login {
+        user vyos {
+            authentication {
+                public-keys admin@host {
+                    type ssh-ed25519
+                }
+            }
+        }
+    }
+}`,
+    },
+    'VYOS-IF-001': {
+        vendor: 'vyos',
+        fail: `interfaces {
+    ethernet eth0 {
+        address 192.0.2.1/24
+        description "WAN"
+    }
+    ethernet eth1 {
+        address 10.0.1.1/24
+    }
+    ethernet eth2 {
+        address 10.0.2.1/24
+    }
+}`,
+        failCount: 2,
+        pass: `interfaces {
+    ethernet eth0 {
+        address 192.0.2.1/24
+        description "WAN"
+    }
+}`,
+    },
+    'VYOS-IF-002': {
+        vendor: 'vyos',
+        fail: `interfaces {
+    ethernet eth0 {
+        address 192.0.2.1/24
+        description "WAN"
+    }
+    ethernet eth1 {
+        description "spare one"
+    }
+    ethernet eth2 {
+        description "spare two"
+    }
+}`,
+        failCount: 2,
+        pass: `interfaces {
+    ethernet eth0 {
+        address 192.0.2.1/24
+        description "WAN"
+    }
+}`,
+    },
+    'VYOS-FW-001': {
+        vendor: 'vyos',
+        fail: `firewall {
+    name WAN_IN {
+        default-action drop
+    }
+    name LAN_IN {
+        rule 10 {
+            action accept
+        }
+    }
+    name DMZ_IN {
+        rule 10 {
+            action accept
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `firewall {
+    name WAN_IN {
+        default-action drop
+    }
+}`,
+    },
+    'VYOS-FW-002': {
+        vendor: 'vyos',
+        fail: `firewall {
+    name WAN_IN {
+        default-action drop
+        rule 10 {
+            action accept
+            state established enable
+        }
+        rule 20 {
+            protocol icmp
+        }
+        rule 30 {
+            protocol tcp
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `firewall {
+    name WAN_IN {
+        default-action drop
+        rule 10 {
+            action accept
+            state established enable
+        }
+    }
+}`,
+    },
+    'VYOS-NAT-001': {
+        vendor: 'vyos',
+        fail: `nat {
+    source {
+        rule 100 {
+            outbound-interface eth0
+            translation {
+                address masquerade
+            }
+        }
+        rule 110 {
+            translation {
+                address masquerade
+            }
+        }
+        rule 120 {
+            translation {
+                address 192.0.2.10
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `nat {
+    source {
+        rule 100 {
+            outbound-interface eth0
+            translation {
+                address masquerade
+            }
+        }
+    }
+}`,
+    },
+    'VYOS-NAT-002': {
+        vendor: 'vyos',
+        fail: `nat {
+    source {
+        rule 100 {
+            outbound-interface eth0
+            translation {
+                address masquerade
+            }
+        }
+        rule 110 {
+            outbound-interface eth0
+        }
+    }
+    destination {
+        rule 10 {
+            inbound-interface eth0
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `nat {
+    source {
+        rule 100 {
+            outbound-interface eth0
+            translation {
+                address masquerade
+            }
+        }
+    }
+}`,
+    },
+    'VYOS-VPN-001': {
+        vendor: 'vyos',
+        fail: `vpn {
+    ipsec {
+        ike-group IKE-OK {
+            proposal 1 {
+                encryption aes256
+            }
+        }
+        ike-group IKE-OLD {
+            proposal 1 {
+                encryption 3des
+            }
+        }
+        esp-group ESP-OLD {
+            proposal 1 {
+                encryption des
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `vpn {
+    ipsec {
+        ike-group IKE-OK {
+            proposal 1 {
+                encryption aes256
+            }
+        }
+    }
+}`,
+    },
+    'VYOS-VPN-002': {
+        vendor: 'vyos',
+        fail: `interfaces {
+    wireguard wg0 {
+        address 10.10.0.1/24
+        description "VPN"
+        peer site-a {
+            allowed-ips 10.20.0.0/24
+        }
+        peer site-b {
+            public-key abc
+        }
+        peer site-c {
+            public-key def
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `interfaces {
+    wireguard wg0 {
+        address 10.10.0.1/24
+        description "VPN"
+        peer site-a {
+            allowed-ips 10.20.0.0/24
+        }
+    }
+}`,
+    },
+    'VYOS-BGP-002': {
+        vendor: 'vyos',
+        fail: `protocols {
+    bgp {
+        system-as 65000
+        neighbor 192.0.2.1 {
+            description "ISP A"
+            remote-as 64500
+        }
+        neighbor 192.0.2.2 {
+            remote-as 64501
+        }
+        neighbor 192.0.2.3 {
+            remote-as 64502
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `protocols {
+    bgp {
+        system-as 65000
+        neighbor 192.0.2.1 {
+            description "ISP A"
+            remote-as 64500
+        }
+    }
+}`,
+    },
+    'VYOS-OSPF-001': {
+        vendor: 'vyos',
+        fail: `protocols {
+    ospf {
+        area 0 {
+            network 10.0.0.0/24
+        }
+        area 1 {
+            area-type stub
+        }
+        area 2 {
+            area-type nssa
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `protocols {
+    ospf {
+        area 0 {
+            network 10.0.0.0/24
+        }
+    }
+}`,
+    },
+    'VYOS-HA-001': {
+        vendor: 'vyos',
+        fail: `high-availability {
+    vrrp {
+        group LAN {
+            interface eth1
+            preempt-delay 180
+            vrid 10
+        }
+        group DMZ {
+            interface eth2
+            vrid 20
+        }
+        group MGMT {
+            interface eth3
+            vrid 30
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `high-availability {
+    vrrp {
+        group LAN {
+            interface eth1
+            preempt-delay 180
+            vrid 10
+        }
+    }
+}`,
+    },
+    // ---- Huawei VRP (one finding per offending entry, gecko#62) -----------
+    'HUAWEI-SYS-003': {
+        vendor: 'huawei',
+        fail: `snmp-agent
+ community read public
+ community write private
+`,
+        failCount: 2,
+        pass: `snmp-agent
+ sys-info version v3
+`,
+    },
+    'HUAWEI-BGP-002': {
+        vendor: 'huawei',
+        fail: `bgp 65000
+ router-id 10.255.0.1
+ peer 192.0.2.1 as-number 65001
+ peer 192.0.2.1 description ISP-A
+ peer 192.0.2.5 as-number 65002
+ peer 192.0.2.9 as-number 65003
+`,
+        failCount: 2,
+        pass: `bgp 65000
+ router-id 10.255.0.1
+ peer 192.0.2.1 as-number 65001
+ peer 192.0.2.1 description ISP-A
+`,
+    },
+    // ---- PAN-OS (one finding per offending entry, gecko#62) ---------------
+    'PAN-SEC-001': {
+        vendor: 'paloalto',
+        fail: `rulebase {
+    security {
+        rules {
+            good { action allow; log-end yes; }
+            bad-one { action allow; log-end no; }
+            bad-two { action deny; log-end no; }
+            default-log-end { action allow; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `rulebase {
+    security {
+        rules {
+            good { action allow; log-end yes; }
+        }
+    }
+}`,
+    },
+    'PAN-SEC-002': {
+        vendor: 'paloalto',
+        fail: `rulebase {
+    security {
+        rules {
+            web { action allow; profile-setting { group best-practices; } }
+            dns { action allow; }
+            ntp { action allow; }
+            block { action deny; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `rulebase {
+    security {
+        rules {
+            web { action allow; profile-setting { group best-practices; } }
+            block { action deny; }
+        }
+    }
+}`,
+    },
+    'PAN-SEC-003': {
+        vendor: 'paloalto',
+        fail: `rulebase {
+    security {
+        rules {
+            web { application web-browsing; action allow; }
+            any-one { application any; action allow; }
+            any-two { application any; action allow; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `rulebase {
+    security {
+        rules {
+            web { application web-browsing; action allow; }
+            block { application any; action deny; }
+        }
+    }
+}`,
+    },
+    'PAN-SEC-004': {
+        vendor: 'paloalto',
+        fail: `rulebase {
+    security {
+        rules {
+            narrow { source 10.0.0.0/8; destination any; service any; action allow; }
+            any-any { source any; destination any; service any; action allow; }
+            any-web { source any; destination any; service service-http; action allow; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `rulebase {
+    security {
+        rules {
+            narrow { source 10.0.0.0/8; destination any; service any; action allow; }
+        }
+    }
+}`,
+    },
+    'PAN-SEC-005': {
+        vendor: 'paloalto',
+        fail: `rulebase {
+    security {
+        rules {
+            web { description "Web access"; action allow; }
+            dns { action allow; }
+            ntp { action allow; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `rulebase {
+    security {
+        rules {
+            web { description "Web access"; action allow; }
+        }
+    }
+}`,
+    },
+    'PAN-ZONE-001': {
+        vendor: 'paloalto',
+        fail: `zone {
+    trust { network { layer3 ethernet1/3; zone-protection-profile strict; } }
+    untrust { network { layer3 ethernet1/1; } }
+    dmz { network { layer3 ethernet1/2; } }
+}`,
+        failCount: 2,
+        pass: `zone {
+    trust { network { layer3 [ ethernet1/2 ]; zone-protection-profile strict; } }
+    untrust { network { layer3 [ ethernet1/1 ]; zone-protection-profile strict; } }
+}`,
+    },
+    'PAN-NAT-001': {
+        vendor: 'paloalto',
+        fail: `rulebase {
+    nat {
+        rules {
+            outbound { description "Internet egress"; }
+            dmz-web { to dmz; }
+            dmz-mail { to dmz; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `rulebase {
+    nat {
+        rules {
+            outbound { description "Internet egress"; }
+        }
+    }
+}`,
+    },
+    'PAN-NET-001': {
+        vendor: 'paloalto',
+        fail: `network {
+    virtual-router {
+        default {
+            routing-table { ip { static-route { default-route { destination 0.0.0.0/0; } } } }
+        }
+        lab {
+            interface ethernet1/3;
+        }
+        guest {
+            routing-table { ip { static-route { internal { destination 10.0.0.0/8; } } } }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `network {
+    virtual-router {
+        default {
+            routing-table { ip { static-route { default-route { destination 0.0.0.0/0; } } } }
+        }
+    }
+}`,
+    },
+    'PAN-PROF-001': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        interface-management-profile { mgmt { https yes; } }
+    }
+}
+profiles {
+    data-filtering { pci { rules { cc { data-object credit-card; } } } }
+}`,
+        failCount: 1,
+        pass: `profiles {
+    wildfire-analysis {
+        wf-forward { rules { all { application any; file-type any; direction both; analysis public-cloud; } } }
+    }
+}
+profile-group {
+    builtin { wildfire-analysis [ default ]; }
+}`,
+    },
+    'PAN-PROF-002': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        interface-management-profile { mgmt { https yes; } }
+    }
+}
+profiles {
+    data-filtering { pci { rules { cc { data-object credit-card; } } } }
+}`,
+        failCount: 1,
+        pass: `profiles {
+    url-filtering {
+        corp-web { block [ malware phishing command-and-control ]; }
+    }
+}
+profile-group {
+    builtin { url-filtering [ default ]; }
+}`,
+    },
+    'PAN-PROF-003': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        interface-management-profile { mgmt { https yes; } }
+    }
+}
+profiles {
+    data-filtering { pci { rules { cc { data-object credit-card; } } } }
+}`,
+        failCount: 1,
+        pass: `profiles {
+    virus {
+        corp-av { decoder { http { action reset-both; wildfire-action reset-both; } } }
+    }
+}
+profile-group {
+    builtin { virus [ default ]; }
+}`,
+    },
+    'PAN-PROF-004': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        interface-management-profile { mgmt { https yes; } }
+    }
+}
+profiles {
+    data-filtering { pci { rules { cc { data-object credit-card; } } } }
+}`,
+        failCount: 1,
+        pass: `profiles {
+    spyware {
+        corp-as { rules { critical { severity [ critical high ]; action { reset-both; } } } }
+    }
+}
+profile-group {
+    builtin { spyware [ strict ]; }
+}`,
+    },
+    'PAN-PROF-005': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        interface-management-profile { mgmt { https yes; } }
+    }
+}
+profiles {
+    data-filtering { pci { rules { cc { data-object credit-card; } } } }
+}`,
+        failCount: 1,
+        pass: `profiles {
+    vulnerability {
+        corp-vp { rules { critical { severity [ critical high ]; action { reset-both; } } } }
+    }
+}
+profile-group {
+    builtin { vulnerability [ strict ]; }
+}`,
+    },
+    // ---- PAN-OS rules ported from the former commercial set (decision 0001 S3b)
+    'PAN-MGMT-001': {
+        vendor: 'paloalto',
+        fail: `mgt-config {
+    password-complexity {
+        enabled no;
+        minimum-length 12;
+    }
+}`,
+        pass: `mgt-config {
+    password-complexity {
+        enabled yes;
+        minimum-length 12;
+        minimum-uppercase-letters 1;
+    }
+}`,
+    },
+    'PAN-MGMT-002': {
+        vendor: 'paloalto',
+        fail: `deviceconfig {
+    system {
+        snmp-setting {
+            access-setting {
+                version {
+                    v2c {
+                        snmp-community-string public;
+                    }
+                }
+            }
+        }
+    }
+}`,
+        pass: `deviceconfig {
+    system {
+        snmp-setting {
+            access-setting {
+                version {
+                    v3 {
+                        users {
+                            monitor { view all-view; authpwd "-AQ==hash"; privpwd "-AQ==hash"; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'PAN-MGMT-003': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        interface-management-profile {
+            mgmt-secure { https yes; ssh yes; ping yes; }
+            legacy-web { http yes; https yes; }
+            legacy-cli { telnet yes; ssh yes; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `network {
+    profiles {
+        interface-management-profile {
+            mgmt-secure { https yes; ssh yes; ping yes; }
+            ping-only { ping yes; http no; telnet no; }
+        }
+    }
+}`,
+    },
+    'PAN-DEC-001': {
+        vendor: 'paloalto',
+        fail: `profiles {
+    decryption {
+        strict { ssl-protocol-settings { min-version tls1-2; max-version max; } }
+        legacy-tls { ssl-protocol-settings { min-version tls1-0; enc-algo-rc4 no; enc-algo-3des no; } }
+        cli-made { ssl-forward-proxy { block-expired-certificate yes; } }
+    }
+}`,
+        failCount: 2,
+        pass: `profiles {
+    decryption {
+        strict { ssl-protocol-settings { min-version tls1-2; max-version max; enc-algo-rc4 no; enc-algo-3des no; } }
+        gui-made { ssl-protocol-settings { min-version tls1-2; max-version max; enc-algo-rc4 yes; enc-algo-3des yes; } }
+        tls13 { ssl-protocol-settings { min-version tls1-3; } }
+    }
+}`,
+    },
+    'PAN-DEC-002': {
+        vendor: 'paloalto',
+        fail: `rulebase {
+    decryption {
+        rules {
+            decrypt-web { description "Outbound web"; action decrypt; }
+            decrypt-all { action decrypt; }
+            no-decrypt-finance { action no-decrypt; }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `rulebase {
+    decryption {
+        rules {
+            decrypt-web { description "Outbound web"; action decrypt; }
+        }
+    }
+}`,
+    },
+    'PAN-VPN-001': {
+        vendor: 'paloalto',
+        fail: `network {
+    ike {
+        crypto-profiles {
+            ike-crypto-profiles {
+                default { encryption [ aes-128-cbc 3des ]; hash sha1; dh-group group2; }
+                strong { encryption aes-256-cbc; hash sha256; dh-group group14; }
+                legacy { encryption aes-256-cbc; hash [ sha256 md5 ]; dh-group group5; }
+                unused-weak { encryption des; hash md5; dh-group group1; }
+            }
+        }
+        gateway {
+            branch-a { protocol { ikev1 { ike-crypto-profile legacy; } } peer-address { ip 198.51.100.1; } }
+            branch-b { peer-address { ip 198.51.100.2; } }
+            branch-c { protocol { version ikev2; ikev2 { ike-crypto-profile strong; } } peer-address { ip 198.51.100.3; } }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `network {
+    ike {
+        crypto-profiles {
+            ike-crypto-profiles {
+                default { encryption [ aes-128-cbc 3des ]; hash sha1; dh-group group2; }
+                strong { encryption aes-256-cbc; hash sha256; dh-group group14; }
+            }
+        }
+        gateway {
+            branch-a { protocol { ikev1 { ike-crypto-profile strong; } } peer-address { ip 198.51.100.1; } }
+        }
+    }
+}`,
+    },
+    'PAN-VPN-002': {
+        vendor: 'paloalto',
+        fail: `network {
+    ike {
+        crypto-profiles {
+            ipsec-crypto-profiles {
+                default { esp { encryption [ aes-128-cbc 3des ]; authentication sha1; } dh-group group2; }
+                strong { esp { encryption aes-256-gcm; authentication none; } dh-group group14; }
+                legacy { esp { encryption [ aes-256-cbc des ]; authentication sha256; } dh-group group14; }
+            }
+        }
+    }
+    tunnel {
+        ipsec {
+            branch-a { auto-key { ike-gateway { branch-a; } ipsec-crypto-profile legacy; } }
+            branch-b { auto-key { ike-gateway { branch-b; } } }
+            branch-c { auto-key { ike-gateway { branch-c; } ipsec-crypto-profile strong; } }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `network {
+    ike {
+        crypto-profiles {
+            ipsec-crypto-profiles {
+                default { esp { encryption [ aes-128-cbc 3des ]; authentication sha1; } dh-group group2; }
+                strong { esp { encryption aes-256-gcm; authentication none; } dh-group group14; }
+            }
+        }
+    }
+    tunnel {
+        ipsec {
+            branch-a { auto-key { ike-gateway { branch-a; } ipsec-crypto-profile strong; } }
+        }
+    }
+}`,
+    },
+    'PAN-DOS-001': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        zone-protection-profile {
+            strict { flood { tcp-syn { enable yes; syn-cookies { alarm-rate 10000; activate-rate 0; maximal-rate 1000000; } } } }
+            syn-off { flood { tcp-syn { enable no; } udp { enable yes; } } }
+            all-off { flood { tcp-syn { enable no; } udp { enable no; } icmp { enable no; } } }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `network {
+    profiles {
+        zone-protection-profile {
+            strict { flood { tcp-syn { enable yes; syn-cookies { alarm-rate 10000; activate-rate 0; maximal-rate 1000000; } } } }
+            red { flood { tcp-syn { enable yes; red { alarm-rate 10000; activate-rate 10000; maximal-rate 40000; } } udp { enable yes; } } }
+        }
+    }
+}`,
+    },
+    'PAN-DOS-002': {
+        vendor: 'paloalto',
+        fail: `network {
+    profiles {
+        zone-protection-profile {
+            strict {
+                scan {
+                    8001 { action { block-ip { track-by source; duration 3600; } } interval 2; threshold 100; }
+                    8002 { action { alert; } }
+                }
+            }
+            flood-only { flood { tcp-syn { enable yes; } } }
+            scan-allowed { scan { 8003 { action { allow; } } } }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `network {
+    profiles {
+        zone-protection-profile {
+            strict {
+                scan {
+                    8001 { action { block-ip { track-by source; duration 3600; } } interval 2; threshold 100; }
+                }
+            }
+            alert-default { scan { 8002 { interval 10; threshold 100; } } }
+        }
+    }
+}`,
+    },
+    'PAN-UID-001': {
+        vendor: 'paloalto',
+        fail: `zone {
+    trust { network { layer3 [ ethernet1/2 ]; } enable-user-identification yes; }
+    untrust { network { layer3 [ ethernet1/1 ]; } enable-user-identification yes; }
+    wan2 { network { layer3 [ ethernet1/3 ]; } enable-user-identification yes; }
+    outside-dmz { network { layer3 [ ethernet1/4 ]; } enable-user-identification no; }
+}`,
+        failCount: 2,
+        pass: `zone {
+    trust { network { layer3 [ ethernet1/2 ]; } enable-user-identification yes; }
+    untrust { network { layer3 [ ethernet1/1 ]; } }
+    software { network { layer3 [ ethernet1/5 ]; } enable-user-identification yes; }
+}`,
+    },
+    'PAN-HA-002': {
+        vendor: 'paloalto',
+        fail: `deviceconfig {
+    high-availability {
+        enabled yes;
+        group {
+            group-id 1;
+            peer-ip 10.255.0.2;
+            mode { active-passive; }
+            election-option { device-priority 100; heartbeat-backup no; }
+        }
+        interface {
+            ha1 { port ethernet1/7; ip-address 10.255.0.1; netmask 255.255.255.252; }
+            ha2 { port ethernet1/8; }
+        }
+    }
+}`,
+        pass: `deviceconfig {
+    high-availability {
+        enabled yes;
+        group {
+            group-id 1;
+            peer-ip 10.255.0.2;
+            mode { active-passive; }
+        }
+        interface {
+            ha1 { port ethernet1/7; ip-address 10.255.0.1; netmask 255.255.255.252; }
+            ha1-backup { port ethernet1/9; ip-address 10.255.1.1; netmask 255.255.255.252; }
+            ha2 { port ethernet1/8; }
+        }
+    }
+}`,
+    },
+    'PAN-HA-003': {
+        vendor: 'paloalto',
+        fail: `deviceconfig {
+    high-availability {
+        enabled yes;
+        group {
+            group-id 1;
+            peer-ip 10.255.0.2;
+            monitoring {
+                link-monitoring { enabled no; link-group { uplinks { interface [ ethernet1/1 ethernet1/2 ]; } } }
+            }
+        }
+    }
+}`,
+        pass: `deviceconfig {
+    high-availability {
+        enabled yes;
+        group {
+            group-id 1;
+            peer-ip 10.255.0.2;
+            monitoring {
+                link-monitoring { enabled yes; link-group { uplinks { interface [ ethernet1/1 ethernet1/2 ]; failure-condition any; } } }
+            }
+        }
+    }
+}`,
+    },
+    'PAN-LOG-001': {
+        vendor: 'paloalto',
+        fail: `shared {
+    log-settings {
+        syslog {
+            siem { server { siem-1 { server 192.0.2.10; transport UDP; port 514; } } }
+        }
+        profiles {
+            local-only { match-list { traffic { log-type traffic; filter "All Logs"; send-to-panorama no; } } }
+        }
+    }
+}`,
+        pass: `shared {
+    log-settings {
+        syslog {
+            siem { server { siem-1 { server 192.0.2.10; transport UDP; port 514; } } }
+        }
+        profiles {
+            default { match-list { traffic { log-type traffic; filter "All Logs"; send-syslog siem; } } }
+        }
+    }
+}`,
+    },
+    'PAN-UPD-001': {
+        vendor: 'paloalto',
+        fail: `deviceconfig {
+    system {
+        update-schedule {
+            threats { recurring { daily { at 01:00; action download-and-install; } } }
+            anti-virus { recurring { none; } }
+        }
+    }
+}`,
+        pass: `deviceconfig {
+    system {
+        update-schedule {
+            threats { recurring { every-30-mins { at 5; action download-and-install; } } }
+            anti-virus { recurring { hourly { at 10; action download-and-install; } } }
+            wildfire { recurring { real-time; } }
+        }
+    }
+}`,
+    },
+    'PAN-PROF-006': {
+        vendor: 'paloalto',
+        fail: `profiles {
+    virus {
+        strict-av { decoder { http { action reset-both; } } }
+    }
+}`,
+        pass: `profiles {
+    file-blocking {
+        block-risky {
+            rules { block-exe { application any; file-type [ exe dll bat ]; direction both; action block; } }
+        }
+    }
+}`,
+    },
 };
 
 describe('Fixture coverage: registry fixtures behave', () => {
@@ -1283,6 +3917,12 @@ describe('Fixture coverage: registry fixtures behave', () => {
 
             const failResults = runRule(rule, fixture, fixture.fail);
             expect(failResults.some((r) => !r.passed)).toBe(true);
+            if (fixture.failCount !== undefined) {
+                const failures = failResults.filter((r) => !r.passed);
+                expect(failures).toHaveLength(fixture.failCount);
+                // ...each at its own line
+                expect(new Set(failures.map((r) => r.loc?.startLine)).size).toBe(fixture.failCount);
+            }
 
             const passResults = runRule(rule, fixture, fixture.pass);
             expect(passResults.length).toBeGreaterThan(0); // rule actually evaluated
@@ -1321,4 +3961,53 @@ describe('Fixture coverage: TS rules ratchet', () => {
         const noLongerNeeded = baseline.filter((id) => id in FIXTURES || !tsIds.includes(id));
         expect(noLongerNeeded).toEqual([]); // remove from fixture-coverage-baseline.json
     });
+});
+
+describe('Fixture coverage: JunOS set format', () => {
+    // `show configuration | display set` of each JunOS fixture must give the
+    // same findings as the brace display.
+    const rulesPromise = collectAllExportedRules();
+    const summarize = (results: RuleResult[]) =>
+        results.map((r) => `${r.passed ? 'PASS' : 'FAIL'} ${r.level} [${r.nodeId}] ${r.message}`).sort();
+
+    for (const [ruleId, fixture] of Object.entries(FIXTURES)) {
+        if (fixture.vendor !== 'junos') continue;
+        test(`${ruleId}: set-format fixtures give the brace-format findings`, async () => {
+            const rule = (await rulesPromise).find((r) => r.id === ruleId);
+            expect(rule).toBeDefined();
+            if (!rule) return;
+            for (const config of [fixture.fail, fixture.pass]) {
+                const setConfig = braceAstToSet(parse('junos', config), { expandLists: true });
+                expect(setConfig.startsWith('set ')).toBe(true);
+                expect(summarize(runRule(rule, fixture, setConfig))).toEqual(
+                    summarize(runRule(rule, fixture, config))
+                );
+            }
+        });
+    }
+});
+
+describe('Fixture coverage: PAN-OS set format', () => {
+    // The set display (`set cli config-output-format set`) of each PAN-OS
+    // fixture must give the same findings as the brace display. PAN-OS keeps
+    // member lists in brackets on one set line.
+    const rulesPromise = collectAllExportedRules();
+    const summarize = (results: RuleResult[]) =>
+        results.map((r) => `${r.passed ? 'PASS' : 'FAIL'} ${r.level} [${r.nodeId}] ${r.message}`).sort();
+
+    for (const [ruleId, fixture] of Object.entries(FIXTURES)) {
+        if (fixture.vendor !== 'paloalto') continue;
+        test(`${ruleId}: set-format fixtures give the brace-format findings`, async () => {
+            const rule = (await rulesPromise).find((r) => r.id === ruleId);
+            expect(rule).toBeDefined();
+            if (!rule) return;
+            for (const config of [fixture.fail, fixture.pass]) {
+                const setConfig = braceAstToSet(parse('paloalto', config));
+                expect(setConfig.startsWith('set ')).toBe(true);
+                expect(summarize(runRule(rule, fixture, setConfig))).toEqual(
+                    summarize(runRule(rule, fixture, config))
+                );
+            }
+        });
+    }
 });

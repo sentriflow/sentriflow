@@ -11,7 +11,16 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import Ajv from 'ajv';
 import { generateSarif, generateMultiFileSarif } from '../src/sarif';
+import {
+  RuleEngine,
+  SchemaAwareParser,
+  applySuppressions,
+  getVendor,
+  locOf,
+  parseInlineDirectives,
+} from '@sentriflow/core';
 import type { IRule, RuleResult } from '@sentriflow/core';
+import { MikrotikDisableUnusedServices } from '../../rules-default/src/mikrotik/routeros-rules';
 
 const schema = JSON.parse(
   readFileSync(join(import.meta.dir, 'fixtures', 'sarif-2.1.0.schema.json'), 'utf-8')
@@ -248,6 +257,65 @@ describe('SARIF Code Scanning readiness', () => {
     expect(after).toEqual(before);
   });
 
+  // gecko#62: one check, several findings (one per offending entry).
+  test('a rule reporting several findings from one node gets one SARIF result each', () => {
+    const perNeighbor: IRule = {
+      id: 'NET-B',
+      selector: 'router bgp',
+      metadata: { level: 'warning', obu: 'Ops', owner: 'Test' },
+      check: (node) =>
+        node.children.map((c) => ({
+          passed: false,
+          message: `${c.id} has no password`,
+          ruleId: 'NET-B',
+          nodeId: c.id,
+          level: 'warning' as const,
+          loc: locOf(c),
+        })),
+    };
+    const text = [
+      'router bgp 65000',
+      ' neighbor 192.0.2.1 remote-as 65001',
+      ' neighbor 192.0.2.2 remote-as 65002',
+      ' neighbor 192.0.2.3 remote-as 65003',
+    ].join('\n');
+    const results = new RuleEngine().run(new SchemaAwareParser().parse(text), [perNeighbor]);
+    type SarifResult = {
+      locations: Array<{ physicalLocation: { region: { startLine: number } } }>;
+      partialFingerprints: { primaryLocationLineHash: string };
+      suppressions?: unknown[];
+    };
+    const run = (out: string): SarifResult[] => JSON.parse(out).runs[0].results;
+    const byLine = (rs: SarifResult[]) =>
+      new Map(rs.map((r) => [r.locations[0]?.physicalLocation.region.startLine, r.partialFingerprints.primaryLocationLineHash]));
+
+    const all = generateSarif(results, 'r1.cfg', [perNeighbor], { sourceText: text });
+    expectValidSarif(all);
+    const before = byLine(run(all));
+    expect([...before.keys()]).toEqual([2, 3, 4]);
+    expect(new Set(before.values()).size).toBe(3);
+    for (const hash of before.values()) expect(hash.endsWith(':1')).toBe(true);
+
+    // Suppressing the middle finding leaves the other fingerprints unchanged.
+    const withDirective = [
+      'router bgp 65000',
+      ' neighbor 192.0.2.1 remote-as 65001',
+      ' ! sentriflow-disable-next-line NET-B',
+      ' neighbor 192.0.2.2 remote-as 65002',
+      ' neighbor 192.0.2.3 remote-as 65003',
+    ].join('\n');
+    const shifted = new RuleEngine().run(new SchemaAwareParser().parse(withDirective), [perNeighbor]);
+    const { kept, suppressed } = applySuppressions(shifted, {
+      inline: parseInlineDirectives(withDirective, getVendor('cisco-ios')),
+    });
+    expect(kept).toHaveLength(2);
+    const after = run(generateSarif(kept, 'r1.cfg', [perNeighbor], { sourceText: withDirective, suppressed }));
+    expect(after.filter((r) => r.suppressions)).toHaveLength(1);
+    expect(new Set(after.map((r) => r.partialFingerprints.primaryLocationLineHash))).toEqual(
+      new Set(before.values())
+    );
+  });
+
   test('no taxonomies when no rule has a CWE', () => {
     const run = JSON.parse(generateSarif([], 'c.cfg', [ruleB])).runs[0];
     expect(run.taxonomies).toBeUndefined();
@@ -304,5 +372,109 @@ describe('SARIF without build-time __VERSION__', () => {
     } finally {
       globalThis.__VERSION__ = saved;
     }
+  });
+});
+
+// Review of 0.8.0 item 3: several results of one rule on one line.
+describe('SARIF fingerprints for several results on one line', () => {
+  type SarifResult = {
+    message: { text: string };
+    partialFingerprints: { primaryLocationLineHash: string };
+    suppressions?: unknown[];
+  };
+  const mikrotik = getVendor('mikrotik-routeros');
+  const scan = (text: string) => {
+    const ast = new SchemaAwareParser({ vendor: mikrotik }).parse(text);
+    const results = new RuleEngine()
+      .run(ast, [MikrotikDisableUnusedServices])
+      .filter((r) => !r.passed);
+    const { kept, suppressed } = applySuppressions(results, {
+      inline: parseInlineDirectives(text, mikrotik, { ast }),
+    });
+    const out = generateSarif(kept, 'r1.rsc', [MikrotikDisableUnusedServices], {
+      sourceText: text,
+      suppressed,
+    });
+    expectValidSarif(out);
+    return JSON.parse(out).runs[0].results as SarifResult[];
+  };
+  /** Fingerprint by the service the message names. */
+  const byService = (rs: SarifResult[]) =>
+    new Map(
+      rs.map((r) => [
+        /Service '([a-z]+)'/.exec(r.message.text)?.[1] ?? r.message.text,
+        r.partialFingerprints.primaryLocationLineHash,
+      ])
+    );
+
+  const twoOnOneLine = ['/ip service', 'set telnet,api address=10.0.0.0/8', 'set ftp,www disabled=yes'].join('\n');
+
+  test('results that differ by message get distinct fingerprints without occurrence numbering', () => {
+    const fps = byService(scan(twoOnOneLine));
+    expect([...fps.keys()].sort()).toEqual(['api', 'telnet']);
+    expect(fps.get('api')).not.toBe(fps.get('telnet'));
+    for (const fp of fps.values()) expect(fp.endsWith(':1')).toBe(true);
+  });
+
+  test('suppressing one result by selector keeps the other fingerprints unchanged', () => {
+    const before = byService(scan(twoOnOneLine));
+    const rs = scan(
+      ['/ip service', '# sentriflow-disable-next-line MIK-SEC-001:telnet -- lab', 'set telnet,api address=10.0.0.0/8', 'set ftp,www disabled=yes'].join('\n')
+    );
+    expect(rs.filter((r) => r.suppressions).map((r) => r.message.text)).toEqual([
+      "Service 'telnet' is enabled. Consider disabling it.",
+    ]);
+    expect(byService(rs)).toEqual(before);
+  });
+
+  test('a plain rule ID in disable-next-line still suppresses every result of the rule on that line', () => {
+    const rs = scan(
+      ['/ip service', '# sentriflow-disable-next-line MIK-SEC-001', 'set telnet,api address=10.0.0.0/8', 'set ftp,www disabled=yes'].join('\n')
+    );
+    expect(rs).toHaveLength(2);
+    expect(rs.every((r) => r.suppressions)).toBe(true);
+  });
+
+  test('when a sibling result disappears the remaining fingerprint is unchanged', () => {
+    // Same line, telnet no longer reported: api keeps its fingerprint because
+    // the message, not an occurrence index, tells the two apart.
+    const generic = (results: RuleResult[]) =>
+      JSON.parse(generateSarif(results, 'c.cfg', [], { sourceText: 'set telnet,api x\n' })).runs[0]
+        .results as SarifResult[];
+    const r = (service: string): RuleResult => ({
+      passed: false,
+      message: `Service '${service}' is enabled.`,
+      ruleId: 'MIK-SEC-001',
+      nodeId: 'set telnet,api x',
+      level: 'warning',
+      loc: { startLine: 0, endLine: 0 },
+    });
+    const both = generic([r('telnet'), r('api')]);
+    const apiOnly = generic([r('api')]);
+    expect(apiOnly[0]?.partialFingerprints).toEqual(both[1]?.partialFingerprints);
+  });
+
+  test('messages differing only in numbers count as duplicates and get occurrence suffixes', () => {
+    const r = (n: number): RuleResult => ({
+      passed: false,
+      message: `Found ${n} accounts`,
+      ruleId: 'NET-A',
+      nodeId: 'x',
+      level: 'error',
+      loc: { startLine: 0, endLine: 0 },
+    });
+    const one = JSON.parse(generateSarif([r(3)], 'c.cfg', [], { sourceText: 'x\n' })).runs[0].results;
+    const other = JSON.parse(generateSarif([r(4)], 'c.cfg', [], { sourceText: 'x\n' })).runs[0].results;
+    expect(one[0].partialFingerprints).toEqual(other[0].partialFingerprints);
+    const dup = JSON.parse(generateSarif([r(3), r(4)], 'c.cfg', [], { sourceText: 'x\n' })).runs[0].results;
+    expect(dup.map((d: SarifResult) => d.partialFingerprints.primaryLocationLineHash.split(':')[1])).toEqual(['1', '2']);
+  });
+
+  test('findings about an absent path do not hash the unrelated anchor line', () => {
+    const a = byService(scan(['/interface bridge', 'add name=bridge'].join('\n')));
+    const b = byService(scan(['/system identity', 'set name=r1', '/interface bridge', 'add name=bridge'].join('\n')));
+    expect(a.size).toBe(4);
+    expect(new Set(a.values()).size).toBe(4);
+    expect(b).toEqual(a);
   });
 });

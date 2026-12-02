@@ -104,6 +104,8 @@ interface ParsedLine {
   endLineNumber?: number;
   /** A free-text block (see VendorSchema.opaqueBlocks): it never has children. */
   opaque?: boolean;
+  /** A blank or comment line (IOS `!`) comes right before this line. */
+  afterSeparator?: boolean;
 }
 
 /**
@@ -561,15 +563,20 @@ export class SchemaAwareParser {
     // line cannot move where a banner ends
     const search = new LineSearch(rawLines);
     const unterminated: number[] = [];
+    let afterSeparator = false;
 
     for (let i = 0; i < lines.length; i++) {
       const originalLine = lines[i];
-      if (!originalLine) continue;
+      if (!originalLine) {
+        afterSeparator = true;
+        continue;
+      }
 
       const sanitizedLine = sanitizeText(originalLine);
 
       // Skip empty lines and comments
       if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) {
+        afterSeparator = true;
         continue;
       }
 
@@ -594,7 +601,9 @@ export class SchemaAwareParser {
         hasBraceOpen: false,
         hasBraceClose: false,
         opaque: opaque !== undefined,
+        afterSeparator,
       });
+      afterSeparator = false;
       // The text of the block is not configuration
       i = endIndex;
     }
@@ -611,6 +620,25 @@ export class SchemaAwareParser {
 
     const rootNodes: ConfigNode[] = [];
     const parentStack: ConfigNode[] = [];
+    // Block starter definitions with an indented body somewhere in this text
+    const indentedKinds = new Set<number>();
+    lineContexts.forEach((line, i) => {
+      if (line.isBlockStarter && (lineContexts[i + 1]?.indent ?? 0) > line.indent) {
+        indentedKinds.add(this.blockStarterIndex(line.sanitized));
+      }
+    });
+    // A section without children ends at the next unindented command when the
+    // text is laid out by indentation and its kind of block never has an
+    // indented body here (a one-line `ntp server ...`), so its header alone is
+    // all of it, unless the command continues the header (Huawei `snmp-agent`
+    // then `snmp-agent community ...`). A section of any kind ends there too
+    // when a blank or comment line separates it from the command (IOS
+    // `interface Vlan10`, `!`, `ip default-gateway ...`). Otherwise the
+    // flattened-text rule applies (see leavesSection).
+    const isOneLiner = (section: ConfigNode, line: ParsedLine): boolean =>
+      indentedKinds.size > 0 &&
+      !line.sanitized.toLowerCase().startsWith(`${section.id.toLowerCase()} `) &&
+      (line.afterSeparator === true || !indentedKinds.has(this.blockStarterIndex(section.id)));
 
     for (const currentLine of lineContexts) {
       // SEC-FIX: Context-aware block starter override (CUMULUS_FIX.md)
@@ -621,25 +649,26 @@ export class SchemaAwareParser {
       let isBlockStarter = currentLine.isBlockStarter;
       let blockStarterDepth = currentLine.blockStarterDepth;
 
-      // Block starters scoped to some parents are commands elsewhere
-      if (
-        isBlockStarter &&
-        currentLine.indent > 0 &&
-        !this.startsBlockUnder(currentLine.sanitized, enclosingSection(parentStack, currentLine.indent))
-      ) {
-        isBlockStarter = false;
-        blockStarterDepth = -1;
+      // Block starters scoped to some parents are commands elsewhere, and only
+      // the definitions allowed under the enclosing section give the depth
+      let allowedDepths: number[] = [];
+      if (isBlockStarter && currentLine.indent > 0) {
+        allowedDepths = this.blockStarterDepthsUnder(
+          currentLine.sanitized,
+          enclosingSection(parentStack, currentLine.indent)
+        );
+        const firstAllowed = allowedDepths[0];
+        if (firstAllowed === undefined) {
+          isBlockStarter = false;
+          blockStarterDepth = -1;
+        } else {
+          blockStarterDepth = firstAllowed;
+        }
       }
 
       if (isBlockStarter && currentLine.indent > 0) {
-        let sectionParent: ConfigNode | undefined;
-        for (let i = parentStack.length - 1; i >= 0; i--) {
-          const candidate = parentStack[i];
-          if (candidate?.blockDepth !== undefined) {
-            sectionParent = candidate;
-            break;
-          }
-        }
+        // The section the line is indented under, not a sibling block before it
+        const sectionParent = enclosingSection(parentStack, currentLine.indent);
 
         if (sectionParent) {
           const parentType = sectionParent.id.split(/\s+/)[0];
@@ -655,11 +684,7 @@ export class SchemaAwareParser {
             blockStarterDepth = -1;
           } else {
             if (currentLine.indent > sectionParent.indent) {
-              const uniqueDepths = [
-                ...new Set(
-                  this.getAllBlockStarterDepths(currentLine.sanitized)
-                ),
-              ];
+              const uniqueDepths = [...new Set(allowedDepths)];
               const parentDepth = sectionParent.blockDepth ?? 0;
               const expectedChildDepth = parentDepth + 1;
 
@@ -772,7 +797,8 @@ export class SchemaAwareParser {
           }
         } else {
           if (topOfStack.type === 'section') {
-            if (!leavesSection(topOfStack, currentLine.indent)) break;
+            const oneLiner = (section: ConfigNode): boolean => isOneLiner(section, currentLine);
+            if (!leavesSection(topOfStack, currentLine.indent, oneLiner)) break;
             parentStack.pop();
           } else if (currentLine.indent <= topOfStack.indent) {
             parentStack.pop();
@@ -853,32 +879,23 @@ export class SchemaAwareParser {
     return -1;
   }
 
-  /**
-   * Whether a block starter line opens a block under `parent` (the section it
-   * is indented under; undefined at the top level): some matching definition
-   * is not scoped by `parents` or allows that parent (see
-   * BlockStarterDef.parents).
-   */
-  private startsBlockUnder(sanitizedLine: string, parent: ConfigNode | undefined): boolean {
-    if (!parent) return true;
-    let matched = false;
-    for (const def of this.vendor.blockStarters) {
-      if (!def.pattern.test(sanitizedLine)) continue;
-      if (!def.parents) return true;
-      matched = true;
-      if (def.parents.some((re) => re.test(parent.id))) return true;
-    }
-    return !matched;
+  /** Index of the first block starter definition matching a line, or -1. */
+  private blockStarterIndex(sanitizedLine: string): number {
+    return this.vendor.blockStarters.findIndex((def) => def.pattern.test(sanitizedLine));
   }
 
   /**
-   * Returns ALL matching block starter depths for a line.
-   * Used for context-aware parsing where multiple depths may match.
+   * Depths, in definition order, of the block starter definitions that match
+   * a line and open a block under `parent` (the section it is indented under;
+   * undefined at the top level): those not scoped by `parents` or allowing
+   * that parent (see BlockStarterDef.parents). Empty when the line is an
+   * ordinary command there.
    */
-  private getAllBlockStarterDepths(sanitizedLine: string): number[] {
+  private blockStarterDepthsUnder(sanitizedLine: string, parent: ConfigNode | undefined): number[] {
     const depths: number[] = [];
     for (const def of this.vendor.blockStarters) {
-      if (def.pattern.test(sanitizedLine)) {
+      if (!def.pattern.test(sanitizedLine)) continue;
+      if (!parent || !def.parents || def.parents.some((re) => re.test(parent.id))) {
         depths.push(def.depth);
       }
     }
@@ -1016,13 +1033,22 @@ function enclosingSection(parentStack: readonly ConfigNode[], indent: number): C
  * it until the next block starter. A section whose children are indented
  * deeper than its header is laid out by indentation, so it ends at the first
  * command indented no deeper than the header (e.g. `hostname` after an
- * `interface` block is top-level). So does an indented section header
- * without children: flattened text would not indent it.
+ * `interface` block is top-level). So does a section header without children
+ * that is indented (flattened text would not indent it), and a section
+ * without indented children that is a `oneLiner`: in text laid out by
+ * indentation, a kind of block that never has an indented body there (e.g.
+ * `ntp server ...` followed by another top-level line), or any block that a
+ * blank or comment line separates from the command.
  */
-function leavesSection(section: ConfigNode, indent: number): boolean {
+function leavesSection(
+  section: ConfigNode,
+  indent: number,
+  oneLiner: (section: ConfigNode) => boolean
+): boolean {
   if (indent > section.indent) return false;
   const firstChild = section.children[0];
-  return firstChild ? firstChild.indent > section.indent : section.indent > 0;
+  if (firstChild ? firstChild.indent > section.indent : section.indent > 0) return true;
+  return oneLiner(section);
 }
 
 /** Longest indentation kept when a line has to be shortened. */

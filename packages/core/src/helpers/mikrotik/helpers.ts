@@ -57,14 +57,8 @@ const textOf = (nodeOrCommand: ConfigNode | string): string => getCommandText(no
 /**
  * Check if a MikroTik resource is disabled (has disabled=yes property)
  */
-export const isDisabledResource = (nodeOrCommand: ConfigNode | string): boolean => {
-  const id = textOf(nodeOrCommand);
-  const lower = id.toLowerCase();
-  return (
-    /\bdisabled=yes\b/i.test(lower) ||
-    /\bdisabled="?yes"?\b/i.test(lower)
-  );
-};
+export const isDisabledResource = (nodeOrCommand: ConfigNode | string): boolean =>
+  parseProperty(textOf(nodeOrCommand), 'disabled')?.toLowerCase() === 'yes';
 
 /**
  * Check if interface is a physical ethernet port (ether1, ether2, etc.)
@@ -138,21 +132,42 @@ export const isTunnelInterface = (interfaceName: string): boolean => {
   );
 };
 
+/** A complete double-quoted string; `\"` and `\\` inside it are escapes. */
+const QUOTED_STRING = /"(?:[^"\\]|\\.)*"/g;
+
+/**
+ * The text with the inside of every double-quoted value blanked out (same
+ * length, quotes kept), so that `comment="was disabled=yes"` does not look
+ * like a `disabled=` property. An unterminated quote is left as it is.
+ */
+export const maskQuotedValues = (text: string): string =>
+  text.includes('"') ? text.replace(QUOTED_STRING, (q) => `"${'_'.repeat(q.length - 2)}"`) : text;
+
+/** The value of a property starting at `index` (just after its `=`). */
+const PROPERTY_VALUE = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/y;
+
+/** Index just after `name=` where the property is set, skipping quoted values. */
+const findPropertyValue = (commandStr: string, propertyName: string): number | undefined => {
+  const regex = new RegExp(`(?:^|[\\s\\[])${escapeRegExp(String(propertyName))}=`, 'i');
+  const match = regex.exec(maskQuotedValues(commandStr));
+  return match ? match.index + match[0].length : undefined;
+};
+
 /**
  * Parse a MikroTik property value from a command string
  * Example: parseProperty("add address=192.168.1.1/24 interface=LAN", "address") returns "192.168.1.1/24"
  *
  * The name must be a whole property: `address` does not match `dst-address=`,
- * `name` does not match `default-name=`. An empty quoted value (`address=""`,
- * as `/export verbose` prints it) returns the empty string.
+ * `name` does not match `default-name=`. Text inside another quoted value
+ * (`comment="was disabled=yes"`) is not a property. An empty quoted value
+ * (`address=""`, as `/export verbose` prints it) returns the empty string.
  */
 export const parseProperty = (commandStr: string, propertyName: string): string | undefined => {
+  const start = findPropertyValue(commandStr, propertyName);
+  if (start === undefined) return undefined;
   // Match property=value or property="value" or property='value'
-  const regex = new RegExp(
-    `(?:^|[\\s\\[])${escapeRegExp(String(propertyName))}=(?:"((?:[^"\\\\]|\\\\.)*)"|'([^']*)'|(\\S+))`,
-    'i'
-  );
-  const match = commandStr.match(regex);
+  PROPERTY_VALUE.lastIndex = start;
+  const match = PROPERTY_VALUE.exec(commandStr);
   if (match) {
     return match[1] ?? match[2] ?? match[3];
   }
@@ -160,13 +175,10 @@ export const parseProperty = (commandStr: string, propertyName: string): string 
 };
 
 /**
- * Check if a command/node has a specific property
+ * Check if a command/node has a specific property (text inside quoted values does not count)
  */
-export const hasProperty = (nodeOrCommand: ConfigNode | string, propertyName: string): boolean => {
-  const str = textOf(nodeOrCommand);
-  const regex = new RegExp(`(?:^|[\\s\\[])${escapeRegExp(String(propertyName))}=`, 'i');
-  return regex.test(str);
-};
+export const hasProperty = (nodeOrCommand: ConfigNode | string, propertyName: string): boolean =>
+  findPropertyValue(textOf(nodeOrCommand), propertyName) !== undefined;
 
 /**
  * Get the firewall chain from a firewall rule command

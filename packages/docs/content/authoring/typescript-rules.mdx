@@ -68,6 +68,9 @@ interface IRule {
   /** Command selector for optimization */
   selector?: string;
 
+  /** More selectors, for a rule on several kinds of node (e.g. ['service', 'ip finger']) */
+  selectors?: readonly string[];
+
   /** Target vendor(s) or 'common' for all */
   vendor?: RuleVendor | RuleVendor[];
 
@@ -77,8 +80,8 @@ interface IRule {
   /** Rule metadata */
   metadata: RuleMetadata;
 
-  /** Validation function */
-  check: (node: ConfigNode, context: Context) => RuleResult;
+  /** Validation function: one result, or one per finding */
+  check: (node: ConfigNode, context: Context) => RuleResult | RuleResult[];
 }
 ```
 
@@ -149,6 +152,34 @@ check(node: ConfigNode, context: Context): RuleResult {
 <Callout type="warning">
   Only use `context.getAst()` when necessary. It loads the full AST into memory and can impact performance on large configurations.
 </Callout>
+
+## Reporting Several Findings
+
+A rule that inspects many entries at once (every policy under a rulebase, every zone, every peer) should report each offending entry separately: return an array with one failed result per entry, each with that entry's `loc`. Editors, SARIF and per-line suppressions can then address each finding. When nothing is wrong, return a single passed result so the check still shows as evaluated; an empty array adds no result.
+
+```typescript
+import { locOf } from '@sentriflow/core';
+
+check(node: ConfigNode): RuleResult | RuleResult[] {
+  const findings: RuleResult[] = [];
+  for (const policy of node.children) {
+    if (!hasChildCommand(policy, 'description')) {
+      findings.push({
+        passed: false,
+        message: `Policy "${policy.id}" has no description.`,
+        ruleId: 'ORG-POL-001',
+        nodeId: policy.id,
+        level: 'info',
+        loc: locOf(policy),
+      });
+    }
+  }
+  if (findings.length > 0) return findings;
+  return { passed: true, message: 'All policies have descriptions.', ruleId: 'ORG-POL-001', nodeId: node.id, level: 'info' };
+}
+```
+
+Code that calls `rule.check()` directly can normalise its output with `toRuleResults()`.
 
 ## Using Helper Functions
 

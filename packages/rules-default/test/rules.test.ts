@@ -259,9 +259,11 @@ router ospf 1
         const results = engine.run(nodes, ospfRules);
 
         const failures = results.filter(r => !r.passed);
-        expect(failures).toHaveLength(1);
-        // Should contain warnings for both network statements
+        // One finding per network statement, at its line (gecko#62)
+        expect(failures).toHaveLength(2);
         expect(failures[0]?.message).toContain('2.2.2.2');
-        expect(failures[0]?.message).toContain('10.0.0.0 0.0.0.7');
+        expect(failures[0]?.loc?.startLine).toBe(4);
+        expect(failures[1]?.message).toContain('10.0.0.0 0.0.0.7');
+        expect(failures[1]?.loc?.startLine).toBe(5);
     });
 });

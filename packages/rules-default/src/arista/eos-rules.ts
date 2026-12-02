@@ -1,12 +1,13 @@
 // packages/rules-default/src/arista/eos-rules.ts
 // Arista EOS specific rules
 
-import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import {
   equalsIgnoreCase,
   startsWithIgnoreCase,
   includesIgnoreCase,
   parseInteger,
+  locOf,
 } from '@sentriflow/core';
 import {
   hasChildCommand,
@@ -42,7 +43,6 @@ import {
   isAccessPort,
   getStormControlStatus,
   hasPortSecurity,
-  hasBgpLogNeighborChanges,
   hasBgpGracefulRestart,
   hasRpkiConfiguration,
   hasRpkiOriginValidation,
@@ -667,8 +667,8 @@ export const EvpnConfigured: IRule = {
       };
     }
 
-    // Also search the whole tree: the parser can lift BGP sub-blocks to top level
-    // after a "vlan" line inside "vlan-aware-bundle".
+    // Also search the whole tree: in flattened (unindented) text the parser can
+    // lift BGP sub-blocks to top level after a "vlan" line inside "vlan-aware-bundle".
     const containsEvpn = (n: ConfigNode): boolean =>
       /^address-family\s+evpn/i.test(n.id) || n.children.some(containsEvpn);
     const hasEvpn = hasEvpnAddressFamily(node) || ast.some(containsEvpn);
@@ -931,8 +931,22 @@ const failResult = (
   loc: node.loc,
 });
 
-/** "a, b, c..." for messages that list neighbors. */
-const listSome = (items: string[]): string => `${items.slice(0, 3).join(', ')}${items.length > 3 ? '...' : ''}`;
+/**
+ * A failed result for one BGP neighbor or peer group, at its own first line
+ * (not a line inherited from its peer group). Rules about many neighbors
+ * return one of these per offender (gecko#62).
+ */
+const neighborResult = (
+  ruleId: string,
+  routerBgp: ConfigNode,
+  id: string,
+  lines: ConfigNode[],
+  message: string,
+  level: RuleResult['level']
+): RuleResult => {
+  const line = lines.find((l) => l.params[1] === id) ?? lines[0] ?? routerBgp;
+  return { passed: false, message, ruleId, nodeId: line.id, level, loc: locOf(line) };
+};
 
 interface BgpPeer {
   id: string;
@@ -958,9 +972,8 @@ const bgpPeers = (node: ConfigNode): BgpPeer[] => {
  * Neighbors and peer groups activated under an address family whose name matches
  * `family` (e.g. /^evpn$/).
  *
- * Works on source line order, not tree shape: the parser can re-parent lines of a
- * BGP address family (after "vlan" inside "vlan-aware-bundle", see ARI-BGP-002, or
- * after "neighbor X encapsulation ..."), so an activation line is attributed to the
+ * Works on source line order, not tree shape, so it does not depend on how the
+ * parser nests address-family lines: an activation line is attributed to the
  * last "address-family" header above it. An unindented line ends the section.
  */
 const activatedNeighbors = (node: ConfigNode, context: Context, family: RegExp): Set<string> => {
@@ -1504,6 +1517,9 @@ export const EosConsoleIdleTimeout: IRule = {
 
 /**
  * ARISTA-CTRL-001: Control-plane ACL should be configured
+ * Without an `ip access-group ... in` line EOS applies the read-only
+ * default-control-plane-acl, which permits SSH, Telnet, HTTP(S), SNMP and BGP
+ * from any source; a custom ACL limits them to management networks.
  */
 export const EosControlPlaneAcl: IRule = {
   id: 'ARISTA-CTRL-001',
@@ -1514,7 +1530,7 @@ export const EosControlPlaneAcl: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure control-plane ACL: system control-plane / ip access-group <ACL-NAME> in',
+    remediation: 'Configure a control-plane ACL that limits management protocols to trusted sources (start from a copy of default-control-plane-acl): system control-plane / ip access-group <ACL-NAME> in',
     security: {
       cwe: ['CWE-284'],
       cvssScore: 6.5,
@@ -1531,7 +1547,7 @@ export const EosControlPlaneAcl: IRule = {
       return failResult(
         'ARISTA-CTRL-001',
         node,
-        'Control-plane ACL is not configured. Apply an ACL to protect the CPU.',
+        'No custom control-plane ACL: EOS applies default-control-plane-acl, which permits SSH, Telnet, HTTP(S), SNMP and BGP from any source. Apply an ACL that limits them to trusted sources.',
         'warning'
       );
     }
@@ -1760,14 +1776,14 @@ export const EosBgpNeighborAuthentication: IRule = {
     },
     tags: generalTags('bgp', 'authentication', 'routing'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     // A password set on the peer group covers its members.
-    const missing = bgpPeers(node)
+    const findings = bgpPeers(node)
       .filter((p) => !findBgpNeighborCommand(p.lines, 'password'))
-      .map((p) => p.id);
-    if (missing.length > 0) {
-      return failResult('ARISTA-BGP-001', node, `BGP neighbors without authentication: ${listSome(missing)}`, 'error');
-    }
+      .map((p) =>
+        neighborResult('ARISTA-BGP-001', node, p.id, p.lines, `BGP neighbor ${p.id} has no authentication configured.`, 'error')
+      );
+    if (findings.length > 0) return findings;
     return passResult('ARISTA-BGP-001', node, 'All BGP neighbors have authentication configured.');
   },
 };
@@ -1792,17 +1808,17 @@ export const EosBgpTtlSecurity: IRule = {
     },
     tags: generalTags('bgp', 'spoofing', 'gtsm'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const localAs = node.params[2];
     // Single-hop eBGP only: iBGP and "ebgp-multihop" sessions (such as an EVPN overlay
     // between loopbacks) cannot use a one-hop TTL check.
-    const missing = bgpPeers(node)
+    const findings = bgpPeers(node)
       .filter((p) => p.remoteAs !== localAs && !findBgpNeighborCommand(p.lines, 'ebgp-multihop'))
       .filter((p) => !findBgpNeighborCommand(p.lines, 'ttl', 'maximum-hops'))
-      .map((p) => p.id);
-    if (missing.length > 0) {
-      return failResult('ARISTA-BGP-002', node, `eBGP neighbors without TTL security (GTSM): ${listSome(missing)}`, 'warning');
-    }
+      .map((p) =>
+        neighborResult('ARISTA-BGP-002', node, p.id, p.lines, `eBGP neighbor ${p.id} has no TTL security (GTSM).`, 'warning')
+      );
+    if (findings.length > 0) return findings;
     return passResult('ARISTA-BGP-002', node, 'eBGP neighbors have TTL security configured.');
   },
 };
@@ -1827,24 +1843,26 @@ export const EosBgpMaxRoutes: IRule = {
     },
     tags: generalTags('bgp', 'resource-exhaustion', 'dos'),
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     // EOS applies a default limit of 12,000 routes per neighbor; "maximum-routes 0" removes it.
     // Overlay sessions (EVPN, VPN-IPv4/IPv6) are exempt: they carry the fabric's or the
     // VPNs' own routes, which outgrow the default, and "maximum-routes 0" is the
     // recommended setting there.
     const overlay = activatedNeighbors(node, context, /^(evpn|vpn-ipv4|vpn-ipv6)$/i);
-    const unlimited = bgpPeers(node)
+    const findings = bgpPeers(node)
       .filter((p) => !overlay.has(p.id) && !(p.group !== undefined && overlay.has(p.group)))
       .filter((p) => findBgpNeighborCommand(p.lines, 'maximum-routes')?.params[3] === '0')
-      .map((p) => p.id);
-    if (unlimited.length > 0) {
-      return failResult(
-        'ARISTA-BGP-003',
-        node,
-        `BGP neighbors without a maximum-routes limit (maximum-routes 0): ${listSome(unlimited)}`,
-        'error'
+      .map((p) =>
+        neighborResult(
+          'ARISTA-BGP-003',
+          node,
+          p.id,
+          p.lines,
+          `BGP neighbor ${p.id} has no maximum-routes limit (maximum-routes 0).`,
+          'error'
+        )
       );
-    }
+    if (findings.length > 0) return findings;
     return passResult('ARISTA-BGP-003', node, 'All BGP neighbors have a maximum-routes limit.');
   },
 };
@@ -1861,17 +1879,24 @@ export const EosBgpLogNeighborChanges: IRule = {
     level: 'info',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Enable neighbor change logging: bgp log-neighbor-changes',
+    remediation: 'Remove "no bgp log-neighbor-changes" (EOS logs BGP neighbor changes by default) or configure "bgp log-neighbor-changes".',
     security: {
       cwe: ['CWE-778'],
     },
     tags: generalTags('logging', 'bgp'),
   },
   check: (node: ConfigNode): RuleResult => {
-    if (!hasBgpLogNeighborChanges(node)) {
-      return failResult('ARISTA-BGP-005', node, 'Enable BGP neighbor change logging for visibility.', 'info');
+    // EOS logs neighbor changes by default and leaves the default out of
+    // running-config, so only an explicit "no bgp log-neighbor-changes" turns it off.
+    if (node.children.some((child) => /^no\s+bgp\s+log-neighbor-changes\b/i.test(child.id))) {
+      return failResult(
+        'ARISTA-BGP-005',
+        node,
+        'BGP neighbor change logging is disabled ("no bgp log-neighbor-changes"). Re-enable it for visibility.',
+        'info'
+      );
     }
-    return passResult('ARISTA-BGP-005', node, 'BGP log-neighbor-changes is enabled.');
+    return passResult('ARISTA-BGP-005', node, 'BGP log-neighbor-changes is enabled (EOS default).');
   },
 };
 
@@ -2025,6 +2050,11 @@ export const EosMlagDualPrimaryDetection: IRule = {
 
 /**
  * ARISTA-MLAG-003: MLAG reload delays should be configured
+ * EOS defaults `reload-delay mlag` to a platform-dependent recommended value
+ * (300 s on fixed switches, longer on modular ones) and uses it for non-MLAG
+ * links when `reload-delay non-mlag` is absent. An absent delay is therefore
+ * the platform default and reported at info level, with the hint to set both
+ * explicitly (non-mlag at least the mlag value).
  */
 export const EosMlagReloadDelays: IRule = {
   id: 'ARISTA-MLAG-003',
@@ -2032,10 +2062,10 @@ export const EosMlagReloadDelays: IRule = {
   vendor: 'arista-eos',
   category: 'High-Availability',
   metadata: {
-    level: 'warning',
+    level: 'info',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure reload delays: reload-delay mlag 300 / reload-delay non-mlag 330',
+    remediation: 'Set reload delays for the platform (non-mlag at least the mlag value), e.g. on fixed switches: reload-delay mlag 300 / reload-delay non-mlag 330',
   },
   check: (node: ConfigNode): RuleResult => {
     const delays = getMlagReloadDelays(node);
@@ -2043,7 +2073,12 @@ export const EosMlagReloadDelays: IRule = {
     if (!delays.mlag) missing.push('reload-delay mlag');
     if (!delays.nonMlag) missing.push('reload-delay non-mlag');
     if (missing.length > 0) {
-      return failResult('ARISTA-MLAG-003', node, `MLAG missing reload delay configuration: ${missing.join(', ')}`, 'warning');
+      return failResult(
+        'ARISTA-MLAG-003',
+        node,
+        `MLAG reload delay not configured: ${missing.join(', ')}. EOS uses the platform default (reload-delay mlag: 300 s on fixed switches, longer on modular ones; non-MLAG links use the mlag delay). Set both explicitly for your platform.`,
+        'info'
+      );
     }
     return passResult('ARISTA-MLAG-003', node, 'MLAG reload delays are configured.');
   },
@@ -2067,24 +2102,22 @@ export const EosEvpnPeerAuthentication: IRule = {
     },
     tags: generalTags('bgp', 'evpn', 'authentication'),
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const activated = activatedNeighbors(node, context, /^evpn$/i);
     if (!hasEvpnAddressFamily(node) && activated.size === 0) {
       return passResult('ARISTA-VXLAN-002', node, 'EVPN not configured.');
     }
     const table = resolveBgpNeighbors(node);
-    const missing = [...activated].filter((id) => {
+    const findings: RuleResult[] = [];
+    for (const id of activated) {
       const lines = table.peerGroups.get(id) ?? table.neighbors.get(id);
-      return lines !== undefined && !findBgpNeighborCommand(lines, 'password');
-    });
-    if (missing.length > 0) {
-      return failResult(
-        'ARISTA-VXLAN-002',
-        node,
-        `EVPN overlay peers should have authentication configured: ${listSome(missing)}`,
-        'warning'
-      );
+      if (lines !== undefined && !findBgpNeighborCommand(lines, 'password')) {
+        findings.push(
+          neighborResult('ARISTA-VXLAN-002', node, id, lines, `EVPN overlay peer ${id} should have authentication configured.`, 'warning')
+        );
+      }
     }
+    if (findings.length > 0) return findings;
     return passResult('ARISTA-VXLAN-002', node, 'EVPN peers have authentication configured.');
   },
 };

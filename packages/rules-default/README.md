@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->351<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->406<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -102,6 +102,29 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `JUN-FW-001` | juniper-junos | warning | Network-Segmentation | - |
 | `JUN-SNMP-001` | juniper-junos | error | Protocol-Security | - |
 | `JUN-SEC-001` | juniper-junos | info | Protocol-Security | - |
+| `JUN-MGMT-002` | juniper-junos | error | Service-Hardening | - |
+| `JUN-MGMT-003` | juniper-junos | error | Authentication | - |
+| `JUN-MGMT-004` | juniper-junos | warning | Authentication | - |
+| `JUN-MGMT-005` | juniper-junos | warning | Protocol-Security | - |
+| `JUN-MGMT-006` | juniper-junos | warning | Time-Synchronization | - |
+| `JUN-MGMT-008` | juniper-junos | info | Session-Management | - |
+| `JUN-MGMT-009` | juniper-junos | warning | Authentication | - |
+| `JUN-CTRL-002` | juniper-junos | warning | Routing | - |
+| `JUN-CTRL-003` | juniper-junos | info | High-Availability | - |
+| `JUN-DATA-002` | juniper-junos | info | Protocol-Security | - |
+| `JUN-DATA-003` | juniper-junos | warning | Protocol-Security | - |
+| `JUN-BGP-003` | juniper-junos | warning | Routing | - |
+| `JUN-BGP-005` | juniper-junos | warning | Routing | - |
+| `JUN-BGP-006` | juniper-junos | warning | Routing | - |
+| `JUN-BGP-007` | juniper-junos | info | Routing | - |
+| `JUN-BGP-008` | juniper-junos | info | Routing | - |
+| `JUN-RE-001` | juniper-junos | warning | Service-Hardening | - |
+| `JUN-ZONE-003` | juniper-junos | warning | Network-Segmentation | - |
+| `JUN-VPN-001` | juniper-junos | warning | VPN | - |
+| `JUN-VPN-002` | juniper-junos | warning | VPN | - |
+| `JUN-VPN-003` | juniper-junos | info | High-Availability | - |
+| `JUN-LOG-003` | juniper-junos | info | Logging | - |
+| `JUN-HA-001` | juniper-junos | info | High-Availability | - |
 | `ARU-SEC-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Session-Management | - |
 | `ARU-SEC-002` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Protocol-Security | - |
 | `ARU-SEC-003` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Service-Hardening | - |
@@ -163,6 +186,21 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `PAN-NAT-001` | paloalto-panos | info | Documentation | - |
 | `PAN-HA-001` | paloalto-panos | info | High-Availability | - |
 | `PAN-NET-001` | paloalto-panos | warning | Routing | - |
+| `PAN-MGMT-001` | paloalto-panos | error | Authentication | - |
+| `PAN-MGMT-002` | paloalto-panos | warning | Protocol-Security | - |
+| `PAN-MGMT-003` | paloalto-panos | error | Service-Hardening | - |
+| `PAN-DEC-001` | paloalto-panos | error | Security-Profiles | - |
+| `PAN-DEC-002` | paloalto-panos | info | Documentation | - |
+| `PAN-VPN-001` | paloalto-panos | error | VPN | - |
+| `PAN-VPN-002` | paloalto-panos | error | VPN | - |
+| `PAN-DOS-001` | paloalto-panos | warning | Network-Segmentation | - |
+| `PAN-DOS-002` | paloalto-panos | warning | Network-Segmentation | - |
+| `PAN-UID-001` | paloalto-panos | error | Network-Segmentation | - |
+| `PAN-HA-002` | paloalto-panos | warning | High-Availability | - |
+| `PAN-HA-003` | paloalto-panos | warning | High-Availability | - |
+| `PAN-LOG-001` | paloalto-panos | warning | Logging | - |
+| `PAN-UPD-001` | paloalto-panos | warning | Security-Profiles | - |
+| `PAN-PROF-006` | paloalto-panos | warning | Security-Profiles | - |
 | `ARI-SYS-001` | arista-eos | warning | Documentation | - |
 | `ARI-SYS-002` | arista-eos | warning | Time-Synchronization | - |
 | `ARI-SYS-003` | arista-eos | warning | Logging | - |
@@ -207,7 +245,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARISTA-RPKI-001` | arista-eos | info | Routing | - |
 | `ARISTA-SPOOF-001` | arista-eos | warning | Protocol-Security | - |
 | `ARISTA-MLAG-002` | arista-eos | warning | High-Availability | - |
-| `ARISTA-MLAG-003` | arista-eos | warning | High-Availability | - |
+| `ARISTA-MLAG-003` | arista-eos | info | High-Availability | - |
 | `ARISTA-VXLAN-002` | arista-eos | warning | Routing | - |
 | `ARISTA-LOG-002` | arista-eos | info | Logging | - |
 | `ARISTA-LOG-003` | arista-eos | info | Logging | - |
@@ -260,6 +298,23 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-PROF-002` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-PROF-003` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-PROF-004` | fortinet-fortigate | warning | Security-Profiles | - |
+| `FGT-HARD-002` | fortinet-fortigate | error | Service-Hardening | - |
+| `FGT-HARD-004` | fortinet-fortigate | warning | Authentication | - |
+| `FGT-HARD-006` | fortinet-fortigate | warning | Service-Hardening | - |
+| `FGT-MGMT-004` | fortinet-fortigate | error | Authentication | - |
+| `FGT-MGMT-005` | fortinet-fortigate | error | Authentication | - |
+| `FGT-MGMT-006` | fortinet-fortigate | warning | Authentication | - |
+| `FGT-MGMT-009` | fortinet-fortigate | error | Authentication | - |
+| `FGT-MGMT-009B` | fortinet-fortigate | warning | Authentication | - |
+| `FGT-SSL-002` | fortinet-fortigate | error | Security-Profiles | - |
+| `FGT-DOS-001` | fortinet-fortigate | warning | Service-Hardening | - |
+| `FGT-SDW-002` | fortinet-fortigate | warning | High-Availability | - |
+| `FGT-VPN-003` | fortinet-fortigate | warning | VPN | - |
+| `FGT-VPN-004` | fortinet-fortigate | error | VPN | - |
+| `FGT-VPN-005` | fortinet-fortigate | warning | VPN | - |
+| `FGT-VPN-006` | fortinet-fortigate | error | VPN | - |
+| `FGT-NET-003` | fortinet-fortigate | error | Service-Hardening | - |
+| `FGT-POL-006` | fortinet-fortigate | warning | Security-Profiles | - |
 | `EXOS-SYS-001` | extreme-exos | warning | Documentation | - |
 | `EXOS-SYS-002` | extreme-exos | warning | Time-Synchronization | - |
 | `EXOS-SYS-003` | extreme-exos | warning | Time-Synchronization | - |

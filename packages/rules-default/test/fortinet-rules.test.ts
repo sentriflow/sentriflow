@@ -29,6 +29,23 @@ import {
   IpsSensorRequired,
   WebFilterProfileRequired,
   ApplicationListRequired,
+  UsbAutoInstallDisabled,
+  AdminMaintainerDisabled,
+  PrivateDataEncryptionEnabled,
+  PasswordPolicyEnabled,
+  AdminLockoutConfigured,
+  Admin2FARequired,
+  SnmpSecurityRequired,
+  Snmpv3SecurityLevel,
+  SslProfileStrongProtocol,
+  DosPolicyRequired,
+  SdwanHealthCheckRequired,
+  VpnIkeVersion2,
+  VpnStrongDhGroup,
+  VpnPfsEnabled,
+  SslVpnStrongSettings,
+  NoWanManagementAccess,
+  PolicySslInspectionRequired,
 } from '../src/fortinet/fortigate-rules';
 
 const parseFortigate = (config: string) => {
@@ -139,10 +156,11 @@ end`;
   });
 
   describe('FGT-SYS-005: Password Policy Required', () => {
-    test('should fail when strong-crypto is not enabled', () => {
+    test('should fail when strong-crypto is disabled', () => {
       const config = `config system global
     set hostname "FW-01"
     set admin-lockout-threshold 3
+    set strong-crypto disable
 end`;
       const results = runRule(PasswordPolicyRequired, config);
       const failures = results.filter((r) => !r.passed);
@@ -702,6 +720,16 @@ end`;
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    test('an absent dpd is the FortiOS default on-demand (CLI Reference 6.4-7.6) and passes', () => {
+      const config = `config vpn ipsec phase1-interface
+    edit "VPN-Tunnel"
+        set interface "wan1"
+        set remote-gw 10.0.0.1
+    next
+end`;
+      expect(runRule(VpnDpdEnabled, config).filter((r) => !r.passed)).toEqual([]);
+    });
   });
 });
 
@@ -833,5 +861,348 @@ describe('FortiGate Rules Export', () => {
       expect(rule.metadata.owner).toBeDefined();
       expect(rule.check).toBeDefined();
     }
+  });
+});
+
+// ============================================================================
+// Rules ported from the former commercial set (decision 0001 S3b)
+// A plain `show` omits default values, so an absent setting is judged by its
+// FortiOS default.
+// ============================================================================
+
+const failuresOf = (rule: typeof HostnameRequired, config: string) =>
+  runRule(rule, config).filter((r) => r.ruleId === rule.id && !r.passed);
+
+describe('FortiGate ported rules (defaults from plain show)', () => {
+  test('FGT-HARD-002: auto-install-config and auto-install-image default to disable', () => {
+    // FortiOS 6.4-7.6 CLI reference: both default to disable, so plain `show` prints an enabled one.
+    expect(failuresOf(UsbAutoInstallDisabled, `config system auto-install\nend`)).toEqual([]);
+    expect(failuresOf(UsbAutoInstallDisabled, `config system auto-install\n    set auto-install-config disable\nend`)).toEqual([]);
+    const failures = failuresOf(UsbAutoInstallDisabled, `config system auto-install\n    set auto-install-image enable\nend`);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain('auto-install-image');
+    expect(failures[0]?.message).not.toContain('auto-install-config');
+  });
+
+  test('FGT-HARD-004: explicit enable is a warning; absent is an info hint (maintainer removed in 7.2.4)', () => {
+    const absent = failuresOf(AdminMaintainerDisabled, `config system global\n    set hostname "fw"\nend`);
+    expect(absent).toHaveLength(1);
+    expect(absent[0]?.level).toBe('info');
+    expect(absent[0]?.message).toContain('7.2.4');
+    expect(failuresOf(AdminMaintainerDisabled, `config system global\n    set admin-maintainer enable\nend`)[0]?.level).toBe('warning');
+    expect(failuresOf(AdminMaintainerDisabled, `config system global\n    set admin-maintainer disable\nend`)).toEqual([]);
+  });
+
+  test('FGT-HARD-006: private-data-encryption defaults to disable', () => {
+    expect(failuresOf(PrivateDataEncryptionEnabled, `config system global\n    set hostname "fw"\nend`)).toHaveLength(1);
+    expect(failuresOf(PrivateDataEncryptionEnabled, `config system global\n    set private-data-encryption enable\nend`)).toEqual([]);
+  });
+
+  test('FGT-MGMT-004: an enabled policy without minimum-length uses the default 8', () => {
+    const config = `config system password-policy
+    set status enable
+    set min-lower-case-letter 1
+    set min-upper-case-letter 1
+    set min-non-alphanumeric 1
+    set min-number 1
+end`;
+    const failures = failuresOf(PasswordPolicyEnabled, config);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain('8');
+    expect(failuresOf(PasswordPolicyEnabled, config.replace('set status enable', 'set status enable\n    set minimum-length 12'))).toEqual([]);
+  });
+
+  test('FGT-MGMT-004: an empty password-policy block is disabled (default); the guest-admin policy is not this rule', () => {
+    expect(failuresOf(PasswordPolicyEnabled, `config system password-policy\nend`)[0]?.level).toBe('error');
+    // The guest-admin policy is not this rule: the admin policy is absent and reported once, at global.
+    const guestOnly = failuresOf(PasswordPolicyEnabled, `config system global\n    set hostname "fw"\nend\nconfig system password-policy-guest-admin\n    set status enable\nend`);
+    expect(guestOnly).toHaveLength(1);
+    expect(guestOnly[0]?.nodeId).toBe('config system global');
+  });
+
+  test('FGT-MGMT-005: absent lockout duration is the default 60 s and passes; a shorter one fails', () => {
+    expect(failuresOf(AdminLockoutConfigured, `config system global\n    set hostname "fw"\nend`)).toEqual([]);
+    expect(failuresOf(AdminLockoutConfigured, `config system global\n    set admin-lockout-duration 30\nend`)).toHaveLength(1);
+  });
+
+  test('FGT-MGMT-006: admins without two-factor fail; remote-auth admins are not judged', () => {
+    const config = `config system admin
+    edit "admin"
+        set accprofile "super_admin"
+    next
+    edit "radius-admins"
+        set remote-auth enable
+        set wildcard enable
+        set remote-group "ADMINS"
+    next
+    edit "ops"
+        set two-factor fortitoken
+    next
+end`;
+    const failures = failuresOf(Admin2FARequired, config);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain('"admin" (super_admin)');
+    expect(failures[0]?.nodeId).toContain('admin');
+    expect(failures[0]?.loc?.startLine).toBe(1);
+  });
+
+  test('FGT-MGMT-009: default community names fail; disabled communities are ignored', () => {
+    const config = (status: string) => `config system snmp community
+    edit 1
+        set name "public"${status}
+    next
+end`;
+    expect(failuresOf(SnmpSecurityRequired, config(''))).toHaveLength(1);
+    expect(failuresOf(SnmpSecurityRequired, config('\n        set status disable'))).toEqual([]);
+  });
+
+  test('FGT-MGMT-009B: absent security-level is the default no-auth-no-priv', () => {
+    expect(failuresOf(Snmpv3SecurityLevel, `config system snmp user\n    edit "mon"\n        set notify-hosts 10.0.0.5\n    next\nend`)).toHaveLength(1);
+    expect(failuresOf(Snmpv3SecurityLevel, `config system snmp user\n    edit "mon"\n        set security-level auth-priv\n    next\nend`)).toEqual([]);
+  });
+
+  test('FGT-SSL-002: an explicit weak version is an error, an absent one is an info hint', () => {
+    const weak = `config firewall ssl-ssh-profile
+    edit "deep"
+        config https
+            set ports 443
+            set min-allowed-ssl-version tls-1.0
+        end
+    next
+end`;
+    expect(failuresOf(SslProfileStrongProtocol, weak)[0]?.level).toBe('error');
+    const absent = weak.replace('            set min-allowed-ssl-version tls-1.0\n', '');
+    expect(failuresOf(SslProfileStrongProtocol, absent)[0]?.level).toBe('info');
+    expect(failuresOf(SslProfileStrongProtocol, weak.replace('tls-1.0', 'tls-1.2'))).toEqual([]);
+  });
+
+  test('FGT-DOS-001: an enabled flood anomaly without action uses the default pass', () => {
+    const config = `config firewall DoS-policy
+    edit 1
+        set interface "wan1"
+        config anomaly
+            edit "tcp_syn_flood"
+                set status enable
+                set log enable
+            next
+        end
+    next
+end`;
+    expect(failuresOf(DosPolicyRequired, config)[0]?.message).toContain('tcp_syn_flood');
+    expect(failuresOf(DosPolicyRequired, config.replace('set log enable', 'set log enable\n                set action block'))).toEqual([]);
+  });
+
+  test('FGT-SDW-002: SD-WAN is disabled by default', () => {
+    const config = `config system sdwan
+    config members
+        edit 1
+            set interface "wan1"
+        next
+    end
+end`;
+    expect(failuresOf(SdwanHealthCheckRequired, config)).toEqual([]);
+    expect(failuresOf(SdwanHealthCheckRequired, config.replace('config system sdwan', 'config system sdwan\n    set status enable'))).toHaveLength(1);
+  });
+
+  test('FGT-VPN-003: absent ike-version is IKEv1 (default)', () => {
+    expect(failuresOf(VpnIkeVersion2, `config vpn ipsec phase1-interface\n    edit "t1"\n        set interface "wan1"\n    next\nend`)).toHaveLength(1);
+    expect(failuresOf(VpnIkeVersion2, `config vpn ipsec phase1-interface\n    edit "t1"\n        set ike-version 2\n    next\nend`)).toEqual([]);
+  });
+
+  test('FGT-VPN-004: an explicit weak group is an error; an absent dhgrp is the default 14', () => {
+    expect(failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set dhgrp 14 5\n    next\nend`)[0]?.level).toBe('error');
+    const absent = runRule(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set interface "wan1"\n    next\nend`);
+    expect(absent.filter((r) => !r.passed)).toEqual([]);
+    expect(absent[0]?.message).toContain('default');
+    expect(failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set dhgrp 20 21\n    next\nend`)).toEqual([]);
+  });
+
+  test('FGT-VPN-005: PFS is enabled by default; only "set pfs disable" fails', () => {
+    expect(failuresOf(VpnPfsEnabled, `config vpn ipsec phase2-interface\n    edit "t1-p2"\n        set phase1name "t1"\n    next\nend`)).toEqual([]);
+    expect(failuresOf(VpnPfsEnabled, `config vpn ipsec phase2-interface\n    edit "t1-p2"\n        set pfs disable\n    next\nend`)).toHaveLength(1);
+  });
+
+  test('FGT-VPN-006: defaults pass; SSL VPN not listening on any interface is not judged', () => {
+    expect(failuresOf(SslVpnStrongSettings, `config vpn ssl settings\n    set servercert "Fortinet_Factory"\n    set source-interface "wan1"\nend`)).toEqual([]);
+    expect(failuresOf(SslVpnStrongSettings, `config vpn ssl settings\n    set ssl-min-proto-ver tls1-0\n    set login-attempt-limit 10\nend`)).toEqual([]);
+    const failures = failuresOf(SslVpnStrongSettings, `config vpn ssl settings\n    set ssl-min-proto-ver tls1-0\n    set login-attempt-limit 10\n    set source-interface "wan1"\nend`);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain('tls1-0');
+    expect(failures[0]?.message).toContain('login attempt');
+  });
+
+  test('FGT-NET-003: management protocols on a WAN-role interface fail', () => {
+    const config = `config system interface
+    edit "wan1"
+        set role wan
+        set allowaccess ping https ssh
+    next
+    edit "internal"
+        set role lan
+        set allowaccess ping https ssh
+    next
+end`;
+    const failures = failuresOf(NoWanManagementAccess, config);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain('wan1');
+    expect(failures[0]?.message).toContain('https, ssh');
+    expect(failuresOf(NoWanManagementAccess, config.replace('ping https ssh', 'ping'))).toEqual([]);
+  });
+
+  test('FGT-POL-006: an absent or "no-inspection" ssl-ssh-profile is no inspection', () => {
+    const policy = (extra: string) => `config firewall policy
+    edit 1
+        set srcintf "lan"
+        set dstintf "wan1"
+        set action accept
+        set utm-status enable
+        set av-profile "default"${extra}
+    next
+end`;
+    expect(failuresOf(PolicySslInspectionRequired, policy(''))).toHaveLength(1);
+    expect(failuresOf(PolicySslInspectionRequired, policy('\n        set ssl-ssh-profile "no-inspection"'))).toHaveLength(1);
+    expect(failuresOf(PolicySslInspectionRequired, policy('\n        set ssl-ssh-profile "certificate-inspection"'))).toEqual([]);
+  });
+});
+
+describe('FortiGate system rules: absent settings use FortiOS defaults', () => {
+  test('FGT-SYS-002: ntpsync defaults to disable, type to fortiguard', () => {
+    // FortiOS 6.4-7.6 CLI reference: ntpsync default disable, so plain `show` prints "set ntpsync enable".
+    const absent = failuresOf(NtpRequired, `config system ntp\n    set server-mode disable\nend`);
+    expect(absent).toHaveLength(1);
+    expect(absent[0]?.message).toContain('FortiOS default');
+    expect(failuresOf(NtpRequired, `config system ntp\n    set ntpsync enable\nend`)).toEqual([]);
+    expect(failuresOf(NtpRequired, `config system ntp\n    set ntpsync disable\nend`)).toHaveLength(1);
+  });
+
+  test('FGT-SYS-002: custom type needs servers under config ntpserver', () => {
+    expect(failuresOf(NtpRequired, `config system ntp\n    set ntpsync enable\n    set type custom\nend`)[0]?.message).toContain('no NTP servers');
+    const custom = `config system ntp
+    set ntpsync enable
+    set type custom
+    config ntpserver
+        edit 1
+            set server "192.0.2.123"
+        next
+    end
+end`;
+    expect(failuresOf(NtpRequired, custom)).toEqual([]);
+  });
+
+  test('FGT-SYS-004: admintimeout defaults to 5 minutes', () => {
+    expect(failuresOf(AdminTimeoutRequired, `config system global\n    set hostname "fw"\nend`)).toEqual([]);
+    expect(failuresOf(AdminTimeoutRequired, `config system global\n    set admintimeout 480\nend`)).toHaveLength(1);
+  });
+
+  test('FGT-SYS-005: absent lockout threshold is the default 3; an explicit weaker one fails', () => {
+    const base = `config system global\n    set hostname "fw"\n`;
+    expect(failuresOf(PasswordPolicyRequired, `${base}end`)).toEqual([]);
+    const weak = failuresOf(PasswordPolicyRequired, `${base}    set admin-lockout-threshold 10\nend`);
+    expect(weak).toHaveLength(1);
+    expect(weak[0]?.level).toBe('error');
+  });
+
+  test('FGT-SYS-005: strong-crypto disable is an error; absent is the default (enable)', () => {
+    expect(failuresOf(PasswordPolicyRequired, `config system global\n    set strong-crypto disable\nend`)[0]?.level).toBe('error');
+    expect(failuresOf(PasswordPolicyRequired, `config system global\n    set hostname "fw"\nend`)).toEqual([]);
+  });
+});
+
+describe('FortiGate rules: an absent block keeps its FortiOS defaults', () => {
+  const global = `config system global\n    set hostname "fw"\nend\n`;
+  const policy = `config firewall policy\n    edit 1\n        set name "p1"\n    next\nend\n`;
+
+  // Each rule judges a whole block whose FortiOS defaults fail.
+  const absent: Array<[typeof HostnameRequired, string, 'error' | 'warning' | 'info']> = [
+    [NtpRequired, 'config system ntp', 'warning'],
+    [PasswordPolicyEnabled, 'config system password-policy', 'error'],
+    [DosPolicyRequired, 'config firewall DoS-policy', 'warning'],
+    [SyslogRequired, 'config log syslogd setting', 'warning'],
+    [HARecommended, 'config system ha', 'info'],
+  ];
+
+  for (const [rule, block, level] of absent) {
+    test(`${rule.id} reports once, at config system global, when ${block} is absent`, () => {
+      const results = runRule(rule, `${policy}${global}`);
+      expect(results).toHaveLength(1);
+      const failure = results[0];
+      expect(failure?.passed).toBe(false);
+      expect(failure?.level).toBe(level);
+      expect(failure?.nodeId).toBe('config system global');
+      expect(failure?.message).toContain(`${block} is not in the configuration`);
+      expect(failure?.absent).toBe(true);
+    });
+
+    test(`${rule.id} gives no result for a fragment without config system global`, () => {
+      expect(runRule(rule, policy)).toEqual([]);
+    });
+
+    test(`${rule.id} finds config system global under config global (VDOM layout)`, () => {
+      const vdom = `config global\n${global}end\nconfig vdom\nedit root\n${policy}next\nend\n`;
+      const results = runRule(rule, vdom);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.nodeId).toBe('config system global');
+      expect(results[0]?.passed).toBe(false);
+      expect(results[0]?.absent).toBe(true);
+    });
+  }
+
+  test('a fragment holding only a firewall address block gets no absent-block findings', () => {
+    const fragment = `config firewall address\n    edit "h1"\n        set subnet 10.0.0.1 255.255.255.255\n    next\nend\n`;
+    const rules = [PasswordPolicyEnabled, NtpRequired, DosPolicyRequired, SyslogRequired, HARecommended];
+    const results = new RuleEngine().run(parseFortigate(fragment), rules);
+    expect(results).toEqual([]);
+  });
+
+  test('FGT-MGMT-004: a full configuration without password-policy is an error at config system global', () => {
+    const results = runRule(PasswordPolicyEnabled, `${global}config firewall address\n    edit "h1"\n    next\nend\n`);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.passed).toBe(false);
+    expect(results[0]?.level).toBe('error');
+    expect(results[0]?.nodeId).toBe('config system global');
+    expect(results[0]?.absent).toBe(true);
+  });
+
+  // FortiOS ships predefined security profiles, so an absent profile block in
+  // a `show` export is not evidence that no profile exists: only a present
+  // block is judged.
+  const profiles: Array<[typeof HostnameRequired, string]> = [
+    [AntivirusProfileRequired, 'config antivirus profile'],
+    [IpsSensorRequired, 'config ips sensor'],
+    [WebFilterProfileRequired, 'config webfilter profile'],
+    [ApplicationListRequired, 'config application list'],
+  ];
+
+  for (const [rule, block] of profiles) {
+    test(`${rule.id} gives no result when ${block} is absent`, () => {
+      expect(runRule(rule, `${policy}${global}`)).toEqual([]);
+    });
+
+    test(`${rule.id} judges ${block} where it is present`, () => {
+      const results = runRule(rule, `${global}${block}\nend\n`);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.nodeId).toBe(block);
+      expect(results[0]?.passed).toBe(false);
+      expect(results[0]?.absent).toBeUndefined();
+    });
+  }
+
+  test('a present block is judged there, and global gets no result', () => {
+    const results = runRule(NtpRequired, `${global}config system ntp\n    set ntpsync enable\nend\n`);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.nodeId).toBe('config system ntp');
+    expect(results[0]?.passed).toBe(true);
+  });
+
+  test('FGT-DOS-001: an IPv6 DoS policy block counts as present', () => {
+    const v6 = `${global}config firewall DoS-policy6\n    edit 1\n        config anomaly\n            edit "tcp_syn_flood"\n                set status enable\n                set action block\n            next\n        end\n    next\nend\n`;
+    const results = runRule(DosPolicyRequired, v6);
+    expect(results.filter((r) => r.nodeId === 'config system global')).toEqual([]);
+  });
+
+  test('FGT-HA-001: the ha-monitor block is not config system ha', () => {
+    const results = runRule(HARecommended, `${global}config system ha-monitor\n    set monitor-vlan enable\nend\n`);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.nodeId).toBe('config system global');
   });
 });

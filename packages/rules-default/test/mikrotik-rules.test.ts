@@ -3,7 +3,10 @@
 // Per-rule fail/pass fixtures are in fixture-coverage.test.ts.
 
 import { describe, test, expect } from 'bun:test';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { SchemaAwareParser, MikroTikRouterOSSchema, RuleEngine } from '@sentriflow/core';
+import type { IRule } from '@sentriflow/core';
 import {
   allMikroTikRules,
   MikrotikSystemIdentity,
@@ -11,6 +14,8 @@ import {
   MikrotikInputChainDrop,
   MikrotikNtpRequired,
   MikrotikWinboxRestricted,
+  MikrotikNeighborDiscoveryRestricted,
+  MikrotikCloudDdnsDisabled,
   MikrotikSshNonDefaultPort,
   MikrotikAdminUser,
   MikrotikSnmpV3Required,
@@ -91,6 +96,7 @@ set ftp disabled=no`;
       const config = `/ip service
 set telnet disabled=yes
 set ftp disabled=yes
+set www disabled=yes
 set api disabled=yes`;
       const results = runRule(MikrotikDisableUnusedServices, config);
       const failures = results.filter((r) => !r.passed);
@@ -112,6 +118,20 @@ add chain=input action=accept`;
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
       expect(failures[0]?.message).toContain('no default drop');
+      expect(failures[0]?.level).toBe('error');
+    });
+
+    test('a configuration without /ip firewall filter is reported at warning (bridge-only switch)', () => {
+      const config = `/interface bridge
+add name=bridge1 vlan-filtering=yes
+/interface bridge port
+add bridge=bridge1 interface=ether2
+/ip address
+add address=10.0.0.2/24 interface=bridge1`;
+      const failures = failuresOf(MikrotikInputChainDrop, config);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.level).toBe('warning');
+      expect(failures[0]?.message).toContain('/ip firewall filter is not configured');
     });
 
     test('should pass when input chain has drop rule', () => {
@@ -177,7 +197,13 @@ set allowed-interface-list=LAN
 /tool mac-server ping
 set enabled=no
 `;
-    expect(runRule(MikrotikMacServer, config).every((r) => r.passed)).toBe(true);
+    // The sub-paths say nothing about /tool mac-server itself, which keeps its
+    // default (all interfaces) and is reported once, at the first line.
+    const failures = failuresOf(MikrotikMacServer, config);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.loc?.startLine).toBe(0);
+    expect(failures[0]?.message).toContain('/tool mac-server is not configured');
+    expect(failuresOf(MikrotikMacServer, `${config}/tool mac-server\nset allowed-interface-list=LAN\n`)).toEqual([]);
   });
 
   test('settings split over terse lines are judged once, together', () => {
@@ -211,9 +237,10 @@ add action=drop chain=forward comment="defconf: drop invalid" \\
 
 describe('MikroTik rules: RouterOS defaults', () => {
   test('MIK-SEC-001: service names match exactly (api is not api-ssl, www is not www-ssl)', () => {
-    const sslOnly = '/ip service\nset api disabled=yes\nset www disabled=yes\nset api-ssl certificate=router\nset www-ssl certificate=router disabled=no\n';
+    const off = 'set telnet disabled=yes\nset ftp disabled=yes\n';
+    const sslOnly = `/ip service\n${off}set api disabled=yes\nset www disabled=yes\nset api-ssl certificate=router\nset www-ssl certificate=router disabled=no\n`;
     expect(failuresOf(MikrotikDisableUnusedServices, sslOnly)).toEqual([]);
-    const apiOn = failuresOf(MikrotikDisableUnusedServices, '/ip service\nset api-ssl disabled=yes\nset api address=10.0.0.0/8\n');
+    const apiOn = failuresOf(MikrotikDisableUnusedServices, `/ip service\n${off}set www disabled=yes\nset api-ssl disabled=yes\nset api address=10.0.0.0/8\n`);
     expect(apiOn).toHaveLength(1);
     expect(apiOn[0]?.message).toBe("Service 'api' is enabled. Consider disabling it.");
   });
@@ -233,7 +260,7 @@ describe('MikroTik rules: RouterOS defaults', () => {
     const community = '/snmp community\nadd addresses=10.0.0.0/8 name=public\n';
     expect(failuresOf(MikrotikSnmpV3Required, community)).toEqual([]);
     expect(failuresOf(MikrotikSnmpV3Required, `/snmp\nset enabled=yes\n${community}`)).toHaveLength(1);
-    const authOnly = '/snmp\nset enabled=yes\n/snmp community\nadd name=nms security=authorized encryption-protocol=AES\n';
+    const authOnly = '/snmp\nset enabled=yes\n/snmp community\nset [ find default=yes ] disabled=yes\nadd name=nms security=authorized encryption-protocol=AES\n';
     expect(failuresOf(MikrotikSnmpV3Required, authOnly)[0]?.message).toContain('without encryption');
   });
 
@@ -326,5 +353,206 @@ add interface=bridge1 name=vlan20 vlan-id=20
   test('MIK-LOG-001: a remote action at 0.0.0.0 is not a syslog server', () => {
     expect(failuresOf(MikrotikRemoteSyslog, '/system logging action\nset 3 remote=0.0.0.0\n')).toHaveLength(1);
     expect(failuresOf(MikrotikRemoteSyslog, '/system logging action\nadd name=siem remote=192.0.2.9 target=remote\n')).toEqual([]);
+  });
+});
+
+// ============================================================================
+// Absent paths, quoted values and the factory configuration (0.7.0 review)
+// ============================================================================
+
+const ruleById = (id: string): IRule => {
+  const rule = allMikroTikRules.find((r) => r.id === id);
+  if (!rule) throw new Error(`no rule ${id}`);
+  return rule;
+};
+
+const failingIds = (config: string, rules: IRule[] = allMikroTikRules): string[] =>
+  [...new Set(new RuleEngine().run(parseMikrotik(config), rules).filter((r) => !r.passed).map((r) => r.ruleId))].sort();
+
+describe('MikroTik rules: an absent path keeps its RouterOS defaults', () => {
+  test('MIK-SEC-001: services without a set line are enabled (telnet, ftp, www, api)', () => {
+    const failures = failuresOf(MikrotikDisableUnusedServices, '/ip service\nset ssh port=2222\nset winbox address=10.0.0.0/8\n');
+    // One finding per service, at the /ip service line.
+    expect(failures.map((f) => f.message)).toEqual(
+      ['telnet', 'ftp', 'api', 'www'].map((s) => `Service '${s}' is enabled (RouterOS default). Consider disabling it.`)
+    );
+    expect(failures.every((f) => f.nodeId === '/ip service' && f.loc?.startLine === 0)).toBe(true);
+  });
+
+  test('MIK-SEC-001: a comma list of services is disabled together', () => {
+    expect(failuresOf(MikrotikDisableUnusedServices, '/ip service\nset telnet,ftp,www,api disabled=yes\n')).toEqual([]);
+  });
+
+  // Each rule judges by defaults that fail; the config has none of their paths.
+  const absent: Array<[string, string]> = [
+    ['MIK-SYS-001', '/system identity'],
+    ['MIK-SYS-002', '/system ntp client'],
+    ['MIK-SYS-003', '/ip dns'],
+    ['MIK-SEC-001', '/ip service'],
+    ['MIK-SEC-002', '/ip service'],
+    ['MIK-SEC-003', '/ip service'],
+    ['MIK-SEC-005', '/ip ssh'],
+    ['MIK-SEC-007', '/tool mac-server mac-winbox'],
+    ['MIK-SEC-008', '/tool mac-server ping'],
+    ['MIK-SEC-009', '/ip neighbor discovery-settings'],
+    ['MIK-SEC-015', '/system note'],
+    ['MIK-FW-001', '/ip firewall filter'],
+    ['MIK-FW-002', '/ip firewall filter'],
+    ['MIK-FW-005', '/ip firewall filter'],
+    ['MIK-TOOL-001', '/tool bandwidth-server'],
+    ['MIK-TOOL-002', '/tool mac-server'],
+    ['MIK-LOG-001', '/system logging action'],
+  ];
+  const unrelated = '/interface bridge\nadd name=bridge1\n/interface bridge port\nadd bridge=bridge1 interface=ether2\n/ip address\nadd address=10.0.0.1/24 comment=lan interface=bridge1\n';
+
+  for (const [id, path] of absent) {
+    test(`${id} reports at the first line only when ${path} is absent`, () => {
+      const results = runRule(ruleById(id), unrelated);
+      const failures = results.filter((r) => !r.passed);
+      // MIK-SEC-001 reports each of its four services.
+      expect(failures).toHaveLength(id === 'MIK-SEC-001' ? 4 : 1);
+      // No other node gets a result, passed or not.
+      expect(results).toHaveLength(failures.length);
+      for (const failure of failures) {
+        expect(failure.nodeId).toBe('/interface bridge');
+        expect(failure.loc?.startLine).toBe(0);
+        expect(failure.message).toContain(`${path} is not configured`);
+      }
+    });
+  }
+
+  test('MIK-SEC-006: with SNMP enabled and no /snmp community, the default "public" community is reported', () => {
+    const failures = failuresOf(ruleById('MIK-SEC-006'), '/snmp\nset enabled=yes\n');
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain('"public" uses default community string');
+    expect(failuresOf(ruleById('MIK-SEC-006'), '/snmp\nset contact=noc\n')).toEqual([]);
+  });
+
+  test('MIK-SEC-006: the default community counts until it is disabled', () => {
+    const v3Only = '/snmp\nset enabled=yes\n/snmp community\nadd authentication-protocol=SHA1 encryption-protocol=AES name=nms security=private\n';
+    expect(failuresOf(ruleById('MIK-SEC-006'), v3Only)[0]?.message).toContain('"public"');
+    const defaultOff = v3Only.replace('/snmp community\n', '/snmp community\nset [ find default=yes ] disabled=yes\n');
+    expect(failuresOf(ruleById('MIK-SEC-006'), defaultOff)).toEqual([]);
+  });
+
+  test('a present path is reported at its own line, and only there', () => {
+    const config = `${unrelated}/ip ssh\nset host-key-type=ed25519\n/ip ssh\nset forwarding-enabled=no\n`;
+    const results = runRule(ruleById('MIK-SEC-005'), config);
+    const failures = results.filter((r) => !r.passed);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.nodeId).toBe('/ip ssh');
+    expect(failures[0]?.message).not.toContain('not configured');
+  });
+
+  test('a terse export is anchored on its first line, once', () => {
+    const config = '/system identity set name=r1\n/ip address add address=10.0.0.1/24 interface=ether1\n/ip address add address=10.0.1.1/24 interface=ether2\n';
+    const failures = failuresOf(ruleById('MIK-SEC-005'), config);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.loc?.startLine).toBe(0);
+  });
+
+  test('defaults that pass are not reported on an absent path', () => {
+    const results = runRule(ruleById('MIK-SEC-009'), '/ip neighbor discovery-settings\nset discover-interface-list=LAN\n');
+    expect(results.filter((r) => !r.passed)).toEqual([]);
+  });
+
+  test('rules that run without vendor filtering stay silent on other vendors', () => {
+    const cisco = new SchemaAwareParser().parse('hostname r1\ninterface GigabitEthernet0/1\n ip address 10.0.0.1 255.255.255.0\n');
+    expect(new RuleEngine().run(cisco, allMikroTikRules).filter((r) => !r.passed)).toEqual([]);
+  });
+});
+
+describe('MikroTik rules: quoted values are not properties', () => {
+  test('MIK-FW-001: a comment mentioning disabled=yes does not disable the drop rule', () => {
+    const config = '/ip firewall filter\nadd action=drop chain=input comment="note disabled=yes on backup router"\n';
+    expect(failuresOf(MikrotikInputChainDrop, config)).toEqual([]);
+  });
+
+  test('MIK-SEC-014: a comment mentioning protocol=tcp does not narrow a default drop', () => {
+    const config = '/ip dns\nset allow-remote-requests=yes\n/ip firewall filter\nadd action=drop chain=input comment="was protocol=tcp only" in-interface-list=!LAN\n';
+    expect(failuresOf(MikrotikDnsRemoteRequests, config)).toEqual([]);
+  });
+
+  test('MIK-SEC-006: security=private inside a comment is not SNMPv3', () => {
+    const config = '/snmp\nset enabled=yes\n/snmp community\nset [ find default=yes ] disabled=yes\nadd name=monitoring comment="security=private planned" addresses=10.0.0.0/8\n';
+    expect(failuresOf(MikrotikSnmpV3Required, config)[0]?.message).toContain('"monitoring" uses insecure SNMPv1/v2c');
+  });
+
+  test('MIK-HA-002: "passive" inside a comment does not make a template passive', () => {
+    const config = '/routing ospf interface-template\nadd area=backbone comment="not passive yet" interfaces=ether1\n';
+    expect(failuresOf(ruleById('MIK-HA-002'), config)).toHaveLength(1);
+    expect(failuresOf(ruleById('MIK-HA-002'), '/routing ospf interface-template\nadd area=backbone interfaces=ether1 passive\n')).toEqual([]);
+  });
+
+  test('MIK-NAT-002: chain and action inside a comment are not read', () => {
+    const config = '/ip firewall nat\nadd action=masquerade chain=srcnat comment="note: chain=dstnat action=dst-nat" out-interface=ether1\n';
+    expect(failuresOf(ruleById('MIK-NAT-002'), config)).toEqual([]);
+  });
+});
+
+describe('MikroTik rules: factory default configuration (defconf)', () => {
+  const defconf = readFileSync(join(import.meta.dir, 'fixtures', 'mikrotik-defconf.rsc'), 'utf8');
+
+  test('reports what RouterOS leaves open by default, and nothing defconf already handles', () => {
+    expect(failingIds(defconf)).toEqual([
+      'MIK-FW-008', // drop rules do not log
+      'MIK-LOG-001', // no remote syslog
+      'MIK-SEC-001', // telnet, ftp, www, api enabled
+      'MIK-SEC-002', // ssh on port 22
+      'MIK-SEC-003', // winbox from any address
+      'MIK-SEC-005', // ssh strong-crypto off
+      'MIK-SEC-008', // MAC ping enabled
+      'MIK-SEC-015', // no login banner
+      'MIK-SYS-001', // identity left at MikroTik
+      'MIK-SYS-002', // NTP client disabled
+      'MIK-TOOL-001', // bandwidth server enabled
+    ]);
+  });
+
+  test('absent paths are reported once, at the first path line', () => {
+    const failures = new RuleEngine().run(parseMikrotik(defconf), allMikroTikRules).filter((r) => !r.passed);
+    const keys = failures.map((r) => `${r.ruleId} ${r.loc?.startLine} ${r.message}`);
+    expect(keys.length).toBe(new Set(keys).size);
+    const atFirstLine = failures.filter((r) => r.nodeId === '/interface bridge').map((r) => r.ruleId);
+    expect(atFirstLine.sort()).toEqual([
+      'MIK-LOG-001',
+      'MIK-SEC-001', 'MIK-SEC-001', 'MIK-SEC-001', 'MIK-SEC-001',
+      'MIK-SEC-002', 'MIK-SEC-003', 'MIK-SEC-005', 'MIK-SEC-008',
+      'MIK-SYS-001', 'MIK-SYS-002', 'MIK-TOOL-001',
+    ]);
+  });
+
+  test('the services findings name every default-enabled insecure service', () => {
+    const messages = failuresOf(MikrotikDisableUnusedServices, defconf).map((f) => f.message).join('\n');
+    for (const service of ['telnet', 'ftp', 'www', 'api']) {
+      expect(messages).toContain(`Service '${service}' is enabled (RouterOS default)`);
+    }
+  });
+});
+
+// Defaults verified against MikroTik documentation (docs/vendor-defaults.md).
+describe('MikroTik rules: verified RouterOS defaults', () => {
+  test('MIK-SEC-003: RouterOS 7.24+ exports the winbox restriction as available-from', () => {
+    expect(failuresOf(MikrotikWinboxRestricted, '/ip service\nset winbox available-from=192.0.2.0/24\n')).toEqual([]);
+    expect(failuresOf(MikrotikWinboxRestricted, '/ip service\nset winbox address=192.0.2.0/24\n')).toEqual([]);
+    expect(failuresOf(MikrotikWinboxRestricted, '/ip service\nset winbox available-from=0.0.0.0/0\n')).toHaveLength(1);
+    expect(failuresOf(MikrotikWinboxRestricted, '/ip service\nset winbox port=8291\n')).toHaveLength(1);
+  });
+
+  test('MIK-SEC-009: the default list "static" covers every configured interface', () => {
+    const rule = MikrotikNeighborDiscoveryRestricted;
+    // Absent: RouterOS default (static).
+    expect(failuresOf(rule, '/ip neighbor discovery-settings\nset discover-interval=30s\n')).toHaveLength(1);
+    // Explicit catch-all lists are not a restriction.
+    for (const list of ['static', '!dynamic', 'all']) {
+      expect(failuresOf(rule, `/ip neighbor discovery-settings\nset discover-interface-list=${list}\n`)).toHaveLength(1);
+    }
+    expect(failuresOf(rule, '/ip neighbor discovery-settings\nset discover-interface-list=LAN\n')).toEqual([]);
+    expect(failuresOf(rule, '/ip neighbor discovery-settings\nset discover-interface-list=none\n')).toEqual([]);
+  });
+
+  test('MIK-SEC-010: ddns-enabled=auto (RouterOS 7.17+ default) is not reported', () => {
+    expect(failuresOf(MikrotikCloudDdnsDisabled, '/ip cloud\nset ddns-enabled=auto\n')).toEqual([]);
+    expect(failuresOf(MikrotikCloudDdnsDisabled, '/ip cloud\nset ddns-enabled=yes\n')).toHaveLength(1);
   });
 });

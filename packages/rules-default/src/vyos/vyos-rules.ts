@@ -1,8 +1,8 @@
 // packages/rules-default/src/vyos/vyos-rules.ts
 // VyOS/EdgeOS specific rules
 
-import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
-import { startsWithIgnoreCase, includesIgnoreCase } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
+import { startsWithIgnoreCase, includesIgnoreCase, locOf } from '@sentriflow/core';
 import {
   hasChildCommand,
   findStanza,
@@ -22,6 +22,24 @@ import {
   getSshConfig,
   hasSshService,
 } from '@sentriflow/core/helpers/vyos';
+
+/**
+ * A failed result for one offending entry, anchored on its header line.
+ * Aggregate rules return one of these per offender (gecko#62).
+ */
+const offenderResult = (
+  ruleId: string,
+  offender: ConfigNode,
+  message: string,
+  level: RuleResult['level']
+): RuleResult => ({
+  passed: false,
+  message,
+  ruleId,
+  nodeId: offender.id,
+  level,
+  loc: locOf(offender),
+});
 
 // ============================================================================
 // System Security Rules
@@ -175,7 +193,7 @@ export const VyosUserAuthRequired: IRule = {
       cwe: ['CWE-306'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const login = getLoginConfig(node);
     if (!login) {
       return {
@@ -200,14 +218,14 @@ export const VyosUserAuthRequired: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     for (const user of users) {
       // Check for authentication stanza
       const auth = findStanza(user, 'authentication');
       if (!auth) {
         const username = user.id.split(/\s+/)[1] || user.id;
-        issues.push(`User "${username}" has no authentication configured.`);
+        findings.push(offenderResult('VYOS-SYS-004', user, `User "${username}" has no authentication configured.`, 'error'));
         continue;
       }
 
@@ -217,20 +235,11 @@ export const VyosUserAuthRequired: IRule = {
 
       if (!hasPassword && !hasPublicKeys) {
         const username = user.id.split(/\s+/)[1] || user.id;
-        issues.push(`User "${username}" has no password or SSH keys configured.`);
+        findings.push(offenderResult('VYOS-SYS-004', user, `User "${username}" has no password or SSH keys configured.`, 'error'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'VYOS-SYS-004',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -517,8 +526,8 @@ export const VyosInterfaceDescription: IRule = {
     owner: 'NetOps',
     remediation: 'Add "description" to each physical interface.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const issues: string[] = [];
+  check: (node: ConfigNode): RuleCheckResult => {
+    const findings: RuleResult[] = [];
     const ethernetInterfaces = getEthernetInterfaces(node);
 
     for (const iface of ethernetInterfaces) {
@@ -530,20 +539,11 @@ export const VyosInterfaceDescription: IRule = {
       const hasDesc = hasChildCommand(iface, 'description');
       if (!hasDesc) {
         const ifaceName = iface.id.split(/\s+/).pop() || iface.id;
-        issues.push(`Interface "${ifaceName}" missing description.`);
+        findings.push(offenderResult('VYOS-IF-001', iface, `Interface "${ifaceName}" missing description.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'VYOS-IF-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -570,8 +570,8 @@ export const VyosInterfaceAddress: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "address" (static IP or dhcp) for each active interface.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const issues: string[] = [];
+  check: (node: ConfigNode): RuleCheckResult => {
+    const findings: RuleResult[] = [];
     const ethernetInterfaces = getEthernetInterfaces(node);
 
     // Ports enslaved to a bond or bridge ("member { interface ethX }") carry no
@@ -604,20 +604,11 @@ export const VyosInterfaceAddress: IRule = {
       const hasAddress = hasChildCommand(iface, 'address');
       if (!hasAddress) {
         const ifaceName = iface.id.split(/\s+/).pop() || iface.id;
-        issues.push(`Interface "${ifaceName}" has no address configured.`);
+        findings.push(offenderResult('VYOS-IF-002', iface, `Interface "${ifaceName}" has no address configured.`, 'info'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'VYOS-IF-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -648,7 +639,7 @@ export const VyosFirewallDefaultAction: IRule = {
     owner: 'SecOps',
     remediation: 'Set "default-action drop" or "default-action reject" for each firewall ruleset.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     // Find all named rulesets: "name <ruleset-name>"
     const rulesets = findStanzasByPrefix(node, 'name');
     if (rulesets.length === 0) {
@@ -662,26 +653,17 @@ export const VyosFirewallDefaultAction: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     for (const ruleset of rulesets) {
       const defaultAction = getFirewallDefaultAction(ruleset);
       if (!defaultAction) {
         const rulesetName = ruleset.id.split(/\s+/)[1] || ruleset.id;
-        issues.push(`Firewall ruleset "${rulesetName}" has no default-action configured.`);
+        findings.push(offenderResult('VYOS-FW-001', ruleset, `Firewall ruleset "${rulesetName}" has no default-action configured.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'VYOS-FW-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -708,7 +690,7 @@ export const VyosFirewallRuleAction: IRule = {
     owner: 'SecOps',
     remediation: 'Set "action accept", "action drop", or "action reject" for each firewall rule.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const rulesets = findStanzasByPrefix(node, 'name');
     if (rulesets.length === 0) {
       return {
@@ -721,7 +703,7 @@ export const VyosFirewallRuleAction: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     for (const ruleset of rulesets) {
       const rulesetName = ruleset.id.split(/\s+/)[1] || ruleset.id;
@@ -731,21 +713,12 @@ export const VyosFirewallRuleAction: IRule = {
         const action = getFirewallRuleAction(rule);
         if (!action) {
           const ruleNum = rule.id.split(/\s+/)[1] || rule.id;
-          issues.push(`Firewall "${rulesetName}" rule ${ruleNum} has no action defined.`);
+          findings.push(offenderResult('VYOS-FW-002', rule, `Firewall "${rulesetName}" rule ${ruleNum} has no action defined.`, 'error'));
         }
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'VYOS-FW-002',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -855,7 +828,7 @@ export const VyosNatOutboundInterface: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "outbound-interface" for source NAT rules.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const source = findStanza(node, 'source');
     if (!source) {
       return {
@@ -880,26 +853,17 @@ export const VyosNatOutboundInterface: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     for (const rule of rules) {
       const hasOutboundInterface = hasChildCommand(rule, 'outbound-interface');
       if (!hasOutboundInterface) {
         const ruleNum = rule.id.split(/\s+/)[1] || rule.id;
-        issues.push(`Source NAT rule ${ruleNum} missing outbound-interface.`);
+        findings.push(offenderResult('VYOS-NAT-001', rule, `Source NAT rule ${ruleNum} missing outbound-interface.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'VYOS-NAT-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -926,8 +890,8 @@ export const VyosNatTranslation: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "translation address" for NAT rules (e.g., masquerade or static IP).',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const issues: string[] = [];
+  check: (node: ConfigNode): RuleCheckResult => {
+    const findings: RuleResult[] = [];
 
     // Check source NAT
     const source = findStanza(node, 'source');
@@ -937,7 +901,7 @@ export const VyosNatTranslation: IRule = {
         const hasTranslation = hasChildCommand(rule, 'translation');
         if (!hasTranslation) {
           const ruleNum = rule.id.split(/\s+/)[1] || rule.id;
-          issues.push(`Source NAT rule ${ruleNum} missing translation configuration.`);
+          findings.push(offenderResult('VYOS-NAT-002', rule, `Source NAT rule ${ruleNum} missing translation configuration.`, 'error'));
         }
       }
     }
@@ -950,21 +914,12 @@ export const VyosNatTranslation: IRule = {
         const hasTranslation = hasChildCommand(rule, 'translation');
         if (!hasTranslation) {
           const ruleNum = rule.id.split(/\s+/)[1] || rule.id;
-          issues.push(`Destination NAT rule ${ruleNum} missing translation configuration.`);
+          findings.push(offenderResult('VYOS-NAT-002', rule, `Destination NAT rule ${ruleNum} missing translation configuration.`, 'error'));
         }
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'VYOS-NAT-002',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -998,7 +953,7 @@ export const VyosIpsecStrongEncryption: IRule = {
       cwe: ['CWE-327'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const ipsec = findStanza(node, 'ipsec');
     if (!ipsec) {
       return {
@@ -1014,7 +969,7 @@ export const VyosIpsecStrongEncryption: IRule = {
     // Check IKE groups
     const ikeGroups = findStanzasByPrefix(ipsec, 'ike-group');
     const espGroups = findStanzasByPrefix(ipsec, 'esp-group');
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     const checkWeakEncryption = (groupNode: ConfigNode, groupType: string) => {
       const proposals = findStanzasByPrefix(groupNode, 'proposal');
@@ -1024,11 +979,11 @@ export const VyosIpsecStrongEncryption: IRule = {
           if (includesIgnoreCase(id, 'encryption')) {
             if (includesIgnoreCase(id, 'des') && !includesIgnoreCase(id, '3des') && !includesIgnoreCase(id, 'aes')) {
               const groupName = groupNode.id.split(/\s+/)[1] || groupNode.id;
-              issues.push(`${groupType} "${groupName}" uses weak DES encryption.`);
+              findings.push(offenderResult('VYOS-VPN-001', child, `${groupType} "${groupName}" uses weak DES encryption.`, 'warning'));
             }
             if (includesIgnoreCase(id, '3des')) {
               const groupName = groupNode.id.split(/\s+/)[1] || groupNode.id;
-              issues.push(`${groupType} "${groupName}" uses deprecated 3DES encryption.`);
+              findings.push(offenderResult('VYOS-VPN-001', child, `${groupType} "${groupName}" uses deprecated 3DES encryption.`, 'warning'));
             }
           }
         }
@@ -1043,16 +998,7 @@ export const VyosIpsecStrongEncryption: IRule = {
       checkWeakEncryption(group, 'ESP group');
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'VYOS-VPN-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -1079,7 +1025,7 @@ export const VyosWireGuardAllowedIps: IRule = {
     owner: 'SecOps',
     remediation: 'Configure "allowed-ips" for each WireGuard peer.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const wgInterfaces = findStanzasByPrefix(node, 'wireguard');
     if (wgInterfaces.length === 0) {
       return {
@@ -1092,7 +1038,7 @@ export const VyosWireGuardAllowedIps: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     for (const wgIface of wgInterfaces) {
       const peers = findStanzasByPrefix(wgIface, 'peer');
@@ -1101,21 +1047,12 @@ export const VyosWireGuardAllowedIps: IRule = {
         if (!hasAllowedIps) {
           const peerName = peer.id.split(/\s+/)[1] || peer.id;
           const ifaceName = wgIface.id.split(/\s+/)[1] || wgIface.id;
-          issues.push(`WireGuard ${ifaceName} peer "${peerName}" missing allowed-ips.`);
+          findings.push(offenderResult('VYOS-VPN-002', peer, `WireGuard ${ifaceName} peer "${peerName}" missing allowed-ips.`, 'error'));
         }
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'VYOS-VPN-002',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -1201,7 +1138,7 @@ export const VyosBgpNeighborDescription: IRule = {
     owner: 'NetOps',
     remediation: 'Add "description" to each BGP neighbor.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const bgp = findStanza(node, 'bgp');
     if (!bgp) {
       return {
@@ -1226,26 +1163,17 @@ export const VyosBgpNeighborDescription: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     for (const neighbor of neighbors) {
       const hasDesc = hasChildCommand(neighbor, 'description');
       if (!hasDesc) {
         const neighborAddr = neighbor.id.split(/\s+/)[1] || neighbor.id;
-        issues.push(`BGP neighbor "${neighborAddr}" missing description.`);
+        findings.push(offenderResult('VYOS-BGP-002', neighbor, `BGP neighbor "${neighborAddr}" missing description.`, 'info'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'VYOS-BGP-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -1272,7 +1200,7 @@ export const VyosOspfAreaInterfaces: IRule = {
     owner: 'NetOps',
     remediation: 'Configure interfaces under each OSPF area or use "interface" directly under OSPF.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const ospf = findStanza(node, 'ospf');
     if (!ospf) {
       return {
@@ -1301,26 +1229,17 @@ export const VyosOspfAreaInterfaces: IRule = {
     }
 
     // Check areas for interfaces or networks
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
     for (const area of areas) {
       const hasInterface = hasChildCommand(area, 'interface');
       const hasNetwork = hasChildCommand(area, 'network');
       if (!hasInterface && !hasNetwork) {
         const areaId = area.id.split(/\s+/)[1] || area.id;
-        issues.push(`OSPF area "${areaId}" has no interfaces or networks configured.`);
+        findings.push(offenderResult('VYOS-OSPF-001', area, `OSPF area "${areaId}" has no interfaces or networks configured.`, 'warning'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'VYOS-OSPF-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -1351,7 +1270,7 @@ export const VyosVrrpPreemptDelay: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "preempt-delay" in VRRP groups to prevent flapping.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     const vrrp = findStanza(node, 'vrrp');
     if (!vrrp) {
       return {
@@ -1376,26 +1295,17 @@ export const VyosVrrpPreemptDelay: IRule = {
       };
     }
 
-    const issues: string[] = [];
+    const findings: RuleResult[] = [];
 
     for (const group of groups) {
       const hasPreemptDelay = hasChildCommand(group, 'preempt-delay');
       if (!hasPreemptDelay) {
         const groupName = group.id.split(/\s+/)[1] || group.id;
-        issues.push(`VRRP group "${groupName}" has no preempt-delay configured.`);
+        findings.push(offenderResult('VYOS-HA-001', group, `VRRP group "${groupName}" has no preempt-delay configured.`, 'info'));
       }
     }
 
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('\n'),
-        ruleId: 'VYOS-HA-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,

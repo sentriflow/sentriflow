@@ -94,6 +94,25 @@ describe('explicit rule sources fail closed (exit 2)', () => {
     expect(r.code).toBe(2);
   });
 
+  test('--rules with an invalid entry', () => {
+    const f = write(
+      'rules-invalid.mjs',
+      `export default [{ id: 'bad-no-check' }, { id: 'ORG-T-002', selector: 'hostname', metadata: { level: 'error', obu: 'net', owner: 'o' }, check: () => ({ passed: true, message: '', ruleId: 'ORG-T-002' }) }];`
+    );
+    const r = run(['--rules', f]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('bad-no-check');
+  });
+
+  test('config rules with an invalid entry', () => {
+    const c = write(
+      'cfg-rules-invalid.config.mjs',
+      `export default { rules: [{ id: 'bad-no-check' }] };`
+    );
+    const r = run(['--config', c]);
+    expect(r.code).toBe(2);
+  });
+
   test('valid --json-rules file is unaffected', () => {
     const f = write('ok.json', rule({ type: 'match', pattern: '^hostname' }));
     const r = run(['--json-rules', f]);

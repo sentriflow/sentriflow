@@ -303,13 +303,59 @@ export const isInterfaceDefinition = (node: ConfigNode): boolean => {
  * BGP neighbors of a "router bgp" section and the configuration lines that apply to each.
  */
 export interface BgpNeighborTable {
-  /** Neighbor (address or name) -> its own lines plus the lines of its peer group. */
+  /** Neighbor (address or name) -> its own lines plus the lines of its peer group and peer templates. */
   neighbors: Map<string, ConfigNode[]>;
   /** Peer-group name -> its own lines. */
   peerGroups: Map<string, ConfigNode[]>;
   /** Neighbor -> the peer group it joins. */
   peerGroupOf: Map<string, string>;
 }
+
+/**
+ * Canonical (RFC 5952) text of an IPv6 address: lowercase, leading zeros
+ * dropped, the longest run of two or more zero groups written as "::".
+ * Returns undefined when `text` is not a plain IPv6 address (forms with an
+ * embedded IPv4 address or a zone id are not normalised).
+ */
+const canonicalIpv6 = (text: string): string | undefined => {
+  const lower = text.toLowerCase();
+  if (!lower.includes(':') || !/^[0-9a-f:]+$/.test(lower)) return undefined;
+  const halves = lower.split('::');
+  if (halves.length > 2) return undefined;
+  const compressed = halves.length === 2;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = compressed && halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - head.length - tail.length;
+  if (compressed ? missing < 1 : missing !== 0) return undefined;
+  const groups = [...head, ...new Array<string>(compressed ? missing : 0).fill('0'), ...tail];
+  if (groups.some((g) => g.length === 0 || g.length > 4)) return undefined;
+  const words = groups.map((g) => parseInt(g, 16).toString(16));
+
+  let best = -1;
+  let bestLen = 0;
+  for (let i = 0; i < words.length; ) {
+    if (words[i] !== '0') {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < words.length && words[j] === '0') j++;
+    if (j - i > bestLen) {
+      best = i;
+      bestLen = j - i;
+    }
+    i = j;
+  }
+  if (bestLen < 2) return words.join(':');
+  return `${words.slice(0, best).join(':')}::${words.slice(best + bestLen).join(':')}`;
+};
+
+/** Neighbor key: IPv6 addresses in canonical form, anything else (IPv4, peer-group names) as written. */
+const bgpNeighborKey = (id: string): string => canonicalIpv6(id) ?? id;
+
+type BgpTemplateKind = 'peer-session' | 'peer-policy';
+const isBgpTemplateKind = (word: string | undefined): word is BgpTemplateKind =>
+  word === 'peer-session' || word === 'peer-policy';
 
 /**
  * Resolve the neighbors of a Cisco IOS or Arista EOS "router bgp" section.
@@ -321,17 +367,30 @@ export interface BgpNeighborTable {
  * Groups ("neighbor PG peer-group" / "neighbor PG peer group") are listed
  * separately in `peerGroups`, not in `neighbors`. Negated ("no neighbor ...")
  * lines are ignored.
+ *
+ * Cisco IOS peer templates are resolved too: a neighbor with
+ * "neighbor X inherit peer-session T" / "inherit peer-policy T" gets the lines
+ * of template T and of the templates T inherits from ("inherit peer-session U"
+ * inside the template, at any depth). Template lines are presented in neighbor
+ * form ("password 7 K" in a template becomes "neighbor X password 7 K") and keep
+ * the template line's location, so `findBgpNeighborCommand` finds them.
+ *
+ * IPv6 neighbor addresses are keyed in canonical form (lowercase, compressed),
+ * so "2001:DB8::2" and "2001:db8:0::2" are the same neighbor.
  */
 export const resolveBgpNeighbors = (routerBgp: ConfigNode): BgpNeighborTable => {
   const own = new Map<string, ConfigNode[]>();
   const groupNames = new Set<string>();
   const memberOf = new Map<string, string>();
+  const templates = new Map<string, ConfigNode[]>();
 
   const visit = (node: ConfigNode): void => {
     for (const child of node.children ?? []) {
       const params = child.params ?? [];
-      const id = params[1];
-      if (params[0]?.toLowerCase() === 'neighbor' && id) {
+      const head = params[0]?.toLowerCase();
+      const raw = params[1];
+      if (head === 'neighbor' && raw) {
+        const id = bgpNeighborKey(raw);
         own.set(id, [...(own.get(id) ?? []), child]);
         const k2 = params[2]?.toLowerCase();
         const k3 = params[3]?.toLowerCase();
@@ -344,21 +403,62 @@ export const resolveBgpNeighbors = (routerBgp: ConfigNode): BgpNeighborTable => 
           if (group) memberOf.set(id, group);
           else groupNames.add(id);
         }
+      } else if (head === 'template') {
+        const kind = params[1]?.toLowerCase();
+        const name = params[2];
+        if (isBgpTemplateKind(kind) && name) templates.set(`${kind} ${name}`, child.children ?? []);
       }
       if (child.children?.length) visit(child);
     }
   };
   visit(routerBgp);
 
+  // Lines of a template and of the templates it inherits from; `seen` stops cycles.
+  const expandTemplate = (kind: BgpTemplateKind, name: string, seen: Set<string>): ConfigNode[] => {
+    const key = `${kind} ${name}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const lines: ConfigNode[] = [];
+    for (const line of templates.get(key) ?? []) {
+      const head = line.params[0]?.toLowerCase();
+      if (head === 'inherit') {
+        const subKind = line.params[1]?.toLowerCase();
+        const subName = line.params[2];
+        if (isBgpTemplateKind(subKind) && subName) lines.push(...expandTemplate(subKind, subName, seen));
+      } else if (head !== undefined && head !== 'no') {
+        lines.push(line);
+      }
+    }
+    return lines;
+  };
+
+  // A neighbor's own lines plus the lines of the templates it inherits, in neighbor form.
+  const withTemplates = (id: string, lines: ConfigNode[]): ConfigNode[] => {
+    const inherited: ConfigNode[] = [];
+    for (const line of lines) {
+      if (line.params[2]?.toLowerCase() !== 'inherit') continue;
+      const kind = line.params[3]?.toLowerCase();
+      const name = line.params[4];
+      if (!isBgpTemplateKind(kind) || !name) continue;
+      for (const t of expandTemplate(kind, name, new Set())) {
+        inherited.push({ ...t, id: `neighbor ${id} ${t.id}`, params: ['neighbor', id, ...t.params], children: [] });
+      }
+    }
+    return inherited.length > 0 ? [...lines, ...inherited] : lines;
+  };
+
+  const resolved = new Map<string, ConfigNode[]>();
+  for (const [id, lines] of own) resolved.set(id, withTemplates(id, lines));
+
   const neighbors = new Map<string, ConfigNode[]>();
   const peerGroups = new Map<string, ConfigNode[]>();
-  for (const [id, lines] of own) {
+  for (const [id, lines] of resolved) {
     if (groupNames.has(id)) {
       peerGroups.set(id, lines);
       continue;
     }
     const group = memberOf.get(id);
-    const inherited = group !== undefined ? own.get(group) ?? [] : [];
+    const inherited = group !== undefined ? resolved.get(group) ?? [] : [];
     neighbors.set(id, [...lines, ...inherited]);
   }
   return { neighbors, peerGroups, peerGroupOf: memberOf };

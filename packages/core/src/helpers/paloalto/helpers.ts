@@ -32,15 +32,32 @@ export const findStanzas = (node: ConfigNode, pattern: RegExp): ConfigNode[] => 
 };
 
 /**
- * Check if a security rule has logging enabled
+ * Read a yes/no option of a node ("log-end yes;", "set ... log-end no").
+ * @returns true for yes, false for no, undefined when the option is absent
+ */
+const getYesNo = (node: ConfigNode, option: string): boolean | undefined => {
+  const pattern = new RegExp(`^${option}\\s+(yes|no)\\b`, 'i');
+  for (const child of node?.children ?? []) {
+    const value = child?.id?.trim().match(pattern)?.[1];
+    if (value) return value.toLowerCase() === 'yes';
+  }
+  return undefined;
+};
+
+/**
+ * Check if a security rule has logging enabled. The configuration omits
+ * options left at their default, so an absent option takes the PAN-OS
+ * default: "Log At Session End (enabled by default)", Log At Session Start
+ * disabled by default (PAN-OS 10.1 to 12.1 web interface help, Security
+ * policy rule Actions tab; see docs/vendor-defaults.md).
  * @param ruleNode The security rule ConfigNode
  * @returns Object indicating log-start and log-end status
  */
 export const hasLogging = (
   ruleNode: ConfigNode
 ): { logStart: boolean; logEnd: boolean } => {
-  const logStart = hasChildCommand(ruleNode, 'log-start');
-  const logEnd = hasChildCommand(ruleNode, 'log-end');
+  const logStart = getYesNo(ruleNode, 'log-start') ?? false;
+  const logEnd = getYesNo(ruleNode, 'log-end') ?? true;
   return { logStart, logEnd };
 };
 
@@ -345,12 +362,19 @@ export const getZoneName = (zoneNode: ConfigNode): string => {
 };
 
 /**
- * Check if zone protection profile is applied to a zone
+ * Check if zone protection profile is applied to a zone.
+ * PAN-OS stores it in the zone's network block
+ * (`zone <name> network zone-protection-profile <profile>`); a statement
+ * directly under the zone is accepted as well.
  * @param zoneNode The zone ConfigNode
  * @returns true if zone protection profile is configured
  */
 export const hasZoneProtectionProfile = (zoneNode: ConfigNode): boolean => {
-  return hasChildCommand(zoneNode, 'zone-protection-profile');
+  const network = findStanza(zoneNode, 'network');
+  return (
+    hasChildCommand(zoneNode, 'zone-protection-profile') ||
+    (network !== undefined && hasChildCommand(network, 'zone-protection-profile'))
+  );
 };
 
 /**

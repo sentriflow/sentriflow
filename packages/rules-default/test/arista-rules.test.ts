@@ -404,3 +404,41 @@ describe('Arista Rules Export', () => {
     }
   });
 });
+
+// Defaults verified against the EOS manual (docs/vendor-defaults.md).
+describe('Arista EOS rules: verified EOS defaults', () => {
+  const byId = (id: string) => {
+    const rule = allAristaRules.find((r) => r.id === id);
+    if (!rule) throw new Error(`rule ${id} not found`);
+    return rule;
+  };
+  const failures = (id: string, config: string) => runRule(byId(id), config).filter((r) => !r.passed);
+
+  test('ARISTA-MLAG-003: absent reload delays are the platform default, an info hint', () => {
+    const absent = failures('ARISTA-MLAG-003', 'mlag configuration\n   domain-id MLAG1\n');
+    expect(absent).toHaveLength(1);
+    expect(absent[0]?.level).toBe('info');
+    expect(absent[0]?.message).toContain('platform default');
+    expect(failures('ARISTA-MLAG-003', 'mlag configuration\n   domain-id MLAG1\n   reload-delay mlag 300\n')[0]?.level).toBe('info');
+    expect(
+      failures('ARISTA-MLAG-003', 'mlag configuration\n   domain-id MLAG1\n   reload-delay mlag 300\n   reload-delay non-mlag 330\n')
+    ).toEqual([]);
+  });
+
+  test('ARISTA-CTRL-001: without an ACL, EOS applies default-control-plane-acl', () => {
+    const absent = failures('ARISTA-CTRL-001', 'system control-plane\n   tcp mss ceiling ipv4 1344\n');
+    expect(absent).toHaveLength(1);
+    expect(absent[0]?.message).toContain('default-control-plane-acl');
+    expect(failures('ARISTA-CTRL-001', 'system control-plane\n   ip access-group CPP-ACL in\n')).toEqual([]);
+  });
+
+  test('ARISTA-BGP-003: an absent maximum-routes is the EOS default limit (12000)', () => {
+    expect(failures('ARISTA-BGP-003', 'router bgp 65000\n   neighbor 192.0.2.1 remote-as 65001\n')).toEqual([]);
+    expect(failures('ARISTA-BGP-003', 'router bgp 65000\n   neighbor 192.0.2.1 remote-as 65001\n   neighbor 192.0.2.1 maximum-routes 0\n')).toHaveLength(1);
+  });
+
+  test('ARISTA-BGP-005: logging neighbor changes is the EOS default', () => {
+    expect(failures('ARISTA-BGP-005', 'router bgp 65000\n   router-id 192.0.2.1\n')).toEqual([]);
+    expect(failures('ARISTA-BGP-005', 'router bgp 65000\n   no bgp log-neighbor-changes\n')).toHaveLength(1);
+  });
+});

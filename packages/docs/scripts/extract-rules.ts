@@ -22,6 +22,7 @@ import { allRules } from '@sentriflow/rules-default';
 interface RuleData {
   id: string;
   selector?: string;
+  selectors?: string[];
   vendor?: string | string[];
   category?: string | string[];
   metadata: {
@@ -57,6 +58,7 @@ function extractRuleData(rule: IRule): RuleData {
   return {
     id: rule.id,
     selector: rule.selector,
+    ...(rule.selectors && rule.selectors.length > 0 && { selectors: [...rule.selectors] }),
     vendor: rule.vendor,
     category: rule.category,
     metadata: {

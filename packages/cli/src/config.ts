@@ -44,6 +44,7 @@ import {
   UnsupportedPackFormatError,
   UNENCRYPTED_PACK_PRIORITY,
 } from './loaders';
+import { describeLoadError } from './errorText';
 import {
   PACK_HEADER_BYTES,
   DEFAULT_PLUGIN_PACK_PRIORITY,
@@ -405,23 +406,29 @@ export async function loadExternalRules(
       throw new SentriflowConfigError('Rules file must export an array of rules');
     }
 
-    // Validate each rule, warn on invalid ones
+    // A rules file the user named explicitly must load completely: skipping
+    // an invalid entry would silently disable the check it was meant to add.
     const validRules: IRule[] = [];
+    const invalidIds: string[] = [];
     for (const rule of rules) {
       if (isValidRule(rule)) {
         validRules.push(rule);
       } else {
         // SEC-005: Sanitize error message
-        const safeRuleId =
+        invalidIds.push(
           typeof rule === 'object' && rule !== null && 'id' in rule
             ? String((rule as Record<string, unknown>).id).slice(0, 50)
-            : 'unknown';
-        console.warn(`Skipping invalid rule: ${safeRuleId} (validation failed)`);
+            : 'unknown'
+        );
       }
     }
 
-    if (validRules.length === 0 && rules.length > 0) {
-      throw new SentriflowConfigError('No valid rules found in rules file');
+    if (invalidIds.length > 0) {
+      throw new SentriflowConfigError(
+        `Invalid rule(s) in rules file: ${invalidIds.slice(0, 10).join(', ')}` +
+          (invalidIds.length > 10 ? ` (+${invalidIds.length - 10} more)` : '') +
+          ' (validation failed)'
+      );
     }
 
     return validRules;
@@ -591,12 +598,8 @@ export async function loadRulePackFile(
 /**
  * User-facing message for a pack load failure, without absolute paths or stack frames.
  */
-function describePackError(error: unknown): string {
-  if (!(error instanceof Error)) return 'Pack load failed';
-  return error.message
-    .replace(/(?:\/[\w.-]+)+\/([\w.-]+)/g, '$1')
-    .replace(/\s+at\s+.+/g, '')
-    .trim() || 'Pack load failed';
+export function describePackError(error: unknown): string {
+  return describeLoadError(error, 'Pack load failed');
 }
 
 /**

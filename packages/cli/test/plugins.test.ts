@@ -4,7 +4,9 @@ import { pathToFileURL } from 'url';
 import { resolve } from 'path';
 import {
   loadPlugins,
+  PluginLoadError,
   pluginSpecifiersFromEnv,
+  pluginRequestsFromEnv,
   DEFAULT_PLUGIN_MODULES,
   PLUGINS_ENV_VAR,
 } from '../src/plugins';
@@ -40,21 +42,63 @@ describe('pluginSpecifiersFromEnv', () => {
   });
 });
 
+describe('pluginRequestsFromEnv', () => {
+  test('keeps each entry as given for messages', () => {
+    const cwd = '/work';
+    expect(
+      pluginRequestsFromEnv({ [PLUGINS_ENV_VAR]: '@acme/plugin, ./local.mjs' }, cwd)
+    ).toEqual([
+      { specifier: '@acme/plugin', label: '@acme/plugin' },
+      { specifier: pathToFileURL(resolve(cwd, './local.mjs')).href, label: './local.mjs' },
+    ]);
+  });
+});
+
+describe('plugin load errors do not print absolute paths (review 0.8.0)', () => {
+  const failWith = (message: string) => async () => {
+    throw new Error(message);
+  };
+
+  test('a relative plugin is named as given; paths in the reason are reduced to file names', async () => {
+    const err = await loadPlugins(new Command(), {
+      cliVersion: '1.2.3',
+      optionalModules: [],
+      requestedModules: [{ specifier: 'file:///home/alice/work/plug/p.mjs', label: './plug/p.mjs' }],
+      importer: failWith(
+        "Cannot find module '/home/alice/work/plug/p.mjs' imported from /opt/sentriflow/cli/src/plugins.ts\n    at resolve (/opt/sentriflow/x.js:1:2)"
+      ),
+    }).catch((e: unknown) => e);
+    expect((err as PluginLoadError).message).toBe(
+      "Failed to load plugin './plug/p.mjs': Cannot find module 'p.mjs' imported from plugins.ts"
+    );
+  });
+
+  test('absolute plugin paths and file URLs are reduced to file names, inline frames dropped', async () => {
+    const err = await loadPlugins(new Command(), {
+      cliVersion: '1.2.3',
+      optionalModules: [],
+      requestedModules: ['file:///home/alice/plug/bad.mjs'],
+      importer: failWith('boom at /home/secret/path/x.js:1:2 (see file:///home/alice/plug/bad.mjs)'),
+    }).catch((e: unknown) => e);
+    expect((err as PluginLoadError).message).toBe(
+      "Failed to load plugin 'bad.mjs': boom (see bad.mjs)"
+    );
+    expect((err as PluginLoadError).specifier).toBe('file:///home/alice/plug/bad.mjs');
+  });
+});
+
 describe('loadPlugins', () => {
   test('the licensing plugin is tried by default and its absence is silent', async () => {
     const tried: string[] = [];
-    const warnings: string[] = [];
     const loaders = await loadPlugins(new Command(), {
       cliVersion: '1.2.3',
       importer: async (s) => {
         tried.push(s);
         throw notFound(s);
       },
-      warn: (m) => warnings.push(m),
     });
     expect(tried).toEqual([...DEFAULT_PLUGIN_MODULES]);
     expect(loaders).toEqual([]);
-    expect(warnings).toEqual([]);
   });
 
   test('registerCommands receives the program, version and pack-loader registry', async () => {
@@ -77,66 +121,81 @@ describe('loadPlugins', () => {
     expect(program.commands.map((c) => c.name())).toEqual(['hello']);
   });
 
-  test('a requested plugin that is missing or throws is reported', async () => {
-    const warnings: string[] = [];
-    await loadPlugins(new Command(), {
-      cliVersion: '1.2.3',
-      optionalModules: [],
-      requestedModules: ['missing', 'broken'],
-      importer: async (s) => {
-        if (s === 'missing') throw notFound(s);
-        return {
-          registerCommands() {
-            throw new Error('boom');
-          },
-        };
-      },
-      warn: (m) => warnings.push(m),
-    });
-    expect(warnings).toEqual([
-      "Warning: Failed to load plugin 'missing': Cannot find package 'missing' imported from /x",
-      "Warning: Failed to load plugin 'broken': boom",
-    ]);
+  test('a requested plugin that is missing rejects with the error', async () => {
+    await expect(
+      loadPlugins(new Command(), {
+        cliVersion: '1.2.3',
+        optionalModules: [],
+        requestedModules: ['missing'],
+        importer: async (s) => {
+          throw notFound(s);
+        },
+      })
+    ).rejects.toThrow(
+      "Failed to load plugin 'missing': Cannot find package 'missing' imported from /x"
+    );
   });
 
-  test('a default plugin that is installed but broken is reported', async () => {
-    const warnings: string[] = [];
-    await loadPlugins(new Command(), {
+  test('a requested plugin that throws while registering rejects', async () => {
+    const err = await loadPlugins(new Command(), {
       cliVersion: '1.2.3',
-      importer: async () => {
-        throw notFound('some-dependency-of-the-plugin');
-      },
-      warn: (m) => warnings.push(m),
-    });
-    expect(warnings.length).toBe(1);
+      optionalModules: [],
+      requestedModules: ['broken'],
+      importer: async () => ({
+        registerCommands() {
+          throw new Error('boom');
+        },
+      }),
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PluginLoadError);
+    expect((err as PluginLoadError).message).toBe("Failed to load plugin 'broken': boom");
+  });
+
+  test('a default plugin that is installed but broken rejects', async () => {
+    await expect(
+      loadPlugins(new Command(), {
+        cliVersion: '1.2.3',
+        importer: async () => {
+          throw notFound('some-dependency-of-the-plugin');
+        },
+      })
+    ).rejects.toThrow(PluginLoadError);
+  });
+
+  test('a default plugin that throws on load rejects', async () => {
+    await expect(
+      loadPlugins(new Command(), {
+        cliVersion: '1.2.3',
+        importer: async () => {
+          throw new Error('syntax error in plugin');
+        },
+      })
+    ).rejects.toThrow('syntax error in plugin');
   });
 
   test('invalid pack loaders are rejected', async () => {
-    const warnings: string[] = [];
-    const loaders = await loadPlugins(new Command(), {
-      cliVersion: '1.2.3',
-      optionalModules: [],
-      requestedModules: ['bad'],
-      importer: async () => ({
-        registerCommands(_p: Command, ctx: PluginContext) {
-          ctx.registerPackLoader({ name: 'bad' } as unknown as PackLoaderPlugin);
-        },
-      }),
-      warn: (m) => warnings.push(m),
-    });
-    expect(loaders).toEqual([]);
-    expect(warnings[0]).toContain('registerPackLoader: loader needs name, canLoad and load');
+    await expect(
+      loadPlugins(new Command(), {
+        cliVersion: '1.2.3',
+        optionalModules: [],
+        requestedModules: ['bad'],
+        importer: async () => ({
+          registerCommands(_p: Command, ctx: PluginContext) {
+            ctx.registerPackLoader({ name: 'bad' } as unknown as PackLoaderPlugin);
+          },
+        }),
+      })
+    ).rejects.toThrow('registerPackLoader: loader needs name, canLoad and load');
   });
 
-  test('a module without a plugin shape is reported', async () => {
-    const warnings: string[] = [];
-    await loadPlugins(new Command(), {
-      cliVersion: '1.2.3',
-      optionalModules: [],
-      requestedModules: ['odd'],
-      importer: async () => ({ registerCommands: 'nope' }),
-      warn: (m) => warnings.push(m),
-    });
-    expect(warnings[0]).toContain('does not look like a SentriFlow CLI plugin');
+  test('a module without a plugin shape is rejected', async () => {
+    await expect(
+      loadPlugins(new Command(), {
+        cliVersion: '1.2.3',
+        optionalModules: [],
+        requestedModules: ['odd'],
+        importer: async () => ({ registerCommands: 'nope' }),
+      })
+    ).rejects.toThrow('does not look like a SentriFlow CLI plugin');
   });
 });

@@ -155,7 +155,8 @@ function parseDirectiveBody(body: string): DirectiveParse {
     .split(/[\s,]+/)
     .filter((s) => s.length > 0)
     .map((s) => s.toUpperCase());
-  const bad = ruleIds.find((id) => !RULE_ID_RE.test(id));
+  // `RULE:word` targets one result (see applySuppressions); the word is required.
+  const bad = ruleIds.find((id) => !RULE_ID_RE.test(id) || id.endsWith(':'));
   if (bad !== undefined) {
     return { ok: false, error: `invalid rule ID "${bad}" in sentriflow-${kind}` };
   }
@@ -170,6 +171,22 @@ function parseDirectiveBody(body: string): DirectiveParse {
   };
 }
 
+/**
+ * The open range IDs a `sentriflow-enable` closes: every open ID when it names
+ * none; otherwise each named ID, and for a bare rule ID also that rule's open
+ * `RULE:word` IDs. An enable `RULE:word` closes only that word's range.
+ */
+export function idsClosedByEnable(enableIds: readonly string[], openIds: Iterable<string>): string[] {
+  const open = [...openIds];
+  if (enableIds.length === 0) return open;
+  const closed = new Set<string>();
+  for (const id of enableIds) {
+    if (open.includes(id)) closed.add(id);
+    if (!id.includes(':')) for (const o of open) if (o.startsWith(`${id}:`)) closed.add(o);
+  }
+  return [...closed];
+}
+
 /** Warns about `sentriflow-disable` without `sentriflow-enable` and vice versa. */
 function rangeWarnings(directives: readonly InlineDirective[]): string[] {
   const warnings: string[] = [];
@@ -178,8 +195,8 @@ function rangeWarnings(directives: readonly InlineDirective[]): string[] {
     if (d.kind === 'disable') {
       for (const id of d.ruleIds) if (!open.has(id)) open.set(id, d);
     } else if (d.kind === 'enable') {
-      const ids = d.ruleIds.length > 0 ? d.ruleIds : [...open.keys()];
-      const unmatched = d.ruleIds.length > 0 ? ids.filter((id) => !open.has(id)) : [];
+      const ids = idsClosedByEnable(d.ruleIds, open.keys());
+      const unmatched = d.ruleIds.filter((id) => idsClosedByEnable([id], open.keys()).length === 0);
       if (ids.length === 0 || unmatched.length > 0) {
         const what = unmatched.length > 0 ? ` ${unmatched.join(', ')}` : '';
         warnings.push(`line ${d.line + 1}: sentriflow-enable${what} has no matching sentriflow-disable`);

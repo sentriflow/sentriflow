@@ -34,9 +34,11 @@ export const NoMulticastBroadcastIp: IRule = {
       'Configure a valid unicast IP address. Do not use Multicast, Broadcast, or Network ID addresses.',
   },
   check: (node: ConfigNode): RuleResult => {
-    // Standard Cisco format: "ip address <IP> <MASK>"
-    const ipStr = node.params[2];
-    const maskStr = node.params[3];
+    // Standard Cisco format: "ip address <IP> <MASK>". Arista EOS VARP adds a
+    // keyword: "ip address virtual <IP>/<N> [secondary]".
+    const at = node.params[2]?.toLowerCase() === 'virtual' ? 3 : 2;
+    const ipStr = node.params[at];
+    const maskStr = node.params[at + 1];
 
     if (!ipStr) {
       return {

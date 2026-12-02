@@ -116,7 +116,7 @@ Cisco ASA and Cisco IOS-XR are not yet supported. Vendor auto-detection reports 
 |---------|-------------|
 | [@sentriflow/core](packages/core) | Parsing engine and rule runtime. Zero dependencies. |
 | [@sentriflow/cli](packages/cli) | Command-line interface with JSON/SARIF output. |
-| [@sentriflow/rules-default](packages/rules-default) | <!-- rule-count:total -->351<!-- /rule-count --> built-in rules for every supported vendor. |
+| [@sentriflow/rules-default](packages/rules-default) | <!-- rule-count:total -->406<!-- /rule-count --> built-in rules for every supported vendor. |
 | [sentriflow-vscode](packages/vscode) | VS Code extension for real-time validation. |
 
 ---

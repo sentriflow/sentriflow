@@ -37,6 +37,15 @@ export function validateRule(rule: unknown): string | null {
   if (obj.selector !== undefined && typeof obj.selector !== 'string') {
     return `Rule ${obj.id}: selector is not a string`;
   }
+  if (
+    obj.selectors !== undefined &&
+    !(
+      Array.isArray(obj.selectors) &&
+      obj.selectors.every((s: unknown) => typeof s === 'string' && s.length > 0)
+    )
+  ) {
+    return `Rule ${obj.id}: selectors is not an array of non-empty strings`;
+  }
 
   // Optional: vendor (string or array of valid vendors)
   if (obj.vendor !== undefined) {

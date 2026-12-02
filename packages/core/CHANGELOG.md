@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0-rc.1] - 2026-12-02
+
+### Added
+- `FORTINET_VENDOR_DEFAULTS` (Fortinet helpers) lists more FortiOS defaults that plain `show` omits: NTP, system global, auto-install, password policy, admin, SNMP community and user, interface role, SD-WAN, DoS policy and anomaly, IPsec phase 1/2 and SSL VPN settings. Read them with `getEffectiveSetting(node, key, undefined, path)`.
+
+### Fixed
+- `FORTINET_VENDOR_DEFAULTS` now matches the FortiOS CLI Reference (6.4.16-7.6): `system ntp.ntpsync` is `disable` (was `enable`), `system auto-install.auto-install-config`/`auto-install-image` are `disable` (were `enable`); adds `system global.strong-crypto` (`enable`), IPsec phase1/phase2 `dhgrp` (`14`) and `vpn ssl settings.ssl-min-proto-ver` (`tls1-2`); removes `system global.admin-maintainer`, whose default depends on the release (removed in 7.2.4)
+- Fortinet `isPfsEnabled` treats an absent `set pfs` as enabled (the FortiOS default); it reported PFS as disabled on every plain `show` export.
+- `resolveBgpNeighbors` resolves Cisco IOS peer templates: `neighbor X inherit peer-session T` / `inherit peer-policy T` adds the lines of template `T` and of the templates it inherits (any depth), in neighbor form (`neighbor X password ...`) with the template line's location. IPv6 neighbor keys are canonical (lowercase, compressed), so `2001:DB8::2` and `2001:db8::2` are one neighbor.
+- Cisco `isWanInterface` and `isExternalFacing` match whole description words (split at any non-alphanumeric character, as Arista `isExternalInterface` does), not substrings: "display" no longer matches `isp`, "knowledge" no longer matches `edge`. `isExternalFacing` accepts the word `wan` (it required `wan:`).
+- Cisco `isDangerousService` also matches a listed command followed by arguments (`boot network tftp://...`, `ip finger rfc-compliant`); it matched the bare command only.
+- MikroTik `parseProperty`, `hasProperty` and `isDisabledResource` read properties named inside another quoted value: `comment="note disabled=yes"` made a rule look disabled, and `comment="protocol=tcp"` narrowed a drop rule. Text inside a quoted value is no longer a property; the requested property's own quoted value is still read, escaped quotes included. `maskQuotedValues` (new) blanks out quoted values for checks on bare words.
+
 ## [0.7.0] - 2026-12-01
 
 ### Breaking

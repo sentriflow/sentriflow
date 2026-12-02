@@ -10,9 +10,8 @@ import type { ConfigNode } from '../../types/ConfigNode';
  * for a finding about a MISSING child (pass the parent, so the finding anchors
  * on the parent's header line rather than the whole block).
  *
- * `RuleResult.loc` is a single result per check, so aggregate rules that find
- * several offenders should report `locOf(offenders[0] ?? node)` and list every
- * offender in the message.
+ * Aggregate rules that find several offenders return one result per offender
+ * (a check may return `RuleResult[]`), each with `locOf(offender)`.
  */
 export const locOf = (node: ConfigNode): { startLine: number; endLine: number } => ({
   startLine: node.loc.startLine,

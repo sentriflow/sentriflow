@@ -1,7 +1,7 @@
 // packages/rules-default/src/huawei/vrp-rules.ts
 // Huawei VRP specific rules
 
-import type { IRule, ConfigNode, RuleResult } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult } from '@sentriflow/core';
 import {
   equalsIgnoreCase,
   includesIgnoreCase,
@@ -134,27 +134,31 @@ export const SnmpCommunityNotDefault: IRule = {
       cwe: ['CWE-798'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
-    const defaultCommunities = ['public', 'private', 'community'];
-    const communityCommands = node.children.filter((child) =>
-      includesIgnoreCase(child.rawText, 'community')
-    );
+  check: (node: ConfigNode): RuleCheckResult => {
+    const defaultCommunities = ['public', 'private'];
+    // "community read|write [cipher] <name>", nested under "snmp-agent" or on a
+    // flat "snmp-agent community ..." line. Names are compared whole.
+    const communityName = (text: string): string | undefined =>
+      /\bcommunity\s+(?:read|write)\s+(?:cipher\s+)?(\S+)/i.exec(text)?.[1];
+    const communityCommands = [node, ...node.children].filter((cmd) => communityName(cmd.rawText) !== undefined);
 
+    // One finding per community command (gecko#62).
+    const findings: RuleResult[] = [];
     for (const cmd of communityCommands) {
-      const rawText = cmd.rawText;
-      for (const defaultComm of defaultCommunities) {
-        if (includesIgnoreCase(rawText, defaultComm)) {
-          return {
-            passed: false,
-            message: `SNMP using default community string "${defaultComm}". Use a strong, unique community string.`,
-            ruleId: 'HUAWEI-SYS-003',
-            nodeId: node.id,
-            level: 'error',
-            loc: cmd.loc,
-          };
-        }
+      const name = communityName(cmd.rawText)?.toLowerCase();
+      const defaultComm = defaultCommunities.find((c) => c === name);
+      if (defaultComm) {
+        findings.push({
+          passed: false,
+          message: `SNMP using default community string "${defaultComm}". Use a strong, unique community string.`,
+          ruleId: 'HUAWEI-SYS-003',
+          nodeId: cmd.id,
+          level: 'error',
+          loc: locOf(cmd),
+        });
       }
     }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,
@@ -804,13 +808,15 @@ export const BgpPeerDescriptionRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Add description to BGP peers using "peer <ip> description <text>" command.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     // Find peer commands without descriptions
     const peers = node.children.filter((child) =>
       startsWithIgnoreCase(child.rawText.trim(), 'peer') &&
       includesIgnoreCase(child.rawText, 'as-number')
     );
 
+    // One finding per peer (gecko#62).
+    const findings: RuleResult[] = [];
     for (const peer of peers) {
       // Check if there's a corresponding description command
       const peerIp = peer.rawText.match(/peer\s+([\d.]+)/)?.[1];
@@ -821,17 +827,18 @@ export const BgpPeerDescriptionRequired: IRule = {
         );
 
         if (!hasDesc) {
-          return {
+          findings.push({
             passed: false,
             message: `BGP peer ${peerIp} does not have a description.`,
             ruleId: 'HUAWEI-BGP-002',
-            nodeId: node.id,
+            nodeId: peer.id,
             level: 'info',
-            loc: peer.loc,
-          };
+            loc: locOf(peer),
+          });
         }
       }
     }
+    if (findings.length > 0) return findings;
 
     return {
       passed: true,

@@ -50,6 +50,12 @@
           "pattern": "\\S",
           "description": "Text of the reported line, matched as a substring that does not split words ('Gi0/1' does not match 'Gi0/10'). Alone, it applies to every matching line; combine with 'line' to target one occurrence."
         },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "A word or phrase of the finding's message (case-insensitive, whole words; '-' joins words, so 'www' does not match 'www-ssl'). Narrows the entry to one of several findings the rule reports on the same line, e.g. one service of 'set telnet,api ...'."
+        },
         "reason": {
           "type": "string",
           "minLength": 1,

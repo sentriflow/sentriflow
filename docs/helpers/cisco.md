@@ -197,7 +197,7 @@ function isExternalFacing(node: ConfigNode): boolean
 
 **Returns:** `boolean` - `true` if description suggests external connectivity.
 
-**Detection Keywords:** wan:, external, internet, isp, dmz, perimeter
+**Detection Keywords:** wan, external, internet, isp, dmz, perimeter (whole description words; words may be joined by `_` or `-`, and `display` does not match `isp`)
 
 **Example:**
 ```typescript
@@ -391,7 +391,7 @@ function isWanInterface(node: ConfigNode): boolean
 
 **Returns:** `boolean` - `true` if WAN/Internet-facing.
 
-**Detection Keywords:** wan, internet, isp, external, outside, border, edge
+**Detection Keywords:** wan, internet, isp, external, outside, border, edge (whole description words; words may be joined by `_` or `-`, and `knowledge` does not match `edge`)
 
 **Example:**
 ```typescript
@@ -1218,6 +1218,8 @@ function isDangerousService(node: ConfigNode): boolean
 - service pad
 - boot network
 - service call-home
+
+A command matches when it is one of these or one of these followed by arguments (`boot network tftp://...`, `ip finger rfc-compliant`).
 
 **Example:**
 ```typescript

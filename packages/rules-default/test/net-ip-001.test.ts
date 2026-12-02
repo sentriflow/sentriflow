@@ -21,6 +21,8 @@ describe('NET-IP-001 address forms (gecko#76)', () => {
     ['CIDR /31 high (RFC 3021)', 'ip address 10.0.0.1/31'],
     ['CIDR /32', 'ip address 10.255.0.1/32'],
     ['CIDR with secondary', 'ip address 10.0.1.1/24 secondary'],
+    ['EOS virtual (VARP) address', 'ip address virtual 10.10.0.1/24'],
+    ['EOS virtual secondary address', 'ip address virtual 10.10.1.1/24 secondary'],
   ])('accepts %s', (_name, line) => {
     expect(failuresFor(line)).toHaveLength(0);
   });
@@ -31,6 +33,7 @@ describe('NET-IP-001 address forms (gecko#76)', () => {
     ['mask-form network ID', 'ip address 10.0.0.0 255.255.255.0', 'Network ID'],
     ['multicast CIDR', 'ip address 224.0.0.1/24', 'Multicast'],
     ['global broadcast CIDR', 'ip address 255.255.255.255/32', 'Broadcast'],
+    ['EOS virtual network ID', 'ip address virtual 10.10.0.0/24', 'Network ID'],
   ])('still rejects %s', (_name, line, text) => {
     const failures = failuresFor(line);
     expect(failures).toHaveLength(1);

@@ -12,6 +12,7 @@ import {
   parseInteger,
   findParentSection,
 } from '../common/helpers';
+import { descriptionWords } from '../common/internal';
 
 // Re-export common helpers for convenience
 export { hasChildCommand, getChildCommand, getChildCommands } from '../common/helpers';
@@ -73,23 +74,18 @@ export const isAccessPort = (node: ConfigNode): boolean => {
   return hasChildCommand(node, 'switchport mode access');
 };
 
+/** Description words that mark an interface as external-facing (see isExternalFacing). */
+const EXTERNAL_FACING_WORDS = new Set(['wan', 'external', 'internet', 'isp', 'dmz', 'perimeter']);
+
 /**
- * Check if description suggests external-facing interface
+ * Check if description suggests external-facing interface.
+ * Whole description words only ("isp" must not match "display"); words may be
+ * joined by "_" or "-".
  */
 export const isExternalFacing = (node: ConfigNode): boolean => {
   const desc = getChildCommand(node, 'description');
-  if (desc) {
-    const descText = desc.rawText;
-    return (
-      includesIgnoreCase(descText, 'wan:') ||
-      includesIgnoreCase(descText, 'external') ||
-      includesIgnoreCase(descText, 'internet') ||
-      includesIgnoreCase(descText, 'isp') ||
-      includesIgnoreCase(descText, 'dmz') ||
-      includesIgnoreCase(descText, 'perimeter')
-    );
-  }
-  return false;
+  if (!desc) return false;
+  return descriptionWords(desc.id).some((w) => EXTERNAL_FACING_WORDS.has(w));
 };
 
 /**
@@ -472,24 +468,18 @@ export const hasNoDirectedBroadcast = (node: ConfigNode): boolean => {
   return hasChildCommand(node, 'no ip directed-broadcast');
 };
 
+/** Description words that mark an interface as WAN/Internet-facing (see isWanInterface). */
+const WAN_DESCRIPTION_WORDS = new Set(['wan', 'internet', 'isp', 'external', 'outside', 'border', 'edge']);
+
 /**
- * Check if interface is a WAN/Internet-facing interface
+ * Check if interface is a WAN/Internet-facing interface.
+ * Whole description words only ("isp" must not match "display", "edge" not
+ * "knowledge"); words may be joined by "_" or "-".
  */
 export const isWanInterface = (node: ConfigNode): boolean => {
   const desc = getChildCommand(node, 'description');
-  if (desc) {
-    const descText = desc.rawText;
-    return (
-      includesIgnoreCase(descText, 'wan') ||
-      includesIgnoreCase(descText, 'internet') ||
-      includesIgnoreCase(descText, 'isp') ||
-      includesIgnoreCase(descText, 'external') ||
-      includesIgnoreCase(descText, 'outside') ||
-      includesIgnoreCase(descText, 'border') ||
-      includesIgnoreCase(descText, 'edge')
-    );
-  }
-  return false;
+  if (!desc) return false;
+  return descriptionWords(desc.id).some((w) => WAN_DESCRIPTION_WORDS.has(w));
 };
 
 /**
@@ -549,7 +539,11 @@ export const isDangerousService = (node: ConfigNode): boolean => {
     'boot network',
     'service call-home',
   ];
-  return dangerousServices.some((svc) => equalsIgnoreCase(cmd, svc));
+  // The command itself or followed by its arguments ("boot network tftp://...",
+  // "ip finger rfc-compliant"); "service padding" is not "service pad".
+  return dangerousServices.some(
+    (svc) => equalsIgnoreCase(cmd, svc) || startsWithIgnoreCase(cmd, `${svc} `)
+  );
 };
 
 /**

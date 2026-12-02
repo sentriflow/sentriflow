@@ -1931,3 +1931,255 @@ describe('Nokia SR OS MD-CLI flat format', () => {
     expect(parser.getWarnings()).toEqual([]);
   });
 });
+
+describe('Arista EOS: indented lines stay in the block above them (gecko#83)', () => {
+  const parseFixture = (name: string): ConfigNode[] =>
+    new SchemaAwareParser({ vendor: AristaEOSSchema }).parse(
+      readFileSync(join(__dirname, 'fixtures/arista-eos', name), 'utf-8')
+    );
+
+  /**
+   * `line: text` of every line whose top-level block is not the last
+   * unindented line above it (unindented lines must be top level).
+   */
+  const misplaced = (ast: readonly ConfigNode[]): string[] => {
+    const all: Array<{ node: ConfigNode; root: ConfigNode }> = [];
+    const walk = (list: readonly ConfigNode[], root: ConfigNode | undefined): void => {
+      for (const node of list) {
+        // Top-level commands are grouped under a virtual root
+        if (node.type === 'virtual_root') {
+          walk(node.children, undefined);
+          continue;
+        }
+        all.push({ node, root: root ?? node });
+        walk(node.children, root ?? node);
+      }
+    };
+    walk(ast, undefined);
+    all.sort((a, b) => a.node.loc.startLine - b.node.loc.startLine);
+    const out: string[] = [];
+    let top: ConfigNode | undefined;
+    for (const { node, root } of all) {
+      if (/^end$/i.test(node.id)) continue;
+      if (!/^\s/.test(node.rawText)) top = node;
+      if (root !== top) out.push(`${node.loc.startLine}: ${node.id}`);
+    }
+    return out;
+  };
+
+  /** `type id` of a node's direct children. */
+  const children = (node: ConfigNode | undefined): string[] =>
+    (node?.children ?? []).map((n) => `${n.type} ${n.id}`);
+
+  test('router bgp keeps all its children when a vlan-aware-bundle contains vlan lines', () => {
+    const ast = parseFixture('evpn-vlan-aware-bundle.txt');
+    expect(misplaced(ast)).toEqual([]);
+
+    const bgp = ast.find((n) => n.id === 'router bgp 65101');
+    const bundle = bgp?.children.find((n) => n.id === 'vlan-aware-bundle TENANT_A');
+    expect(bundle?.type).toBe('section');
+    expect(children(bundle)).toEqual([
+      'command rd 192.0.2.11:10',
+      'command route-target both 10:10',
+      'command redistribute learned',
+      'command vlan 110-111',
+    ]);
+    // A MAC-VRF ("vlan N" directly under router bgp) is a block of its own
+    const macVrf = bgp?.children.find((n) => n.id === 'vlan 210');
+    expect(macVrf?.type).toBe('section');
+    expect(macVrf?.children).toHaveLength(3);
+    expect(ast.filter((n) => /^vlan\s/i.test(n.id)).map((n) => n.id)).toEqual(['vlan 110', 'vlan 111', 'vlan 210']);
+  });
+
+  test('a vlan line is a block at the top level and a command elsewhere', () => {
+    const ast = new SchemaAwareParser({ vendor: AristaEOSSchema }).parse(
+      [
+        'vlan 10',
+        '   name USERS',
+        'router bgp 65001',
+        '   vlan-aware-bundle B1',
+        '      vlan 10,20',
+        '      vlan 30',
+        '      redistribute learned',
+        '   vlan 40',
+        '      rd 10.0.0.1:40',
+        '   router-id 10.0.0.1',
+      ].join('\n')
+    );
+    expect(misplaced(ast)).toEqual([]);
+    expect(ast.map((n) => n.id)).toEqual(['vlan 10', 'router bgp 65001']);
+    expect(children(ast[1])).toEqual([
+      'section vlan-aware-bundle B1',
+      'section vlan 40',
+      'command router-id 10.0.0.1',
+    ]);
+    expect(children(ast[1]?.children[0])).toEqual([
+      'command vlan 10,20',
+      'command vlan 30',
+      'command redistribute learned',
+    ]);
+  });
+
+  test('address-family lines after "neighbor X encapsulation path-selection" stay in the address family', () => {
+    const ast = parseFixture('evpn-path-selection.txt');
+    expect(misplaced(ast)).toEqual([]);
+
+    const bgp = ast.find((n) => n.id === 'router bgp 65000');
+    const evpn = bgp?.children.find((n) => n.id === 'address-family evpn');
+    expect(children(evpn)).toEqual([
+      'command neighbor WAN-OVERLAY-PEERS activate',
+      'command neighbor WAN-OVERLAY-PEERS route-map RM-EVPN-SOO-IN in',
+      'command neighbor WAN-OVERLAY-PEERS encapsulation path-selection',
+      'command neighbor 198.51.100.22 activate',
+      'command neighbor 198.51.100.22 encapsulation path-selection',
+      'command neighbor default next-hop-self received-evpn-routes route-type ip-prefix',
+    ]);
+    // EOS has no neighbor sub-mode: neighbor lines are commands at every level
+    expect(bgp?.children.filter((n) => n.type === 'section').map((n) => n.id)).toEqual([
+      'address-family evpn',
+      'address-family ipv4',
+      'address-family path-selection',
+      'vrf BLUE',
+    ]);
+  });
+
+  test('network and redistribute lines are commands, so a second one stays in its section', () => {
+    const ast = parseFixture('vxlan-evpn.txt');
+    const bgp = ast.find((n) => n.id === 'router bgp 65001');
+    expect(children(bgp?.children.find((n) => n.id === 'address-family ipv4'))).toEqual([
+      'command neighbor SPINE activate',
+      'command network 192.168.254.1/32',
+      'command network 192.168.255.1/32',
+    ]);
+
+    const vrf = new SchemaAwareParser({ vendor: AristaEOSSchema }).parse(
+      [
+        'router bgp 65001',
+        '   vrf TENANT_A',
+        '      rd 10.0.0.1:10',
+        '      redistribute connected',
+        '      redistribute static',
+        '      neighbor 10.1.1.1 remote-as 65002',
+        'router ospf 1',
+        '   network 10.0.0.0/24 area 0.0.0.0',
+        '   network 10.0.1.0/24 area 0.0.0.0',
+        '   redistribute connected',
+        '   max-lsa 12000',
+      ].join('\n')
+    );
+    expect(misplaced(vrf)).toEqual([]);
+    expect(children(vrf[0]?.children[0])).toEqual([
+      'command rd 10.0.0.1:10',
+      'command redistribute connected',
+      'command redistribute static',
+      'command neighbor 10.1.1.1 remote-as 65002',
+    ]);
+    expect(vrf[1]?.children.every((n) => n.type === 'command')).toBe(true);
+  });
+
+  test('sub-commands named like top-level blocks are commands inside their section', () => {
+    const ast = parseFixture('interface-subcommands.txt');
+    expect(misplaced(ast)).toEqual([]);
+
+    const sections = (n: ConfigNode): string[] => [
+      ...(n.type === 'section' && /^\s/.test(n.rawText) ? [n.id] : []),
+      ...n.children.flatMap(sections),
+    ];
+    // Only the router isis address family is an indented block
+    expect(ast.flatMap(sections)).toEqual(['address-family ipv4 unicast']);
+  });
+});
+
+describe('A top-level line without indented children ends at the next unindented line', () => {
+  /** `type id` of each top-level node (top-level commands are grouped under a virtual root). */
+  const topLevel = (vendorId: string, lines: string[]): string[] =>
+    new SchemaAwareParser({ vendor: getVendor(vendorId) })
+      .parse(lines.join('\n'))
+      .flatMap((n) => (n.type === 'virtual_root' ? n.children : [n]))
+      .map((n) => `${n.type} ${n.id}`);
+
+  test('Arista: commands after a one-line ntp or aaa block are top-level in an indented config', () => {
+    expect(
+      topLevel('arista-eos', [
+        'aaa authorization exec default local',
+        'ip security',
+        '   ike policy IKE',
+        'ntp server 10.0.0.1',
+        'dot1x system-auth-control',
+        'interface Ethernet1',
+        '   description uplink',
+      ])
+    ).toEqual([
+      'section aaa authorization exec default local',
+      'command ip security',
+      'section ntp server 10.0.0.1',
+      'command dot1x system-auth-control',
+      'section interface Ethernet1',
+    ]);
+  });
+
+  test('Cisco IOS: "line con 0" after an empty control-plane block is top-level', () => {
+    const ast = topLevel('cisco-ios', [
+      'control-plane',
+      '!',
+      'line con 0',
+      ' exec-timeout 5 0',
+      'line vty 0 4',
+      ' transport input ssh',
+    ]);
+    expect(ast).toEqual(['section control-plane', 'command line con 0', 'section line vty 0 4']);
+  });
+
+  test('Huawei: lines that continue a one-line block header stay in it', () => {
+    expect(
+      topLevel('huawei-vrp', [
+        'interface GigabitEthernet0/0/1',
+        ' port link-type trunk',
+        'snmp-agent',
+        'snmp-agent community read cipher X',
+        'snmp-agent sys-info version v3',
+        'stelnet server enable',
+      ])
+    ).toEqual([
+      'section interface GigabitEthernet0/0/1',
+      'section snmp-agent',
+      'command stelnet server enable',
+    ]);
+  });
+
+  test('flat input (no indentation anywhere) keeps commands under the block above them', () => {
+    expect(
+      topLevel('cisco-ios', ['interface GigabitEthernet0/1', 'description uplink', 'ip address 10.0.0.1 255.255.255.0'])
+    ).toEqual(['section interface GigabitEthernet0/1']);
+  });
+
+  test('Cisco IOS: a childless block ends at a "!" or blank line in an indented config', () => {
+    const lines = [
+      'interface Vlan1',
+      ' no ip address',
+      '!',
+      'interface Vlan10',
+      '!',
+      'ip default-gateway 10.1.1.254',
+      'interface Vlan20',
+      '',
+      'ip domain-name example.com',
+    ];
+    expect(topLevel('cisco-ios', lines)).toEqual([
+      'section interface Vlan1',
+      'section interface Vlan10',
+      'command ip default-gateway 10.1.1.254',
+      'section interface Vlan20',
+      'command ip domain-name example.com',
+    ]);
+  });
+
+  test('Cisco IOS: without a separator, or in flat input, the command stays under the block', () => {
+    expect(
+      topLevel('cisco-ios', ['interface Vlan1', ' no ip address', 'interface Vlan10', 'ip address 10.0.0.1 255.255.255.0'])
+    ).toEqual(['section interface Vlan1', 'section interface Vlan10']);
+    expect(
+      topLevel('cisco-ios', ['interface Vlan10', '!', 'ip address 10.0.0.1 255.255.255.0', '!', 'hostname r1'])
+    ).toEqual(['section interface Vlan10']);
+  });
+});

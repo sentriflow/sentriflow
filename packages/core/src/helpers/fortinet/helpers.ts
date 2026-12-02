@@ -187,14 +187,86 @@ export const isPolicyDisabled = (policyNode: ConfigNode): boolean => {
 /**
  * FortiOS default values for settings that plain `show` output omits
  * (only `show full-configuration` prints defaults), keyed by config path.
- * `logtraffic` defaults to `utm` per the FortiOS CLI Reference
- * (config firewall policy: set logtraffic {all | utm | disable}).
+ *
+ * Every value is the "Default" column of the FortiOS CLI Reference and is the
+ * same in FortiOS 6.4.16, 7.0, 7.2, 7.4 and 7.6 (sources in
+ * docs/vendor-defaults.md). Note that a schema default can differ from the
+ * factory configuration: `ntpsync` and `auto-install-*` default to disable,
+ * so a unit that has them enabled prints `set ... enable`.
+ *
+ * Release-dependent settings are deliberately absent: `admin-maintainer`
+ * (default enable up to 7.2.3, removed with the maintainer account in 7.2.4)
+ * and SSL inspection `min-allowed-ssl-version` (tls-1.1 in 7.2-7.6, not in the
+ * 6.4/7.0 references). Rules report those at info level when unset.
  */
 export const FORTINET_VENDOR_DEFAULTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'firewall policy': {
     logtraffic: 'utm',
     'logtraffic-start': 'disable',
     status: 'enable',
+    'ssl-ssh-profile': 'no-inspection',
+  },
+  'system ntp': {
+    ntpsync: 'disable',
+    type: 'fortiguard',
+  },
+  'system global': {
+    admintimeout: '5',
+    'strong-crypto': 'enable',
+    'private-data-encryption': 'disable',
+    'admin-lockout-threshold': '3',
+    'admin-lockout-duration': '60',
+  },
+  'system auto-install': {
+    'auto-install-config': 'disable',
+    'auto-install-image': 'disable',
+  },
+  'system password-policy': {
+    status: 'disable',
+    'minimum-length': '8',
+    'min-lower-case-letter': '0',
+    'min-upper-case-letter': '0',
+    'min-non-alphanumeric': '0',
+    'min-number': '0',
+  },
+  'system admin': {
+    'two-factor': 'disable',
+    'remote-auth': 'disable',
+  },
+  'system snmp community': {
+    status: 'enable',
+  },
+  'system snmp user': {
+    status: 'enable',
+    'security-level': 'no-auth-no-priv',
+  },
+  'system interface': {
+    role: 'undefined',
+  },
+  'system sdwan': {
+    status: 'disable',
+  },
+  'firewall DoS-policy': {
+    status: 'enable',
+  },
+  'firewall DoS-policy anomaly': {
+    status: 'disable',
+    action: 'pass',
+  },
+  'vpn ipsec phase1-interface': {
+    'ike-version': '1',
+    dhgrp: '14',
+    dpd: 'on-demand',
+  },
+  'vpn ipsec phase2-interface': {
+    pfs: 'enable',
+    dhgrp: '14',
+  },
+  'vpn ssl settings': {
+    status: 'enable',
+    'login-attempt-limit': '2',
+    'idle-timeout': '300',
+    'ssl-min-proto-ver': 'tls1-2',
   },
 };
 
@@ -566,7 +638,8 @@ export const isUsbAutoInstallEnabled = (globalNode: ConfigNode): boolean => {
  */
 export const isAdminMaintainerEnabled = (globalNode: ConfigNode): boolean => {
   const maintainer = getSetValue(globalNode, 'admin-maintainer');
-  // Default is enable, so if not explicitly disabled, it's enabled
+  // Default is enable on FortiOS 6.4-7.2.3, so if not explicitly disabled, it's
+  // enabled there. FortiOS 7.2.4 removed the maintainer account and the setting.
   return maintainer?.toLowerCase() !== 'disable';
 };
 
@@ -832,7 +905,8 @@ export const hasWeakDhGroup = (dhGroups: number[]): boolean => {
  * @returns true if PFS is enabled
  */
 export const isPfsEnabled = (phase2Node: ConfigNode): boolean => {
-  const pfs = getSetValue(phase2Node, 'pfs');
+  // FortiOS default is enable, so an absent setting means enabled
+  const pfs = getEffectiveSetting(phase2Node, 'pfs', undefined, 'vpn ipsec phase2-interface').value;
   return pfs?.toLowerCase() === 'enable';
 };
 

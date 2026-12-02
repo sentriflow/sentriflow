@@ -1,0 +1,58 @@
+! Arista EOS WAN edge in the layout AVD generates: EVPN overlay with
+! path-selection encapsulation under router bgp (hand-written test fixture)
+!
+hostname site1-wan1
+!
+vrf instance BLUE
+!
+interface Dps1
+   description DPS Interface
+   mtu 9194
+   ip address 198.51.100.21/32
+!
+interface Loopback0
+   description Router_ID
+   ip address 192.0.2.21/32
+!
+router bgp 65000
+   router-id 192.0.2.21
+   no bgp default ipv4-unicast
+   maximum-paths 16
+   neighbor WAN-OVERLAY-PEERS peer group
+   neighbor WAN-OVERLAY-PEERS remote-as 65000
+   neighbor WAN-OVERLAY-PEERS update-source Dps1
+   neighbor WAN-OVERLAY-PEERS bfd
+   neighbor WAN-OVERLAY-PEERS ttl maximum-hops 1
+   neighbor WAN-OVERLAY-PEERS send-community
+   neighbor 198.51.100.1 peer group WAN-OVERLAY-PEERS
+   neighbor 198.51.100.1 description pathfinder1
+   neighbor 198.51.100.22 remote-as 65000
+   neighbor 198.51.100.22 update-source Dps1
+   neighbor 198.51.100.22 description site1-wan2
+   !
+   address-family evpn
+      neighbor WAN-OVERLAY-PEERS activate
+      neighbor WAN-OVERLAY-PEERS route-map RM-EVPN-SOO-IN in
+      neighbor WAN-OVERLAY-PEERS encapsulation path-selection
+      neighbor 198.51.100.22 activate
+      neighbor 198.51.100.22 encapsulation path-selection
+      neighbor default next-hop-self received-evpn-routes route-type ip-prefix
+   !
+   address-family ipv4
+      no neighbor WAN-OVERLAY-PEERS activate
+   !
+   address-family path-selection
+      bgp additional-paths receive
+      bgp additional-paths send any
+      neighbor WAN-OVERLAY-PEERS activate
+      neighbor 198.51.100.22 activate
+   !
+   vrf BLUE
+      rd 192.0.2.21:100
+      route-target import evpn 100:100
+      route-target export evpn 100:100
+      router-id 192.0.2.21
+      neighbor 203.0.113.8 remote-as 65101
+      neighbor 203.0.113.8 description site1-border1
+!
+end

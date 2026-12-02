@@ -9,6 +9,12 @@
  * KEY is `total` (every default rule) or `vendor:<id>[+<id>...]` (rules that run
  * on a file of any of those vendors, e.g. `vendor:aruba-aoscx+aruba-wlc`).
  *
+ * Hand-pasted CLI samples (`Total: N rules`, `sf-default (N rules)`, `cisco-ios (N rules)`,
+ * `juniper-junos (N rules)`) sit between sample markers placed outside the code fence:
+ *   Markdown  <!-- rule-sample:start --> ... <!-- rule-sample:end -->
+ *   MDX       {/* rule-sample:start *\/} ... {/* rule-sample:end *\/}
+ * Only those counts are rewritten; sample rows are checked by tests/docs/doc-samples.test.ts.
+ *
  *   bun scripts/rule-counts.ts           check; list drifted counts, exit 1 on drift
  *   bun scripts/rule-counts.ts --write   rewrite drifted counts in place
  */
@@ -26,6 +32,33 @@ export const COUNTED_FILES = [
   'packages/docs/content/index.mdx',
   'packages/docs/content/guides/automating-network-compliance.mdx',
 ];
+
+/** Files that carry CLI sample output with rule counts. */
+export const SAMPLE_FILES = [
+  'packages/vscode/README.md',
+  'packages/docs/content/cli/commands.mdx',
+  'packages/docs/content/cli/configuration.mdx',
+  'packages/docs/content/getting-started/vscode.mdx',
+];
+
+const SAMPLE_REGION =
+  /((?:<!-- rule-sample:start -->|\{\/\* rule-sample:start \*\/\})[\s\S]*?)((?:<!-- rule-sample:end -->|\{\/\* rule-sample:end \*\/\}))/g;
+const SAMPLE_TOTAL = /^(Total: )(\d+)( rules)(?=\r?$)/gm;
+const SAMPLE_TREE = /\b(sf-default|cisco-ios|juniper-junos) \((\d+) rules\)/g;
+
+function sampleKey(name: string): string {
+  return name === 'sf-default' ? 'total' : `vendor:${name}`;
+}
+
+/** Rewrites the counts in the sample regions, leaving the rest of the text untouched. */
+export function replaceSamples(text: string, count: (key: string) => number): string {
+  return text.replace(SAMPLE_REGION, (_all, body: string, end: string) => {
+    const next = body
+      .replace(SAMPLE_TOTAL, (_m, a: string, _n: string, c: string) => `${a}${count('total')}${c}`)
+      .replace(SAMPLE_TREE, (_m, name: string) => `${name} (${count(sampleKey(name))} rules)`);
+    return next + end;
+  });
+}
 
 const MARKER =
   /(<!-- rule-count:([\w:+-]+) -->|\{\/\* rule-count:([\w:+-]+) \*\/\})(\d+)(<!-- \/rule-count -->|\{\/\* \/rule-count \*\/\})/g;
@@ -112,6 +145,25 @@ export interface Drift {
 
 export function checkCounts(count = createCounter()): Drift[] {
   const drifts: Drift[] = [];
+  for (const file of SAMPLE_FILES) {
+    const text = readFileSync(join(ROOT, file), 'utf8');
+    const next = replaceSamples(text, count);
+    if (next === text) continue;
+    const a = text.split('\n');
+    const b = next.split('\n');
+    b.forEach((line, i) => {
+      if (line !== a[i]) {
+        const key = /^Total:/.test(line) ? 'total' : sampleKey(/(sf-default|cisco-ios|juniper-junos)/.exec(line)?.[1] ?? '');
+        drifts.push({
+          file,
+          line: i + 1,
+          key,
+          found: Number(/(\d+) rules/.exec(a[i] ?? '')?.[1]),
+          expected: Number(/(\d+) rules/.exec(line)?.[1]),
+        });
+      }
+    });
+  }
   for (const file of COUNTED_FILES) {
     const text = readFileSync(join(ROOT, file), 'utf8');
     for (const m of findMarkers(text)) {
@@ -126,10 +178,10 @@ if (import.meta.main) {
   const write = process.argv.includes('--write');
   const count = createCounter();
   if (write) {
-    for (const file of COUNTED_FILES) {
+    for (const file of [...COUNTED_FILES, ...SAMPLE_FILES]) {
       const path = join(ROOT, file);
       const text = readFileSync(path, 'utf8');
-      const next = replaceMarkers(text, count);
+      const next = replaceSamples(replaceMarkers(text, count), count);
       if (next !== text) {
         writeFileSync(path, next);
         console.log(`updated ${relative(ROOT, path)}`);
