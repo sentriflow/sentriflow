@@ -104,7 +104,7 @@ When adding a new vendor:
 
 ## Finishing a rule page
 
-Every rule has a page on the website, built from the rule itself, its example and a content file at `packages/rules-default/content/rules/<RULE-ID>.yaml`. A page is indexable by search engines only when it is complete: a title, a "why it matters" paragraph and at least one source. Until then the page is marked `noindex`.
+Every rule has a page on the website, built from the rule itself, its example and a content file at `packages/rules-default/content/rules/<RULE-ID>.yaml`. A page is indexable by search engines only when it has a title, a "why it matters" paragraph with its source and a `checked` record, and both a failing and a passing example. Otherwise the page is marked `noindex`.
 
 A content file holds these keys (unknown keys are errors):
 
@@ -114,7 +114,7 @@ checks: |
   What the rule looks at, in plain text.
 
   Paragraphs are separated by a blank line; put commands in `backticks`.
-why: |
+why: |                                       # published only with a `checked` record
   Why the setting matters, in plain text.
 sources:                                      # https:// only; required when `why` is present
   - title: Cisco IOS hardening guide

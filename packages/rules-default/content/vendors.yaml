@@ -44,6 +44,7 @@
   tier: tier1
   exportCommands:
     - show config running
+    - set cli config-output-format set
   knownGaps:
     - The corpus holds few production configurations; 23 of its 27 PAN-OS device files are lab captures.
   guides: []
@@ -62,8 +63,8 @@
   shortName: Cumulus
   tier: tier1
   exportCommands:
-    - nv config show
-    - net show configuration
+    - nv config show -o commands
+    - net show configuration commands
   knownGaps:
     - The corpus has no NVUE device file; its Cumulus files are Cumulus VX 3.x captures and NCLU.
   guides: []
@@ -109,8 +110,8 @@
   shortName: SR OS
   tier: experimental
   exportCommands:
+    - admin show configuration
     - admin display-config
-    - info
   knownGaps:
     - MD-CLI flat output (`/configure ...` lines) is rebuilt into the brace hierarchy only when no other CLI text is mixed in and each block's lines are kept together; otherwise it stays flat and is reported with a parser warning.
   guides: []
