@@ -230,6 +230,21 @@ export const isSshRootLoginDenied = (servicesNode: ConfigNode): boolean => {
 };
 
 /**
+ * Get the "root-login" value under system services ssh ("allow", "deny" or
+ * "deny-password"), lower-cased; undefined when not set. When unset JunOS uses
+ * deny-password on most systems, deny on MX Series from 17.4R1, and allow on
+ * MX240/MX480/MX960/MX2010/MX2020 before 17.4R1 (see docs/vendor-defaults.md).
+ */
+export const getSshRootLogin = (servicesNode: ConfigNode): string | undefined => {
+  const ssh = findStanza(servicesNode, 'ssh');
+  for (const child of ssh?.children ?? []) {
+    const value = child?.id?.trim().match(/^root-login\s+([\w-]+)/i)?.[1];
+    if (value) return value.toLowerCase();
+  }
+  return undefined;
+};
+
+/**
  * Check if telnet service is configured (insecure)
  * JUNOS-MGMT-002: Telnet should be disabled
  */
@@ -404,6 +419,19 @@ export const hasLoginRetryOptions = (systemNode: ConfigNode): boolean => {
   const login = findStanza(systemNode, 'login');
   if (!login) return false;
   return hasChildCommand(login, 'retry-options');
+};
+
+/**
+ * Check if failed logins lock the account: "retry-options lockout-period".
+ * Without it JunOS only disconnects the session after tries-before-disconnect
+ * failures (default 3) and locks no account.
+ */
+export const hasLoginLockout = (systemNode: ConfigNode): boolean => {
+  const login = findStanza(systemNode, 'login');
+  if (!login) return false;
+  return getChildCommands(login, 'retry-options').some(
+    (options) => /^retry-options\s+lockout-period\b/i.test(options.id.trim()) || hasChildCommand(options, 'lockout-period')
+  );
 };
 
 // ============================================================================

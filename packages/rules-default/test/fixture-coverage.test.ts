@@ -240,10 +240,11 @@ policy-options {
     },
     'JUN-MGMT-003': {
         vendor: 'junos',
-        // JunOS allows root logins over SSH unless root-login is set
+        // explicit "root-login allow" (unset is an info hint: default deny-password)
         fail: `system {
     services {
         ssh {
+            root-login allow;
             protocol-version v2;
         }
     }

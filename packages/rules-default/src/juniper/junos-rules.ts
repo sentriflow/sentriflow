@@ -17,7 +17,7 @@ import {
   getTermAction,
   isFilterTermDrop,
   getInsecureServices,
-  isSshRootLoginDenied,
+  getSshRootLogin,
   hasTacacsServer,
   hasRadiusServer,
   getAuthenticationOrder,
@@ -26,7 +26,7 @@ import {
   getNtpServersWithoutKey,
   hasConsoleLogoutOnDisconnect,
   isAuxPortDisabled,
-  hasLoginRetryOptions,
+  hasLoginLockout,
   hasIsisInterfaceAuth,
   hasIsisLevelHelloAuth,
   hasBfd,
@@ -576,6 +576,18 @@ export const JunosPolicyAction: IRule = {
 // ============================================================================
 
 /**
+ * True for a filter term without match conditions ("from") whose action is
+ * accept: it accepts every packet that reaches it.
+ */
+const isAcceptAllTerm = (term: ConfigNode): boolean => {
+  if (term.children.some((c) => /^from(\s|$)/i.test(c.id.trim()))) return false;
+  const isAccept = (id: string): boolean => /^accept;?$/i.test(id.trim());
+  return term.children.some(
+    (c) => /^then\s+accept;?$/i.test(c.id.trim()) || (/^then$/i.test(c.id.trim()) && c.children.some((a) => isAccept(a.id)))
+  );
+};
+
+/**
  * JUN-FW-001: Firewall filters should have a default deny term
  */
 export const JunosFirewallDefaultDeny: IRule = {
@@ -587,7 +599,8 @@ export const JunosFirewallDefaultDeny: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Add a final term with "then discard" or "then reject" to explicitly deny unmatched traffic.',
+    remediation:
+      'End each filter with an explicit "then discard" (or "then reject") term, with count or syslog to see what it drops. JunOS discards unmatched packets implicitly, but a final term without match conditions that accepts lets all remaining traffic through.',
     security: {
       cwe: ['CWE-284'],
     },
@@ -629,8 +642,24 @@ export const JunosFirewallDefaultDeny: IRule = {
       if (!lastTerm) {
         continue;
       }
-      if (!isFilterTermDrop(lastTerm)) {
-        findings.push(offenderResult('JUN-FW-001', filter, `Filter "${filter.id}" does not end with a deny term.`, 'warning'));
+      if (isFilterTermDrop(lastTerm)) {
+        continue;
+      }
+      // Every JunOS filter ends with an implicit discard; only a last term that
+      // matches everything and accepts lets unmatched traffic through.
+      if (isAcceptAllTerm(lastTerm)) {
+        findings.push(
+          offenderResult('JUN-FW-001', filter, `Filter "${filter.id}" ends with term "${lastTerm.id}", which accepts all remaining traffic.`, 'warning')
+        );
+      } else {
+        findings.push(
+          offenderResult(
+            'JUN-FW-001',
+            filter,
+            `Filter "${filter.id}" has no explicit final deny term; unmatched packets hit the implicit discard. Add a final "then discard" term with count or syslog to see them.`,
+            'info'
+          )
+        );
       }
     }
 
@@ -901,7 +930,8 @@ export const JunosSshRootLogin: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure "root-login deny" (or "deny-password") under system services ssh.',
+    remediation:
+      'Configure "root-login deny" (or "deny-password") under system services ssh explicitly; never "root-login allow".',
     security: {
       cwe: ['CWE-250'],
       cvssScore: 7.5,
@@ -918,15 +948,27 @@ export const JunosSshRootLogin: IRule = {
     if (!services || !findStanza(services, 'ssh')) {
       return passResult('JUN-MGMT-003', node, 'SSH service not configured.');
     }
-    if (!isSshRootLoginDenied(services)) {
-      return failResult(
+    const rootLogin = getSshRootLogin(services);
+    if (rootLogin === 'allow') {
+      const ssh = findStanza(services, 'ssh');
+      const statement = ssh?.children.find((c) => /^root-login\s/i.test(c.id.trim()));
+      return offenderResult(
         'JUN-MGMT-003',
-        node,
-        'SSH accepts root logins (the JunOS default is "root-login allow"). Configure "root-login deny".',
+        statement ?? node,
+        'SSH accepts root logins with a password ("root-login allow"). Configure "root-login deny".',
         'error'
       );
     }
-    return passResult('JUN-MGMT-003', node, 'SSH root login is denied.');
+    if (rootLogin === undefined) {
+      // The default differs by platform and release (docs/vendor-defaults.md).
+      return failResult(
+        'JUN-MGMT-003',
+        node,
+        'SSH root-login is not set. The JunOS default is deny-password (deny on MX Series from 17.4R1), but MX240/MX480/MX960/MX2010/MX2020 before 17.4R1 allowed root password logins. Configure "root-login deny" explicitly.',
+        'info'
+      );
+    }
+    return passResult('JUN-MGMT-003', node, `SSH root login is restricted (root-login ${rootLogin}).`);
   },
 };
 
@@ -1108,7 +1150,8 @@ export const JunosConsoleSecurity: IRule = {
 };
 
 /**
- * JUN-MGMT-009: Login retry limits should be configured
+ * JUN-MGMT-009: Login retry limits should be configured: failed logins lock the
+ * account (retry-options lockout-period)
  */
 export const JunosLoginRetryOptions: IRule = {
   id: 'JUN-MGMT-009',
@@ -1119,7 +1162,8 @@ export const JunosLoginRetryOptions: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure login retry-options under system login (tries-before-disconnect, lockout-period).',
+    remediation:
+      'Configure "retry-options lockout-period <minutes>" (and tries-before-disconnect) under system login. JunOS disconnects after 3 failed tries by default but locks no account.',
     security: {
       cwe: ['CWE-307'],
     },
@@ -1129,15 +1173,15 @@ export const JunosLoginRetryOptions: IRule = {
     if (!isTopLevel(node, context)) {
       return passResult('JUN-MGMT-009', node, 'Not the top-level system stanza.');
     }
-    if (!hasLoginRetryOptions(node)) {
+    if (!hasLoginLockout(node)) {
       return failResult(
         'JUN-MGMT-009',
         node,
-        'Login retry limits not configured. Configure retry-options under system login.',
+        'Login lockout not configured: JunOS disconnects after 3 failed tries by default (tries-before-disconnect) but locks no account without retry-options lockout-period.',
         'warning'
       );
     }
-    return passResult('JUN-MGMT-009', node, 'Login retry limits are configured.');
+    return passResult('JUN-MGMT-009', node, 'Login lockout is configured.');
   },
 };
 
@@ -1403,6 +1447,23 @@ export const JunosBgpPrefixLimit: IRule = {
 };
 
 /**
+ * True when "defaults ebgp no-policy" rejects routes in a direction for eBGP
+ * peers without a policy ("receive reject", "advertise reject-always"). The
+ * statement may be written as nested blocks, one-liners or set lines.
+ */
+const ebgpNoPolicyRejects = (bgp: ConfigNode, direction: 'receive' | 'advertise'): boolean => {
+  const statements: string[] = [];
+  const walk = (node: ConfigNode, path: string): void => {
+    const here = `${path} ${node.id.trim().replace(/;$/, '')}`.trim();
+    if (node.children.length === 0) statements.push(here);
+    for (const child of node.children) walk(child, here);
+  };
+  for (const defaults of bgp.children.filter((c) => /^defaults(\s|$)/i.test(c.id.trim()))) walk(defaults, '');
+  const pattern = new RegExp(`^defaults\\s+ebgp\\s+no-policy\\s+${direction}\\s+(reject|reject-always)$`, 'i');
+  return statements.some((s) => pattern.test(s.replace(/\s+/g, ' ')));
+};
+
+/**
  * JUN-BGP-006: eBGP peers should have import and export policies
  */
 export const JunosBgpPolicies: IRule = {
@@ -1425,14 +1486,16 @@ export const JunosBgpPolicies: IRule = {
     if (!bgp) {
       return passResult('JUN-BGP-006', node, 'BGP not configured.');
     }
-    // Without policies JunOS accepts every eBGP route and advertises all active BGP routes.
+    // Without policies JunOS accepts every eBGP route and advertises all active BGP
+    // routes, unless "defaults ebgp no-policy" (20.3R1+) rejects them instead.
     const external = activeBgpPeers(bgp).filter((p) => p.external);
     const findings: RuleResult[] = [];
     // "import " / "export " match the keyword only, also a set-format list merged under it.
-    for (const [direction, what] of [
-      ['import ', 'no import policy configured'],
-      ['export ', 'no export policy configured'],
+    for (const [direction, noPolicy, what] of [
+      ['import ', 'receive', 'no import policy configured'],
+      ['export ', 'advertise', 'no export policy configured'],
     ] as const) {
+      if (ebgpNoPolicyRejects(bgp, noPolicy)) continue;
       const failing = external.filter((peer) => !bgpPeerHas(peer, direction));
       if (failing.length > 0) findings.push(...groupPeerFindings('JUN-BGP-006', external, failing, what));
     }

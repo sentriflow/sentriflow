@@ -145,6 +145,40 @@ describe('Juniper Firewall Rules', () => {
       const results = runRule(JunosFirewallDefaultDeny, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
+      // JunOS ends every filter with an implicit discard: a conditional last term is only a hint.
+      expect(failures[0]?.level).toBe('info');
+      expect(failures[0]?.message).toContain('implicit discard');
+    });
+
+    test('should warn when the last term accepts all remaining traffic', () => {
+      const brace = `firewall {
+    family inet {
+        filter EDGE {
+            term BLOCK-TELNET {
+                from {
+                    protocol tcp;
+                    destination-port telnet;
+                }
+                then discard;
+            }
+            term REST {
+                then accept;
+            }
+        }
+    }
+}`;
+      const set = [
+        'set firewall family inet filter EDGE term BLOCK-TELNET from protocol tcp',
+        'set firewall family inet filter EDGE term BLOCK-TELNET from destination-port telnet',
+        'set firewall family inet filter EDGE term BLOCK-TELNET then discard',
+        'set firewall family inet filter EDGE term REST then accept',
+      ].join('\n');
+      for (const config of [brace, set]) {
+        const failures = runRule(JunosFirewallDefaultDeny, config).filter((r) => !r.passed);
+        expect(failures.map((r) => [r.level, r.message])).toEqual([
+          ['warning', 'Filter "filter EDGE" ends with term "term REST", which accepts all remaining traffic.'],
+        ]);
+      }
     });
 
     test('should pass when filter ends with discard', () => {
@@ -237,7 +271,36 @@ describe('Juniper rules ported from the former commercial set', () => {
 }`;
     expect(fails(JunosSshRootLogin, denyPassword)).toEqual([]);
     expect(fails(JunosSshRootLogin, 'system {\n    host-name r1;\n}')).toEqual([]);
-    expect(fails(JunosSshRootLogin, 'system {\n    services {\n        ssh;\n    }\n}')).toHaveLength(1);
+    expect(fails(JunosSshRootLogin, 'set system services ssh root-login deny')).toEqual([]);
+  });
+
+  test('JUN-MGMT-003: explicit "root-login allow" is an error; unset is an info hint (default deny-password)', () => {
+    const allow = fails(JunosSshRootLogin, 'system {\n    services {\n        ssh {\n            root-login allow;\n        }\n    }\n}');
+    expect(allow.map((r) => r.level)).toEqual(['error']);
+    expect(allow[0]?.message).toContain('root-login allow');
+    expect(fails(JunosSshRootLogin, 'set system services ssh root-login allow').map((r) => r.level)).toEqual(['error']);
+    // Unset: deny-password on most systems, deny on MX from 17.4R1, but allow on
+    // MX240/480/960/2010/2020 before 17.4R1, so the rule asks for an explicit value.
+    for (const unset of ['system {\n    services {\n        ssh;\n    }\n}', 'set system services ssh protocol-version v2']) {
+      const hint = fails(JunosSshRootLogin, unset);
+      expect(hint.map((r) => r.level)).toEqual(['info']);
+      expect(hint[0]?.message).toContain('deny-password');
+    }
+  });
+
+  test('JUN-MGMT-009: JunOS disconnects after 3 tries by default but locks no account without lockout-period', () => {
+    const noLockout = `system {
+    login {
+        retry-options {
+            tries-before-disconnect 3;
+        }
+    }
+}`;
+    expect(messages(JunosLoginRetryOptions, noLockout)).toEqual([
+      'Login lockout not configured: JunOS disconnects after 3 failed tries by default (tries-before-disconnect) but locks no account without retry-options lockout-period.',
+    ]);
+    expect(fails(JunosLoginRetryOptions, 'system {\n    host-name r1;\n}')).toHaveLength(1);
+    expect(fails(JunosLoginRetryOptions, 'set system login retry-options lockout-period 10')).toEqual([]);
   });
 
   test('JUN-MGMT-003 / JUN-MGMT-009: a configuration group is not the system stanza', () => {
@@ -255,6 +318,7 @@ system {
     login {
         retry-options {
             tries-before-disconnect 3;
+            lockout-period 10;
         }
     }
     services {
@@ -456,6 +520,34 @@ ${level}        }
     }
 }`;
     expect(messages(JunosBgpPolicies, config)).toEqual(['eBGP group TRANSIT has no export policy configured.']);
+  });
+
+  test('JUN-BGP-006: "defaults ebgp no-policy" reject replaces the accept-all default (20.3R1+)', () => {
+    const brace = `protocols {
+    bgp {
+        defaults {
+            ebgp {
+                no-policy {
+                    receive reject-always;
+                }
+            }
+        }
+        group TRANSIT {
+            type external;
+            neighbor 198.51.100.1;
+        }
+    }
+}`;
+    expect(messages(JunosBgpPolicies, brace)).toEqual(['eBGP group TRANSIT has no export policy configured.']);
+    const set = [
+      'set protocols bgp defaults ebgp no-policy receive reject',
+      'set protocols bgp defaults ebgp no-policy advertise reject',
+      'set protocols bgp group TRANSIT type external',
+      'set protocols bgp group TRANSIT neighbor 198.51.100.1',
+    ].join('\n');
+    expect(fails(JunosBgpPolicies, set)).toEqual([]);
+    // "accept" is the default behaviour and does not count.
+    expect(fails(JunosBgpPolicies, set.replace(/ reject$/gm, ' accept'))).toHaveLength(2);
   });
 
   test('JUN-BGP-006: two import set lines give the same result as the brace list', () => {
