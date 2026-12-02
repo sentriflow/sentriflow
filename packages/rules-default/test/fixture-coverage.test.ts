@@ -24,6 +24,7 @@ import {
     CumulusLinuxSchema,
     ArubaAOSCXSchema,
     ArubaAOSSwitchSchema,
+    ArubaWLCSchema,
     FortinetFortiGateSchema,
     HuaweiVRPSchema,
     JuniperJunOSSchema,
@@ -49,7 +50,8 @@ type FixtureVendor =
     | 'huawei'
     | 'cumulus'
     | 'aoscx'
-    | 'aosswitch';
+    | 'aosswitch'
+    | 'arubawlc';
 
 interface Fixture {
     vendor: FixtureVendor;
@@ -75,6 +77,7 @@ const SCHEMAS = {
     cumulus: CumulusLinuxSchema,
     aoscx: ArubaAOSCXSchema,
     aosswitch: ArubaAOSSwitchSchema,
+    arubawlc: ArubaWLCSchema,
 } as const;
 
 const parse = (vendor: FixtureVendor, config: string) =>
@@ -4559,6 +4562,83 @@ hostname "SW1"
 module 1 type j9729a
 web-management ssl
 no web-management plaintext
+`,
+    },
+    // ---- Aruba WLC (ArubaOS): ported from the former commercial set (decision 0001 S3b)
+    'ARU-WLC-001': {
+        vendor: 'arubawlc',
+        fail: `control-plane-security
+   no cpsec-enable
+!
+`,
+        pass: `control-plane-security
+   auto-cert-prov
+!
+`,
+    },
+    'ARU-WLC-004': {
+        vendor: 'arubawlc',
+        fail: `user-role contractor
+   vlan 30
+!
+user-role guest
+   access-list session guest-acl position 1
+!
+user-role iot
+!
+`,
+        failCount: 2,
+        pass: `user-role guest
+   access-list session guest-acl position 1
+!
+`,
+    },
+    'ARU-WLC-005': {
+        vendor: 'arubawlc',
+        fail: `ap-group "campus"
+   virtual-ap "corp"
+   virtual-ap "guest"
+   virtual-ap "iot"
+   virtual-ap "voice"
+   virtual-ap "byod"
+!
+`,
+        pass: `ap-group "campus"
+   virtual-ap "corp"
+   virtual-ap "guest"
+!
+`,
+    },
+    'ARU-WIFI-001': {
+        vendor: 'arubawlc',
+        fail: `wlan ssid-profile "corp"
+   essid "Corp"
+   opmode wpa2-aes
+!
+wlan ssid-profile "staff"
+   essid "Staff"
+   opmode wpa2-psk-aes
+!
+`,
+        failCount: 2,
+        pass: `wlan ssid-profile "corp"
+   essid "Corp"
+   opmode wpa3-aes-ccm-128
+!
+`,
+    },
+    'ARUWLC-WLAN-004': {
+        vendor: 'arubawlc',
+        fail: `wlan ssid-profile "corp"
+   essid "Corp"
+   opmode wpa3-aes-ccm-128
+!
+`,
+        pass: `wlan ssid-profile "corp"
+   essid "Corp"
+   opmode wpa3-aes-ccm-128
+   max-clients 100
+!
 `,
     },
 };

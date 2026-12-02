@@ -3,7 +3,7 @@
 // Fail/pass fixtures for every rule are in fixture-coverage.test.ts.
 
 import { describe, expect, test } from 'bun:test';
-import { ArubaAOSCXSchema, ArubaAOSSwitchSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
+import { ArubaAOSCXSchema, ArubaAOSSwitchSchema, ArubaWLCSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
 import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
 import {
     AosCxArpInspection,
@@ -25,6 +25,10 @@ import {
     AosCxUsbDisabled,
     AaaAccountingEnabled,
     HttpDisabled,
+    WlcCpsecEnabled,
+    WlcSsidLimit,
+    WlcUserRoleFirewall,
+    WlcWpa3Enterprise,
     allAosCxRules,
     allAosSwitchRules,
 } from '../src/aruba';
@@ -236,5 +240,39 @@ describe('AOS-Switch: ARU-HTTP-001 plaintext web management', () => {
 
     test('is an AOS-Switch rule', () => {
         expect(allAosSwitchRules).toContain(HttpDisabled);
+    });
+});
+
+describe('ArubaOS WLC: ported rules', () => {
+    const wlc = (rule: IRule, config: string) => failures(rule, config, ArubaWLCSchema);
+
+    test('ARU-WLC-001: CPsec is on by default; only "no cpsec-enable" fails', () => {
+        expect(wlc(WlcCpsecEnabled, 'control-plane-security\n!\n')).toEqual([]);
+        expect(wlc(WlcCpsecEnabled, 'control-plane-security\n   cpsec-enable\n!\n')).toEqual([]);
+        expect(wlc(WlcCpsecEnabled, 'control-plane-security\n   no cpsec-enable\n!\n')).toHaveLength(1);
+    });
+
+    test('ARU-WLC-004: reads access-list session|eth|mac, not "session-acl"', () => {
+        expect(wlc(WlcUserRoleFirewall, 'user-role r1\n   access-list eth eth-acl\n!\n')).toEqual([]);
+        expect(wlc(WlcUserRoleFirewall, 'user-role r1\n   session-acl foo\n!\n')).toHaveLength(1);
+    });
+
+    test('ARU-WLC-005: a virtual-AP listed twice is counted once', () => {
+        const config = `ap-group "g"
+   virtual-ap "a"
+   virtual-ap "b"
+   virtual-ap "c"
+   virtual-ap "d"
+   virtual-ap "a"
+!
+`;
+        expect(wlc(WlcSsidLimit, config)).toEqual([]);
+    });
+
+    test('ARU-WIFI-001: open SSIDs are left to ARUWLC-WLAN-001; transition and OWE pass', () => {
+        expect(wlc(WlcWpa3Enterprise, 'wlan ssid-profile "o"\n   essid "O"\n!\n')).toEqual([]);
+        expect(wlc(WlcWpa3Enterprise, 'wlan ssid-profile "o"\n   opmode enhanced-open\n!\n')).toEqual([]);
+        expect(wlc(WlcWpa3Enterprise, 'wlan ssid-profile "t"\n   opmode wpa2-psk-aes,wpa3-sae-aes\n!\n')).toEqual([]);
+        expect(wlc(WlcWpa3Enterprise, 'wlan ssid-profile "w"\n   opmode wpa-tkip\n!\n')).toHaveLength(1);
     });
 });
