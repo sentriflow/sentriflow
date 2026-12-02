@@ -213,6 +213,23 @@ describe('Nokia Port Rules', () => {
       const results = runRule(PortDescriptionRequired, config);
       expect(results.filter((r) => !r.passed)).toEqual([]);
     });
+
+    test('does not check MD-CLI LAG member port blocks', () => {
+      const config = `configure {
+    lag "lag-1" {
+        admin-state enable
+        port 1/1/1 {
+        }
+    }
+    port 1/1/1 {
+        admin-state enable
+        description "lag-1 member"
+    }
+}`;
+      const results = runRule(PortDescriptionRequired, config);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+      expect(results.filter((r) => r.message.startsWith('Port 1/1/1 has')).map((r) => r.loc?.startLine)).toEqual([6]);
+    });
   });
 
   describe('NOKIA-PORT-002: Port Admin-State', () => {

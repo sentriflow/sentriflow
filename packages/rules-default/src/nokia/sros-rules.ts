@@ -233,20 +233,13 @@ export const PortDescriptionRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Add description to port: port X/Y/Z > description "<description>"',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const portName = node.id.replace(/^port\s+/i, '').trim();
 
     // `port 1/1/1` under a router interface or LAG references a port; only
     // the port's own configuration block can carry its description
-    if (node.type !== 'section') {
-      return {
-        passed: true,
-        message: 'Port reference, not a port configuration block.',
-        ruleId: 'NOKIA-PORT-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+    if (isPortReference(context, node)) {
+      return referencePass('NOKIA-PORT-001', node, 'Port reference, not a port configuration block.');
     }
 
     // Only check physical ports
