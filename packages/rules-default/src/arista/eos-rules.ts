@@ -64,6 +64,34 @@ import {
   type Trailer,
 } from '../common/secret-storage';
 
+interface GlobalSetting {
+  /** Top-level lines with the rule's prefix, in configuration order. */
+  lines: Set<ConfigNode>;
+  /** One of them sets the value. */
+  present: boolean;
+}
+
+const globalSettingCache = new WeakMap<ConfigNode[], Map<string, GlobalSetting>>();
+
+/**
+ * A rule's top-level lines, found once per configuration and rule: searching
+ * for each matched line made ARI-SYS-002 and ARI-SYS-003 quadratic.
+ */
+const globalSettingOf = (ast: ConfigNode[], opts: { ruleId: string; prefix: RegExp; present: RegExp }): GlobalSetting => {
+  let byRule = globalSettingCache.get(ast);
+  if (!byRule) {
+    byRule = new Map();
+    globalSettingCache.set(ast, byRule);
+  }
+  let setting = byRule.get(opts.ruleId);
+  if (!setting) {
+    const lines = new Set(ast.filter((n) => opts.prefix.test(n.id)));
+    setting = { lines, present: [...lines].some((n) => opts.present.test(n.id)) };
+    byRule.set(opts.ruleId, setting);
+  }
+  return setting;
+};
+
 /**
  * For a rule about one global setting whose selector also matches unrelated
  * lines (e.g. "ntp local-interface" for an NTP-server rule): only top-level
@@ -83,11 +111,10 @@ const checkGlobalSetting = (
     level: 'info',
     loc: node.loc,
   });
-  const ast = context.getAst?.() ?? [node];
-  const lines = ast.filter((n) => opts.prefix.test(n.id));
-  if (!lines.includes(node)) return pass('Not a global command.');
-  if (lines.some((n) => opts.present.test(n.id))) return pass(opts.ok);
-  if (lines[0] !== node) return pass('Already reported for this configuration.');
+  const { lines, present } = globalSettingOf(context.getAst?.() ?? [node], opts);
+  if (!lines.has(node)) return pass('Not a global command.');
+  if (present) return pass(opts.ok);
+  if (lines.values().next().value !== node) return pass('Already reported for this configuration.');
   return {
     passed: false,
     message: opts.missing,
