@@ -7,10 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- Parse trees change for Huawei VRP (`#` ends top-level views), Nokia SR OS (MD-CLI parsed as braces, classic by indentation, `exit` lines dropped) and Extreme VOSS (blocks only at configuration modes; one-line commands are `command` nodes). Custom rules that relied on the old nesting need updating.
+
 ### Added
 
 - Optional `locate` on JSON rules (`string | { selector, where? }`), the `JsonLocate` type and the `isJsonLocate` guard. Checked when the rule is loaded (validator error at `/rules/N/locate`; `RuleCompileError` at `/locate` or `/locate/where`). On failure, the result's `loc` and `nodeId` are the first matching descendant (depth-first); `{nodeId}` in messages is still the matched node. `json-rules/schema.json` gains `locate` and `category`; the VS Code schema copy is identical to it (gecko#63).
 - `nokia.getAdminState()` reads `admin-state` and classic `[no] shutdown`.
+- `VendorSchema.delimiterEndsBlocks` (an unindented delimiter line ends every open block), `VendorSchema.braceFormatLine` (a pattern that switches a file to brace parsing) and `VendorSchema.nestByIndentation` (nest indented text by indentation alone).
 
 ### Changed
 
