@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `RuleResult.absent` marks a finding about configuration that is missing (the CLI's SARIF fingerprint then leaves the line text out).
 - `IRule.selectors`: a rule can run on several selectors (validated as non-empty strings; a rule runs once per node even when two of its selectors match).
 - Suppressions: an inline `RULE:word` id and a suppression-file `message` field target one of several results on a line; a bare rule id still suppresses all of that rule's results there.
+- Juniper helpers for the ported JunOS rules: `getSshRootLogin`, `getAuthenticationOrder`, `getNtpServersWithoutKey`, `hasLoginLockout`, `hasIsisLevelHelloAuth`, `hasBgpFamily`, `getBgpPeers` and `bgpPeerHas`, with the type `JunosBgpPeer` (BGP settings inherited from `protocols bgp` and the group).
 
 ### Fixed
 - `FORTINET_VENDOR_DEFAULTS` now matches the FortiOS CLI Reference (6.4.16-7.6): `system ntp.ntpsync` is `disable` (was `enable`), `system auto-install.auto-install-config`/`auto-install-image` are `disable` (were `enable`); adds `system global.strong-crypto` (`enable`), IPsec phase1/phase2 `dhgrp` (`14`) and `vpn ssl settings.ssl-min-proto-ver` (`tls1-2`); removes `system global.admin-maintainer`, whose default depends on the release (removed in 7.2.4)
@@ -34,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cisco and Arista description matching splits at digits too, so numbered keywords ("WAN1", "ISP2 backup", "DMZ2") count as external again.
 - Juniper BGP helpers read `import`/`export` policy lists merged from several set lines.
 - Palo Alto `hasLogging` reads `log-start`/`log-end` values (`yes`/`no`); an absent `log-end` counts as enabled and an absent `log-start` as disabled, the PAN-OS defaults.
+- Palo Alto `hasZoneProtectionProfile` reads `zone-protection-profile` from the zone's `network` block, where PAN-OS stores it, as well as directly under the zone.
+- Parser: in indented configs, a `!` or blank line ends a block that has no indented lines, so a following line such as `ip default-gateway` is no longer nested inside it.
+- Parser (JunOS set format): `internet-options`, `ports console`/`auxiliary`, `web-management`, `chassis redundancy`, `tacplus-server` and `radius-server` holding a single statement are rebuilt as blocks, and NTP `server` options and `authentication-key` stay one statement, as in the brace display.
 
 ## [0.7.0] - 2026-12-01
 
@@ -42,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Zero runtime dependencies**: `node-machine-id` is no longer a dependency (a test enforces an empty `dependencies`).
 
 ### Added
+- `resolveBgpNeighbors` and `findBgpNeighborCommand` (common helpers, also in the `cisco` and `arista` namespaces) with the type `BgpNeighborTable`: BGP neighbors with the lines inherited from their peer group (IOS `peer-group`, EOS `peer group`), address-family and VRF lines included.
 - `getCommandText` (MikroTik helpers): the full text of a RouterOS command, with `/export` line wrapping undone and the RouterOS 7 dotted shorthand (`remote.address=... .as=...`) expanded. The node-based MikroTik helpers use it, so a property on a wrapped line is found.
 
 ### Fixed
