@@ -131,8 +131,8 @@ export const NokiaSROSSchema: VendorSchema = {
 
     // ============ DEPTH 1: Inside configure or major blocks ============
 
-    // System sub-blocks
-    { pattern: /^name\s+"[^"]*"$/i, depth: 1 },
+    // System sub-blocks. `name "X"` (the system name) is a command: no SR OS
+    // context opens with `name`.
     { pattern: /^snmp$/i, depth: 1 },
     { pattern: /^security$/i, depth: 1 },
     { pattern: /^time$/i, depth: 1 },

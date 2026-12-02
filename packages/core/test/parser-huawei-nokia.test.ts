@@ -308,6 +308,18 @@ describe('Nokia SR OS classic CLI: indentation and exit', () => {
     expect(children(ntp)).toEqual(['command server 192.0.2.123', 'command no shutdown']);
   });
 
+  test('system name is a command: it does not swallow the lines after it', () => {
+    const lines = ['configure', 'system', 'name "PE1"', 'location "lab"', 'snmp', 'no shutdown', 'exit', 'exit', 'exit'];
+    for (const text of [lines.join('\n'), fixture('nokia-sros', 'classic-display-config.txt')]) {
+      const { ast } = parse('nokia-sros', text);
+      const name = allNodes(ast).find((n) => n.id === 'name "PE1"');
+      expect(name?.type).toBe('command');
+      expect(name?.children).toEqual([]);
+    }
+    const { ast } = parse('nokia-sros', lines.join('\n'));
+    expect(pathTo(ast, 'location "lab"').slice(-2)).toEqual(['system', 'location "lab"']);
+  });
+
   test('the existing classic fixtures keep the hierarchy their indentation shows', () => {
     for (const name of ['basic-config.txt', 'bgp-config.txt', 'filter-config.txt', 'lag-config.txt', 'mpls-config.txt', 'vpls-service.txt']) {
       const { ast } = parse('nokia-sros', fixture('nokia-sros', name));
