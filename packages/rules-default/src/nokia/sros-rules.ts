@@ -1627,6 +1627,30 @@ export const SshV2Required: IRule = {
   },
 };
 
+interface SnmpState {
+  /** An `snmp` block with children is administratively disabled. */
+  snmpDisabled: boolean;
+  /** Some line sets `security-level privacy`. */
+  privacy: boolean;
+}
+
+const snmpStateCache = new WeakMap<IndentTree, SnmpState>();
+
+/**
+ * Whole-configuration SNMP state, computed once per tree: computing it for
+ * each `community` line made NOKIA-MGMT-003 quadratic in the communities.
+ */
+const snmpStateOf = (tree: IndentTree): SnmpState => {
+  const cached = snmpStateCache.get(tree);
+  if (cached) return cached;
+  const state: SnmpState = {
+    snmpDisabled: tree.lines.some((n) => wordOf(n) === 'snmp' && kidsOf(tree, n).length > 0 && !adminEnabled(tree, n, true)),
+    privacy: tree.lines.some((n) => /\bsecurity-level\s+privacy\b/i.test(keyOf(n))),
+  };
+  snmpStateCache.set(tree, state);
+  return state;
+};
+
 /**
  * NOKIA-MGMT-003: SNMP communities should not be default and v1/v2c should
  * not be used without SNMPv3 privacy
@@ -1656,13 +1680,12 @@ export const SnmpV3Required: IRule = {
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const tree = treeOf(context, node);
     if (parentWord(tree, node) !== 'snmp') return [];
-    const snmpDisabled = tree.lines.some((n) => wordOf(n) === 'snmp' && kidsOf(tree, n).length > 0 && !adminEnabled(tree, n, true));
+    const { snmpDisabled, privacy } = snmpStateOf(tree);
     if (snmpDisabled) return npass('NOKIA-MGMT-003', node, 'SNMP agent is disabled.');
     const name = nameOf(node);
     if (/^(public|private)$/i.test(name)) {
       return nfail('NOKIA-MGMT-003', node, 'error', `Default SNMP community string "${name}" is configured. Remove it and use SNMPv3.`);
     }
-    const privacy = tree.lines.some((n) => /\bsecurity-level\s+privacy\b/i.test(keyOf(n)) || /^security-level\s+privacy$/i.test(keyOf(n)));
     if (!privacy) {
       return nfail('NOKIA-MGMT-003', node, 'warning', 'SNMPv1/v2c community is configured without SNMPv3 privacy. Configure security-level privacy for auth+encryption.');
     }

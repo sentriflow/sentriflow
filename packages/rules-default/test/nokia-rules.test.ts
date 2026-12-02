@@ -1415,6 +1415,39 @@ exit`;
       expect(failuresOf(SnmpV3Required, disabled)).toEqual([]);
       expect(failuresOf(SnmpV3Required, disabled.replace('            shutdown', '            no shutdown')).map((f) => f.level)).toEqual(['error']);
     });
+
+    test('every community gets the verdict of the whole configuration (disabled, default name, privacy)', () => {
+      const config = (state: string, privacy: boolean): string => `configure
+    system
+        snmp
+            ${state}
+        exit
+        security
+            snmp
+                community "public" r version both
+                community "c1" r version both
+                community "private" rw version both
+                community "c2" r version v2c
+            exit
+        exit
+    exit
+${privacy ? '    system\n        security\n            snmp\n                access group "g" security-model usm security-level privacy\n            exit\n        exit\n    exit\n' : ''}exit`;
+      const verdicts = (state: string, privacy: boolean): string[] =>
+        resultsOf(SnmpV3Required, config(state, privacy)).map((r) => `${r.passed ? 'pass' : r.level} ${r.message.slice(0, 20)}`);
+      expect(verdicts('no shutdown', false)).toEqual([
+        'error Default SNMP communi',
+        'warning SNMPv1/v2c community',
+        'error Default SNMP communi',
+        'warning SNMPv1/v2c community',
+      ]);
+      expect(verdicts('no shutdown', true)).toEqual([
+        'error Default SNMP communi',
+        'pass SNMP is configured w',
+        'error Default SNMP communi',
+        'pass SNMP is configured w',
+      ]);
+      expect(verdicts('shutdown', false)).toEqual(Array(4).fill('pass SNMP agent is disabl'));
+    });
   });
 
   describe('NOKIA-CTRL-001..004: IGP and LDP authentication', () => {
@@ -1937,6 +1970,19 @@ describe('Nokia rules on a section with many lines', () => {
     const results = new RuleEngine().run(ast, [UrpfRequired]);
     const ms = performance.now() - start;
     expect(results.filter((r) => !r.passed).map((r) => r.ruleId)).toEqual(['NOKIA-URPF-001']);
+    expect(ms).toBeLessThan(500);
+  });
+
+  // NOKIA-MGMT-003 scanned every line twice for each SNMP community: 48 s for
+  // 10,000 communities (gecko#60).
+  test('NOKIA-MGMT-003 is linear in the number of SNMP communities', () => {
+    const communities = Array.from({ length: 10_000 }, (_, i) => `                community "c${i}" r version both`);
+    const config = ['configure', '    system', '        security', '            snmp', ...communities, '            exit', '        exit', '    exit', 'exit'].join('\n');
+    const ast = new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
+    const start = performance.now();
+    const results = new RuleEngine().run(ast, [SnmpV3Required]);
+    const ms = performance.now() - start;
+    expect(results.filter((r) => !r.passed && r.level === 'warning')).toHaveLength(10_000);
     expect(ms).toBeLessThan(500);
   });
 });
