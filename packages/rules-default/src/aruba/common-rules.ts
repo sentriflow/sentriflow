@@ -4,6 +4,7 @@
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import { hasChildCommand, getChildCommand, findStanzas } from '@sentriflow/core/helpers/aruba';
 import { failAbsent, failAt, generalTags, indexOf, passAt, textOf, wordsOf } from './ported-shared';
+import { maskSecretLine } from '../common/secret-storage';
 
 // =============================================================================
 // Security Rules
@@ -245,7 +246,7 @@ export const SntpConfigured: IRule = {
         passed: true,
         message: 'SNTP is configured.',
         ruleId: 'ARU-NTP-002',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'info',
         loc: node.loc,
       };
@@ -255,7 +256,7 @@ export const SntpConfigured: IRule = {
       passed: true,
       message: 'SNTP configuration found.',
       ruleId: 'ARU-NTP-002',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -357,7 +358,7 @@ export const AaaConfigured: IRule = {
         passed: true,
         message: 'AAA authentication is configured.',
         ruleId: 'ARU-AAA-001',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'info',
         loc: node.loc,
       };
@@ -367,7 +368,7 @@ export const AaaConfigured: IRule = {
       passed: true,
       message: 'AAA configuration found.',
       ruleId: 'ARU-AAA-001',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -436,7 +437,7 @@ export const RadiusKeyConfigured: IRule = {
         passed: false,
         message: 'RADIUS server missing shared secret key.',
         ruleId: 'ARU-RAD-001',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'error',
         loc: node.loc,
       };
@@ -446,7 +447,7 @@ export const RadiusKeyConfigured: IRule = {
       passed: true,
       message: 'RADIUS server has key configured.',
       ruleId: 'ARU-RAD-001',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -486,7 +487,7 @@ export const TacacsKeyConfigured: IRule = {
         passed: false,
         message: 'TACACS+ server missing shared secret key.',
         ruleId: 'ARU-TAC-001',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'error',
         loc: node.loc,
       };
@@ -496,7 +497,7 @@ export const TacacsKeyConfigured: IRule = {
       passed: true,
       message: 'TACACS+ server has key configured.',
       ruleId: 'ARU-TAC-001',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };

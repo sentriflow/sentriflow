@@ -36,6 +36,7 @@ import {
   ANY_WORD,
   isPlaceholderSecret,
   judgeWholeConfig,
+  maskSecretLine,
   maskValue,
   NUMBER,
   walkStatements,
@@ -115,7 +116,7 @@ export const NtpRequired: IRule = {
         passed: false,
         message: 'NTP server is not configured. Time synchronization is critical for logging.',
         ruleId: 'HUAWEI-SYS-002',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'warning',
         loc: node.loc,
       };
@@ -125,7 +126,7 @@ export const NtpRequired: IRule = {
       passed: true,
       message: 'NTP server is configured.',
       ruleId: 'HUAWEI-SYS-002',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -167,7 +168,7 @@ export const SnmpCommunityNotDefault: IRule = {
           passed: false,
           message: `SNMP using default community string "${defaultComm}". Use a strong, unique community string.`,
           ruleId: 'HUAWEI-SYS-003',
-          nodeId: cmd.id,
+          nodeId: maskSecretLine(cmd),
           level: 'error',
           loc: locOf(cmd),
         });
@@ -179,7 +180,7 @@ export const SnmpCommunityNotDefault: IRule = {
       passed: true,
       message: 'SNMP community strings are not using default values.',
       ruleId: 'HUAWEI-SYS-003',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -221,7 +222,7 @@ export const SnmpV3Recommended: IRule = {
         passed: false,
         message: 'SNMP v1/v2c is configured without v3. Consider using SNMPv3 for security.',
         ruleId: 'HUAWEI-SYS-004',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'warning',
         loc: node.loc,
       };
@@ -231,7 +232,7 @@ export const SnmpV3Recommended: IRule = {
       passed: true,
       message: 'SNMP configuration is acceptable.',
       ruleId: 'HUAWEI-SYS-004',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -712,7 +713,7 @@ export const LocalUserEncryptedPassword: IRule = {
         passed: false,
         message: 'Local user has plaintext password. Use "password irreversible-cipher".',
         ruleId: 'HUAWEI-AAA-001',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'error',
         loc: node.loc,
       };
@@ -723,7 +724,7 @@ export const LocalUserEncryptedPassword: IRule = {
         passed: false,
         message: 'Local user does not have a password configured.',
         ruleId: 'HUAWEI-AAA-001',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'warning',
         loc: node.loc,
       };
@@ -733,7 +734,7 @@ export const LocalUserEncryptedPassword: IRule = {
       passed: true,
       message: 'Local user has encrypted password.',
       ruleId: 'HUAWEI-AAA-001',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -766,7 +767,7 @@ export const HighPrivilegeUserWarning: IRule = {
         passed: true, // Just informational
         message: `User "${userName}" has privilege level 15 (full access). Ensure this is intended.`,
         ruleId: 'HUAWEI-AAA-002',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'info',
         loc: node.loc,
       };
@@ -776,7 +777,7 @@ export const HighPrivilegeUserWarning: IRule = {
       passed: true,
       message: 'User privilege level is acceptable.',
       ruleId: 'HUAWEI-AAA-002',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -1173,7 +1174,7 @@ const fail = (
   passed: false,
   message,
   ruleId,
-  nodeId: node.id,
+  nodeId: maskSecretLine(node),
   level,
   loc: locOf(node),
   ...(absent ? { absent: true } : {}),
@@ -1183,7 +1184,7 @@ const pass = (ruleId: string, node: ConfigNode, message: string): RuleResult => 
   passed: true,
   message,
   ruleId,
-  nodeId: node.id,
+  nodeId: maskSecretLine(node),
   level: 'info',
   loc: node.loc,
 });

@@ -9,7 +9,7 @@
 // visible (`secretValueEnd`).
 
 import type { ConfigNode, Context, RuleCheckResult, RuleResult } from '@sentriflow/core';
-import { locOf } from '@sentriflow/core';
+import { locOf, parseParameters } from '@sentriflow/core';
 
 /** Replaces a secret value in messages and node ids. */
 export const SECRET_MASK = '****';
@@ -78,6 +78,85 @@ export const quotedOwnWords = (node: ConfigNode, own: number): ((i: number) => b
   const flags = quotedParams(node.id);
   const aligned = flags.length === node.params.length;
   return (i) => !aligned || (flags[i - own] ?? false);
+};
+
+/** Keywords followed by a secret (after an optional storage type), on any vendor. */
+const SECRET_KEYWORDS: ReadonlySet<string> = new Set([
+  'password',
+  'secret',
+  'key',
+  'key-string',
+  'key-value',
+  'shared-key',
+  'pre-shared-key',
+  'authentication-key',
+  'hello-authentication-key',
+  'server-key',
+  'community',
+  'cak',
+  'auth',
+  'priv',
+  'authentication-mode',
+  'encrypted-key',
+  'encrypted-password',
+  'encrypted-secret',
+  'authentication-password',
+  'privacy-password',
+]);
+
+/** Storage types and options that may sit between a secret keyword and its value. */
+const STORAGE_WORDS: ReadonlySet<string> = new Set([
+  '0',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  '8a',
+  'level',
+  'sha512',
+  'sha256',
+  'sha',
+  'sha1',
+  'md5',
+  'simple',
+  'plain',
+  'plaintext',
+  'cipher',
+  'irreversible-cipher',
+  'encrypted',
+]);
+
+/**
+ * A statement's text with everything after its first secret keyword masked
+ * (`username admin password 0 ****`, `snmp-server community ****`), for the
+ * nodeId of rules that report or pass on lines that may hold a secret
+ * without parsing where the value is. Fails closed: the value runs to the
+ * end of the line. Text without a secret keyword is returned as is.
+ */
+export const maskSecretText = (text: string): string => {
+  const params = parseParameters(text);
+  const lower = params.map((w) => w.toLowerCase());
+  const k = lower.findIndex((w) => SECRET_KEYWORDS.has(w));
+  if (k < 0 || k + 1 >= params.length) return text;
+  let from = k + 1;
+  // Skip "0", "7", "sha512", "level 15" ... while a value still follows
+  while (from + 1 < params.length) {
+    const w = lower[from] ?? '';
+    if (STORAGE_WORDS.has(w)) from++;
+    else if (/^\d+$/.test(w) && lower[from - 1] === 'level') from++;
+    else break;
+  }
+  return maskParams(params, from);
+};
+
+/** `node.id` with any secret masked (see `maskSecretText`). */
+export const maskSecretLine = (node: ConfigNode): string => maskSecretText(node.id);
+
+/** The result(s) with each nodeId passed through `maskSecretText`. */
+export const maskNodeIds = (result: RuleCheckResult): RuleCheckResult => {
+  const mask = (r: RuleResult): RuleResult => ({ ...r, nodeId: maskSecretText(r.nodeId) });
+  return Array.isArray(result) ? result.map(mask) : mask(result);
 };
 
 /** `params` with the secret value that starts at `params[from]` masked (see `secretValueEnd`). */
@@ -203,7 +282,8 @@ export const judgeWholeConfig =
     if (!ast || firstStatementOf(ast) !== node) return [];
     const findings = judge(ast, { snippet: node.source === 'snippet' });
     if (findings.length === 0) {
-      return { passed: true, message: passMessage, ruleId, nodeId: node.id, level: 'info', loc: locOf(node) };
+      // The anchor can itself be a secret line (a type 6 key, a hashed password)
+      return { passed: true, message: passMessage, ruleId, nodeId: maskSecretLine(node), level: 'info', loc: locOf(node) };
     }
     return findings.map((f) => ({
       passed: false,

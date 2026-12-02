@@ -51,6 +51,7 @@ import {
   isPlaceholderSecret,
   judgeWholeConfig,
   maskParams,
+  maskSecretLine,
   NUMBER,
   secretValueEnd,
   walkStatements,
@@ -573,7 +574,7 @@ export const NoHttpServer: IRule = {
         passed: false,
         message: 'HTTP server is enabled. Disable with "no ip http server".',
         ruleId: 'NET-MGMT-005',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'warning',
         loc: node.loc,
       };
@@ -584,13 +585,13 @@ export const NoHttpServer: IRule = {
         passed: false,
         message: 'HTTPS server is enabled. Disable with "no ip http secure-server".',
         ruleId: 'NET-MGMT-005',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'warning',
         loc: node.loc,
       };
     }
 
-    return { passed: true, message: 'HTTP check passed.', ruleId: 'NET-MGMT-005', nodeId: node.id, level: 'info', loc: node.loc };
+    return { passed: true, message: 'HTTP check passed.', ruleId: 'NET-MGMT-005', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
   },
 };
 
@@ -1275,7 +1276,7 @@ export const EnableSecretStrong: IRule = {
           passed: false,
           message: 'Enable password uses weak type 7 encryption. Use "enable secret" with strong algorithm.',
           ruleId: 'NET-AAA-003',
-          nodeId: node.id,
+          nodeId: maskSecretLine(node),
           level: 'error',
           loc: node.loc,
         };
@@ -1284,13 +1285,13 @@ export const EnableSecretStrong: IRule = {
         passed: false,
         message: 'Enable password is configured. Use "enable secret" instead.',
         ruleId: 'NET-AAA-003',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'error',
         loc: node.loc,
       };
     }
 
-    return { passed: true, message: 'Enable secret check passed.', ruleId: 'NET-AAA-003', nodeId: node.id, level: 'info', loc: node.loc };
+    return { passed: true, message: 'Enable secret check passed.', ruleId: 'NET-AAA-003', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
   },
 };
 
@@ -1342,7 +1343,7 @@ const evaluatePasswordStorage = ({ ruleId, node, label, fix, args }: PasswordCon
       passed: false,
       message: `${problem} ${fix}`,
       ruleId,
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'error',
       loc: node.loc,
     };
@@ -1351,7 +1352,7 @@ const evaluatePasswordStorage = ({ ruleId, node, label, fix, args }: PasswordCon
     passed: true,
     message: storage === 'ok' ? `Password in ${label} is hashed.` : 'No password to evaluate.',
     ruleId,
-    nodeId: node.id,
+    nodeId: maskSecretLine(node),
     level: 'info',
     loc: node.loc,
   };
@@ -1395,7 +1396,7 @@ export const CiscoNoPlaintextPasswords: IRule = {
       passed: true,
       message: 'Global password configuration.',
       ruleId: 'NET-SEC-001',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -1451,7 +1452,7 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
     const params = node.params;
     const idx = params.findIndex((p, i) => i >= 2 && p.toLowerCase() === 'password');
     if (params[0]?.toLowerCase() !== 'username' || idx === -1) {
-      return { passed: true, message: 'Username does not use a "password" keyword.', ruleId: 'NET-SEC-004', nodeId: node.id, level: 'info', loc: node.loc };
+      return { passed: true, message: 'Username does not use a "password" keyword.', ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
     }
     return evaluatePasswordStorage({
       ruleId: 'NET-SEC-004',
@@ -2186,7 +2187,8 @@ const judgedOnSymbols =
     const symbols = context.getSymbols?.('cisco-ios');
     if (!symbols) return [];
     const findings = judge(symbols);
-    return findings.length > 0 ? findings : passResult(ruleId, node, passMessage);
+    // The anchor is the first statement, which can be a secret line
+    return findings.length > 0 ? findings : { ...passResult(ruleId, node, passMessage), nodeId: maskSecretLine(node) };
   };
 
 const SYMBOL_KIND_LABELS: Record<SymbolKind, string> = {

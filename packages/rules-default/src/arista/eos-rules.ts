@@ -57,6 +57,7 @@ import {
 import {
   isPlaceholderSecret,
   judgeWholeConfig,
+  maskSecretLine,
   maskValue,
   walkStatements,
   type SecretFinding,
@@ -78,7 +79,7 @@ const checkGlobalSetting = (
     passed: true,
     message,
     ruleId: opts.ruleId,
-    nodeId: node.id,
+    nodeId: maskSecretLine(node),
     level: 'info',
     loc: node.loc,
   });
@@ -91,7 +92,7 @@ const checkGlobalSetting = (
     passed: false,
     message: opts.missing,
     ruleId: opts.ruleId,
-    nodeId: node.id,
+    nodeId: maskSecretLine(node),
     level: opts.level,
     loc: node.loc,
   };
@@ -920,7 +921,7 @@ const passResult = (ruleId: string, node: ConfigNode, message: string): RuleResu
   passed: true,
   message,
   ruleId,
-  nodeId: node.id,
+  nodeId: maskSecretLine(node),
   level: 'info',
   loc: node.loc,
 });
@@ -934,7 +935,7 @@ const failResult = (
   passed: false,
   message,
   ruleId,
-  nodeId: node.id,
+  nodeId: maskSecretLine(node),
   level,
   loc: node.loc,
 });

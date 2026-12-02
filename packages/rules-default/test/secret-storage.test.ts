@@ -6,6 +6,7 @@ import { describe, expect, test } from 'bun:test';
 import {
     AristaEOSSchema,
     ArubaAOSSwitchSchema,
+    CiscoIOSSchema,
     CiscoNXOSSchema,
     CumulusLinuxSchema,
     ExtremeEXOSSchema,
@@ -23,7 +24,7 @@ import {
 } from '@sentriflow/core';
 import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
 import { CiscoSecretStorage, NxosSecretStorage, allCiscoRules } from '../src/cisco/ios-rules';
-import { isPlaceholderSecret, maskParams, NUMBER, quotedParams, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
+import { isPlaceholderSecret, maskParams, maskSecretText, NUMBER, quotedParams, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
 import { JunosSecretStorage } from '../src/juniper/junos-rules';
 import { HuaweiSecretStorage } from '../src/huawei/vrp-rules';
 import { NokiaSecretStorage } from '../src/nokia/sros-rules';
@@ -710,6 +711,11 @@ radius-server host 10.1.1.2 key 7 "CANARY6" authentication accounting
         ]);
         expectNoLeak(run(AosSwitchSecretStorage, config, ArubaAOSSwitchSchema), ['CANARY11']);
     });
+
+    test('a pass anchored on a secret line does not print the value', () => {
+        const results = run(CiscoSecretStorage, 'username admin secret 9 $9$hashedvalue\nhostname r1\n');
+        expect(results).toEqual([expect.objectContaining({ passed: true, nodeId: 'username admin secret 9 ****' })]);
+    });
 });
 
 describe('secret keywords used as names or free text (gecko#60 review M1, M2)', () => {
@@ -849,6 +855,37 @@ describe('secret storage false negatives (gecko#60 review M6)', () => {
     });
 });
 
+describe('older rules mask secrets in their node ids (gecko#60 review M3)', () => {
+    const ids = (config: string, vendor: VendorSchema, ruleIds: string[]) =>
+        new RuleEngine()
+            .run(new SchemaAwareParser({ vendor }).parse(config), getRulesByVendor(vendor.id))
+            .filter((r) => ruleIds.includes(r.ruleId))
+            .map((r) => `${r.ruleId} ${r.nodeId}`);
+
+    test('Cisco IOS', () => {
+        const config = 'enable password enplain\nusername admin password 0 userplain\nline vty 0 4\n password 7 0822455D0A16\n';
+        expect(ids(config, CiscoIOSSchema, ['NET-AAA-003', 'NET-SEC-001', 'NET-SEC-004']).sort()).toEqual([
+            'NET-AAA-003 enable password ****',
+            'NET-SEC-001 password 7 ****',
+            'NET-SEC-004 username admin password 0 ****',
+        ]);
+    });
+
+    test('Arista EOS, Huawei VRP and Nokia SR OS', () => {
+        const eos = 'ntp authentication-key 1 md5 0 ntpplain\nusername admin secret 0 adminplain\nenable password 0 enplain\nsnmp-server community commplain ro\n';
+        for (const id of ids(eos, AristaEOSSchema, ['ARISTA-MGMT-001', 'ARISTA-MGMT-002', 'ARISTA-MGMT-009', 'ARI-SYS-002'])) {
+            expect(id).not.toMatch(/ntpplain|adminplain|enplain|commplain/);
+        }
+        const vrp = 'ntp-service authentication-keyid 1 authentication-mode md5 plain ntpplain\naaa\n local-user admin password simple userplain\nhwtacacs-server template HT\n hwtacacs-server shared-key simple tacplain\n';
+        const vrpIds = ids(vrp, HuaweiVRPSchema, ['HUAWEI-AAA-001', 'HUAWEI-AAA-003', 'HUAWEI-SYS-002']);
+        expect(vrpIds).toContain('HUAWEI-AAA-001 local-user admin password simple ****');
+        expect(vrpIds).toContain('HUAWEI-AAA-003 hwtacacs-server shared-key simple ****');
+        for (const id of vrpIds) expect(id).not.toMatch(/ntpplain|userplain|tacplain/);
+        const sros = 'configure\n    system\n        snmp\n            community "commplain" r version both\n        exit\n    exit\nexit\n';
+        expect(ids(sros, NokiaSROSSchema, ['NOKIA-MGMT-003'])).toEqual(['NOKIA-MGMT-003 community ****']);
+    });
+});
+
 describe('fail-closed masking helpers', () => {
     test('secretValueEnd keeps only allowlisted trailing words, and always masks one word', () => {
         const trailers = [['port', NUMBER], ['hash2']] as const;
@@ -862,5 +899,12 @@ describe('fail-closed masking helpers', () => {
         expect(quotedParams('secret "a b" c')).toEqual([false, true, false]);
         expect(quotedParams('secret "" x')).toEqual([false, false]);
         expect(quotedParams('key "ab\\" cd"')).toEqual([false, true, false]);
+    });
+
+    test('maskSecretText masks after the first secret keyword and keeps storage types', () => {
+        expect(maskSecretText('username admin privilege 15 password 0 abc')).toBe('username admin privilege 15 password 0 ****');
+        expect(maskSecretText('enable secret level 15 5 $1$abc')).toBe('enable secret level 15 5 ****');
+        expect(maskSecretText('snmp-server community "my comm" RO')).toBe('snmp-server community ****');
+        expect(maskSecretText('hostname r1')).toBe('hostname r1');
     });
 });

@@ -422,7 +422,8 @@ describe('Huawei AAA Rules', () => {
       const failures = runRule(LocalUserEncryptedPassword, config).filter((r) => !r.passed);
       expect(failures.map((f) => [f.nodeId, f.level])).toEqual([
         ['local-user nopw privilege level 3', 'warning'],
-        ['local-user plain password simple admin123', 'error'],
+        // The nodeId never repeats the password (gecko#60)
+        ['local-user plain password simple ****', 'error'],
       ]);
     });
   });

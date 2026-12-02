@@ -19,6 +19,7 @@ import { configWide, failAbsent, failAt, generalTags, passAt, textOf } from './p
 import {
   isPlaceholderSecret,
   judgeWholeConfig,
+  maskSecretLine,
   maskValue,
   NUMBER,
   ANY_WORD,
@@ -164,7 +165,7 @@ export const AosSwitchManagerPassword: IRule = {
         passed: true,
         message: 'Manager password is configured.',
         ruleId: 'AOSSW-SEC-001',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'info',
         loc: node.loc,
       };
@@ -174,7 +175,7 @@ export const AosSwitchManagerPassword: IRule = {
       passed: true,
       message: 'Password configuration found.',
       ruleId: 'AOSSW-SEC-001',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };
@@ -206,7 +207,7 @@ export const AosSwitchOperatorPassword: IRule = {
         passed: true,
         message: 'Operator password is configured.',
         ruleId: 'AOSSW-SEC-002',
-        nodeId: node.id,
+        nodeId: maskSecretLine(node),
         level: 'info',
         loc: node.loc,
       };
@@ -216,7 +217,7 @@ export const AosSwitchOperatorPassword: IRule = {
       passed: true,
       message: 'Password configuration found.',
       ruleId: 'AOSSW-SEC-002',
-      nodeId: node.id,
+      nodeId: maskSecretLine(node),
       level: 'info',
       loc: node.loc,
     };

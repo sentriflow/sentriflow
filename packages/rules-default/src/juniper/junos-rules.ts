@@ -49,6 +49,7 @@ import {
   isPlaceholderSecret,
   judgeWholeConfig,
   maskParams,
+  quotedOwnWords,
   secretValueEnd,
   walkStatements,
   type SecretFinding,
@@ -1939,8 +1940,56 @@ const JUNOS_SECRET_LEAVES: ReadonlySet<string> = new Set([
   'cak',
 ]);
 
+/**
+ * Keywords whose next word names an object, or is free text: a secret
+ * keyword right after one is a name ("user secret", "term secret",
+ * "description secret"), not a leaf.
+ */
+const JUNOS_NAMING: ReadonlySet<string> = new Set([
+  'user',
+  'group',
+  'groups',
+  'apply-groups',
+  'term',
+  'file',
+  'host',
+  'filter',
+  'class',
+  'policy-statement',
+  'prefix-list',
+  'community',
+  'as-path',
+  'as-path-group',
+  'key-chain',
+  'routing-instances',
+  'instance',
+  'profile',
+  'policy',
+  'policer',
+  'rule',
+  'rule-set',
+  'address',
+  'address-set',
+  'application',
+  'application-set',
+  'security-zone',
+  'zone',
+  'template',
+  'view',
+  'trap-group',
+  'condition',
+  'description',
+  'message',
+  'announcement',
+  'match',
+]);
+
 /** Words a secret value may be followed by on the same line. */
 const JUNOS_TRAILERS: readonly Trailer[] = [['start-time', ANY_WORD]];
+
+/** True when `t[k]` names an object: it follows a naming keyword that is not itself a name. */
+const junosNamed = (t: readonly string[], k: number): boolean =>
+  JUNOS_NAMING.has(t[k - 1] ?? '') && !JUNOS_NAMING.has(t[k - 2] ?? '');
 
 /** A secret value: index `index` of the path, masked up to `end` (exclusive). */
 interface SecretSpan {
@@ -1955,14 +2004,20 @@ interface SecretSpan {
  * some statements differently (`md5 1 key "..."` is one line in braces and
  * `md5` > `1` > `key` in a set display).
  *
- * The value runs to the end of the statement, apart from trailing options
- * (fail closed), so a value split by an escaped quote (`"ab\" cd"`) is
- * masked whole.
+ * The keyword must be the leaf being set: not an object's name (`user
+ * secret`), and with its value last on the statement, apart from trailing
+ * options. More words after an unquoted value mean the keyword names
+ * something; after a quoted one they are the rest of a value split by an
+ * escaped quote (`"ab\" cd"`), and are masked with it.
  */
-const junosSecretSpan = (t: readonly string[], own: number): SecretSpan | null => {
+const junosSecretSpan = (t: readonly string[], own: number, quoted: (i: number) => boolean): SecretSpan | null => {
   // A list ("permissions [ secret ... ]") holds flags, not values
   if (t.slice(own).some((w) => w === '[' || w === ']')) return null;
-  const leaf = (v: number): SecretSpan => ({ index: v, end: secretValueEnd(t, v, JUNOS_TRAILERS) });
+  const leaf = (v: number): SecretSpan | null => {
+    if (junosNamed(t, v - 1)) return null;
+    const end = secretValueEnd(t, v, JUNOS_TRAILERS);
+    return end === v + 1 || quoted(v) ? { index: v, end } : null;
+  };
   for (let v = Math.max(own, 1); v < t.length; v++) {
     const kw = t[v - 1];
     if (kw === undefined) continue;
@@ -2024,7 +2079,8 @@ export const JunosSecretStorage: IRule = {
       const own = words.length - node.params.length;
       const span = junosSecretSpan(
         words.map((w) => w.toLowerCase()),
-        own
+        own,
+        quotedOwnWords(node, own)
       );
       const value = span ? words[span.index] : undefined;
       if (!span || value === undefined || (span.end === span.index + 1 && isPlaceholderSecret(value))) return;
