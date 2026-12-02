@@ -2218,7 +2218,7 @@ export const CiscoHsrpMd5Authentication: IRule = {
       { type: 'general', label: 'authentication' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
     // `standby [group] ip [address]`: the address is optional (learned from
     // the active router), so `standby 1 ip` alone is an HSRP group too.
     const hasHsrp = node.children.some((child) => /^standby(?:\s+\d+)?\s+ip(?:\s|$)/i.test(child.id.trim()));
