@@ -86,7 +86,7 @@ export class RuleExecutor {
    * @param context The execution context
    * @param maskLine Masks the secrets of a node id or error text for the
    *        callbacks (default: `maskSecretText`); the engine passes one that
-   *        also knows the configuration's secret values
+   *        also knows the checked node's secret values
    * @returns The rule's results, flattened (a check may return one result or
    *          one per finding); empty if the rule is disabled or returned none
    */

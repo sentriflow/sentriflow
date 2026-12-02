@@ -8,7 +8,6 @@ import {
   RuleEngine,
   SchemaAwareParser,
   SECRET_MASK,
-  SecretRedactor,
   getVendor,
   maskSecretParams,
   maskSecretText,
@@ -292,15 +291,6 @@ describe('RuleEngine masks every result', () => {
   });
 });
 
-describe('SecretRedactor', () => {
-  test('redacts values found in the configuration, keeps option words seen elsewhere', () => {
-    const nodes = parse('cisco-ios', 'snmp-server community S3cretComm RO 99\nip access-list standard 99\n');
-    const redactor = SecretRedactor.fromAst(nodes);
-    expect(redactor.redact('community s3cretcomm is weak; ACL 99')).toBe(`community ${M} is weak; ACL 99`);
-    expect(redactor.redact('nothing here')).toBe('nothing here');
-  });
-});
-
 describe('maskError', () => {
   const mask = (text: string): string => maskSecretText(text);
   test('an Error: message and stack', () => {
@@ -314,6 +304,95 @@ describe('maskError', () => {
     expect(maskError(42, mask)).toBe('42');
     expect(maskError(undefined, mask)).toBeUndefined();
   });
+});
+
+/** A rule that reports every node with a fixed text that names common words, and the node id. */
+const templated = (id: string, selector: string, text: (node: ConfigNode) => string): IRule => ({
+  id,
+  selector,
+  metadata: { level: 'warning', obu: 'test', owner: 'test' },
+  check: (node) => ({ passed: false, message: text(node), remediation: text(node), ruleId: id, nodeId: node.id, level: 'warning', loc: node.loc }),
+});
+
+describe('messages are masked by the secrets of their own lines only (gecko#85 review I1)', () => {
+  const clean = 'hostname r1\nrouter bgp 65000\n neighbor 10.1.1.1 remote-as 65001\nline vty 0 4\n transport input ssh telnet\nusername ops privilege 15 secret 9 $9$abcdefgh\n';
+  const weak = `${clean}username admin password admin\nusername ops2 password 0 router\nline vty 5 15\n password telnet\nip ssh key ssh\n`;
+  const rules = [
+    templated('T-BGP', 'router bgp', (n) => `BGP: "${n.id}" on this router has no password; the admin should set one`),
+    templated('T-VTY', 'line vty', () => 'VTY allows telnet: use "transport input ssh" and an admin password'),
+    templated('T-USER', 'username', (n) => `User "${n.params[1] ?? ''}" (admin, router, telnet): ${n.id}`),
+  ];
+  const run = (text: string): RuleResult[] => new RuleEngine().run(parse('cisco-ios', text), rules);
+
+  test('other lines are byte-identical to an unmasked run', () => {
+    const before = run(clean);
+    const after = run(weak).slice(0, before.length);
+    expect(after.map((r) => [r.message, r.remediation, r.nodeId])).toEqual(before.map((r) => [r.message, r.remediation, r.nodeId]));
+  });
+
+  test('the result about the secret line is masked', () => {
+    const results = run(weak).filter((r) => r.ruleId === 'T-USER' || r.ruleId === 'T-VTY');
+    const text = JSON.stringify(results.filter((r) => r.loc && r.loc.startLine >= 6));
+    expect(text).toContain(`username ops2 password 0 ${M}`);
+    expect(text).not.toContain('password 0 router');
+  });
+
+  test('a rule that judges a section: a value from below it is masked where quoted whole', () => {
+    const onSnmp = templated('T-SNMP', 'snmp', (n) => `${n.id}: community "${n.children[0]?.params[1] ?? ''}" is weak; use "snmp v3" or "public-key" auth`);
+    const [r] = new RuleEngine().run(parse('juniper-junos', 'snmp {\n    community S3cretComm {\n        authorization read-only;\n    }\n}\n'), [onSnmp]);
+    expect(r?.message).toBe('snmp: community "****" is weak; use "snmp v3" or "public-key" auth');
+  });
+
+  test('a whole-configuration rule reporting another line masks that line', () => {
+    const anchored: IRule = {
+      id: 'T-GLOBAL',
+      metadata: { level: 'warning', obu: 'test', owner: 'test' },
+      check: (node) =>
+        node.type === 'virtual_root'
+          ? { passed: false, message: 'Line 2 is "enable password Hunter2x"', ruleId: 'T-GLOBAL', nodeId: 'enable password Hunter2x', level: 'warning', loc: { startLine: 1, endLine: 1 } }
+          : [],
+    };
+    const [r] = new RuleEngine().run(parse('cisco-ios', 'hostname r1\nenable password Hunter2x\n'), [anchored]);
+    expect(r?.message).toBe(`Line 2 is "enable password ${M}"`);
+    expect(r?.nodeId).toBe(`enable password ${M}`);
+  });
+
+  test('PAN-OS XML: a one-line document masks only the reported node (and XML secret elements anywhere)', () => {
+    const xml = '<config><mgt-config><users><entry name="admin"><phash>monitor</phash></entry></users></mgt-config><deviceconfig><system><hostname>fw1</hostname></system></deviceconfig></config>\n';
+    const raw: IRule = templated('T-RAW', '', (n) => `monitor ${n.id}: ${n.rawText}`);
+    const results = new RuleEngine().run(parse('paloalto-panos', xml), [raw]);
+    const host = results.find((r) => r.nodeId.startsWith('hostname'));
+    expect(host?.message.startsWith('monitor hostname fw1: ')).toBe(true);
+    expect(host?.message).toContain(`<phash>${M}</phash>`);
+    const phash = results.find((r) => r.nodeId.startsWith('phash'));
+    expect(phash?.nodeId).toBe(`phash ${M}`);
+    expect(phash?.message.startsWith(`${M} phash ${M}`)).toBe(true);
+  });
+});
+
+describe('masking stays fast on long lines (gecko#85 review M3)', () => {
+  const long = (unit: string): string => unit.repeat(Math.ceil(16_384 / unit.length)).slice(0, 16_000);
+  const cases: Array<[string, string]> = [
+    ['long keyword-like words', `${'a'.repeat(15_990)}-key x`],
+    ['many -key words', long('route-key ')],
+    ['many secret keywords', long('secret Ab1x ')],
+    ['many communities', `snmp-server ${long('community Ab1x ')}`],
+    ['many name= settings', `/snmp community add ${long('name=Ab1x ')}`],
+    ['many quotes', long('secret "a\\" b ')],
+  ];
+  const echoAll: IRule = templated('T-ECHO', '', (n) => `${n.id} ${n.rawText}`);
+  for (const [name, line] of cases) {
+    test(name, () => {
+      const text = Array.from({ length: 40 }, () => line).join('\n') + '\n';
+      const nodes = parse('cisco-ios', text);
+      const start = performance.now();
+      const results = new RuleEngine().run(nodes, [echoAll]);
+      for (let i = 0; i < 40; i++) maskSecretText(line);
+      const elapsed = performance.now() - start;
+      expect(results.length).toBeGreaterThan(0);
+      expect(elapsed).toBeLessThan(200);
+    });
+  }
 });
 
 describe('results are identical run after run', () => {

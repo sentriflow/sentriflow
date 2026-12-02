@@ -350,6 +350,7 @@ const EXTRA: Readonly<Record<string, readonly string[]>> = {
         'set mgt-config users admin phash {V}',
         'set deviceconfig system snmp-setting access-setting version v2c snmp-community-string {V}',
         'set network ike gateway G authentication pre-shared-key key {V}',
+        'deviceconfig {\n    system {\n        snmp-setting {\n            access-setting {\n                version {\n                    v2c {\n                        snmp-community-string {V};\n                    }\n                }\n            }\n        }\n    }\n}',
         'set deviceconfig system snmp-setting access-setting version v3 users u authpwd {V} privpwd {V}',
     ],
     'mikrotik-routeros': [

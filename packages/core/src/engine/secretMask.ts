@@ -4,21 +4,19 @@
 // the engine with its message and nodeId masked, so a rule that is not
 // secret aware cannot print a key, password or SNMP community (CWE-532).
 //
-// Two layers, both fail closed:
-//
-// - `maskSecretText` masks a configuration line: once a secret keyword
-//   (password, secret, key ..., SNMP community, of any supported vendor) is
-//   found, everything from its value to the end of the line is replaced by
-//   one mask. Only storage type words right after the keyword (`0`, `7`,
-//   `sha512`, `cipher`, `simple` ...) stay visible, and only while a value
-//   follows them. Hashes, encrypted blobs (`$9$...`, `ENC ...`), URL
-//   passwords and XML secret elements are masked anywhere. It is applied to node ids, engine logs and the source
-//   line text that SARIF fingerprints hash.
-// - `SecretRedactor` masks free text (rule messages): it collects the secret
-//   values of the configuration being scanned (the words `maskSecretText`
-//   masks, plus SNMP communities that only their section names) and masks
-//   every occurrence of them, so prose such as "Enable secret check passed"
-//   keeps its words.
+// - `maskSecretText` masks a configuration line, fail closed: once a secret
+//   keyword (password, secret, key ..., SNMP community, of any supported
+//   vendor) is found, everything from its value to the end of the line is
+//   replaced by one mask. Only storage type words right after the keyword
+//   (`0`, `7`, `sha512`, `cipher`, `simple` ...) stay visible, and only while
+//   a value follows them. Hashes, encrypted blobs (`$9$...`, `ENC ...`), URL
+//   passwords and XML secret elements are masked anywhere. It is applied to
+//   node ids and engine logs.
+// - A result's message and remediation are masked by the secret values of
+//   the lines the result reports on (the node the rule checked, the nodes on
+//   the result's line and its node id): those values are masked wherever they
+//   appear, and nothing else. Words of other lines, and the rule's own text,
+//   stay as the rule wrote them.
 
 import type { ConfigNode } from '../types/ConfigNode';
 import type { RuleResult } from '../types/IRule';
@@ -652,6 +650,12 @@ const maskLine = (text: string, context: SecretLineContext): string => {
   return maskAnywhere(kept);
 };
 
+/** `line` as `maskSecretText` masks it, given where its secret value starts (`at`, in `line`). */
+const maskedFrom = (line: string, at: number, context: SecretLineContext): string => {
+  if (line.includes('://')) return maskSecretText(line, context);
+  return maskAnywhere(at < 0 ? line : `${line.slice(0, at)}${SECRET_MASK}`);
+};
+
 const eachLine = (text: string, mask: (line: string) => string): string =>
   text.includes('\n') ? text.split('\n').map(mask).join('\n') : mask(text);
 
@@ -676,207 +680,221 @@ export const maskSecretParams = (params: readonly string[], from: number): strin
   [...params.slice(0, from).map(shown), SECRET_MASK].join(' ');
 
 // ---------------------------------------------------------------------------
-// Value redaction
+// Secret words of a line
 
 /** Characters that separate the pieces of a secret value. */
 const PIECE_SPLIT = /[\s"'`\\;,{}[\]()<>=]+/;
 
-const NAME_CHAR = /[a-z0-9_-]/;
-const isNameChar = (c: string | undefined): boolean => c !== undefined && NAME_CHAR.test(c);
+/** ASCII character classes by code: 1 separates pieces (as `PIECE_SPLIT`), 2 is a name character (`[a-z0-9_-]`, lower case). */
+const CHAR_CLASS: Uint8Array = (() => {
+  const table = new Uint8Array(128);
+  for (const c of ' \t\n\v\f\r"\'`\\;,{}[]()<>=') table[c.charCodeAt(0)] = 1;
+  for (const c of 'abcdefghijklmnopqrstuvwxyz0123456789_-') table[c.charCodeAt(0)] = 2;
+  return table;
+})();
+const isSeparatorAt = (text: string, i: number): boolean => {
+  const code = text.charCodeAt(i);
+  return code < 128 ? CHAR_CLASS[code] === 1 : /\s/.test(text[i] ?? '');
+};
+const isNameCharAt = (text: string, i: number): boolean => {
+  const code = text.charCodeAt(i);
+  return code < 128 && CHAR_CLASS[code] === 2;
+};
 
-/** Shortest piece of a secret value that is masked in free text. */
-const MIN_PIECE = 4;
-/** Shortest piece of the first word of a value (a 3-letter community) that is masked. */
-const MIN_FIRST_PIECE = 3;
-
-const SNMP_SECTION = /(?:^|[\s/])snmp/i;
+/** Shortest piece of a secret value that is masked in free text (a 3-letter community counts, a 3-digit number does not). */
+const MIN_PIECE = 3;
+const MIN_NUMBER_PIECE = 4;
 
 /** PEM armor (`-----BEGIN ENCRYPTED PRIVATE KEY-----`) around a key: its words are not the secret. */
 const PEM_ARMOR = /-----(?:BEGIN|END)[A-Z0-9 ]*-----/g;
 
 /**
- * Pieces never collected as secret values: the keywords themselves and
+ * Pieces never masked as secret values: the keywords themselves and
  * placeholders left by a sanitiser (`cak "secret"; ## SECRET-DATA`,
- * `<removed>`), which would otherwise mask every "secret" in every message.
+ * `<removed>`), which would otherwise mask every "secret" in a message.
  */
 const isNotSecretPiece = (piece: string): boolean =>
   isKeyword(piece) ||
-  STORAGE_WORDS.has(piece) ||
   ['key', 'community', 'passphrase', 'auth', 'priv', 'redacted', 'removed', 'hidden', 'sanitized', 'sanitised'].includes(piece) ||
   /^(?:x{3,}|\*+)$/.test(piece);
 
 /**
- * Masks the secret values of one configuration wherever they appear in free
- * text, such as a rule message. Built once per scan from the AST.
- *
- * The values are the words that `maskSecretText` masks on each line (and
- * SNMP communities named only by their section, as in Junos
- * `snmp { community public { ... } }`). Every piece of the value's first
- * word is masked. A later word on the line (an option such as `port 1812`
- * or a second half after an escaped quote) is masked unless it also appears
- * outside a secret elsewhere in the configuration; when the value's quoting
- * is ambiguous (a backslash or an unbalanced quote), every word is masked.
- * Matching ignores ASCII case and needs a word boundary.
+ * A later word of a value that reads as an option (`port`, `hash2`, `v2c`,
+ * `level-1`, `1812`, `10.1.1.1`, an ACL name `MGMT-ACL`): ASCII in one case
+ * as written, so a mixed-case or punctuated word after the value is still
+ * taken as part of the secret.
  */
-export class SecretRedactor {
-  /** First three letters of a piece -> pieces, longest first. */
-  private readonly byPrefix = new Map<string, string[]>();
-  /** Results of `redact` and `maskLine` (rules repeat node ids and messages). */
-  private readonly redacted = new Map<string, string>();
-  private readonly maskedLines = new Map<string, string>();
+const OPTION_WORD = /^(?:[a-z0-9][a-z0-9_.:/+-]*|[A-Z0-9][A-Z0-9_.:/+-]*)$/;
 
-  private constructor(pieces: Iterable<string>) {
-    const sorted = [...new Set(pieces)].sort((a, b) => b.length - a.length || (a < b ? -1 : a > b ? 1 : 0));
-    for (const piece of sorted) {
-      const key = piece.slice(0, MIN_FIRST_PIECE);
-      const list = this.byPrefix.get(key);
-      if (list) list.push(piece);
-      else this.byPrefix.set(key, [piece]);
+/** The value's quoting is unclear (an escaped or unbalanced quote, a `;`, `{` or `#` inside it): every word is secret. */
+const isAmbiguousValue = (value: string): boolean => {
+  const inner = value.replace(/[\s;{]+$/, '');
+  return (
+    inner.includes('\\') ||
+    (inner.match(/"/g) ?? []).length % 2 === 1 ||
+    (inner.match(/'/g) ?? []).length % 2 === 1 ||
+    /[;{}#]/.test(inner.replace(/"[^"]*"|'[^']*'/g, ''))
+  );
+};
+
+/**
+ * Adds the pieces of `text` that are long enough to be masked. A storage
+ * word (`simple`, `cipher`) counts only as the first word of a value, where
+ * nothing followed it (`enable password simple`).
+ */
+const addPieces = (text: string, into: Set<string>, value: boolean): void => {
+  for (const p of text.split(PIECE_SPLIT)) {
+    const piece = asciiLower(p);
+    if (piece.length < MIN_PIECE || into.has(piece) || (isNumber(piece) && piece.length < MIN_NUMBER_PIECE)) continue;
+    if (isNotSecretPiece(piece) || (!value && STORAGE_WORDS.has(piece))) continue;
+    into.add(piece);
+  }
+};
+
+/**
+ * The secret words of a line, lower case: each piece of the first word of
+ * every secret value on it, and the later words of a value unless they read
+ * as options (every word when the quoting is ambiguous). `whole`: a line
+ * with no secret keyword of its own is all secret (it sits below a bare
+ * secret keyword, or was cut from a secret's line). Returns where the
+ * line's first secret value starts, as `secretValueOffset` (-1 when none).
+ */
+const secretPiecesOf = (line: string, context: SecretLineContext, whole: boolean, into: Set<string>): number => {
+  if (line.includes('://')) {
+    for (const m of line.matchAll(URL_PASSWORD)) addPieces(m[0].slice((m[1] ?? '').length, -1), into, true);
+  }
+  const { tokens, values } = findValues(line, context);
+  const firstValue = values[0];
+  if (!firstValue) {
+    if (whole) addPieces(line.replace(PEM_ARMOR, ' '), into, false);
+    return -1;
+  }
+  const starts = new Map(values.map((v) => [v.token, v]));
+  const pem = line.includes('-----');
+  const ambiguous = isAmbiguousValue(pem ? line.slice(firstValue.at).replace(PEM_ARMOR, ' ') : line.slice(firstValue.at));
+  const setting = firstValue.setting;
+  for (let i = firstValue.token; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (!token) break;
+    const value = starts.get(i);
+    const text = line.slice(value ? value.at : token.start, token.end);
+    const raw = pem ? text.replace(PEM_ARMOR, ' ') : text;
+    if (value || ambiguous) {
+      addPieces(raw, into, value !== undefined);
+      continue;
     }
+    // `name=value` settings: the words after the value are other settings
+    if (setting && raw.includes('=')) continue;
+    const bare = raw.replace(/^["']|["';{]+$/g, '');
+    if (!OPTION_WORD.test(bare)) addPieces(raw, into, false);
   }
+  return firstValue.at;
+};
 
-  /** Collects the secret values of a configuration. */
-  static fromAst(nodes: readonly ConfigNode[]): SecretRedactor {
-    const always = new Set<string>();
-    const unlessSeen = new Set<string>();
-    /** Text outside secret values on secret lines (before the value, `name=` settings after it). */
-    const outside: string[] = [];
-    const secretLines = new Set<string>();
-    const addSeen = (text: string): void => {
-      outside.push(text);
-    };
+/** A word that starts or ends with punctuation (`s3cret.`). */
+const PUNCTUATION = /^[.:!?/]|[.:!?/]$/;
 
-    const collect = (line: string, snmp: boolean, inSecret: boolean): void => {
-      // A line that names its keyword (a set path's raw line) starts its value there
-      const own = secretValueOffset(line, { snmp });
-      const at = own < 0 && inSecret ? line.search(/\S/) : own;
-      if (at < 0) return;
-      secretLines.add(line);
-      addSeen(line.slice(0, at));
-      const value = line.slice(at).replace(PEM_ARMOR, ' ');
-      const tokens = tokenize(value);
-      // `name=value` words (RouterOS): the value is one word, the rest are other settings
-      const oneWord = line[at - 1] === '=';
-      const quotes = (value.match(/"/g) ?? []).length;
-      const ambiguous = value.includes('\\') || quotes % 2 === 1 || (value.match(/'/g) ?? []).length % 2 === 1;
-      tokens.forEach((t, i) => {
-        if (oneWord && i > 0 && value.slice(t.start, t.end).includes('=')) {
-          addSeen(value.slice(t.start, t.end));
-          return;
-        }
-        const first = i === 0 || ambiguous;
-        for (const p of value.slice(t.start, t.end).split(PIECE_SPLIT)) {
-          const piece = asciiLower(p);
-          if (isNotSecretPiece(piece)) continue;
-          if (first) {
-            if (piece.length >= MIN_PIECE || (piece.length >= MIN_FIRST_PIECE && !isNumber(piece))) always.add(piece);
-          } else if (piece.length >= MIN_PIECE) {
-            unlessSeen.add(piece);
-          }
-        }
-      });
-    };
-
-    /**
-     * Visits each statement (its text and raw lines) with whether it sits in
-     * an SNMP section, and whether it is part of a secret value: below a bare
-     * secret keyword, or cut from the same source line as a secret (an SR OS
-     * flat `... secret a b` rebuilt as `secret {` > `a b`, or
-     * `secret "a" {` > `b"`). Then all of its text is the value.
-     */
-    const walk = (
-      list: readonly ConfigNode[],
-      snmp: boolean,
-      inSecret: boolean,
-      visit: (lines: readonly string[], snmp: boolean, inSecret: boolean) => void
-    ): void => {
-      for (const node of list) {
-        if (node.type === 'comment') continue;
-        const inSnmp = snmp || SNMP_SECTION.test(node.id);
-        if (node.type !== 'virtual_root') {
-          visit(node.rawText.trim() === node.id ? [node.id] : [node.id, ...node.rawText.split('\n')], inSnmp, inSecret);
-        }
-        if (node.children.length === 0) continue;
-        if (inSecret || isBareKeyword(node.id, inSnmp)) {
-          walk(node.children, inSnmp, true, visit);
-        } else if (secretValueOffset(node.id, { snmp: inSnmp }) >= 0 && node.loc) {
-          // Children cut from the section's own source line belong to its value
-          const line = node.loc.startLine;
-          for (const child of node.children) walk([child], inSnmp, child.loc?.startLine === line, visit);
-        } else {
-          walk(node.children, inSnmp, false, visit);
-        }
-      }
-    };
-    walk(nodes, false, false, (lines, snmp, inSecret) => {
-      for (const line of lines) collect(line, snmp, inSecret);
-    });
-
-    const pieces = [...always];
-    if (unlessSeen.size > 0) {
-      // A later word of a value that also appears outside any secret (an option, a name) stays visible
-      const seen = new Set<string>();
-      const look = (text: string): void => {
-        for (const p of text.split(PIECE_SPLIT)) {
-          const piece = asciiLower(p);
-          if (unlessSeen.has(piece)) seen.add(piece);
-        }
-      };
-      outside.forEach(look);
-      // A statement cut from a secret line (`secret a; b` in braces, a set path split at the value) is not outside
-      walk(nodes, false, false, (lines) => {
-        if (!lines.some((line) => secretLines.has(line))) lines.forEach(look);
-      });
-      for (const p of unlessSeen) if (!seen.has(p)) pieces.push(p);
+/**
+ * `text` with every listed piece masked where it stands as a whole word
+ * (between characters that separate words) or as a whole run of name
+ * characters (`[a-z0-9_-]`). Linear in the text length.
+ */
+const maskPieces = (text: string, pieces: ReadonlySet<string>): string => {
+  if (pieces.size === 0 || text === '') return text;
+  const lower = asciiLower(text);
+  const spans: Array<[number, number]> = [];
+  let s = 0;
+  while (s < lower.length) {
+    while (s < lower.length && isSeparatorAt(lower, s)) s++;
+    if (s >= lower.length) break;
+    let e = s;
+    let name = true;
+    while (e < lower.length && !isSeparatorAt(lower, e)) {
+      if (name && !isNameCharAt(lower, e)) name = false;
+      e++;
     }
-    return new SecretRedactor(pieces);
-  }
-
-  /** `text` with every secret value of the configuration, and every blob, masked. */
-  redact(text: string): string {
-    const cached = this.redacted.get(text);
-    if (cached !== undefined) return cached;
-    const masked = maskAnywhere(this.byPrefix.size === 0 ? text : this.redactValues(text));
-    this.redacted.set(text, masked);
-    return masked;
-  }
-
-  /** A node id or source line: `maskSecretText`, then `redact`. */
-  maskLine(text: string): string {
-    const cached = this.maskedLines.get(text);
-    if (cached !== undefined) return cached;
-    const masked = this.redact(maskSecretText(text));
-    this.maskedLines.set(text, masked);
-    return masked;
-  }
-
-  private redactValues(text: string): string {
-    const lower = asciiLower(text);
-    let out = '';
-    let last = 0;
-    let i = 0;
-    while (i + MIN_FIRST_PIECE <= lower.length) {
-      const candidates = this.byPrefix.get(lower.slice(i, i + MIN_FIRST_PIECE));
-      const hit = candidates?.find((p) => {
-        if (!lower.startsWith(p, i)) return false;
-        const before = !(isNameChar(p[0]) && isNameChar(lower[i - 1]));
-        const after = !(isNameChar(p[p.length - 1]) && isNameChar(lower[i + p.length]));
-        return before && after;
-      });
-      if (hit) {
-        out += text.slice(last, i) + SECRET_MASK;
-        i += hit.length;
-        last = i;
-      } else {
-        i++;
+    const segment = lower.slice(s, e);
+    if (pieces.has(segment)) {
+      spans.push([s, e]);
+      s = e;
+      continue;
+    }
+    if (name) {
+      // A word of name characters only: it is its own single run
+      s = e;
+      continue;
+    }
+    const trimmed = PUNCTUATION.test(segment) ? segment.replace(/^[.:!?/]+|[.:!?/]+$/g, '') : segment;
+    if (trimmed !== segment && trimmed !== '' && pieces.has(trimmed)) {
+      const at = s + segment.indexOf(trimmed);
+      spans.push([at, at + trimmed.length]);
+    } else {
+      // Runs of name characters inside the word (`community s3cret.` -> `s3cret`)
+      let r = s;
+      while (r < e) {
+        while (r < e && !isNameCharAt(lower, r)) r++;
+        let q = r;
+        while (q < e && isNameCharAt(lower, q)) q++;
+        if (q > r && pieces.has(lower.slice(r, q))) spans.push([r, q]);
+        r = q;
       }
     }
-    return last === 0 ? text : out + text.slice(last);
+    s = e;
   }
-}
+  if (spans.length === 0) return text;
+  let out = '';
+  let last = 0;
+  for (const [a, b] of spans) {
+    out += text.slice(last, a) + SECRET_MASK;
+    last = b;
+  }
+  return out + text.slice(last);
+};
+
+/** A whole quoted string (`"public"`, `'public'`) with no quote inside. */
+const QUOTED_STRING = /"([^"\r\n]*)"|'([^'\r\n]*)'/g;
+
+/** `text` with every quoted string made only of `pieces` (ignoring case) masked inside its quotes. */
+const maskQuotedPieces = (text: string, pieces: ReadonlySet<string>): string =>
+  pieces.size === 0
+    ? text
+    : text.replace(QUOTED_STRING, (m, double: string | undefined, single: string | undefined) => {
+        const inner = asciiLower(double ?? single ?? '');
+        const words = inner.split(PIECE_SPLIT).filter((w) => w !== '');
+        if (!pieces.has(inner) && (words.length === 0 || !words.every((w) => pieces.has(w)))) return m;
+        const q = m[0] ?? '"';
+        return `${q}${SECRET_MASK}${q}`;
+      });
+
+/**
+ * `text` with the secret words of each of its lines masked and everything
+ * else kept (`snmp-server community **** RO 99`): the first word of each
+ * secret value, later words unless they read as options, and blobs. Used
+ * where two lines that differ only outside their secret must stay apart,
+ * such as SARIF fingerprints; `maskSecretText` is the fail-closed form.
+ */
+export const maskSecretWords = (text: string, context: SecretLineContext = {}): string =>
+  eachLine(text, (line) => {
+    const pieces = new Set<string>();
+    secretPiecesOf(line, context, false, pieces);
+    return maskAnywhere(maskPieces(maskUrls(line), pieces));
+  });
 
 // ---------------------------------------------------------------------------
 // Results
+
+/** Whether a node sits in an SNMP section and whether all of it is a secret value. */
+interface NodeScope {
+  snmp: boolean;
+  whole: boolean;
+}
+
+const SNMP_SECTION = /(?:^|[\s/])snmp/i;
+
+const contextOf = (scope: NodeScope | undefined): SecretLineContext => (scope?.snmp ? { snmp: true } : {});
+
+/** XML (PAN-OS): a node's raw text may be a whole one-line document, so only its id is its line. */
+const isXmlText = (raw: string): boolean => raw.trimStart().startsWith('<');
 
 /** Unmasked messages of masked results, for suppression matching only (never printed). */
 const unmaskedMessages = new WeakMap<RuleResult, string>();
@@ -888,17 +906,160 @@ const unmaskedMessages = new WeakMap<RuleResult, string>();
  */
 export const unmaskedMessageOf = (result: RuleResult): string => unmaskedMessages.get(result) ?? result.message;
 
-/** A result with its message, nodeId and remediation masked (a new object when anything changed). */
-export const maskRuleResult = (result: RuleResult, redactor: SecretRedactor): RuleResult => {
-  const message = typeof result.message === 'string' ? redactor.redact(result.message) : result.message;
-  const nodeId = typeof result.nodeId === 'string' ? redactor.maskLine(result.nodeId) : result.nodeId;
-  const remediation = typeof result.remediation === 'string' ? redactor.redact(result.remediation) : result.remediation;
-  if (message === result.message && nodeId === result.nodeId && remediation === result.remediation) return result;
-  const masked: RuleResult = { ...result, message, nodeId };
-  if (remediation !== undefined) masked.remediation = remediation;
-  if (message !== result.message) unmaskedMessages.set(masked, unmaskedMessageOf(result));
-  return masked;
-};
+/**
+ * Masks the results of one run. Each result is masked by the secret values
+ * of the lines it reports on: the node the rule checked, the nodes that
+ * start on the result's line and its node id. Built once per run; the AST is
+ * walked on first use.
+ * @internal
+ */
+export class ResultMasker {
+  private scopes: WeakMap<ConfigNode, NodeScope> | undefined;
+  private byLine: Map<number, ConfigNode[]> | undefined;
+  private readonly piecesByNode = new WeakMap<ConfigNode, ReadonlySet<string>>();
+  /** A node's id masked as `maskSecretText` masks it, worked out with its pieces. */
+  private readonly maskedIds = new WeakMap<ConfigNode, string>();
+  /** Secret words of a section's descendants. */
+  private readonly piecesBelow = new WeakMap<ConfigNode, ReadonlySet<string>>();
+
+  constructor(private readonly nodes: readonly ConfigNode[]) {}
+
+  /** Visits every node with its scope: SNMP section, and whether it is part of a secret value. */
+  private index(): void {
+    const scopes = new WeakMap<ConfigNode, NodeScope>();
+    const byLine = new Map<number, ConfigNode[]>();
+    const walk = (list: readonly ConfigNode[], snmp: boolean, whole: boolean): void => {
+      for (const node of list) {
+        const inSnmp = snmp || (node.type !== 'comment' && SNMP_SECTION.test(node.id));
+        scopes.set(node, { snmp: inSnmp, whole });
+        if (node.type !== 'virtual_root' && node.loc) {
+          const at = byLine.get(node.loc.startLine);
+          if (at) at.push(node);
+          else byLine.set(node.loc.startLine, [node]);
+        }
+        if (node.children.length === 0) continue;
+        if (node.type === 'comment') {
+          walk(node.children, inSnmp, false);
+        } else if (whole || isBareKeyword(node.id, inSnmp)) {
+          // `secret {` > `<value>`
+          walk(node.children, inSnmp, true);
+        } else if (node.loc && secretValueOffset(node.id, contextOf({ snmp: inSnmp, whole })) >= 0) {
+          // Children cut from the section's own source line belong to its value (SR OS `secret "a" {` > `b"`)
+          const line = node.loc.startLine;
+          for (const child of node.children) walk([child], inSnmp, child.loc?.startLine === line);
+        } else {
+          walk(node.children, inSnmp, false);
+        }
+      }
+    };
+    walk(this.nodes, false, false);
+    this.scopes = scopes;
+    this.byLine = byLine;
+  }
+
+  private scopeOf(node: ConfigNode): NodeScope | undefined {
+    if (!this.scopes) this.index();
+    return this.scopes?.get(node);
+  }
+
+  private nodesOnLine(line: number): readonly ConfigNode[] {
+    if (!this.byLine) this.index();
+    return this.byLine?.get(line) ?? [];
+  }
+
+  /** Secret words of a node's own line (its id and raw text). */
+  private piecesOf(node: ConfigNode): ReadonlySet<string> {
+    const cached = this.piecesByNode.get(node);
+    if (cached) return cached;
+    const pieces = new Set<string>();
+    const scope = this.scopeOf(node);
+    if (node.type !== 'virtual_root') {
+      const context = contextOf(scope);
+      const whole = scope?.whole ?? false;
+      const at = secretPiecesOf(node.id, context, whole, pieces);
+      this.maskedIds.set(node, maskedFrom(node.id, at, context));
+      const raw = node.rawText;
+      if (raw.trim() !== node.id && !isXmlText(raw)) {
+        for (const line of raw.split('\n')) secretPiecesOf(line, context, whole, pieces);
+      }
+    }
+    this.piecesByNode.set(node, pieces);
+    return pieces;
+  }
+
+  /** Secret words of every line below a section. */
+  private descendantPieces(node: ConfigNode): ReadonlySet<string> {
+    const cached = this.piecesBelow.get(node);
+    if (cached) return cached;
+    const pieces = new Set<string>();
+    for (const child of node.children) {
+      for (const p of this.piecesOf(child)) pieces.add(p);
+      if (child.children.length > 0) for (const p of this.descendantPieces(child)) pieces.add(p);
+    }
+    this.piecesBelow.set(node, pieces);
+    return pieces;
+  }
+
+  /** `node.id` as `maskSecretText` masks it, then its secret words. */
+  private maskedIdOf(node: ConfigNode): string {
+    const pieces = this.piecesOf(node);
+    const id = this.maskedIds.get(node) ?? maskSecretText(node.id, contextOf(this.scopeOf(node)));
+    return maskPieces(id, pieces);
+  }
+
+  /** Masks text of the engine's logs about `node` (its id, an error's message and stack). */
+  maskForNode(node: ConfigNode, text: string): string {
+    if (text === node.id) return this.maskedIdOf(node);
+    const context = contextOf(this.scopeOf(node));
+    return maskAnywhere(maskPieces(maskSecretText(text, context), this.piecesOf(node)));
+  }
+
+  /** `result` (produced by checking `node`) with its message, nodeId and remediation masked; a new object when anything changed. */
+  mask(result: RuleResult, node: ConfigNode): RuleResult {
+    let pieces: Set<string> | undefined;
+    const add = (more: ReadonlySet<string>): void => {
+      if (more.size === 0) return;
+      pieces ??= new Set();
+      for (const p of more) pieces.add(p);
+    };
+    add(this.piecesOf(node));
+    /** The node whose id is the result's nodeId. */
+    let idNode: ConfigNode | undefined = result.nodeId === node.id ? node : undefined;
+    const line = result.loc?.startLine;
+    if (line !== undefined && line !== node.loc?.startLine) {
+      for (const other of this.nodesOnLine(line)) {
+        add(this.piecesOf(other));
+        if (!idNode && other.id === result.nodeId) idNode = other;
+      }
+    }
+    let ownId: string | undefined;
+    if (!idNode && typeof result.nodeId === 'string') {
+      const own = new Set<string>();
+      const context = contextOf(this.scopeOf(node));
+      const at = secretPiecesOf(result.nodeId, context, false, own);
+      ownId = maskedFrom(result.nodeId, at, context);
+      add(own);
+    }
+    const all: ReadonlySet<string> = pieces ?? new Set();
+    // A rule that judges a section may quote a value from a line below it ("community "public" is a default")
+    const below = node.type !== 'virtual_root' && node.children.length > 0 ? node : undefined;
+    const quoted = (value: string): string =>
+      below && /["']/.test(value) ? maskQuotedPieces(value, this.descendantPieces(below)) : value;
+    const text = (value: string): string => maskAnywhere(quoted(maskPieces(maskUrls(value), all)));
+    const message = typeof result.message === 'string' ? text(result.message) : result.message;
+    const nodeId =
+      typeof result.nodeId !== 'string'
+        ? result.nodeId
+        : maskPieces(idNode ? (this.maskedIds.get(idNode) ?? maskSecretText(idNode.id, contextOf(this.scopeOf(idNode)))) : (ownId ?? ''), all);
+    const remediation =
+      typeof result.remediation !== 'string' ? result.remediation : result.remediation === result.message ? message : text(result.remediation);
+    if (message === result.message && nodeId === result.nodeId && remediation === result.remediation) return result;
+    const masked: RuleResult = { ...result, message, nodeId };
+    if (remediation !== undefined) masked.remediation = remediation;
+    if (message !== result.message) unmaskedMessages.set(masked, unmaskedMessageOf(result));
+    return masked;
+  }
+}
 
 /** A thrown value as text, each of its strings masked (an object is written as JSON). */
 const stringify = (value: unknown, mask: (text: string) => string): string => {
