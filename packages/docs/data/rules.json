@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T08:18:03.842Z",
-  "totalRules": 553,
+  "generatedAt": "2026-12-02T22:20:06.119Z",
+  "totalRules": 564,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -925,6 +925,61 @@
           {
             "type": "general",
             "label": "smurf-attack"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-SNMP-001",
+      "selector": "snmp-server community",
+      "vendor": "cisco-ios",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use complex, non-default SNMP community strings. Preferably migrate to SNMPv3.",
+        "security": {
+          "cwe": [
+            "CWE-798"
+          ],
+          "cvssScore": 9.8
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "default-credentials"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CISCO-CTRL-003",
+      "selector": "interface",
+      "vendor": "cisco-ios",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure \"standby <group> authentication md5 key-string <key>\" for HSRP.",
+        "security": {
+          "cwe": [
+            "CWE-306"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "fhrp"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
           }
         ]
       }
@@ -1941,6 +1996,192 @@
           {
             "type": "general",
             "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-CTRL-001",
+      "selector": "protocols",
+      "vendor": "juniper-junos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure OSPF authentication (MD5) on every non-passive OSPF interface in the area.",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "routing"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "ospf"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-CTRL-004",
+      "selector": "system",
+      "vendor": "juniper-junos",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure ICMP rate limiting under \"system internet-options\" (icmpv4-rate-limit, icmpv6-rate-limit).",
+        "security": {
+          "cwe": [
+            "CWE-770"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "ddos"
+          },
+          {
+            "type": "general",
+            "label": "rate-limiting"
+          },
+          {
+            "type": "general",
+            "label": "icmp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-BGP-004",
+      "selector": "protocols",
+      "vendor": "juniper-junos",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Set \"ttl 255\" on the eBGP group and apply an inbound firewall filter that discards BGP packets with a TTL below 255 (ttl-except 255).",
+        "security": {
+          "cwe": [
+            "CWE-346"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "spoofing"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-ZONE-001",
+      "selector": "security",
+      "vendor": "juniper-junos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure security zones for traffic segmentation on SRX devices.",
+        "tags": [
+          {
+            "type": "general",
+            "label": "segmentation"
+          },
+          {
+            "type": "general",
+            "label": "zones"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-ZONE-002",
+      "selector": "security",
+      "vendor": "juniper-junos",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure security policies for inter-zone traffic control.",
+        "tags": [
+          {
+            "type": "general",
+            "label": "segmentation"
+          },
+          {
+            "type": "general",
+            "label": "policies"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-LOG-001",
+      "selector": "system",
+      "vendor": "juniper-junos",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure at least one local syslog \"file\" in addition to the remote host.",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "monitoring"
+          }
+        ]
+      }
+    },
+    {
+      "id": "JUN-LOG-002",
+      "selector": "security",
+      "vendor": "juniper-junos",
+      "category": "Logging",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure security log with stream destination for traffic analysis.",
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "monitoring"
           }
         ]
       }
@@ -3417,6 +3658,37 @@
           {
             "type": "general",
             "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARU-WIFI-002",
+      "selector": "wlan ssid-profile",
+      "vendor": "aruba-wlc",
+      "category": "Wireless",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Set the SAE passphrase on the SSID profile with \"wpa-passphrase <passphrase>\". Choose a long, random passphrase; its strength cannot be checked from the configuration.",
+        "security": {
+          "cwe": [
+            "CWE-521"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "wireless-security"
+          },
+          {
+            "type": "general",
+            "label": "wpa3"
+          },
+          {
+            "type": "general",
+            "label": "password-policy"
           }
         ]
       }
@@ -5148,6 +5420,35 @@
           {
             "type": "general",
             "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ARISTA-MGMT-014",
+      "selector": "management api http-commands",
+      "vendor": "arista-eos",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure eAPI with HTTPS only: protocol https / no protocol http",
+        "security": {
+          "cwe": [
+            "CWE-319"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "api"
+          },
+          {
+            "type": "general",
+            "label": "unencrypted-transport"
           }
         ]
       }
@@ -11224,14 +11525,14 @@
   "summary": {
     "byVendor": {
       "common": 2,
-      "cisco-ios": 48,
+      "cisco-ios": 50,
       "cisco-nxos": 14,
-      "juniper-junos": 41,
+      "juniper-junos": 48,
       "aruba-aoscx": 42,
       "aruba-aosswitch": 22,
-      "aruba-wlc": 27,
+      "aruba-wlc": 28,
       "paloalto-panos": 34,
-      "arista-eos": 51,
+      "arista-eos": 52,
       "vyos": 22,
       "fortinet-fortigate": 42,
       "extreme-exos": 36,
@@ -11242,25 +11543,25 @@
       "cumulus-linux": 33
     },
     "bySeverity": {
-      "error": 122,
-      "warning": 313,
-      "info": 118
+      "error": 124,
+      "warning": 321,
+      "info": 119
     },
     "byCategory": {
       "IP-Addressing": 11,
       "Documentation": 49,
-      "Network-Segmentation": 93,
+      "Network-Segmentation": 95,
       "Session-Management": 28,
       "Service-Hardening": 55,
-      "Routing": 91,
-      "Protocol-Security": 36,
-      "High-Availability": 34,
-      "Authentication": 55,
-      "Logging": 29,
+      "Routing": 93,
+      "Protocol-Security": 38,
+      "High-Availability": 35,
+      "Authentication": 56,
+      "Logging": 31,
       "Time-Synchronization": 18,
       "VPN": 12,
       "Link-Aggregation": 8,
-      "Wireless": 16,
+      "Wireless": 17,
       "Security-Profiles": 18
     }
   }

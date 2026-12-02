@@ -7,10 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0-rc.1] - 2026-12-02
+
+### Breaking
+
+- **New error-level findings:** `CISCO-SNMP-001` and `ARISTA-MGMT-014` fail CI with the default `--fail-on error`.
+- **New warning-level findings:** `ARU-WIFI-002`, `CISCO-CTRL-003`, `JUN-BGP-004`, `JUN-CTRL-001`, `JUN-LOG-001`, `JUN-LOG-002`, `JUN-ZONE-001` and `JUN-ZONE-002` can fail runs that use `--fail-on warning`.
+- **New info-level findings:** `JUN-CTRL-004` reports about 90% of the Junos files in the real-world corpus (285 of 314), and `JUN-BGP-004` reports multihop eBGP peers at `info`; both can fail runs that use `--fail-on info`.
+- **`NET-MGMT-001` now reports on the `transport input` line** instead of the `line vty` line: an inline `sentriflow-disable-next-line NET-MGMT-001` placed above `line vty …` and suppression-file entries keyed to that line stop matching, and SARIF fingerprints for it change.
+- **`JSON-CISCO-005` has a new message,** so its SARIF fingerprints change (the fingerprint hashes the normalised message).
+- **`ARI-API-001` findings change:** it reports eAPI `protocol http` and `protocol http port <n>` without HTTPS, and no longer reports `protocol http localhost [port <n>]` (loopback only) or HTTP switched off by `no protocol http`. A `no protocol https` line no longer counts as HTTPS.
+- **Rule links:** SARIF rule descriptors gain `helpUri` and `help`, and VS Code diagnostics gain a link, for built-in rules (see Added); tools that compare SARIF output byte for byte see the new fields.
+
+### Added
+
+- SARIF results and VS Code diagnostics link each built-in rule to `https://www.sentriflow.com.au/rules/<RULE-ID>/` (SARIF `helpUri`, and `help` with the remediation followed by the link). Custom rules and rule packs get no link, even when their id is shaped like a built-in one. The browser bundle's findings carry the same address as `docsUrl`. New `@sentriflow/core` exports: `ruleDocsUrl(id)`, which formats the address for an id shaped like a built-in rule id, and `RULE_DOCS_BASE`.
+- Of the 75 remaining commercial-only rule ids, 11 are opened, 32 are already covered by open rules, 32 were not ported (they reported vendor defaults or could not match real syntax).
+- **Cisco IOS: 2 rules opened from the former commercial set** (`CISCO-SNMP-001`, `CISCO-CTRL-003`). They keep their original ids; framework control mappings are not included. `CISCO-SNMP-001` reports only the extra default community names (`community`, `snmp`, `admin`, `cisco`, `secret`, `test`, `default`); `public` and `private` stay with `NET-SNMP-002`. `CISCO-CTRL-003` reports HSRP authentication that is not `md5` on an interface with a `standby [group] ip [address]` group; an interface with no HSRP authentication stays with `NET-FHRP-002`.
+- **Juniper: 7 rules opened from the former commercial set** (`JUN-CTRL-001`, `JUN-CTRL-004`, `JUN-BGP-004`, `JUN-ZONE-001`, `JUN-ZONE-002`, `JUN-LOG-001`, `JUN-LOG-002`). They keep their original ids; framework control mappings are not included. `JUN-CTRL-001` reports each OSPF interface without authentication in an area where other interfaces have it; loopback, passive and disabled interfaces are skipped, and an area with none stays with `JSON-JUNOS-004`. `JUN-CTRL-004`: ICMPv4 rate limiting is not configured unless `icmpv4-rate-limit` is set (CIS Juniper 6.5.1); reported at `info`. A missing `system internet-options` is reported with its own remediation next to `JUN-DATA-003`. `JUN-BGP-004` accepts `ttl 255` or `apply-macro ttl-security` on an eBGP group; a multihop group or neighbor is reported at `info` instead (TTL security does not apply to multihop sessions). `JUN-LOG-001` reports a syslog that sends to a remote host but keeps no local file; a missing `archive` is not reported, because Junos archives syslog files by default (`docs/vendor-defaults.md`), and a missing syslog or remote host stays with `JUN-SYS-003` and `JSON-JUNOS-005`. `JUN-ZONE-001`, `JUN-ZONE-002` and `JUN-LOG-002` are SRX only: they run on a `security` stanza that holds SRX statements (zones, policies, screen, NAT, flow and the like; not `forwarding-options`, which routers in packet mode use) and never on routers or switches.
+- **Arista: 1 rule opened from the former commercial set** (`ARISTA-MGMT-014`). It keeps its original id; framework control mappings are not included. `ARISTA-MGMT-014` reports eAPI `protocol http` or `protocol http port <n>` enabled alongside HTTPS (`protocol http localhost [port <n>]` and `no protocol http` pass); HTTP without HTTPS stays with `ARI-API-001`.
+- **Aruba: 1 rule opened from the former commercial set** (`ARU-WIFI-002`). It keeps its original id; framework control mappings are not included. `ARU-WIFI-002` reports an ArubaOS WLC SSID profile that offers a WPA3-SAE opmode but has no `wpa-passphrase`; it does not judge passphrase length.
+
 ### Changed
 
 - Documentation is served at https://docs.sentriflow.com.au again (the `sentriflow.github.io/sentriflow` address redirects there); `sentriflow.com.au` stays as the open project's website. JSON schema `$id`s, the Code of Conduct contact and the VS Code extension are unchanged from 0.10.0.
 - `@sentriflow/rules-default` is no longer published to npm (it is marked private; its 0.1.x releases were already deprecated). The rules are bundled in `@sentriflow/cli` and the VS Code extension as before; the docs now say so, and the release workflow no longer tries to publish the package.
+
+### Fixed
+
+- `JSON-CISCO-005` no longer prints a doubled word ("VTY line line vty 0 4"); the message is now `"line vty 0 4" is missing access-class for SSH access control`.
+- `NET-MGMT-001` now points at the `transport input` line when VTY allows Telnet or lacks SSH, instead of the `line vty` line. The line number of that finding changes, so SARIF fingerprints for it change too; a missing `transport input` still reports on the `line vty` line.
+- `ARI-API-001` no longer fires on `no protocol http` (HTTP disabled) or on `protocol http localhost [port <n>]` (loopback only); it still reports `protocol http` and `protocol http port <n>` without HTTPS, and `no protocol https` no longer counts as HTTPS.
+
+### Known issues
+
+- The SRX gate of `JUN-ZONE-001`, `JUN-ZONE-002` and `JUN-LOG-002` does not evaluate `logical-systems`, and an SRX with no `security` stanza is not reported by `JUN-ZONE-*`.
+- The default that `JUN-LOG-002` relies on (security log in event or stream mode) is not yet checked against vendor documentation.
+- `CISCO-CTRL-003` passes an interface where one HSRP group uses `md5` and another plain text.
 
 ## [0.10.0] - 2026-12-02
 

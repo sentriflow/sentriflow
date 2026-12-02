@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->553<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->564<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -96,6 +96,8 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CISCO-DATA-003` | cisco-ios | warning | Service-Hardening | - |
 | `CISCO-DATA-004` | cisco-ios | warning | Service-Hardening | - |
 | `CISCO-DATA-005` | cisco-ios | error | Service-Hardening | - |
+| `CISCO-SNMP-001` | cisco-ios | error | Protocol-Security | - |
+| `CISCO-CTRL-003` | cisco-ios | warning | High-Availability | - |
 | `CISCO-REF-001` | cisco-ios | error | Network-Segmentation | An interface or line filter (ip access-group, ipv6 traffic-filter, access-class) must name an ACL that is defined; IOS passes all traffic through a missing ACL. |
 | `CISCO-REF-002` | cisco-ios | warning | Network-Segmentation | Commands that name an ACL (SNMP, NTP, route-map and class-map matches, crypto maps, NAT, distribute-lists) must name an ACL that is defined. |
 | `CISCO-REF-003` | cisco-ios | warning | Routing | Commands that name a route-map (BGP policies, redistribution, policy routing, NAT) must name a route-map that is defined. |
@@ -139,6 +141,13 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `JUN-LOG-003` | juniper-junos | info | Logging | - |
 | `JUN-HA-001` | juniper-junos | info | High-Availability | - |
 | `JUN-SEC-002` | juniper-junos | error | Authentication | Secrets must not be in plain text; $9$ secrets need a master password so they are stored as $8$ |
+| `JUN-CTRL-001` | juniper-junos | warning | Routing | - |
+| `JUN-CTRL-004` | juniper-junos | info | Protocol-Security | - |
+| `JUN-BGP-004` | juniper-junos | warning | Routing | - |
+| `JUN-ZONE-001` | juniper-junos | warning | Network-Segmentation | - |
+| `JUN-ZONE-002` | juniper-junos | warning | Network-Segmentation | - |
+| `JUN-LOG-001` | juniper-junos | warning | Logging | - |
+| `JUN-LOG-002` | juniper-junos | warning | Logging | - |
 | `ARU-SEC-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Session-Management | - |
 | `ARU-SEC-002` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Protocol-Security | - |
 | `ARU-SEC-003` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Service-Hardening | - |
@@ -210,6 +219,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARU-WLC-004` | aruba-wlc | warning | Wireless | - |
 | `ARU-WLC-005` | aruba-wlc | warning | Wireless | - |
 | `ARU-WIFI-001` | aruba-wlc | info | Wireless | - |
+| `ARU-WIFI-002` | aruba-wlc | warning | Wireless | - |
 | `ARUWLC-WLAN-004` | aruba-wlc | info | Wireless | - |
 | `PAN-SYS-001` | paloalto-panos | warning | Documentation | - |
 | `PAN-SYS-002` | paloalto-panos | warning | Time-Synchronization | - |
@@ -296,6 +306,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARISTA-HA-001` | arista-eos | warning | High-Availability | - |
 | `ARISTA-HA-002` | arista-eos | info | High-Availability | - |
 | `ARISTA-SEC-001` | arista-eos | error | Authentication | AAA, NTP, BGP, OSPF and IS-IS secrets must not be stored in clear text (type 0) |
+| `ARISTA-MGMT-014` | arista-eos | error | Authentication | - |
 | `VYOS-SYS-001` | vyos | warning | Documentation | - |
 | `VYOS-SYS-002` | vyos | warning | Time-Synchronization | - |
 | `VYOS-SYS-003` | vyos | warning | Logging | - |

@@ -11,6 +11,7 @@ import type {
   SuppressionInfo,
 } from '@sentriflow/core';
 import { SECRET_MASK, maskSecretWords } from '@sentriflow/core';
+import { builtInRuleDocsUrl } from '@sentriflow/rules-default';
 import { relative } from 'path';
 import { createHash } from 'crypto';
 import { resolveVersion } from './cliOptions';
@@ -29,6 +30,7 @@ interface SarifRule {
   shortDescription: { text: string };
   defaultConfiguration: { level: string };
   helpUri?: string;
+  help?: { text: string; markdown: string };
   /** SEC-007: CWE taxonomy relationships */
   relationships?: Array<{
     target: { id: string; toolComponent: { name: string } };
@@ -281,6 +283,18 @@ function buildRulesAndTaxonomy(rules: IRule[] | undefined) {
           level: rule.metadata.level === 'info' ? 'note' : rule.metadata.level,
         },
       };
+
+      // Built-in rules only: a custom rule id gets no link.
+      const docsUrl = builtInRuleDocsUrl(rule.id);
+      if (docsUrl !== undefined) {
+        const remediation = rule.metadata.remediation;
+        const link = `[Rule documentation](${docsUrl})`;
+        base.helpUri = docsUrl;
+        base.help = {
+          text: remediation ? `${remediation}\n\nSee ${docsUrl}` : `See ${docsUrl}`,
+          markdown: remediation ? `${remediation}\n\n${link}` : link,
+        };
+      }
 
       const secMeta = rule.metadata.security;
 

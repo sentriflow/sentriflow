@@ -42,3 +42,6 @@ export * from './suppressions';
 
 // Symbol tables: defined and referenced named objects (EXPERIMENTAL, Cisco IOS only)
 export * from './symbols';
+
+// Permanent rule documentation address
+export * from './ruleDocs';

@@ -673,7 +673,7 @@ JSON rules cannot run arbitrary code. TypeScript/JavaScript rules and rule packs
     "type": "child_not_exists",
     "selector": "access-class"
   },
-  "failureMessage": "VTY line {nodeId} is missing access-class"
+  "failureMessage": "\"{nodeId}\" is missing access-class"
 }
 ```
 

@@ -33,6 +33,7 @@ import {
     WlcSsidLimit,
     WlcUserRoleFirewall,
     WlcWpa3Enterprise,
+    WlcWpa3SaePassphrase,
     allAosCxRules,
     allAosSwitchRules,
 } from '../src/aruba';
@@ -304,6 +305,20 @@ describe('ArubaOS WLC: ported rules', () => {
         expect(wlc(WlcWpa3Enterprise, 'wlan ssid-profile "o"\n   opmode enhanced-open\n!\n')).toEqual([]);
         expect(wlc(WlcWpa3Enterprise, 'wlan ssid-profile "t"\n   opmode wpa2-psk-aes,wpa3-sae-aes\n!\n')).toEqual([]);
         expect(wlc(WlcWpa3Enterprise, 'wlan ssid-profile "w"\n   opmode wpa-tkip\n!\n')).toHaveLength(1);
+    });
+
+    test('ARU-WIFI-002 judges only SAE profiles', () => {
+        // not an SAE profile: silent, with or without a passphrase
+        expect(wlc(WlcWpa3SaePassphrase, 'wlan ssid-profile "e"\n   opmode wpa2-aes\n!\n')).toEqual([]);
+        expect(wlc(WlcWpa3SaePassphrase, 'wlan ssid-profile "p"\n   opmode wpa2-psk-aes\n!\n')).toEqual([]);
+        expect(wlc(WlcWpa3SaePassphrase, 'wlan ssid-profile "o"\n   essid "O"\n!\n')).toEqual([]);
+        // SAE offered alongside WPA2-PSK (transition) still needs the passphrase
+        const transition = 'wlan ssid-profile "t"\n   opmode wpa2-psk-aes,wpa3-sae-aes\n!\n';
+        expect(wlc(WlcWpa3SaePassphrase, transition)).toHaveLength(1);
+        expect(wlc(WlcWpa3SaePassphrase, transition + 'wlan ssid-profile "t2"\n   opmode wpa3-sae-aes\n   wpa-passphrase a1b2c3d4e5\n!\n')).toHaveLength(1);
+        // a passphrase statement with a value passes;
+        const ok = 'wlan ssid-profile "s"\n   opmode wpa3-sae-aes\n   wpa-passphrase a1b2c3d4e5\n!\n';
+        expect(wlc(WlcWpa3SaePassphrase, ok)).toEqual([]);
     });
 });
 

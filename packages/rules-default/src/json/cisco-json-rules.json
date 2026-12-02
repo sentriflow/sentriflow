@@ -155,7 +155,7 @@
         "type": "child_not_exists",
         "selector": "access-class"
       },
-      "failureMessage": "VTY line {nodeId} is missing access-class for SSH access control"
+      "failureMessage": "\"{nodeId}\" is missing access-class for SSH access control"
     }
   ]
 }

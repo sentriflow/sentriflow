@@ -2,7 +2,7 @@
 // Main entry point for the rules-default package
 
 import type { IRule } from '@sentriflow/core';
-import { ruleAppliesToVendor } from '@sentriflow/core';
+import { ruleAppliesToVendor, ruleDocsUrl } from '@sentriflow/core';
 
 // Import rule arrays from each module
 import { allCommonRules } from './common/network-rules';
@@ -102,6 +102,21 @@ export const allRules: IRule[] = [
   // JSON-defined rules (compiled from JSON files)
   ...allJsonRules,
 ];
+
+/**
+ * Ids of the built-in rules (every rule in `allRules`), built once at load.
+ * Rule documentation links are given to these ids only: a custom rule or rule
+ * pack id gets no link, even when it is shaped like a built-in id.
+ */
+export const builtInRuleIds: ReadonlySet<string> = new Set(allRules.map((rule) => rule.id));
+
+/**
+ * Documentation URL (`https://www.sentriflow.com.au/rules/<RULE-ID>/`) for a
+ * built-in rule id, or undefined for any other id.
+ */
+export function builtInRuleDocsUrl(ruleId: string): string | undefined {
+  return builtInRuleIds.has(ruleId) ? ruleDocsUrl(ruleId) : undefined;
+}
 
 const ciscoRulesFor = (vendorId: string): IRule[] =>
   allCiscoRules.filter((rule) => ruleAppliesToVendor(rule, vendorId));

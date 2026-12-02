@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { IRule } from '@sentriflow/core';
+import { ruleIdOf } from '../services/diagnosticCode';
 
 /**
  * Hover provider for SentriFlow diagnostics.
@@ -39,7 +40,7 @@ export class SentriFlowHoverProvider implements vscode.HoverProvider {
 
     for (let i = 0; i < diagnosticsAtPosition.length; i++) {
       const diagnostic = diagnosticsAtPosition[i]!;
-      const ruleId = typeof diagnostic.code === 'string' ? diagnostic.code : undefined;
+      const ruleId = ruleIdOf(diagnostic.code);
 
       // Update union range
       unionRange = unionRange.union(diagnostic.range);

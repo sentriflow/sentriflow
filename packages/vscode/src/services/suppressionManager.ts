@@ -37,6 +37,7 @@ import {
   sameSuppressionEntry,
 } from './suppressionHelpers';
 import type { LegacySuppression } from './suppressionHelpers';
+import { ruleIdOf } from './diagnosticCode';
 import { SuppressionFileStore, entryDisplayPath, planLegacyMigration } from './suppressionStore';
 
 // ============================================================================
@@ -231,7 +232,7 @@ export class SuppressionManager implements vscode.Disposable {
    */
   isSuppressed(document: vscode.TextDocument, diagnostic: vscode.Diagnostic): boolean {
     if (this._legacy.length === 0) return false;
-    const ruleId = typeof diagnostic.code === 'string' ? diagnostic.code : undefined;
+    const ruleId = ruleIdOf(diagnostic.code);
     if (!ruleId) return false;
 
     const filePath = getRelativePath(document.uri);

@@ -42,6 +42,11 @@ import {
   hasZoneScreen,
   hasDpdEnabled,
   hasFlowMonitoring,
+  hasOspfInterfaceAuth,
+  hasSecurityZones,
+  hasSecurityPolicies,
+  hasSecurityLogging,
+  hasRemoteSyslog,
 } from '@sentriflow/core/helpers/juniper';
 import type { JunosBgpPeer } from '@sentriflow/core/helpers/juniper';
 import {
@@ -878,7 +883,8 @@ const groupPeerFindings = (
   ruleId: string,
   peers: JunosBgpPeer[],
   failing: JunosBgpPeer[],
-  what: string
+  what: string,
+  level: RuleResult['level'] = 'warning'
 ): RuleResult[] => {
   const findings: RuleResult[] = [];
   const groups = [...new Set(failing.map((p) => p.group))];
@@ -887,12 +893,12 @@ const groupPeerFindings = (
     const bad = failing.filter((p) => p.group === group);
     const groupNode = bad[0]?.groupNode;
     if (bad.length === all.length && groupNode) {
-      findings.push(offenderResult(ruleId, groupNode, `eBGP group ${group} has ${what}.`, 'warning'));
+      findings.push(offenderResult(ruleId, groupNode, `eBGP group ${group} has ${what}.`, level));
       continue;
     }
     for (const peer of bad) {
       findings.push(
-        offenderResult(ruleId, peer.neighborNode ?? peer.groupNode, `eBGP group ${group}: neighbor ${peer.neighbor ?? '(dynamic)'} has ${what}.`, 'warning')
+        offenderResult(ruleId, peer.neighborNode ?? peer.groupNode, `eBGP group ${group}: neighbor ${peer.neighbor ?? '(dynamic)'} has ${what}.`, level)
       );
     }
   }
@@ -2117,6 +2123,336 @@ export const JunosSecretStorage: IRule = {
 };
 
 // ============================================================================
+// Paid-only rules opened from the former commercial set (gecko#60)
+// ============================================================================
+
+/**
+ * Statements that only an SRX puts directly under a top-level `security`
+ * stanza. Routers and switches can have a `security` stanza too (for example
+ * `authentication-key-chains`, `ike` or `ipsec`), so its presence alone does
+ * not make the device an SRX. `forwarding-options` is not an SRX statement
+ * either: an MX or other router in packet mode has
+ * `security forwarding-options family mpls mode packet-based`.
+ */
+const SRX_SECURITY_STATEMENT =
+  /^(zones|policies|screen|nat|flow|address-book|utm|alg|idp|application-firewall|log)\b/i;
+
+/** True for a top-level `security` stanza that holds SRX statements. */
+const isSrxSecurityStanza = (node: ConfigNode, context: Context): boolean =>
+  isTopLevel(node, context) && node.children.some((child) => SRX_SECURITY_STATEMENT.test(child.id.trim()));
+
+/**
+ * JUN-CTRL-001: Every OSPF interface should have authentication
+ *
+ * Reports each interface without `authentication` in an area where other
+ * interfaces have it. An area with no authenticated interface at all is
+ * JSON-JUNOS-004's finding, so it is skipped here. Loopback, passive and
+ * disabled interfaces form no adjacency and need none. OSPFv3 (`ospf3`) is
+ * not judged.
+ */
+export const JunosOspfInterfaceAuth: IRule = {
+  id: 'JUN-CTRL-001',
+  selector: 'protocols',
+  vendor: 'juniper-junos',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'NetOps',
+    remediation:
+      'Configure OSPF authentication (MD5) on every non-passive OSPF interface in the area.',
+    security: {
+      cwe: ['CWE-287'],
+    },
+    tags: generalTags('routing', 'authentication', 'ospf'),
+  },
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-CTRL-001', node, 'Not the top-level protocols stanza.');
+    }
+    const ospf = findStanza(node, 'ospf');
+    if (!ospf) {
+      return passResult('JUN-CTRL-001', node, 'OSPF not configured.');
+    }
+    const findings: RuleResult[] = [];
+    for (const area of findStanzas(ospf, /^area\s/i)) {
+      const interfaces = findStanzas(area, /^interface\s/i);
+      // No authenticated interface in the area: JSON-JUNOS-004 reports the area.
+      if (!interfaces.some((iface) => hasOspfInterfaceAuth(iface))) continue;
+      for (const iface of interfaces) {
+        const ifaceName = iface.id.replace(/^interface\s+/i, '').trim();
+        // Loopback and passive interfaces form no adjacency.
+        if (isLoopback(ifaceName) || hasOspfInterfaceAuth(iface) || hasChildCommand(iface, 'passive') || isDisabled(iface)) continue;
+        findings.push(
+          offenderResult(
+            'JUN-CTRL-001',
+            iface,
+            `OSPF interface ${ifaceName} in ${area.id.trim()} has no authentication while other interfaces in the area do.`,
+            'warning'
+          )
+        );
+      }
+    }
+    if (findings.length > 0) return findings;
+    return passResult('JUN-CTRL-001', node, 'OSPF interfaces are authenticated.');
+  },
+};
+
+/**
+ * JUN-CTRL-004: ICMP rate limiting should be configured
+ */
+export const JunosIcmpRateLimit: IRule = {
+  id: 'JUN-CTRL-004',
+  selector: 'system',
+  vendor: 'juniper-junos',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure ICMP rate limiting under "system internet-options" (icmpv4-rate-limit, icmpv6-rate-limit).',
+    security: {
+      cwe: ['CWE-770'],
+    },
+    tags: generalTags('ddos', 'rate-limiting', 'icmp'),
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-CTRL-004', node, 'Not the top-level system stanza.');
+    }
+    const internetOptions = findStanza(node, 'internet-options');
+    if (!internetOptions) {
+      return failResult(
+        'JUN-CTRL-004',
+        node,
+        'System internet-options not configured. Configure ICMP rate limiting.',
+        'info'
+      );
+    }
+    if (!hasChildCommand(internetOptions, 'icmpv4-rate-limit') && !hasChildCommand(internetOptions, 'icmpv6-rate-limit')) {
+      return failResult(
+        'JUN-CTRL-004',
+        internetOptions,
+        'ICMP rate limiting not configured in internet-options.',
+        'info'
+      );
+    }
+    return passResult('JUN-CTRL-004', node, 'ICMP rate limiting is configured.');
+  },
+};
+
+/** True when a peer has `multihop` at any level (neighbor, group or bgp). */
+const isMultihopPeer = (peer: JunosBgpPeer): boolean =>
+  peer.levels.some((level) => level.children.some((child) => /^multihop\b/i.test(child.id.trim())));
+
+/** True when a peer has `ttl 255` or `apply-macro ttl-security` at any level. */
+const hasGtsmTtl = (peer: JunosBgpPeer): boolean =>
+  peer.levels.some((level) =>
+    level.children.some((child) => /^ttl\s+255\s*;?$|^apply-macro\s+ttl-security\b/i.test(child.id.trim()))
+  );
+
+/**
+ * JUN-BGP-004: eBGP groups should use TTL security (GTSM)
+ *
+ * Junos GTSM is `ttl 255` on the eBGP group plus an inbound firewall filter
+ * that discards BGP packets with a lower TTL (`ttl-except 255`). An external
+ * group passes when `ttl 255` or `apply-macro ttl-security` is set at the
+ * neighbor, group or bgp level; a single-hop one without either is a
+ * `warning`. GTSM does not apply to a multihop session (`multihop` at any
+ * level), so such a peer is reported at `info` with its own advice instead.
+ * The firewall filter is not checked.
+ */
+export const JunosBgpTtlSecurity: IRule = {
+  id: 'JUN-BGP-004',
+  selector: 'protocols',
+  vendor: 'juniper-junos',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'NetOps',
+    remediation:
+      'Set "ttl 255" on the eBGP group and apply an inbound firewall filter that discards BGP packets with a TTL below 255 (ttl-except 255).',
+    security: {
+      cwe: ['CWE-346'],
+    },
+    tags: generalTags('bgp', 'spoofing', 'routing'),
+  },
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-BGP-004', node, 'Not the top-level protocols stanza.');
+    }
+    const bgp = findStanza(node, 'bgp');
+    if (!bgp) {
+      return passResult('JUN-BGP-004', node, 'BGP not configured.');
+    }
+    const external = activeBgpPeers(bgp).filter((p) => p.external);
+    const failing = external.filter((peer) => !hasGtsmTtl(peer));
+    const multihop = failing.filter((peer) => isMultihopPeer(peer));
+    const singleHop = failing.filter((peer) => !isMultihopPeer(peer));
+    const findings = [
+      ...groupPeerFindings('JUN-BGP-004', external, singleHop, 'no TTL security (ttl 255) configured'),
+      ...groupPeerFindings(
+        'JUN-BGP-004',
+        external,
+        multihop,
+        'multihop: TTL security (GTSM) does not apply to multihop sessions; restrict BGP with a TTL-aware firewall filter or suppress',
+        'info'
+      ),
+    ];
+    if (findings.length > 0) return findings;
+    return passResult('JUN-BGP-004', node, 'eBGP groups have TTL security configured.');
+  },
+};
+
+/**
+ * JUN-ZONE-001: Security zones should be configured (SRX)
+ *
+ * SRX only: evaluated on a top-level `security` stanza that holds SRX
+ * statements (see SRX_SECURITY_STATEMENT). Routers and switches pass.
+ */
+export const JunosSecurityZonesRequired: IRule = {
+  id: 'JUN-ZONE-001',
+  selector: 'security',
+  vendor: 'juniper-junos',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure security zones for traffic segmentation on SRX devices.',
+    tags: generalTags('segmentation', 'zones'),
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isSrxSecurityStanza(node, context)) {
+      return passResult('JUN-ZONE-001', node, 'Not an SRX security stanza.');
+    }
+    if (!hasSecurityZones(node)) {
+      return failResult(
+        'JUN-ZONE-001',
+        node,
+        'Security zones not configured. Configure zones for traffic segmentation.',
+        'warning'
+      );
+    }
+    return passResult('JUN-ZONE-001', node, 'Security zones are configured.');
+  },
+};
+
+/**
+ * JUN-ZONE-002: Security policies should be configured (SRX)
+ *
+ * SRX only, gated the same way as JUN-ZONE-001.
+ */
+export const JunosSecurityPoliciesRequired: IRule = {
+  id: 'JUN-ZONE-002',
+  selector: 'security',
+  vendor: 'juniper-junos',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure security policies for inter-zone traffic control.',
+    tags: generalTags('segmentation', 'policies'),
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isSrxSecurityStanza(node, context)) {
+      return passResult('JUN-ZONE-002', node, 'Not an SRX security stanza.');
+    }
+    if (!hasSecurityPolicies(node)) {
+      return failResult(
+        'JUN-ZONE-002',
+        node,
+        'Security policies not configured. Configure policies for inter-zone traffic.',
+        'warning'
+      );
+    }
+    return passResult('JUN-ZONE-002', node, 'Security policies are configured.');
+  },
+};
+
+/**
+ * JUN-LOG-001: Syslog should keep a local file when it sends to a remote host
+ *
+ * Applies only when `syslog` exists. A missing syslog stanza is JUN-SYS-003's
+ * finding and a missing remote host is JSON-JUNOS-005's, so neither is reported
+ * here; a syslog with neither host nor file is also JUN-SYS-003's. A missing
+ * `archive` statement is not reported: Junos archives syslog files by default
+ * (see docs/vendor-defaults.md).
+ */
+export const JunosSyslogLocalFile: IRule = {
+  id: 'JUN-LOG-001',
+  selector: 'system',
+  vendor: 'juniper-junos',
+  category: 'Logging',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation:
+      'Configure at least one local syslog "file" in addition to the remote host.',
+    security: {
+      cwe: ['CWE-778'],
+    },
+    tags: generalTags('logging', 'monitoring'),
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-LOG-001', node, 'Not the top-level system stanza.');
+    }
+    const syslog = findStanza(node, 'syslog');
+    if (!syslog) {
+      return passResult('JUN-LOG-001', node, 'No syslog stanza (reported by JUN-SYS-003).');
+    }
+    const hasFile = findStanzas(syslog, /^file\b/i).length > 0 || hasChildCommand(syslog, 'file');
+    // No host and no file: JUN-SYS-003 reports the missing destinations.
+    if (!hasFile && hasRemoteSyslog(syslog)) {
+      return failResult(
+        'JUN-LOG-001',
+        syslog,
+        'No local syslog file configured; logs go only to the remote host.',
+        'warning'
+      );
+    }
+    return passResult('JUN-LOG-001', node, 'Syslog keeps a local file.');
+  },
+};
+
+/**
+ * JUN-LOG-002: Security logging should be enabled (SRX)
+ *
+ * SRX only, gated the same way as JUN-ZONE-001.
+ */
+export const JunosSecurityLogging: IRule = {
+  id: 'JUN-LOG-002',
+  selector: 'security',
+  vendor: 'juniper-junos',
+  category: 'Logging',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure security log with stream destination for traffic analysis.',
+    tags: generalTags('logging', 'monitoring'),
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isSrxSecurityStanza(node, context)) {
+      return passResult('JUN-LOG-002', node, 'Not an SRX security stanza.');
+    }
+    if (!hasSecurityLogging(node)) {
+      return failResult(
+        'JUN-LOG-002',
+        node,
+        'Security logging not configured. Enable security log for traffic analysis.',
+        'warning'
+      );
+    }
+    return passResult('JUN-LOG-002', node, 'Security logging is configured.');
+  },
+};
+
+// ============================================================================
 // Export all Juniper JunOS rules
 // ============================================================================
 
@@ -2158,4 +2494,12 @@ export const allJuniperRules: IRule[] = [
   JunosFlowMonitoring,
   JunosNonstopRouting,
   JunosSecretStorage,
+  // Paid-only rules opened (gecko#60)
+  JunosOspfInterfaceAuth,
+  JunosIcmpRateLimit,
+  JunosBgpTtlSecurity,
+  JunosSecurityZonesRequired,
+  JunosSecurityPoliciesRequired,
+  JunosSyslogLocalFile,
+  JunosSecurityLogging,
 ];
