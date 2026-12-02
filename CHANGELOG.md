@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- SARIF results and VS Code diagnostics link each built-in rule to `https://www.sentriflow.com.au/rules/<RULE-ID>/`.
+
 ### Changed
 
 - Documentation is served at https://docs.sentriflow.com.au again (the `sentriflow.github.io/sentriflow` address redirects there); `sentriflow.com.au` stays as the open project's website. JSON schema `$id`s, the Code of Conduct contact and the VS Code extension are unchanged from 0.10.0.

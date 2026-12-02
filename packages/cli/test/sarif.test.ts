@@ -9,7 +9,7 @@ globalThis.__VERSION__ = '0.0.0-test';
 import { describe, expect, test } from 'bun:test';
 import { generateSarif, generateMultiFileSarif } from '../src/sarif';
 import type { IRule, RuleResult, Tag } from '@sentriflow/core';
-import { PaloAltoPANOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
+import { PaloAltoPANOSSchema, RuleEngine, SchemaAwareParser, ruleDocsUrl } from '@sentriflow/core';
 import { SecurityRuleLogging } from '../../rules-default/src/paloalto/panos-rules';
 
 describe('SARIF Formatter', () => {
@@ -178,5 +178,30 @@ describe('SARIF regions for fixed rules', () => {
     const sarif = JSON.parse(generateSarif(results, 'fw.conf', [SecurityRuleLogging], { sourceText: config }));
     const region = sarif.runs[0].results[0].locations[0].physicalLocation.region;
     expect(region).toEqual({ startLine: 7, endLine: 7 });
+  });
+});
+
+describe('SARIF rule documentation links', () => {
+  const mk = (id: string): IRule => ({
+    id,
+    selector: 'interface',
+    vendor: 'common',
+    metadata: { level: 'error', obu: 'Security', owner: 'Test', description: 'd', remediation: 'Fix it' },
+    check: () => ({ passed: true, message: '', ruleId: id, nodeId: '', level: 'error' }),
+  });
+
+  test('built-in ids get helpUri and help; custom ids do not', () => {
+    const sarif = JSON.parse(generateSarif([], 'x.cfg', [mk('CISCO-SEC-001'), mk('my-rule')]));
+    const rules = sarif.runs[0].tool.driver.rules as Array<{
+      id: string;
+      helpUri?: string;
+      help?: { text: string; markdown: string };
+    }>;
+    const url = ruleDocsUrl('CISCO-SEC-001')!;
+    expect(rules[0]!.helpUri).toBe(url);
+    expect(rules[0]!.help!.text).toBe(`Fix it See ${url}`);
+    expect(rules[0]!.help!.markdown).toContain(`[Rule documentation](${url})`);
+    expect(rules[1]!.helpUri).toBeUndefined();
+    expect(rules[1]!.help).toBeUndefined();
   });
 });

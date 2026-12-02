@@ -10,7 +10,7 @@ import type {
   SuppressedResult,
   SuppressionInfo,
 } from '@sentriflow/core';
-import { SECRET_MASK, maskSecretWords } from '@sentriflow/core';
+import { SECRET_MASK, maskSecretWords, ruleDocsUrl } from '@sentriflow/core';
 import { relative } from 'path';
 import { createHash } from 'crypto';
 import { resolveVersion } from './cliOptions';
@@ -29,6 +29,7 @@ interface SarifRule {
   shortDescription: { text: string };
   defaultConfiguration: { level: string };
   helpUri?: string;
+  help?: { text: string; markdown: string };
   /** SEC-007: CWE taxonomy relationships */
   relationships?: Array<{
     target: { id: string; toolComponent: { name: string } };
@@ -281,6 +282,16 @@ function buildRulesAndTaxonomy(rules: IRule[] | undefined) {
           level: rule.metadata.level === 'info' ? 'note' : rule.metadata.level,
         },
       };
+
+      const docsUrl = ruleDocsUrl(rule.id);
+      if (docsUrl !== undefined) {
+        const remediation = rule.metadata.remediation ?? rule.id;
+        base.helpUri = docsUrl;
+        base.help = {
+          text: `${remediation} See ${docsUrl}`,
+          markdown: `${remediation} [Rule documentation](${docsUrl})`,
+        };
+      }
 
       const secMeta = rule.metadata.security;
 

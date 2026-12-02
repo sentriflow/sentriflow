@@ -8,6 +8,7 @@
 import * as vscode from 'vscode';
 import type { VendorSchema } from '@sentriflow/core';
 import { getState } from '../state/context';
+import { diagnosticCode } from './diagnosticCode';
 import {
   SUPPORTED_LANGUAGES,
   MAX_FILE_SIZE,
@@ -286,7 +287,11 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
             severity
           );
           diagnostic.source = 'SentriFlow';
-          diagnostic.code = result.ruleId;
+          const code = diagnosticCode(result.ruleId);
+          diagnostic.code =
+            typeof code === 'string'
+              ? code
+              : { value: code.value, target: vscode.Uri.parse(code.target) };
           diagnostics.push(diagnostic);
 
           if (result.level === 'error') errorCount++;
