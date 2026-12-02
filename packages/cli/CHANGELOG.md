@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- Requires Node.js 22 or later (`engines.node: ">=22"`, was `>=18.0.0`; decision 0017). The bundle targets `node22`. Bun, the standalone binaries and the Docker image are unaffected.
+
 ### Added
 
 - `--jobs <n|auto>`: parallel scanning in worker threads for directory and multi-file scans, with output identical to `--jobs 1`. Works in the npm package, the Docker image and the standalone binaries. Default 1. A worker that cannot start falls back to a serial scan with a note; a worker that fails mid-scan exits 2 (gecko#52).
