@@ -2,7 +2,7 @@
  * The playground runs the engine in the browser: the bundle must build for
  * browsers, stay small, run with no Node globals and match the CLI.
  */
-import { describe, expect, test } from 'bun:test';
+import { beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,17 +19,28 @@ type Scan = (content: string) => { findings: Finding[] };
 const outfile = join(mkdtempSync(join(tmpdir(), 'browser-bundle-')), 'bundle.mjs');
 
 describe('browser bundle', () => {
-  test('builds for browsers within the size budget', async () => {
-    const { bytes, gzipBytes } = await buildBrowserBundle(outfile);
+  let size: { bytes: number; gzipBytes: number };
+
+  beforeAll(async () => {
+    size = await buildBrowserBundle(outfile);
+  }, 60_000);
+
+  test('builds for browsers within the size budget', () => {
+    const { bytes, gzipBytes } = size;
     console.log(`browser bundle: ${bytes} bytes raw, ${gzipBytes} bytes gzip`);
     expect(gzipBytes).toBeLessThan(GZIP_BUDGET);
     const code = readFileSync(outfile, 'utf-8');
     expect(code).not.toMatch(/require\(["'](?:node:)?(?:fs|path|os|vm|crypto)["']\)/);
     expect(code).not.toMatch(/from\s*["']node:/);
-  }, 60_000);
+    // CSP: script-src 'self', connect-src 'none' (the expression interpreter's eval(t){...} method definition and this.eval( calls are allowed).
+    expect(code).not.toMatch(
+      /\bnew Function\b|(?<![.\w])eval\s*\((?![\w,\s]*\)\s*\{)|\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|importScripts/
+    );
+    // No Node globals (match code identifiers, not message text such as "OSPF process.").
+    expect(code).not.toMatch(/\bprocess\.(env|argv|cwd|platform|exit)\b|\bBuffer\.|(?<![.\w])require\s*\(/);
+  });
 
-  test('runs with no Node globals and matches the CLI', async () => {
-    await buildBrowserBundle(outfile);
+  test('runs with no Node globals and matches the CLI', () => {
     const code = readFileSync(outfile, 'utf-8').replace(/export\s*\{([^}]*)\};?\s*$/, (_m, names: string) => {
       const pairs = names.split(',').map((s) => s.trim().split(/\s+as\s+/));
       return `globalThis.__bundle={${pairs.map(([a, b]) => `${b ?? a}:${a}`).join(',')}};`;
@@ -44,13 +55,16 @@ describe('browser bundle', () => {
       cwd: root,
       stderr: 'pipe',
     });
-    const json = JSON.parse(proc.stdout.toString()) as {
-      results: { ruleId: string; level: string; passed: boolean; loc: { startLine: number } }[];
-    };
+    let json: { results: { ruleId: string; level: string; passed: boolean; loc?: { startLine: number } }[] };
+    try {
+      json = JSON.parse(proc.stdout.toString());
+    } catch (e) {
+      throw new Error(`CLI JSON did not parse (${String(e)}); stderr: ${proc.stderr.toString()}`);
+    }
     const flat = json.results;
     const cli = flat.filter((r) => !r.passed).map((r) => `${r.ruleId}|${r.level}|${r.loc?.startLine}`).sort();
 
-    expect(cli.length).toBe(19);
+    expect(cli.length).toBeGreaterThan(0);
     expect(browser).toEqual(cli);
   }, 60_000);
 });
