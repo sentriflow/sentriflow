@@ -249,10 +249,30 @@ export class SchemaAwareParser {
       );
     }
 
+    this.reportFlatFormatLines(lines);
+
+    // Brace display of a vendor that is otherwise laid out by indentation
+    if (this.hasBraceFormatLine(lines)) {
+      this.inputFormat = 'brace';
+      return this.parseBraceHierarchy(lines, shortened);
+    }
+
     // Use indentation-based parsing for Cisco-style configs
     this.inputFormat = 'indent';
-    this.reportFlatFormatLines(lines);
     return this.parseIndentationHierarchy(lines, rawLines, shortened);
+  }
+
+  /**
+   * Whether a non-comment line is in the vendor's alternative brace display
+   * (see VendorSchema.braceFormatLine).
+   */
+  private hasBraceFormatLine(lines: string[]): boolean {
+    const pattern = this.vendor.braceFormatLine;
+    if (!pattern) return false;
+    return lines.some((line) => {
+      const sanitizedLine = sanitizeText(line);
+      return sanitizedLine.length > 0 && !this.isComment(sanitizedLine) && pattern.test(sanitizedLine);
+    });
   }
 
   /**
@@ -486,10 +506,12 @@ export class SchemaAwareParser {
           continue;
         }
 
-        // Block starters see statements as written, with their terminator
+        // Block starters see statements as written, with their terminator,
+        // and only those allowed under the enclosing block apply
         const contentLine =
           token.kind === 'statement' && token.terminated ? `${token.text};` : token.text;
-        const blockStarterDepth = this.getBlockStarterDepth(contentLine);
+        const blockStarterDepth =
+          this.blockStarterDepthsUnder(contentLine, currentParent ?? undefined)[0] ?? -1;
         const isSection = opensBlock || blockStarterDepth >= 0;
         const nodeType: NodeType = isSection ? 'section' : 'command';
 
@@ -626,6 +648,10 @@ export class SchemaAwareParser {
           `the lines after them were parsed as configuration (${formatLineList(unterminated)})`,
         lines: unterminated,
       });
+    }
+
+    if (this.vendor.nestByIndentation && lineContexts.some((line) => line.indent > 0)) {
+      return this.nestByIndentation(lineContexts);
     }
 
     const rootNodes: ConfigNode[] = [];
@@ -836,6 +862,50 @@ export class SchemaAwareParser {
       if (!currentLine.opaque) {
         parentStack.push(newNode);
       }
+    }
+
+    return this.applyVirtualContext(rootNodes);
+  }
+
+  /**
+   * Nests indented text by indentation alone (see
+   * VendorSchema.nestByIndentation): each line is a child of the closest
+   * line above it indented less. A line with an indented body is a section;
+   * a childless line is one when a block starter allowed under its parent
+   * matches it. Block enders are not kept: the indentation of the next line
+   * already says which blocks it closes, even when an `exit` is misindented
+   * (e.g. with tabs).
+   */
+  private nestByIndentation(lineContexts: readonly ParsedLine[]): ConfigNode[] {
+    const rootNodes: ConfigNode[] = [];
+    const stack: ConfigNode[] = [];
+
+    for (const line of lineContexts) {
+      if (line.isBlockEnder) continue;
+
+      while ((stack.at(-1)?.indent ?? -1) >= line.indent) stack.pop();
+      while (stack.length >= MAX_NESTING_DEPTH) stack.pop();
+
+      const parent = stack.at(-1);
+      if (parent && parent.type !== 'section') {
+        parent.type = 'section';
+        parent.blockDepth = stack.length - 1;
+      }
+
+      const isSection =
+        line.isBlockStarter && this.blockStarterDepthsUnder(line.sanitized, parent).length > 0;
+      const node = this.createConfigNode(
+        { ...line, isBlockStarter: isSection, blockStarterDepth: isSection ? stack.length : -1 },
+        isSection ? 'section' : 'command'
+      );
+
+      if (parent) {
+        parent.children.push(node);
+      } else {
+        rootNodes.push(node);
+      }
+      // A free-text block has no children: following lines go to its parent
+      if (!line.opaque) stack.push(node);
     }
 
     return this.applyVirtualContext(rootNodes);

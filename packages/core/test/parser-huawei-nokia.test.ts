@@ -168,3 +168,150 @@ describe('Huawei VRP: BGP group lines are commands', () => {
     expect(pathTo(ast, 'sysname R1')).toEqual(['sysname R1']);
   });
 });
+
+// ============ Nokia SR OS ============
+
+describe('Nokia SR OS MD-CLI: brace hierarchy', () => {
+  test('info / admin show configuration output is parsed by its braces', () => {
+    const { ast, parser } = parse('nokia-sros', fixture('nokia-sros', 'md-cli-info.txt'));
+    expect(parser.getInputFormat()).toBe('brace');
+    expect(parser.getWarnings()).toEqual([]);
+    // No node for a closing brace, no brace left in a node id
+    expect(allNodes(ast).filter((n) => n.id === '}' || n.id.endsWith('{'))).toEqual([]);
+    expect(misplaced(ast)).toEqual([]);
+    expect(ast.map((n) => `${n.type} ${n.id}`)).toEqual(['section configure']);
+    expect(pathTo(ast, 'interface "to-P1"', 1)).toEqual([
+      'configure',
+      'router "Base"',
+      'ospf 0',
+      'area 0.0.0.0',
+      'interface "to-P1"',
+    ]);
+  });
+
+  test('a port is a block under configure and a reference under a router interface', () => {
+    const { ast } = parse('nokia-sros', fixture('nokia-sros', 'md-cli-info.txt'));
+    const ports = allNodes(ast).filter((n) => n.id.startsWith('port '));
+    expect(ports.map((n) => `${n.type} ${n.id}`)).toEqual([
+      'section port 1/1/c1',
+      'section port 1/1/c1/1',
+      'command port 1/1/c1/1',
+    ]);
+  });
+
+  test('a neighbor\'s group reference is a command', () => {
+    const { ast } = parse('nokia-sros', fixture('nokia-sros', 'md-cli-info.txt'));
+    const neighbor = allNodes(ast).find((n) => n.id === 'neighbor "192.0.2.1"');
+    expect(children(neighbor)).toContain('command group "EBGP"');
+  });
+
+  test('`/configure` lines in a brace configuration are still reported', () => {
+    const { parser } = parse(
+      'nokia-sros',
+      ['configure {', '    system {', '        name "PE1"', '    }', '}', '/configure system location "Lab"'].join('\n')
+    );
+    expect(parser.getInputFormat()).toBe('brace');
+    expect(parser.getWarnings().map((w) => w.code)).toEqual(['FLAT_FORMAT_UNSTRUCTURED_LINES']);
+  });
+});
+
+describe('Nokia SR OS classic CLI: indentation and exit', () => {
+  test('admin display-config output: every line sits under the line its indentation shows', () => {
+    const { ast, parser } = parse('nokia-sros', fixture('nokia-sros', 'classic-display-config.txt'));
+    expect(parser.getInputFormat()).toBe('indent');
+    expect(parser.getWarnings()).toEqual([]);
+    expect(misplaced(ast)).toEqual([]);
+  });
+
+  test('exit lines close their block and are not nodes', () => {
+    const { ast } = parse('nokia-sros', fixture('nokia-sros', 'classic-display-config.txt'));
+    expect(allNodes(ast).filter((n) => /^exit(\s+all)?$/i.test(n.id))).toEqual([]);
+    expect(ast.filter((n) => n.type !== 'virtual_root').map((n) => n.id)).toEqual(['configure']);
+  });
+
+  test('interface, area, group, neighbor and level blocks stay where they are', () => {
+    const { ast } = parse('nokia-sros', fixture('nokia-sros', 'classic-display-config.txt'));
+    expect(pathTo(ast, 'interface "to-P1"', 1)).toEqual([
+      'configure',
+      'router Base',
+      'ospf 0',
+      'area 0.0.0.0',
+      'interface "to-P1"',
+    ]);
+    expect(pathTo(ast, 'neighbor 192.0.2.1')).toEqual([
+      'configure',
+      'router Base',
+      'bgp',
+      'group "EBGP"',
+      'neighbor 192.0.2.1',
+    ]);
+    expect(pathTo(ast, 'wide-metrics-only')).toEqual([
+      'configure',
+      'router Base',
+      'isis 0',
+      'level 2',
+      'wide-metrics-only',
+    ]);
+    expect(pathTo(ast, 'interface "to-P1" dual-stack')).toEqual([
+      'configure',
+      'router Base',
+      'ldp',
+      'interface-parameters',
+      'interface "to-P1" dual-stack',
+    ]);
+  });
+
+  test('exit after an empty block closes that block only', () => {
+    const { ast } = parse('nokia-sros', [
+      'configure',
+      '    system',
+      '        security',
+      '            dist-cpu-protection',
+      '                policy "_default-access-policy" create',
+      '                exit',
+      '                policy "_default-network-policy" create',
+      '                exit',
+      '            exit',
+      '            per-peer-queuing',
+      '        exit',
+      '        name "PE1"',
+      '    exit',
+      'exit',
+    ].join('\n'));
+    expect(misplaced(ast)).toEqual([]);
+    expect(pathTo(ast, 'per-peer-queuing')).toEqual(['configure', 'system', 'security', 'per-peer-queuing']);
+    expect(pathTo(ast, 'name "PE1"')).toEqual(['configure', 'system', 'name "PE1"']);
+  });
+
+  test('a misindented exit does not move the lines after it', () => {
+    const { ast } = parse('nokia-sros', [
+      'configure',
+      '    qos',
+      '        sap-ingress 10 create',
+      '            queue 1 create',
+      '            exit',
+      '\t\texit',
+      '        network 25 create',
+      '            description "per-VLAN shaper"',
+      '        exit',
+      '    exit',
+      'exit',
+    ].join('\n'));
+    expect(misplaced(ast)).toEqual([]);
+    expect(pathTo(ast, 'network 25 create')).toEqual(['configure', 'qos', 'network 25 create']);
+  });
+
+  test('a line with an indented body is a section', () => {
+    const { ast } = parse('nokia-sros', fixture('nokia-sros', 'classic-display-config.txt'));
+    const ntp = allNodes(ast).find((n) => n.id === 'ntp');
+    expect(ntp?.type).toBe('section');
+    expect(children(ntp)).toEqual(['command server 192.0.2.123', 'command no shutdown']);
+  });
+
+  test('the existing classic fixtures keep the hierarchy their indentation shows', () => {
+    for (const name of ['basic-config.txt', 'bgp-config.txt', 'filter-config.txt', 'lag-config.txt', 'mpls-config.txt', 'vpls-service.txt']) {
+      const { ast } = parse('nokia-sros', fixture('nokia-sros', name));
+      expect({ name, misplaced: misplaced(ast) }).toEqual({ name, misplaced: [] });
+    }
+  });
+});

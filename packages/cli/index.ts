@@ -268,7 +268,9 @@ program
           const vendor = getVendor(vendorId);
           const braceInfo = vendor.useBraceHierarchy
             ? '(brace-based)'
-            : '(indentation-based)';
+            : vendor.braceFormatLine
+              ? '(indentation- or brace-based)'
+              : '(indentation-based)';
           console.log(`  ${vendorId.padEnd(16)} - ${vendor.name} ${braceInfo}`);
         }
         console.log(

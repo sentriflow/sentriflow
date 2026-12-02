@@ -220,6 +220,54 @@ describe('Nokia Port Rules', () => {
 // ============================================================================
 
 describe('Nokia Interface Rules', () => {
+  // Interfaces under a protocol only enable it on a router interface
+  const protocolReferences = `configure
+    router Base
+        interface "to-P1"
+            address 10.0.0.1/31
+            port 1/1/1
+            no shutdown
+        exit
+        ospf 0
+            area 0.0.0.0
+                interface "to-P1"
+                    interface-type point-to-point
+                    no shutdown
+                exit
+            exit
+        exit
+        mpls
+            interface "to-P1"
+                no shutdown
+            exit
+        exit
+        rsvp
+            interface "to-P1"
+                no shutdown
+            exit
+        exit
+        ldp
+            interface-parameters
+                interface "to-P1" dual-stack
+                    no shutdown
+                exit
+            exit
+        exit
+        isis 0
+            interface "to-P1"
+                no shutdown
+            exit
+        exit
+    exit
+    service
+        vprn 100 customer 1 create
+            interface "to-CE1" create
+                address 172.16.0.1/30
+            exit
+        exit
+    exit
+exit`;
+
   describe('NOKIA-IF-001: Interface Description', () => {
     test('should fail when interface has no description', () => {
       const config = `configure {
@@ -260,9 +308,40 @@ describe('Nokia Interface Rules', () => {
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+    test('judges router and service interfaces, not OSPF/MPLS/RSVP/LDP/IS-IS references (classic CLI)', () => {
+      const failures = runRule(InterfaceDescriptionRequired, protocolReferences).filter((r) => !r.passed);
+      expect(failures.map((f) => f.loc?.startLine)).toEqual([2, 40]);
+    });
+
+    test('judges router interfaces, not OSPF/RSVP references (MD-CLI)', () => {
+      const config = `configure {
+    router "Base" {
+        interface "to-P1" {
+            port 1/1/1
+        }
+        ospf 0 {
+            area 0.0.0.0 {
+                interface "to-P1" {
+                    interface-type point-to-point
+                }
+            }
+        }
+        rsvp {
+            interface "to-P1" { }
+        }
+    }
+}`;
+      const failures = runRule(InterfaceDescriptionRequired, config).filter((r) => !r.passed);
+      expect(failures.map((f) => f.loc?.startLine)).toEqual([2]);
+    });
   });
 
   describe('NOKIA-IF-002: Interface IP Address', () => {
+    test('does not judge OSPF/MPLS/RSVP/LDP/IS-IS interface references', () => {
+      const failures = runRule(InterfaceAddressRequired, protocolReferences).filter((r) => !r.passed);
+      expect(failures).toEqual([]);
+    });
+
     test('should fail when interface has no IP address', () => {
       const config = `configure {
     router "Base" {

@@ -69,6 +69,15 @@ export const NokiaSROSSchema: VendorSchema = {
   commentPatterns: [/^#/, /^echo\s+".*"$/],
   sectionDelimiter: undefined,
 
+  // Classic CLI output (`admin display-config`) indents every block's body
+  // and closes it with `exit` at the header's indentation, so indentation
+  // gives the hierarchy whatever the block starter depths say.
+  nestByIndentation: true,
+
+  // MD-CLI output (`info`, `admin show configuration`) is brace-structured
+  // like JunOS: `configure {` ... `}`. Classic CLI lines never end in `{`.
+  braceFormatLine: /\{$/,
+
   blockStarters: [
     // ============ DEPTH 0: Top-level configuration blocks ============
 
@@ -188,7 +197,9 @@ export const NokiaSROSSchema: VendorSchema = {
     // ============ DEPTH 2: Deeply nested blocks ============
 
     // BGP groups and neighbors
-    { pattern: /^group\s+"[^"]*"/i, depth: 2 },
+    // A BGP group is defined under bgp; under an MD-CLI neighbor `group "X"`
+    // only references it
+    { pattern: /^group\s+"[^"]*"/i, depth: 2, parents: [/^bgp$/i] },
     { pattern: /^neighbor\s+[\d.:a-fA-F]+/i, depth: 2 },
 
     // OSPF areas

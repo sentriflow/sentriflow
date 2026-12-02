@@ -295,6 +295,50 @@ export const PortAdminStateRequired: IRule = {
 // Router Interface Rules
 // ============================================================================
 
+const parentMaps = new WeakMap<ConfigNode[], Map<ConfigNode, ConfigNode>>();
+
+/** A node's parent in the parsed configuration (undefined at the top level or without an AST). */
+const parsedParentOf = (context: Context | undefined, node: ConfigNode): ConfigNode | undefined => {
+  const ast = context?.getAst?.();
+  if (!ast) return undefined;
+  let parents = parentMaps.get(ast);
+  if (!parents) {
+    const map = new Map<ConfigNode, ConfigNode>();
+    const walk = (n: ConfigNode): void => {
+      for (const child of n.children) {
+        if (n.type !== 'virtual_root') map.set(child, n);
+        walk(child);
+      }
+    };
+    ast.forEach(walk);
+    parentMaps.set(ast, map);
+    parents = map;
+  }
+  return parents.get(node);
+};
+
+/**
+ * An `interface` under a protocol (OSPF area, MPLS, RSVP, LDP, IS-IS, ...)
+ * only enables the protocol on a router interface; interfaces themselves are
+ * configured under `router`, `vprn` or `ies`.
+ */
+const isProtocolInterfaceReference = (context: Context | undefined, node: ConfigNode): boolean => {
+  const parent = parsedParentOf(context, node);
+  if (!parent) return false;
+  const word = (parent.id.split(/\s+/)[0] ?? '').toLowerCase();
+  return !['router', 'vprn', 'ies'].includes(word);
+};
+
+/** Passing result for an interface reference under a protocol. */
+const protocolReferencePass = (ruleId: string, node: ConfigNode): RuleResult => ({
+  passed: true,
+  message: 'Protocol interface reference, not a router or service interface.',
+  ruleId,
+  nodeId: node.id,
+  level: 'info',
+  loc: node.loc,
+});
+
 /**
  * NOKIA-IF-001: Router interfaces should have descriptions
  */
@@ -309,8 +353,12 @@ export const InterfaceDescriptionRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Add description to interface: interface "<name>" > description "<description>"',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const interfaceName = getInterfaceName(node);
+
+    if (isProtocolInterfaceReference(context, node)) {
+      return protocolReferencePass('NOKIA-IF-001', node);
+    }
 
     // Skip system interfaces
     if (isSystemInterface(interfaceName)) {
@@ -372,8 +420,12 @@ export const InterfaceAddressRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure IP address: interface "<name>" > address <ip-prefix>',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const interfaceName = getInterfaceName(node);
+
+    if (isProtocolInterfaceReference(context, node)) {
+      return protocolReferencePass('NOKIA-IF-002', node);
+    }
 
     // Skip disabled interfaces
     if (isAdminStateDisabled(node)) {
@@ -1093,11 +1145,10 @@ export const LogConfigured: IRule = {
 // Rules ported from the former commercial set (decision 0001 S3b)
 // ============================================================================
 //
-// The SR OS schema does not keep the configuration hierarchy (MD-CLI braces,
-// classic `exit` lines and block starters such as `interface`, `area` and
-// `group` re-root nodes), but every line keeps its indentation. These rules
-// therefore read a tree rebuilt from indentation (`treeOf`), which is the
-// same for MD-CLI and classic CLI output.
+// These rules read a tree rebuilt from line indentation (`treeOf`), which is
+// the same for MD-CLI and classic CLI output. They were written when the SR OS
+// schema did not keep the hierarchy; the parsed tree now matches this one for
+// displayed configurations (MD-CLI braces, classic indentation and `exit`).
 //
 // Defaults are those of the SR OS 25.10 MD-CLI and classic CLI command
 // references (docs/vendor-defaults.md, Nokia SR OS). In MD-CLI output an
