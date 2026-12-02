@@ -44,7 +44,6 @@
   tier: tier1
   exportCommands:
     - show config running
-    - set cli config-output-format set
   knownGaps:
     - The corpus holds few production configurations; 23 of its 27 PAN-OS device files are lab captures.
   guides: []
