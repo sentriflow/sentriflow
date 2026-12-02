@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0-rc.1] - 2026-12-02
+
 ### Breaking
 
 - **CLI: a plugin that fails to load exits 2.** A module named in `SENTRIFLOW_PLUGINS`, or the default `@sentriflow/licensing/cli` plugin when it is installed but throws on load, used to print a warning and continue without it. An absent default plugin stays silent.
