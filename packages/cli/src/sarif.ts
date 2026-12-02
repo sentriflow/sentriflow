@@ -345,6 +345,20 @@ export function generateSarif(
   options: SarifOptions = {},
   ipSummary?: IPSummary
 ): string {
+  return JSON.stringify(buildSarif(results, filePath, rules, options, ipSummary), null, 2);
+}
+
+/**
+ * Builds the SARIF report object that {@link generateSarif} serialises
+ * (the CLI writes it in pieces, so a large report is never one string).
+ */
+export function buildSarif(
+  results: RuleResult[],
+  filePath: string,
+  rules?: IRule[],
+  options: SarifOptions = {},
+  ipSummary?: IPSummary
+) {
   const { sarifRules, ruleIndexById, cweTaxonomy, supportedTaxonomies } =
     buildRulesAndTaxonomy(rules);
   const sarifResults = buildSarifResults(
@@ -382,7 +396,7 @@ export function generateSarif(
     ],
   };
 
-  return JSON.stringify(report, null, 2);
+  return report;
 }
 
 /**
@@ -451,6 +465,17 @@ export function generateMultiFileSarif(
   rules?: IRule[],
   options: SarifOptions = {}
 ): string {
+  return JSON.stringify(buildMultiFileSarif(fileResults, rules, options), null, 2);
+}
+
+/**
+ * Builds the SARIF report object that {@link generateMultiFileSarif} serialises.
+ */
+export function buildMultiFileSarif(
+  fileResults: FileResults[],
+  rules?: IRule[],
+  options: SarifOptions = {}
+) {
   // Aggregate IP summaries from all files
   const aggregatedIpSummary = aggregateIPSummaries(
     fileResults.map((fr) => fr.ipSummary).filter((s): s is IPSummary => !!s)
@@ -527,5 +552,5 @@ export function generateMultiFileSarif(
     ],
   };
 
-  return JSON.stringify(report, null, 2);
+  return report;
 }

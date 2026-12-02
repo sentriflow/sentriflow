@@ -18,7 +18,7 @@ import { readFile } from 'fs/promises';
 import { statSync } from 'fs';
 import { basename } from 'path';
 import { isMainThread, parentPort, workerData } from 'worker_threads';
-import { generateSarif, generateMultiFileSarif } from './src/sarif';
+import { buildSarif, buildMultiFileSarif } from './src/sarif';
 import { formatHuman, formatMultiFileHuman } from './src/human';
 import { formatParseWarnings } from './src/parseWarnings';
 import {
@@ -804,7 +804,7 @@ program
             },
             files: allAsts,
           };
-          await stdout().writeLine(JSON.stringify(output, null, 2));
+          await stdout().writeJson(output);
 
           if (options.progress) {
             console.error(`\nParsing complete: ${allAsts.length} files`);
@@ -827,9 +827,7 @@ program
             baseDir: process.cwd(),
             includePassed: !!options.includePassed,
           };
-          await stdout().writeLine(
-            generateMultiFileSarif(allFileResults, rules, sarifOptions)
-          );
+          await stdout().writeJson(buildMultiFileSarif(allFileResults, rules, sarifOptions));
         } else if (options.format === 'human') {
           // Human-readable output with TTY color detection
           const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
@@ -861,7 +859,7 @@ program
               ipSummary: fr.ipSummary,
             })),
           };
-          await stdout().writeLine(JSON.stringify(output, null, 2));
+          await stdout().writeJson(output);
         }
 
         // Show summary in progress mode
@@ -911,21 +909,21 @@ program
           if (!detected.vendor) {
             if (!options.ast) {
               if (options.format === 'sarif') {
-                await stdout().writeLine(
-                  generateMultiFileSarif(
+                await stdout().writeJson(
+                  buildMultiFileSarif(
                     [{ filePath: '<stdin>', results: [], skipped: { reason: detected.reason } }],
                     [],
                     { relativePaths: options.relativePaths, baseDir: process.cwd() }
                   )
                 );
               } else if (options.format !== 'human') {
-                await stdout().writeLine(
-                  JSON.stringify(
-                    { file: '<stdin>', vendor: null, skipped: true, skipReason: detected.reason, results: [] },
-                    null,
-                    2
-                  )
-                );
+                await stdout().writeJson({
+                  file: '<stdin>',
+                  vendor: null,
+                  skipped: true,
+                  skipReason: detected.reason,
+                  results: [],
+                });
               }
             }
             return exitAfterOutput(2);
@@ -971,7 +969,7 @@ program
             vendor: { id: vendor.id, name: vendor.name },
             ast: nodes,
           };
-          await stdout().writeLine(JSON.stringify(output, null, 2));
+          await stdout().writeJson(output);
           return;
         }
 
@@ -1023,7 +1021,7 @@ program
             sourceText: content,
             suppressed: stdinSuppressed,
           };
-          await stdout().writeLine(generateSarif(results, '<stdin>', stdinRules, sarifOptions, stdinIpSummary));
+          await stdout().writeJson(buildSarif(results, '<stdin>', stdinRules, sarifOptions, stdinIpSummary));
         } else if (options.format === 'human') {
           // Human-readable output with TTY color detection
           const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
@@ -1039,7 +1037,7 @@ program
             ),
             ipSummary: stdinIpSummary,
           };
-          await stdout().writeLine(JSON.stringify(output, null, 2));
+          await stdout().writeJson(output);
         }
 
         printSuppressionSummary(suppressor);
@@ -1064,9 +1062,7 @@ program
             baseDir: process.cwd(),
             includePassed: !!options.includePassed,
           };
-          await stdout().writeLine(
-            generateMultiFileSarif(allFileResults, rules, sarifOptions)
-          );
+          await stdout().writeJson(buildMultiFileSarif(allFileResults, rules, sarifOptions));
         } else if (options.format === 'human') {
           // Human-readable output with TTY color detection
           const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
@@ -1098,7 +1094,7 @@ program
               ipSummary: fr.ipSummary,
             })),
           };
-          await stdout().writeLine(JSON.stringify(output, null, 2));
+          await stdout().writeJson(output);
         }
 
         printSuppressionSummary(suppressor);
@@ -1150,21 +1146,21 @@ program
         if (!detected.vendor) {
           if (!options.ast) {
             if (options.format === 'sarif') {
-              await stdout().writeLine(
-                generateMultiFileSarif(
+              await stdout().writeJson(
+                buildMultiFileSarif(
                   [{ filePath, results: [], skipped: { reason: detected.reason } }],
                   [],
                   { relativePaths: options.relativePaths, baseDir: process.cwd() }
                 )
               );
             } else if (options.format !== 'human') {
-              await stdout().writeLine(
-                JSON.stringify(
-                  { file: filePath, vendor: null, skipped: true, skipReason: detected.reason, results: [] },
-                  null,
-                  2
-                )
-              );
+              await stdout().writeJson({
+                file: filePath,
+                vendor: null,
+                skipped: true,
+                skipReason: detected.reason,
+                results: [],
+              });
             }
           }
           return exitAfterOutput(2);
@@ -1217,7 +1213,7 @@ program
           },
           ast: nodes,
         };
-        await stdout().writeLine(JSON.stringify(output, null, 2));
+        await stdout().writeJson(output);
         return;
       }
 
@@ -1263,8 +1259,8 @@ program
           sourceText: content,
           suppressed,
         };
-        await stdout().writeLine(
-          generateSarif(results, filePath, singleFileRules, sarifOptions, ipSummary)
+        await stdout().writeJson(
+          buildSarif(results, filePath, singleFileRules, sarifOptions, ipSummary)
         );
       } else if (options.format === 'human') {
         // Human-readable output with TTY color detection
@@ -1283,7 +1279,7 @@ program
           ),
           ipSummary,
         };
-        await stdout().writeLine(JSON.stringify(output, null, 2));
+        await stdout().writeJson(output);
       }
 
       // Exit with error code if there are failures
