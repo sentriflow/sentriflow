@@ -1,55 +1,43 @@
 ---
 title: "VS Code Extension Settings: All Configuration Options"
-description: "Complete reference for all SentriFlow VS Code extension settings including validation behavior, rule configuration, file handling, severity thresholds, performance tuning, UI customization, and logging options."
+description: "Complete reference for the SentriFlow VS Code extension settings: vendor selection, built-in and custom rules, rule packs, the rules tree, the IP Addresses view and debug logging."
 ---
 
 import { Callout } from 'nextra/components'
 
 # Settings Reference
 
-Complete reference for all SentriFlow VS Code extension configuration options. Settings can be configured at User, Workspace, or Folder level.
+Complete reference for the SentriFlow VS Code extension settings. Settings can be configured at User, Workspace, or Folder level. Search for "sentriflow" in the Settings editor (`Ctrl+,` / `Cmd+,`), or use the **Settings** panel in the SentriFlow sidebar.
 
-## Validation Settings
+<Callout type="info">
+The extension scans files automatically as you open and edit them; there are no settings for when to scan. Accepted findings are suppressed in `.sentriflow-suppressions.json` or with inline comments, not in settings. See [Suppressions](/cli/suppressions).
+</Callout>
 
-### sentriflow.enabled
-
-Enable or disable the SentriFlow extension.
-
-| Property | Value |
-|----------|-------|
-| Type | `boolean` |
-| Default | `true` |
-| Scope | Window |
-
-```json
-{
-  "sentriflow.enabled": true
-}
-```
+## Vendor Settings
 
 ### sentriflow.defaultVendor
 
-Default vendor for configuration validation when not auto-detected.
+Vendor used to parse configuration files.
 
 | Property | Value |
 |----------|-------|
 | Type | `string` |
-| Default | `"cisco-ios"` |
-| Scope | Resource |
+| Default | `"auto"` |
 
 ```json
 {
-  "sentriflow.defaultVendor": "cisco-ios"
+  "sentriflow.defaultVendor": "auto"
 }
 ```
 
-**Valid values:**
+With `auto`, the vendor is detected from each file's content. When it cannot be detected, the file is not scanned as Cisco IOS: the status bar shows **Vendor: undetected** and a hint at line 1 offers a **Choose vendor for this file...** quick fix.
+
+**Other values:**
 - `cisco-ios`, `cisco-nxos`
 - `juniper-junos`
 - `aruba-aoscx`, `aruba-aosswitch`, `aruba-wlc`
 - `paloalto-panos`
 - `arista-eos`
-- `vyos`
 - `fortinet-fortigate`
 - `extreme-exos`, `extreme-voss`
 - `huawei-vrp`
@@ -57,80 +45,70 @@ Default vendor for configuration validation when not auto-detected.
 - `nokia-sros`
 - `cumulus-linux`
 
-### sentriflow.minimumSeverity
+### sentriflow.showVendorInStatusBar
 
-Minimum severity level for issues to appear in the Problems panel.
-
-| Property | Value |
-|----------|-------|
-| Type | `string` |
-| Default | `"info"` |
-| Scope | Resource |
-
-```json
-{
-  "sentriflow.minimumSeverity": "warning"
-}
-```
-
-**Valid values:**
-- `"error"` - Show only high severity issues
-- `"warning"` - Show warnings and errors
-- `"info"` - Show all issues
-
-### sentriflow.validateOnSave
-
-Run validation when a file is saved.
+Show the detected vendor in the status bar.
 
 | Property | Value |
 |----------|-------|
 | Type | `boolean` |
 | Default | `true` |
-| Scope | Resource |
 
-```json
-{
-  "sentriflow.validateOnSave": true
-}
-```
+## Rule Settings
 
-### sentriflow.validateOnType
+### sentriflow.enableDefaultRules
 
-Run validation as you type (with debouncing).
+Enable the built-in rules from `@sentriflow/rules-default`. Set to `false` to use only rule packs registered by other extensions and your custom rules.
 
 | Property | Value |
 |----------|-------|
 | Type | `boolean` |
 | Default | `true` |
-| Scope | Resource |
 
-```json
-{
-  "sentriflow.validateOnType": true
-}
-```
+### sentriflow.disabledRules
 
-### sentriflow.validationDelay
-
-Delay in milliseconds before validation runs after typing stops.
+Rule IDs to disable everywhere. You can also disable a rule from the Rules tree or with **SentriFlow: Disable Rule...**.
 
 | Property | Value |
 |----------|-------|
-| Type | `number` |
-| Default | `500` |
-| Scope | Resource |
+| Type | `string[]` |
+| Default | `[]` |
 
 ```json
 {
-  "sentriflow.validationDelay": 500
+  "sentriflow.disabledRules": ["NET-DOC-001", "NET-SVC-005"]
 }
 ```
 
-## Rule Configuration
+### sentriflow.blockedPacks
+
+Names of rule packs, registered by other extensions, that should not be loaded.
+
+| Property | Value |
+|----------|-------|
+| Type | `string[]` |
+| Default | `[]` |
+
+```json
+{
+  "sentriflow.blockedPacks": ["acme-security"]
+}
+```
+
+### sentriflow.packVendorOverrides
+
+Per-pack vendor settings. Manage them with **SentriFlow: Show Rule Packs** or the toggles in the Rules tree.
+
+| Property | Value |
+|----------|-------|
+| Type | `object` |
+| Default | `{}` |
+
+## Custom Rules
 
 ### sentriflow.customRules.enabled
 
-Load custom JSON rule files from the `~/.sentriflow/rules/` directory.
+Load custom JSON rules from `.sentriflow/rules/*.json` in the workspace. Create a file with **SentriFlow: Create Custom Rules File**.
 
 | Property | Value |
 |----------|-------|
@@ -139,11 +117,11 @@ Load custom JSON rule files from the `~/.sentriflow/rules/` directory.
 
 ### sentriflow.customRules.disabledRules
 
-IDs of custom rules to disable.
+Custom rule IDs to disable.
 
 | Property | Value |
 |----------|-------|
-| Type | `array` |
+| Type | `string[]` |
 | Default | `[]` |
 
 ```json
@@ -152,352 +130,82 @@ IDs of custom rules to disable.
 }
 ```
 
-### sentriflow.disabledRules
+## Rules Tree
 
-Rule IDs to disable from validation.
+### sentriflow.treeGrouping
 
-| Property | Value |
-|----------|-------|
-| Type | `array` |
-| Default | `[]` |
-| Scope | Resource |
-
-```json
-{
-  "sentriflow.disabledRules": [
-    "NET-DOC-001",
-    "NET-LOG-003"
-  ]
-}
-```
-
-### sentriflow.disabledCategories
-
-Rule categories to disable.
+How rules are grouped in the Rules tree.
 
 | Property | Value |
 |----------|-------|
-| Type | `array` |
-| Default | `[]` |
-| Scope | Resource |
+| Type | `string` |
+| Default | `"vendor"` |
 
-```json
-{
-  "sentriflow.disabledCategories": [
-    "Documentation",
-    "Logging"
-  ]
-}
-```
+| Value | Grouping |
+|-------|----------|
+| `vendor` | Pack, Vendor, Rules |
+| `category` | Pack, Category, Rules |
+| `category-vendor` | Pack, Category, Vendor, Rules |
+| `vendor-category` | Pack, Vendor, Category, Rules |
 
-### sentriflow.disableDefaultRules
+### sentriflow.showTagsSection
 
-Disable all default rules (only use custom rules).
+Show the "By Tag" section in the Rules tree, which groups rules by their typed tags. It is hidden when no rule has tags.
+
+| Property | Value |
+|----------|-------|
+| Type | `boolean` |
+| Default | `true` |
+
+### sentriflow.tagTypeFilter
+
+Which tag types the "By Tag" section shows: `all`, `security`, `operational`, `compliance` or `general`.
+
+| Property | Value |
+|----------|-------|
+| Type | `string` |
+| Default | `"all"` |
+
+## IP Addresses View
+
+### sentriflow.ipAddresses.filterSpecialRanges
+
+Hide special ranges (0.0.0.0, loopback, multicast, reserved, broadcast) in the IP Addresses view, so it shows only public and private addresses.
 
 | Property | Value |
 |----------|-------|
 | Type | `boolean` |
 | Default | `false` |
-| Scope | Resource |
 
-```json
-{
-  "sentriflow.disableDefaultRules": false
-}
-```
+## Logging
 
-## File Handling
+### sentriflow.debug
 
-### sentriflow.fileAssociations
-
-Additional file extensions to validate.
-
-| Property | Value |
-|----------|-------|
-| Type | `object` |
-| Default | `{}` |
-| Scope | Resource |
-
-```json
-{
-  "sentriflow.fileAssociations": {
-    "*.network": "cisco-ios",
-    "*.fw": "paloalto-panos",
-    "router-*": "juniper-junos"
-  }
-}
-```
-
-### sentriflow.excludePatterns
-
-Glob patterns to exclude from validation.
-
-| Property | Value |
-|----------|-------|
-| Type | `array` |
-| Default | `[]` |
-| Scope | Resource |
-
-```json
-{
-  "sentriflow.excludePatterns": [
-    "**/test-configs/**",
-    "**/examples/**",
-    "**/backup/**"
-  ]
-}
-```
-
-### sentriflow.maxFileSize
-
-Maximum file size in bytes to validate (0 = unlimited).
-
-| Property | Value |
-|----------|-------|
-| Type | `number` |
-| Default | `5000000` |
-| Scope | Resource |
-
-```json
-{
-  "sentriflow.maxFileSize": 10000000
-}
-```
-
-## Performance Settings
-
-### sentriflow.incrementalValidation
-
-Enable incremental validation for better performance on large files.
+Write debug logging to the SentriFlow output channel (**View > Output**). **SentriFlow: Toggle Debug Logging** switches it.
 
 | Property | Value |
 |----------|-------|
 | Type | `boolean` |
 | Default | `false` |
-| Scope | Resource |
-
-```json
-{
-  "sentriflow.incrementalValidation": true
-}
-```
-
-### sentriflow.maxProblems
-
-Maximum number of problems to report per file.
-
-| Property | Value |
-|----------|-------|
-| Type | `number` |
-| Default | `1000` |
-| Scope | Resource |
-
-```json
-{
-  "sentriflow.maxProblems": 500
-}
-```
-
-### sentriflow.parallelValidation
-
-Enable parallel validation for multi-file workspaces.
-
-| Property | Value |
-|----------|-------|
-| Type | `boolean` |
-| Default | `true` |
-| Scope | Window |
-
-```json
-{
-  "sentriflow.parallelValidation": true
-}
-```
-
-## UI Settings
-
-### sentriflow.showStatusBarItem
-
-Show SentriFlow status in the status bar.
-
-| Property | Value |
-|----------|-------|
-| Type | `boolean` |
-| Default | `true` |
-| Scope | Window |
-
-```json
-{
-  "sentriflow.showStatusBarItem": true
-}
-```
-
-### sentriflow.showInlineDecorations
-
-Show inline decorations for issues in the editor.
-
-| Property | Value |
-|----------|-------|
-| Type | `boolean` |
-| Default | `true` |
-| Scope | Resource |
-
-```json
-{
-  "sentriflow.showInlineDecorations": true
-}
-```
-
-### sentriflow.decorationStyle
-
-Style for inline issue decorations.
-
-| Property | Value |
-|----------|-------|
-| Type | `string` |
-| Default | `"underline"` |
-| Scope | Resource |
-
-```json
-{
-  "sentriflow.decorationStyle": "underline"
-}
-```
-
-**Valid values:**
-- `"underline"` - Wavy underline
-- `"background"` - Background highlight
-- `"gutter"` - Gutter icons only
-
-### sentriflow.showQuickFixes
-
-Enable quick fix suggestions for issues.
-
-| Property | Value |
-|----------|-------|
-| Type | `boolean` |
-| Default | `true` |
-| Scope | Resource |
-
-```json
-{
-  "sentriflow.showQuickFixes": true
-}
-```
-
-## Sidebar Settings
-
-### sentriflow.showSidebarPanel
-
-Show the SentriFlow sidebar panel.
-
-| Property | Value |
-|----------|-------|
-| Type | `boolean` |
-| Default | `true` |
-| Scope | Window |
-
-```json
-{
-  "sentriflow.showSidebarPanel": true
-}
-```
-
-### sentriflow.groupIssuesBy
-
-How to group issues in the sidebar.
-
-| Property | Value |
-|----------|-------|
-| Type | `string` |
-| Default | `"severity"` |
-| Scope | Window |
-
-```json
-{
-  "sentriflow.groupIssuesBy": "severity"
-}
-```
-
-**Valid values:**
-- `"severity"` - Group by error/warning/info
-- `"category"` - Group by rule category
-- `"file"` - Group by file
-- `"rule"` - Group by rule ID
-
-## Logging Settings
-
-### sentriflow.trace.server
-
-Trace communication with the language server.
-
-| Property | Value |
-|----------|-------|
-| Type | `string` |
-| Default | `"off"` |
-| Scope | Window |
-
-```json
-{
-  "sentriflow.trace.server": "messages"
-}
-```
-
-**Valid values:**
-- `"off"` - No tracing
-- `"messages"` - Trace messages
-- `"verbose"` - Verbose tracing (for debugging)
-
-### sentriflow.logLevel
-
-Extension log level.
-
-| Property | Value |
-|----------|-------|
-| Type | `string` |
-| Default | `"info"` |
-| Scope | Window |
-
-```json
-{
-  "sentriflow.logLevel": "debug"
-}
-```
 
 ## Example Configurations
 
-### Security-Focused Team
+### Single-Vendor Workspace
 
 ```json filename=".vscode/settings.json"
 {
-  "sentriflow.minimumSeverity": "warning",
-  "sentriflow.disabledCategories": ["Documentation"],
-  "sentriflow.showQuickFixes": true
+  "sentriflow.defaultVendor": "juniper-junos",
+  "sentriflow.disabledRules": ["NET-DOC-001"]
 }
 ```
 
-### Large Configuration Repository
+### Rule Review
 
 ```json filename=".vscode/settings.json"
 {
-  "sentriflow.incrementalValidation": true,
-  "sentriflow.maxFileSize": 10000000,
-  "sentriflow.validationDelay": 1000,
-  "sentriflow.maxProblems": 200,
-  "sentriflow.excludePatterns": [
-    "**/archive/**",
-    "**/backup/**"
-  ]
-}
-```
-
-### Compliance Team
-
-```json filename=".vscode/settings.json"
-{
-  "sentriflow.minimumSeverity": "info",
-  "sentriflow.groupIssuesBy": "category",
-  "sentriflow.showSidebarPanel": true
+  "sentriflow.treeGrouping": "category-vendor",
+  "sentriflow.showTagsSection": true,
+  "sentriflow.tagTypeFilter": "security"
 }
 ```
 

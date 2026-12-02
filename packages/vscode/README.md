@@ -10,13 +10,14 @@ SentriFlow checks your network configurations (Cisco, Juniper, Arista, etc.) aga
 
 - **Real-time validation**: See policy violations as you type
 - **Multi-vendor support**: Cisco, Juniper, Arista, Fortinet, Palo Alto, and more
-- **Auto-detection**: Automatically detects vendor from configuration content
+- **Auto-detection**: Automatically detects vendor from configuration content; an undetected vendor shows a hint with a "Choose vendor for this file..." quick fix instead of a guess
 - **Customizable rules**: Use default best-practice rules or define company-specific policies
 - **Rule management**: Enable/disable individual rules, vendors, or entire packs with 1-click
 - **Visual configuration**: Activity Bar with TreeView and Settings panel for easy management
 - **Rich hover tooltips**: Hover over diagnostics for detailed rule info, tags, and remediation
 - **Category filtering**: Filter diagnostics by rule category
-- **SARIF export**: Export results for CI/CD integration
+- **Suppressions shared with the CLI**: Suppress a finding with a reason; it is stored in `.sentriflow-suppressions.json`, which the CLI honours in CI
+- **Parser warnings**: Unbalanced braces, unterminated banners and mixed `set`/brace formats appear as Information diagnostics (source `sentriflow-parser`)
 
 ## Activity Bar & Rules Panel
 
@@ -133,6 +134,10 @@ The extension automatically activates for files with these extensions:
 | `sentriflow.disabledRules` | List of rule IDs to disable globally | `[]` |
 | `sentriflow.blockedPacks` | List of rule pack names to block | `[]` |
 | `sentriflow.packVendorOverrides` | Per-pack vendor settings | `{}` |
+| `sentriflow.customRules.enabled` | Load custom JSON rules from `.sentriflow/rules/` in the workspace | `true` |
+| `sentriflow.customRules.disabledRules` | List of custom rule IDs to disable | `[]` |
+| `sentriflow.ipAddresses.filterSpecialRanges` | Hide loopback, multicast, reserved and broadcast addresses in the IP Addresses view | `false` |
+| `sentriflow.debug` | Enable debug logging in the SentriFlow output channel | `false` |
 
 ### Disabling Individual Rules
 
@@ -234,6 +239,21 @@ To block external rule packs from loading:
 | `SENTRIFLOW: Set as Network Config` | Set file language to network-config |
 | `SENTRIFLOW: Toggle Debug Logging` | Enable/disable debug output |
 
+## Suppressions
+
+Some findings are accepted risks. Hover a diagnostic or open the quick fix menu (`Ctrl+.`) and choose **Suppress This Occurrence** or **Suppress Rule in This File**. The extension asks for a reason and writes the entry to `.sentriflow-suppressions.json` at the root of the workspace folder, the same file the CLI reads when run from that folder. Commit it so CI honours the suppression too.
+
+Inline comments work as in the CLI: `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable`/`sentriflow-enable` and `sentriflow-disable-file`, for example `! sentriflow-disable-next-line NET-SNMP-002 -- lab router`. When a rule reports several findings on one line, `RULE:word` suppresses only the one whose message contains that word.
+
+The **Suppressions** view lists and removes entries. Suppressions created by versions before 0.6.0 were stored only in VS Code; run **SentriFlow: Migrate Suppressions to Shared File** to move them. See the [suppressions guide](https://docs.sentriflow.com.au/cli/suppressions).
+
+| Command | Description |
+|---------|-------------|
+| `SENTRIFLOW: Suppress This Occurrence` | Suppress one finding (asks for a reason) |
+| `SENTRIFLOW: Suppress Rule in This File` | Suppress a rule for the current file |
+| `SENTRIFLOW: Show Suppressions` | Focus the Suppressions view |
+| `SENTRIFLOW: Migrate Suppressions to Shared File` | Move workspace-only suppressions to `.sentriflow-suppressions.json` |
+
 ## Hover Tooltips
 
 Hover over any diagnostic (squiggly underline) to see detailed information:
@@ -251,11 +271,10 @@ The diagnostic messages also include the rule ID and category in brackets for qu
 
 ## Status Bar
 
-The extension shows three status bar items:
+The extension shows two status bar items:
 
 1. **SENTRIFLOW** - Scan status with error/warning counts (hover for details with quick action links)
-2. **Vendor** - Detected or configured vendor (click to change, hover for pack info)
-3. **Rules** - Active rule count (click to manage, hover shows disabled count)
+2. **Vendor** - Detected or configured vendor, or "Vendor: undetected" (click to change, hover for pack info)
 
 **Rich Tooltips**: Hover over any status bar item for detailed information with clickable links to common actions.
 

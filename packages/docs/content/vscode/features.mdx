@@ -1,273 +1,117 @@
 ---
-title: "VS Code Extension Features: Diagnostics, Quick Fixes, and More"
-description: "Walkthrough of SentriFlow VS Code extension features including inline diagnostics, Problems panel integration, quick fixes with one-click remediation, sidebar rule browser, status bar, and keyboard shortcuts."
+title: "VS Code Extension Features: Diagnostics, Suppressions, and More"
+description: "Walkthrough of SentriFlow VS Code extension features: inline diagnostics, Problems panel integration, quick fixes for suppressions and vendor selection, the rules, IP address and suppressions views, status bar and commands."
 ---
 
-import { Callout, Steps, Tabs } from 'nextra/components'
+import { Callout } from 'nextra/components'
 
 # Features Guide
 
-The SentriFlow VS Code extension provides a rich set of features for validating and managing network configuration files. This guide covers all UI features and workflows.
+The SentriFlow VS Code extension validates network configuration files as you edit them. This guide covers its UI features and workflows. All processing is local: the extension makes no network calls and collects no telemetry.
 
 ## Real-Time Validation
 
 ### Inline Diagnostics
 
-Issues are highlighted directly in the editor as you type:
+Files are scanned when you open them, as you type and when you save. Issues are underlined in the editor:
 
 - **Red wavy underline** - Error (high severity)
 - **Yellow wavy underline** - Warning (medium severity)
 - **Blue wavy underline** - Info (low severity)
 
-Hover over highlighted code to see:
-- Issue description
-- Rule ID
-- Remediation steps
-- Link to documentation
+Hover over an underlined line to see the rule ID and category, its tags, the description and the remediation text, with links to suppress the finding.
 
 ### Problems Panel
 
-View all issues in the Problems panel (`Ctrl+Shift+M` / `Cmd+Shift+M`):
+View all issues in the Problems panel (`Ctrl+Shift+M` / `Cmd+Shift+M`). Each diagnostic reads `[RULE-ID] (Category) message`, with source `SentriFlow`:
 
-```
-PROBLEMS
-├─ router.conf (3 issues)
-│  ├─ [error] NET-AUTH-001: SSH timeout not configured (line 45)
-│  ├─ [warning] NET-LOG-003: Logging buffer too small (line 12)
-│  └─ [info] NET-DOC-001: Interface missing description (line 23)
-└─ switch.conf (1 issue)
-   └─ [warning] NET-TRUNK-002: Native VLAN is 1 (line 67)
+```text
+[NET-SNMP-002] (Protocol-Security) Default SNMP community string "public" detected. Use a complex string.
 ```
 
 Click any issue to jump to its location in the editor.
 
+### Vendor Detection and Parser Warnings
+
+The vendor is detected from each file's content. When it cannot be detected, the file is not scanned as Cisco IOS: the status bar shows **Vendor: undetected** and an Information hint at line 1 offers a **Choose vendor for this file...** quick fix. Low-confidence detections show a hint too.
+
+Parser warnings, such as unbalanced braces, an unterminated banner or a mix of `set` and brace formats, appear as Information diagnostics with source `sentriflow-parser`.
+
 ## Quick Fixes
 
-<Callout type="info">
-  Quick fixes are available for many common issues. Look for the lightbulb icon!
-</Callout>
+Press `Ctrl+.` (Windows/Linux) or `Cmd+.` (macOS) on a diagnostic, or click the lightbulb. The extension does not rewrite your configuration; its quick fixes are:
 
-### Using Quick Fixes
+| Quick fix | Effect |
+|-----------|--------|
+| **Suppress RULE on this line** | Adds an entry for this occurrence to `.sentriflow-suppressions.json` (asks for a reason) |
+| **Suppress RULE in this file** | Adds an entry for the rule in this file (asks for a reason) |
+| **Disable RULE globally** | Adds the rule to `sentriflow.disabledRules` |
+| **Choose vendor for this file...** | On the vendor hint: picks the vendor for an undetected file |
 
-<Steps>
-
-### Position Cursor
-
-Click on an underlined configuration line.
-
-### Open Quick Fixes
-
-Press `Ctrl+.` (Windows/Linux) or `Cmd+.` (macOS), or click the lightbulb icon.
-
-### Select Fix
-
-Choose from available fixes:
-- **Apply fix** - Automatically correct the issue
-- **Disable rule** - Add comment to disable this rule for this line
-- **Disable rule for file** - Disable rule for entire file
-
-</Steps>
-
-### Example Quick Fixes
-
-**NET-AUTH-001: SSH timeout not configured**
-
-```diff
-line vty 0 4
- transport input ssh
- login local
-+ exec-timeout 15 0
-```
-
-**NET-TRUNK-002: Native VLAN is 1**
-
-```diff
-interface GigabitEthernet0/1
- switchport mode trunk
-+ switchport trunk native vlan 999
-```
-
-## Sidebar Panel
-
-The SentriFlow sidebar provides a hierarchical view of all issues across your workspace.
-
-### Opening the Sidebar
-
-Click the SentriFlow icon in the Activity Bar (left side), or:
-- Press `Ctrl+Shift+E` then select SentriFlow view
-- Use Command Palette: "SentriFlow: Show Sidebar"
-
-### Sidebar Features
-
-#### Issue Tree
-
-Issues organized by:
-- **Severity** (default) - Errors, Warnings, Info
-- **Category** - Authentication, Logging, etc.
-- **File** - By configuration file
-- **Rule** - By rule ID
-
-Right-click the sidebar header to change grouping.
-
-#### Issue Actions
-
-Right-click any issue for actions:
-- **Go to Issue** - Jump to location
-- **Apply Quick Fix** - Fix if available
-- **Disable Rule** - Disable this rule
-- **Copy Rule ID** - Copy to clipboard
-- **View Rule Documentation** - Open docs
-
-#### Statistics Bar
-
-Shows issue count summary:
-```
-2 errors | 5 warnings | 3 info
-```
-
-Click to filter by severity.
-
-### Tree View Controls
-
-| Icon | Action |
-|------|--------|
-| Refresh | Re-run validation |
-| Collapse All | Collapse tree |
-| Filter | Toggle severity filter |
-| Sort | Change sort order |
-
-## Status Bar
-
-The status bar shows SentriFlow status for the current file:
-
-```
-[SentriFlow: cisco-ios] 2 errors, 3 warnings
-```
-
-Click to:
-- Change vendor
-- View validation summary
-- Open settings
-
-### Status Bar Icons
-
-| Icon | Meaning |
-|------|---------|
-| Check | No issues |
-| Warning | Has warnings |
-| X | Has errors |
-| Loading | Validation in progress |
-| Disabled | Extension disabled for file |
-
-## Code Lens
-
-Code Lens annotations appear above configuration sections:
-
-```text
-1 issue: NET-TRUNK-002
-interface GigabitEthernet0/1
-  switchport mode trunk
-  switchport trunk native vlan 1
-```
-
-Click the Code Lens to:
-- View issue details
-- Apply quick fix
-- Disable rule
-
-### Enabling/Disabling Code Lens
-
-```json filename="settings.json"
-{
-  "sentriflow.codeLens.enabled": true,
-  "sentriflow.codeLens.showIssueCount": true
-}
-```
+To fix a finding, follow the remediation text in the hover and save the file to re-scan.
 
 ## Suppressions
 
-Accepted findings can be suppressed from the hover or the quick fix menu (**Suppress This Occurrence**, **Suppress Rule in This File**). The extension asks for a reason and records the suppression in `.sentriflow-suppressions.json`, the same file the CLI reads in CI. Inline `sentriflow-disable` comments in the configuration are honoured too. See [Suppressions](/cli/suppressions) for the syntax, the file format and migrating suppressions created by earlier versions.
+Suppressions are shared with the CLI. **Suppress This Occurrence** and **Suppress Rule in This File** write to `.sentriflow-suppressions.json` at the root of the workspace folder, the file the CLI reads when run from that folder; commit it so CI honours the suppression too. Inline `sentriflow-disable` comments in the configuration are honoured, including `RULE:word` to suppress one of several findings a rule reports on a line.
+
+The **Suppressions** view lists the entries, including expired ones, and removes them. Suppressions created by versions before 0.6.0 were stored only in VS Code; they still apply, are shown as "workspace only", and **SentriFlow: Migrate Suppressions to Shared File** moves them. See [Suppressions](/cli/suppressions) for the syntax and the file format.
+
+## Sidebar
+
+Click the SentriFlow icon in the Activity Bar to open four views:
+
+- **Rules** - every rule, grouped by pack and vendor or category (`sentriflow.treeGrouping`), plus a "By Tag" section. Toggle a pack, vendor or rule with one click; right-click to copy a rule ID, view details or copy a rule to your custom rules file.
+- **IP Addresses** - IP addresses and subnets in the current file. Click one to copy it, or copy a whole category.
+- **Suppressions** - the suppressions described above.
+- **Settings** - a form for the extension settings.
+
+## Status Bar
+
+The status bar shows two items:
+
+| Item | Description | Click Action |
+|------|-------------|--------------|
+| **SENTRIFLOW** | Scan status with error and warning counts | Scan the file |
+| **Vendor** | Detected or configured vendor, or "Vendor: undetected" | Change vendor |
+
+Hover over an item for details and quick action links.
 
 ## Commands
 
-Access commands via Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`):
-
-### Validation Commands
+Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and type "SentriFlow":
 
 | Command | Description |
 |---------|-------------|
-| SentriFlow: Validate File | Validate current file |
-| SentriFlow: Validate Workspace | Validate all files |
-| SentriFlow: Clear Diagnostics | Clear all issues |
+| SentriFlow: Scan Configuration | Scan the current file |
+| SentriFlow: Scan Selected Text | Scan only the selection |
+| SentriFlow: Scan with SentriFlow | Scan files or folders (Explorer context menu) |
+| SentriFlow: Select Vendor | Choose the vendor for parsing |
+| SentriFlow: Set as Network Config | Set the file's language to Network Config |
+| SentriFlow: Disable Rule... / Enable Disabled Rule... | Disable or re-enable a rule by ID |
+| SentriFlow: Enable/Disable Pack... / Enable/Disable Vendor... | Toggle rule packs or vendors |
+| SentriFlow: Show All Disabled Items | Summary of disabled packs, vendors and rules |
+| SentriFlow: Filter Diagnostics by Category | Show only one category's diagnostics |
+| SentriFlow: Create Custom Rules File | Create `.sentriflow/rules/*.json` with an example |
+| SentriFlow: Show Suppressions | Focus the Suppressions view |
+| SentriFlow: Migrate Suppressions to Shared File | Move workspace-only suppressions to the shared file |
+| SentriFlow: Toggle Debug Logging | Turn debug output on or off |
 
-### Configuration Commands
-
-| Command | Description |
-|---------|-------------|
-| SentriFlow: Set Vendor | Change vendor for current file |
-| SentriFlow: Open Settings | Open extension settings |
-| SentriFlow: Reload Rules | Reload custom rules |
-
-### Navigation Commands
-
-| Command | Description |
-|---------|-------------|
-| SentriFlow: Go to Next Issue | Jump to next issue |
-| SentriFlow: Go to Previous Issue | Jump to previous issue |
-| SentriFlow: Show All Issues | Open Problems panel |
-
-### Rule Commands
-
-| Command | Description |
-|---------|-------------|
-| SentriFlow: Disable Rule | Disable rule for line/file |
-| SentriFlow: View Rule Documentation | Open rule docs |
-| SentriFlow: List All Rules | Show all rules in output |
-
-## Keyboard Shortcuts
-
-Default keyboard shortcuts (customizable):
-
-| Shortcut | Action |
-|----------|--------|
-| `Ctrl+Shift+V` | Validate current file |
-| `F8` | Go to next issue |
-| `Shift+F8` | Go to previous issue |
-| `Ctrl+.` | Show quick fixes |
-
-### Customizing Shortcuts
-
-Open Keyboard Shortcuts (`Ctrl+K Ctrl+S`) and search for "SentriFlow".
+The extension adds no keyboard shortcuts of its own. Assign them in Keyboard Shortcuts (`Ctrl+K Ctrl+S`), for example:
 
 ```json filename="keybindings.json"
 {
   "key": "ctrl+shift+s",
-  "command": "sentriflow.validateFile"
+  "command": "sentriflow.scan"
 }
 ```
 
 ## Output Panel
 
-View detailed logs in the Output panel:
-
-1. Open Output panel: `View > Output`
-2. Select "SentriFlow" from dropdown
-
-### Log Levels
-
-Configure log verbosity:
-
-```json filename="settings.json"
-{
-  "sentriflow.logLevel": "debug"
-}
-```
-
-Levels: `error`, `warn`, `info`, `debug`
+To see logs, open **View > Output** and select "SentriFlow Linter". Turn on `sentriflow.debug` (or run **SentriFlow: Toggle Debug Logging**) for detailed output.
 
 ## Multi-Root Workspaces
 
-SentriFlow supports multi-root workspaces with per-folder configuration:
+Settings can differ per workspace folder:
 
 ```json filename="workspace.code-workspace"
 {
@@ -281,69 +125,22 @@ SentriFlow supports multi-root workspaces with per-folder configuration:
 }
 ```
 
-Each folder can have its own `.vscode/settings.json` with SentriFlow overrides.
-
-## Performance Tips
-
-### Large Files
-
-For large configuration files (>1MB):
-
-```json filename="settings.json"
-{
-  "sentriflow.incrementalValidation": true,
-  "sentriflow.validationDelay": 1000,
-  "sentriflow.maxProblems": 100
-}
-```
-
-### Many Files
-
-For workspaces with many files:
-
-```json filename="settings.json"
-{
-  "sentriflow.parallelValidation": true,
-  "sentriflow.excludePatterns": [
-    "**/archive/**",
-    "**/backup/**"
-  ]
-}
-```
-
-### Memory Usage
-
-If experiencing high memory usage:
-
-```json filename="settings.json"
-{
-  "sentriflow.maxFileSize": 1000000,
-  "sentriflow.disableForLargeFiles": true
-}
-```
+Each folder can have its own `.vscode/settings.json` with SentriFlow overrides, and its own `.sentriflow-suppressions.json` at the folder root.
 
 ## Troubleshooting
 
 ### Issues Not Showing
 
-1. Check file association: Status bar should show vendor
-2. Verify minimum severity setting
-3. Check if file is excluded by patterns
-4. Run "SentriFlow: Validate File" manually
-
-### Slow Validation
-
-1. Enable incremental validation
-2. Increase validation delay
-3. Exclude large directories
-4. Check Output panel for errors
+1. Check that the file's language is Network Config (status bar), or run **SentriFlow: Set as Network Config**
+2. Check the vendor in the status bar; an undetected vendor shows a hint instead of diagnostics
+3. Check that `sentriflow.enableDefaultRules` is `true` and the rule is not disabled or suppressed
+4. Run **SentriFlow: Scan Configuration** manually
 
 ### Extension Not Starting
 
-1. Check VS Code version (1.85+)
-2. Verify Node.js is installed
-3. Check Output panel for errors
-4. Try reloading window
+1. Check the VS Code version (1.80 or later)
+2. Check the Output panel for errors
+3. Try **Developer: Reload Window**
 
 ## Next Steps
 
