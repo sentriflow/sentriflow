@@ -1,5 +1,6 @@
 {
   "name": "@sentriflow/rules-default",
+  "private": true,
   "version": "0.10.0",
   "description": "Default validation rules for SentriFlow network configuration linter",
   "license": "Apache-2.0",
@@ -27,9 +28,6 @@
     "LICENSE",
     "README.md"
   ],
-  "publishConfig": {
-    "access": "public"
-  },
   "dependencies": {
     "@sentriflow/core": "workspace:*"
   },
