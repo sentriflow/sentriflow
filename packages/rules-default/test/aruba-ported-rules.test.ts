@@ -347,6 +347,16 @@ radius-server host 10.0.0.20 key ciphertext AQBapXN0dXZ3eHl6YWJjZGVmZ2hpamts vrf
         expect(failures(RadiusKeyConfigured, radius)).toEqual([]);
     });
 
+    test('a global key in a snippet with no indented line covers every host', () => {
+        // Unindented text nests the key line under the host line above it
+        const tacacs = 'tacacs-server host 10.0.0.31 vrf mgmt\ntacacs-server host 10.0.0.32 vrf mgmt\ntacacs-server key ciphertext AQBapWJh\n';
+        expect(failures(TacacsKeyConfigured, tacacs)).toEqual([]);
+        const radius = 'radius-server host 10.0.0.21 vrf mgmt\nradius-server host 10.0.0.22 vrf mgmt\nradius-server key plaintext s3cret\n';
+        expect(failures(RadiusKeyConfigured, radius)).toEqual([]);
+        const keyless = 'tacacs-server host 10.0.0.31 vrf mgmt\ntacacs-server timeout 5\n';
+        expect(failures(TacacsKeyConfigured, keyless)).toHaveLength(1);
+    });
+
     test('a host with no key anywhere still fails, once, on the host line', () => {
         const config = `${CX}tacacs-server host 10.0.0.30 vrf mgmt\ntacacs-server timeout 5\n`;
         expect(failures(TacacsKeyConfigured, config).map((r) => r.nodeId)).toEqual(['tacacs-server host 10.0.0.30 vrf mgmt']);

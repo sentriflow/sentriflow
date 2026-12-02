@@ -383,7 +383,8 @@ export const AaaConfigured: IRule = {
  * secret. Only `host` statements name a server (`key`, `timeout`, ... are
  * settings). A host has its key inline (AOS-CX `key ciphertext|plaintext <k>`,
  * AOS-Switch `key "<k>"`), as a `key` child, or from a global
- * `<kind>-server key` statement. Undefined for a statement that is not a host.
+ * `<kind>-server key` statement (top level, or nested under a host line when
+ * the text has no indentation). Undefined for a statement that is not a host.
  */
 const serverKeyMissing = (
   node: ConfigNode,
@@ -396,7 +397,10 @@ const serverKeyMissing = (
   const rest = words.slice(2);
   if (rest.includes('key') || rest.includes('encrypted-key') || hasChildCommand(node, 'key')) return false;
   const globalKeys = [`${kind}-server key `, `${kind}-server encrypted-key `];
-  return !indexOf(context)?.statements.some((s) => globalKeys.some((g) => textOf(s).startsWith(g)));
+  const isGlobalKey = (s: ConfigNode): boolean => globalKeys.some((g) => textOf(s).startsWith(g));
+  // Text with no indented line at all nests the global key line under the
+  // host line above it, so look one level down as well.
+  return !indexOf(context)?.statements.some((s) => isGlobalKey(s) || s.children.some(isGlobalKey));
 };
 
 /**
