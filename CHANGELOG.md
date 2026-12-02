@@ -7,9 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **CISCO-REF-001 (`error`) is new**: an `ip access-group` or `access-class` naming an ACL that is not defined in the file now fails CI with the default `--fail-on error`. Scanning a partial IOS configuration (a fragment without its ACL definitions) reports those references as undefined; pass complete configurations or suppress the rule for fragments.
+
 ### Added
 
 - **PAN-OS: XML configurations** (gecko#48). `running-config.xml`, saved or exported configurations, `show config running` in XML and XML API responses are auto-detected and give the same findings as the brace (`show config running`) and `set` exports. The XML is read without DTD processing (no external entities, no entity expansion). JunOS XML is reported as unsupported instead of being guessed.
+- **Experimental reference resolution for Cisco IOS / IOS XE** (gecko#59): rules can read a symbol table of the ACLs, prefix-lists, route-maps and other named objects a configuration defines and the commands that use them, and five new rules report undefined and unused references: CISCO-REF-001 (`error`) interface or line filter naming an undefined ACL, which IOS treats as permit-all; CISCO-REF-002 (`warning`) other undefined ACL references; CISCO-REF-003 (`warning`) undefined route-map; CISCO-REF-004 (`warning`) undefined prefix-list; CISCO-REF-005 (`info`) unused ACL, prefix-list or route-map.
 
 ## [0.9.0] - 2026-12-02
 
