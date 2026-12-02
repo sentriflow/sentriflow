@@ -2,7 +2,7 @@
 // Nokia SR OS specific rules
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
-import { startsWithIgnoreCase, includesIgnoreCase, locOf } from '@sentriflow/core';
+import { startsWithIgnoreCase, locOf } from '@sentriflow/core';
 import {
   hasChildCommand,
   getChildCommand,
@@ -340,6 +340,32 @@ const protocolReferencePass = (ruleId: string, node: ConfigNode): RuleResult => 
 });
 
 /**
+ * Whether a node sits directly under a parent whose first word is one of
+ * `parents` (or at the top level, or without an AST to tell). The same
+ * keyword elsewhere only references the object (`group "X"` under an MD-CLI
+ * BGP neighbor) or configures something else.
+ */
+const isDefinedUnder = (
+  context: Context | undefined,
+  node: ConfigNode,
+  parents: readonly string[]
+): boolean => {
+  const parent = parsedParentOf(context, node);
+  if (!parent) return true;
+  return parents.includes((parent.id.split(/\s+/)[0] ?? '').toLowerCase());
+};
+
+/** Passing result for a node that references, rather than defines, what a rule checks. */
+const referencePass = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
+  passed: true,
+  message,
+  ruleId,
+  nodeId: node.id,
+  level: 'info',
+  loc: node.loc,
+});
+
+/**
  * NOKIA-IF-001: Router interfaces should have descriptions
  */
 export const InterfaceDescriptionRequired: IRule = {
@@ -565,17 +591,11 @@ export const BgpGroupDescriptionRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Add description to BGP group: group "<name>" > description "<description>"',
   },
-  check: (node: ConfigNode): RuleResult => {
-    // Only check BGP groups (contains "group")
-    if (!includesIgnoreCase(node.id, 'group')) {
-      return {
-        passed: true,
-        message: 'Not a BGP group.',
-        ruleId: 'NOKIA-BGP-003',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    // A BGP group is defined under bgp; `group "X"` under an MD-CLI neighbor
+    // only references it, and other protocols (RIP, ...) have groups too
+    if (!isDefinedUnder(context, node, ['bgp'])) {
+      return referencePass('NOKIA-BGP-003', node, 'Not a BGP group definition.');
     }
 
     if (!hasDescription(node)) {

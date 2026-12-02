@@ -74,6 +74,12 @@ const nokiaFixture = (name: string): string =>
 const MD_CLI_INFO = nokiaFixture('md-cli-info.txt');
 const CLASSIC_DISPLAY = nokiaFixture('classic-display-config.txt');
 
+/** Zero-based line numbers of the lines of `config` that start with `text` (after indentation). */
+const linesStartingWith = (config: string, text: string): number[] =>
+  config
+    .split(/\r?\n/)
+    .flatMap((line, i) => (line.trim().startsWith(text) ? [i] : []));
+
 // ============================================================================
 // System Rules Tests
 // ============================================================================
@@ -545,6 +551,38 @@ describe('Nokia BGP Rules', () => {
       const results = runRule(BgpGroupDescriptionRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    test('does not judge the group reference under an MD-CLI neighbor', () => {
+      const config = `configure {
+    router "Base" {
+        bgp {
+            group "EBGP" {
+                description "Transit"
+            }
+            neighbor "192.0.2.1" {
+                group "EBGP"
+            }
+        }
+        rip {
+            group "RIP-1" {
+            }
+        }
+    }
+}`;
+      expect(runRule(BgpGroupDescriptionRequired, config).filter((r) => !r.passed)).toEqual([]);
+    });
+
+    test('judges only BGP group definitions in the MD-CLI and classic fixtures', () => {
+      const mdFailures = runRule(BgpGroupDescriptionRequired, MD_CLI_INFO).filter((r) => !r.passed);
+      expect(mdFailures.map((f) => f.loc?.startLine)).toEqual(linesStartingWith(MD_CLI_INFO, 'group "EBGP" {'));
+
+      const classicFailures = runRule(BgpGroupDescriptionRequired, CLASSIC_DISPLAY).filter((r) => !r.passed);
+      expect(classicFailures.map((f) => f.nodeId)).toEqual(['group "EBGP"', 'group "IBGP"']);
+
+      // Groups with descriptions; neighbors only reference them
+      const referencing = nokiaFixture('bgp-config.txt');
+      expect(runRule(BgpGroupDescriptionRequired, referencing).filter((r) => !r.passed)).toEqual([]);
     });
   });
 
