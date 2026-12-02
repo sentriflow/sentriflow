@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->451<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->498<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -400,6 +400,26 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `HUAWEI-LOG-002` | huawei-vrp | warning | Logging | - |
 | `HUAWEI-SSH-001` | huawei-vrp | info | Service-Hardening | - |
 | `HUAWEI-SSH-002` | huawei-vrp | info | Service-Hardening | - |
+| `HUAWEI-BGP-003` | huawei-vrp | error | Routing | - |
+| `HUAWEI-BGP-004` | huawei-vrp | warning | Routing | - |
+| `HUAWEI-BGP-005` | huawei-vrp | warning | Routing | - |
+| `HUAWEI-BGP-006` | huawei-vrp | warning | Routing | - |
+| `HUAWEI-BGP-007` | huawei-vrp | info | Routing | - |
+| `HUAWEI-OSPF-003` | huawei-vrp | warning | Routing | - |
+| `HUAWEI-ISIS-001` | huawei-vrp | warning | Routing | - |
+| `HUAWEI-ISIS-002` | huawei-vrp | warning | Routing | - |
+| `HUAWEI-VRRP-001` | huawei-vrp | warning | High-Availability | - |
+| `HUAWEI-IF-005` | huawei-vrp | warning | Service-Hardening | - |
+| `HUAWEI-IF-006` | huawei-vrp | warning | Service-Hardening | - |
+| `HUAWEI-IF-007` | huawei-vrp | info | Service-Hardening | - |
+| `HUAWEI-IF-008` | huawei-vrp | info | Network-Segmentation | - |
+| `HUAWEI-IF-009` | huawei-vrp | info | Service-Hardening | - |
+| `HUAWEI-NTP-001` | huawei-vrp | warning | Time-Synchronization | - |
+| `HUAWEI-CTRL-001` | huawei-vrp | warning | Service-Hardening | - |
+| `HUAWEI-AAA-003` | huawei-vrp | error | Authentication | - |
+| `HUAWEI-AAA-004` | huawei-vrp | warning | High-Availability | - |
+| `HUAWEI-SYS-005` | huawei-vrp | info | Documentation | - |
+| `HUAWEI-SYS-006` | huawei-vrp | warning | Protocol-Security | - |
 | `MIK-SYS-001` | mikrotik-routeros | warning | Documentation | - |
 | `MIK-SYS-002` | mikrotik-routeros | warning | Time-Synchronization | The NTP client should be enabled so logs and certificates use the correct time. |
 | `MIK-SYS-003` | mikrotik-routeros | info | IP-Addressing | The router should have DNS servers, configured or learned from a DHCP or PPPoE client. |
@@ -467,6 +487,33 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NOKIA-LAG-001` | nokia-sros | warning | Link-Aggregation | - |
 | `NOKIA-LAG-002` | nokia-sros | info | Link-Aggregation | - |
 | `NOKIA-LOG-001` | nokia-sros | warning | Logging | - |
+| `NOKIA-MGMT-001` | nokia-sros | warning | Authentication | - |
+| `NOKIA-MGMT-002` | nokia-sros | error | Protocol-Security | - |
+| `NOKIA-MGMT-003` | nokia-sros | warning | Protocol-Security | - |
+| `NOKIA-MGMT-004` | nokia-sros | warning | Authentication | - |
+| `NOKIA-MGMT-005` | nokia-sros | warning | Session-Management | - |
+| `NOKIA-CTRL-001` | nokia-sros | warning | Routing | - |
+| `NOKIA-CTRL-002` | nokia-sros | warning | Routing | - |
+| `NOKIA-CTRL-003` | nokia-sros | warning | Routing | - |
+| `NOKIA-CTRL-004` | nokia-sros | warning | Routing | - |
+| `NOKIA-BGP-005` | nokia-sros | info | Routing | - |
+| `NOKIA-BGP-006` | nokia-sros | warning | Routing | - |
+| `NOKIA-BGP-007` | nokia-sros | warning | Routing | - |
+| `NOKIA-BGP-008` | nokia-sros | warning | Routing | - |
+| `NOKIA-BGP-009` | nokia-sros | warning | Routing | - |
+| `NOKIA-CPM-001` | nokia-sros | warning | Service-Hardening | - |
+| `NOKIA-CPM-002` | nokia-sros | info | Service-Hardening | - |
+| `NOKIA-CPM-003` | nokia-sros | warning | Service-Hardening | - |
+| `NOKIA-DATA-001` | nokia-sros | info | Network-Segmentation | - |
+| `NOKIA-URPF-001` | nokia-sros | info | Network-Segmentation | - |
+| `NOKIA-VPRN-001` | nokia-sros | warning | Network-Segmentation | - |
+| `NOKIA-VPRN-002` | nokia-sros | info | Network-Segmentation | - |
+| `NOKIA-HA-001` | nokia-sros | warning | High-Availability | - |
+| `NOKIA-HA-002` | nokia-sros | info | High-Availability | - |
+| `NOKIA-LOG-002` | nokia-sros | info | Logging | - |
+| `NOKIA-LOG-003` | nokia-sros | info | Logging | - |
+| `NOKIA-LOG-004` | nokia-sros | info | Logging | - |
+| `NOKIA-LAG-003` | nokia-sros | warning | Link-Aggregation | - |
 | `CUM-IF-001` | cumulus-linux | warning | Documentation | - |
 | `CUM-IF-002` | cumulus-linux | warning | Network-Segmentation | - |
 | `CUM-IF-003` | cumulus-linux | info | Network-Segmentation | - |

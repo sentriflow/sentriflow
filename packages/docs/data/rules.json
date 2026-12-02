@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T02:28:24.764Z",
-  "totalRules": 451,
+  "generatedAt": "2026-12-02T02:29:09.903Z",
+  "totalRules": 498,
   "rules": [
     {
       "id": "NET-IP-001",
@@ -6724,6 +6724,563 @@
       }
     },
     {
+      "id": "HUAWEI-BGP-003",
+      "selector": "bgp",
+      "vendor": "huawei-vrp",
+      "category": "Routing",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure BGP peer authentication using \"peer <ip> password cipher <password>\" or \"peer <ip> keychain <name>\".",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ],
+          "cvssScore": 7.5,
+          "cvssVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N"
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-BGP-004",
+      "selector": "bgp",
+      "vendor": "huawei-vrp",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure GTSM for BGP peers using \"peer <ip> valid-ttl-hops <value>\".",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "spoofing"
+          },
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-BGP-005",
+      "selector": "bgp",
+      "vendor": "huawei-vrp",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure maximum prefix limits using \"peer <ip> route-limit <max> [<threshold>] [alert-only]\".",
+        "security": {
+          "cwe": [
+            "CWE-770"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "dos"
+          },
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-BGP-006",
+      "selector": "bgp",
+      "vendor": "huawei-vrp",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure prefix filtering using \"peer <ip> ip-prefix <name> import/export\" or \"peer <ip> route-policy <name>\".",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "access-control"
+          },
+          {
+            "type": "general",
+            "label": "bgp"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-BGP-007",
+      "selector": "bgp",
+      "vendor": "huawei-vrp",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable graceful restart using \"graceful-restart\" command in BGP configuration."
+      }
+    },
+    {
+      "id": "HUAWEI-OSPF-003",
+      "selector": "area",
+      "vendor": "huawei-vrp",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure OSPF area authentication using \"authentication-mode md5\" or \"authentication-mode hmac-sha256\", or \"ospf authentication-mode\" on every interface in the area.",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "ospf"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-ISIS-001",
+      "selector": "isis",
+      "vendor": "huawei-vrp",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure IS-IS area authentication using \"area-authentication-mode md5 cipher <key>\".",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "isis"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-ISIS-002",
+      "selector": "isis",
+      "vendor": "huawei-vrp",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure IS-IS domain authentication using \"domain-authentication-mode md5 cipher <key>\".",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "isis"
+          },
+          {
+            "type": "general",
+            "label": "routing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-VRRP-001",
+      "selector": "interface",
+      "vendor": "huawei-vrp",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure VRRP authentication using \"vrrp vrid <id> authentication-mode md5 <key>\".",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "vrrp"
+          },
+          {
+            "type": "general",
+            "label": "gateway"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-IF-005",
+      "selector": "interface",
+      "vendor": "huawei-vrp",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable ICMP redirect on external interfaces using \"undo icmp redirect send\".",
+        "security": {
+          "cwe": [
+            "CWE-940"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "icmp"
+          },
+          {
+            "type": "general",
+            "label": "redirect"
+          },
+          {
+            "type": "general",
+            "label": "mitm"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-IF-006",
+      "selector": "interface",
+      "vendor": "huawei-vrp",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable directed broadcast using \"undo ip directed-broadcast enable\".",
+        "security": {
+          "cwe": [
+            "CWE-406"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "smurf"
+          },
+          {
+            "type": "general",
+            "label": "amplification"
+          },
+          {
+            "type": "general",
+            "label": "dos"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-IF-007",
+      "selector": "interface",
+      "vendor": "huawei-vrp",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable ARP proxy on external interfaces using \"undo arp proxy enable\".",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "arp"
+          },
+          {
+            "type": "general",
+            "label": "spoofing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-IF-008",
+      "selector": "interface",
+      "vendor": "huawei-vrp",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable uRPF on edge interfaces using \"urpf strict\" or \"urpf loose\".",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "spoofing"
+          },
+          {
+            "type": "general",
+            "label": "urpf"
+          },
+          {
+            "type": "general",
+            "label": "anti-spoofing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-IF-009",
+      "selector": "interface",
+      "vendor": "huawei-vrp",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Disable LLDP on external interfaces using \"undo lldp enable\".",
+        "security": {
+          "cwe": [
+            "CWE-200"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "information-disclosure"
+          },
+          {
+            "type": "general",
+            "label": "lldp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-NTP-001",
+      "selector": "ntp-service",
+      "vendor": "huawei-vrp",
+      "category": "Time-Synchronization",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable NTP authentication using \"ntp-service authentication enable\", configure keys with \"ntp-service authentication-keyid <id> authentication-mode hmac-sha256 cipher <key>\" and reference a key on each server.",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "ntp"
+          },
+          {
+            "type": "general",
+            "label": "time"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-CTRL-001",
+      "selector": "cpu-defend policy",
+      "vendor": "huawei-vrp",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Enable auto-defend in CPU-defend policy using \"auto-defend enable\".",
+        "security": {
+          "cwe": [
+            "CWE-770"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "dos"
+          },
+          {
+            "type": "general",
+            "label": "control-plane"
+          },
+          {
+            "type": "general",
+            "label": "protection"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-AAA-003",
+      "selector": "hwtacacs-server template",
+      "vendor": "huawei-vrp",
+      "category": "Authentication",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure encrypted shared-key using \"hwtacacs-server shared-key cipher <key>\".",
+        "security": {
+          "cwe": [
+            "CWE-256"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "tacacs"
+          },
+          {
+            "type": "general",
+            "label": "encryption"
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUAWEI-AAA-004",
+      "selector": "hwtacacs-server template",
+      "vendor": "huawei-vrp",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure secondary HWTACACS server for redundancy."
+      }
+    },
+    {
+      "id": "HUAWEI-SYS-005",
+      "selector": "sysname",
+      "vendor": "huawei-vrp",
+      "category": "Documentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure login banner using \"header login\" command with legal warning text."
+      }
+    },
+    {
+      "id": "HUAWEI-SYS-006",
+      "selector": "snmp-agent usm-user",
+      "vendor": "huawei-vrp",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Use strong authentication for SNMPv3 users: \"authentication-mode sha2-256\" and \"privacy-mode aes256\".",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "cryptography"
+          },
+          {
+            "type": "general",
+            "label": "snmp"
+          },
+          {
+            "type": "general",
+            "label": "authentication"
+          }
+        ]
+      }
+    },
+    {
       "id": "MIK-SYS-001",
       "vendor": "mikrotik-routeros",
       "category": "Documentation",
@@ -7926,6 +8483,621 @@
       }
     },
     {
+      "id": "NOKIA-MGMT-001",
+      "selector": "security",
+      "vendor": "nokia-sros",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure TACACS+ for centralized authentication: system > security > aaa > remote-servers > tacplus",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-MGMT-002",
+      "selector": "ssh",
+      "vendor": "nokia-sros",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "error",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure SSH v2 only with strong ciphers: list only aes*-ctr ciphers in server-cipher-list(-v2); remove 3des-cbc, blowfish-cbc, arcfour.",
+        "security": {
+          "cwe": [
+            "CWE-327"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-MGMT-003",
+      "selector": "community",
+      "vendor": "nokia-sros",
+      "category": "Protocol-Security",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure SNMPv3 with authentication and privacy: snmp > access > security-level privacy",
+        "security": {
+          "cwe": [
+            "CWE-319",
+            "CWE-798"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "encryption"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-MGMT-004",
+      "selector": "ntp",
+      "vendor": "nokia-sros",
+      "category": "Authentication",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure NTP with authentication: ntp > authentication-key <id> type message-digest key \"<key>\", and server <ip> key-id <id>",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-MGMT-005",
+      "selector": "security",
+      "vendor": "nokia-sros",
+      "category": "Session-Management",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure management access filters: security > management-access-filter > ip-filter with entries and default-action drop",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "access-control"
+          },
+          {
+            "type": "general",
+            "label": "management-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-CTRL-001",
+      "selector": "ospf",
+      "vendor": "nokia-sros",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure OSPF authentication using keychains: ospf > area > interface > authentication-keychain \"<name>\" (classic: auth-keychain)",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "control-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-CTRL-002",
+      "selector": "isis",
+      "vendor": "nokia-sros",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure IS-IS authentication: isis > level 1/2 > authentication-keychain \"<name>\" (classic: auth-keychain)",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "control-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-CTRL-003",
+      "selector": "ldp",
+      "vendor": "nokia-sros",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure LDP authentication: ldp > tcp-session-parameters > peer-transport <ip> > authentication-key (classic: peer-parameters peer <ip> authentication-key)",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "control-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-CTRL-004",
+      "selector": "rsvp",
+      "vendor": "nokia-sros",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure RSVP authentication: rsvp > interface > authentication-key or authentication-keychain \"<name>\"",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "control-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-BGP-005",
+      "selector": "bgp",
+      "vendor": "nokia-sros",
+      "category": "Routing",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure BGP graceful restart: bgp > graceful-restart"
+      }
+    },
+    {
+      "id": "NOKIA-BGP-006",
+      "selector": "bgp",
+      "vendor": "nokia-sros",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure BGP authentication: bgp > group > authentication-keychain \"<name>\" or authentication-key (classic: auth-keychain)",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "bgp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-BGP-007",
+      "selector": "bgp",
+      "vendor": "nokia-sros",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure BGP TTL security: bgp > group > ttl-security 255",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "spoofing-protection"
+          },
+          {
+            "type": "general",
+            "label": "bgp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-BGP-008",
+      "selector": "bgp",
+      "vendor": "nokia-sros",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure BGP prefix filtering: bgp > group > import > policy",
+        "security": {
+          "cwe": [
+            "CWE-20"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "input-validation"
+          },
+          {
+            "type": "general",
+            "label": "bgp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-BGP-009",
+      "selector": "bgp",
+      "vendor": "nokia-sros",
+      "category": "Routing",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure BGP max-prefix: group or neighbor > prefix-limit <family> maximum <value>",
+        "security": {
+          "cwe": [
+            "CWE-770"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "resource-exhaustion"
+          },
+          {
+            "type": "general",
+            "label": "bgp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-CPM-001",
+      "selector": "security",
+      "vendor": "nokia-sros",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure CPM filter: system > security > cpm-filter > ip-filter with entries, admin-state enable and default-action drop",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "access-control"
+          },
+          {
+            "type": "general",
+            "label": "control-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-CPM-002",
+      "selector": "interface",
+      "vendor": "nokia-sros",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Apply a CPU protection policy: interface > cpu-protection <policy-id>",
+        "security": {
+          "cwe": [
+            "CWE-770"
+          ]
+        }
+      }
+    },
+    {
+      "id": "NOKIA-CPM-003",
+      "selector": "cpm-filter",
+      "vendor": "nokia-sros",
+      "category": "Service-Hardening",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure CPM filter with default-action drop: cpm-filter > default-action drop",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "access-control"
+          },
+          {
+            "type": "general",
+            "label": "control-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-DATA-001",
+      "selector": "interface",
+      "vendor": "nokia-sros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Apply IP filter to interface: interface > ingress > filter ip <filter-id>",
+        "security": {
+          "cwe": [
+            "CWE-284"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "access-control"
+          },
+          {
+            "type": "general",
+            "label": "data-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-URPF-001",
+      "selector": "interface",
+      "vendor": "nokia-sros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Enable uRPF: interface > ipv4 > urpf-check > mode strict|loose (classic: interface > urpf-check)",
+        "security": {
+          "cwe": [
+            "CWE-290"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "spoofing-protection"
+          },
+          {
+            "type": "general",
+            "label": "data-plane"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-VPRN-001",
+      "selector": "vprn",
+      "vendor": "nokia-sros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure VPRN with route-distinguisher and vrf-target for proper isolation"
+      }
+    },
+    {
+      "id": "NOKIA-VPRN-002",
+      "selector": "vprn",
+      "vendor": "nokia-sros",
+      "category": "Network-Segmentation",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Review GRT leaking configuration and apply policy controls: grt-leaking > export-grt > policy"
+      }
+    },
+    {
+      "id": "NOKIA-HA-001",
+      "selector": "peer",
+      "vendor": "nokia-sros",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "warning",
+        "obu": "Security",
+        "owner": "NetOps",
+        "remediation": "Configure MC-LAG authentication: redundancy > multi-chassis > peer > authentication-key",
+        "security": {
+          "cwe": [
+            "CWE-287"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "authentication"
+          },
+          {
+            "type": "general",
+            "label": "high-availability"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-HA-002",
+      "selector": "bgp",
+      "vendor": "nokia-sros",
+      "category": "High-Availability",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable BFD for BGP: bgp > group > bfd-liveness true (classic: bfd-enable)"
+      }
+    },
+    {
+      "id": "NOKIA-LOG-002",
+      "selector": "log",
+      "vendor": "nokia-sros",
+      "category": "Logging",
+      "metadata": {
+        "level": "info",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Configure SNMP traps: log > snmp-trap-group <id> > trap-target"
+      }
+    },
+    {
+      "id": "NOKIA-LOG-003",
+      "selector": "log",
+      "vendor": "nokia-sros",
+      "category": "Logging",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure event control: log > log-events (classic: event-control) for security events"
+      }
+    },
+    {
+      "id": "NOKIA-LOG-004",
+      "selector": "log",
+      "vendor": "nokia-sros",
+      "category": "Logging",
+      "metadata": {
+        "level": "info",
+        "obu": "Security",
+        "owner": "SecOps",
+        "remediation": "Configure accounting: log > accounting-policy <id>",
+        "security": {
+          "cwe": [
+            "CWE-778"
+          ]
+        },
+        "tags": [
+          {
+            "type": "general",
+            "label": "logging"
+          },
+          {
+            "type": "general",
+            "label": "audit"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NOKIA-LAG-003",
+      "selector": "lag",
+      "vendor": "nokia-sros",
+      "category": "Link-Aggregation",
+      "metadata": {
+        "level": "warning",
+        "obu": "Network Engineering",
+        "owner": "NetOps",
+        "remediation": "Enable LACP on LAG: lag <id> > lacp > mode active"
+      }
+    },
+    {
       "id": "CUM-IF-001",
       "selector": "iface",
       "vendor": "cumulus-linux",
@@ -8562,30 +9734,30 @@
       "fortinet-fortigate": 42,
       "extreme-exos": 13,
       "extreme-voss": 14,
-      "huawei-vrp": 22,
+      "huawei-vrp": 42,
       "mikrotik-routeros": 45,
-      "nokia-sros": 22,
+      "nokia-sros": 49,
       "cumulus-linux": 32
     },
     "bySeverity": {
-      "error": 103,
-      "warning": 257,
-      "info": 91
+      "error": 106,
+      "warning": 287,
+      "info": 105
     },
     "byCategory": {
       "IP-Addressing": 11,
-      "Documentation": 46,
-      "Network-Segmentation": 80,
-      "Session-Management": 25,
-      "Service-Hardening": 41,
-      "Routing": 64,
-      "Protocol-Security": 26,
-      "High-Availability": 28,
-      "Authentication": 38,
-      "Logging": 22,
-      "Time-Synchronization": 17,
+      "Documentation": 47,
+      "Network-Segmentation": 85,
+      "Session-Management": 26,
+      "Service-Hardening": 49,
+      "Routing": 81,
+      "Protocol-Security": 29,
+      "High-Availability": 32,
+      "Authentication": 41,
+      "Logging": 25,
+      "Time-Synchronization": 18,
       "VPN": 12,
-      "Link-Aggregation": 7,
+      "Link-Aggregation": 8,
       "Wireless": 16,
       "Security-Profiles": 18
     }
