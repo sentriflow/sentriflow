@@ -7472,3 +7472,138 @@ describe('Fixture coverage: JUN-LOG-002 says what the missing stanza means (geck
         expect(failed[0]?.message).not.toMatch(/logging not configured/i);
     });
 });
+
+describe('Fixture coverage: SRX rules evaluate logical systems (gecko#60)', () => {
+    const rulesPromise = collectAllExportedRules();
+    const run = async (id: string, config: string) => {
+        const rule = (await rulesPromise).find((r) => r.id === id);
+        if (!rule) throw new Error(`missing rule ${id}`);
+        return runRule(rule, { vendor: 'junos', fail: '', pass: '' }, config);
+    };
+
+    // Lines are 0-based: line 2 is LS1's `security`.
+    const LOGICAL_SYSTEMS = `logical-systems {
+    LS1 {
+        security {
+            zones {
+                security-zone trust;
+            }
+        }
+    }
+    LS2 {
+        interfaces {
+            ge-0/0/1;
+        }
+        security {
+            zones {
+                security-zone trust;
+            }
+            policies {
+                from-zone trust to-zone trust {
+                    policy allow-all {
+                        then {
+                            permit;
+                        }
+                    }
+                }
+            }
+            log {
+                mode stream;
+                stream SIEM {
+                    host {
+                        192.0.2.50;
+                    }
+                }
+            }
+        }
+    }
+}`;
+
+    test('JUN-ZONE-002 fails the logical system with zones and no policies, on its security node', async () => {
+        const failed = (await run('JUN-ZONE-002', LOGICAL_SYSTEMS)).filter((r) => !r.passed);
+        expect(failed).toHaveLength(1);
+        expect(failed[0]?.loc?.startLine).toBe(2);
+    });
+
+    test('JUN-ZONE-001 passes both logical systems (each has zones)', async () => {
+        expect((await run('JUN-ZONE-001', LOGICAL_SYSTEMS)).filter((r) => !r.passed)).toEqual([]);
+    });
+
+    test('JUN-LOG-002 fails the logical system without a security log, and passes the one with it', async () => {
+        const failed = (await run('JUN-LOG-002', LOGICAL_SYSTEMS)).filter((r) => !r.passed);
+        expect(failed).toHaveLength(1);
+        expect(failed[0]?.loc?.startLine).toBe(2);
+    });
+
+    test('a logical system is judged on its own, not by the top-level security stanza', async () => {
+        const config = `security {
+    zones {
+        security-zone trust;
+    }
+    policies {
+        from-zone trust to-zone trust {
+            policy allow-all {
+                then {
+                    permit;
+                }
+            }
+        }
+    }
+    log {
+        mode event;
+    }
+}
+${LOGICAL_SYSTEMS}`;
+        for (const id of ['JUN-ZONE-002', 'JUN-LOG-002']) {
+            const failed = (await run(id, config)).filter((r) => !r.passed);
+            expect(failed).toHaveLength(1);
+            expect(failed[0]?.loc?.startLine).toBe(19);
+        }
+    });
+
+    for (const id of ['JUN-ZONE-001', 'JUN-ZONE-002', 'JUN-LOG-002']) {
+        test(`${id} is silent on a router with logical systems and no security`, async () => {
+            const config = `system {
+    host-name mx1;
+}
+logical-systems {
+    CUST-A {
+        interfaces {
+            ge-0/0/1 {
+                unit 0 {
+                    family inet {
+                        address 198.51.100.1/24;
+                    }
+                }
+            }
+        }
+        protocols {
+            ospf {
+                area 0.0.0.0 {
+                    interface ge-0/0/1.0;
+                }
+            }
+        }
+    }
+}`;
+            expect(await run(id, config)).toEqual([]);
+        });
+
+        test(`${id} does not judge a logical-system security stanza that holds no SRX statements`, async () => {
+            const config = `logical-systems {
+    CUST-A {
+        security {
+            authentication-key-chains {
+                key-chain KC {
+                    key 1 {
+                        secret "x";
+                    }
+                }
+            }
+        }
+    }
+}`;
+            expect((await run(id, config)).filter((r) => !r.passed)).toEqual([]);
+        });
+    }
+});
