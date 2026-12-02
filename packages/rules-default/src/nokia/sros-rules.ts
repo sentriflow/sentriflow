@@ -784,6 +784,15 @@ export const OspfAreaInterfaceRequired: IRule = {
 // ============================================================================
 
 /**
+ * Services are defined under `service`; `vpls "<name>"` under a VPRN or IES
+ * interface only binds that interface to a routed VPLS.
+ */
+const isServiceReference = (context: Context | undefined, node: ConfigNode): boolean =>
+  !isDefinedUnder(context, node, ['service']);
+
+const SERVICE_REFERENCE_MESSAGE = 'Service reference, not a service definition.';
+
+/**
  * NOKIA-SVC-001: Services should have customer ID configured
  */
 export const ServiceCustomerRequired: IRule = {
@@ -797,8 +806,12 @@ export const ServiceCustomerRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Assign customer to service: vpls <id> > customer <customer-id>',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const serviceId = getServiceId(node);
+
+    if (isServiceReference(context, node)) {
+      return referencePass('NOKIA-SVC-001', node, SERVICE_REFERENCE_MESSAGE);
+    }
 
     if (!hasCustomer(node)) {
       return {

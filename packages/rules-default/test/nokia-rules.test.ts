@@ -772,6 +772,52 @@ describe('Nokia OSPF Rules', () => {
 // ============================================================================
 
 describe('Nokia Service Rules', () => {
+  // A routed VPLS is bound to a VPRN interface with `vpls "<name>"`, which
+  // only references the VPLS defined under service
+  const routedVpls = `configure {
+    service {
+        vpls "RVPLS-1" {
+            admin-state enable
+            customer "1"
+            service-id 10
+            sap 1/1/1:10 {
+            }
+        }
+        vprn "CUST-A" {
+            admin-state enable
+            customer "1"
+            interface "irb" {
+                vpls "RVPLS-1" {
+                }
+            }
+        }
+    }
+}`;
+  const routedVplsClassic = `configure
+    service
+        vpls 10 customer 1 name "RVPLS-1" create
+            sap 1/1/1:10 create
+            exit
+            admin-state enable
+        exit
+        vprn 20 customer 1 create
+            interface "irb" create
+                vpls "RVPLS-1"
+                exit
+            exit
+            no shutdown
+        exit
+    exit
+exit`;
+  /** Results of `rule` for routed-VPLS configurations: one VPLS definition each, on line 2. */
+  const vplsDefinitionsJudged = (rule: typeof SystemNameRequired) => {
+    for (const config of [routedVpls, routedVplsClassic]) {
+      const results = runRule(rule, config);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+      expect(results.filter((r) => !r.message.includes('reference')).map((r) => r.loc?.startLine)).toEqual([2]);
+    }
+  };
+
   describe('NOKIA-SVC-001: VPLS Customer', () => {
     test('should fail when VPLS has no customer', () => {
       const config = `configure {
@@ -806,6 +852,10 @@ describe('Nokia Service Rules', () => {
     test('accepts the customer in a classic CLI service header', () => {
       const results = runRule(ServiceCustomerRequired, nokiaFixture('vpls-service.txt'));
       expect(results.map((r) => [r.nodeId, r.passed])).toEqual([['vpls 1000 customer 100 create', true]]);
+    });
+
+    test('does not judge a routed VPLS binding under a VPRN interface', () => {
+      vplsDefinitionsJudged(ServiceCustomerRequired);
     });
   });
 
