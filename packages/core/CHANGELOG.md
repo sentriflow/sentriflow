@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- `ParseInputFormat` / `getInputFormat()` gains `'xml'` and `'flat'`, and `ParseWarning.code` gains `XML_MALFORMED` and `XML_DTD_IGNORED`; exhaustive `switch` statements over them need new cases.
+
 ### Added
 
 - PAN-OS XML input (gecko#48): `SchemaAwareParser` converts XML into the brace-display hierarchy (`getInputFormat()` returns `'xml'`; node `loc` and `rawText` are the element's XML line), with the new optional `VendorSchema.xmlFormat` (`XmlFormatHints`) and the parse warnings `XML_MALFORMED` and `XML_DTD_IGNORED`. `detectVendor` / `detectVendorWithConfidence` detect PAN-OS XML and return no vendor for other XML (JunOS XML is listed as unsupported). `IncrementalParser` re-parses XML documents in full.

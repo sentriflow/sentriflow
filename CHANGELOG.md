@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking
 
 - **CISCO-REF-001 (`error`) is new**: an `ip access-group` or `access-class` naming an ACL that is not defined in the file now fails CI with the default `--fail-on error`. Scanning a partial IOS configuration (a fragment without its ACL definitions) reports those references as undefined; pass complete configurations or suppress the rule for fragments.
+- **New warning- and info-level findings:** CISCO-REF-002, -003, -004 (`warning`) and CISCO-REF-005 (`info`) can fail runs that use `--fail-on warning` or `--fail-on info`.
+- **Files that produced no findings now do:** Nokia SR OS MD-CLI full-context (`/configure ...`) files and MD-CLI `info` output taken below the root are now detected and rebuilt, so the Nokia rules judge them; PAN-OS XML files passed to the CLI are now scanned instead of exiting 2.
+- **Core API: wider unions.** `ParseInputFormat` / `getInputFormat()` gains `'xml'` and `'flat'`, and `ParseWarning.code` gains `XML_MALFORMED` and `XML_DTD_IGNORED`; exhaustive `switch` statements over them need new cases.
 
 ### Added
 
