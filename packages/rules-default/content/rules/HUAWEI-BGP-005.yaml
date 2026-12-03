@@ -1,1 +1,2 @@
 title: "External BGP peers should have maximum prefix limits configured"
+topic: bgp-maximum-prefix

@@ -1,1 +1,2 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
+title: "External BGP neighbours should use TTL security"
+topic: bgp-ttl-security

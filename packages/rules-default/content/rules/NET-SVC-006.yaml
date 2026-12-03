@@ -1,1 +1,13 @@
 title: "LLDP should be disabled on external-facing and endpoint ports"
+checks: |
+  Reads each physical `interface` on Cisco IOS and NX-OS that is not `shutdown` (Loopback, Null, Vlan, Tunnel, Port-channel, BVI and NVE interfaces are skipped).
+
+  The port's role comes from its `description`. A port is external-facing when a whole word of the description is `wan`, `external`, `internet`, `isp`, `dmz` or `perimeter`. It is an endpoint port when the description contains `endpoint:`, `user:`, `workstation`, `desktop` or `desk`, or, with no description, when it has `switchport mode access`. It is a phone or access-point port when the description contains `phone`, `voice`, `cisco-ap`, `aruba-ap`, `ap-` or `-ap`, or, with no description, when it has `switchport voice vlan`.
+
+  An external-facing or endpoint port without both `no lldp transmit` and `no lldp receive` is a `warning`. Phone and access-point ports pass, except one whose description contains `cisco-ap`: without both commands it is a `warning` too. Ports with none of these roles are not judged. The rule reads interfaces only, so the global `lldp run` or `no lldp run` setting is not taken into account. CDP is checked by NET-SVC-005.
+why: |
+  LLDP (IEEE 802.1AB) is the standard counterpart of CDP. Cisco's IOS hardening guide says LLDP "can also be used by a malicious user for reconnaissance and to map a network", and must be treated like CDP: disabled on all interfaces that connect to untrusted networks, with `no lldp transmit` and `no lldp receive`, or globally with `no lldp run`.
+sources:
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+topic: neighbor-discovery

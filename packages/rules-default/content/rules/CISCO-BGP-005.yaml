@@ -1,1 +1,11 @@
-title: "BGP must have log-neighbor-changes enabled"
+title: "BGP should log neighbour changes"
+checks: |
+  Reads each `router bgp` section on Cisco IOS. A section without `bgp log-neighbor-changes` directly under it is an `info` finding. A `no bgp log-neighbor-changes` line does not count as the command.
+why: |
+  `bgp log-neighbor-changes` logs each BGP neighbour going up or down, and each reset. Cisco's BGP command reference says the messages help troubleshoot connectivity problems and measure network stability, that unexpected resets can point to high error rates or packet loss, and that the logging has no substantial performance impact.
+
+  The command reference gives the default as not enabled. Without it, neighbour status changes are not tracked; only the reset reason stays available in `show ip bgp neighbors`.
+sources:
+  - title: "Cisco IOS IP Routing: BGP Command Reference, BGP Commands A through B (bgp log-neighbor-changes)"
+    url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html
+topic: bgp-neighbor-logging

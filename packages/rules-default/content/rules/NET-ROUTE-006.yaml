@@ -1,1 +1,13 @@
-title: "BGP must have router-id configured"
+title: "BGP should have an explicit router ID"
+checks: |
+  Reads each `router bgp` section on Cisco IOS and NX-OS. A section without `bgp router-id` (IOS) or `router-id` (NX-OS) directly under it is a `warning`.
+
+  The OSPF router ID is checked by NET-ROUTE-001.
+why: |
+  Without `bgp router-id`, IOS takes the router ID from a loopback interface (the highest loopback address when there are several), or from the highest address on a physical interface when there is no loopback. Cisco's BGP command reference says peering sessions are reset automatically when the router ID changes.
+
+  Cisco recommends a loopback address when you use a local address as the router ID, because a loopback has no physical link to go down.
+sources:
+  - title: "Cisco IOS IP Routing: BGP Command Reference, BGP Commands A through B (bgp router-id)"
+    url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html
+topic: bgp-router-id

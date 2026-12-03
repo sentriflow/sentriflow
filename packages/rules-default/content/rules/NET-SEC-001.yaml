@@ -1,1 +1,13 @@
-title: "Line / bare \"password\" commands must not be cleartext or type 7"
+title: "Line passwords and other password commands must not be cleartext or type 7"
+checks: |
+  Reads every command that is the bare word `password` followed by a value on Cisco IOS and NX-OS, such as `password` under `line vty`, `line console` or `line aux`. A cleartext value (no type, or type 0) or a type 7 value is an `error`, one finding per line. Types 5, 6, 8 and 9 pass. `password encryption ...` and commands that only start with the word, such as `password-policy`, are not judged.
+
+  Under a `line`, the message says to use `login local` with `username ... secret`, or AAA, instead. `enable password` is checked by NET-AAA-003, `username ... password` by NET-SEC-004, and other stored keys by CISCO-SEC-001.
+why: |
+  A line password is stored in cleartext, or as type 7 when `service password-encryption` is on. Cisco's IOS hardening guide says this weak algorithm is used by the `password` line configuration command, that type 7 passwords "are not a secure form of password storage", and that a configuration file holding them must be treated like a cleartext list of the same passwords.
+
+  The guide names AAA as the recommended way to authenticate access to a device, and `username <name> secret` stores a one-way hash for local users.
+sources:
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+topic: plaintext-passwords

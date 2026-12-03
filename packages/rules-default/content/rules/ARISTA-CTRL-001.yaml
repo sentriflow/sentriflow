@@ -1,1 +1,2 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
+title: "A control-plane ACL should be configured"
+topic: management-access-acl

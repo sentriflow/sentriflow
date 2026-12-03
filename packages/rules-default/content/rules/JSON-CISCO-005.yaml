@@ -1,1 +1,13 @@
-title: "VTY lines should have access-class configured for SSH access control"
+title: "VTY lines must have an access-class"
+checks: |
+  Reads each `line vty` section on Cisco IOS. A section with no line that starts with `access-class` is an `error`. Any `access-class` line counts, including `access-class <acl> out`, which applies to outgoing connections only. `ipv6 access-class` alone does not count.
+
+  Whether the named ACL exists is checked by CISCO-REF-001, and which transports are allowed by NET-MGMT-001.
+why: |
+  VTY lines carry every remote network connection to the device, whatever the protocol (SSH, SCP or Telnet). Cisco's VTY access guide says that by applying an access list to inbound VTYs "you can control who can access the lines to a router", with `access-class <acl> in`.
+sources:
+  - title: "Cisco IOS Security Configuration Guide: Controlling Access to a Virtual Terminal Line"
+    url: https://www.cisco.com/en/US/docs/ios-xml/ios/sec_data_acl/configuration/15-2mt/sec-cntrl-acc-vtl.html
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+topic: management-access-acl

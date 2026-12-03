@@ -1,1 +1,2 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
+title: "External BGP neighbours should have prefix limits"
+topic: bgp-maximum-prefix

@@ -1,1 +1,13 @@
 title: "CDP should be disabled on external-facing and endpoint ports"
+checks: |
+  Reads each physical `interface` on Cisco IOS and NX-OS that is not `shutdown` (Loopback, Null, Vlan, Tunnel, Port-channel, BVI and NVE interfaces are skipped).
+
+  The port's role comes from its `description`. A port is external-facing when a whole word of the description is `wan`, `external`, `internet`, `isp`, `dmz` or `perimeter`. It is an endpoint port when the description contains `endpoint:`, `user:`, `workstation`, `desktop` or `desk`, or, with no description, when it has `switchport mode access`. It is a phone or access-point port when the description contains `phone`, `voice`, `cisco-ap`, `aruba-ap`, `ap-` or `-ap`, or, with no description, when it has `switchport voice vlan`.
+
+  An external-facing or endpoint port without `no cdp enable` is a `warning`. Phone and access-point ports pass, except one whose description contains `aruba`: without `no cdp enable` it is a `warning` too. Ports with none of these roles are not judged. The rule reads interfaces only, so a global `no cdp run` does not clear a finding. LLDP is checked by NET-SVC-006.
+why: |
+  CDP announces the device to its directly connected neighbours. Cisco's IOS hardening guide says CDP "can be used by a malicious user for reconnaissance and to map a network", and that it must be disabled on all interfaces connected to untrusted networks with `no cdp enable`, or globally with `no cdp run`.
+sources:
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+topic: neighbor-discovery

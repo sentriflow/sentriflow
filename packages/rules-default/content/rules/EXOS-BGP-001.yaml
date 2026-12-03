@@ -1,1 +1,2 @@
 title: "BGP neighbors should use MD5 authentication"
+topic: bgp-session-auth

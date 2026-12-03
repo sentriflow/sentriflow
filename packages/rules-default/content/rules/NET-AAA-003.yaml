@@ -1,1 +1,13 @@
-title: "Enable secret must use strong encryption (not type 7 or plaintext)"
+title: "Privileged access must use enable secret, not enable password"
+checks: |
+  Reads every line that starts with `enable` on Cisco IOS. Each `enable password` line is an `error`, whether the password is in cleartext or type 7; the message says which. `enable secret` lines pass whatever their type.
+
+  Line passwords are checked by NET-SEC-001, `username ... password` by NET-SEC-004, and other stored keys (AAA, routing, NTP, IKE) by CISCO-SEC-001.
+why: |
+  Cisco's IOS hardening guide says `enable secret` must be used rather than the older `enable password`, which "uses a weak encryption algorithm". That algorithm is the one behind type 7 passwords, and the guide says type 7 passwords "are not a secure form of password storage" and that many tools decode them.
+
+  `enable secret` stores a one-way hash instead. The guide recommends type 9 (scrypt) wherever possible.
+sources:
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+topic: plaintext-passwords

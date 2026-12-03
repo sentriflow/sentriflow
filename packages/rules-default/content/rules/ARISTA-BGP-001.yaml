@@ -1,1 +1,2 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
+title: "BGP sessions must be authenticated"
+topic: bgp-session-auth
