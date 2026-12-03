@@ -810,6 +810,54 @@ describe('sanitizeConfig: review round 1', () => {
   });
 });
 
+describe('sanitizeConfig: review round 2', () => {
+  test('an uncertain detection applies every platform\'s table', () => {
+    // generic IOS-like commands only: low confidence, so statements of other platforms are still read
+    const low = 'hostname frag-host-1\ninterface Vlan1\n shutdown\nhost-name jn-core-9\nswitchname nx-core-9\nusername "fraguser1" password "FragPw777"\nuser-name "aosuser1"\n';
+    const detected = detectVendorWithConfidence(low);
+    expect({ id: detected.vendor?.id, confidence: detected.confidence }).toEqual({ id: 'cisco-ios', confidence: 'low' });
+    const r = sanitizeConfig(low);
+    expect(r.text).toBe('hostname sfhost-1\ninterface Vlan1\n shutdown\nhost-name sfhost-2\nswitchname sfhost-3\nusername "sfuser-1" password "sfsecret-1"\nuser-name "sfuser-2"\n');
+    // the report still names what was detected, and there is no new notice
+    expect(r.report.vendor).toEqual({ id: 'cisco-ios', name: 'Cisco IOS/IOS-XE' });
+    expect(r.report.notices).toEqual([]);
+    expectInvariants(low, r, {});
+    expect(sanitizeConfig(low, { vendorId: 'auto' }).text).toBe(r.text);
+    // an explicit vendor is taken at its word
+    expect(sanitizeConfig(low, { vendorId: 'cisco-ios' }).text).toBe(
+      'hostname sfhost-1\ninterface Vlan1\n shutdown\nhost-name jn-core-9\nswitchname nx-core-9\nusername "sfuser-1" password "sfsecret-1"\nuser-name "aosuser1"\n'
+    );
+    // the review's fragment holds `sysname`, which detection reads as Huawei VRP with HIGH confidence:
+    // the ruling does not reach it, so only the Huawei rows apply (see the task report)
+    const fragment = 'device-label core9\npassword FragPw12345\nhostname frag-host-1\nsysname frag-host-2\n';
+    expect(detectVendorWithConfidence(fragment).confidence).toBe('high');
+    expect(sanitizeConfig(fragment).text).toBe('device-label core9\npassword sfsecret-1\nhostname frag-host-1\nsysname sfhost-1\n');
+  });
+
+  test('keyword tables still apply on a line that starts with markup', () => {
+    const attrs = out('paloalto-panos', '<config>\n  <snmp-setting>\n    <entry name="x9entry" password="AttrPw999" secret="AttrSec88"/>\n  </snmp-setting>\n</config>\n');
+    expect(attrs).not.toContain('AttrPw999');
+    expect(attrs).not.toContain('AttrSec88');
+    expect(attrs).toContain('<entry name="x9entry" ');
+    const plain = out('paloalto-panos', '<config>\n  <entry name="x9entry" password="AttrPw999" secret="AttrSec88"/>\n</config>\n');
+    expect(plain).not.toContain('AttrPw999');
+    expect(plain).not.toContain('AttrSec88');
+    const trail = out('paloalto-panos', '<config>\n  <wpa-passphrase>ElemPass777</wpa-passphrase> password TrailPw777\n</config>\n');
+    expect(trail).not.toContain('ElemPass777');
+    expect(trail).not.toContain('TrailPw777');
+    expect(ios('<enable password XmlIosPw9>\n').text).not.toContain('XmlIosPw9');
+    // the case behind the exemption: an attribute on an SNMP line is not an SNMP `name=` setting
+    const snmp = '<config>\n  <devices><entry name="localhost.localdomain"><deviceconfig><system><snmp-setting><snmp-system><location>Floor 2</location></snmp-system></snmp-setting></system></deviceconfig></entry></devices>\n</config>\n';
+    expect(out('paloalto-panos', snmp)).toBe(snmp.replace('Floor 2', 'sftext-1'));
+  });
+
+  test('the labels of a name map without regard to letter case', () => {
+    const r = ios('ip domain name acme.com\nlogging host log.ACME.com\nlogging host Log.acme.Com\nntp server LOG.acme.com\n');
+    expect(r.text).toBe('ip domain name d1.example.net\nlogging host sfhost-1.d1.example.net\nlogging host sfhost-1.d1.example.net\nntp server sfhost-1.d1.example.net\n');
+    expect(r.report.counts.name).toEqual({ values: 2, replacements: 4 });
+  });
+});
+
 describe('sanitizeConfig: fail safe (D2.4)', () => {
   test('a parse crash falls back to every table, with a notice; the input is never the output', () => {
     // more lines than the parser reads

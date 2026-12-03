@@ -340,11 +340,21 @@ export class Analyser {
       return;
     }
     const spans = secretSpans(text, snmp ? { snmp: true } : {});
-    // an XML line holds elements, not keywords and their values: `name="..."` is an attribute
+    // On an XML line `name="..."` is the attribute of an element, not the `name=` setting of an SNMP
+    // statement: the community the tables read from it, and the words they hang on it, are dropped.
+    // Every other span of the line stands.
     const markup = text.trimStart().startsWith('<');
+    let attribute = false;
     for (let k = 0; k < spans.length; k++) {
       const span = spans[k];
-      if (!span || (markup && (span.kind === 'value' || span.kind === 'community'))) continue;
+      if (!span) continue;
+      if (markup && span.kind === 'community') {
+        const [from, to] = wordBefore(text, span.start);
+        if (text[to] === '=' && text.slice(from, to).toLowerCase() === 'name') attribute = true;
+        if (attribute) continue;
+      } else {
+        attribute = false;
+      }
       const keyId = isSmallNumber(text.slice(span.start, span.end)) && this.#isKeyId(text, span.start, span.end, spans[k - 1]?.end ?? -1, k + 1 < spans.length);
       this.#secret(claims, text, span.start, span.end, span.kind, keyId);
     }

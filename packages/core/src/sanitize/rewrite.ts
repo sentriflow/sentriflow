@@ -211,6 +211,11 @@ export class Rewriter {
     return this.#canon.has(value) ? value : (this.#names.get(value.toLowerCase()) ?? value);
   }
 
+  /** As `#canonical` for a label of a name: names have no letter case, so an uncollected label maps by its lower-case form. */
+  #label(value: string): string {
+    return this.#canon.has(value) ? value : (this.#names.get(value.toLowerCase()) ?? value.toLowerCase());
+  }
+
   /** `<labels>.dN.example.net`: the last two labels map to one `dN`, each label before them to its own placeholder (D9). */
   #domain(value: string): string {
     this.#as = 'name';
@@ -226,7 +231,7 @@ export class Rewriter {
     }
     let out = '';
     for (let k = 0; k < cut; k++) {
-      const label = this.#canonical(labels[k] ?? '');
+      const label = this.#label(labels[k] ?? '');
       const known = this.#canon.get(label);
       out += `${this.#placeholders.plain(known?.how === 'plain' ? plainCategory(known.category) : 'name', label)}.`;
     }

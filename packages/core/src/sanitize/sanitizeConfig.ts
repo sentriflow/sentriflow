@@ -67,15 +67,17 @@ const splitLines = (text: string): { texts: string[]; endings: string[] } => {
   return { texts, endings };
 };
 
-const resolveVendor = (content: string, vendorId: string | undefined): VendorSchema | undefined => {
+/** The platform, and whether it is certain: named by the caller, or detected with high confidence. */
+const resolveVendor = (content: string, vendorId: string | undefined): { schema: VendorSchema | undefined; certain: boolean } => {
   if (vendorId !== undefined && vendorId !== 'auto') {
     if (!isValidVendor(vendorId)) throw new SanitizeError('unknown vendor id');
-    return getVendor(vendorId);
+    return { schema: getVendor(vendorId), certain: true };
   }
   try {
-    return detectVendorWithConfidence(content).vendor ?? undefined;
+    const detected = detectVendorWithConfidence(content);
+    return { schema: detected.vendor ?? undefined, certain: detected.confidence === 'high' };
   } catch {
-    return undefined;
+    return { schema: undefined, certain: false };
   }
 };
 
@@ -83,11 +85,11 @@ const resolveVendor = (content: string, vendorId: string | undefined): VendorSch
  * Replaces the secrets and the identity of a device configuration with stable placeholders.
  * The output has the same lines and line endings; a second run changes nothing. A configuration
  * whose platform is not detected is sanitised with every platform's statements (notice
- * `vendor-unknown`). Throws SanitizeError, whose message holds no input value, for an unknown
+ * `vendor-unknown`), and so is one whose platform was detected without high confidence. Throws SanitizeError, whose message holds no input value, for an unknown
  * vendor id or when the text cannot be sanitised; the input is never returned unsanitised.
  */
 export function sanitizeConfig(content: string, options: SanitizeOptions = {}): SanitizeResult {
-  const schema = resolveVendor(content, options.vendorId);
+  const { schema, certain } = resolveVendor(content, options.vendorId);
   try {
     const notices: SanitizeNotice[] = [];
     if (!schema) notices.push('vendor-unknown');
@@ -115,7 +117,8 @@ export function sanitizeConfig(content: string, options: SanitizeOptions = {}): 
 
     const vendorId = parsed ? schema?.id : undefined;
     const quotesRunOn = vendorId === undefined || !ONE_LINE_QUOTES.has(vendorId);
-    const analysis = new Analyser(texts, structure, vendorId, quotesRunOn, options.keepText === true).run();
+    // a platform that was only guessed still shapes the tree, but every platform's statements are read (D2.4)
+    const analysis = new Analyser(texts, structure, certain ? vendorId : undefined, quotesRunOn, options.keepText === true).run();
     const rewriter = new Rewriter(content, texts, analysis, vendorId === 'aruba-aosswitch');
     const out = rewriter.run();
     if (rewriter.slotsExhausted) notices.push('ipv4-slots-exhausted');
