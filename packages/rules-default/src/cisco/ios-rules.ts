@@ -1996,9 +1996,16 @@ export const CiscoBgpLogNeighborChanges: IRule = {
   },
   check: (node: ConfigNode): RuleResult => {
     if (!hasBgpLogNeighborChanges(node)) {
+      // Cisco documents two defaults: the command reference says logging of
+      // neighbor resets "is not enabled", the IOS XE 17.x basic BGP guide says
+      // it is enabled by default. Without an explicit "no ..." line the state
+      // is unknown, so say so (docs/vendor-defaults.md).
+      const explicitOff = hasChildCommand(node, 'no bgp log-neighbor-changes');
       return {
         passed: false,
-        message: 'BGP neighbor changes are not logged. Configure "bgp log-neighbor-changes" for visibility.',
+        message: explicitOff
+          ? 'BGP neighbor changes are not logged. Configure "bgp log-neighbor-changes" for visibility.'
+          : 'BGP neighbor-change logging is not configured. The default differs between Cisco documents (the command reference says it is not enabled, the IOS XE 17.x BGP guide says it is enabled by default), so set "bgp log-neighbor-changes" explicitly.',
         ruleId: 'CISCO-BGP-005',
         nodeId: node.id,
         level: 'info',

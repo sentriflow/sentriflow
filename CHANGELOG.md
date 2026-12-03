@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `JUN-LOG-002` now says what a missing `security log` stanza means: no security log stream to a log host is configured (the SRX keeps its default logging mode; event-mode logs stay on the device unless forwarded). Checked against the Junos documentation (see `docs/vendor-defaults.md`); the rule stays a `warning`. The message and remediation change, so SARIF fingerprints for it change too.
 - `NET-SVC-006` is reported at `info` instead of `warning` on Cisco IOS and IOS XE when the configuration has neither `lldp run` nor `no lldp run`, because Cisco documents a different LLDP default by platform (off on the Catalyst 9500, on on the Cisco IE3500). The message now says so, so SARIF fingerprints for these findings change (see `docs/vendor-defaults.md`).
+- `CISCO-BGP-005` has a new message when the configuration has neither `bgp log-neighbor-changes` nor `no bgp log-neighbor-changes`: Cisco's command reference says neighbor-reset logging is not enabled by default, while the IOS XE 17.x basic BGP guide says it is, so the message says the default differs between Cisco documents. The level stays `info`; an explicit `no bgp log-neighbor-changes` keeps the old message. SARIF fingerprints for these findings change (see `docs/vendor-defaults.md`).
 
 ### Fixed
 

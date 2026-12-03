@@ -22,6 +22,7 @@ import {
     OspfRouterId,
     BgpRouterId,
     BgpAllNeighborsShutdown,
+    CiscoBgpLogNeighborChanges,
     // SNMP
     SnmpNoDefaultCommunity,
     SnmpNoRwAccess,
@@ -1440,5 +1441,30 @@ describe('Cisco rules: verified defaults', () => {
         expect(failing(CiscoOspfInterfaceAuthentication, unauthenticated)).toHaveLength(1);
         const authenticated = 'interface GigabitEthernet0/1\n description area auth uplink\n ip ospf 1 area 0\n ip ospf authentication message-digest\n ip ospf message-digest-key 1 md5 7 0822455D0A16\n';
         expect(failing(CiscoOspfInterfaceAuthentication, authenticated)).toEqual([]);
+    });
+});
+
+describe('CISCO-BGP-005: BGP neighbour-change logging', () => {
+    const parser = new SchemaAwareParser();
+    const engine = new RuleEngine();
+    const run = (config: string) =>
+        engine.run(parser.parse(config), [CiscoBgpLogNeighborChanges]).filter((r) => !r.passed);
+    const base = 'router bgp 64512\n bgp router-id 192.0.2.1\n';
+
+    test('explicit "bgp log-neighbor-changes" passes', () => {
+        expect(run(`${base} bgp log-neighbor-changes\n`)).toHaveLength(0);
+    });
+    test('explicit "no bgp log-neighbor-changes" is reported at info with the explicit-off message', () => {
+        const f = run(`${base} no bgp log-neighbor-changes\n`);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.level).toBe('info');
+        expect(f[0]?.message).toContain('not logged');
+        expect(f[0]?.message).not.toContain('differs between Cisco documents');
+    });
+    test('neither line: reported at info and the message says the default differs between Cisco documents', () => {
+        const f = run(base);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.level).toBe('info');
+        expect(f[0]?.message).toContain('differs between Cisco documents');
     });
 });
