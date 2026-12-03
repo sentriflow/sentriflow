@@ -49,7 +49,7 @@ describe('AddressMap IPv4', () => {
     for (let x = 0; x < 512; x++) text += ` 198.${18 + (x >> 8)}.${x & 255}.1`;
     const m = new AddressMap(text);
     expect(m.ipv4('5.6.7.1')).toBe('192.0.2.1');
-    expect(m.slotsExhausted).toBe(false);
+    expect(m.slotsExhausted).toBe(true);
   });
 
   test('invalid input is returned as it is', () => {

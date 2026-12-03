@@ -45,12 +45,8 @@ describe('Placeholders', () => {
     const p = new Placeholders('');
     // @ts-expect-error the type already refuses an address category
     expect(() => p.plain('ipv4', '1.2.3.4')).toThrow(SanitizeError);
-    try {
-      // @ts-expect-error see above
-      p.plain('mac', '00:11:22:33:44:55');
-    } catch (e) {
-      expect(String((e as Error).message)).not.toContain('00:11');
-    }
+    // @ts-expect-error see above
+    expect(() => p.plain('mac', '00:11:22:33:44:55')).toThrow(/addresses have no plain placeholder/);
   });
 
   test('blobs keep their scheme and no input character', () => {
@@ -93,5 +89,57 @@ describe('Placeholders', () => {
   test('a blob of an unknown shape falls back to a plain secret', () => {
     const p = new Placeholders('');
     expect(p.blob('not a scheme!')).toBe('sfsecret-1');
+  });
+
+  test('every blob is recognised as a placeholder again, including short bodies', () => {
+    const p = new Placeholders('');
+    const values = [
+      `$5$abcd$${'h'.repeat(43)}`,
+      '$1$ab$cdef',
+      '$1$ab$cd',
+      '-AQ==abcd',
+      '-AQ==ab',
+      '$1$abcdefgh$ijklmnopqrstuvwxyzABCD',
+      `$6$rounds=5000$saltsalt$${'a'.repeat(86)}`,
+      `$2y$10$${'b'.repeat(53)}`,
+      '$9$abcDEFghiJKL',
+      'ENC aGVsbG8gd29ybGQ=',
+      '%^%#abcdefghijklmnopqrstuvwxyz%^%#',
+      '7 0822455D0A16',
+      '0x' + 'ab'.repeat(8),
+      '0x' + 'ab',
+      '0822455D0A16',
+      '5f4dcc3b5aa765d61d8327deb882cf99',
+    ];
+    for (const v of values) {
+      const out = p.blob(v);
+      expect(isOwnPlaceholder(out)).toBe(true);
+      expect(p.blob(out)).toBe(out);
+    }
+  });
+
+  test('only known scheme ids are kept; any other text between dollars is replaced', () => {
+    const p = new Placeholders('');
+    const out = p.blob('$word$1$abcdefgh');
+    expect(out).not.toContain('word');
+    expect(out).toBe('sfsecret-1');
+    expect(p.blob('$hunter$abcdefgh')).not.toContain('hunter');
+    expect(p.blob('$sha512$saltsalt$hashhashhashhash')).toMatch(/^\$sha512\$SFsf/);
+  });
+
+  test('storage words are kept and reversible encodings get a fixed body', () => {
+    const p = new Placeholders('');
+    expect(p.blob('7 0822455D0A16')).toMatch(/^7 5f5f5f5f[0-9A-F]{8}$/);
+    expect(p.blob('7 ' + 'AB'.repeat(16))).toMatch(/^7 5f5f5f5f[0-9A-F]{8}$/); // 32 hex is not a hash here
+    expect(p.blob('7 ' + 'AB'.repeat(32))).toMatch(/^7 5f5f5f5f[0-9A-F]{8}$/);
+    expect(p.blob('7\t0822455D0A16')).toMatch(/^7\t5f5f5f5f[0-9A-F]{8}$/);
+    expect(p.blob('ENC aGVsbG8gd29ybGQ=')).toMatch(/^ENC SFsf[A-Za-z0-9+/]{12}$/);
+    expect(p.blob('ENC ' + 'Ab1+'.repeat(20))).toMatch(/^ENC SFsf[A-Za-z0-9+/]{12}$/);
+  });
+
+  test('a collision that cannot be resolved falls back to a plain secret, never loops', () => {
+    const p = new Placeholders('');
+    expect(p.blob('-AQ==abcd')).toBe('-AQ==SFsf'); // the whole output space is one value
+    expect(p.blob('-AQ==wxyz')).toBe('sfsecret-1');
   });
 });

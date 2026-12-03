@@ -177,6 +177,8 @@ export class AddressMap {
       if (IPV4_SLOT_SET.has(key)) reservedV4.add(key);
     });
     const free = IPV4_SLOTS.filter((s) => !reservedV4.has(s));
+    // every slot is in the input: use them all again and say so, never silently
+    if (free.length === 0) this.#exhausted = true;
     this.#v4Available = free.length > 0 ? free : IPV4_SLOTS;
 
     scanRuns(text, (c) => isHexChar(c) || c === ':' || c === '.', (run) => {

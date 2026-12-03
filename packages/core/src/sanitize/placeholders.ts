@@ -2,6 +2,7 @@
 // Values are only ever matched by string scanning or Map/Set lookup; nothing
 // here builds a RegExp from input, and no message holds an input value.
 
+import { isPlaceholderValue } from './placeholder-values';
 import type { SanitizeCategory } from './types';
 import { SANITIZE_CATEGORIES, SanitizeError } from './types';
 
@@ -31,6 +32,7 @@ const ALPHA_JUNOS = `${ALNUM}./-`;
 const ALPHA_B64 = `${ALNUM}+/`;
 const ALPHA_HEX = '0123456789ABCDEF';
 const FIXED_BODY = 16;
+const MAX_ATTEMPTS = 64;
 const HASH_HEX_LENGTHS: ReadonlySet<number> = new Set([32, 40, 56, 64, 96, 128]);
 
 const isDigit = (c: string): boolean => c >= '0' && c <= '9';
@@ -44,48 +46,6 @@ const allDigits = (s: string): boolean => {
   if (s === '') return false;
   for (const c of s) if (!isDigit(c)) return false;
   return true;
-};
-
-/** Literal copy of the stable part of the rules' PLACEHOLDERS list (rules-default secret-storage.ts); a parity test keeps them in step. */
-const isPlaceholderValue = (value: string): boolean => {
-  const v = value.trim();
-  if (v === '') return true;
-  const first = v[0];
-  const last = v[v.length - 1];
-  // <…>, with no angle bracket inside
-  if (first === '<' && last === '>' && v.length >= 2 && !v.slice(1, -1).includes('<') && !v.slice(1, -1).includes('>')) return true;
-  if (v.startsWith('{{') && v.endsWith('}}')) return true;
-  if (v.startsWith('{%') && v.endsWith('%}')) return true;
-  if (v.startsWith('${') && v.endsWith('}') && !v.slice(2, -1).includes('}')) return true;
-  if (first === '$' && v.length > 1) {
-    const f = v[1] ?? '';
-    if ((f >= 'A' && f <= 'Z') || f === '_') {
-      let ok = true;
-      for (const c of v.slice(2)) {
-        if (!((c >= 'A' && c <= 'Z') || isDigit(c) || c === '_')) {
-          ok = false;
-          break;
-        }
-      }
-      if (ok) return true;
-    }
-  }
-  let stars = true;
-  for (const c of v) if (c !== '*') stars = false;
-  if (stars) return true;
-  if (v.length >= 3) {
-    let xs = true;
-    for (const c of v) if (c !== 'x' && c !== 'X') xs = false;
-    if (xs) return true;
-  }
-  const lower = v.toLowerCase();
-  if (lower === 'redacted' || lower === 'removed' || lower === 'hidden' || lower === 'sanitized' || lower === 'sanitised') return true;
-  if (first === '%' && last === '%' && v.length > 2) {
-    let ok = true;
-    for (const c of v.slice(1, -1)) if (!((c >= 'A' && c <= 'Z') || c === '_')) ok = false;
-    if (ok) return true;
-  }
-  return false;
 };
 
 const plainNumber = (token: string): { category: PlainCategory; n: number } | undefined => {
@@ -113,6 +73,20 @@ interface Scheme {
 
 const HUAWEI_MARKS: readonly string[] = ['%^%#', '%$%$', '@%@%'];
 
+/** Scheme ids of a crypt value, as the engine masks them: `\d[a-z]?` (`1`, `5`, `6`, `8`, `9`, `2y`) and `sha\d*`. */
+const isSchemeId = (id: string): boolean => {
+  if (id.length >= 1 && id.length <= 2 && isDigit(id[0] ?? '')) return id.length === 1 || ((id[1] ?? '') >= 'a' && (id[1] ?? '') <= 'z');
+  return id.startsWith('sha') && (id.length === 3 || allDigits(id.slice(3)));
+};
+
+/** The storage word (`7`, `ENC`) and its whitespace separator at the start of `value`, or undefined. */
+const storageWord = (value: string, word: string): string | undefined => {
+  if (!value.startsWith(word)) return undefined;
+  let end = word.length;
+  while (end < value.length && (value[end] === ' ' || value[end] === '\t')) end++;
+  return end > word.length && end < value.length ? value.slice(0, end) : undefined;
+};
+
 const parseScheme = (value: string): Scheme | undefined => {
   for (const mark of HUAWEI_MARKS) {
     if (value.startsWith(mark) && value.length >= 2 * mark.length && value.endsWith(mark)) {
@@ -121,7 +95,7 @@ const parseScheme = (value: string): Scheme | undefined => {
   }
   if (value.startsWith('$')) {
     const idEnd = value.indexOf('$', 1);
-    if (idEnd > 1) {
+    if (idEnd > 1 && isSchemeId(value.slice(1, idEnd))) {
       const id = value.slice(1, idEnd);
       const rest = value.slice(idEnd + 1);
       const segments = rest.split('$');
@@ -132,9 +106,11 @@ const parseScheme = (value: string): Scheme | undefined => {
     }
     return undefined;
   }
-  if (value.startsWith('ENC ')) return { head: 'ENC ', tail: '', body: value.slice(4), kind: 'fixed-b64' };
-  if (value.startsWith('-AQ==')) return { head: '-AQ==', tail: '', body: value.slice(5), kind: 'b64' };
-  if (value.startsWith('7 ') && isHex(value.slice(2))) return { head: '7 ', tail: '', body: value.slice(2), kind: 'fixed-hex' };
+  const enc = storageWord(value, 'ENC');
+  if (enc) return { head: enc, tail: '', body: value.slice(enc.length), kind: 'fixed-b64' };
+  if (value.startsWith('-AQ==') && value.length > 5) return { head: '-AQ==', tail: '', body: value.slice(5), kind: 'b64' };
+  const seven = storageWord(value, '7');
+  if (seven && isHex(value.slice(seven.length))) return { head: seven, tail: '', body: value.slice(seven.length), kind: 'fixed-hex' };
   if ((value.startsWith('0x') || value.startsWith('0X')) && isHex(value.slice(2))) {
     return { head: value.slice(0, 2), tail: '', body: value.slice(2), kind: 'hex' };
   }
@@ -220,9 +196,19 @@ export class Placeholders {
       return out;
     }
     let out = '';
-    do {
-      out = this.#render(scheme);
-    } while (this.#generated.has(out) && this.#generated.size < Number.MAX_SAFE_INTEGER);
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      const candidate = this.#render(scheme);
+      if (!this.#generated.has(candidate)) {
+        out = candidate;
+        break;
+      }
+    }
+    if (out === '') {
+      // the output space of this shape is used up: a plain secret is still distinct and stable
+      const plain = this.plain('secret', value);
+      this.#blobs.set(value, plain);
+      return plain;
+    }
     this.#generated.add(out);
     this.#blobs.set(value, out);
     this.#bump('secret');
@@ -247,10 +233,11 @@ export class Placeholders {
     return s;
   }
 
-  /** A body of `length` characters that starts with the marker when it is long enough. */
+  /** A body of `length` characters that starts with the marker (widened to the fixed length when shorter). */
   #marked(alphabet: string, length: number, marker: string = MARKER): string {
-    if (length <= marker.length) return this.#gen(alphabet, length);
-    return marker + this.#gen(alphabet, length - marker.length);
+    // a body too short to hold the marker gets the fixed length, so it is still recognisable
+    const n = length < marker.length ? FIXED_BODY : length;
+    return marker + this.#gen(alphabet, n - marker.length);
   }
 
   #render(s: Scheme): string {
@@ -262,7 +249,7 @@ export class Placeholders {
       case 'fixed-hex':
         return `${s.head}${HEX_MARKER}${this.#gen(ALPHA_HEX, FIXED_BODY - HEX_MARKER.length)}${s.tail}`;
       case 'hex':
-        return `${s.head}${s.body.length <= HEX_MARKER.length ? this.#gen(ALPHA_HEX, s.body.length) : HEX_MARKER + this.#gen(ALPHA_HEX, s.body.length - HEX_MARKER.length)}`;
+        return `${s.head}${HEX_MARKER + this.#gen(ALPHA_HEX, Math.max(s.body.length, FIXED_BODY) - HEX_MARKER.length)}`;
       case 'b64': {
         let pad = 0;
         while (pad < s.body.length && s.body[s.body.length - 1 - pad] === '=') pad++;
@@ -277,12 +264,13 @@ export class Placeholders {
         segs.forEach((seg, i) => {
           if (!isStructure(seg, i)) secretIdx.push(i);
         });
-        const lastSecret = secretIdx[secretIdx.length - 1];
-        const parts = segs.map((seg, i) => {
-          if (isStructure(seg, i)) return seg;
-          // the salt (or the only part) carries the marker; the hash is plain
-          return i === lastSecret && secretIdx.length > 1 ? this.#gen(ALPHA_CRYPT, seg.length) : this.#marked(ALPHA_CRYPT, seg.length);
-        });
+        // the marker goes on the salt (the first secret part) when it can hold it, else on the longest part;
+        // when no part can, that part is widened to the fixed length
+        let markIdx = secretIdx[0] ?? -1;
+        if (markIdx >= 0 && (segs[markIdx] ?? '').length < MARKER.length) {
+          for (const i of secretIdx) if ((segs[i] ?? '').length > (segs[markIdx] ?? '').length) markIdx = i;
+        }
+        const parts = segs.map((seg, i) => (isStructure(seg, i) ? seg : i === markIdx ? this.#marked(ALPHA_CRYPT, seg.length) : this.#gen(ALPHA_CRYPT, seg.length)));
         return `${s.head}${parts.join('$')}`;
       }
     }

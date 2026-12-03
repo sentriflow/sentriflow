@@ -11,6 +11,7 @@ export * from './engine/RuleExecutor';
 export { ancestorsOf } from './engine/ancestors';
 export { SECRET_MASK, maskSecretText, maskSecretWords, maskSecretParams, secretValueOffset, secretSpans, lineSecretContexts } from './engine/secretMask';
 export type { SecretLineContext, SecretSpan, SecretSpanKind } from './engine/secretMask';
+export { PLACEHOLDER_PATTERNS, isPlaceholderValue } from './sanitize/placeholder-values';
 export * from './parser/Sanitizer';
 export * from './constants';
 export * from './errors';
