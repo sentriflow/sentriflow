@@ -333,3 +333,20 @@ test('an inline sentriflow-disable comment hides its finding and the status line
   await expect(page.locator('#play-status')).toContainText('1 finding suppressed by an inline comment');
   await expect(page.locator('#findings > li[data-rule="VYOS-NAT-002"]')).toHaveCount(0);
 });
+
+test('a mistyped inline directive shows a warning with its line', async ({ page }) => {
+  await page.goto('/play/');
+  await engineReady(page);
+  const config = [
+    '# sentriflow-disable-nextline VYOS-NAT-002',
+    "set nat source rule 100 outbound-interface name 'eth0'",
+  ].join('\n');
+  await page.locator('#cfg').fill(config);
+  await page.locator('#check').click();
+  const box = page.locator('#play-dir-warn');
+  await expect(box).toBeVisible();
+  await expect(box.locator('summary')).toContainText('1 warning about inline comments');
+  await box.locator('summary').click();
+  await expect(box).toContainText('Line 1');
+  await expect(box).toContainText('unknown directive "sentriflow-disable-nextline"');
+});

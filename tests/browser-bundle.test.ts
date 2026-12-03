@@ -123,6 +123,31 @@ describe('scanConfig outcome: detection confidence and parser warnings', () => {
   });
 });
 
+describe('scanConfig outcome: inline directive warnings', () => {
+  // The same cases as packages/core/test/suppressions.test.ts, which the CLI prints.
+  test('an unknown directive keyword gives one warning on its 1-based line', () => {
+    const outcome = scanConfig('hostname r1\n! sentriflow-disable-nextline NET-1\n', 'cisco-ios');
+    expect(outcome.directiveWarnings).toHaveLength(1);
+    expect(outcome.directiveWarnings?.[0]?.lines).toEqual([2]);
+    expect(outcome.directiveWarnings?.[0]?.message).toContain('unknown directive "sentriflow-disable-nextline"');
+  });
+
+  test('a directive without rule ids gives one warning', () => {
+    const outcome = scanConfig('! sentriflow-disable-next-line\nhostname r1', 'cisco-ios');
+    expect(outcome.directiveWarnings).toHaveLength(1);
+    expect(outcome.directiveWarnings?.[0]?.lines).toEqual([1]);
+  });
+
+  test('a valid directive gives no warning', () => {
+    const outcome = scanConfig('! sentriflow-disable-next-line NET-1 -- reason\nhostname r1', 'cisco-ios');
+    expect(outcome.directiveWarnings).toEqual([]);
+  });
+
+  test('no vendor detected: no directive warnings', () => {
+    expect(scanConfig('ASA Version 9.16\n').directiveWarnings).toEqual([]);
+  });
+});
+
 describe('playground engine worker', () => {
   let size: { bytes: number; gzipBytes: number };
 

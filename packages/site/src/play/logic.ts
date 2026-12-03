@@ -1,5 +1,5 @@
 /** Pure playground logic (plan 1b Task 5): no DOM, no engine imports. */
-import type { Level, ParserWarning, ScanOutcome } from '../lib/types';
+import type { DirectiveWarning, Level, ParserWarning, ScanOutcome } from '../lib/types';
 
 export const MAX_BYTES = 5_000_000;
 export const TIME_LIMIT_MS = 5000;
@@ -100,11 +100,21 @@ export function banners(o: { tier: 'tier1' | 'experimental'; confidence: 'high' 
 export type Confidence = 'high' | 'low' | 'none';
 
 /**
- * Outcomes from older engine releases have no `confidence`, `parserWarnings` or
- * `suppressed`. The one place the playground defaults them: 'high', [] and 0.
+ * Outcomes from older engine releases have no `confidence`, `parserWarnings`,
+ * `directiveWarnings` or `suppressed`. The one place the playground defaults them: 'high', [], [] and 0.
  */
-export function outcomeDefaults(o: ScanOutcome): { confidence: Confidence; parserWarnings: ParserWarning[]; suppressed: number } {
-  return { confidence: o.confidence ?? 'high', parserWarnings: o.parserWarnings ?? [], suppressed: o.suppressed ?? 0 };
+export function outcomeDefaults(o: ScanOutcome): {
+  confidence: Confidence;
+  parserWarnings: ParserWarning[];
+  directiveWarnings: DirectiveWarning[];
+  suppressed: number;
+} {
+  return {
+    confidence: o.confidence ?? 'high',
+    parserWarnings: o.parserWarnings ?? [],
+    directiveWarnings: o.directiveWarnings ?? [],
+    suppressed: o.suppressed ?? 0,
+  };
 }
 
 /** The status-line note for findings hidden by inline comments; '' when none. */

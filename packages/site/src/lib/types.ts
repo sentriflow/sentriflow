@@ -147,9 +147,9 @@ export interface SiteData {
 
 /**
  * The playground engine's answer (`scanConfig` in the engine's scripts/browser-entry.ts),
- * declared here so the site never imports engine types. `confidence` and
- * `parserWarnings` are missing when the site is built from an older release:
- * read them as 'high' and [].
+ * declared here so the site never imports engine types. `confidence`,
+ * `parserWarnings` and `directiveWarnings` are missing when the site is built from an older release:
+ * read them as 'high', [] and [].
  */
 export interface PlayFinding {
   ruleId: string;
@@ -167,16 +167,24 @@ export interface ParserWarning {
   lines: number[];
 }
 
+/** A malformed or misplaced inline directive; `lines` are 1-based. */
+export interface DirectiveWarning {
+  message: string;
+  lines: number[];
+}
+
 export type ScanOutcome =
   | {
       vendor: { id: string; name: string };
       confidence?: 'high' | 'low' | 'none';
       parserWarnings?: ParserWarning[];
+      /** Warnings for malformed inline `sentriflow-disable*` comments; absent in older engines. */
+      directiveWarnings?: DirectiveWarning[];
       findings: PlayFinding[];
       /** Findings hidden by inline `sentriflow-disable*` comments; absent in older engines. */
       suppressed?: number;
     }
-  | { vendor: null; confidence?: 'high' | 'low' | 'none'; parserWarnings?: ParserWarning[]; findings: []; suppressed?: undefined; reason: string };
+  | { vendor: null; confidence?: 'high' | 'low' | 'none'; parserWarnings?: ParserWarning[]; directiveWarnings?: DirectiveWarning[]; findings: []; suppressed?: undefined; reason: string };
 
 /** Page to engine worker (src/play/worker.ts). */
 export interface WorkerRequest {

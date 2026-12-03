@@ -5,8 +5,8 @@
  * module (src/play/ui.ts) takes over from here: it reads `#play-data`, starts
  * the engine worker after first paint (ruling C1), shows the Check button and
  * binds the filters, the "line N" buttons and the Copy button. The empty
- * `#play-msgs`, the hidden `#vendor-err` and `#play-warn` are its slots for
- * banners, state messages, the platform error and the parser warnings.
+ * `#play-msgs`, the hidden `#vendor-err`, `#play-warn` and `#play-dir-warn` are its slots for
+ * banners, state messages, the platform error, the parser warnings and the inline-comment warnings.
  *
  * No inline style anywhere: the page policy is style-src 'self'.
  */
@@ -96,6 +96,7 @@ const command = 'npm install -g @sentriflow/cli';
     </div>
     <div class="status"><span id="play-status">Checked {lineCount} lines</span><span>Stays in this tab</span></div>
     <details class="play-warn" id="play-warn" hidden></details>
+    <details class="play-warn" id="play-dir-warn" hidden></details>
   </section>
 
   <section class="results" aria-labelledby="res-h">

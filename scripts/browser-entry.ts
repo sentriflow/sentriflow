@@ -13,12 +13,13 @@
  *     loc?: { startLine: number; endLine: number };  // 0-based, as in CLI `-f json`
  *   };
  *   type ParserWarning = { code: string; lines: number[] };  // lines 1-based
+ *   type DirectiveWarning = { message: string; lines: number[] };  // lines 1-based
  *   type ScanOutcome =
  *     | { vendor: { id: string; name: string }; confidence: 'high' | 'low';
- *         parserWarnings: ParserWarning[]; findings: BrowserFinding[];
- *         suppressed?: number }
- *     | { vendor: null; confidence: 'none'; parserWarnings: []; findings: [];
- *         reason: string };   // vendor not detected
+ *         parserWarnings: ParserWarning[]; directiveWarnings: DirectiveWarning[];
+ *         findings: BrowserFinding[]; suppressed?: number }
+ *     | { vendor: null; confidence: 'none'; parserWarnings: []; directiveWarnings: [];
+ *         findings: []; reason: string };   // vendor not detected
  *
  * With no vendorId the vendor is auto-detected exactly as the CLI does, and
  * `confidence` is the detection's; a vendor chosen by hand is `'high'`.
@@ -29,12 +30,15 @@
  * Inline `sentriflow-disable*` comments are applied as the CLI applies them
  * (core's parseInlineDirectives and applySuppressions); there is no suppression
  * file in the browser. `suppressed` counts the findings they hid; those are
- * not listed.
+ * not listed. `directiveWarnings` are the warnings parseInlineDirectives
+ * returns for malformed or misplaced directives, the ones the CLI prints: core
+ * words each as "line N: ...", split here into `lines: [N]` and the `message`
+ * that follows.
  *
- * Older releases return none of `confidence`, `parserWarnings` and `suppressed`
- * (the site can build its playground from one); the playground reads a missing
- * `confidence` as 'high', missing `parserWarnings` as [] and missing
- * `suppressed` as 0.
+ * Older releases return none of `confidence`, `parserWarnings`,
+ * `directiveWarnings` and `suppressed` (the site can build its playground from
+ * one); the playground reads a missing `confidence` as 'high', missing
+ * `parserWarnings` and `directiveWarnings` as [] and missing `suppressed` as 0.
  */
 import {
   RuleEngine,
@@ -62,17 +66,30 @@ export interface ParserWarning {
   lines: number[];
 }
 
+/** A malformed or misplaced inline directive; `lines` are 1-based. */
+export interface DirectiveWarning {
+  message: string;
+  lines: number[];
+}
+
 export type ScanOutcome =
   | {
       vendor: { id: string; name: string };
       /** How sure auto-detection is; a vendor chosen by hand is 'high'. */
       confidence: 'high' | 'low';
       parserWarnings: ParserWarning[];
+      directiveWarnings: DirectiveWarning[];
       findings: BrowserFinding[];
       /** Findings hidden by inline `sentriflow-disable*` comments. */
       suppressed?: number;
     }
-  | { vendor: null; confidence: 'none'; parserWarnings: []; findings: []; suppressed?: undefined; reason: string };
+  | { vendor: null; confidence: 'none'; parserWarnings: []; directiveWarnings: []; findings: []; suppressed?: undefined; reason: string };
+
+/** Core words every inline-directive warning "line N: message" (N 1-based). */
+function directiveWarning(text: string): DirectiveWarning {
+  const m = /^line (\d+): ([\s\S]*)$/.exec(text);
+  return m?.[1] && m[2] !== undefined ? { message: m[2], lines: [Number(m[1])] } : { message: text, lines: [] };
+}
 
 export function scanConfig(content: string, vendorId?: string): ScanOutcome {
   let vendor;
@@ -82,7 +99,7 @@ export function scanConfig(content: string, vendorId?: string): ScanOutcome {
   } else {
     const detection = detectVendorWithConfidence(content);
     if (!detection.vendor) {
-      return { vendor: null, confidence: 'none', parserWarnings: [], findings: [], reason: detection.reason };
+      return { vendor: null, confidence: 'none', parserWarnings: [], directiveWarnings: [], findings: [], reason: detection.reason };
     }
     vendor = detection.vendor;
     confidence = detection.confidence === 'low' ? 'low' : 'high';
@@ -93,6 +110,7 @@ export function scanConfig(content: string, vendorId?: string): ScanOutcome {
   const parserWarnings = parser.getWarnings().map((w) => ({ code: w.code, lines: w.lines.map((line) => line + 1) }));
   const findings: BrowserFinding[] = [];
   const inline = parseInlineDirectives(content, vendor, { ast: nodes });
+  const directiveWarnings = inline.warnings.map(directiveWarning);
   const { kept, suppressed } = applySuppressions(new RuleEngine().run(nodes, rules), { inline });
   for (const r of kept) {
     if (r.passed) continue;
@@ -105,5 +123,5 @@ export function scanConfig(content: string, vendorId?: string): ScanOutcome {
       ...(r.loc ? { loc: { startLine: r.loc.startLine, endLine: r.loc.endLine } } : {}),
     });
   }
-  return { vendor: { id: vendor.id, name: vendor.name }, confidence, parserWarnings, findings, suppressed: suppressed.length };
+  return { vendor: { id: vendor.id, name: vendor.name }, confidence, parserWarnings, directiveWarnings, findings, suppressed: suppressed.length };
 }
