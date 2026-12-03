@@ -233,16 +233,18 @@ describe('playground page (plan 1b Task 4)', () => {
     expect(others.map((f) => relative(DIST, f))).toEqual([]);
   });
 
-  test('_headers: a /play/* block removes the site policy and sets the playground one with frame-ancestors', () => {
+  test('_headers: /play/* and /play/ blocks remove the site policy and set the playground one with frame-ancestors', () => {
     const lines = read('_headers').split(/\r?\n/);
-    const start = lines.findIndex((l) => l.trim() === '/play/*');
-    expect(start).toBeGreaterThan(-1);
-    const block: string[] = [];
-    for (const l of lines.slice(start + 1)) {
-      if (!/^\s+\S/.test(l)) break;
-      block.push(l.trim());
+    for (const path of ['/play/*', '/play/']) {
+      const start = lines.findIndex((l) => l.trim() === path);
+      expect(start).toBeGreaterThan(-1);
+      const block: string[] = [];
+      for (const l of lines.slice(start + 1)) {
+        if (!/^\s+\S/.test(l)) break;
+        block.push(l.trim());
+      }
+      expect(block).toEqual(['! Content-Security-Policy', `Content-Security-Policy: ${PLAY_CSP_HEADER}`]);
     }
-    expect(block).toEqual(['! Content-Security-Policy', `Content-Security-Policy: ${PLAY_CSP_HEADER}`]);
     expect(PLAY_CSP_HEADER).toContain("frame-ancestors 'none'");
   });
 
