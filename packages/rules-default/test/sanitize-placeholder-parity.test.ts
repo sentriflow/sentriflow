@@ -37,6 +37,16 @@ test('no generated placeholder is a placeholder to the rules', () => {
   for (const v of blobs) expect(isPlaceholderSecret(p.blob(v))).toBe(false);
 });
 
+test('a secret that was shaped like a placeholder stays one to the rules', () => {
+  const p = new Placeholders('');
+  for (const v of ['<removed>', '{{ secret }}', '${VAR}', '$WINTER_2024', '******', 'xxxx', 'redacted', '%CENSORED%']) {
+    expect(isPlaceholderSecret(v)).toBe(true);
+    const out = p.shaped('secret', v);
+    expect(out).not.toBe(v);
+    expect(isPlaceholderSecret(out)).toBe(true);
+  }
+});
+
 test('the rules and the sanitiser share one placeholder list', () => {
   const p = new Placeholders('');
   const samples = ['<removed>', '{{ secret }}', '{%}', '{% x %}', '${VAR}', '$VAR', '******', 'xxxx', 'redacted', '%CENSORED%', '', ' ', 'hunter2', 'xx', '$1$abc', '${A}B', '<a<b>'];

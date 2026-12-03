@@ -1,5 +1,8 @@
-// The one list of values that are placeholders, not secrets (gecko#60). A rule skips such a value, so the
-// sanitiser keeps it and never generates one. rules-default's isPlaceholderSecret delegates here.
+// The one list of values that are placeholders, not secrets (gecko#60). A rule skips such a value.
+// The sanitiser keeps one where a name stands. Where a secret stands the value may be a real
+// password of that shape, so it is replaced by one of two fixed forms that this list still matches
+// (`$SF_SECRET_N`, `<sf-secret-N>`), and the rule skips it as before. Every other placeholder the
+// sanitiser generates matches nothing here. rules-default's isPlaceholderSecret delegates here.
 
 export const PLACEHOLDER_PATTERNS: readonly RegExp[] = [
   /^<[^<>]*>$/, // <RADIUS_SECRET>, <secret hidden>, <removed>

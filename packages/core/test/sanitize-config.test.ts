@@ -353,9 +353,9 @@ describe('sanitizeConfig: secrets (D3 rules 1 and 2, D4)', () => {
     expect(out('juniper-junos', junos)).toBe(junos.replace('"Hunter2 xyz";', '"sfsecret-1";'));
     const blob = junos.replace('"Hunter2 xyz"', '"$9$abcdefgh"');
     expect(out('juniper-junos', blob)).toMatch(/\n {16}"\$9\$SFsf[A-Za-z0-9./-]{12}";\n/);
-    // every token of the line, except placeholders left by another tool
+    // every token of the line; one shaped like a placeholder gets a generated one of that shape
     const two = junos.replace('"Hunter2 xyz";', 'Hunter2xyz <removed> Zx9abc;');
-    expect(out('juniper-junos', two)).toBe(junos.replace('"Hunter2 xyz";', 'sfsecret-1 <removed> sfsecret-2;'));
+    expect(out('juniper-junos', two)).toBe(junos.replace('"Hunter2 xyz";', 'sfsecret-1 <sf-secret-2> sfsecret-3;'));
   });
 
   test('an SR OS value cut from its parent line is still replaced (ruling A2)', () => {
@@ -705,8 +705,8 @@ describe('sanitizeConfig: review round 1', () => {
   });
 
   test('5: an address glued to a name is still an address', () => {
-    expect(ios('ip host H_44.55.66.7 198.18.0.7\nobject-group network NET_44.55.66.0_24\nroute-map deny_export_2.2.2.2 permit 10\n', true).text).toBe(
-      'ip host H_192.0.2.7 198.18.0.7\nobject-group network NET_192.0.2.0_24\nroute-map deny_export_198.51.100.2 permit 10\n'
+    expect(ios('ip prefix-list H_44.55.66.7 permit 198.18.0.7/32\nobject-group network NET_44.55.66.0_24\nroute-map deny_export_2.2.2.2 permit 10\n', true).text).toBe(
+      'ip prefix-list H_192.0.2.7 permit 198.18.0.7/32\nobject-group network NET_192.0.2.0_24\nroute-map deny_export_198.51.100.2 permit 10\n'
     );
     none(out('juniper-junos', 'security {\n    address-book {\n        address sfw_source_prefix_172.80.0.0/12 172.80.0.0/12;\n    }\n}\n'), '172.80');
     none(out('fortinet-fortigate', 'config firewall address\n    edit "srv_141.142.143.150"\n    next\nend\n'), '141.142.143');
@@ -743,15 +743,15 @@ describe('sanitizeConfig: review round 1', () => {
   });
 
   test('9: a host name is found in any letter case', () => {
-    const text = 'hostname edge-syd-01\nip domain name acme.com\nsnmp-server chassis-id EDGE-SYD-01\nip host Edge-Syd-01.Acme.com 10.0.0.1\n';
+    const text = 'hostname edge-syd-01\nip domain name acme.com\nlogging origin-id string EDGE-SYD-01\nip host Edge-Syd-01.Acme.com 10.0.0.1\n';
     const r = ios(text);
-    expect(r.text).toBe('hostname sfhost-1\nip domain name d1.example.net\nsnmp-server chassis-id sfhost-1\nip host sfhost-1.d1.example.net 10.0.0.1\n');
+    expect(r.text).toBe('hostname sfhost-1\nip domain name d1.example.net\nlogging origin-id string sfhost-1\nip host sfhost-1.d1.example.net 10.0.0.1\n');
     expectInvariants(text, r, { vendorId: 'cisco-ios' });
   });
 
   test('10: free text is not kept for looking like a placeholder', () => {
     expect(ios('interface Gi0/0\n description <Uplink to Acme HQ call Jane>\n description ${SITE} uplink for Jane\nenable password <MyS3cretPw>\n').text).toBe(
-      'interface Gi0/0\n description sftext-1\n description sftext-2\nenable password <MyS3cretPw>\n'
+      'interface Gi0/0\n description sftext-1\n description sftext-2\nenable password <sf-secret-1>\n'
     );
     // one word left by another tool is still kept
     expect(ios('interface Gi0/0\n description <removed>\n').text).toBe('interface Gi0/0\n description <removed>\n');
@@ -907,11 +907,69 @@ describe('sanitizeConfig: fail safe (D2.4)', () => {
     expect(message).not.toContain('edge-syd-01');
   });
 
-  test('values left by another tool are kept and not counted', () => {
-    const text = 'hostname <removed>\nenable password ****\nusername xxxx secret REDACTED\nsnmp-server community $SNMP_RO RO\n';
+  test('a name left by another tool is kept and not counted', () => {
+    const text = 'hostname <removed>\nusername xxxx privilege 15\nip domain name ${DOMAIN}\n';
     const r = ios(text);
     expect(r.text).toBe(text);
     expect(r.spans).toEqual([]);
+  });
+
+  test('a value shaped like a placeholder is replaced where a secret stands (final review)', () => {
+    // each of these can be a real password: `$WINTER_2024`, `xxxx`, `removed`, `<anything>`
+    const text = [
+      'hostname router',
+      'enable password $WINTER_2024',
+      'username bob secret xxxx',
+      'username eve password 0 removed',
+      'snmp-server community <ourCommunity> RO',
+      'enable secret ****',
+      'tacacs-server key ${TACACS_KEY}',
+      'ntp authentication-key 1 md5 %CENSORED%',
+      'line vty 0 4',
+      ' password REDACTED',
+      'archive',
+      ' path scp://backup:xxxxxx@10.0.0.9/r1',
+      '',
+    ].join('\n');
+    const r = ios(text);
+    expect(r.text).toBe(
+      [
+        'hostname router',
+        'enable password $SF_SECRET_1',
+        'username sfuser-1 secret $SF_SECRET_2',
+        'username sfuser-2 password 0 $SF_SECRET_3',
+        'snmp-server community <sf-secret-4> RO',
+        'enable secret $SF_SECRET_5',
+        'tacacs-server key $SF_SECRET_6',
+        'ntp authentication-key 1 md5 $SF_SECRET_7',
+        'line vty 0 4',
+        ' password $SF_SECRET_8',
+        'archive',
+        ' path scp://sfuser-3:$SF_SECRET_9@10.0.0.9/r1',
+        '',
+      ].join('\n')
+    );
+    expect(r.report.counts.secret.values + r.report.counts['snmp-community'].values).toBe(9);
+    for (const v of ['$WINTER_2024', 'xxxx', 'removed', '<ourCommunity>', '****', 'TACACS_KEY', 'CENSORED', 'REDACTED']) expect(r.text).not.toContain(v);
+    // a second pass replaces nothing, and numbering goes on after the highest number present
+    const again = ios(r.text);
+    expect(again.text).toBe(r.text);
+    expect(again.spans).toEqual([]);
+    expect(ios(`${r.text}enable password $OTHER_ONE\n`).text).toBe(`${r.text}enable password $SF_SECRET_10\n`);
+    expectInvariants(text, r, { vendorId: 'cisco-ios' });
+  });
+
+  test('a placeholder-shaped secret is replaced in name=value, quoted and XML positions; the same value maps to one placeholder', () => {
+    const ros = '/interface pppoe-client\nadd name=pppoe-out1 password=$UMMER2024 user=admin\n/ppp secret\nadd name=admin password=$UMMER2024\n';
+    expect(out('mikrotik-routeros', ros)).toBe(ros.split('$UMMER2024').join('$SF_SECRET_1'));
+    const junos = 'system {\n    root-authentication {\n        plain-text-password-value "<changeme>";\n    }\n}\n';
+    expect(out('juniper-junos', junos)).toBe(junos.replace('<changeme>', '<sf-secret-1>'));
+    const xml = '<config>\n  <users>\n    <entry name="admin">\n      <phash>xxxxxxxx</phash>\n    </entry>\n  </users>\n</config>\n';
+    expect(out('paloalto-panos', xml)).toBe(xml.replace('xxxxxxxx', '$SF_SECRET_1'));
+    for (const [vendor, text] of [['mikrotik-routeros', ros], ['juniper-junos', junos], ['paloalto-panos', xml]] as const) {
+      const once = sanitizeConfig(text, { vendorId: vendor });
+      expect(sanitizeConfig(once.text, { vendorId: vendor }).spans).toEqual([]);
+    }
   });
 });
 
@@ -1154,5 +1212,9 @@ describe('public API (ruling A11)', () => {
     for (const internal of ['Placeholders', 'AddressMap', 'identityValues', 'isOwnPlaceholder', 'isBlobText', 'tokenize', 'KEPT_COMMENT', 'NOT_A_SECRET']) {
       expect(internal in core).toBe(false);
     }
+    // the masking and placeholder internals the sanitiser is built on stay inside the package (final review)
+    for (const internal of ['secretSpans', 'lineSecretContexts', 'PLACEHOLDER_PATTERNS']) expect({ internal, exported: internal in core }).toEqual({ internal, exported: false });
+    // rules-default's isPlaceholderSecret delegates to this one
+    expect(typeof core.isPlaceholderValue).toBe('function');
   });
 });

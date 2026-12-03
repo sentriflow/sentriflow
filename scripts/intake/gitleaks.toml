@@ -8,7 +8,10 @@
 #      $2y$10$, $sha512$, -AQ==, ENC, %^%#, %$%$, @%@%, or up to two quote-like characters);
 #   3. a generated hex body that starts with 5f5f5f5f, after at most 0x or the type 7 storage word;
 #   4. and 5. the plain placeholders sfsecret-N, sfcommunity-N, sfuser-N, sfhost-N, sftext-N,
-#      sftoken-N and SFSERIAL-N.
+#      sftoken-N and SFSERIAL-N;
+#   6. the two fixed forms that stand for a secret that was itself shaped like a placeholder,
+#      $SF_SECRET_N and <sf-secret-N>, with or without the `$` or the angle brackets (a rule may
+#      extract the value without them).
 # Every regex is anchored at both ends, so a real token that only holds a marker somewhere is still
 # reported. The regexes test the secret gitleaks extracted (the default target), and are written in
 # the syntax Go and JavaScript share (tests/github/intake-workflow.test.ts compiles them).
@@ -26,4 +29,5 @@ regexes = [
   '''^(?:0[xX]|7 )?(?:5[fF]){4}[0-9A-Fa-f ]*$''',
   '''^sf(?:secret|community|user|host|text|token)-[0-9]+$''',
   '''^SFSERIAL-[0-9]+$''',
+  '''^(?:\$?SF_SECRET_[0-9]+|<?sf-secret-[0-9]+>?)$''',
 ]

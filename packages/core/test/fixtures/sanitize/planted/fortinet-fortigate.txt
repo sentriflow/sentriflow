@@ -18,6 +18,12 @@ config system interface
             set ip6-address 2a0f:5e40:10a::1/64
         end
     next
+    edit "wan2"
+        set vdom "root"
+        set mode pppoe
+        set username "morland-ppp@pendle-fibre.net"
+        set password ENC Qm9ndXNQcHBvZVBhc3N3b3JkRm9yTW9ybGFuZDAwMDE=
+    next
     edit "internal"
         set vdom "root"
         set ip 10.10.1.1 255.255.255.0
@@ -78,7 +84,21 @@ config system ddns
     edit 1
         set ddns-server dyndns.org
         set ddns-domain "fw.morland-dental.com"
+        set ddns-username "morland-ddns"
         set ddns-key ENC BzpwYQDL0Gz72quS5Q1vGOrizE1TuGh+/uRm52K48Hf=
+    next
+end
+config system central-management
+    set type fortimanager
+    set serial-number "FMGVM0A22MOR771"
+end
+config user ldap
+    edit "LDAP-MOR"
+        set server "10.10.1.50"
+        set cnid "cn"
+        set dn "ou=staff-mor,dc=morland-ldap,dc=com"
+        set username "cn=fgt-bind,ou=svc-mor,dc=morland-ldap,dc=com"
+        set password ENC TGRhcEJpbmRQYXNzd29yZEZvck1vcmxhbmQwMDAwMDE=
     next
 end
 config user local

@@ -10,6 +10,10 @@ add admin-mac=0A:5E:C2:7D:01:1F auto-mac=no name=bridge comment="LAN bridge for 
 set [ find default-name=ether1 ] comment="WAN to Selwyn Broadband acct SB-88012" mac-address=0A:5E:C2:7D:02:12
 /interface pppoe-client
 add add-default-route=yes disabled=no interface=ether1 name=pppoe-out1 password=MtPppoe2l4jnedEY!99 user=ravensworth@selwyn-bb.net
+/interface ovpn-client
+add connect-to=44.55.13.60 name=ovpn-out1 password=MtOvpnq7Lr2TzW!41 user=ravensworth-ovpn
+/interface lte apn
+add apn=internet name=selwyn-lte password=MtLte5vKp9XwQ!27 user=rav-lte-user
 /interface wireguard
 add listen-port=13231 name=wg0 private-key="ZE/ycgZMIpuF5tUgRxTWqZ63E/WNXgjMaBeWdPkLFIn="
 /interface wireguard peers

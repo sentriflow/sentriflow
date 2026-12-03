@@ -27,7 +27,11 @@ export const SANITIZE_CATEGORIES: readonly SanitizeCategory[] = [
 
 export type SanitizeNotice = 'vendor-unknown' | 'parse-failed' | 'ipv4-slots-exhausted';
 
-/** Raised for a misuse of the sanitiser API. Its message never holds an input value. */
+/**
+ * Thrown on a misuse of the sanitiser API (an unknown vendor id, an address asked for as a plain
+ * placeholder) and on an internal failure of the sanitiser, so the input is never returned as the
+ * output on an error (D2.4). Its message never holds input: no value, line or part of the config.
+ */
 export class SanitizeError extends Error {
   constructor(message: string) {
     super(message);

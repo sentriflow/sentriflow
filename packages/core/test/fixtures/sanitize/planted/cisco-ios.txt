@@ -35,7 +35,7 @@ key chain OSPF-KEYS
 !
 crypto pki trustpoint TP-GAL
  enrollment selfsigned
- subject-name cn=vpn-gal4,ou=net
+ subject-name cn=vpn-gal4,ou=net-ops-gal,o=Galbraith Haulage Pty,c=NL
  revocation-check none
 !
 crypto pki certificate chain TP-GAL
@@ -54,6 +54,10 @@ dot11 ssid GalGuest
 archive
  path scp://cfgarch:IosScpDXPBFQJrY!48@44.55.5.50/gal/
 !
+interface Dialer1
+ ppp pap sent-username galbraith-ppp7 password 7 0822455D0A165B1E0C1F
+ ppp chap hostname galbraith-chap7
+!
 interface Loopback0
  ip address 10.5.0.1 255.255.255.255
 !
@@ -70,6 +74,7 @@ router bgp 65105
  neighbor 44.55.5.2 password 7 14F87FC0BE70C31773250552
 !
 ip route 0.0.0.0 0.0.0.0 44.55.5.2
+ip host gal-core-sw3 10.5.0.3
 ip http client username httpfetch
 ip ftp username ftpsync
 ip sla 10
@@ -87,6 +92,20 @@ snmp-server host 44.55.5.20 version 2c iosTrap1Northmoor
 snmp-server user snmpops OPSGRP v3 auth sha IosV3af5DaTE0Nc!57 priv aes 128 IosV3pFB6atD6RF!65
 snmp-server location Galbraith depot 4, comms hut
 snmp-server contact noc@galbraith-freight.com 555-0193
+snmp-server chassis-id FDO2GAL8M4T
+!
+ldap server LDAP-GAL
+ ipv4 10.5.0.45
+ base-dn dc=galbraith-ldap,dc=com
+ bind authenticate root-dn cn=ldapbind-gal,ou=svc-gal,dc=galbraith-ldap,dc=com password 7 1403171818142B38373F
+!
+call-home
+ contact-email-addr callhome@galbraith-freight.com
+ phone-number +15550193477
+ street-address 4 Depot Lane, Galbraith Yard
+ customer-id GalbraithCust55
+ site-id GAL-DEPOT-4
+ contract-id 98807716
 !
 tacacs server TAC-GAL
  address ipv4 10.5.0.40

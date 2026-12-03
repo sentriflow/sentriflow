@@ -688,6 +688,76 @@
    {
     "value": "085053134750EF661E914E64",
     "category": "secret"
+   },
+   {
+    "value": "net-ops-gal",
+    "category": "name"
+   },
+   {
+    "value": "Galbraith Haulage Pty",
+    "category": "name"
+   },
+   {
+    "value": "galbraith-ppp7",
+    "category": "account"
+   },
+   {
+    "value": "0822455D0A165B1E0C1F",
+    "category": "secret"
+   },
+   {
+    "value": "galbraith-chap7",
+    "category": "name"
+   },
+   {
+    "value": "gal-core-sw3",
+    "category": "name"
+   },
+   {
+    "value": "FDO2GAL8M4T",
+    "category": "serial"
+   },
+   {
+    "value": "galbraith-ldap",
+    "category": "name"
+   },
+   {
+    "value": "ldapbind-gal",
+    "category": "name"
+   },
+   {
+    "value": "svc-gal",
+    "category": "name"
+   },
+   {
+    "value": "1403171818142B38373F",
+    "category": "secret"
+   },
+   {
+    "value": "callhome@galbraith-freight.com",
+    "category": "account"
+   },
+   {
+    "value": "+15550193477",
+    "category": "text",
+    "always": true
+   },
+   {
+    "value": "4 Depot Lane, Galbraith Yard",
+    "category": "text",
+    "always": true
+   },
+   {
+    "value": "GalbraithCust55",
+    "category": "serial"
+   },
+   {
+    "value": "GAL-DEPOT-4",
+    "category": "serial"
+   },
+   {
+    "value": "98807716",
+    "category": "serial"
    }
   ],
   "kept": [
@@ -816,6 +886,28 @@
    {
     "value": "Harrowgate Logistics core. Authorised staff only.",
     "category": "text"
+   },
+   {
+    "value": "+15550164210",
+    "category": "text",
+    "always": true
+   },
+   {
+    "value": "9 Stanhope Way, Harrowgate Park",
+    "category": "text",
+    "always": true
+   },
+   {
+    "value": "HarrowgateCust12",
+    "category": "serial"
+   },
+   {
+    "value": "HAR-DC-6",
+    "category": "serial"
+   },
+   {
+    "value": "77120934",
+    "category": "serial"
    }
   ],
   "kept": [
@@ -1255,6 +1347,42 @@
    {
     "value": "approved by Sven Bergstrom, ticket MD-4410",
     "category": "text"
+   },
+   {
+    "value": "morland-ppp@pendle-fibre.net",
+    "category": "account"
+   },
+   {
+    "value": "Qm9ndXNQcHBvZVBhc3N3b3JkRm9yTW9ybGFuZDAwMDE=",
+    "category": "secret"
+   },
+   {
+    "value": "morland-ddns",
+    "category": "account"
+   },
+   {
+    "value": "FMGVM0A22MOR771",
+    "category": "serial"
+   },
+   {
+    "value": "staff-mor",
+    "category": "name"
+   },
+   {
+    "value": "morland-ldap",
+    "category": "name"
+   },
+   {
+    "value": "fgt-bind",
+    "category": "account"
+   },
+   {
+    "value": "svc-mor",
+    "category": "account"
+   },
+   {
+    "value": "TGRhcEJpbmRQYXNzd29yZEZvck1vcmxhbmQwMDAwMDE=",
+    "category": "secret"
    }
   ],
   "kept": [
@@ -1559,6 +1687,10 @@
    {
     "value": "net-alerts@paxton-brewing.com",
     "category": "account"
+   },
+   {
+    "value": "E. Whitlock-Sayer",
+    "category": "account"
    }
   ],
   "kept": [
@@ -1711,6 +1843,22 @@
    {
     "value": "CNu3c6wj45nf8WLN98a7uiy4w97906S2DeKWkh9Q",
     "category": "token"
+   },
+   {
+    "value": "ravensworth-ovpn",
+    "category": "account"
+   },
+   {
+    "value": "MtOvpnq7Lr2TzW!41",
+    "category": "secret"
+   },
+   {
+    "value": "rav-lte-user",
+    "category": "account"
+   },
+   {
+    "value": "MtLte5vKp9XwQ!27",
+    "category": "secret"
    }
   ],
   "kept": [
@@ -1955,6 +2103,18 @@
    {
     "value": "0a:5e:c2:7f:01:28",
     "category": "mac"
+   },
+   {
+    "value": "verity-ldap",
+    "category": "name"
+   },
+   {
+    "value": "pan-bind",
+    "category": "name"
+   },
+   {
+    "value": "svc-ver",
+    "category": "name"
    }
   ],
   "kept": [
@@ -2162,6 +2322,10 @@
    {
     "value": "TnYv/XlBu8fdCpAnQ9deVzjUFKB5hULdqMD7qX80a1lJwcuEutXJd4GpM2ta/blh",
     "category": "secret"
+   },
+   {
+    "value": "Folake Adeyemi-Okoro",
+    "category": "account"
    }
   ],
   "kept": [

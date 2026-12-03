@@ -2,7 +2,11 @@
 
 import type { SanitizeCategory } from './types';
 
-export type FoundKind = 'host' | 'domain' | 'user' | 'serial' | 'mac' | 'name' | 'text' | 'key';
+/**
+ * `text` is free text, kept with `keepText`. `personal` is text that names a person or a place by
+ * its statement (a street address, a telephone number): replaced as text, also with `keepText`.
+ */
+export type FoundKind = 'host' | 'domain' | 'user' | 'serial' | 'mac' | 'name' | 'text' | 'personal' | 'key';
 
 /** One identity or free-text value of a line, by offsets into the line. */
 export interface FoundValue {
@@ -20,6 +24,7 @@ export const CATEGORY: Readonly<Record<FoundKind, SanitizeCategory>> = {
   serial: 'serial',
   mac: 'mac',
   text: 'text',
+  personal: 'text',
   key: 'token',
 };
 

@@ -33,6 +33,8 @@ set shared log-settings syslog SYSLOG-VER server S1 server syslog.verity-insuran
 set shared log-settings email EMAIL-VER server E1 to secops@verity-insurance.com
 set shared log-settings http HOOK server H1 address 10.15.0.80
 set shared log-settings http HOOK format config headers X-Deploy-Ref value hmfZ6CKU9nzk5kYisBk0r2RHbTxuA31zJpb5VV3j
+set shared server-profile ldap LDAP1 base dc=verity-ldap,dc=com
+set shared server-profile ldap LDAP1 bind-dn cn=pan-bind,ou=svc-ver,dc=verity-ldap,dc=com
 set shared server-profile radius RAD1 server R1 ip-address 44.55.15.30
 set shared server-profile radius RAD1 server R1 secret -AQ==ljgXdshYcAa7bbHni24/6T3NQkk=RE9LIBfZtJdk/pH9671Dlg==
 set shared local-user-database user gp-nomsa password $5$Qc4wWnbHSKQsVAqp$1vuBLZbOO55v9R4Ou4HMBxtMd/n6Kmx9IrNke3bohQF

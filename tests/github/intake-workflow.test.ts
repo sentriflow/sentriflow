@@ -184,7 +184,7 @@ describe('gitleaks intake config (ruling A19)', () => {
     expect(toml).not.toMatch(/disabledRules|regexTarget|stopwords/);
     expect(toml).not.toMatch(/^\s*paths\s*=/m);
     expect(toml.match(/^\[\[allowlists\]\]$/gm)?.length).toBe(1);
-    expect(patterns.length).toBe(5);
+    expect(patterns.length).toBe(6);
     for (const p of patterns) {
       expect(p.startsWith('^')).toBe(true);
       expect(p.endsWith('$')).toBe(true);
@@ -215,6 +215,15 @@ describe('gitleaks intake config (ruling A19)', () => {
     for (const shape of ['$1$M', '$5$M', '$6$M', '$9$M', '$2y$10$M', '%^%#M', 'ENC M', '-AQ==M', '0xH', '7 H', 'H', 'M', 'sfsecret-N', 'sfcommunity-N', 'sftoken-N', 'SFSERIAL-N']) {
       expect([...shapes].some((s) => s === shape || s.startsWith(shape))).toBe(true);
     }
+  });
+
+  test('the fixed forms of a secret that was shaped like a placeholder are allowed, with or without their marks', () => {
+    const { text, spans } = sanitizeConfig('hostname router\nenable password $WINTER_2024\nusername admin secret <changeme>\n', { vendorId: 'cisco-ios' });
+    const lines = text.split('\n');
+    const generated = spans.map((s) => (lines[s.line] ?? '').slice(s.start, s.end));
+    expect(generated).toEqual(['$SF_SECRET_1', '<sf-secret-2>']);
+    for (const value of [...generated, 'SF_SECRET_1', 'sf-secret-2', '$SF_SECRET_123']) expect({ value, allowed: allowed(value) }).toEqual({ value, allowed: true });
+    for (const value of ['$SF_SECRET_', '$SF_SECRET_1x', 'SF_SECRET_1_real', '<sf-secret-2>x', 'my-sf-secret-2', '$WINTER_2024']) expect({ value, allowed: allowed(value) }).toEqual({ value, allowed: false });
   });
 
   test('a PEM block with a generated body is allowed; one with a real body line is not', () => {

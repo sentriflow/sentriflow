@@ -30,6 +30,11 @@ ntp server pool.ntp.org use-vrf management
 ntp authentication-key 1 md5 NxNtpwTF37Cs45!84 7
 callhome
   email-contact dc-alerts@harrowgate-logistics.com
+  phone-contact +15550164210
+  streetaddress 9 Stanhope Way, Harrowgate Park
+  customer-id HarrowgateCust12
+  site-id HAR-DC-6
+  contract-id 77120934
   transport email smtp-server smtp.harrowgate-logistics.com port 25 use-vrf management
 
 vlan 1,100

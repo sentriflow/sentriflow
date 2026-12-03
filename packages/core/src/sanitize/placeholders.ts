@@ -48,6 +48,29 @@ const allDigits = (s: string): boolean => {
   return true;
 };
 
+/**
+ * The two fixed forms that stand for a secret that was itself shaped like a placeholder (`$VAR`,
+ * `xxxx`, `removed`, `<anything>`: any of them can be a real password). Both match the placeholder
+ * list, so a rule skips the generated value as it skipped the input, and neither shows the length
+ * or a character of the input. They share the numbers of `sfsecret-N`.
+ */
+const SHAPED_VARIABLE = '$SF_SECRET_';
+const SHAPED_ANGLE = '<sf-secret-';
+const SHAPED_PREFIXES: readonly string[] = [SHAPED_VARIABLE, SHAPED_ANGLE];
+
+/** True for `$SF_SECRET_N` and `<sf-secret-N>`. */
+const isShaped = (token: string): boolean => {
+  if (token.startsWith(SHAPED_VARIABLE)) {
+    const rest = token.slice(SHAPED_VARIABLE.length);
+    return allDigits(rest) && rest.length <= 9;
+  }
+  if (token.startsWith(SHAPED_ANGLE) && token.endsWith('>')) {
+    const rest = token.slice(SHAPED_ANGLE.length, -1);
+    return allDigits(rest) && rest.length <= 9;
+  }
+  return false;
+};
+
 const plainNumber = (token: string): { category: PlainCategory; n: number } | undefined => {
   for (const [category, prefix] of PREFIX_LIST) {
     if (token.startsWith(prefix)) {
@@ -143,10 +166,23 @@ const mulberry32 = (seed: number): (() => number) => {
   };
 };
 
-export const isOwnPlaceholder = (token: string): boolean => plainNumber(token) !== undefined || isOwnBlob(token);
+export const isOwnPlaceholder = (token: string): boolean => plainNumber(token) !== undefined || isShaped(token) || isOwnBlob(token);
 
-/** A value that is already a placeholder: ours, or one another tool left (D1, D4). It is kept and not counted. */
+/**
+ * A value that is already a placeholder: ours, or one another tool left (D1, D4). It is kept and not
+ * counted, except where a secret stands: there `isForeignPlaceholder` has it replaced.
+ */
 export const isKeptValue = (value: string): boolean => isPlaceholderValue(value) || isOwnPlaceholder(value) || hasMarker(value);
+
+/** A value this sanitiser wrote, or nothing at all: never replaced again (D2.3). */
+export const isOwnValue = (value: string): boolean => value.trim() === '' || isOwnPlaceholder(value) || hasMarker(value);
+
+/**
+ * A value shaped like a placeholder that this sanitiser did not write (`$WINTER_2024`, `xxxx`,
+ * `removed`, `<anything>`, `****`). Where a secret stands it may be the real one, so it is replaced
+ * by `Placeholders.shaped`.
+ */
+export const isForeignPlaceholder = (value: string): boolean => value.trim() !== '' && isPlaceholderValue(value) && !isOwnPlaceholder(value);
 
 export class Placeholders {
   readonly #next = new Map<PlainCategory, number>();
@@ -158,7 +194,7 @@ export class Placeholders {
 
   /** Reserves the `sf…-N` numbers already present in `text` (idempotence, D4). */
   constructor(text: string) {
-    for (const [category, prefix] of PREFIX_LIST) {
+    const highest = (prefix: string): number => {
       let max = 0;
       let at = text.indexOf(prefix);
       while (at !== -1) {
@@ -167,8 +203,33 @@ export class Placeholders {
         if (end > at + prefix.length) max = Math.max(max, Number(text.slice(at + prefix.length, end)));
         at = text.indexOf(prefix, at + prefix.length);
       }
+      return max;
+    };
+    for (const [category, prefix] of PREFIX_LIST) {
+      let max = highest(prefix);
+      // the shaped forms take their numbers from the secrets
+      if (category === 'secret') for (const shaped of SHAPED_PREFIXES) max = Math.max(max, highest(shaped));
       this.#next.set(category, max + 1);
     }
+  }
+
+  /**
+   * The stable stand-in of a secret that was shaped like a placeholder: `<sf-secret-N>` for a value
+   * in angle brackets, `$SF_SECRET_N` for every other shape. Fixed forms, so neither the length nor a
+   * character of the value is shown; the rules' placeholder list matches both, as it matched the value.
+   */
+  shaped(category: 'secret' | 'snmp-community', value: string): string {
+    if (isOwnPlaceholder(value)) return value;
+    const key = `shaped\u0000${value}`;
+    const known = this.#values.get(key);
+    if (known !== undefined) return known;
+    const n = this.#next.get('secret') ?? 1;
+    this.#next.set('secret', n + 1);
+    const v = value.trim();
+    const out = v.startsWith('<') && v.endsWith('>') ? `${SHAPED_ANGLE}${n}>` : `${SHAPED_VARIABLE}${n}`;
+    this.#values.set(key, out);
+    this.#bump(category);
+    return out;
   }
 
   /**

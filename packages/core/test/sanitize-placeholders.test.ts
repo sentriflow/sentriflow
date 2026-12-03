@@ -24,6 +24,24 @@ describe('Placeholders', () => {
     expect(p.counts().secret).toBe(1);
   });
 
+  test('a secret shaped like a placeholder gets a fixed form of that shape, numbered with the secrets', () => {
+    const p = new Placeholders('password sfsecret-4 key $SF_SECRET_6 other <sf-secret-2>');
+    expect(p.shaped('secret', '$WINTER_2024')).toBe('$SF_SECRET_7');
+    expect(p.shaped('secret', '<anything at all>')).toBe('<sf-secret-8>');
+    expect(p.shaped('secret', 'xxxx')).toBe('$SF_SECRET_9');
+    expect(p.shaped('snmp-community', 'removed')).toBe('$SF_SECRET_10');
+    expect(p.shaped('secret', '****************')).toBe('$SF_SECRET_11');
+    expect(p.plain('secret', 'New1value')).toBe('sfsecret-12');
+    // stable, and its own output is kept
+    expect(p.shaped('secret', '$WINTER_2024')).toBe('$SF_SECRET_7');
+    expect(p.shaped('secret', '$SF_SECRET_7')).toBe('$SF_SECRET_7');
+    expect(p.shaped('secret', '<sf-secret-8>')).toBe('<sf-secret-8>');
+    for (const own of ['$SF_SECRET_7', '<sf-secret-8>', '$SF_SECRET_123456789']) expect(isOwnPlaceholder(own)).toBe(true);
+    for (const other of ['$SF_SECRET_', '$SF_SECRET_1x', '<sf-secret-1', '<sf-secret->', '$SF_SECRET_1234567890', '$sf_secret_1']) expect(isOwnPlaceholder(other)).toBe(false);
+    expect(p.counts().secret).toBe(5);
+    expect(p.counts()['snmp-community']).toBe(1);
+  });
+
   test('a value that is the same in two categories is two values', () => {
     const p = new Placeholders('');
     expect(p.plain('account', 'bob')).toBe('sfuser-1');

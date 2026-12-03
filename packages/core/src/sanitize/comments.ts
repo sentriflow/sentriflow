@@ -18,7 +18,10 @@ export const KEPT_COMMENT: readonly RegExp[] = [
   /^\s*##\s*SECRET-DATA\s*$/, // Junos
   /^\s*(?:\/\/|\/\*)\s*(?:===\s*)?(?:vyos|vyatta)-config-version:/, // VyOS, Vyatta and EdgeOS footer
   /^\s*#config-version=/, // FortiGate
-  /^\s*#\s*(?:\S+\s+\S+\s+)?by RouterOS\s+\S+\s*$/, // `# <date> <time> by RouterOS <version>`, `# by RouterOS <version>`
+  // `# <date> <time> by RouterOS <version>` and `# by RouterOS <version>`: the two words before `by`
+  // must have the shape of a date (`mar/03/2026`, `2026-03-03`) and a time, and the version that of a
+  // version (`6.49.10`, `7.16beta3`), so no other words are kept for standing in their place
+  /^\s*#\s*(?:(?:[A-Za-z]{3}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2})\s+\d{2}:\d{2}:\d{2}\s+)?by RouterOS\s+\d{1,3}(?:\.\d{1,4}){0,3}(?:(?:rc|beta|alpha)\d{1,4})?\s*$/,
   /^\s*#\s*software id\s*=/, // RouterOS
   /^\s*#\s*model\s*=/, // RouterOS
   /^\s*#\s*serial number\s*=/, // RouterOS

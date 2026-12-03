@@ -9,9 +9,9 @@ export * from './parser/vendors';
 export * from './engine/Runner';
 export * from './engine/RuleExecutor';
 export { ancestorsOf } from './engine/ancestors';
-export { SECRET_MASK, maskSecretText, maskSecretWords, maskSecretParams, secretValueOffset, secretSpans, lineSecretContexts } from './engine/secretMask';
-export type { SecretLineContext, SecretSpan, SecretSpanKind } from './engine/secretMask';
-export { PLACEHOLDER_PATTERNS, isPlaceholderValue } from './sanitize/placeholder-values';
+export { SECRET_MASK, maskSecretText, maskSecretWords, maskSecretParams, secretValueOffset } from './engine/secretMask';
+export type { SecretLineContext } from './engine/secretMask';
+export { isPlaceholderValue } from './sanitize/placeholder-values';
 
 // Config sanitiser: secrets and identity replaced by stable placeholders (shared by the CLI and the playground)
 export * from './sanitize';

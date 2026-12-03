@@ -12,8 +12,12 @@ import type { SanitizeCategory } from '../src/index';
 interface Planted {
   /** The platform, when the file is a second one for it (PAN-OS XML); otherwise the entry's name is the vendor id. */
   vendor?: string;
-  /** `category` is what the value is when free text is kept; `text` values are free text. */
-  values: Array<{ value: string; category: SanitizeCategory }>;
+  /**
+   * `category` is what the value is when free text is kept; `text` values are free text, kept by
+   * `keepText` unless `always` is set: text that its statement names as a person's or a place's
+   * (a street address, a telephone number) is replaced in both modes.
+   */
+  values: Array<{ value: string; category: SanitizeCategory; always?: true }>;
   /** Values that must stay: a private address, `pool.ntp.org`, `public`, a default account, an AS number, an interface name. */
   kept: string[];
 }
@@ -40,7 +44,7 @@ describe('sanitiser recall on planted values', () => {
       // with free text kept, everything that is not free text is still replaced, each as what it is
       const kept = sanitizeConfig(input, { keepText: true });
       for (const p of entry.values) {
-        if (p.category !== 'text') expect({ value: p.value, leakedWithKeepText: kept.text.includes(p.value) }).toEqual({ value: p.value, leakedWithKeepText: false });
+        if (p.category !== 'text' || p.always === true) expect({ value: p.value, leakedWithKeepText: kept.text.includes(p.value) }).toEqual({ value: p.value, leakedWithKeepText: false });
       }
       for (const k of entry.kept) expect(kept.text).toContain(k);
       for (const c of new Set(entry.values.map((p) => p.category))) {

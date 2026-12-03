@@ -91,7 +91,45 @@ const D8: readonly Case[] = [
   ['cisco-ios', 'ip domain name vrf Mgmt-intf corp.acme.com', ['name:corp.acme.com']],
   ['cisco-ios', 'snmp-server location Building 4, Room 12', ['text:Building 4, Room 12']],
   ['cisco-ios', ' subject-name cn=IOS-Self-Signed-Certificate-329331437', ['name:IOS-Self-Signed-Certificate-329331437']],
-  ['cisco-ios', ' subject-name CN=vpn.acme.com,OU=IT', ['name:vpn.acme.com']],
+  ['cisco-ios', ' subject-name CN=vpn.acme.com,OU=IT', ['name:vpn.acme.com', 'name:IT']],
+  // final review: identity rows that were missing
+  ['cisco-ios', 'snmp-server chassis-id FTX1234A0BC', ['serial:FTX1234A0BC']],
+  ['cisco-ios', 'snmp-server chassis-id rack 4 unit FTX1234A0BC', ['serial:rack 4 unit FTX1234A0BC'], { keepText: true }],
+  ['fortinet-fortigate', '    set serial-number "FGT60F0000000001"', ['serial:FGT60F0000000001'], { parents: ['config system central-management'] }],
+  ['cisco-ios', ' ppp pap sent-username acme-site7 password 0 Zx9', ['account:acme-site7']],
+  ['cisco-ios', ' ppp chap hostname acme-site7', ['name:acme-site7']], // the host-name row: a login all the same
+  ['fortinet-fortigate', '        set username "site7@isp-acme.net"', ['account:site7@isp-acme.net'], { parents: ['config system interface', 'edit "wan1"'] }],
+  ['fortinet-fortigate', '        set ddns-username "acme-ddns"', ['account:acme-ddns'], { parents: ['config system ddns', 'edit 1'] }],
+  ['fortinet-fortigate', '        set username "admin"', []], // a factory-default account
+  ['mikrotik-routeros', '/interface ovpn-client add connect-to=10.0.0.1 name=ovpn1 user=acme-vpn', ['account:acme-vpn']],
+  ['mikrotik-routeros', 'add connect-to=10.0.0.1 name=sstp1 user=acme-sstp', ['account:acme-sstp'], { parents: ['/interface sstp-client'] }],
+  ['mikrotik-routeros', '/interface lte apn add apn=internet user=acme-lte', ['account:acme-lte']],
+  ['mikrotik-routeros', '/interface bridge add name=br1 user=x', []], // not a menu that has an account
+  ['cisco-ios', 'ip host core-sw7 10.0.0.7', ['name:core-sw7']],
+  ['cisco-ios', 'ip host vrf MGMT core-sw7 10.0.0.7', ['name:core-sw7']],
+  ['cisco-ios', 'ipv6 host core-sw7 fd00::7', ['name:core-sw7']],
+  ['juniper-junos', 'set system login user jdoe full-name "Jane Doe"', ['account:jdoe', 'account:Jane Doe'], { keepText: true }],
+  ['juniper-junos', '            full-name "Jane Doe";', ['account:Jane Doe'], { parents: ['system', 'login', 'user jdoe'] }],
+  ['vyos', "set system login user jdoe full-name 'Jane Doe'", ['account:jdoe', 'account:Jane Doe']],
+  ['cisco-ios', ' subject-name CN=vpn7.acme-freight.com, O=Acme Freight Pty, OU=Net, C=AU', ['name:vpn7.acme-freight.com', 'name:Acme Freight Pty', 'name:Net']],
+  ['cisco-ios', ' subject-name /C=AU/O=Acme Freight/CN=vpn7/serialNumber=FTX1234A0BC', ['name:Acme Freight', 'name:vpn7', 'serial:FTX1234A0BC']],
+  ['juniper-junos', 'set security pki local-certificate subject "CN=vpn7,O=Acme Freight,C=AU"', ['name:vpn7', 'name:Acme Freight']],
+  ['cisco-ios', ' base-dn dc=acme-freight,dc=com', ['name:acme-freight', 'name:com']],
+  ['cisco-ios', ' bind authenticate root-dn cn=ldapbind,ou=svc accounts,dc=acme-freight,dc=com password 0 Zx9', ['name:ldapbind', 'name:svc accounts', 'name:acme-freight', 'name:com']],
+  ['fortinet-fortigate', '        set dn "ou=people,dc=acme-freight,dc=com"', ['name:people', 'name:acme-freight', 'name:com'], { parents: ['config user ldap', 'edit "LDAP1"'] }],
+  ['paloalto-panos', '          <base>dc=acme-freight,dc=com</base>', ['name:acme-freight', 'name:com']],
+  ['paloalto-panos', '          <bind-dn>cn=svc bind,dc=acme-freight,dc=com</bind-dn>', ['name:svc bind', 'name:acme-freight', 'name:com']],
+  ['cisco-ios', ' o=x', []], // one short attribute is not a distinguished name
+  ['mikrotik-routeros', 'add c=1 l=2', []],
+  ['cisco-ios', ' street-address 12 Harbour Road, Portside', ['text:12 Harbour Road, Portside'], { keepText: true }],
+  ['cisco-ios', ' phone-number +61255500147', ['text:+61255500147'], { keepText: true }],
+  ['cisco-ios', ' contact-email-addr noc@acme-freight.com', ['account:noc@acme-freight.com']],
+  ['cisco-ios', ' customer-id AcmeFreight77', ['serial:AcmeFreight77']],
+  ['cisco-ios', ' site-id Portside-DC2', ['serial:Portside-DC2']],
+  ['cisco-ios', ' contract-id 94471120', ['serial:94471120']],
+  ['cisco-nxos', '  streetaddress 12 Harbour Road, Portside', ['text:12 Harbour Road, Portside'], { keepText: true }],
+  ['cisco-nxos', '  phone-contact +61255500147', ['text:+61255500147'], { keepText: true }],
+  ['cisco-nxos', '  email-contact noc@acme-freight.com', ['account:noc@acme-freight.com']],
   // cisco-nxos
   ['cisco-nxos', 'hostname NEXUS-LEAF-01', ['name:NEXUS-LEAF-01']],
   ['cisco-nxos', 'switchname nxos-sw1', ['name:nxos-sw1']],
@@ -248,6 +286,9 @@ const COMMENTS: readonly Case[] = [
   ['vyos', '/* === vyatta-config-version: "cluster@1:config-management@1" === */', []],
   ['mikrotik-routeros', '# 2024-12-06 11:41:05 by RouterOS 7.16', []],
   ['mikrotik-routeros', '# by RouterOS 6.49.6', []],
+  ['mikrotik-routeros', '# 2024-12-06 11:41:05 by RouterOS 7.16beta3', []],
+  ['mikrotik-routeros', '# jane doe by RouterOS 7.16', ['text:jane doe by RouterOS 7.16']], // two words that are no date and time
+  ['mikrotik-routeros', '# 2024-12-06 11:41:05 by RouterOS acme-hq', ['text:2024-12-06 11:41:05 by RouterOS acme-hq']], // no version
   ['mikrotik-routeros', '# model = RB5009UPr+S+', []],
   ['huawei-vrp', '# display current-configuration', []],
   ['huawei-vrp', '#', []],
@@ -290,7 +331,7 @@ describe('identityValues: shape of the result', () => {
       name: ['host', 'domain', 'name'],
       serial: ['serial'],
       mac: ['mac'],
-      text: ['text'],
+      text: ['text', 'personal'],
       token: ['key'],
     };
     for (const c of all) {
@@ -488,6 +529,10 @@ describe('KEPT_COMMENT (D3 rule 4)', () => {
       '// notes',
       '# Jane Doe 0412 managed by RouterOS',
       '# by RouterOS 7.16 for Jane Doe',
+      '# jane doe by RouterOS 7.16',
+      '# acme-hq 10:11:12 by RouterOS 7.16',
+      '# 2024-12-06 jane by RouterOS 7.16',
+      '# by RouterOS acme-hq',
     ]) {
       expect(KEPT_COMMENT.some((re) => re.test(line))).toBe(false);
     }
@@ -586,10 +631,15 @@ describe('unknown secret tokens (D3 rule 7)', () => {
 
 describe('linear time (fix round 1)', () => {
   const N = 16 * 1024;
+  /** The best of three runs: the first one may pay for compilation, and one slow run on a busy machine is not the algorithm. */
   const timed = (f: () => void): number => {
-    const t = performance.now();
-    f();
-    return performance.now() - t;
+    let best = Infinity;
+    for (let k = 0; k < 3; k++) {
+      const t = performance.now();
+      f();
+      best = Math.min(best, performance.now() - t);
+    }
+    return best;
   };
 
   test('the tokenizer trims a long run of `;` or `{` in linear time', () => {
@@ -601,7 +651,16 @@ describe('linear time (fix round 1)', () => {
   });
 
   test('identityValues stays fast on 16 KiB lines', () => {
-    for (const line of [`${';'.repeat(N)}x;`, `hostname ${';'.repeat(N)}x;`, `# ${'by '.repeat(N / 3)}RouterOS`, `! ${'a: '.repeat(N / 3)}`]) {
+    const lines = [
+      `${';'.repeat(N)}x;`,
+      `hostname ${';'.repeat(N)}x;`,
+      `# ${'by '.repeat(N / 3)}RouterOS`,
+      `! ${'a: '.repeat(N / 3)}`,
+      ` subject-name ${'cn=a,'.repeat(N / 5)}`,
+      ` base-dn ${'dc=a, '.repeat(N / 6)}`,
+      ` base-dn dc=a${',x'.repeat(N / 2)}`,
+    ];
+    for (const line of lines) {
       expect(timed(() => identityValues(line, undefined, { keepText: false, comment: commentish(line) }))).toBeLessThan(100);
     }
   });

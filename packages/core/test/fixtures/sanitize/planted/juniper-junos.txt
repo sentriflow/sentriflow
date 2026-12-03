@@ -16,6 +16,7 @@ system {
             }
         }
         user ewhitlock {
+            full-name "E. Whitlock-Sayer";
             uid 2001;
             class super-user;
             authentication {

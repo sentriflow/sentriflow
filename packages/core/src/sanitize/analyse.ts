@@ -12,7 +12,7 @@ import type { Claim, How } from './claims';
 import { KEPT_COMMENT, isDirectiveComment } from './comments';
 import { isBlankAt, openXmlText, tokenValue, withStorageWord, wordBefore, xmlNameBefore } from './line-text';
 import { claimUrlCredentials, firstTokenOf } from './patterns';
-import { isKeptValue } from './placeholders';
+import { isForeignPlaceholder, isKeptValue, isOwnValue } from './placeholders';
 import { identityValues, isKeptCommunity, isOptionValue, notASecretSpans } from './statements';
 import type { Span } from './found';
 import { NO_PARENTS } from './structure';
@@ -508,7 +508,8 @@ export class Analyser {
   #secret(claims: LineClaims, text: string, start: number, end: number, kind: SecretSpanKind, keyId: boolean): void {
     const value = text.slice(start, end);
     // a lone `\` continues the line: the value is on the next one
-    if (keyId || value === '\\' || isKeptValue(value) || isSecretDataMarker(value)) return;
+    // a placeholder of ours stays; one of another shape may be the real secret and is claimed below
+    if (keyId || value === '\\' || isOwnValue(value) || isSecretDataMarker(value)) return;
     // inside a statement that holds a policy word where the tables expect a secret
     for (const span of this.#policy) if (start >= span.start && start < span.end) return;
     // an option of the statement that the tables took for a value
@@ -516,7 +517,7 @@ export class Analyser {
     const head = tokenize(text.length > 200 ? text.slice(0, 200) : text);
     if (isOptionValue(value, text.slice(from, to).toLowerCase(), head[0]?.word ?? '', head[1]?.word ?? '')) return;
     // a structured secret keeps its scheme whatever found it (ruling A4), with its storage word
-    if (kind === 'blob' || isBlobText(value)) {
+    if (!isForeignPlaceholder(value) && (kind === 'blob' || isBlobText(value))) {
       claims.add(withStorageWord(text, start, end), end, 'secret', 'blob');
       return;
     }

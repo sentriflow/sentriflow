@@ -93,6 +93,7 @@ system {
     host-name vy-edge-wic9
     login {
         user fadeyemi {
+            full-name "Folake Adeyemi-Okoro"
             authentication {
                 encrypted-password $6$fZLmB2p///Pum7.W$VF9m8uzyganHe030GzCAbhhkvJ1zhauuv39QkD/pSbeShWW7fwUBFpmZsGSNnoYqQgaET4ajY0hKSu4K5R4zaC
                 plaintext-password ""

@@ -244,21 +244,177 @@ const first =
   (s: Statement): FoundValue[] =>
     startsWithSeq(s.words, seq) ? tokenValue(s, seq.length, kind) : [];
 
-/** Free text from the token at index `i` to the end of the line (D3 rule 4; preflight B6). */
-const restFrom = (s: Statement, i: number): FoundValue[] => {
+/**
+ * One value from the token at index `i` to the end of the line: free text (D3 rule 4; preflight B6),
+ * or what `kind` says when the statement names it (a street address, a chassis id of several words).
+ */
+const restFrom = (s: Statement, i: number, kind: FoundKind = 'text'): FoundValue[] => {
   const t = s.all[i];
   const last = s.all[s.all.length - 1];
   if (!t || !last) return [];
-  if (t === last) return [value(inner(s.line, t.start, t.end), 'text')];
+  if (t === last) return [value(inner(s.line, t.start, t.end), kind)];
   // a quoted value that its statement closes (`description "x"; unit 0 { … } }` in a one-line brace
   // document) is the text; what follows it is other statements
   const next = s.all[i + 1];
-  if (t.quoted && (s.line[t.end - 1] === ';' || (next && s.line[next.start] === '}'))) return [value(inner(s.line, t.start, t.end), 'text')];
+  if (t.quoted && (s.line[t.end - 1] === ';' || (next && s.line[next.start] === '}'))) return [value(inner(s.line, t.start, t.end), kind)];
   // the `;` or `{` that ends the statement stays (D2.1)
   let end = last.end;
   while (end > t.start + 1 && (s.line[end - 1] === ';' || s.line[end - 1] === '{')) end--;
-  return [value(trimSpan(s.line, { start: t.start, end }), 'text')];
+  return [value(trimSpan(s.line, { start: t.start, end }), kind)];
 };
+
+/** The rest of the line after the statement's first word `word`, as one value of `kind`. */
+const restAfterFirst =
+  (kind: FoundKind, word: string) =>
+  (s: Statement): FoundValue[] =>
+    s.words[0] === word ? restFrom(s, 1, kind) : [];
+
+// ---------------------------------------------------------------------------
+// Distinguished names (certificate subjects, LDAP)
+
+const isLetterOrDigit = (c: number): boolean => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+/** What may stand before an attribute of a distinguished name: `,`, `/`, `+`, `;`, a blank or a quote. */
+const isDnBoundary = (c: string | undefined): boolean => c === undefined || c === ',' || c === '/' || c === '+' || c === ';' || c === ' ' || c === '\t' || c === '"' || c === "'";
+
+/** Attributes that start a distinguished name on their own. */
+const DN_START: ReadonlySet<string> = new Set(['cn', 'ou', 'dc', 'uid']);
+/** Attributes that start one only when another attribute follows: one short `o=x` is a setting of some platform, not a name. */
+const DN_START_WITH_MORE: ReadonlySet<string> = new Set(['o', 'c', 'l', 'st', 'e', 'emailaddress']);
+/** Attributes of a distinguished name: only these end the value before them. */
+const DN_ATTRIBUTES: ReadonlySet<string> = new Set([
+  ...DN_START,
+  ...DN_START_WITH_MORE,
+  's',
+  'street',
+  'sn',
+  'serialnumber',
+  'givenname',
+  'title',
+  'unstructuredname',
+  'unstructuredaddress',
+  'postalcode',
+]);
+const DN_KEY_MAX = 20;
+
+interface Rdn {
+  key: string;
+  /** Offset of the attribute name. */
+  at: number;
+  /** Offset after its `=`. */
+  from: number;
+}
+
+/** The attributes (`key=`) of a distinguished name in `line[start, end)`, in order. One pass over the span. */
+const rdnsOf = (line: string, start: number, end: number): Rdn[] => {
+  const out: Rdn[] = [];
+  let i = start;
+  while (i < end) {
+    if (i === start || isDnBoundary(line[i - 1])) {
+      let k = i;
+      while (k < end && k - i <= DN_KEY_MAX && isLetterOrDigit(line.charCodeAt(k))) k++;
+      if (k > i && k - i <= DN_KEY_MAX && line[k] === '=' && k < end) {
+        const key = line.slice(i, k).toLowerCase();
+        if (DN_ATTRIBUTES.has(key)) {
+          out.push({ key, at: i, from: k + 1 });
+          i = k + 1;
+          continue;
+        }
+      }
+      // not an attribute: its letters are skipped at once, so the scan stays linear
+      if (k > i) {
+        i = k;
+        continue;
+      }
+    }
+    i++;
+  }
+  return out;
+};
+
+/** Does `line[start, end)` start a distinguished name (after a leading `/`)? */
+const startsDn = (line: string, start: number, end: number): boolean => {
+  const from = line[start] === '/' ? start + 1 : start;
+  // the `=` within the length of an attribute name: no search of the rest of the line
+  let eq = from;
+  while (eq < end && eq - from <= DN_KEY_MAX && line[eq] !== '=') eq++;
+  if (eq >= end || line[eq] !== '=') return false;
+  const key = line.slice(from, eq).toLowerCase();
+  if (DN_START.has(key)) return true;
+  if (!DN_START_WITH_MORE.has(key)) return false;
+  return rdnsOf(line, from, end).length > 1;
+};
+
+/**
+ * The values of a distinguished name in `line[start, end)`: every attribute's value is identity
+ * (an organisation, a unit, a person, a domain), except the country code. A serial number is a
+ * serial, an e-mail address an account, every other value a name.
+ */
+const dnValues = (line: string, start: number, end: number): FoundValue[] => {
+  const rdns = rdnsOf(line, start, end);
+  const out: FoundValue[] = [];
+  for (let k = 0; k < rdns.length; k++) {
+    const rdn = rdns[k];
+    if (!rdn || rdn.key === 'c') continue;
+    let to = rdns[k + 1]?.at ?? end;
+    // the separator before the next attribute, and blanks around the value, are not the value
+    while (to > rdn.from && (line[to - 1] === ' ' || line[to - 1] === '\t')) to--;
+    if (k + 1 < rdns.length && to > rdn.from && (line[to - 1] === ',' || line[to - 1] === '/' || line[to - 1] === '+' || line[to - 1] === ';')) to--;
+    const span = trimSpan(line, { start: rdn.from, end: to });
+    if (span.end > span.start) out.push(value(span, rdn.key === 'serialnumber' ? 'serial' : rdn.key === 'e' || rdn.key === 'emailaddress' ? 'user' : 'name'));
+  }
+  return out;
+};
+
+/** The end of a statement's last value: the end of the line without the `;` or `{` that closes it. */
+const statementEnd = (s: Statement, from: number): number => {
+  let end = s.all[s.all.length - 1]?.end ?? from;
+  while (end > from && (s.line[end - 1] === ';' || s.line[end - 1] === '{')) end--;
+  return end;
+};
+
+/**
+ * Distinguished names anywhere in a statement (LDAP `base-dn dc=…,dc=…`, `root-dn cn=…`, FortiGate
+ * `set dn "…"`, a certificate `subject "CN=…,O=…"`, PAN-OS `<base>dc=…</base>`). A quoted one is
+ * what its quotes hold; a bare one runs on over the next words while it has not ended: the word
+ * before closed with a comma, or the word holds another attribute.
+ */
+const dnsOf = (s: Statement): FoundValue[] => {
+  if (!s.line.includes('=')) return [];
+  const out: FoundValue[] = [];
+  for (let i = 0; i < s.all.length; i++) {
+    const t = s.all[i];
+    if (!t) continue;
+    if (s.line[t.start] === '<') {
+      // the text of an XML element, up to the next tag
+      let gt = t.start;
+      while (gt < t.end && s.line[gt] !== '>') gt++;
+      if (gt >= t.end) continue;
+      const lt = s.line.indexOf('<', gt + 1);
+      const end = lt < 0 ? s.line.length : lt;
+      if (startsDn(s.line, gt + 1, end)) out.push(...dnValues(s.line, gt + 1, end));
+      while (i + 1 < s.all.length && (s.all[i + 1]?.start ?? end) < end) i++;
+      continue;
+    }
+    const v = inner(s.line, t.start, t.end);
+    if (!startsDn(s.line, v.start, v.end)) continue;
+    let end = v.end;
+    if (!t.quoted) {
+      while (i + 1 < s.all.length) {
+        const next = s.all[i + 1];
+        if (!next || next.quoted) break;
+        const n = inner(s.line, next.start, next.end);
+        if (s.line[end - 1] !== ',' && rdnsOf(s.line, n.start, n.end).length === 0) break;
+        end = n.end;
+        i++;
+      }
+    }
+    out.push(...dnValues(s.line, v.start, end));
+  }
+  return out;
+};
+
+/** RouterOS menus whose `user=` is the account of a dial-out client: `/interface <kind>-client` and `/interface lte apn`. */
+const isRouterosClientMenu = (menu: string): boolean => menu === '/interface lte apn' || (menu.startsWith('/interface ') && menu.endsWith('-client'));
 
 /** Free text after the first occurrence of `seq`. */
 const textAfter =
@@ -399,19 +555,25 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
   { vendors: ['nokia-sros'], find: (s) => (parentIs(s, 1, 'system') ? first('host', 'name')(s) : []) },
   { vendors: ['aruba-wlc'], find: after('name', 'essid') },
   {
-    // IOS trustpoint `subject-name cn=<name>[,ou=…]`
-    vendors: ['cisco-ios'],
+    // a certificate subject: `subject-name cn=<name>,o=<org>,ou=<unit>` (IOS trustpoint), `/O=…/CN=…`.
+    // The rest of the statement is the name, and every value of it but the country is identity.
+    vendors: ALL,
     find: (s) => {
       const i = indexOfSeq(s.words, ['subject-name']);
       const t = s.all[i + 1];
       if (i < 0 || !t) return [];
       const v = inner(s.line, t.start, t.end);
-      const text = s.line.slice(v.start, v.end).toLowerCase();
-      const at = text.startsWith('cn=') ? 0 : text.indexOf(',cn=');
-      if (at < 0) return [];
-      const from = v.start + (at === 0 ? 3 : at + 4);
-      const comma = s.line.indexOf(',', from);
-      return [value({ start: from, end: comma < 0 || comma > v.end ? v.end : comma }, 'name')];
+      return dnValues(s.line, v.start, t.quoted ? v.end : statementEnd(s, v.start));
+    },
+  },
+  // LDAP and certificate distinguished names wherever they stand
+  { vendors: ALL, find: dnsOf },
+  {
+    // IOS, NX-OS and EOS static host entries: `ip host [vrf <v>] <name> <address>`
+    vendors: ['cisco-ios', 'cisco-nxos', 'arista-eos'],
+    find: (s) => {
+      if ((s.words[0] !== 'ip' && s.words[0] !== 'ipv6') || s.words[1] !== 'host') return [];
+      return tokenValue(s, s.words[2] === 'vrf' ? 4 : 2, 'host');
     },
   },
 
@@ -448,6 +610,11 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
   { vendors: ['fortinet-fortigate'], find: (s) => (parentIs(s, 1, 'config', 'system', 'admin') ? first('user', 'edit')(s) : []) },
   { vendors: ['cisco-ios'], find: after('user', 'ip', 'http', 'client', 'username') },
   { vendors: ['cisco-ios'], find: after('user', 'ip', 'ftp', 'username') },
+  // PPPoE and dial-out logins (`ppp chap hostname <login>` is found by the host-name row)
+  { vendors: ['cisco-ios'], find: after('user', 'ppp', 'pap', 'sent-username') },
+  { vendors: ['fortinet-fortigate'], find: first('user', 'set', 'username') }, // PPPoE on an interface, LDAP bind, e-mail server
+  { vendors: ['fortinet-fortigate'], find: first('user', 'set', 'ddns-username') },
+  { vendors: ['juniper-junos', 'vyos'], find: after('user', 'full-name') }, // a person's name
   {
     // EXOS `create account admin|user <user> …`, `configure account <user> …`
     vendors: ['extreme-exos'],
@@ -493,6 +660,14 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
   { vendors: ['mikrotik-routeros'], find: routeros('/tool e-mail', 'set', 'user', 'user') },
   { vendors: ['mikrotik-routeros'], find: routeros('/interface pppoe-client', 'add', 'user', 'user') },
   { vendors: ['mikrotik-routeros'], find: routeros('/interface pppoe-client', 'set', 'user', 'user') },
+  {
+    // every other dial-out client (`ovpn-client`, `sstp-client`, `l2tp-client`, `pptp-client`) and LTE APNs
+    vendors: ['mikrotik-routeros'],
+    find: (s) => {
+      const m = routerosMenu(s);
+      return isRouterosClientMenu(m.menu) && (s.words[m.at] === 'add' || s.words[m.at] === 'set') ? setting(s, 'user', 'user', m.at + 1) : [];
+    },
+  },
   { vendors: ['paloalto-panos'], find: after('user', 'mgt-config', 'users') },
   { vendors: ['paloalto-panos'], find: after('user', 'local-user-database', 'user') },
   {
@@ -506,6 +681,19 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
 
   // Serial numbers and ids
   { vendors: ['cisco-ios'], find: (s) => (startsWithSeq(s.words, ['license', 'udi']) ? after('serial', 'sn')(s) : []) },
+  { vendors: ['cisco-ios'], find: (s) => (startsWithSeq(s.words, ['snmp-server', 'chassis-id']) ? restFrom(s, 2, 'serial') : []) },
+  { vendors: ['fortinet-fortigate'], find: first('serial', 'set', 'serial-number') },
+
+  // Call-home contact data (IOS `call-home`, NX-OS `callhome`): a place, a person and the customer's ids
+  { vendors: ['cisco-ios'], find: restAfterFirst('personal', 'street-address') },
+  { vendors: ['cisco-ios'], find: restAfterFirst('personal', 'phone-number') },
+  { vendors: ['cisco-ios'], find: first('user', 'contact-email-addr') },
+  { vendors: ['cisco-nxos'], find: restAfterFirst('personal', 'streetaddress') },
+  { vendors: ['cisco-nxos'], find: restAfterFirst('personal', 'phone-contact') },
+  { vendors: ['cisco-nxos'], find: first('user', 'email-contact') },
+  { vendors: ['cisco-ios', 'cisco-nxos'], find: first('serial', 'customer-id') },
+  { vendors: ['cisco-ios', 'cisco-nxos'], find: first('serial', 'site-id') },
+  { vendors: ['cisco-ios', 'cisco-nxos'], find: first('serial', 'contract-id') },
   { vendors: ['aruba-aosswitch'], find: after('serial', 'snmpv3', 'engineid') },
   { vendors: ['huawei-vrp'], find: after('serial', 'snmp-agent', 'local-engineid') },
 
@@ -583,7 +771,7 @@ const settle = (line: string, v: FoundValue, keepText: boolean): FoundValue | un
   const text = line.slice(v.start, v.end);
   if (text.trim() === '' || isOwnPlaceholder(text)) return undefined;
   // free text of several words is never a placeholder another tool left (`<Uplink to HQ, call Jane>`)
-  if (isPlaceholderValue(text) && !(v.kind === 'text' && hasBlank(text.trim()))) return undefined;
+  if (isPlaceholderValue(text) && !((v.kind === 'text' || v.kind === 'personal') && hasBlank(text.trim()))) return undefined;
   switch (v.kind) {
     case 'text':
       return keepText ? undefined : v;

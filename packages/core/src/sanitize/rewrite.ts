@@ -11,7 +11,7 @@ import type { Claim, How } from './claims';
 import { isBlankAt, tokenValue } from './line-text';
 import { isKeptName } from './names';
 import { scanPatterns } from './patterns';
-import { Placeholders, hasMarker, isKeptValue, isOwnPlaceholder } from './placeholders';
+import { Placeholders, hasMarker, isForeignPlaceholder, isKeptValue, isOwnPlaceholder } from './placeholders';
 import type { SanitizeCategory } from './types';
 
 /** One replacement in the output: 0-based line, UTF-16 offsets within that output line. */
@@ -195,6 +195,9 @@ export class Rewriter {
 
   /** A plain placeholder, in the category the value has everywhere in the file (D2.2). */
   #plain(category: SanitizeCategory, value: string): string {
+    // where a secret stands, a value shaped like a placeholder may be the real one (`$WINTER_2024`,
+    // `xxxx`, `<anything>`): it gets a generated value of that shape, which the rules still skip
+    if ((category === 'secret' || category === 'snmp-community') && isForeignPlaceholder(value)) return this.#placeholders.shaped(category, value);
     // free text of several words is kept only when every word is a placeholder of ours: text another
     // tool wrapped in `<...>` is still text (D2.3 holds, and nothing is kept for its shape alone)
     if (isOwnWords(value) || (isKeptValue(value) && !(category === 'text' && hasBlank(value)))) return value;
