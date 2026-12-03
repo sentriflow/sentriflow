@@ -109,6 +109,27 @@ describe('acceptSubmission', () => {
     expect(refused(address, 2, 'cisco-ios')).not.toContain('5.6.7.8');
   });
 
+  test('a version answer the sanitiser would change is refused (it goes into index.json)', () => {
+    const address = clean.replace('\n17.9.4\n', '\n17.9.4 on 5.6.7.8\n');
+    const message = refused(address, 14, 'cisco-ios');
+    expect(message).toMatch(/version/);
+    expect(message).not.toContain('5.6.7.8');
+    const email = clean.replace('\n17.9.4\n', '\n17.9.4 admin@corp.example.org\n');
+    expect(refused(email, 14, 'cisco-ios')).not.toContain('admin@');
+    // ordinary version strings pass
+    for (const version of ['EdgeOS v2.0.9', '15.2(4)M', '22.4R3', 'IOS XE 17.06.05 (Bengaluru)']) {
+      const issue = 100 + version.length;
+      acceptSubmission(clean.replace('\n17.9.4\n', `\n${version}\n`), issue, 'cisco-ios', TODAY, root);
+    }
+  });
+
+  test('a stale index.json.tmp from an earlier crash does not block the accept', () => {
+    writeFileSync(join(dir(), 'index.json.tmp'), '{ "configs": [');
+    expect(acceptSubmission(clean, 15, 'cisco-ios', TODAY, root)).toEqual({ file: 'cisco-ios/15.cfg' });
+    expect(existsSync(join(dir(), 'index.json.tmp'))).toBe(false);
+    expect(parseIndex(JSON.parse(readFileSync(join(dir(), 'index.json'), 'utf8'))).configs.map((c) => c.issue)).toEqual([15]);
+  });
+
   test('an unknown vendor id is refused', () => {
     for (const vendor of ['cisco-ioz', 'auto', 'Cisco IOS / IOS-XE', '', '../cisco-ios']) {
       expect(refused(clean, 3, vendor)).toMatch(/vendor/i);

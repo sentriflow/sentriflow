@@ -36,7 +36,9 @@ issue or a pull request description. The only place the text goes is the fixture
 3. **Read the whole config yourself.** The scans know common secret statements and common token
    shapes; you know what a config should look like. Look for anything that names the contributor's
    network or organisation: descriptions, banners, comments, certificate subjects, domain names,
-   user names, file paths. Anything doubtful is a reason to ask, not to accept.
+   user names, file paths. Read the "Software version" and "Notes" answers too: the version is
+   copied into `index.json`, and `accept.ts` refuses one the sanitiser would change, but it does not
+   read the notes. Anything doubtful is a reason to ask, not to accept.
 4. **Write the fixture.** From the repository root, with the platform's vendor id (the `id` in
    `packages/rules-default/content/vendors.yaml`; the form shows its `name`):
 
@@ -47,7 +49,8 @@ issue or a pull request description. The only place the text goes is the fixture
    It writes `tests/fixtures/community/<id>/<n>.cfg` (LF, one final newline) and the entry in
    `tests/fixtures/community/index.json`, or it refuses and writes nothing. It refuses when the config
    cannot be read from the form, when either Confirm box is not ticked, when the vendor id is not one
-   the form offers, when the sanitiser would still replace anything (with that vendor, and with the
+   the form offers, when the sanitiser would replace anything in the version answer, when it would
+   still replace anything in the config (with that vendor, and with the
    detected one when detection is confident), or when the file or the issue is already accepted. The
    refusal names categories and line numbers only. A refusal means the issue is not accepted as it
    stands: reply to the contributor, do not edit the file by hand. The script does not run gitleaks,

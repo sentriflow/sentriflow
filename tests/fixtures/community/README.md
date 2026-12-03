@@ -24,4 +24,5 @@ The rest of the repository is Apache-2.0; see [LICENSING.md](../../../LICENSING.
 Do not add or edit files here by hand. `scripts/intake/accept.ts` writes both the file and its entry,
 after its checks; [docs/config-intake.md](../../../docs/config-intake.md) is the whole procedure.
 `tests/corpus/community.test.ts` checks that the index and the files agree, that every file is LF text,
-and that the sanitiser would replace nothing more in any of them.
+that nothing here is a symbolic link (the corpus scripts do not read through one), and that the
+sanitiser would replace nothing more in any of them.

@@ -4,13 +4,13 @@
 // corpus manifest reads them as the `community` source. A failure names files, never their text.
 
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { Glob } from 'bun';
 import { getAvailableVendors, isValidVendor, sanitizeConfig } from '@sentriflow/core';
 import { COMMUNITY_DIR, parseIndex } from '../../scripts/intake/accept';
-import { parseManifest, type CorpusManifest } from '../../scripts/corpus/manifest';
+import { CorpusManifestError, parseManifest, sourceFiles, sourceRoot, type CorpusManifest } from '../../scripts/corpus/manifest';
 import { loadCorpusRules } from '../../scripts/corpus/rules';
 import { runCorpus } from '../../scripts/corpus/run';
 import { buildSummary } from '../../scripts/corpus/summary';
@@ -28,6 +28,21 @@ describe('tests/fixtures/community', () => {
     expect(files).toEqual([...files].sort());
     expect(new Set(files).size).toBe(files.length);
     expect(new Set(index.configs.map((c) => c.issue)).size).toBe(index.configs.length);
+  });
+
+  test('no entry is a symbolic link, file or folder', () => {
+    const links: string[] = [];
+    const walk = (d: string, rel: string): void => {
+      for (const name of readdirSync(d)) {
+        const full = join(d, name);
+        const stat = lstatSync(full);
+        if (stat.isSymbolicLink()) links.push(`${rel}${name}`);
+        else if (stat.isDirectory()) walk(full, `${rel}${name}/`);
+      }
+    };
+    expect(lstatSync(DIR).isSymbolicLink()).toBe(false);
+    walk(DIR, '');
+    expect(links).toEqual([]);
   });
 
   test('every index entry has its file, and every .cfg file has an entry', () => {
@@ -102,6 +117,41 @@ describe('the community corpus source', () => {
       const run = runCorpus(onlyCommunity(), { cache: join(root, 'no-cache'), repoRoot: root, fetchStatus: {}, rules, log: () => {} });
       expect(run.files).toEqual([]);
       expect(run.sources).toEqual([]);
+    });
+  });
+
+  test('a symlinked file or folder is not read, so nothing outside the folder gets in', () => {
+    withRoot((root) => {
+      const outside = join(root, 'outside');
+      mkdirSync(join(outside, 'vyos'), { recursive: true });
+      const config = ['hostname sfhost-1', 'end', ''].join('\n');
+      writeFileSync(join(outside, 'a.cfg'), config);
+      writeFileSync(join(outside, 'vyos', '2.cfg'), config);
+      mkdirSync(join(root, COMMUNITY_DIR, 'cisco-ios'));
+      writeFileSync(join(root, COMMUNITY_DIR, 'cisco-ios', '1.cfg'), config);
+      symlinkSync(join(outside, 'a.cfg'), join(root, COMMUNITY_DIR, 'cisco-ios', '3.cfg'));
+      symlinkSync(join(outside, 'vyos'), join(root, COMMUNITY_DIR, 'vyos'));
+      const source = onlyCommunity().sources[0];
+      if (!source) throw new Error('no community source');
+      const at = sourceRoot(source, join(root, 'no-cache'), root);
+      const sets = new Map(source.sets.map((s) => [s.vendor, s]));
+      expect(sourceFiles(source, at, sets.get('cisco-ios')!)).toEqual(['cisco-ios/1.cfg']);
+      expect(sourceFiles(source, at, sets.get('vyos')!)).toEqual([]);
+      const run = runCorpus(onlyCommunity(), { cache: join(root, 'no-cache'), repoRoot: root, fetchStatus: {}, rules, log: () => {} });
+      expect(run.files.map((f) => f.path)).toEqual(['cisco-ios/1.cfg']);
+    });
+  });
+
+  test('a community folder that is itself a symbolic link is refused', () => {
+    withRoot((root) => {
+      const outside = join(root, 'outside');
+      mkdirSync(outside);
+      rmSync(join(root, COMMUNITY_DIR), { recursive: true });
+      symlinkSync(outside, join(root, COMMUNITY_DIR));
+      const source = onlyCommunity().sources[0];
+      if (!source) throw new Error('no community source');
+      expect(() => sourceRoot(source, join(root, 'no-cache'), root)).toThrow(CorpusManifestError);
+      expect(() => runCorpus(onlyCommunity(), { cache: join(root, 'no-cache'), repoRoot: root, fetchStatus: {}, rules, log: () => {} })).toThrow(/symbolic link/);
     });
   });
 

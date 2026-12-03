@@ -7,6 +7,7 @@
  */
 
 import { Glob } from 'bun';
+import { existsSync, lstatSync } from 'fs';
 import { join } from 'path';
 import { isValidVendor } from '@sentriflow/core';
 
@@ -167,7 +168,40 @@ export function matchesSet(set: CorpusSet, relPath: string): boolean {
  * (run.ts, sanitize-parity.ts).
  */
 export function sourceRoot(source: CorpusSource, cache: string, repoRoot: string): string {
-  return isPathSource(source) ? join(repoRoot, ...source.path.split('/')) : join(cache, 'sources', source.id);
+  if (!isPathSource(source)) return join(cache, 'sources', source.id);
+  if (crossesSymlink(repoRoot, source.path)) {
+    throw new CorpusManifestError(`${source.id}: "path" crosses a symbolic link, which could lead out of the repository`);
+  }
+  return join(repoRoot, ...source.path.split('/'));
+}
+
+/** Whether a segment of `rel` (forward slashes) below `base` is a symbolic link; stops at the first missing one. */
+function crossesSymlink(base: string, rel: string): boolean {
+  let at = base;
+  for (const part of rel.split('/')) {
+    at = join(at, part);
+    if (!existsSync(at) && !isLink(at)) return false;
+    if (isLink(at)) return true;
+  }
+  return false;
+}
+
+const isLink = (path: string): boolean => {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A set's files under a source's root (setFiles). For a `path` source, a file reached through a
+ * symbolic link (the file itself or a folder on its way) is left out, so a link cannot bring a file
+ * from outside the repository folder into the corpus.
+ */
+export function sourceFiles(source: CorpusSource, root: string, set: CorpusSet): string[] {
+  const files = setFiles(root, set);
+  return isPathSource(source) ? files.filter((rel) => !crossesSymlink(root, rel)) : files;
 }
 
 /** Repo-relative paths (forward slashes) of a set's files under `root`, sorted. */

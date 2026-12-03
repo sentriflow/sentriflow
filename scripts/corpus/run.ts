@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs
 import { join, resolve } from 'path';
 import { analyzeFile, renderMarkdown, type CorpusReport, type FileRecord, type SourceStatus } from './analyze';
 import { parseArgs } from './args';
-import { isPathSource, parseManifest, setFiles, sourceRoot, type CorpusManifest } from './manifest';
+import { isPathSource, parseManifest, sourceFiles, sourceRoot, type CorpusManifest } from './manifest';
 import { buildSummary } from './summary';
 import { loadCorpusRules, type CorpusRules } from './rules';
 import type { FetchStatus } from './fetch';
@@ -67,7 +67,7 @@ export function runCorpus(manifest: CorpusManifest, options: CorpusRunOptions): 
     }
     let count = 0;
     for (const set of source.sets) {
-      const paths = existsSync(root) ? setFiles(root, set) : [];
+      const paths = existsSync(root) ? sourceFiles(source, root, set) : [];
       const vendorRules = set.vendor === 'unsupported' ? [] : (options.rules.byVendor.get(set.vendor) ?? []);
       for (const rel of paths) {
         const full = join(root, rel);

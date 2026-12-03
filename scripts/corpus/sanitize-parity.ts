@@ -27,7 +27,7 @@ import {
   type IRule,
 } from '@sentriflow/core';
 import { parseArgs } from './args';
-import { isPathSource, parseManifest, setFiles, sourceRoot, type CorpusManifest, type CorpusSource } from './manifest';
+import { isPathSource, parseManifest, sourceFiles, sourceRoot, type CorpusManifest, type CorpusSource } from './manifest';
 import { loadCorpusRules } from './rules';
 
 export type ParityMode = 'keep-text' | 'default';
@@ -243,7 +243,7 @@ export function sourceParity(source: CorpusSource, root: string, rulesByVendor: 
   const index = indexExceptions(exceptions);
   for (const set of source.sets) {
     const rules = rulesByVendor.get(set.vendor) ?? [];
-    for (const rel of setFiles(root, set)) {
+    for (const rel of sourceFiles(source, root, set)) {
       const full = join(root, rel);
       if (statSync(full).size === 0) continue;
       const buf = readFileSync(full);

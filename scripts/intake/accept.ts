@@ -6,7 +6,8 @@
 // Writes the pasted config as tests/fixtures/community/<vendor>/<n>.cfg (LF, one final newline) and
 // its entry in tests/fixtures/community/index.json, or refuses and writes nothing. It refuses unless
 // the body is the form and its config extracts, both Confirm boxes are ticked, the vendor id is a
-// platform the form offers, the sanitiser would replace nothing more in the config (with that
+// platform the form offers, the sanitiser would replace nothing in the version answer (it goes into
+// index.json) and nothing more in the config (with that
 // vendor, and the detected one when detection is confident), and neither the file nor the issue is
 // already accepted. It does not run gitleaks (scripts/intake/check-file.ts does), commit, or touch
 // the issue: docs/config-intake.md is the whole procedure.
@@ -133,6 +134,11 @@ export function acceptSubmission(body: string, issue: number, vendor: string, to
   if (version === '' || version.includes('\n') || version.length > VERSION_MAX) {
     throw new AcceptError(`the software version must be one line of 1 to ${VERSION_MAX} characters`);
   }
+  // the version answer goes into index.json, which is published too
+  const versionResidual = sanitiserResidual(version, platform);
+  if (Object.keys(versionResidual).length > 0) {
+    throw new AcceptError(`the sanitiser would replace values in the software version answer: ${describeResidual(versionResidual)}`);
+  }
   if (extracted.config.includes('\u0000')) throw new AcceptError('the config holds a NUL character');
 
   const residual = sanitiserResidual(extracted.config, platform);
@@ -154,6 +160,8 @@ export function acceptSubmission(body: string, issue: number, vendor: string, to
   writeFileSync(target, text, { flag: 'wx' });
   const temp = `${indexPath}.tmp`;
   try {
+    // a .tmp left by an earlier run that crashed is only a partial index: replace it
+    rmSync(temp, { force: true });
     writeFileSync(temp, indexText, { flag: 'wx' });
     renameSync(temp, indexPath);
   } catch (error) {
