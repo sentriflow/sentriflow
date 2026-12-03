@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { ABOUT_PLACEHOLDER, CI_PAGE, PLAYGROUND, VENDOR_PAGES, VSCODE_RULE_LINKS } from '../src/lib/flags.mjs';
-import { claim2, versionAtLeast } from '../src/lib/home';
+import { claim2, ruleLinksShipped, versionAtLeast } from '../src/lib/home';
 import { readSnippet, type SnippetName } from '../src/lib/snippets';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
 import { EXPERIMENTAL_MEANS, buildLabel, catalogueDescription, categorySlug, engineLabel, experimentalReason } from '../src/lib/text';
@@ -2040,6 +2040,13 @@ describe('CI page (Task 9)', () => {
       ? decode(html.match(/<pre[^>]*aria-label="Docker command"[^>]*>([\s\S]*?)<\/pre>/)?.[1] ?? '')
       : [...html.matchAll(/<span class="l">([^<]*)<\/span>/g)].map((m) => unescape(m[1] ?? '')).join('\n');
     expect(block).toContain(snippet.text);
+  });
+
+  test('"Each alert links to the rule\'s page" shows only once the CLI emits rule links', () => {
+    expect(ruleLinksShipped('0.11.0-rc.1')).toBe(false);
+    expect(ruleLinksShipped('0.10.0')).toBe(false);
+    expect(ruleLinksShipped('0.11.0')).toBe(true);
+    expect(text.includes("Each alert links to the rule's page on this site.")).toBe(ruleLinksShipped(DATA.build.version));
   });
 
   test('the github-actions snippet uses the action at v0', () => {

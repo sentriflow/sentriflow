@@ -42,6 +42,11 @@ function parse(v: string): { core: number[]; pre: string[] } | undefined {
 /** The first release whose CLI links findings to their rule pages. */
 export const RULE_LINKS_SINCE = '0.11.0';
 
+/** True when the CLI at `version` emits a rule-page link (SARIF helpUri) with each finding. */
+export function ruleLinksShipped(version: string): boolean {
+  return versionAtLeast(version, RULE_LINKS_SINCE);
+}
+
 /**
  * Claim 2 of "Check it yourself" (site design 4.5). Its last sentence is only
  * said when it is true: the CLI links from 0.11.0 on, the extension once the
@@ -50,6 +55,6 @@ export const RULE_LINKS_SINCE = '0.11.0';
 export function claim2(version: string, vscodeLinks: boolean): string {
   const base =
     'Each rule has a permanent address with a config that fails, a config that passes, the exact message, and how to fix or suppress it.';
-  if (!versionAtLeast(version, RULE_LINKS_SINCE)) return base;
+  if (!ruleLinksShipped(version)) return base;
   return `${base} ${vscodeLinks ? 'The CLI and the extension link to it.' : 'The CLI links to it.'}`;
 }

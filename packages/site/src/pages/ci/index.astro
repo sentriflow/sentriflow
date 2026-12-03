@@ -8,7 +8,8 @@
 import AnnotatedConfig from '../../components/AnnotatedConfig.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { getCliTranscript } from '../../lib/demo';
-import { links } from '../../lib/site';
+import { ruleLinksShipped } from '../../lib/home';
+import { build, links } from '../../lib/site';
 import { readSnippet } from '../../lib/snippets';
 import { transcriptHtml } from '../../lib/transcript';
 
@@ -43,7 +44,7 @@ const suppressExample = ['! sentriflow-disable-next-line NET-AAA-003 -- lab rout
   <ul>
     <li>Findings as code scanning alerts on the pull request, on the changed lines.</li>
     <li>A failed check when a finding is an error. Change this with <code>fail-on</code>.</li>
-    <li>Each alert links to the rule's page on this site.</li>
+    {ruleLinksShipped(build.version) && <li>Each alert links to the rule's page on this site.</li>}
   </ul>
   <p>SARIF upload needs GitHub Advanced Security on private repositories; public repositories do not. <code>@v0</code> follows the latest 0.x release: pin a version or a commit SHA if you prefer.</p>
   <p class="more-link"><a class="more ext" href={links.docsCi}>All inputs, in the docs</a></p>

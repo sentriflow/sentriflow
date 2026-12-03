@@ -34,12 +34,8 @@
     }
   },
   "rules": {
-    "display": "hidden"
-  },
-  "rules-www": {
-    "title": "Rules ↗",
-    "type": "page",
-    "href": "https://www.sentriflow.com.au/rules/"
+    "title": "Rule Catalog",
+    "type": "page"
   },
   "authoring": {
     "title": "Rule Authoring",
