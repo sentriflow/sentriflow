@@ -1,0 +1,211 @@
+import { expect, test } from 'bun:test';
+import {
+  MAX_BYTES,
+  banners,
+  gutterMarks,
+  lineRange,
+  looksPartial,
+  precheck,
+  stateFor,
+  summary,
+  toUiFindings,
+  type UiFinding,
+} from '../src/play/logic';
+import { EngineRunner } from '../src/play/runner';
+import type { ScanOutcome } from '../src/lib/types';
+
+const f = (level: UiFinding['level'], line = 1, ruleId = 'X-1'): UiFinding => ({ ruleId, level, message: 'm', line });
+
+test('lineRange is CRLF-aware and 1-based', () => {
+  expect(lineRange('a\r\nbb\r\nc', 2)).toEqual([3, 5]);
+  expect(lineRange('a\nbb\nc', 2)).toEqual([2, 4]);
+  expect(lineRange('a\nbb\nc', 3)).toEqual([5, 6]);
+  expect(lineRange('a\nb\n', 2)).toEqual([2, 3]);
+});
+
+test('a trailing newline does not add a line', () => {
+  expect(lineRange('a\nb\n', 3)).toEqual([4, 4]);
+  expect(lineRange('a\nb\n', 9)).toEqual([4, 4]);
+  expect(lineRange('a\nb', 0)).toEqual([0, 0]);
+});
+
+test('summary wording and plurals', () => {
+  expect(summary([])).toBe('No findings.');
+  expect(summary([f('error')])).toBe('1 finding: 1 error');
+  expect(summary([f('error'), f('error'), f('warning'), f('info')])).toBe('4 findings: 2 errors, 1 warning, 1 info');
+  const many = [...Array(7).fill(f('error')), ...Array(11).fill(f('warning')), f('info')];
+  expect(summary(many)).toBe('19 findings: 7 errors, 11 warnings, 1 info');
+  expect(summary([f('warning'), f('warning')])).toBe('2 findings: 2 warnings');
+  expect(summary([f('info'), f('info')])).toBe('2 findings: 2 info');
+});
+
+test('toUiFindings converts to 1-based, missing loc to 0, and sorts', () => {
+  const outcome: ScanOutcome = {
+    vendor: { id: 'cisco-ios', name: 'Cisco IOS' },
+    findings: [
+      { ruleId: 'A', level: 'info', message: 'i', loc: { startLine: 0, endLine: 0 } },
+      { ruleId: 'B', level: 'error', message: 'e2', loc: { startLine: 9, endLine: 9 } },
+      { ruleId: 'C', level: 'warning', message: 'w', loc: { startLine: 4, endLine: 4 } },
+      { ruleId: 'D', level: 'error', message: 'e1', loc: { startLine: 2, endLine: 2 } },
+      { ruleId: 'E', level: 'error', message: 'noloc' },
+    ],
+  };
+  const ui = toUiFindings(outcome);
+  expect(ui.map((x) => [x.ruleId, x.line])).toEqual([
+    ['E', 0],
+    ['D', 3],
+    ['B', 10],
+    ['C', 5],
+    ['A', 1],
+  ]);
+});
+
+test('gutterMarks keeps the worst level per line', () => {
+  const m = gutterMarks([f('info', 3), f('error', 3), f('warning', 5), f('info', 0)]);
+  expect(m.get(3)).toBe('error');
+  expect(m.get(5)).toBe('warning');
+  expect(m.has(0)).toBe(false);
+});
+
+test('looksPartial', () => {
+  const full = ['hostname r1', ...Array(25).fill('interface x')].join('\n');
+  expect(looksPartial(full, 'cisco-ios')).toBe(false);
+  expect(looksPartial(['hostname r1', ...Array(5).fill('x')].join('\n'), 'cisco-ios')).toBe(true);
+  expect(looksPartial(Array(30).fill('interface x').join('\n'), 'cisco-ios')).toBe(true);
+  expect(looksPartial(['  host-name r1;', ...Array(25).fill('x'), '', ''].join('\n'), 'juniper-junos')).toBe(false);
+  expect(looksPartial(['system name r1', ...Array(25).fill('x')].join('\r\n'), 'x')).toBe(false);
+  expect(looksPartial([...Array(10).fill('hostname r1'), ...Array(30).fill('')].join('\n'), 'x')).toBe(true);
+});
+
+test('banners order', () => {
+  expect(banners({ tier: 'experimental', confidence: 'low', partial: true })).toEqual(['experimental', 'uncertain', 'partial']);
+  expect(banners({ tier: 'tier1', confidence: 'high', partial: false })).toEqual([]);
+  expect(banners({ tier: 'tier1', confidence: 'none', partial: true })).toEqual(['uncertain', 'partial']);
+});
+
+test('precheck', () => {
+  expect(precheck('')).toEqual({ kind: 'empty' });
+  expect(precheck('   \n')).toEqual({ kind: 'empty' });
+  expect(precheck('a'.repeat(MAX_BYTES + 1))).toEqual({ kind: 'too-large' });
+  expect(precheck('a'.repeat(MAX_BYTES))).toBeNull();
+  expect(precheck('é'.repeat(MAX_BYTES / 2 + 1))).toEqual({ kind: 'too-large' });
+});
+
+test('stateFor', () => {
+  expect(stateFor({ vendor: null, findings: [], reason: 'nope' }, '')).toEqual({ kind: 'unknown-vendor', reason: 'nope' });
+  const none: ScanOutcome = { vendor: { id: 'v', name: 'V' }, findings: [] };
+  expect(stateFor(none, 'Cisco IOS')).toEqual({ kind: 'no-findings', platformName: 'Cisco IOS' });
+  const one: ScanOutcome = { vendor: { id: 'v', name: 'V' }, findings: [{ ruleId: 'A', level: 'error', message: 'm', loc: { startLine: 0, endLine: 0 } }] };
+  expect(stateFor(one, 'V')).toEqual({ kind: 'results', findings: [{ ruleId: 'A', level: 'error', message: 'm', line: 1 }] });
+});
+
+// ---- runner ----
+
+class FakeWorker {
+  static all: FakeWorker[] = [];
+  onmessage: ((e: { data: unknown }) => void) | null = null;
+  onerror: ((e: { message?: string }) => void) | null = null;
+  sent: unknown[] = [];
+  terminated = false;
+  constructor() {
+    FakeWorker.all.push(this);
+  }
+  postMessage(m: unknown) {
+    this.sent.push(m);
+  }
+  terminate() {
+    this.terminated = true;
+  }
+  emit(data: unknown) {
+    this.onmessage?.({ data });
+  }
+}
+
+interface Timer {
+  at: number;
+  fn: () => void;
+  id: number;
+}
+function fakeTimers() {
+  let now = 0;
+  let next = 1;
+  const list: Timer[] = [];
+  return {
+    set: ((fn: () => void, ms: number) => {
+      const t = { at: now + ms, fn, id: next++ };
+      list.push(t);
+      return t.id;
+    }) as unknown as typeof setTimeout,
+    clear: ((id: number) => {
+      const i = list.findIndex((t) => t.id === id);
+      if (i >= 0) list.splice(i, 1);
+    }) as unknown as typeof clearTimeout,
+    advance(ms: number) {
+      now += ms;
+      for (const t of [...list]) {
+        if (t.at <= now) {
+          list.splice(list.indexOf(t), 1);
+          t.fn();
+        }
+      }
+    },
+  };
+}
+
+const mk = () => {
+  FakeWorker.all = [];
+  const timers = fakeTimers();
+  const runner = new EngineRunner(() => new FakeWorker() as unknown as Worker, timers);
+  return { runner, timers };
+};
+const idOf = (w: FakeWorker) => (w.sent[w.sent.length - 1] as { id: number }).id;
+
+test('runner times out, terminates, and recreates the worker', async () => {
+  const { runner, timers } = mk();
+  const first = FakeWorker.all[0]!;
+  first.emit({ ready: true });
+  await runner.ready;
+  const p = runner.check('hostname x', 'cisco-ios');
+  timers.advance(4999);
+  timers.advance(1);
+  expect(await p).toEqual({ timedOut: true });
+  expect(first.terminated).toBe(true);
+  expect(FakeWorker.all.length).toBe(2);
+  const second = FakeWorker.all[1]!;
+  const p2 = runner.check('again');
+  expect(second.sent.length).toBe(1);
+  const outcome: ScanOutcome = { vendor: null, findings: [], reason: 'r' };
+  second.emit({ id: idOf(second), outcome });
+  expect(await p2).toEqual({ outcome });
+});
+
+test('runner settles replies, ignores stale and id -1, maps errors', async () => {
+  const { runner } = mk();
+  const w = FakeWorker.all[0]!;
+  w.emit({ ready: true });
+  const p = runner.check('a');
+  w.emit({ id: -1, error: 'bad' });
+  w.emit({ id: 999, outcome: { vendor: null, findings: [], reason: 'x' } });
+  w.emit({ id: idOf(w), error: 'boom' });
+  expect(await p).toEqual({ error: 'boom' });
+});
+
+test('runner rejects ready on a load error and fails pending checks', async () => {
+  const { runner } = mk();
+  const w = FakeWorker.all[0]!;
+  const p = runner.check('a');
+  w.onerror?.({ message: 'load failed' });
+  await expect(runner.ready).rejects.toThrow('load failed');
+  expect(await p).toEqual({ error: 'load failed' });
+});
+
+test('a pending id of -1 style error reply is not matched unless pending', async () => {
+  const { runner } = mk();
+  const w = FakeWorker.all[0]!;
+  w.emit({ ready: true });
+  await runner.ready;
+  w.emit({ id: -1, error: 'x' });
+  const p = runner.check('a');
+  w.emit({ id: idOf(w), outcome: { vendor: null, findings: [], reason: 'r' } });
+  expect('outcome' in (await p)).toBe(true);
+});

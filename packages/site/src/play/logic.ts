@@ -1,0 +1,108 @@
+/** Pure playground logic (plan 1b Task 5): no DOM, no engine imports. */
+import type { Level, ScanOutcome } from '../lib/types';
+
+export const MAX_BYTES = 5_000_000;
+export const TIME_LIMIT_MS = 5000;
+
+export type { Level };
+
+export interface UiFinding {
+  ruleId: string;
+  level: Level;
+  message: string;
+  /** 1-based; 0 means no location. */
+  line: number;
+}
+
+const RANK: Record<Level, number> = { error: 0, warning: 1, info: 2 };
+
+/** Engine lines are 0-based; the UI's are 1-based. Sorted by level, then line. */
+export function toUiFindings(outcome: ScanOutcome): UiFinding[] {
+  return outcome.findings
+    .map((x) => ({ ruleId: x.ruleId, level: x.level, message: x.message, line: x.loc ? x.loc.startLine + 1 : 0 }))
+    .sort((a, b) => RANK[a.level] - RANK[b.level] || a.line - b.line);
+}
+
+export function summary(f: UiFinding[]): string {
+  if (f.length === 0) return 'No findings.';
+  const n = (l: Level) => f.filter((x) => x.level === l).length;
+  const parts: string[] = [];
+  const e = n('error');
+  const w = n('warning');
+  const i = n('info');
+  if (e) parts.push(`${e} ${e === 1 ? 'error' : 'errors'}`);
+  if (w) parts.push(`${w} ${w === 1 ? 'warning' : 'warnings'}`);
+  if (i) parts.push(`${i} info`);
+  return `${f.length} ${f.length === 1 ? 'finding' : 'findings'}: ${parts.join(', ')}`;
+}
+
+/**
+ * Offsets of a 1-based line for `setSelectionRange`, excluding the line break
+ * (so CRLF-safe). A line past the end, or a trailing newline's phantom line,
+ * gives an empty range at the end of the text.
+ */
+export function lineRange(text: string, line: number): [number, number] {
+  if (line < 1) return [0, 0];
+  let start = 0;
+  for (let n = 1; start < text.length; n++) {
+    let end = text.indexOf('\n', start);
+    const next = end < 0 ? text.length : end + 1;
+    if (end < 0) end = text.length;
+    else if (end > start && text.charAt(end - 1) === '\r') end--;
+    if (n === line) return [start, end];
+    start = next;
+  }
+  return [text.length, text.length];
+}
+
+/** The worst level per 1-based line; line 0 (no location) is left out. */
+export function gutterMarks(f: UiFinding[]): Map<number, Level> {
+  const m = new Map<number, Level>();
+  for (const x of f) {
+    if (x.line < 1) continue;
+    const cur = m.get(x.line);
+    if (cur === undefined || RANK[x.level] < RANK[cur]) m.set(x.line, x.level);
+  }
+  return m;
+}
+
+/** Heuristic (ruling C8): a config under 20 non-blank lines, or without a hostname line, is probably a fragment. */
+export function looksPartial(text: string, _vendorId: string): boolean {
+  const nonBlank = text.split(/\r?\n/).filter((l) => l.trim() !== '').length;
+  if (nonBlank < 20) return true;
+  return !/^\s*(hostname|host-name|system name)\b/im.test(text);
+}
+
+export type Banner = 'experimental' | 'uncertain' | 'partial';
+
+export function banners(o: { tier: 'tier1' | 'experimental'; confidence: 'high' | 'low' | 'none'; partial: boolean }): Banner[] {
+  const b: Banner[] = [];
+  if (o.tier === 'experimental') b.push('experimental');
+  if (o.confidence !== 'high') b.push('uncertain');
+  if (o.partial) b.push('partial');
+  return b;
+}
+
+export type CheckState =
+  | { kind: 'empty' }
+  | { kind: 'too-large' }
+  | { kind: 'unknown-vendor'; reason: string }
+  | { kind: 'results'; findings: UiFinding[] }
+  | { kind: 'no-findings'; platformName: string }
+  | { kind: 'timed-out' }
+  | { kind: 'crash'; error: string }
+  | { kind: 'engine-failed' };
+
+/** Empty or too large: answered without running the engine. null means run it. */
+export function precheck(text: string): CheckState | null {
+  if (text.trim() === '') return { kind: 'empty' };
+  // Every UTF-16 unit is at most 3 UTF-8 bytes, so only measure when it could matter.
+  if (text.length * 3 > MAX_BYTES && new TextEncoder().encode(text).length > MAX_BYTES) return { kind: 'too-large' };
+  return null;
+}
+
+export function stateFor(outcome: ScanOutcome, platformName: string): CheckState {
+  if (outcome.vendor === null) return { kind: 'unknown-vendor', reason: outcome.reason };
+  const findings = toUiFindings(outcome);
+  return findings.length === 0 ? { kind: 'no-findings', platformName } : { kind: 'results', findings };
+}
