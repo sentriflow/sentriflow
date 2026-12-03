@@ -26,6 +26,6 @@
   vendor: vyos
   file: samples/vyos-edge.cfg
 - name: cumulus-linux-leaf
-  label: 'Cumulus: leaf switch'
+  label: 'Cumulus: leaf switch (interfaces file)'
   vendor: cumulus-linux
   file: samples/cumulus-linux-leaf.cfg
