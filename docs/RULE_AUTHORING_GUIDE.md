@@ -393,7 +393,7 @@ To choose among descendants with the same prefix, use `{ "selector": ..., "where
 A `selector` matches a node at any depth, so a rule on `system` also runs on `groups <name> system` and `logical-systems <name> system`. Two optional fields limit that. For a node outside the limit the rule gives no result.
 
 - `"topLevelOnly": true` judges only a top-level node of the configuration (`JSON-JUNOS-003` and `JSON-JUNOS-005` use it for the `system` stanza).
-- `"notUnder": ["groups"]` skips a node that lies inside a block with one of the listed ids, at any depth (`JSON-JUNOS-004` uses it, so that an `ospf` stanza in a routing instance or a logical system is still judged). A name is compared with the whole id of each enclosing block, without regard to case.
+- `"notUnder": ["groups"]` skips a node that lies inside a block with one of the listed ids, at any depth (`JSON-JUNOS-004` uses it, so that an `ospf` stanza in a routing instance or a logical system is still judged). A name is compared with the whole id of each enclosing block, without regard to case. It matches any enclosing block, whatever its role: a routing instance that is itself named `groups` (`routing-instances groups …`) is skipped as well.
 
 ```json rule
 {

@@ -306,7 +306,7 @@ A `selector` matches a node at any depth. A rule on `system` therefore also runs
 }
 ```
 
-A name is compared with the whole id of each enclosing block, without regard to case: `"groups"` matches the block `groups`, not `group-a`. The matched node itself is not one of its enclosing blocks. Both fields are checked when the rule is loaded: `topLevelOnly` must be `true` or `false`, and `notUnder` a list of one or more names without leading or trailing whitespace.
+A name is compared with the whole id of each enclosing block, without regard to case: `"groups"` matches the block `groups`, not `group-a`. The matched node itself is not one of its enclosing blocks. A name matches any enclosing block, whatever its role: a routing instance or a group that is itself named `groups` (`routing-instances groups …`) is skipped as well, so list names that are not likely to be used for instances. Both fields are checked when the rule is loaded: `topLevelOnly` must be `true` or `false`, and `notUnder` a list of one or more names without leading or trailing whitespace.
 
 Neither field reads the skipped content. A statement that a Junos group supplies through `apply-groups` is not seen as present on the top-level stanza.
 

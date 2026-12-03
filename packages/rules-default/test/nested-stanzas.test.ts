@@ -75,6 +75,8 @@ const GROUP = ['groups', 'g1'];
 const LOGICAL_SYSTEM = ['logical-systems', 'LS1'];
 const ROUTING_INSTANCE = ['routing-instances', 'RED'];
 const LS_ROUTING_INSTANCE = [...LOGICAL_SYSTEM, ...ROUTING_INSTANCE];
+const TENANT = ['tenants', 'T1'];
+const TENANT_ROUTING_INSTANCE = [...TENANT, ...ROUTING_INSTANCE];
 
 // ============================================================================
 // Junos: the system stanza
@@ -277,6 +279,11 @@ describe('Junos routing protocol rules judge each instance, not groups', () => {
         expect(junosFailures(rule, under(LOGICAL_SYSTEM, PROTOCOLS, form))).toHaveLength(count);
         expect(junosFailures(rule, under(ROUTING_INSTANCE, PROTOCOLS, form))).toHaveLength(count);
         expect(junosFailures(rule, under(LS_ROUTING_INSTANCE, PROTOCOLS, form))).toHaveLength(count);
+      });
+
+      test(`${id} (${form}): an SRX tenant system and its routing instance are each judged`, () => {
+        expect(junosFailures(rule, under(TENANT, PROTOCOLS, form))).toHaveLength(count);
+        expect(junosFailures(rule, under(TENANT_ROUTING_INSTANCE, PROTOCOLS, form))).toHaveLength(count);
       });
 
       test(`${id} (${form}): group, logical system and top level together report the two instances`, () => {
@@ -565,6 +572,30 @@ const BARE_FIREWALL_XML = `<?xml version="1.0"?>
   </devices>
 </config>`;
 
+/** The brace display of a firewall, with the device's stanzas under `config devices <name>`. */
+const BARE_FIREWALL_CONFIG_BRACE = `config {
+    devices {
+        localhost.localdomain {
+            deviceconfig {
+                system {
+                    timezone UTC;
+                }
+            }
+        }
+    }
+    shared {
+        log-settings {
+            config {
+                match-list {
+                    all {
+                        filter "All Logs";
+                    }
+                }
+            }
+        }
+    }
+}`;
+
 /** A template that pushes one system setting and a log setting that forwards nothing. */
 const TEMPLATE_SET = [
   'set template T1 config deviceconfig system timezone UTC',
@@ -688,7 +719,7 @@ describe('PAN-OS rules on device settings do not judge a Panorama template', () 
 
   for (const [id, rule] of TEMPLATE_RULES) {
     test(`${id}: a firewall configuration without a template is still reported, in set, brace and XML form`, () => {
-      for (const config of [BARE_FIREWALL_SET, BARE_FIREWALL_BRACE, BARE_FIREWALL_XML]) {
+      for (const config of [BARE_FIREWALL_SET, BARE_FIREWALL_BRACE, BARE_FIREWALL_CONFIG_BRACE, BARE_FIREWALL_XML]) {
         expect(panFailures(rule, config)).toHaveLength(1);
       }
     });

@@ -97,7 +97,7 @@
           "type": "array",
           "items": { "type": "string", "pattern": "^\\S(?:.*\\S)?$" },
           "minItems": 1,
-          "description": "Ids of blocks whose content the rule does not judge, such as [\"groups\"]: the rule gives no result for a node inside a block with one of these ids, at any depth"
+          "description": "Ids of blocks whose content the rule does not judge, such as [\"groups\"]: the rule gives no result for a node inside a block with one of these ids, at any depth. A name matches any enclosing block id, an instance name included (a routing instance named groups)"
         },
         "failureMessage": {
           "type": "string",

@@ -89,9 +89,10 @@ const inGroup = (node: ConfigNode, context: Context | undefined): boolean =>
 
 /**
  * True for a `protocols` stanza that holds an instance's routing protocols:
- * the top-level one, a logical system's (`logical-systems <name> protocols`)
- * or a routing instance's (`routing-instances <name> protocols`, also inside a
- * logical system). Each runs its own BGP, OSPF and IS-IS, so each is judged on
+ * the top-level one, a logical system's (`logical-systems <name> protocols`),
+ * an SRX tenant system's (`tenants <name> protocols`) or a routing instance's
+ * (`routing-instances <name> protocols`, also inside a logical system or a
+ * tenant system). Each runs its own BGP, OSPF and IS-IS, so each is judged on
  * its own. A `protocols` node in a group is not judged (see `inGroup`), and
  * one elsewhere is no routing stanza: `host-inbound-traffic protocols` in a
  * security zone lists the protocols the zone accepts.
@@ -99,12 +100,12 @@ const inGroup = (node: ConfigNode, context: Context | undefined): boolean =>
 const isRoutingProtocolsStanza = (node: ConfigNode, context: Context | undefined): boolean => {
   if (isTopLevel(node, context)) return true;
   let path = enclosingBlocks(node, context);
-  if (idIs(path[0], 'logical-systems') && path.length >= 2) path = path.slice(2);
+  if ((idIs(path[0], 'logical-systems') || idIs(path[0], 'tenants')) && path.length >= 2) path = path.slice(2);
   return path.length === 0 || (path.length === 2 && idIs(path[0], 'routing-instances'));
 };
 
 const NOT_TOP_LEVEL_SYSTEM = 'Not the top-level system stanza.';
-const NOT_ROUTING_PROTOCOLS = 'Not the protocols stanza of the device, a logical system or a routing instance.';
+const NOT_ROUTING_PROTOCOLS = 'Not the protocols stanza of the device, a logical system, a tenant system or a routing instance.';
 const GROUP_CONTENT = 'Configuration group content is not judged.';
 
 /**

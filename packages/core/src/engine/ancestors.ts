@@ -63,6 +63,7 @@ export function ancestorsOf(ast: ConfigNode[], node: ConfigNode): ConfigNode[] |
   const known = parentsByAst.get(ast);
   const path = known ? pathTo(ast, known, node) : undefined;
   if (path) return path;
+  // Not found, or the tree changed: a lookup for a node that is not in the tree re-reads the whole tree.
   const parents = readParents(ast);
   parentsByAst.set(ast, parents);
   return pathTo(ast, parents, node);

@@ -1,6 +1,6 @@
 title: "eBGP peers should have import and export policies"
 checks: |
-  Reads the `bgp` stanza under each `protocols` stanza that holds routing protocols on Juniper Junos (the top-level one, a logical system's and a routing instance's) and judges the peers of every group with `type external`. A peer with no `import` statement at the neighbour, group or `bgp` level is a `warning`, and so is a peer with no `export` statement. When no peer of a group passes for a direction, the group gets one finding for it; otherwise each failing neighbour gets its own.
+  Reads the `bgp` stanza under each `protocols` stanza that holds routing protocols on Juniper Junos (the top-level one, a logical system's, a tenant system's and a routing instance's) and judges the peers of every group with `type external`. A peer with no `import` statement at the neighbour, group or `bgp` level is a `warning`, and so is a peer with no `export` statement. When no peer of a group passes for a direction, the group gets one finding for it; otherwise each failing neighbour gets its own.
 
   `defaults ebgp no-policy receive reject` (or `reject-always`) under `bgp` turns off the import check, and `defaults ebgp no-policy advertise reject` (or `reject-always`) the export check. The rule does not read what the policies do. iBGP groups are not judged.
 
