@@ -17,6 +17,7 @@ sentriflow [options] -
 sentriflow --list-rules [--category <category>] [--list-format <format>]
 sentriflow --list-vendors
 sentriflow --list-categories
+sentriflow sanitize <file> [--keep-text] [--quiet]
 sentriflow <command> [options]
 ```
 
@@ -659,6 +660,60 @@ Outputs the parsed Abstract Syntax Tree:
   ]
 }
 ```
+
+## Sanitise a config for sharing
+
+`sentriflow sanitize` prints a copy of a config with secrets and identity replaced by stable placeholders. Use it before you share a config in a bug report or contribute one to the corpus.
+
+```bash
+sentriflow sanitize edge.cfg > edge.sanitised.cfg
+```
+
+The sanitised config goes to stdout, byte for byte. The report goes to stderr, so the redirect above leaves it on your screen. Each line keeps its line ending, so a CRLF file stays CRLF.
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `<file>` | The config to sanitise. Use `-` to read stdin | Required |
+| `--keep-text` | Keep descriptions, remarks, comments and banners | Replaced |
+| `-q`, `--quiet` | Do not print the report. Warnings and errors still print | Report printed |
+| `-v`, `--vendor <id>` | The platform whose statements to read. It can stand before or after `sanitize` | `auto` |
+| `--allow-external` | Allow reading a file outside the current directory, as for a scan | `false` |
+
+### What is replaced
+
+- Secrets: passwords, keys, hashes, pre-shared keys, certificates and private keys.
+- SNMP community strings, except `public` and `private`.
+- Account names, except factory-default ones such as `admin` and `root`.
+- Public IPv4 and IPv6 addresses, and MAC addresses.
+- Host names, domain names and e-mail addresses.
+- Serial numbers named by a statement or a header.
+- Descriptions, remarks, comments and banners, unless you pass `--keep-text`.
+- Long random-looking tokens that no rule named.
+
+Each value gets one placeholder in every place it appears, so the sanitised config keeps its structure. A line longer than 16 KiB is replaced whole.
+
+### What is kept
+
+- Private, loopback, link-local and documentation addresses, and subnet masks.
+- Public NTP pools and DNS resolvers.
+- AS numbers.
+- Names of interfaces, VLANs, VRFs, zones and policies.
+
+### Read the report
+
+The report lists, for each category, how many distinct values and how many places were replaced. It never shows a value. A notice appears when the platform was not detected or the config could not be parsed.
+
+```
+Sanitised edge.cfg (Cisco IOS/IOS-XE): 5 of 10 lines changed
+  secret            1 value    1 place
+  snmp-community    1 value    1 place
+  account           1 value    1 place
+  ipv4              1 value    1 place
+  name              1 value    1 place
+  text              1 value    1 place
+```
+
+A sanitiser can miss a secret it does not know. Read the output before you share it. The site's [Share a config](https://sentriflow.com.au/community/share-config/) page explains how to contribute a sanitised config.
 
 ## Usage Examples
 

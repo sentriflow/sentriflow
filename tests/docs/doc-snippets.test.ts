@@ -118,7 +118,7 @@ describe('sentriflow commands in docs use real flags', () => {
       if (arity) takesValue.set(flag[1], arity);
     }
   }
-  const SUBCOMMANDS = new Set(['activate', 'update', 'offline', 'license']);
+  const SUBCOMMANDS = new Set(['activate', 'update', 'offline', 'license', 'sanitize']);
 
   /** Join `\` continuations and drop comments/pipes/redirects, keeping the sentriflow part. */
   function commandsIn(body: string): string[] {
