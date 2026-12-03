@@ -1,5 +1,5 @@
 /** Pure playground logic (plan 1b Task 5): no DOM, no engine imports. */
-import type { Level, ScanOutcome } from '../lib/types';
+import type { Level, ParserWarning, ScanOutcome } from '../lib/types';
 
 export const MAX_BYTES = 5_000_000;
 export const TIME_LIMIT_MS = 5000;
@@ -66,11 +66,16 @@ export function gutterMarks(f: UiFinding[]): Map<number, Level> {
   return m;
 }
 
-/** Heuristic (ruling C8): a config under 20 non-blank lines, or without a hostname line, is probably a fragment. */
+/**
+ * Heuristic (ruling C8): a config under 20 non-blank lines, or without a
+ * hostname line, is probably a fragment. A hostname line may be in set form
+ * (`set system host-name`, `set deviceconfig system hostname`); `name-server`
+ * is not one.
+ */
 export function looksPartial(text: string, _vendorId: string): boolean {
   const nonBlank = text.split(/\r?\n/).filter((l) => l.trim() !== '').length;
   if (nonBlank < 20) return true;
-  return !/^\s*(hostname|host-name|system name)\b/im.test(text);
+  return !/^\s*(?:set\s+(?:[\w-]+\s+)*?)?(?:hostname|host-name|system name)(?![\w-])/im.test(text);
 }
 
 export type Banner = 'experimental' | 'uncertain' | 'partial';
@@ -81,6 +86,32 @@ export function banners(o: { tier: 'tier1' | 'experimental'; confidence: 'high' 
   if (o.confidence !== 'high') b.push('uncertain');
   if (o.partial) b.push('partial');
   return b;
+}
+
+export type Confidence = 'high' | 'low' | 'none';
+
+/**
+ * Outcomes from older engine releases have no `confidence` or `parserWarnings`.
+ * The one place the playground defaults them: 'high' and [].
+ */
+export function outcomeDefaults(o: ScanOutcome): { confidence: Confidence; parserWarnings: ParserWarning[] } {
+  return { confidence: o.confidence ?? 'high', parserWarnings: o.parserWarnings ?? [] };
+}
+
+/** The banners above a checked config's findings, in display order. */
+export function bannersFor(o: ScanOutcome, tier: 'tier1' | 'experimental', text: string): Banner[] {
+  return banners({ tier, confidence: outcomeDefaults(o).confidence, partial: looksPartial(text, o.vendor?.id ?? '') });
+}
+
+/** The Experimental banner's corpus sentence (site design 3.2); the count comes from the site data. */
+export function testedOn(deviceFiles: number | undefined): string {
+  if (!deviceFiles) return 'It has not been tested on public configs yet.';
+  return `It has been tested on ${deviceFiles} public ${deviceFiles === 1 ? 'config' : 'configs'}.`;
+}
+
+/** How many distinct lines the parser warnings name ("The parser skipped or could not place N lines"). */
+export function skippedLines(warnings: readonly ParserWarning[]): number {
+  return new Set(warnings.flatMap((w) => w.lines)).size;
 }
 
 export type CheckState =

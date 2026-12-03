@@ -30,6 +30,7 @@ export const links = {
   vulnerability: `${REPO}/security/advisories/new`,
   discussions: `${REPO}/discussions`,
   falseResult: `${REPO}/issues/new?template=false_result.yml`,
+  bugReport: `${REPO}/issues/new?template=bug_report.yml`,
   ruleRequest: `${REPO}/issues/new?template=rule_request.yml`,
   vendorRequest: `${REPO}/issues/new?template=vendor_request.yml`,
   goodFirstIssues: `${REPO}/labels/good%20first%20issue`,

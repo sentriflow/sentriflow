@@ -2,6 +2,10 @@ import { expect, test } from 'bun:test';
 import {
   MAX_BYTES,
   banners,
+  bannersFor,
+  outcomeDefaults,
+  skippedLines,
+  testedOn,
   gutterMarks,
   lineRange,
   looksPartial,
@@ -77,6 +81,15 @@ test('looksPartial', () => {
   expect(looksPartial([...Array(10).fill('hostname r1'), ...Array(30).fill('')].join('\n'), 'x')).toBe(true);
 });
 
+test('looksPartial reads set-format hostname lines (Junos, PAN-OS, VyOS), not name-server', () => {
+  const body = Array(25).fill('set interfaces ge-0/0/0 unit 0');
+  expect(looksPartial(['set system host-name fw1', ...body].join('\n'), 'juniper-junos')).toBe(false);
+  expect(looksPartial(['set deviceconfig system hostname fw1', ...body].join('\n'), 'paloalto-panos')).toBe(false);
+  expect(looksPartial(["set system host-name 'r1'", ...body].join('\n'), 'vyos')).toBe(false);
+  expect(looksPartial(['set system name-server 192.0.2.53', ...body].join('\n'), 'juniper-junos')).toBe(true);
+  expect(looksPartial(['description hostname of the peer', ...body].join('\n'), 'x')).toBe(true);
+});
+
 test('banners order', () => {
   expect(banners({ tier: 'experimental', confidence: 'low', partial: true })).toEqual(['experimental', 'uncertain', 'partial']);
   expect(banners({ tier: 'tier1', confidence: 'high', partial: false })).toEqual([]);
@@ -97,6 +110,34 @@ test('stateFor', () => {
   expect(stateFor(none, 'Cisco IOS')).toEqual({ kind: 'no-findings', platformName: 'Cisco IOS' });
   const one: ScanOutcome = { vendor: { id: 'v', name: 'V' }, findings: [{ ruleId: 'A', level: 'error', message: 'm', loc: { startLine: 0, endLine: 0 } }] };
   expect(stateFor(one, 'V')).toEqual({ kind: 'results', findings: [{ ruleId: 'A', level: 'error', message: 'm', line: 1 }] });
+});
+
+const FULL = ['hostname r1', ...Array(25).fill('interface x')].join('\n');
+
+test('outcomeDefaults: a missing confidence reads as high and missing parserWarnings as []', () => {
+  const old: ScanOutcome = { vendor: { id: 'cisco-ios', name: 'Cisco IOS' }, findings: [] };
+  expect(outcomeDefaults(old)).toEqual({ confidence: 'high', parserWarnings: [] });
+  const pw = [{ code: 'UNSTRUCTURED', lines: [3] }];
+  expect(outcomeDefaults({ ...old, confidence: 'low', parserWarnings: pw })).toEqual({ confidence: 'low', parserWarnings: pw });
+});
+
+test('a missing confidence shows no "uncertain" banner', () => {
+  const old: ScanOutcome = { vendor: { id: 'cisco-ios', name: 'Cisco IOS' }, findings: [] };
+  expect(bannersFor(old, 'tier1', FULL)).toEqual([]);
+  expect(bannersFor({ ...old, confidence: 'low' }, 'tier1', FULL)).toEqual(['uncertain']);
+  expect(bannersFor(old, 'experimental', 'hostname r1')).toEqual(['experimental', 'partial']);
+});
+
+test('testedOn: the Experimental banner sentence from the corpus count', () => {
+  expect(testedOn(7)).toBe('It has been tested on 7 public configs.');
+  expect(testedOn(1)).toBe('It has been tested on 1 public config.');
+  expect(testedOn(undefined)).toBe('It has not been tested on public configs yet.');
+  expect(testedOn(0)).toBe('It has not been tested on public configs yet.');
+});
+
+test('skippedLines counts distinct lines across parser warnings', () => {
+  expect(skippedLines([])).toBe(0);
+  expect(skippedLines([{ code: 'A', lines: [3, 5] }, { code: 'B', lines: [5, 9] }])).toBe(3);
 });
 
 // ---- runner ----

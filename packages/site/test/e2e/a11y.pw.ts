@@ -1,8 +1,4 @@
-/**
- * axe-core checks (WCAG 2.x A and AA, plus best practices) in both colour
- * schemes. The /play/ check after a "Check config" needs the UI script, a stub
- * until Task 7 (playground UI), so that spec is marked test.fail().
- */
+/** axe-core checks (WCAG 2.x A and AA, plus best practices) in both colour schemes. */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -36,7 +32,6 @@ for (const scheme of SCHEMES) {
     });
 
     test('/play/ after a check has no axe violations', async ({ page }) => {
-      test.fail(); // until Task 7 (playground UI): needs the Check button and the worker
       await page.goto('/play/');
       await engineReady(page);
       // The list changes only after a real run (not the prerendered one).

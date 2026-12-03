@@ -199,6 +199,7 @@ interface PlayDataJson {
   defaultSample: string;
   samples: Array<{ name: string; label: string; vendorId: string; text: string; findings: Array<{ ruleId: string; level: string; line: number; message: string }> }>;
   vendors: Array<{ id: string; name: string; tier: string; deviceFiles?: number }>;
+  report: { falseResult: string; bug: string };
 }
 
 describe('playground page (plan 1b Task 4)', () => {
@@ -411,6 +412,19 @@ describe('playground page (plan 1b Task 4)', () => {
     );
     // Every Tier 1 platform has its sample, so /play/?vendor=<id> can load it.
     for (const v of DATA.vendors.filter((x) => x.tier === 'tier1')) expect(d.samples.some((s) => s.vendorId === v.id)).toBe(true);
+    // The "report it" links of the Experimental banner (a false result) and the time-out and crash errors (a bug).
+    expect(d.report).toEqual({
+      falseResult: 'https://github.com/sentriflow/sentriflow/issues/new?template=false_result.yml',
+      bug: 'https://github.com/sentriflow/sentriflow/issues/new?template=bug_report.yml',
+    });
+  });
+
+  test('the page script\'s slots (plan 1b Task 7): banners and messages before the list, the platform error, parser warnings, the placeholder', () => {
+    const page = html();
+    expect(page).toMatch(/<p class="sr" id="play-live" role="status"><\/p>\s*<div class="play-msgs" id="play-msgs"><\/div>\s*<ol class="findings" id="findings"/);
+    expect(page).toContain('<p class="field-err" id="vendor-err" hidden>Choose the platform: it could not be detected from the config.</p>');
+    expect(page).toContain('<details class="play-warn" id="play-warn" hidden></details>');
+    expect(page).toContain('placeholder="Paste the output of show running-config, show configuration, or a config file."');
   });
 
   test('the header marks Playground current; the mobile quick link is not shown on the playground itself', () => {

@@ -1,10 +1,6 @@
-/**
- * Browser checks for /play/ (site design 3.2). Specs that need the UI script
- * are marked test.fail(): the UI module is a stub until Task 7 (playground UI),
- * so they are expected to fail now and must be flipped to test() then.
- */
+/** Browser checks for /play/ (site design 3.2). */
 import { expect, test } from '@playwright/test';
-import { checkOtherSample, defaultSample, engineReady, findingKey, listedFindings, otherKeys, otherSample } from './helpers';
+import { checkOtherSample, defaultSample, engineReady, findingKey, listedFindings, otherKeys, otherSample, siteData } from './helpers';
 
 const CTRL_ENTER = process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter';
 
@@ -37,11 +33,6 @@ test.describe('without JavaScript', () => {
 });
 
 test.describe('with the engine', () => {
-  // Until Task 7 (playground UI): the UI script is a stub, so every spec here is expected to fail.
-  test.beforeEach(() => {
-    test.fail();
-  });
-
   test('after "Check config" the list equals the build-time findings for what was pasted', async ({ page }) => {
     await page.goto('/play/');
     await engineReady(page);
@@ -112,7 +103,6 @@ test.describe('with the engine', () => {
 });
 
 test('tab order matches design 3.2', async ({ page }) => {
-  test.fail(); // until Task 7 (playground UI): the Check button is hidden until the UI script reveals it
   await page.goto('/play/');
   await page.setViewportSize({ width: 1280, height: 900 });
   await engineReady(page);
@@ -154,4 +144,129 @@ test('tab order matches design 3.2', async ({ page }) => {
     'next',
     'footer',
   ]);
+});
+
+test.describe('interface details (plan 1b Task 7)', () => {
+  const sampleFor = (vendorId: string) => {
+    const s = siteData.playground.samples.find((x) => x.vendorId === vendorId);
+    if (!s) throw new Error(`no sample for ${vendorId}`);
+    return s;
+  };
+  const keysOf = (s: { findings: { ruleId: string; line: number }[] }) => s.findings.map(findingKey).sort();
+
+  test('a check pressed while the engine loads runs once it is ready', async ({ page }) => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => (release = r));
+    await page.route('**/play/engine.*.js', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto('/play/');
+    const check = page.locator('#check');
+    await expect(check).toBeVisible();
+    await expect(check).toHaveText('Loading engine…');
+    await expect(check).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.locator('#play-status')).toHaveText('Loading the engine (about 180 KB, once)');
+    await page.locator('#sample').selectOption('');
+    await page.locator('#cfg').fill(otherSample.text);
+    await check.click({ force: true }); // Playwright will not click an aria-disabled button; a person can
+    await expect(page.locator('.results')).toHaveAttribute('aria-busy', 'true');
+    release();
+    await expect.poll(() => listedFindings(page)).toEqual(otherKeys);
+    await expect(page.locator('#play-status')).toHaveText(/^Checked \d+ lines$/);
+  });
+
+  test('focus: to the findings heading after the button, kept on the select after a sample change', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.locator('#sample').focus(); // selectOption does not focus the select
+    await page.locator('#sample').selectOption(otherSample.name);
+    await expect.poll(() => listedFindings(page)).toEqual(otherKeys);
+    await expect(page.locator('#sample')).toBeFocused();
+    await expect(page.locator('#play-live')).toHaveText(await page.locator('#res-h').innerText());
+    await page.locator('#check').click();
+    await expect(page.locator('#res-h')).toBeFocused();
+  });
+
+  test('filters hide a severity and announce "Showing N of M findings"', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    const total = defaultSample.findings.length;
+    const errors = defaultSample.findings.filter((f) => f.level === 'error').length;
+    await page.locator('input[name="show"][value="error"]').uncheck();
+    await expect(page.locator('#play-live')).toHaveText(`Showing ${total - errors} of ${total} findings`);
+    await expect(page.locator('#findings > li[data-level="error"]').first()).toBeHidden();
+    await expect(page.locator('#findings > li:visible')).toHaveCount(total - errors);
+  });
+
+  test('"line N" focuses the editor and selects that line', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    const button = page.locator('#findings button.f-line').first();
+    const line = Number(await button.getAttribute('data-goto'));
+    await button.click();
+    await expect(page.locator('#cfg')).toBeFocused();
+    const selected = await page.locator('#cfg').evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd));
+    expect(selected).toBe(defaultSample.text.split('\n')[line - 1]);
+  });
+
+  test('the Copy button is bound by the page script (no /copy.js) and copies the command', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/play/');
+    const copy = page.locator('.next button[data-copy]');
+    await expect(copy).toBeVisible();
+    await copy.click();
+    await expect(copy).toHaveText('Copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('npm install -g @sentriflow/cli');
+  });
+
+  test('?sample= and ?vendor= for a Tier 1 platform load that sample and check it', async ({ page }) => {
+    const junos = sampleFor('juniper-junos');
+    await page.goto(`/play/?vendor=juniper-junos`);
+    await expect.poll(() => listedFindings(page)).toEqual(keysOf(junos));
+    await expect(page.locator('#sample')).toHaveValue(junos.name);
+    const vyos = sampleFor('vyos');
+    await page.goto(`/play/?sample=${vyos.name}`);
+    await expect.poll(() => listedFindings(page)).toEqual(keysOf(vyos));
+  });
+
+  test('?vendor= for an Experimental platform preselects it with an empty editor', async ({ page }) => {
+    await page.goto('/play/?vendor=fortinet-fortigate');
+    await expect(page.locator('#vendor')).toHaveValue('fortinet-fortigate');
+    await expect(page.locator('#cfg')).toHaveValue('');
+    await expect(page.getByText('Nothing checked yet. Paste a config and press Check config, or pick a sample.')).toBeVisible();
+    await expect(page.locator('#findings > li')).toHaveCount(0);
+  });
+
+  test('an Experimental platform shows its banner with the corpus count from the data', async ({ page }) => {
+    const forti = siteData.vendors.find((v) => v.id === 'fortinet-fortigate');
+    await page.goto('/play/?vendor=fortinet-fortigate');
+    await engineReady(page).catch(() => undefined); // the empty editor keeps the button aria-disabled
+    await page.locator('#cfg').fill('config system global\n    set hostname "fw1"\nend\n');
+    await page.locator('#check').click();
+    await expect(page.locator('.banner-exp')).toContainText(
+      `${forti?.name} support is Experimental. It has been tested on ${forti?.corpus?.deviceFiles} public configs.`,
+    );
+  });
+
+  test('when the worker cannot even be created, the engine-failed state replaces "Loading engine…"', async ({ page }) => {
+    await page.addInitScript(() => {
+      // Stands in for a browser that refuses module workers.
+      Object.defineProperty(window, 'Worker', {
+        value: function Worker() {
+          throw new Error('no workers');
+        },
+      });
+    });
+    await page.goto('/play/');
+    await expect(page.getByText('The engine did not load.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+    await expect(page.locator('#check')).toHaveText('Check config Ctrl+Enter');
+  });
+
+  test('?rule= with an unknown id gives the empty state', async ({ page }) => {
+    await page.goto('/play/?rule=NO-SUCH-RULE-999');
+    await expect(page.getByText('Nothing checked yet.')).toBeVisible();
+    await expect(page.locator('#cfg')).toHaveValue('');
+  });
 });

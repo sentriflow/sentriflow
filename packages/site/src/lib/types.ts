@@ -185,4 +185,6 @@ export interface PlayData {
   samples: PlaygroundSample[];
   /** Every platform in vendors order; `deviceFiles` is absent when the corpus has none (the Experimental banner's numbers). */
   vendors: Array<{ id: string; name: string; tier: 'tier1' | 'experimental'; deviceFiles?: number }>;
+  /** Where the banners' and errors' "report it" links go: a false result (Experimental banner) or a bug (time-out, crash). */
+  report: { falseResult: string; bug: string };
 }

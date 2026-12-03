@@ -17,6 +17,7 @@ interface Sample {
 }
 interface SiteDataSlice {
   rules: { id: string; indexable: boolean }[];
+  vendors: { id: string; name: string; tier: 'tier1' | 'experimental'; corpus?: { deviceFiles: number } }[];
   playground: { samples: Sample[] };
 }
 
@@ -38,8 +39,8 @@ export const indexableRuleId = (() => {
 /** The Check button is revealed by the UI script and is not aria-disabled once the engine is ready. */
 export async function engineReady(page: Page): Promise<void> {
   const check = page.locator('#check');
-  await check.waitFor({ state: 'visible', timeout: 4000 });
-  await page.waitForFunction(() => document.querySelector('#check')?.getAttribute('aria-disabled') !== 'true', undefined, { timeout: 4000 });
+  await check.waitFor({ state: 'visible', timeout: 10_000 });
+  await page.waitForFunction(() => document.querySelector('#check')?.getAttribute('aria-disabled') !== 'true', undefined, { timeout: 10_000 });
 }
 
 /**

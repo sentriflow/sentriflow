@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { getSiteData } from './data';
 import { repoPath } from './repo';
+import { links } from './site';
 import type { DemoFinding, Level, PlayData, PlaygroundAssets, PlaygroundSample } from './types';
 
 /**
@@ -44,6 +45,7 @@ export function getPlayData(): PlayData {
     defaultSample: data.playground.defaultSample,
     samples: data.playground.samples,
     vendors: data.vendors.map((v) => ({ id: v.id, name: v.name, tier: v.tier, ...(v.corpus ? { deviceFiles: v.corpus.deviceFiles } : {}) })),
+    report: { falseResult: links.falseResult, bug: links.bugReport },
   };
 }
 

@@ -4,7 +4,9 @@
  * state: the default sample in the editor and its build-time findings. The UI
  * module (src/play/ui.ts) takes over from here: it reads `#play-data`, starts
  * the engine worker after first paint (ruling C1), shows the Check button and
- * binds the filters, the "line N" buttons and the Copy button.
+ * binds the filters, the "line N" buttons and the Copy button. The empty
+ * `#play-msgs`, the hidden `#vendor-err` and `#play-warn` are its slots for
+ * banners, state messages, the platform error and the parser warnings.
  *
  * No inline style anywhere: the page policy is style-src 'self'.
  */
@@ -78,7 +80,8 @@ const command = 'npm install -g @sentriflow/cli';
       <option value="" selected>Auto-detect: {vendor.name}</option>
       <optgroup label="Tier 1">{data.vendors.filter((v) => v.tier === 'tier1').map((v) => <option value={v.id}>{v.name}</option>)}</optgroup>
       <optgroup label="Experimental">{data.vendors.filter((v) => v.tier === 'experimental').map((v) => <option value={v.id}>{v.name}</option>)}</optgroup>
-    </select></div>
+    </select>
+    <p class="field-err" id="vendor-err" hidden>Choose the platform: it could not be detected from the config.</p></div>
   {/* Hidden until the page script runs; without JavaScript the note below takes its place (site design 3.2, states). */}
   <button class="btn btn-primary" id="check" type="button" hidden>Check config <kbd>Ctrl+Enter</kbd></button>
   <noscript><p class="play-nojs">The playground needs JavaScript to check your own config. The CLI gives the same results: <code>{command}</code>.</p></noscript>
@@ -89,9 +92,10 @@ const command = 'npm install -g @sentriflow/cli';
     <div class="file-head"><h2 class="file-name editor-title" id="ed-h">Configuration</h2><span class="file-meta" id="play-meta">{lineCount} lines · {vendor.name} (detected)</span></div>
     <div class="editor">
       <div class="gutter" aria-hidden="true" set:html={gutter}></div>
-      <textarea id="cfg" rows={lineCount + 1} wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-labelledby="ed-h" aria-describedby="privacy">{text}</textarea>
+      <textarea id="cfg" rows={lineCount + 1} wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-labelledby="ed-h" aria-describedby="privacy" placeholder="Paste the output of show running-config, show configuration, or a config file.">{text}</textarea>
     </div>
     <div class="status"><span id="play-status">Checked {lineCount} lines</span><span>Stays in this tab</span></div>
+    <details class="play-warn" id="play-warn" hidden></details>
   </section>
 
   <section class="results" aria-labelledby="res-h">
@@ -105,6 +109,8 @@ const command = 'npm install -g @sentriflow/cli';
         </div>
       </div>
       <p class="sr" id="play-live" role="status"></p>
+      {/* Banners and state messages (site design 3.2, states): filled by the page script, before the list. */}
+      <div class="play-msgs" id="play-msgs"></div>
       <FindingList findings={findings} label="Findings" id="findings" lineButtons newTab />
     </div>
     <div class="next">
