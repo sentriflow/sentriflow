@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  asSentence, crumbsForRule, linkRuleIds, platformLabel, platformsPhrase, renderMessage, renderParagraphs, renderRemediation,
-  ruleDescription, ruleHeading,
+  asSentence, crumbsForRemoved, crumbsForRule, linkRuleIds, platformLabel, platformsPhrase, renderMessage, renderParagraphs, renderRemediation,
+  removedDescription, ruleDescription, ruleHeading,
 } from '../src/lib/text';
-import type { SiteRule, SiteVendor } from '../src/lib/types';
+import type { RemovedRule, SiteRule, SiteVendor } from '../src/lib/types';
 
 const vendor = (id: string, name: string): SiteVendor => ({
   id, name, shortName: name, tier: 'tier1', ruleCount: 1, commentLeader: '!', exportCommands: [], knownGaps: [], guides: [],
@@ -119,7 +119,7 @@ describe('platformsPhrase', () => {
 describe('ruleDescription', () => {
   const v = [{ ...vendor('cisco-ios', 'Cisco IOS / IOS-XE'), shortName: 'Cisco IOS' }, vendor('juniper-junos', 'Juniper Junos')];
   test('a rule with examples promises the examples', () => {
-    const d = ruleDescription(rule({ id: 'CISCO-SEC-001', vendors: ['cisco-ios'], examples: { fail: { text: '', findings: [] }, pass: { text: '' } } }), v);
+    const d = ruleDescription(rule({ id: 'CISCO-SEC-001', vendors: ['cisco-ios'], examples: { vendor: 'cisco-ios', fail: { text: '', findings: [] }, pass: { text: '' } } }), v);
     expect(d).toBe('What CISCO-SEC-001 checks on Cisco IOS / IOS-XE, a config that fails with the exact finding, a config that passes, and how to fix or suppress it.');
   });
   test('a rule without examples does not promise them, and stays within 155 characters', () => {
@@ -140,5 +140,39 @@ describe('asSentence and linkRuleIds', () => {
     expect(linkRuleIds('<p>See JSON-CISCO-005, SELF-001 and <code>CISCO-MGMT-004</code>; NOPE-001.</p>', ids, 'SELF-001')).toBe(
       '<p>See <a class="mono" href="/rules/JSON-CISCO-005/">JSON-CISCO-005</a>, SELF-001 and <code>CISCO-MGMT-004</code>; NOPE-001.</p>',
     );
+  });
+});
+
+describe('crumbsForRemoved', () => {
+  const removed = (over: Partial<RemovedRule>): RemovedRule =>
+    ({ id: 'ARI-MLAG-002', title: 't', vendor: 'arista-eos', removedIn: '0.7.0', reason: 'r', ...over }) as RemovedRule;
+  test('a removed rule with vendor common reads All platforms, without consulting the vendor list', () => {
+    expect(crumbsForRemoved(removed({ id: 'JSON-COMMON-001', vendor: 'common' }), vendors)).toEqual([
+      { label: 'Rules', href: '/rules/' },
+      { label: 'All platforms', href: '/vendors/' },
+      { label: 'JSON-COMMON-001' },
+    ]);
+    expect(() => crumbsForRemoved(removed({ vendor: 'common' }), [])).not.toThrow();
+  });
+  test('otherwise the platform short name', () => {
+    expect(crumbsForRemoved(removed({}), vendors)).toEqual([
+      { label: 'Rules', href: '/rules/' },
+      { label: 'Arista EOS', href: '/vendors/arista-eos/' },
+      { label: 'ARI-MLAG-002' },
+    ]);
+  });
+  test('an unknown vendor id is shown as is', () => {
+    expect(crumbsForRemoved(removed({ vendor: 'zzz' }), vendors)[1]?.label).toBe('zzz');
+  });
+});
+
+describe('removedDescription', () => {
+  test('stays within 110 to 155 characters with and without a replacement', () => {
+    for (const replacedBy of [undefined, 'NET-DOC-001']) {
+      const r = { id: 'JSON-CISCO-003', title: 't', vendor: 'cisco-ios', removedIn: '0.10.0', reason: 'r', ...(replacedBy ? { replacedBy } : {}) } as RemovedRule;
+      const d = removedDescription(r);
+      expect(d.length).toBeGreaterThanOrEqual(110);
+      expect(d.length).toBeLessThanOrEqual(155);
+    }
   });
 });

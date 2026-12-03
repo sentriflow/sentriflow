@@ -23,6 +23,7 @@ export const links = {
   releasesFeed: `${REPO}/releases.atom`,
   changelog: `${REPO}/blob/main/CHANGELOG.md`,
   contributing: `${REPO}/blob/main/CONTRIBUTING.md`,
+  finishRulePage: `${REPO}/blob/main/CONTRIBUTING.md#finishing-a-rule-page`,
   codeOfConduct: `${REPO}/blob/main/CODE_OF_CONDUCT.md`,
   licence: `${REPO}/blob/main/LICENSE`,
   corpusResults: `${REPO}/blob/main/docs/corpus-results.md`,
@@ -46,3 +47,8 @@ export const build = {
   ruleCount: data.rules.length,
   platformCount: data.vendors.length,
 } as const;
+
+/** The content file that holds a rule page's title, text and sources, as GitHub's editor opens it. */
+export function ruleEditUrl(id: string): string {
+  return `${REPO}/edit/main/packages/rules-default/content/rules/${id}.yaml`;
+}

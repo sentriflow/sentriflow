@@ -37,7 +37,8 @@ export interface SiteRule {
   sources: Source[];
   checked?: { against: Source; date: string };
   topic?: string;
-  examples?: { fail: { text: string; findings: ExampleFinding[] }; pass: { text: string } };
+  /** `vendor` is the site vendor id the example config is written for; it can differ from `vendors[0]`. */
+  examples?: { vendor: string; fail: { text: string; findings: ExampleFinding[] }; pass: { text: string } };
   /** Distinct failing-example messages, else the JSON rule's failureMessage, else []. */
   messages: string[];
   /** A failing-example message contains the secret mask. */

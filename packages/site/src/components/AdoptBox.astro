@@ -1,0 +1,31 @@
+---
+/**
+ * The "This page is not finished" box on a rule page that is not indexable yet
+ * (site design 3.4, "adopt this rule"). The checklist is generated from the
+ * rule's completeness, so it can never disagree with what the page shows. The
+ * kind of help asked for is knowledge of the platform, not of the engine.
+ */
+import Callout from './Callout.astro';
+import { links, ruleEditUrl } from '../lib/site';
+import type { SiteRule } from '../lib/types';
+
+interface Props {
+  rule: SiteRule;
+}
+const { rule } = Astro.props;
+const items = [
+  { key: 'title', done: rule.completeness.title, text: 'A title: one line, at most 90 characters' },
+  { key: 'why', done: rule.completeness.why, text: 'A "why it matters" paragraph, with its source' },
+  { key: 'examples', done: rule.completeness.examples, text: 'A failing and a passing example config' },
+];
+---
+<Callout kind="unfinished" title="This page is not finished">
+  <p>The fix is below. What this page still lacks:</p>
+  <ul class="checklist" aria-label="What this page needs">
+    {items.map((i) => (
+      <li data-item={i.key} data-done={i.done ? 'true' : 'false'}><span class="ck">{i.done ? 'Done' : 'To do'}</span> {i.text}</li>
+    ))}
+  </ul>
+  <p>Adding them is a good first contribution: you need to know the platform, not the engine.</p>
+  <p class="adopt-links"><a class="more" href={links.finishRulePage}>How to add an example</a> <a class="more ext" href={ruleEditUrl(rule.id)}>Edit on GitHub</a></p>
+</Callout>

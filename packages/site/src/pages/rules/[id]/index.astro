@@ -2,108 +2,128 @@
 /**
  * One page per rule id the tool prints (site design 3.4), at
  * /rules/<RULE-ID>/. Every section comes from the site data file; a section
- * without data is left out, never shown empty. An indexable rule gets the
- * complete page. A rule that is not indexable yet gets the same sections plus
- * "What it reports", served `noindex, follow` (the "adopt this rule" box and
- * the removed-rule pages are added separately).
+ * without data is left out, never shown empty.
+ *
+ * - An indexable rule gets the complete page.
+ * - A rule that is not indexable yet is the "adopt this rule" variant: the
+ *   fix first, what it reports, then whatever else exists, and a box saying
+ *   what is missing. Served `noindex, follow`.
+ * - A removed rule (removed-rules.yaml) gets a short notice page, `noindex,
+ *   follow`, with no playground link, no corpus number and no false-positive
+ *   form: there is nothing to run or report.
  */
 import BaseLayout from '../../../layouts/BaseLayout.astro';
+import AdoptBox from '../../../components/AdoptBox.astro';
+import RemovedBanner from '../../../components/RemovedBanner.astro';
 import RuleFacts from '../../../components/RuleFacts.astro';
 import RuleExample from '../../../components/RuleExample.astro';
 import Prevalence from '../../../components/Prevalence.astro';
 import RuleSuppress from '../../../components/RuleSuppress.astro';
+import RuleText from '../../../components/RuleText.astro';
 import RelatedRules from '../../../components/RelatedRules.astro';
 import RuleActions from '../../../components/RuleActions.astro';
 import { getRule, getSiteData } from '../../../lib/data';
 import { VENDOR_PAGES } from '../../../lib/flags.mjs';
 import {
-  asSentence, crumbsForRule, linkRuleIds, platformsPhrase, renderMessage, renderParagraphs, renderRemediation,
-  ruleDescription, ruleHeading,
+  asSentence, crumbsForRemoved, crumbsForRule, platformsPhrase, removedDescription, ruleDescription, ruleHeading,
 } from '../../../lib/text';
 
 export function getStaticPaths() {
-  return getSiteData().rules.map((rule) => ({ params: { id: rule.id } }));
+  const data = getSiteData();
+  return [...data.rules.map((r) => r.id), ...data.removed.map((r) => r.id)].map((id) => ({ params: { id } }));
 }
 
 const { id } = Astro.params;
-const rule = getRule(id);
-if (!rule) throw new Error(`No rule ${id} in the site data`);
-
 const data = getSiteData();
 const vendors = data.vendors;
 const activeIds = new Set(data.rules.map((r) => r.id));
-const first = vendors.find((v) => v.id === rule.vendors[0]);
-const heading = ruleHeading(rule);
-const lede = rule.description ?? (rule.title ? asSentence(rule.title) : undefined);
-const titlePlatforms = platformsPhrase(rule, vendors, 'shortName').replace(/^all platforms$/, 'All platforms');
+const rule = getRule(id);
+const removed = rule ? undefined : data.removed.find((r) => r.id === id);
+if (!rule && !removed) throw new Error(`No rule ${id} in the site data`);
+if (rule && removed) throw new Error(`${id} is both active and removed`);
+
 // A page that does not exist yet is not linked (vendor pages come later).
-const crumbs = crumbsForRule(rule, vendors).map((c) =>
-  !VENDOR_PAGES && c.href?.startsWith('/vendors/') ? { label: c.label } : c,
-);
-const leader = first?.commentLeader ?? '#';
-const platformName = first?.name ?? 'All platforms';
-const checked = rule.checked;
-const jump = [
-  ...(rule.examples ? [{ href: '#fail', label: 'failing example' }] : []),
-  { href: '#fix', label: 'how to fix it' },
-  { href: '#suppress', label: 'how to suppress it' },
-  ...(rule.sameCheck.length > 0 || rule.sameCategory.length > 0 ? [{ href: '#related', label: 'related rules' }] : []),
-];
+const unlinked = (crumbs: ReturnType<typeof crumbsForRule>) =>
+  crumbs.map((c) => (!VENDOR_PAGES && c.href?.startsWith('/vendors/') ? { label: c.label } : c));
+
+let title: string;
+let description: string;
+let crumbs: ReturnType<typeof crumbsForRule>;
+let robots: string | undefined;
+let heading = '';
+let lede: string | undefined;
+// Platform name, comment leader and section links of a rule page.
+let platformName = 'All platforms';
+let leader = '#';
+let jump: Array<{ href: string; label: string }> = [];
+if (rule) {
+  heading = ruleHeading(rule);
+  lede = rule.description ?? (rule.title ? asSentence(rule.title) : undefined);
+  const titlePlatforms = platformsPhrase(rule, vendors, 'shortName').replace(/^all platforms$/, 'All platforms');
+  title = `${rule.id}: ${heading} (${titlePlatforms}) | SentriFlow`;
+  description = ruleDescription(rule, vendors);
+  crumbs = unlinked(crumbsForRule(rule, vendors));
+  robots = rule.indexable ? undefined : 'noindex, follow';
+  // The example's label and comment leader come from the example's own platform.
+  const exampleVendor = rule.examples ? vendors.find((v) => v.id === rule.examples?.vendor) : undefined;
+  const first = exampleVendor ?? vendors.find((v) => v.id === rule.vendors[0]);
+  leader = first?.commentLeader ?? '#';
+  platformName = first?.name ?? 'All platforms';
+  const tail = [
+    { href: '#suppress', label: 'how to suppress it' },
+    ...(rule.sameCheck.length > 0 || rule.sameCategory.length > 0 ? [{ href: '#related', label: 'related rules' }] : []),
+  ];
+  jump = rule.indexable
+    ? [...(rule.examples ? [{ href: '#fail', label: 'failing example' }] : []), { href: '#fix', label: 'how to fix it' }, ...tail]
+    : [{ href: '#fix', label: 'how to fix it' }, ...(rule.messages.length > 0 ? [{ href: '#reports', label: 'what it reports' }] : []), ...tail];
+} else if (removed) {
+  heading = removed.title;
+  const where = removed.vendor === 'common' ? 'all platforms' : (vendors.find((v) => v.id === removed.vendor)?.name ?? removed.vendor);
+  lede = `This rule applied to ${where}.`;
+  title = `${removed.id} (removed): ${removed.title} | SentriFlow`;
+  description = removedDescription(removed);
+  crumbs = unlinked(crumbsForRemoved(removed, vendors));
+  robots = 'noindex, follow';
+}
 ---
-<BaseLayout
-  title={`${rule.id}: ${heading} (${titlePlatforms}) | SentriFlow`}
-  description={ruleDescription(rule, vendors)}
-  path={`/rules/${rule.id}/`}
-  robots={rule.indexable ? undefined : 'noindex, follow'}
-  breadcrumbs={crumbs}
->
+<BaseLayout title={title!} description={description!} path={`/rules/${id}/`} robots={robots} breadcrumbs={crumbs!}>
 <div class="wrap">
   <header class="rule-head">
-    <h1><span class="rule-id">{rule.id}</span>{heading}</h1>
+    <h1><span class="rule-id">{id}{removed && ' (removed)'}</span>{heading}</h1>
     {lede && <p class="lede">{lede}</p>}
-    <nav class="jump" aria-label="On this page"><span>On this page:</span> {jump.map((j) => <a href={j.href}>{j.label}</a>)}</nav>
+    {rule && <nav class="jump" aria-label="On this page"><span>On this page:</span> {jump.map((j) => <a href={j.href}>{j.label}</a>)}</nav>}
   </header>
-  <div class="rule-grid">
-    <RuleFacts rule={rule} vendors={vendors} />
-    <article class="rule-body">
-      {rule.checks && (
-        <section aria-labelledby="what">
-          <h2 id="what">What it checks</h2>
-          <Fragment set:html={linkRuleIds(renderParagraphs(rule.checks), activeIds, rule.id)} />
-        </section>
+  {removed && (
+    <div class="removed-body"><RemovedBanner rule={removed} activeIds={activeIds} /></div>
+  )}
+  {rule && (
+    <div class="rule-grid">
+      <RuleFacts rule={rule} vendors={vendors} />
+      {rule.indexable ? (
+        <article class="rule-body">
+          <RuleText rule={rule} part="checks" activeIds={activeIds} />
+          <RuleText rule={rule} part="why" activeIds={activeIds} />
+          <RuleExample rule={rule} platform={platformName} comment={leader} version={data.build.version} />
+          <RuleText rule={rule} part="fix" activeIds={activeIds} />
+          <Prevalence rule={rule} vendors={vendors} minFilesForRate={data.corpus.minFilesForRate} corpusDate={data.corpus.date} />
+          <RuleSuppress rule={rule} leader={leader} platform={platformName} />
+          <RelatedRules rule={rule} vendors={vendors} />
+        </article>
+      ) : (
+        <article class="rule-body">
+          <AdoptBox rule={rule} />
+          <RuleText rule={rule} part="fix" activeIds={activeIds} />
+          <RuleText rule={rule} part="reports" activeIds={activeIds} />
+          <RuleText rule={rule} part="checks" activeIds={activeIds} />
+          <RuleText rule={rule} part="why" activeIds={activeIds} />
+          <RuleExample rule={rule} platform={platformName} comment={leader} version={data.build.version} />
+          <Prevalence rule={rule} vendors={vendors} minFilesForRate={data.corpus.minFilesForRate} corpusDate={data.corpus.date} />
+          <RuleSuppress rule={rule} leader={leader} platform={platformName} />
+          <RelatedRules rule={rule} vendors={vendors} />
+        </article>
       )}
-      {rule.why && (
-        <section aria-labelledby="why">
-          <h2 id="why">Why it matters</h2>
-          <Fragment set:html={linkRuleIds(renderParagraphs(rule.why), activeIds, rule.id)} />
-          {rule.sources.length > 0 && (
-            <ul class="sources">
-              {rule.sources.map((s) => <li>Source: <a class="ext" href={s.url}>{s.title}</a></li>)}
-            </ul>
-          )}
-          {checked && <p class="sources">Checked against {checked.against.title} on {checked.date}.</p>}
-        </section>
-      )}
-      <RuleExample rule={rule} platform={platformName} comment={leader} version={data.build.version} />
-      <section aria-labelledby="fix">
-        <h2 id="fix">How to fix it</h2>
-        <Fragment set:html={renderRemediation(rule.remediation)} />
-      </section>
-      {!rule.indexable && rule.messages.length > 0 && (
-        <section aria-labelledby="reports">
-          <h2 id="reports">What it reports</h2>
-          <p>What the tool prints when this rule fires:</p>
-          <ul class="msgs">{rule.messages.map((m) => <li set:html={renderMessage(m)} />)}</ul>
-          {rule.messages.some((m) => /\{\w+\}/.test(m)) && (
-            <p class="small muted"><em class="ph">&lt;matching line&gt;</em> stands for the config line the rule matched.</p>
-          )}
-        </section>
-      )}
-      <Prevalence rule={rule} vendors={vendors} minFilesForRate={data.corpus.minFilesForRate} corpusDate={data.corpus.date} />
-      <RuleSuppress rule={rule} leader={leader} platform={platformName} />
-      <RelatedRules rule={rule} vendors={vendors} />
-    </article>
-    <RuleActions rule={rule} version={data.build.version} ref={data.build.tag ?? data.build.commit} />
-  </div>
+      <RuleActions rule={rule} version={data.build.version} ref={data.build.tag ?? data.build.commit} />
+    </div>
+  )}
 </div>
 </BaseLayout>

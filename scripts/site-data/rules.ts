@@ -73,15 +73,38 @@ function categoryOf(rule: IRule): string {
     return c && c.trim() !== '' ? c : 'Uncategorized';
 }
 
-function examplePart(engine: Engine, rule: IRule): { examples?: SiteRule['examples']; levels: Level[]; messages: string[]; masks: boolean } {
+/** The examples module's vendor keys, as site vendor ids (vendors.yaml). */
+const EXAMPLE_VENDOR_IDS: Readonly<Record<string, string>> = {
+    cisco: 'cisco-ios',
+    junos: 'juniper-junos',
+    fortinet: 'fortinet-fortigate',
+    arista: 'arista-eos',
+    mikrotik: 'mikrotik-routeros',
+    paloalto: 'paloalto-panos',
+    vyos: 'vyos',
+    huawei: 'huawei-vrp',
+    cumulus: 'cumulus-linux',
+    aoscx: 'aruba-aoscx',
+    aosswitch: 'aruba-aosswitch',
+    arubawlc: 'aruba-wlc',
+    nokia: 'nokia-sros',
+    exos: 'extreme-exos',
+    voss: 'extreme-voss',
+};
+
+function examplePart(engine: Engine, rule: IRule, vendorIds: readonly string[]): { examples?: SiteRule['examples']; levels: Level[]; messages: string[]; masks: boolean } {
     const example = engine.examples[rule.id];
     if (!example) return { levels: [], messages: [], masks: false };
+    const vendor = EXAMPLE_VENDOR_IDS[example.vendor];
+    if (vendor === undefined || !vendorIds.includes(vendor)) {
+        throw new SiteDataError(`Rule ${rule.id}: example vendor "${example.vendor}" is not a site vendor`);
+    }
     const results = engine.runExample(rule, example.vendor, example.fail).filter((r) => !r.passed);
     const findings: ExampleFinding[] = results.map((r) => ({ line: r.loc ? r.loc.startLine + 1 : 0, level: r.level, message: r.message }));
     const levels = [...new Set(findings.map((f) => f.level))];
     const messages = [...new Set(findings.map((f) => f.message))];
     const masks = messages.some((m) => m.includes(engine.core.SECRET_MASK));
-    return { examples: { fail: { text: example.fail, findings }, pass: { text: example.pass } }, levels, messages, masks };
+    return { examples: { vendor, fail: { text: example.fail, findings }, pass: { text: example.pass } }, levels, messages, masks };
 }
 
 export function buildRules(engine: Engine, content: Content, corpus: CorpusSummary, history: RuleHistory, releaseDate: string): SiteRule[] {
@@ -94,7 +117,7 @@ export function buildRules(engine: Engine, content: Content, corpus: CorpusSumma
         const loc = where.get(rule.id);
         if (!loc) throw new SiteDataError(`Rule ${rule.id} is not declared under ${RULES_SRC}`);
         const c: RuleContent | undefined = content.rules.get(rule.id);
-        const ran = examplePart(engine, rule);
+        const ran = examplePart(engine, rule, vendorIds);
 
         const level = rule.metadata.level;
         const levels = [level, ...ran.levels.filter((l) => l !== level)];

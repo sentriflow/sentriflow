@@ -101,6 +101,14 @@ describe('buildRules on the real data', () => {
         }
     });
 
+    it('records the example\'s own site vendor on every example', () => {
+        const ids = new Set(content.vendors.map((v) => v.id));
+        for (const r of rules.filter((x) => x.examples)) {
+            expect(ids.has(r.examples?.vendor ?? '')).toBe(true);
+        }
+        expect(rule('CISCO-SEC-001').examples?.vendor).toBe('cisco-ios');
+    });
+
     it('is indexable only when title, why and examples are all present', () => {
         for (const r of rules) {
             expect(r.indexable).toBe(r.completeness.title && r.completeness.why && r.completeness.examples);

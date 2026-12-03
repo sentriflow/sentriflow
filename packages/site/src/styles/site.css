@@ -302,8 +302,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .callout-title { display: flex; align-items: center; gap: 0.4em; font-weight: 600; }
 .callout-body > * + * { margin-top: var(--s2); }
 .callout-title + .callout-body { margin-top: var(--s2); }
-.callout-warning, .callout-experimental, .callout-unfinished { border-color: var(--warn); background: var(--warn-bg); }
-.callout-warning .callout-title, .callout-experimental .callout-title, .callout-unfinished .callout-title { color: var(--warn); }
+.callout-warning, .callout-experimental { border-color: var(--warn); background: var(--warn-bg); }
+.callout-warning .callout-title, .callout-experimental .callout-title { color: var(--warn); }
 .callout-removed { border-color: var(--err); background: var(--err-bg); }
 .callout-removed .callout-title { color: var(--err); }
 .callout-note { border-color: var(--info); background: var(--info-bg); }
@@ -377,3 +377,11 @@ meter::-moz-meter-bar { background: var(--text); border-radius: 999px; }
 
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 @media print { .site-head, .site-foot, .rail-actions, .hero-cta { display: none; } }
+
+/* Unfinished rule pages: a neutral box, a generated checklist, quiet links. */
+.callout-unfinished { border-left-color: var(--muted); }
+.checklist { display: grid; gap: var(--s1); list-style: none; padding: 0; }
+.checklist .ck { display: inline-block; min-width: 3.25rem; font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
+.checklist li[data-done="true"] .ck { color: var(--pass); }
+.adopt-links { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); }
+.removed-body { max-width: 46rem; padding-bottom: var(--s8); }

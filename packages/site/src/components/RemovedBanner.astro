@@ -1,0 +1,26 @@
+---
+/**
+ * The notice at the top of a removed rule's page (site design 3.4, "Removed
+ * rule"): when it went, why, what replaces it, and what to do if a tool still
+ * prints the id. The replacement link is only built for a page that exists.
+ */
+import Callout from './Callout.astro';
+import { linkRuleIds, renderParagraphs } from '../lib/text';
+import type { RemovedRule } from '../lib/types';
+
+interface Props {
+  rule: RemovedRule;
+  /** Ids that have a rule page; the reason text links only these. */
+  activeIds: ReadonlySet<string>;
+}
+const { rule, activeIds } = Astro.props;
+if (rule.replacedBy && !activeIds.has(rule.replacedBy)) {
+  throw new Error(`${rule.id} is replaced by ${rule.replacedBy}, which has no rule page`);
+}
+---
+<Callout kind="note" title="Removed">
+  <p><strong>This rule was removed in SentriFlow {rule.removedIn}.</strong></p>
+  <Fragment set:html={linkRuleIds(renderParagraphs(rule.reason), activeIds, rule.id)} />
+  {rule.replacedBy && <p><a class="more" href={`/rules/${rule.replacedBy}/`}>Use {rule.replacedBy}</a></p>}
+  <p>If your version of the tool still prints {rule.id}, it is older than {rule.removedIn}: update.</p>
+</Callout>

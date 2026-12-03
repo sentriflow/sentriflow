@@ -428,6 +428,9 @@ function h2s(html: string): string[] {
   return [...body.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => decode(m[1] ?? '').trim());
 }
 
+/** An unfinished page leads with the fix, then what it reports, then whatever else it has (site design 3.4). */
+const ADOPT_ORDER = ['How to fix it', 'What it reports', 'What it checks', 'Why it matters', 'A config that fails', 'A config that passes', 'How often it fires', 'How to suppress it', 'Related rules'];
+
 function expectedH2s(r: SiteRule): string[] {
   const present: Record<string, boolean> = {
     'What it checks': r.checks !== undefined,
@@ -440,7 +443,7 @@ function expectedH2s(r: SiteRule): string[] {
     'How to suppress it': true,
     'Related rules': r.sameCheck.length > 0 || r.sameCategory.length > 0,
   };
-  return H2_ORDER.filter((h) => present[h]);
+  return (r.indexable ? H2_ORDER : ADOPT_ORDER).filter((h) => present[h]);
 }
 
 function jsonLdBlocks(html: string): string[] {
@@ -703,5 +706,178 @@ describe('rule pages', () => {
     const links = [...html.matchAll(/<a class="f-rule" href="([^"]+)">([^<]+)<\/a>/g)];
     expect(links.length).toBeGreaterThan(0);
     for (const m of links) expect(m[1]).toBe(`/rules/${m[2]}/`);
+  });
+});
+
+// ---------- Unfinished and removed rule pages (Task 10) ----------
+
+const REMOVED = DATA.removed;
+const adopt = DATA.rules.find((x) => !x.indexable);
+if (!adopt) throw new Error('no unfinished rule in the site data');
+const CONTRIB = 'https://github.com/sentriflow/sentriflow/blob/main/CONTRIBUTING.md#finishing-a-rule-page';
+
+function hrefsOf(html: string): string[] {
+  return [...html.matchAll(/\shref="([^"]+)"/g)].map((m) => decode(m[1] ?? ''));
+}
+
+/** The checklist items of an unfinished page: key to done. */
+function checklist(html: string): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const m of html.matchAll(/<li[^>]*data-item="([^"]+)"[^>]*data-done="(true|false)"/g)) out[m[1] ?? ''] = m[2] === 'true';
+  return out;
+}
+
+describe('unfinished rule pages ("adopt this rule")', () => {
+  test('every removed id has a page, and no id is both active and removed', () => {
+    expect(REMOVED.length).toBeGreaterThan(0);
+    const active = new Set(DATA.rules.map((x) => x.id));
+    for (const x of REMOVED) {
+      expect({ id: x.id, page: existsSync(join(DIST, 'rules', x.id, 'index.html')) }).toEqual({ id: x.id, page: true });
+      expect(active.has(x.id)).toBe(false);
+    }
+  });
+
+  test('noindex, follow; "How to fix it" is the first H2; no "Why it matters" without why', () => {
+    const html = rulePage(adopt.id);
+    expect(html).toContain('<meta name="robots" content="noindex, follow">');
+    expect(h2s(html)[0]).toBe('How to fix it');
+    for (const x of DATA.rules.filter((y) => !y.indexable)) {
+      const heads = h2s(rulePage(x.id));
+      expect({ id: x.id, first: heads[0] }).toEqual({ id: x.id, first: 'How to fix it' });
+      if (!x.why) expect(heads).not.toContain('Why it matters');
+      if (!x.examples) expect(heads).not.toContain('A config that fails');
+    }
+  });
+
+  test('the checklist ticks exactly what completeness says is there', () => {
+    for (const x of DATA.rules.filter((y) => !y.indexable)) {
+      const html = rulePage(x.id);
+      expect({ id: x.id, list: checklist(html) }).toEqual({
+        id: x.id,
+        list: { title: x.completeness.title, why: x.completeness.why, examples: x.completeness.examples },
+      });
+    }
+  });
+
+  test('the box offers the contribution links and the primary action; indexable pages have none of it', () => {
+    for (const x of DATA.rules.filter((y) => !y.indexable)) {
+      const html = rulePage(x.id);
+      const text = decode(html);
+      const hrefs = hrefsOf(html);
+      expect(text).toContain('This page is not finished');
+      expect(text).toContain('Adding them is a good first contribution: you need to know the platform, not the engine.');
+      expect(text).toContain('How to add an example');
+      expect(text).toContain('Edit on GitHub');
+      expect(text).toContain('Add what is missing');
+      expect(hrefs).toContain(CONTRIB);
+      expect(hrefs).toContain(`https://github.com/sentriflow/sentriflow/edit/main/packages/rules-default/content/rules/${x.id}.yaml`);
+    }
+    expect(decode(rulePage(r.id))).not.toContain('This page is not finished');
+  });
+
+  test('"What it reports" lists the messages and is left out when there are none', () => {
+    for (const x of DATA.rules.filter((y) => !y.indexable)) {
+      const heads = h2s(rulePage(x.id));
+      expect({ id: x.id, has: heads.includes('What it reports') }).toEqual({ id: x.id, has: x.messages.length > 0 });
+    }
+  });
+});
+
+describe('removed rule pages', () => {
+  const page = (id: string): string => rulePage(id);
+
+  test('ARI-MLAG-002: removal sentence, replacement link, noindex, no false-positive form', () => {
+    const html = page('ARI-MLAG-002');
+    const text = decode(html);
+    expect(text).toContain('This rule was removed in SentriFlow 0.7.0.');
+    expect(hrefsOf(html)).toContain('/rules/NET-DOC-001/');
+    expect(text).toContain('Use NET-DOC-001');
+    expect(html).not.toContain('false_result.yml');
+    expect(html).toContain('<meta name="robots" content="noindex, follow">');
+    expect(text).toContain('If your version of the tool still prints ARI-MLAG-002, it is older than 0.7.0: update.');
+    const h1 = decode(html.match(/<h1[\s>][\s\S]*?<\/h1>/)?.[0] ?? '');
+    expect(h1).toContain('ARI-MLAG-002');
+    expect(h1).toContain('(removed)');
+    expect(h1).toContain('Port-Channel with MLAG should have description');
+  });
+
+  test('every removed page: noindex, no playground, corpus or false-positive form, a real replacement target, one H1', () => {
+    for (const x of REMOVED) {
+      const html = page(x.id);
+      const hrefs = hrefsOf(html);
+      expect({ id: x.id, noindex: html.includes('<meta name="robots" content="noindex, follow">') }).toEqual({ id: x.id, noindex: true });
+      expect(hrefs.some((h) => h.startsWith('/play/'))).toBe(false);
+      expect(html).not.toContain('false_result.yml');
+      expect(html).not.toContain('id="seen"');
+      expect(decode(html)).not.toContain('Report a false positive');
+      expect((html.match(/<h1[\s>]/g) ?? []).length).toBe(1);
+      expect(decode(html)).toContain(`This rule was removed in SentriFlow ${x.removedIn}.`);
+      const use = hrefs.filter((h) => h.startsWith('/rules/') && h !== `/rules/${x.id}/` && h !== '/rules/');
+      if (x.replacedBy) {
+        expect(hrefs).toContain(`/rules/${x.replacedBy}/`);
+        expect(existsSync(join(DIST, 'rules', x.replacedBy, 'index.html'))).toBe(true);
+      }
+      for (const h of use) expect({ id: x.id, h, ok: existsSync(join(DIST, h.slice(1), 'index.html')) }).toEqual({ id: x.id, h, ok: true });
+    }
+  });
+
+  test('breadcrumbs: All platforms for common, else the platform; the middle crumb is not linked until vendor pages exist', () => {
+    for (const x of REMOVED) {
+      const html = page(x.id);
+      const nav = between(html, /<nav class="crumbs"[^>]*>/, '</nav>');
+      const labels = [...nav.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => decode(m[1] ?? '').trim());
+      const mid = x.vendor === 'common' ? 'All platforms' : (DATA.vendors.find((v) => v.id === x.vendor)?.shortName ?? '');
+      expect({ id: x.id, labels }).toEqual({ id: x.id, labels: ['Rules', mid, x.id] });
+      expect(nav.includes('href="/vendors/')).toBe(VENDOR_PAGES);
+    }
+    expect(REMOVED.some((x) => x.vendor === 'common')).toBe(true);
+  });
+
+  test('titles end "| SentriFlow" and descriptions are 110 to 155 characters', () => {
+    for (const x of REMOVED) {
+      const html = page(x.id);
+      const title = decode(html.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '');
+      const description = decode(html.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '');
+      expect({ id: x.id, ok: title.startsWith(`${x.id} (removed)`) && title.endsWith(' | SentriFlow') }).toEqual({ id: x.id, ok: true });
+      expect({ id: x.id, ok: description.length >= 110 && description.length <= 155 }).toEqual({ id: x.id, ok: true });
+    }
+  });
+
+  test('engine text on removed pages is escaped, and only allow-listed elements appear', () => {
+    for (const x of REMOVED) {
+      const names = new Set([...page(x.id).matchAll(/<([a-z][a-z0-9]*)[\s>/]/g)].map((m) => m[1] ?? ''));
+      for (const n of names) expect({ id: x.id, n, ok: ALLOWED.has(n) }).toEqual({ id: x.id, n, ok: true });
+    }
+  });
+});
+
+describe('example vendor (carried from Task 9)', () => {
+  test('the fails.cfg, passes.cfg and suppression panels name the example\'s own platform', () => {
+    const withEx = DATA.rules.filter((x) => x.examples);
+    expect(withEx.length).toBeGreaterThan(0);
+    for (const x of withEx) {
+      const want = DATA.vendors.find((v) => v.id === x.examples?.vendor)?.name ?? '?';
+      const metas = [...rulePage(x.id).matchAll(/<span class="file-meta">([^<]*)<\/span>/g)].map((m) => decode(m[1] ?? ''));
+      expect({ id: x.id, metas }).toEqual({ id: x.id, metas: [want, want, want] });
+    }
+    const doc = ruleData('NET-DOC-001');
+    const name = DATA.vendors.find((v) => v.id === doc.examples?.vendor)?.name;
+    expect(decode(section(rulePage('NET-DOC-001'), 'fail'))).toContain(name ?? '?');
+  });
+
+  test('the suppression comment uses the example vendor leader', () => {
+    for (const x of DATA.rules.filter((y) => y.examples)) {
+      const leader = DATA.vendors.find((v) => v.id === x.examples?.vendor)?.commentLeader ?? '?';
+      expect(decode(section(rulePage(x.id), 'suppress'))).toContain(`${leader} sentriflow-disable-next-line ${x.id} -- `);
+    }
+  });
+});
+
+describe('community page, "Finish a rule page"', () => {
+  test('has the adopt section with the CONTRIBUTING link', () => {
+    const html = read('community/index.html');
+    expect(html).toContain('id="adopt"');
+    expect(decode(html)).toContain('Finish a rule page');
+    expect(hrefsOf(html)).toContain(CONTRIB);
   });
 });

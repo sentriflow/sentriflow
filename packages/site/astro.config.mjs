@@ -4,11 +4,15 @@ import sitemap from '@astrojs/sitemap';
 import { readFileSync } from 'node:fs';
 import { ABOUT_PLACEHOLDER } from './src/lib/flags.mjs';
 
-// Rule pages that are not indexable (§10.1 indexing rule) are noindex and stay
-// out of the sitemap. The build script writes the data file before Astro runs.
-/** @type {{ rules: Array<{ id: string; indexable: boolean }> }} */
+// Rule pages that are not indexable (§10.1 indexing rule), and the pages of
+// removed rules, are noindex and stay out of the sitemap. The build script writes the data file before Astro runs.
+/** @type {{ rules: Array<{ id: string; indexable: boolean }>; removed: Array<{ id: string }> }} */
 const siteData = JSON.parse(readFileSync(new URL('./src/data/site-data.json', import.meta.url), 'utf8'));
-const noindexRules = new Set(siteData.rules.filter((r) => !r.indexable).map((r) => `/rules/${r.id}/`));
+const noindexRules = new Set([
+  ...siteData.rules.filter((r) => !r.indexable).map((r) => `/rules/${r.id}/`),
+  // Removed rules keep a notice page, also noindex.
+  ...siteData.removed.map((r) => `/rules/${r.id}/`),
+]);
 
 // www.sentriflow.com.au: static output for Cloudflare Pages.
 export default defineConfig({

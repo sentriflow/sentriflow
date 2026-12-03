@@ -4,7 +4,7 @@
  * wrapped in `<p>` and `<code>`.
  */
 import { escapeHtml } from './html';
-import type { SiteRule, SiteVendor } from './types';
+import type { RemovedRule, SiteRule, SiteVendor } from './types';
 
 export type Crumb = { label: string; href?: string };
 
@@ -51,6 +51,30 @@ export function crumbsForRule(rule: SiteRule, vendors: SiteVendor[]): Crumb[] {
   }
   crumbs.push({ label: rule.id });
   return crumbs;
+}
+
+/**
+ * Breadcrumb trail of a removed rule (ruling C7). A removed rule with vendor
+ * `common` applied to every platform: "All platforms". It never looks `common`
+ * up in the vendor list (the data layer's `getVendor` throws on it).
+ */
+export function crumbsForRemoved(rule: RemovedRule, vendors: SiteVendor[]): Crumb[] {
+  const crumbs: Crumb[] = [{ label: 'Rules', href: '/rules/' }];
+  if (rule.vendor === 'common') {
+    crumbs.push({ label: 'All platforms', href: '/vendors/' });
+  } else {
+    const v = vendors.find((x) => x.id === rule.vendor);
+    crumbs.push({ label: v?.shortName ?? rule.vendor, href: `/vendors/${rule.vendor}/` });
+  }
+  crumbs.push({ label: rule.id });
+  return crumbs;
+}
+
+/** Meta description of a removed rule's page (ruling C2: 110 to 155 characters). */
+export function removedDescription(rule: RemovedRule): string {
+  return rule.replacedBy
+    ? `${rule.id} was removed in SentriFlow ${rule.removedIn}. Why it went, the rule that replaces it, and what to do if your version still prints it.`
+    : `${rule.id} was removed in SentriFlow ${rule.removedIn}. Why it went, and what to do if your version of the tool still prints this rule id.`;
 }
 
 /** Catalogue Platform column: "All platforms", the platform, or the first plus a count. */
