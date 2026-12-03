@@ -14,11 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `JUN-LOG-002` now says what a missing `security log` stanza means: no security log stream to a log host is configured (the SRX keeps its default logging mode; event-mode logs stay on the device unless forwarded). Checked against the Junos documentation (see `docs/vendor-defaults.md`); the rule stays a `warning`. The message and remediation change, so SARIF fingerprints for it change too.
+- `NET-SVC-006` is reported at `info` instead of `warning` on Cisco IOS and IOS XE when the configuration has neither `lldp run` nor `no lldp run`, because Cisco documents a different LLDP default by platform (off on the Catalyst 9500, on on the Cisco IE3500). The message now says so, so SARIF fingerprints for these findings change (see `docs/vendor-defaults.md`).
 
 ### Fixed
 
 - `JUN-ZONE-001`, `JUN-ZONE-002` and `JUN-LOG-002` now evaluate `logical-systems <name> { security { ... } }`: each logical system that holds SRX security statements is judged on its own and reported on its own `security` stanza. A router with logical systems and no SRX security statements is still not reported.
 - `CISCO-CTRL-003` now checks each HSRP group: it reports every `standby <group> authentication` line (a line without a group number is group 0) whose authentication is not `md5`, even when another group on the interface uses `md5`. A group with no authentication line is still left to `NET-FHRP-002`. The message changes and the finding moves from the `interface` line to the `standby ... authentication` line, so SARIF fingerprints for it change; an inline `sentriflow-disable-next-line CISCO-CTRL-003` placed above the `interface` line, and suppression-file entries keyed to that line, stop matching.
+- `NET-SVC-005` no longer reports interfaces on a configuration that disables CDP globally (`no cdp run` on IOS and IOS XE, `no cdp enable` at the top level on NX-OS): those findings disappear. CDP is on by default, so a configuration without the line is still checked.
+- `NET-SVC-006` no longer reports interfaces on a configuration that disables LLDP globally (`no lldp run` on IOS and IOS XE, or no `feature lldp` on NX-OS, where LLDP is off until the feature is enabled): those findings disappear. Configurations with `lldp run` or `feature lldp` are checked as before.
 
 ### Known issues
 

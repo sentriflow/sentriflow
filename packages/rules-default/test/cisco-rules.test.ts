@@ -1009,6 +1009,59 @@ interface GigabitEthernet0/1
     });
 });
 
+// Global CDP/LLDP state (gecko#60). Sources and quotes: docs/vendor-defaults.md.
+describe('CDP/LLDP rules: global state', () => {
+    const ios = new SchemaAwareParser();
+    const nxos = new SchemaAwareParser({ vendor: CiscoNXOSSchema });
+    const engine = new RuleEngine();
+    const fails = (rule: typeof CdpDisabledOnExternal, config: string, isNxos = false) =>
+        engine.run((isNxos ? nxos : ios).parse(config), [rule]).filter((r) => r.ruleId === rule.id && !r.passed);
+    const wan = (extra = '') => `interface GigabitEthernet0/0\n description WAN:ISP:Circuit123\n ip address 203.0.113.1 255.255.255.252\n${extra}`;
+    const nxWan = `interface Ethernet1/1\n  description WAN:ISP:Circuit123\n  no switchport\n  ip address 203.0.113.1/30\n`;
+
+    test('NET-SVC-005: IOS "no cdp run" means no findings', () => {
+        expect(fails(CdpDisabledOnExternal, `no cdp run\n${wan()}`)).toHaveLength(0);
+    });
+    test('NET-SVC-005: IOS "no cdp run" after the interfaces still counts', () => {
+        expect(fails(CdpDisabledOnExternal, `${wan()}!\nno cdp run\n`)).toHaveLength(0);
+    });
+    test('NET-SVC-005: IOS with CDP on (explicit "cdp run" or absent) and no "no cdp enable" still fails', () => {
+        expect(fails(CdpDisabledOnExternal, `cdp run\n${wan()}`)).toHaveLength(1);
+        expect(fails(CdpDisabledOnExternal, wan())).toHaveLength(1);
+        expect(fails(CdpDisabledOnExternal, wan())[0]?.level).toBe('warning');
+    });
+    test('NET-SVC-005: NX-OS top-level "no cdp enable" means no findings; otherwise it fails', () => {
+        expect(fails(CdpDisabledOnExternal, `feature ssh\nno cdp enable\n${nxWan}`, true)).toHaveLength(0);
+        expect(fails(CdpDisabledOnExternal, `feature ssh\n${nxWan}`, true)).toHaveLength(1);
+    });
+    test('NET-SVC-005: "no cdp run" does not disable CDP on NX-OS, and "no cdp enable" at top level is not an IOS global off', () => {
+        expect(fails(CdpDisabledOnExternal, `feature ssh\nno cdp run\n${nxWan}`, true)).toHaveLength(1);
+        expect(fails(CdpDisabledOnExternal, `no cdp enable\n${wan()}`)).toHaveLength(1);
+    });
+
+    test('NET-SVC-006: IOS "no lldp run" means no findings', () => {
+        expect(fails(LldpDisabledOnExternal, `no lldp run\n${wan()}`)).toHaveLength(0);
+    });
+    test('NET-SVC-006: IOS "lldp run" with the interface setting missing still fails at warning', () => {
+        const f = fails(LldpDisabledOnExternal, `lldp run\n${wan()}`);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.level).toBe('warning');
+        expect(fails(LldpDisabledOnExternal, `lldp run\n${wan(' no lldp transmit\n no lldp receive\n')}`)).toHaveLength(0);
+    });
+    test('NET-SVC-006: IOS with no global LLDP line is reported at info because the default depends on the platform', () => {
+        const f = fails(LldpDisabledOnExternal, wan());
+        expect(f).toHaveLength(1);
+        expect(f[0]?.level).toBe('info');
+        expect(f[0]?.message).toContain('platform');
+    });
+    test('NET-SVC-006: NX-OS without "feature lldp" means no findings; with it the rule fails at warning', () => {
+        expect(fails(LldpDisabledOnExternal, `feature ssh\n${nxWan}`, true)).toHaveLength(0);
+        const f = fails(LldpDisabledOnExternal, `feature ssh\nfeature lldp\n${nxWan}`, true);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.level).toBe('warning');
+    });
+});
+
 // ============================================================================
 // FHRP Tests
 // ============================================================================
