@@ -89,7 +89,8 @@ describe('vendor text holds no corpus numbers (review I8)', () => {
     });
 
     it('the site states the same Tier 1 bar as the corpus analysis', () => {
-        expect(TIER1_BAR).toEqual({
+        const site: Record<string, number> = { ...TIER1_BAR };
+        expect(site).toEqual({
             minFiles: CORPUS_BAR.minFiles,
             minSources: CORPUS_BAR.minSources,
             parseCleanPct: CORPUS_BAR.parseClean * 100,
