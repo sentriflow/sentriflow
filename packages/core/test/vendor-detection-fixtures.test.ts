@@ -465,6 +465,33 @@ describe('EdgeOS set exports that start with a long `set firewall` block (gecko#
     }
   });
 
+  test('shared-only set text is JunOS at low confidence; a marker makes it high', () => {
+    for (const text of [
+      'set system host-name r1\nset system name-server 192.0.2.53\n',
+      `${shared(100)}\n`,
+      `${shared(100)}\n`.replace(/\n/g, '\r\n'),
+    ]) {
+      const r = detectVendorWithConfidence(text);
+      expect(r.vendor?.id).toBe('juniper-junos');
+      expect(r.confidence).toBe('low');
+      expect(r.reason).toContain('VyOS');
+      expect(detectVendor(text).id).toBe('juniper-junos');
+    }
+    const junos = detectVendorWithConfidence('set system host-name r1\nset version 23.4R1\n');
+    expect([junos.vendor?.id, junos.confidence]).toEqual(['juniper-junos', 'high']);
+    const junosFar = detectVendorWithConfidence(`${shared(100)}\nset security zones security-zone trust\n`);
+    expect([junosFar.vendor?.id, junosFar.confidence]).toEqual(['juniper-junos', 'high']);
+    const vyos = detectVendorWithConfidence('set system host-name r1\nset interfaces ethernet eth0 address dhcp\n');
+    expect([vyos.vendor?.id, vyos.confidence]).toEqual(['vyos', 'high']);
+    const vyosFar = detectVendorWithConfidence(`${shared(100)}\nset interfaces ethernet eth0 address dhcp\n`);
+    expect([vyosFar.vendor?.id, vyosFar.confidence]).toEqual(['vyos', 'high']);
+  });
+
+  test('brace-form JunOS stays high confidence', () => {
+    const r = detectVendorWithConfidence('system {\n    host-name r1;\n}\n');
+    expect([r.vendor?.id, r.confidence]).toEqual(['juniper-junos', 'high']);
+  });
+
   test('a marker after the detection sample decides a set-form file', () => {
     const vyos = detectVendorWithConfidence(`${shared(100)}\nset interfaces ethernet eth0 address dhcp\n`);
     expect(vyos.vendor?.id).toBe('vyos');

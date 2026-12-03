@@ -820,7 +820,10 @@ function detectionSample(configText: string): string {
  * @param configText The configuration text to analyze
  * @returns The matching VendorSchema, or null when no vendor pattern matched
  */
-function matchVendorPatterns(configText: string): VendorSchema | null {
+function matchVendorPatterns(
+  configText: string,
+  notes?: { sharedSetOnly: boolean }
+): VendorSchema | null {
   // SEC-002: Analyze first portion of config for detection patterns
   // (2000 chars of configuration after any comment preamble)
   const sampleText = detectionSample(configText);
@@ -1169,9 +1172,12 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
 
   // VyOS and EdgeOS also write `set system`, `set interfaces` and
   // `set firewall`. With only those in the sample, a marker further on
-  // decides; with no marker for either vendor, JunOS (gecko#60).
+  // decides; with no marker for either vendor, JunOS, which
+  // detectVendorWithConfidence reports as a low-confidence guess (gecko#60).
   if (SHARED_SET_STATEMENT.test(sampleText)) {
-    return setFormVendor(configText) ?? JuniperJunOSSchema;
+    const marked = setFormVendor(configText);
+    if (!marked && notes) notes.sharedSetOnly = true;
+    return marked ?? JuniperJunOSSchema;
   }
 
   // JunOS-style interface names (ge-, xe-, et-, ae-, lo0, etc.)
@@ -1870,7 +1876,16 @@ export function detectVendorWithConfidence(configText: string): VendorDetectionR
     }
   }
 
-  const matched = matchVendorPatterns(configText);
+  const notes = { sharedSetOnly: false };
+  const matched = matchVendorPatterns(configText, notes);
+  if (matched && notes.sharedSetOnly) {
+    return {
+      vendor: matched,
+      confidence: 'low',
+      reason:
+        'Set-form statements that both JunOS and VyOS/EdgeOS write, with no marker for either; assuming JunOS, but it may be VyOS',
+    };
+  }
   if (matched) {
     return {
       vendor: matched,
