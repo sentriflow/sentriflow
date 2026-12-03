@@ -1017,6 +1017,96 @@ routing-options {
         pass: `username admin privilege 15 algorithm-type scrypt secret cisco123
 `,
     },
+    // ---- TS: Cisco rules in the website's home demonstration (gecko#60) ----
+    'NET-AAA-003': {
+        vendor: 'cisco',
+        fail: `enable password EXAMPLE-ONLY
+`,
+        pass: `enable algorithm-type scrypt secret EXAMPLE-ONLY
+`,
+    },
+    'NET-SNMP-002': {
+        vendor: 'cisco',
+        // One finding per community line.
+        fail: `snmp-server community public RO
+snmp-server community private RW
+`,
+        failCount: 2,
+        pass: `snmp-server community EXAMPLE-RO-STRING RO
+`,
+    },
+    'NET-MGMT-001': {
+        vendor: 'cisco',
+        fail: `line vty 0 4
+ transport input telnet ssh
+`,
+        pass: `line vty 0 4
+ transport input ssh
+`,
+    },
+    'NET-SVC-005': {
+        vendor: 'cisco',
+        // An external interface (description word "WAN") and an endpoint access port.
+        fail: `interface GigabitEthernet0/0
+ description WAN to ISP
+ ip address 203.0.113.2 255.255.255.252
+!
+interface GigabitEthernet1/0/5
+ description user: desk 5
+ switchport mode access
+ switchport access vlan 10
+`,
+        failCount: 2,
+        pass: `interface GigabitEthernet0/0
+ description WAN to ISP
+ ip address 203.0.113.2 255.255.255.252
+ no cdp enable
+!
+interface GigabitEthernet1/0/5
+ description user: desk 5
+ switchport mode access
+ switchport access vlan 10
+ no cdp enable
+`,
+    },
+    'NET-SVC-006': {
+        vendor: 'cisco',
+        // An external interface (description word "WAN") and an endpoint access port.
+        fail: `interface GigabitEthernet0/0
+ description WAN to ISP
+ ip address 203.0.113.2 255.255.255.252
+ no lldp transmit
+!
+interface GigabitEthernet1/0/5
+ description user: desk 5
+ switchport mode access
+ switchport access vlan 10
+`,
+        failCount: 2,
+        pass: `interface GigabitEthernet0/0
+ description WAN to ISP
+ ip address 203.0.113.2 255.255.255.252
+ no lldp transmit
+ no lldp receive
+!
+interface GigabitEthernet1/0/5
+ description user: desk 5
+ switchport mode access
+ switchport access vlan 10
+ no lldp transmit
+ no lldp receive
+`,
+    },
+    'NET-DOC-001': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet0/1
+ ip address 192.0.2.1 255.255.255.0
+`,
+        pass: `interface GigabitEthernet0/1
+ description LAN: office floor 2
+ ip address 192.0.2.1 255.255.255.0
+`,
+    },
     // ---- TS: Cisco IOS, ported from the former commercial set (0001 S3a) ---
     'CISCO-MGMT-004': {
         vendor: 'cisco',
