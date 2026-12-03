@@ -9,7 +9,7 @@ import RuleTable from '../../components/RuleTable.astro';
 import SeverityMark from '../../components/SeverityMark.astro';
 import { getSiteData, ruleHref } from '../../lib/data';
 import { VENDOR_PAGES } from '../../lib/flags.mjs';
-import { categorySlug } from '../../lib/text';
+import { categorySlug, engineLabel } from '../../lib/text';
 import type { Level } from '../../lib/types';
 
 const { rules, vendors, removed, build } = getSiteData();
@@ -26,7 +26,7 @@ const description = `The ${rules.length} rules SentriFlow ${build.version} check
 <link slot="head" rel="stylesheet" href="/rules/filters.css">
 <div class="wrap page">
   <h1>Rules</h1>
-  <p class="lede">{rules.length} rules for {vendors.length} platforms, as shipped in SentriFlow {build.version}. Each has its own page.</p>
+  <p class="lede">{rules.length} rules for {vendors.length} platforms, as shipped in {engineLabel(build)}. Each has its own page.</p>
 
   <div class="cat">
     <div class="filters" role="group" aria-label="Filter the rules">

@@ -4,7 +4,7 @@
  * wrapped in `<p>` and `<code>`.
  */
 import { escapeHtml } from './html';
-import type { RemovedRule, SiteRule, SiteVendor } from './types';
+import type { RemovedRule, SiteData, SiteRule, SiteVendor } from './types';
 
 export type Crumb = { label: string; href?: string };
 
@@ -25,6 +25,17 @@ export function renderParagraphs(text: string): string {
 /** As `renderParagraphs`, and `"quoted command"` to `<code>` (the engine's remediation style). */
 export function renderRemediation(text: string): string {
   return paragraphs(text, (s) => s.replace(/`([^`]+)`|&quot;(.+?)&quot;/g, (_m, tick: string | undefined, quoted: string | undefined) => `<code>${tick ?? quoted ?? ''}</code>`));
+}
+
+/**
+ * Which SentriFlow the engine output on the site comes from. A build from a
+ * release tag names the release; a build from the checkout (no tag) names the
+ * release it follows and its commit, so it never claims to be that release.
+ */
+export function engineLabel(build: Pick<SiteData['build'], 'version' | 'commit' | 'tag'>): string {
+  return build.tag !== undefined
+    ? `SentriFlow ${build.version}`
+    : `a development build after SentriFlow ${build.version} (commit ${build.commit})`;
 }
 
 /** The rule's title, else the first sentence of its remediation. */

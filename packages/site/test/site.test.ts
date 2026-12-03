@@ -9,7 +9,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { ABOUT_PLACEHOLDER, PLAYGROUND, VENDOR_PAGES } from '../src/lib/flags.mjs';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
-import { categorySlug } from '../src/lib/text';
+import { categorySlug, engineLabel } from '../src/lib/text';
 import type { SiteData, SiteRule } from '../src/lib/types';
 
 const SITE = resolve(import.meta.dir, '..');
@@ -26,6 +26,8 @@ const INDEXED = PAGES.filter((p) => !(ABOUT_PLACEHOLDER && p === '/about/'));
 
 /** The data file the build read (`bun run build` writes it before Astro runs). */
 const DATA = JSON.parse(readFileSync(join(SITE, 'src', 'data', 'site-data.json'), 'utf8')) as SiteData;
+/** The engine the examples and the demo come from: the release with a tag, else a development build (review I1). */
+const ENGINE = engineLabel(DATA.build);
 const INDEXABLE_RULES = DATA.rules.filter((r) => r.indexable).map((r) => `/rules/${r.id}/`);
 
 // Fail fast, not with a pile of ENOENTs: these tests check the built site.
@@ -534,7 +536,7 @@ describe('rule pages', () => {
 
   test('the caption names the version and says when the tool masks secrets', () => {
     const fail = decode(section(rulePage(r.id), 'fail'));
-    expect(fail).toContain(`Exact output of SentriFlow ${DATA.build.version} for this rule on the config above.`);
+    expect(fail).toContain(`Exact output of ${ENGINE} for this rule on the config above.`);
     for (const x of DATA.rules.filter((y) => y.examples)) {
       const masked = decode(section(rulePage(x.id), 'fail')).includes('The tool masks the secret (****) in every message.');
       expect({ id: x.id, masked }).toEqual({ id: x.id, masked: x.masksSecrets });
@@ -892,7 +894,7 @@ describe('community page, "Finish a rule page"', () => {
 describe('rule catalogue', () => {
   const html = read('rules/index.html');
   const css = read('rules/filters.css');
-  const json = JSON.parse(read('rules/rules.json')) as { version: string; generated: string; rules: Array<Record<string, unknown>> };
+  const json = JSON.parse(read('rules/rules.json')) as { version: string; build?: string; commit?: string; generated: string; rules: Array<Record<string, unknown>> };
   const rows = [...html.matchAll(/<tr\b([^>]*\bdata-v="[^"]*"[^>]*)>/g)].map((m) => m[1] ?? '');
   const categories = [...new Set(DATA.rules.map((r) => r.category))];
 
@@ -945,7 +947,7 @@ describe('rule catalogue', () => {
   });
 
   test('has the lede, title, description, JSON link and no script but copy.js', () => {
-    expect(decode(html)).toContain(`${DATA.rules.length} rules for ${DATA.vendors.length} platforms, as shipped in SentriFlow ${DATA.build.version}. Each has its own page.`);
+    expect(decode(html)).toContain(`${DATA.rules.length} rules for ${DATA.vendors.length} platforms, as shipped in ${ENGINE}. Each has its own page.`);
     expect(html).toContain('<title>All rules | SentriFlow</title>');
     const d = decode(html.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '');
     expect(d.length).toBeGreaterThanOrEqual(110);
@@ -982,6 +984,13 @@ describe('rule catalogue', () => {
 
   test('rules.json has the public fields only', () => {
     expect(json.version).toBe(DATA.build.version);
+    // A build without a release tag says so (review I1).
+    if (DATA.build.tag === undefined) {
+      expect(json.build).toBe('development');
+      expect(json.commit).toBe(DATA.build.commit);
+    } else {
+      expect(json.build).toBeUndefined();
+    }
     expect(json.rules.length).toBe(DATA.rules.length);
     const fields = ['id', 'title', 'vendors', 'level', 'levels', 'category', 'cwe', 'remediation', 'description', 'url', 'indexable'];
     for (const r of json.rules) {
@@ -1315,6 +1324,7 @@ describe('navigation and rule links (Task 13)', () => {
   test('home page: the demo note says each rule id links to a page that explains the finding; "Browse the rules" goes to /rules/', () => {
     const html = read('index.html');
     expect(html).toContain('Each rule id links to a page that explains the finding.');
+    expect(decode(html)).toContain(`this is what ${ENGINE} printed for this file when the page was built.`);
     expect(html).toMatch(/<a class="more" href="\/rules\/">Browse the rules<\/a>/);
   });
 

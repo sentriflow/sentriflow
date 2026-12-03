@@ -25,7 +25,7 @@ import RuleActions from '../../../components/RuleActions.astro';
 import { getRule, getSiteData } from '../../../lib/data';
 import { VENDOR_PAGES } from '../../../lib/flags.mjs';
 import {
-  asSentence, crumbsForRemoved, crumbsForRule, platformsPhrase, removedDescription, ruleDescription, ruleHeading,
+  asSentence, crumbsForRemoved, engineLabel, crumbsForRule, platformsPhrase, removedDescription, ruleDescription, ruleHeading,
 } from '../../../lib/text';
 
 export function getStaticPaths() {
@@ -103,7 +103,7 @@ if (rule) {
         <article class="rule-body">
           <RuleText rule={rule} part="checks" activeIds={activeIds} />
           <RuleText rule={rule} part="why" activeIds={activeIds} />
-          <RuleExample rule={rule} platform={platformName} comment={leader} version={data.build.version} />
+          <RuleExample rule={rule} platform={platformName} comment={leader} engine={engineLabel(data.build)} />
           <RuleText rule={rule} part="fix" activeIds={activeIds} />
           <Prevalence rule={rule} vendors={vendors} minFilesForRate={data.corpus.minFilesForRate} corpusDate={data.corpus.date} />
           <RuleSuppress rule={rule} leader={leader} platform={platformName} />
@@ -116,7 +116,7 @@ if (rule) {
           <RuleText rule={rule} part="reports" activeIds={activeIds} />
           <RuleText rule={rule} part="checks" activeIds={activeIds} />
           <RuleText rule={rule} part="why" activeIds={activeIds} />
-          <RuleExample rule={rule} platform={platformName} comment={leader} version={data.build.version} />
+          <RuleExample rule={rule} platform={platformName} comment={leader} engine={engineLabel(data.build)} />
           <Prevalence rule={rule} vendors={vendors} minFilesForRate={data.corpus.minFilesForRate} corpusDate={data.corpus.date} />
           <RuleSuppress rule={rule} leader={leader} platform={platformName} />
           <RelatedRules rule={rule} vendors={vendors} />

@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
   asSentence, crumbsForRemoved, crumbsForRule, linkRuleIds, platformLabel, platformsPhrase, renderMessage, renderParagraphs, renderRemediation,
-  mostCommonFindings, removedDescription, renderInline, ruleDescription, ruleHeading, rulesByCategory, vendorDescription, vendorTitle,
+  engineLabel, mostCommonFindings, removedDescription, renderInline, ruleDescription, ruleHeading, rulesByCategory, vendorDescription, vendorTitle,
 } from '../src/lib/text';
+import { rulesJson } from '../src/lib/rules-json';
 import type { RemovedRule, SiteRule, SiteVendor } from '../src/lib/types';
 
 const vendor = (id: string, name: string): SiteVendor => ({
@@ -202,5 +203,28 @@ describe('vendor page helpers', () => {
     expect(mostCommonFindings(rs, 'cisco-ios', 10).map((r) => r.id)).toEqual(['Z', 'A', 'B', 'C', 'D']);
     rs.push(rule({ id: 'Y', vendors: ['cisco-ios'], prevalence: { 'cisco-ios': { applicableFiles: 3, filesFired: 3, findings: 3 } } }));
     expect(mostCommonFindings(rs, 'cisco-ios', 10).map((r) => r.id)).not.toContain('Y');
+  });
+});
+
+describe('engine label and rules.json in tag and development builds (review I1)', () => {
+  const tagged = { version: '0.11.0', date: '2026-12-10', commit: 'aaaaaaaaaaaa', releaseDate: '2026-12-10', tag: 'cli-v0.11.0' };
+  const dev = { version: '0.11.0-rc.1', date: '2026-12-03', commit: '3ae645564746', releaseDate: '2026-12-02' };
+  test('a tag build names the release', () => {
+    expect(engineLabel(tagged)).toBe('SentriFlow 0.11.0');
+  });
+  test('a development build names the release it follows and the commit', () => {
+    expect(engineLabel(dev)).toBe('a development build after SentriFlow 0.11.0-rc.1 (commit 3ae645564746)');
+  });
+  test('rules.json keeps version, and marks a development build with its commit', () => {
+    const rules = [rule({ id: 'X-1', title: 'T', vendors: ['cisco-ios'], level: 'error', levels: ['error'], category: 'C', cwe: [], indexable: true })];
+    const t = rulesJson(tagged, rules, 'https://www.example.com');
+    expect(t.version).toBe('0.11.0');
+    expect(t).not.toHaveProperty('build');
+    expect(t).not.toHaveProperty('commit');
+    expect(t.rules[0]?.url).toBe('https://www.example.com/rules/X-1/');
+    const d = rulesJson(dev, rules, 'https://www.example.com');
+    expect(d.version).toBe('0.11.0-rc.1');
+    expect(d.build).toBe('development');
+    expect(d.commit).toBe('3ae645564746');
   });
 });
