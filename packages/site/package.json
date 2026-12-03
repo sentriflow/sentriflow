@@ -10,7 +10,8 @@
     "build": "bun ../../scripts/site-data.ts && bun scripts/build-playground.ts && astro build",
     "preview": "astro preview",
     "check": "bun ../../scripts/site-data.ts && bun scripts/build-playground.ts && astro check",
-    "test": "bun test"
+    "test": "bun test",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@astrojs/sitemap": "3.7.7",
@@ -21,6 +22,8 @@
     "satori": "0.64.3"
   },
   "devDependencies": {
-    "@astrojs/check": "0.9.12"
+    "@astrojs/check": "0.9.12",
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.63.0"
   }
 }

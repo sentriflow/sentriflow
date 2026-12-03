@@ -93,6 +93,14 @@ jobs:
           SENTRIFLOW_ENGINE_ROOT: ${{ steps.engine.outputs.root }}
         run: bun run test
 
+      - name: Install the browser for the site checks
+        working-directory: packages/site
+        run: bunx playwright install --with-deps chromium
+
+      - name: Browser checks (playground, accessibility)
+        working-directory: packages/site
+        run: bun run e2e
+
       - name: Check Cloudflare credentials
         id: creds
         env:
