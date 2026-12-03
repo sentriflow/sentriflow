@@ -11,11 +11,11 @@ export const metadata: Metadata = {
     template: '%s – SentriFlow Docs',
     default: 'SentriFlow Docs',
   },
-  description: 'Network configuration compliance validation framework. Validate Cisco, Juniper, Aruba, and more.',
-  keywords: ['network', 'configuration', 'compliance', 'validation', 'cisco', 'juniper', 'security', 'hardening', 'audit', 'network config audit tool', 'cisco ios best practices'],
+  description: 'A network configuration linter. Check Cisco, Juniper, Aruba, and more against security best practices.',
+  keywords: ['network', 'configuration', 'linter', 'lint', 'cisco', 'juniper', 'security', 'hardening', 'audit', 'network config audit tool', 'cisco ios best practices'],
   openGraph: {
     title: 'SentriFlow Documentation',
-    description: 'Network configuration compliance validation framework',
+    description: 'A network configuration linter',
     siteName: 'SentriFlow Docs',
     locale: 'en_US',
     type: 'website',
@@ -24,17 +24,19 @@ export const metadata: Metadata = {
         url: 'https://docs.sentriflow.com.au/og-image.png',
         width: 1200,
         height: 630,
-        alt: 'SentriFlow - Network Configuration Compliance Validation',
+        alt: 'SentriFlow - Network Configuration Linter',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'SentriFlow Documentation',
-    description: 'Network configuration compliance validation framework',
+    description: 'A network configuration linter',
     images: ['https://docs.sentriflow.com.au/og-image.png'],
   },
 }
+
+const WWW = 'https://www.sentriflow.com.au'
 
 // Logo component
 const Logo = () => (
@@ -78,7 +80,11 @@ const navbar = (
   <Navbar
     logo={<Logo />}
     projectLink="https://github.com/sentriflow/sentriflow"
-  />
+  >
+    <a href={`${WWW}/play/`}>Playground</a>
+    <a href={`${WWW}/rules/`}>Rules</a>
+    <a href={`${WWW}/`}>sentriflow.com.au</a>
+  </Navbar>
 )
 
 // Footer component
@@ -86,7 +92,11 @@ const footer = (
   <Footer>
     <div className="flex w-full flex-col items-center sm:items-start">
       <p className="text-xs">
-        Apache-2.0 {new Date().getFullYear()} © SentriFlow. Network configuration compliance validation framework.
+        Apache-2.0 {new Date().getFullYear()} © SentriFlow. A network configuration linter.{' '}
+        <a href={`${WWW}/`}>sentriflow.com.au</a>
+      </p>
+      <p className="text-xs mt-2">
+        SentriFlow is a linter. It checks configuration settings; it does not assess or certify compliance with any standard.
       </p>
     </div>
   </Footer>
@@ -97,12 +107,12 @@ const jsonLd = {
   '@context': 'https://schema.org',
   '@type': 'Organization',
   name: 'SentriFlow',
-  url: 'https://sentriflow.com.au',
+  url: 'https://www.sentriflow.com.au/',
   logo: 'https://docs.sentriflow.com.au/og-image.png',
-  description: 'Open-source network configuration compliance validation framework.',
+  description: 'An open-source network configuration linter.',
   sameAs: [
     'https://github.com/sentriflow/sentriflow',
-    'https://discord.gg/ZWsEfUW5',
+    `${WWW}/discord`,
   ],
 }
 
@@ -111,7 +121,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 
   return (
     <html lang="en" dir="ltr" suppressHydrationWarning>
-      <Head faviconGlyph="⚡" />
+      <Head>
+        <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+      </Head>
       <body>
         <script
           type="application/ld+json"

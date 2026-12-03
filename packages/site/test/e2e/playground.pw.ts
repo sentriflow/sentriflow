@@ -1,0 +1,321 @@
+/** Browser checks for /play/ (site design 3.2). */
+import { expect, test } from '@playwright/test';
+import { checkOtherSample, defaultSample, engineReady, findingKey, listedFindings, otherKeys, otherSample, siteData } from './helpers';
+
+const CTRL_ENTER = process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter';
+
+test('/play/ carries the playground CSP, not the site-wide one', async ({ request }) => {
+  const res = await request.get('/play/');
+  expect(res.status()).toBe(200);
+  const csp = res.headers()['content-security-policy'] ?? '';
+  expect(csp).toContain("worker-src 'self'");
+  expect(csp).toContain("connect-src 'none'");
+  expect(csp).not.toContain(', '); // one policy, not two joined
+  const home = (await request.get('/')).headers()['content-security-policy'] ?? '';
+  expect(home).not.toContain('worker-src');
+});
+
+test.describe('without JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('the sample and its build-time findings are in the page', async ({ page }) => {
+    await page.goto('/play/');
+    await expect(page.locator('#cfg')).toHaveValue(/^hostname edge-rtr-01/);
+    const items = page.locator('#findings > li');
+    await expect(items).toHaveCount(defaultSample.findings.length);
+    await expect(items.first()).toBeVisible();
+    const ids = await items.evaluateAll((els) => els.map((el) => el.getAttribute('data-rule')));
+    expect([...ids].sort()).toEqual(defaultSample.findings.map((f) => f.ruleId).sort());
+    // getByText skips <noscript>, so select the note by class.
+    await expect(page.locator('p.play-nojs')).toContainText('The playground needs JavaScript to check your own config');
+    await expect(page.locator('#check')).toBeHidden();
+  });
+});
+
+test.describe('with the engine', () => {
+  test('after "Check config" the list equals the build-time findings for what was pasted', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    // Another sample's text: the list can only match its findings if the engine ran.
+    await checkOtherSample(page, () => page.locator('#check').click());
+  });
+
+  test('loading, choosing a sample, pasting and checking add zero requests', async ({ page }) => {
+    const seen: string[] = [];
+    page.on('request', (r) => seen.push(r.url()));
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.waitForLoadState('networkidle');
+    const before = seen.length;
+    // Choosing a sample runs a check; the list then shows that sample's findings, not the prerendered ones.
+    await page.locator('#sample').selectOption(otherSample.name);
+    await expect.poll(() => listedFindings(page)).toEqual(otherKeys);
+    // Paste another config and press Check: the list can only change back if the engine ran.
+    await page.locator('#sample').selectOption('');
+    await page.locator('#cfg').fill(defaultSample.text);
+    await page.locator('#check').click();
+    await expect.poll(() => listedFindings(page)).toEqual(defaultSample.findings.map(findingKey).sort());
+    await page.waitForLoadState('networkidle');
+    expect(seen.slice(before)).toEqual([]);
+  });
+
+  test('a check still works with the network off', async ({ page, context }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await context.setOffline(true);
+    await checkOtherSample(page, () => page.locator('#cfg').press(CTRL_ENTER));
+  });
+
+  test('an ASA snippet gives "Could not tell which platform this is" and marks the platform select invalid', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.locator('#sample').selectOption('');
+    await page.locator('#cfg').fill('ASA Version 9.16(4)\nhostname fw1\n');
+    await page.locator('#check').click();
+    await expect(page.getByText('Could not tell which platform this is')).toBeVisible();
+    await expect(page.locator('#vendor')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  test('a 5,000,001-character paste is refused and nothing runs', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.locator('#sample').selectOption('');
+    await page.locator('#cfg').fill('x'.repeat(5_000_001));
+    await page.locator('#check').click();
+    await expect(page.getByText('That is more than 5 MB.')).toBeVisible();
+    await expect(page.locator('#findings > li')).toHaveCount(0);
+  });
+
+  test('with the engine blocked, "The engine did not load." appears', async ({ page }) => {
+    await page.route('**/play/engine.*.js', (route) => route.abort());
+    await page.goto('/play/');
+    await expect(page.getByText('The engine did not load.')).toBeVisible();
+  });
+
+  test('?rule=NET-MGMT-001 loads that rule\'s example and shows a NET-MGMT-001 finding', async ({ page, request }) => {
+    const module = await (await request.get('/play/examples/NET-MGMT-001.js')).text();
+    const example = JSON.parse(module.slice(module.indexOf('{'), module.lastIndexOf('}') + 1)) as { text: string };
+    await page.goto('/play/?rule=NET-MGMT-001');
+    await engineReady(page);
+    await expect(page.locator('#cfg')).toHaveValue(example.text);
+    await expect(page.locator('#findings .f[data-rule="NET-MGMT-001"]').first()).toBeVisible();
+  });
+});
+
+test('tab order matches design 3.2', async ({ page }) => {
+  await page.goto('/play/');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await engineReady(page);
+  const describe = (): Promise<string> =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el) return 'none';
+      if (el.closest('footer')) return 'footer';
+      if (el.matches('a.skip')) return 'skip';
+      if (el.closest('header.site-head')) return 'header';
+      if (el.matches('summary')) return `summary#${el.parentElement?.id ?? ''}`;
+      if (el.id) return `#${el.id}`;
+      if (el.matches('input[name="show"]')) return 'filter';
+      if (el.matches('button.f-line')) return 'line-button';
+      if (el.matches('a.f-rule')) return 'rule-link';
+      if (el.closest('.next')) return 'next';
+      return el.tagName.toLowerCase();
+    });
+  const stops: string[] = [];
+  for (let i = 0; i < 120; i++) {
+    await page.keyboard.press('Tab');
+    const stop = await describe();
+    stops.push(stop);
+    if (stop === 'footer') break;
+  }
+  // Collapse runs so the expectation reads like the spec sentence.
+  const order = stops.filter((s, i) => s !== stops[i - 1]);
+  expect(order).toEqual([
+    'skip',
+    'header',
+    'summary#verify',
+    '#sample',
+    '#vendor',
+    '#check',
+    '#cfg',
+    'filter',
+    // Findings: each "line N" button, then its rule id link.
+    ...defaultSample.findings.flatMap(() => ['line-button', 'rule-link']),
+    'next',
+    'footer',
+  ]);
+});
+
+test.describe('interface details (plan 1b Task 7)', () => {
+  const sampleFor = (vendorId: string) => {
+    const s = siteData.playground.samples.find((x) => x.vendorId === vendorId);
+    if (!s) throw new Error(`no sample for ${vendorId}`);
+    return s;
+  };
+  const keysOf = (s: { findings: { ruleId: string; line: number }[] }) => s.findings.map(findingKey).sort();
+
+  test('a check pressed while the engine loads runs once it is ready', async ({ page }) => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => (release = r));
+    await page.route('**/play/engine.*.js', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto('/play/');
+    const check = page.locator('#check');
+    await expect(check).toBeVisible();
+    await expect(check).toHaveText('Loading engine…');
+    await expect(check).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.locator('#play-status')).toHaveText('Loading the engine (about 180 KB, once)');
+    await page.locator('#sample').selectOption('');
+    await page.locator('#cfg').fill(otherSample.text);
+    await check.click({ force: true }); // Playwright will not click an aria-disabled button; a person can
+    await expect(page.locator('.results')).toHaveAttribute('aria-busy', 'true');
+    release();
+    await expect.poll(() => listedFindings(page)).toEqual(otherKeys);
+    await expect(page.locator('#play-status')).toHaveText(/^Checked \d+ lines$/);
+  });
+
+  test('focus: to the findings heading after the button, kept on the select after a sample change', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.locator('#sample').focus(); // selectOption does not focus the select
+    await page.locator('#sample').selectOption(otherSample.name);
+    await expect.poll(() => listedFindings(page)).toEqual(otherKeys);
+    await expect(page.locator('#sample')).toBeFocused();
+    await expect(page.locator('#play-live')).toHaveText(await page.locator('#res-h').innerText());
+    await page.locator('#check').click();
+    await expect(page.locator('#res-h')).toBeFocused();
+  });
+
+  test('filters hide a severity and announce "Showing N of M findings"', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    const total = defaultSample.findings.length;
+    const errors = defaultSample.findings.filter((f) => f.level === 'error').length;
+    await page.locator('input[name="show"][value="error"]').uncheck();
+    await expect(page.locator('#play-live')).toHaveText(`Showing ${total - errors} of ${total} findings`);
+    await expect(page.locator('#findings > li[data-level="error"]').first()).toBeHidden();
+    await expect(page.locator('#findings > li:visible')).toHaveCount(total - errors);
+  });
+
+  test('"line N" focuses the editor and selects that line', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    const button = page.locator('#findings button.f-line').first();
+    const line = Number(await button.getAttribute('data-goto'));
+    await button.click();
+    await expect(page.locator('#cfg')).toBeFocused();
+    const selected = await page.locator('#cfg').evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd));
+    expect(selected).toBe(defaultSample.text.split('\n')[line - 1]);
+  });
+
+  test('the Copy button is bound by the page script (no /copy.js) and copies the command', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/play/');
+    const copy = page.locator('.next button[data-copy]');
+    await expect(copy).toBeVisible();
+    await copy.click();
+    await expect(copy).toHaveText('Copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('npm install -g @sentriflow/cli');
+  });
+
+  test('?sample= and ?vendor= for a Tier 1 platform load that sample and check it', async ({ page }) => {
+    const junos = sampleFor('juniper-junos');
+    await page.goto(`/play/?vendor=juniper-junos`);
+    await expect.poll(() => listedFindings(page)).toEqual(keysOf(junos));
+    await expect(page.locator('#sample')).toHaveValue(junos.name);
+    const vyos = sampleFor('vyos');
+    await page.goto(`/play/?sample=${vyos.name}`);
+    await expect.poll(() => listedFindings(page)).toEqual(keysOf(vyos));
+  });
+
+  test('?vendor= for an Experimental platform preselects it with an empty editor', async ({ page }) => {
+    await page.goto('/play/?vendor=fortinet-fortigate');
+    await expect(page.locator('#vendor')).toHaveValue('fortinet-fortigate');
+    await expect(page.locator('#cfg')).toHaveValue('');
+    await expect(page.getByText('Nothing checked yet. Paste a config and press Check config, or pick a sample.')).toBeVisible();
+    await expect(page.locator('#findings > li')).toHaveCount(0);
+  });
+
+  test('an Experimental platform shows its banner with the corpus count from the data', async ({ page }) => {
+    const forti = siteData.vendors.find((v) => v.id === 'fortinet-fortigate');
+    await page.goto('/play/?vendor=fortinet-fortigate');
+    // The empty editor keeps the button aria-disabled, so wait for the loading label to go instead.
+    await expect(page.locator('#check')).not.toContainText('Loading engine');
+    await page.locator('#cfg').fill('config system global\n    set hostname "fw1"\nend\n');
+    await page.locator('#check').click();
+    await expect(page.locator('.banner-exp')).toContainText(
+      `${forti?.name} support is Experimental. It has been tested on ${forti?.corpus?.deviceFiles} public configs.`,
+    );
+  });
+
+  test('when the worker cannot even be created, the engine-failed state replaces "Loading engine…"', async ({ page }) => {
+    await page.addInitScript(() => {
+      // Stands in for a browser that refuses module workers.
+      Object.defineProperty(window, 'Worker', {
+        value: function Worker() {
+          throw new Error('no workers');
+        },
+      });
+    });
+    await page.goto('/play/');
+    await expect(page.getByText('The engine did not load.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+    await expect(page.locator('#check')).toHaveText('Check config Ctrl+Enter');
+  });
+
+  test('?rule= with an unknown id gives the empty state', async ({ page }) => {
+    await page.goto('/play/?rule=NO-SUCH-RULE-999');
+    await expect(page.getByText('Nothing checked yet.')).toBeVisible();
+    await expect(page.locator('#cfg')).toHaveValue('');
+  });
+});
+
+test.describe('edits and the sample list', () => {
+  test('pasting over a sample and then choosing "None" keeps the paste', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.locator('#sample').selectOption(otherSample.name);
+    await expect(page.locator('#sample')).toHaveValue(otherSample.name);
+    await page.locator('#cfg').fill('hostname my-own-router\n');
+    await expect(page.locator('#sample')).toHaveValue('');
+    // The select already shows "None", so a browser fires no change event for it and the paste stays.
+    await expect(page.locator('#cfg')).toHaveValue('hostname my-own-router\n');
+  });
+
+  test('an edit while a check runs drops that check: its result is not painted onto the new text', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.locator('#cfg').fill(otherSample.text);
+    await page.evaluate(() => {
+      // Same task: the click starts the check, the input event edits the text before the worker answers.
+      const ta = document.querySelector<HTMLTextAreaElement>('#cfg');
+      document.querySelector<HTMLButtonElement>('#check')?.click();
+      if (!ta) throw new Error('no editor');
+      ta.value += '\n! edited';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await expect(page.locator('#check')).toContainText('Check config'); // the dropped check finished
+    await expect(page.locator('.results')).not.toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('.gutter span.e, .gutter span.w, .gutter span.n')).toHaveCount(0);
+  });
+});
+
+test('the playground raises no CSP violation or console error while checking', async ({ page }) => {
+  const problems: string[] = [];
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      console.error(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`);
+    });
+  });
+  page.on('console', (m) => {
+    if (m.type() === 'error') problems.push(m.text());
+  });
+  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+  await page.goto('/play/');
+  await engineReady(page);
+  await checkOtherSample(page, () => page.locator('#check').click());
+  await page.waitForLoadState('networkidle');
+  expect(problems).toEqual([]);
+});

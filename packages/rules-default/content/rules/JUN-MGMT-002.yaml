@@ -1,1 +1,22 @@
-title: "Disable clear-text management services"
+title: "Clear-text management services should be disabled"
+checks: |
+  Reads `system services` on Juniper Junos. `finger`, `ftp`, `xnm-clear-text`, and an `http` statement under `web-management`, are reported together in one `error` finding that lists them. `web-management https` passes.
+
+  Telnet is reported by JSON-JUNOS-002.
+why: |
+  Juniper's documentation says Telnet and FTP are legacy applications that use cleartext passwords, and recommends SSH and SCP instead. For J-Web, HTTP allows web access but no encryption: without SSL, communication between the device and the browser is sent in the open and can be intercepted. The Junos XML protocol documentation says the cleartext protocol does not encrypt information, and recommends SSH or SSL.
+
+  Juniper also recommends not using the finger service in a Common Criteria environment.
+sources:
+  - title: "Juniper Junos OS: Enable Remote Access Services"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-getting-started/topics/task/remote-access.html
+  - title: "Juniper Junos OS: Secure Web Access for Remote Management"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/topic-map/secure-web-access-remote-management.html
+  - title: "Juniper Junos OS: Supported Access Protocols for Junos XML Protocol Sessions"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-xml-protocol/topics/concept/junos-xml-protocol-session-access-protocols.html
+  - title: "Juniper Junos OS: Remote Access Overview"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/topic-map/junos-software-remote-access-overview.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-getting-started/topics/task/remote-access.html
+  date: 2026-12-03
+topic: cleartext-management

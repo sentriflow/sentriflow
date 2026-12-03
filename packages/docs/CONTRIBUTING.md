@@ -127,18 +127,6 @@ sentriflow check router.conf --format sarif
 ```
 ````
 
-### Custom Components
-
-Use SentriFlow-specific components:
-
-```mdx
-import { VendorBadge } from '@/components/VendorBadge'
-import { SeverityBadge } from '@/components/SeverityBadge'
-
-<VendorBadge vendor="cisco-ios" />
-<SeverityBadge severity="error" />
-```
-
 ## Style Guidelines
 
 ### Writing Style

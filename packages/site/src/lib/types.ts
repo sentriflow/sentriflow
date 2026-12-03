@@ -105,6 +105,15 @@ export interface HomeDemo {
   findings: DemoFinding[];
 }
 
+/** A playground sample: the exact file text and the findings the engine gave it at build time. */
+export interface PlaygroundSample {
+  name: string;
+  label: string;
+  vendorId: string;
+  text: string;
+  findings: DemoFinding[];
+}
+
 export interface SiteData {
   schemaVersion: 1;
   build: { version: string; date: string; commit: string; tag?: string; releaseDate: string };
@@ -113,4 +122,69 @@ export interface SiteData {
   rules: SiteRule[];
   removed: RemovedRule[];
   home: HomeDemo;
+  playground: { samples: PlaygroundSample[]; defaultSample: 'cisco-ios-edge' };
+}
+
+/**
+ * The playground engine's answer (`scanConfig` in the engine's scripts/browser-entry.ts),
+ * declared here so the site never imports engine types. `confidence` and
+ * `parserWarnings` are missing when the site is built from an older release:
+ * read them as 'high' and [].
+ */
+export interface PlayFinding {
+  ruleId: string;
+  level: Level;
+  message: string;
+  /** https://www.sentriflow.com.au/rules/<RULE-ID>/, built-in rules only. */
+  docsUrl?: string;
+  /** 0-based, as in CLI `-f json`. */
+  loc?: { startLine: number; endLine: number };
+}
+
+/** A non-fatal parse problem; `lines` are 1-based. */
+export interface ParserWarning {
+  code: string;
+  lines: number[];
+}
+
+export type ScanOutcome =
+  | {
+      vendor: { id: string; name: string };
+      confidence?: 'high' | 'low' | 'none';
+      parserWarnings?: ParserWarning[];
+      findings: PlayFinding[];
+    }
+  | { vendor: null; confidence?: 'high' | 'low' | 'none'; parserWarnings?: ParserWarning[]; findings: []; reason: string };
+
+/** Page to engine worker (src/play/worker.ts). */
+export interface WorkerRequest {
+  id: number;
+  content: string;
+  vendorId?: string;
+}
+
+/** Engine worker to page: `{ ready: true }` once loaded, then one reply per request. */
+export type WorkerMessage = { ready: true } | { id: number; outcome: ScanOutcome } | { id: number; error: string };
+
+/** src/data/playground-assets.json (scripts/build-playground.ts): the URLs of the two hashed scripts. */
+export interface PlaygroundAssets {
+  engine: string;
+  ui: string;
+}
+
+/**
+ * The playground page's `<script type="application/json" id="play-data">` (plan 1b
+ * Task 4, preflight M15): written by src/pages/play/index.astro, read by
+ * src/play/ui.ts. Not executed, so the page's CSP allows it.
+ */
+export interface PlayData {
+  /** URL of the engine worker (`playground-assets.json` `engine`). The UI starts it after first paint; it is never a page script (ruling C1). */
+  engineUrl: string;
+  defaultSample: string;
+  /** In vendors order: one per Tier 1 platform, so `?vendor=<id>` can load its sample (ruling C3). */
+  samples: PlaygroundSample[];
+  /** Every platform in vendors order; `deviceFiles` is absent when the corpus has none (the Experimental banner's numbers). */
+  vendors: Array<{ id: string; name: string; tier: 'tier1' | 'experimental'; deviceFiles?: number }>;
+  /** Where the banners' and errors' "report it" links go: a false result (Experimental banner) or a bug (time-out, crash). */
+  report: { falseResult: string; bug: string };
 }

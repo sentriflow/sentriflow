@@ -1,0 +1,382 @@
+import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import {
+  MAX_BYTES,
+  banners,
+  bannersFor,
+  outcomeDefaults,
+  skippedLines,
+  testedOn,
+  gutterMarks,
+  lineRange,
+  looksPartial,
+  precheck,
+  stateFor,
+  summary,
+  toUiFindings,
+  type UiFinding,
+} from '../src/play/logic';
+import { EngineRunner } from '../src/play/runner';
+import type { ScanOutcome, SiteData } from '../src/lib/types';
+
+const f = (level: UiFinding['level'], line = 1, ruleId = 'X-1'): UiFinding => ({ ruleId, level, message: 'm', line });
+
+test('lineRange is CRLF-aware and 1-based', () => {
+  expect(lineRange('a\r\nbb\r\nc', 2)).toEqual([3, 5]);
+  expect(lineRange('a\nbb\nc', 2)).toEqual([2, 4]);
+  expect(lineRange('a\nbb\nc', 3)).toEqual([5, 6]);
+  expect(lineRange('a\nb\n', 2)).toEqual([2, 3]);
+});
+
+test('a trailing newline does not add a line', () => {
+  expect(lineRange('a\nb\n', 3)).toEqual([4, 4]);
+  expect(lineRange('a\nb\n', 9)).toEqual([4, 4]);
+  expect(lineRange('a\nb', 0)).toEqual([0, 0]);
+});
+
+test('summary wording and plurals', () => {
+  expect(summary([])).toBe('No findings.');
+  expect(summary([f('error')])).toBe('1 finding: 1 error');
+  expect(summary([f('error'), f('error'), f('warning'), f('info')])).toBe('4 findings: 2 errors, 1 warning, 1 info');
+  const many = [...Array(7).fill(f('error')), ...Array(11).fill(f('warning')), f('info')];
+  expect(summary(many)).toBe('19 findings: 7 errors, 11 warnings, 1 info');
+  expect(summary([f('warning'), f('warning')])).toBe('2 findings: 2 warnings');
+  expect(summary([f('info'), f('info')])).toBe('2 findings: 2 info');
+});
+
+test('toUiFindings converts to 1-based, missing loc to 0, and sorts', () => {
+  const outcome: ScanOutcome = {
+    vendor: { id: 'cisco-ios', name: 'Cisco IOS' },
+    findings: [
+      { ruleId: 'A', level: 'info', message: 'i', loc: { startLine: 0, endLine: 0 } },
+      { ruleId: 'B', level: 'error', message: 'e2', loc: { startLine: 9, endLine: 9 } },
+      { ruleId: 'C', level: 'warning', message: 'w', loc: { startLine: 4, endLine: 4 } },
+      { ruleId: 'D', level: 'error', message: 'e1', loc: { startLine: 2, endLine: 2 } },
+      { ruleId: 'E', level: 'error', message: 'noloc' },
+    ],
+  };
+  const ui = toUiFindings(outcome);
+  expect(ui.map((x) => [x.ruleId, x.line])).toEqual([
+    ['E', 0],
+    ['D', 3],
+    ['B', 10],
+    ['C', 5],
+    ['A', 1],
+  ]);
+});
+
+test('gutterMarks keeps the worst level per line', () => {
+  const m = gutterMarks([f('info', 3), f('error', 3), f('warning', 5), f('info', 0)]);
+  expect(m.get(3)).toBe('error');
+  expect(m.get(5)).toBe('warning');
+  expect(m.has(0)).toBe(false);
+});
+
+test('looksPartial', () => {
+  const full = ['hostname r1', ...Array(25).fill('interface x')].join('\n');
+  expect(looksPartial(full, 'cisco-ios')).toBe(false);
+  expect(looksPartial(['hostname r1', ...Array(5).fill('x')].join('\n'), 'cisco-ios')).toBe(true);
+  expect(looksPartial(Array(30).fill('interface x').join('\n'), 'cisco-ios')).toBe(true);
+  expect(looksPartial(['  host-name r1;', ...Array(25).fill('x'), '', ''].join('\n'), 'juniper-junos')).toBe(false);
+  expect(looksPartial(['system name r1', ...Array(25).fill('x')].join('\r\n'), 'x')).toBe(false);
+  expect(looksPartial([...Array(10).fill('hostname r1'), ...Array(30).fill('')].join('\n'), 'x')).toBe(true);
+});
+
+test('looksPartial reads set-format hostname lines (Junos, PAN-OS, VyOS), not name-server', () => {
+  const body = Array(25).fill('set interfaces ge-0/0/0 unit 0');
+  expect(looksPartial(['set system host-name fw1', ...body].join('\n'), 'juniper-junos')).toBe(false);
+  expect(looksPartial(['set deviceconfig system hostname fw1', ...body].join('\n'), 'paloalto-panos')).toBe(false);
+  expect(looksPartial(["set system host-name 'r1'", ...body].join('\n'), 'vyos')).toBe(false);
+  expect(looksPartial(['set system name-server 192.0.2.53', ...body].join('\n'), 'juniper-junos')).toBe(true);
+  expect(looksPartial(['description hostname of the peer', ...body].join('\n'), 'x')).toBe(true);
+});
+
+test('banners order', () => {
+  expect(banners({ tier: 'experimental', confidence: 'low', partial: true })).toEqual(['experimental', 'uncertain', 'partial']);
+  expect(banners({ tier: 'tier1', confidence: 'high', partial: false })).toEqual([]);
+  expect(banners({ tier: 'tier1', confidence: 'none', partial: true })).toEqual(['uncertain', 'partial']);
+});
+
+test('precheck', () => {
+  expect(precheck('')).toEqual({ kind: 'empty' });
+  expect(precheck('   \n')).toEqual({ kind: 'empty' });
+  expect(precheck('a'.repeat(MAX_BYTES + 1))).toEqual({ kind: 'too-large' });
+  expect(precheck('a'.repeat(MAX_BYTES))).toBeNull();
+  expect(precheck('é'.repeat(MAX_BYTES / 2 + 1))).toEqual({ kind: 'too-large' });
+});
+
+test('stateFor', () => {
+  expect(stateFor({ vendor: null, findings: [], reason: 'nope' }, '')).toEqual({ kind: 'unknown-vendor', reason: 'nope' });
+  const none: ScanOutcome = { vendor: { id: 'v', name: 'V' }, findings: [] };
+  expect(stateFor(none, 'Cisco IOS')).toEqual({ kind: 'no-findings', platformName: 'Cisco IOS' });
+  const one: ScanOutcome = { vendor: { id: 'v', name: 'V' }, findings: [{ ruleId: 'A', level: 'error', message: 'm', loc: { startLine: 0, endLine: 0 } }] };
+  expect(stateFor(one, 'V')).toEqual({ kind: 'results', findings: [{ ruleId: 'A', level: 'error', message: 'm', line: 1 }] });
+});
+
+const FULL = ['hostname r1', ...Array(25).fill('interface x')].join('\n');
+
+test('outcomeDefaults: a missing confidence reads as high and missing parserWarnings as []', () => {
+  const old: ScanOutcome = { vendor: { id: 'cisco-ios', name: 'Cisco IOS' }, findings: [] };
+  expect(outcomeDefaults(old)).toEqual({ confidence: 'high', parserWarnings: [] });
+  const pw = [{ code: 'UNSTRUCTURED', lines: [3] }];
+  expect(outcomeDefaults({ ...old, confidence: 'low', parserWarnings: pw })).toEqual({ confidence: 'low', parserWarnings: pw });
+});
+
+test('a missing confidence shows no "uncertain" banner', () => {
+  const old: ScanOutcome = { vendor: { id: 'cisco-ios', name: 'Cisco IOS' }, findings: [] };
+  expect(bannersFor(old, 'tier1', FULL)).toEqual([]);
+  expect(bannersFor({ ...old, confidence: 'low' }, 'tier1', FULL)).toEqual(['uncertain']);
+  expect(bannersFor(old, 'experimental', 'hostname r1')).toEqual(['experimental', 'partial']);
+});
+
+test('testedOn: the Experimental banner sentence from the corpus count', () => {
+  expect(testedOn(7)).toBe('It has been tested on 7 public configs.');
+  expect(testedOn(1)).toBe('It has been tested on 1 public config.');
+  expect(testedOn(undefined)).toBe('It has not been tested on public configs yet.');
+  expect(testedOn(0)).toBe('It has not been tested on public configs yet.');
+});
+
+test('skippedLines counts distinct lines across parser warnings', () => {
+  expect(skippedLines([])).toBe(0);
+  expect(skippedLines([{ code: 'A', lines: [3, 5] }, { code: 'B', lines: [5, 9] }])).toBe(3);
+});
+
+test('looksPartial: none of the playground samples looks like a fragment (fix round 1)', () => {
+  // The data file the build writes (scripts/site-data.ts), as site.test.ts reads it.
+  const data = JSON.parse(readFileSync(new URL('../src/data/site-data.json', import.meta.url), 'utf8')) as SiteData;
+  expect(data.playground.samples.length).toBe(7);
+  for (const s of data.playground.samples) expect({ sample: s.name, partial: looksPartial(s.text, s.vendorId) }).toEqual({ sample: s.name, partial: false });
+});
+
+test('looksPartial: Cumulus interfaces files count auto/iface stanzas instead of a hostname', () => {
+  const stanzas = Array.from({ length: 7 }, (_, i) => [`auto swp${i}`, `iface swp${i}`, '    alias x'].join('\n')).join('\n\n');
+  expect(looksPartial(stanzas, 'cumulus-linux')).toBe(false);
+  // The same text for another platform still needs a hostname line.
+  expect(looksPartial(stanzas, 'cisco-ios')).toBe(true);
+  // 5 lines with no auto/iface: partial (both by length and by the stanza test).
+  expect(looksPartial(['    address 10.0.0.1/24', '    alias Uplink', '    bond-mode 802.3ad', '    bridge-vids 10 20', '    mtu 9216'].join('\n'), 'cumulus-linux')).toBe(true);
+  // 25 lines with no auto/iface: partial by the stanza test alone.
+  expect(looksPartial(Array(25).fill('    alias x').join('\n'), 'cumulus-linux')).toBe(true);
+});
+
+test('looksPartial: a short set-form config with a hostname line is complete; without one it is a fragment', () => {
+  const body = ['set service ssh port 2222', 'set interfaces ethernet eth0 address 192.0.2.1/24', '# a comment'];
+  expect(looksPartial(["set system host-name 'r1'", ...body].join('\n'), 'vyos')).toBe(false);
+  expect(looksPartial(body.join('\n'), 'vyos')).toBe(true);
+  // Not set form (one line is not a set statement): the 20-line threshold still applies.
+  expect(looksPartial(["set system host-name 'r1'", 'interfaces { }', ...body].join('\n'), 'vyos')).toBe(true);
+  // A 5-line IOS snippet without a hostname.
+  expect(looksPartial(['interface Gi0/1', ' ip address 10.0.0.1 255.255.255.0', '!', 'line vty 0 4', ' transport input telnet'].join('\n'), 'cisco-ios')).toBe(true);
+});
+
+// ---- runner ----
+
+class FakeWorker {
+  static all: FakeWorker[] = [];
+  onmessage: ((e: { data: unknown }) => void) | null = null;
+  onerror: ((e: { message?: string }) => void) | null = null;
+  onmessageerror: ((e: unknown) => void) | null = null;
+  sent: unknown[] = [];
+  terminated = false;
+  constructor() {
+    FakeWorker.all.push(this);
+  }
+  postMessage(m: unknown) {
+    this.sent.push(m);
+  }
+  terminate() {
+    this.terminated = true;
+  }
+  emit(data: unknown) {
+    this.onmessage?.({ data });
+  }
+}
+
+interface Timer {
+  at: number;
+  fn: () => void;
+  id: number;
+}
+function fakeTimers() {
+  let now = 0;
+  let next = 1;
+  const list: Timer[] = [];
+  return {
+    set: ((fn: () => void, ms: number) => {
+      const t = { at: now + ms, fn, id: next++ };
+      list.push(t);
+      return t.id;
+    }) as unknown as typeof setTimeout,
+    clear: ((id: number) => {
+      const i = list.findIndex((t) => t.id === id);
+      if (i >= 0) list.splice(i, 1);
+    }) as unknown as typeof clearTimeout,
+    advance(ms: number) {
+      now += ms;
+      for (const t of [...list]) {
+        if (t.at <= now) {
+          list.splice(list.indexOf(t), 1);
+          t.fn();
+        }
+      }
+    },
+  };
+}
+
+const mk = () => {
+  FakeWorker.all = [];
+  const timers = fakeTimers();
+  const runner = new EngineRunner(() => new FakeWorker() as unknown as Worker, timers);
+  return { runner, timers };
+};
+const idOf = (w: FakeWorker) => (w.sent[w.sent.length - 1] as { id: number }).id;
+
+test('runner times out, terminates, and recreates the worker', async () => {
+  const { runner, timers } = mk();
+  const first = FakeWorker.all[0]!;
+  first.emit({ ready: true });
+  await runner.ready;
+  const p = runner.check('hostname x', 'cisco-ios');
+  timers.advance(4999);
+  timers.advance(1);
+  expect(await p).toEqual({ timedOut: true });
+  expect(first.terminated).toBe(true);
+  expect(FakeWorker.all.length).toBe(2);
+  const second = FakeWorker.all[1]!;
+  const p2 = runner.check('again');
+  expect(second.sent.length).toBe(1);
+  const outcome: ScanOutcome = { vendor: null, findings: [], reason: 'r' };
+  second.emit({ id: idOf(second), outcome });
+  expect(await p2).toEqual({ outcome });
+});
+
+test('runner settles replies, ignores stale and id -1, maps errors', async () => {
+  const { runner } = mk();
+  const w = FakeWorker.all[0]!;
+  w.emit({ ready: true });
+  const p = runner.check('a');
+  w.emit({ id: -1, error: 'bad' });
+  w.emit({ id: 999, outcome: { vendor: null, findings: [], reason: 'x' } });
+  w.emit({ id: idOf(w), error: 'boom' });
+  expect(await p).toEqual({ error: 'boom' });
+});
+
+test('runner rejects ready on a load error and fails pending checks', async () => {
+  const { runner } = mk();
+  const w = FakeWorker.all[0]!;
+  const p = runner.check('a');
+  w.onerror?.({ message: 'load failed' });
+  await expect(runner.ready).rejects.toThrow('load failed');
+  expect(await p).toEqual({ error: 'load failed' });
+});
+
+test('a pending id of -1 style error reply is not matched unless pending', async () => {
+  const { runner } = mk();
+  const w = FakeWorker.all[0]!;
+  w.emit({ ready: true });
+  await runner.ready;
+  w.emit({ id: -1, error: 'x' });
+  const p = runner.check('a');
+  w.emit({ id: idOf(w), outcome: { vendor: null, findings: [], reason: 'r' } });
+  expect('outcome' in (await p)).toBe(true);
+});
+
+test('concurrent checks settle with their own outcome when replies arrive out of order', async () => {
+  const { runner } = mk();
+  const w = FakeWorker.all[0]!;
+  w.emit({ ready: true });
+  const pa = runner.check('a');
+  const pb = runner.check('b');
+  const [ida, idb] = (w.sent as { id: number }[]).map((m) => m.id);
+  const oa: ScanOutcome = { vendor: null, findings: [], reason: 'A' };
+  const ob: ScanOutcome = { vendor: null, findings: [], reason: 'B' };
+  w.emit({ id: idb, outcome: ob });
+  w.emit({ id: ida, outcome: oa });
+  expect(await pa).toEqual({ outcome: oa });
+  expect(await pb).toEqual({ outcome: ob });
+});
+
+test('a timeout on the first of two checks fails the second with a restart error', async () => {
+  const { runner, timers } = mk();
+  const first = FakeWorker.all[0]!;
+  first.emit({ ready: true });
+  const pa = runner.check('a');
+  timers.advance(1000);
+  const pb = runner.check('b');
+  timers.advance(4000); // A's limit (5000 ms) passes; B's does not
+  expect(await pa).toEqual({ timedOut: true });
+  expect(await pb).toEqual({ error: 'The engine was restarted' });
+  expect(first.terminated).toBe(true);
+  expect(FakeWorker.all.length).toBe(2);
+  expect(FakeWorker.all[1]!.sent.length).toBe(0); // not re-posted
+});
+
+test('a timeout before ready rejects the old ready promise before replacing it', async () => {
+  const { runner, timers } = mk();
+  const oldReady = runner.ready;
+  const p = runner.check('a');
+  timers.advance(5000);
+  let oldError = '';
+  oldReady.catch((e: unknown) => {
+    oldError = e instanceof Error ? e.message : String(e);
+  });
+  expect(await p).toEqual({ timedOut: true });
+  await Promise.resolve();
+  expect(oldError).toBe('The engine was restarted'); // settled, not left pending forever
+  expect(runner.ready).not.toBe(oldReady);
+  FakeWorker.all[1]!.emit({ ready: true });
+  await runner.ready;
+});
+
+test('after a load error, check fails fast with the error instead of timing out', async () => {
+  const { runner, timers } = mk();
+  const w = FakeWorker.all[0]!;
+  w.onerror?.({ message: 'blocked' });
+  expect(runner.failed).toBe(true);
+  const p = runner.check('a');
+  expect(await p).toEqual({ error: 'blocked' });
+  expect(w.sent.length).toBe(0);
+  timers.advance(10_000);
+  expect(FakeWorker.all.length).toBe(1); // no restart either
+});
+
+test('after a runtime error, the pending check and the next one fail with the error', async () => {
+  const { runner } = mk();
+  const w = FakeWorker.all[0]!;
+  w.emit({ ready: true });
+  await runner.ready;
+  const p = runner.check('a');
+  w.onerror?.({});
+  expect(await p).toEqual({ error: 'The engine failed to load' });
+  expect(await runner.check('b')).toEqual({ error: 'The engine failed to load' });
+  expect(runner.failed).toBe(true);
+});
+
+test('a messageerror fails the engine like an error', async () => {
+  const { runner } = mk();
+  const w = FakeWorker.all[0]!;
+  w.emit({ ready: true });
+  const p = runner.check('a');
+  w.onmessageerror?.({});
+  expect(await p).toEqual({ error: 'The engine sent a reply that could not be read' });
+  expect(runner.failed).toBe(true);
+  expect(await runner.check('b')).toEqual({ error: 'The engine sent a reply that could not be read' });
+});
+
+test('a reply from the old worker after a timeout restart is ignored', async () => {
+  const { runner, timers } = mk();
+  const first = FakeWorker.all[0]!;
+  first.emit({ ready: true });
+  const pa = runner.check('a');
+  const idA = idOf(first);
+  timers.advance(5000);
+  expect(await pa).toEqual({ timedOut: true });
+  const second = FakeWorker.all[1]!;
+  second.emit({ ready: true });
+  const pb = runner.check('b');
+  first.emit({ id: idOf(second), outcome: { vendor: null, findings: [], reason: 'stale' } });
+  first.emit({ id: idA, outcome: { vendor: null, findings: [], reason: 'stale' } });
+  const ob: ScanOutcome = { vendor: null, findings: [], reason: 'fresh' };
+  second.emit({ id: idOf(second), outcome: ob });
+  expect(await pb).toEqual({ outcome: ob });
+});

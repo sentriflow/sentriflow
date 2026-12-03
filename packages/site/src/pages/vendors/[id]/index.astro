@@ -77,7 +77,8 @@ const tested = corpus ? `tested on ${countOf(corpus.deviceFiles, 'public device 
     <div class="term"><div class="term-head">On the device</div><pre tabindex="0" aria-label="Commands that print the configuration" set:html={vendor.exportCommands.map((c) => renderInline(c)).join('\n')} /></div>
     <p>Save it to a file, then run:</p>
     <div class="term"><div class="term-head">Terminal</div><pre tabindex="0" aria-label="Run SentriFlow on the saved file"><span class="p"></span>sentriflow -f human -v {vendor.id} router.cfg</pre></div>
-    {PLAYGROUND && <p><a class="btn btn-quiet" href={`/play/?vendor=${vendor.id}`}>Open the {vendor.shortName} sample in the playground</a></p>}
+    {/* Tier 1 platforms have a sample; an Experimental one opens with the platform chosen and an empty editor (ruling C3). */}
+    {PLAYGROUND && <p><a class="btn btn-quiet" href={`/play/?vendor=${vendor.id}`}>{experimental ? `Check a ${vendor.shortName} config in the playground` : `Open the ${vendor.shortName} sample in the playground`}</a></p>}
   </section>
 
   <section aria-labelledby="rules">

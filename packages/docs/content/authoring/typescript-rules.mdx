@@ -248,7 +248,7 @@ export const SnmpAclDefined: IRule = {
 - **Unused is conservative.** An object also counts as used when its name appears as a word on any other line (except comments, `description` and `remark`), so a command the resolver does not know never makes an object look unused.
 - **Whole configurations only.** A snippet that applies an ACL defined elsewhere shows an undefined reference.
 
-The built-in rules `CISCO-REF-001` to `CISCO-REF-005` use this table. They judge the whole file once, report each finding at its own line, and skip a configuration parsed as a snippet (`source: 'snippet'`, as for a VS Code selection scan).
+The built-in rules [`CISCO-REF-001`](https://www.sentriflow.com.au/rules/CISCO-REF-001/) to [`CISCO-REF-005`](https://www.sentriflow.com.au/rules/CISCO-REF-005/) use this table. They judge the whole file once, report each finding at its own line, and skip a configuration parsed as a snippet (`source: 'snippet'`, as for a VS Code selection scan).
 
 ## Reporting Several Findings
 
@@ -605,4 +605,4 @@ check(node: ConfigNode): RuleCheckResult {
 
 - [Helper Functions](/authoring/helpers) - Vendor-specific utilities
 - [JSON Rules](/authoring/json-rules) - Simpler declarative rules
-- [Rule Catalog](/rules) - Built-in rule examples
+- [Rule Catalog](https://www.sentriflow.com.au/rules/) - Built-in rule examples

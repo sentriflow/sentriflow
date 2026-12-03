@@ -10,6 +10,7 @@ import type { Content, RuleContent, Source } from './content';
 import type { CorpusSummary } from '../corpus/summary';
 import type { RuleHistory } from './history';
 import { SiteDataError } from './engine';
+import { EXAMPLE_VENDOR_IDS } from './example-vendors';
 import type { Engine, ExampleFinding, Level, SiteRule } from './types';
 
 const RULES_SRC = 'packages/rules-default/src';
@@ -77,26 +78,6 @@ function categoryOf(rule: IRule): string {
     const c = Array.isArray(rule.category) ? rule.category[0] : rule.category;
     return c && c.trim() !== '' ? c : 'Uncategorized';
 }
-
-/** The examples module's vendor keys, as site vendor ids (vendors.yaml). */
-const EXAMPLE_VENDOR_IDS: Readonly<Record<string, string>> = {
-    cisco: 'cisco-ios',
-    nxos: 'cisco-nxos',
-    junos: 'juniper-junos',
-    fortinet: 'fortinet-fortigate',
-    arista: 'arista-eos',
-    mikrotik: 'mikrotik-routeros',
-    paloalto: 'paloalto-panos',
-    vyos: 'vyos',
-    huawei: 'huawei-vrp',
-    cumulus: 'cumulus-linux',
-    aoscx: 'aruba-aoscx',
-    aosswitch: 'aruba-aosswitch',
-    arubawlc: 'aruba-wlc',
-    nokia: 'nokia-sros',
-    exos: 'extreme-exos',
-    voss: 'extreme-voss',
-};
 
 /**
  * Runs the rule's failing example. The example must be written for one of the

@@ -1,1 +1,14 @@
-title: "Dynamic content updates should be scheduled"
+title: "Content updates should be scheduled"
+checks: |
+  Reads `deviceconfig system update-schedule` on Palo Alto PAN-OS. When Applications and Threats (`threats`), Antivirus (`anti-virus`) or WildFire (`wildfire`) has no `recurring` schedule, or `recurring none`, it is a `warning` that lists the missing ones. When all three are scheduled but WildFire is not `real-time`, it is an `info` finding. In a Panorama template that does not set `update-schedule`, the rule passes.
+why: |
+  Dynamic content updates give the firewall new and updated application and threat signatures, antivirus signatures, and WildFire signatures. Palo Alto Networks' documentation says these updates equip the firewall with the very latest security features and threat intelligence, that antivirus updates are released every 24 hours, and that threat updates come frequently, sometimes several times a week.
+
+  You set a schedule for each type of update to define how often the firewall checks for, downloads or installs new updates.
+sources:
+  - title: "Palo Alto Networks PAN-OS 11.1: Dynamic Content Updates"
+    url: https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-upgrade/software-and-content-updates/dynamic-content-updates
+checked:
+  against: https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-upgrade/software-and-content-updates/dynamic-content-updates
+  date: 2026-12-03
+topic: content-updates

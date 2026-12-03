@@ -1,19 +1,22 @@
 ---
 /**
  * Site header (site design 2.1). Not sticky; the mobile menu is a <details>,
- * so there is no JavaScript. Pages that do not exist yet (playground, CI) are
- * not linked. About is reached from the footer.
+ * so there is no JavaScript. On mobile "Playground" stays next to the Menu
+ * button (hidden below 360 px), except on the playground itself. About is
+ * reached from the footer.
  */
 import { links } from '../lib/site';
 
-export type NavKey = 'rules' | 'vendors' | 'community';
+export type NavKey = 'playground' | 'rules' | 'vendors' | 'ci' | 'community';
 interface Props {
   current?: NavKey | undefined;
 }
 const { current } = Astro.props;
 const items: Array<{ key: NavKey; href: string; label: string }> = [
+  { key: 'playground', href: '/play/', label: 'Playground' },
   { key: 'rules', href: '/rules/', label: 'Rules' },
   { key: 'vendors', href: '/vendors/', label: 'Vendors' },
+  { key: 'ci', href: '/ci/', label: 'CI' },
   { key: 'community', href: '/community/', label: 'Community' },
 ];
 const aux = [
@@ -29,7 +32,7 @@ const aux = [
   <div class="head-aux">
     {aux.map((a) => <a class="ext" href={a.href} title={a.title}>{a.label}</a>)}
   </div>
-  <a class="head-quick" href="/#install">Install</a>
+  {current !== 'playground' && <a class="head-quick" href="/play/">Playground</a>}
   <details class="menu">
     <summary>Menu</summary>
     <nav class="menu-panel" aria-label="Main">

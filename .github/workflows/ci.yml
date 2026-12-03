@@ -186,3 +186,11 @@ jobs:
       - name: Test site (built output, CLI parity, links)
         working-directory: packages/site
         run: bun run test
+
+      - name: Install the browser for the site checks
+        working-directory: packages/site
+        run: bunx playwright install --with-deps chromium
+
+      - name: Browser checks (playground, accessibility)
+        working-directory: packages/site
+        run: bun run e2e

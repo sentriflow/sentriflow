@@ -4,10 +4,15 @@
  * The home-page demonstration is compared with the real CLI run on the same
  * fixture, so the page can never show findings the tool does not print.
  */
-import { describe, expect, test } from 'bun:test';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { beforeAll, describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
-import { ABOUT_PLACEHOLDER, PLAYGROUND, VENDOR_PAGES } from '../src/lib/flags.mjs';
+import { gzipSync } from 'node:zlib';
+import { ABOUT_PLACEHOLDER, CI_PAGE, PLAYGROUND, VENDOR_PAGES, VSCODE_RULE_LINKS } from '../src/lib/flags.mjs';
+import { claim2, ruleLinksShipped, versionAtLeast } from '../src/lib/home';
+import { readSnippet, type SnippetName } from '../src/lib/snippets';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
 import { EXPERIMENTAL_MEANS, buildLabel, catalogueDescription, categorySlug, engineLabel, experimentalReason } from '../src/lib/text';
 import type { SiteData, SiteRule } from '../src/lib/types';
@@ -20,7 +25,7 @@ const ENGINE_ROOT = resolve(process.env['SENTRIFLOW_ENGINE_ROOT'] || REPO);
 const FIXTURE = join(REPO, 'tests', 'fixtures', 'site', 'edge-rtr-01.cfg');
 const ORIGIN = 'https://www.sentriflow.com.au';
 
-const PAGES = ['/', '/about/', '/privacy/', '/legal/', '/community/'];
+const PAGES = ['/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/'];
 /** Pages in the sitemap: About stays out while it is noindex (ABOUT_PLACEHOLDER). */
 const INDEXED = PAGES.filter((p) => !(ABOUT_PLACEHOLDER && p === '/about/'));
 
@@ -106,6 +111,350 @@ describe('site source', () => {
     };
     walk(join(SITE, 'src'));
     expect(offenders).toEqual([]);
+  });
+});
+
+/** Nothing a visitor pastes leaves the page (plan 1b Global Constraints): no network or storage APIs in the playground scripts. */
+const PLAY_NETWORK = /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|importScripts|localStorage|sessionStorage|indexedDB|serviceWorker/;
+const PLAY_UI_GZIP_BUDGET = 8192;
+
+describe('playground assets (plan 1b Task 3)', () => {
+  const PLAY = join(DIST, 'play');
+  let assets: { engine: string; ui: string };
+  beforeAll(() => {
+    // Written by scripts/build-playground.ts, before astro build.
+    assets = JSON.parse(readFileSync(join(SITE, 'src', 'data', 'playground-assets.json'), 'utf8')) as { engine: string; ui: string };
+  });
+
+  test('the assets file names the two content-hashed scripts', () => {
+    expect(assets.engine).toMatch(/^\/play\/engine\.[0-9a-f]{8}\.js$/);
+    expect(assets.ui).toMatch(/^\/play\/play\.[0-9a-f]{8}\.js$/);
+  });
+
+  test('both scripts are in dist/play/, named by the first 8 hex of their SHA-256, with no stale copies', () => {
+    for (const url of [assets.engine, assets.ui]) {
+      const bytes = readFileSync(join(DIST, url));
+      const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 8);
+      expect(url.replace(/^.*\.([0-9a-f]{8})\.js$/, '$1')).toBe(hash);
+    }
+    const scripts = readdirSync(PLAY).filter((f) => f.endsWith('.js')).sort();
+    expect(scripts).toEqual([assets.engine, assets.ui].map((u) => u.replace('/play/', '')).sort());
+  });
+
+  test(`the UI script is at most ${PLAY_UI_GZIP_BUDGET} bytes gzip`, () => {
+    const ui = readFileSync(join(DIST, assets.ui));
+    const engine = readFileSync(join(DIST, assets.engine));
+    console.log(`playground UI: ${ui.length} bytes raw, ${gzipSync(ui).length} gzip; engine worker: ${engine.length} raw, ${gzipSync(engine).length} gzip`);
+    expect(gzipSync(ui).length).toBeLessThanOrEqual(PLAY_UI_GZIP_BUDGET);
+  });
+
+  test('neither script uses the network or browser storage', () => {
+    for (const url of [assets.engine, assets.ui]) {
+      expect({ url, hit: readFileSync(join(DIST, url), 'utf8').match(PLAY_NETWORK)?.[0] ?? null }).toEqual({ url, hit: null });
+    }
+  });
+
+  test('one example module per rule with examples: its platform and failing example', () => {
+    const withExamples = DATA.rules.filter((r) => r.examples !== undefined);
+    expect(withExamples.length).toBeGreaterThan(0);
+    const modules = readdirSync(join(PLAY, 'examples')).sort();
+    expect(modules).toEqual(withExamples.map((r) => `${r.id}.js`).sort());
+    for (const r of withExamples) {
+      const ex = r.examples;
+      if (!ex) continue;
+      expect(readFileSync(join(PLAY, 'examples', `${r.id}.js`), 'utf8')).toBe(
+        `export default ${JSON.stringify({ vendor: ex.vendor, text: ex.fail.text })};\n`,
+      );
+    }
+  });
+
+  test('the generated files are git-ignored and untracked', () => {
+    const ignored = Bun.spawnSync(['git', '-C', REPO, 'check-ignore', '-q', 'packages/site/public/play/engine.00000000.js']);
+    expect(ignored.exitCode).toBe(0);
+    const tracked = Bun.spawnSync(['git', '-C', REPO, 'ls-files', 'packages/site/public/play', 'packages/site/src/data']);
+    expect(tracked.stdout.toString()).toBe('');
+  });
+
+  test('the build fails with a clear message when the engine root has no browser entry', () => {
+    const empty = mkdtempSync(join(tmpdir(), 'engine-root-'));
+    const r = Bun.spawnSync(['bun', join(SITE, 'scripts', 'build-playground.ts')], {
+      cwd: SITE,
+      env: { ...process.env, SENTRIFLOW_ENGINE_ROOT: empty },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr.toString()).toContain(`${empty} has no scripts/browser-entry.ts`);
+  });
+});
+
+// ---------- Playground page (plan 1b Task 4, site design 3.2; rulings C1, C3) ----------
+
+/** The /play/ policy (plan 1b Global Constraints). The meta copy leaves out frame-ancestors, which only works in a header. */
+const PLAY_CSP_HEADER =
+  "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+const PLAY_CSP_META = PLAY_CSP_HEADER.replace("; frame-ancestors 'none'", '');
+const SEV_RANK: Record<string, number> = { error: 0, warning: 1, info: 2 };
+
+interface PlayDataJson {
+  engineUrl: string;
+  defaultSample: string;
+  samples: Array<{ name: string; label: string; vendorId: string; text: string; findings: Array<{ ruleId: string; level: string; line: number; message: string }> }>;
+  vendors: Array<{ id: string; name: string; tier: string; deviceFiles?: number }>;
+  report: { falseResult: string; bug: string };
+}
+
+describe('playground page (plan 1b Task 4)', () => {
+  const html = (): string => read('play/index.html');
+  const assets = (): { engine: string; ui: string } =>
+    JSON.parse(readFileSync(join(SITE, 'src', 'data', 'playground-assets.json'), 'utf8')) as { engine: string; ui: string };
+  const sample = DATA.playground.samples.find((s) => s.name === DATA.playground.defaultSample);
+  if (!sample) throw new Error(`default sample ${DATA.playground.defaultSample} is not in the site data`);
+  const playData = (): PlayDataJson => {
+    const m = html().match(/<script type="application\/json" id="play-data">([\s\S]*?)<\/script>/);
+    return JSON.parse(m?.[1] ?? 'null') as PlayDataJson;
+  };
+
+  test('the PLAYGROUND and CI_PAGE flags are on (the CI page exists, Task 9)', () => {
+    expect(PLAYGROUND).toBe(true);
+    expect(CI_PAGE).toBe(true);
+  });
+
+  test('meta CSP: first element after the charset, connect-src none, worker-src self, no frame-ancestors', () => {
+    const page = html();
+    const head = page.slice(0, page.indexOf('</head>'));
+    expect(head).toMatch(new RegExp(`^<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${PLAY_CSP_META.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}">`, 'i'));
+    const meta = decode(page.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1] ?? '');
+    expect(meta).toBe(PLAY_CSP_META);
+    expect(meta).toContain("connect-src 'none'");
+    expect(meta).toContain("worker-src 'self'");
+    expect(meta).not.toContain('frame-ancestors');
+  });
+
+  test('no other page carries a meta CSP (the header is the site policy)', () => {
+    const others = htmlFiles().filter((f) => relative(DIST, f) !== join('play', 'index.html') && readFileSync(f, 'utf8').includes('http-equiv="Content-Security-Policy"'));
+    expect(others.map((f) => relative(DIST, f))).toEqual([]);
+  });
+
+  test('_headers: /play/* and /play/ blocks remove the site policy and set the playground one with frame-ancestors', () => {
+    const lines = read('_headers').split(/\r?\n/);
+    for (const path of ['/play/*', '/play/']) {
+      const start = lines.findIndex((l) => l.trim() === path);
+      expect(start).toBeGreaterThan(-1);
+      const block: string[] = [];
+      for (const l of lines.slice(start + 1)) {
+        if (!/^\s+\S/.test(l)) break;
+        block.push(l.trim());
+      }
+      expect(block).toEqual(['! Content-Security-Policy', `Content-Security-Policy: ${PLAY_CSP_HEADER}`]);
+    }
+    expect(PLAY_CSP_HEADER).toContain("frame-ancestors 'none'");
+  });
+
+  test('title, description (site design 6.1) and the canonical /play/', () => {
+    const page = html();
+    expect(decode(page.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '')).toBe('Playground: check a network config in your browser | SentriFlow');
+    expect(decode(page.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '')).toBe(
+      'Paste a Cisco, Juniper, Arista or Palo Alto config and see the findings. Runs entirely in your browser; nothing is uploaded.',
+    );
+    expect(page).toContain(`<link rel="canonical" href="${ORIGIN}/play/">`);
+    expect(page).not.toContain('<meta name="robots"');
+  });
+
+  test('heading, lede, privacy note and "How to verify that" with its four steps', () => {
+    const page = html();
+    const h1s = page.match(/<h1[\s>][\s\S]*?<\/h1>/g) ?? [];
+    expect(h1s.map((h) => decode(h).trim())).toEqual(["Paste a config. See what's wrong with it."]);
+    expect(decode(page)).toContain('The SentriFlow engine and all of its rules, running in this browser tab.');
+    const privacy = between(page, /<div class="proof" id="privacy">/, '</details>');
+    expect(privacy).toMatch(/<svg[^>]*aria-hidden="true"/);
+    expect(decode(privacy).replace(/\s+/g, ' ')).toContain(
+      "Nothing you paste leaves this page. The page is served with a policy (connect-src 'none') that makes the browser refuse every network request it could send.",
+    );
+    const verify = between(page, /<details id="verify">/, '</details>');
+    expect(decode(verify.match(/<summary>([\s\S]*?)<\/summary>/)?.[1] ?? '')).toBe('How to verify that');
+    expect([...verify.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => decode(m[1] ?? ''))).toEqual([
+      "Open your browser's developer tools and go to the Network tab.",
+      'Paste a config and press Check config. No request appears.',
+      'In the Network tab, select the page itself and read the content-security-policy response header.',
+      'Or turn off your network connection after the page has loaded. It keeps working.',
+    ]);
+  });
+
+  test('Sample select: the 7 samples in order, the default selected, then "None (my own config)"', () => {
+    const select = between(html(), /<select id="sample"[^>]*>/, '</select>');
+    const options = [...select.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)<\/option>/g)].map((m) => ({ value: m[1], selected: Boolean(m[2]), label: decode(m[3] ?? '') }));
+    expect(options).toEqual([
+      ...DATA.playground.samples.map((s) => ({ value: s.name, selected: s.name === DATA.playground.defaultSample, label: s.label })),
+      { value: '', selected: false, label: 'None (my own config)' },
+    ]);
+    expect(DATA.playground.samples.length).toBe(7);
+  });
+
+  test('Platform select: "Auto-detect" first, then Tier 1 and Experimental groups in vendors order', () => {
+    const select = between(html(), /<select id="vendor"[^>]*>/, '</select>');
+    const first = select.match(/^\s*<option value="" selected>([^<]*)<\/option>/);
+    expect(decode(first?.[1] ?? '')).toBe(`Auto-detect: ${DATA.vendors.find((v) => v.id === sample.vendorId)?.name ?? '?'}`);
+    const groups = [...select.matchAll(/<optgroup label="([^"]+)">([\s\S]*?)<\/optgroup>/g)].map((m) => ({
+      label: m[1],
+      ids: [...(m[2] ?? '').matchAll(/<option value="([^"]+)">/g)].map((o) => o[1]),
+    }));
+    expect(groups).toEqual([
+      { label: 'Tier 1', ids: DATA.vendors.filter((v) => v.tier === 'tier1').map((v) => v.id) },
+      { label: 'Experimental', ids: DATA.vendors.filter((v) => v.tier === 'experimental').map((v) => v.id) },
+    ]);
+  });
+
+  test('Check button with its shortcut (hidden until the page script runs), and the <noscript> note', () => {
+    const page = html();
+    expect(page).toMatch(/<button class="btn btn-primary" id="check" type="button" hidden>Check config <kbd>Ctrl\+Enter<\/kbd><\/button>/);
+    const note = page.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1] ?? '';
+    expect(decode(note).trim()).toBe(
+      'The playground needs JavaScript to check your own config. The CLI gives the same results: npm install -g @sentriflow/cli.',
+    );
+    expect(note).toContain('<code>npm install -g @sentriflow/cli</code>');
+  });
+
+  test('editor: textarea attributes, the default sample text, a gutter with every line and the worst severity per line', () => {
+    const page = html();
+    const ta = page.match(/<textarea([^>]*)>([\s\S]*?)<\/textarea>/);
+    const attrs = ta?.[1] ?? '';
+    for (const a of ['id="cfg"', 'wrap="off"', 'spellcheck="false"', 'autocapitalize="off"', 'autocomplete="off"', 'aria-labelledby="ed-h"', 'aria-describedby="privacy"']) {
+      expect(attrs).toContain(a);
+    }
+    const text = sample.text.replace(/\n$/, '');
+    expect(decode(ta?.[2] ?? '')).toBe(text);
+    const n = text.split('\n').length;
+    const gutter = between(page, /<div class="gutter" aria-hidden="true">/, '</div>');
+    const spans = [...gutter.matchAll(/<span(?: class="([ewn])")?>(\d+)<\/span>/g)];
+    expect(spans.map((m) => Number(m[2]))).toEqual(Array.from({ length: n }, (_, i) => i + 1));
+    const cls: Record<string, string> = { error: 'e', warning: 'w', info: 'n' };
+    const worst = new Map<number, string>();
+    for (const f of sample.findings) {
+      const prev = worst.get(f.line);
+      if (prev === undefined || (SEV_RANK[f.level] ?? 9) < (SEV_RANK[prev] ?? 9)) worst.set(f.line, f.level);
+    }
+    expect(new Map(spans.filter((m) => m[1]).map((m) => [Number(m[2]), m[1]]))).toEqual(new Map([...worst].map(([l, lv]) => [l, cls[lv] ?? '?'])));
+    expect(decode(between(page, /<div class="status">/, '</div>').replace(/></g, '> <')).replace(/\s+/g, ' ').trim()).toBe(`Checked ${n} lines Stays in this tab`);
+    expect(decode(page)).toContain(`${n} lines · ${DATA.vendors.find((v) => v.id === sample.vendorId)?.name ?? '?'} (detected)`);
+  });
+
+  test('the prerendered findings equal the default sample\'s, by severity then line', () => {
+    const page = html();
+    const list = between(page, /<ol class="findings"[^>]*>/, '</ol>');
+    const shown = [...list.matchAll(/<li class="f" data-rule="([^"]+)" data-level="([^"]+)" data-line="(\d+)">[\s\S]*?<p class="f-msg">([\s\S]*?)<\/p>/g)].map((m) => ({
+      ruleId: m[1],
+      level: m[2],
+      line: Number(m[3]),
+      message: decode(m[4] ?? ''),
+    }));
+    const expected = sample.findings
+      .map((f, i) => ({ f, i }))
+      .sort((a, b) => (SEV_RANK[a.f.level] ?? 9) - (SEV_RANK[b.f.level] ?? 9) || a.f.line - b.f.line || a.i - b.i)
+      .map(({ f }) => ({ ruleId: f.ruleId, level: f.level, line: f.line, message: f.message }));
+    expect(shown).toEqual(expected);
+    expect(sample.findings.length).toBeGreaterThan(0);
+  });
+
+  test('findings region: live region, focusable heading with the counts, "Show" filters, "line N" buttons', () => {
+    const page = html();
+    const c = { error: 0, warning: 0, info: 0 } as Record<string, number>;
+    for (const f of sample.findings) c[f.level] = (c[f.level] ?? 0) + 1;
+    const p = (k: number, w: string): string => `${k} ${w}${k === 1 ? '' : 's'}`;
+    const summary = `${p(sample.findings.length, 'finding')}: ${p(c['error'] ?? 0, 'error')}, ${p(c['warning'] ?? 0, 'warning')}, ${c['info'] ?? 0} info`;
+    expect(decode(page.match(/<h2 id="res-h" tabindex="-1">([\s\S]*?)<\/h2>/)?.[1] ?? '')).toBe(summary);
+    expect(page).toMatch(/<p class="sr" id="play-live" role="status"><\/p>/);
+    const filters = between(page, /<div class="filters" role="group" aria-label="Show">/, '</div>');
+    expect([...filters.matchAll(/<input type="checkbox" name="show" value="(\w+)" checked>/g)].map((m) => m[1])).toEqual(['error', 'warning', 'info']);
+    expect(decode(filters.replace(/></g, '> <')).replace(/\s+/g, ' ').trim()).toBe(`error (${c['error']}) warning (${c['warning']}) info (${c['info']})`);
+    const buttons = [...page.matchAll(/<button type="button" class="f-line" data-goto="(\d+)" aria-label="Go to line (\d+) in the editor">line (\d+)<\/button>/g)];
+    expect(buttons.length).toBe(sample.findings.filter((f) => f.line > 0).length);
+    for (const b of buttons) expect(b[1] === b[2] && b[2] === b[3]).toBe(true);
+  });
+
+  test('every rule link opens in a new tab, marked with ↗ and the hidden "opens in a new tab"', () => {
+    const links = [...html().matchAll(/<a class="f-rule"([^>]*)>([\s\S]*?)<\/a>/g)];
+    expect(links.length).toBe(sample.findings.length);
+    for (const m of links) {
+      const id = decode((m[2] ?? '').replace(/<span[\s\S]*$/, '')).trim();
+      expect(m[1]).toBe(` href="/rules/${id}/" target="_blank"`);
+      expect(m[2]).toContain('<span aria-hidden="true"> ↗</span><span class="sr"> (opens in a new tab)</span>');
+      expect(existsSync(join(DIST, 'rules', id, 'index.html'))).toBe(true);
+    }
+  });
+
+  test('"Run this on a whole directory": the install command and "Add it to CI" (the CI page)', () => {
+    const next = between(html(), /<div class="next">/, '</section>');
+    expect(decode(next)).toContain('Run this on a whole directory.');
+    expect(next).toContain('<code>npm install -g @sentriflow/cli</code>');
+    expect(next).toContain('data-copy="npm install -g @sentriflow/cli"');
+    const ci = next.match(/<a class="([^"]+)" href="([^"]+)">Add it to CI<\/a>/);
+    expect(ci?.slice(1)).toEqual(['more', '/ci/']);
+  });
+
+  test('the only executable script is the UI module; the engine URL is only in #play-data (ruling C1); no /copy.js', () => {
+    const page = html();
+    const { engine, ui } = assets();
+    const scripts = [...page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+    const executable = scripts.filter((m) => !/\stype="application\/(?:ld\+)?json"/.test(m[1] ?? ''));
+    expect(executable.map((m) => [(m[1] ?? '').trim(), (m[2] ?? '').trim()])).toEqual([[`type="module" src="${ui}"`, '']]);
+    expect(page).not.toContain('/copy.js');
+    expect(page).not.toContain('modulepreload');
+    expect(page.split(engine).length - 1).toBe(1);
+    expect(playData().engineUrl).toBe(engine);
+  });
+
+  test('#play-data parses: the 7 samples, the default, and every platform with its tier (for ?vendor=, ruling C3)', () => {
+    const d = playData();
+    expect(d.samples.length).toBe(7);
+    expect(d.samples).toEqual(DATA.playground.samples);
+    expect(d.defaultSample).toBe(DATA.playground.defaultSample);
+    expect(d.vendors).toEqual(
+      DATA.vendors.map((v) => ({ id: v.id, name: v.name, tier: v.tier, ...(v.corpus ? { deviceFiles: v.corpus.deviceFiles } : {}) })),
+    );
+    // Every Tier 1 platform has its sample, so /play/?vendor=<id> can load it.
+    for (const v of DATA.vendors.filter((x) => x.tier === 'tier1')) expect(d.samples.some((s) => s.vendorId === v.id)).toBe(true);
+    // The "report it" links of the Experimental banner (a false result) and the time-out and crash errors (a bug).
+    expect(d.report).toEqual({
+      falseResult: 'https://github.com/sentriflow/sentriflow/issues/new?template=false_result.yml',
+      bug: 'https://github.com/sentriflow/sentriflow/issues/new?template=bug_report.yml',
+    });
+  });
+
+  test('the page script\'s slots (plan 1b Task 7): banners and messages before the list, the platform error, parser warnings, the placeholder', () => {
+    const page = html();
+    expect(page).toMatch(/<p class="sr" id="play-live" role="status"><\/p>\s*<div class="play-msgs" id="play-msgs"><\/div>\s*<ol class="findings" id="findings"/);
+    expect(page).toContain('<p class="field-err" id="vendor-err" hidden>Choose the platform: it could not be detected from the config.</p>');
+    expect(page).toContain('<details class="play-warn" id="play-warn" hidden></details>');
+    expect(page).toContain('placeholder="Paste the output of show running-config, show configuration, or a config file."');
+  });
+
+  test('the header marks Playground current; the mobile quick link is not shown on the playground itself', () => {
+    expect(navCurrent(html())).toEqual(['/play/']);
+    expect(html()).not.toContain('class="head-quick"');
+  });
+
+  test('the playground has a share image', () => {
+    expect(html()).toContain(`<meta property="og:image" content="${ORIGIN}/og/play.png">`);
+    expect(existsSync(join(DIST, 'og', 'play.png'))).toBe(true);
+  });
+
+  test('every Tier 1 vendor page links its sample; Experimental ones link the platform', () => {
+    for (const v of DATA.vendors) {
+      const page = read(`vendors/${v.id}/index.html`);
+      const link = page.match(/<a class="btn btn-quiet" href="\/play\/\?vendor=([^"]+)">([^<]+)<\/a>/);
+      expect(link?.[1]).toBe(v.id);
+      expect(link?.[2]).toBe(v.tier === 'tier1' ? `Open the ${v.shortName} sample in the playground` : `Check a ${v.shortName} config in the playground`);
+    }
+  });
+
+  test('"Open in the playground" only on rule pages whose rule has an example (ruling C5a)', () => {
+    const withEx = DATA.rules.find((x) => x.examples !== undefined);
+    const without = DATA.rules.find((x) => x.examples === undefined);
+    expect(withEx && without).toBeTruthy();
+    expect(rulePage(withEx?.id ?? '')).toContain(`href="/play/?rule=${withEx?.id ?? ''}">Open in the playground</a>`);
+    // The header and footer link /play/ on every page; the button is the only /play/? link.
+    expect(rulePage(without?.id ?? '')).not.toContain('/play/?');
   });
 });
 
@@ -321,8 +670,8 @@ describe('every page', () => {
       const name = relative(DIST, file);
       expect({ name, inlineStyle: /<style[\s>]|\sstyle="/.test(html) }).toEqual({ name, inlineStyle: false });
       for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
-        // Structured data is not executed, so the CSP does not apply to it.
-        if (/\stype="application\/ld\+json"/.test(m[1] ?? '')) continue;
+        // Data blocks (structured data, the playground's #play-data) are not executed, so the CSP does not apply to them.
+        if (/\stype="application\/(?:ld\+)?json"/.test(m[1] ?? '')) continue;
         expect({ name, src: /\ssrc="\/[^"]+\.js"/.test(m[1] ?? ''), body: (m[2] ?? '').trim() }).toEqual({
           name,
           src: true,
@@ -332,12 +681,13 @@ describe('every page', () => {
     }
   });
 
-  test('client JavaScript stays within the 1 KB copy-button budget', () => {
+  test('client JavaScript: content pages load only the 1 KB copy button; /play/ only its UI module (ruling C1)', () => {
+    const ui = (JSON.parse(readFileSync(join(SITE, 'src', 'data', 'playground-assets.json'), 'utf8')) as { ui: string }).ui;
     const scripts = new Set<string>();
     for (const file of files()) {
-      for (const m of readFileSync(file, 'utf8').matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g)) {
-        if (m[1]) scripts.add(m[1]);
-      }
+      const srcs = [...readFileSync(file, 'utf8').matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1] ?? '');
+      if (relative(DIST, file) === join('play', 'index.html')) expect(srcs).toEqual([ui]);
+      else srcs.forEach((src) => scripts.add(src));
     }
     expect([...scripts]).toEqual(['/copy.js']);
     expect(statSync(join(DIST, 'copy.js')).size).toBeLessThanOrEqual(1024);
@@ -459,8 +809,9 @@ function jsonLdBlocks(html: string): string[] {
   return [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? '');
 }
 
-const r = DATA.rules.find((x) => x.indexable);
-if (!r) throw new Error('no indexable rule in the site data (Task 5 guarantees one)');
+// An indexable rule for Cisco IOS only: the title test below expects "(Cisco IOS)".
+const r = DATA.rules.find((x) => x.indexable && x.vendors.length === 1 && x.vendors[0] === 'cisco-ios');
+if (!r) throw new Error('no indexable Cisco IOS rule in the site data (Task 5 guarantees one)');
 
 describe('rule pages', () => {
   test('every active rule id has a page', () => {
@@ -680,7 +1031,8 @@ describe('rule pages', () => {
         `https://github.com/sentriflow/sentriflow/blob/${DATA.build.tag ?? DATA.build.commit}/${x.source.path}#L${x.source.line}`,
       );
       expect(hrefs).toContain(`https://github.com/sentriflow/sentriflow/edit/main/packages/rules-default/content/rules/${x.id}.yaml`);
-      expect(hrefs.some((h) => h.startsWith('/play/'))).toBe(PLAYGROUND);
+      // Ruling C5a: only a rule with an example has something to open in the playground.
+      expect(hrefs.some((h) => h.startsWith('/play/?'))).toBe(PLAYGROUND && x.examples !== undefined);
       expect(html).toContain('SentriFlow checks configuration settings. It does not assess or certify compliance with any standard.');
     }
   });
@@ -865,7 +1217,8 @@ describe('removed rule pages', () => {
       const html = page(x.id);
       const hrefs = hrefsOf(html);
       expect({ id: x.id, noindex: html.includes('<meta name="robots" content="noindex, follow">') }).toEqual({ id: x.id, noindex: true });
-      expect(hrefs.some((h) => h.startsWith('/play/'))).toBe(false);
+      // The header and footer link /play/ on every page; the playground button is the /play/? link.
+      expect(hrefs.some((h) => h.startsWith('/play/?'))).toBe(false);
       expect(html).not.toContain('false_result.yml');
       expect(html).not.toContain('id="seen"');
       expect(decode(html)).not.toContain('Report a false positive');
@@ -1207,13 +1560,13 @@ describe('vendor pages', () => {
     expect(text).toContain('No public device configs');
   });
 
-  test('check a config: export commands and the sentriflow command; no playground button while PLAYGROUND is off', () => {
+  test('check a config: export commands and the sentriflow command; the playground button exactly while PLAYGROUND is on', () => {
     for (const v of DATA.vendors) {
       const html = vendorPage(v.id);
       const sec = decode(between(html, /<section[^>]*aria-labelledby="check"[^>]*>/, '</section>'));
       for (const c of v.exportCommands) expect(sec).toContain(c);
       expect(sec).toContain(`sentriflow -f human -v ${v.id} router.cfg`);
-      expect(html.includes('/play/')).toBe(PLAYGROUND);
+      expect(html.includes('/play/?vendor=')).toBe(PLAYGROUND);
     }
   });
 
@@ -1353,9 +1706,12 @@ function sitemapEntries(): SitemapEntry[] {
 }
 
 describe('navigation and rule links (Task 13)', () => {
-  test('the header has Rules, Vendors and Community, internal and in that order; About is not in it', () => {
+  test('the header has Playground, Rules, Vendors, CI and Community, internal and in that order; About is not in it', () => {
     const html = read('index.html');
-    expect(navHrefs(html)).toEqual(['/rules/', '/vendors/', '/community/']);
+    expect(navHrefs(html)).toEqual(['/play/', '/rules/', '/vendors/', '/ci/', '/community/']);
+    // Mobile: "Playground" stays next to the Menu button (site design 2.1); Install moved to the footer only.
+    expect(html).toContain('<a class="head-quick" href="/play/">Playground</a>');
+    expect(html).not.toContain('class="head-quick" href="/#install"');
     const aux = between(html, /<div class="head-aux">/, '</div>');
     expect([...aux.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(['https://docs.sentriflow.com.au/', '/github']);
   });
@@ -1367,15 +1723,18 @@ describe('navigation and rule links (Task 13)', () => {
     expect(navCurrent(read('vendors/index.html'))).toEqual(['/vendors/']);
     expect(navCurrent(read('vendors/cisco-ios/index.html'))).toEqual(['/vendors/']);
     expect(navCurrent(read('community/index.html'))).toEqual(['/community/']);
+    expect(navCurrent(read('play/index.html'))).toEqual(['/play/']);
+    expect(navCurrent(read('ci/index.html'))).toEqual(['/ci/']);
     expect(navCurrent(read('index.html'))).toEqual([]);
     expect(navCurrent(read('privacy/index.html'))).toEqual([]);
   });
 
-  test('the footer Tool column links Rules and Vendors inside the site', () => {
+  test('the footer Tool column links Playground, Rules, Vendors and CI inside the site, and Install', () => {
     const foot = between(read('index.html'), /<footer class="site-foot">/, '</footer>');
     const tool = between(foot, /<h2>Tool<\/h2>/, '</ul>');
     const hrefs = [...tool.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
-    expect(hrefs.slice(0, 2)).toEqual(['/rules/', '/vendors/']);
+    expect(hrefs.slice(0, 4)).toEqual(['/play/', '/rules/', '/vendors/', '/ci/']);
+    expect(hrefs).toContain('/#install');
   });
 
   test('no page links the rule catalogue in the docs', () => {
@@ -1419,8 +1778,124 @@ describe('navigation and rule links (Task 13)', () => {
   });
 });
 
+describe('home page, full (plan 1b Task 8)', () => {
+  const html = (): string => read('index.html');
+  /** Visible text: scripts, styles, <pre> and <code> removed, tags stripped. */
+  const prose = (): string =>
+    decode(
+      html()
+        .replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ')
+        .replace(/<pre\b[\s\S]*?<\/pre>/g, ' ')
+        .replace(/<code\b[\s\S]*?<\/code>/g, ' ')
+        .replace(/<[^>]+>/g, ''),
+    );
+  const section = (id: string): string => between(html(), new RegExp(`<section[^>]*aria-labelledby="${id}"`), '</section>');
+  const tier1 = DATA.vendors.filter((v) => v.tier === 'tier1');
+  const word = (n: number): string => ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][n] ?? String(n);
+
+  test('exactly one filled button, "Try it on a config", and it goes to /play/', () => {
+    const primaries = [...html().matchAll(/<a class="btn btn-primary[^"]*" href="([^"]+)">([^<]+)<\/a>/g)];
+    expect(primaries.length).toBe(1);
+    expect(primaries[0]?.[1]).toBe('/play/');
+    expect(primaries[0]?.[2]).toBe('Try it on a config');
+    expect((html().match(/btn-primary/g) ?? []).length).toBe(1);
+  });
+
+  test('the hero line under the button, and the demo links to the playground with the sample name', () => {
+    expect(prose()).toContain('Also a GitHub Action and a VS Code extension. The playground runs in your browser; your config is not uploaded.');
+    expect(html()).toContain('<a class="more" href="/play/?sample=cisco-ios-edge">Open this config in the playground</a>');
+  });
+
+  test('the description mentions the browser and keeps the length', () => {
+    const d = decode(html().match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '');
+    expect(d).toBe('Open-source linter for Cisco, Juniper, Arista and Palo Alto configs. Paste a config in the browser or run the CLI. Findings include line numbers and fixes.');
+    expect(d.length).toBeLessThanOrEqual(155);
+  });
+
+  test('"Check it yourself" shows the numbers from the data and four claims', () => {
+    const s = decode(section('check-h'));
+    expect(s).toContain(`run on ${DATA.corpus.deviceFiles} public lab and example device configurations from ${DATA.corpus.sources} open repositories. ${word(tier1.length)} platforms meet the Tier 1 bar`);
+    expect((section('check-h').match(/<li>/g) ?? []).length).toBe(4);
+    expect(section('check-h')).toContain('<a class="more ext" href="https://github.com/sentriflow/sentriflow/blob/main/docs/corpus-results.md">Corpus results and method</a>');
+    expect(section('check-h')).toContain('<a class="more" href="/play/#verify">How to verify it</a>');
+    // Claim 4 has no link yet (/compare/ is phase 2).
+    const claim4 = section('check-h').split('<li>')[4] ?? '';
+    expect(claim4).toContain('It says what it does not do');
+    expect(claim4).not.toContain('<a ');
+  });
+
+  test('claim 2 names the CLI and the extension only when each is true', () => {
+    const base = 'Each rule has a permanent address with a config that fails, a config that passes, the exact message, and how to fix or suppress it.';
+    expect(claim2('0.11.0', true)).toBe(`${base} The CLI and the extension link to it.`);
+    expect(claim2('0.11.0', false)).toBe(`${base} The CLI links to it.`);
+    expect(claim2('0.10.9', true)).toBe(base);
+    expect(claim2('0.11.0-rc.1', true)).toBe(base);
+    // The built page follows the data and the flag.
+    const shown = decode(section('check-h'));
+    expect(shown).toContain(claim2(DATA.build.version, VSCODE_RULE_LINKS));
+    expect(shown.includes('The CLI and the extension link to it.')).toBe(versionAtLeast(DATA.build.version, '0.11.0') && VSCODE_RULE_LINKS);
+  });
+
+  test('the version compare ranks a prerelease below its release', () => {
+    const cases: [string, boolean][] = [['0.11.0-rc.1', false], ['0.11.0', true], ['0.11.1', true], ['0.10.9', false], ['1.0.0', true], ['0.11.0+build.5', true], ['v0.12.0', true], ['not a version', false]];
+    for (const [v, ok] of cases) expect({ v, ok: versionAtLeast(v, '0.11.0') }).toEqual({ v, ok });
+    expect(versionAtLeast('0.11.0-rc.2', '0.11.0-rc.1')).toBe(true);
+    expect(versionAtLeast('0.11.0-rc.1', '0.11.0-rc.1')).toBe(true);
+    expect(versionAtLeast('0.11.0-rc.1', '0.11.0-rc.2')).toBe(false);
+    expect(versionAtLeast('0.11.0-rc.10', '0.11.0-rc.9')).toBe(true);
+    expect(versionAtLeast('0.11.0-rc', '0.11.0-rc.1')).toBe(false);
+  });
+
+  test('the VS Code card keeps the plain sentence until the rule links ship', () => {
+    const way = between(html(), /<h3>In VS Code<\/h3>/, '</article>');
+    const linked = 'Findings appear as you type. The rule id in each one links to its page, so the explanation is one click from the squiggle.';
+    expect(decode(way).includes(linked)).toBe(VSCODE_RULE_LINKS);
+    expect(decode(way)).toContain(VSCODE_RULE_LINKS ? linked : 'Findings appear as you type, with the rule id and the line');
+  });
+
+  test('"Set up CI" links the CI page', () => {
+    const m = html().match(/<a class="(more(?: ext)?)" href="([^"]+)">Set up CI<\/a>/);
+    expect(m?.[2]).toBe('/ci/');
+    expect(m?.[1]).toBe('more');
+  });
+
+  test('the platform table lists Tier 1, then Experimental with at least 5 device files, each linking its vendor page', () => {
+    const expected = [...tier1, ...DATA.vendors.filter((v) => v.tier === 'experimental' && (v.corpus?.deviceFiles ?? 0) >= 5)];
+    const table = between(section('vendors-h'), /<table>/, '</table>');
+    const rows = [...table.matchAll(/<tr><th scope="row"><a href="([^"]+)">([^<]+)<\/a><\/th>([\s\S]*?)<\/tr>/g)];
+    expect(rows.map((m) => [m[1], decode(m[2] ?? '')])).toEqual(expected.map((v) => [`/vendors/${v.id}/`, v.name]));
+    for (const [i, v] of expected.entries()) {
+      const cells = [...(rows[i]?.[3] ?? '').matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => (c[1] ?? '').replace(/<[^>]+>/g, '').trim());
+      expect({ id: v.id, tested: cells[1], rules: cells[3] }).toEqual({ id: v.id, tested: String(v.corpus?.deviceFiles ?? 0), rules: String(v.ruleCount) });
+    }
+    // Tier 1 first.
+    const tiers = expected.map((v) => v.tier);
+    expect(tiers).toEqual([...tiers].sort((a, b) => Number(b === 'tier1') - Number(a === 'tier1')));
+  });
+
+  test('the labels aside names the other Experimental platforms, what is not supported, and links /vendors/', () => {
+    const aside = decode(between(section('vendors-h'), /<div class="aside-note">/, '</div>'));
+    const shown = new Set(DATA.vendors.filter((v) => v.tier === 'experimental' && (v.corpus?.deviceFiles ?? 0) >= 5).map((v) => v.id));
+    for (const v of DATA.vendors.filter((x) => x.tier === 'experimental')) expect({ id: v.id, named: aside.includes(v.name) }).toEqual({ id: v.id, named: !shown.has(v.id) });
+    expect(aside).toContain('Not supported yet: Cisco ASA and IOS-XR.');
+    expect(section('vendors-h')).toContain('<a class="more" href="/vendors/">All platforms and known gaps</a>');
+  });
+
+  test('no counts with a plus, "trusted by" or stars in the visible text', () => {
+    expect(/\b\d+\+|trusted by|stars?\b/i.test(prose())).toBe(false);
+  });
+
+  test('links to pages that do not exist yet are absent: no /corpus/ or /compare/ (/ci/ exists)', () => {
+    const hrefs = [...html().matchAll(/href="([^"]+)"/g)].map((m) => m[1] ?? '');
+    expect(hrefs).toContain('/ci/');
+    for (const h of hrefs) {
+      expect(h.startsWith('/corpus/') || h.startsWith('/compare/')).toBe(false);
+    }
+  });
+});
+
 describe('titles and descriptions of every indexable page (rulings C2, C3)', () => {
-  const pages = ['/', '/community/', '/privacy/', '/legal/', '/rules/', '/vendors/', ...DATA.vendors.map((v) => `/vendors/${v.id}/`), ...INDEXABLE_RULES];
+  const pages = ['/', '/play/', '/ci/', '/community/', '/privacy/', '/legal/', '/rules/', '/vendors/', ...DATA.vendors.map((v) => `/vendors/${v.id}/`), ...INDEXABLE_RULES];
   test.each(pages)('%s', (path) => {
     const html = read(pageFile(path));
     const title = decode(html.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '');
@@ -1465,6 +1940,7 @@ describe('sitemap lastmod (ruling C5, Task 13)', () => {
     const shallow = isShallowRepository(REPO);
     const sources: Record<string, string> = {
       '/': 'index.astro',
+      '/play/': 'play/index.astro',
       '/community/': 'community/index.astro',
       '/privacy/': 'privacy/index.astro',
       '/legal/': 'legal/index.astro',
@@ -1520,6 +1996,8 @@ describe('share images (Task 14, site design 6.5)', () => {
     for (const r of DATA.rules) expect(urls.has(`${ORIGIN}/og/rules/${r.id}.png`)).toBe(true);
     for (const v of DATA.vendors) expect(urls.has(`${ORIGIN}/og/vendors/${v.id}.png`)).toBe(true);
     expect(urls.has(`${ORIGIN}/og/index.png`)).toBe(true);
+    expect(urls.has(`${ORIGIN}/og/play.png`)).toBe(true);
+    expect(urls.has(`${ORIGIN}/og/ci.png`)).toBe(true);
   });
 
   test('the alt text repeats the card text: rule id, severity word and platform', () => {
@@ -1542,5 +2020,85 @@ describe('share images (Task 14, site design 6.5)', () => {
     };
     walk(DIST);
     expect(fonts).toEqual([]);
+  });
+});
+
+describe('CI page (Task 9)', () => {
+  const html = read('ci/index.html');
+  const text = decode(html);
+  const SNIPPETS: SnippetName[] = ['github-actions', 'gitlab-ci', 'pre-commit', 'docker'];
+
+  test.each(SNIPPETS)('the %s snippet is on the page verbatim, as the docs have it', (name) => {
+    const snippet = readSnippet(name);
+    expect(snippet.text.length).toBeGreaterThan(0);
+    const unescape = (v: string): string => v.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    // The Copy button carries the fence verbatim (an attribute value may hold ">", so it is read by its quotes).
+    const copies = [...html.matchAll(/data-copy="([^"]*)"/g)].map((m) => unescape(m[1] ?? ''));
+    expect(copies).toContain(snippet.text);
+    // The block shows it: one span per line in a file panel, the text itself in the terminal block.
+    const block = name === 'docker'
+      ? decode(html.match(/<pre[^>]*aria-label="Docker command"[^>]*>([\s\S]*?)<\/pre>/)?.[1] ?? '')
+      : [...html.matchAll(/<span class="l">([^<]*)<\/span>/g)].map((m) => unescape(m[1] ?? '')).join('\n');
+    expect(block).toContain(snippet.text);
+  });
+
+  test('"Each alert links to the rule\'s page" shows only once the CLI emits rule links', () => {
+    expect(ruleLinksShipped('0.11.0-rc.1')).toBe(false);
+    expect(ruleLinksShipped('0.10.0')).toBe(false);
+    expect(ruleLinksShipped('0.11.0')).toBe(true);
+    expect(text.includes("Each alert links to the rule's page on this site.")).toBe(ruleLinksShipped(DATA.build.version));
+  });
+
+  test('the github-actions snippet uses the action at v0', () => {
+    expect(text).toContain('uses: sentriflow/sentriflow@v0');
+  });
+
+  test('one H1, four method H2s each reached by a jump link, in the designed order', () => {
+    expect((html.match(/<h1[\s>]/g) ?? []).length).toBe(1);
+    const h2 = [...html.matchAll(/<h2 id="([^"]+)">([^<]+)<\/h2>/g)].map((m) => [m[1], m[2]]);
+    expect(h2).toEqual([
+      ['github-actions', 'GitHub Actions'],
+      ['gitlab-ci', 'GitLab CI'],
+      ['pre-commit', 'pre-commit'],
+      ['docker', 'Docker, or any other CI'],
+      ['output', 'What the output looks like'],
+      ['accepting', 'Accepting a finding'],
+    ]);
+    const jump = between(html, /<p class="jump">/, '</p>');
+    expect([...jump.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(['#github-actions', '#gitlab-ci', '#pre-commit', '#docker']);
+  });
+
+  test('"What the output looks like" is the home page transcript, character for character', () => {
+    const pre = (page: string): string => decode(page.match(/<pre[^>]*aria-label="Terminal output"[^>]*>([\s\S]*?)<\/pre>/)?.[1] ?? '');
+    const shown = pre(html);
+    expect(shown.length).toBeGreaterThan(100);
+    expect(shown).toBe(pre(read('index.html')));
+  });
+
+  test('the only script is /copy.js, and there are no tabs or images', () => {
+    expect([...html.matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1])).toEqual(['/copy.js']);
+    expect(html).not.toContain('role="tab"');
+    expect(html).not.toContain('<img');
+  });
+
+  test('the notes and the exit codes line are present; the docs links use the docs host', () => {
+    expect(text).toContain('SARIF upload needs GitHub Advanced Security on private repositories');
+    expect(text).toContain('@v0 follows the latest 0.x release: pin a version or a commit SHA if you prefer.');
+    expect(text).toContain('Exit codes: 0 no finding at or above --fail-on');
+    const article = between(html, /<article class="prose">/, '</article>');
+    const docs = [...article.matchAll(/href="(https:\/\/docs\.sentriflow\.com\.au[^"]*)"/g)].map((m) => m[1]);
+    expect(docs).toEqual([
+      'https://docs.sentriflow.com.au/integrations/github-actions/',
+      'https://docs.sentriflow.com.au/integrations/gitlab-ci/',
+      'https://docs.sentriflow.com.au/integrations/docker-pre-commit/',
+      'https://docs.sentriflow.com.au/integrations/docker-pre-commit/',
+      'https://docs.sentriflow.com.au/cli/suppressions/',
+    ]);
+  });
+
+  test('is in the sitemap, and the playground and home link it', () => {
+    expect(INDEXED).toContain('/ci/');
+    expect(read('play/index.html')).toContain('href="/ci/"');
+    expect(read('index.html')).toContain('href="/ci/"');
   });
 });

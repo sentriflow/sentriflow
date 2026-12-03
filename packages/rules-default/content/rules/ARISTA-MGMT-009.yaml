@@ -1,1 +1,12 @@
-title: "SNMPv1/v2c communities should be replaced by SNMPv3 auth-priv"
+title: "SNMPv1 and v2c communities should be replaced by SNMPv3 with privacy"
+checks: |
+  Reads every `snmp-server` line on Arista EOS. Each `snmp-server community` line is an `error`, one finding per line. For a community named `public` or `private`, in any letter case, the message says it is a default community; the message masks the name. Each `snmp-server group <name> v3` line without `priv` is an `error` too.
+why: |
+  SNMPv1 and SNMPv2c support only trivial authentication, based on community strings sent in plain text, and RFC 3410 calls them fundamentally insecure. SNMPv3 adds authentication and privacy (encryption): its security capabilities provide data integrity, source authenticity and confidentiality.
+sources:
+  - title: "RFC 3410: Introduction and Applicability Statements for Internet-Standard Management Framework"
+    url: https://www.rfc-editor.org/rfc/rfc3410
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc3410
+  date: 2026-12-03
+topic: snmpv3

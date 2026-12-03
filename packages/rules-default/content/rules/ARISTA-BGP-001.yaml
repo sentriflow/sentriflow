@@ -1,2 +1,20 @@
 title: "BGP sessions must be authenticated"
+checks: |
+  Reads each `router bgp` section on Arista EOS and judges every neighbour that has a remote AS, its own or one inherited from its peer group. A neighbour is authenticated when it or its peer group has `neighbor ... password`: TCP MD5 (`password <key>`) or the TCP Authentication Option, TCP-AO (`password shared-secret profile <profile> algorithm <algorithm>`). Each neighbour without it is one finding, on the neighbour's own line.
+
+  An eBGP neighbour, whose remote AS differs from its `local-as` (else from its VRF's `local-as`, else from the `router bgp` AS), is a `warning`. So is a neighbour in another member AS of the confederation (listed in `bgp confederation peers`), and a neighbour whose session type cannot be worked out, which is treated as eBGP. An iBGP neighbour, in the same AS, is an `info` finding.
+
+  Peer groups themselves are not reported. How the key is stored (cleartext or type 7) is ARISTA-SEC-001's finding.
+why: |
+  A spoofed TCP reset can bring down a BGP session, and an attacker who gets into the path, for example by ARP spoofing, may even inject packets into it. TCP MD5 (RFC 2385) authenticates each TCP segment with a keyed MD5 digest. The TCP Authentication Option (TCP-AO, RFC 5925) replaces it: each segment carries a message authentication code computed from a key configured on both routers, and a segment whose code does not match is silently discarded. RFC 7454 (BCP 194) says TCP-AO, which offers stronger protection, should be preferred where it is implemented.
+
+  RFC 7454 does not require session protection, but recommends that operators weigh the trade-offs and apply it where appropriate.
+sources:
+  - title: "RFC 7454: BGP Operations and Security (BCP 194), section 5.1"
+    url: https://www.rfc-editor.org/rfc/rfc7454#section-5.1
+  - title: "RFC 5925: The TCP Authentication Option"
+    url: https://www.rfc-editor.org/rfc/rfc5925
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc7454#section-5.1
+  date: 2026-12-03
 topic: bgp-session-auth

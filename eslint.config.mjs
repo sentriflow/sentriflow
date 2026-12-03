@@ -16,6 +16,8 @@ export default tseslint.config(
       "**/node_modules/**",
       "**/coverage/**",
       "**/*.d.ts",
+      // Generated, minified playground scripts (packages/site/scripts/build-playground.ts)
+      "packages/site/public/play/**",
     ],
   },
   {

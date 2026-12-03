@@ -1,2 +1,14 @@
-title: "SNMP should use SNMPv3 and avoid default community strings"
-topic: snmp-community
+title: "SNMP should use SNMPv3, not v2c communities"
+checks: |
+  Reads `deviceconfig system snmp-setting access-setting` on Palo Alto PAN-OS. A `version v2c` setting is a `warning`. When its community is `public`, `private` or `community`, the same finding also says that the community is a default one, and masks it. SNMPv3 settings pass.
+why: |
+  With SNMPv2c the firewall uses a community string, and Palo Alto Networks' SNMP help says SNMP messages contain community strings in clear text. It also says not to use the default community string public.
+
+  SNMPv3 user accounts provide authentication, privacy and access control: the firewall hashes the password with SHA and uses AES to encrypt SNMP traps.
+sources:
+  - title: "Palo Alto Networks PAN-OS 11.2 help: Enable SNMP Monitoring"
+    url: https://docs.paloaltonetworks.com/ngfw/help/11-2/device/device-setup-operations/enable-snmp-monitoring
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/help/11-2/device/device-setup-operations/enable-snmp-monitoring
+  date: 2026-12-03
+topic: snmpv3

@@ -1,1 +1,12 @@
-title: "BFD should be configured for BGP neighbors"
+title: "BGP neighbours should use BFD"
+checks: |
+  Reads each `router bgp` section on Arista EOS. A section with no `neighbor <ip|peer-group> bfd` line (or `neighbor ... fall-over bfd`) directly under it is an `info` finding. One such line, for any neighbour or peer group, passes the whole section: the rule does not check each neighbour.
+why: |
+  Routing protocols find a failed neighbour with their own hello messages. RFC 5880 says the detection times these give are no better than a second, which is far too long for some applications and represents a great deal of lost data at gigabit rates. Bidirectional Forwarding Detection (BFD) detects faults in the path between two forwarding engines with low overhead and potentially very low latency, independently of the routing protocol.
+sources:
+  - title: "RFC 5880: Bidirectional Forwarding Detection (BFD)"
+    url: https://www.rfc-editor.org/rfc/rfc5880
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc5880
+  date: 2026-12-03
+topic: bfd

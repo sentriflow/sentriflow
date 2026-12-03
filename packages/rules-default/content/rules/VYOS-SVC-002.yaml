@@ -1,1 +1,12 @@
-title: "SSH should disable password authentication (prefer keys)"
+title: "SSH should accept keys only, not passwords"
+checks: |
+  Reads `service ssh` on VyOS. Without `disable-password-authentication` it is an `info` finding. A configuration without `service ssh` is not judged.
+why: |
+  VyOS's SSH documentation says `disable-password-authentication` disables password-based authentication, so that logins use SSH keys only, and that this hardens security.
+sources:
+  - title: "VyOS documentation: SSH"
+    url: https://docs.vyos.io/en/rolling/configuration/service/ssh.html
+checked:
+  against: https://docs.vyos.io/en/rolling/configuration/service/ssh.html
+  date: 2026-12-03
+topic: ssh-key-auth

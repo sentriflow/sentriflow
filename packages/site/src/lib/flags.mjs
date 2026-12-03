@@ -9,11 +9,12 @@
 export const ABOUT_PLACEHOLDER = true;
 
 /**
- * True once the playground (/play/) exists (plan 1B). Until then no page links
- * to it: "Open in the playground" is not rendered.
+ * True once the playground (/play/) exists (plan 1B Task 4). It turns on the
+ * links to it: "Open in the playground" on rule pages that have an example
+ * (ruling C5a) and "/play/?vendor=<id>" on vendor pages.
  * @type {boolean}
  */
-export const PLAYGROUND = false;
+export const PLAYGROUND = true;
 
 /**
  * True once the vendor pages (/vendors/ and /vendors/<id>/) are built. Until
@@ -22,3 +23,19 @@ export const PLAYGROUND = false;
  * @type {boolean}
  */
 export const VENDOR_PAGES = true;
+
+/**
+ * True once the CI page (/ci/) exists (plan 1b Task 9). Off, the playground's
+ * "Add it to CI" and the home page's "Set up CI" link to the docs CI guide.
+ * @type {boolean}
+ */
+export const CI_PAGE = true;
+
+/**
+ * True once the Marketplace extension whose findings link each rule id to its
+ * page is published (plan 1b Task 8, step 6: the owner flips it). Until then
+ * the home page's VS Code card keeps the plain sentence and claim 2 does not
+ * say the extension links to the rule pages.
+ * @type {boolean}
+ */
+export const VSCODE_RULE_LINKS = false;

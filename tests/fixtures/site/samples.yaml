@@ -1,0 +1,31 @@
+# Playground samples (site design 3.2): one per Tier 1 platform, in vendors.yaml order.
+# `file` is relative to tests/fixtures/site/. Each is detected as its platform with
+# high confidence and produces at least one error (tests/site-data/samples.test.ts).
+- name: cisco-ios-edge
+  label: 'Cisco IOS: edge router'
+  vendor: cisco-ios
+  file: edge-rtr-01.cfg
+- name: cisco-nxos-core
+  label: 'NX-OS: core switch'
+  vendor: cisco-nxos
+  file: samples/cisco-nxos-core.cfg
+- name: juniper-junos-edge
+  label: 'Junos: edge firewall'
+  vendor: juniper-junos
+  file: samples/juniper-junos-edge.cfg
+- name: arista-eos-leaf
+  label: 'EOS: leaf switch'
+  vendor: arista-eos
+  file: samples/arista-eos-leaf.cfg
+- name: paloalto-panos-fw
+  label: 'PAN-OS: firewall'
+  vendor: paloalto-panos
+  file: samples/paloalto-panos-fw.cfg
+- name: vyos-edge
+  label: 'VyOS: edge router'
+  vendor: vyos
+  file: samples/vyos-edge.cfg
+- name: cumulus-linux-leaf
+  label: 'Cumulus: leaf switch (interfaces file)'
+  vendor: cumulus-linux
+  file: samples/cumulus-linux-leaf.cfg

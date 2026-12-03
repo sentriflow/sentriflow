@@ -28,6 +28,8 @@ const iso = (date) => new Date(`${date.slice(0, 10)}T00:00:00Z`).toISOString();
 
 const STATIC_PAGES = /** @type {Record<string, string>} */ ({
   '/': 'index.astro',
+  '/play/': 'play/index.astro',
+  '/ci/': 'ci/index.astro',
   '/about/': 'about/index.astro',
   '/community/': 'community/index.astro',
   '/privacy/': 'privacy/index.astro',

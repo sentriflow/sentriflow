@@ -120,7 +120,7 @@ svg.i { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; s
 .head-in > .menu { margin-left: auto; }
 .head-quick + .menu { margin-left: 0; }
 .head-quick { margin-left: auto; font-size: 0.9375rem; font-weight: 600; text-decoration: none; padding: var(--s2) var(--s2); }
-@media (max-width: 22.4rem) { .head-quick { display: none; } .head-quick + .menu { margin-left: auto; } }
+@media (max-width: 22.49rem) { .head-quick { display: none; } .head-quick + .menu { margin-left: auto; } }
 .menu { position: static; }
 .menu summary { list-style: none; cursor: pointer; font-size: 0.9375rem; padding: var(--s2) var(--s3); border: 1px solid var(--ctl); border-radius: var(--radius); min-height: 2.75rem; display: inline-flex; align-items: center; }
 .menu summary::-webkit-details-marker { display: none; }
@@ -144,9 +144,16 @@ svg.i { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; s
 .cmd { display: inline-flex; align-items: stretch; max-width: 100%; border: 1px solid var(--ctl); border-radius: var(--radius); background: var(--bg-code); min-height: 2.75rem; }
 .cmd code { display: flex; align-items: center; padding: 0 var(--s3); font-size: 0.875rem; white-space: nowrap; overflow-x: auto; user-select: all; }
 .cmd code::before { content: "$ "; color: var(--faint); white-space: pre; user-select: none; }
-.cmd button { border: 0; border-left: 1px solid var(--border); background: transparent; color: var(--muted); font: 500 0.8125rem var(--font-sans); padding: 0 var(--s3); cursor: pointer; border-radius: 0 var(--radius) var(--radius) 0; min-width: 2.75rem; }
+.cmd button { flex: none; white-space: nowrap; border: 0; border-left: 1px solid var(--border); background: transparent; color: var(--muted); font: 500 0.8125rem var(--font-sans); padding: 0 var(--s3); cursor: pointer; border-radius: 0 var(--radius) var(--radius) 0; min-width: 2.75rem; }
 .cmd button:hover { color: var(--text); background: var(--bg-subtle); }
 .cmd button[hidden] { display: none; }
+/* Copy button in a file panel's or terminal block's head (a snippet that is several lines). */
+.copy-btn { margin-left: auto; border: 1px solid var(--ctl); border-radius: var(--radius); background: transparent; color: var(--muted); font: 500 0.8125rem/1 var(--font-sans); padding: var(--s2) var(--s3); min-height: 1.75rem; cursor: pointer; text-transform: none; letter-spacing: 0; }
+.copy-btn:hover { color: var(--text); background: var(--bg); }
+.copy-btn[hidden] { display: none; }
+.term-head.has-copy { display: flex; align-items: center; gap: var(--s3); }
+.term .copy-btn { border-color: var(--term-border); color: var(--term-muted); }
+.term .copy-btn:hover { color: var(--term-text); background: transparent; }
 
 /* ---------- Severity ---------- */
 .sev { display: inline-flex; align-items: center; gap: 0.35em; font: 600 0.8125rem/1 var(--font-mono); white-space: nowrap; }
@@ -170,6 +177,7 @@ svg.i { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; s
 .code .l { display: block; position: relative; padding: 0 var(--s4) 0 calc(var(--num) + 2rem); white-space: pre; counter-increment: ln; scroll-margin-block: 6rem; }
 .code .l::before { content: counter(ln); position: absolute; left: 0; width: var(--num); text-align: right; color: var(--faint); user-select: none; }
 .code.plain .l { padding-left: var(--s4); }
+.code .l:empty::after { content: " "; }
 .code.plain .l::before { content: none; }
 .code .l.e { --c: var(--err); background: var(--err-bg); }
 .code .l.w { --c: var(--warn); background: var(--warn-bg); }
@@ -235,6 +243,7 @@ svg.i { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; s
 @media (min-width: 60rem) and (min-height: 44rem) { .demo > .file { position: sticky; top: var(--s4); } }
 .demo-note { margin-top: var(--s4); display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); align-items: baseline; justify-content: space-between; font-size: 0.9375rem; color: var(--muted); }
 .demo-note p { max-width: 44rem; }
+.demo-links { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); }
 .raw { margin-top: var(--s4); }
 .raw > summary { border: 0; padding-inline: 0; width: fit-content; }
 .cols-3 { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
@@ -242,6 +251,16 @@ svg.i { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; s
 .way h3 { margin-bottom: var(--s2); }
 .way p { color: var(--muted); font-size: 0.9375rem; margin-block: var(--s3); }
 .way .term, .way .file { margin-top: var(--s3); }
+/* Home: the four claims and the platform table beside what the labels mean. */
+.checks { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5) var(--s7); padding: 0; list-style: none; }
+@media (min-width: 48rem) { .checks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.checks li { padding-top: var(--s4); border-top: 2px solid var(--text); }
+.checks p { color: var(--muted); margin-block: var(--s2) var(--s3); }
+.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s6); }
+@media (min-width: 60rem) { .split { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); align-items: start; } }
+.aside-note { border-left: 3px solid var(--border); padding-left: var(--s4); color: var(--muted); font-size: 0.9375rem; }
+.aside-note h3 { color: var(--text); margin-bottom: var(--s2); }
+.aside-note p + p { margin-top: var(--s3); }
 .contrib { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); align-items: center; }
 @media (min-width: 56rem) { .contrib { grid-template-columns: minmax(0, 1fr) auto; } }
 .contrib .lede { margin-top: var(--s3); }
@@ -402,3 +421,88 @@ meter::-moz-meter-bar { background: var(--text); border-radius: 999px; }
 .statrow dd { font: 700 2rem/1.1 var(--font-sans); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .statrow dt { color: var(--muted); font-size: 0.875rem; margin-top: var(--s1); }
 @media (min-width: 40rem) { .statrow { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* ---------- Playground (/play/, site design 3.2; mockup play.html) ---------- */
+.play-head { padding-block: var(--s5) var(--s4); }
+.play-head h1 { font-size: clamp(1.75rem, 1.4rem + 1.6vw, 2.25rem); letter-spacing: -0.02em; }
+.play-head p { color: var(--muted); margin-top: var(--s2); max-width: 44rem; }
+.proof { display: flex; gap: var(--s3); align-items: flex-start; border: 1px solid var(--border); border-left: 3px solid var(--pass); border-radius: var(--radius); padding: var(--s3) var(--s4); font-size: 0.9375rem; margin-bottom: var(--s4); }
+.proof svg { color: var(--pass); font-size: 1.125rem; margin-top: 0.2em; }
+.proof details { margin-top: var(--s1); }
+.proof summary { cursor: pointer; color: var(--accent); font-weight: 600; width: fit-content; min-height: 1.5rem; }
+.proof ol { padding-left: 1.25rem; margin-top: var(--s2); color: var(--muted); }
+.toolbar { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: end; margin-bottom: var(--s3); }
+.field { display: grid; gap: var(--s1); min-width: 0; flex: 1 1 13rem; max-width: 22rem; }
+.field label { font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
+.field select { font: 400 0.9375rem var(--font-sans); color: var(--text); background: var(--bg); border: 1px solid var(--ctl); border-radius: var(--radius); min-height: 2.75rem; padding: 0 var(--s3); width: 100%; }
+.toolbar .btn { flex: 1 1 100%; }
+.toolbar .btn[hidden] { display: none; }
+@media (min-width: 40rem) { .toolbar .btn { flex: 0 0 auto; margin-left: auto; } }
+.toolbar kbd { font-size: 0.75rem; font-weight: 400; }
+.play-nojs { flex: 1 1 100%; font-size: 0.9375rem; color: var(--muted); }
+.play { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); align-items: start; padding-bottom: var(--s7); }
+@media (min-width: 62rem) { .play { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); } }
+@media (min-width: 62rem) and (min-height: 44rem) { .play > .file { position: sticky; top: var(--s4); } }
+.editor-title { font-size: inherit; letter-spacing: 0; }
+/* The gutter and the textarea scroll together inside .editor, so the line numbers stay beside their lines without script. */
+.editor { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr); background: var(--bg-code); font: 400 0.8125rem/1.6 var(--font-mono); }
+@media (max-width: 61.99rem) { .editor { max-height: 50vh; overflow-y: auto; } }
+.editor .gutter { padding-block: var(--s3); color: var(--faint); text-align: right; user-select: none; border-right: 1px solid var(--border-soft); }
+.editor .gutter span { display: block; position: relative; padding-right: 1.25rem; }
+.editor .gutter .e, .editor .gutter .w, .editor .gutter .n { box-shadow: inset 3px 0 0 var(--c); background: var(--cb); }
+.editor .gutter .e { --c: var(--err); --cb: var(--err-bg); } .editor .gutter .w { --c: var(--warn); --cb: var(--warn-bg); } .editor .gutter .n { --c: var(--info); --cb: var(--info-bg); }
+.editor .gutter .e::after, .editor .gutter .w::after, .editor .gutter .n::after { content: ""; position: absolute; right: 0.25rem; top: 0.33em; width: 0.8125rem; height: 0.8125rem; background: var(--c); -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
+.editor .gutter .e::after { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.2 1.5h5.6l3.7 3.7v5.6l-3.7 3.7H5.2l-3.7-3.7V5.2zM5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2'/%3E%3C/svg%3E"); }
+.editor .gutter .w::after { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.2l6.6 11.6H1.4zM8 6.6v3.2M8 11.9v.1'/%3E%3C/svg%3E"); }
+.editor .gutter .n::after { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6.4'/%3E%3Cpath d='M8 7.4v3.8M8 4.9v.1'/%3E%3C/svg%3E"); }
+.editor textarea { display: block; width: 100%; border: 0; margin: 0; resize: vertical; background: transparent; color: var(--text); font: inherit; padding: var(--s3) var(--s4); white-space: pre; overflow-x: auto; tab-size: 2; }
+.editor textarea:focus-visible { outline-offset: -2px; }
+.status { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); align-items: center; justify-content: space-between; padding: var(--s2) var(--s4); border-top: 1px solid var(--border); font-size: 0.8125rem; color: var(--muted); background: var(--bg-subtle); }
+.results { min-width: 0; }
+.results-head { display: grid; gap: var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); background: var(--bg-subtle); }
+.results-head h2 { font-size: 1.0625rem; letter-spacing: 0; }
+.filters { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.filters label { display: inline-flex; align-items: center; gap: var(--s2); border: 1px solid var(--border); border-radius: 999px; padding: 0.3rem 0.7rem 0.3rem 0.5rem; cursor: pointer; background: var(--bg); min-height: 2rem; }
+.filters input { accent-color: var(--accent); margin: 0; width: 0.95rem; height: 0.95rem; }
+/* Rule links that open a new tab (playground only): a little space before the arrow. */
+.f-rule[target] { gap: 0.2em; }
+/* "line N" is a button on the playground (it selects the line in the editor). */
+button.f-line { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+button.f-line:hover { color: var(--text); text-decoration-thickness: 2px; }
+.next { margin-top: var(--s4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--s4); }
+.next p { font-size: 0.9375rem; color: var(--muted); }
+.next strong { color: var(--text); }
+.next .hero-cta { margin-top: 0; }
+/* Playground states (site design 3.2), set by src/play/ui.ts. */
+.field-err { color: var(--err); font-size: 0.8125rem; }
+.field-err[hidden], .play-warn[hidden], .filters[hidden], .f[hidden] { display: none; }
+/* The textarea grows with its text (rows); the gutter takes the textarea's height and follows its scroll. */
+.editor .gutter { overflow: hidden; contain: size; }
+@media (min-width: 62rem) and (min-height: 44rem) { .editor { max-height: calc(100vh - 9rem); overflow-y: auto; } }
+.play-warn { padding: var(--s2) var(--s4); border-top: 1px solid var(--border); font-size: 0.8125rem; color: var(--muted); }
+.play-warn summary { cursor: pointer; min-height: 1.5rem; }
+.play-warn ul { margin-top: var(--s2); padding-left: 1.25rem; }
+.play-msgs { display: grid; gap: var(--s3); padding: var(--s3) var(--s4); }
+.play-msgs:empty { display: none; }
+.play-msgs:not(:empty) + .findings > .f:first-child { border-top: 1px solid var(--border-soft); }
+.banner { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); align-items: flex-start; border: 1px solid var(--border); border-left: 3px solid var(--warn); border-radius: var(--radius); padding: var(--s3); background: var(--warn-bg); font-size: 0.9375rem; }
+.banner > p { flex: 1 1 16rem; min-width: 0; }
+.banner > svg { color: var(--warn); margin-top: 0.2em; flex: none; }
+.banner-exp { border: 1px dashed var(--warn); }
+.play-msg { display: flex; gap: var(--s3); align-items: flex-start; font-size: 0.9375rem; }
+.play-msg > div > * + * { margin-top: var(--s2); }
+.play-msg > svg { flex: none; margin-top: 0.2em; font-size: 1.125rem; }
+.play-msg-err > svg { color: var(--err); }
+.play-msg-pass > svg { color: var(--pass); }
+.play-msg pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8125rem; margin-top: var(--s2); }
+/* Checking: the previous findings stay, dimmed; a spinner only after 300 ms (class "slow"). */
+.results[aria-busy="true"] .panel { opacity: 0.55; }
+.btn.slow::before { content: ""; width: 0.9em; height: 0.9em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; }
+@media (prefers-reduced-motion: no-preference) { .btn.slow::before { animation: spin 0.8s linear infinite; } }
+@keyframes spin { to { transform: rotate(1turn); } }
+
+/* ---------- CI page ---------- */
+.ci .file, .ci .term { margin-top: var(--s3); }
+.ci .jump { margin-bottom: var(--s2); }
+.ci .more-link { margin-top: var(--s3); }
+.ci .more { white-space: normal; }

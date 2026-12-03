@@ -1,1 +1,16 @@
-title: "Zones should have zone protection profiles"
+title: "Zones should have a Zone Protection profile"
+checks: |
+  Reads every zone under `zone` on Palo Alto PAN-OS. A zone without `network zone-protection-profile` (or `zone-protection-profile` directly under it) is an `error`, one finding per zone.
+
+  What the profiles contain is checked by PAN-DOS-001 (flood protection) and PAN-DOS-002 (reconnaissance protection).
+why: |
+  A Zone Protection profile defends a zone against floods, reconnaissance, packet-based attacks and non-IP-protocol-based attacks, based on the aggregate traffic entering it. Palo Alto Networks' documentation says to apply a Zone Protection profile to each zone, and calls it the best practice.
+sources:
+  - title: "Palo Alto Networks Next-Generation Firewall: Zone Protection Profiles"
+    url: https://docs.paloaltonetworks.com/ngfw/administration/zone-protection-and-dos-protection/zone-defense/zone-protection-profiles
+  - title: "Palo Alto Networks PAN-OS 11.2 help: Building Blocks of Security Zones"
+    url: https://docs.paloaltonetworks.com/ngfw/help/11-2/network/network-zones/building-blocks-of-security-zones
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/administration/zone-protection-and-dos-protection/zone-defense/zone-protection-profiles
+  date: 2026-12-03
+topic: zone-protection

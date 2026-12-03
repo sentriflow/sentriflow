@@ -13,6 +13,7 @@ The CLI is published as a container image at `ghcr.io/sentriflow/cli` on every v
 
 Mount the directory you want to validate at `/work`:
 
+{/* site-snippet:docker */}
 ```bash
 docker run --rm -v "$PWD:/work" ghcr.io/sentriflow/cli -D configs/ -R -f human
 ```
@@ -49,10 +50,11 @@ sentriflow:
 
 Add the hook to `.pre-commit-config.yaml`:
 
+{/* site-snippet:pre-commit */}
 ```yaml filename=".pre-commit-config.yaml"
 repos:
   - repo: https://github.com/sentriflow/sentriflow
-    rev: v0.10.0  # use the latest release tag
+    rev: cli-v0.10.0  # use the latest release tag
     hooks:
       - id: sentriflow
 ```

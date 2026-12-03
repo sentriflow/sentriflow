@@ -1,0 +1,124 @@
+---
+/**
+ * The playground (site design 3.2, mockup play.html) in its prerendered-sample
+ * state: the default sample in the editor and its build-time findings. The UI
+ * module (src/play/ui.ts) takes over from here: it reads `#play-data`, starts
+ * the engine worker after first paint (ruling C1), shows the Check button and
+ * binds the filters, the "line N" buttons and the Copy button. The empty
+ * `#play-msgs`, the hidden `#vendor-err` and `#play-warn` are its slots for
+ * banners, state messages, the platform error and the parser warnings.
+ *
+ * No inline style anywhere: the page policy is style-src 'self'.
+ */
+import FindingList from './FindingList.astro';
+import InstallCommand from './InstallCommand.astro';
+import { CI_PAGE } from '../lib/flags.mjs';
+import { getSiteData } from '../lib/data';
+import { countLevels } from '../lib/demo';
+import { jsonLdString } from '../lib/html';
+import { editorText, getDefaultSample, getPlayData, getPlaygroundAssets, playSummary, sortForPlay } from '../lib/play';
+import { links } from '../lib/site';
+import type { Level } from '../lib/types';
+
+const data = getSiteData();
+const sample = getDefaultSample();
+const vendor = data.vendors.find((v) => v.id === sample.vendorId);
+if (!vendor) throw new Error(`Playground sample ${sample.name}: unknown vendor ${sample.vendorId}`);
+const { ui } = getPlaygroundAssets();
+
+const text = editorText(sample.text);
+const lineCount = text.split('\n').length;
+const findings = sortForPlay(sample.findings);
+const counts = countLevels(sample.findings);
+const levels: Level[] = ['error', 'warning', 'info'];
+
+// Gutter: the worst severity on each line, as in the annotated config.
+const rank: Record<Level, number> = { error: 3, warning: 2, info: 1 };
+const cls: Record<Level, string> = { error: 'e', warning: 'w', info: 'n' };
+const worst = new Map<number, Level>();
+for (const f of sample.findings) {
+  const prev = worst.get(f.line);
+  if (!prev || rank[f.level] > rank[prev]) worst.set(f.line, f.level);
+}
+// One string: whitespace between the spans would be harmless, but this matches the line count exactly.
+const gutter = Array.from({ length: lineCount }, (_, i) => {
+  const level = worst.get(i + 1);
+  return level ? `<span class="${cls[level]}">${i + 1}</span>` : `<span>${i + 1}</span>`;
+}).join('');
+
+const ciHref = CI_PAGE ? '/ci/' : links.docsIntegrations;
+const command = 'npm install -g @sentriflow/cli';
+---
+<div class="wrap">
+<header class="play-head">
+  <h1>Paste a config. See what's wrong with it.</h1>
+  <p>The SentriFlow engine and all of its rules, running in this browser tab.</p>
+</header>
+
+<div class="proof" id="privacy">
+  <svg class="i" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.2 7V5a2.8 2.8 0 015.6 0v2"/></svg>
+  <div><strong>Nothing you paste leaves this page.</strong> The page is served with a policy (<code>connect-src 'none'</code>) that makes the browser refuse every network request it could send.
+    <details id="verify"><summary>How to verify that</summary>
+      <ol>
+        <li>Open your browser's developer tools and go to the Network tab.</li>
+        <li>Paste a config and press Check config. No request appears.</li>
+        <li>In the Network tab, select the page itself and read the <code>content-security-policy</code> response header.</li>
+        <li>Or turn off your network connection after the page has loaded. It keeps working.</li>
+      </ol>
+    </details>
+  </div>
+</div>
+
+<div class="toolbar">
+  <div class="field"><label for="sample">Sample</label>
+    <select id="sample">
+      {data.playground.samples.map((s) => <option value={s.name} selected={s.name === sample.name}>{s.label}</option>)}
+      <option value="">None (my own config)</option>
+    </select></div>
+  <div class="field"><label for="vendor">Platform</label>
+    <select id="vendor">
+      <option value="" selected>Auto-detect: {vendor.name}</option>
+      <optgroup label="Tier 1">{data.vendors.filter((v) => v.tier === 'tier1').map((v) => <option value={v.id}>{v.name}</option>)}</optgroup>
+      <optgroup label="Experimental">{data.vendors.filter((v) => v.tier === 'experimental').map((v) => <option value={v.id}>{v.name}</option>)}</optgroup>
+    </select>
+    <p class="field-err" id="vendor-err" hidden>Choose the platform: it could not be detected from the config.</p></div>
+  {/* Hidden until the page script runs; without JavaScript the note below takes its place (site design 3.2, states). */}
+  <button class="btn btn-primary" id="check" type="button" hidden>Check config <kbd>Ctrl+Enter</kbd></button>
+  <noscript><p class="play-nojs">The playground needs JavaScript to check your own config. The CLI gives the same results: <code>{command}</code>.</p></noscript>
+</div>
+
+<div class="play">
+  <section class="file" aria-labelledby="ed-h">
+    <div class="file-head"><h2 class="file-name editor-title" id="ed-h">Configuration</h2><span class="file-meta" id="play-meta">{lineCount} lines · {vendor.name} (detected)</span></div>
+    <div class="editor">
+      <div class="gutter" aria-hidden="true" set:html={gutter}></div>
+      <textarea id="cfg" rows={lineCount + 1} wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-labelledby="ed-h" aria-describedby="privacy" placeholder="Paste the output of show running-config, show configuration, or a config file.">{text}</textarea>
+    </div>
+    <div class="status"><span id="play-status">Checked {lineCount} lines</span><span>Stays in this tab</span></div>
+    <details class="play-warn" id="play-warn" hidden></details>
+  </section>
+
+  <section class="results" aria-labelledby="res-h">
+    <div class="panel">
+      <div class="results-head">
+        <h2 id="res-h" tabindex="-1">{playSummary(counts)}</h2>
+        <div class="filters" role="group" aria-label="Show">
+          {levels.map((l) => (
+            <label><input type="checkbox" name="show" value={l} checked><span class={`sev sev-${l}`}><svg class="i" aria-hidden="true" focusable="false"><use href={`#i-${l}`}/></svg>{l} ({counts[l]})</span></label>
+          ))}
+        </div>
+      </div>
+      <p class="sr" id="play-live" role="status"></p>
+      {/* Banners and state messages (site design 3.2, states): filled by the page script, before the list. */}
+      <div class="play-msgs" id="play-msgs"></div>
+      <FindingList findings={findings} label="Findings" id="findings" lineButtons newTab />
+    </div>
+    <div class="next">
+      <p><strong>Run this on a whole directory.</strong> The CLI gives the same findings for every file in a repo, and exits non-zero when there are errors.</p>
+      <div class="hero-cta"><InstallCommand command={command} /><a class={CI_PAGE ? 'more' : 'more ext'} href={ciHref}>Add it to CI</a></div>
+    </div>
+  </section>
+</div>
+</div>
+<script is:inline type="application/json" id="play-data" set:html={jsonLdString(getPlayData())} />
+<script is:inline type="module" src={ui}></script>

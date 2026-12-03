@@ -1,1 +1,12 @@
-title: "Password complexity should be enabled"
+title: "Minimum password complexity should be enabled"
+checks: |
+  Reads `mgt-config` on Palo Alto PAN-OS. Without `password-complexity enabled yes` it is an `error`. With it, a missing `minimum-length` is an `info` finding and a `minimum-length` below 12 is a `warning`. `minimum-length 12` or more passes. In a Panorama template that does not set `password-complexity`, the rule passes.
+why: |
+  The Minimum Password Complexity settings set requirements for the passwords of local accounts. Palo Alto Networks' help says to require strong passwords to help prevent brute force network access attacks from succeeding.
+sources:
+  - title: "Palo Alto Networks PAN-OS 11.2 help: Device > Setup > Management"
+    url: https://docs.paloaltonetworks.com/ngfw/help/11-2/device/device-setup-management
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/help/11-2/device/device-setup-management
+  date: 2026-12-03
+topic: password-complexity

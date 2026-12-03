@@ -9,7 +9,7 @@ import { Callout, Steps, Tabs } from 'nextra/components';
 
 Cisco IOS powers the majority of enterprise network infrastructure worldwide. Yet most production configurations contain preventable security misconfigurations — from plaintext passwords to unprotected management interfaces.
 
-This checklist covers the most critical Cisco IOS and IOS-XE hardening items based on CIS Benchmarks, NIST 800-53 controls, and real-world audit findings. Each item includes the vulnerable configuration, the hardened fix, and the [SentriFlow rule](/rules) that detects it automatically.
+This checklist covers the most critical Cisco IOS and IOS-XE hardening items based on CIS Benchmarks, NIST 800-53 controls, and real-world audit findings. Each item includes the vulnerable configuration, the hardened fix, and the [SentriFlow rule](https://www.sentriflow.com.au/rules/) that detects it automatically.
 
 <Callout type='info'>
   **Automate this checklist.** Every item below can be validated automatically
@@ -49,7 +49,7 @@ username admin privilege 15 algorithm-type scrypt secret MyStr0ngP@ss!
 **Why it matters:** Type 0 (plaintext) and Type 7 passwords can be decoded instantly with freely available tools. Type 5 (MD5) is considered weak. Use Type 8 (PBKDF2) or Type 9 (scrypt) for strong encryption.
 
 <Callout type='warning'>
-  **SentriFlow rule:** [NET-SEC-001](/rules) — Detects plaintext or weakly
+  **SentriFlow rule:** [NET-SEC-001](https://www.sentriflow.com.au/rules/NET-SEC-001/) — Detects plaintext or weakly
   encrypted passwords across Cisco IOS and NX-OS configurations.
 </Callout>
 
@@ -64,7 +64,7 @@ enable algorithm-type scrypt secret <strong-password>
 ```
 
 <Callout type='warning'>
-  **SentriFlow rule:** [NET-AAA-003](/rules) — Ensures the enable secret uses
+  **SentriFlow rule:** [NET-AAA-003](https://www.sentriflow.com.au/rules/NET-AAA-003/) — Ensures the enable secret uses
   strong encryption (scrypt recommended).
 </Callout>
 
@@ -147,7 +147,7 @@ line vty 5 15
 - Configure **all** VTY lines (0-15), not just 0-4
 
 <Callout type='warning'>
-  **SentriFlow rule:** [JSON-CISCO-005](/rules) — Ensures VTY lines have
+  **SentriFlow rule:** [JSON-CISCO-005](https://www.sentriflow.com.au/rules/JSON-CISCO-005/) — Ensures VTY lines have
   access-class configured for SSH access control.
 </Callout>
 
@@ -220,9 +220,9 @@ interface GigabitEthernet0/1
 ```
 
 <Callout type='warning'>
-  **SentriFlow rules:** - [NET-TRUNK-001](/rules) — Detects trunk ports without
-  `switchport nonegotiate` - [JSON-CISCO-001](/rules) — Ensures trunk ports have
-  an explicit allowed VLAN list - [JSON-CISCO-004](/rules) — Flags trunk ports
+  **SentriFlow rules:** - [NET-TRUNK-001](https://www.sentriflow.com.au/rules/NET-TRUNK-001/) — Detects trunk ports without
+  `switchport nonegotiate` - [JSON-CISCO-001](https://www.sentriflow.com.au/rules/JSON-CISCO-001/) — Ensures trunk ports have
+  an explicit allowed VLAN list - [JSON-CISCO-004](https://www.sentriflow.com.au/rules/JSON-CISCO-004/) — Flags trunk ports
   without DTP disabled (tagged: vlan-hopping)
 </Callout>
 
@@ -242,8 +242,8 @@ interface GigabitEthernet0/2
 ```
 
 <Callout type='warning'>
-  **SentriFlow rules:** - [NET-ACCESS-001](/rules) — Ensures interfaces have
-  explicit `switchport mode access` - [JSON-CISCO-002](/rules) — Checks that
+  **SentriFlow rules:** - [NET-ACCESS-001](https://www.sentriflow.com.au/rules/NET-ACCESS-001/) — Ensures interfaces have
+  explicit `switchport mode access` - [JSON-CISCO-002](https://www.sentriflow.com.au/rules/JSON-CISCO-002/) — Checks that
   access ports have spanning-tree portfast enabled
 </Callout>
 
@@ -366,7 +366,7 @@ interface GigabitEthernet0/1
 ```
 
 <Callout type='warning'>
-  **SentriFlow rule:** [NET-DOC-001](/rules) — Ensures all interfaces have a
+  **SentriFlow rule:** [NET-DOC-001](https://www.sentriflow.com.au/rules/NET-DOC-001/) — Ensures all interfaces have a
   description for documentation.
 </Callout>
 
@@ -401,20 +401,20 @@ Use this checklist during your next configuration review:
 
 | #   | Item                               | Priority | SentriFlow Rule |
 | --- | ---------------------------------- | -------- | --------------- |
-| 1   | No plaintext or Type 7 passwords   | Critical | NET-SEC-001     |
-| 2   | Strong enable secret (scrypt)      | Critical | NET-AAA-003     |
+| 1   | No plaintext or Type 7 passwords   | Critical | [NET-SEC-001](https://www.sentriflow.com.au/rules/NET-SEC-001/)     |
+| 2   | Strong enable secret (scrypt)      | Critical | [NET-AAA-003](https://www.sentriflow.com.au/rules/NET-AAA-003/)     |
 | 3   | SSH version 2 only                 | Critical | —               |
-| 4   | VTY access-class configured        | Critical | JSON-CISCO-005  |
+| 4   | VTY access-class configured        | Critical | [JSON-CISCO-005](https://www.sentriflow.com.au/rules/JSON-CISCO-005/)  |
 | 5   | Transport input SSH on VTY lines   | Critical | —               |
-| 6   | DTP disabled on trunk ports        | High     | JSON-CISCO-004  |
-| 7   | Explicit VLAN list on trunks       | High     | JSON-CISCO-001  |
-| 8   | Explicit access mode on ports      | Medium   | NET-ACCESS-001  |
-| 9   | Portfast on access ports           | Medium   | JSON-CISCO-002  |
+| 6   | DTP disabled on trunk ports        | High     | [JSON-CISCO-004](https://www.sentriflow.com.au/rules/JSON-CISCO-004/)  |
+| 7   | Explicit VLAN list on trunks       | High     | [JSON-CISCO-001](https://www.sentriflow.com.au/rules/JSON-CISCO-001/)  |
+| 8   | Explicit access mode on ports      | Medium   | [NET-ACCESS-001](https://www.sentriflow.com.au/rules/NET-ACCESS-001/)  |
+| 9   | Portfast on access ports           | Medium   | [JSON-CISCO-002](https://www.sentriflow.com.au/rules/JSON-CISCO-002/)  |
 | 10  | SNMP v3 or complex community + ACL | High     | —               |
 | 11  | Adequate logging buffer            | Medium   | —               |
 | 12  | Remote syslog configured           | Medium   | —               |
 | 13  | Unnecessary services disabled      | Medium   | —               |
-| 14  | Interface descriptions             | Low      | NET-DOC-001     |
+| 14  | Interface descriptions             | Low      | [NET-DOC-001](https://www.sentriflow.com.au/rules/NET-DOC-001/)     |
 | 15  | Routing protocol authentication    | High     | —               |
 | 16  | Unused ports shut down             | Medium   | —               |
 
@@ -467,7 +467,7 @@ See the full [CI/CD integration guide](/integrations/github-actions).
 
 ## Further Reading
 
-- [SentriFlow Rule Catalog](/rules) — Browse all 59 built-in security rules
+- [SentriFlow Rule Catalog](https://www.sentriflow.com.au/rules/) — Browse all built-in security rules
 - [Custom Rules Guide](/authoring/json-rules) — Add organization-specific checks
 - [GitHub Actions Integration](/integrations/github-actions) — Automate validation in your pipeline
 - [CLI Reference](/cli/commands) — Full command-line documentation
