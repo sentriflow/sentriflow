@@ -19,13 +19,19 @@ let gen = 0;
 let shown: SanitizeOutcome | undefined;
 /** "Keep descriptions and comments", kept for the next click of "Sanitise to share". */
 let keep = false;
+/** Puts "Copy sanitised config" back 2 s after the latest copy. */
+let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
 function copy(button: HTMLButtonElement, pre: HTMLElement | null, text: string): void {
   // No clipboard, or it refused: select the text for Ctrl+C. Over the preview limit the
-  // preview holds only the changed lines, so it first gets the whole text.
+  // preview holds only the changed lines, so it first gets the whole text, and the note
+  // that says so goes.
   const select = (): void => {
     if (!pre) return;
-    if (pre.querySelector('.san-ln')) pre.textContent = text;
+    if (pre.querySelector('.san-ln')) {
+      pre.textContent = text;
+      document.getElementById('share-big')?.remove();
+    }
     const range = document.createRange();
     range.selectNodeContents(pre);
     const selection = getSelection();
@@ -36,7 +42,8 @@ function copy(button: HTMLButtonElement, pre: HTMLElement | null, text: string):
   if (!navigator.clipboard) return select();
   navigator.clipboard.writeText(text).then(() => {
     button.textContent = 'Copied';
-    setTimeout(() => (button.textContent = 'Copy sanitised config'), 2000);
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => (button.textContent = 'Copy sanitised config'), 2000);
   }, select);
 }
 
@@ -56,7 +63,7 @@ export default function openShare(host: HTMLElement, run: (keepText: boolean) =>
     if (mine !== gen || host.hidden) return;
     host.removeAttribute('aria-busy');
     shown = 'sanitized' in r ? r.sanitized : undefined;
-    host.innerHTML = shown ? panelHtml(shown, keepText, links) : failedHtml();
+    host.innerHTML = shown ? panelHtml(shown, keepText, links) : failedHtml('error' in r ? r.error : undefined);
     host.querySelector<HTMLElement>(shown ? focus : '#share-h')?.focus();
   };
 

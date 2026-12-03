@@ -3,7 +3,7 @@
  * the summary line, the notices and the panel HTML with and without the contribute link.
  */
 import { describe, expect, test } from 'bun:test';
-import { PREVIEW_MAX_LINES, failedHtml, panelHtml, previewHtml, replacedSummary } from '../src/play/share-logic';
+import { PREVIEW_MAX_LINES, TOO_LARGE, failedHtml, panelHtml, previewHtml, replacedSummary } from '../src/play/share-logic';
 import type { SanitizeCategory, SanitizeOutcome, SanitizeReport, SanitizedSpan } from '../src/lib/types';
 
 const CATEGORIES: SanitizeCategory[] = ['secret', 'snmp-community', 'account', 'ipv4', 'ipv6', 'mac', 'serial', 'name', 'text', 'token'];
@@ -185,11 +185,18 @@ describe('panelHtml', () => {
     expect(plain(panelHtml(o, false, LINKS))).not.toContain('not detected');
   });
 
-  test(`over ${PREVIEW_MAX_LINES} lines the panel says only the changed lines are shown`, () => {
+  test('an unknown notice is left out, not rendered as an empty paragraph', () => {
+    const r = report({ name: 1 }, 2, 1, ['no-such-notice' as SanitizeReport['notices'][number], 'parse-failed']);
+    const html = panelHtml({ ...o, report: r }, false, LINKS);
+    expect(html.match(/<p class="share-note">/g)?.length).toBe(1);
+    expect(html).not.toContain('<p class="share-note"></p>');
+  });
+
+  test(`over ${PREVIEW_MAX_LINES} lines the panel says only the changed lines are shown (#share-big, removed by the clipboard fallback)`, () => {
     const big = Array.from({ length: PREVIEW_MAX_LINES + 1 }, () => 'x').join('\n');
-    expect(plain(panelHtml(outcome(big, [], report({}, PREVIEW_MAX_LINES + 1, 0)), false, LINKS))).toContain(
-      'only the changed lines are shown, with their numbers. The copy holds every line.',
-    );
+    const html = panelHtml(outcome(big, [], report({}, PREVIEW_MAX_LINES + 1, 0)), false, LINKS);
+    expect(plain(html)).toContain('only the changed lines are shown, with their numbers. The copy holds every line.');
+    expect(html).toContain('<p class="share-note" id="share-big">');
     expect(plain(panelHtml(o, false, LINKS))).not.toContain('only the changed lines');
   });
 });
@@ -203,5 +210,15 @@ describe('failedHtml', () => {
       'The config could not be sanitised. Nothing was copied. Use the CLI instead: sentriflow sanitize <file>.',
     );
     expect(html).toContain('<code>sentriflow sanitize &#60;file&#62;</code>');
+  });
+
+  test('over 5 MB: "That is more than 5 MB", with the same heading and CLI advice', () => {
+    expect(TOO_LARGE).toBe('too large');
+    const html = failedHtml(TOO_LARGE);
+    expect(html).toContain('<h2 id="share-h" tabindex="-1">Sanitised copy</h2>');
+    expect(html.replace(/<[^>]+>/g, '').replace(/&#60;/g, '<').replace(/&#62;/g, '>')).toContain(
+      'That is more than 5 MB. Nothing was copied. Use the CLI instead: sentriflow sanitize <file>.',
+    );
+    expect(failedHtml('some engine error')).toBe(failedHtml());
   });
 });

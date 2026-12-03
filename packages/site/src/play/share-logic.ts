@@ -9,6 +9,8 @@
 import type { SanitizeCategory, SanitizeNotice, SanitizeOutcome, SanitizeReport } from '../lib/types';
 
 export const PREVIEW_MAX_LINES = 5000;
+/** The error `run` gives for a config over the playground's 5 MB limit: refused before the engine sees it. */
+export const TOO_LARGE = 'too large';
 
 /** Where the panel's links go: the issue form ('' while SHARE_CONFIG is off: no contribute link) and the guide page. */
 export interface ShareLinks {
@@ -107,9 +109,12 @@ export function panelHtml(outcome: SanitizeOutcome, keepText: boolean, links: Sh
   return (
     HEADING +
     `<p>${esc(replacedSummary(outcome.report))}</p>` +
-    outcome.report.notices.map((n) => `<p class="share-note">${esc(NOTICES[n] ?? '')}</p>`).join('') +
+    outcome.report.notices
+      .filter((n) => Object.hasOwn(NOTICES, n))
+      .map((n) => `<p class="share-note">${esc(NOTICES[n])}</p>`)
+      .join('') +
     `<label class="share-keep"><input type="checkbox" id="share-keep"${keepText ? ' checked' : ''}> Keep descriptions and comments</label>` +
-    (big ? `<p class="share-note">This config has more than 5,000 lines, so only the changed lines are shown, with their numbers. The copy holds every line.</p>` : '') +
+    (big ? `<p class="share-note" id="share-big">This config has more than 5,000 lines, so only the changed lines are shown, with their numbers. The copy holds every line.</p>` : '') +
     `<pre class="share-pre" id="share-pre" tabindex="0">${previewHtml(outcome)}</pre>` +
     '<p class="share-warn">Read it before you share it. A sanitiser can miss a secret it does not know. AS numbers and the names of interfaces, VLANs and policies are kept.</p>' +
     `<div class="share-acts"><button class="btn btn-primary" id="share-copy" type="button">Copy sanitised config</button>${contribute}</div>` +
@@ -122,7 +127,8 @@ export function busyHtml(): string {
   return `${HEADING}<p>Sanitising the config…</p>`;
 }
 
-/** A time-out or an engine error. */
-export function failedHtml(): string {
-  return `${HEADING}<p class="share-fail" role="alert">The config could not be sanitised. Nothing was copied. Use the CLI instead: <code>sentriflow sanitize &#60;file&#62;</code>.</p>`;
+/** A time-out, an engine error or a module that did not load; `TOO_LARGE` for a config over 5 MB. */
+export function failedHtml(error?: string): string {
+  const what = error === TOO_LARGE ? 'That is more than 5 MB.' : 'The config could not be sanitised.';
+  return `${HEADING}<p class="share-fail" role="alert">${what} Nothing was copied. Use the CLI instead: <code>sentriflow sanitize &#60;file&#62;</code>.</p>`;
 }

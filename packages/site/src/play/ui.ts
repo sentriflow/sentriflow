@@ -34,6 +34,7 @@ import {
 } from './logic';
 import { EngineRunner, type CheckResult, type SanitizeCheck } from './runner';
 import type openShare from './share';
+import { TOO_LARGE, failedHtml } from './share-logic';
 
 /** How a check was started: from the button or Ctrl/Cmd+Enter (focus moves to the results), a select, or the page itself. */
 type Mode = 'key' | 'select' | 'quiet';
@@ -65,6 +66,8 @@ const list = $('#findings');
 const auto = vendorSel.options[0];
 const sanitiseBtn = $<HTMLButtonElement>('#sanitise');
 const share = $('#share');
+/** Bumped by an edit or a platform change: a "Sanitise to share" click from before it opens no panel. */
+let shareGen = 0;
 
 const GUTTER: Record<Level, string> = { error: 'e', warning: 'w', info: 'n' };
 const CLI = '<code>npm install -g @sentriflow/cli</code>';
@@ -98,6 +101,9 @@ function paintButton(): void {
   const off = (!ready && !failed) || busy || ta.value.trim() === '';
   if (off) btn.setAttribute('aria-disabled', 'true');
   else btn.removeAttribute('aria-disabled');
+  // "Sanitise to share" is shown only once the engine is ready; like Check it is off on an empty editor.
+  if (ta.value.trim() === '') sanitiseBtn.setAttribute('aria-disabled', 'true');
+  else sanitiseBtn.removeAttribute('aria-disabled');
 }
 
 // ---------- the editor ----------
@@ -120,6 +126,7 @@ function edited(): void {
   meta.textContent = lines(n);
   if (auto) auto.text = 'Auto-detect';
   share.hidden = true; // the sanitised copy no longer matches the editor
+  shareGen++;
   // A check still running (or waiting for the engine) answers for text that is gone: drop it.
   // There is no run on typing, so the edit simply leaves the gutter unmarked until the next check.
   gen++;
@@ -343,6 +350,7 @@ sampleSel.addEventListener('change', () => {
 });
 vendorSel.addEventListener('change', () => {
   share.hidden = true;
+  shareGen++;
   if (ta.value.trim() !== '') request('select');
 });
 
@@ -353,16 +361,21 @@ sanitiseBtn.addEventListener('click', () => {
   const vendorId = vendorSel.value || undefined;
   const r = runner;
   if (text.trim() === '' || !r) return;
-  // Over 5 MB the panel reports a failure at once rather than after the time limit.
+  const mine = shareGen;
+  // Over 5 MB the panel reports it at once rather than after the time limit.
   const run = (keepText: boolean): Promise<SanitizeCheck> =>
-    precheck(text) ? Promise.resolve({ error: 'too large' }) : r.ready.catch(() => undefined).then(() => r.sanitize(text, vendorId, keepText));
+    precheck(text) ? Promise.resolve({ error: TOO_LARGE }) : r.ready.catch(() => undefined).then(() => r.sanitize(text, vendorId, keepText));
   shareModule ??= import(data.shareUrl) as Promise<{ default: typeof openShare }>;
   shareModule.then(
-    (m) => m.default(share, run, { issueForm: data.shareConfigUrl, guide: '/community/share-config/' }),
+    (m) => {
+      // The text or the platform changed while the module downloaded: this click no longer applies.
+      if (mine === shareGen) m.default(share, run, { issueForm: data.shareConfigUrl, guide: '/community/share-config/' });
+    },
     () => {
       shareModule = undefined;
+      if (mine !== shareGen) return;
       share.hidden = false;
-      share.innerHTML = '<p role="alert">The config could not be sanitised. Nothing was copied. Use the CLI instead: <code>sentriflow sanitize &#60;file&#62;</code>.</p>';
+      share.innerHTML = failedHtml();
     },
   );
 });

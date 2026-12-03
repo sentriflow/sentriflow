@@ -455,6 +455,118 @@ test.describe('Sanitise to share (gecko#60 Task 8)', () => {
     const added = seen.slice(before).map((u) => new URL(u));
     expect(added.every((u) => u.origin === origin && /^\/play\/(share|sanitize)\.[0-9a-f]{8}\.js$/.test(u.pathname) && u.search === '')).toBe(true);
     expect(added.some((u) => u.pathname.startsWith('/play/share.'))).toBe(true);
+    // The worker's import of the sanitiser is a request this listener sees, so the check above covers the worker too.
+    expect(added.some((u) => u.pathname.startsWith('/play/sanitize.'))).toBe(true);
+  });
+
+  test('an edit while the share module downloads: the panel stays hidden, with nothing to copy', async ({ page }) => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => (release = r));
+    let asked = false;
+    await page.route('**/play/share.*', async (route) => {
+      asked = true;
+      await held;
+      await route.continue();
+    });
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.locator('#sanitise').click();
+    await expect.poll(() => asked).toBe(true);
+    await page.locator('#cfg').press('End');
+    await page.locator('#cfg').pressSequentially('x');
+    release();
+    // The module loads and the sanitiser could answer; the panel must not open for the old text.
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+    await expect(page.locator('#share')).toBeHidden();
+    await expect(page.locator('#share-copy')).toHaveCount(0);
+    // A new click opens the panel for the edited text.
+    await page.locator('#sanitise').click();
+    await expect(page.locator('#share-pre mark.san').first()).toBeVisible({ timeout: 20_000 });
+  });
+
+  test('a platform change while the share module downloads: the panel stays hidden', async ({ page }) => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => (release = r));
+    let asked = false;
+    await page.route('**/play/share.*', async (route) => {
+      asked = true;
+      await held;
+      await route.continue();
+    });
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.locator('#sanitise').click();
+    await expect.poll(() => asked).toBe(true);
+    await page.locator('#vendor').selectOption('cisco-nxos');
+    release();
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+    await expect(page.locator('#share')).toBeHidden();
+  });
+
+  test('"Sanitise to share" is aria-disabled on an empty editor, like Check, and does nothing', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    const sanitise = page.locator('#sanitise');
+    await expect(sanitise).not.toHaveAttribute('aria-disabled', 'true');
+    await page.locator('#sample').selectOption('');
+    await page.locator('#cfg').fill('');
+    await expect(sanitise).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.locator('#check')).toHaveAttribute('aria-disabled', 'true');
+    await sanitise.click({ force: true });
+    await page.waitForTimeout(300);
+    await expect(page.locator('#share')).toBeHidden();
+  });
+
+  test('over 5 MB the panel says "That is more than 5 MB" at once', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.locator('#sample').selectOption('');
+    await page.locator('#cfg').fill('x'.repeat(5_000_001));
+    await page.locator('#sanitise').click();
+    await expect(page.locator('#share [role="alert"]')).toHaveText(
+      'That is more than 5 MB. Nothing was copied. Use the CLI instead: sentriflow sanitize <file>.',
+    );
+  });
+
+  test('a second copy within 2 seconds keeps "Copied" for 2 seconds from that click', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/play/');
+    await openPanel(page);
+    const copy = page.locator('#share-copy');
+    await copy.click();
+    await expect(copy).toHaveText('Copied');
+    await page.waitForTimeout(1400);
+    await copy.click();
+    await page.waitForTimeout(1000); // 2.4 s after the first click, 1 s after the second
+    await expect(copy).toHaveText('Copied', { timeout: 100 });
+    await expect(copy).toHaveText('Copy sanitised config', { timeout: 3000 });
+  });
+
+  test('over 5,000 lines the clipboard fallback selects the whole text and drops the "only the changed lines" note', async ({ page }) => {
+    test.setTimeout(45_000);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('denied')) } });
+    });
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.locator('#sample').selectOption('');
+    const lines = ['hostname edge-rtr-01', ...Array.from({ length: 5100 }, (_, i) => `interface Loopback${i}`)];
+    // One input event, as a paste gives (fill types into the 5,000-line editor too slowly).
+    await page.locator('#cfg').evaluate((el: HTMLTextAreaElement, text) => {
+      el.value = text;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, lines.join('\n'));
+    await page.locator('#sanitise').click();
+    await expect(page.locator('#share-big')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('#share-pre .san-ln')).toHaveCount(1);
+    await page.locator('#share-copy').click();
+    await expect(page.locator('#share-copy')).toHaveText('Press Ctrl+C to copy');
+    await expect(page.locator('#share-big')).toHaveCount(0);
+    const selected = await page.evaluate(() => String(getSelection()));
+    expect(selected.split('\n').length).toBe(lines.length);
+    expect(selected.startsWith('hostname sfhost-1\n')).toBe(true);
   });
 
   test('without SHARE_CONFIG the panel has no contribute link; with an issue-form URL its href is that fixed address', async ({ page }) => {

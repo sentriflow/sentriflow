@@ -51,5 +51,19 @@ for (const scheme of SCHEMES) {
       await expect(page.locator('#share-pre mark.san').first()).toBeVisible({ timeout: 20_000 });
       expect(await violations(page)).toEqual([]);
     });
+
+    test('/play/ with the panel open and SHARE_CONFIG on (the contribute link) has no axe violations', async ({ page }) => {
+      // #play-data as a build with SHARE_CONFIG on writes it.
+      await page.route('**/play/', async (route) => {
+        const res = await route.fetch();
+        const form = 'https://github.com/sentriflow/sentriflow/issues/new?template=share-config.yml';
+        await route.fulfill({ response: res, body: (await res.text()).replace('"shareConfigUrl":""', `"shareConfigUrl":${JSON.stringify(form)}`) });
+      });
+      await page.goto('/play/');
+      await engineReady(page);
+      await page.locator('#sanitise').click();
+      await expect(page.getByRole('link', { name: 'Contribute this config' })).toBeVisible({ timeout: 20_000 });
+      expect(await violations(page)).toEqual([]);
+    });
   });
 }
