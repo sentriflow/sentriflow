@@ -127,6 +127,8 @@ topic: remote-access                          # optional, kebab-case
 
 A file may hold only comments; it is read as empty. `vendors.yaml` and `removed-rules.yaml` in the same folder describe the platforms and the rules that were removed. `tests/site-data/content.test.ts` checks every file, and the error names the file and the key.
 
+`checks` and `why` describe the rule's code, so `packages/rules-default/content/fingerprints.json` records, for every rule whose file has either key, a hash of the rule's `check` function (and of its JSON definition for a JSON rule) and of the findings its failing example produces. When the code or those findings change, `tests/site-data/fingerprints.test.ts` fails with "content for <RULE-ID> may be stale": re-read `checks` and `why` against the code, correct them, then run `bun scripts/site-data/fingerprints.ts --write`. Run the same command after adding `checks` or `why` to a rule. Code in helpers that the check calls is not hashed, so a helper change shows up only when it changes the example findings.
+
 To add an example, add the rule's id to `RULE_EXAMPLES` in `packages/rules-default/examples/index.ts` with a failing and a passing config (see "Adding New Rules").
 
 ## Questions?
