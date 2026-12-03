@@ -5,20 +5,20 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sanitizeConfig } from '@sentriflow/core';
-import { GitleaksReportError, scanSubmission, vendorIdFor } from '../../scripts/intake/scan-issue';
+import {
+  CANARY_RULE,
+  GitleaksReportError,
+  SCAN_FILE_HEADER,
+  makeCanary,
+  scanFileText,
+  scanSubmission,
+  vendorIdFor,
+} from '../../scripts/intake/scan-issue';
 import type { ScanResult } from '../../scripts/intake/scan-issue';
+import { ROOT, fileReport, fixtureBody, fixturePath, formBody } from './helpers';
 
-const ROOT = join(import.meta.dir, '..', '..');
-const FIXTURES = join(ROOT, 'tests', 'fixtures', 'intake');
 const SCRIPT = join(ROOT, 'scripts', 'intake', 'scan-issue.ts');
-const fixturePath = (name: string): string => join(FIXTURES, `${name}.json`);
-const fixtureBody = (name: string): string => {
-  const event = JSON.parse(readFileSync(fixturePath(name), 'utf8')) as { issue: { body: string | null } };
-  return event.issue.body ?? '';
-};
-
-const formBody = (config: string, platform = 'Cisco IOS / IOS-XE'): string =>
-  ['### Platform', '', platform, '', '### Software version', '', '17.9.4', '', '### Sanitised config', '', '```text', config, '```', '', '### Notes', '', '_No response_', '', '### Confirm', '', '- [X] ok'].join('\n');
+const CLEAN: ScanResult = { status: 'clean', residual: {}, gitleaks: [] };
 
 const RAW = [
   'hostname example-core-sw1',
@@ -35,17 +35,19 @@ const RAW = [
   'end',
 ].join('\n');
 
+/** Scans a body with a report holding only the canary (gitleaks found nothing else). */
+const scanClean = (body: string): ScanResult => scanSubmission(body, fileReport(body));
+
 describe('scanSubmission', () => {
   test('a config that went through the sanitiser is clean, with nothing residual', () => {
     const sanitised = sanitizeConfig(RAW, { vendorId: 'cisco-ios' }).text;
     expect(sanitised).not.toBe(RAW);
-    const result = scanSubmission(formBody(sanitised), []);
-    expect(result).toEqual({ status: 'clean', residual: {}, gitleaks: [] });
+    expect(scanClean(formBody(sanitised))).toEqual(CLEAN);
   });
 
   test('a password and a public address give needs-sanitising with 1-based lines', () => {
     const config = ['hostname sfhost-1', '!', 'enable password Hunter2xyz', '!', 'interface GigabitEthernet0/0', ' ip address 5.6.7.8 255.255.255.0', 'end'].join('\n');
-    const result = scanSubmission(formBody(config), []);
+    const result = scanClean(formBody(config));
     expect(result.status).toBe('needs-sanitising');
     expect(result.residual.secret).toEqual({ count: 1, lines: [3] });
     expect(result.residual.ipv4).toEqual({ count: 1, lines: [6] });
@@ -54,13 +56,13 @@ describe('scanSubmission', () => {
   });
 
   test('gitleaks findings alone make it needs-sanitising; only RuleID and StartLine are kept', () => {
-    const config = ['hostname sfhost-1', 'end'].join('\n');
-    const report = [
+    const body = formBody(['hostname sfhost-1', 'end'].join('\n'));
+    const report = fileReport(body, [
       { RuleID: 'generic-api-key', StartLine: 2, Match: 'api_token=PLANTED', Secret: 'PLANTED', File: '/tmp/config.txt', Fingerprint: 'x' },
       { RuleID: 'generic-api-key', StartLine: 2, Match: 'REDACTED', Secret: 'REDACTED' },
       { RuleID: 'private-key', StartLine: 1 },
-    ];
-    const result = scanSubmission(formBody(config), report);
+    ]);
+    const result = scanSubmission(body, report);
     expect(result).toEqual({
       status: 'needs-sanitising',
       residual: {},
@@ -86,16 +88,17 @@ describe('scanSubmission', () => {
   });
 
   test('a config holding a fence and form headings is scanned to its end', () => {
-    const result = scanSubmission(fixtureBody('fence-and-headings-crlf'), []);
+    const result = scanClean(fixtureBody('fence-and-headings-crlf'));
     expect(result.status).toBe('needs-sanitising');
     expect(result.residual.secret).toEqual({ count: 1, lines: [10] });
     expect(result.residual.ipv4).toEqual({ count: 1, lines: [13] });
   });
 
   test('the fixture payloads', () => {
-    expect(scanSubmission(fixtureBody('clean-cisco-ios'), [])).toEqual({ status: 'clean', residual: {}, gitleaks: [] });
-    expect(scanSubmission(fixtureBody('clean-fortios-pem'), [])).toEqual({ status: 'clean', residual: {}, gitleaks: [] });
-    const needs = scanSubmission(fixtureBody('needs-sanitising'), [{ RuleID: 'generic-api-key', StartLine: 8 }]);
+    expect(scanClean(fixtureBody('clean-cisco-ios'))).toEqual(CLEAN);
+    expect(scanClean(fixtureBody('clean-fortios-pem'))).toEqual(CLEAN);
+    const body = fixtureBody('needs-sanitising');
+    const needs = scanSubmission(body, fileReport(body, [{ RuleID: 'generic-api-key', StartLine: 8 }]));
     expect(needs.status).toBe('needs-sanitising');
     expect(needs.residual.secret).toEqual({ count: 1, lines: [3] });
     expect(needs.residual.ipv4).toEqual({ count: 1, lines: [6] });
@@ -103,7 +106,72 @@ describe('scanSubmission', () => {
   });
 });
 
-describe('vendorIdFor (ruling A18)', () => {
+describe('the scan file and its canary (gitleaks skips a file it sniffs as binary)', () => {
+  test('makeCanary gives a fresh AWS-key-shaped value that the default aws-access-token rule flags', () => {
+    const a = makeCanary();
+    const b = makeCanary();
+    expect(a).not.toBe(b);
+    for (const c of [a, b]) {
+      expect(c).toMatch(/^AKIA[A-Z2-7]{16}$/);
+      expect(c.endsWith('EXAMPLE')).toBe(false);
+      const counts = new Map<string, number>();
+      for (const ch of c) counts.set(ch, (counts.get(ch) ?? 0) + 1);
+      let entropy = 0;
+      for (const n of counts.values()) entropy -= (n / c.length) * Math.log2(n / c.length);
+      expect(entropy).toBeGreaterThanOrEqual(3.5);
+    }
+    expect(CANARY_RULE).toBe('aws-access-token');
+  });
+
+  test('the scan file is a fixed header line, the pasted config, and the canary', () => {
+    const config = ['MZ', 'hostname sfhost-1'].join('\n');
+    const canary = makeCanary();
+    const lines = scanFileText(config, canary).split('\n');
+    expect(lines).toEqual([SCAN_FILE_HEADER, 'MZ', 'hostname sfhost-1', canary, '']);
+    expect(SCAN_FILE_HEADER).toMatch(/^# [a-z -]+$/);
+  });
+
+  test('an MZ first line with an AWS-style key is reported, on its line of the pasted config', () => {
+    const key = makeCanary();
+    const body = formBody(['MZ', `aws_access_key_id ${key}`].join('\n'));
+    // as gitleaks reports the scan file: the header keeps the file text, so both keys are found
+    const result = scanSubmission(body, fileReport(body, [{ RuleID: 'aws-access-token', StartLine: 2 }]));
+    expect(result.status).toBe('needs-sanitising');
+    expect(result.gitleaks).toEqual([{ rule: 'aws-access-token', line: 2 }]);
+  });
+
+  test('a report without the canary is manual (scan-incomplete): gitleaks did not read the file', () => {
+    for (const name of ['clean-cisco-ios', 'needs-sanitising']) {
+      const body = fixtureBody(name);
+      expect(scanSubmission(body, [])).toEqual({ status: 'manual', reason: 'scan-incomplete', residual: {}, gitleaks: [] });
+      expect(scanSubmission(body, fileReport(body, [{ RuleID: 'generic-api-key', StartLine: 8 }], false))).toEqual({
+        status: 'manual',
+        reason: 'scan-incomplete',
+        residual: {},
+        gitleaks: [],
+      });
+    }
+  });
+
+  test('the canary must be the aws-access-token finding on the line after the config', () => {
+    const body = formBody('hostname sfhost-1');
+    expect(scanSubmission(body, [{ RuleID: 'aws-access-token', StartLine: 2 }]).reason).toBe('scan-incomplete');
+    expect(scanSubmission(body, [{ RuleID: 'generic-api-key', StartLine: 3 }]).reason).toBe('scan-incomplete');
+    expect(scanSubmission(body, [{ RuleID: 'aws-access-token', StartLine: 3 }])).toEqual(CLEAN);
+  });
+
+  test('findings on the header line and on the canary line are dropped', () => {
+    const body = formBody('hostname sfhost-1');
+    const report = [
+      { RuleID: 'generic-api-key', StartLine: 1 },
+      { RuleID: 'generic-api-key', StartLine: 3 },
+      { RuleID: 'aws-access-token', StartLine: 3 },
+    ];
+    expect(scanSubmission(body, report)).toEqual(CLEAN);
+  });
+});
+
+describe('vendorIdFor and the platform scanned with (ruling A18, amended)', () => {
   test('every form platform name maps to its vendors.yaml id; "Other or not sure" is auto', () => {
     const vendors = Bun.YAML.parse(readFileSync(join(ROOT, 'packages', 'rules-default', 'content', 'vendors.yaml'), 'utf8')) as Array<{ id: string; name: string }>;
     expect(vendors.length).toBe(16);
@@ -114,14 +182,47 @@ describe('vendorIdFor (ruling A18)', () => {
     expect(vendorIdFor('  Cisco NX-OS  ')).toBe('cisco-nxos');
   });
 
-  test('the chosen platform is the one scanned with', () => {
-    // A FortiOS config sanitised as FortiOS is clean when the form names FortiOS.
+  test('a platform that matches the config is scanned as itself', () => {
     const fortigate = 'config system global\n    set hostname "example-fw-7"\nend\n';
     const sanitised = sanitizeConfig(fortigate, { vendorId: 'fortinet-fortigate' }).text;
-    expect(scanSubmission(formBody(sanitised, 'Fortinet FortiOS'), []).status).toBe('clean');
-    // The same unsanitised text, named FortiOS or left to detection, is not.
-    expect(scanSubmission(formBody(fortigate, 'Fortinet FortiOS'), []).residual.name).toEqual({ count: 1, lines: [2] });
-    expect(scanSubmission(formBody(fortigate, 'Other or not sure'), []).status).toBe('needs-sanitising');
+    expect(scanClean(formBody(sanitised, 'Fortinet FortiOS'))).toEqual(CLEAN);
+    expect(scanClean(formBody(fortigate, 'Fortinet FortiOS')).residual).toEqual({ name: { count: 1, lines: [2] } });
+    expect(scanClean(formBody(fortigate, 'Other or not sure')).status).toBe('needs-sanitising');
+  });
+
+  test('a RouterOS SNMP community under "Cisco IOS / IOS-XE" is still found', () => {
+    const config = ['/snmp community', 'set [ find default=yes ] name=MyCommunity9'].join('\n');
+    const result = scanClean(formBody(config, 'Cisco IOS / IOS-XE'));
+    expect(result.status).toBe('needs-sanitising');
+    expect(result.residual['snmp-community']).toEqual({ count: 1, lines: [2] });
+    expect(scanClean(formBody(config, 'MikroTik RouterOS')).residual['snmp-community']).toEqual({ count: 1, lines: [2] });
+  });
+
+  test('a FortiOS SNMP community block under "Juniper Junos" is still found', () => {
+    const config = ['config system snmp community', '    edit 1', '        set name "MyCommunity9"', '    next', 'end'].join('\n');
+    const result = scanClean(formBody(config, 'Juniper Junos'));
+    expect(result.status).toBe('needs-sanitising');
+    expect(result.residual['snmp-community']).toEqual({ count: 1, lines: [3] });
+  });
+
+  test('the union keeps the larger count of a category and every line', () => {
+    const config = ['config system admin', '    edit "admin"', '        set password Hunter2xyz', '    next', 'end', 'config system snmp community', '    edit 1', '        set name "MyCommunity9"', '    next', 'end'].join('\n');
+    const named = scanClean(formBody(config, 'Fortinet FortiOS'));
+    const mismatched = scanClean(formBody(config, 'Juniper Junos'));
+    expect(mismatched).toEqual(named);
+    expect(named.residual.secret).toEqual({ count: 1, lines: [3] });
+    expect(named.residual['snmp-community']).toEqual({ count: 1, lines: [8] });
+  });
+
+  test('a sanitised config is clean whichever platform is named', () => {
+    const vendors = Bun.YAML.parse(readFileSync(join(ROOT, 'packages', 'rules-default', 'content', 'vendors.yaml'), 'utf8')) as Array<{ id: string; name: string }>;
+    for (const fixture of ['clean-cisco-ios', 'clean-fortios-pem']) {
+      const body = fixtureBody(fixture);
+      const platform = fixture === 'clean-cisco-ios' ? 'Cisco IOS / IOS-XE' : 'Fortinet FortiOS';
+      for (const name of [...vendors.map((v) => v.name), 'Other or not sure']) {
+        expect({ name, result: scanClean(body.replace(`### Platform\n\n${platform}\n`, `### Platform\n\n${name}\n`)) }).toEqual({ name, result: CLEAN });
+      }
+    }
   });
 });
 
@@ -144,23 +245,46 @@ describe('scan-issue.ts as the workflow runs it', () => {
         const env = { GITHUB_EVENT_PATH: fixturePath(name), RUNNER_TEMP: dir };
         const extract = run(['extract'], env);
         expect(extract.code).toBe(0);
-        const hasConfig = existsSync(join(dir, 'config.txt'));
+        const file = join(dir, 'config.txt');
+        const hasConfig = existsSync(file);
         expect(hasConfig).toBe(!['attached', 'not-form', 'empty-config', 'no-body'].includes(name));
-        if (hasConfig) writeFileSync(join(dir, 'gitleaks.json'), '[]\n');
+        if (hasConfig) {
+          // the file gitleaks reads: header, config, canary; the report holds the canary only
+          const lines = readFileSync(file, 'utf8').split('\n');
+          expect(lines[0]).toBe(SCAN_FILE_HEADER);
+          expect(lines[lines.length - 2]).toMatch(/^AKIA[A-Z2-7]{16}$/);
+          expect(lines[lines.length - 1]).toBe('');
+          writeFileSync(join(dir, 'gitleaks.json'), JSON.stringify([{ RuleID: CANARY_RULE, StartLine: lines.length - 1 }]));
+        }
         const scan = run(['scan'], env);
         expect(scan.code).toBe(0);
         const result = JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8')) as ScanResult;
         expect(['clean', 'needs-sanitising', 'manual']).toContain(result.status);
+        if (name.startsWith('clean-')) expect(result).toEqual(CLEAN);
         for (const line of configLines(name)) {
           expect(extract.out).not.toContain(line);
           expect(scan.out).not.toContain(line);
         }
         expect(scan.out).not.toContain('Hunter2xyz');
+        expect(scan.out).not.toContain('AKIA');
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
     });
   }
+
+  test('an empty gitleaks report (the file was skipped) gives manual', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'intake-'));
+    try {
+      const env = { GITHUB_EVENT_PATH: fixturePath('clean-cisco-ios'), RUNNER_TEMP: dir };
+      expect(run(['extract'], env).code).toBe(0);
+      writeFileSync(join(dir, 'gitleaks.json'), '[]\n');
+      expect(run(['scan'], env).code).toBe(0);
+      expect(JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8'))).toEqual({ status: 'manual', reason: 'scan-incomplete', residual: {}, gitleaks: [] });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   test('a missing gitleaks report fails with a fixed sentence and the error class, and writes no result', () => {
     const dir = mkdtempSync(join(tmpdir(), 'intake-'));

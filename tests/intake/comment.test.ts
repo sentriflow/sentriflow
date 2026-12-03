@@ -4,17 +4,13 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CommentInputError, MARKER, labelsFor, parseResult, renderComment } from '../../scripts/intake/comment';
+import { CommentInputError, FAILED_TEXT, MARKER, labelsFor, parseResult, renderComment } from '../../scripts/intake/comment';
+import { RULE_ID } from '../../scripts/intake/rule-id';
 import { scanSubmission } from '../../scripts/intake/scan-issue';
 import type { ScanResult } from '../../scripts/intake/scan-issue';
+import { ROOT, fileReport, fixtureBody } from './helpers';
 
-const ROOT = join(import.meta.dir, '..', '..');
-const FIXTURES = join(ROOT, 'tests', 'fixtures', 'intake');
 const SCRIPT = join(ROOT, 'scripts', 'intake', 'comment.ts');
-const fixtureBody = (name: string): string => {
-  const event = JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), 'utf8')) as { issue: { body: string | null } };
-  return event.issue.body ?? '';
-};
 
 const CLEAN =
   'Automated scan: nothing found. The sanitiser would replace nothing more, and gitleaks reported nothing. A maintainer still reads every submission before accepting it.';
@@ -27,7 +23,7 @@ const FAILED = 'Automated scan: the scan could not finish. A maintainer will sca
 /** A gitleaks report whose Match and Secret fields hold planted values, as an unredacted report would. */
 const PLANTED_SECRET = 'Qx7vR2mT9pL4wZ8nB3kF6hJ1cD5sG0yA';
 const PLANTED_MATCH = `api_token=${PLANTED_SECRET}`;
-const plantedReport = [{ RuleID: 'generic-api-key', StartLine: 8, Match: PLANTED_MATCH, Secret: PLANTED_SECRET, Line: PLANTED_MATCH }];
+const planted = [{ RuleID: 'generic-api-key', StartLine: 8, Match: PLANTED_MATCH, Secret: PLANTED_SECRET, Line: PLANTED_MATCH }];
 
 describe('renderComment', () => {
   test('clean', () => {
@@ -79,6 +75,14 @@ describe('renderComment', () => {
     expect(renderComment({ status: 'manual', reason: 'no-form', residual: {}, gitleaks: [] })).toBe(`${MARKER}\n${MANUAL}\n`);
     expect(renderComment({ status: 'manual', reason: 'no-config', residual: {}, gitleaks: [] })).toBe(`${MARKER}\n${MANUAL}\n`);
     expect(renderComment({ status: 'manual', residual: {}, gitleaks: [] })).toBe(`${MARKER}\n${FAILED}\n`);
+    expect(renderComment({ status: 'manual', reason: 'scan-incomplete', residual: {}, gitleaks: [] })).toBe(`${MARKER}\n${FAILED}\n`);
+    expect(FAILED_TEXT).toBe(FAILED);
+  });
+
+  test('RULE_ID is plain lower-case words and hyphens', () => {
+    expect(RULE_ID.test('generic-api-key')).toBe(true);
+    expect(RULE_ID.test('aws-access-token')).toBe(true);
+    expect(RULE_ID.test('a`b')).toBe(false);
   });
 
   test('a gitleaks rule id with markdown or a newline in it is rejected', () => {
@@ -104,7 +108,7 @@ describe('renderComment', () => {
   test('no comment holds a line of the fixture config, a planted secret, or a gitleaks Match or Secret', () => {
     for (const name of ['clean-cisco-ios', 'clean-fortios-pem', 'needs-sanitising', 'fence-and-headings-crlf', 'attached', 'not-form', 'empty-config']) {
       const body = fixtureBody(name);
-      const text = renderComment(scanSubmission(body, plantedReport));
+      const text = renderComment(scanSubmission(body, fileReport(body, planted)));
       for (const line of body.split(/\r?\n/).map((l) => l.trim())) {
         if (line.length >= 6) expect(text).not.toContain(line);
       }

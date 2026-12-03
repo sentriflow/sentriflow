@@ -10,7 +10,8 @@ name: Share-config intake
 # - The issues event runs this file and the scripts from the default branch. Nothing from the issue
 #   is executed, and the checkout does not keep the token.
 # - Top-level permissions are empty; the job has contents: read and issues: write. Only the last
-#   step has GH_TOKEN, and it renders the comment with the token removed from the environment.
+#   step has GH_TOKEN, and it runs gh alone; the comment is rendered in the step before, without it.
+# - The scan fails closed: anything that keeps it from finishing gives manual-scan, never scan-clean.
 # - The workflow never accepts, closes, edits or deletes an issue.
 # - Actions are pinned by commit SHA; gitleaks is a pinned release checked against its SHA-256.
 
@@ -66,16 +67,32 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/gitleaks" gitleaks
           "$RUNNER_TEMP/gitleaks/gitleaks" version
 
+      # scan-issue.ts writes the scan file: a fixed first line (gitleaks skips a file it sniffs as
+      # binary), the config, and a canary line; a report without the canary reads as manual-scan.
+      # --ignore-gitleaks-allow: a "gitleaks:allow" comment in the pasted text must not hide a finding.
       - name: Scan the pasted config
         shell: bash
         run: |
           bun scripts/intake/scan-issue.ts extract
           if [ -f "$RUNNER_TEMP/config.txt" ]; then
-            "$RUNNER_TEMP/gitleaks/gitleaks" dir "$RUNNER_TEMP/config.txt" --config scripts/intake/gitleaks.toml --redact --no-banner --no-color --log-level error --exit-code 0 --report-format json --report-path "$RUNNER_TEMP/gitleaks.json"
+            "$RUNNER_TEMP/gitleaks/gitleaks" dir "$RUNNER_TEMP/config.txt" --config scripts/intake/gitleaks.toml --ignore-gitleaks-allow --redact --no-banner --no-color --log-level error --exit-code 0 --report-format json --report-path "$RUNNER_TEMP/gitleaks.json"
           fi
           bun scripts/intake/scan-issue.ts scan
 
-      # Runs after a failed scan too: comment.ts reads a missing result.json as manual-scan.
+      # Runs after a failed scan too: comment.ts reads a missing result.json as manual-scan, and when
+      # comment.ts itself cannot run, the step writes that comment and label. No token here.
+      - name: Write the comment
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          if ! bun scripts/intake/comment.ts; then
+            printf '%s\n%s\n' '<!-- share-config-intake -->' 'Automated scan: the scan could not finish. A maintainer will scan it by hand.' > "$RUNNER_TEMP/comment.md"
+            printf '%s' 'manual-scan' > "$RUNNER_TEMP/labels-add.txt"
+            printf '%s' 'scan-clean,needs-sanitising' > "$RUNNER_TEMP/labels-remove.txt"
+          fi
+
+      # The only step with the token, and it runs gh alone: it edits our earlier comment (found by
+      # its marker, written by github-actions[bot]) or creates one, then sets the label.
       - name: Comment and label
         if: ${{ !cancelled() }}
         shell: bash
@@ -84,6 +101,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
           ISSUE: ${{ github.event.issue.number }}
         run: |
-          env -u GH_TOKEN bun scripts/intake/comment.ts
-          gh issue comment "$ISSUE" --edit-last --create-if-none --body-file "$RUNNER_TEMP/comment.md"
+          id="$(gh api --paginate "repos/$GH_REPO/issues/$ISSUE/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- share-config-intake -->"))) | .id' | tail -n 1)"
+          case "$id" in
+            '') gh api --method POST "repos/$GH_REPO/issues/$ISSUE/comments" -F body=@"$RUNNER_TEMP/comment.md" --silent ;;
+            *[!0-9]*) echo 'Unexpected comment id.' >&2; exit 1 ;;
+            *) gh api --method PATCH "repos/$GH_REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" --silent ;;
+          esac
           gh issue edit "$ISSUE" --add-label "$(cat "$RUNNER_TEMP/labels-add.txt")" --remove-label "$(cat "$RUNNER_TEMP/labels-remove.txt")"

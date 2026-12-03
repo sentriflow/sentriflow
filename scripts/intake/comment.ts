@@ -3,23 +3,20 @@
 // from the config or from the gitleaks report can reach it. The result is validated again here, so a
 // result.json that is missing or not the expected shape reads as `manual` (ruling B14).
 //
-// The workflow's last step runs this with the token removed from its environment:
+// The workflow runs this in a step without a token; the next step posts the files with gh:
 //   bun scripts/intake/comment.ts   reads $RUNNER_TEMP/result.json and writes comment.md,
 //                                   labels-add.txt and labels-remove.txt there
-//
-// It imports the category list from core's types module alone, so the process that renders the
-// comment loads nothing else.
+// If this script cannot run, the workflow writes the FAILED_TEXT comment and the manual-scan label
+// itself.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SANITIZE_CATEGORIES } from '../../packages/core/src/sanitize/types';
 import type { SanitizeCategory } from '../../packages/core/src/sanitize/types';
+import { RULE_ID } from './rule-id';
 import type { ScanResult } from './scan-issue';
 
 export const MARKER = '<!-- share-config-intake -->';
-
-/** A gitleaks rule id as the comment shows it: lower-case letters, digits and hyphens. */
-export const RULE_ID = /^[a-z0-9-]{1,64}$/;
 
 /** A result that is not the shape scan-issue.ts writes. */
 export class CommentInputError extends Error {
@@ -35,7 +32,8 @@ const NEEDS = 'Automated scan: this config does not look fully sanitised.';
 const NEEDS_END =
   'If any of these is a real credential, change it on the device now: this issue is public. Then run the config through the sanitiser again and edit the issue. Editing re-runs this scan.';
 const MANUAL = 'Automated scan: the config could not be read from the form (it is attached, or the form was changed). A maintainer will scan it by hand.';
-const FAILED = 'Automated scan: the scan could not finish. A maintainer will scan it by hand.';
+/** Also the workflow's fallback comment when this script cannot run (asserted by tests/github/intake-workflow.test.ts). */
+export const FAILED_TEXT = 'Automated scan: the scan could not finish. A maintainer will scan it by hand.';
 
 /** Core's category names, as the playground's share panel words them. */
 const CATEGORY_NAMES: Readonly<Record<SanitizeCategory, string>> = {
@@ -52,7 +50,9 @@ const CATEGORY_NAMES: Readonly<Record<SanitizeCategory, string>> = {
 };
 
 const STATUSES: ReadonlySet<string> = new Set(['clean', 'needs-sanitising', 'manual']);
-const REASONS: ReadonlySet<string> = new Set(['no-form', 'no-config', 'attached']);
+/** The form could not be read: the contributor's side. `scan-incomplete` (gitleaks did not read the file) is ours, as is a missing reason. */
+const FORM_REASONS: ReadonlySet<string> = new Set(['no-form', 'no-config', 'attached']);
+const REASONS: ReadonlySet<string> = new Set([...FORM_REASONS, 'scan-incomplete']);
 const CATEGORIES: ReadonlySet<string> = new Set(SANITIZE_CATEGORIES);
 const LABELS = ['scan-clean', 'needs-sanitising', 'manual-scan'] as const;
 
@@ -103,11 +103,10 @@ function onLines(lines: readonly number[]): string {
   return `on lines ${sorted.slice(0, -1).join(', ')} and ${sorted[sorted.length - 1]}`;
 }
 
-/** The comment for a scan result. Throws CommentInputError for a result that is not the expected shape. */
-export function renderComment(result: ScanResult): string {
-  const r = validate(result);
+/** The comment for a result that `validate` returned. */
+function render(r: ScanResult): string {
   if (r.status === 'clean') return `${MARKER}\n${CLEAN}\n`;
-  if (r.status === 'manual') return `${MARKER}\n${r.reason ? MANUAL : FAILED}\n`;
+  if (r.status === 'manual') return `${MARKER}\n${r.reason !== undefined && FORM_REASONS.has(r.reason) ? MANUAL : FAILED_TEXT}\n`;
 
   const items: string[] = [];
   for (const category of SANITIZE_CATEGORIES) {
@@ -125,20 +124,23 @@ export function renderComment(result: ScanResult): string {
   return [MARKER, NEEDS, '', ...items, '', NEEDS_END, ''].join('\n');
 }
 
+/** The comment for a scan result. Throws CommentInputError for a result that is not the expected shape. */
+export function renderComment(result: ScanResult): string {
+  return render(validate(result));
+}
+
 /** The label to add for a result, and the other two to remove. */
 export function labelsFor(result: ScanResult): { add: string[]; remove: string[] } {
   const add = result.status === 'clean' ? 'scan-clean' : result.status === 'needs-sanitising' ? 'needs-sanitising' : 'manual-scan';
   return { add: [add], remove: LABELS.filter((l) => l !== add) };
 }
 
-/** The result in result.json; a missing or invalid file reads as `manual` with no reason (the scan did not finish). */
+/** The result in result.json, validated; a missing or invalid file reads as `manual` with no reason (the scan did not finish). */
 export function parseResult(text: string | undefined): ScanResult {
   const manual: ScanResult = { status: 'manual', residual: {}, gitleaks: [] };
   if (text === undefined) return manual;
   try {
-    const result = validate(JSON.parse(text));
-    renderComment(result);
-    return result;
+    return validate(JSON.parse(text));
   } catch {
     return manual;
   }
@@ -155,7 +157,7 @@ function main(): void {
   }
   const result = parseResult(text);
   const labels = labelsFor(result);
-  writeFileSync(join(temp, 'comment.md'), renderComment(result));
+  writeFileSync(join(temp, 'comment.md'), render(result));
   writeFileSync(join(temp, 'labels-add.txt'), labels.add.join(','));
   writeFileSync(join(temp, 'labels-remove.txt'), labels.remove.join(','));
   process.stdout.write(`Comment ready: ${result.status}.\n`);
