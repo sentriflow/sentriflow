@@ -21,6 +21,7 @@ export interface Card {
 /** Hand-written pages. Their titles match the page's own title, without the site suffix. */
 const STATIC: Record<string, Card> = {
   index: { eyebrow: 'Open source', title: 'A linter for network device configs.' },
+  play: { eyebrow: 'Playground', title: 'Check a network config in your browser' },
   about: { eyebrow: 'About', title: 'About SentriFlow' },
   community: { eyebrow: 'Community', title: 'Get help, report a false positive, contribute' },
   privacy: { eyebrow: 'Privacy', title: 'No cookies, no accounts, no tracking' },

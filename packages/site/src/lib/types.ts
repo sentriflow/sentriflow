@@ -171,3 +171,18 @@ export interface PlaygroundAssets {
   engine: string;
   ui: string;
 }
+
+/**
+ * The playground page's `<script type="application/json" id="play-data">` (plan 1b
+ * Task 4, preflight M15): written by src/pages/play/index.astro, read by
+ * src/play/ui.ts. Not executed, so the page's CSP allows it.
+ */
+export interface PlayData {
+  /** URL of the engine worker (`playground-assets.json` `engine`). The UI starts it after first paint; it is never a page script (ruling C1). */
+  engineUrl: string;
+  defaultSample: string;
+  /** In vendors order: one per Tier 1 platform, so `?vendor=<id>` can load its sample (ruling C3). */
+  samples: PlaygroundSample[];
+  /** Every platform in vendors order; `deviceFiles` is absent when the corpus has none (the Experimental banner's numbers). */
+  vendors: Array<{ id: string; name: string; tier: 'tier1' | 'experimental'; deviceFiles?: number }>;
+}

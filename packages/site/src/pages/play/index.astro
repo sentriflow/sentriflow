@@ -1,0 +1,21 @@
+---
+/**
+ * The playground (site design 3.2): the default sample and its findings are
+ * prerendered, so the page works as a demonstration with JavaScript off. The
+ * page carries its own policy (connect-src 'none', worker-src 'self'), set
+ * again for /play/* in public/_headers; it loads no /copy.js (its own script
+ * binds the Copy button, ruling C2) and exactly one script, the UI module.
+ */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Playground from '../../components/Playground.astro';
+import { PLAY_CSP_META } from '../../lib/play';
+---
+<BaseLayout
+  title="Playground: check a network config in your browser | SentriFlow"
+  description="Paste a Cisco, Juniper, Arista or Palo Alto config and see the findings. Runs entirely in your browser; nothing is uploaded."
+  path="/play/"
+  csp={PLAY_CSP_META}
+  copyScript={false}
+>
+<Playground />
+</BaseLayout>

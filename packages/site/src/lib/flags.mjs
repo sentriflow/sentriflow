@@ -9,11 +9,12 @@
 export const ABOUT_PLACEHOLDER = true;
 
 /**
- * True once the playground (/play/) exists (plan 1B). Until then no page links
- * to it: "Open in the playground" is not rendered.
+ * True once the playground (/play/) exists (plan 1B Task 4). It turns on the
+ * links to it: "Open in the playground" on rule pages that have an example
+ * (ruling C5a) and "/play/?vendor=<id>" on vendor pages.
  * @type {boolean}
  */
-export const PLAYGROUND = false;
+export const PLAYGROUND = true;
 
 /**
  * True once the vendor pages (/vendors/ and /vendors/<id>/) are built. Until
@@ -22,3 +23,10 @@ export const PLAYGROUND = false;
  * @type {boolean}
  */
 export const VENDOR_PAGES = true;
+
+/**
+ * True once the CI page (/ci/) exists (plan 1b Task 9). Until then the
+ * playground's "Add it to CI" link goes to the docs CI guide instead.
+ * @type {boolean}
+ */
+export const CI_PAGE = false;

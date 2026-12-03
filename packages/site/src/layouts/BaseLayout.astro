@@ -1,7 +1,8 @@
 ---
 /**
  * Every page: head metadata (site design 6.1, 6.4), the severity glyph sprite,
- * skip link, header, main and footer. No client JavaScript here.
+ * skip link, header, main and footer. The only client script is /copy.js,
+ * which a page can leave out (`copyScript`); the playground loads its own.
  */
 import '../styles/site.css';
 import Header, { type NavKey } from '../components/Header.astro';
@@ -25,14 +26,22 @@ interface Props {
   /** Absolute or site-relative image URL for social previews. Default: the page's own generated share image. */
   ogImage?: string | undefined;
   ogImageAlt?: string | undefined;
+  /**
+   * A page-specific Content-Security-Policy, also emitted as a meta tag right
+   * after the charset (so it governs every later element and shows in "View
+   * source"). The response header in public/_headers is the one that counts.
+   */
+  csp?: string | undefined;
+  /** Load /copy.js for command chips. Default true; false on /play/, whose script binds them (ruling C2). */
+  copyScript?: boolean | undefined;
 }
-const { title, description, path, robots, jsonLd, breadcrumbs } = Astro.props;
+const { title, description, path, robots, jsonLd, breadcrumbs, csp, copyScript = true } = Astro.props;
 // Every page has a share image (site design 6.5); its alt text is the text on the card.
 const ogImage = Astro.props.ogImage ?? ogPath(path);
 const ogImageAlt = Astro.props.ogImageAlt ?? (Astro.props.ogImage === undefined ? cardText(cardFor(path)) : undefined);
 // The header marks the section the path is in: the catalogue and every rule page are "Rules".
-const sectionOf = (p: string | undefined): NavKey | undefined =>
-  p?.startsWith('/rules/') ? 'rules' : p?.startsWith('/vendors/') ? 'vendors' : p?.startsWith('/community/') ? 'community' : undefined;
+const SECTIONS: Array<[string, NavKey]> = [['/play/', 'playground'], ['/rules/', 'rules'], ['/vendors/', 'vendors'], ['/community/', 'community']];
+const sectionOf = (p: string | undefined): NavKey | undefined => SECTIONS.find(([prefix]) => p?.startsWith(prefix))?.[1];
 const current = Astro.props.current ?? sectionOf(path);
 const canonical = path === undefined ? undefined : `${ORIGIN}${path}`;
 const absolute = (url: string): string => (/^https?:\/\//.test(url) ? url : `${ORIGIN}${url}`);
@@ -54,6 +63,7 @@ const crumbLd = breadcrumbs && breadcrumbs.length > 0
 <html lang="en">
 <head>
 <meta charset="utf-8">
+{csp && <meta http-equiv="Content-Security-Policy" content={csp}>}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <meta name="description" content={description}>
@@ -76,7 +86,7 @@ const crumbLd = breadcrumbs && breadcrumbs.length > 0
 {jsonLd !== undefined && <script type="application/ld+json" set:html={jsonLdString(jsonLd)} />}
 {crumbLd && <script type="application/ld+json" set:html={jsonLdString(crumbLd)} />}
 {/* Once per page, so a second command chip cannot register duplicate handlers. */}
-<script is:inline src="/copy.js" defer></script>
+{copyScript && <script is:inline src="/copy.js" defer></script>}
 {/* Page-specific head elements, e.g. the catalogue's filters.css. */}
 <slot name="head" />
 </head>

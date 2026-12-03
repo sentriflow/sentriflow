@@ -4,6 +4,12 @@
  * linking to the line in the file panel ("file" without a link when the
  * finding has no location), the message as the tool printed it, and the rule
  * id linking to its rule page. A rule page leaves the id out (`showRuleId`).
+ *
+ * The playground (site design 3.2) asks for two variations, off by default so
+ * other pages keep their markup: `lineButtons` makes "line N" a button that
+ * the page script binds to the editor, and `newTab` opens rule pages in a new
+ * tab (marked with ↗ and a hidden "opens in a new tab"), so following a rule
+ * id never throws away the visitor's paste.
  */
 import SeverityMark from './SeverityMark.astro';
 import { ruleHref } from '../lib/data';
@@ -14,16 +20,25 @@ interface Props {
   label: string;
   lineIdPrefix?: string;
   showRuleId?: boolean;
+  lineButtons?: boolean;
+  newTab?: boolean;
+  id?: string | undefined;
 }
-const { findings, label, lineIdPrefix = 'L', showRuleId = true } = Astro.props;
+const { findings, label, lineIdPrefix = 'L', showRuleId = true, lineButtons = false, newTab = false, id } = Astro.props;
 ---
-<ol class="findings" aria-label={label}>
+<ol class="findings" id={id} aria-label={label}>
   {findings.map((f) => (
     <li class="f" data-rule={f.ruleId} data-level={f.level} data-line={f.line}>
       <SeverityMark level={f.level} />
-      {f.line > 0 ? <a class="f-line" href={`#${lineIdPrefix}${f.line}`}>line {f.line}</a> : <span class="f-line">file</span>}
+      {f.line <= 0
+        ? <span class="f-line">file</span>
+        : lineButtons
+          ? <button type="button" class="f-line" data-goto={f.line} aria-label={`Go to line ${f.line} in the editor`}>line {f.line}</button>
+          : <a class="f-line" href={`#${lineIdPrefix}${f.line}`}>line {f.line}</a>}
       <p class="f-msg">{f.message}</p>
-      {showRuleId && <a class="f-rule" href={ruleHref(f.ruleId)}>{f.ruleId}</a>}
+      {showRuleId && (newTab
+        ? <a class="f-rule" href={ruleHref(f.ruleId)} target="_blank">{f.ruleId}<span aria-hidden="true"> ↗</span><span class="sr"> (opens in a new tab)</span></a>
+        : <a class="f-rule" href={ruleHref(f.ruleId)}>{f.ruleId}</a>)}
     </li>
   ))}
 </ol>

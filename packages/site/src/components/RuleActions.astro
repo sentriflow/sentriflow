@@ -1,6 +1,7 @@
 ---
 /**
- * Rule actions (site design 3.4): the playground (only once it exists), the
+ * Rule actions (site design 3.4): the playground (once it exists, and only
+ * for a rule with an example to open there, ruling C5a), the
  * false-positive issue form with the rule id and version filled in, the rule
  * source at the release tag (or the commit the site was built from) and line,
  * and the edit link for the page's content file. An unfinished page leads
@@ -27,7 +28,7 @@ const edit = ruleEditUrl(rule.id);
   <div class="rail-actions">
     <h2>Do something with it</h2>
     {!finished && <a class="btn btn-primary ext" href={edit}>Add what is missing</a>}
-    {PLAYGROUND && <a class="btn btn-primary" href={`/play/?rule=${encodeURIComponent(rule.id)}`}>Open in the playground</a>}
+    {PLAYGROUND && rule.examples && <a class="btn btn-primary" href={`/play/?rule=${encodeURIComponent(rule.id)}`}>Open in the playground</a>}
     <a class="btn btn-quiet ext" href={falsePositive}>Report a false positive</a>
     <a class="btn btn-quiet ext" href={source}>View the rule source</a>
     {finished && <a class="btn btn-quiet ext" href={edit}>Improve this page</a>}
