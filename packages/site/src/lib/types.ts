@@ -124,3 +124,50 @@ export interface SiteData {
   home: HomeDemo;
   playground: { samples: PlaygroundSample[]; defaultSample: 'cisco-ios-edge' };
 }
+
+/**
+ * The playground engine's answer (`scanConfig` in the engine's scripts/browser-entry.ts),
+ * declared here so the site never imports engine types. `confidence` and
+ * `parserWarnings` are missing when the site is built from an older release:
+ * read them as 'high' and [].
+ */
+export interface PlayFinding {
+  ruleId: string;
+  level: Level;
+  message: string;
+  /** https://www.sentriflow.com.au/rules/<RULE-ID>/, built-in rules only. */
+  docsUrl?: string;
+  /** 0-based, as in CLI `-f json`. */
+  loc?: { startLine: number; endLine: number };
+}
+
+/** A non-fatal parse problem; `lines` are 1-based. */
+export interface ParserWarning {
+  code: string;
+  lines: number[];
+}
+
+export type ScanOutcome =
+  | {
+      vendor: { id: string; name: string };
+      confidence?: 'high' | 'low' | 'none';
+      parserWarnings?: ParserWarning[];
+      findings: PlayFinding[];
+    }
+  | { vendor: null; confidence?: 'high' | 'low' | 'none'; parserWarnings?: ParserWarning[]; findings: []; reason: string };
+
+/** Page to engine worker (src/play/worker.ts). */
+export interface WorkerRequest {
+  id: number;
+  content: string;
+  vendorId?: string;
+}
+
+/** Engine worker to page: `{ ready: true }` once loaded, then one reply per request. */
+export type WorkerMessage = { ready: true } | { id: number; outcome: ScanOutcome } | { id: number; error: string };
+
+/** src/data/playground-assets.json (scripts/build-playground.ts): the URLs of the two hashed scripts. */
+export interface PlaygroundAssets {
+  engine: string;
+  ui: string;
+}

@@ -20,6 +20,7 @@ on:
       - 'scripts/site-data.ts'
       - 'scripts/site-data*/**'
       - 'scripts/site-engine-root.sh'
+      - 'scripts/browser-*.ts'
       - 'docs/corpus-summary.json'
       - 'bun.lock'
       - '.github/workflows/site.yml'

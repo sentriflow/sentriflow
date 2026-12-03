@@ -12,12 +12,22 @@
  *     docsUrl?: string;  // https://www.sentriflow.com.au/rules/<RULE-ID>/, built-in rules only
  *     loc?: { startLine: number; endLine: number };  // 0-based, as in CLI `-f json`
  *   };
+ *   type ParserWarning = { code: string; lines: number[] };  // lines 1-based
  *   type ScanOutcome =
- *     | { vendor: { id: string; name: string }; findings: BrowserFinding[] }
- *     | { vendor: null; findings: []; reason: string };   // vendor not detected
+ *     | { vendor: { id: string; name: string }; confidence: 'high' | 'low';
+ *         parserWarnings: ParserWarning[]; findings: BrowserFinding[] }
+ *     | { vendor: null; confidence: 'none'; parserWarnings: []; findings: [];
+ *         reason: string };   // vendor not detected
  *
- * With no vendorId the vendor is auto-detected exactly as the CLI does. Only
+ * With no vendorId the vendor is auto-detected exactly as the CLI does, and
+ * `confidence` is the detection's; a vendor chosen by hand is `'high'`.
+ * `parserWarnings` are SchemaAwareParser#getWarnings() with the lines made
+ * 1-based (getWarnings() numbers them like ConfigNode.loc, from 0). Only
  * failed results are returned. Rule applicability and parsing mirror the CLI.
+ *
+ * Older releases return neither `confidence` nor `parserWarnings` (the site
+ * can build its playground from one); the playground reads a missing
+ * `confidence` as 'high' and missing `parserWarnings` as [].
  */
 import {
   RuleEngine,
@@ -37,21 +47,39 @@ export interface BrowserFinding {
   loc?: { startLine: number; endLine: number };
 }
 
+/** A non-fatal parse problem; `lines` are 1-based. */
+export interface ParserWarning {
+  code: string;
+  lines: number[];
+}
+
 export type ScanOutcome =
-  | { vendor: { id: string; name: string }; findings: BrowserFinding[] }
-  | { vendor: null; findings: []; reason: string };
+  | {
+      vendor: { id: string; name: string };
+      /** How sure auto-detection is; a vendor chosen by hand is 'high'. */
+      confidence: 'high' | 'low';
+      parserWarnings: ParserWarning[];
+      findings: BrowserFinding[];
+    }
+  | { vendor: null; confidence: 'none'; parserWarnings: []; findings: []; reason: string };
 
 export function scanConfig(content: string, vendorId?: string): ScanOutcome {
   let vendor;
+  let confidence: 'high' | 'low' = 'high';
   if (vendorId && vendorId !== 'auto') {
     vendor = getVendor(vendorId);
   } else {
     const detection = detectVendorWithConfidence(content);
-    if (!detection.vendor) return { vendor: null, findings: [], reason: detection.reason };
+    if (!detection.vendor) {
+      return { vendor: null, confidence: 'none', parserWarnings: [], findings: [], reason: detection.reason };
+    }
     vendor = detection.vendor;
+    confidence = detection.confidence === 'low' ? 'low' : 'high';
   }
   const rules = allRules.filter((rule) => ruleAppliesToVendor(rule, vendor.id));
-  const nodes = new SchemaAwareParser({ vendor }).parse(content);
+  const parser = new SchemaAwareParser({ vendor });
+  const nodes = parser.parse(content);
+  const parserWarnings = parser.getWarnings().map((w) => ({ code: w.code, lines: w.lines.map((line) => line + 1) }));
   const findings: BrowserFinding[] = [];
   for (const r of new RuleEngine().run(nodes, rules)) {
     if (r.passed) continue;
@@ -64,5 +92,5 @@ export function scanConfig(content: string, vendorId?: string): ScanOutcome {
       ...(r.loc ? { loc: { startLine: r.loc.startLine, endLine: r.loc.endLine } } : {}),
     });
   }
-  return { vendor: { id: vendor.id, name: vendor.name }, findings };
+  return { vendor: { id: vendor.id, name: vendor.name }, confidence, parserWarnings, findings };
 }

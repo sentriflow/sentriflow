@@ -1,6 +1,9 @@
 /**
  * Builds the in-browser engine bundle (core + all built-in rules) for the
- * website playground. The entry is scripts/browser-entry.ts (`scanConfig`).
+ * website playground. The entry is scripts/browser-entry.ts (`scanConfig`)
+ * unless `options.entry` names another one; `options.alias` maps import
+ * specifiers to files (the playground worker imports `@engine/browser-entry`,
+ * which packages/site/scripts/build-playground.ts points at the engine root).
  * Usage: bun scripts/browser-bundle.ts <outfile>
  */
 import { build } from 'esbuild';
@@ -8,11 +11,20 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
+export interface BrowserBundleOptions {
+  /** Entry file; default scripts/browser-entry.ts. */
+  entry?: string;
+  /** Import specifier to absolute file path, e.g. `{ '@engine/browser-entry': '<root>/scripts/browser-entry.ts' }`. */
+  alias?: Record<string, string>;
+}
+
 export async function buildBrowserBundle(
-  outfile: string
+  outfile: string,
+  options: BrowserBundleOptions = {}
 ): Promise<{ bytes: number; gzipBytes: number }> {
   await build({
-    entryPoints: [join(import.meta.dir, 'browser-entry.ts')],
+    entryPoints: [options.entry ?? join(import.meta.dir, 'browser-entry.ts')],
+    ...(options.alias ? { alias: options.alias } : {}),
     bundle: true,
     platform: 'browser',
     format: 'esm',

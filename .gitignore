@@ -50,3 +50,5 @@ corpus-results/
 
 # Generated site data (scripts/site-data.ts, gecko#60)
 packages/site/src/data/
+# Generated playground scripts (packages/site/scripts/build-playground.ts, gecko#60)
+packages/site/public/play/

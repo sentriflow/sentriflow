@@ -1,0 +1,7 @@
+// The engine's browser entry (`<engineRoot>/scripts/browser-entry.ts`), which
+// scripts/build-playground.ts bundles into the worker through the esbuild alias
+// `@engine/browser-entry`. Declared here, not mapped in tsconfig, so
+// `astro check` never type-checks the engine (preflight M19, ruling M12).
+declare module '@engine/browser-entry' {
+  export function scanConfig(content: string, vendorId?: string): import('../lib/types').ScanOutcome;
+}

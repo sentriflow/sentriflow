@@ -4,9 +4,12 @@
  * The home-page demonstration is compared with the real CLI run on the same
  * fixture, so the page can never show findings the tool does not print.
  */
-import { describe, expect, test } from 'bun:test';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { beforeAll, describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { ABOUT_PLACEHOLDER, PLAYGROUND, VENDOR_PAGES } from '../src/lib/flags.mjs';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
 import { EXPERIMENTAL_MEANS, buildLabel, catalogueDescription, categorySlug, engineLabel, experimentalReason } from '../src/lib/text';
@@ -106,6 +109,80 @@ describe('site source', () => {
     };
     walk(join(SITE, 'src'));
     expect(offenders).toEqual([]);
+  });
+});
+
+/** Nothing a visitor pastes leaves the page (plan 1b Global Constraints): no network or storage APIs in the playground scripts. */
+const PLAY_NETWORK = /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|importScripts|localStorage|sessionStorage|indexedDB|serviceWorker/;
+const PLAY_UI_GZIP_BUDGET = 8192;
+
+describe('playground assets (plan 1b Task 3)', () => {
+  const PLAY = join(DIST, 'play');
+  let assets: { engine: string; ui: string };
+  beforeAll(() => {
+    // Written by scripts/build-playground.ts, before astro build.
+    assets = JSON.parse(readFileSync(join(SITE, 'src', 'data', 'playground-assets.json'), 'utf8')) as { engine: string; ui: string };
+  });
+
+  test('the assets file names the two content-hashed scripts', () => {
+    expect(assets.engine).toMatch(/^\/play\/engine\.[0-9a-f]{8}\.js$/);
+    expect(assets.ui).toMatch(/^\/play\/play\.[0-9a-f]{8}\.js$/);
+  });
+
+  test('both scripts are in dist/play/, named by the first 8 hex of their SHA-256, with no stale copies', () => {
+    for (const url of [assets.engine, assets.ui]) {
+      const bytes = readFileSync(join(DIST, url));
+      const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 8);
+      expect(url.replace(/^.*\.([0-9a-f]{8})\.js$/, '$1')).toBe(hash);
+    }
+    const scripts = readdirSync(PLAY).filter((f) => f.endsWith('.js')).sort();
+    expect(scripts).toEqual([assets.engine, assets.ui].map((u) => u.replace('/play/', '')).sort());
+  });
+
+  test(`the UI script is at most ${PLAY_UI_GZIP_BUDGET} bytes gzip`, () => {
+    const ui = readFileSync(join(DIST, assets.ui));
+    const engine = readFileSync(join(DIST, assets.engine));
+    console.log(`playground UI: ${ui.length} bytes raw, ${gzipSync(ui).length} gzip; engine worker: ${engine.length} raw, ${gzipSync(engine).length} gzip`);
+    expect(gzipSync(ui).length).toBeLessThanOrEqual(PLAY_UI_GZIP_BUDGET);
+  });
+
+  test('neither script uses the network or browser storage', () => {
+    for (const url of [assets.engine, assets.ui]) {
+      expect({ url, hit: readFileSync(join(DIST, url), 'utf8').match(PLAY_NETWORK)?.[0] ?? null }).toEqual({ url, hit: null });
+    }
+  });
+
+  test('one example module per rule with examples: its platform and failing example', () => {
+    const withExamples = DATA.rules.filter((r) => r.examples !== undefined);
+    expect(withExamples.length).toBeGreaterThan(0);
+    const modules = readdirSync(join(PLAY, 'examples')).sort();
+    expect(modules).toEqual(withExamples.map((r) => `${r.id}.js`).sort());
+    for (const r of withExamples) {
+      const ex = r.examples;
+      if (!ex) continue;
+      expect(readFileSync(join(PLAY, 'examples', `${r.id}.js`), 'utf8')).toBe(
+        `export default ${JSON.stringify({ vendor: ex.vendor, text: ex.fail.text })};\n`,
+      );
+    }
+  });
+
+  test('the generated files are git-ignored and untracked', () => {
+    const ignored = Bun.spawnSync(['git', '-C', REPO, 'check-ignore', '-q', 'packages/site/public/play/engine.00000000.js']);
+    expect(ignored.exitCode).toBe(0);
+    const tracked = Bun.spawnSync(['git', '-C', REPO, 'ls-files', 'packages/site/public/play', 'packages/site/src/data']);
+    expect(tracked.stdout.toString()).toBe('');
+  });
+
+  test('the build fails with a clear message when the engine root has no browser entry', () => {
+    const empty = mkdtempSync(join(tmpdir(), 'engine-root-'));
+    const r = Bun.spawnSync(['bun', join(SITE, 'scripts', 'build-playground.ts')], {
+      cwd: SITE,
+      env: { ...process.env, SENTRIFLOW_ENGINE_ROOT: empty },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr.toString()).toContain(`${empty} has no scripts/browser-entry.ts`);
   });
 });
 
