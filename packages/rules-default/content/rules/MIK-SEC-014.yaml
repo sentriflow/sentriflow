@@ -1,1 +1,3 @@
 # Needs a title, a "why it matters" paragraph, its source and a checked record.
+
+title: "Remote DNS requests should have an input-chain default drop"
