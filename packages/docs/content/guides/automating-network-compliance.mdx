@@ -1,6 +1,6 @@
 ---
 title: "Automating Network Compliance Checks: A Practical Guide"
-description: Learn how to automate network device configuration audits and compliance validation using SentriFlow, with examples for CI/CD pipelines, scheduled scans, and multi-vendor environments.
+description: Learn how to automate network device configuration audits with the SentriFlow network configuration linter, with examples for CI/CD pipelines, scheduled scans, and multi-vendor environments.
 ---
 
 import { Callout, Steps, Tabs } from 'nextra/components';
@@ -12,7 +12,7 @@ Manual network configuration reviews are slow, inconsistent, and don't scale. A 
 This guide shows you how to build an automated compliance checking pipeline using SentriFlow that validates every configuration change against security baselines, flags violations immediately, and generates audit-ready reports.
 
 <Callout type="info">
-**What you'll build:** By the end of this guide, you'll have automated compliance validation running in your CI/CD pipeline, catching misconfigurations before they reach production.
+**What you'll build:** By the end of this guide, you'll have the network configuration linter running in your CI/CD pipeline, catching misconfigurations before they reach production.
 </Callout>
 
 ---
@@ -41,7 +41,7 @@ Most network teams rely on one of these approaches:
 
 ## Getting Started with SentriFlow
 
-SentriFlow is an open-source validation framework that parses network device configurations into a structured format and evaluates them against security rules. It supports [12 vendor platforms](/rules) including Cisco IOS, Juniper Junos, Palo Alto PAN-OS, Fortinet FortiGate, and more.
+SentriFlow is an open-source validation framework that parses network device configurations into a structured format and evaluates them against security rules. It supports [12 vendor platforms](https://www.sentriflow.com.au/rules/) including Cisco IOS, Juniper Junos, Palo Alto PAN-OS, Fortinet FortiGate, and more.
 
 <Steps>
 
@@ -486,6 +486,6 @@ Wire SentriFlow into your change approval workflow. No configuration PR gets mer
 
 - [Getting Started](/getting-started/quick-start) — Install and run your first scan
 - [Cisco IOS Hardening Checklist](/guides/cisco-ios-hardening-checklist) — Detailed vendor-specific checklist
-- [Rule Catalog](/rules) — Browse all {/* rule-count:total */}564{/* /rule-count */} built-in rules
+- [Rule Catalog](https://www.sentriflow.com.au/rules/) — Browse all {/* rule-count:total */}564{/* /rule-count */} built-in rules
 - [Custom JSON Rules](/authoring/json-rules) — Write rules without code
 - [GitHub Actions Integration](/integrations/github-actions) — Full CI/CD setup guide

@@ -7,7 +7,7 @@
   --sf-charcoal: #0a0a0a;
   --sf-graphite: #111111;
   --sf-slate: #27272a;
-  --sf-cyan: #0891b2;
+  --sf-cyan: #0e7490;
   --sf-cyan-light: #22d3ee;
   --sf-teal: #14b8a6;
   --sf-white: #ffffff;
@@ -26,8 +26,8 @@
 :root, html:not(.dark) {
   --background: #ffffff;
   --foreground: #18181b;
-  --primary: #0891b2;
-  --primary-hover: #0e7490;
+  --primary: #0e7490;
+  --primary-hover: #155e75;
   --border: #e4e4e7;
   --code-bg: #f4f4f5;
   --heading-color: #09090b;
