@@ -80,8 +80,6 @@
       "version": "0.0.0",
       "dependencies": {
         "@astrojs/sitemap": "3.7.7",
-        "@sentriflow/core": "workspace:*",
-        "@sentriflow/rules-default": "workspace:*",
         "astro": "7.4.14",
       },
       "devDependencies": {

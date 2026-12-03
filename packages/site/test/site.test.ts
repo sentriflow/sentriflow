@@ -80,6 +80,23 @@ function runCli(format: 'json' | 'human'): { stdout: string; stderr: string } {
   return { stdout: proc.stdout.toString(), stderr: proc.stderr.toString() };
 }
 
+describe('site source', () => {
+  test('imports neither the engine nor its types (the site reads the data file only)', () => {
+    const offenders: string[] = [];
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.(astro|ts|mjs|js|tsx)$/.test(name)) {
+          if (/@sentriflow\/(core|rules-default)/.test(readFileSync(full, 'utf8'))) offenders.push(relative(SITE, full));
+        }
+      }
+    };
+    walk(join(SITE, 'src'));
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe('home page', () => {
   test('canonical tag and a single h1 with the headline', () => {
     const html = read('index.html');

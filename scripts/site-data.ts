@@ -1,0 +1,95 @@
+// Writes the site data file (gecko#60): everything the website knows about the
+// engine, in one JSON file. The site reads that file and never the engine.
+//
+//   bun scripts/site-data.ts [--engine-root <dir>] [--out <file>]
+//
+// Engine root: --engine-root, else SENTRIFLOW_ENGINE_ROOT, else this repo.
+// Content directory: SENTRIFLOW_CONTENT_DIR, else packages/rules-default/content.
+// --home-sample <file> exists for tests only.
+
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import type { CorpusSummary } from './corpus/summary';
+import { loadContent } from './site-data/content';
+import { loadEngine, SiteDataError } from './site-data/engine';
+import { buildHome } from './site-data/home';
+import { ruleHistory } from './site-data/history';
+import { buildRules } from './site-data/rules';
+import type { SiteData } from './site-data/types';
+import { buildVendors } from './site-data/vendors';
+
+const REPO = resolve(import.meta.dir, '..');
+const HOME_SAMPLE = 'tests/fixtures/site/edge-rtr-01.cfg';
+
+function git(root: string, args: string[]): { code: number; out: string } {
+    const r = Bun.spawnSync(['git', '-C', root, ...args], { stdout: 'pipe', stderr: 'pipe' });
+    return { code: r.exitCode, out: r.stdout.toString().trim() };
+}
+
+export async function buildSiteData(engineRoot: string, contentDir: string, homeSample: string): Promise<SiteData> {
+    const engine = await loadEngine(engineRoot);
+    const content = loadContent(contentDir);
+    const corpus = JSON.parse(readFileSync(join(REPO, 'docs/corpus-summary.json'), 'utf8')) as CorpusSummary;
+    if (corpus.schemaVersion !== 1) throw new SiteDataError('docs/corpus-summary.json has an unknown schemaVersion');
+
+    const date = new Date().toISOString().slice(0, 10);
+    const history = ruleHistory(engineRoot);
+    const releaseDate = history.latest?.date || date;
+
+    const rules = buildRules(engine, content, corpus, history, releaseDate);
+    const vendors = buildVendors(engine, content, corpus, rules);
+    const home = buildHome(engine, homeSample);
+
+    const commit = git(engineRoot, ['rev-parse', '--short=12', 'HEAD']);
+    const exact = git(engineRoot, ['describe', '--tags', '--exact-match']);
+    const build: SiteData['build'] = {
+        version: engine.version,
+        date,
+        commit: commit.code === 0 && commit.out !== '' ? commit.out : 'unknown',
+        releaseDate,
+    };
+    if (exact.code === 0 && /^cli-v/.test(exact.out)) build.tag = exact.out;
+
+    return {
+        schemaVersion: 1,
+        build,
+        corpus: {
+            date: corpus.run.date,
+            engineCommit: corpus.run.engineCommit,
+            deviceFiles: corpus.totals.deviceFiles,
+            sources: corpus.totals.sources,
+            minFilesForRate: corpus.minFilesForRate,
+        },
+        vendors,
+        rules,
+        removed: content.removed,
+        home,
+    };
+}
+
+async function main(): Promise<void> {
+    const { values } = parseArgs({
+        options: {
+            'engine-root': { type: 'string' },
+            out: { type: 'string' },
+            'home-sample': { type: 'string' },
+        },
+    });
+    const engineRoot = resolve(values['engine-root'] ?? process.env['SENTRIFLOW_ENGINE_ROOT'] ?? REPO);
+    const contentDir = resolve(process.env['SENTRIFLOW_CONTENT_DIR'] ?? join(REPO, 'packages/rules-default/content'));
+    const out = resolve(values.out ?? join(REPO, 'packages/site/src/data/site-data.json'));
+    const sample = resolve(values['home-sample'] ?? join(REPO, HOME_SAMPLE));
+
+    const data = await buildSiteData(engineRoot, contentDir, sample);
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, `${JSON.stringify(data)}\n`);
+    console.log(`site-data: ${data.rules.length} rules, ${data.vendors.length} vendors, ${data.removed.length} removed -> ${out}`);
+}
+
+if (import.meta.main) {
+    main().catch((e: unknown) => {
+        console.error(`site-data: ${e instanceof Error ? e.message : String(e)}`);
+        process.exit(1);
+    });
+}

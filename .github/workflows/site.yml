@@ -11,6 +11,9 @@ on:
       - 'packages/core/**'
       - 'packages/rules-default/**'
       - 'tests/fixtures/site/**'
+      - 'scripts/site-data.ts'
+      - 'scripts/site-data/**'
+      - 'docs/corpus-summary.json'
       - 'bun.lock'
       - '.github/workflows/site.yml'
   workflow_dispatch:
@@ -31,6 +34,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The site data script reads release tags and git history.
+          fetch-depth: 0
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2

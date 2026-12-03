@@ -1,0 +1,87 @@
+/**
+ * The site data file (gecko#60): scripts/site-data.ts writes one JSON file and
+ * the website reads nothing else.
+ */
+import { describe, it, expect, beforeAll } from 'bun:test';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { allRules } from '@sentriflow/rules-default';
+import type { SiteData } from '../../packages/site/src/lib/types';
+
+const ROOT = resolve(import.meta.dir, '../..');
+const SCRIPT = join(ROOT, 'scripts/site-data.ts');
+const SAMPLE = join(ROOT, 'tests/fixtures/site/edge-rtr-01.cfg');
+
+function run(args: string[]): { code: number; stderr: string } {
+    const p = Bun.spawnSync([process.execPath, SCRIPT, ...args], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' });
+    return { code: p.exitCode, stderr: p.stderr.toString() };
+}
+
+let dir: string;
+let data: SiteData;
+
+beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'site-data-'));
+    const out = join(dir, 'site-data.json');
+    const r = run(['--out', out]);
+    if (r.code !== 0) throw new Error(`site-data.ts failed: ${r.stderr}`);
+    data = JSON.parse(readFileSync(out, 'utf8')) as SiteData;
+    return () => rmSync(dir, { recursive: true, force: true });
+});
+
+describe('site-data.ts output', () => {
+    it('has schemaVersion 1 and one record per engine rule', () => {
+        expect(data.schemaVersion).toBe(1);
+        expect(data.rules.length).toBe(allRules.length);
+    });
+
+    it('takes the build version from the cli package', () => {
+        const pkg = JSON.parse(readFileSync(join(ROOT, 'packages/cli/package.json'), 'utf8')) as { version: string };
+        expect(data.build.version).toBe(pkg.version);
+        expect(data.build.releaseDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(data.build.commit).not.toBe('');
+    });
+
+    it('carries the corpus facts, including the minimum file count for a rate', () => {
+        const summary = JSON.parse(readFileSync(join(ROOT, 'docs/corpus-summary.json'), 'utf8')) as {
+            run: { date: string; engineCommit: string };
+            totals: { deviceFiles: number; sources: number };
+            minFilesForRate: number;
+        };
+        expect(data.corpus).toEqual({
+            date: summary.run.date,
+            engineCommit: summary.run.engineCommit,
+            deviceFiles: summary.totals.deviceFiles,
+            sources: summary.totals.sources,
+            minFilesForRate: summary.minFilesForRate,
+        });
+    });
+
+    it('lists the removed rules, including those for all platforms', () => {
+        expect(data.removed.length).toBeGreaterThan(0);
+        expect(data.removed.some((r) => r.vendor === 'common')).toBe(true);
+    });
+
+    it('home findings equal the CLI -f json output for the sample', () => {
+        const p = Bun.spawnSync([process.execPath, 'packages/cli/index.ts', '-f', 'json', '--no-config', SAMPLE], {
+            cwd: ROOT,
+            env: { ...process.env, NO_COLOR: '1' },
+            stdout: 'pipe',
+        });
+        const cli = (JSON.parse(p.stdout.toString()) as { results: { passed: boolean; ruleId: string; level: string; loc?: { startLine: number } }[] }).results
+            .filter((r) => !r.passed)
+            .map((r) => `${r.ruleId}|${r.level}|${r.loc ? r.loc.startLine + 1 : 0}`);
+        expect(data.home.findings.map((f) => `${f.ruleId}|${f.level}|${f.line}`)).toEqual(cli);
+        expect(data.home.findings.some((f) => f.level === 'error')).toBe(true);
+        expect(data.home.vendorId).toBe('cisco-ios');
+    });
+
+    it('exits non-zero when the home sample yields no error', () => {
+        const clean = join(dir, 'clean.cfg');
+        writeFileSync(clean, 'hostname clean-rtr\n!\nend\n');
+        const r = run(['--out', join(dir, 'never.json'), '--home-sample', clean]);
+        expect(r.code).not.toBe(0);
+        expect(r.stderr).toContain('no longer produces an error finding');
+    });
+});

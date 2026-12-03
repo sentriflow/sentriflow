@@ -1,7 +1,5 @@
 /** Addresses and build facts used across the site. One place to change them. */
-import { allRules } from '@sentriflow/rules-default';
-import { getAvailableVendors } from '@sentriflow/core';
-import { cliVersion } from './repo';
+import { getSiteData } from './data';
 
 export const ORIGIN = 'https://www.sentriflow.com.au';
 const DOCS = 'https://docs.sentriflow.com.au';
@@ -39,9 +37,11 @@ export const links = {
 
 export const SUPPORT_EMAIL = 'support@sentriflow.com.au';
 
+const data = getSiteData();
+
 export const build = {
-  version: cliVersion(),
-  date: new Date().toISOString().slice(0, 10),
-  ruleCount: allRules.length,
-  platformCount: getAvailableVendors().length,
+  version: data.build.version,
+  date: data.build.date,
+  ruleCount: data.rules.length,
+  platformCount: data.vendors.length,
 } as const;

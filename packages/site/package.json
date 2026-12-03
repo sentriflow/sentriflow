@@ -6,16 +6,14 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
+    "dev": "bun ../../scripts/site-data.ts && astro dev",
+    "build": "bun ../../scripts/site-data.ts && astro build",
     "preview": "astro preview",
-    "check": "astro check",
+    "check": "bun ../../scripts/site-data.ts && astro check",
     "test": "bun test"
   },
   "dependencies": {
     "@astrojs/sitemap": "3.7.7",
-    "@sentriflow/core": "workspace:*",
-    "@sentriflow/rules-default": "workspace:*",
     "astro": "7.4.14"
   },
   "devDependencies": {

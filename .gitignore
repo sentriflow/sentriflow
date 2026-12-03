@@ -47,3 +47,6 @@ packages/docs/tsconfig.tsbuildinfo
 # Real-world config corpus (scripts/corpus, gecko#43)
 .corpus-cache/
 corpus-results/
+
+# Generated site data (scripts/site-data.ts, gecko#60)
+packages/site/src/data/
