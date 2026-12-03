@@ -199,6 +199,8 @@ describe('vendor page helpers', () => {
     const p = (n: number) => ({ 'cisco-ios': { applicableFiles: 20, filesFired: n, findings: n } });
     const rs = ['G', 'F', 'E', 'D', 'C', 'B', 'A'].map((id, i) => rule({ id, vendors: ['cisco-ios'], prevalence: p(i === 0 ? 0 : 3) }));
     rs.push(rule({ id: 'Z', vendors: ['cisco-ios'], prevalence: p(9) }));
-    expect(mostCommonFindings(rs, 'cisco-ios').map((r) => r.id)).toEqual(['Z', 'A', 'B', 'C', 'D']);
+    expect(mostCommonFindings(rs, 'cisco-ios', 10).map((r) => r.id)).toEqual(['Z', 'A', 'B', 'C', 'D']);
+    rs.push(rule({ id: 'Y', vendors: ['cisco-ios'], prevalence: { 'cisco-ios': { applicableFiles: 3, filesFired: 3, findings: 3 } } }));
+    expect(mostCommonFindings(rs, 'cisco-ios', 10).map((r) => r.id)).not.toContain('Y');
   });
 });

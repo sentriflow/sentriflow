@@ -210,11 +210,12 @@ export function rulesByCategory(rules: SiteRule[], vendorId: string): Array<{ ca
     .map(([category, rs]) => ({ category, rules: rs.sort((a, b) => (a.id < b.id ? -1 : 1)) }));
 }
 
-/** Rules that fired on the most of the vendor's public device configs: top `limit`, fired at least once. */
-export function mostCommonFindings(rules: SiteRule[], vendorId: string, limit = 5): SiteRule[] {
+/** Rules that fired on the most of the vendor's public device configs: top `limit`, fired at least once, on at least `minFiles` applicable files. */
+export function mostCommonFindings(rules: SiteRule[], vendorId: string, minFiles: number, limit = 5): SiteRule[] {
   const fired = (r: SiteRule): number => r.prevalence[vendorId]?.filesFired ?? 0;
+  const applicable = (r: SiteRule): number => r.prevalence[vendorId]?.applicableFiles ?? 0;
   return rules
-    .filter((r) => r.vendors.includes(vendorId) && fired(r) > 0)
+    .filter((r) => r.vendors.includes(vendorId) && fired(r) > 0 && applicable(r) >= minFiles)
     .sort((a, b) => fired(b) - fired(a) || (a.id < b.id ? -1 : 1))
     .slice(0, limit);
 }

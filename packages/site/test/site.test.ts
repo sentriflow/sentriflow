@@ -1025,11 +1025,22 @@ describe('vendor pages', () => {
     expect(html).toContain('<dl class="statrow">');
   });
 
-  test('stat percentages of every vendor equal the summary', () => {
+  test('stat percentages equal the summary at or above the threshold; below it there is no % stat and the sentence instead', () => {
     for (const v of DATA.vendors.filter((x) => x.corpus)) {
-      const dds = [...section(vendorPage(v.id), 'support').matchAll(/<dd>([\s\S]*?)<\/dd>/g)].map((m) => decode(m[1] ?? '').trim());
-      expect({ id: v.id, dds }).toEqual({ id: v.id, dds: [String(v.corpus?.deviceFiles), String(v.corpus?.sources), pct(v.corpus?.detectedPct ?? -1), pct(v.corpus?.parseCleanPct ?? -1)] });
+      const sec = section(vendorPage(v.id), 'support');
+      const dds = [...sec.matchAll(/<dd>([\s\S]*?)<\/dd>/g)].map((m) => decode(m[1] ?? '').trim());
+      const enough = (v.corpus?.deviceFiles ?? 0) >= MIN;
+      const counts = [String(v.corpus?.deviceFiles), String(v.corpus?.sources)];
+      if (enough) {
+        expect({ id: v.id, dds }).toEqual({ id: v.id, dds: [...counts, pct(v.corpus?.detectedPct ?? -1), pct(v.corpus?.parseCleanPct ?? -1)] });
+        expect(decode(sec)).not.toContain('to give a rate');
+      } else {
+        expect({ id: v.id, dds }).toEqual({ id: v.id, dds: counts });
+        expect(sec).not.toContain('%');
+        expect(decode(sec)).toContain(`Not enough public ${v.name} configs to give a rate.`);
+      }
     }
+    expect(DATA.vendors.some((v) => v.corpus && v.corpus.deviceFiles < MIN)).toBe(true);
   });
 
   test('"What it checks" lists exactly the rules whose vendors include the platform, grouped under H3s', () => {
@@ -1091,6 +1102,13 @@ describe('vendor pages', () => {
     expect(decode(sec)).toContain(CAVEAT);
     const first = DATA.rules.find((r) => r.id === ids[0])?.prevalence['cisco-ios'];
     expect(decode(sec)).toContain(`${first?.filesFired} of ${first?.applicableFiles}`);
+  });
+
+  test('every most-common-findings row has at least the threshold applicable files', () => {
+    for (const v of DATA.vendors) {
+      const sec = between(vendorPage(v.id), /<section[^>]*aria-labelledby="common"[^>]*>/, '</section>');
+      for (const m of sec.matchAll(/<td>(\d+) of (\d+)<\/td>/g)) expect({ id: v.id, ok: Number(m[2]) >= MIN }).toEqual({ id: v.id, ok: true });
+    }
   });
 
   test('a vendor at the threshold shows the section; the threshold comes from the data', () => {
@@ -1178,13 +1196,16 @@ describe('vendor pages', () => {
       expect(cells[0]).toBe(v?.name ?? '?');
       expect(cells[1]).toBe(v?.tier === 'tier1' ? 'Tier 1' : 'Experimental');
       expect(cells[2]).toBe(v?.corpus ? String(v.corpus.deviceFiles) : '0');
-      expect(cells[3]).toBe(v?.corpus ? pct(v.corpus.detectedPct) : 'n/a');
-      expect(cells[4]).toBe(v?.corpus ? pct(v.corpus.parseCleanPct) : 'n/a');
+      const rate = v?.corpus !== undefined && v.corpus.deviceFiles >= DATA.corpus.minFilesForRate;
+      expect(cells[3]).toBe(rate && v?.corpus ? pct(v.corpus.detectedPct) : 'n/a');
+      expect(cells[4]).toBe(rate && v?.corpus ? pct(v.corpus.parseCleanPct) : 'n/a');
       expect(cells[5]).toBe(String(v?.ruleCount));
     });
     const text = decode(html);
     expect(text).toContain('What the labels mean');
     expect(text).toContain('Not supported yet');
+    expect(text).toContain(`n/a: not enough public configs to give a rate (fewer than ${DATA.corpus.minFilesForRate}).`);
+    expect(text).toContain(`${DATA.corpus.deviceFiles} public device configs from ${DATA.corpus.sources} sources. ${CAVEAT}`);
     expect(text).toContain('Cisco ASA and IOS-XR');
     expect(text).toContain(CAVEAT);
     expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/vendors/">`);

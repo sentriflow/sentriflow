@@ -30,7 +30,7 @@ const corpus = vendor.corpus;
 const minFiles = data.corpus.minFilesForRate;
 const groups = rulesByCategory(data.rules, vendor.id);
 const showCommon = (corpus?.deviceFiles ?? 0) >= minFiles;
-const common = showCommon ? mostCommonFindings(data.rules, vendor.id) : [];
+const common = showCommon ? mostCommonFindings(data.rules, vendor.id, minFiles) : [];
 const experimental = vendor.tier === 'experimental';
 const crumbs = [{ label: 'Vendors', href: '/vendors/' }, { label: vendor.name }];
 const tested = corpus ? `tested on ${countOf(corpus.deviceFiles, 'public device config')} from ${countOf(corpus.sources, 'source')}` : 'no public device configs tested yet';
@@ -46,12 +46,17 @@ const tested = corpus ? `tested on ${countOf(corpus.deviceFiles, 'public device 
   <section aria-labelledby="support">
     <h2 id="support">Support status</h2>
     {corpus ? (
-      <StatRow items={[
-        { value: String(corpus.deviceFiles), label: 'public device configs tested' },
-        { value: String(corpus.sources), label: 'independent sources' },
-        { value: formatPct(corpus.detectedPct), label: 'detected as the right platform' },
-        { value: formatPct(corpus.parseCleanPct), label: 'parsed without a parser warning' },
-      ]} />
+      <Fragment>
+        <StatRow items={[
+          { value: String(corpus.deviceFiles), label: 'public device configs tested' },
+          { value: String(corpus.sources), label: 'independent sources' },
+          ...(showCommon ? [
+            { value: formatPct(corpus.detectedPct), label: 'detected as the right platform' },
+            { value: formatPct(corpus.parseCleanPct), label: 'parsed without a parser warning' },
+          ] : []),
+        ]} />
+        {!showCommon && <p>Not enough public {vendor.name} configs to give a rate.</p>}
+      </Fragment>
     ) : (
       <p>No public device configs have been tested for this platform yet, so there are no numbers to show.</p>
     )}

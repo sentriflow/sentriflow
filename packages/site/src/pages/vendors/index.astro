@@ -11,6 +11,8 @@ import { CORPUS_CAVEAT, EXPERIMENTAL_MEANS, TIER1_MEANS, formatPct, renderInline
 
 const { vendors, corpus } = getSiteData();
 // Tier 1 first, otherwise the data file's order.
+const minFiles = corpus.minFilesForRate;
+const rate = (v: (typeof vendors)[number]): boolean => (v.corpus?.deviceFiles ?? 0) >= minFiles;
 const rows = [...vendors].sort((a, b) => Number(b.tier === 'tier1') - Number(a.tier === 'tier1'));
 const tier1 = rows.filter((v) => v.tier === 'tier1').length;
 const description = `Which of the ${vendors.length} network platforms SentriFlow supports, how many public device configs each was tested on, and how many were detected and parsed cleanly.`;
@@ -18,7 +20,7 @@ const description = `Which of the ${vendors.length} network platforms SentriFlow
 <BaseLayout title={`Supported platforms: ${tier1} Tier 1, ${vendors.length - tier1} Experimental | SentriFlow`} description={description} path="/vendors/">
 <div class="wrap page vendor">
   <h1>Supported platforms</h1>
-  <p class="lede">{vendors.length} platforms: {tier1} Tier 1 and {vendors.length - tier1} Experimental. The numbers come from running SentriFlow on {corpus.deviceFiles} public device configs from {corpus.sources} sources.</p>
+  <p class="lede">{vendors.length} platforms: {tier1} Tier 1 and {vendors.length - tier1} Experimental. The numbers come from running SentriFlow on {corpus.deviceFiles} public device configs from {corpus.sources} sources. {CORPUS_CAVEAT}</p>
 
   <div class="table-scroll" role="region" aria-label="Supported platforms" tabindex="0">
     <table>
@@ -34,15 +36,15 @@ const description = `Which of the ${vendors.length} network platforms SentriFlow
             <th scope="row"><a href={`/vendors/${v.id}/`}>{v.name}</a></th>
             <td><TierTag tier={v.tier} /></td>
             <td class="num">{v.corpus ? v.corpus.deviceFiles : 0}</td>
-            <td class="num">{v.corpus ? formatPct(v.corpus.detectedPct) : 'n/a'}</td>
-            <td class="num">{v.corpus ? formatPct(v.corpus.parseCleanPct) : 'n/a'}</td>
+            <td class="num">{v.corpus && rate(v) ? formatPct(v.corpus.detectedPct) : 'n/a'}</td>
+            <td class="num">{v.corpus && rate(v) ? formatPct(v.corpus.parseCleanPct) : 'n/a'}</td>
             <td class="num">{v.ruleCount}</td>
           </tr>
         ))}
       </tbody>
     </table>
   </div>
-  <p class="small muted">{CORPUS_CAVEAT} <a class="more ext" href={links.corpusResults}>Corpus and method</a></p>
+  <p class="small muted">n/a: not enough public configs to give a rate (fewer than {minFiles}). {CORPUS_CAVEAT} <a class="more ext" href={links.corpusResults}>Corpus and method</a></p>
 
   <h2>What the labels mean</h2>
   <p><TierTag tier="tier1" /> {TIER1_MEANS}</p>
