@@ -162,10 +162,18 @@ describe('docs no longer hosts the rule catalogue', () => {
         expect(read(join(DOCS, 'package.json'))).not.toContain('extract-rules');
     });
 
-    test('the top-level nav has one Rules entry, pointing at www', () => {
-        const meta = JSON.parse(read(join(DOCS, 'content', '_meta.json'))) as Record<string, { title?: string; href?: string; display?: string }>;
-        expect(meta['rules']?.display).toBe('hidden');
-        expect(meta['rules-www']).toMatchObject({ title: 'Rules ↗', href: `${WWW}/rules/` });
+    test('nav: one Rules link to www in the layout, and the /rules/ stub hidden from the sidebar', () => {
+        const layout = read(join(DOCS, 'app', 'layout.tsx'));
+        expect(layout.match(/>Rules<\/a>/g)?.length).toBe(1);
+        expect(layout).toContain('<a href={`${WWW}/rules/`}>Rules</a>');
+        // Nextra 4 reads only _meta.js/_meta.ts; a _meta.json is silently ignored.
+        expect(existsSync(join(DOCS, 'content', '_meta.js'))).toBe(true);
+        const meta = read(join(DOCS, 'content', '_meta.js'));
+        expect(meta).toMatch(/rules:\s*\{\s*display:\s*'hidden'\s*\}/);
+        // No other _meta entry may add a second Rules item or point at the internal stub.
+        expect(meta).not.toMatch(/href/);
+        expect(existsSync(join(DOCS, 'content', 'rules', '_meta.js'))).toBe(false);
+        expect(existsSync(join(DOCS, 'content', 'rules', '_meta.ts'))).toBe(false);
     });
 
     test('the docs sitemap has no /rules/ URL', () => {
