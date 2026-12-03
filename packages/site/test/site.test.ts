@@ -28,9 +28,9 @@ const ENGINE_ROOT = resolve(process.env['SENTRIFLOW_ENGINE_ROOT'] || REPO);
 const FIXTURE = join(REPO, 'tests', 'fixtures', 'site', 'edge-rtr-01.cfg');
 const ORIGIN = 'https://www.sentriflow.com.au';
 
-const PAGES = ['/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/'];
-/** Pages in the sitemap: About stays out while it is noindex (ABOUT_PLACEHOLDER). */
-const INDEXED = PAGES.filter((p) => !(ABOUT_PLACEHOLDER && p === '/about/'));
+const PAGES = ['/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
+/** Pages in the sitemap: About stays out while it is noindex (ABOUT_PLACEHOLDER), Share a config while SHARE_CONFIG is off. */
+const INDEXED = PAGES.filter((p) => !(ABOUT_PLACEHOLDER && p === '/about/') && !(!SHARE_CONFIG && p === '/community/share-config/'));
 
 /** The data file the build read (`bun run build` writes it before Astro runs). */
 const DATA = JSON.parse(readFileSync(join(SITE, 'src', 'data', 'site-data.json'), 'utf8')) as SiteData;
@@ -655,6 +655,11 @@ describe('other pages', () => {
     const noindex = html.includes('<meta name="robots" content="noindex">');
     const placeholder = decode(html).includes('to be supplied');
     expect({ noindex, placeholder }).toEqual({ noindex: ABOUT_PLACEHOLDER, placeholder: ABOUT_PLACEHOLDER });
+  });
+
+  test('Share a config is noindex exactly while SHARE_CONFIG is off', () => {
+    const html = read('community/share-config/index.html');
+    expect(html.includes('<meta name="robots" content="noindex">')).toBe(!SHARE_CONFIG);
   });
 
   test('About does not mention the former hosted service', () => {
@@ -2023,6 +2028,42 @@ describe('home page, full (plan 1b Task 8)', () => {
   });
 });
 
+describe('Share a config page (decision 0024)', () => {
+  const html = read('community/share-config/index.html');
+  const text = decode(html.replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' '));
+  const article = html.match(/<article[\s\S]*?<\/article>/)?.[0] ?? '';
+  const headings = [...article.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => decode((m[1] ?? '').replace(/<[^>]+>/g, '')).trim());
+
+  test('title, one H1 and the sections in order', () => {
+    expect(decode(html.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '')).toBe('Share a config: test data for the parser and rules | SentriFlow');
+    expect(decode(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? '')).toBe('Share a config');
+    expect(headings).toEqual(['Why', '1. Sanitise it on your machine', 'What is replaced', 'What is kept', '2. Read it yourself', '3. Open the issue form', 'Licence', 'What happens next']);
+  });
+
+  test('holds the issue form link, the CLI command and the CC0 link', () => {
+    expect(html).toContain(`href="${siteLinks.shareConfig}"`);
+    expect(text).toContain('Open the issue form');
+    expect(text).toContain('sentriflow sanitize');
+    expect(text).toContain('Sanitise to share');
+    expect(html).toContain('https://creativecommons.org/publicdomain/zero/1.0/');
+  });
+
+  test('says what is kept, without promising more than the sanitiser does', () => {
+    for (const word of ['AS numbers', 'NTP', 'DNS resolvers', 'interfaces, VLANs, VRFs, zones, policies and objects']) expect(text).toContain(word);
+  });
+
+  test('copy rules: no exclamation mark, no "simply", "just" or "easily"', () => {
+    expect(text.includes('!')).toBe(false);
+    for (const w of ['simply', 'just', 'easily']) expect({ w, found: new RegExp(`\\b${w}\\b`, 'i').test(text) }).toEqual({ w, found: false });
+  });
+
+  test('the community page offers the issue form only when SHARE_CONFIG is on', () => {
+    const community = decode(read('community/index.html'));
+    expect(community.includes('share it through an issue form')).toBe(SHARE_CONFIG);
+    expect(community.includes('Never upload a real config')).toBe(!SHARE_CONFIG);
+  });
+});
+
 describe('titles and descriptions of every indexable page (rulings C2, C3)', () => {
   const pages = ['/', '/play/', '/ci/', '/community/', '/privacy/', '/legal/', '/rules/', '/vendors/', ...DATA.vendors.map((v) => `/vendors/${v.id}/`), ...INDEXABLE_RULES];
   test.each(pages)('%s', (path) => {
@@ -2073,6 +2114,8 @@ describe('sitemap lastmod (ruling C5, Task 13)', () => {
       '/community/': 'community/index.astro',
       '/privacy/': 'privacy/index.astro',
       '/legal/': 'legal/index.astro',
+      // Listed only once SHARE_CONFIG is on.
+      ...(SHARE_CONFIG ? { '/community/share-config/': 'community/share-config/index.astro' } : {}),
     };
     for (const [path, src] of Object.entries(sources)) {
       const git = Bun.spawnSync(['git', 'log', '-1', '--format=%cs', '--', join('packages', 'site', 'src', 'pages', src)], { cwd: REPO });

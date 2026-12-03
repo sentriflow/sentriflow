@@ -1,0 +1,75 @@
+---
+/**
+ * Share a config (decision 0024). Explains how to sanitise a device config on your own machine and
+ * contribute it through the GitHub issue form under CC0 1.0. Until a release carries the sanitiser
+ * (SHARE_CONFIG), the page is noindex and left out of the sitemap.
+ */
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { SHARE_CONFIG } from '../../../lib/flags.mjs';
+import { links } from '../../../lib/site';
+---
+<BaseLayout
+  title="Share a config: test data for the parser and rules | SentriFlow"
+  description="Sanitise a device config on your machine, then share it through a GitHub issue under CC0 1.0. What is replaced, what is kept, what happens next."
+  path="/community/share-config/"
+  robots={SHARE_CONFIG ? undefined : 'noindex'}
+>
+<div class="wrap page"><article class="prose">
+  <h1>Share a config</h1>
+  <p class="lede">Real device configs are the best test data for the parser and the rules. You can share yours without it leaving your machine until you have read it.</p>
+
+  <h2>Why</h2>
+  <p>Every false positive found so far on real hardware came from a real config, not from a synthetic example. Two of them: the EdgeOS nested <code>service</code> match, and an EdgeOS export detected as Junos. Users have asked for a way to share theirs.</p>
+  <p>This website sends nothing, and the playground never uploads what you paste. So there is no upload form. You sanitise the config on your machine and paste the result into a public GitHub issue.</p>
+
+  <h2>1. Sanitise it on your machine</h2>
+  <p>Use either tool. Both run locally and upload nothing.</p>
+  <ul>
+    <li>In the <a href="/play/">playground</a>, paste the config and press "Sanitise to share". You see what was replaced before you copy anything.</li>
+    <li>On the command line, run <code>sentriflow sanitize &lt;file&gt;</code>. The report lists what was replaced by category and line number, never by value.</li>
+  </ul>
+  <p>The output keeps the structure and the order of the statements, so the parser and the rules see the same shape as before.</p>
+
+  <h2>What is replaced</h2>
+  <p>Each value becomes a stable placeholder. The same value gets the same placeholder everywhere in the file.</p>
+  <ul>
+    <li>Passwords, keys and tokens.</li>
+    <li>SNMP communities, except <code>public</code> and <code>private</code>.</li>
+    <li>PPPoE and dynamic-DNS credentials.</li>
+    <li>Public IPv4 and IPv6 addresses.</li>
+    <li>MAC addresses and serial numbers.</li>
+    <li>Host names, domain names and e-mail addresses.</li>
+    <li>Local account names, except factory-default ones.</li>
+    <li>Free text: descriptions, remarks, comments and banners.</li>
+  </ul>
+
+  <h2>What is kept</h2>
+  <ul>
+    <li>Private, loopback, link-local and documentation IP addresses.</li>
+    <li>Public NTP pools and well-known public DNS resolvers: they name a service millions of devices share, not you.</li>
+    <li>AS numbers.</li>
+    <li>Factory-default account names, and the SNMP communities <code>public</code> and <code>private</code>.</li>
+    <li>Names of interfaces, VLANs, VRFs, zones, policies and objects.</li>
+  </ul>
+  <p>The last two groups can still identify a network. If a name in your config does, change it before you share.</p>
+
+  <h2>2. Read it yourself</h2>
+  <p>A sanitiser can miss a secret it does not know about, such as a vendor setting it has no rule for. Read the whole result before you post it, and search it for your company name, your site names and anything that looks like a key.</p>
+  <p>If you find a secret after posting, change it on the device first. Then edit the issue and say so.</p>
+
+  <h2>3. Open the issue form</h2>
+  <p>You need a GitHub account. The issue is public, and so is the config in it. The form asks for the platform, the software version and the sanitised config, and for two confirmations: that the config is sanitised, and that you release it under CC0 1.0.</p>
+  <div class="actions"><a class="btn btn-primary ext" href={links.shareConfig}>Open the issue form</a></div>
+
+  <h2>Licence</h2>
+  <p>You release the config under <a class="ext" href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>. That gives up your rights in it as far as the law allows, so anyone can use and redistribute it, in the corpus or elsewhere, without attribution.</p>
+
+  <h2>What happens next</h2>
+  <ul>
+    <li>An automated scan comments on the issue.</li>
+    <li>The maintainer reads every submission.</li>
+    <li>An accepted config becomes a corpus fixture and counts in the published <a class="ext" href={links.corpusResults}>corpus results</a>.</li>
+    <li>A submission that still holds a secret is deleted, not merged.</li>
+  </ul>
+</article></div>
+</BaseLayout>

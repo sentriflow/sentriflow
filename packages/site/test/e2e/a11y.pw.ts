@@ -26,6 +26,11 @@ for (const scheme of SCHEMES) {
       expect(await violations(page)).toEqual([]);
     });
 
+    test('/community/share-config/ has no axe violations', async ({ page }) => {
+      await page.goto('/community/share-config/');
+      expect(await violations(page)).toEqual([]);
+    });
+
     test('/ci/ has no axe violations', async ({ page }) => {
       await page.goto('/ci/');
       expect(await violations(page)).toEqual([]);
