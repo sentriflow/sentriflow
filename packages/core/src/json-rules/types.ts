@@ -114,6 +114,22 @@ export interface JsonRule {
     locate?: JsonLocate;
 
     /**
+     * Optional: when true, the rule judges only a top-level node of the
+     * configuration. A selector matches at any depth, so without it a rule on
+     * `system` also runs on `groups <name> system`. The rule gives no result
+     * for a nested node.
+     */
+    topLevelOnly?: boolean;
+
+    /**
+     * Optional: ids of blocks whose content the rule does not judge (for
+     * example `["groups"]`). The rule gives no result for a node that lies
+     * inside a block with one of these ids, at any depth. A name is compared
+     * with the whole id of each enclosing block, without regard to case.
+     */
+    notUnder?: string[];
+
+    /**
      * Optional: Custom message template for failures.
      * Supports placeholders: {nodeId}, {ruleId}
      */
@@ -250,6 +266,19 @@ export function isJsonLocate(obj: unknown): obj is JsonLocate {
 }
 
 /**
+ * Type guard to check if a value is a valid `notUnder` list: one or more
+ * block ids, each a string that is not blank and has no leading or trailing
+ * whitespace (node ids have none, so a padded name would never match).
+ */
+export function isJsonNotUnder(obj: unknown): obj is string[] {
+    return (
+        Array.isArray(obj) &&
+        obj.length > 0 &&
+        obj.every((name) => typeof name === 'string' && name.length > 0 && name.trim() === name)
+    );
+}
+
+/**
  * Type guard to check if an object is a valid JsonRule.
  */
 export function isJsonRule(obj: unknown): obj is JsonRule {
@@ -303,6 +332,14 @@ export function isJsonRule(obj: unknown): obj is JsonRule {
 
     // Check optional locate
     if (rule.locate !== undefined && !isJsonLocate(rule.locate)) {
+        return false;
+    }
+
+    // Check optional scope fields
+    if (rule.topLevelOnly !== undefined && typeof rule.topLevelOnly !== 'boolean') {
+        return false;
+    }
+    if (rule.notUnder !== undefined && !isJsonNotUnder(rule.notUnder)) {
         return false;
     }
 

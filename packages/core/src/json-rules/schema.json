@@ -89,6 +89,16 @@
         "locate": {
           "$ref": "#/definitions/JsonLocate"
         },
+        "topLevelOnly": {
+          "type": "boolean",
+          "description": "When true, the rule judges only a top-level node of the configuration and gives no result for a nested node (a selector matches at any depth)"
+        },
+        "notUnder": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^\\S(?:.*\\S)?$" },
+          "minItems": 1,
+          "description": "Ids of blocks whose content the rule does not judge, such as [\"groups\"]: the rule gives no result for a node inside a block with one of these ids, at any depth"
+        },
         "failureMessage": {
           "type": "string",
           "description": "Custom message template for failures"

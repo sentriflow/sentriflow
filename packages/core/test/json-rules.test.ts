@@ -1241,3 +1241,173 @@ describe('JSON Rules - schema.json locate (gecko#63)', () => {
         }
     });
 });
+
+describe('JSON Rules - topLevelOnly and notUnder (gecko#60)', () => {
+    const junos = new SchemaAwareParser({ vendor: JuniperJunOSSchema });
+    const base = {
+        metadata: { level: 'warning' as const, obu: 'Net', owner: 'Me' },
+    };
+    // Fails on a `system` stanza without `ntp`, and on an `ospf` stanza without `area`.
+    const noNtp: JsonRule = { id: 'TEST-TOP', ...base, selector: 'system', check: { type: 'child_not_exists', selector: 'ntp' } };
+    const noArea: JsonRule = { id: 'TEST-UNDER', ...base, selector: 'ospf', check: { type: 'child_not_exists', selector: 'area' } };
+    const resultsOf = (rule: JsonRule, config: string) =>
+        new RuleEngine().run(junos.parse(config), [compileJsonRule(rule)]);
+
+    const nestedSystem = [
+        'groups {',
+        '    g1 {',
+        '        system {',
+        '            host-name r1;',
+        '        }',
+        '    }',
+        '}',
+        'system {',
+        '    domain-name example.net;',
+        '}',
+    ].join('\n');
+
+    const nestedOspf = [
+        'groups {',
+        '    g1 {',
+        '        protocols {',
+        '            ospf {',
+        '                traffic-engineering;',
+        '            }',
+        '        }',
+        '    }',
+        '}',
+        'routing-instances {',
+        '    RED {',
+        '        protocols {',
+        '            ospf {',
+        '                reference-bandwidth 10g;',
+        '            }',
+        '        }',
+        '    }',
+        '}',
+    ].join('\n');
+
+    beforeEach(() => {
+        clearJsonRuleCompiler();
+    });
+
+    describe('topLevelOnly', () => {
+        test('without it a rule runs on every matching node, at any depth', () => {
+            const failed = resultsOf(noNtp, nestedSystem).filter((r) => !r.passed);
+            expect(failed.map((r) => r.loc?.startLine)).toEqual([2, 7]);
+        });
+
+        test('with it a rule gives a result for the top-level node only', () => {
+            const results = resultsOf({ ...noNtp, topLevelOnly: true }, nestedSystem);
+            expect(results).toHaveLength(1);
+            expect(results[0]?.passed).toBe(false);
+            expect(results[0]?.loc?.startLine).toBe(7);
+        });
+
+        test('false behaves like an absent field', () => {
+            expect(resultsOf({ ...noNtp, topLevelOnly: false }, nestedSystem)).toHaveLength(2);
+        });
+
+        test('set-form input is judged the same way', () => {
+            const config = ['set groups g1 system host-name r1', 'set system domain-name example.net'].join('\n');
+            const results = resultsOf({ ...noNtp, topLevelOnly: true }, config);
+            expect(results).toHaveLength(1);
+            expect(results[0]?.loc?.startLine).toBe(1);
+        });
+
+        test('a check called without the engine judges the node it is given', () => {
+            const nodes = junos.parse(nestedSystem);
+            const nested = nodes[0]?.children[0]?.children[0];
+            expect(nested?.id).toBe('system');
+            if (!nested) return;
+            const rule = compileJsonRule({ ...noNtp, topLevelOnly: true });
+            const direct = rule.check(nested, {});
+            expect(Array.isArray(direct) ? direct : [direct]).toHaveLength(1);
+        });
+    });
+
+    describe('notUnder', () => {
+        test('skips a node inside a block with one of the names, at any depth', () => {
+            const all = resultsOf(noArea, nestedOspf).filter((r) => !r.passed);
+            expect(all.map((r) => r.loc?.startLine)).toEqual([3, 12]);
+
+            const results = resultsOf({ ...noArea, notUnder: ['groups'] }, nestedOspf);
+            expect(results).toHaveLength(1);
+            expect(results[0]?.loc?.startLine).toBe(12);
+        });
+
+        test('names are whole block ids, compared without case', () => {
+            expect(resultsOf({ ...noArea, notUnder: ['GROUPS'] }, nestedOspf)).toHaveLength(1);
+            // "group" is a prefix of "groups", "g" of "g1": neither is the block's id
+            expect(resultsOf({ ...noArea, notUnder: ['group', 'g'] }, nestedOspf)).toHaveLength(2);
+            expect(resultsOf({ ...noArea, notUnder: ['groups', 'routing-instances'] }, nestedOspf)).toHaveLength(0);
+        });
+
+        test('the matched node itself is not an ancestor', () => {
+            expect(resultsOf({ ...noNtp, notUnder: ['system'] }, nestedSystem)).toHaveLength(2);
+        });
+
+        test('combines with topLevelOnly', () => {
+            expect(resultsOf({ ...noNtp, topLevelOnly: true, notUnder: ['groups'] }, nestedSystem)).toHaveLength(1);
+        });
+    });
+
+    describe('type guard, validator and compiler', () => {
+        const rule = (extra: Record<string, unknown>) => ({ id: 'TEST-TOP', ...base, check: { type: 'contains', text: 'x' }, ...extra });
+        const file = (extra: Record<string, unknown>) => ({
+            version: '1.0',
+            rules: [{ ...rule(extra), metadata: { ...base.metadata, description: 'd', remediation: 'r' } }],
+        });
+        const badTopLevelOnly = ['yes', 1, null, []];
+        const badNotUnder = ['groups', [], [''], ['  '], [' groups'], ['groups', 7], {}, null];
+
+        test('accepts a boolean topLevelOnly and a list of names for notUnder', () => {
+            expect(isJsonRule(rule({ topLevelOnly: true }))).toBe(true);
+            expect(isJsonRule(rule({ topLevelOnly: false }))).toBe(true);
+            expect(isJsonRule(rule({ notUnder: ['groups'] }))).toBe(true);
+            expect(isJsonRule(rule({ notUnder: ['template', 'template-stack'] }))).toBe(true);
+            expect(validateJsonRuleFile(file({ topLevelOnly: true, notUnder: ['groups'] })).valid).toBe(true);
+        });
+
+        test('rejects other values, naming the field', () => {
+            for (const topLevelOnly of badTopLevelOnly) {
+                expect(isJsonRule(rule({ topLevelOnly }))).toBe(false);
+                const result = validateJsonRuleFile(file({ topLevelOnly }));
+                expect(result.valid).toBe(false);
+                expect(result.errors.map((e) => e.path)).toContain('/rules/0/topLevelOnly');
+            }
+            for (const notUnder of badNotUnder) {
+                expect(isJsonRule(rule({ notUnder }))).toBe(false);
+                const result = validateJsonRuleFile(file({ notUnder }));
+                expect(result.valid).toBe(false);
+                expect(result.errors.map((e) => e.path)).toContain('/rules/0/notUnder');
+            }
+        });
+
+        test('the compiler rejects them too', () => {
+            expect(() => compileJsonRule(rule({ topLevelOnly: 'yes' }) as unknown as JsonRule)).toThrow(RuleCompileError);
+            expect(() => compileJsonRule(rule({ topLevelOnly: 'yes' }) as unknown as JsonRule)).toThrow(/topLevelOnly/);
+            expect(() => compileJsonRule(rule({ notUnder: [] }) as unknown as JsonRule)).toThrow(/notUnder/);
+        });
+    });
+
+    describe('schema.json', () => {
+        const validate = new Ajv({ strict: false, allErrors: true }).compile(ruleSchema);
+        const file = (extra: Record<string, unknown>) => ({
+            version: '1.0',
+            rules: [{ id: 'TEST-TOP', metadata: { level: 'info', obu: 'Net', owner: 'Me' }, check: { type: 'contains', text: 'x' }, ...extra }],
+        });
+
+        test('accepts both fields', () => {
+            expect(validate(file({ topLevelOnly: true }))).toBe(true);
+            expect(validate(file({ notUnder: ['groups', 'logical-systems'] }))).toBe(true);
+        });
+
+        test('rejects other values', () => {
+            for (const topLevelOnly of ['yes', 1, null]) expect(validate(file({ topLevelOnly }))).toBe(false);
+            for (const notUnder of ['groups', [], [''], ['  '], [' groups'], ['groups', 7]]) {
+                expect(validate(file({ notUnder }))).toBe(false);
+            }
+        });
+    });
+});

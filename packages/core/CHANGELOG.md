@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ancestorsOf(ast, node)`: the blocks enclosing a node of a parsed configuration, outermost first (`[]` for a top-level node, `undefined` when the node is not in the tree). A rule uses it with `context.getAst()` to tell a top-level stanza from one inside Junos `groups` or a Panorama `template`. The parents of a tree are read once per tree (gecko#60).
+- Optional `topLevelOnly` (boolean) and `notUnder` (list of block ids) on JSON rules, and the `isJsonNotUnder` guard. A rule's `selector` matches at any depth; with `topLevelOnly: true` the rule judges only a top-level node, and with `notUnder: ["groups"]` it skips a node inside a block with one of those ids, at any depth (the name is compared with the whole id of each enclosing block, without regard to case). For a skipped node the compiled `check` returns an empty array, so the rule gives no result. Both are checked when the rule is loaded (validator errors at `/rules/N/topLevelOnly` and `/rules/N/notUnder`; `RuleCompileError` at `/topLevelOnly` or `/notUnder`), and `json-rules/schema.json` and the VS Code rules schema accept them. A rule file that uses them needs this release: earlier releases ignore the fields when they load the file and run the rule at every depth, and their `schema.json` rejects them as unknown properties. A check called without `context.getAst` judges the node it is given (gecko#60).
+
 ## [0.11.0-rc.2] - 2026-12-03
 
 The root CHANGELOG.md also lists the fixes made after rc.1.

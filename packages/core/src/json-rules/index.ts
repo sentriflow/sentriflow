@@ -35,6 +35,7 @@ export {
     isJsonArgValue,
     isJsonCheck,
     isJsonLocate,
+    isJsonNotUnder,
     isJsonRule,
     isJsonRuleFile,
 } from './types';
