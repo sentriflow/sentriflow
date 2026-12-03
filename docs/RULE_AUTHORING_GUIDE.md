@@ -828,6 +828,22 @@ interface Context {
 
 **Symbol table (experimental, Cisco IOS / IOS XE only).** `context.getSymbols()` returns the named objects the configuration defines (numbered and named IPv4 ACLs, IPv6 and MAC ACLs, prefix-lists, route-maps, community and as-path lists, class-maps, policy-maps) and every recognised command that refers to them, each with `kind`, `name`, `node` and `loc`; references also carry `kinds` (every kind they can resolve to) and `usage` (for example `interface-filter`, `route-map-match`, `bgp-neighbor`). The engine builds it once per run, on the first call. Ask it `isDefined(kind, name)`, `definitionsOf()`, `referencesTo()`, `undefinedReferences(kinds?)` and `unusedDefinitions(kinds?)`. Names are compared exactly (IOS names are case-sensitive); a numbered ACL is the same object whichever syntax defines it. `unusedDefinitions()` is conservative: a name that appears on any other line (except comments, `description` and `remark`) counts as used. The table describes one file, so a snippet that uses objects defined elsewhere shows undefined references. The built-in rules `CISCO-REF-001` to `CISCO-REF-005` are built on it; see the TypeScript Rules page of the documentation site for an example.
 
+**Limiting where a TypeScript rule runs.** A rule's `selector` matches a node at any depth, so a rule on `system` also runs on `groups <name> system`. A rule that judges only a top-level stanza, or only content outside some blocks, asks `ancestorsOf(ast, node)` from `@sentriflow/core` for the blocks that enclose the node, outermost first: `[]` for a top-level node, `undefined` when the node is not in that tree. Without `context.getAst`, judge the node you are given.
+
+```typescript
+import { ancestorsOf, type ConfigNode, type Context } from '@sentriflow/core';
+
+// True for a node that lies outside Junos `groups`, or when there is no AST to tell
+const isOutsideGroups = (node: ConfigNode, context: Context | undefined): boolean => {
+  const ast = context?.getAst?.();
+  if (!ast) return true;
+  const path = ancestorsOf(ast, node);
+  if (!path) return true; // not in this tree
+  const outermost = path[0];
+  return outermost === undefined || outermost.id !== 'groups';
+};
+```
+
 ### Importing Helpers
 
 ```typescript
