@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'path';
-import { parseManifest, sparsePatterns, matchesSet } from '../../scripts/corpus/manifest';
+import { CorpusManifestError, parseManifest, sourceRoot, sparsePatterns, matchesSet } from '../../scripts/corpus/manifest';
 
 const valid = {
   sources: [
@@ -68,5 +68,56 @@ describe('corpus manifest', () => {
     const file = Bun.file(join(import.meta.dir, '..', '..', 'scripts', 'corpus', 'corpus.json'));
     const m = parseManifest(await file.json());
     expect(m.sources.length).toBeGreaterThan(0);
+  });
+});
+
+describe('a source kept in the repository (path)', () => {
+  const local = (extra: Record<string, unknown>): unknown => ({
+    sources: [
+      {
+        id: 'local',
+        license: 'CC0-1.0',
+        description: 'kept in the repository',
+        sets: [{ name: 'a', kind: 'device', vendor: 'cisco-ios', include: ['cisco-ios/*.cfg'] }],
+        ...extra,
+      },
+    ],
+  });
+
+  /** The error parseManifest throws for `raw`, which must be a CorpusManifestError. */
+  const refusal = (raw: unknown): CorpusManifestError => {
+    try {
+      parseManifest(raw);
+    } catch (error) {
+      expect(error).toBeInstanceOf(CorpusManifestError);
+      return error as CorpusManifestError;
+    }
+    throw new Error('parseManifest accepted the manifest');
+  };
+
+  test('parses, and resolves against the repository root, not the cache', () => {
+    const m = parseManifest(local({ path: 'tests/fixtures/community' }));
+    const source = m.sources[0]!;
+    expect('path' in source && source.path).toBe('tests/fixtures/community');
+    expect('repo' in source).toBe(false);
+    expect(sourceRoot(source, '/cache', '/repo')).toBe(join('/repo', 'tests', 'fixtures', 'community'));
+  });
+
+  test('a git source still resolves under the cache', () => {
+    expect(sourceRoot(parseManifest(valid).sources[0]!, '/cache', '/repo')).toBe(join('/cache', 'sources', 'demo'));
+  });
+
+  test('a path with "..", or an absolute path, is refused, naming the source', () => {
+    for (const path of ['../outside', 'tests/../../outside', '..', '/etc', '/tests/fixtures/community', 'tests\\..\\x', 'C:/x']) {
+      expect(refusal(local({ path })).message).toMatch(/^local: "path"/);
+    }
+  });
+
+  test('both path and repo/commit, or neither, is refused, naming the source', () => {
+    const repo = { repo: 'https://github.com/example/demo', commit: '0123456789abcdef0123456789abcdef01234567' };
+    expect(refusal(local({ path: 'tests/fixtures/community', ...repo })).message).toMatch(/^local: .*either/);
+    expect(refusal(local({ path: 'tests/fixtures/community', commit: repo.commit })).message).toMatch(/^local: .*either/);
+    expect(refusal(local({})).message).toMatch(/^local: .*"path"/);
+    expect(refusal(local({ path: '' })).message).toMatch(/^local: "path"/);
   });
 });

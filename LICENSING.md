@@ -36,7 +36,11 @@ See [LICENSE](LICENSE) for the full text.
 
 ## Scope
 
-All rule logic is open source and everything in this repository is Apache-2.0. Rules do not carry framework control mappings (NIST CSF, PCI DSS, CIS); the project does not ship them.
+All rule logic is open source and everything in this repository is Apache-2.0, except the shared device configs described below. Rules do not carry framework control mappings (NIST CSF, PCI DSS, CIS); the project does not ship them.
+
+## Shared Device Configs
+
+Files under `tests/fixtures/community/` are device configurations shared through the share-config issue form and are released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), not Apache-2.0. The contributor releases each one under CC0 1.0 on the form; no attribution is required, so no contributor name is stored. See [docs/config-intake.md](docs/config-intake.md).
 
 ## Contributions
 

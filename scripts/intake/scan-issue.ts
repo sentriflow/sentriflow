@@ -134,6 +134,12 @@ const loadVendorIds = (): ReadonlyMap<string, string> => {
   return map;
 };
 
+/** The form's platform name for a vendor id; undefined for an id the form does not offer. */
+export function platformNameFor(vendorId: string): string | undefined {
+  for (const [name, id] of loadVendorIds()) if (id === vendorId) return name;
+  return undefined;
+}
+
 /** The vendor id for the form's platform name (ruling A18); "Other or not sure", or a name the form does not offer, detects it. */
 export function vendorIdFor(platform: string): string {
   return loadVendorIds().get(platform.trim()) ?? 'auto';
@@ -182,7 +188,7 @@ export function sanitiserResidual(config: string, platform: string): ScanResult[
  * the canary line, which is how we know it read the file; findings on the header, separator and
  * canary lines are dropped.
  */
-function readGitleaksReport(report: unknown, configLines: number): { findings: ScanResult['gitleaks']; canary: boolean } {
+export function readGitleaksReport(report: unknown, configLines: number): { findings: ScanResult['gitleaks']; canary: boolean } {
   if (!Array.isArray(report)) throw new GitleaksReportError('the report is not a list');
   const separatorLine = configLines + 2;
   const canaryLine = configLines + 3;

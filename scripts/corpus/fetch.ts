@@ -6,12 +6,13 @@
  *
  * Each source is fetched at its pinned commit with a shallow, blob-less,
  * sparse checkout of only the manifest globs. A failing source is recorded in
- * <cache>/fetch-status.json and skipped; the others continue.
+ * <cache>/fetch-status.json and skipped; the others continue. A `path` source is
+ * a folder of this repository: there is nothing to fetch, and run.ts reads it in place.
  */
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
-import { parseManifest, sparsePatterns, type CorpusSource } from './manifest';
+import { isPathSource, parseManifest, sparsePatterns, type RepoSource } from './manifest';
 import { parseArgs } from './args';
 
 export interface FetchStatus {
@@ -42,7 +43,7 @@ const isCurrent = (dir: string, marker: string): boolean => {
   }
 };
 
-function fetchSource(dir: string, source: CorpusSource): void {
+function fetchSource(dir: string, source: RepoSource): void {
   const patterns = `${sparsePatterns(source).join('\n')}\n`;
   const marker = `${source.commit}\n${patterns}`;
   if (isCurrent(dir, marker)) return;
@@ -70,6 +71,10 @@ async function main(): Promise<void> {
 
   for (const source of manifest.sources) {
     if (args.only && !args.only.has(source.id)) continue;
+    if (isPathSource(source)) {
+      console.log(`skip ${source.id}: read in place from ${source.path}`);
+      continue;
+    }
     const dir = join(cache, 'sources', source.id);
     process.stdout.write(`fetch ${source.id} @ ${source.commit.slice(0, 12)} ... `);
     try {

@@ -51,6 +51,10 @@ Do not report security vulnerabilities in a public issue. Use **Report a vulnera
 - Update documentation if needed
 - Keep changes focused and atomic
 
+## Sharing a Config
+
+A real device config helps the parser and the rules more than any test we write. To share one, sanitise it first (in the playground, or with `sentriflow sanitize <file>`; both run on your machine), read the result yourself, and open the share-config issue form. [Share a config](https://www.sentriflow.com.au/community/share-config/) on the website explains each step. Issues are public, and a shared config is released under CC0 1.0. A maintainer reads every submission before accepting it into `tests/fixtures/community/`; [docs/config-intake.md](docs/config-intake.md) is that procedure.
+
 ## Development Setup
 
 ```bash

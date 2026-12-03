@@ -32,3 +32,6 @@ export const FORM_ISSUE_LABEL = 'share-config';
 
 /** A ticked checkbox line: GitHub writes `- [X]` for a ticked issue-form box; `- [x]` is accepted too. */
 export const CONFIRM_TICKED = /^- \[[xX]\] /;
+
+/** How many boxes the Confirm field has; accept.ts requires each of them ticked. tests/github/share-config-form.test.ts checks the YAML. */
+export const CONFIRM_BOXES = 2;

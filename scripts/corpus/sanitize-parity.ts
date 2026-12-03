@@ -6,7 +6,8 @@
  *   bun scripts/corpus/fetch.ts      # first
  *   bun scripts/corpus/sanitize-parity.ts [--cache .corpus-cache] [--only id1,id2]
  *
- * For every corpus file, and every fixture of this repository, in both modes (`keep-text` and the default): vendor detection (id and
+ * For every corpus file (the fetched sources, and the community configs kept in this repository under
+ * tests/fixtures/community), and every fixture of this repository, in both modes (`keep-text` and the default): vendor detection (id and
  * confidence) and the failed findings, as `ruleId|startLine` pairs, are compared before and after
  * `sanitizeConfig`. Prints one line per difference and exits 1 when a difference is not listed in
  * tests/fixtures/sanitize/parity-exceptions.json. A printed line holds a source id, a path, rule
@@ -26,7 +27,7 @@ import {
   type IRule,
 } from '@sentriflow/core';
 import { parseArgs } from './args';
-import { parseManifest, setFiles, sourceRoot, type CorpusManifest, type CorpusSource } from './manifest';
+import { isPathSource, parseManifest, setFiles, sourceRoot, type CorpusManifest, type CorpusSource } from './manifest';
 import { loadCorpusRules } from './rules';
 
 export type ParityMode = 'keep-text' | 'default';
@@ -341,7 +342,8 @@ async function main(): Promise<void> {
     runs.push(run);
     files += run.files;
     deviceFiles += run.deviceFiles;
-    sources++;
+    // a source kept in the repository (the community configs) counts once it holds a file, as in run.ts
+    if (!isPathSource(source) || run.files > 0) sources++;
     for (const diff of run.diffs) console.log(formatDiff(diff));
     for (const diff of run.excepted) console.log(`excepted: ${formatDiff(diff)}`);
   }

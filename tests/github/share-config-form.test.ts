@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CONFIRM_TICKED, FORM_FIELDS, FORM_LABEL, formHeading } from '../../scripts/intake/form';
+import { CONFIRM_BOXES, CONFIRM_TICKED, FORM_FIELDS, FORM_LABEL, formHeading } from '../../scripts/intake/form';
 
 const ROOT = join(import.meta.dir, '..', '..');
 const FORM = join(ROOT, '.github', 'ISSUE_TEMPLATE', 'share-config.yml');
@@ -79,6 +79,8 @@ describe('share-config issue form', () => {
   test('both confirmations are required; the second names CC0 1.0', () => {
     const options = inputs.find((f) => f.id === 'confirm')?.attributes.options as Array<{ label: string; required?: boolean }>;
     expect(options.length).toBe(2);
+    // accept.ts requires this many ticked lines under the Confirm heading
+    expect(options.length).toBe(CONFIRM_BOXES);
     for (const o of options) expect(o.required).toBe(true);
     expect(options[0]?.label).toContain('no passwords, keys, SNMP communities, PPPoE or dynamic-DNS credentials');
     expect(options[1]?.label).toContain('CC0 1.0');

@@ -71,15 +71,14 @@ export interface RuleInfo {
   level: string;
 }
 
-export interface SourceStatus {
+/** A source in the report: where its files came from (`repo` and `commit`, or a repo-relative `path`) and how many were read. */
+export type SourceStatus = {
   id: string;
-  repo: string;
-  commit: string;
   license: string;
   status: 'ok' | 'failed';
   error?: string;
   files: number;
-}
+} & ({ repo: string; commit: string } | { path: string });
 
 export interface CorpusReport {
   generatedAt: string;
@@ -413,7 +412,7 @@ export function renderMarkdown(report: CorpusReport): string {
   out.push('| Source | Repository | Commit | License | Files | Status |', '|---|---|---|---|---:|---|');
   for (const s of report.sources) {
     out.push(
-      `| ${s.id} | ${s.repo} | \`${s.commit.slice(0, 12)}\` | ${s.license} | ${s.files} | ${
+      `| ${s.id} | ${'path' in s ? `this repository: \`${s.path}\`` : s.repo} | ${'path' in s ? '-' : `\`${s.commit.slice(0, 12)}\``} | ${s.license} | ${s.files} | ${
         s.status === 'ok' ? 'ok' : `failed: ${s.error ?? 'unknown'}`
       } |`
     );

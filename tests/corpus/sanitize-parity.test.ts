@@ -1,6 +1,7 @@
 // Sanitiser parity (gecko#60, sanitiser design D10): sanitising a configuration changes neither
 // vendor detection nor the findings. Part (a) runs always, over the repository's own fixtures;
-// part (b) runs over the whole corpus when its cache is present:
+// the community configs kept in tests/fixtures/community run always too; part (b) runs over the
+// fetched corpus when its cache is present:
 //
 //   bun scripts/corpus/fetch.ts
 //   SENTRIFLOW_CORPUS_CACHE=.corpus-cache bun test tests/corpus/sanitize-parity.test.ts
@@ -11,7 +12,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { detectVendorWithConfidence, type IRule } from '@sentriflow/core';
-import { parseManifest, sourceRoot } from '../../scripts/corpus/manifest';
+import { isPathSource, parseManifest, sourceRoot } from '../../scripts/corpus/manifest';
 import { loadCorpusRules } from '../../scripts/corpus/rules';
 import {
   ParityExceptionsError,
@@ -155,10 +156,24 @@ describe('sanitiser parity over the repository fixtures', () => {
   }, 120_000);
 });
 
+describe('sanitiser parity over the community configs (kept in the repository)', () => {
+  for (const source of manifest.sources.filter(isPathSource)) {
+    test(source.id, () => {
+      const root = sourceRoot(source, cache, REPO_ROOT);
+      expect(existsSync(root)).toBe(true);
+      const run = sourceParity(source, root, rules.byVendor, exceptions);
+      runs.push(run);
+      expect(run.diffs.map(formatDiff)).toEqual([]);
+      expect(run.excepted.map(formatDiff)).toEqual([]);
+    }, { timeout: 120_000 });
+  }
+});
+
 describe.skipIf(!existsSync(cache))('sanitiser parity over the corpus', () => {
   let corpusRuns = 0;
+  const fetched = manifest.sources.filter((s) => !isPathSource(s));
 
-  for (const source of manifest.sources) {
+  for (const source of fetched) {
     test(source.id, () => {
       const root = sourceRoot(source, cache, REPO_ROOT);
       expect({ source: source.id, fetched: existsSync(root) }).toEqual({ source: source.id, fetched: true });
@@ -172,7 +187,7 @@ describe.skipIf(!existsSync(cache))('sanitiser parity over the corpus', () => {
 
   test('every exception is still needed', () => {
     // a filtered run (`-t`) did not see every source and cannot tell
-    if (corpusRuns !== manifest.sources.length) return;
+    if (corpusRuns !== fetched.length) return;
     expect(staleExceptions(exceptions, runs)).toEqual([]);
   });
 });
