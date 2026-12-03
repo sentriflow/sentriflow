@@ -54,15 +54,21 @@ describe('removedIds', () => {
 describe('checkRemoved', () => {
     const latest = { tag: 'cli-v1.0.0', version: '1.0.0', date: '2026-01-01' };
     const history: RuleHistory = { firstRelease: new Map(), released: new Set(['A-1', 'B-1', 'C-1']), latest };
+    const ids = (list: { id: string }[]): string[] => list.map((r) => r.id);
 
-    it('accepts the released ids missing from the active list', () => {
-        expect(() => checkRemoved(['C-1', 'B-1'], history, ['A-1'], '/engine')).not.toThrow();
+    it('accepts the released ids missing from the active list, and returns them', () => {
+        expect(ids(checkRemoved([{ id: 'C-1' }, { id: 'B-1' }], history, ['A-1'], '/engine'))).toEqual(['C-1', 'B-1']);
     });
 
-    it('names the ids that are missing and those listed but still active', () => {
+    it('drops a listed id the engine root still has (a build from a tag before the removal), without an error', () => {
+        // B-1 is listed (removed in a later release) but the engine root at this tag still ships it.
+        expect(ids(checkRemoved([{ id: 'B-1' }, { id: 'C-1' }], history, ['A-1', 'B-1'], '/engine'))).toEqual(['C-1']);
+    });
+
+    it('names the released ids missing from the engine and from the list', () => {
         const err = (() => {
             try {
-                checkRemoved(['A-1', 'B-1'], history, ['A-1'], '/engine');
+                checkRemoved([{ id: 'A-1' }, { id: 'B-1' }], history, ['A-1'], '/engine');
             } catch (e) {
                 return e;
             }
@@ -70,12 +76,17 @@ describe('checkRemoved', () => {
         })();
         expect(err).toBeInstanceOf(SiteDataError);
         expect((err as Error).message).toContain('not listed: C-1');
-        expect((err as Error).message).toContain('listed but not removed: A-1');
+        expect((err as Error).message).not.toContain('A-1');
         expect((err as Error).message).toContain('/engine');
     });
 
-    it('checks nothing without release tags (a shallow clone)', () => {
-        expect(() => checkRemoved(['B-1'], { firstRelease: new Map(), released: new Set() }, ['A-1'], '/engine')).not.toThrow();
+    it('names a listed id that never shipped in a release and is not in the engine', () => {
+        expect(() => checkRemoved([{ id: 'B-1' }, { id: 'C-1' }, { id: 'Z-9' }], history, ['A-1'], '/engine')).toThrow(/never released: Z-9/);
+    });
+
+    it('checks nothing without release tags (a shallow clone), but still drops active ids', () => {
+        const none: RuleHistory = { firstRelease: new Map(), released: new Set() };
+        expect(ids(checkRemoved([{ id: 'B-1' }, { id: 'A-1' }], none, ['A-1'], '/engine'))).toEqual(['B-1']);
     });
 });
 

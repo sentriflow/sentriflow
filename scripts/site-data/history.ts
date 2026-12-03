@@ -62,6 +62,19 @@ export function ruleHistory(repo: string): RuleHistory {
 }
 
 /**
+ * Versions a removed-rules.yaml `removedIn` may name: every final release, and
+ * the next one, which is the workspace CLI version without its prerelease
+ * suffix (a rule removed on the way to 0.11.0 says 0.11.0 while the CLI is
+ * 0.11.0-rc.1).
+ */
+export function removedInVersions(tags: ReleaseTag[], cliVersion: string): Set<string> {
+    const versions = new Set(tags.map((t) => t.version));
+    const next = /^(\d+\.\d+\.\d+)/.exec(cliVersion)?.[1];
+    if (next !== undefined) versions.add(next);
+    return versions;
+}
+
+/**
  * Ids that shipped in a release and are not in `active`, sorted. The caller
  * passes the active ids (the engine root's rules): nothing here resolves the
  * engine, so a run from another directory cannot see a different rule set.

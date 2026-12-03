@@ -6,7 +6,8 @@
 import { describe, it, expect } from 'bun:test';
 import { allRules } from '@sentriflow/rules-default';
 import { loadContent } from '../../scripts/site-data/content';
-import { releaseTags, removedIds, ruleHistory } from '../../scripts/site-data/history';
+import { releaseTags, removedIds, removedInVersions, ruleHistory } from '../../scripts/site-data/history';
+import { readFileSync } from 'node:fs';
 
 const REPO = process.cwd();
 
@@ -17,7 +18,16 @@ describe('removed-rules.yaml', () => {
     const history = ruleHistory(REPO);
     const active = new Set(allRules.map((r) => r.id));
     const removed = loadContent('packages/rules-default/content').removed;
-    const versions = new Set(tags.map((t) => t.version));
+    // A removal on the way to the next release names that release: the workspace CLI
+    // version without its prerelease suffix (0.11.0 while the CLI is 0.11.0-rc.1).
+    const cli = (JSON.parse(readFileSync('packages/cli/package.json', 'utf8')) as { version: string }).version;
+    const versions = removedInVersions(tags, cli);
+
+    it('accepts the next release (the CLI version without a prerelease suffix) and the final tags', () => {
+        expect(removedInVersions([{ tag: 'cli-v0.10.0', version: '0.10.0' }], '0.11.0-rc.1')).toEqual(new Set(['0.10.0', '0.11.0']));
+        expect(removedInVersions([{ tag: 'cli-v0.10.0', version: '0.10.0' }], '0.10.0')).toEqual(new Set(['0.10.0']));
+        for (const t of tags) expect(versions.has(t.version)).toBe(true);
+    });
 
     it('lists exactly the released ids that are no longer active', () => {
         const expected = removedIds(history, active);

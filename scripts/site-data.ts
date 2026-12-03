@@ -31,21 +31,29 @@ function git(root: string, args: string[]): { code: number; out: string } {
 }
 
 /**
- * removed-rules.yaml must list exactly the ids that shipped in a release and are
- * not in the engine root's rules (`active`, never an ambiently resolved rule
- * list). Without release tags (a shallow clone) there is nothing to check against.
+ * The removed rules for this build, checked against the releases and the engine
+ * root's rules (`active`, never an ambiently resolved rule list).
+ *
+ * - An id listed in removed-rules.yaml that the engine root still has is
+ *   dropped for this build: a build from a release tag that predates the
+ *   removal still ships the rule, so its page is the rule's own page.
+ * - An id that shipped in a release and is not in the engine root must be
+ *   listed; a listed id that never shipped in a release is an error.
+ * - Without release tags (a shallow clone) only the first point applies.
  */
-export function checkRemoved(listed: string[], history: RuleHistory, active: string[], engineRoot: string): void {
-    if (!history.latest) return;
+export function checkRemoved<T extends { id: string }>(listed: T[], history: RuleHistory, active: string[], engineRoot: string): T[] {
+    const live = new Set(active);
+    const removed = listed.filter((r) => !live.has(r.id));
+    if (!history.latest) return removed;
     const expected = removedIds(history, active);
-    const have = new Set(listed);
+    const have = new Set(removed.map((r) => r.id));
     const want = new Set(expected);
     const missing = expected.filter((id) => !have.has(id));
-    const extra = listed.filter((id) => !want.has(id));
-    if (missing.length === 0 && extra.length === 0) return;
+    const extra = removed.filter((r) => !want.has(r.id)).map((r) => r.id);
+    if (missing.length === 0 && extra.length === 0) return removed;
     const parts: string[] = [];
     if (missing.length > 0) parts.push(`released but not in the engine, and not listed: ${missing.join(', ')}`);
-    if (extra.length > 0) parts.push(`listed but not removed: ${extra.join(', ')}`);
+    if (extra.length > 0) parts.push(`listed but never released: ${extra.join(', ')}`);
     throw new SiteDataError(`removed-rules.yaml does not match the releases and the engine at ${engineRoot}: ${parts.join('; ')}`);
 }
 
@@ -58,7 +66,7 @@ export async function buildSiteData(engineRoot: string, contentDir: string, home
     const date = new Date().toISOString().slice(0, 10);
     const history = ruleHistory(engineRoot);
     const releaseDate = history.latest?.date || date;
-    checkRemoved(content.removed.map((r) => r.id), history, engine.rules.map((r) => r.id), engineRoot);
+    const removed = checkRemoved(content.removed, history, engine.rules.map((r) => r.id), engineRoot);
 
     // Content dates come from the repo the content is read from, not the engine root.
     const rules = buildRules(engine, content, corpus, history, releaseDate, REPO);
@@ -87,7 +95,7 @@ export async function buildSiteData(engineRoot: string, contentDir: string, home
         },
         vendors,
         rules,
-        removed: content.removed,
+        removed,
         home,
     };
 }
