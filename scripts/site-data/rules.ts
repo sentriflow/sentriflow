@@ -107,9 +107,17 @@ function examplePart(engine: Engine, rule: IRule, vendorIds: readonly string[]):
     return { examples: { vendor, fail: { text: example.fail, findings }, pass: { text: example.pass } }, levels, messages, masks };
 }
 
-export function buildRules(engine: Engine, content: Content, corpus: CorpusSummary, history: RuleHistory, releaseDate: string): SiteRule[] {
+/** `contentRepo` is the git repo the content files are read from (the engine root unless given). */
+export function buildRules(
+    engine: Engine,
+    content: Content,
+    corpus: CorpusSummary,
+    history: RuleHistory,
+    releaseDate: string,
+    contentRepo: string = engine.root,
+): SiteRule[] {
     const where = locateIds(engine.root);
-    const dates = contentDates(engine.root);
+    const dates = contentDates(contentRepo);
     const jsonMessages = jsonFailureMessages(engine);
     const vendorIds = content.vendors.map((v) => v.id);
 

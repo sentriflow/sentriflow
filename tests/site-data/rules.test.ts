@@ -3,7 +3,8 @@
  * the content files, the corpus summary and the release history.
  */
 import { describe, it, expect, beforeAll } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { allRules } from '@sentriflow/rules-default';
 import type { IRule } from '@sentriflow/core';
@@ -171,6 +172,21 @@ describe('buildRules on the real data', () => {
 
     it('dates every rule', () => {
         for (const r of rules) expect(r.lastModified).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    });
+
+    it('dates content from the content repo it is given, not the engine root', () => {
+        const id = [...content.rules.keys()].find((k) => engine.rules.some((r) => r.id === k));
+        if (id === undefined) throw new Error('no rule with a content file');
+        const eng = { ...engine, rules: engine.rules.filter((r) => r.id === id) };
+        const [fromGit] = buildRules(eng, content, corpus, emptyHistory, '1999-01-01');
+        expect(fromGit?.lastModified).not.toBe('1999-01-01');
+        const noGit = mkdtempSync(join(tmpdir(), 'content-repo-'));
+        try {
+            const [fromNone] = buildRules(eng, content, corpus, emptyHistory, '1999-01-01', noGit);
+            expect(fromNone?.lastModified).toBe('1999-01-01');
+        } finally {
+            rmSync(noGit, { recursive: true, force: true });
+        }
     });
 });
 

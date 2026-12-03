@@ -60,3 +60,13 @@ export function ruleHistory(repo: string): RuleHistory {
     const date = git(repo, ['log', '-1', '--format=%cs', last.tag]).out.trim();
     return { firstRelease, released, latest: { ...last, date } };
 }
+
+/**
+ * Ids that shipped in a release and are not in `active`, sorted. The caller
+ * passes the active ids (the engine root's rules): nothing here resolves the
+ * engine, so a run from another directory cannot see a different rule set.
+ */
+export function removedIds(history: RuleHistory, active: Iterable<string>): string[] {
+    const live = new Set(active);
+    return [...history.released].filter((id) => !live.has(id)).sort();
+}

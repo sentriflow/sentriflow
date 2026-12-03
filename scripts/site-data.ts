@@ -3,7 +3,9 @@
 //
 //   bun scripts/site-data.ts [--engine-root <dir>] [--out <file>]
 //
-// Engine root: --engine-root, else SENTRIFLOW_ENGINE_ROOT, else this repo.
+// Engine root: --engine-root, else SENTRIFLOW_ENGINE_ROOT, else this repo. The
+// deploy job sets it to a worktree of the latest release tag (scripts/site-engine-root.sh);
+// content, the corpus summary and the home sample always come from this repo.
 // Content directory: SENTRIFLOW_CONTENT_DIR, else packages/rules-default/content.
 // --home-sample <file> exists for tests only.
 
@@ -14,8 +16,9 @@ import type { CorpusSummary } from './corpus/summary';
 import { loadContent } from './site-data/content';
 import { loadEngine, SiteDataError } from './site-data/engine';
 import { buildHome } from './site-data/home';
-import { ruleHistory } from './site-data/history';
+import { removedIds, ruleHistory } from './site-data/history';
 import { buildRules } from './site-data/rules';
+import type { RuleHistory } from './site-data/history';
 import type { SiteData } from './site-data/types';
 import { buildVendors } from './site-data/vendors';
 
@@ -27,6 +30,25 @@ function git(root: string, args: string[]): { code: number; out: string } {
     return { code: r.exitCode, out: r.stdout.toString().trim() };
 }
 
+/**
+ * removed-rules.yaml must list exactly the ids that shipped in a release and are
+ * not in the engine root's rules (`active`, never an ambiently resolved rule
+ * list). Without release tags (a shallow clone) there is nothing to check against.
+ */
+export function checkRemoved(listed: string[], history: RuleHistory, active: string[], engineRoot: string): void {
+    if (!history.latest) return;
+    const expected = removedIds(history, active);
+    const have = new Set(listed);
+    const want = new Set(expected);
+    const missing = expected.filter((id) => !have.has(id));
+    const extra = listed.filter((id) => !want.has(id));
+    if (missing.length === 0 && extra.length === 0) return;
+    const parts: string[] = [];
+    if (missing.length > 0) parts.push(`released but not in the engine, and not listed: ${missing.join(', ')}`);
+    if (extra.length > 0) parts.push(`listed but not removed: ${extra.join(', ')}`);
+    throw new SiteDataError(`removed-rules.yaml does not match the releases and the engine at ${engineRoot}: ${parts.join('; ')}`);
+}
+
 export async function buildSiteData(engineRoot: string, contentDir: string, homeSample: string): Promise<SiteData> {
     const engine = await loadEngine(engineRoot);
     const content = loadContent(contentDir);
@@ -36,8 +58,10 @@ export async function buildSiteData(engineRoot: string, contentDir: string, home
     const date = new Date().toISOString().slice(0, 10);
     const history = ruleHistory(engineRoot);
     const releaseDate = history.latest?.date || date;
+    checkRemoved(content.removed.map((r) => r.id), history, engine.rules.map((r) => r.id), engineRoot);
 
-    const rules = buildRules(engine, content, corpus, history, releaseDate);
+    // Content dates come from the repo the content is read from, not the engine root.
+    const rules = buildRules(engine, content, corpus, history, releaseDate, REPO);
     const vendors = buildVendors(engine, content, corpus, rules);
     const home = buildHome(engine, homeSample);
 
@@ -76,7 +100,7 @@ async function main(): Promise<void> {
             'home-sample': { type: 'string' },
         },
     });
-    const engineRoot = resolve(values['engine-root'] ?? process.env['SENTRIFLOW_ENGINE_ROOT'] ?? REPO);
+    const engineRoot = resolve(values['engine-root'] || process.env['SENTRIFLOW_ENGINE_ROOT'] || REPO);
     const contentDir = resolve(process.env['SENTRIFLOW_CONTENT_DIR'] ?? join(REPO, 'packages/rules-default/content'));
     const out = resolve(values.out ?? join(REPO, 'packages/site/src/data/site-data.json'));
     const sample = resolve(values['home-sample'] ?? join(REPO, HOME_SAMPLE));

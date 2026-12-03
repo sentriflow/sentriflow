@@ -2,9 +2,9 @@
 import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
 import { readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ABOUT_PLACEHOLDER } from './src/lib/flags.mjs';
+import { pageCommitDates } from './src/lib/page-dates.mjs';
 
 // Rule pages that are not indexable (§10.1 indexing rule), and the pages of
 // removed rules, are noindex and stay out of the sitemap. The build script writes the data file before Astro runs.
@@ -19,7 +19,8 @@ const noindexRules = new Set([
 // Ruling C5, sitemap lastmod. Rule pages carry rule.lastModified (the git date of
 // the content file, or the release date). The vendor pages, the vendors index and
 // the catalogue change with a release, so they carry the release date. Static
-// pages carry the git last-commit date of their source file.
+// pages carry the git last-commit date of their source file (the release date in
+// a shallow clone, where git would give the tip date for every file).
 const releaseDate = siteData.build.releaseDate;
 const ruleDates = new Map(siteData.rules.map((r) => [`/rules/${r.id}/`, r.lastModified]));
 /** @param {string} date */
@@ -32,27 +33,8 @@ const STATIC_PAGES = /** @type {Record<string, string>} */ ({
   '/privacy/': 'privacy/index.astro',
   '/legal/': 'legal/index.astro',
 });
-/** One `git log` pass over the pages folder: newest commit date per source file. Empty when git is unavailable. */
-function pageCommitDates() {
-  /** @type {Map<string, string>} */
-  const dates = new Map();
-  try {
-    const root = fileURLToPath(new URL('./', import.meta.url));
-    const out = execFileSync('git', ['log', '--format=@%cs', '--name-only', '--', 'src/pages'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    let date = '';
-    for (const line of out.split(/\r?\n/)) {
-      if (line.startsWith('@')) date = line.slice(1);
-      else if (line.trim() && date) {
-        const file = line.trim().replace(/^packages\/site\/src\/pages\//, '').replace(/^src\/pages\//, '');
-        if (!dates.has(file)) dates.set(file, date);
-      }
-    }
-  } catch {
-    // No git (an exported tarball): static pages fall back to the release date.
-  }
-  return dates;
-}
-const commitDates = pageCommitDates();
+// Empty in a shallow clone or without git: static pages then carry the release date.
+const commitDates = pageCommitDates(fileURLToPath(new URL('./', import.meta.url)));
 /** @param {string} path */
 const lastmodOf = (path) => {
   const rule = ruleDates.get(path);

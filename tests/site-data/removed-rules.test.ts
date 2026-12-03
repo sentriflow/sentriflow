@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'bun:test';
 import { allRules } from '@sentriflow/rules-default';
 import { loadContent } from '../../scripts/site-data/content';
-import { releaseTags, ruleHistory } from '../../scripts/site-data/history';
+import { releaseTags, removedIds, ruleHistory } from '../../scripts/site-data/history';
 
 const REPO = process.cwd();
 
@@ -20,7 +20,7 @@ describe('removed-rules.yaml', () => {
     const versions = new Set(tags.map((t) => t.version));
 
     it('lists exactly the released ids that are no longer active', () => {
-        const expected = [...history.released].filter((id) => !active.has(id)).sort();
+        const expected = removedIds(history, active);
         expect(removed.map((r) => r.id).sort()).toEqual(expected);
     });
 

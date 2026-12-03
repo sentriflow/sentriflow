@@ -8,12 +8,15 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { ABOUT_PLACEHOLDER, PLAYGROUND, VENDOR_PAGES } from '../src/lib/flags.mjs';
+import { isShallowRepository } from '../src/lib/page-dates.mjs';
 import { categorySlug } from '../src/lib/text';
 import type { SiteData, SiteRule } from '../src/lib/types';
 
 const SITE = resolve(import.meta.dir, '..');
 const DIST = join(SITE, 'dist');
 const REPO = resolve(SITE, '..', '..');
+/** The engine the data file came from: the deploy job sets it to the release worktree (Task 15). */
+const ENGINE_ROOT = resolve(process.env['SENTRIFLOW_ENGINE_ROOT'] || REPO);
 const FIXTURE = join(REPO, 'tests', 'fixtures', 'site', 'edge-rtr-01.cfg');
 const ORIGIN = 'https://www.sentriflow.com.au';
 
@@ -75,12 +78,13 @@ interface CliJsonResult {
   loc?: { startLine: number };
 }
 
-/** Runs the workspace CLI exactly as a user would, on the demo fixture. */
+/** Runs the CLI of the engine the data came from (the workspace unless SENTRIFLOW_ENGINE_ROOT is set) exactly as a user would, on the demo fixture. */
 function runCli(format: 'json' | 'human'): { stdout: string; stderr: string } {
   // --no-config: a config file in a parent directory of a checkout is trusted
   // code that can change the rule set; the site build does not load one.
   const proc = Bun.spawnSync(
-    [process.execPath, 'packages/cli/index.ts', '-f', format, '--no-config', FIXTURE],
+    // The working directory stays this repo: the CLI refuses files outside its working directory.
+    [process.execPath, join(ENGINE_ROOT, 'packages', 'cli', 'index.ts'), '-f', format, '--no-config', FIXTURE],
     { cwd: REPO, env: { ...process.env, NO_COLOR: '1' } },
   );
   return { stdout: proc.stdout.toString(), stderr: proc.stderr.toString() };
@@ -1373,7 +1377,8 @@ describe('sitemap lastmod (ruling C5, Task 13)', () => {
     }
   });
 
-  test('static pages use the git last-commit date of their source file, else the release date', () => {
+  test('static pages use the git last-commit date of their source file, else the release date (always in a shallow clone)', () => {
+    const shallow = isShallowRepository(REPO);
     const sources: Record<string, string> = {
       '/': 'index.astro',
       '/community/': 'community/index.astro',
@@ -1382,7 +1387,7 @@ describe('sitemap lastmod (ruling C5, Task 13)', () => {
     };
     for (const [path, src] of Object.entries(sources)) {
       const git = Bun.spawnSync(['git', 'log', '-1', '--format=%cs', '--', join('packages', 'site', 'src', 'pages', src)], { cwd: REPO });
-      const date = git.exitCode === 0 ? git.stdout.toString().trim() : '';
+      const date = !shallow && git.exitCode === 0 ? git.stdout.toString().trim() : '';
       expect({ path, lastmod: byPath(path)?.lastmod?.slice(0, 10) }).toEqual({ path, lastmod: date || DATA.build.releaseDate });
     }
   });
