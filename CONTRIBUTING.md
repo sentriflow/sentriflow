@@ -119,7 +119,7 @@ why: |                                       # published only with a `checked` r
 sources:                                      # https:// only; required when `why` is present
   - title: Cisco IOS hardening guide
     url: https://example.com/guide
-checked:                                      # when the claim was last checked, and against which source
+checked:                                      # added by the reviewer, not the author: when the claim was checked, and against which source
   against: https://example.com/guide          # must be one of the sources urls
   date: 2026-12-01                            # YYYY-MM-DD
 topic: remote-access                          # optional, kebab-case
@@ -128,9 +128,11 @@ knownIssue: This rule currently never reports a finding.   # optional plain text
 
 `knownIssue` is for a rule that does not yet do what it should (for example, it never reports a finding): the page shows the text in a warning box and the catalogue tags the row "(known issue)". The rule keeps its page. A file may hold only comments; it is read as empty. `vendors.yaml` and `removed-rules.yaml` in the same folder describe the platforms and the rules that were removed. `tests/site-data/content.test.ts` checks every file, and the error names the file and the key.
 
+The `checked` record is added by the reviewer of the pull request, not by its author: the reviewer opens the source, confirms that every sentence of `why` is supported by it, and adds `checked` with that source's url and the date. An author leaves `checked` out; the page stays `noindex` until a reviewer adds it.
+
 `checks` and `why` describe the rule's code, so `packages/rules-default/content/fingerprints.json` records, for every rule whose file has either key, a hash of the rule's `check` function (and of its JSON definition for a JSON rule) and of the findings its failing example produces. When the code or those findings change, `tests/site-data/fingerprints.test.ts` fails with "content for <RULE-ID> may be stale": re-read `checks` and `why` against the code, correct them, then run `bun scripts/site-data/fingerprints.ts --write`. Run the same command after adding `checks` or `why` to a rule. Code in helpers that the check calls is not hashed, so a helper change shows up only when it changes the example findings.
 
-To add an example, add the rule's id to `RULE_EXAMPLES` in `packages/rules-default/examples/index.ts` with a failing and a passing config (see "Adding New Rules").
+To add an example, add the rule's id to `RULE_EXAMPLES` in `packages/rules-default/examples/index.ts` with a failing and a passing config (see "Adding New Rules"). Write it for one of the rule's own platforms, so that `sentriflow -v <platform>` on it prints what the page shows. Examples are published, so they must not name a real network: use IPv4 addresses from RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`) or RFC 1918, IPv6 addresses from RFC 3849 (`2001:db8::/32`), and private AS numbers (64512 to 65534, or 4200000000 to 4294967294). A rule that only judges public AS numbers can use one from the IANA-unallocated block 404381 to 4199999999. `packages/rules-default/test/examples-module.test.ts` checks this; its baseline lists the older examples that still break it and may only shrink.
 
 ## Questions?
 

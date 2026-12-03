@@ -2,7 +2,7 @@
 
 Results from the real-world configuration corpus (gecko#43). It measures, per vendor, how often SentriFlow detects the vendor correctly, parses the file without warnings or crashes, and how many findings each rule produces per thousand lines (kLOC). It feeds decision 0002 (which newly exported rules are noisy) and decision 0013 (vendor tiers, and the order of the parser fixes #47, #46 and #64). The vendor tiers below are published in the [README](../README.md#supported-vendors).
 
-Current run: 2026-12-02 against engine commit `82c3d06` (the 0.11.0 integration code with the milestone review fixes: 11 rules opened from the former commercial set, three rule changes, gecko#60), on the same 2,512 files from 16 public repositories as the previous run. Previous runs: 2026-12-02 against `4ef9234` (the 0.11.0 code before the milestone review), `ee503a1` (part 5), `49f80a6` (part 4: the 1,652 files of the earlier runs at the same pins, the netutils ArubaOS sample, and 859 files from 7 new sources), `a2671f5` (part 3) and `5d2d0e0` (part 2). Baseline: 2026-12-01 against `c397f45` (part 1). Earlier numbers are quoted below where they changed.
+Current run: 2026-12-03 against engine commit `1c32327` (the 0.11.0 code with the CDP/LLDP and console-line fixes, gecko#60), on the same 2,512 files from 16 public repositories as the previous run; it changes no finding (see the note below). Previous runs: 2026-12-02 against `82c3d06` (the 0.11.0 integration code with the milestone review fixes: 11 rules opened from the former commercial set, three rule changes), `4ef9234` (the 0.11.0 code before the milestone review), `ee503a1` (part 5), `49f80a6` (part 4: the 1,652 files of the earlier runs at the same pins, the netutils ArubaOS sample, and 859 files from 7 new sources), `a2671f5` (part 3) and `5d2d0e0` (part 2). Baseline: 2026-12-01 against `c397f45` (part 1). Earlier numbers are quoted below where they changed.
 
 ## How to reproduce
 
@@ -176,6 +176,8 @@ Same 2,512 files and pins; no detection or parse figure changed. Device-file cha
 Parser test snippets: the SRX gate change removes the JUN-ZONE-001, JUN-ZONE-002 and JUN-LOG-002 findings of 3 Batfish Junos grammar tests whose `security` stanza holds `forwarding-options` and no zones or policies (`security-forwarding-options`, `security-forwarding-options-drop`, `security-services-offload`): JUN-ZONE-001 19 to 16, JUN-ZONE-002 23 to 20 and JUN-LOG-002 45 to 42 snippet findings.
 
 **Known-issue fixes after 0.11.0-rc.1** (JUN-LOG-002 wording, the SRX rules reading `logical-systems`, CISCO-CTRL-003 per HSRP group). Re-run on the same 2,512 files (engine `3fe1bcd`): no rule's finding count or file count changed, device or snippet. No corpus file has a `security` stanza inside a `logical-systems` stanza, and none has an HSRP interface with groups that mix md5 and another authentication type.
+
+**CDP/LLDP and console-line fixes** (NET-SVC-005 and NET-SVC-006 pass every interface when CDP or LLDP is off globally, NET-SVC-006 reports `info` on IOS when neither `lldp run` nor `no lldp run` is set, NET-SEC-001 treats `line con`, `line tty` and absolute `line <n>` as lines). Re-run on the same 2,512 files (engine `1c32327`): no rule's finding count or file count changed, device or snippet, and `docs/corpus-summary.json` changes only in its run date and engine commit. The one corpus file with a global `no cdp run` or `no lldp run` is an Aruba AOS-Switch Oxidized fixture, which these Cisco rules do not read; no NX-OS device file has a NET-SVC-005 or NET-SVC-006 finding to lose; none of the IOS files with a NET-SVC-006 finding has a global LLDP line, so those findings are `info` (the generated report counts findings, not levels); and the 4 NET-SEC-001 findings, all on one Cisco IOS parser test snippet, are unchanged in number.
 
 ## Findings
 
@@ -355,7 +357,7 @@ Published in the [README](../README.md#supported-vendors). Tier 1 means the vend
 
 Output of `bun scripts/corpus/run.ts` for the current run, unedited.
 
-Generated 2026-12-02T22:22:07.409Z against engine commit `82c3d06ede68`.
+Generated 2026-12-03T02:25:24.876Z against engine commit `1c32327b52e8`.
 
 ### Sources
 
@@ -382,20 +384,20 @@ Generated 2026-12-02T22:22:07.409Z against engine commit `82c3d06ede68`.
 
 | Vendor | Files | kLOC | Sources | Detection correct | Parse clean | Crashes | Parser warnings (files) | Parse ms p50 / p95 | Findings/kLOC (shipped rules) | Findings/kLOC (all defined rules) | Tier |
 |---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---|
-| arista-eos | 226 | 51.5 | 5 | 99.6% | 100.0% | 0 | – | 0.32 / 2.75 | 56.5 | 56.5 | Tier 1 |
-| aruba-aoscx | 7 | 2.3 | 3 | 100.0% | 100.0% | 0 | – | 0.38 / 2.21 | 427.1 | 427.1 | Experimental (sample too small (7 files from 3 sources)) |
-| aruba-aosswitch | 1 | 0.1 | 1 | 100.0% | 100.0% | 0 | – | 0.84 / 0.84 | 48.0 | 48.0 | Experimental (sample too small (1 files from 1 source)) |
-| aruba-wlc | 2 | 1.7 | 2 | 100.0% | 100.0% | 0 | – | 0.58 / 5.10 | 19.1 | 19.1 | Experimental (sample too small (2 files from 2 sources)) |
-| cisco-ios | 165 | 33.0 | 7 | 100.0% | 100.0% | 0 | – | 0.38 / 0.81 | 71.0 | 71.0 | Tier 1 |
-| cisco-nxos | 53 | 16.2 | 4 | 98.1% | 100.0% | 0 | – | 0.58 / 0.90 | 366.7 | 366.7 | Tier 1 |
-| cumulus-linux | 30 | 2.7 | 2 | 100.0% | 100.0% | 0 | – | 0.25 / 0.34 | 167.2 | 167.2 | Tier 1 |
-| fortinet-fortigate | 7 | 33.7 | 4 | 100.0% | 100.0% | 0 | – | 17.4 / 38.3 | 3.8 | 3.8 | Experimental (sample too small (7 files from 4 sources)) |
-| huawei-vrp | 13 | 1.1 | 3 | 92.3% | 100.0% | 0 | – | 0.29 / 1.48 | 294.8 | 294.8 | Experimental (detection 92.3% < 95%; sample too small (13 files from 3 sources)) |
-| juniper-junos | 314 | 283.0 | 7 | 100.0% | 100.0% | 0 | – | 2.12 / 11.6 | 66.7 | 66.7 | Tier 1 |
-| mikrotik-routeros | 4 | 0.5 | 2 | 100.0% | 100.0% | 0 | – | 1.30 / 1.94 | 174.2 | 174.2 | Experimental (sample too small (4 files from 2 sources)) |
-| nokia-sros | 41 | 19.1 | 3 | 100.0% | 90.2% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (4) | 0.97 / 2.60 | 36.3 | 36.3 | Experimental (parse clean 90.2% < 99%) |
-| paloalto-panos | 27 | 13.7 | 3 | 100.0% | 100.0% | 0 | – | 2.52 / 14.2 | 24.2 | 24.2 | Tier 1 |
-| vyos | 57 | 14.9 | 3 | 100.0% | 100.0% | 0 | – | 0.81 / 8.52 | 32.1 | 32.1 | Tier 1 |
+| arista-eos | 226 | 51.5 | 5 | 99.6% | 100.0% | 0 | – | 0.23 / 1.30 | 56.5 | 56.5 | Tier 1 |
+| aruba-aoscx | 7 | 2.3 | 3 | 100.0% | 100.0% | 0 | – | 0.25 / 1.42 | 427.1 | 427.1 | Experimental (sample too small (7 files from 3 sources)) |
+| aruba-aosswitch | 1 | 0.1 | 1 | 100.0% | 100.0% | 0 | – | 0.23 / 0.23 | 48.0 | 48.0 | Experimental (sample too small (1 files from 1 source)) |
+| aruba-wlc | 2 | 1.7 | 2 | 100.0% | 100.0% | 0 | – | 0.34 / 3.18 | 19.1 | 19.1 | Experimental (sample too small (2 files from 2 sources)) |
+| cisco-ios | 165 | 33.0 | 7 | 100.0% | 100.0% | 0 | – | 0.27 / 0.60 | 71.0 | 71.0 | Tier 1 |
+| cisco-nxos | 53 | 16.2 | 4 | 98.1% | 100.0% | 0 | – | 0.38 / 0.71 | 366.7 | 366.7 | Tier 1 |
+| cumulus-linux | 30 | 2.7 | 2 | 100.0% | 100.0% | 0 | – | 0.19 / 0.31 | 167.2 | 167.2 | Tier 1 |
+| fortinet-fortigate | 7 | 33.7 | 4 | 100.0% | 100.0% | 0 | – | 11.9 / 28.7 | 3.8 | 3.8 | Experimental (sample too small (7 files from 4 sources)) |
+| huawei-vrp | 13 | 1.1 | 3 | 92.3% | 100.0% | 0 | – | 0.20 / 0.67 | 294.8 | 294.8 | Experimental (detection 92.3% < 95%; sample too small (13 files from 3 sources)) |
+| juniper-junos | 314 | 283.0 | 7 | 100.0% | 100.0% | 0 | – | 1.37 / 7.65 | 66.7 | 66.7 | Tier 1 |
+| mikrotik-routeros | 4 | 0.5 | 2 | 100.0% | 100.0% | 0 | – | 0.82 / 1.07 | 174.2 | 174.2 | Experimental (sample too small (4 files from 2 sources)) |
+| nokia-sros | 41 | 19.1 | 3 | 100.0% | 90.2% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (4) | 0.71 / 2.49 | 36.3 | 36.3 | Experimental (parse clean 90.2% < 99%) |
+| paloalto-panos | 27 | 13.7 | 3 | 100.0% | 100.0% | 0 | – | 1.80 / 7.11 | 24.2 | 24.2 | Tier 1 |
+| vyos | 57 | 14.9 | 3 | 100.0% | 100.0% | 0 | – | 0.57 / 6.24 | 32.1 | 32.1 | Tier 1 |
 
 No device configurations in the corpus: extreme-exos, extreme-voss.
 
@@ -405,18 +407,18 @@ Snippets exercise syntax, not whole devices: detection is expected to be weaker 
 
 | Vendor | Files | kLOC | Detection correct | Parse clean | Crashes | Parser warnings (files) | Parse ms p50 / p95 |
 |---|---:|---:|---:|---:|---:|---|---:|
-| arista-eos | 121 | 6.0 | 54.5% | 100.0% | 0 | – | 0.09 / 0.75 |
-| aruba-aoscx | 4 | 0.6 | 100.0% | 100.0% | 0 | – | 0.08 / 0.17 |
-| aruba-aosswitch | 2 | 0.1 | 0.0% | 100.0% | 0 | – | 0.12 / 0.12 |
-| cisco-ios | 175 | 4.5 | 77.1% | 100.0% | 0 | – | 0.08 / 0.31 |
-| cisco-nxos | 150 | 5.3 | 42.7% | 100.0% | 0 | – | 0.05 / 0.30 |
-| cumulus-linux | 54 | 1.4 | 88.9% | 100.0% | 0 | – | 0.07 / 0.27 |
-| fortinet-fortigate | 56 | 2.8 | 100.0% | 100.0% | 0 | – | 0.18 / 0.63 |
-| juniper-junos | 631 | 9.5 | 99.2% | 99.0% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (3), SET_LINES_IN_BRACE_FORMAT (2), UNBALANCED_BRACES (1) | 0.14 / 0.76 |
-| mikrotik-routeros | 1 | 0.0 | 100.0% | 100.0% | 0 | – | 0.22 / 0.22 |
-| nokia-sros | 32 | 1.4 | 100.0% | 93.8% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (2) | 0.14 / 0.85 |
-| paloalto-panos | 172 | 6.1 | 99.4% | 96.5% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (4), UNBALANCED_BRACES (2) | 0.28 / 1.13 |
-| vyos | 1 | 0.1 | 100.0% | 100.0% | 0 | – | 1.19 / 1.19 |
+| arista-eos | 121 | 6.0 | 54.5% | 100.0% | 0 | – | 0.06 / 1.00 |
+| aruba-aoscx | 4 | 0.6 | 100.0% | 100.0% | 0 | – | 0.06 / 0.11 |
+| aruba-aosswitch | 2 | 0.1 | 0.0% | 100.0% | 0 | – | 0.08 / 0.08 |
+| cisco-ios | 175 | 4.5 | 77.1% | 100.0% | 0 | – | 0.07 / 0.26 |
+| cisco-nxos | 150 | 5.3 | 42.7% | 100.0% | 0 | – | 0.04 / 0.18 |
+| cumulus-linux | 54 | 1.4 | 88.9% | 100.0% | 0 | – | 0.05 / 0.19 |
+| fortinet-fortigate | 56 | 2.8 | 100.0% | 100.0% | 0 | – | 0.13 / 0.37 |
+| juniper-junos | 631 | 9.5 | 99.2% | 99.0% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (3), SET_LINES_IN_BRACE_FORMAT (2), UNBALANCED_BRACES (1) | 0.10 / 0.44 |
+| mikrotik-routeros | 1 | 0.0 | 100.0% | 100.0% | 0 | – | 0.21 / 0.21 |
+| nokia-sros | 32 | 1.4 | 100.0% | 93.8% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (2) | 0.11 / 0.72 |
+| paloalto-panos | 172 | 6.1 | 99.4% | 96.5% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (4), UNBALANCED_BRACES (2) | 0.21 / 0.76 |
+| vyos | 1 | 0.1 | 100.0% | 100.0% | 0 | – | 0.59 / 0.59 |
 
 ### Construct prevalence in device configurations (decision 0013 review trigger)
 
