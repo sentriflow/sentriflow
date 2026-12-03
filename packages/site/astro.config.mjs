@@ -16,8 +16,8 @@ const noindexRules = new Set([
   ...siteData.removed.map((r) => `/rules/${r.id}/`),
 ]);
 
-// Ruling C5, sitemap lastmod. Rule pages carry rule.lastModified (the git date of
-// the content file, or the release date). The vendor pages, the vendors index and
+// Ruling C5, sitemap lastmod. Rule pages carry rule.lastModified (the later of the git date of
+// the content file and the release date). The vendor pages, the vendors index and
 // the catalogue change with a release, so they carry the release date. Static
 // pages carry the git last-commit date of their source file (the release date in
 // a shallow clone, where git would give the tip date for every file).

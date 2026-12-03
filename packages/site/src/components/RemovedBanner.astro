@@ -5,7 +5,7 @@
  * prints the id. The replacement link is only built for a page that exists.
  */
 import Callout from './Callout.astro';
-import { linkRuleIds, renderParagraphs } from '../lib/text';
+import { linkCommits, linkRuleIds, renderParagraphs } from '../lib/text';
 import type { RemovedRule } from '../lib/types';
 
 interface Props {
@@ -20,7 +20,7 @@ if (rule.replacedBy && !activeIds.has(rule.replacedBy)) {
 ---
 <Callout kind="note" title="Removed">
   <p><strong>This rule was removed in SentriFlow {rule.removedIn}.</strong></p>
-  <Fragment set:html={linkRuleIds(renderParagraphs(rule.reason), activeIds, rule.id)} />
+  <Fragment set:html={linkCommits(linkRuleIds(renderParagraphs(rule.reason), activeIds, rule.id))} />
   {rule.replacedBy && <p><a class="more" href={`/rules/${rule.replacedBy}/`}>Use {rule.replacedBy}</a></p>}
   <p>If your version of the tool still prints {rule.id}, it is older than {rule.removedIn}: update.</p>
 </Callout>

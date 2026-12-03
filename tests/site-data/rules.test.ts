@@ -253,6 +253,16 @@ describe('buildRules with a fake engine', () => {
         expect(buildRules(eng, emptyContent(new Map()), corpus, emptyHistory, RELEASE_DATE)[0]).not.toHaveProperty('knownIssue');
     });
 
+    it('dates a rule by the later of its content date and the release date (review Minor 6)', () => {
+        const id = [...content.rules.keys()].find((k) => engine.rules.some((r) => r.id === k));
+        if (id === undefined) throw new Error('no rule with a content file');
+        const eng = { ...engine, rules: engine.rules.filter((r) => r.id === id) };
+        const [later] = buildRules(eng, content, corpus, emptyHistory, '2999-01-01');
+        expect(later?.lastModified).toBe('2999-01-01');
+        const [earlier] = buildRules(eng, content, corpus, emptyHistory, '1999-01-01');
+        expect(earlier?.lastModified).not.toBe('1999-01-01');
+    });
+
     it('ignores content for an id the engine does not have', () => {
         const eng = { ...engine, rules: engine.rules.filter((r) => r.id === 'NET-DOC-001') };
         const c = emptyContent(new Map([['GHOST-001', { title: 'Ghost', sources: [] }]]));

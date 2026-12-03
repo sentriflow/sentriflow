@@ -58,6 +58,11 @@ function contentDates(root: string): Map<string, string> {
     return dates;
 }
 
+/** The later of two YYYY-MM-DD dates; the release date when the content has none. A page changes with a release too. */
+function laterDate(content: string | undefined, release: string): string {
+    return content !== undefined && content > release ? content : release;
+}
+
 function jsonFailureMessages(engine: Engine): Map<string, string> {
     const out = new Map<string, string>();
     for (const file of engine.jsonRuleFiles) {
@@ -166,7 +171,7 @@ export function buildRules(
             masksSecrets: ran.masks,
             prevalence: corpus.rules[rule.id] ?? {},
             source: loc,
-            lastModified: dates.get(`${CONTENT_RULES}/${rule.id}.yaml`) || releaseDate,
+            lastModified: laterDate(dates.get(`${CONTENT_RULES}/${rule.id}.yaml`), releaseDate),
             completeness,
             indexable: completeness.title && completeness.why && completeness.examples,
             sameCheck: [],

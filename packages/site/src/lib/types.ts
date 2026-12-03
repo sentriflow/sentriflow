@@ -50,7 +50,7 @@ export interface SiteRule {
   /** Repo-relative file and 1-based line of the rule id. */
   source: { path: string; line: number };
   since?: string;
-  /** Git date of the content file, else the release date. */
+  /** The later of the content file's git date and the release date. */
   lastModified: string;
   completeness: { title: boolean; why: boolean; examples: boolean };
   indexable: boolean;

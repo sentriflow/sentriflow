@@ -22,9 +22,40 @@ export function renderParagraphs(text: string): string {
   return paragraphs(text, (s) => s.replace(/`([^`]+)`/g, '<code>$1</code>'));
 }
 
-/** As `renderParagraphs`, and `"quoted command"` to `<code>` (the engine's remediation style). */
+/**
+ * A quoted span in a remediation that reads as a command: it starts with a
+ * lower-case word, a digit, a `/` or a `<placeholder>` ("transport input ssh",
+ * "0", "/export", "<name>"). Quoted prose and values ("ALL", "WAN - ISP
+ * Uplink") stay text. Runs on escaped text, so `<` is `&lt;`.
+ */
+const COMMAND_LIKE = /^(?:[a-z0-9/]|&lt;)/;
+
+/** As `renderParagraphs`, and a `"quoted command"` to `<code>` (the engine's remediation style). */
 export function renderRemediation(text: string): string {
-  return paragraphs(text, (s) => s.replace(/`([^`]+)`|&quot;(.+?)&quot;/g, (_m, tick: string | undefined, quoted: string | undefined) => `<code>${tick ?? quoted ?? ''}</code>`));
+  return paragraphs(text, (s) =>
+    s.replace(/`([^`]+)`|&quot;(.+?)&quot;/g, (m, tick: string | undefined, quoted: string | undefined) => {
+      if (tick !== undefined) return `<code>${tick}</code>`;
+      return quoted !== undefined && COMMAND_LIKE.test(quoted) ? `<code>${quoted}</code>` : m;
+    }),
+  );
+}
+
+const COMMIT_URL = 'https://github.com/sentriflow/sentriflow/commit/';
+
+/**
+ * Links bare commit hashes (7 to 40 hex digits with at least one letter and
+ * one digit) in rendered text to the commit on GitHub. Never inside a tag, a
+ * link or a `<code>` element.
+ */
+export function linkCommits(html: string): string {
+  return html
+    .split(/(<code>[\s\S]*?<\/code>|<a\b[\s\S]*?<\/a>|<[^>]+>)/)
+    .map((part) =>
+      part.startsWith('<')
+        ? part
+        : part.replace(/\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, (sha) => `<a class="ext mono" href="${COMMIT_URL}${sha}">${sha}</a>`),
+    )
+    .join('');
 }
 
 /**

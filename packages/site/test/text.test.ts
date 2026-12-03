@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   asSentence, crumbsForRemoved, crumbsForRule, linkRuleIds, platformLabel, platformsPhrase, renderMessage, renderParagraphs, renderRemediation,
-  engineLabel, experimentalReason, mostCommonFindings, prevalenceRows, TIER1_BAR, TIER1_MEANS, removedDescription, renderInline, ruleDescription, ruleHeading, rulesByCategory, vendorDescription, vendorTitle,
+  engineLabel, experimentalReason, linkCommits, mostCommonFindings, prevalenceRows, TIER1_BAR, TIER1_MEANS, removedDescription, renderInline, ruleDescription, ruleHeading, rulesByCategory, vendorDescription, vendorTitle,
 } from '../src/lib/text';
 import { rulesJson } from '../src/lib/rules-json';
 import type { RemovedRule, SiteRule, SiteVendor } from '../src/lib/types';
@@ -25,6 +25,13 @@ describe('renderRemediation', () => {
     expect(renderRemediation('Use "neighbor <ip> password <key>" & more')).toBe(
       '<p>Use <code>neighbor &lt;ip&gt; password &lt;key&gt;</code> &amp; more</p>',
     );
+  });
+  test('keeps quoted prose and values as text; only a lower-case command or a placeholder becomes code (review Minor 8)', () => {
+    expect(renderRemediation('Add comments: set [ find default-name=ether1 ] comment="WAN - ISP Uplink"')).toBe(
+      '<p>Add comments: set [ find default-name=ether1 ] comment=&quot;WAN - ISP Uplink&quot;</p>',
+    );
+    expect(renderRemediation('Replace "ALL" service with "set service HTTPS".')).toBe('<p>Replace &quot;ALL&quot; service with <code>set service HTTPS</code>.</p>');
+    expect(renderRemediation('Set "<description>" and the "0" type.')).toBe('<p>Set <code>&lt;description&gt;</code> and the <code>0</code> type.</p>');
   });
   test('leaves a lone quote as escaped text', () => {
     expect(renderRemediation('It is a "lone quote')).toBe('<p>It is a &quot;lone quote</p>');
@@ -281,5 +288,15 @@ describe('prevalenceRows (review Minor 1)', () => {
   test('a rule for some platforms shows each of them, fired or not', () => {
     const r = rule({ vendors: ['cisco-ios', 'juniper-junos'], prevalence: { 'cisco-ios': p(0, 50), 'juniper-junos': p(1, 300) } });
     expect(prevalenceRows(r, all, 10).rates.map((x) => x.vendor.id)).toEqual(['cisco-ios', 'juniper-junos']);
+  });
+});
+
+describe('linkCommits (review Minor 8)', () => {
+  test('links a bare commit hash to the commit, not words, numbers, tags or code', () => {
+    expect(linkCommits('<p>Removed in commit e65e3a7, with de14f24.</p>')).toBe(
+      '<p>Removed in commit <a class="ext mono" href="https://github.com/sentriflow/sentriflow/commit/e65e3a7">e65e3a7</a>, with <a class="ext mono" href="https://github.com/sentriflow/sentriflow/commit/de14f24">de14f24</a>.</p>',
+    );
+    expect(linkCommits('<p>A defaced 1234567 value</p>')).toBe('<p>A defaced 1234567 value</p>');
+    expect(linkCommits('<p><code>e65e3a7</code> <a href="/x/e65e3a7/">x</a></p>')).toBe('<p><code>e65e3a7</code> <a href="/x/e65e3a7/">x</a></p>');
   });
 });

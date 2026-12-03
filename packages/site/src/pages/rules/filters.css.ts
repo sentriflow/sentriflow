@@ -5,7 +5,7 @@
  *
  * One rule per platform, category and severity. Every rule only hides rows, so
  * filters combine. `display: none` also removes a row from the CSS counter, so
- * "N rules shown" counts what is visible. A browser without `:has()` drops
+ * "Rules shown: N" counts what is visible. A browser without `:has()` drops
  * those rules, hides the controls and shows every row.
  */
 import type { APIRoute } from 'astro';
@@ -44,7 +44,8 @@ export const GET: APIRoute = () => {
     '  .cat .rule-table.filterable td:nth-child(5) { grid-area: cat; color: var(--muted); font-size: 0.875rem; text-align: right; }',
     '}',
     '@supports not selector(:has(*)) { .cat .filters { display: none; } }',
-    '@supports selector(:has(*)) { .cat .shown .total { display: none; } .cat .shown::before { content: counter(shown) " rules shown"; } }',
+    // "Rules shown: N" reads right for any count; a counter cannot choose "rule" or "rules".
+    '@supports selector(:has(*)) { .cat .shown .total { display: none; } .cat .shown::before { content: "Rules shown: " counter(shown); } }',
   ];
   for (const v of vendors) {
     lines.push(`.cat:has(#f-platform option[value="${v.id}"]:checked) tr[data-v]:not([data-v~="${v.id}"]) { display: none; }`);

@@ -536,7 +536,12 @@ describe('rule pages', () => {
 
   test('the caption names the version and says when the tool masks secrets', () => {
     const fail = decode(section(rulePage(r.id), 'fail'));
-    expect(fail).toContain(`Exact output of ${ENGINE} for this rule on the config above.`);
+    expect(fail).toContain(`Exact output of ${ENGINE} (run with -v ${r.examples?.vendor}) for this rule on the config above.`);
+    // The caption names each example's own platform id (review Minor 3).
+    for (const x of DATA.rules.filter((y) => y.examples)) {
+      const caption = decode(section(rulePage(x.id), 'fail'));
+      expect({ id: x.id, ok: caption.includes(`(run with -v ${x.examples?.vendor})`) }).toEqual({ id: x.id, ok: true });
+    }
     for (const x of DATA.rules.filter((y) => y.examples)) {
       const masked = decode(section(rulePage(x.id), 'fail')).includes('The tool masks the secret (****) in every message.');
       expect({ id: x.id, masked }).toEqual({ id: x.id, masked: x.masksSecrets });
@@ -850,6 +855,11 @@ describe('removed rule pages', () => {
     expect(h1).toContain('Port-Channel with MLAG should have description');
   });
 
+  test('a commit hash in a removal reason links to the commit (review Minor 8)', () => {
+    const html = page('JSON-COMMON-002');
+    expect(html).toContain('<a class="ext mono" href="https://github.com/sentriflow/sentriflow/commit/e65e3a7">e65e3a7</a>');
+  });
+
   test('every removed page: noindex, no playground, corpus or false-positive form, a real replacement target, one H1', () => {
     for (const x of REMOVED) {
       const html = page(x.id);
@@ -996,7 +1006,10 @@ describe('rule catalogue', () => {
     expect(hrefsOf(html)).toContain('/rules/rules.json');
     const srcs = [...html.matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1]);
     expect(srcs).toEqual(['/copy.js']);
-    expect(html).toContain('rules shown');
+    // One wording for any count, so the CSS counter never prints "1 rules shown" (review Minor 8).
+    expect(decode(html)).toContain(`Rules shown: ${DATA.rules.length}`);
+    expect(css).toContain('content: "Rules shown: " counter(shown);');
+    expect(css).not.toContain('rules shown');
   });
 
   test('jump links to /vendors/<id>/#rules resolve to built pages with that anchor', () => {
