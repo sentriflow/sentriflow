@@ -6,10 +6,13 @@ checks: |
 why: |
   Telnet does not encrypt the session. Cisco's IOS hardening guide says to use `transport input ssh` instead of cleartext protocols such as Telnet and rlogin, so that authentication data and management information are encrypted.
 
-  When `transport input` is missing, the default differs between products and releases. Cisco's configuration guide for the 4000 Series ISRs says: "By default, the vtys' transport is Telnet."
+  When `transport input` is missing, the default applies. Cisco's configuration guide for the 4000 Series ISRs says that by default the VTY transport is Telnet.
 sources:
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
   - title: "Cisco 4000 Series ISRs Software Configuration Guide: Using Cisco IOS XE Software"
     url: https://www.cisco.com/c/en/us/td/docs/routers/access/4400/software/configuration/guide/isr4400swcfg/bm_isr_4400_sw_config_guide_chapter_010.html
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  date: 2026-12-03
 topic: telnet

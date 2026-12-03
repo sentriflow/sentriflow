@@ -6,7 +6,7 @@ checks: |
 
   Peer-groups themselves are not reported. How the key is stored (cleartext or type 7) is CISCO-SEC-001's finding.
 why: |
-  A spoofed TCP reset can bring down a BGP session, and an attacker in the path may even inject packets into it. With TCP MD5 (RFC 2385) or TCP-AO (RFC 5925), each segment carries a digest or message authentication code computed with a key the two routers share, and a router discards segments that do not match. RFC 7454 (BCP 194) says TCP-AO, which offers stronger protection, should be preferred where it is implemented.
+  A spoofed TCP reset can bring down a BGP session, and an attacker who gets into the path, for example by ARP spoofing, may even inject packets into it. TCP MD5 (RFC 2385) authenticates each TCP segment with a keyed MD5 digest. The TCP Authentication Option (TCP-AO, RFC 5925) replaces it: each segment carries a message authentication code computed from a key configured on both routers, and a segment whose code does not match is silently discarded. RFC 7454 (BCP 194) says TCP-AO, which offers stronger protection, should be preferred where it is implemented.
 
   RFC 7454 does not require session protection, but recommends that operators weigh the trade-offs and apply it where appropriate.
 sources:
@@ -16,4 +16,7 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc5925
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc7454#section-5.1
+  date: 2026-12-03
 topic: bgp-session-auth

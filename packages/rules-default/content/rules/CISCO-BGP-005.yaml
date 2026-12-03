@@ -4,8 +4,13 @@ checks: |
 why: |
   `bgp log-neighbor-changes` logs each BGP neighbour going up or down, and each reset. Cisco's BGP command reference says the messages help troubleshoot connectivity problems and measure network stability, that unexpected resets can point to high error rates or packet loss, and that the logging has no substantial performance impact.
 
-  The command reference gives the default as not enabled. Without it, neighbour status changes are not tracked; only the reset reason stays available in `show ip bgp neighbors`.
+  Cisco's documents disagree on the default. The command reference says logging of neighbour resets is not enabled by default, while the IOS XE 17 BGP configuration guide lists logging neighbour resets among the features that are enabled by default. The command reference adds that when the command is not enabled, neighbour status changes are not tracked, except for the reset reason, which `show ip bgp neighbors` always shows.
 sources:
   - title: "Cisco IOS IP Routing: BGP Command Reference, BGP Commands A through B (bgp log-neighbor-changes)"
     url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html
+  - title: "IP Routing Configuration Guide, Cisco IOS XE 17.x: Configuring a Basic BGP Network"
+    url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-17/irg-xe-17-book/configuring-a-basic-bgp-network.html
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html
+  date: 2026-12-03
 topic: bgp-neighbor-logging

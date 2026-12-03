@@ -10,4 +10,7 @@ why: |
 sources:
   - title: "Cisco IOS IP Routing: BGP Command Reference, BGP Commands A through B (bgp router-id)"
     url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html
+  date: 2026-12-03
 topic: bgp-router-id

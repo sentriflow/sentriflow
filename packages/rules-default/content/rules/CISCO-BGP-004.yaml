@@ -1,6 +1,6 @@
 title: "BGP neighbours should have a maximum-prefix limit"
 checks: |
-  Reads each `router bgp` section on Cisco IOS and judges every neighbour that has a remote AS, iBGP and eBGP alike. A neighbour without `neighbor ... maximum-prefix` (its own, its peer-group's or its peer-session template's, at the top of the section or under an `address-family`) is a `warning`, one finding per neighbour.
+  Reads each `router bgp` section on Cisco IOS and judges every neighbour that has a remote AS, iBGP and eBGP alike. A neighbour without `neighbor ... maximum-prefix` (its own, its peer-group's or its peer template's, at the top of the section or under an `address-family`) is a `warning`, one finding per neighbour.
 
   The rule checks that a limit exists, not its value.
 why: |
@@ -12,4 +12,7 @@ sources:
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
   - title: "RFC 7454: BGP Operations and Security (BCP 194), section 8"
     url: https://www.rfc-editor.org/rfc/rfc7454#section-8
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  date: 2026-12-03
 topic: bgp-maximum-prefix

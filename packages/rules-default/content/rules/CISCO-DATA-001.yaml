@@ -12,4 +12,7 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc3704
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc3704
+  date: 2026-12-03
 topic: urpf

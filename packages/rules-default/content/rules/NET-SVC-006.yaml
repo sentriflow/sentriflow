@@ -6,8 +6,11 @@ checks: |
 
   An external-facing or endpoint port without both `no lldp transmit` and `no lldp receive` is a `warning`. Phone and access-point ports pass, except one whose description contains `cisco-ap`: without both commands it is a `warning` too. Ports with none of these roles are not judged. The rule reads interfaces only, so the global `lldp run` or `no lldp run` setting is not taken into account. CDP is checked by NET-SVC-005.
 why: |
-  LLDP (IEEE 802.1AB) is the standard counterpart of CDP. Cisco's IOS hardening guide says LLDP "can also be used by a malicious user for reconnaissance and to map a network", and must be treated like CDP: disabled on all interfaces that connect to untrusted networks, with `no lldp transmit` and `no lldp receive`, or globally with `no lldp run`.
+  LLDP is an IEEE protocol, defined in 802.1AB, that is similar to CDP. Cisco's IOS hardening guide says LLDP "can also be used by a malicious user for reconnaissance and to map a network", and must be treated like CDP: disabled on all interfaces that connect to untrusted networks, with `no lldp transmit` and `no lldp receive`, or globally with `no lldp run`.
 sources:
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  date: 2026-12-03
 topic: neighbor-discovery
