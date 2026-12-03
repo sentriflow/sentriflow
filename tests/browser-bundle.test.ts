@@ -301,6 +301,25 @@ describe('playground engine worker', () => {
     expect(startWorker({ sanitizeUrl: 'https://evil.example/s.js' }).posted).toEqual([{ ready: true, sanitize: false }]);
   });
 
+  test('only the built sanitiser module is accepted: /play/sanitize.<hash8>.js on this origin, with no query or fragment', () => {
+    const ready = (sanitizeUrl: string): unknown => startWorker({ sanitizeUrl }).posted[0];
+    for (const bad of [
+      'blob:https://www.example.test/0123abcd-0000-4000-8000-000000000000', // same-origin blob:
+      '/play/../examples/X.js', // traversal out of /play/
+      'https:evil.example/x', // scheme-relative form that resolves on this origin
+      'http://www.example.test/play/sanitize.0123abcd.js', // another protocol
+      '/play/sanitize.0123abcd.js?x=1',
+      '/play/sanitize.0123abcd.js#x',
+      '/play/sanitize.0123ABCD.js',
+      '/play/sanitize.0123abc.js',
+      '/play/examples/NET-MGMT-001.js',
+    ]) {
+      expect({ bad, ready: ready(bad) }).toEqual({ bad, ready: { ready: true, sanitize: false } });
+    }
+    expect(ready('/play/sanitize.89abcdef.js')).toEqual({ ready: true, sanitize: true });
+    expect(ready('https://www.example.test/play/sanitize.89abcdef.js')).toEqual({ ready: true, sanitize: true });
+  });
+
   test('a sanitise request imports the module once and replies with the sanitised outcome', async () => {
     const worker = startWorker({ sanitizeUrl: '/play/sanitize.0123abcd.js' });
     const content = readFileSync(FIXTURE, 'utf-8');

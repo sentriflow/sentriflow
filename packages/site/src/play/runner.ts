@@ -125,7 +125,9 @@ export class EngineRunner {
       const timer = this.timers.set(() => {
         this.pending.delete(id);
         this.worker.terminate();
-        // Deliberate: the worker is serial, and re-posting the others could loop on a pathological config.
+        // Deliberate: the other pending requests are failed, not re-posted to the new worker, since
+        // re-posting could loop on a pathological config. (Replies need not come in request order:
+        // a sanitise that waits for its module can be answered after a later scan.)
         this.failAll('The engine was restarted');
         this.start();
         settle({ timedOut: true });

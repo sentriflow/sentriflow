@@ -193,7 +193,7 @@ test.describe('interface details (plan 1b Task 7)', () => {
   test('a check pressed while the engine loads runs once it is ready', async ({ page }) => {
     let release: () => void = () => undefined;
     const held = new Promise<void>((r) => (release = r));
-    await page.route('**/play/engine.*.js', async (route) => {
+    await page.route('**/play/engine.*', async (route) => {
       await held;
       await route.continue();
     });

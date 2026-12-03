@@ -228,12 +228,13 @@ function fakeTimers() {
     }) as unknown as typeof clearTimeout,
     advance(ms: number) {
       now += ms;
-      for (const t of [...list]) {
+      // Due timers fire in due-time order (ties in the order they were set), as real timers do.
+      const due = list.filter((t) => t.at <= now).sort((a, b) => a.at - b.at || a.id - b.id);
+      for (const t of due) {
         // A timer cleared by an earlier one in this same advance does not fire (as with real timers).
-        if (t.at <= now && list.includes(t)) {
-          list.splice(list.indexOf(t), 1);
-          t.fn();
-        }
+        if (!list.includes(t)) continue;
+        list.splice(list.indexOf(t), 1);
+        t.fn();
       }
     },
   };
@@ -576,4 +577,17 @@ test('a check keeps its own limit before the module is loaded', async () => {
   const p = runner.check('a');
   timers.advance(5000);
   expect(await p).toEqual({ timedOut: true });
+});
+
+test('one advance past both a 20 s and a 5 s limit fires the earlier-due one first', async () => {
+  const { runner, timers } = mk();
+  const first = FakeWorker.all[0]!;
+  first.emit({ ready: true, sanitize: true });
+  const ps = runner.sanitize('a'); // set first, due at 20 s (the module is not loaded)
+  const pc = runner.check('b'); // set second, due at 5 s
+  timers.advance(25_000);
+  // The check's limit is due first: it times out and the restart fails the sanitise, whose own timer is cleared.
+  expect(await pc).toEqual({ timedOut: true });
+  expect(await ps).toEqual({ error: 'The engine was restarted' });
+  expect(FakeWorker.all.length).toBe(2);
 });

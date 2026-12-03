@@ -32,14 +32,27 @@ type SanitizeForShare = (content: string, vendorId?: string, keepText?: boolean)
 // The site's type-check uses the DOM lib, where `self` is a Window.
 const scope = self as unknown as WorkerScope;
 
-/** The sanitiser module's absolute URL, from the `sanitize` parameter of this worker's URL; same origin only. */
+/** The path build-playground.ts gives the sanitiser module: `sanitize.` and the first 8 lower-case hex digits of its SHA-256. */
+const SANITIZER_PATH = /^\/play\/sanitize\.[0-9a-f]{8}\.js$/;
+
+/**
+ * The sanitiser module's absolute URL, from the `sanitize` parameter of this worker's URL. Only
+ * the module the build made is accepted: this worker's protocol and origin (so no `blob:`), the
+ * path /play/sanitize.<hash8>.js once resolved (so no `..` way out of /play/), no query, no fragment.
+ */
 function sanitizerUrl(): string | undefined {
   try {
     const here = new URL(scope.location.href);
     const param = here.searchParams.get('sanitize');
     if (!param) return undefined;
     const url = new URL(param, here);
-    return url.origin === here.origin ? url.href : undefined;
+    const built =
+      url.protocol === here.protocol &&
+      url.origin === here.origin &&
+      url.search === '' &&
+      url.hash === '' &&
+      SANITIZER_PATH.test(url.pathname);
+    return built ? url.href : undefined;
   } catch {
     return undefined;
   }

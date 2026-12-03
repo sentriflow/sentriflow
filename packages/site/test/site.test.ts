@@ -171,10 +171,14 @@ describe('playground assets (plan 1b Task 3)', () => {
   });
 
   test('the engine worker does not hold the sanitiser; the sanitiser module exports sanitizeForShare', () => {
-    expect(readFileSync(join(DIST, assets.engine), 'utf8')).not.toContain('sfcommunity');
+    const engine = readFileSync(join(DIST, assets.engine), 'utf8');
+    expect(engine).not.toContain('sfcommunity');
+    // The worker's one import() is the sanitiser's; the sanitiser module imports nothing.
+    expect(engine.match(/\bimport\(/g)?.length ?? 0).toBe(1);
     if (assets.sanitize === undefined) return;
     const code = readFileSync(join(DIST, assets.sanitize), 'utf8');
     expect(code).toContain('sfcommunity');
+    expect(code.match(/\bimport\(/g)).toBeNull();
     expect(code).toMatch(/export\s*\{[^}]*\bas sanitizeForShare\b[^}]*\};?\s*$|export\s*\{\s*sanitizeForShare\s*\};?\s*$/);
   });
 
