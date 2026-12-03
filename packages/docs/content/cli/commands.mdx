@@ -682,22 +682,24 @@ The sanitised config goes to stdout, byte for byte. The report goes to stderr, s
 ### What is replaced
 
 - Secrets: passwords, keys, hashes, pre-shared keys, certificates and private keys.
-- SNMP community strings, except `public` and `private`.
+- SNMP community strings, except `public`, `private`, `community`, `snmp` and `default`.
 - Account names, except factory-default ones such as `admin` and `root`.
 - Public IPv4 and IPv6 addresses, and MAC addresses.
 - Host names, domain names and e-mail addresses.
 - Serial numbers named by a statement or a header.
+- PPPoE, dial-out and dynamic-DNS user names, a person's `full-name`, the values of certificate subjects and LDAP distinguished names, and call-home contact data.
 - Descriptions, remarks, comments and banners, unless you pass `--keep-text`.
 - Long random-looking tokens that no rule named.
 
-Each value gets one placeholder in every place it appears, so the sanitised config keeps its structure. A line longer than 16 KiB is replaced whole.
+Each value gets one placeholder in every place it appears, so the sanitised config keeps its structure. A value that stands where a secret stands is replaced even when it already looks like a placeholder (`$WINTER_2024`, `xxxx`, `<removed>`): it becomes `$SF_SECRET_N` or `<sf-secret-N>`. A line longer than 16 KiB is replaced whole.
 
 ### What is kept
 
 - Private, loopback, link-local and documentation addresses, and subnet masks.
-- Public NTP pools and DNS resolvers.
+- Public NTP pools and well-known public DNS resolvers.
 - AS numbers.
-- Names of interfaces, VLANs, VRFs, zones and policies.
+- Factory-default account names, and the SNMP communities `public`, `private`, `community`, `snmp` and `default`.
+- Names of interfaces, VLANs, VRFs, zones, policies and objects.
 
 ### Read the report
 
@@ -713,7 +715,7 @@ Sanitised edge.cfg (Cisco IOS/IOS-XE): 5 of 10 lines changed
   text              1 value    1 place
 ```
 
-A sanitiser can miss a secret it does not know. Read the output before you share it. The site's [Share a config](https://sentriflow.com.au/community/share-config/) page explains how to contribute a sanitised config.
+A sanitiser can miss a secret it does not know. Read the output before you share it. The site's [Share a config](https://www.sentriflow.com.au/community/share-config/) page explains how to contribute a sanitised config. A config you contribute must be sanitised without `--keep-text`: a shared config has its descriptions and comments replaced.
 
 ## Usage Examples
 

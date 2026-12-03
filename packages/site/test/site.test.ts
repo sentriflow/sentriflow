@@ -2048,6 +2048,10 @@ describe('Share a config page (decision 0024)', () => {
     expect(text.includes('The form opens in a later release.')).toBe(!SHARE_CONFIG);
   });
 
+  test('says that a contributed config is sanitised with descriptions and comments replaced', () => {
+    expect(text.replace(/\s+/g, ' ')).toContain('A config you contribute must have its descriptions and comments replaced: leave "Keep descriptions and comments" unticked in the playground, and do not pass --keep-text on the command line.');
+  });
+
   test('says that only a pasted config is read and that a config over GitHub\'s limit cannot be shared yet', () => {
     expect(text).toContain('An attached file is not read, and a config longer than GitHub allows in an issue (65,536 characters) cannot be shared this way yet.');
   });

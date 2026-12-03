@@ -165,6 +165,28 @@ describe('panelHtml', () => {
     expect(hrefs).toEqual([LINKS.issueForm, LINKS.guide]);
   });
 
+  test('with "Keep descriptions and comments" ticked: no contribute link and no sentence about the form; one sentence says why', () => {
+    // a copy that keeps free text is always labelled needs-sanitising by the intake scan
+    const html = panelHtml(o, true, LINKS);
+    expect(html).toContain('<input type="checkbox" id="share-keep" checked>');
+    expect(html).not.toContain('Contribute this config');
+    expect(html).not.toContain(LINKS.issueForm);
+    expect(html).not.toContain('Opens a GitHub issue form');
+    expect(plain(html)).toContain('To contribute this config, untick "Keep descriptions and comments": a shared config has them replaced.');
+    expect([...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual([LINKS.guide]);
+    // the copy is still there, and unticking brings the link back
+    expect(html).toContain('<button class="btn btn-primary" id="share-copy" type="button">Copy sanitised config</button>');
+    expect(panelHtml(o, false, LINKS)).toContain('Contribute this config');
+    expect(panelHtml(o, false, LINKS)).not.toContain('To contribute this config, untick');
+  });
+
+  test('ticked with SHARE_CONFIG off: nothing about contributing at all', () => {
+    const html = panelHtml(o, true, { issueForm: '', guide: LINKS.guide });
+    expect(html).not.toContain('contribute');
+    expect(html).not.toContain('Contribute');
+    expect(html).not.toContain('<a ');
+  });
+
   test('with an empty issue-form URL (SHARE_CONFIG off): no contribute link and no sentence; copy still there', () => {
     const html = panelHtml(o, false, { issueForm: '', guide: LINKS.guide });
     expect(html).not.toContain('Contribute this config');

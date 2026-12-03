@@ -593,6 +593,15 @@ test.describe('Sanitise to share (gecko#60 Task 8)', () => {
     await expect(page.locator('#share')).toContainText('Opens a GitHub issue form. Nothing is sent from this page: you paste the copy there yourself.');
     // Rendered at run time only; the page it names is not followed here (ruling A15).
     await expect(page.getByRole('link', { name: 'What happens to a shared config' })).toHaveAttribute('href', '/community/share-config/');
+
+    // A copy that keeps descriptions and comments is not one to contribute: the link goes while the box is ticked.
+    await page.getByLabel('Keep descriptions and comments').check();
+    await expect(page.locator('#share')).toContainText('To contribute this config, untick "Keep descriptions and comments"');
+    await expect(page.getByRole('link', { name: 'Contribute this config' })).toHaveCount(0);
+    await expect(page.locator('#share')).not.toContainText('Opens a GitHub issue form');
+    await expect(page.getByRole('button', { name: 'Copy sanitised config' })).toBeVisible();
+    await page.getByLabel('Keep descriptions and comments').uncheck();
+    await expect(page.getByRole('link', { name: 'Contribute this config' })).toHaveAttribute('href', ISSUE_FORM);
   });
 
   test('editing the config hides the panel', async ({ page }) => {

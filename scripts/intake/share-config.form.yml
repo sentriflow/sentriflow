@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Issues are public. Sanitise the config before you paste it: in the playground ("Sanitise to share") or with `sentriflow sanitize <file>`. Both run on your machine and upload nothing.
+        Issues are public. Sanitise the config before you paste it: in the playground ("Sanitise to share") or with `sentriflow sanitize <file>`. Both run on your machine and upload nothing. Leave "Keep descriptions and comments" unticked, and do not pass `--keep-text`: a shared config has its descriptions and comments replaced.
 
         Read the result yourself before you post. A sanitiser can miss a secret it does not know about.
 

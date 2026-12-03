@@ -30,9 +30,10 @@ import { links } from '../../../lib/site';
     <li>On the command line, run <code>sentriflow sanitize &lt;file&gt;</code>. The report counts what was replaced by category, never by value.</li>
   </ul>
   <p>The output keeps the structure and the order of the statements, so the parser and the rules see the same shape as before.</p>
+  <p>A config you contribute must have its descriptions and comments replaced: leave "Keep descriptions and comments" unticked in the playground, and do not pass <code>--keep-text</code> on the command line.</p>
 
   <h2>What is replaced</h2>
-  <p>Each value becomes a placeholder, and a value that repeats usually gets the same placeholder everywhere in the file.</p>
+  <p>Each value becomes a placeholder, and a value that repeats usually gets the same placeholder everywhere in the file. A password that already looks like a placeholder, such as <code>xxxx</code> or <code>$WINTER_2024</code>, is replaced too.</p>
   <ul>
     <li>Passwords, keys and tokens.</li>
     <li>SNMP communities, except <code>public</code>, <code>private</code>, <code>community</code>, <code>snmp</code> and <code>default</code>.</li>
@@ -41,6 +42,7 @@ import { links } from '../../../lib/site';
     <li>MAC addresses, and serial numbers where a statement or header names them.</li>
     <li>Host names, domain names and e-mail addresses.</li>
     <li>Local account names, except factory-default ones.</li>
+    <li>A person's full name, the values of certificate subjects and LDAP distinguished names, and call-home contact data.</li>
     <li>Free text: descriptions, remarks, comments and banners.</li>
   </ul>
 

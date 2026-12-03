@@ -97,15 +97,24 @@ export function replacedSummary(report: SanitizeReport): string {
   return `Replaced ${count(total, 'value', 'values')} on ${report.replacedLines} of ${count(report.lines, 'line', 'lines')}: ${parts.join(', ')}.`;
 }
 
-/** The panel after a sanitise: summary, notices, the checkbox, the preview, the warning, Copy and (with an issue form) Contribute. */
+/**
+ * The panel after a sanitise: summary, notices, the checkbox, the preview, the warning, Copy and
+ * (with an issue form) Contribute. A copy that keeps descriptions and comments is not one to
+ * contribute (the intake scan labels it `needs-sanitising`), so while the box is ticked the
+ * contribute link and its sentence give way to one sentence that says to untick it.
+ */
 export function panelHtml(outcome: SanitizeOutcome, keepText: boolean, links: ShareLinks): string {
   const big = outputLines(outcome.text).length > PREVIEW_MAX_LINES;
-  const contribute = links.issueForm
-    ? `<a class="btn btn-quiet" href="${esc(links.issueForm)}" rel="noopener noreferrer" target="_blank">Contribute this config${NEW_TAB}</a>`
-    : '';
-  const how = links.issueForm
-    ? `<p class="share-how">Opens a GitHub issue form. Nothing is sent from this page: you paste the copy there yourself. <a href="${esc(links.guide)}" target="_blank">What happens to a shared config${NEW_TAB}</a></p>`
-    : '';
+  const guide = `<a href="${esc(links.guide)}" target="_blank">What happens to a shared config${NEW_TAB}</a>`;
+  const contribute =
+    links.issueForm && !keepText
+      ? `<a class="btn btn-quiet" href="${esc(links.issueForm)}" rel="noopener noreferrer" target="_blank">Contribute this config${NEW_TAB}</a>`
+      : '';
+  const how = !links.issueForm
+    ? ''
+    : keepText
+      ? `<p class="share-how">To contribute this config, untick "Keep descriptions and comments": a shared config has them replaced. ${guide}</p>`
+      : `<p class="share-how">Opens a GitHub issue form. Nothing is sent from this page: you paste the copy there yourself. ${guide}</p>`;
   return (
     HEADING +
     `<p>${esc(replacedSummary(outcome.report))}</p>` +

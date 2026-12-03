@@ -58,6 +58,8 @@ describe('share-config issue form', () => {
     expect(text).toContain('public');
     expect(text).toContain('Sanitise to share');
     expect(text).toContain('sentriflow sanitize');
+    // a copy that keeps free text is always labelled needs-sanitising
+    expect(text).toContain('Leave \\"Keep descriptions and comments\\" unticked, and do not pass `--keep-text`');
   });
 
   test('the five fields, in order, by id and type', () => {
