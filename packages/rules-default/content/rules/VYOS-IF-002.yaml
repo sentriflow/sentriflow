@@ -1,1 +1,3 @@
 title: "Interfaces should have explicit addresses or DHCP"
+checks: |
+  Reads each `ethernet` interface under `interfaces` and reports, as an `info` finding on the interface line, one with no `address`. Not judged: disabled interfaces, interfaces with a `vif` or `vif-s` sub-interface, and ports that belong to another interface, which carry no address of their own (a bond or bridge member listed under `member`, an EdgeOS `switch-port` member, or a port with `bond-group` or `bridge-group`). A member port is still judged for a description by `VYOS-IF-001`.

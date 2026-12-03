@@ -405,6 +405,95 @@ describe('VyOS Interface Rules', () => {
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    describe('member ports (gecko#60)', () => {
+      const ifaces = (cfg: string) =>
+        failuresOf(VyosInterfaceAddress, cfg, VyOSSchema).map((r) => r.message);
+
+      test('EdgeOS export: switch0 members eth1-eth4 get no address finding; VYOS-IF-001 still judges members', () => {
+        const config = fixture('../../../core/test/fixtures/vyos/edgeos-show-configuration-commands.txt');
+        const msgs = ifaces(config);
+        for (const n of ['eth1', 'eth2', 'eth3', 'eth4']) {
+          expect(msgs.some((m) => m.includes(`"${n}"`))).toBe(false);
+        }
+        // VYOS-IF-001 is unchanged: a member port without a description is still judged.
+        const bare = `set interfaces switch switch0 switch-port interface eth1
+set interfaces ethernet eth1 duplex auto
+`;
+        const desc = failuresOf(VyosInterfaceDescription, bare, VyOSSchema).map((r) => r.message);
+        expect(desc.length).toBe(1);
+        expect(desc[0]).toContain('"eth1"');
+      });
+
+      test('switch-port member in brace form', () => {
+        const config = `interfaces {
+    ethernet eth1 {
+        duplex auto
+    }
+    switch switch0 {
+        switch-port {
+            interface eth1
+        }
+    }
+}`;
+        expect(ifaces(config)).toEqual([]);
+      });
+
+      test('bond member, VyOS 1.4 set form', () => {
+        const config = `set interfaces bonding bond0 member interface eth1
+set interfaces ethernet eth1 duplex auto
+`;
+        expect(ifaces(config)).toEqual([]);
+      });
+
+      test('bond-group member, set form', () => {
+        const config = `set interfaces ethernet eth1 bond-group bond0
+`;
+        expect(ifaces(config)).toEqual([]);
+      });
+
+      test('bridge-group member, set and brace form', () => {
+        expect(ifaces(`set interfaces ethernet eth1 bridge-group bridge br0
+`)).toEqual([]);
+        expect(
+          ifaces(`interfaces {
+    ethernet eth1 {
+        bridge-group {
+            bridge br0
+        }
+    }
+}`)
+        ).toEqual([]);
+      });
+
+      test('bridge member interface, set and brace form', () => {
+        expect(ifaces(`set interfaces bridge br0 member interface eth1
+set interfaces ethernet eth1 duplex auto
+`)).toEqual([]);
+        expect(
+          ifaces(`interfaces {
+    bridge br0 {
+        member {
+            interface eth1
+        }
+    }
+    ethernet eth1 {
+        duplex auto
+    }
+}`)
+        ).toEqual([]);
+      });
+
+      test('a standalone ethernet with no address is still reported', () => {
+        const config = `set interfaces switch switch0 switch-port interface eth1
+set interfaces ethernet eth1 duplex auto
+set interfaces ethernet eth5 duplex auto
+`;
+        const msgs = ifaces(config);
+        expect(msgs.length).toBe(1);
+        expect(msgs[0]).toContain('"eth5"');
+      });
+    });
   });
 });
 

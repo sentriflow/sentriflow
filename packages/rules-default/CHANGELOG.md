@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`VYOS-IF-002` no longer reports ports that belong to another interface:** an EdgeOS `switch-port` member (`interfaces switch switch0 switch-port interface eth1`), a VyOS 1.4 bond or bridge `member interface`, and a port with `bridge-group` (as well as `bond-group`) carry no address of their own, so they get no "no address" finding. `VYOS-IF-001` still judges their descriptions. A standalone ethernet port with no address is still reported.
+
 ## [0.11.0-rc.2] - 2026-12-03
 
 The root CHANGELOG.md also lists the fixes made after rc.1.

@@ -558,6 +558,31 @@ export const VyosInterfaceDescription: IRule = {
 };
 
 /**
+ * Names (lower case) of the ports that another interface owns: bond and bridge
+ * members ("member interface ethX", VyOS 1.4) and EdgeOS switch ports
+ * ("switch switchN switch-port interface ethX"). A member carries no address of
+ * its own. Membership is declared on the owner, so the whole `interfaces`
+ * subtree is read. Set form nests "switch switch0" one level deeper than brace
+ * form does, hence the walk instead of fixed paths.
+ */
+const memberPortNames = (interfaces: ConfigNode): Set<string> => {
+  const names = new Set<string>();
+  const visit = (parent: ConfigNode): void => {
+    const owner = parent.id.toLowerCase();
+    const holdsMembers = owner === 'member' || owner === 'switch-port';
+    for (const child of parent.children) {
+      if (holdsMembers) {
+        const name = /^interface\s+(\S+)/i.exec(child.id)?.[1];
+        if (name) names.add(name.toLowerCase());
+      }
+      visit(child);
+    }
+  };
+  visit(interfaces);
+  return names;
+};
+
+/**
  * VYOS-IF-002: Interfaces should have explicit addresses or DHCP
  */
 export const VyosInterfaceAddress: IRule = {
@@ -576,16 +601,7 @@ export const VyosInterfaceAddress: IRule = {
     const findings: RuleResult[] = [];
     const ethernetInterfaces = getEthernetInterfaces(node);
 
-    // Ports enslaved to a bond or bridge ("member { interface ethX }") carry no
-    // address of their own.
-    const members = new Set<string>();
-    for (const group of node.children) {
-      const member = findStanza(group, 'member');
-      for (const m of member?.children ?? []) {
-        const name = /^interface\s+(\S+)/i.exec(m.id)?.[1];
-        if (name) members.add(name.toLowerCase());
-      }
-    }
+    const members = memberPortNames(node);
 
     for (const iface of ethernetInterfaces) {
       // Skip disabled interfaces
@@ -593,11 +609,13 @@ export const VyosInterfaceAddress: IRule = {
         continue;
       }
 
-      // Addressed on VLAN sub-interfaces (vif, vif-s), or a bond member (1.3 "bond-group").
+      // Addressed on VLAN sub-interfaces (vif, vif-s), or a member of a bond,
+      // bridge or switch, which carries no address of its own.
       const name = (iface.id.split(/\s+/).pop() ?? iface.id).toLowerCase();
       if (
         members.has(name) ||
         hasChildCommand(iface, 'bond-group') ||
+        hasChildCommand(iface, 'bridge-group') ||
         iface.children.some((c) => /^vif(-s)?\s/i.test(c.id))
       ) {
         continue;
