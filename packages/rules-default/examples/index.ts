@@ -4,6 +4,7 @@
 
 import {
     AristaEOSSchema,
+    CiscoNXOSSchema,
     CumulusLinuxSchema,
     ArubaAOSCXSchema,
     ArubaAOSSwitchSchema,
@@ -24,6 +25,7 @@ import type { ConfigNode, IRule, RuleResult } from '@sentriflow/core';
 
 export type ExampleVendor =
     | 'cisco'
+    | 'nxos'
     | 'junos'
     | 'fortinet'
     | 'arista'
@@ -53,6 +55,7 @@ export interface RuleExample {
 }
 
 const SCHEMAS = {
+    nxos: CiscoNXOSSchema,
     junos: JuniperJunOSSchema,
     fortinet: FortinetFortiGateSchema,
     arista: AristaEOSSchema,
@@ -757,7 +760,7 @@ protocols {
     bgp {
         group TRANSIT {
             type external;
-            peer-as 3356;
+            peer-as 4000000000;
             neighbor 198.51.100.1;
         }
     }
@@ -774,7 +777,7 @@ protocols {
     bgp {
         group TRANSIT {
             type external;
-            peer-as 3356;
+            peer-as 4000000000;
             neighbor 198.51.100.1;
         }
     }
@@ -1180,17 +1183,17 @@ interface Loopback0
     'NET-OSPF-001': {
         vendor: 'cisco',
         fail: `interface Loopback0
- ip address 1.1.1.1 255.255.255.255
+ ip address 192.0.2.1 255.255.255.255
 router ospf 1
- network 1.1.1.1 0.0.0.0 area 0
- network 2.2.2.2 0.0.0.0 area 0
+ network 192.0.2.1 0.0.0.0 area 0
+ network 192.0.2.2 0.0.0.0 area 0
  network 10.0.0.0 0.0.0.7 area 1
 `,
         failCount: 2,
         pass: `interface Loopback0
- ip address 1.1.1.1 255.255.255.255
+ ip address 192.0.2.1 255.255.255.255
 router ospf 1
- network 1.1.1.1 0.0.0.0 area 0
+ network 192.0.2.1 0.0.0.0 area 0
 `,
     },
     'CISCO-BGP-002': {
@@ -1705,12 +1708,13 @@ router ospf 1
     },
     'ARISTA-RPKI-001': {
         vendor: 'arista',
-        // Only routers with an eBGP peer in a public AS are checked.
+        // Only routers with an eBGP peer in a public AS are checked; 4000000001 is
+        // in the IANA-unallocated block, so it names no real network.
         fail: `router bgp 65000
-   neighbor 203.0.113.1 remote-as 1299
+   neighbor 203.0.113.1 remote-as 4000000001
 `,
         pass: `router bgp 65000
-   neighbor 203.0.113.1 remote-as 1299
+   neighbor 203.0.113.1 remote-as 4000000001
    rpki cache RTR1
       host 192.0.2.50
    rpki origin-validation
@@ -6817,7 +6821,7 @@ username admin privilege 15 algorithm-type scrypt secret 9 $9$abc$def
 `,
     },
     'CISCO-SEC-002': {
-        vendor: 'cisco',
+        vendor: 'nxos',
         fail: `tacacs-server key 7 "0822455D0A16"
 radius-server host 10.0.0.2 key 0 "plainkey" authentication accounting
 `,

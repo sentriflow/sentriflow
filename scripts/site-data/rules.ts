@@ -76,6 +76,7 @@ function categoryOf(rule: IRule): string {
 /** The examples module's vendor keys, as site vendor ids (vendors.yaml). */
 const EXAMPLE_VENDOR_IDS: Readonly<Record<string, string>> = {
     cisco: 'cisco-ios',
+    nxos: 'cisco-nxos',
     junos: 'juniper-junos',
     fortinet: 'fortinet-fortigate',
     arista: 'arista-eos',
@@ -92,12 +93,20 @@ const EXAMPLE_VENDOR_IDS: Readonly<Record<string, string>> = {
     voss: 'extreme-voss',
 };
 
-function examplePart(engine: Engine, rule: IRule, vendorIds: readonly string[]): { examples?: SiteRule['examples']; levels: Level[]; messages: string[]; masks: boolean } {
+/**
+ * Runs the rule's failing example. The example must be written for one of the
+ * rule's own platforms (`ruleVendors`), so `sentriflow -v <that platform>` on
+ * the example prints the findings the page shows.
+ */
+function examplePart(engine: Engine, rule: IRule, ruleVendors: readonly string[]): { examples?: SiteRule['examples']; levels: Level[]; messages: string[]; masks: boolean } {
     const example = engine.examples[rule.id];
     if (!example) return { levels: [], messages: [], masks: false };
     const vendor = EXAMPLE_VENDOR_IDS[example.vendor];
-    if (vendor === undefined || !vendorIds.includes(vendor)) {
+    if (vendor === undefined) {
         throw new SiteDataError(`Rule ${rule.id}: example vendor "${example.vendor}" is not a site vendor`);
+    }
+    if (!ruleVendors.includes(vendor)) {
+        throw new SiteDataError(`Rule ${rule.id}: example vendor "${example.vendor}" (${vendor}) is not one of the rule's platforms (${ruleVendors.join(', ')})`);
     }
     const results = engine.runExample(rule, example.vendor, example.fail).filter((r) => !r.passed);
     const findings: ExampleFinding[] = results.map((r) => ({ line: r.loc ? r.loc.startLine + 1 : 0, level: r.level, message: r.message }));
@@ -125,7 +134,8 @@ export function buildRules(
         const loc = where.get(rule.id);
         if (!loc) throw new SiteDataError(`Rule ${rule.id} is not declared under ${RULES_SRC}`);
         const c: RuleContent | undefined = content.rules.get(rule.id);
-        const ran = examplePart(engine, rule, vendorIds);
+        const ruleVendors = vendorIds.filter((v) => engine.core.ruleAppliesToVendor(rule, v));
+        const ran = examplePart(engine, rule, ruleVendors);
 
         const level = rule.metadata.level;
         const levels = [level, ...ran.levels.filter((l) => l !== level)];
@@ -145,7 +155,7 @@ export function buildRules(
 
         const record: SiteRule = {
             id: rule.id,
-            vendors: vendorIds.filter((v) => engine.core.ruleAppliesToVendor(rule, v)),
+            vendors: ruleVendors,
             level,
             levels,
             category: categoryOf(rule),

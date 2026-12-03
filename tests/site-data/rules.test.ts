@@ -110,6 +110,12 @@ describe('buildRules on the real data', () => {
         expect(rule('CISCO-SEC-001').examples?.vendor).toBe('cisco-ios');
     });
 
+    it('writes every example for one of its own rule\'s platforms (review Minor 2)', () => {
+        const off = rules.filter((x) => x.examples && !x.vendors.includes(x.examples.vendor)).map((x) => `${x.id}: ${x.examples?.vendor}`);
+        expect(off).toEqual([]);
+        expect(rule('CISCO-SEC-002').examples?.vendor).toBe('cisco-nxos');
+    });
+
     it('is indexable only when title, why and examples are all present', () => {
         for (const r of rules) {
             expect(r.indexable).toBe(r.completeness.title && r.completeness.why && r.completeness.examples);
@@ -211,6 +217,15 @@ describe('buildRules with a fake engine', () => {
         const [built] = buildRules(eng, emptyContent(new Map()), corpus, emptyHistory, RELEASE_DATE);
         expect(built?.examples?.fail.findings).toEqual([{ line: 0, level: 'warning', message: 'always fails' }]);
         expect(built?.levels).toEqual(['warning']);
+    });
+
+    it('throws when the example is written for a platform the rule does not cover', () => {
+        const eng: Engine = {
+            ...engine,
+            rules: [fake],
+            examples: { 'NET-DOC-001': { vendor: 'junos', fail: 'interfaces { ge-0/0/0; }\n', pass: 'interfaces { ge-0/0/1; }\n' } },
+        };
+        expect(() => buildRules(eng, emptyContent(new Map()), corpus, emptyHistory, RELEASE_DATE)).toThrow(/NET-DOC-001.*juniper-junos.*not one of the rule's platforms/);
     });
 
     it('drops why when the content has no checked record', () => {
