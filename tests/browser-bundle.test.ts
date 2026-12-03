@@ -10,7 +10,10 @@ import vm from 'node:vm';
 import { buildBrowserBundle } from '../scripts/browser-bundle';
 
 const root = join(import.meta.dir, '..');
-const fixture = join(root, 'tests/fixtures/site/edge-rtr-01.cfg');
+const samplesDir = join(root, 'tests/fixtures/site');
+const samples = (Bun.YAML.parse(readFileSync(join(samplesDir, 'samples.yaml'), 'utf-8')) as { name: string; file: string }[]).map(
+  (s) => ({ name: s.name, path: join(samplesDir, s.file) })
+);
 const GZIP_BUDGET = 200_000;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
@@ -40,34 +43,38 @@ describe('browser bundle', () => {
     expect(code).not.toMatch(/\bprocess\.(env|argv|cwd|platform|exit)\b|\bBuffer\.|(?<![.\w])require\s*\(/);
   });
 
-  test('runs with no Node globals and matches the CLI', () => {
-    const code = readFileSync(outfile, 'utf-8').replace(/export\s*\{([^}]*)\};?\s*$/, (_m, names: string) => {
-      const pairs = names.split(',').map((s) => s.trim().split(/\s+as\s+/));
-      return `globalThis.__bundle={${pairs.map(([a, b]) => `${b ?? a}:${a}`).join(',')}};`;
-    });
-    const context = vm.createContext({});
-    vm.runInContext(code, context);
-    const bundle = (context as { __bundle: { scanConfig: Scan } }).__bundle;
-    const content = readFileSync(fixture, 'utf-8');
-    const findings = bundle.scanConfig(content).findings;
-    const browser = findings.map((f) => `${f.ruleId}|${f.level}|${f.loc?.startLine}`).sort();
-    // Every finding of the fixture comes from a built-in rule, so each carries its address.
-    for (const f of findings) expect(f.docsUrl).toBe(`https://www.sentriflow.com.au/rules/${f.ruleId}/`);
+  describe('runs with no Node globals and matches the CLI', () => {
+    for (const { name, path } of samples) {
+      test(name, () => {
+        const code = readFileSync(outfile, 'utf-8').replace(/export\s*\{([^}]*)\};?\s*$/, (_m, names: string) => {
+          const pairs = names.split(',').map((s) => s.trim().split(/\s+as\s+/));
+          return `globalThis.__bundle={${pairs.map(([a, b]) => `${b ?? a}:${a}`).join(',')}};`;
+        });
+        const context = vm.createContext({});
+        vm.runInContext(code, context);
+        const bundle = (context as { __bundle: { scanConfig: Scan } }).__bundle;
+        const content = readFileSync(path, 'utf-8');
+        const findings = bundle.scanConfig(content).findings;
+        const browser = findings.map((f) => `${f.ruleId}|${f.level}|${f.loc?.startLine}`).sort();
+        // Every finding of the fixture comes from a built-in rule, so each carries its address.
+        for (const f of findings) expect(f.docsUrl).toBe(`https://www.sentriflow.com.au/rules/${f.ruleId}/`);
 
-    const proc = Bun.spawnSync(['bun', join(root, 'packages/cli/index.ts'), '-f', 'json', '-q', fixture], {
-      cwd: root,
-      stderr: 'pipe',
-    });
-    let json: { results: { ruleId: string; level: string; passed: boolean; loc?: { startLine: number } }[] };
-    try {
-      json = JSON.parse(proc.stdout.toString());
-    } catch (e) {
-      throw new Error(`CLI JSON did not parse (${String(e)}); stderr: ${proc.stderr.toString()}`);
+        const proc = Bun.spawnSync(['bun', join(root, 'packages/cli/index.ts'), '-f', 'json', '-q', '--no-config', path], {
+          cwd: root,
+          stderr: 'pipe',
+        });
+        let json: { results: { ruleId: string; level: string; passed: boolean; loc?: { startLine: number } }[] };
+        try {
+          json = JSON.parse(proc.stdout.toString());
+        } catch (e) {
+          throw new Error(`CLI JSON did not parse (${String(e)}); stderr: ${proc.stderr.toString()}`);
+        }
+        const flat = json.results;
+        const cli = flat.filter((r) => !r.passed).map((r) => `${r.ruleId}|${r.level}|${r.loc?.startLine}`).sort();
+
+        expect(cli.length).toBeGreaterThan(0);
+        expect(browser).toEqual(cli);
+      }, 60_000);
     }
-    const flat = json.results;
-    const cli = flat.filter((r) => !r.passed).map((r) => `${r.ruleId}|${r.level}|${r.loc?.startLine}`).sort();
-
-    expect(cli.length).toBeGreaterThan(0);
-    expect(browser).toEqual(cli);
-  }, 60_000);
+  });
 });

@@ -5,7 +5,7 @@
 //
 // Engine root: --engine-root, else SENTRIFLOW_ENGINE_ROOT, else this repo. The
 // deploy job sets it to a worktree of the latest release tag (scripts/site-engine-root.sh);
-// content, the corpus summary and the home sample always come from this repo.
+// content, the corpus summary, the home sample and the playground samples always come from this repo.
 // Content directory: SENTRIFLOW_CONTENT_DIR, else packages/rules-default/content.
 // --home-sample <file> exists for tests only.
 
@@ -16,6 +16,7 @@ import type { CorpusSummary } from './corpus/summary';
 import { loadContent } from './site-data/content';
 import { loadEngine, SiteDataError } from './site-data/engine';
 import { buildHome } from './site-data/home';
+import { buildSamples } from './site-data/samples';
 import { removedIds, ruleHistory } from './site-data/history';
 import { buildRules } from './site-data/rules';
 import type { RuleHistory } from './site-data/history';
@@ -24,6 +25,7 @@ import { buildVendors } from './site-data/vendors';
 
 const REPO = resolve(import.meta.dir, '..');
 const HOME_SAMPLE = 'tests/fixtures/site/edge-rtr-01.cfg';
+const SAMPLES_DIR = 'tests/fixtures/site';
 
 function git(root: string, args: string[]): { code: number; out: string } {
     const r = Bun.spawnSync(['git', '-C', root, ...args], { stdout: 'pipe', stderr: 'pipe' });
@@ -72,6 +74,7 @@ export async function buildSiteData(engineRoot: string, contentDir: string, home
     const rules = buildRules(engine, content, corpus, history, releaseDate, REPO);
     const vendors = buildVendors(engine, content, corpus, rules);
     const home = buildHome(engine, homeSample);
+    const playground = buildSamples(engine, join(REPO, SAMPLES_DIR, 'samples.yaml'), join(REPO, SAMPLES_DIR));
 
     const commit = git(engineRoot, ['rev-parse', '--short=12', 'HEAD']);
     const exact = git(engineRoot, ['describe', '--tags', '--exact-match']);
@@ -97,6 +100,7 @@ export async function buildSiteData(engineRoot: string, contentDir: string, home
         rules,
         removed,
         home,
+        playground,
     };
 }
 

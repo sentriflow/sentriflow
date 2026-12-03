@@ -105,6 +105,15 @@ export interface HomeDemo {
   findings: DemoFinding[];
 }
 
+/** A playground sample: the exact file text and the findings the engine gave it at build time. */
+export interface PlaygroundSample {
+  name: string;
+  label: string;
+  vendorId: string;
+  text: string;
+  findings: DemoFinding[];
+}
+
 export interface SiteData {
   schemaVersion: 1;
   build: { version: string; date: string; commit: string; tag?: string; releaseDate: string };
@@ -113,4 +122,5 @@ export interface SiteData {
   rules: SiteRule[];
   removed: RemovedRule[];
   home: HomeDemo;
+  playground: { samples: PlaygroundSample[]; defaultSample: 'cisco-ios-edge' };
 }
