@@ -79,6 +79,36 @@ describe('the detection sample ends on a whole line (gecko#60)', () => {
   });
 });
 
+describe('a long last line of the detection sample is still read (gecko#60)', () => {
+  const high = (text: string, id: string): void => {
+    const r = detectVendorWithConfidence(text);
+    expect({ id: r.vendor?.id, confidence: r.confidence }).toEqual({ id, confidence: 'high' });
+  };
+
+  test('PAN-OS XML written on one long line after its declaration', () => {
+    const entries = Array.from({ length: 60 }, (_, i) => `<entry name="addr-${i}"><ip-netmask>10.0.${i}.0/24</ip-netmask></entry>`).join('');
+    const xml = `<?xml version="1.0"?>\n<config version="10.1.0" urldb="paloaltonetworks"><mgt-config><users><entry name="admin"><phash>x</phash></entry></users></mgt-config><devices><entry name="localhost.localdomain"><deviceconfig><system><hostname>fw1</hostname></system></deviceconfig><vsys><entry name="vsys1"><address>${entries}</address></entry></vsys></entry></devices></config>\n`;
+    high(xml, 'paloalto-panos');
+    high(xml.replace(/\n/g, '\r\n'), 'paloalto-panos');
+  });
+
+  test('FortiGate header and a 3,200-character config line', () => {
+    high(`#config-version=FGT60F-7.2.5-FW-build1517-230606:opmode=0:vdom=0:user=admin\n#conf_file_ver=1\n#buildno=1517\nconfig system global ${'set x y '.repeat(400)}\n`, 'fortinet-fortigate');
+  });
+
+  test('RouterOS header and a 2,100-character comment', () => {
+    high(`# jan/01/2026 by RouterOS 7.10\n# software id = ABCD-1234\n/ip address add address=10.0.0.1/24 interface=ether1 comment="${'x'.repeat(2100)}"\n/system identity set name=r1\n`, 'mikrotik-routeros');
+  });
+
+  test('CRLF: a line cut in half near the end of the sample is still not read', () => {
+    const head = 'version 15.1\r\nhostname r1\r\n';
+    const cutAt = 2000 - 'interface Ethernet1'.length;
+    const filler = '!\r\n'.repeat(Math.floor((cutAt - head.length) / 3));
+    const text = `${head}${filler}${'!'.repeat(cutAt - head.length - filler.length)}\r\ninterface Ethernet1/0\r\n ip address 10.0.0.1 255.255.255.0\r\n!\r\nend\r\n`;
+    expect(detectVendorWithConfidence(text).vendor?.id).toBe('cisco-ios');
+  });
+});
+
 describe('detectVendorWithConfidence', () => {
   test('unrecognised text is none, while detectVendor keeps IOS fallback', () => {
     const r = detectVendorWithConfidence('lorem ipsum dolor sit amet');
