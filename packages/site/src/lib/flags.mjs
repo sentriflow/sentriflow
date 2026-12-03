@@ -25,11 +25,11 @@ export const PLAYGROUND = true;
 export const VENDOR_PAGES = true;
 
 /**
- * True once the CI page (/ci/) exists (plan 1b Task 9). Until then the
- * playground's "Add it to CI" link goes to the docs CI guide instead.
+ * True once the CI page (/ci/) exists (plan 1b Task 9). Off, the playground's
+ * "Add it to CI" and the home page's "Set up CI" link to the docs CI guide.
  * @type {boolean}
  */
-export const CI_PAGE = false;
+export const CI_PAGE = true;
 
 /**
  * True once the Marketplace extension whose findings link each rule id to its

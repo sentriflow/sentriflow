@@ -1,0 +1,75 @@
+---
+/**
+ * CI (site design 3.7): get the linter into a pipeline in one copy-paste and
+ * show what the result looks like. The four snippets are read from the docs
+ * (src/lib/snippets.ts), so the page and the docs cannot drift apart; the
+ * output is the home page's transcript. No tabs: every method has its own H2.
+ */
+import AnnotatedConfig from '../../components/AnnotatedConfig.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { getCliTranscript } from '../../lib/demo';
+import { links } from '../../lib/site';
+import { readSnippet } from '../../lib/snippets';
+import { transcriptHtml } from '../../lib/transcript';
+
+const github = readSnippet('github-actions');
+const gitlab = readSnippet('gitlab-ci');
+const preCommit = readSnippet('pre-commit');
+const docker = readSnippet('docker');
+const output = transcriptHtml(await getCliTranscript());
+
+const panel = (s: { file: string; text: string }) => ({
+  name: s.file,
+  lines: s.text.split('\n'),
+  copy: s.text,
+  ariaLabel: `${s.file}, ${s.text.split('\n').length} lines`,
+});
+const suppressExample = ['! sentriflow-disable-next-line NET-AAA-003 -- lab router, no AAA server', 'enable password cisco'];
+---
+<BaseLayout
+  title="Lint network configs in CI: GitHub Actions, GitLab, pre-commit | SentriFlow"
+  description="Copy-paste setup for running SentriFlow on every pull request with GitHub Actions, GitLab CI, pre-commit or Docker, and what the results look like."
+  path="/ci/"
+  current="ci"
+>
+<div class="wrap page ci"><article class="prose">
+  <h1>Run SentriFlow in CI</h1>
+  <p class="lede">Lint every config change before it merges. The job fails when a finding reaches the severity you choose.</p>
+  <p class="jump">Jump to: <a href="#github-actions">GitHub Actions</a> <span aria-hidden="true">&middot;</span> <a href="#gitlab-ci">GitLab CI</a> <span aria-hidden="true">&middot;</span> <a href="#pre-commit">pre-commit</a> <span aria-hidden="true">&middot;</span> <a href="#docker">Docker, or any other CI</a></p>
+
+  <h2 id="github-actions">GitHub Actions</h2>
+  <AnnotatedConfig {...panel(github)} lineNumbers={false} />
+  <h3>What you get</h3>
+  <ul>
+    <li>Findings as code scanning alerts on the pull request, on the changed lines.</li>
+    <li>A failed check when a finding is an error. Change this with <code>fail-on</code>.</li>
+    <li>Each alert links to the rule's page on this site.</li>
+  </ul>
+  <p>SARIF upload needs GitHub Advanced Security on private repositories; public repositories do not. <code>@v0</code> follows the latest 0.x release: pin a version or a commit SHA if you prefer.</p>
+  <p class="more-link"><a class="more ext" href={links.docsCi}>All inputs, in the docs</a></p>
+
+  <h2 id="gitlab-ci">GitLab CI</h2>
+  <AnnotatedConfig {...panel(gitlab)} lineNumbers={false} />
+  <p class="more-link"><a class="more ext" href={links.docsGitlab}>More in the docs</a></p>
+
+  <h2 id="pre-commit">pre-commit</h2>
+  <AnnotatedConfig {...panel(preCommit)} lineNumbers={false} />
+  <p>Needs Node.js 22 or later.</p>
+  <p class="more-link"><a class="more ext" href={links.docsPreCommit}>More in the docs</a></p>
+
+  <h2 id="docker">Docker, or any other CI</h2>
+  <p>Any CI that can run a container can run the CLI image. Mount the directory you want to check at <code>/work</code>.</p>
+  <div class="term"><div class="term-head has-copy"><span>{docker.file}</span><button type="button" class="copy-btn" data-copy={docker.text} aria-live="polite" hidden>Copy</button></div><pre tabindex="0" aria-label="Docker command"><span class="p"></span>{docker.text}</pre></div>
+  <p><strong>Exit codes:</strong> <code>0</code> no finding at or above <code>--fail-on</code> (default: <code>error</code>) &middot; <code>1</code> a finding at or above it &middot; <code>2</code> an error, for example a file whose platform cannot be detected.</p>
+  <p class="more-link"><a class="more ext" href={links.docsPreCommit}>Docker and the other options, in the docs</a></p>
+
+  <h2 id="output">What the output looks like</h2>
+  <p>This is what the CLI prints for the sample router on the home page. In GitHub Actions the same findings appear as code scanning alerts instead.</p>
+  <div class="term"><div class="term-head">Terminal</div><pre tabindex="0" aria-label="Terminal output" set:html={output} /></div>
+
+  <h2 id="accepting">Accepting a finding</h2>
+  <p>A finding you accept on purpose, such as a lab device, is silenced by a comment next to the line, with the reason after <code>--</code>. It is then listed as suppressed rather than failing the job, and the reason stays in the file for the next reviewer.</p>
+  <AnnotatedConfig name="router.cfg" lines={suppressExample} lineNumbers={false} ariaLabel="Configuration with a suppression comment, 2 lines" />
+  <p class="more-link"><a class="more ext" href={links.docsSuppressions}>Suppressions, in the docs</a></p>
+</article></div>
+</BaseLayout>

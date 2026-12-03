@@ -11,6 +11,8 @@ export const links = {
   docsInstall: `${DOCS}/getting-started/installation/`,
   docsCi: `${DOCS}/integrations/github-actions/`,
   docsIntegrations: `${DOCS}/integrations/`,
+  docsGitlab: `${DOCS}/integrations/gitlab-ci/`,
+  docsPreCommit: `${DOCS}/integrations/docker-pre-commit/`,
   docsVscode: `${DOCS}/vscode/installation/`,
   docsSuppressions: `${DOCS}/cli/suppressions/`,
   docsAuthoring: `${DOCS}/authoring/typescript-rules/`,
