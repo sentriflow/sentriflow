@@ -578,8 +578,8 @@ const findValues = (line: string, context: SecretLineContext, firstOnly = false)
     const v = valueAfter(scan, i);
     if (v >= 0 && v < tokens.length) {
       // `valueAfter` reads `community` and `...-community` words as SNMP communities only (never as keywords)
-      const community = token.word === 'community' || isCommunityWord(token.word);
-      values.push({ at: tokens[v]?.start ?? 0, token: v, setting: false, community });
+      const isCommunityKeyword = token.word === 'community' || isCommunityWord(token.word);
+      values.push({ at: tokens[v]?.start ?? 0, token: v, setting: false, community: isCommunityKeyword });
       i = v;
     }
   }
@@ -927,17 +927,27 @@ const isBlobValue = (line: string, start: number, end: number, before: number): 
 const isQuoteCode = (c: number): boolean => c === 34 || c === 39;
 const isSpaceCode = (c: number): boolean => c === 32 || (c >= 9 && c <= 13);
 
+/** `start`..`end` holds a character other than braces, `;`, whitespace and quotes: a brace-only word is structure, not a secret. */
+const hasSecretText = (line: string, start: number, end: number): boolean => {
+  for (let i = start; i < end; i++) {
+    const c = line.charCodeAt(i);
+    if (c !== 123 && c !== 125 && c !== 59 && !isSpaceCode(c) && !isQuoteCode(c)) return true;
+  }
+  return false;
+};
+
 /**
  * The parts of `start`..`end` that are a secret: without a leading quote and
  * trailing quotes, `;` or `{` (as `secretPiecesOf` reads a word), and
- * without PEM armour, which is not the secret.
+ * without PEM armour, which is not the secret. None when only braces, `;`,
+ * whitespace and quotes are left (`}` in a one-line brace document).
  */
 const innerParts = (line: string, start: number, end: number): Array<[number, number]> => {
   let s = start;
   let e = end;
   while (e > s && (isQuoteCode(line.charCodeAt(e - 1)) || line.charCodeAt(e - 1) === 59 || line.charCodeAt(e - 1) === 123)) e--;
   if (s < e && isQuoteCode(line.charCodeAt(s))) s++;
-  if (s >= e) return [];
+  if (!hasSecretText(line, s, e)) return [];
   const text = line.slice(s, e);
   if (!text.includes('-----')) return [[s, e]];
   const parts: Array<[number, number]> = [];
@@ -945,7 +955,7 @@ const innerParts = (line: string, start: number, end: number): Array<[number, nu
   const keep = (a: number, b: number): void => {
     while (a < b && (isSpaceCode(text.charCodeAt(a)) || isQuoteCode(text.charCodeAt(a)))) a++;
     while (b > a && (isSpaceCode(text.charCodeAt(b - 1)) || isQuoteCode(text.charCodeAt(b - 1)))) b--;
-    if (b > a) parts.push([s + a, s + b]);
+    if (hasSecretText(text, a, b)) parts.push([s + a, s + b]);
   };
   for (const m of text.matchAll(PEM_ARMOR)) {
     keep(from, m.index);
@@ -956,16 +966,21 @@ const innerParts = (line: string, start: number, end: number): Array<[number, nu
 };
 
 /**
- * Index of the token that starts a trailing Junos comment (`"$9$..."; ## SECRET-DATA`):
- * a `##` word after a word ending in `;`, past the token `from`. `tokens.length` when none.
+ * Index of the token that starts the Junos marker `## SECRET-DATA` (any case)
+ * when it ends the line after a word ending in `;` (`"$9$..."; ## SECRET-DATA`),
+ * past the token `from`. `tokens.length` when the line has no such marker: any
+ * other `##` text stays part of the value.
  */
-const trailingCommentAt = (line: string, tokens: readonly Token[], from: number): number => {
-  for (let k = from + 1; k < tokens.length; k++) {
-    const token = tokens[k];
-    const before = tokens[k - 1];
-    if (token && before && line.startsWith('##', token.start) && line.charCodeAt(before.end - 1) === 59) return k;
+const secretDataMarkerAt = (line: string, tokens: readonly Token[], from: number): number => {
+  const k = tokens.length - 2;
+  const before = tokens[k - 1];
+  if (k <= from || !before || line.charCodeAt(before.end - 1) !== 59) return tokens.length;
+  const hashes = tokens[k];
+  const marker = tokens[k + 1];
+  if (!hashes || !marker || line.slice(hashes.start, hashes.end) !== '##' || line.slice(marker.start, marker.end).toLowerCase() !== 'secret-data') {
+    return tokens.length;
   }
-  return tokens.length;
+  return k;
 };
 
 /**
@@ -979,8 +994,8 @@ const valueSpans = (line: string, context: SecretLineContext): SecretSpan[] => {
   const first = values[0];
   if (!first) return [];
   const starts = new Map(values.map((v) => [v.token, v]));
-  // A trailing `## ...` comment is not part of the value: it would make the quoting look ambiguous
-  const comment = trailingCommentAt(line, tokens, first.token);
+  // The Junos `## SECRET-DATA` marker is not part of the value: it would make the quoting look ambiguous
+  const comment = secretDataMarkerAt(line, tokens, first.token);
   const head = line.slice(first.at, tokens[comment]?.start ?? line.length);
   const ambiguous = isAmbiguousValue(head.includes('-----') ? head.replace(PEM_ARMOR, ' ') : head);
   const spans: SecretSpan[] = [];
@@ -1111,8 +1126,8 @@ const joinSpans = (found: readonly SecretSpan[], values: readonly SecretSpan[]):
  * Every secret of a line, in line order, not overlapping: the words of each
  * keyword value (by the same tables as `maskSecretWords`, word by word, with
  * the options between and after them kept), URL passwords, XML secret
- * elements and blobs anywhere. A trailing Junos `## ...` comment after a `;`
- * is not part of a value. `context` as for `maskSecretText`.
+ * elements and blobs anywhere. A trailing Junos `## SECRET-DATA` marker
+ * after a `;` is not part of a value. `context` as for `maskSecretText`.
  */
 export const secretSpans = (line: string, context: SecretLineContext = {}): SecretSpan[] => {
   const found = withoutOverlaps([...urlSpans(line), ...xmlSpans(line)], []);

@@ -67,9 +67,22 @@ describe('secretSpans', () => {
     expect(cut('<key><![CDATA[Hunter2x]]></key>')).toEqual(['xml:Hunter2x']);
   });
 
-  test('the Junos `## SECRET-DATA` marker is not a secret, a later keyword still is', () => {
+  test('only the Junos `## SECRET-DATA` marker is cut from a value', () => {
     expect(cut('    authentication-key "$9$abcDEFghiJKL"; ## SECRET-DATA')).toEqual(['blob:$9$abcDEFghiJKL']);
-    expect(cut('secret "Zx9abc"; ## note password Hunter2x')).toEqual(['value:Zx9abc', 'value:Hunter2x']);
+    expect(cut('pre-shared-key ascii-text "$9$abcDEFghi"; ## secret-data')).toEqual(['blob:$9$abcDEFghi']);
+    // Any other `##` text after the `;` makes the quoting ambiguous: every later word is secret, as maskSecretWords masks it
+    expect(cut('username bob password 0 Hunter; ## Extra2Zz')).toEqual(['value:Hunter', 'value:##', 'value:Extra2Zz']);
+    expect(cut('secret "Zx9abc"; ## SECRET-DATA password Hunter2x')).toEqual(['value:Zx9abc', 'value:##', 'value:SECRET-DATA', 'value:password', 'value:Hunter2x']);
+  });
+
+  test('a word made only of braces or `;` is structure, never a span', () => {
+    // A one-line Junos brace document: the braces after the community make its quoting ambiguous, so the
+    // later words are secret (as maskSecretWords masks them), but the braces are not
+    const junos = 'snmp { community lab-ro { authorization read-only; } }';
+    expect(cut(junos, { snmp: true })).toEqual(['community:lab-ro', 'community:authorization', 'community:read-only']);
+    expect(cut(junos)).toEqual(['community:lab-ro', 'community:authorization', 'community:read-only']);
+    expect(cut('secret abc }')).toEqual(['value:abc']);
+    expect(cut('secret abc { ; } "" }')).toEqual(['value:abc']);
   });
 
   test('lines without a secret have no span', () => {
@@ -92,8 +105,12 @@ describe('secretSpans', () => {
   test('replacing every span leaves nothing else that maskSecretWords masks', () => {
     const P = 'Zq7placeholder';
     const M = core.SECRET_MASK;
-    /** Text before a trailing Junos `## ...` comment, which maskSecretWords masks as an ambiguous value. */
-    const head = (text: string): string => text.split(/;\s*##/)[0] ?? text;
+    /** A line that ends with the Junos `## SECRET-DATA` marker, which maskSecretWords masks as an ambiguous value. */
+    const MARKER = /;\s*## SECRET-DATA$/i;
+    /** Text before the marker of such a line (masked or not), so the marker is left out of the comparison. */
+    const headOf = (line: string) => (text: string): string => (MARKER.test(line) ? text.slice(0, text.lastIndexOf('##')).trimEnd() : text);
+    /** A span holds more than structure: a character other than braces, `;`, whitespace and quotes. */
+    const STRUCTURE_ONLY = /^[{};\s"']*$/;
     /**
      * `masked` with each mask that stands where `replaced` has a placeholder
      * turned back into it: equal to `replaced` when nothing but placeholders
@@ -118,9 +135,17 @@ describe('secretSpans', () => {
     let masks = 0;
     for (const { line, context } of SECRET_LINES) {
       let replaced = line;
+      for (const span of secretSpans(line, context)) {
+        expect({ line, span: line.slice(span.start, span.end), structureOnly: STRUCTURE_ONLY.test(line.slice(span.start, span.end)) }).toEqual({
+          line,
+          span: line.slice(span.start, span.end),
+          structureOnly: false,
+        });
+      }
       for (const span of [...secretSpans(line, context)].reverse()) {
         replaced = `${replaced.slice(0, span.start)}${P}${replaced.slice(span.end)}`;
       }
+      const head = headOf(line);
       const masked = head(maskSecretWords(replaced, context));
       masks += masked.split(M).length - 1;
       expect({ line, masked: unmaskPlaceholders(masked, head(replaced)) }).toEqual({ line, masked: head(replaced) });

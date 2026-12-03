@@ -164,6 +164,11 @@ const OTHER_LINES: readonly string[] = [
   'set private-key "-----BEGIN ENCRYPTED PRIVATE KEY-----',
   '/snmp community add name=S3cretComm addresses=10.0.0.0/8',
   '/interface pppoe-client add name=out1 password="two words" user=bob',
+  // One-line brace documents, and `##` text that is not the SECRET-DATA marker
+  'snmp { community lab-ro { authorization read-only; } }',
+  'secret abc }',
+  'username bob password 0 Hunter; ## Extra2Zz',
+  'pre-shared-key ascii-text "$9$abcDEFghi"; ## secret-data',
 ];
 
 export const SECRET_LINES: readonly SecretLine[] = [
