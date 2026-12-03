@@ -4,7 +4,7 @@
  * so they are expected to fail now and must be flipped to test() then.
  */
 import { expect, test } from '@playwright/test';
-import { defaultSample, engineReady, siteData } from './helpers';
+import { checkOtherSample, defaultSample, engineReady, findingKey, listedFindings, otherKeys, otherSample } from './helpers';
 
 const CTRL_ENTER = process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter';
 
@@ -42,15 +42,11 @@ test.describe('with the engine', () => {
     test.fail();
   });
 
-  test('after "Check config" on the default sample the list equals the build-time findings', async ({ page }) => {
+  test('after "Check config" the list equals the build-time findings for what was pasted', async ({ page }) => {
     await page.goto('/play/');
     await engineReady(page);
-    await page.locator('#check').click();
-    await expect(page.locator('#play-status')).toContainText('Checked');
-    const items = page.locator('#findings > li');
-    await expect(items).toHaveCount(defaultSample.findings.length);
-    const got = await items.evaluateAll((els) => els.map((el) => `${el.getAttribute('data-rule')}@${el.getAttribute('data-line')}`));
-    expect([...got].sort()).toEqual(defaultSample.findings.map((f) => `${f.ruleId}@${f.line}`).sort());
+    // Another sample's text: the list can only match its findings if the engine ran.
+    await checkOtherSample(page, () => page.locator('#check').click());
   });
 
   test('loading, choosing a sample, pasting and checking add zero requests', async ({ page }) => {
@@ -60,14 +56,14 @@ test.describe('with the engine', () => {
     await engineReady(page);
     await page.waitForLoadState('networkidle');
     const before = seen.length;
-    const other = siteData.playground.samples[1];
-    if (!other) throw new Error('expected a second sample');
-    await page.locator('#sample').selectOption(other.name);
-    await expect(page.locator('#cfg')).not.toHaveValue(/^hostname edge-rtr-01/);
+    // Choosing a sample runs a check; the list then shows that sample's findings, not the prerendered ones.
+    await page.locator('#sample').selectOption(otherSample.name);
+    await expect.poll(() => listedFindings(page)).toEqual(otherKeys);
+    // Paste another config and press Check: the list can only change back if the engine ran.
     await page.locator('#sample').selectOption('');
     await page.locator('#cfg').fill(defaultSample.text);
     await page.locator('#check').click();
-    await expect(page.locator('#findings > li').first()).toBeVisible();
+    await expect.poll(() => listedFindings(page)).toEqual(defaultSample.findings.map(findingKey).sort());
     await page.waitForLoadState('networkidle');
     expect(seen.slice(before)).toEqual([]);
   });
@@ -76,10 +72,7 @@ test.describe('with the engine', () => {
     await page.goto('/play/');
     await engineReady(page);
     await context.setOffline(true);
-    await page.locator('#sample').selectOption('');
-    await page.locator('#cfg').fill(defaultSample.text);
-    await page.locator('#cfg').press(CTRL_ENTER);
-    await expect(page.locator('#findings > li')).toHaveCount(defaultSample.findings.length);
+    await checkOtherSample(page, () => page.locator('#cfg').press(CTRL_ENTER));
   });
 
   test('an ASA snippet gives "Could not tell which platform this is" and marks the platform select invalid', async ({ page }) => {

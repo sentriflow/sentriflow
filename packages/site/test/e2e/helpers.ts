@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 interface Finding {
@@ -39,4 +40,41 @@ export async function engineReady(page: Page): Promise<void> {
   const check = page.locator('#check');
   await check.waitFor({ state: 'visible', timeout: 4000 });
   await page.waitForFunction(() => document.querySelector('#check')?.getAttribute('aria-disabled') !== 'true', undefined, { timeout: 4000 });
+}
+
+/**
+ * A second sample whose build-time findings differ from the prerendered list
+ * (the default sample's). Putting its text in the editor and checking it is
+ * only observable if a real run happened: the page ships the default list.
+ */
+export const otherSample = (() => {
+  const sample = siteData.playground.samples[1];
+  if (!sample) throw new Error('site-data.json needs a second playground sample');
+  return sample;
+})();
+
+export const findingKey = (f: { ruleId: string; line: number }): string => `${f.ruleId}@${f.line}`;
+
+/** The rule@line pairs in the findings list, sorted. */
+export async function listedFindings(page: Page): Promise<string[]> {
+  const keys = await page.locator('#findings > li').evaluateAll((els) => els.map((el) => `${el.getAttribute('data-rule')}@${el.getAttribute('data-line')}`));
+  return keys.sort();
+}
+
+/** Expected list for `otherSample`; asserted to differ from the prerendered one so a no-op check cannot pass. */
+export const otherKeys = otherSample.findings.map(findingKey).sort();
+if (JSON.stringify(otherKeys) === JSON.stringify(defaultSample.findings.map(findingKey).sort())) {
+  throw new Error('otherSample findings must differ from the prerendered findings');
+}
+
+/**
+ * Replaces the editor content with `otherSample` and starts a check with
+ * `start` (a click or a key press), then waits until the list shows that
+ * sample's findings. That state is true only after the engine has run.
+ */
+export async function checkOtherSample(page: Page, start: () => Promise<void>): Promise<void> {
+  await page.locator('#sample').selectOption('');
+  await page.locator('#cfg').fill(otherSample.text);
+  await start();
+  await expect.poll(() => listedFindings(page)).toEqual(otherKeys);
 }

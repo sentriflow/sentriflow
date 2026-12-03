@@ -6,7 +6,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { engineReady, indexableRuleId } from './helpers';
+import { checkOtherSample, engineReady, indexableRuleId } from './helpers';
 
 const SCHEMES = ['light', 'dark'] as const;
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
@@ -39,8 +39,8 @@ for (const scheme of SCHEMES) {
       test.fail(); // until Task 7 (playground UI): needs the Check button and the worker
       await page.goto('/play/');
       await engineReady(page);
-      await page.locator('#check').click();
-      await expect(page.locator('#play-status')).toContainText('Checked');
+      // The list changes only after a real run (not the prerendered one).
+      await checkOtherSample(page, () => page.locator('#check').click());
       expect(await violations(page)).toEqual([]);
     });
   });
