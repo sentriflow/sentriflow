@@ -943,6 +943,76 @@ export const SnmpNoRwAccess: IRule = {
 // ============================================================================
 
 /**
+ * Global CDP/LLDP state, read from the top-level statements (looking through
+ * the synthetic virtual_root wrapper). IOS and NX-OS spell it differently, and
+ * the rules cover both, so the platform is inferred from NX-OS-only top-level
+ * statements (`feature <name>`, `vrf context`, `vdc`). Sources:
+ * docs/vendor-defaults.md.
+ */
+interface GlobalStatements {
+  statements: Set<string>;
+  nxos: boolean;
+}
+const globalStatementsCache = new WeakMap<ConfigNode[], GlobalStatements>();
+const globalStatementsOf = (ast: ConfigNode[]): GlobalStatements => {
+  const cached = globalStatementsCache.get(ast);
+  if (cached) return cached;
+  const statements = new Set<string>();
+  let nxos = false;
+  const walk = (nodes: ConfigNode[]) => {
+    for (const n of nodes) {
+      if (n.type === 'virtual_root') {
+        walk(n.children);
+        continue;
+      }
+      if (n.type === 'comment') continue;
+      const id = n.id.trim().toLowerCase();
+      statements.add(id);
+      if (/^(feature\s|vrf context\s|vdc\s)/.test(id)) nxos = true;
+    }
+  };
+  walk(ast);
+  // Explicit IOS statements win: "cdp run" / "lldp run" (with or without "no")
+  // do not exist on NX-OS, so a top-level "feature <x>" line on such a config
+  // does not make it NX-OS.
+  if (
+    statements.has('lldp run') ||
+    statements.has('no lldp run') ||
+    statements.has('cdp run') ||
+    statements.has('no cdp run')
+  ) {
+    nxos = false;
+  }
+  const result = { statements, nxos };
+  globalStatementsCache.set(ast, result);
+  return result;
+};
+
+/** IOS: top-level "no cdp run". NX-OS: top-level "no cdp enable". */
+const isCdpDisabledGlobally = (ast: ConfigNode[] | undefined): boolean => {
+  if (!ast) return false;
+  const { statements, nxos } = globalStatementsOf(ast);
+  return statements.has(nxos ? 'no cdp enable' : 'no cdp run');
+};
+
+/**
+ * 'off': certain (IOS "no lldp run"; NX-OS without "feature lldp").
+ * 'on': IOS "lldp run"; NX-OS "feature lldp".
+ * 'unknown': IOS with neither line. The default is off on some platforms and
+ * on on others (Catalyst 9500 vs IE3500), so the state cannot be inferred.
+ */
+const lldpGlobalState = (ast: ConfigNode[] | undefined): 'on' | 'off' | 'unknown' => {
+  if (!ast) return 'unknown';
+  const { statements, nxos } = globalStatementsOf(ast);
+  if (nxos) return statements.has('feature lldp') ? 'on' : 'off';
+  if (statements.has('no lldp run')) return 'off';
+  return statements.has('lldp run') ? 'on' : 'unknown';
+};
+
+const LLDP_UNKNOWN_NOTE =
+  ' LLDP is not configured globally ("lldp run" or "no lldp run" is absent), and whether it is on by default depends on the platform (off on the Catalyst 9500, on on the Cisco IE3500): check your platform.';
+
+/**
  * NET-SVC-005: CDP should be disabled on external-facing and endpoint ports
  */
 export const CdpDisabledOnExternal: IRule = {
@@ -963,9 +1033,13 @@ export const CdpDisabledOnExternal: IRule = {
       { type: 'general', label: 'cdp' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     if (!isPhysicalPort(node.id) || isShutdown(node)) {
       return { passed: true, message: 'Not applicable.', ruleId: 'NET-SVC-005', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
+    if (isCdpDisabledGlobally(context.getAst?.())) {
+      return { passed: true, message: 'CDP is disabled globally.', ruleId: 'NET-SVC-005', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
     if (isPhoneOrAP(node)) {
@@ -1037,10 +1111,18 @@ export const LldpDisabledOnExternal: IRule = {
       { type: 'general', label: 'lldp' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     if (!isPhysicalPort(node.id) || isShutdown(node)) {
       return { passed: true, message: 'Not applicable.', ruleId: 'NET-SVC-006', nodeId: node.id, level: 'info', loc: node.loc };
     }
+
+    const globalState = lldpGlobalState(context.getAst?.());
+    if (globalState === 'off') {
+      return { passed: true, message: 'LLDP is disabled globally.', ruleId: 'NET-SVC-006', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+    const unknown = globalState === 'unknown';
+    const level = unknown ? 'info' : 'warning';
+    const note = unknown ? LLDP_UNKNOWN_NOTE : '';
 
     if (isPhoneOrAP(node)) {
       const desc = getChildCommand(node, 'description');
@@ -1051,10 +1133,10 @@ export const LldpDisabledOnExternal: IRule = {
         if (!noLldpTx || !noLldpRx) {
           return {
             passed: false,
-            message: `Cisco AP port "${node.params.slice(1).join(' ')}" should have LLDP disabled. Add "no lldp transmit" and "no lldp receive".`,
+            message: `Cisco AP port "${node.params.slice(1).join(' ')}" should have LLDP disabled. Add "no lldp transmit" and "no lldp receive".${note}`,
             ruleId: 'NET-SVC-006',
             nodeId: node.id,
-            level: 'warning',
+            level,
             loc: node.loc,
           };
         }
@@ -1068,10 +1150,10 @@ export const LldpDisabledOnExternal: IRule = {
       if (!noLldpTx || !noLldpRx) {
         return {
           passed: false,
-          message: `External interface "${node.params.slice(1).join(' ')}" should have LLDP disabled.`,
+          message: `External interface "${node.params.slice(1).join(' ')}" should have LLDP disabled.${note}`,
           ruleId: 'NET-SVC-006',
           nodeId: node.id,
-          level: 'warning',
+          level,
           loc: node.loc,
         };
       }
@@ -1083,10 +1165,10 @@ export const LldpDisabledOnExternal: IRule = {
       if (!noLldpTx || !noLldpRx) {
         return {
           passed: false,
-          message: `Endpoint port "${node.params.slice(1).join(' ')}" should have LLDP disabled.`,
+          message: `Endpoint port "${node.params.slice(1).join(' ')}" should have LLDP disabled.${note}`,
           ruleId: 'NET-SVC-006',
           nodeId: node.id,
-          level: 'warning',
+          level,
           loc: node.loc,
         };
       }
@@ -1925,9 +2007,16 @@ export const CiscoBgpLogNeighborChanges: IRule = {
   },
   check: (node: ConfigNode): RuleResult => {
     if (!hasBgpLogNeighborChanges(node)) {
+      // Cisco documents two defaults: the command reference says logging of
+      // neighbor resets "is not enabled", the IOS XE 17.x basic BGP guide says
+      // it is enabled by default. Without an explicit "no ..." line the state
+      // is unknown, so say so (docs/vendor-defaults.md).
+      const explicitOff = hasChildCommand(node, 'no bgp log-neighbor-changes');
       return {
         passed: false,
-        message: 'BGP neighbor changes are not logged. Configure "bgp log-neighbor-changes" for visibility.',
+        message: explicitOff
+          ? 'BGP neighbor changes are not logged. Configure "bgp log-neighbor-changes" for visibility.'
+          : 'BGP neighbor-change logging is not configured. Cisco documentation is not consistent on whether this is logged by default, so set "bgp log-neighbor-changes" explicitly.',
         ruleId: 'CISCO-BGP-005',
         nodeId: node.id,
         level: 'info',

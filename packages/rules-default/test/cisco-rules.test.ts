@@ -22,6 +22,7 @@ import {
     OspfRouterId,
     BgpRouterId,
     BgpAllNeighborsShutdown,
+    CiscoBgpLogNeighborChanges,
     // SNMP
     SnmpNoDefaultCommunity,
     SnmpNoRwAccess,
@@ -1009,6 +1010,73 @@ interface GigabitEthernet0/1
     });
 });
 
+// Global CDP/LLDP state (gecko#60). Sources and quotes: docs/vendor-defaults.md.
+describe('CDP/LLDP rules: global state', () => {
+    const ios = new SchemaAwareParser();
+    const nxos = new SchemaAwareParser({ vendor: CiscoNXOSSchema });
+    const engine = new RuleEngine();
+    const fails = (rule: typeof CdpDisabledOnExternal, config: string, isNxos = false) =>
+        engine.run((isNxos ? nxos : ios).parse(config), [rule]).filter((r) => r.ruleId === rule.id && !r.passed);
+    const wan = (extra = '') => `interface GigabitEthernet0/0\n description WAN:ISP:Circuit123\n ip address 203.0.113.1 255.255.255.252\n${extra}`;
+    const nxWan = `interface Ethernet1/1\n  description WAN:ISP:Circuit123\n  no switchport\n  ip address 203.0.113.1/30\n`;
+
+    test('NET-SVC-005: IOS "no cdp run" means no findings', () => {
+        expect(fails(CdpDisabledOnExternal, `no cdp run\n${wan()}`)).toHaveLength(0);
+    });
+    test('NET-SVC-005: IOS "no cdp run" after the interfaces still counts', () => {
+        expect(fails(CdpDisabledOnExternal, `${wan()}!\nno cdp run\n`)).toHaveLength(0);
+    });
+    test('NET-SVC-005: IOS with CDP on (explicit "cdp run" or absent) and no "no cdp enable" still fails', () => {
+        expect(fails(CdpDisabledOnExternal, `cdp run\n${wan()}`)).toHaveLength(1);
+        expect(fails(CdpDisabledOnExternal, wan())).toHaveLength(1);
+        expect(fails(CdpDisabledOnExternal, wan())[0]?.level).toBe('warning');
+    });
+    test('NET-SVC-005: NX-OS top-level "no cdp enable" means no findings; otherwise it fails', () => {
+        expect(fails(CdpDisabledOnExternal, `feature ssh\nno cdp enable\n${nxWan}`, true)).toHaveLength(0);
+        expect(fails(CdpDisabledOnExternal, `feature ssh\n${nxWan}`, true)).toHaveLength(1);
+    });
+    test('NET-SVC-005: "no cdp enable" at top level is not an IOS global off (a top-level "no cdp run" next to "feature" is read as IOS, see below)', () => {
+        expect(fails(CdpDisabledOnExternal, `no cdp enable\n${wan()}`)).toHaveLength(1);
+    });
+
+    test('NET-SVC-005: an IOS config with a top-level "feature" line and "no cdp run" is still IOS and stays silent', () => {
+        expect(fails(CdpDisabledOnExternal, `feature ssh\nno cdp run\n${wan()}`)).toHaveLength(0);
+    });
+    test('NET-SVC-006: explicit IOS "lldp run" / "no lldp run" win over a top-level "feature" line', () => {
+        const on = fails(LldpDisabledOnExternal, `feature ssh\nlldp run\n${wan()}`);
+        expect(on).toHaveLength(1);
+        expect(on[0]?.level).toBe('warning');
+        expect(fails(LldpDisabledOnExternal, `feature ssh\nno lldp run\n${wan()}`)).toHaveLength(0);
+    });
+    test('NET-SVC-005: an IOS config with a top-level "feature" line and "cdp run" still fails at warning', () => {
+        const f = fails(CdpDisabledOnExternal, `feature ssh\ncdp run\n${wan()}`);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.level).toBe('warning');
+    });
+
+    test('NET-SVC-006: IOS "no lldp run" means no findings', () => {
+        expect(fails(LldpDisabledOnExternal, `no lldp run\n${wan()}`)).toHaveLength(0);
+    });
+    test('NET-SVC-006: IOS "lldp run" with the interface setting missing still fails at warning', () => {
+        const f = fails(LldpDisabledOnExternal, `lldp run\n${wan()}`);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.level).toBe('warning');
+        expect(fails(LldpDisabledOnExternal, `lldp run\n${wan(' no lldp transmit\n no lldp receive\n')}`)).toHaveLength(0);
+    });
+    test('NET-SVC-006: IOS with no global LLDP line is reported at info because the default depends on the platform', () => {
+        const f = fails(LldpDisabledOnExternal, wan());
+        expect(f).toHaveLength(1);
+        expect(f[0]?.level).toBe('info');
+        expect(f[0]?.message).toContain('platform');
+    });
+    test('NET-SVC-006: NX-OS without "feature lldp" means no findings; with it the rule fails at warning', () => {
+        expect(fails(LldpDisabledOnExternal, `feature ssh\n${nxWan}`, true)).toHaveLength(0);
+        const f = fails(LldpDisabledOnExternal, `feature ssh\nfeature lldp\n${nxWan}`, true);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.level).toBe('warning');
+    });
+});
+
 // ============================================================================
 // FHRP Tests
 // ============================================================================
@@ -1282,6 +1350,31 @@ line console 0
 `)).toHaveLength(1);
         });
 
+        test.each([
+            'line con 0',
+            'line console 0',
+            'line aux 0',
+            'line tty 1 8',
+            'line vty 0 4',
+            'LINE CON 0',
+            'line 1',
+        ])('uses the line-password message under "%s"', (header) => {
+            const failures = failuresOf(CiscoNoPlaintextPasswords, `
+${header}
+ password cisco123
+`);
+            expect(failures).toHaveLength(1);
+            expect(failures[0]?.message).toContain('login local');
+        });
+
+        test('does not treat a non-line section as a line', () => {
+            const failures = failuresOf(CiscoNoPlaintextPasswords, `
+line-protocol-group 1
+ password cisco123
+`);
+            expect(failures.every((f) => !f.message.includes('login local'))).toBe(true);
+        });
+
         test('fails for type 7 line password (reversible)', () => {
             const failures = failuresOf(CiscoNoPlaintextPasswords, `
 line vty 0 4
@@ -1362,5 +1455,30 @@ describe('Cisco rules: verified defaults', () => {
         expect(failing(CiscoOspfInterfaceAuthentication, unauthenticated)).toHaveLength(1);
         const authenticated = 'interface GigabitEthernet0/1\n description area auth uplink\n ip ospf 1 area 0\n ip ospf authentication message-digest\n ip ospf message-digest-key 1 md5 7 0822455D0A16\n';
         expect(failing(CiscoOspfInterfaceAuthentication, authenticated)).toEqual([]);
+    });
+});
+
+describe('CISCO-BGP-005: BGP neighbour-change logging', () => {
+    const parser = new SchemaAwareParser();
+    const engine = new RuleEngine();
+    const run = (config: string) =>
+        engine.run(parser.parse(config), [CiscoBgpLogNeighborChanges]).filter((r) => !r.passed);
+    const base = 'router bgp 64512\n bgp router-id 192.0.2.1\n';
+
+    test('explicit "bgp log-neighbor-changes" passes', () => {
+        expect(run(`${base} bgp log-neighbor-changes\n`)).toHaveLength(0);
+    });
+    test('explicit "no bgp log-neighbor-changes" is reported at info with the explicit-off message', () => {
+        const f = run(`${base} no bgp log-neighbor-changes\n`);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.level).toBe('info');
+        expect(f[0]?.message).toContain('not logged');
+        expect(f[0]?.message).not.toContain('not consistent on whether this is logged by default');
+    });
+    test('neither line: reported at info and the message says the default not consistent on whether this is logged by default', () => {
+        const f = run(base);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.level).toBe('info');
+        expect(f[0]?.message).toContain('not consistent on whether this is logged by default');
     });
 });

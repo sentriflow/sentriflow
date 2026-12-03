@@ -49,7 +49,7 @@ export const CiscoIOSSchema: VendorSchema = {
     { pattern: /^policy-map\s+\S+/i, depth: 0 },
 
     // Line and management
-    { pattern: /^line\s+(vty|console|aux)\s+\S+/i, depth: 0 },
+    { pattern: /^line\s+(vty|con(?:sole)?|aux|tty)\s+\S+/i, depth: 0 },
     { pattern: /^line\s+\d+/i, depth: 0 },
 
     // Object groups (ASA/IOS)
