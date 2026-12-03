@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `sanitizeConfig(text, options?)` returns a copy of a configuration with secrets and identifying values replaced by stable placeholders, a report of what was replaced by category (never the values) and the spans of the replaced values in the output. Structure, statement order and private, loopback, link-local and documentation addresses, public NTP pools and DNS resolvers, AS numbers, factory-default account names, the SNMP communities `public`, `private`, `community`, `snmp` and `default`, and the names of interfaces, VLANs, VRFs, zones, policies and objects are kept. New exports: `sanitizeConfig`, the types `SanitizeOptions`, `SanitizeResult`, `SanitizeReport`, `SanitizedSpan`, `SanitizeCategory` and `SanitizeNotice`, the constant `SANITIZE_CATEGORIES` and the error class `SanitizeError`. Also exported: `secretSpans` and `lineSecretContexts` (with the types `SecretSpan`, `SecretSpanKind` and `SecretLineContext`), which give the positions of the secrets that `maskSecretText` masks, and `isPlaceholderValue` with `PLACEHOLDER_PATTERNS`. A sanitiser can miss a secret it does not know: read the output before sharing it.
+
+### Changed
+
+- **Vendor detection ends its 2,000-character sample on a line break** when that keeps most of the sample, so a line cut mid-way no longer matches another vendor's pattern: an IOS file with `interface Ethernet1/0` cut to `interface Ethernet1` was detected as Arista EOS. A sample that is one long line, or whose last line is long, is cut as before. Detection of the 2,512 files of the corpus is unchanged.
+
+### Known issues
+
+- An unknown secret format can be missed by the sanitiser. The preview in the playground and your own reading of the output are the checks before you share a config.
+- The sanitiser can miss a long unknown key when no keyword such as `password` or `key` stands before it: a passphrase or key that is a word followed only by digits (`MySuperSecretPassphrase2024`), a base64url string with many `-` or `_` (about 17% of random 24-character ones), and a token inside a URL path. A value after a secret keyword is replaced whatever its shape.
+
 ## [0.11.0-rc.3] - 2026-12-03
 
 ### Added

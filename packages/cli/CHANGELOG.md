@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`sentriflow sanitize <file>`** prints a copy of a config with passwords, keys, SNMP communities, PPPoE and dynamic-DNS credentials, public IP addresses, MAC addresses, serial numbers and host names replaced by stable placeholders (the same value gets the same placeholder throughout the file). Structure and statement order are kept, and so are private, loopback, link-local and documentation addresses, public NTP pools and DNS resolvers, AS numbers, factory-default account names, the SNMP communities `public`, `private`, `community`, `snmp` and `default`, and the names of interfaces, VLANs, VRFs, zones, policies and objects. The report of what was replaced goes to stderr: it counts replacements by category and never shows a value; `-q, --quiet` suppresses it (notices and errors still print). `--keep-text` keeps descriptions, remarks, comments and banners; `-v <vendor>` sets the platform. A line longer than 16 KiB is replaced whole. A sanitiser can miss a secret it does not know: read the output before sharing it.
+
+### Known issues
+
+- An unknown secret format can be missed by the sanitiser. Your own reading of the output is the check before you share a config.
+- The sanitiser can miss a long unknown key when no keyword such as `password` or `key` stands before it: a passphrase or key that is a word followed only by digits (`MySuperSecretPassphrase2024`), a base64url string with many `-` or `_` (about 17% of random 24-character ones), and a token inside a URL path. A value after a secret keyword is replaced whatever its shape.
+
 ## [0.11.0-rc.3] - 2026-12-03
 
 See the root CHANGELOG for rule, parser and vendor-detection changes. Set-form text with only statements that both VyOS and Junos write now gets the low-confidence vendor warning (`Use -v <vendor> to set it explicitly`).

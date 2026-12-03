@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- release: fold rc.1-relative entries into Added -->
 
+### Added
+
+- **`sentriflow sanitize <file>`** prints a copy of a config with passwords, keys, SNMP communities, PPPoE and dynamic-DNS credentials, public IP addresses, MAC addresses, serial numbers and host names replaced by stable placeholders (the same value gets the same placeholder throughout the file). Structure and statement order are kept, and so are private, loopback, link-local and documentation addresses, public NTP pools and DNS resolvers, AS numbers, factory-default account names, the SNMP communities `public`, `private`, `community`, `snmp` and `default`, and the names of interfaces, VLANs, VRFs, zones, policies and objects. The report of what was replaced goes to stderr: it counts replacements by category and never shows a value; `-q, --quiet` suppresses it (notices and errors still print). `--keep-text` keeps descriptions, remarks, comments and banners; `-v <vendor>` sets the platform. A line longer than 16 KiB is replaced whole. A sanitiser can miss a secret it does not know: read the output before sharing it.
+- **The playground's "Sanitise to share"** shows a preview of the sanitised config with each replaced value highlighted and a summary by category, and copies the sanitised text. The sanitiser is a separate module that the page loads only when asked, and the page sends nothing (the content security policy keeps `connect-src 'none'`, decision 0024). A "Contribute this config" link and a promotion on the share page appear in a later release, once a release carries the sanitiser.
+- **A "Share a device config" issue form** lets anyone offer a sanitised config for the test corpus, with its platform and version, under CC0 1.0. A GitHub workflow re-scans each shared config with the sanitiser and gitleaks and comments with counts and line numbers only, never values. A maintainer reads every submission; an accepted config joins the corpus under `tests/fixtures/community/`.
+
+### Changed
+
+- **Vendor detection ends its 2,000-character sample on a line break** when that keeps most of the sample, so a line cut mid-way no longer matches another vendor's pattern: an IOS file with `interface Ethernet1/0` cut to `interface Ethernet1` was detected as Arista EOS. A sample that is one long line, or whose last line is long, is cut as before. Detection of the 2,512 files of the corpus is unchanged.
+
+### Known issues
+
+- An unknown secret format can be missed by the sanitiser. The preview in the playground and your own reading of the output are the checks before you share a config.
+- The sanitiser can miss a long unknown key when no keyword such as `password` or `key` stands before it: a passphrase or key that is a word followed only by digits (`MySuperSecretPassphrase2024`), a base64url string with many `-` or `_` (about 17% of random 24-character ones), and a token inside a URL path. A value after a secret keyword is replaced whatever its shape.
+
 ## [0.11.0-rc.3] - 2026-12-03
 
 ### Added
