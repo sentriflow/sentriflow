@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- release: fold rc.1-relative entries into Added -->
 
+## [0.11.0-rc.3] - 2026-12-03
+
 ### Added
 
 - The playground at `/play/` shows the warnings for malformed or misplaced inline `sentriflow-disable` comments, such as a mistyped directive name, with their line numbers, as the CLI prints them. The engine's browser entry returns them as `directiveWarnings`.
@@ -99,8 +101,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In VyOS 1.2 and 1.3 (`protocols bgp <asn>`, set and brace form), `VYOS-BGP-002` does not see the neighbours. In brace form `VYOS-BGP-001` does not see BGP at all; in set form it reports a missing router-id even when `parameters router-id` is set. VyOS 1.4 and later (`system-as`) are not affected.
 - A Cumulus Linux bond whose name does not contain `bond` followed by a digit, such as `mybond`, is not checked by `CUM-BOND-001`.
 - `CUM-IF-001` asks for a description (`alias`) on `swpN.M` sub-interfaces as well as on switch ports.
-- The same nested-node match remains for other vendors: Junos `groups <g> system …` and `logical-systems <ls> system …` statements are judged as the top-level `system` stanza by `JUN-SYS-001` to `JUN-SYS-004`, `JSON-JUNOS-003` and `JSON-JUNOS-005`, and PAN-OS `template <t> config deviceconfig system …` and `… shared log-settings …` are judged by `PAN-SYS-001` to `PAN-SYS-005`, `PAN-HA-001` and `PAN-LOG-001`, which can report settings that the top-level configuration has.
-- A VyOS set-form file that has no VyOS-only statement in its first 1 MiB, only statements both vendors write (`set system`, `set interfaces`, `set protocols`, `set firewall`), is still detected as Junos; use `-v vyos`. Some brace-form VyOS files are also detected as Junos.
+- The same nested-node match remains for other vendors: Junos `groups` and `logical-systems` stanzas and PAN-OS `template` stanzas are judged as the device's own. (Fixed in 0.11.0-rc.3.)
+- A VyOS set-form file that has no VyOS-only statement in its first 1 MiB, only statements both vendors write (`set system`, `set interfaces`, `set protocols`, `set firewall`), is still detected as Junos; use `-v vyos`. Some brace-form VyOS files are also detected as Junos. (0.11.0-rc.3 reports such a file at low confidence.)
 
 ## [0.11.0-rc.1] - 2026-12-02
 

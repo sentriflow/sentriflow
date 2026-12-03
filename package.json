@@ -2,7 +2,7 @@
   "name": "sentriflow",
   "private": true,
   "type": "module",
-  "version": "0.11.0-rc.2",
+  "version": "0.11.0-rc.3",
   "workspaces": [
     "packages/*"
   ],

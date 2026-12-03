@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0-rc.3] - 2026-12-03
+
 ### Added
 
 - `ancestorsOf(ast, node)`: the blocks enclosing a node of a parsed configuration, outermost first (`[]` for a top-level node, `undefined` when the node is not in the tree). A rule uses it with `context.getAst()` to tell a top-level stanza from one inside Junos `groups` or a Panorama `template`. The parents of a tree are read once per tree (gecko#60).
