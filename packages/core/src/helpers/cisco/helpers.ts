@@ -225,7 +225,7 @@ const IOS_LINE_SECTION = /^line\s+(?:con(?:s(?:o(?:l(?:e)?)?)?)?|aux|tty|vty|\d+
  *
  * @param ast The full AST (array of ConfigNode)
  * @param node The password node to check
- * @returns true if the password is under a line vty/console/aux section
+ * @returns true if the password is under a line section (vty, con/console, aux, tty or an absolute line number)
  */
 export const isLineConfigPassword = (ast: ConfigNode[], node: ConfigNode): boolean => {
   const parent = findParentSection(ast, node);
