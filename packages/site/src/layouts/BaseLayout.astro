@@ -25,7 +25,11 @@ interface Props {
   ogImage?: string | undefined;
   ogImageAlt?: string | undefined;
 }
-const { title, description, path, robots, current, jsonLd, breadcrumbs, ogImage, ogImageAlt } = Astro.props;
+const { title, description, path, robots, jsonLd, breadcrumbs, ogImage, ogImageAlt } = Astro.props;
+// The header marks the section the path is in: the catalogue and every rule page are "Rules".
+const sectionOf = (p: string | undefined): NavKey | undefined =>
+  p?.startsWith('/rules/') ? 'rules' : p?.startsWith('/vendors/') ? 'vendors' : p?.startsWith('/community/') ? 'community' : undefined;
+const current = Astro.props.current ?? sectionOf(path);
 const canonical = path === undefined ? undefined : `${ORIGIN}${path}`;
 const absolute = (url: string): string => (/^https?:\/\//.test(url) ? url : `${ORIGIN}${url}`);
 const image = ogImage === undefined ? undefined : absolute(ogImage);

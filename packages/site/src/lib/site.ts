@@ -11,7 +11,6 @@ export const links = {
   docsCi: `${DOCS}/integrations/github-actions/`,
   docsIntegrations: `${DOCS}/integrations/`,
   docsVscode: `${DOCS}/vscode/installation/`,
-  docsRules: `${DOCS}/rules/`,
   docsSuppressions: `${DOCS}/cli/suppressions/`,
   docsAuthoring: `${DOCS}/authoring/typescript-rules/`,
   docsHardening: `${DOCS}/guides/cisco-ios-hardening-checklist/`,

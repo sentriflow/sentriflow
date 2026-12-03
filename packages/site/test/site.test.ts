@@ -220,15 +220,17 @@ describe('Cloudflare Pages files', () => {
       '/discord https://github.com/sentriflow/sentriflow/discussions 302',
       '/github https://github.com/sentriflow/sentriflow 302',
       '/vscode https://marketplace.visualstudio.com/items?itemName=sentriflow.sentriflow-vscode 302',
-      '/rules https://docs.sentriflow.com.au/rules/ 302',
-      '/rules/* https://docs.sentriflow.com.au/rules/ 302',
+      '/rules /rules/ 301',
+      '/vendors /vendors/ 301',
     ]) {
       expect(lines).toContain(want);
     }
-    // /rules (no slash) must come first, so it is not left to the splat.
-    expect(lines.indexOf('/rules https://docs.sentriflow.com.au/rules/ 302')).toBeLessThan(
-      lines.indexOf('/rules/* https://docs.sentriflow.com.au/rules/ 302'),
-    );
+  });
+
+  test('_redirects no longer sends rule addresses to the docs', () => {
+    const text = read('_redirects');
+    expect(text).not.toContain('docs.sentriflow.com.au/rules');
+    expect(text).not.toMatch(/^\/rules\/\*/m);
   });
 
   test('_headers sets the security headers', () => {
@@ -953,7 +955,8 @@ describe('rule catalogue', () => {
 
   test('jump links to /vendors/<id>/#rules resolve to built pages with that anchor', () => {
     expect(VENDOR_PAGES).toBe(true);
-    const hrefs = hrefsOf(html).filter((h) => h.startsWith('/vendors/'));
+    // The header and footer also link /vendors/; the jump links are the ones with an anchor.
+    const hrefs = hrefsOf(html).filter((h) => h.startsWith('/vendors/') && h.includes('#'));
     expect(hrefs).toEqual(DATA.vendors.map((v) => `/vendors/${v.id}/#rules`));
     for (const h of hrefs) expect({ h, ok: vendorLinkResolves(h) }).toEqual({ h, ok: true });
     expect(decode(html)).toContain('Jump to a platform');
@@ -1224,8 +1227,9 @@ describe('vendor pages', () => {
         entries.push({ loc: u[1]?.match(/<loc>([^<]+)<\/loc>/)?.[1] ?? '', lastmod: u[1]?.match(/<lastmod>([^<]+)<\/lastmod>/)?.[1] });
       }
     }
-    const data = entries.filter((e) => e.loc.startsWith(`${ORIGIN}/vendors/`) || e.loc.startsWith(`${ORIGIN}/rules/`));
-    expect(data.length).toBe(1 + DATA.vendors.length + 1 + INDEXABLE_RULES.length);
+    // Rule pages carry their own lastModified (Task 13); the others carry the release date.
+    const data = entries.filter((e) => e.loc.startsWith(`${ORIGIN}/vendors/`) || e.loc === `${ORIGIN}/rules/`);
+    expect(data.length).toBe(1 + DATA.vendors.length + 1);
     for (const e of data) expect({ loc: e.loc, lastmod: e.lastmod?.slice(0, 10) }).toEqual({ loc: e.loc, lastmod: DATA.build.releaseDate });
   });
 
@@ -1241,5 +1245,145 @@ describe('vendor pages', () => {
     }
     expect(seen).toBeGreaterThan(DATA.rules.length);
     expect(withRules.size).toBe(DATA.vendors.length);
+  });
+});
+
+// ---------- Navigation, rule links, redirect removal, sitemap dates (Task 13) ----------
+
+function navCurrent(html: string): string[] {
+  const nav = between(html, /<nav class="nav" aria-label="Main">/, '</nav>');
+  return [...nav.matchAll(/<a href="([^"]+)" aria-current="page"/g)].map((m) => m[1] ?? '');
+}
+
+function navHrefs(html: string): string[] {
+  const nav = between(html, /<nav class="nav" aria-label="Main">/, '</nav>');
+  return [...nav.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1] ?? '');
+}
+
+interface SitemapEntry {
+  loc: string;
+  lastmod: string | undefined;
+}
+
+function sitemapEntries(): SitemapEntry[] {
+  const out: SitemapEntry[] = [];
+  for (const m of read('sitemap-index.xml').matchAll(/<loc>([^<]+)<\/loc>/g)) {
+    const sub = read((m[1] ?? '').slice(ORIGIN.length));
+    for (const u of sub.matchAll(/<url>([\s\S]*?)<\/url>/g)) {
+      out.push({ loc: u[1]?.match(/<loc>([^<]+)<\/loc>/)?.[1] ?? '', lastmod: u[1]?.match(/<lastmod>([^<]+)<\/lastmod>/)?.[1] });
+    }
+  }
+  return out;
+}
+
+describe('navigation and rule links (Task 13)', () => {
+  test('the header has Rules, Vendors and Community, internal and in that order; About is not in it', () => {
+    const html = read('index.html');
+    expect(navHrefs(html)).toEqual(['/rules/', '/vendors/', '/community/']);
+    const aux = between(html, /<div class="head-aux">/, '</div>');
+    expect([...aux.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(['https://docs.sentriflow.com.au/', '/github']);
+  });
+
+  test('the header marks the current section: catalogue and rule pages "Rules", vendor pages "Vendors", community "Community"', () => {
+    expect(navCurrent(read('rules/index.html'))).toEqual(['/rules/']);
+    expect(navCurrent(rulePage(r.id))).toEqual(['/rules/']);
+    expect(navCurrent(rulePage(adopt.id))).toEqual(['/rules/']);
+    expect(navCurrent(read('vendors/index.html'))).toEqual(['/vendors/']);
+    expect(navCurrent(read('vendors/cisco-ios/index.html'))).toEqual(['/vendors/']);
+    expect(navCurrent(read('community/index.html'))).toEqual(['/community/']);
+    expect(navCurrent(read('index.html'))).toEqual([]);
+    expect(navCurrent(read('privacy/index.html'))).toEqual([]);
+  });
+
+  test('the footer Tool column links Rules and Vendors inside the site', () => {
+    const foot = between(read('index.html'), /<footer class="site-foot">/, '</footer>');
+    const tool = between(foot, /<h2>Tool<\/h2>/, '</ul>');
+    const hrefs = [...tool.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+    expect(hrefs.slice(0, 2)).toEqual(['/rules/', '/vendors/']);
+  });
+
+  test('no page links the rule catalogue in the docs', () => {
+    const offenders: string[] = [];
+    for (const f of htmlFiles()) if (readFileSync(f, 'utf8').includes('docs.sentriflow.com.au/rules')) offenders.push(relative(DIST, f));
+    expect(offenders).toEqual([]);
+  });
+
+  test('home page: the demo note says each rule id links to a page that explains the finding; "Browse the rules" goes to /rules/', () => {
+    const html = read('index.html');
+    expect(html).toContain('Each rule id links to a page that explains the finding.');
+    expect(html).toMatch(/<a class="more" href="\/rules\/">Browse the rules<\/a>/);
+  });
+
+  test('every home-demo rule id links to /rules/<ID>/, and that page is built', () => {
+    const html = read('index.html');
+    const ids = [...html.matchAll(/<a class="f-rule" href="([^"]+)">([^<]+)<\/a>/g)];
+    expect(ids.length).toBeGreaterThan(0);
+    for (const m of ids) {
+      expect(m[1]).toBe(`/rules/${m[2]}/`);
+      expect(existsSync(join(DIST, 'rules', m[2] ?? '', 'index.html'))).toBe(true);
+    }
+  });
+
+  test('the 404 page links the catalogue inside the site', () => {
+    const html = read('404.html');
+    expect(html).toContain('href="/rules/"');
+    expect(html).not.toContain('docs.sentriflow.com.au/rules');
+  });
+});
+
+describe('titles and descriptions of every indexable page (rulings C2, C3)', () => {
+  const pages = ['/', '/community/', '/privacy/', '/legal/', '/rules/', '/vendors/', ...DATA.vendors.map((v) => `/vendors/${v.id}/`), ...INDEXABLE_RULES];
+  test.each(pages)('%s', (path) => {
+    const html = read(pageFile(path));
+    const title = decode(html.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '');
+    const description = decode(html.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '');
+    if (path === '/') expect(title).toBe('SentriFlow: a linter for network device configs');
+    else expect(title.endsWith(' | SentriFlow')).toBe(true);
+    expect({ path, n: description.length >= 110 && description.length <= 155 }).toEqual({ path, n: true });
+  });
+
+  test('About is exempt from the title suffix but its description keeps the length', () => {
+    const html = read('about/index.html');
+    expect(decode(html.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '')).toBe('About SentriFlow');
+    const description = decode(html.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '');
+    expect(description.length).toBeGreaterThanOrEqual(110);
+    expect(description.length).toBeLessThanOrEqual(155);
+  });
+});
+
+describe('sitemap lastmod (ruling C5, Task 13)', () => {
+  const entries = sitemapEntries();
+  const byPath = (path: string): SitemapEntry | undefined => entries.find((e) => e.loc === `${ORIGIN}${path}`);
+
+  test('every <url> has a <lastmod> in ISO form', () => {
+    expect(entries.length).toBeGreaterThan(0);
+    for (const e of entries) expect({ loc: e.loc, ok: /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?$/.test(e.lastmod ?? '') }).toEqual({ loc: e.loc, ok: true });
+  });
+
+  test('rule pages use rule.lastModified; removed pages are not listed', () => {
+    for (const x of DATA.rules.filter((q) => q.indexable)) {
+      expect({ id: x.id, lastmod: byPath(`/rules/${x.id}/`)?.lastmod?.slice(0, 10) }).toEqual({ id: x.id, lastmod: x.lastModified.slice(0, 10) });
+    }
+    for (const x of DATA.removed) expect(byPath(`/rules/${x.id}/`)).toBeUndefined();
+  });
+
+  test('vendor pages, the vendors index and the catalogue use the release date', () => {
+    for (const p of ['/rules/', '/vendors/', ...DATA.vendors.map((v) => `/vendors/${v.id}/`)]) {
+      expect({ p, lastmod: byPath(p)?.lastmod?.slice(0, 10) }).toEqual({ p, lastmod: DATA.build.releaseDate });
+    }
+  });
+
+  test('static pages use the git last-commit date of their source file, else the release date', () => {
+    const sources: Record<string, string> = {
+      '/': 'index.astro',
+      '/community/': 'community/index.astro',
+      '/privacy/': 'privacy/index.astro',
+      '/legal/': 'legal/index.astro',
+    };
+    for (const [path, src] of Object.entries(sources)) {
+      const git = Bun.spawnSync(['git', 'log', '-1', '--format=%cs', '--', join('packages', 'site', 'src', 'pages', src)], { cwd: REPO });
+      const date = git.exitCode === 0 ? git.stdout.toString().trim() : '';
+      expect({ path, lastmod: byPath(path)?.lastmod?.slice(0, 10) }).toEqual({ path, lastmod: date || DATA.build.releaseDate });
+    }
   });
 });
