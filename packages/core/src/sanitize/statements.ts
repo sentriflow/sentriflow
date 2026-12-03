@@ -5,20 +5,16 @@
 
 import { tokenize } from '../engine/secretMask';
 import type { Token } from '../engine/secretMask';
+import { isHexCode } from './chars';
+import { commentValues } from './comments';
+import type { FoundKind, FoundValue, Span } from './found';
+import { trimSpan, value } from './found';
 import { isKeptName } from './names';
 import { isPlaceholderValue } from './placeholder-values';
 import { isOwnPlaceholder } from './placeholders';
-import type { SanitizeCategory } from './types';
 
-export type FoundKind = 'host' | 'domain' | 'user' | 'serial' | 'mac' | 'name' | 'text' | 'key';
-
-/** One identity or free-text value of a line, by offsets into the line. */
-export interface FoundValue {
-  start: number;
-  end: number;
-  category: SanitizeCategory;
-  kind: FoundKind;
-}
+export { KEPT_COMMENT } from './comments';
+export type { FoundKind, FoundValue } from './found';
 
 export interface IdentityOptions {
   /** Keep free text (D3 rule 4): `text` values are not returned. */
@@ -32,17 +28,6 @@ export interface IdentityOptions {
    */
   parents?: readonly string[];
 }
-
-const CATEGORY: Readonly<Record<FoundKind, SanitizeCategory>> = {
-  host: 'name',
-  domain: 'name',
-  name: 'name',
-  user: 'account',
-  serial: 'serial',
-  mac: 'mac',
-  text: 'text',
-  key: 'token',
-};
 
 // ---------------------------------------------------------------------------
 // Kept values
@@ -100,41 +85,8 @@ export const NOT_A_SECRET: readonly RegExp[] = [
   /^\s*aaa\s+password\s+policy\s+\S/i,
 ];
 
-/**
- * Machine-written comment headers that vendor detection and readers rely on (D3 rule 4): every
- * comment-anchored pattern of `parser/vendors/index.ts` and the header shapes seen in the corpus.
- * Their host, user, id and serial fields are still identity (D8).
- */
-export const KEPT_COMMENT: readonly RegExp[] = [
-  /^\s*!\s*Command:/, // `! Command:` and `!Command:` (NX-OS, IOS)
-  /^\s*!\s*device:\s+\S+\s+\(/, // Arista `! device: <host> (<model>, <version>)`
-  /^\s*##\s*Last (?:commit|changed)\b/, // Junos
-  /^\s*##\s*SECRET-DATA\s*$/, // Junos
-  /^\s*(?:\/\/|\/\*)\s*(?:===\s*)?(?:vyos|vyatta)-config-version:/, // VyOS, Vyatta and EdgeOS footer
-  /^\s*#config-version=/, // FortiGate
-  /^\s*#.*\bby RouterOS\b/, // `# <date> by RouterOS <version>`
-  /^\s*#\s*software id\s*=/, // RouterOS
-  /^\s*#\s*model\s*=/, // RouterOS
-  /^\s*#\s*serial number\s*=/, // RouterOS
-  /^\s*#\s*display\s+current-configuration/, // Huawei
-  /^\s*[!#]\s*RANCID-CONTENT-TYPE:/i,
-  /^\s*#\s*TiMOS-/, // Nokia SR OS
-  /^\s*#\s*Configuration format version\b/, // Nokia SR OS MD-CLI
-  /^\s*!Version\s+ArubaOS-CX/, // AOS-CX
-  /^\s*;\s*[A-Z]{1,2}\d\w*\s+Configuration\s+Editor/, // AOS-Switch (`J9729A`, and `JL322A` from the corpus)
-  /^\s*!\s*Software\s+image\s+version:\s+\d+\.\d+\.\d+/, // Arista
-  /^\s*#\s*(?:HuaWei|huawei|Huawei)/, // Huawei
-  /^\s*!!\s*IOS\s+XR/, // IOS-XR
-  /^\s*!!\s*Last configuration change\b/, // IOS-XR
-];
-
 // ---------------------------------------------------------------------------
 // Spans
-
-interface Span {
-  start: number;
-  end: number;
-}
 
 const isQuote = (c: string | undefined): boolean => c === '"' || c === "'";
 
@@ -145,16 +97,6 @@ const inner = (line: string, start: number, end: number): Span => {
   if (e - start >= 2 && isQuote(line[start]) && line[e - 1] === line[start]) return { start: start + 1, end: e - 1 };
   return { start, end: e };
 };
-
-/** Trims spaces and tabs from both ends of a span. */
-const trimSpan = (line: string, s: Span): Span => {
-  let { start, end } = s;
-  while (start < end && (line[start] === ' ' || line[start] === '\t')) start++;
-  while (end > start && (line[end - 1] === ' ' || line[end - 1] === '\t' || line[end - 1] === '\r' || line[end - 1] === '\n')) end--;
-  return { start, end };
-};
-
-const value = (span: Span, kind: FoundKind): FoundValue => ({ ...span, category: CATEGORY[kind], kind });
 
 // ---------------------------------------------------------------------------
 // Statements
@@ -301,6 +243,9 @@ const routeros =
     return m.menu === menu && s.words[m.at] === command ? setting(s, name, kind, m.at + 1) : [];
   };
 
+/** The nearest parent holds SNMP system contact and location. */
+const isSnmpSection = (s: Statement): boolean => parentIs(s, 1, 'snmp') || parentIs(s, 1, 'system') || parentIs(s, 1, 'snmp-system');
+
 const ALL = 'all' as const;
 
 /** One row per cell of the D8 right column, plus the generic free text of D3 rule 4. */
@@ -318,11 +263,19 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = [
   { vendors: ALL, find: textAfter('snmp', 'location') },
   { vendors: ALL, find: textAfter('system', 'contact') },
   { vendors: ALL, find: textAfter('system', 'location') },
+  { vendors: ALL, find: textAfter('snmp-server', 'system-contact') }, // AOS-CX
+  { vendors: ALL, find: textAfter('snmp-server', 'system-location') },
+  { vendors: ALL, find: textAfter('snmp-system', 'contact') }, // PAN-OS set form
+  { vendors: ALL, find: textAfter('snmp-system', 'location') },
   {
-    // brace and section forms: `snmp { contact "…"; }`, SR OS `system` > `contact "…"`
+    // brace and section forms: `snmp { contact "…"; }`, SR OS `system` > `contact "…"`, PAN-OS `snmp-system { … }`
     vendors: ALL,
-    find: (s) =>
-      (s.words[0] === 'contact' || s.words[0] === 'location') && (parentIs(s, 1, 'snmp') || parentIs(s, 1, 'system')) ? restFrom(s, 1) : [],
+    find: (s) => ((s.words[0] === 'contact' || s.words[0] === 'location') && isSnmpSection(s) ? restFrom(s, 1) : []),
+  },
+  {
+    // PAN-OS XML `<snmp-system><contact>…</contact>`
+    vendors: ALL,
+    find: (s) => (parentIs(s, 1, 'snmp-system') ? [...xmlElement(s, 'contact', 'text'), ...xmlElement(s, 'location', 'text')] : []),
   },
 
   // Host names
@@ -460,135 +413,17 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = [
   { vendors: ['paloalto-panos'], find: (s) => xmlElement(s, 'login-banner', 'text') },
 ];
 
-// ---------------------------------------------------------------------------
-// Comments
-
 /** Free-text words whose value runs to the end of the line (D3 rule 4). */
 const TEXT_KEYWORDS: ReadonlySet<string> = new Set(['description', 'remark', 'comment', 'comments', 'alias']);
 
-const LEADERS: readonly string[] = ['/*', '//', '!', '#', ';'];
-
-/** The body of a comment line: after its leader (repeated) and blanks, before a closing `*` `/`. */
-const commentBody = (line: string): Span | undefined => {
-  let i = 0;
-  while (i < line.length && (line[i] === ' ' || line[i] === '\t')) i++;
-  const leader = LEADERS.find((l) => line.startsWith(l, i));
-  if (leader === undefined) return undefined;
-  const repeat = leader === '/*' ? '*' : leader === '//' ? '/' : leader;
-  i += leader.length;
-  while (i < line.length && line[i] === repeat) i++;
-  let body = trimSpan(line, { start: i, end: line.length });
-  if (leader === '/*' && line.slice(body.start, body.end).endsWith('*/')) body = trimSpan(line, { start: body.start, end: body.end - 2 });
-  return body;
-};
-
-const hasLetterOrDigit = (s: string): boolean => {
-  for (const c of s) if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return true;
-  return false;
-};
-
-/** First whitespace-delimited word of a span. */
-const firstWord = (line: string, s: Span): Span => {
-  let end = s.start;
-  while (end < s.end && line[end] !== ' ' && line[end] !== '\t') end++;
-  return { start: s.start, end };
-};
-
-/**
- * `<label> : <value>` and `<label> = <value>` header fields (AOS-CX, RouterOS; Arista `device:` in a
- * kept header only, since Huawei writes `# Device: <model>`). Contact and location fields are free
- * text: the whole comment is text unless keepText.
- */
-const labelField = (line: string, body: Span, kept: boolean): FoundValue[] => {
-  let start = body.start;
-  while (start < body.end && (line[start] === ':' || line[start] === ' ' || line[start] === '\t')) start++;
-  let sep = -1;
-  for (let i = start; i < body.end; i++) {
-    if (line[i] === ':' || line[i] === '=') {
-      sep = i;
-      break;
-    }
-  }
-  if (sep < 0) return [];
-  const label = line
-    .slice(start, sep)
-    .toLowerCase()
-    .split(/[ \t]+/)
-    .filter((w) => w !== '')
-    .join(' ')
-    .replace(/\.$/, '');
-  const rest = trimSpan(line, { start: sep + 1, end: body.end });
-  if (rest.start >= rest.end) return [];
-  if (label.includes('serial') || label === 'software id') return [value(firstWord(line, rest), 'serial')];
-  if (label === 'hostname' || label === 'host name' || label === 'system name' || (kept && label === 'device')) return [value(firstWord(line, rest), 'host')];
-  if (label.includes('mac address')) return [value(firstWord(line, rest), 'mac')];
-  return [];
-};
-
-/** The words of a span with their offsets. */
-const wordsOf = (line: string, s: Span): Span[] => {
-  const out: Span[] = [];
-  let i = s.start;
-  while (i < s.end) {
-    while (i < s.end && (line[i] === ' ' || line[i] === '\t')) i++;
-    const from = i;
-    while (i < s.end && line[i] !== ' ' && line[i] !== '\t') i++;
-    if (i > from) out.push({ start: from, end: i });
-  }
-  return out;
-};
-
-/** Fields of a kept header: labelled fields, a closing `by <user>`, FortiGate's `:user=<user>`. */
-const headerFields = (line: string, body: Span): FoundValue[] => {
-  const out = labelField(line, body, true);
-  const words = wordsOf(line, body);
-  const by = words[words.length - 2];
-  const user = words[words.length - 1];
-  if (by && user && line.slice(by.start, by.end).toLowerCase() === 'by' && line.slice(user.start, user.end).toLowerCase() !== 'routeros') {
-    out.push(value(user, 'user'));
-  }
-  const text = line.slice(body.start, body.end);
-  if (text.startsWith('config-version=')) {
-    const at = text.indexOf(':user=');
-    if (at >= 0) {
-      const from = body.start + at + 6;
-      const colon = line.indexOf(':', from);
-      out.push(value({ start: from, end: colon < 0 || colon > body.end ? body.end : colon }, 'user'));
-    }
-  }
-  return out;
-};
-
-const DIRECTIVE = 'sentriflow-';
-
-/** Values of a comment line, or undefined when the line has no comment leader. */
-const commentValues = (line: string): FoundValue[] | undefined => {
-  const body = commentBody(line);
-  if (!body) return undefined;
-  const text = line.slice(body.start, body.end);
-  if (!hasLetterOrDigit(text)) return []; // only its marker
-  if (text.toLowerCase().startsWith(DIRECTIVE)) {
-    // an inline directive is kept; its `-- reason` is free text
-    const sep = /(?:^|\s)--(?:\s|$)/.exec(text);
-    if (!sep) return [];
-    const reason = trimSpan(line, { start: body.start + sep.index + sep[0].length, end: body.end });
-    return reason.start < reason.end ? [value(reason, 'text')] : [];
-  }
-  if (KEPT_COMMENT.some((re) => re.test(line))) return headerFields(line, body);
-  // any other comment is free text; with keepText its labelled fields are still identity
-  return [value(body, 'text'), ...labelField(line, body, false)];
-};
-
 // ---------------------------------------------------------------------------
 // Filtering
-
-const isHexDigit = (c: string): boolean => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 
 /** Twelve hex digits in any of the MAC notations (colon, hyphen, Cisco dotted, Huawei hyphen-quad, `xxxxxx-xxxxxx`). */
 const isMacLike = (s: string): boolean => {
   let hex = 0;
   for (const c of s) {
-    if (isHexDigit(c)) hex++;
+    if (isHexCode(c.charCodeAt(0))) hex++;
     else if (c !== ':' && c !== '-' && c !== '.') return false;
   }
   return hex === 12;

@@ -135,12 +135,17 @@ function astFacts(ast: readonly ConfigNode[]): AstFacts {
   return facts;
 }
 
-type DirectiveParse =
+/** @internal */
+export type DirectiveParse =
   | { ok: true; kind: InlineDirectiveKind; ruleIds: string[]; reason?: string }
   | { ok: false; error: string };
 
-/** Parses `sentriflow-<kind> <IDs> [-- reason]` (comment leader already removed). */
-function parseDirectiveBody(body: string): DirectiveParse {
+/**
+ * Parses `sentriflow-<kind> <IDs> [-- reason]` (comment leader already removed). The sanitiser uses
+ * it to tell a real directive from a comment that only starts with `sentriflow-`.
+ * @internal
+ */
+export function parseDirectiveBody(body: string): DirectiveParse {
   const m = /^sentriflow-(\S+)(.*)$/i.exec(body);
   if (!m?.[1]) return { ok: false, error: 'not a directive' };
   const kind = m[1].toLowerCase();

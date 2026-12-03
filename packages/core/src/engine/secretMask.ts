@@ -63,7 +63,12 @@ export const tokenize = (line: string): Token[] => {
     let word = line.slice(start, end).toLowerCase();
     if (quoted || word.includes('"') || word.includes("'")) word = word.replace(/["']/g, '');
     const last = word.charCodeAt(word.length - 1);
-    if (last === 59 || last === 123) word = word.replace(/[;{]+$/, ''); // `;` or `{`
+    if (last === 59 || last === 123) {
+      // trailing `;` or `{`, cut by index: a `[;{]+$` pattern backtracks on a long run (quadratic)
+      let cut = word.length - 1;
+      while (cut > 0 && (word.charCodeAt(cut - 1) === 59 || word.charCodeAt(cut - 1) === 123)) cut--;
+      word = word.slice(0, cut);
+    }
     tokens.push({ start, end, word, quoted });
     start = -1;
   };

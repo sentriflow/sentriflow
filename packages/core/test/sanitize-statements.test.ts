@@ -12,6 +12,7 @@ import {
 } from '../src/sanitize/statements';
 import type { FoundValue } from '../src/sanitize/statements';
 import { TOKEN_MIN_ENTROPY, TOKEN_MIN_LENGTH, isUnknownSecretToken } from '../src/sanitize/tokens';
+import { tokenize } from '../src/engine/secretMask';
 
 interface Options {
   keepText?: boolean;
@@ -67,6 +68,8 @@ const D8: readonly Case[] = [
   ['aruba-aoscx', '! Hostname               : loc0-ms-sw1', ['text:Hostname               : loc0-ms-sw1']],
   ['aruba-aoscx', '    system-mac 94:60:d5:00:00:01', ['mac:94:60:d5:00:00:01']],
   ['aruba-aoscx', '    active-gateway ip mac 12:00:00:00:6b:00', ['mac:12:00:00:00:6b:00']],
+  ['aruba-aoscx', 'snmp-server system-contact xxx@isnic.is', ['text:xxx@isnic.is']],
+  ['aruba-aoscx', 'snmp-server system-location ISNIC - Katrinartun', ['text:ISNIC - Katrinartun']],
   // aruba-aosswitch
   ['aruba-aosswitch', 'hostname "HP-2920-core"', ['name:HP-2920-core']],
   ['aruba-aosswitch', 'password manager user-name "netadmin" sha256 "x"', ['account:netadmin']],
@@ -176,6 +179,14 @@ const D8: readonly Case[] = [
   ['paloalto-panos', 'set deviceconfig system login-banner "Property of Acme Corp"', ['text:Property of Acme Corp']],
   ['paloalto-panos', '        login-banner "Authorized { only }";', ['text:Authorized { only }']],
   ['paloalto-panos', '          <login-banner>Authorized access only.</login-banner>', ['text:Authorized access only.']],
+  // SNMP contact and location forms from the corpus (fix round 1)
+  ['paloalto-panos', '              location ntc;', ['text:ntc'], { parents: ['deviceconfig', 'system', 'snmp-setting', 'snmp-system'] }],
+  ['paloalto-panos', '              contact "john smith";', ['text:john smith'], { parents: ['deviceconfig', 'system', 'snmp-setting', 'snmp-system'] }],
+  ['paloalto-panos', 'set deviceconfig system snmp-setting snmp-system contact "Jane Doe"', ['text:Jane Doe']],
+  ['paloalto-panos', 'set deviceconfig system snmp-setting snmp-system location Sydney', ['text:Sydney']],
+  ['paloalto-panos', '              <contact>Jane Doe</contact>', ['text:Jane Doe'], { parents: ['config', 'snmp-setting', 'snmp-system'] }],
+  ['paloalto-panos', '              <location>Sydney DC 2</location>', ['text:Sydney DC 2'], { parents: ['config', 'snmp-setting', 'snmp-system'] }],
+  ['paloalto-panos', '              <location>Sydney DC 2</location>', [], { parents: ['config', 'shared', 'region'] }],
   // vyos (VyOS and EdgeOS)
   ['vyos', 'set system host-name edge1', ['name:edge1']],
   ['vyos', 'set system domain-name corp.acme.net', ['name:corp.acme.net']],
@@ -223,6 +234,11 @@ const COMMENTS: readonly Case[] = [
   ['cisco-ios', '! sentriflow-disable-next-line NET-DOC-001', []],
   ['cisco-ios', '! sentriflow-disable-next-line NET-DOC-001 -- Jane approved this', ['text:Jane approved this']],
   ['cisco-ios', '! sentriflow-disable-next-line NET-DOC-001 -- Jane approved this', [], { keepText: true }],
+  ['cisco-ios', '! sentriflow-team call Jane Doe', ['text:sentriflow-team call Jane Doe']], // not a directive
+  ['cisco-ios', '! sentriflow-disable-next-line', ['text:sentriflow-disable-next-line']], // no rule id: not a directive
+  ['juniper-junos', '/* sentriflow-disable-file JUN-SYS-003 -- lab box */', ['text:lab box']],
+  ['mikrotik-routeros', '# Jane Doe 0412 managed by RouterOS', ['text:Jane Doe 0412 managed by RouterOS']],
+  ['mikrotik-routeros', '# jan/02/1970 00:00:00 by RouterOS 6.48.6', []],
   ['cisco-ios', '! Command: show running-config', []],
   ['cisco-nxos', '!Command: show running-config', []],
   ['cisco-ios', '!RANCID-CONTENT-TYPE: cisco', []],
@@ -404,7 +420,14 @@ describe('KEPT_COMMENT (D3 rule 4)', () => {
   for (const line of kept) test(line, () => expect(KEPT_COMMENT.some((re) => re.test(line))).toBe(true));
 
   test('other comments are not kept', () => {
-    for (const line of ['! Rack 4, owned by Jane Doe', '# Jane Doe', '! Last configuration change at 09:10 by jsmith', '// notes']) {
+    for (const line of [
+      '! Rack 4, owned by Jane Doe',
+      '# Jane Doe',
+      '! Last configuration change at 09:10 by jsmith',
+      '// notes',
+      '# Jane Doe 0412 managed by RouterOS',
+      '# by RouterOS 7.16 for Jane Doe',
+    ]) {
       expect(KEPT_COMMENT.some((re) => re.test(line))).toBe(false);
     }
   });
@@ -494,6 +517,29 @@ describe('unknown secret tokens (D3 rule 7)', () => {
       '',
     ]) {
       expect(isUnknownSecretToken(t)).toBe(false);
+    }
+  });
+});
+
+describe('linear time (fix round 1)', () => {
+  const N = 16 * 1024;
+  const timed = (f: () => void): number => {
+    const t = performance.now();
+    f();
+    return performance.now() - t;
+  };
+
+  test('the tokenizer trims a long run of `;` or `{` in linear time', () => {
+    // a run of `;` that is not at the end, in a token that ends in `;`, backtracks at every start
+    for (const run of [';'.repeat(N), `${';'.repeat(N)}x;`, `${'{'.repeat(N)}x{`, `"a"${';{'.repeat(N / 2)}x;`]) {
+      expect(timed(() => tokenize(run))).toBeLessThan(50);
+    }
+    expect(tokenize(`host-name r1${';'.repeat(5)}`)[1]?.word).toBe('r1');
+  });
+
+  test('identityValues stays fast on 16 KiB lines', () => {
+    for (const line of [`${';'.repeat(N)}x;`, `hostname ${';'.repeat(N)}x;`, `# ${'by '.repeat(N / 3)}RouterOS`, `! ${'a: '.repeat(N / 3)}`]) {
+      expect(timed(() => identityValues(line, undefined, { keepText: false, comment: commentish(line) }))).toBeLessThan(100);
     }
   });
 });

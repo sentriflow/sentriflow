@@ -1,6 +1,8 @@
 // Names the config sanitiser keeps, and the shape of a domain name (gecko#60, design D9).
 // Values are matched by string scanning only; nothing here builds a RegExp from input.
 
+import { isHexCode } from './chars';
+
 /**
  * Public services shared by millions of devices, so they identify no one (D9). A name is kept when it
  * equals an entry or ends in `.` plus an entry; an entry that starts with `.` (a reserved top-level
@@ -69,7 +71,6 @@ const MAX_TLD = 24;
 
 const isLowerLetter = (c: string): boolean => c >= 'a' && c <= 'z';
 const isDigit = (c: string): boolean => c >= '0' && c <= '9';
-const isHexDigit = (c: string): boolean => isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 
 /** A label of lower-case letters, digits and hyphens that starts with a letter or digit. */
 const isLabel = (label: string): boolean => {
@@ -82,7 +83,7 @@ const isLabel = (label: string): boolean => {
 
 /** `aaaa.bbbb.cccc`: a Cisco dotted MAC address, not a name (preflight B4). */
 const isDottedMac = (labels: readonly string[]): boolean =>
-  labels.length === 3 && labels.every((l) => l.length === 4 && [...l].every(isHexDigit));
+  labels.length === 3 && labels.every((l) => l.length === 4 && [...l].every((c) => isHexCode(c.charCodeAt(0))));
 
 /**
  * D9 shape test for a token found outside any identity statement: two or more dot-separated labels

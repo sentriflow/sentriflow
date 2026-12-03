@@ -1,6 +1,8 @@
 // Unknown secret tokens of the config sanitiser (gecko#60, design D3 rule 7): a long random-looking
 // token that no keyword names. Linear in the token length; nothing here builds a RegExp from input.
 
+import { isHexCode } from './chars';
+
 /** Shortest token judged by its entropy (Task 5 may tune it while its recall test passes). */
 export const TOKEN_MIN_LENGTH = 24;
 /** Lowest Shannon entropy, in bits per character, of a token judged random. */
@@ -11,7 +13,6 @@ const HEX_MIN_LENGTH = 32;
 const isDigit = (c: number): boolean => c >= 48 && c <= 57;
 const isUpper = (c: number): boolean => c >= 65 && c <= 90;
 const isLower = (c: number): boolean => c >= 97 && c <= 122;
-const isHex = (c: number): boolean => isDigit(c) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102);
 /** `+`, `/`, `=`, `_`, `-`: the rest of the base64 and base64url alphabets. */
 const isTokenPunct = (c: number): boolean => c === 43 || c === 47 || c === 61 || c === 95 || c === 45;
 
@@ -44,7 +45,7 @@ export const isUnknownSecretToken = (token: string): boolean => {
     else if (isUpper(c)) upper = true;
     else if (isLower(c)) lower = true;
     else if (!isTokenPunct(c)) return false;
-    if (!isHex(c)) allHex = false;
+    if (!isHexCode(c)) allHex = false;
   }
   if (allHex && token.length >= HEX_MIN_LENGTH) return true;
   return digit && upper && lower && entropy(token) >= TOKEN_MIN_ENTROPY;
