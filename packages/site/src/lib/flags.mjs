@@ -39,3 +39,13 @@ export const CI_PAGE = true;
  * @type {boolean}
  */
 export const VSCODE_RULE_LINKS = false;
+
+/**
+ * True once a release carries the config sanitiser (gecko#60: the owner flips
+ * it). It turns on the playground's "Contribute this config" link to the
+ * share-config issue form and the sentence under it. Off, `#play-data` holds
+ * an empty `shareConfigUrl`: the sanitise button, the preview and the copy
+ * still work, but the panel offers no way to contribute.
+ * @type {boolean}
+ */
+export const SHARE_CONFIG = false;

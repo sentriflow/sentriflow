@@ -4,6 +4,10 @@
  *   public/play/engine.<hash8>.js   the engine worker: src/play/worker.ts with the
  *                                   engine root's scripts/browser-entry.ts (ESM)
  *   public/play/play.<hash8>.js     the page script: src/play/ui.ts
+ *   public/play/share.<hash8>.js    the "Sanitise to share" panel: src/play/share.ts,
+ *                                   which the page script imports on the first click
+ *                                   (gecko#60). Site code, so it is built from every
+ *                                   engine root; without a sanitiser it is never loaded.
  *   public/play/sanitize.<hash8>.js the config sanitiser: the engine root's
  *                                   scripts/browser-sanitize-entry.ts (ESM), which
  *                                   the worker imports on the first sanitise request
@@ -12,7 +16,7 @@
  *                                   presence is the playground's capability to sanitise.
  *   public/play/examples/<ID>.js    `export default {"vendor":"<id>","text":"<failing example>"}`
  *                                   for every rule with examples in the engine root
- *   src/data/playground-assets.json `{ engine, ui, sanitize? }`: the scripts' URLs
+ *   src/data/playground-assets.json `{ engine, ui, share, sanitize? }`: the scripts' URLs
  *
  * <hash8> is the first 8 hex digits of the file's SHA-256. public/play/ is
  * rebuilt from scratch, so no stale script is left behind. Every output is
@@ -108,6 +112,7 @@ export async function buildPlayground(engineRoot: string, site: string = SITE): 
 
   const engine = await hashedBundle(out, 'engine', join(site, 'src', 'play', 'worker.ts'), { '@engine/browser-entry': entry });
   const ui = await hashedBundle(out, 'play', join(site, 'src', 'play', 'ui.ts'));
+  const share = await hashedBundle(out, 'share', join(site, 'src', 'play', 'share.ts'));
   const sanitizeEntry = join(engineRoot, SANITIZE_ENTRY);
   const sanitize = existsSync(sanitizeEntry) ? await hashedBundle(out, 'sanitize', sanitizeEntry) : undefined;
   const examples = await writeExamples(engineRoot, join(out, 'examples'));
@@ -115,6 +120,7 @@ export async function buildPlayground(engineRoot: string, site: string = SITE): 
   const assets: PlaygroundAssets = {
     engine: `/play/${engine.file}`,
     ui: `/play/${ui.file}`,
+    share: `/play/${share.file}`,
     ...(sanitize ? { sanitize: `/play/${sanitize.file}` } : {}),
   };
   const assetsFile = join(site, 'src', 'data', 'playground-assets.json');
@@ -124,7 +130,7 @@ export async function buildPlayground(engineRoot: string, site: string = SITE): 
   const size = (b: Buffer): string => `${b.length} bytes, ${gzipSync(b).length} gzip`;
   const sanitizeNote = sanitize ? `sanitiser ${assets.sanitize} (${size(sanitize.bytes)})` : `no sanitiser (the engine root has no ${SANITIZE_ENTRY})`;
   console.log(
-    `build-playground: engine ${assets.engine} (${size(engine.bytes)}); ui ${assets.ui} (${size(ui.bytes)}); ${sanitizeNote}; ${examples} example modules (engine root ${engineRoot})`,
+    `build-playground: engine ${assets.engine} (${size(engine.bytes)}); ui ${assets.ui} (${size(ui.bytes)}); share ${assets.share} (${size(share.bytes)}); ${sanitizeNote}; ${examples} example modules (engine root ${engineRoot})`,
   );
   return assets;
 }

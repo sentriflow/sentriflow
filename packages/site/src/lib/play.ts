@@ -4,6 +4,7 @@
  * script reads and the prerendered findings of the default sample.
  */
 import { readFileSync } from 'node:fs';
+import { SHARE_CONFIG } from './flags.mjs';
 import { getSiteData } from './data';
 import { repoPath } from './repo';
 import { links } from './site';
@@ -44,6 +45,8 @@ export function getPlayData(): PlayData {
   return {
     engineUrl: assets.engine,
     ...(assets.sanitize !== undefined ? { sanitizeUrl: assets.sanitize } : {}),
+    shareUrl: assets.share,
+    shareConfigUrl: SHARE_CONFIG ? links.shareConfig : '',
     defaultSample: data.playground.defaultSample,
     samples: data.playground.samples,
     vendors: data.vendors.map((v) => ({ id: v.id, name: v.name, tier: v.tier, ...(v.corpus ? { deviceFiles: v.corpus.deviceFiles } : {}) })),

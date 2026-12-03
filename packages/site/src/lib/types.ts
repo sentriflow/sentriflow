@@ -245,11 +245,13 @@ export type WorkerMessage =
 
 /**
  * src/data/playground-assets.json (scripts/build-playground.ts): the URLs of the hashed
- * scripts. `sanitize` is present only when the engine root has scripts/browser-sanitize-entry.ts.
+ * scripts. `sanitize` is present only when the engine root has scripts/browser-sanitize-entry.ts;
+ * `share` (the "Sanitise to share" panel, site code) is always built.
  */
 export interface PlaygroundAssets {
   engine: string;
   ui: string;
+  share: string;
   sanitize?: string;
 }
 
@@ -267,6 +269,13 @@ export interface PlayData {
    * worker imports it on the first sanitise request.
    */
   sanitizeUrl?: string;
+  /** URL of the "Sanitise to share" panel module (`playground-assets.json` `share`): the UI imports it on the first click. */
+  shareUrl: string;
+  /**
+   * The share-config issue form (`links.shareConfig`) for the panel's "Contribute this config" link,
+   * or '' while the SHARE_CONFIG flag is off: the panel then has no contribute link.
+   */
+  shareConfigUrl: string;
   defaultSample: string;
   /** In vendors order: one per Tier 1 platform, so `?vendor=<id>` can load its sample (ruling C3). */
   samples: PlaygroundSample[];

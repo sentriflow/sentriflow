@@ -1,5 +1,6 @@
 /** Browser checks for /play/ (site design 3.2). */
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { checkOtherSample, defaultSample, engineReady, findingKey, listedFindings, otherKeys, otherSample, siteData } from './helpers';
 
 const CTRL_ENTER = process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter';
@@ -173,6 +174,7 @@ test('tab order matches design 3.2', async ({ page }) => {
     '#sample',
     '#vendor',
     '#check',
+    '#sanitise',
     '#cfg',
     'filter',
     // Findings: each "line N" button, then its rule id link.
@@ -385,4 +387,131 @@ test('a mistyped inline directive shows a warning with its line', async ({ page 
   await box.locator('summary').click();
   await expect(box).toContainText('Line 1');
   await expect(box).toContainText('unknown directive "sentriflow-disable-nextline"');
+});
+
+test.describe('Sanitise to share (gecko#60 Task 8)', () => {
+  const ISSUE_FORM = 'https://github.com/sentriflow/sentriflow/issues/new?template=share-config.yml';
+  /** The default sample's description line, which the sanitiser replaces unless "Keep descriptions and comments" is on. */
+  const description = (() => {
+    const line = defaultSample.text.split('\n').find((l) => /^ description /.test(l));
+    if (!line) throw new Error('the default sample has no description line');
+    return line;
+  })();
+  const hostname = defaultSample.text.split('\n')[0] ?? '';
+
+  async function openPanel(page: Page): Promise<void> {
+    await engineReady(page);
+    const sanitise = page.locator('#sanitise');
+    await expect(sanitise).toBeVisible();
+    await expect(sanitise).toHaveText('Sanitise to share');
+    await sanitise.click();
+    await expect(page.locator('#share-pre mark.san').first()).toBeVisible({ timeout: 20_000 });
+  }
+
+  test('sanitises the default sample: marks, summary, copy; no request but the share and sanitiser modules', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const seen: string[] = [];
+    page.on('request', (r) => seen.push(r.url()));
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.waitForLoadState('networkidle');
+    const before = seen.length;
+    const origin = new URL(page.url()).origin;
+
+    await openPanel(page);
+    const panel = page.locator('#share');
+    await expect(panel).toBeVisible();
+    await expect(panel.locator('h2#share-h')).toHaveText('Sanitised copy');
+    await expect(page.locator('#share-h')).toBeFocused();
+    await expect(panel.locator('p').first()).toHaveText(/^Replaced \d+ values? on \d+ of \d+ lines: .*\.$/);
+    await expect(panel).toContainText('Read it before you share it. A sanitiser can miss a secret it does not know.');
+    const marks = await page.locator('#share-pre mark.san').allInnerTexts();
+    expect(marks.length).toBeGreaterThan(0);
+    for (const m of marks) expect(m).toMatch(/^sf[a-z]+-\d+$/);
+    const preview = await page.locator('#share-pre').innerText();
+    expect(preview.split('\n').length).toBe(defaultSample.text.replace(/\n$/, '').split('\n').length);
+    expect(preview).toContain('hostname sfhost-1');
+    expect(preview).not.toContain(hostname);
+    expect(preview).not.toContain(description);
+
+    // "Keep descriptions and comments" runs it again with the text kept.
+    await page.getByLabel('Keep descriptions and comments').check();
+    await expect(page.locator('#share-pre')).toContainText(description);
+    await expect(page.getByLabel('Keep descriptions and comments')).toBeChecked();
+    await expect(page.getByLabel('Keep descriptions and comments')).toBeFocused();
+
+    // By id: the button's name changes to "Copied".
+    const copy = page.locator('#share-copy');
+    await expect(copy).toHaveText('Copy sanitised config');
+    await copy.click();
+    await expect(copy).toHaveText('Copied');
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toBe(await page.locator('#share-pre').innerText());
+    expect(copied).toContain('hostname sfhost-1');
+    expect(copied).toContain(description);
+    await expect(copy).toHaveText('Copy sanitised config', { timeout: 4000 });
+
+    await page.waitForLoadState('networkidle');
+    const added = seen.slice(before).map((u) => new URL(u));
+    expect(added.every((u) => u.origin === origin && /^\/play\/(share|sanitize)\.[0-9a-f]{8}\.js$/.test(u.pathname) && u.search === '')).toBe(true);
+    expect(added.some((u) => u.pathname.startsWith('/play/share.'))).toBe(true);
+  });
+
+  test('without SHARE_CONFIG the panel has no contribute link; with an issue-form URL its href is that fixed address', async ({ page }) => {
+    await page.goto('/play/');
+    const data = JSON.parse((await page.locator('#play-data').textContent()) ?? '{}') as { shareConfigUrl: string };
+    expect(data.shareConfigUrl).toBe('');
+    await openPanel(page);
+    await expect(page.locator('#share a')).toHaveCount(0);
+    await expect(page.locator('#share')).not.toContainText('Opens a GitHub issue form');
+    await expect(page.getByRole('button', { name: 'Copy sanitised config' })).toBeVisible();
+
+    // The same page as a build with SHARE_CONFIG on: #play-data carries the address.
+    await page.route('**/play/', async (route) => {
+      const res = await route.fetch();
+      const body = (await res.text()).replace('"shareConfigUrl":""', `"shareConfigUrl":${JSON.stringify(ISSUE_FORM)}`);
+      await route.fulfill({ response: res, body });
+    });
+    await page.goto('/play/');
+    await openPanel(page);
+    const link = page.getByRole('link', { name: 'Contribute this config' });
+    await expect(link).toHaveAttribute('href', ISSUE_FORM);
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(page.locator('#share')).toContainText('Opens a GitHub issue form. Nothing is sent from this page: you paste the copy there yourself.');
+    // Rendered at run time only; the page it names is not followed here (ruling A15).
+    await expect(page.getByRole('link', { name: 'What happens to a shared config' })).toHaveAttribute('href', '/community/share-config/');
+  });
+
+  test('editing the config hides the panel', async ({ page }) => {
+    await page.goto('/play/');
+    await openPanel(page);
+    await page.locator('#cfg').press('End');
+    await page.locator('#cfg').pressSequentially('x');
+    await expect(page.locator('#share')).toBeHidden();
+  });
+
+  test('when the clipboard refuses, the preview is selected and the button says to press Ctrl+C', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('denied')) } });
+    });
+    await page.goto('/play/');
+    await openPanel(page);
+    const copy = page.locator('#share-copy');
+    await copy.click();
+    await expect(copy).toHaveText('Press Ctrl+C to copy');
+    const selected = await page.evaluate(() => String(getSelection()));
+    expect(selected).toBe(await page.locator('#share-pre').innerText());
+  });
+
+  test('a sanitiser that cannot load gives "The config could not be sanitised" and copies nothing', async ({ page }) => {
+    await page.route('**/play/sanitize.*', (route) => route.abort());
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.locator('#sanitise').click();
+    const alert = page.locator('#share [role="alert"]');
+    await expect(alert).toHaveText('The config could not be sanitised. Nothing was copied. Use the CLI instead: sentriflow sanitize <file>.', { timeout: 20_000 });
+    await expect(page.locator('#share-pre')).toHaveCount(0);
+    await expect(page.locator('#share-copy')).toHaveCount(0);
+  });
 });

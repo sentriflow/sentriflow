@@ -7,10 +7,12 @@
  * the design's table. It also binds the Copy button (ruling C2: /play/ loads
  * no /copy.js).
  *
- * Nothing is stored anywhere: no localStorage, no cookies. The only request it
- * can make is `import()` of /play/examples/<RULE-ID>.js for `?rule=`, which the
- * page's script-src allows; connect-src is 'none'. (The worker, not this
- * script, imports the same-origin sanitiser module on a sanitise request.)
+ * Nothing is stored anywhere: no localStorage, no cookies. The only requests it
+ * can make are `import()` of /play/examples/<RULE-ID>.js for `?rule=` and of the
+ * "Sanitise to share" panel (/play/share.<hash8>.js, gecko#60) on that button's
+ * first click, which the page's script-src allows; connect-src is 'none'. (The
+ * worker, not this script, imports the same-origin sanitiser module on a sanitise
+ * request.) The button shows only when the engine has the sanitiser.
  */
 import type { PlayData, ScanOutcome } from '../lib/types';
 import {
@@ -30,7 +32,8 @@ import {
   type Level,
   type UiFinding,
 } from './logic';
-import { EngineRunner, type CheckResult } from './runner';
+import { EngineRunner, type CheckResult, type SanitizeCheck } from './runner';
+import type openShare from './share';
 
 /** How a check was started: from the button or Ctrl/Cmd+Enter (focus moves to the results), a select, or the page itself. */
 type Mode = 'key' | 'select' | 'quiet';
@@ -60,6 +63,8 @@ const live = $('#play-live');
 const msgs = $('#play-msgs');
 const list = $('#findings');
 const auto = vendorSel.options[0];
+const sanitiseBtn = $<HTMLButtonElement>('#sanitise');
+const share = $('#share');
 
 const GUTTER: Record<Level, string> = { error: 'e', warning: 'w', info: 'n' };
 const CLI = '<code>npm install -g @sentriflow/cli</code>';
@@ -114,6 +119,7 @@ function edited(): void {
   ta.rows = n + 1;
   meta.textContent = lines(n);
   if (auto) auto.text = 'Auto-detect';
+  share.hidden = true; // the sanitised copy no longer matches the editor
   // A check still running (or waiting for the engine) answers for text that is gone: drop it.
   // There is no run on typing, so the edit simply leaves the gutter unmarked until the next check.
   gen++;
@@ -336,7 +342,29 @@ sampleSel.addEventListener('change', () => {
   if (sample) request('select');
 });
 vendorSel.addEventListener('change', () => {
+  share.hidden = true;
   if (ta.value.trim() !== '') request('select');
+});
+
+// "Sanitise to share" (gecko#60): the panel module is imported once, on the first click.
+let shareModule: Promise<{ default: typeof openShare }> | undefined;
+sanitiseBtn.addEventListener('click', () => {
+  const text = ta.value;
+  const vendorId = vendorSel.value || undefined;
+  const r = runner;
+  if (text.trim() === '' || !r) return;
+  // Over 5 MB the panel reports a failure at once rather than after the time limit.
+  const run = (keepText: boolean): Promise<SanitizeCheck> =>
+    precheck(text) ? Promise.resolve({ error: 'too large' }) : r.ready.catch(() => undefined).then(() => r.sanitize(text, vendorId, keepText));
+  shareModule ??= import(data.shareUrl) as Promise<{ default: typeof openShare }>;
+  shareModule.then(
+    (m) => m.default(share, run, { issueForm: data.shareConfigUrl, guide: '/community/share-config/' }),
+    () => {
+      shareModule = undefined;
+      share.hidden = false;
+      share.innerHTML = '<p role="alert">The config could not be sanitised. Nothing was copied. Use the CLI instead: <code>sentriflow sanitize &#60;file&#62;</code>.</p>';
+    },
+  );
 });
 
 for (const input of filters) {
@@ -446,6 +474,7 @@ requestAnimationFrame(() =>
     }
     runner.ready.then(() => {
       ready = true;
+      sanitiseBtn.hidden = runner?.canSanitize !== true;
       status.textContent = statusText;
       paintButton();
       pump();

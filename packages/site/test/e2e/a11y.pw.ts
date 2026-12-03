@@ -43,5 +43,13 @@ for (const scheme of SCHEMES) {
       await checkOtherSample(page, () => page.locator('#check').click());
       expect(await violations(page)).toEqual([]);
     });
+
+    test('/play/ with the "Sanitise to share" panel open has no axe violations', async ({ page }) => {
+      await page.goto('/play/');
+      await engineReady(page);
+      await page.locator('#sanitise').click();
+      await expect(page.locator('#share-pre mark.san').first()).toBeVisible({ timeout: 20_000 });
+      expect(await violations(page)).toEqual([]);
+    });
   });
 }
