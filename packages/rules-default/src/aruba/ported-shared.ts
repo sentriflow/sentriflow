@@ -5,10 +5,10 @@
 // `show running-config` on AOS-CX and AOS-Switch lists only what differs from
 // the default, so a setting that is absent is judged by its documented default
 // (docs/vendor-defaults.md). Checks that judge a setting for the whole
-// configuration (configWide) have no selector: they see every node and report
-// once, at the first statement of the configuration, and only when the
-// configuration is recognisably from that platform (a fragment or another
-// vendor's file is not evidence of a default).
+// configuration (configWide, configWideOn) have no selector: they see every
+// node and report once, at the first statement of the configuration, and only
+// when the configuration is recognisably from that platform (a fragment or
+// another vendor's file is not evidence of a default).
 
 import type { ConfigNode, Context, RuleResult, RuleCheckResult } from '@sentriflow/core';
 import { locOf } from '@sentriflow/core';
@@ -58,7 +58,7 @@ export const failAbsent = (ruleId: string, anchor: ConfigNode, message: string, 
 // Configuration index
 // ---------------------------------------------------------------------------
 
-export type ArubaPlatform = 'aoscx' | 'aosswitch';
+export type ArubaPlatform = 'aoscx' | 'aosswitch' | 'wlc';
 
 interface ConfigIndex {
   /** Top-level statements in order, with the parser's virtual_root groups flattened. */
@@ -78,12 +78,21 @@ const AOSSWITCH_MARKERS = [
   /^(no )?web-management\b/,
   /^(no )?telnet-server$/,
 ];
+// ArubaOS (WLC), as in the core vendor detection.
+const WLC_MARKERS = [
+  /^wlan (ssid-profile|virtual-ap) /,
+  /^ap-group /,
+  /^rf (arm-profile|dot11[ag]-radio-profile) /,
+  /^aaa (authentication-server radius|profile) "/,
+  /^netservice \S+ (tcp|udp|\d+)\b/,
+];
 
 const platformOf = (statements: ConfigNode[]): ArubaPlatform | undefined => {
   for (const statement of statements) {
     const text = textOf(statement);
     if (AOSCX_MARKERS.some((m) => m.test(text))) return 'aoscx';
     if (AOSSWITCH_MARKERS.some((m) => m.test(text))) return 'aosswitch';
+    if (WLC_MARKERS.some((m) => m.test(text))) return 'wlc';
     // AOS-Switch VLANs list their member ports.
     if (/^vlan \d+$/.test(text) && statement.children.some((c) => /^(no )?(un)?tagged /.test(textOf(c)))) {
       return 'aosswitch';
@@ -103,6 +112,15 @@ export const indexOf = (context: Context | undefined): ConfigIndex | undefined =
   return index;
 };
 
+/** An NTP server statement (`ntp server <address> ...`), from its `textOf`. */
+export const NTP_SERVER = /^ntp server \S+/;
+
+/**
+ * An AOS-Switch SNTP server statement (`sntp server priority <n> <address>`, or
+ * `sntp server <address>` on older ProCurve software), from its `textOf`.
+ */
+export const SNTP_SERVER = /^sntp server (?:priority \d+ \S+|(?!priority\b)\S+)/;
+
 /** Top-level statements whose text starts with `prefix` (whole words). */
 export const statementsStarting = (statements: ConfigNode[], prefix: string): ConfigNode[] =>
   statements.filter((s) => {
@@ -113,17 +131,26 @@ export const statementsStarting = (statements: ConfigNode[], prefix: string): Co
 /**
  * Check of a rule that judges a setting for the whole configuration, by the
  * platform's defaults when it is absent. The rule has no selector; the check
- * reports once, at the first statement, and only for a configuration of
- * `platform`. Every other node gets no result.
+ * reports once, at the first statement, and only for a configuration of one of
+ * `platforms`, which `judge` is told. Every other node gets no result.
  */
-export const configWide =
-  (platform: ArubaPlatform, judge: (statements: ConfigNode[], anchor: ConfigNode) => RuleCheckResult) =>
+export const configWideOn =
+  (
+    platforms: readonly ArubaPlatform[],
+    judge: (platform: ArubaPlatform, statements: ConfigNode[], anchor: ConfigNode) => RuleCheckResult
+  ) =>
   (node: ConfigNode, context: Context): RuleCheckResult => {
     const index = indexOf(context);
     const anchor = index?.statements[0];
-    if (!index || anchor !== node || index.platform !== platform) return [];
-    return judge(index.statements, anchor);
+    if (!index?.platform || anchor !== node || !platforms.includes(index.platform)) return [];
+    return judge(index.platform, index.statements, anchor);
   };
+
+/** `configWideOn` for a single platform. */
+export const configWide = (
+  platform: ArubaPlatform,
+  judge: (statements: ConfigNode[], anchor: ConfigNode) => RuleCheckResult
+) => configWideOn([platform], (_platform, statements, anchor) => judge(statements, anchor));
 
 /** All descendants of `node` (depth first), not including `node`. */
 export const descendantsOf = (node: ConfigNode): ConfigNode[] => {

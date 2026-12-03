@@ -190,3 +190,40 @@ describe('playground engine worker', () => {
     expect(worker.posted[1]).toMatchObject({ id: 3, error: expect.any(String) });
   });
 });
+
+describe('scanConfig applies inline suppressions as the CLI does', () => {
+  const NAT = ["set nat source rule 100 outbound-interface name 'eth0'", "set nat source rule 100 source address '10.40.0.0/24'"];
+  const ids = (text: string) => scanConfig(text, 'vyos').findings.map((f) => f.ruleId);
+
+  test('disable-next-line hides the finding and counts it', () => {
+    expect(ids(NAT.join('\n'))).toContain('VYOS-NAT-002');
+    const outcome = scanConfig(['# sentriflow-disable-next-line VYOS-NAT-002 -- reason', ...NAT].join('\n'), 'vyos');
+    expect(outcome.findings.map((f) => f.ruleId)).not.toContain('VYOS-NAT-002');
+    expect(outcome.suppressed).toBe(1);
+  });
+
+  test('auto-detected vendor too', () => {
+    const outcome = scanConfig(['# sentriflow-disable-next-line VYOS-NAT-002 -- reason', ...NAT].join('\n'));
+    expect(outcome.findings.map((f) => f.ruleId)).not.toContain('VYOS-NAT-002');
+    expect(outcome.suppressed).toBe(1);
+  });
+
+  test('disable / enable block', () => {
+    const text = ['# sentriflow-disable VYOS-NAT-002', ...NAT, '# sentriflow-enable VYOS-NAT-002'].join('\n');
+    const outcome = scanConfig(text, 'vyos');
+    expect(outcome.findings.map((f) => f.ruleId)).not.toContain('VYOS-NAT-002');
+    expect(outcome.suppressed).toBe(1);
+  });
+
+  test('several ids on one directive', () => {
+    const outcome = scanConfig(['# sentriflow-disable-next-line VYOS-NAT-999 VYOS-NAT-002', ...NAT].join('\n'), 'vyos');
+    expect(outcome.findings.map((f) => f.ruleId)).not.toContain('VYOS-NAT-002');
+    expect(outcome.suppressed).toBe(1);
+  });
+
+  test('a wrong rule id suppresses nothing', () => {
+    const outcome = scanConfig(['# sentriflow-disable-next-line VYOS-NAT-999', ...NAT].join('\n'), 'vyos');
+    expect(outcome.findings.map((f) => f.ruleId)).toContain('VYOS-NAT-002');
+    expect(outcome.suppressed).toBe(0);
+  });
+});

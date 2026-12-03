@@ -1,4 +1,15 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
+title: "SNTP servers should be in use"
+checks: |
+  Reads a recognised AOS-Switch configuration for `sntp server priority <n> <address>` lines, and for `sntp server <address>` as older ProCurve software writes it. When there is one, the configuration must also have `timesync sntp` and `sntp unicast`; without either, the rule reports one `warning` at the first SNTP server line. A configuration with no SNTP server gets no result: a missing time server is reported by AOSSW-TIME-001. A fragment without AOS-Switch statements gets no result.
 
-title: "SNTP should be configured"
-knownIssue: "This rule currently never reports a finding: it only runs when the feature is already configured. A fix is planned."
+  The rule applies to AOS-Switch only.
+why: |
+  HP's ProCurve switch manual says that SNTP does not operate while the SNTP mode is disabled, which is the default, even when SNTP is selected as the time synchronization method. To run SNTP, SNTP must also be selected as the time synchronization method with the `timesync` command. Unicast mode directs the switch to poll a specific server and requires at least one server address.
+sources:
+  - title: "HP ProCurve Management and Configuration Manual: Table 9-1, SNTP Parameters (ManualsLib)"
+    url: https://www.manualslib.com/manual/742768/Hp-Procurve.html?page=197
+  - title: "HP ProCurve Management and Configuration Manual: Configuring (Enabling or Disabling) the SNTP Mode (ManualsLib)"
+    url: https://www.manualslib.com/manual/742768/Hp-Procurve.html?page=202
+checked:
+  against: https://www.manualslib.com/manual/742768/Hp-Procurve.html?page=197
+  date: 2026-12-03

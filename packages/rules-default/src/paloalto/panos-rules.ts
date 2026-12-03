@@ -1258,6 +1258,62 @@ export const InterfaceManagementSecure: IRule = {
   },
 };
 
+/**
+ * PAN-MGMT-004: The management interface must not accept Telnet or HTTP
+ *
+ * `deviceconfig system service disable-telnet no` / `disable-http no` turn the
+ * clear-text services on. Both are disabled by default, so an absent statement
+ * passes. Interface management profiles are PAN-MGMT-003's.
+ */
+export const PanMgmtServiceCleartext: IRule = {
+  id: 'PAN-MGMT-004',
+  selector: 'deviceconfig',
+  vendor: 'paloalto-panos',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation:
+      'Set "deviceconfig system service disable-telnet yes" and "disable-http yes" (Device > Setup > Interfaces > Management: clear Telnet and HTTP). Manage the firewall over SSH and HTTPS.',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: generalTags('cleartext', 'hardening'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const service = childNamed(childNamed(node, 'system'), 'service');
+    const findings: RuleResult[] = [];
+
+    const telnet = childNamed(service, 'disable-telnet');
+    if (telnet && valuesOf(telnet)[0] === 'no') {
+      findings.push(
+        offenderResult(
+          'PAN-MGMT-004',
+          telnet,
+          'The management interface accepts Telnet ("disable-telnet no"). Telnet sends credentials in clear text: set "disable-telnet yes" and use SSH.',
+          'error'
+        )
+      );
+    }
+
+    const http = childNamed(service, 'disable-http');
+    if (http && valuesOf(http)[0] === 'no') {
+      findings.push(
+        offenderResult(
+          'PAN-MGMT-004',
+          http,
+          'The management interface accepts HTTP ("disable-http no"). HTTP sends credentials in clear text: set "disable-http yes" and use HTTPS.',
+          'error'
+        )
+      );
+    }
+
+    if (findings.length > 0) return findings;
+    return passResult('PAN-MGMT-004', node, 'The management interface does not accept Telnet or HTTP.');
+  },
+};
+
 // ============================================================================
 // SSL/TLS Decryption Rules
 // ============================================================================
@@ -1987,6 +2043,7 @@ export const allPaloAltoRules: IRule[] = [
   PasswordComplexityRequired,
   SnmpSecurityRequired,
   InterfaceManagementSecure,
+  PanMgmtServiceCleartext,
   DecryptionTlsMinVersion,
   DecryptionRuleDescription,
   IkeCryptoStrong,

@@ -1,1 +1,2 @@
 title: "NVUE commands should be applied"
+knownIssue: "This rule currently never reports a finding: it always passes. A fix is planned."

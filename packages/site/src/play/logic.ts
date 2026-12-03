@@ -100,11 +100,17 @@ export function banners(o: { tier: 'tier1' | 'experimental'; confidence: 'high' 
 export type Confidence = 'high' | 'low' | 'none';
 
 /**
- * Outcomes from older engine releases have no `confidence` or `parserWarnings`.
- * The one place the playground defaults them: 'high' and [].
+ * Outcomes from older engine releases have no `confidence`, `parserWarnings` or
+ * `suppressed`. The one place the playground defaults them: 'high', [] and 0.
  */
-export function outcomeDefaults(o: ScanOutcome): { confidence: Confidence; parserWarnings: ParserWarning[] } {
-  return { confidence: o.confidence ?? 'high', parserWarnings: o.parserWarnings ?? [] };
+export function outcomeDefaults(o: ScanOutcome): { confidence: Confidence; parserWarnings: ParserWarning[]; suppressed: number } {
+  return { confidence: o.confidence ?? 'high', parserWarnings: o.parserWarnings ?? [], suppressed: o.suppressed ?? 0 };
+}
+
+/** The status-line note for findings hidden by inline comments; '' when none. */
+export function suppressedNote(count: number): string {
+  if (count < 1) return '';
+  return count === 1 ? '1 finding suppressed by an inline comment' : `${count} findings suppressed by inline comments`;
 }
 
 /** The banners above a checked config's findings, in display order. */

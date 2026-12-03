@@ -137,6 +137,16 @@ export const getDestinationZones = (ruleNode: ConfigNode): string[] => {
 };
 
 /**
+ * Members of an inline `<keyword> value` or `<keyword> [ v1 v2 ]` command,
+ * as written: brackets, surrounding quotes and the trailing `;` are removed.
+ */
+const memberValues = (cmd: ConfigNode): string[] => {
+  const rest = (cmd.id ?? '').trim().replace(/;\s*$/, '').split(/\s+/).slice(1).join(' ');
+  const tokens = rest.replace(/[[\]]/g, ' ').match(/"[^"]*"|\S+/g) ?? [];
+  return tokens.map((token) => token.replace(/^"(.*)"$/, '$1').trim()).filter(Boolean);
+};
+
+/**
  * Get the applications from a rule
  * @param ruleNode The rule ConfigNode
  * @returns Array of application names
@@ -154,10 +164,7 @@ export const getApplications = (ruleNode: ConfigNode): string[] => {
     child?.id?.toLowerCase().startsWith('application ')
   );
   if (appCommands.length > 0) {
-    return appCommands.map((cmd) => {
-      const parts = cmd?.id?.split(/\s+/) ?? [];
-      return parts.slice(1).join(' ').replace(/;$/, '').trim();
-    }).filter(Boolean);
+    return appCommands.flatMap((cmd) => memberValues(cmd));
   }
 
   return [];
@@ -194,10 +201,9 @@ export const hasAnySource = (ruleNode: ConfigNode): boolean => {
     child?.id?.toLowerCase().startsWith('source ')
   );
   if (sourceCommands.length > 0) {
-    return sourceCommands.some((cmd) => {
-      const value = cmd?.id?.split(/\s+/).slice(1).join(' ').toLowerCase().replace(/;$/, '').trim();
-      return value === 'any' || value === '0.0.0.0/0';
-    });
+    return sourceCommands.some((cmd) =>
+      memberValues(cmd).some((v) => v.toLowerCase() === 'any' || v === '0.0.0.0/0')
+    );
   }
 
   return false;
@@ -224,10 +230,9 @@ export const hasAnyDestination = (ruleNode: ConfigNode): boolean => {
     child?.id?.toLowerCase().startsWith('destination ')
   );
   if (destCommands.length > 0) {
-    return destCommands.some((cmd) => {
-      const value = cmd?.id?.split(/\s+/).slice(1).join(' ').toLowerCase().replace(/;$/, '').trim();
-      return value === 'any' || value === '0.0.0.0/0';
-    });
+    return destCommands.some((cmd) =>
+      memberValues(cmd).some((v) => v.toLowerCase() === 'any' || v === '0.0.0.0/0')
+    );
   }
 
   return false;
@@ -254,10 +259,7 @@ export const hasAnyService = (ruleNode: ConfigNode): boolean => {
     child?.id?.toLowerCase().startsWith('service ')
   );
   if (serviceCommands.length > 0) {
-    return serviceCommands.some((cmd) => {
-      const value = cmd?.id?.split(/\s+/).slice(1).join(' ').toLowerCase().replace(/;$/, '').trim();
-      return value === 'any';
-    });
+    return serviceCommands.some((cmd) => memberValues(cmd).some((v) => v.toLowerCase() === 'any'));
   }
 
   return false;

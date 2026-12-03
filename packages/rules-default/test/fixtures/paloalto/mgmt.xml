@@ -1,0 +1,25 @@
+<config version="10.2.0">
+  <devices>
+    <entry name="localhost.localdomain">
+      <deviceconfig>
+        <system>
+          <hostname>fw1</hostname>
+          <service>
+            <disable-telnet>no</disable-telnet>
+            <disable-http>no</disable-http>
+          </service>
+        </system>
+      </deviceconfig>
+      <network>
+        <profiles>
+          <interface-management-profile>
+            <entry name="legacy-mgmt">
+              <telnet>yes</telnet>
+              <http>yes</http>
+            </entry>
+          </interface-management-profile>
+        </profiles>
+      </network>
+    </entry>
+  </devices>
+</config>

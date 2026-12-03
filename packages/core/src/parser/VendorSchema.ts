@@ -159,6 +159,15 @@ export interface VendorSchema {
    * and leaves. See parser/flatPathFormat.ts.
    */
   flatFormat?: FlatPathHints;
+
+  /**
+   * Formats of this vendor that the parser does not read (Cumulus Linux NVUE
+   * startup.yaml). When `pattern` (no `g` flag) matches the input text, the
+   * parse reports an UNSUPPORTED_FORMAT warning with `message`, at the first
+   * matching line; the text is still parsed as usual. Only the first matching
+   * format is reported.
+   */
+  unsupportedFormats?: ReadonlyArray<{ pattern: RegExp; message: string }>;
 }
 
 /**

@@ -1,0 +1,216 @@
+set firewall all-ping enable
+set firewall broadcast-ping disable
+set firewall group address-group GROUP1 address 192.168.1.1
+set firewall group address-group GROUP1 description policy-routed
+set firewall ipv6-name WANv6_IN default-action drop
+set firewall ipv6-name WANv6_IN description 'WAN inbound traffic forwarded to LAN'
+set firewall ipv6-name WANv6_IN enable-default-log
+set firewall ipv6-name WANv6_IN rule 10 action accept
+set firewall ipv6-name WANv6_IN rule 10 description 'Allow established/related sessions'
+set firewall ipv6-name WANv6_IN rule 10 state established enable
+set firewall ipv6-name WANv6_IN rule 10 state related enable
+set firewall ipv6-name WANv6_IN rule 20 action drop
+set firewall ipv6-name WANv6_IN rule 20 description 'Drop invalid state'
+set firewall ipv6-name WANv6_IN rule 20 state invalid enable
+set firewall ipv6-name WANv6_LOCAL default-action drop
+set firewall ipv6-name WANv6_LOCAL description 'WAN inbound traffic to the router'
+set firewall ipv6-name WANv6_LOCAL enable-default-log
+set firewall ipv6-name WANv6_LOCAL rule 10 action accept
+set firewall ipv6-name WANv6_LOCAL rule 10 description 'Allow established/related sessions'
+set firewall ipv6-name WANv6_LOCAL rule 10 state established enable
+set firewall ipv6-name WANv6_LOCAL rule 10 state related enable
+set firewall ipv6-name WANv6_LOCAL rule 20 action drop
+set firewall ipv6-name WANv6_LOCAL rule 20 description 'Drop invalid state'
+set firewall ipv6-name WANv6_LOCAL rule 20 state invalid enable
+set firewall ipv6-name WANv6_LOCAL rule 30 action accept
+set firewall ipv6-name WANv6_LOCAL rule 30 description 'Allow IPv6 icmp'
+set firewall ipv6-name WANv6_LOCAL rule 30 protocol ipv6-icmp
+set firewall ipv6-name WANv6_LOCAL rule 40 action accept
+set firewall ipv6-name WANv6_LOCAL rule 40 description 'allow dhcpv6'
+set firewall ipv6-name WANv6_LOCAL rule 40 destination port 546
+set firewall ipv6-name WANv6_LOCAL rule 40 protocol udp
+set firewall ipv6-name WANv6_LOCAL rule 40 source port 547
+set firewall ipv6-receive-redirects disable
+set firewall ipv6-src-route disable
+set firewall ip-src-route disable
+set firewall log-martians enable
+set firewall modify PBR rule 10 action modify
+set firewall modify PBR rule 10 description 'group 1 via tunnel'
+set firewall modify PBR rule 10 modify table 11
+set firewall modify PBR rule 10 source group address-group GROUP1
+set firewall name Inside-Rules default-action accept
+set firewall name Inside-Rules description 'inside rules'
+set firewall name VPN_IN default-action drop
+set firewall name VPN_IN rule 10 action accept
+set firewall name VPN_IN rule 10 state established enable
+set firewall name VPN_IN rule 10 state related enable
+set firewall name VPN_IN rule 20 action drop
+set firewall name VPN_IN rule 20 state invalid enable
+set firewall name VPN_LOCAL default-action drop
+set firewall name VPN_LOCAL rule 10 action accept
+set firewall name VPN_LOCAL rule 10 state established enable
+set firewall name VPN_LOCAL rule 10 state related enable
+set firewall name VPN_LOCAL rule 20 action accept
+set firewall name VPN_LOCAL rule 20 protocol icmp
+set firewall name WAN_IN default-action drop
+set firewall name WAN_IN description 'WAN to internal'
+set firewall name WAN_IN rule 20 action accept
+set firewall name WAN_IN rule 20 description 'Allow established/related'
+set firewall name WAN_IN rule 20 state established enable
+set firewall name WAN_IN rule 20 state related enable
+set firewall name WAN_IN rule 30 action drop
+set firewall name WAN_IN rule 30 description 'Drop invalid state'
+set firewall name WAN_IN rule 30 state invalid enable
+set firewall name WAN_LOCAL default-action drop
+set firewall name WAN_LOCAL description 'WAN to router'
+set firewall name WAN_LOCAL rule 20 action accept
+set firewall name WAN_LOCAL rule 20 description 'WireGuard VPN'
+set firewall name WAN_LOCAL rule 20 destination group address-group ADDRv4_pppoe0
+set firewall name WAN_LOCAL rule 20 destination port 51820
+set firewall name WAN_LOCAL rule 20 log disable
+set firewall name WAN_LOCAL rule 20 protocol udp
+set firewall name WAN_LOCAL rule 20 source
+set firewall name WAN_LOCAL rule 40 action accept
+set firewall name WAN_LOCAL rule 40 description 'Allow established/related'
+set firewall name WAN_LOCAL rule 40 state established enable
+set firewall name WAN_LOCAL rule 40 state related enable
+set firewall name WAN_LOCAL rule 50 action drop
+set firewall name WAN_LOCAL rule 50 description 'Drop invalid state'
+set firewall name WAN_LOCAL rule 50 state invalid enable
+set firewall options mss-clamp mss 1412
+set firewall receive-redirects disable
+set firewall send-redirects enable
+set firewall source-validation disable
+set firewall syn-cookies enable
+set interfaces ethernet eth0 duplex auto
+set interfaces ethernet eth0 mac '02:00:00:00:00:01'
+set interfaces ethernet eth0 speed auto
+set interfaces ethernet eth0 vif 2 description 'Internet (PPPoE)'
+set interfaces ethernet eth0 vif 2 pppoe 0 default-route auto
+set interfaces ethernet eth0 vif 2 pppoe 0 firewall in ipv6-name WANv6_IN
+set interfaces ethernet eth0 vif 2 pppoe 0 firewall in name WAN_IN
+set interfaces ethernet eth0 vif 2 pppoe 0 firewall local ipv6-name WANv6_LOCAL
+set interfaces ethernet eth0 vif 2 pppoe 0 firewall local name WAN_LOCAL
+set interfaces ethernet eth0 vif 2 pppoe 0 mtu 1492
+set interfaces ethernet eth0 vif 2 pppoe 0 name-server none
+set interfaces ethernet eth0 vif 2 pppoe 0 password example-pppoe-secret
+set interfaces ethernet eth0 vif 2 pppoe 0 user-id user@isp.example
+set interfaces ethernet eth1 description Local
+set interfaces ethernet eth1 duplex auto
+set interfaces ethernet eth1 speed auto
+set interfaces ethernet eth2 description Local
+set interfaces ethernet eth2 duplex auto
+set interfaces ethernet eth2 speed auto
+set interfaces ethernet eth3 description Local
+set interfaces ethernet eth3 duplex auto
+set interfaces ethernet eth3 speed auto
+set interfaces ethernet eth4 description Local
+set interfaces ethernet eth4 duplex auto
+set interfaces ethernet eth4 poe output off
+set interfaces ethernet eth4 speed auto
+set interfaces loopback lo
+set interfaces switch switch0 address 192.168.2.1/24
+set interfaces switch switch0 description Local
+set interfaces switch switch0 firewall in modify PBR
+set interfaces switch switch0 mtu 1500
+set interfaces switch switch0 switch-port interface eth1
+set interfaces switch switch0 switch-port interface eth2
+set interfaces switch switch0 switch-port interface eth3
+set interfaces switch switch0 switch-port interface eth4
+set interfaces switch switch0 switch-port vlan-aware disable
+set interfaces wireguard wg0 address 172.16.1.2/24
+set interfaces wireguard wg0 listen-port 51820
+set interfaces wireguard wg0 mtu 1420
+set interfaces wireguard wg0 peer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= allowed-ips 172.16.1.0/24
+set interfaces wireguard wg0 peer BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB= allowed-ips 172.16.1.4/32
+set interfaces wireguard wg0 peer CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC= allowed-ips 0.0.0.0/0
+set interfaces wireguard wg0 private-key /config/auth/wg.key
+set interfaces wireguard wg0 route-allowed-ips false
+set interfaces wireguard wg1 address 10.42.0.12/24
+set interfaces wireguard wg1 firewall in name VPN_IN
+set interfaces wireguard wg1 firewall local name VPN_LOCAL
+set interfaces wireguard wg1 mtu 1420
+set interfaces wireguard wg1 peer DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD= allowed-ips 192.168.7.0/24,10.10.20.0/22,198.51.100.0/24
+set interfaces wireguard wg1 peer DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD= endpoint '203.0.113.19:54980'
+set interfaces wireguard wg1 private-key EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE=
+set interfaces wireguard wg1 route-allowed-ips false
+set port-forward auto-firewall enable
+set port-forward hairpin-nat enable
+set port-forward lan-interface switch0
+set port-forward rule 1 description 'forward test'
+set port-forward rule 1 forward-to address 192.168.2.174
+set port-forward rule 1 forward-to port 51820
+set port-forward rule 1 original-port 51822
+set port-forward rule 1 protocol udp
+set port-forward wan-interface pppoe0
+set protocols static interface-route 10.10.20.0/22 next-hop-interface wg1
+set protocols static interface-route 203.0.113.19/32 next-hop-interface pppoe0 description tunnel-endpoint
+set protocols static interface-route 192.168.0.0/24 next-hop-interface wg0
+set protocols static interface-route 198.51.100.0/24 next-hop-interface wg1
+set protocols static route 192.0.2.43/32 next-hop 172.16.1.4
+set protocols static route 192.168.1.0/24 next-hop 192.168.3.1
+set protocols static table 11 interface-route 0.0.0.0/0 next-hop-interface wg0
+set service dhcp-server disabled false
+set service dhcp-server hostfile-update disable
+set service dhcp-server shared-network-name LAN authoritative enable
+set service dhcp-server shared-network-name LAN subnet 192.168.2.0/24 default-router 192.168.2.1
+set service dhcp-server shared-network-name LAN subnet 192.168.2.0/24 dns-server 192.168.2.1
+set service dhcp-server shared-network-name LAN subnet 192.168.2.0/24 lease 86400
+set service dhcp-server shared-network-name LAN subnet 192.168.2.0/24 start 192.168.2.38 stop 192.168.2.243
+set service dhcp-server shared-network-name LAN subnet 192.168.2.0/24 static-mapping host-a ip-address 192.168.2.45
+set service dhcp-server shared-network-name LAN subnet 192.168.2.0/24 static-mapping host-a mac-address '02:00:00:00:00:02'
+set service dhcp-server shared-network-name LAN subnet 192.168.2.0/24 static-mapping host-b ip-address 192.168.2.85
+set service dhcp-server shared-network-name LAN subnet 192.168.2.0/24 static-mapping host-b mac-address '02:00:00:00:00:03'
+set service dhcp-server static-arp disable
+set service dhcp-server use-dnsmasq disable
+set service dns dynamic interface pppoe0 service custom-noip host-name home.example.net
+set service dns dynamic interface pppoe0 service custom-noip login ddns-user
+set service dns dynamic interface pppoe0 service custom-noip password example-ddns-secret
+set service dns dynamic interface pppoe0 service custom-noip protocol noip
+set service dns forwarding cache-size 10000
+set service dns forwarding listen-on switch0
+set service dns forwarding name-server 1.1.1.2
+set service dns forwarding name-server 1.0.0.2
+set service gui http-port 80
+set service gui https-port 443
+set service gui listen-address 192.168.2.1
+set service gui older-ciphers disable
+set service nat rule 5001 description 'masquerade for WAN'
+set service nat rule 5001 outbound-interface pppoe0
+set service nat rule 5001 type masquerade
+set service nat rule 5002 description 'NAT to site B'
+set service nat rule 5002 destination group
+set service nat rule 5002 log disable
+set service nat rule 5002 outbound-interface wg1
+set service nat rule 5002 protocol all
+set service nat rule 5002 source
+set service nat rule 5002 type masquerade
+set service nat rule 5003 description 'NAT from overlay to LAN'
+set service nat rule 5003 destination address 192.168.2.0/24
+set service nat rule 5003 log disable
+set service nat rule 5003 outbound-interface switch0
+set service nat rule 5003 protocol all
+set service nat rule 5003 source address 192.168.100.0/24
+set service nat rule 5003 type masquerade
+set service ssh listen-address 192.168.2.1
+set service ssh port 22
+set service ssh protocol-version v2
+set service ubnt-discover disable
+set system analytics-handler send-analytics-report false
+set system config-management commit-revisions 100
+set system crash-handler send-crash-report false
+set system host-name edge-router
+set system login user admin authentication encrypted-password '$5$REDACTEDREDACTEDREDACTED'
+set system login user admin level admin
+set system name-server 127.0.0.1
+set system ntp server 0.ubnt.pool.ntp.org
+set system ntp server 1.ubnt.pool.ntp.org
+set system ntp server 2.ubnt.pool.ntp.org
+set system ntp server 3.ubnt.pool.ntp.org
+set system syslog global facility all level notice
+set system syslog global facility protocols level debug
+set system task-scheduler
+set system time-zone UTC
+set system traffic-analysis dpi enable
+set system traffic-analysis export enable
+set vpn

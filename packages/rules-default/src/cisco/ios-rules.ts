@@ -508,36 +508,36 @@ export const VtyExecTimeout: IRule = {
       return { passed: true, message: 'Exec-timeout at the IOS default (10 minutes).', ruleId: 'NET-MGMT-003', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const timeoutMatch = timeoutCmd.id.match(/exec-timeout\s+(\d+)/i);
-    const minutesStr = timeoutMatch?.[1];
-    if (!minutesStr) {
-      return { passed: true, message: 'Exec-timeout configured.', ruleId: 'NET-MGMT-003', nodeId: node.id, level: 'info', loc: node.loc };
-    }
-
-    const minutes = parseInteger(minutesStr);
+    // "exec-timeout <minutes> [<seconds>]": "exec-timeout 0 30" is a 30-second timeout.
+    const minutes = parseInteger(timeoutCmd.params[1] ?? '');
     if (minutes === null) {
       return { passed: true, message: 'Exec-timeout configured.', ruleId: 'NET-MGMT-003', nodeId: node.id, level: 'info', loc: node.loc };
     }
+    const seconds = parseInteger(timeoutCmd.params[2] ?? '0') ?? 0;
+    const total = minutes * 60 + seconds;
 
-    if (minutes === 0) {
+    // A present but wrong exec-timeout is reported on its own line.
+    if (total === 0) {
       return {
         passed: false,
         message: 'VTY exec-timeout is disabled (0). Configure a timeout (max 15 minutes).',
         ruleId: 'NET-MGMT-003',
-        nodeId: node.id,
+        nodeId: timeoutCmd.id,
         level: 'warning',
-        loc: node.loc,
+        loc: timeoutCmd.loc,
       };
     }
 
-    if (minutes > 15) {
+    if (total > 15 * 60) {
+      const unit = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+      const value = seconds > 0 ? `${unit(minutes, 'minute')} ${unit(seconds, 'second')}` : unit(minutes, 'minute');
       return {
         passed: false,
-        message: `VTY exec-timeout of ${minutes} minutes exceeds maximum 15 minutes.`,
+        message: `VTY exec-timeout of ${value} exceeds maximum 15 minutes.`,
         ruleId: 'NET-MGMT-003',
-        nodeId: node.id,
+        nodeId: timeoutCmd.id,
         level: 'warning',
-        loc: node.loc,
+        loc: timeoutCmd.loc,
       };
     }
 
@@ -1442,12 +1442,37 @@ const evaluatePasswordStorage = ({ ruleId, node, label, fix, args }: PasswordCon
 };
 
 /**
+ * True for a BGP neighbor key that NX-OS stores as type 3 or 7, its strongest
+ * form for BGP keys: "password 3 ..." anywhere under "router bgp", and
+ * "password 7 ..." under a "neighbor <id>" section or a "template peer <T>"
+ * (shapes only NX-OS writes; IOS stores BGP keys as type 6).
+ */
+const bgpKeyNotJudged = (ast: readonly ConfigNode[], node: ConfigNode): boolean => {
+  const type = node.params[1];
+  if (type !== '3' && type !== '7') return false;
+  let ancestors: readonly ConfigNode[] = [];
+  walkStatements(ast, (statement, path) => {
+    if (statement === node) ancestors = [...path];
+  });
+  const words = (n: ConfigNode): string[] => n.params.map((w) => w.toLowerCase());
+  if (!ancestors.some((a) => words(a)[0] === 'router' && words(a)[1] === 'bgp')) return false;
+  if (type === '3') return true;
+  return ancestors.some((a) => {
+    const [head, kind, name] = words(a);
+    return (head === 'neighbor' && kind !== undefined) || (head === 'template' && kind === 'peer' && name !== undefined);
+  });
+};
+
+/**
  * NET-SEC-001: Line / bare "password" commands must not be cleartext or type 7
  *
  * Covers "password ..." commands such as those under "line vty/console/aux".
  * Line passwords can only be stored as cleartext or type 7, both of which are
  * recoverable, so they are flagged. Use "login local" with
  * "username <name> secret ..." (or AAA) instead.
+ *
+ * NX-OS BGP neighbor keys stored as type 3 or 7 are not judged: NX-OS has no
+ * stronger form for them (see bgpKeyNotJudged).
  *
  * Related: NET-SEC-004 (username ... password). "enable password" is covered
  * by NET-AAA-003.
@@ -1491,6 +1516,12 @@ export const CiscoNoPlaintextPasswords: IRule = {
     }
 
     const ast = context.getAst?.();
+    if (ast && bgpKeyNotJudged(ast, node)) {
+      return {
+        ...notApplicable,
+        message: 'BGP neighbor key stored as type 3 or 7 is not judged: NX-OS has no stronger form for BGP keys.',
+      };
+    }
     const onLine = ast ? isLineConfigPassword(ast, node) : false;
     return evaluatePasswordStorage({
       ruleId: 'NET-SEC-001',
@@ -1695,6 +1726,48 @@ export const CiscoSshVersion2: IRule = {
 };
 
 /**
+ * CISCO-MGMT-009: NX-OS must not enable the Telnet server
+ *
+ * NX-OS turns Telnet on with the `feature telnet` statement (there is no
+ * `transport input`; NET-MGMT-001 covers IOS `line vty`). Other `feature`
+ * statements pass, so a device with `feature ssh` or `feature bgp` is evaluated.
+ */
+export const NxosTelnetFeature: IRule = {
+  id: 'CISCO-MGMT-009',
+  selector: 'feature',
+  vendor: 'cisco-nxos',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Run "no feature telnet" and manage the switch over SSH ("feature ssh").',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: [
+      { type: 'general', label: 'telnet' },
+      { type: 'general', label: 'management' },
+      { type: 'general', label: 'cleartext' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult => {
+    if (node.params.length === 2 && node.params[1]?.toLowerCase() === 'telnet') {
+      return {
+        passed: false,
+        message:
+          'The Telnet server is enabled ("feature telnet"). Telnet sends credentials in clear text: run "no feature telnet" and use SSH ("feature ssh").',
+        ruleId: 'CISCO-MGMT-009',
+        nodeId: node.id,
+        level: 'error',
+        loc: node.loc,
+      };
+    }
+    return passResult('CISCO-MGMT-009', node, 'Not the Telnet feature.');
+  },
+};
+
+/**
  * Words in a login banner that identify the platform, or a software version
  * number ("Version 15.2(4)M3", "version 17.3.4"). The word "version" alone is
  * not disclosure ("see policy version 3").
@@ -1865,18 +1938,20 @@ export const CiscoOspfInterfaceAuthentication: IRule = {
 /**
  * CISCO-BGP-002: BGP sessions must be authenticated (TCP-AO or TCP MD5).
  * eBGP neighbors without it are warnings, iBGP neighbors info hints (gecko#43).
+ * NX-OS neighbor sections ("neighbor <ip>" with its settings below it) are told
+ * to configure "password <key>" there or in a "template peer" / "template peer-session".
  */
 export const CiscoBgpNeighborAuthentication: IRule = {
   id: 'CISCO-BGP-002',
   selector: 'router bgp',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Routing',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
     remediation:
-      'Authenticate every eBGP session with TCP-AO ("neighbor <ip> ao <key-chain>", IOS XE) or TCP MD5 ("neighbor <ip> password <key>"), on the neighbor, its peer-group or peer-session template. iBGP neighbors without authentication are reported as info.',
+      'Authenticate every eBGP session with TCP-AO ("neighbor <ip> ao <key-chain>", IOS XE) or TCP MD5 ("neighbor <ip> password <key>"), on the neighbor, its peer-group or peer-session template. On NX-OS, configure "password <key>" under "neighbor <ip>", its "template peer" or "template peer-session". iBGP neighbors without authentication are reported as info.',
     security: {
       cwe: ['CWE-306'],
       cvssScore: 8.1,
@@ -1896,14 +1971,21 @@ export const CiscoBgpNeighborAuthentication: IRule = {
     const findings = peers
       .filter((p) => !findBgpNeighborCommand(p.lines, 'password') && !findBgpNeighborCommand(p.lines, 'ao'))
       .map((p) => {
+        const line = peerLine(p, node);
+        // An NX-OS neighbor section: its settings are written below "neighbor <ip>".
+        const section = line.children.length > 0;
         const { level, message } = bgpAuthFinding(
           bgpSessionKind(node, p),
           p.id,
           p.remoteAs,
-          `TCP-AO ("neighbor ${p.id} ao <key-chain>") or TCP MD5 ("neighbor ${p.id} password <key>")`,
-          'on the neighbor, its peer-group or peer-session template'
+          section
+            ? 'TCP MD5 ("password <key>")'
+            : `TCP-AO ("neighbor ${p.id} ao <key-chain>") or TCP MD5 ("neighbor ${p.id} password <key>")`,
+          section
+            ? `under "neighbor ${p.id}", its "template peer" or "template peer-session"`
+            : 'on the neighbor, its peer-group or peer-session template'
         );
-        return offenderResult('CISCO-BGP-002', peerLine(p, node), message, level);
+        return offenderResult('CISCO-BGP-002', line, message, level);
       });
     if (findings.length > 0) return findings;
     return passResult('CISCO-BGP-002', node, 'All BGP neighbors have authentication.');
@@ -3064,6 +3146,7 @@ export const allCiscoRules: IRule[] = [
   CiscoNoPlaintextUsernamePasswords,
   // Ported from the former commercial set (decision 0001 S3a)
   CiscoSshVersion2,
+  NxosTelnetFeature,
   CiscoLoginBannerNoDisclosure,
   CiscoSnmpv3AuthPriv,
   CiscoNoDangerousServices,

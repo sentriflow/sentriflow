@@ -23,4 +23,13 @@ describe('formatParseWarnings', () => {
     parser.parse('set system host-name R1\nset system services ssh');
     expect(formatParseWarnings(parser.getWarnings(), '<stdin>')).toEqual([]);
   });
+
+  test('reports NVUE startup.yaml read as Cumulus Linux as unsupported', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('cumulus-linux') });
+    parser.parse('- set:\n    system:\n      hostname: leaf01\n');
+    expect(formatParseWarnings(parser.getWarnings(), 'startup.yaml')).toEqual([
+      'Warning: startup.yaml: this file looks like NVUE startup.yaml, which is not supported: ' +
+        'export the configuration with "nv config show -o commands" and scan that output',
+    ]);
+  });
 });

@@ -36,9 +36,12 @@ import {
     EnableSecretStrong,
     CiscoNoPlaintextPasswords,
     CiscoNoPlaintextUsernamePasswords,
+    NxosTelnetFeature,
     // All
     allCiscoRules,
 } from '../src/cisco/ios-rules';
+import { getRulesByVendor } from '../src/index';
+import { failures, fixture, lineOf } from './helpers/rule-test';
 
 // ============================================================================
 // Layer 2 Trunk Port Tests
@@ -632,6 +635,13 @@ line vty 0 4
             expect(failures[0]?.message).toContain('exceeds maximum 15 minutes');
         });
 
+        test('should use singular units: 15 minutes 1 second, 1 minute 900 seconds', () => {
+            const message = (line: string) =>
+                engine.run(parser.parse(`\nline vty 0 4\n ${line}\n`), rules).filter(r => !r.passed)[0]?.message;
+            expect(message('exec-timeout 15 1')).toBe('VTY exec-timeout of 15 minutes 1 second exceeds maximum 15 minutes.');
+            expect(message('exec-timeout 1 900')).toBe('VTY exec-timeout of 1 minute 900 seconds exceeds maximum 15 minutes.');
+        });
+
         test('should pass when exec-timeout is within limits', () => {
             const config = `
 line vty 0 4
@@ -642,6 +652,28 @@ line vty 0 4
             const failures = results.filter(r => !r.passed);
 
             expect(failures).toHaveLength(0);
+        });
+
+        test('reads the seconds and reports the exec-timeout line', () => {
+            const out = failures(VtyExecTimeout, fixture('cisco/exec-timeout.cfg'));
+            expect(out.map((r) => r.loc?.startLine)).toEqual([6, 9, 12]);
+            expect(out.map((r) => r.message)).toEqual([
+                'VTY exec-timeout of 15 minutes 30 seconds exceeds maximum 15 minutes.',
+                'VTY exec-timeout is disabled (0). Configure a timeout (max 15 minutes).',
+                'VTY exec-timeout is disabled (0). Configure a timeout (max 15 minutes).',
+            ]);
+        });
+
+        test('15 minutes is the limit; over it the message names minutes only when seconds are 0', () => {
+            expect(failures(VtyExecTimeout, 'line vty 0 4\n exec-timeout 15 0\n')).toEqual([]);
+            expect(failures(VtyExecTimeout, 'line vty 0 4\n exec-timeout 16 0\n').map((r) => r.message)).toEqual([
+                'VTY exec-timeout of 16 minutes exceeds maximum 15 minutes.',
+            ]);
+        });
+
+        test('NX-OS: exec-timeout 0 is disabled, exec-timeout 10 passes', () => {
+            expect(failures(VtyExecTimeout, 'line vty\n  exec-timeout 0\n', CiscoNXOSSchema)).toHaveLength(1);
+            expect(failures(VtyExecTimeout, 'line vty\n  exec-timeout 10\n', CiscoNXOSSchema)).toEqual([]);
         });
     });
 
@@ -1220,7 +1252,8 @@ describe('Cisco Rules Integration', () => {
         // + 5 reference rules on the symbol table (gecko#59)
         // + 2 secret storage rules (gecko#60)
         // + 2 paid-only rules opened (gecko#60)
-        expect(allCiscoRules.length).toBe(47);
+        // + CISCO-MGMT-009 (gecko#60)
+        expect(allCiscoRules.length).toBe(48);
     });
 
     test('compliant configuration should pass all rules', () => {
@@ -1397,6 +1430,41 @@ line vty 0 4
 password encryption aes
 `)).toHaveLength(0);
         });
+
+        // NX-OS stores BGP neighbour keys as type 3 or 7, with no stronger form (gecko#60).
+        test('NX-OS: a type 3 key in a BGP neighbour section is not judged', () => {
+            expect(failures(CiscoNoPlaintextPasswords, fixture('nxos/telnet-bgp.cfg'), CiscoNXOSSchema)).toEqual([]);
+        });
+
+        test('NX-OS: a cleartext key in a BGP neighbour section is still an error', () => {
+            const out = failures(CiscoNoPlaintextPasswords, `router bgp 64512
+  neighbor 10.0.0.2
+    remote-as 64512
+    password 0 Cleartext1
+`, CiscoNXOSSchema);
+            expect(out.map((r) => r.level)).toEqual(['error']);
+        });
+
+        test('NX-OS: a type 7 key in a BGP neighbour section or a template peer is not judged', () => {
+            expect(failures(CiscoNoPlaintextPasswords, `router bgp 64512
+  neighbor 10.0.0.2
+    remote-as 64512
+    password 7 0822455D0A16
+`, CiscoNXOSSchema)).toEqual([]);
+            expect(failures(CiscoNoPlaintextPasswords, `router bgp 64512
+  template peer T
+    remote-as 64513
+    password 7 0822455D0A16
+`, CiscoNXOSSchema)).toEqual([]);
+        });
+
+        test('IOS: a type 7 key in a peer-session template is still an error (IOS has type 6)', () => {
+            const out = failures(CiscoNoPlaintextPasswords, `router bgp 65000
+ template peer-session S
+  password 7 0822455D0A16
+`);
+            expect(out.map((r) => r.level)).toEqual(['error']);
+        });
     });
 
     describe('NET-SEC-004: username password', () => {
@@ -1480,5 +1548,40 @@ describe('CISCO-BGP-005: BGP neighbour-change logging', () => {
         expect(f).toHaveLength(1);
         expect(f[0]?.level).toBe('info');
         expect(f[0]?.message).toContain('not consistent on whether this is logged by default');
+    });
+});
+
+// ============================================================================
+// CISCO-MGMT-009: NX-OS "feature telnet" (gecko#60)
+// ============================================================================
+
+describe('CISCO-MGMT-009: NX-OS Telnet feature', () => {
+    const message =
+        'The Telnet server is enabled ("feature telnet"). Telnet sends credentials in clear text: run "no feature telnet" and use SSH ("feature ssh").';
+
+    test('"feature telnet" fails at its own line', () => {
+        const config = fixture('nxos/telnet-bgp.cfg');
+        const out = failures(NxosTelnetFeature, config, CiscoNXOSSchema);
+        expect(out).toHaveLength(1);
+        expect(out[0]?.loc?.startLine).toBe(lineOf(config, 'feature telnet'));
+        expect(out[0]?.loc?.startLine).toBe(1);
+        expect(out[0]?.level).toBe('error');
+        expect(out[0]?.message).toBe(message);
+    });
+
+    test('"no feature telnet" is not reported', () => {
+        expect(failures(NxosTelnetFeature, 'hostname core-sw-01\nno feature telnet\nfeature ssh\n', CiscoNXOSSchema)).toEqual([]);
+    });
+
+    test('other features pass, and are evaluated', () => {
+        const config = 'hostname core-sw-01\nfeature ssh\nfeature bgp\n';
+        expect(failures(NxosTelnetFeature, config, CiscoNXOSSchema)).toEqual([]);
+        const results = new RuleEngine().run(new SchemaAwareParser({ vendor: CiscoNXOSSchema }).parse(config), [NxosTelnetFeature]);
+        expect(results.filter((r) => r.ruleId === 'CISCO-MGMT-009' && r.passed)).toHaveLength(2);
+    });
+
+    test('is a cisco-nxos rule only', () => {
+        expect(getRulesByVendor('cisco-ios').some((r) => r.id === 'CISCO-MGMT-009')).toBe(false);
+        expect(getRulesByVendor('cisco-nxos').some((r) => r.id === 'CISCO-MGMT-009')).toBe(true);
     });
 });

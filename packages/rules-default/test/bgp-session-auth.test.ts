@@ -3,10 +3,11 @@
 // without it are info hints. TCP-AO counts as authentication.
 
 import { describe, expect, test } from 'bun:test';
-import { AristaEOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
+import { AristaEOSSchema, CiscoNXOSSchema, RuleEngine, SchemaAwareParser, ruleAppliesToVendor } from '@sentriflow/core';
 import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
 import { CiscoBgpNeighborAuthentication, CiscoBgpTtlSecurity } from '../src/cisco/ios-rules';
 import { EosBgpNeighborAuthentication, EosBgpTtlSecurity } from '../src/arista/eos-rules';
+import { fixture, lineOf } from './helpers/rule-test';
 
 const failures = (rule: IRule, config: string, vendor?: VendorSchema): RuleResult[] => {
     const nodes = (vendor ? new SchemaAwareParser({ vendor }) : new SchemaAwareParser()).parse(config);
@@ -311,6 +312,87 @@ describe('ARISTA-BGP-001: BGP session authentication by session type', () => {
 `);
         expect(out.map((r) => r.level)).toEqual(['warning']);
         expect(out[0]?.message).toStartWith('BGP neighbor 10.0.0.1 (session type unknown, treated as eBGP)');
+    });
+});
+
+// NX-OS configures a neighbor as a section ("neighbor <ip>" with "remote-as" and
+// "password" under it) and shares settings through "template peer" and
+// "template peer-session" (gecko#60, Gap 3).
+describe('CISCO-BGP-002 on NX-OS', () => {
+    const nxos = (config: string) => failures(CiscoBgpNeighborAuthentication, config, CiscoNXOSSchema);
+
+    test('an eBGP neighbor section without a password is a warning on its neighbor line', () => {
+        const cfg = fixture('nxos/telnet-bgp.cfg');
+        const out = nxos(cfg);
+        expect(summary(out)).toEqual([
+            'warning eBGP neighbor 198.51.100.1 (AS 64513) has no session authentication. Configure TCP MD5 ("password <key>") under "neighbor 198.51.100.1", its "template peer" or "template peer-session".',
+        ]);
+        expect(lineOf(cfg, 'neighbor 198.51.100.1')).toBe(6);
+        expect(out[0]?.loc?.startLine).toBe(lineOf(cfg, 'neighbor 198.51.100.1'));
+    });
+
+    test('an iBGP neighbor section without a password is an info hint', () => {
+        expect(
+            summary(
+                nxos(`router bgp 64512
+  neighbor 10.0.0.2
+    remote-as 64512
+    address-family ipv4 unicast
+`)
+            )
+        ).toEqual([
+            'info iBGP neighbor 10.0.0.2 has no session authentication. Optional inside one AS; consider TCP MD5 ("password <key>").',
+        ]);
+    });
+
+    test('a password from a template peer counts', () => {
+        expect(
+            nxos(`router bgp 64512
+  template peer EBGP
+    remote-as 64513
+    password 3 5b4e2a8c1f0d9e7a
+  neighbor 198.51.100.1
+    inherit peer EBGP
+`)
+        ).toEqual([]);
+    });
+
+    test('a password from a template peer-session inherited by a template peer counts', () => {
+        expect(
+            nxos(`router bgp 64512
+  template peer-session SESS
+    password 3 5b4e2a8c1f0d9e7a
+  template peer EBGP
+    remote-as 64513
+    inherit peer-session SESS
+  neighbor 198.51.100.1
+    inherit peer EBGP
+`)
+        ).toEqual([]);
+    });
+
+    test('a neighbor section under a vrf is judged too', () => {
+        const cfg = `router bgp 64512
+  vrf RED
+    neighbor 192.0.2.9
+      remote-as 64600
+`;
+        const out = nxos(cfg);
+        expect(out.map((r) => r.level)).toEqual(['warning']);
+        expect(out[0]?.loc?.startLine).toBe(lineOf(cfg, 'neighbor 192.0.2.9'));
+    });
+
+    test('"neighbor <ip> remote-as <as>" with the password under it is authenticated', () => {
+        expect(
+            nxos(`router bgp 64512
+  neighbor 192.0.2.5 remote-as 64513
+    password 3 5b4e2a8c1f0d9e7a
+`)
+        ).toEqual([]);
+    });
+
+    test('applies to NX-OS', () => {
+        expect(ruleAppliesToVendor(CiscoBgpNeighborAuthentication, 'cisco-nxos')).toBe(true);
     });
 });
 

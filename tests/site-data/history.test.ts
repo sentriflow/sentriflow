@@ -6,7 +6,7 @@ import { describe, it, expect } from 'bun:test';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { releaseTags, ruleHistory } from '../../scripts/site-data/history';
+import { buildUpcoming, prereleaseIds, prereleaseTags, releaseTags, ruleHistory } from '../../scripts/site-data/history';
 
 function git(repo: string, ...args: string[]): void {
     const r = Bun.spawnSync(['git', '-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args]);
@@ -73,6 +73,125 @@ describe('release history', () => {
             expect(h.firstRelease.size).toBe(0);
             expect(h.released.size).toBe(0);
             expect(h.latest).toBeUndefined();
+        });
+    });
+});
+
+describe('prerelease ids (placeholder pages)', () => {
+    it('lists prerelease cli tags in ascending semver order and skips final and other tags', () => {
+        withRepo((repo) => {
+            release(repo, 'cli-v0.1.0', ['A']);
+            release(repo, 'cli-v0.2.0-rc.2', ['A']);
+            release(repo, 'cli-v0.2.0-rc.1', ['A']);
+            release(repo, 'cli-v0.2.0', ['A']);
+            release(repo, 'core-v0.3.0-rc.1', ['A']);
+            expect(prereleaseTags(repo).map((t) => t.tag)).toEqual(['cli-v0.2.0-rc.1', 'cli-v0.2.0-rc.2']);
+            expect(prereleaseTags(repo).map((t) => t.version)).toEqual(['0.2.0-rc.1', '0.2.0-rc.2']);
+        });
+    });
+
+    it('orders prerelease numbers numerically (rc.10 after rc.9)', () => {
+        withRepo((repo) => {
+            release(repo, 'cli-v0.2.0-rc.10', ['A']);
+            release(repo, 'cli-v0.2.0-rc.9', ['A']);
+            release(repo, 'cli-v0.1.0-beta.1', ['A']);
+            expect(prereleaseTags(repo).map((t) => t.tag)).toEqual(['cli-v0.1.0-beta.1', 'cli-v0.2.0-rc.9', 'cli-v0.2.0-rc.10']);
+        });
+    });
+
+    it('gives no prerelease tags for a repo with no tags', () => {
+        withRepo((repo) => {
+            expect(prereleaseTags(repo)).toEqual([]);
+            expect(prereleaseIds(repo).size).toBe(0);
+        });
+    });
+
+    it('keeps the first prerelease tag of each id, with its file and 1-based line at that tag', () => {
+        withRepo((repo) => {
+            release(repo, 'cli-v0.1.0', ['A']);
+            release(repo, 'cli-v0.2.0-rc.1', ['A', 'B']);
+            release(repo, 'cli-v0.2.0-rc.2', ['C', 'A', 'B']);
+            const pre = prereleaseIds(repo);
+            expect(pre.get('B')).toEqual({ tag: 'cli-v0.2.0-rc.1', version: '0.2.0-rc.1', source: { path: 'packages/rules-default/src/a.ts', line: 2 } });
+            expect(pre.get('A')).toEqual({ tag: 'cli-v0.2.0-rc.1', version: '0.2.0-rc.1', source: { path: 'packages/rules-default/src/a.ts', line: 1 } });
+            expect(pre.get('C')).toEqual({ tag: 'cli-v0.2.0-rc.2', version: '0.2.0-rc.2', source: { path: 'packages/rules-default/src/a.ts', line: 1 } });
+            expect([...pre.keys()].sort()).toEqual(['A', 'B', 'C']);
+        });
+    });
+
+    it('reads JSON-style ids at a prerelease tag', () => {
+        withRepo((repo) => {
+            writeFileSync(join(repo, 'packages/rules-default/src/r.json'), '{\n  "rules": [\n    { "id": "JSON-X-001" }\n  ]\n}\n');
+            release(repo, 'cli-v0.1.0-rc.1', ['A']);
+            expect(prereleaseIds(repo).get('JSON-X-001')).toEqual({
+                tag: 'cli-v0.1.0-rc.1',
+                version: '0.1.0-rc.1',
+                source: { path: 'packages/rules-default/src/r.json', line: 3 },
+            });
+        });
+    });
+
+    it('rc ids not yet in a final release are upcoming, planned for the version without its suffix', () => {
+        withRepo((repo) => {
+            release(repo, 'cli-v0.1.0', ['A']);
+            release(repo, 'cli-v0.2.0-rc.1', ['A', 'B']);
+            release(repo, 'cli-v0.2.0-rc.2', ['A', 'B', 'C']);
+            const upcoming = buildUpcoming(prereleaseIds(repo), ruleHistory(repo), ['A'], []);
+            expect(upcoming).toEqual([
+                { id: 'B', status: 'upcoming', prerelease: '0.2.0-rc.1', tag: 'cli-v0.2.0-rc.1', arrivesIn: '0.2.0', source: { path: 'packages/rules-default/src/a.ts', line: 2 } },
+                { id: 'C', status: 'upcoming', prerelease: '0.2.0-rc.2', tag: 'cli-v0.2.0-rc.2', arrivesIn: '0.2.0', source: { path: 'packages/rules-default/src/a.ts', line: 3 } },
+            ]);
+        });
+    });
+
+    it('an rc id the final release dropped is withdrawn; an id that reached the final is absent', () => {
+        withRepo((repo) => {
+            release(repo, 'cli-v0.1.0', ['A']);
+            release(repo, 'cli-v0.2.0-rc.1', ['A', 'B']);
+            release(repo, 'cli-v0.2.0-rc.2', ['A', 'B', 'C']);
+            release(repo, 'cli-v0.2.0', ['A', 'B']);
+            const upcoming = buildUpcoming(prereleaseIds(repo), ruleHistory(repo), ['A', 'B'], []);
+            expect(upcoming).toEqual([
+                { id: 'C', status: 'withdrawn', prerelease: '0.2.0-rc.2', tag: 'cli-v0.2.0-rc.2', source: { path: 'packages/rules-default/src/a.ts', line: 3 } },
+            ]);
+            expect('arrivesIn' in (upcoming[0] ?? {})).toBe(false);
+        });
+    });
+
+    it('an rc id that shipped in a final release and was later removed is absent (its page is the removed page)', () => {
+        withRepo((repo) => {
+            release(repo, 'cli-v0.1.0', ['A']);
+            release(repo, 'cli-v0.2.0-rc.1', ['A', 'B']);
+            release(repo, 'cli-v0.2.0', ['A', 'B']);
+            release(repo, 'cli-v0.3.0', ['A']);
+            expect(buildUpcoming(prereleaseIds(repo), ruleHistory(repo), ['A'], [])).toEqual([]);
+        });
+    });
+
+    it('an id listed in removed is absent, and an active id is absent', () => {
+        withRepo((repo) => {
+            release(repo, 'cli-v0.1.0', ['A']);
+            release(repo, 'cli-v0.2.0-rc.1', ['A', 'B', 'C', 'D']);
+            const upcoming = buildUpcoming(prereleaseIds(repo), ruleHistory(repo), ['A', 'D'], [{ id: 'C' }]);
+            expect(upcoming.map((u) => u.id)).toEqual(['B']);
+        });
+    });
+
+    it('is upcoming when there is no final tag, and for an rc newer than the latest final', () => {
+        withRepo((repo) => {
+            release(repo, 'cli-v0.1.0-rc.1', ['A']);
+            expect(buildUpcoming(prereleaseIds(repo), ruleHistory(repo), [], [])).toEqual([
+                { id: 'A', status: 'upcoming', prerelease: '0.1.0-rc.1', tag: 'cli-v0.1.0-rc.1', arrivesIn: '0.1.0', source: { path: 'packages/rules-default/src/a.ts', line: 1 } },
+            ]);
+            release(repo, 'cli-v0.1.0', ['B']);
+            release(repo, 'cli-v0.10.0-beta.2', ['B', 'Z', 'E']);
+            const after = buildUpcoming(prereleaseIds(repo), ruleHistory(repo), ['B'], []);
+            // A was only in 0.1.0-rc.1, which 0.1.0 (the latest final) did not ship: withdrawn. E and Z, sorted by id, arrive in 0.10.0.
+            expect(after.map((u) => [u.id, u.status, u.arrivesIn])).toEqual([
+                ['A', 'withdrawn', undefined],
+                ['E', 'upcoming', '0.10.0'],
+                ['Z', 'upcoming', '0.10.0'],
+            ]);
         });
     });
 });

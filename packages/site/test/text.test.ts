@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  asSentence, crumbsForRemoved, crumbsForRule, linkRuleIds, platformLabel, platformsPhrase, renderMessage, renderParagraphs, renderRemediation,
-  buildLabel, catalogueDescription, engineLabel, experimentalReason, linkCommits, mostCommonFindings, prevalenceRows, TIER1_BAR, TIER1_MEANS, removedDescription, renderInline, ruleDescription, ruleHeading, rulesByCategory, vendorDescription, vendorTitle,
+  asSentence, crumbsForPrerelease, crumbsForRemoved, crumbsForRule, linkRuleIds, platformLabel, platformsPhrase, renderMessage, renderParagraphs, renderRemediation,
+  buildLabel, catalogueDescription, engineLabel, experimentalReason, linkCommits, mostCommonFindings, prevalenceRows, TIER1_BAR, TIER1_MEANS, prereleaseDescription, prereleaseHeading, prereleaseNotice, prereleaseSourceUrl, removedDescription, renderInline, ruleDescription, ruleHeading, rulesByCategory, vendorDescription, vendorTitle,
 } from '../src/lib/text';
 import { rulesJson } from '../src/lib/rules-json';
-import type { RemovedRule, SiteRule, SiteVendor } from '../src/lib/types';
+import type { PrereleaseRule, RemovedRule, SiteRule, SiteVendor } from '../src/lib/types';
 
 const vendor = (id: string, name: string): SiteVendor => ({
   id, name, shortName: name, tier: 'tier1', ruleCount: 1, commentLeader: '!', exportCommands: [], knownGaps: [], guides: [],
@@ -182,6 +182,74 @@ describe('removedDescription', () => {
       expect(d.length).toBeGreaterThanOrEqual(110);
       expect(d.length).toBeLessThanOrEqual(155);
     }
+  });
+});
+
+describe('prerelease placeholder text', () => {
+  const upcoming: PrereleaseRule = {
+    id: 'PAN-MGMT-004',
+    status: 'upcoming',
+    prerelease: '0.12.0-rc.1',
+    tag: 'cli-v0.12.0-rc.1',
+    arrivesIn: '0.12.0',
+    source: { path: 'packages/rules-default/src/paloalto/panos-rules.ts', line: 1270 },
+  };
+  const withdrawn: PrereleaseRule = { id: upcoming.id, status: 'withdrawn', prerelease: upcoming.prerelease, tag: upcoming.tag, source: upcoming.source };
+
+  test('prereleaseDescription, upcoming and withdrawn', () => {
+    expect(prereleaseDescription(upcoming)).toBe(
+      'PAN-MGMT-004 is in SentriFlow 0.12.0-rc.1, a prerelease. Its page, with examples and the fix, is published with release 0.12.0.',
+    );
+    expect(prereleaseDescription(withdrawn)).toBe(
+      'PAN-MGMT-004 was in SentriFlow 0.12.0-rc.1, a prerelease, and is in no release. If your tool prints it, update to the latest release.',
+    );
+  });
+
+  test('prereleaseNotice, upcoming and withdrawn', () => {
+    expect(prereleaseNotice(upcoming)).toBe(
+      'This rule is in SentriFlow 0.12.0-rc.1, a prerelease, and is planned for 0.12.0. Its page is published with that release.',
+    );
+    expect(prereleaseNotice(withdrawn)).toBe('This rule was in SentriFlow 0.12.0-rc.1, a prerelease, and is not in any release.');
+  });
+
+  test('prereleaseSourceUrl points at the file and line at the prerelease tag', () => {
+    const url = 'https://github.com/sentriflow/sentriflow/blob/cli-v0.12.0-rc.1/packages/rules-default/src/paloalto/panos-rules.ts#L1270';
+    expect(prereleaseSourceUrl(upcoming)).toBe(url);
+    expect(prereleaseSourceUrl(withdrawn)).toBe(url);
+  });
+
+  test('prereleaseHeading names the planned release, or says prerelease only', () => {
+    expect(prereleaseHeading(upcoming)).toBe('Planned for SentriFlow 0.12.0');
+    expect(prereleaseHeading(withdrawn)).toBe('Prerelease only');
+  });
+
+  test('crumbsForPrerelease is Rules then the id (the vendor is unknown without the prerelease engine)', () => {
+    const crumbs = [{ label: 'Rules', href: '/rules/' }, { label: 'PAN-MGMT-004' }];
+    expect(crumbsForPrerelease(upcoming)).toEqual(crumbs);
+    expect(crumbsForPrerelease(withdrawn)).toEqual(crumbs);
+  });
+
+  test('prereleaseDescription stays within 110 to 155 characters for short and long ids in both statuses (ruling C2)', () => {
+    const lengths: number[] = [];
+    for (const id of ['ABC', 'ARUWLC-WLAN-004']) {
+      for (const r of [upcoming, withdrawn]) {
+        const d = prereleaseDescription({ ...r, id });
+        expect(d.startsWith(`${id} `)).toBe(true);
+        lengths.push(d.length);
+      }
+    }
+    expect(lengths).toEqual([118, 124, 130, 136]);
+    for (const n of lengths) {
+      expect(n).toBeGreaterThanOrEqual(110);
+      expect(n).toBeLessThanOrEqual(155);
+    }
+  });
+
+  test('an upcoming rule without arrivesIn is a data error, not "undefined" in the text', () => {
+    const broken: PrereleaseRule = { ...withdrawn, status: 'upcoming' };
+    expect(() => prereleaseDescription(broken)).toThrow(/arrivesIn/);
+    expect(() => prereleaseNotice(broken)).toThrow(/arrivesIn/);
+    expect(() => prereleaseHeading(broken)).toThrow(/arrivesIn/);
   });
 });
 

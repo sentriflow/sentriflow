@@ -1,0 +1,20 @@
+title: "The management interface must not accept Telnet or HTTP"
+checks: |
+  Reads `deviceconfig system service` on Palo Alto PAN-OS, in brace, set and XML form, and inside a Panorama template. `disable-telnet no` and `disable-http no` are each an `error`, one finding per statement, at that line. A template that pushes `no` is reported too, because it sets the service explicitly.
+
+  `disable-https no` and `disable-ssh no` are not reported: HTTPS and SSH are the encrypted services. An absent statement passes, because the CIS benchmark says HTTP and Telnet are disabled by default. Interface management profiles that enable HTTP or Telnet on the data-plane interfaces are PAN-MGMT-003's finding.
+why: |
+  Management access over clear-text services such as HTTP or Telnet could result in a compromise of administrator credentials and other sensitive information, and theft of credentials or session data is easily done with a man-in-the-middle attack (CIS Palo Alto Firewall 9 Benchmark, item 1.2.3). The benchmark's remediation is to clear the HTTP and Telnet boxes under Device > Setup > Interfaces > Management. Palo Alto Networks' best practices for securing administrative access say the same about the management interface: do not allow access over Telnet and HTTP because they use plaintext, and require administrators to use SSH or HTTPS.
+
+  The Palo Alto Networks knowledge-base article on the management interface service settings shows `show deviceconfig system service` output of `disable-http yes;` and `disable-telnet yes;`. The benchmark's default is that HTTP and Telnet are disabled.
+sources:
+  - title: "Tenable: CIS Palo Alto Firewall 9 Benchmark v1.1.0, 1.2.3 Ensure HTTP and Telnet options are disabled for the management interface"
+    url: https://www.tenable.com/audits/items/CIS_Palo_Alto_Firewall_9_Benchmark_v1.1.0_L1.audit:ef8ad5a7ab4b4101774d884131b4ff0f
+  - title: "Palo Alto Networks: How to View the Management Interface Service Settings from the CLI"
+    url: https://knowledgebase.paloaltonetworks.com/kcsArticleDetail?id=kA10g000000Cltr
+  - title: "Palo Alto Networks: Best Practices for Securing Administrative Access (PAN-OS 9.1)"
+    url: https://docs.paloaltonetworks.com/pan-os/9-1/pan-os-admin/getting-started/best-practices-for-securing-administrative-access
+topic: cleartext-management
+checked:
+  against: https://www.tenable.com/audits/items/CIS_Palo_Alto_Firewall_9_Benchmark_v1.1.0_L1.audit:ef8ad5a7ab4b4101774d884131b4ff0f
+  date: 2026-12-03

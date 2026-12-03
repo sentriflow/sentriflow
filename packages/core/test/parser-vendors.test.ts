@@ -18,6 +18,7 @@ import {
   ExtremeEXOSSchema,
   ExtremeVOSSSchema,
   HuaweiVRPSchema,
+  CumulusLinuxSchema,
   MAX_NESTING_DEPTH,
 } from '../src';
 import { buildFlatPathHierarchy } from '../src/parser/flatPathFormat';
@@ -2329,5 +2330,28 @@ describe('A top-level line without indented children ends at the next unindented
     expect(
       topLevel('cisco-ios', ['interface Vlan10', '!', 'ip address 10.0.0.1 255.255.255.0', '!', 'hostname r1'])
     ).toEqual(['section interface Vlan10']);
+  });
+});
+
+// ============ Unsupported formats (gecko#60) ============
+
+describe('Cumulus Linux NVUE startup.yaml is an unsupported format', () => {
+  const MESSAGE =
+    'this file looks like NVUE startup.yaml, which is not supported: export the configuration with "nv config show -o commands" and scan that output';
+  const unsupported = (config: string) => {
+    const parser = new SchemaAwareParser({ vendor: CumulusLinuxSchema });
+    parser.parse(config);
+    return parser.getWarnings().filter((w) => w.code === 'UNSUPPORTED_FORMAT');
+  };
+
+  test('parsing startup.yaml warns once, at its first line', () => {
+    const parser = new SchemaAwareParser({ vendor: CumulusLinuxSchema });
+    parser.parse(readFileSync(join(__dirname, 'fixtures/cumulus-nvue-yaml/startup-yaml.txt'), 'utf-8'));
+    expect(parser.getWarnings()).toEqual([{ code: 'UNSUPPORTED_FORMAT', message: MESSAGE, lines: [0] }]);
+  });
+
+  test('NVUE commands and an ifupdown file give no UNSUPPORTED_FORMAT warning', () => {
+    expect(unsupported(readFileSync(join(__dirname, 'fixtures/cumulus-linux/nvue-commands.txt'), 'utf-8'))).toEqual([]);
+    expect(unsupported('auto swp1\niface swp1\n    alias uplink\n')).toEqual([]);
   });
 });

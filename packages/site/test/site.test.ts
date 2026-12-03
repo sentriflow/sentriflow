@@ -14,6 +14,7 @@ import { ABOUT_PLACEHOLDER, CI_PAGE, PLAYGROUND, VENDOR_PAGES, VSCODE_RULE_LINKS
 import { claim2, ruleLinksShipped, versionAtLeast } from '../src/lib/home';
 import { readSnippet, type SnippetName } from '../src/lib/snippets';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
+import { PRERELEASE_404, prereleaseProblems } from './prerelease-pages';
 import { EXPERIMENTAL_MEANS, buildLabel, catalogueDescription, categorySlug, engineLabel, experimentalReason } from '../src/lib/text';
 import type { SiteData, SiteRule } from '../src/lib/types';
 
@@ -1107,7 +1108,7 @@ describe('known issues (review I7)', () => {
   const catalogue = read('rules/index.html');
 
   test('the data marks the never-failing rules, and they keep their pages and rows', () => {
-    expect(known.map((r) => r.id).sort()).toEqual(['ARU-AAA-001', 'ARU-LOG-001', 'ARU-NTP-001', 'ARU-NTP-002', 'ARU-SEC-001']);
+    expect(known.map((r) => r.id).sort()).toEqual(['CUM-CMD-001', 'CUM-CMD-002']);
     for (const r of known) expect(existsSync(join(DIST, pageFile(`/rules/${r.id}/`)))).toBe(true);
   });
 
@@ -1260,6 +1261,32 @@ describe('removed rule pages', () => {
       const names = new Set([...page(x.id).matchAll(/<([a-z][a-z0-9]*)[\s>/]/g)].map((m) => m[1] ?? ''));
       for (const n of names) expect({ id: x.id, n, ok: ALLOWED.has(n) }).toEqual({ id: x.id, n, ok: true });
     }
+  });
+});
+
+// Spec Part B: ids only a prerelease has. In checkout mode the list is empty and
+// the page checks below pass vacuously (ruling C10); test/prerelease-build.test.ts
+// runs the same checks on a fixture build with a non-empty list.
+describe('prerelease placeholder pages', () => {
+  test('every prerelease id has a noindex placeholder page with its notice and source link, listed nowhere', () => {
+    expect(prereleaseProblems(DIST, DATA.prerelease)).toEqual([]);
+  });
+
+  test('no id is in two of rules, removed and prerelease', () => {
+    const seen = new Map<string, string>();
+    const twice: string[] = [];
+    for (const [list, ids] of [['rules', DATA.rules], ['removed', DATA.removed], ['prerelease', DATA.prerelease]] as const) {
+      for (const { id } of ids) {
+        const first = seen.get(id);
+        if (first !== undefined) twice.push(`${id}: ${first} and ${list}`);
+        else seen.set(id, list);
+      }
+    }
+    expect(twice).toEqual([]);
+  });
+
+  test('the 404 page says a prerelease link gets its page with the next release', () => {
+    expect(decode(read('404.html'))).toContain(PRERELEASE_404);
   });
 });
 

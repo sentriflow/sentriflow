@@ -1,0 +1,10 @@
+nv set system hostname leaf01
+nv set service snmp-server listening-address all
+nv set service snmp-server readonly-community public access any
+nv set system ssh-server permit-root-login enabled
+nv set interface swp1 description "Uplink to spine-01"
+nv set router bgp autonomous-system 65101
+nv set router bgp router-id 10.255.0.11
+nv set vrf default router bgp neighbor 192.0.2.1 remote-as external
+nv set system security encryption db state disabled
+nv config apply

@@ -17,7 +17,7 @@ import { loadContent } from './site-data/content';
 import { loadEngine, SiteDataError } from './site-data/engine';
 import { buildHome } from './site-data/home';
 import { buildSamples } from './site-data/samples';
-import { removedIds, ruleHistory } from './site-data/history';
+import { buildUpcoming, prereleaseIds, removedIds, ruleHistory } from './site-data/history';
 import { buildRules } from './site-data/rules';
 import type { RuleHistory } from './site-data/history';
 import type { SiteData } from './site-data/types';
@@ -68,7 +68,10 @@ export async function buildSiteData(engineRoot: string, contentDir: string, home
     const date = new Date().toISOString().slice(0, 10);
     const history = ruleHistory(engineRoot);
     const releaseDate = history.latest?.date || date;
-    const removed = checkRemoved(content.removed, history, engine.rules.map((r) => r.id), engineRoot);
+    const active = engine.rules.map((r) => r.id);
+    const removed = checkRemoved(content.removed, history, active, engineRoot);
+    // Ids a prerelease printed a link for and this engine lacks get placeholder pages (spec Part B).
+    const prerelease = buildUpcoming(prereleaseIds(engineRoot), history, active, removed);
 
     // Content dates come from the repo the content is read from, not the engine root.
     const rules = buildRules(engine, content, corpus, history, releaseDate, REPO);
@@ -99,6 +102,7 @@ export async function buildSiteData(engineRoot: string, contentDir: string, home
         vendors,
         rules,
         removed,
+        prerelease,
         home,
         playground,
     };
@@ -120,7 +124,7 @@ async function main(): Promise<void> {
     const data = await buildSiteData(engineRoot, contentDir, sample);
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, `${JSON.stringify(data)}\n`);
-    console.log(`site-data: ${data.rules.length} rules, ${data.vendors.length} vendors, ${data.removed.length} removed -> ${out}`);
+    console.log(`site-data: ${data.rules.length} rules, ${data.vendors.length} vendors, ${data.removed.length} removed, ${data.prerelease.length} prerelease -> ${out}`);
 }
 
 if (import.meta.main) {

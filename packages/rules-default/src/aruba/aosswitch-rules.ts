@@ -15,7 +15,7 @@ import {
   getVlanTaggedPorts,
   getVlanUntaggedPorts,
 } from '@sentriflow/core/helpers/aruba';
-import { configWide, failAbsent, failAt, generalTags, passAt, textOf } from './ported-shared';
+import { configWide, failAbsent, failAt, generalTags, NTP_SERVER, passAt, SNTP_SERVER, textOf } from './ported-shared';
 import {
   isPlaceholderSecret,
   judgeWholeConfig,
@@ -223,31 +223,37 @@ export const AosSwitchOperatorPassword: IRule = {
 
 /**
  * AOSSW-SEC-003: SSH should be enabled.
+ * Applies to: AOS-Switch.
+ *
+ * The SSH server is on by default and the configuration shows only
+ * `no ip ssh` when it is off (docs/vendor-defaults.md), so that line fails and
+ * a recognised AOS-Switch configuration without it passes.
  */
 export const AosSwitchSshEnabled: IRule = {
   id: 'AOSSW-SEC-003',
-  selector: 'ip ssh',
   vendor: 'aruba-aosswitch',
   category: 'Session-Management',
   metadata: {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Enable SSH with "ip ssh" command.',
+    remediation: 'Remove "no ip ssh" (or enter "ip ssh") so the SSH server runs, and disable Telnet ("no telnet-server").',
     security: {
       cwe: ['CWE-319'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
-    return {
-      passed: true,
-      message: 'SSH is enabled.',
-      ruleId: 'AOSSW-SEC-003',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: configWide('aosswitch', (statements, anchor) => {
+    const disabled = statements.find((s) => textOf(s) === 'no ip ssh');
+    if (disabled) {
+      return failAt(
+        'AOSSW-SEC-003',
+        disabled,
+        'SSH server is disabled ("no ip ssh"). Enable it with "ip ssh" and disable Telnet.',
+        'error'
+      );
+    }
+    return passAt('AOSSW-SEC-003', anchor, 'SSH server is on (the AOS-Switch default).');
+  }),
 };
 
 // =============================================================================
@@ -445,43 +451,53 @@ export const AosSwitchConsoleTimeout: IRule = {
 // Time Synchronization Rules
 // =============================================================================
 
+/** SNTP modes that learn the server without a configured address. */
+const SNTP_LEARNED_MODE = /^sntp (dhcp|broadcast)$/;
+/** TimeP with a DHCP-provided or configured server. */
+const TIMEP = /^ip timep (dhcp|manual \S+)/;
+
 /**
  * AOSSW-TIME-001: Time synchronization should be configured.
+ * Applies to: AOS-Switch.
+ *
+ * A time server is `ntp server <address>`,
+ * `sntp server priority <n> <address>` or `sntp server <address>`, also where the parser nests it under
+ * the block before it (`timesync ntp`). SNTP that learns its server by DHCP or
+ * broadcast (`timesync sntp` with `sntp dhcp` or `sntp broadcast`) and TimeP
+ * (`ip timep dhcp` or `ip timep manual <address>`) also pass. A recognised
+ * AOS-Switch configuration with none of these fails once, marked absent.
+ * Whether SNTP servers are in use is ARU-NTP-002's.
  */
 export const AosSwitchTimesync: IRule = {
   id: 'AOSSW-TIME-001',
-  selector: 'timesync',
   vendor: 'aruba-aosswitch',
   category: 'Time-Synchronization',
   metadata: {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure time synchronization using SNTP.',
+    remediation:
+      'Configure a time server: "sntp server priority 1 <address>" with "timesync sntp" and "sntp unicast", or "ntp server <address>".',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const nodeId = node.id;
-
-    if (includesIgnoreCase(nodeId, 'sntp') || includesIgnoreCase(nodeId, 'ntp')) {
-      return {
-        passed: true,
-        message: 'Time synchronization is configured.',
-        ruleId: 'AOSSW-TIME-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'Timesync configuration found.',
-      ruleId: 'AOSSW-TIME-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: configWide('aosswitch', (statements, anchor) => {
+    // The parser nests the unindented lines after a top-level block such as
+    // `timesync ntp` (`ntp server`, `ip timep`) under it, so read one level down.
+    const lines = statements.flatMap((s) => [s, ...s.children]);
+    const server = lines.find((s) => NTP_SERVER.test(textOf(s)) || SNTP_SERVER.test(textOf(s)));
+    if (server) return passAt('AOSSW-TIME-001', server, 'Time server is configured.');
+    const sntpMode = statements.some((s) => textOf(s) === 'timesync sntp')
+      ? statements.find((s) => SNTP_LEARNED_MODE.test(textOf(s)))
+      : undefined;
+    if (sntpMode) return passAt('AOSSW-TIME-001', sntpMode, 'SNTP learns its time server by DHCP or broadcast.');
+    const timep = lines.find((s) => TIMEP.test(textOf(s)));
+    if (timep) return passAt('AOSSW-TIME-001', timep, 'TimeP time synchronization is configured.');
+    return failAbsent(
+      'AOSSW-TIME-001',
+      anchor,
+      'No time server is configured ("ntp server <address>" or "sntp server priority <n> <address>").',
+      'warning'
+    );
+  }),
 };
 
 // =============================================================================

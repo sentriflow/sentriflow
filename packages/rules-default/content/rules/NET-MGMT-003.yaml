@@ -1,8 +1,8 @@
 title: "VTY lines should set an exec-timeout of 15 minutes or less"
 checks: |
-  Reads each `line vty` section on Cisco IOS and NX-OS and its `exec-timeout` line. `exec-timeout 0` (no timeout) is a `warning`, and so is a timeout of more than 15 minutes. Only the minutes are read, so `exec-timeout 15 30` passes, and `exec-timeout 0 30`, a 30-second timeout, is reported as no timeout.
+  Reads each `line vty` section on Cisco IOS and NX-OS and its `exec-timeout` line, minutes and seconds. `exec-timeout 0` or `exec-timeout 0 0` (no timeout) is a `warning`, and so is a timeout of more than 15 minutes: `exec-timeout 15 30` is over the limit, while `exec-timeout 0 30`, a 30-second timeout, passes. These findings are on the `exec-timeout` line.
 
-  With no `exec-timeout` line, an IOS section (`line vty 0 4`) passes, because the IOS default is 10 minutes. An NX-OS section (`line vty`, with no line numbers) is a `warning`, because the NX-OS default is 30 minutes. Console and AUX lines are not judged. Transports are checked by NET-MGMT-001.
+  With no `exec-timeout` line, an IOS section (`line vty 0 4`) passes, because the IOS default is 10 minutes. An NX-OS section (`line vty`, with no line numbers) is a `warning` on its `line vty` line, because the NX-OS default is 30 minutes. Console and AUX lines are not judged. Transports are checked by NET-MGMT-001.
 why: |
   Cisco's IOS hardening guide says to use `exec-timeout` to log out sessions on VTY or TTY lines that are left idle, and that when all VTY lines are in use, new management sessions cannot be established, which can create a denial of service. By default, IOS disconnects sessions after ten minutes of inactivity.
 

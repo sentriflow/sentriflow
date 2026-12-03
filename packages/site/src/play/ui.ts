@@ -16,6 +16,7 @@ import {
   gutterMarks,
   lineRange,
   outcomeDefaults,
+  suppressedNote,
   precheck,
   skippedLines,
   stateFor,
@@ -260,7 +261,8 @@ function show(s: CheckState, mode: Mode, c?: Checked): void {
   if (ran && c) {
     meta.textContent = `${lines(n)} · ${c.name} (${c.vendorId ? 'chosen' : 'detected'})`;
     if (auto) auto.text = c.vendorId ? 'Auto-detect' : `Auto-detect: ${c.name}`;
-    statusText = `Checked ${lines(lineCount(c.text))}`;
+    const note = suppressedNote(outcomeDefaults(c.o).suppressed);
+    statusText = `Checked ${lines(lineCount(c.text))}${note ? ` · ${note}` : ''}`;
   } else if (s.kind !== 'engine-failed') {
     statusText = '';
   }

@@ -34,7 +34,15 @@ import {
   getBgpNeighborAddress,
   isVniInterface,
 } from '@sentriflow/core/helpers/cumulus';
-import { judgeWholeConfig, walkStatements, type SecretFinding } from '../common/secret-storage';
+import { judgeWholeConfig, maskSecretLine, walkStatements, type SecretFinding } from '../common/secret-storage';
+
+/**
+ * A VLAN device is a sub-interface (`bond1.100`, `bridge.10`) or an SVI that names its
+ * parent with `vlan-raw-device` or `vlan-id`. Its name can look like a bond or a bridge,
+ * but it is neither and takes no `bond-slaves` or `bridge-ports` line.
+ */
+const isVlanDevice = (node: ConfigNode, name: string): boolean =>
+  /\.\d+$/.test(name) || hasChildCommand(node, 'vlan-raw-device') || hasChildCommand(node, 'vlan-id');
 
 // ============================================================================
 // Interface Configuration Rules
@@ -245,7 +253,7 @@ export const CumulusBridgeVlans: IRule = {
   check: (node: ConfigNode): RuleResult => {
     const ifaceName = getInterfaceName(node);
 
-    if (!isBridgeInterface(ifaceName)) {
+    if (!isBridgeInterface(ifaceName) || isVlanDevice(node, ifaceName)) {
       return {
         passed: true,
         message: 'Not a bridge interface.',
@@ -306,7 +314,7 @@ export const CumulusBridgePorts: IRule = {
   check: (node: ConfigNode): RuleResult => {
     const ifaceName = getInterfaceName(node);
 
-    if (!isBridgeInterface(ifaceName)) {
+    if (!isBridgeInterface(ifaceName) || isVlanDevice(node, ifaceName)) {
       return {
         passed: true,
         message: 'Not a bridge interface.',
@@ -360,7 +368,7 @@ export const CumulusBondSlaves: IRule = {
   check: (node: ConfigNode): RuleResult => {
     const ifaceName = getInterfaceName(node);
 
-    if (!isBondInterface(ifaceName)) {
+    if (!isBondInterface(ifaceName) || isVlanDevice(node, ifaceName)) {
       return {
         passed: true,
         message: 'Not a bond interface.',
@@ -410,7 +418,7 @@ export const CumulusBondClagId: IRule = {
   check: (node: ConfigNode): RuleResult => {
     const ifaceName = getInterfaceName(node);
 
-    if (!isBondInterface(ifaceName)) {
+    if (!isBondInterface(ifaceName) || isVlanDevice(node, ifaceName)) {
       return {
         passed: true,
         message: 'Not a bond interface.',
@@ -1854,6 +1862,61 @@ export const CumulusSecretEncryption: IRule = {
 };
 
 // ============================================================================
+// SNMP (gecko#60)
+// ============================================================================
+
+/**
+ * NVUE read-only community command; group 1 is the community as written.
+ * `service snmp-server` up to Cumulus Linux 5.10, `system snmp-server` from 5.11.
+ */
+const NVUE_READONLY_COMMUNITY = /^nv\s+set\s+(?:system|service)\s+snmp-server\s+readonly-community(?:-v6)?\s+(\S+)/i;
+
+/**
+ * CUM-SNMP-001: An SNMP community must not be named `public` or `private`.
+ *
+ * Reads NVUE commands only (`nv config show -o commands`); NCLU and
+ * startup.yaml are not read. One finding per community, at its line. The
+ * message is built from the name as written so the engine's secret mask
+ * applies to it.
+ */
+export const CumulusSnmpDefaultCommunity: IRule = {
+  id: 'CUM-SNMP-001',
+  vendor: 'cumulus-linux',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation:
+      'Remove the community ("nv unset system snmp-server readonly-community <name>"), set a unique one restricted with "access <prefix>" (not "any"), or use SNMPv3 users ("nv set system snmp-server username ...").',
+    security: {
+      cwe: ['CWE-798'],
+    },
+    tags: [
+      { type: 'general', label: 'cleartext' },
+      { type: 'general', label: 'snmp' },
+    ],
+  },
+  check: judgeWholeConfig('CUM-SNMP-001', 'No SNMP community uses a well-known name.', (ast) => {
+    const findings: SecretFinding[] = [];
+    walkStatements(ast, (node) => {
+      const value = NVUE_READONLY_COMMUNITY.exec(node.id)?.[1];
+      if (!value) return;
+      const name = value.replace(/^(['"])(.*)\1$/, '$2');
+      const lower = name.toLowerCase();
+      if (lower !== 'public' && lower !== 'private') return;
+      findings.push({
+        node,
+        level: 'error',
+        message: `SNMP community "${name}" is a well-known default (NVUE "readonly-community"). Use a unique string restricted with "access <prefix>", or SNMPv3.`,
+        masked: maskSecretLine(node),
+      });
+    });
+    return findings;
+  }),
+};
+
+// ============================================================================
 // Export all Cumulus rules
 // ============================================================================
 
@@ -1892,4 +1955,5 @@ export const allCumulusRules: IRule[] = [
   CumulusEvpnAnycastIp,
   CumulusStormControl,
   CumulusSecretEncryption,
+  CumulusSnmpDefaultCommunity,
 ];

@@ -143,22 +143,29 @@ describe('Aruba Rule Collections', () => {
     expect(allArubaRules.length).toBe(total);
   });
 
+  // Common rules that declare only some platforms are left out of the others.
+  const commonWithout = (...ids: string[]) => allArubaCommonRules.filter((r) => !ids.includes(r.id));
+
   it('should return correct rules for AOS-CX vendor', () => {
     const rules = getRulesByArubaVendor('aruba-aoscx');
-    expect(rules.length).toBe(allArubaCommonRules.length + allAosCxRules.length);
+    // ARU-NTP-002 (SNTP) is AOS-Switch only.
+    expect(rules.length).toBe(commonWithout('ARU-NTP-002').length + allAosCxRules.length);
+    expect(rules.some((r) => r.id === 'ARU-NTP-002')).toBe(false);
   });
 
   it('should return correct rules for AOS-Switch vendor', () => {
     const rules = getRulesByArubaVendor('aruba-aosswitch');
-    expect(rules.length).toBe(allArubaCommonRules.length + allAosSwitchRules.length);
+    // ARU-SEC-001 and ARU-NTP-001 leave AOS-Switch to AOSSW-SEC-003 and AOSSW-TIME-001.
+    expect(rules.length).toBe(commonWithout('ARU-SEC-001', 'ARU-NTP-001').length + allAosSwitchRules.length);
+    expect(rules.some((r) => r.id === 'ARU-SEC-001' || r.id === 'ARU-NTP-001')).toBe(false);
   });
 
   it('should return correct rules for WLC vendor', () => {
     const rules = getRulesByArubaVendor('aruba-wlc');
-    // ARU-AAA-003 is a common rule for AOS-CX and AOS-Switch only.
-    const common = allArubaCommonRules.filter((r) => r.id !== 'ARU-AAA-003');
+    // ARU-AAA-003 is for AOS-CX and AOS-Switch, ARU-SEC-001 for AOS-CX, ARU-NTP-002 for AOS-Switch.
+    const common = commonWithout('ARU-AAA-003', 'ARU-SEC-001', 'ARU-NTP-002');
     expect(rules.length).toBe(common.length + allWlcRules.length);
-    expect(rules.some((r) => r.id === 'ARU-AAA-003')).toBe(false);
+    expect(rules.some((r) => ['ARU-AAA-003', 'ARU-SEC-001', 'ARU-NTP-002'].includes(r.id))).toBe(false);
   });
 });
 

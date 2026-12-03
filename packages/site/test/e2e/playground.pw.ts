@@ -319,3 +319,17 @@ test('the playground raises no CSP violation or console error while checking', a
   await page.waitForLoadState('networkidle');
   expect(problems).toEqual([]);
 });
+
+test('an inline sentriflow-disable comment hides its finding and the status line says so', async ({ page }) => {
+  await page.goto('/play/');
+  await engineReady(page);
+  const config = [
+    '# sentriflow-disable-next-line VYOS-NAT-002 -- reason',
+    "set nat source rule 100 outbound-interface name 'eth0'",
+    "set nat source rule 100 source address '10.40.0.0/24'",
+  ].join('\n');
+  await page.locator('#cfg').fill(config);
+  await page.locator('#check').click();
+  await expect(page.locator('#play-status')).toContainText('1 finding suppressed by an inline comment');
+  await expect(page.locator('#findings > li[data-rule="VYOS-NAT-002"]')).toHaveCount(0);
+});

@@ -2,7 +2,7 @@
 // VyOS/EdgeOS specific rules
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
-import { startsWithIgnoreCase, includesIgnoreCase, locOf } from '@sentriflow/core';
+import { equalsIgnoreCase, startsWithIgnoreCase, includesIgnoreCase, locOf } from '@sentriflow/core';
 import {
   hasChildCommand,
   findStanza,
@@ -22,6 +22,8 @@ import {
   getSshConfig,
   hasSshService,
 } from '@sentriflow/core/helpers/vyos';
+import { maskSecretLine } from '../common/secret-storage';
+import { isTopLevel } from '../common/top-level';
 
 /**
  * A failed result for one offending entry, anchored on its header line.
@@ -41,6 +43,56 @@ const offenderResult = (
   loc: locOf(offender),
 });
 
+/**
+ * A failed result for a setting that is absent: anchored on `anchor` (the
+ * block that should hold it) and marked absent, so a SARIF fingerprint does
+ * not hash the anchor line's unrelated text.
+ */
+const absentResult = (
+  ruleId: string,
+  anchor: ConfigNode,
+  message: string,
+  level: RuleResult['level']
+): RuleResult => ({ ...offenderResult(ruleId, anchor, message, level), absent: true });
+
+/** `text` without one pair of surrounding matching quotes, trimmed: `'x'` is `x`, `""` is empty. */
+const unquote = (text: string): string => text.replace(/^(["'])(.*)\1$/, '$2').trim();
+
+/**
+ * The first child of `stanza` that starts with the one-word `keyword` and has
+ * a value that is not empty once unquoted. VyOS exports empty values such as
+ * `plaintext-password ""`; they hold nothing.
+ */
+const valueChild = (stanza: ConfigNode, keyword: string): ConfigNode | undefined =>
+  stanza.children.find(
+    (child) => startsWithIgnoreCase(child.id, keyword) && unquote(child.params.slice(1).join(' ')) !== ''
+  );
+
+/** Whether `stanza` has a `keyword` child with a non-empty value (see `valueChild`). */
+const hasValue = (stanza: ConfigNode, keyword: string): boolean => valueChild(stanza, keyword) !== undefined;
+
+// Every rule below except VYOS-SEC-001 judges a whole top-level stanza
+// (`system`, `service`, `interfaces`, `firewall`, `nat`, `vpn`, `protocols`,
+// `high-availability`). The engine also runs it on nested nodes of the same
+// name, which hold none of that stanza's settings: an EdgeOS dynamic DNS
+// `service dns dynamic interface <if> service <name>`, a zone's `from <zone>
+// firewall name <ruleset>`, VyOS 1.4 `service config-sync section <name>`.
+// For those a rule returns no result: `if (!isTopLevel(node, context)) return [];`.
+
+/**
+ * Whether a routing protocol rule judges this `protocols` node: the top-level
+ * stanza, or a VRF's (`vrf name <name> protocols`), which holds that VRF's own
+ * routing protocol instances. Other nested `protocols` nodes, such as
+ * `service config-sync section protocols`, only name a section.
+ */
+const isProtocolsStanza = (node: ConfigNode, context: Context): boolean =>
+  isTopLevel(node, context) ||
+  (context.getAst?.() ?? []).some(
+    (top) =>
+      equalsIgnoreCase(top.id.trim(), 'vrf') &&
+      top.children.some((vrf) => startsWithIgnoreCase(vrf.id, 'name ') && vrf.children.includes(node))
+  );
+
 // ============================================================================
 // System Security Rules
 // ============================================================================
@@ -59,17 +111,11 @@ export const VyosHostnameRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "host-name" under system stanza.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const hasHostname = hasChildCommand(node, 'host-name');
     if (!hasHostname) {
-      return {
-        passed: false,
-        message: 'System missing host-name configuration.',
-        ruleId: 'VYOS-SYS-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+      return absentResult('VYOS-SYS-001', node, 'System missing host-name configuration.', 'warning');
     }
 
     return {
@@ -97,19 +143,13 @@ export const VyosNtpRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure NTP servers under "service ntp server <address>" (VyOS 1.4+) or "system ntp server <address>" (1.3 and earlier).',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     // VyOS 1.4 moved NTP from "system ntp" to "service ntp".
     const service = (context.getAst?.() ?? []).find((n) => n.id.toLowerCase() === 'service');
     const serviceNtp = service ? findStanza(service, 'ntp') : undefined;
     if (!hasNtpConfig(node) && !serviceNtp) {
-      return {
-        passed: false,
-        message: 'System missing NTP configuration.',
-        ruleId: 'VYOS-SYS-002',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+      return absentResult('VYOS-SYS-002', node, 'System missing NTP configuration.', 'warning');
     }
 
     const ntp = findStanza(node, 'ntp') ?? serviceNtp;
@@ -117,14 +157,7 @@ export const VyosNtpRequired: IRule = {
       // Check for at least one server
       const hasServer = hasChildCommand(ntp, 'server');
       if (!hasServer) {
-        return {
-          passed: false,
-          message: 'NTP configured but no servers defined.',
-          ruleId: 'VYOS-SYS-002',
-          nodeId: node.id,
-          level: 'warning',
-          loc: node.loc,
-        };
+        return offenderResult('VYOS-SYS-002', ntp, 'NTP configured but no servers defined.', 'warning');
       }
     }
 
@@ -153,16 +186,10 @@ export const VyosSyslogRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "syslog" under system stanza with remote host or local file.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     if (!hasSyslogConfig(node)) {
-      return {
-        passed: false,
-        message: 'System missing syslog configuration.',
-        ruleId: 'VYOS-SYS-003',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+      return absentResult('VYOS-SYS-003', node, 'System missing syslog configuration.', 'warning');
     }
 
     return {
@@ -193,7 +220,8 @@ export const VyosUserAuthRequired: IRule = {
       cwe: ['CWE-306'],
     },
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const login = getLoginConfig(node);
     if (!login) {
       return {
@@ -229,13 +257,19 @@ export const VyosUserAuthRequired: IRule = {
         continue;
       }
 
-      // Check for encrypted-password or public-keys
-      const hasPassword = hasChildCommand(auth, 'encrypted-password');
+      // A non-empty encrypted-password or public-keys. An empty
+      // `encrypted-password ""` is no password.
+      const hasPassword = hasValue(auth, 'encrypted-password');
       const hasPublicKeys = hasChildCommand(auth, 'public-keys');
 
       if (!hasPassword && !hasPublicKeys) {
         const username = user.id.split(/\s+/)[1] || user.id;
-        findings.push(offenderResult('VYOS-SYS-004', user, `User "${username}" has no password or SSH keys configured.`, 'error'));
+        // A plaintext-password is replaced by encrypted-password on commit, so
+        // the user has a password that the saved configuration does not hold.
+        const message = hasValue(auth, 'plaintext-password')
+          ? `User "${username}" has only a plaintext-password, which VyOS replaces with encrypted-password on commit; store the hashed encrypted-password (or SSH public-keys) in the configuration.`
+          : `User "${username}" has no password or SSH keys configured.`;
+        findings.push(offenderResult('VYOS-SYS-004', user, message, 'error'));
       }
     }
 
@@ -277,21 +311,18 @@ export const VyosNoPlaintextPassword: IRule = {
     // This shouldn't happen in a properly saved config
     // VyOS exports an empty `plaintext-password ""` next to `encrypted-password`;
     // only a non-empty value is a cleartext secret.
-    const hasPlaintext = node.children.some((child) => {
-      if (!startsWithIgnoreCase(child.id, 'plaintext-password')) return false;
-      const value = child.params.slice(1).join(' ').replace(/^(["'])(.*)\1$/, '$2').trim();
-      return value !== '';
-    });
+    const plaintext = valueChild(node, 'plaintext-password');
 
-    if (hasPlaintext) {
+    if (plaintext) {
+      // Anchored on the password line, so its nodeId is masked.
       return {
-        passed: false,
-        message:
+        ...offenderResult(
+          'VYOS-SEC-001',
+          plaintext,
           'Plaintext password found in configuration. VyOS should store hashed passwords only.',
-        ruleId: 'VYOS-SEC-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
+          'error'
+        ),
+        nodeId: maskSecretLine(plaintext),
       };
     }
 
@@ -320,17 +351,11 @@ export const VyosNameServersRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "name-server" under system stanza.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const hasNameServer = hasChildCommand(node, 'name-server');
     if (!hasNameServer) {
-      return {
-        passed: false,
-        message: 'System has no name servers configured.',
-        ruleId: 'VYOS-SYS-005',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+      return absentResult('VYOS-SYS-005', node, 'System has no name servers configured.', 'info');
     }
 
     return {
@@ -365,16 +390,10 @@ export const VyosSshRequired: IRule = {
       cwe: ['CWE-319'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     if (!hasSshService(node)) {
-      return {
-        passed: false,
-        message: 'SSH service is not configured.',
-        ruleId: 'VYOS-SVC-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+      return absentResult('VYOS-SVC-001', node, 'SSH service is not configured.', 'warning');
     }
 
     return {
@@ -405,7 +424,8 @@ export const VyosSshKeyAuth: IRule = {
       cwe: ['CWE-309'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const ssh = getSshConfig(node);
     if (!ssh) {
       return {
@@ -420,14 +440,7 @@ export const VyosSshKeyAuth: IRule = {
 
     const disablePassword = hasChildCommand(ssh, 'disable-password-authentication');
     if (!disablePassword) {
-      return {
-        passed: false,
-        message: 'SSH password authentication is enabled. Consider using SSH keys only.',
-        ruleId: 'VYOS-SVC-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+      return offenderResult('VYOS-SVC-002', ssh, 'SSH password authentication is enabled. Consider using SSH keys only.', 'info');
     }
 
     return {
@@ -455,7 +468,8 @@ export const VyosSshNonDefaultPort: IRule = {
     owner: 'SecOps',
     remediation: 'Consider using a non-standard SSH port: "set service ssh port <port>".',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const ssh = getSshConfig(node);
     if (!ssh) {
       return {
@@ -474,27 +488,13 @@ export const VyosSshNonDefaultPort: IRule = {
     );
 
     if (!portCmd) {
-      return {
-        passed: false,
-        message: 'SSH using default port 22. Consider using a non-standard port.',
-        ruleId: 'VYOS-SVC-003',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+      return offenderResult('VYOS-SVC-003', ssh, 'SSH using default port 22. Consider using a non-standard port.', 'info');
     }
 
     // Check if port is 22
     const portMatch = portCmd.id.match(/port\s+['"]?(\d+)['"]?/i);
     if (portMatch && portMatch[1] === '22') {
-      return {
-        passed: false,
-        message: 'SSH configured on standard port 22. Consider using a non-standard port.',
-        ruleId: 'VYOS-SVC-003',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+      return offenderResult('VYOS-SVC-003', portCmd, 'SSH configured on standard port 22. Consider using a non-standard port.', 'info');
     }
 
     return {
@@ -526,7 +526,8 @@ export const VyosInterfaceDescription: IRule = {
     owner: 'NetOps',
     remediation: 'Add "description" to each physical interface.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const findings: RuleResult[] = [];
     const ethernetInterfaces = getEthernetInterfaces(node);
 
@@ -570,7 +571,8 @@ export const VyosInterfaceAddress: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "address" (static IP or dhcp) for each active interface.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const findings: RuleResult[] = [];
     const ethernetInterfaces = getEthernetInterfaces(node);
 
@@ -639,7 +641,8 @@ export const VyosFirewallDefaultAction: IRule = {
     owner: 'SecOps',
     remediation: 'Set "default-action drop" or "default-action reject" for each firewall ruleset.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     // Find all named rulesets: "name <ruleset-name>"
     const rulesets = findStanzasByPrefix(node, 'name');
     if (rulesets.length === 0) {
@@ -690,7 +693,8 @@ export const VyosFirewallRuleAction: IRule = {
     owner: 'SecOps',
     remediation: 'Set "action accept", "action drop", or "action reject" for each firewall rule.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const rulesets = findStanzasByPrefix(node, 'name');
     if (rulesets.length === 0) {
       return {
@@ -745,7 +749,8 @@ export const VyosFirewallStateful: IRule = {
     owner: 'SecOps',
     remediation: 'Configure state-policy or add rules to accept established and related connections.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     // Check for state-policy configuration (VyOS 1.3+)
     const statePolicy = findStanza(node, 'state-policy');
     if (statePolicy) {
@@ -789,14 +794,7 @@ export const VyosFirewallStateful: IRule = {
     }
 
     if (!hasStatefulRules) {
-      return {
-        passed: false,
-        message: 'No stateful firewall rules (established/related) found. Consider adding state-policy.',
-        ruleId: 'VYOS-FW-003',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+      return absentResult('VYOS-FW-003', node, 'No stateful firewall rules (established/related) found. Consider adding state-policy.', 'info');
     }
 
     return {
@@ -828,7 +826,8 @@ export const VyosNatOutboundInterface: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "outbound-interface" for source NAT rules.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const source = findStanza(node, 'source');
     if (!source) {
       return {
@@ -877,6 +876,16 @@ export const VyosNatOutboundInterface: IRule = {
 };
 
 /**
+ * Whether a NAT rule needs no translation: an `exclude` rule, or one that
+ * load-balances to a `backend` (vyos-1x `nat.py` commit check).
+ */
+const translationNotRequired = (rule: ConfigNode): boolean => {
+  if (hasChildCommand(rule, 'exclude')) return true;
+  const loadBalance = findStanza(rule, 'load-balance');
+  return loadBalance !== undefined && hasChildCommand(loadBalance, 'backend');
+};
+
+/**
  * VYOS-NAT-002: NAT rules should have translation configured
  */
 export const VyosNatTranslation: IRule = {
@@ -890,7 +899,8 @@ export const VyosNatTranslation: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "translation address" for NAT rules (e.g., masquerade or static IP).',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const findings: RuleResult[] = [];
 
     // Check source NAT
@@ -898,6 +908,7 @@ export const VyosNatTranslation: IRule = {
     if (source) {
       const rules = findStanzasByPrefix(source, 'rule');
       for (const rule of rules) {
+        if (translationNotRequired(rule)) continue;
         const hasTranslation = hasChildCommand(rule, 'translation');
         if (!hasTranslation) {
           const ruleNum = rule.id.split(/\s+/)[1] || rule.id;
@@ -911,6 +922,7 @@ export const VyosNatTranslation: IRule = {
     if (destination) {
       const rules = findStanzasByPrefix(destination, 'rule');
       for (const rule of rules) {
+        if (translationNotRequired(rule)) continue;
         const hasTranslation = hasChildCommand(rule, 'translation');
         if (!hasTranslation) {
           const ruleNum = rule.id.split(/\s+/)[1] || rule.id;
@@ -953,7 +965,8 @@ export const VyosIpsecStrongEncryption: IRule = {
       cwe: ['CWE-327'],
     },
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const ipsec = findStanza(node, 'ipsec');
     if (!ipsec) {
       return {
@@ -1025,7 +1038,8 @@ export const VyosWireGuardAllowedIps: IRule = {
     owner: 'SecOps',
     remediation: 'Configure "allowed-ips" for each WireGuard peer.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const wgInterfaces = findStanzasByPrefix(node, 'wireguard');
     if (wgInterfaces.length === 0) {
       return {
@@ -1083,7 +1097,8 @@ export const VyosBgpRouterId: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "parameters router-id" under BGP stanza.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isProtocolsStanza(node, context)) return [];
     const bgp = findStanza(node, 'bgp');
     if (!bgp) {
       return {
@@ -1103,14 +1118,7 @@ export const VyosBgpRouterId: IRule = {
       : hasChildCommand(bgp, 'router-id');
 
     if (!hasRouterId) {
-      return {
-        passed: false,
-        message: 'BGP missing explicit router-id.',
-        ruleId: 'VYOS-BGP-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+      return offenderResult('VYOS-BGP-001', params ?? bgp, 'BGP missing explicit router-id.', 'warning');
     }
 
     return {
@@ -1138,7 +1146,8 @@ export const VyosBgpNeighborDescription: IRule = {
     owner: 'NetOps',
     remediation: 'Add "description" to each BGP neighbor.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isProtocolsStanza(node, context)) return [];
     const bgp = findStanza(node, 'bgp');
     if (!bgp) {
       return {
@@ -1200,7 +1209,8 @@ export const VyosOspfAreaInterfaces: IRule = {
     owner: 'NetOps',
     remediation: 'Configure interfaces under each OSPF area or use "interface" directly under OSPF.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isProtocolsStanza(node, context)) return [];
     const ospf = findStanza(node, 'ospf');
     if (!ospf) {
       return {
@@ -1218,14 +1228,7 @@ export const VyosOspfAreaInterfaces: IRule = {
     const areas = findStanzasByPrefix(ospf, 'area');
 
     if (!hasDirectInterfaces && areas.length === 0) {
-      return {
-        passed: false,
-        message: 'OSPF configured but no interfaces or areas defined.',
-        ruleId: 'VYOS-OSPF-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+      return offenderResult('VYOS-OSPF-001', ospf, 'OSPF configured but no interfaces or areas defined.', 'warning');
     }
 
     // Check areas for interfaces or networks
@@ -1270,7 +1273,8 @@ export const VyosVrrpPreemptDelay: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "preempt-delay" in VRRP groups to prevent flapping.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const vrrp = findStanza(node, 'vrrp');
     if (!vrrp) {
       return {
@@ -1319,6 +1323,62 @@ export const VyosVrrpPreemptDelay: IRule = {
 };
 
 // ============================================================================
+// SNMP Rules
+// ============================================================================
+/**
+ * VYOS-SNMP-001: An SNMP community must not be named `public` or `private`.
+ * One finding per community, at its line. The message is built from the name
+ * as written so the engine's secret mask applies to it.
+ */
+export const VyosSnmpDefaultCommunity: IRule = {
+  id: 'VYOS-SNMP-001',
+  selector: 'service',
+  vendor: 'vyos',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation:
+      'Delete the community ("delete service snmp community <name>"), use a unique string restricted with "network <prefix>" or "client <address>", or move to SNMPv3 ("service snmp v3").',
+    security: {
+      cwe: ['CWE-798'],
+    },
+  },
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
+    const snmp = findStanza(node, 'snmp');
+    const findings: RuleResult[] = [];
+
+    for (const child of snmp?.children ?? []) {
+      if (child.params[0]?.toLowerCase() !== 'community') continue;
+      const name = unquote(child.params[1] ?? '');
+      const lower = name.toLowerCase();
+      if (lower !== 'public' && lower !== 'private') continue;
+      findings.push(
+        offenderResult(
+          'VYOS-SNMP-001',
+          child,
+          `SNMP community "${name}" is a well-known default. Use a unique community, or SNMPv3, and restrict which hosts may use it.`,
+          'error'
+        )
+      );
+    }
+
+    if (findings.length > 0) return findings;
+
+    return {
+      passed: true,
+      message: 'No SNMP community uses a well-known name.',
+      ruleId: 'VYOS-SNMP-001',
+      nodeId: node.id,
+      level: 'info',
+      loc: node.loc,
+    };
+  },
+};
+
+// ============================================================================
 // Export all VyOS rules
 // ============================================================================
 
@@ -1345,4 +1405,5 @@ export const allVyosRules: IRule[] = [
   VyosBgpNeighborDescription,
   VyosOspfAreaInterfaces,
   VyosVrrpPreemptDelay,
+  VyosSnmpDefaultCommunity,
 ];

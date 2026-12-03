@@ -3,6 +3,12 @@
 import type { VendorSchema } from '../VendorSchema';
 
 /**
+ * NVUE `startup.yaml` (`- set:` or `- header:` list items at the top level):
+ * not read by this schema, reported by vendor detection and by the parser.
+ */
+export const NVUE_STARTUP_YAML = /^-[ \t]+(set|header):[ \t]*$/m;
+
+/**
  * NVIDIA Cumulus Linux configuration schema.
  *
  * Cumulus Linux is a Linux-based network operating system that supports
@@ -43,6 +49,9 @@ import type { VendorSchema } from '../VendorSchema';
  * - NCLU/NVUE set-style commands (single line, depth 0)
  * - /etc/network/interfaces stanzas (auto/iface blocks)
  * - FRR routing configuration (router blocks with address-family)
+ *
+ * NVUE startup.yaml is not read; parsing it reports an UNSUPPORTED_FORMAT
+ * warning (export the configuration with `nv config show -o commands`).
  */
 export const CumulusLinuxSchema: VendorSchema = {
   id: 'cumulus-linux',
@@ -157,5 +166,13 @@ export const CumulusLinuxSchema: VendorSchema = {
     /^exit-address-family$/i,
     /^exit-vrf$/i,
     /^exit$/i,
+  ],
+
+  unsupportedFormats: [
+    {
+      pattern: NVUE_STARTUP_YAML,
+      message:
+        'this file looks like NVUE startup.yaml, which is not supported: export the configuration with "nv config show -o commands" and scan that output',
+    },
   ],
 };

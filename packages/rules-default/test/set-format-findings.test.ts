@@ -112,3 +112,53 @@ describe('Set-format input is evaluated by vendor rules', () => {
     expect(failures.length).toBeGreaterThan(0);
   });
 });
+
+describe('Set-format findings sit on their own lines', () => {
+  test('JUN-ZONE-004: brace and set twins give the same findings, each at its "all" line', () => {
+    const brace = [
+      'security {',
+      '    zones {',
+      '        security-zone untrust {',
+      '            interfaces {',
+      '                ge-0/0/0.0 {',
+      '                    host-inbound-traffic {',
+      '                        system-services {',
+      '                            all;',
+      '                        }',
+      '                        protocols {',
+      '                            all;',
+      '                        }',
+      '                    }',
+      '                }',
+      '            }',
+      '        }',
+      '        security-zone trust {',
+      '            host-inbound-traffic {',
+      '                system-services {',
+      '                    all;',
+      '                }',
+      '            }',
+      '        }',
+      '    }',
+      '}',
+    ].join('\n');
+    const set = [
+      'set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services all',
+      'set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic protocols all',
+      'set security zones security-zone trust host-inbound-traffic system-services all',
+    ].join('\n');
+    const findings = (text: string) =>
+      scan(text, 'juniper-junos')
+        .filter((r) => r.ruleId === 'JUN-ZONE-004' && !r.passed)
+        .map((r) => ({ nodeId: r.nodeId, message: r.message, line: r.loc?.startLine }));
+
+    const braceFindings = findings(brace);
+    const setFindings = findings(set);
+    expect(braceFindings.map((f) => f.line)).toEqual([7, 10, 19]);
+    expect(setFindings.map((f) => f.line)).toEqual([0, 1, 2]);
+    expect(setFindings.map(({ nodeId, message }) => ({ nodeId, message }))).toEqual(
+      braceFindings.map(({ nodeId, message }) => ({ nodeId, message }))
+    );
+    expect(braceFindings).toHaveLength(3);
+  });
+});

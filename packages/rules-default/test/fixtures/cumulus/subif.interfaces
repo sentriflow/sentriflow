@@ -1,0 +1,50 @@
+auto lo
+iface lo inet loopback
+    address 10.0.0.1/32
+
+auto swp1
+iface swp1
+    alias uplink-1
+
+auto swp2
+iface swp2
+    alias uplink-2
+
+auto bond1
+iface bond1
+    bond-slaves swp1 swp2
+    clag-id 1
+
+auto bond1.100
+iface bond1.100
+    address 192.0.2.1/24
+
+auto swp3.200
+iface swp3.200
+    address 198.51.100.1/24
+
+auto bridge
+iface bridge
+    bridge-vlan-aware yes
+    bridge-ports bond1
+    bridge-vids 10 20
+
+auto bridge.10
+iface bridge.10
+    address 203.0.113.1/24
+
+auto mybond
+iface mybond
+    bond-mode 802.3ad
+
+auto bridge2
+iface bridge2
+    bridge-vlan-aware yes
+    bridge-ports swp4
+    bridge-vids 10
+
+auto bridge2_vlan10
+iface bridge2_vlan10
+    vlan-raw-device bridge2
+    vlan-id 10
+    address 192.0.2.129/25

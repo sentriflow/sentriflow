@@ -1,6 +1,6 @@
 title: "Allow rules should not use any source and any destination"
 checks: |
-  Reads the security rules under `rulebase security rules` on Palo Alto PAN-OS. Each enabled allow rule whose source and destination are both `any` (or `0.0.0.0/0`) is an `error`, one finding per rule. The message also says when the service is `any`. Disabled rules and rules that deny, drop or reset are not judged.
+  Reads the security rules under `rulebase security rules` on Palo Alto PAN-OS. Each enabled allow rule whose source and destination are both `any` (or `0.0.0.0/0`) is an `error`, one finding per rule. `any` anywhere in a member list counts, as in `source [ any 10.0.0.0/8 ]`. The message also says when the service is `any`. Disabled rules and rules that deny, drop or reset are not judged.
 
   The application is checked by PAN-SEC-003, and security profiles by PAN-SEC-002.
 why: |

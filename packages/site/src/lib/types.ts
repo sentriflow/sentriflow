@@ -72,6 +72,24 @@ export interface RemovedRule {
   replacedBy?: string;
 }
 
+/**
+ * A rule id that a prerelease carried and the deployed engine does not have
+ * (spec Part B, option a). Its page is a short `noindex` placeholder, so a
+ * link a prerelease printed never 404s.
+ */
+export interface PrereleaseRule {
+  id: string;
+  /** `upcoming`: planned for `arrivesIn`. `withdrawn`: in a prerelease only, never released. */
+  status: 'upcoming' | 'withdrawn';
+  /** First prerelease that carried the id, e.g. "0.12.0-rc.1", and its tag. */
+  prerelease: string;
+  tag: string;
+  /** 'upcoming' only: the final version it is planned for, e.g. "0.12.0". */
+  arrivesIn?: string;
+  /** Repo-relative file and 1-based line at `tag`, for the GitHub source link. */
+  source: { path: string; line: number };
+}
+
 export interface SiteVendor {
   id: string;
   name: string;
@@ -121,6 +139,8 @@ export interface SiteData {
   vendors: SiteVendor[];
   rules: SiteRule[];
   removed: RemovedRule[];
+  /** Ids only a prerelease has: placeholder pages, never listed or indexed. */
+  prerelease: PrereleaseRule[];
   home: HomeDemo;
   playground: { samples: PlaygroundSample[]; defaultSample: 'cisco-ios-edge' };
 }
@@ -153,8 +173,10 @@ export type ScanOutcome =
       confidence?: 'high' | 'low' | 'none';
       parserWarnings?: ParserWarning[];
       findings: PlayFinding[];
+      /** Findings hidden by inline `sentriflow-disable*` comments; absent in older engines. */
+      suppressed?: number;
     }
-  | { vendor: null; confidence?: 'high' | 'low' | 'none'; parserWarnings?: ParserWarning[]; findings: []; reason: string };
+  | { vendor: null; confidence?: 'high' | 'low' | 'none'; parserWarnings?: ParserWarning[]; findings: []; suppressed?: undefined; reason: string };
 
 /** Page to engine worker (src/play/worker.ts). */
 export interface WorkerRequest {

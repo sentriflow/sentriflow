@@ -3,7 +3,19 @@
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import { hasChildCommand, getChildCommand, findStanzas } from '@sentriflow/core/helpers/aruba';
-import { failAbsent, failAt, generalTags, indexOf, passAt, textOf, wordsOf } from './ported-shared';
+import {
+  configWide,
+  configWideOn,
+  failAbsent,
+  failAt,
+  generalTags,
+  indexOf,
+  NTP_SERVER,
+  passAt,
+  SNTP_SERVER,
+  textOf,
+  wordsOf,
+} from './ported-shared';
 import { maskSecretLine } from '../common/secret-storage';
 
 // =============================================================================
@@ -12,18 +24,24 @@ import { maskSecretLine } from '../common/secret-storage';
 
 /**
  * ARU-SEC-001: SSH must be enabled for secure management access.
- * Applies to: AOS-CX, AOS-Switch
+ * Applies to: AOS-CX.
+ *
+ * AOS-CX writes `ssh server vrf <vrf>` for each VRF the SSH server runs on, so
+ * a recognised AOS-CX configuration with none fails once, marked absent
+ * (docs/vendor-defaults.md). A `warning`, not an `error`: whether a factory
+ * default writes `ssh server vrf mgmt` is unconfirmed (docs/corpus-results.md).
+ * AOS-Switch `no ip ssh` is AOSSW-SEC-003's; ArubaOS (WLC) runs SSH by default
+ * and is not judged.
  */
 export const SshEnabled: IRule = {
   id: 'ARU-SEC-001',
-  selector: 'ssh',
-  vendor: ['aruba-aoscx', 'aruba-aosswitch', 'aruba-wlc'],
+  vendor: 'aruba-aoscx',
   category: 'Session-Management',
   metadata: {
-    level: 'error',
+    level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Enable SSH server for secure remote management. Disable telnet if enabled.',
+    remediation: 'Enable the SSH server on the management VRF ("ssh server vrf mgmt") and disable Telnet if it is enabled.',
     security: {
       cwe: ['CWE-319'],
     },
@@ -32,35 +50,16 @@ export const SshEnabled: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    // If we found an 'ssh' node, SSH is likely configured
-    const nodeId = node.id.toLowerCase();
-
-    // Check for SSH server enabled patterns
-    if (
-      nodeId.includes('ssh server') ||
-      nodeId === 'ip ssh' ||
-      nodeId.includes('ssh server-enabled')
-    ) {
-      return {
-        passed: true,
-        message: 'SSH is enabled.',
-        ruleId: 'ARU-SEC-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'SSH configuration found.',
-      ruleId: 'ARU-SEC-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: configWide('aoscx', (statements, anchor) => {
+    const enabled = statements.find((s) => /^ssh server vrf \S+$/.test(textOf(s)));
+    if (enabled) return passAt('ARU-SEC-001', enabled, 'SSH server is enabled on a VRF.');
+    return failAbsent(
+      'ARU-SEC-001',
+      anchor,
+      'SSH server is not enabled on any VRF (no "ssh server vrf <vrf>"). Enable it on the management VRF.',
+      'warning'
+    );
+  }),
 };
 
 /**
@@ -177,12 +176,14 @@ export const TelnetDisabled: IRule = {
 
 /**
  * ARU-NTP-001: NTP server must be configured for time synchronization.
- * Applies to: AOS-CX, AOS-Switch, WLC
+ * Applies to: AOS-CX, ArubaOS (WLC).
+ *
+ * A recognised configuration with no `ntp server <address>` fails once, marked
+ * absent. AOS-Switch time servers are AOSSW-TIME-001's.
  */
 export const NtpConfigured: IRule = {
   id: 'ARU-NTP-001',
-  selector: 'ntp',
-  vendor: ['aruba-aoscx', 'aruba-aosswitch', 'aruba-wlc'],
+  vendor: ['aruba-aoscx', 'aruba-wlc'],
   category: 'Time-Synchronization',
   metadata: {
     level: 'warning',
@@ -197,70 +198,44 @@ export const NtpConfigured: IRule = {
       { type: 'general', label: 'logging' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    const nodeId = node.id.toLowerCase();
-
-    // Check for NTP server configuration
-    if (nodeId.includes('ntp server') || nodeId.includes('ntp enable')) {
-      return {
-        passed: true,
-        message: 'NTP is configured.',
-        ruleId: 'ARU-NTP-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'NTP configuration found.',
-      ruleId: 'ARU-NTP-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: configWideOn(['aoscx', 'wlc'], (_platform, statements, anchor) => {
+    const server = statements.find((s) => NTP_SERVER.test(textOf(s)));
+    if (server) return passAt('ARU-NTP-001', server, 'NTP server is configured.');
+    return failAbsent('ARU-NTP-001', anchor, 'No NTP server is configured ("ntp server <address>").', 'warning');
+  }),
 };
 
 /**
- * ARU-NTP-002: SNTP configuration check for AOS-Switch.
- * Applies to: AOS-Switch
+ * ARU-NTP-002: SNTP servers should be in use.
+ * Applies to: AOS-Switch.
+ *
+ * `sntp server priority <n> <address>` servers are used only with
+ * `timesync sntp` and `sntp unicast`; without either, the first server fails.
+ * A configuration with no SNTP server gets no result (AOSSW-TIME-001 reports
+ * a missing time server).
  */
 export const SntpConfigured: IRule = {
   id: 'ARU-NTP-002',
-  selector: 'sntp',
-  vendor: ['aruba-aoscx', 'aruba-aosswitch', 'aruba-wlc'],
+  vendor: 'aruba-aosswitch',
   category: 'Time-Synchronization',
   metadata: {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure SNTP server for time synchronization.',
+    remediation: 'Add "timesync sntp" and "sntp unicast" so the configured SNTP servers are used.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const nodeId = node.id.toLowerCase();
-
-    if (nodeId.includes('sntp server') || nodeId.includes('sntp unicast')) {
-      return {
-        passed: true,
-        message: 'SNTP is configured.',
-        ruleId: 'ARU-NTP-002',
-        nodeId: maskSecretLine(node),
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'SNTP configuration found.',
-      ruleId: 'ARU-NTP-002',
-      nodeId: maskSecretLine(node),
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: configWide('aosswitch', (statements) => {
+    const server = statements.find((s) => SNTP_SERVER.test(textOf(s)));
+    if (!server) return [];
+    const has = (text: string): boolean => statements.some((s) => textOf(s) === text);
+    if (has('timesync sntp') && has('sntp unicast')) return passAt('ARU-NTP-002', server, 'SNTP servers are in use.');
+    return failAt(
+      'ARU-NTP-002',
+      server,
+      'SNTP servers are configured but not used: add "timesync sntp" and "sntp unicast".',
+      'warning'
+    );
+  }),
 };
 
 // =============================================================================
@@ -269,11 +244,14 @@ export const SntpConfigured: IRule = {
 
 /**
  * ARU-LOG-001: Logging/syslog must be configured.
- * Applies to: AOS-CX, AOS-Switch, WLC
+ * Applies to: AOS-CX, AOS-Switch, ArubaOS (WLC).
+ *
+ * A remote syslog server is `logging <address>`: an IPv4 or IPv6 address or a
+ * dotted host name (keyword forms such as `logging facility` have no dot). A
+ * recognised configuration with none fails once, marked absent.
  */
 export const LoggingConfigured: IRule = {
   id: 'ARU-LOG-001',
-  selector: 'logging',
   vendor: ['aruba-aoscx', 'aruba-aosswitch', 'aruba-wlc'],
   category: 'Logging',
   metadata: {
@@ -289,34 +267,11 @@ export const LoggingConfigured: IRule = {
       { type: 'general', label: 'audit' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    const nodeId = node.id.toLowerCase();
-
-    // Check for logging server or destination
-    if (
-      nodeId.match(/logging\s+\d+\.\d+\.\d+\.\d+/) ||
-      nodeId.includes('logging host') ||
-      nodeId.includes('logging server')
-    ) {
-      return {
-        passed: true,
-        message: 'Logging server is configured.',
-        ruleId: 'ARU-LOG-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'Logging configuration found.',
-      ruleId: 'ARU-LOG-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: configWideOn(['aoscx', 'aosswitch', 'wlc'], (_platform, statements, anchor) => {
+    const server = statements.find((s) => /^logging \S*[.:]/.test(textOf(s)));
+    if (server) return passAt('ARU-LOG-001', server, 'Remote syslog server is configured.');
+    return failAbsent('ARU-LOG-001', anchor, 'No remote syslog server is configured ("logging <address>").', 'warning');
+  }),
 };
 
 // =============================================================================
@@ -324,12 +279,31 @@ export const LoggingConfigured: IRule = {
 // =============================================================================
 
 /**
+ * Login authentication that uses a remote server: AOS-CX
+ * `aaa authentication login <list> group ...`, AOS-Switch
+ * `aaa authentication <access> login|enable tacacs|radius ...`.
+ */
+const isRemoteAuthentication = (node: ConfigNode): boolean => {
+  const words = wordsOf(node);
+  if (words[0] !== 'aaa' || words[1] !== 'authentication') return false;
+  return words[2] === 'login' ? words.includes('group') : words.slice(3).some((w) => w === 'tacacs' || w === 'radius');
+};
+
+/** ArubaOS management authentication with a server group: `aaa authentication mgmt` > `server-group <g>`. */
+const isWlcManagementServerGroup = (node: ConfigNode): boolean =>
+  textOf(node) === 'aaa authentication mgmt' && node.children.some((c) => textOf(c).startsWith('server-group '));
+
+/**
  * ARU-AAA-001: AAA authentication should be configured.
- * Applies to: AOS-CX, AOS-Switch, WLC
+ * Applies to: AOS-CX, AOS-Switch, ArubaOS (WLC).
+ *
+ * Passes at the first login authentication that uses a RADIUS or TACACS+
+ * server (AOS-CX, AOS-Switch) or at an `aaa authentication mgmt` block with a
+ * `server-group` (ArubaOS). A recognised configuration with neither fails
+ * once, marked absent.
  */
 export const AaaConfigured: IRule = {
   id: 'ARU-AAA-001',
-  selector: 'aaa',
   vendor: ['aruba-aoscx', 'aruba-aosswitch', 'aruba-wlc'],
   category: 'Authentication',
   metadata: {
@@ -345,34 +319,16 @@ export const AaaConfigured: IRule = {
       { type: 'general', label: 'aaa' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    const nodeId = node.id.toLowerCase();
-
-    // Check for AAA authentication configuration
-    if (
-      nodeId.includes('aaa authentication') ||
-      nodeId.includes('aaa group server') ||
-      nodeId.includes('aaa profile')
-    ) {
-      return {
-        passed: true,
-        message: 'AAA authentication is configured.',
-        ruleId: 'ARU-AAA-001',
-        nodeId: maskSecretLine(node),
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'AAA configuration found.',
-      ruleId: 'ARU-AAA-001',
-      nodeId: maskSecretLine(node),
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: configWideOn(['aoscx', 'aosswitch', 'wlc'], (platform, statements, anchor) => {
+    const remote = statements.find(platform === 'wlc' ? isWlcManagementServerGroup : isRemoteAuthentication);
+    if (remote) return passAt('ARU-AAA-001', remote, 'Management logins use a remote authentication server.');
+    return failAbsent(
+      'ARU-AAA-001',
+      anchor,
+      'Management logins use local accounts only; configure RADIUS or TACACS+ authentication.',
+      'warning'
+    );
+  }),
 };
 
 // =============================================================================
@@ -507,17 +463,6 @@ export const TacacsKeyConfigured: IRule = {
 // =============================================================================
 // Rules ported from the former commercial set (decision 0001 S3b)
 // =============================================================================
-
-/**
- * Login authentication that uses a remote server: AOS-CX
- * `aaa authentication login <list> group ...`, AOS-Switch
- * `aaa authentication <access> login|enable tacacs|radius ...`.
- */
-const isRemoteAuthentication = (node: ConfigNode): boolean => {
-  const words = wordsOf(node);
-  if (words[0] !== 'aaa' || words[1] !== 'authentication') return false;
-  return words[2] === 'login' ? words.includes('group') : words.slice(3).some((w) => w === 'tacacs' || w === 'radius');
-};
 
 /** Accounting sent to a server: AOS-CX `... group <name>`, AOS-Switch `... tacacs|radius|syslog`. */
 const isRemoteAccounting = (node: ConfigNode): boolean => {

@@ -1,0 +1,61 @@
+set firewall all-ping enable
+set firewall broadcast-ping disable
+set firewall group address-group BLOCK1 address 203.0.113.1
+set firewall group address-group BLOCK2 address 203.0.113.2
+set firewall group address-group BLOCK3 address 203.0.113.3
+set firewall group address-group BLOCK4 address 203.0.113.4
+set firewall group address-group BLOCK5 address 203.0.113.5
+set firewall group address-group BLOCK6 address 203.0.113.6
+set firewall group address-group BLOCK7 address 203.0.113.7
+set firewall group address-group BLOCK8 address 203.0.113.8
+set firewall group address-group BLOCK9 address 203.0.113.9
+set firewall group address-group BLOCK10 address 203.0.113.10
+set firewall group address-group BLOCK11 address 203.0.113.11
+set firewall group address-group BLOCK12 address 203.0.113.12
+set firewall group address-group BLOCK13 address 203.0.113.13
+set firewall group address-group BLOCK14 address 203.0.113.14
+set firewall group address-group BLOCK15 address 203.0.113.15
+set firewall group address-group BLOCK16 address 203.0.113.16
+set firewall group address-group BLOCK17 address 203.0.113.17
+set firewall group address-group BLOCK18 address 203.0.113.18
+set firewall group address-group BLOCK19 address 203.0.113.19
+set firewall group address-group BLOCK20 address 203.0.113.20
+set firewall group address-group BLOCK21 address 203.0.113.21
+set firewall group address-group BLOCK22 address 203.0.113.22
+set firewall group address-group BLOCK23 address 203.0.113.23
+set firewall group address-group BLOCK24 address 203.0.113.24
+set firewall group address-group BLOCK25 address 203.0.113.25
+set firewall group address-group BLOCK26 address 203.0.113.26
+set firewall group address-group BLOCK27 address 203.0.113.27
+set firewall group address-group BLOCK28 address 203.0.113.28
+set firewall group address-group BLOCK29 address 203.0.113.29
+set firewall group address-group BLOCK30 address 203.0.113.30
+set firewall group address-group BLOCK31 address 203.0.113.31
+set firewall group address-group BLOCK32 address 203.0.113.32
+set firewall group address-group BLOCK33 address 203.0.113.33
+set firewall group address-group BLOCK34 address 203.0.113.34
+set firewall group address-group BLOCK35 address 203.0.113.35
+set firewall group address-group BLOCK36 address 203.0.113.36
+set firewall group address-group BLOCK37 address 203.0.113.37
+set firewall group address-group BLOCK38 address 203.0.113.38
+set firewall group address-group BLOCK39 address 203.0.113.39
+set firewall group address-group BLOCK40 address 203.0.113.40
+set firewall ipv6-receive-redirects disable
+set firewall name WAN_IN default-action drop
+set interfaces ethernet eth0 description WAN
+set interfaces ethernet eth0 pppoe 0 default-route auto
+set interfaces ethernet eth0 pppoe 0 user-id user@isp
+set interfaces ethernet eth1 address 192.168.2.1/24
+set interfaces loopback lo
+set service dns dynamic interface pppoe0 service custom-noip host-name home.example.net
+set service gui http-port 80
+set service ssh listen-address 192.168.2.1
+set service ssh port 22
+set service ssh protocol-version v2
+set service ubnt-discover disable
+set system host-name ubnt
+set system login user ubnt authentication encrypted-password '$6$abc'
+set system ntp server 0.ubnt.pool.ntp.org
+set system time-zone UTC
+set nat source rule 100 outbound-interface name 'eth0'
+set nat source rule 100 source address '10.40.0.0/24'

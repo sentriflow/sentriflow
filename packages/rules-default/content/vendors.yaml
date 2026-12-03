@@ -67,6 +67,7 @@
     - net show configuration commands
   knownGaps:
     - The corpus has no NVUE device file; its Cumulus files are Cumulus VX 3.x captures and NCLU.
+    - NVUE startup.yaml is not read; export the configuration with "nv config show -o commands".
   guides: []
 - id: fortinet-fortigate
   name: Fortinet FortiOS

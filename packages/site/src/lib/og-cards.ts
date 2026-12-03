@@ -7,7 +7,7 @@
  * `/` is "index", `/rules/CISCO-SEC-001/` is "rules/CISCO-SEC-001".
  */
 import { getSiteData } from './data';
-import { platformsPhrase, ruleHeading, tierWord } from './text';
+import { platformsPhrase, prereleaseHeading, ruleHeading, tierWord } from './text';
 
 /** The address printed on every card (site design 6.5). */
 export const CARD_DOMAIN = 'sentriflow.com.au';
@@ -65,6 +65,9 @@ export function allCards(): Map<string, Card> {
   for (const removed of data.removed) {
     const where = removed.vendor === 'common' ? 'All platforms' : (data.vendors.find((v) => v.id === removed.vendor)?.name ?? removed.vendor);
     cards.set(`rules/${removed.id}`, { eyebrow: `${removed.id} (removed)`, title: removed.title, footer: `removed · ${where}` });
+  }
+  for (const pre of data.prerelease) {
+    cards.set(`rules/${pre.id}`, { eyebrow: `${pre.id} (prerelease)`, title: prereleaseHeading(pre), footer: `prerelease · ${pre.prerelease}` });
   }
   for (const vendor of data.vendors) {
     cards.set(`vendors/${vendor.id}`, { eyebrow: 'Platform', title: vendor.name, footer: `${tierWord(vendor)} · ${vendor.ruleCount} rules` });

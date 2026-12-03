@@ -4,7 +4,7 @@
  * wrapped in `<p>` and `<code>`.
  */
 import { escapeHtml } from './html';
-import type { RemovedRule, SiteData, SiteRule, SiteVendor } from './types';
+import type { PrereleaseRule, RemovedRule, SiteData, SiteRule, SiteVendor } from './types';
 
 export type Crumb = { label: string; href?: string };
 
@@ -144,6 +144,41 @@ export function removedDescription(rule: RemovedRule): string {
   return rule.replacedBy
     ? `${rule.id} was removed in SentriFlow ${rule.removedIn}. Why it went, the rule that replaces it, and what to do if your version still prints it.`
     : `${rule.id} was removed in SentriFlow ${rule.removedIn}. Why it went, and what to do if your version of the tool still prints this rule id.`;
+}
+
+/** The version an upcoming placeholder is planned for; an upcoming record without one is a data error. */
+function plannedFor(rule: PrereleaseRule): string {
+  if (rule.arrivesIn === undefined) throw new Error(`${rule.id} is upcoming but has no arrivesIn`);
+  return rule.arrivesIn;
+}
+
+/** Meta description of a prerelease placeholder page (ruling C2: 110 to 155 characters). */
+export function prereleaseDescription(rule: PrereleaseRule): string {
+  return rule.status === 'upcoming'
+    ? `${rule.id} is in SentriFlow ${rule.prerelease}, a prerelease. Its page, with examples and the fix, is published with release ${plannedFor(rule)}.`
+    : `${rule.id} was in SentriFlow ${rule.prerelease}, a prerelease, and is in no release. If your tool prints it, update to the latest release.`;
+}
+
+/** The notice on a prerelease placeholder page. */
+export function prereleaseNotice(rule: PrereleaseRule): string {
+  return rule.status === 'upcoming'
+    ? `This rule is in SentriFlow ${rule.prerelease}, a prerelease, and is planned for ${plannedFor(rule)}. Its page is published with that release.`
+    : `This rule was in SentriFlow ${rule.prerelease}, a prerelease, and is not in any release.`;
+}
+
+/** The rule's source on GitHub at the prerelease tag. */
+export function prereleaseSourceUrl(rule: PrereleaseRule): string {
+  return `https://github.com/sentriflow/sentriflow/blob/${rule.tag}/${rule.source.path}#L${rule.source.line}`;
+}
+
+/** The heading of a prerelease placeholder page and its share image. */
+export function prereleaseHeading(rule: PrereleaseRule): string {
+  return rule.status === 'upcoming' ? `Planned for SentriFlow ${plannedFor(rule)}` : 'Prerelease only';
+}
+
+/** Breadcrumb trail of a prerelease placeholder: Rules / id (the vendor is unknown without the prerelease engine). */
+export function crumbsForPrerelease(rule: PrereleaseRule): Crumb[] {
+  return [{ label: 'Rules', href: '/rules/' }, { label: rule.id }];
 }
 
 /** Catalogue Platform column: "All platforms", the platform, or the first plus a count. */

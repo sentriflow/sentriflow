@@ -1,1 +1,2 @@
 title: "NCLU commands should be committed"
+knownIssue: "This rule currently never reports a finding: it always passes. A fix is planned."

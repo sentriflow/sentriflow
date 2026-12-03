@@ -95,14 +95,15 @@ interface ParseWarning {
     | 'UNTERMINATED_BLOCK'
     | 'LINE_TOO_LONG'
     | 'XML_MALFORMED'
-    | 'XML_DTD_IGNORED';
+    | 'XML_DTD_IGNORED'
+    | 'UNSUPPORTED_FORMAT';
   message: string;
   /** Affected line numbers (same numbering as ConfigNode.loc). */
   lines: number[];
 }
 ```
 
-A warning means part of the configuration may not be structured the way rules expect. The CLI prints these warnings to stderr.
+A warning means part of the configuration may not be structured the way rules expect. The CLI prints these warnings to stderr. `UNSUPPORTED_FORMAT` means the text looks like a format of the chosen vendor that the parser does not read, such as Cumulus Linux NVUE `startup.yaml` parsed with `cumulus-linux` (export the configuration with `nv config show -o commands` instead); it is reported once, at the first matching line.
 
 ### Example
 
@@ -212,7 +213,7 @@ interface VendorDetectionResult {
 }
 ```
 
-Recognised but unsupported platforms (Cisco ASA, IOS-XR, JunOS XML) give `vendor: null`, so they are never parsed as Cisco IOS by mistake. XML is only detected as PAN-OS; other XML gives `vendor: null`.
+Recognised but unsupported platforms (Cisco ASA, IOS-XR, JunOS XML, Cumulus Linux NVUE `startup.yaml`) give `vendor: null`, so they are never parsed as Cisco IOS by mistake. XML is only detected as PAN-OS; other XML gives `vendor: null`.
 
 Detection reads the first 2,000 characters of configuration. Leading comment and blank lines (`!`, `#`, `;`, `//`), such as the `show version` output an Oxidized backup puts before the configuration, are skipped first, up to 256 KB.
 
