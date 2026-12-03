@@ -118,7 +118,9 @@ describe('sentriflow commands in docs use real flags', () => {
       if (arity) takesValue.set(flag[1], arity);
     }
   }
-  const SUBCOMMANDS = new Set(['activate', 'update', 'offline', 'license', 'sanitize']);
+  const SUBCOMMANDS = new Set(['activate', 'update', 'offline', 'license'])
+  /** Flags of `sentriflow sanitize` (its own and the root options it reads). */
+  const SANITIZE_FLAGS = new Set(['--keep-text', '-q', '--quiet', '-v', '--vendor', '--allow-external']);
 
   /** Join `\` continuations and drop comments/pipes/redirects, keeping the sentriflow part. */
   function commandsIn(body: string): string[] {
@@ -149,6 +151,16 @@ describe('sentriflow commands in docs use real flags', () => {
 
   for (const { where, cmd } of commands) {
     const tokens = cmd.split(/\s+/).slice(1);
+    if (tokens[0] === 'sanitize') {
+      test(`${where}: ${cmd}`, () => {
+        const flags = tokens.filter((t) => /^--?[A-Za-z]/.test(t)).map((t) => t.replace(/=.*$/, ''));
+        expect(flags.filter((f) => !SANITIZE_FLAGS.has(f))).toEqual([]);
+        const vi = tokens.findIndex((t) => t === '-v' || t === '--vendor');
+        const vendor = vi >= 0 ? tokens[vi + 1] : undefined;
+        if (vendor && !vendor.startsWith('$')) expect(['auto', ...getAvailableVendors()]).toContain(vendor);
+      });
+      continue;
+    }
     if (tokens[0] && SUBCOMMANDS.has(tokens[0])) continue;
     test(`${where}: ${cmd}`, () => {
       const flags = tokens

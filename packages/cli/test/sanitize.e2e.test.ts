@@ -140,6 +140,17 @@ describe('sentriflow sanitize', () => {
     expect(r.err).not.toContain(SECRET);
   });
 
+  test('--quiet keeps the notices but prints no report and no input value', () => {
+    const r = run(['sanitize', '-', '-q'], `username ${USER} secret 9 ${SECRET}\n`);
+    expect(r.code).toBe(0);
+    expect(r.err.trim().split('\n')).toEqual([
+      "The platform was not detected, so every platform's statements were checked. Pass -v <vendor> for a closer result.",
+    ]);
+    expect(r.err).not.toContain('Sanitised');
+    expect(r.err).not.toContain(USER);
+    expect(r.err).not.toContain(SECRET);
+  });
+
   test('a scan of a file still works', () => {
     const r = run([file, '-v', 'cisco-ios', '--allow-external', '-f', 'json']);
     expect(r.out).toContain('"ruleId"');

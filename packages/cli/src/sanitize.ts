@@ -50,6 +50,11 @@ export function formatSanitizeReport(report: SanitizeReport, file: string): stri
   return `${lines.join('\n')}\n`;
 }
 
+/** The notices alone, one line each (empty when there are none). They print even under --quiet. */
+export function formatSanitizeNotices(report: SanitizeReport): string {
+  return report.notices.map((notice) => `${NOTICE_TEXT[notice]}\n`).join('');
+}
+
 interface SanitizeFlags {
   keepText?: boolean;
   quiet?: boolean;
@@ -103,7 +108,8 @@ async function runSanitize(file: string, flags: SanitizeFlags): Promise<void> {
   }
 
   await stdout().write(result.text);
-  if (!flags.quiet) await stderr().write(formatSanitizeReport(result.report, label));
+  // --quiet drops the report only; the notices say the result may be weaker, so they always print.
+  await stderr().write(flags.quiet ? formatSanitizeNotices(result.report) : formatSanitizeReport(result.report, label));
   return exitAfterOutput(0);
 }
 
@@ -114,7 +120,7 @@ export function registerSanitizeCommand(program: Command): void {
     .description('Print a config with secrets and identity replaced, and a report by category on stderr')
     .argument('<file>', 'Configuration file, or - for stdin')
     .option('--keep-text', 'Keep descriptions, remarks, comments and banners')
-    .option('-q, --quiet', 'Do not print the report (warnings and errors still print)')
+    .option('-q, --quiet', 'Do not print the report (notices and errors still print)')
     .action(async (file: string, _options: unknown, command: Command) => {
       // commander gives root options to the root command wherever they stand on the line.
       await runSanitize(file, command.optsWithGlobals<SanitizeFlags>());
