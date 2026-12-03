@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The playground at `/play/` shows the warnings for malformed or misplaced inline `sentriflow-disable` comments, such as a mistyped directive name, with their line numbers, as the CLI prints them. The engine's browser entry returns them as `directiveWarnings`.
-- JSON rules can say where they run with two optional fields: `topLevelOnly: true` judges only a top-level node, and `notUnder: ["groups"]` skips a node inside a block with one of the listed ids, at any depth. A selector matches at any depth, so without them a rule on `system` also runs on `groups <name> system`. For a node outside the limit the rule gives no result. A rule file that uses them needs this release (see the `@sentriflow/core` changelog). `JSON-JUNOS-003`, `JSON-JUNOS-004` and `JSON-JUNOS-005` use them (see Fixed).
+- JSON rules can say where they run with two optional fields: `topLevelOnly: true` judges only a top-level node, and `notUnder: ["groups"]` skips a node inside a block with one of the listed names, at any depth; a name matches a block whose id is the name or begins with the name and a space, without regard to case (`"groups"` matches `groups` and `groups g1`, not `group-a`; `"router bgp"` matches `router bgp 65000`). A selector matches at any depth, so without them a rule on `system` also runs on `groups <name> system`. For a node outside the limit the rule gives no result. A rule file that uses them needs this release (see the `@sentriflow/core` changelog). `JSON-JUNOS-003`, `JSON-JUNOS-004` and `JSON-JUNOS-005` use them (see Fixed).
 
 ### Changed
 

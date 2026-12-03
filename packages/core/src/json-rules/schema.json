@@ -91,13 +91,13 @@
         },
         "topLevelOnly": {
           "type": "boolean",
-          "description": "When true, the rule judges only a top-level node of the configuration and gives no result for a nested node (a selector matches at any depth)"
+          "description": "When true, the rule judges only a top-level node of the configuration and gives no result for a nested node (a selector matches at any depth). With true, notUnder has no effect: a top-level node lies inside no block"
         },
         "notUnder": {
           "type": "array",
           "items": { "type": "string", "pattern": "^\\S(?:.*\\S)?$" },
           "minItems": 1,
-          "description": "Ids of blocks whose content the rule does not judge, such as [\"groups\"]: the rule gives no result for a node inside a block with one of these ids, at any depth. A name matches any enclosing block id, an instance name included (a routing instance named groups)"
+          "description": "Ids of blocks whose content the rule does not judge, such as [\"groups\"]: the rule gives no result for a node inside a block with one of these names, at any depth. A name matches an enclosing block whose id is the name or begins with the name and a space, without regard to case: \"groups\" matches groups and groups g1, not group-a; \"router bgp\" matches router bgp 65000. It matches any enclosing block, an instance name included (a routing instance named groups)"
         },
         "failureMessage": {
           "type": "string",

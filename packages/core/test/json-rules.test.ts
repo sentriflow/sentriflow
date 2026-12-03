@@ -4,7 +4,7 @@ import { describe, expect, test, beforeEach } from 'bun:test';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import { RuleEngine } from '../src/engine/Runner';
 import type { ConfigNode } from '../src/types/ConfigNode';
-import { JuniperJunOSSchema } from '../src/parser/vendors';
+import { CiscoIOSSchema, JuniperJunOSSchema } from '../src/parser/vendors';
 import { RuleCompileError } from '../src/json-rules/RuleErrors';
 import Ajv from 'ajv';
 import ruleSchema from '../src/json-rules/schema.json';
@@ -15,6 +15,7 @@ import {
     isJsonRule,
     isJsonRuleFile,
     isJsonArgValue,
+    isJsonNotUnder,
     type JsonRule,
     type JsonCheck,
     type JsonRuleFile,
@@ -1336,11 +1337,72 @@ describe('JSON Rules - topLevelOnly and notUnder (gecko#60)', () => {
             expect(results[0]?.loc?.startLine).toBe(12);
         });
 
-        test('names are whole block ids, compared without case', () => {
+        test('a name is compared without case and does not match inside a word', () => {
             expect(resultsOf({ ...noArea, notUnder: ['GROUPS'] }, nestedOspf)).toHaveLength(1);
-            // "group" is a prefix of "groups", "g" of "g1": neither is the block's id
+            // "group" ends inside "groups", "g" inside "g1": neither is followed by a space
             expect(resultsOf({ ...noArea, notUnder: ['group', 'g'] }, nestedOspf)).toHaveLength(2);
             expect(resultsOf({ ...noArea, notUnder: ['groups', 'routing-instances'] }, nestedOspf)).toHaveLength(0);
+        });
+
+        test('a name matches a block whose id is the name followed by an argument', () => {
+            const zoned = [
+                'security {',
+                '    zones {',
+                '        security-zone INSIDE {',
+                '            ospf {',
+                '                traffic-engineering;',
+                '            }',
+                '        }',
+                '    }',
+                '}',
+            ].join('\n');
+            expect(resultsOf(noArea, zoned).filter((r) => !r.passed)).toHaveLength(1);
+            // the id of the block is `security-zone INSIDE`: equal to the name, or the name and a space
+            expect(resultsOf({ ...noArea, notUnder: ['security-zone'] }, zoned)).toHaveLength(0);
+            expect(resultsOf({ ...noArea, notUnder: ['SECURITY-ZONE INSIDE'] }, zoned)).toHaveLength(0);
+            // a name that stops inside a word does not match
+            expect(resultsOf({ ...noArea, notUnder: ['security'] }, zoned)).toHaveLength(0); // `security` block encloses it
+            expect(resultsOf({ ...noArea, notUnder: ['security-zon', 'secu'] }, zoned)).toHaveLength(1);
+        });
+
+        test('a name of several words matches the start of a longer id', () => {
+            const instance = [
+                'routing-instances {',
+                '    RED {',
+                '        protocols {',
+                '            ospf {',
+                '                traffic-engineering;',
+                '            }',
+                '        }',
+                '    }',
+                '}',
+            ].join('\n');
+            const spaced = (name: string) => resultsOf({ ...noArea, notUnder: [name] }, instance);
+            expect(spaced('red')).toHaveLength(0);
+            expect(spaced('routing-instances')).toHaveLength(0);
+            expect(spaced('routing-instances red')).toHaveLength(1);
+        });
+
+        test('a name does not match a longer word or a hyphenated id', () => {
+            const named = (id: string) =>
+                [`${id} {`, '    protocols {', '        ospf {', '            traffic-engineering;', '        }', '    }', '}'].join('\n');
+            expect(resultsOf({ ...noArea, notUnder: ['groups'] }, named('groups'))).toHaveLength(0);
+            expect(resultsOf({ ...noArea, notUnder: ['groups'] }, named('groups-x'))).toHaveLength(1);
+            expect(resultsOf({ ...noArea, notUnder: ['groups'] }, named('group-a'))).toHaveLength(1);
+            expect(resultsOf({ ...noArea, notUnder: ['groups'] }, named('groups g1'))).toHaveLength(0);
+            expect(resultsOf({ ...noArea, notUnder: ['GROUPS'] }, named('Groups G1'))).toHaveLength(0);
+        });
+
+        test('a name matches a Cisco block named by its first words', () => {
+            const ios = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+            const config = ['router bgp 65000', ' neighbor 192.0.2.1 remote-as 65001', ' neighbor 192.0.2.1 shutdown'].join('\n');
+            const rule: JsonRule = { id: 'TEST-IOS', ...base, selector: 'neighbor', check: { type: 'contains', text: 'zzz' } };
+            const run = (extra: Partial<JsonRule>) => new RuleEngine().run(ios.parse(config), [compileJsonRule({ ...rule, ...extra })]);
+            expect(run({}).length).toBeGreaterThan(0);
+            expect(run({ notUnder: ['router bgp'] })).toHaveLength(0);
+            expect(run({ notUnder: ['router bgp 65000'] })).toHaveLength(0);
+            expect(run({ notUnder: ['router'] })).toHaveLength(0);
+            expect(run({ notUnder: ['router bg'] }).length).toBeGreaterThan(0);
         });
 
         test('the matched node itself is not an ancestor', () => {
@@ -1367,6 +1429,15 @@ describe('JSON Rules - topLevelOnly and notUnder (gecko#60)', () => {
             expect(isJsonRule(rule({ notUnder: ['groups'] }))).toBe(true);
             expect(isJsonRule(rule({ notUnder: ['template', 'template-stack'] }))).toBe(true);
             expect(validateJsonRuleFile(file({ topLevelOnly: true, notUnder: ['groups'] })).valid).toBe(true);
+        });
+
+        test('rejects a name with a line break, as the schema does', () => {
+            for (const name of ['a\nb', 'a\rb', 'a\r\nb']) {
+                expect(isJsonNotUnder([name])).toBe(false);
+                expect(isJsonRule(rule({ notUnder: [name] }))).toBe(false);
+                expect(validateJsonRuleFile(file({ notUnder: [name] })).valid).toBe(false);
+            }
+            expect(isJsonNotUnder(['router bgp'])).toBe(true);
         });
 
         test('rejects other values, naming the field', () => {

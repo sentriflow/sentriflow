@@ -44,9 +44,22 @@ interface CompiledLocate {
 }
 
 /** A rule's `topLevelOnly` and `notUnder`, normalised at compile time. */
+/**
+ * Whether one of the lower-cased `names` matches a lower-cased, trimmed block
+ * id: the id equals the name, or begins with the name and whitespace
+ * (`router bgp` matches `router bgp 65000`, `groups` matches `groups g1` but
+ * not `groups-x`). Plain string operations; no pattern is built from a name.
+ */
+function nameMatchesBlock(names: Set<string>, id: string): boolean {
+    for (const name of names) {
+        if (id === name || (id.startsWith(name) && /\s/.test(id.charAt(name.length)))) return true;
+    }
+    return false;
+}
+
 interface CompiledScope {
     topLevelOnly: boolean;
-    /** Lower-cased ids of the blocks whose content is not judged */
+    /** Lower-cased names of the blocks whose content is not judged (see {@link nameMatchesBlock}) */
     notUnder: Set<string>;
 }
 
@@ -229,7 +242,7 @@ export class JsonRuleCompiler {
         if (!ast) return true;
         if (scope.topLevelOnly) return ast.includes(node);
         const enclosing = ancestorsOf(ast, node) ?? [];
-        return !enclosing.some((block) => scope.notUnder.has(block.id.trim().toLowerCase()));
+        return !enclosing.some((block) => nameMatchesBlock(scope.notUnder, block.id.trim().toLowerCase()));
     }
 
     /**

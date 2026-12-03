@@ -124,8 +124,10 @@ export interface JsonRule {
     /**
      * Optional: ids of blocks whose content the rule does not judge (for
      * example `["groups"]`). The rule gives no result for a node that lies
-     * inside a block with one of these ids, at any depth. A name is compared
-     * with the whole id of each enclosing block, without regard to case.
+     * inside a block with one of these names, at any depth. A name matches an
+     * enclosing block whose id is the name or begins with the name and a
+     * space, without regard to case: `"groups"` matches `groups` and
+     * `groups g1`, not `group-a`; `"router bgp"` matches `router bgp 65000`.
      */
     notUnder?: string[];
 
@@ -267,14 +269,16 @@ export function isJsonLocate(obj: unknown): obj is JsonLocate {
 
 /**
  * Type guard to check if a value is a valid `notUnder` list: one or more
- * block ids, each a string that is not blank and has no leading or trailing
- * whitespace (node ids have none, so a padded name would never match).
+ * block names, each a string that is not blank, has no leading or trailing
+ * whitespace (node ids have none, so a padded name would never match) and
+ * no line break (the schema pattern rejects one too). A name matches an
+ * enclosing block whose id is the name or begins with the name and a space.
  */
 export function isJsonNotUnder(obj: unknown): obj is string[] {
     return (
         Array.isArray(obj) &&
         obj.length > 0 &&
-        obj.every((name) => typeof name === 'string' && name.length > 0 && name.trim() === name)
+        obj.every((name) => typeof name === 'string' && name.length > 0 && name.trim() === name && !/[\r\n]/.test(name))
     );
 }
 
