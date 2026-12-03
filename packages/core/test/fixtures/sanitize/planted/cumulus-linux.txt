@@ -49,6 +49,8 @@ nv set service snmp-server readonly-community-v6 clNvSix5Islington access any
 nv set service snmp-server readonly-community public access 10.7.0.0/16
 nv set service syslog mgmt server syslog.islington-media.net port 514
 nv set system api token-ref NvsnafZsW4FiOpHCBpwCwJiNSqKfT0oJ09RofWYI
+nv set system aaa user cumulus role system-admin
+nv set system aaa user oskar-lindqvist role nvue-monitor
 
 # /etc/frr/frr.conf
 frr version 8.4.3

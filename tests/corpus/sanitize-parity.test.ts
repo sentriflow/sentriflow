@@ -18,10 +18,12 @@ import {
   fixtureParity,
   formatDiff,
   loadExceptions,
+  parityBetween,
   parityOf,
   parseExceptions,
   sourceParity,
   staleExceptions,
+  withoutTextRules,
   type ParityExceptions,
   type ParityRun,
 } from '../../scripts/corpus/sanitize-parity';
@@ -46,19 +48,37 @@ describe('parityOf', () => {
     expect(parityOf(text, 'cisco-ios', rulesFor('cisco-ios'), 'default', NONE)).toBeNull();
   });
 
-  test('a rule that reads free text differs in default mode only, and is left out as a text rule', () => {
+  test('a rule that reads free text differs in default mode only, and is left out there as a text rule', () => {
     const text = ios(['interface GigabitEthernet0/1', ' description WAN uplink to the ISP', ' ip address 10.0.0.1 255.255.255.0', ' no shutdown']);
     expect(parityOf(text, 'cisco-ios', rulesFor('cisco-ios'), 'keep-text', NONE)).toBeNull();
     const diff = parityOf(text, 'cisco-ios', rulesFor('cisco-ios'), 'default', NONE);
     expect(diff?.mode).toBe('default');
     expect(diff?.onlyAfter).toEqual([]);
-    const ids = new Set((diff?.onlyBefore ?? []).map((pair) => pair.slice(0, pair.lastIndexOf('|'))));
-    expect(ids.size).toBeGreaterThan(0);
-    // every rule that differs here is a listed text rule, so the listed exceptions leave no difference
+    const ids = [...new Set((diff?.onlyBefore ?? []).map((pair) => pair.slice(0, pair.lastIndexOf('|'))))];
+    expect(ids.length).toBeGreaterThan(0);
+    // listing exactly the rules that differ leaves no difference, and so does the committed list
+    const listed: ParityExceptions = { textRules: ids.map((ruleId) => ({ ruleId, reason: 'test' })), files: [] };
+    expect(parityOf(text, 'cisco-ios', rulesFor('cisco-ios'), 'default', listed)).toBeNull();
     expect(parityOf(text, 'cisco-ios', rulesFor('cisco-ios'), 'default', exceptions)).toBeNull();
-    // a text rule is never left out in keep-text mode
-    const one: ParityExceptions = { textRules: [...ids].map((ruleId) => ({ ruleId, reason: 'test' })), files: [] };
-    expect(parityOf(text, 'cisco-ios', rulesFor('cisco-ios'), 'default', one)).toBeNull();
+    // one rule short, the difference is that rule's
+    const short: ParityExceptions = { textRules: listed.textRules.slice(1), files: [] };
+    expect(parityOf(text, 'cisco-ios', rulesFor('cisco-ios'), 'default', short)?.onlyBefore.every((pair) => pair.startsWith(`${ids[0]}|`))).toBe(true);
+  });
+
+  test('a text rule is not left out in keep-text mode', () => {
+    // two texts that differ in a description: the rules that read it differ in either mode
+    const wan = ios(['interface GigabitEthernet0/1', ' description WAN uplink to the ISP', ' ip address 10.0.0.1 255.255.255.0', ' no shutdown']);
+    const other = ios(['interface GigabitEthernet0/1', ' description sftext-1', ' ip address 10.0.0.1 255.255.255.0', ' no shutdown']);
+    const kept = parityBetween(wan, other, 'cisco-ios', rulesFor('cisco-ios'), 'keep-text');
+    const replaced = parityBetween(wan, other, 'cisco-ios', rulesFor('cisco-ios'), 'default');
+    expect(kept?.onlyBefore.length).toBeGreaterThan(0);
+    expect(replaced?.onlyBefore).toEqual(kept?.onlyBefore ?? []);
+    if (!kept || !replaced) return;
+    const skip = new Set(exceptions.textRules.map((r) => r.ruleId));
+    for (const pair of kept.onlyBefore) expect(skip.has(pair.slice(0, pair.lastIndexOf('|')))).toBe(true);
+    // every differing rule is a listed text rule: left out in default mode, reported in keep-text mode
+    expect(withoutTextRules(replaced, skip)).toBeNull();
+    expect(withoutTextRules(kept, skip)).toEqual(kept);
   });
 
   test('a short public prefix loses the addresses inside it (D5): the difference is reported in both modes', () => {
@@ -70,12 +90,22 @@ describe('parityOf', () => {
     }
   });
 
-  test('detection is compared by id and confidence', () => {
-    // one word of another platform's detection marker in a comment the default mode replaces
-    const text = '! Command: show running-config\nhostname r1\ninterface GigabitEthernet0/1\n ip address 10.0.0.1 255.255.255.0\n';
-    const before = detectVendorWithConfidence(text);
-    const diff = parityOf(text, 'cisco-ios', [], 'default', NONE);
-    expect(diff?.detection ?? { before: `${before.vendor?.id}/${before.confidence}` }).toMatchObject({ before: `${before.vendor?.id}/${before.confidence}` });
+  test('detection is compared by id and confidence (preflight A8)', () => {
+    // the same platform, once with a marker of its own and once as a guess from generic commands
+    const certain = 'version 15.2\nhostname r1\ninterface Vlan1\n shutdown\n';
+    const guessed = 'hostname r1\ninterface Vlan1\n shutdown\n';
+    const a = detectVendorWithConfidence(certain);
+    const b = detectVendorWithConfidence(guessed);
+    expect({ id: a.vendor?.id, confidence: a.confidence }).toEqual({ id: 'cisco-ios', confidence: 'high' });
+    expect({ id: b.vendor?.id, confidence: b.confidence }).toEqual({ id: 'cisco-ios', confidence: 'low' });
+    expect(parityBetween(certain, guessed, 'cisco-ios', [], 'keep-text')).toEqual({
+      mode: 'keep-text',
+      detection: { before: 'cisco-ios/high', after: 'cisco-ios/low' },
+      onlyBefore: [],
+      onlyAfter: [],
+    });
+    expect(parityBetween(certain, 'lorem ipsum\n', 'cisco-ios', [], 'default')?.detection).toEqual({ before: 'cisco-ios/high', after: null });
+    expect(parityBetween(certain, certain, 'cisco-ios', [], 'default')).toBeNull();
   });
 
   test('a platform the engine does not support compares detection only', () => {
@@ -112,22 +142,17 @@ describe('parity exceptions file', () => {
 });
 
 describe('sanitiser parity over the repository fixtures', () => {
-  const fixtures = fixtureParity(rules.byVendor, exceptions);
-  for (const { run } of fixtures) runs.push(run);
-
-  test('every platform with fixtures is compared, and the site samples', () => {
+  test('every platform with fixtures and the site samples: no difference, and no `files` exception', () => {
+    const fixtures = fixtureParity(rules.byVendor, exceptions);
+    for (const { run } of fixtures) runs.push(run);
     expect(fixtures.length).toBeGreaterThan(16);
     expect(fixtures.map((f) => f.name)).toContain('tests/fixtures/site');
-  });
-
-  for (const { name, run } of fixtures) {
-    test(name, () => {
-      expect(run.files).toBeGreaterThan(0);
-      expect(run.diffs.map(formatDiff)).toEqual([]);
-      // no `files` exception hides a difference in a fixture of ours
-      expect(run.excepted).toEqual([]);
-    });
-  }
+    for (const { name, run } of fixtures) {
+      expect({ name, compared: run.files > 0 }).toEqual({ name, compared: true });
+      expect({ name, diffs: run.diffs.map(formatDiff) }).toEqual({ name, diffs: [] });
+      expect({ name, excepted: run.excepted.length }).toEqual({ name, excepted: 0 });
+    }
+  }, 120_000);
 });
 
 describe.skipIf(!existsSync(cache))('sanitiser parity over the corpus', () => {

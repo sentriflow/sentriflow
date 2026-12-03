@@ -483,6 +483,7 @@
    "public",
    "gigabitethernet 0/0/0",
    "10.4.10.1",
+   "65104",
    "pool.ntp.org"
   ]
  },
@@ -885,6 +886,10 @@
     "category": "token"
    },
    {
+    "value": "oskar-lindqvist",
+    "category": "account"
+   },
+   {
     "value": "ClBgpwy4Q2gNs1!89",
     "category": "secret"
    }
@@ -894,7 +899,8 @@
    "swp51",
    "pool.ntp.org",
    "65107",
-   "public"
+   "public",
+   "cumulus"
   ]
  },
  "extreme-exos": {
@@ -1829,6 +1835,7 @@
   ],
   "kept": [
    "10.14.0.5",
+   "pool.ntp.org",
    "admin",
    "public",
    "1/1/1",
@@ -2164,6 +2171,95 @@
    "public",
    "vyos",
    "pool.ntp.org"
+  ]
+ },
+ "paloalto-panos-xml": {
+  "vendor": "paloalto-panos",
+  "values": [
+   {
+    "value": "pa-fw-xml7",
+    "category": "name"
+   },
+   {
+    "value": "nkhumalo",
+    "category": "account"
+   },
+   {
+    "value": "$5$bCbNnrrCK405aOn5$OBLGc.jhEwGOZuATXwdv56kDqTeSi3F33M.9/uKGlyH",
+    "category": "secret"
+   },
+   {
+    "value": "$5$8rjpzDtYs4SQNSBN$y3y1fE6J4sQdY1vXUXMTgIXPsJ9dj7yBE.wFB6ohIXJ",
+    "category": "secret"
+   },
+   {
+    "value": "c3NoLXJzYSBBQUFBQjNOemFDMXljMkVBQUFBREFRQUJBQUFCQVFEKPua6MY3dkaofQYENVFcqbtHZSdHinW3HxKQqylw6o2/sFHPbKT1Vwe51yyTbWc8cHvUn9t1TjkQ5j/KuwS+tssKOZ1wdAk0",
+    "category": "secret"
+   },
+   {
+    "value": "Verity Insurance branch firewall. Sessions are recorded.",
+    "category": "text"
+   },
+   {
+    "value": "verity-branch.com",
+    "category": "name"
+   },
+   {
+    "value": "Verity branch IT 555-0177",
+    "category": "text"
+   },
+   {
+    "value": "Verity Insurance, Calder Row basement",
+    "category": "text"
+   },
+   {
+    "value": "44.55.17.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "2a0f:5e40:111::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "Internet via Yarrow Net svc YN-52017",
+    "category": "text"
+   },
+   {
+    "value": "-AQ==KSe4f2KQGoAOULvPtwPerEBOfdn=jbaJnVkH9j/PqfL0wwJQtO==",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.17.40",
+    "category": "ipv4"
+   },
+   {
+    "value": "0a:5e:c2:81:01:e2",
+    "category": "mac"
+   },
+   {
+    "value": "claims portal behind the Calder Row DMZ",
+    "category": "text"
+   },
+   {
+    "value": "portal.verity-branch.com",
+    "category": "name"
+   },
+   {
+    "value": "branch-secops@verity-branch.com",
+    "category": "account"
+   },
+   {
+    "value": "ggzENUCQYsi65BfzGIglXOn12UlNC4JwY6yacqvY",
+    "category": "token"
+   }
+  ],
+  "kept": [
+   "admin",
+   "10.15.9.10",
+   "pool.ntp.org",
+   "public",
+   "ethernet1/1",
+   "65117"
   ]
  }
 }

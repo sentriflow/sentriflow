@@ -48,6 +48,10 @@ interface vlan 10
     ipv6 address 2a0f:5e40:104::1/64
 !
 ip default-gateway 10.4.10.254
+router bgp 65104
+    bgp router-id 10.4.10.1
+    neighbor 10.4.10.254 remote-as 64999
+!
 ntp server pool.ntp.org
 logging syslog.fenwick-group.org
 ap-group "default"

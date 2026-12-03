@@ -18,6 +18,7 @@ echo "System Configuration"
             ntp
                 authentication-key 1 key "Xw7.CYMsMl71mTZ29S2mOs" hash2 type message-digest
                 server 10.14.0.5
+                server pool.ntp.org
                 no shutdown
             exit
             sntp

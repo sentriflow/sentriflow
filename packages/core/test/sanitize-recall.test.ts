@@ -10,6 +10,8 @@ import { VALID_VENDOR_IDS, detectVendorWithConfidence, sanitizeConfig } from '..
 import type { SanitizeCategory } from '../src/index';
 
 interface Planted {
+  /** The platform, when the file is a second one for it (PAN-OS XML); otherwise the entry's name is the vendor id. */
+  vendor?: string;
   /** `category` is what the value is when free text is kept; `text` values are free text. */
   values: Array<{ value: string; category: SanitizeCategory }>;
   /** Values that must stay: a private address, `pool.ntp.org`, `public`, a default account, an AS number, an interface name. */
@@ -21,11 +23,12 @@ const fixture = (name: string): string => readFileSync(join(dir, name), 'utf8');
 const planted = JSON.parse(fixture('planted.json')) as Record<string, Planted>;
 
 describe('sanitiser recall on planted values', () => {
-  for (const vendor of Object.keys(planted)) {
-    const entry = planted[vendor];
+  for (const name of Object.keys(planted)) {
+    const entry = planted[name];
     if (!entry) continue;
-    test(`${vendor}: every planted value is replaced, kept values stay`, () => {
-      const input = fixture(`${vendor}.txt`);
+    const vendor = entry.vendor ?? name;
+    test(`${name}: every planted value is replaced, kept values stay`, () => {
+      const input = fixture(`${name}.txt`);
       for (const p of entry.values) expect(input).toContain(p.value); // the fixture really holds it
       for (const k of entry.kept) expect(input).toContain(k);
       const detected = detectVendorWithConfidence(input);
@@ -52,11 +55,13 @@ describe('sanitiser recall on planted values', () => {
   }
 
   test('every supported vendor has a planted file', () => {
-    expect(Object.keys(planted).sort()).toEqual(VALID_VENDOR_IDS.filter((id) => id !== 'common').sort()); // 16 ids
+    const vendors = [...new Set(Object.entries(planted).map(([name, entry]) => entry.vendor ?? name))];
+    expect(vendors.sort()).toEqual(VALID_VENDOR_IDS.filter((id) => id !== 'common').sort()); // 16 ids
   });
 
   test('planted values are unique within a file and none is a kept value', () => {
     for (const [vendor, entry] of Object.entries(planted)) {
+      expect({ vendor, kept: entry.kept.length >= 5 }).toEqual({ vendor, kept: true });
       const values = entry.values.map((p) => p.value);
       expect({ vendor, unique: new Set(values).size }).toEqual({ vendor, unique: values.length });
       for (const k of entry.kept) expect({ vendor, kept: k, planted: values.includes(k) }).toEqual({ vendor, kept: k, planted: false });

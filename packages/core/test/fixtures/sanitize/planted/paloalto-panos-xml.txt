@@ -1,0 +1,80 @@
+<?xml version="1.0"?>
+<config version="10.1.0" urldb="paloaltonetworks">
+  <mgt-config>
+    <users>
+      <entry name="admin">
+        <phash>$5$bCbNnrrCK405aOn5$OBLGc.jhEwGOZuATXwdv56kDqTeSi3F33M.9/uKGlyH</phash>
+        <permissions><role-based><superuser>yes</superuser></role-based></permissions>
+      </entry>
+      <entry name="nkhumalo">
+        <phash>$5$8rjpzDtYs4SQNSBN$y3y1fE6J4sQdY1vXUXMTgIXPsJ9dj7yBE.wFB6ohIXJ</phash>
+        <public-key>c3NoLXJzYSBBQUFBQjNOemFDMXljMkVBQUFBREFRQUJBQUFCQVFEKPua6MY3dkaofQYENVFcqbtHZSdHinW3HxKQqylw6o2/sFHPbKT1Vwe51yyTbWc8cHvUn9t1TjkQ5j/KuwS+tssKOZ1wdAk0</public-key>
+      </entry>
+    </users>
+  </mgt-config>
+  <devices>
+    <entry name="localhost.localdomain">
+      <deviceconfig>
+        <system>
+          <hostname>pa-fw-xml7</hostname>
+          <login-banner>Verity Insurance branch firewall. Sessions are recorded.</login-banner>
+          <ip-address>10.15.9.10</ip-address>
+          <netmask>255.255.255.0</netmask>
+          <domain>verity-branch.com</domain>
+          <dns-setting><servers><primary>8.8.8.8</primary></servers></dns-setting>
+          <ntp-servers>
+            <primary-ntp-server><ntp-server-address>pool.ntp.org</ntp-server-address></primary-ntp-server>
+          </ntp-servers>
+          <snmp-setting>
+            <snmp-system>
+              <contact>Verity branch IT 555-0177</contact>
+              <location>Verity Insurance, Calder Row basement</location>
+            </snmp-system>
+            <access-setting><version><v2c><snmp-community-string>public</snmp-community-string></v2c></version></access-setting>
+          </snmp-setting>
+        </system>
+      </deviceconfig>
+      <network>
+        <interface>
+          <ethernet>
+            <entry name="ethernet1/1">
+              <layer3>
+                <ip><entry name="44.55.17.1/30"/></ip>
+                <ipv6><address><entry name="2a0f:5e40:111::1/64"/></address></ipv6>
+              </layer3>
+              <comment>Internet via Yarrow Net svc YN-52017</comment>
+            </entry>
+          </ethernet>
+        </interface>
+        <ike>
+          <gateway>
+            <entry name="GW-YARROW">
+              <authentication><pre-shared-key><key>-AQ==KSe4f2KQGoAOULvPtwPerEBOfdn=jbaJnVkH9j/PqfL0wwJQtO==</key></pre-shared-key></authentication>
+              <peer-address><ip>44.55.17.40</ip></peer-address>
+            </entry>
+          </gateway>
+        </ike>
+        <virtual-router>
+          <entry name="default">
+            <protocol><bgp><local-as>65117</local-as><router-id>10.15.9.1</router-id></bgp></protocol>
+          </entry>
+        </virtual-router>
+        <dhcp><interface><entry name="ethernet1/2"><server><reserved><entry name="10.15.9.60"><mac>0a:5e:c2:81:01:e2</mac></entry></reserved></server></entry></interface></dhcp>
+      </network>
+      <vsys>
+        <entry name="vsys1">
+          <address>
+            <entry name="H-PORTAL">
+              <description>claims portal behind the Calder Row DMZ</description>
+              <fqdn>portal.verity-branch.com</fqdn>
+            </entry>
+          </address>
+          <log-settings>
+            <email><entry name="EMAIL"><server><entry name="E1"><to>branch-secops@verity-branch.com</to></entry></server></entry></email>
+            <http><entry name="HOOK"><format><config><headers><entry name="X-Deploy-Ref"><value>ggzENUCQYsi65BfzGIglXOn12UlNC4JwY6yacqvY</value></entry></headers></config></format></entry></http>
+          </log-settings>
+        </entry>
+      </vsys>
+    </entry>
+  </devices>
+</config>

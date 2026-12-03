@@ -133,6 +133,23 @@ const ruleOf = (pair: string): string => pair.slice(0, pair.lastIndexOf('|'));
 
 export type FileParity = Omit<ParityDiff, 'source' | 'path'>;
 
+const difference = (before: Observation, after: Observation, mode: ParityMode): FileParity | null => {
+  const onlyBefore = minus(before.findings, after.findings);
+  const onlyAfter = minus(after.findings, before.findings);
+  const same = before.detection === after.detection;
+  if (same && onlyBefore.length === 0 && onlyAfter.length === 0) return null;
+  return { mode, ...(same ? {} : { detection: { before: before.detection, after: after.detection } }), onlyBefore, onlyAfter };
+};
+
+/**
+ * The difference between what the engine says about two texts, read as `vendor`: detection (id and
+ * confidence, preflight A8) and the failed findings. Null when there is none. `parityOf` is this
+ * comparison of a text with its sanitised form.
+ */
+export function parityBetween(before: string, after: string, vendor: string, rules: readonly IRule[], mode: ParityMode): FileParity | null {
+  return difference(observe(before, vendor, rules), observe(after, vendor, rules), mode);
+}
+
 /** The difference before any exception; null when there is none. A vendor that is not a platform id (`unsupported`) compares detection only. */
 export function rawParityOf(content: string, vendor: string, rules: readonly IRule[], mode: ParityMode): FileParity | null {
   const before = observe(content, vendor, rules);
@@ -143,17 +160,12 @@ export function rawParityOf(content: string, vendor: string, rules: readonly IRu
   } catch {
     after = { detection: before.detection, findings: [SANITIZE_ERROR] };
   }
-  const onlyBefore = minus(before.findings, after.findings);
-  const onlyAfter = minus(after.findings, before.findings);
-  const same = before.detection === after.detection;
-  if (same && onlyBefore.length === 0 && onlyAfter.length === 0) return null;
-  return { mode, ...(same ? {} : { detection: { before: before.detection, after: after.detection } }), onlyBefore, onlyAfter };
+  return difference(before, after, mode);
 }
 
 /** `diff` without the findings of the text rules (`default` mode only); null when nothing is left. */
-const withoutTextRules = (diff: FileParity, exceptions: ParityExceptions): FileParity | null => {
+export const withoutTextRules = (diff: FileParity, skip: ReadonlySet<string>): FileParity | null => {
   if (diff.mode !== 'default') return diff;
-  const skip = new Set(exceptions.textRules.map((r) => r.ruleId));
   const onlyBefore = diff.onlyBefore.filter((p) => !skip.has(ruleOf(p)));
   const onlyAfter = diff.onlyAfter.filter((p) => !skip.has(ruleOf(p)));
   if (!diff.detection && onlyBefore.length === 0 && onlyAfter.length === 0) return null;
@@ -167,7 +179,7 @@ const withoutTextRules = (diff: FileParity, exceptions: ParityExceptions): FileP
  */
 export function parityOf(content: string, vendor: string, rules: IRule[], mode: ParityMode, exceptions: ParityExceptions): FileParity | null {
   const raw = rawParityOf(content, vendor, rules, mode);
-  return raw ? withoutTextRules(raw, exceptions) : null;
+  return raw ? withoutTextRules(raw, new Set(exceptions.textRules.map((r) => r.ruleId))) : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -190,18 +202,29 @@ export const fileKey = (source: string, path: string, mode: ParityMode): string 
 
 export const emptyRun = (): ParityRun => ({ files: 0, deviceFiles: 0, diffs: [], excepted: [], used: new Set() });
 
+/** The exceptions as lookups, built once per run. */
+export interface ExceptionIndex {
+  textRules: ReadonlySet<string>;
+  /** `fileKey` of every `files` entry. */
+  files: ReadonlySet<string>;
+}
+
+export const indexExceptions = (exceptions: ParityExceptions): ExceptionIndex => ({
+  textRules: new Set(exceptions.textRules.map((r) => r.ruleId)),
+  files: new Set(exceptions.files.map((f) => fileKey(f.source, f.path, f.mode))),
+});
+
 /** Compares one text in both modes and adds the outcome to `run`. */
-export function addFile(run: ParityRun, source: string, path: string, content: string, vendor: string, rules: readonly IRule[], exceptions: ParityExceptions): void {
+export function addFile(run: ParityRun, source: string, path: string, content: string, vendor: string, rules: readonly IRule[], index: ExceptionIndex): void {
   run.files++;
-  const excepted = new Set(exceptions.files.map((f) => fileKey(f.source, f.path, f.mode)));
-  const textRules = new Set(exceptions.textRules.map((r) => r.ruleId));
+  const { textRules, files: excepted } = index;
   for (const mode of PARITY_MODES) {
     const raw = rawParityOf(content, vendor, rules, mode);
     if (!raw) continue;
     if (mode === 'default') {
       for (const pair of [...raw.onlyBefore, ...raw.onlyAfter]) if (textRules.has(ruleOf(pair))) run.used.add(ruleOf(pair));
     }
-    const diff = withoutTextRules(raw, exceptions);
+    const diff = withoutTextRules(raw, textRules);
     if (!diff) continue;
     const key = fileKey(source, path, mode);
     if (excepted.has(key)) {
@@ -216,6 +239,7 @@ export function addFile(run: ParityRun, source: string, path: string, content: s
 /** Every file of one source, compared in both modes. Empty and binary files are skipped, as in run.ts. */
 export function sourceParity(source: CorpusSource, root: string, rulesByVendor: ReadonlyMap<string, IRule[]>, exceptions: ParityExceptions): ParityRun {
   const run = emptyRun();
+  const index = indexExceptions(exceptions);
   for (const set of source.sets) {
     const rules = rulesByVendor.get(set.vendor) ?? [];
     for (const rel of setFiles(root, set)) {
@@ -223,7 +247,7 @@ export function sourceParity(source: CorpusSource, root: string, rulesByVendor: 
       if (statSync(full).size === 0) continue;
       const buf = readFileSync(full);
       if (buf.includes(0)) continue;
-      addFile(run, source.id, rel, buf.toString('utf8'), set.vendor, rules, exceptions);
+      addFile(run, source.id, rel, buf.toString('utf8'), set.vendor, rules, index);
       if (set.kind === 'device' && isValidVendor(set.vendor)) run.deviceFiles++;
     }
   }
@@ -241,6 +265,7 @@ export const SITE_FIXTURES = 'site-fixtures';
  */
 export function fixtureParity(rulesByVendor: ReadonlyMap<string, IRule[]>, exceptions: ParityExceptions): { name: string; run: ParityRun }[] {
   const out: { name: string; run: ParityRun }[] = [];
+  const index = indexExceptions(exceptions);
   const core = join(REPO_ROOT, 'packages', 'core', 'test', 'fixtures');
   for (const dir of readdirSync(core, { withFileTypes: true })) {
     if (!dir.isDirectory() || !isValidVendor(dir.name)) continue;
@@ -248,7 +273,7 @@ export function fixtureParity(rulesByVendor: ReadonlyMap<string, IRule[]>, excep
     for (const file of readdirSync(join(core, dir.name), { withFileTypes: true })) {
       if (!file.isFile()) continue;
       const content = readFileSync(join(core, dir.name, file.name), 'utf8');
-      addFile(run, CORE_FIXTURES, `${dir.name}/${file.name}`, content, dir.name, rulesByVendor.get(dir.name) ?? [], exceptions);
+      addFile(run, CORE_FIXTURES, `${dir.name}/${file.name}`, content, dir.name, rulesByVendor.get(dir.name) ?? [], index);
     }
     out.push({ name: `packages/core/test/fixtures/${dir.name}`, run });
   }
@@ -258,7 +283,7 @@ export function fixtureParity(rulesByVendor: ReadonlyMap<string, IRule[]>, excep
     const content = readFileSync(join(site, rel), 'utf8');
     // an undetected sample is compared for detection only, and stays undetected
     const vendor = detectVendorWithConfidence(content).vendor?.id ?? 'unsupported';
-    addFile(run, SITE_FIXTURES, rel, content, vendor, rulesByVendor.get(vendor) ?? [], exceptions);
+    addFile(run, SITE_FIXTURES, rel, content, vendor, rulesByVendor.get(vendor) ?? [], index);
   }
   out.push({ name: 'tests/fixtures/site', run });
   return out;
