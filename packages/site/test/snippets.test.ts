@@ -41,6 +41,11 @@ describe('readSnippet', () => {
     expect(readSnippet('github-actions').text).toContain('uses: sentriflow/sentriflow@v0');
   });
 
+  test('the pre-commit rev is a tag that exists (cli-vX.Y.Z)', () => {
+    const rev = /^\s*rev:\s*(\S+)/m.exec(readSnippet('pre-commit').text)?.[1];
+    expect(rev).toMatch(/^cli-v\d+\.\d+\.\d+$/);
+  });
+
   test('the docker snippet is the one-line run command', () => {
     expect(readSnippet('docker').text).toBe('docker run --rm -v "$PWD:/work" ghcr.io/sentriflow/cli -D configs/ -R -f human');
   });
