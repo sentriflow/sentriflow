@@ -109,11 +109,12 @@ function edited(): void {
   ta.rows = n + 1;
   meta.textContent = lines(n);
   if (auto) auto.text = 'Auto-detect';
-  if (ta.value.trim() === '') {
-    gen++; // a check still running answers for text that is gone
-    queued = undefined;
-    show({ kind: 'empty' }, 'quiet');
-  }
+  // A check still running (or waiting for the engine) answers for text that is gone: drop it.
+  // There is no run on typing, so the edit simply leaves the gutter unmarked until the next check.
+  gen++;
+  queued = undefined;
+  results.removeAttribute('aria-busy');
+  if (ta.value.trim() === '') show({ kind: 'empty' }, 'quiet');
   paintButton();
 }
 
@@ -305,7 +306,12 @@ ta.addEventListener('keydown', (e) => {
   e.preventDefault();
   if (ta.value.trim() !== '') request('key');
 });
-ta.addEventListener('input', edited);
+ta.addEventListener('input', () => {
+  // Once the text is no longer the selected sample, "None" must not wipe a paste.
+  const sample = data.samples.find((s) => s.name === sampleSel.value);
+  if (sample && ta.value !== sample.text.replace(/\r?\n$/, '')) sampleSel.value = '';
+  edited();
+});
 ta.addEventListener('scroll', () => {
   gutter.scrollTop = ta.scrollTop;
 });

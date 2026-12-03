@@ -241,7 +241,8 @@ test.describe('interface details (plan 1b Task 7)', () => {
   test('an Experimental platform shows its banner with the corpus count from the data', async ({ page }) => {
     const forti = siteData.vendors.find((v) => v.id === 'fortinet-fortigate');
     await page.goto('/play/?vendor=fortinet-fortigate');
-    await engineReady(page).catch(() => undefined); // the empty editor keeps the button aria-disabled
+    // The empty editor keeps the button aria-disabled, so wait for the loading label to go instead.
+    await expect(page.locator('#check')).not.toContainText('Loading engine');
     await page.locator('#cfg').fill('config system global\n    set hostname "fw1"\nend\n');
     await page.locator('#check').click();
     await expect(page.locator('.banner-exp')).toContainText(
@@ -269,4 +270,52 @@ test.describe('interface details (plan 1b Task 7)', () => {
     await expect(page.getByText('Nothing checked yet.')).toBeVisible();
     await expect(page.locator('#cfg')).toHaveValue('');
   });
+});
+
+test.describe('edits and the sample list', () => {
+  test('pasting over a sample and then choosing "None" keeps the paste', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.locator('#sample').selectOption(otherSample.name);
+    await expect(page.locator('#sample')).toHaveValue(otherSample.name);
+    await page.locator('#cfg').fill('hostname my-own-router\n');
+    await expect(page.locator('#sample')).toHaveValue('');
+    // The select already shows "None", so a browser fires no change event for it and the paste stays.
+    await expect(page.locator('#cfg')).toHaveValue('hostname my-own-router\n');
+  });
+
+  test('an edit while a check runs drops that check: its result is not painted onto the new text', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.locator('#cfg').fill(otherSample.text);
+    await page.evaluate(() => {
+      // Same task: the click starts the check, the input event edits the text before the worker answers.
+      const ta = document.querySelector<HTMLTextAreaElement>('#cfg');
+      document.querySelector<HTMLButtonElement>('#check')?.click();
+      if (!ta) throw new Error('no editor');
+      ta.value += '\n! edited';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await expect(page.locator('#check')).toContainText('Check config'); // the dropped check finished
+    await expect(page.locator('.results')).not.toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('.gutter span.e, .gutter span.w, .gutter span.n')).toHaveCount(0);
+  });
+});
+
+test('the playground raises no CSP violation or console error while checking', async ({ page }) => {
+  const problems: string[] = [];
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      console.error(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`);
+    });
+  });
+  page.on('console', (m) => {
+    if (m.type() === 'error') problems.push(m.text());
+  });
+  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+  await page.goto('/play/');
+  await engineReady(page);
+  await checkOtherSample(page, () => page.locator('#check').click());
+  await page.waitForLoadState('networkidle');
+  expect(problems).toEqual([]);
 });
