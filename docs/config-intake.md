@@ -13,8 +13,9 @@ docs point to the site page only. The checklist below turns it on.
 ## Turning intake on
 
 Do this once, in this order, after a release whose CLI has `sentriflow sanitize` is published: the
-form and the site page tell people to run that command, and the site's playground is built from the
-latest released engine, so before that release neither tool exists for a contributor.
+form and the site page tell people to run that command, and the site's playground uses the engine
+of the latest final release once one carries the sanitiser (until then it is built from `main`), so
+contributors need a released CLI before the form opens.
 
 1. **Create the four labels.** The form adds `share-config`; the workflow adds one of the other
    three, and its label step fails for a label that does not exist, which would leave a public issue
@@ -45,7 +46,8 @@ latest released engine, so before that release neither tool exists for a contrib
 
 4. **Set `SHARE_CONFIG = true`** in `packages/site/src/lib/flags.mjs`. It turns on the "Open the
    issue form" button on the share page, the playground's "Contribute this config" link, the
-   community page's paragraph, and the page's place in the sitemap.
+   community page's paragraph, and the page's place in the sitemap. In the same change, update the
+   assertion `expect(SHARE_CONFIG).toBe(false)` in `packages/site/test/site.test.ts` to `true`.
 5. **Restore the form links** in the "Sharing a Config" section of `CONTRIBUTING.md` and the
    "Sharing a Device Config" section of `packages/docs/content/contributing.mdx` (both CRLF):
    `https://github.com/sentriflow/sentriflow/issues/new?template=share-config.yml`.
