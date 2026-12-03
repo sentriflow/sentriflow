@@ -209,3 +209,33 @@ test('a pending id of -1 style error reply is not matched unless pending', async
   w.emit({ id: idOf(w), outcome: { vendor: null, findings: [], reason: 'r' } });
   expect('outcome' in (await p)).toBe(true);
 });
+
+test('concurrent checks settle with their own outcome when replies arrive out of order', async () => {
+  const { runner } = mk();
+  const w = FakeWorker.all[0]!;
+  w.emit({ ready: true });
+  const pa = runner.check('a');
+  const pb = runner.check('b');
+  const [ida, idb] = (w.sent as { id: number }[]).map((m) => m.id);
+  const oa: ScanOutcome = { vendor: null, findings: [], reason: 'A' };
+  const ob: ScanOutcome = { vendor: null, findings: [], reason: 'B' };
+  w.emit({ id: idb, outcome: ob });
+  w.emit({ id: ida, outcome: oa });
+  expect(await pa).toEqual({ outcome: oa });
+  expect(await pb).toEqual({ outcome: ob });
+});
+
+test('a timeout on the first of two checks fails the second with a restart error', async () => {
+  const { runner, timers } = mk();
+  const first = FakeWorker.all[0]!;
+  first.emit({ ready: true });
+  const pa = runner.check('a');
+  timers.advance(1000);
+  const pb = runner.check('b');
+  timers.advance(4000); // A's limit (5000 ms) passes; B's does not
+  expect(await pa).toEqual({ timedOut: true });
+  expect(await pb).toEqual({ error: 'The engine was restarted' });
+  expect(first.terminated).toBe(true);
+  expect(FakeWorker.all.length).toBe(2);
+  expect(FakeWorker.all[1]!.sent.length).toBe(0); // not re-posted
+});

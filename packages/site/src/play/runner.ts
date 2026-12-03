@@ -64,6 +64,7 @@ export class EngineRunner {
       const timer = this.timers.set(() => {
         this.pending.delete(id);
         this.worker.terminate();
+        // Deliberate: the worker is serial, and re-posting the others could loop on a pathological config.
         this.failAll('The engine was restarted');
         this.start();
         settle({ timedOut: true });
