@@ -58,7 +58,6 @@ function getPriority(urlPath: string): string {
   if (urlPath === '/') return '1.0';
   if (urlPath.startsWith('/getting-started/')) return '0.9';
   if (urlPath.startsWith('/guides/')) return '0.9';
-  if (urlPath.startsWith('/rules/')) return '0.8';
   if (urlPath.startsWith('/cli/')) return '0.7';
   if (urlPath.startsWith('/integrations/')) return '0.7';
   return '0.5';
@@ -70,6 +69,7 @@ function generateSitemap(): void {
 
   const urls = mdxFiles
     .map(fileToUrlPath)
+    .filter((urlPath) => !urlPath.startsWith('/rules/')) // stub; the catalogue is on www
     .sort()
     .map((urlPath) => {
       const priority = getPriority(urlPath);

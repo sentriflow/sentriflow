@@ -136,3 +136,39 @@ describe('docs rule ids link to www', () => {
         }
     });
 });
+
+describe('docs no longer hosts the rule catalogue', () => {
+    const rulesStub = join(DOCS, 'content', 'rules', 'index.mdx');
+
+    test('the /rules/ page is a noindex stub with a canonical link to www', () => {
+        const mdx = read(rulesStub);
+        expect(mdx).toContain(`${WWW}/rules/`);
+        expect(mdx).toContain('index: false');
+        expect(mdx).toContain(`canonical: '${WWW}/rules/'`);
+        expect(mdx).not.toMatch(/RuleCatalog|rules\.json/);
+    });
+
+    test('the catalogue components, extractor and data are gone', () => {
+        for (const p of ['components/RuleCatalog.tsx', 'components/RuleCard.tsx', 'components/SeverityBadge.tsx', 'scripts/extract-rules.ts', 'data/rules.json', 'data/vendors.json']) {
+            expect({ p, exists: existsSync(join(DOCS, p)) }).toEqual({ p, exists: false });
+        }
+    });
+
+    test('no docs source imports the deleted components or data', () => {
+        const sources = [...walk(join(DOCS, 'app')), ...walk(join(DOCS, 'components')), ...walk(join(DOCS, 'content'))];
+        for (const file of sources) {
+            expect({ file, hit: /RuleCatalog|SeverityBadge|data\/rules\.json/.test(read(file)) }).toEqual({ file, hit: false });
+        }
+        expect(read(join(DOCS, 'package.json'))).not.toContain('extract-rules');
+    });
+
+    test('the top-level nav has one Rules entry, pointing at www', () => {
+        const meta = JSON.parse(read(join(DOCS, 'content', '_meta.json'))) as Record<string, { title?: string; href?: string; display?: string }>;
+        expect(meta['rules']?.display).toBe('hidden');
+        expect(meta['rules-www']).toMatchObject({ title: 'Rules ↗', href: `${WWW}/rules/` });
+    });
+
+    test('the docs sitemap has no /rules/ URL', () => {
+        expect(read(join(DOCS, 'public', 'sitemap.xml'))).not.toContain('/rules/');
+    });
+});
