@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0-rc.3] - 2026-12-03
+
+### Added
+
+- `ancestorsOf(ast, node)`: the blocks enclosing a node of a parsed configuration, outermost first (`[]` for a top-level node, `undefined` when the node is not in the tree). A rule uses it with `context.getAst()` to tell a top-level stanza from one inside Junos `groups` or a Panorama `template`. The parents of a tree are read once per tree (gecko#60).
+- Optional `topLevelOnly` (boolean) and `notUnder` (list of block ids) on JSON rules, and the `isJsonNotUnder` guard. A rule's `selector` matches at any depth; with `topLevelOnly: true` the rule judges only a top-level node, and with `notUnder: ["groups"]` it skips a node inside a block with one of those ids, at any depth (a name matches an enclosing block whose id is the name or begins with the name and a space, without regard to case: `"groups"` matches `groups` and `groups g1`, not `group-a`; `"router bgp"` matches `router bgp 65000`). For a skipped node the compiled `check` returns an empty array, so the rule gives no result. Both are checked when the rule is loaded (validator errors at `/rules/N/topLevelOnly` and `/rules/N/notUnder`; `RuleCompileError` at `/topLevelOnly` or `/notUnder`), and `json-rules/schema.json` and the VS Code rules schema accept them. A rule file that uses them needs this release: earlier releases ignore the fields when they load the file and run the rule at every depth, and their `schema.json` rejects them as unknown properties. A check called without `context.getAst` judges the node it is given (gecko#60).
+
+### Changed
+
+- **Set-form text that holds only statements both VyOS and Junos write is now reported at low confidence:** a file such as `set system host-name r1` with no marker for either vendor (no JunOS-only or VyOS-only statement in the first 1 MiB) is still detected as `juniper-junos`, but `detectVendorWithConfidence` now returns `low` instead of `high`, so the CLI prints its low-confidence warning (`Use -v <vendor> to set it explicitly`) and the playground shows its uncertain banner. The vendor choice does not change. Set text with a Junos marker is still Junos at `high`, set text with a VyOS marker is still VyOS at `high`, and brace-form Junos is unchanged. Of 3,289 fixture and corpus files, 43 changed from `high` to `low`, all shared-only set files.
+
 ## [0.11.0-rc.2] - 2026-12-03
 
 The root CHANGELOG.md also lists the fixes made after rc.1.

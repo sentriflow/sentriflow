@@ -1,8 +1,10 @@
 title: "BGP peers should be authenticated"
 checks: |
-  Reads the `bgp` stanza under `protocols` on Juniper Junos and judges every neighbour of every group, iBGP and eBGP alike, and each group that accepts dynamic peers (`allow`) and has no neighbours. A peer without `authentication-key` or `authentication-key-chain`, at the neighbour, group or `bgp` level, is a `warning`, one finding per neighbour or dynamic group.
+  Reads the `bgp` stanza under each `protocols` stanza that holds routing protocols on Juniper Junos (the top-level one, a logical system's, a tenant system's and a routing instance's) and judges every neighbour of every group, iBGP and eBGP alike, and each group that accepts dynamic peers (`allow`) and has no neighbours. A peer without `authentication-key` or `authentication-key-chain`, at the neighbour, group or `bgp` level, is a `warning`, one finding per neighbour or dynamic group.
 
   The rule does not judge the key or its algorithm. TTL security is checked by JUN-BGP-004.
+
+  A `protocols` stanza inside `groups` is not judged, and statements that `apply-groups` adds to a peer are not read.
 why: |
   A spoofed TCP reset can bring down a BGP session, and an attacker who gets into the path, for example by ARP spoofing, may even inject packets into it. TCP MD5 (RFC 2385) authenticates each TCP segment with a keyed MD5 digest. The TCP Authentication Option (TCP-AO, RFC 5925) replaces it: each segment carries a message authentication code computed from a key configured on both routers, and a segment whose code does not match is silently discarded. RFC 7454 (BCP 194) says TCP-AO, which offers stronger protection, should be preferred where it is implemented.
 

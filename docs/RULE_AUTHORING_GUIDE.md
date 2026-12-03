@@ -340,6 +340,8 @@ Tag objects support:
 | `metadata` | Yes | Rule metadata (level, obu, owner required) |
 | `check` | Yes | The validation logic |
 | `locate` | No | Report a failure at a descendant line instead of the matched node's header (see [Reporting a Child Line](#reporting-a-child-line)) |
+| `topLevelOnly` | No | `true` to judge only a top-level node of the configuration (see [Limiting Where a Rule Runs](#limiting-where-a-rule-runs)) |
+| `notUnder` | No | Ids of blocks whose content the rule does not judge, such as `["groups"]` (see [Limiting Where a Rule Runs](#limiting-where-a-rule-runs)) |
 | `failureMessage` | No | Custom message for failures (supports `{nodeId}`, `{ruleId}` placeholders; `{nodeId}` is the matched node) |
 | `successMessage` | No | Custom message for passes (supports `{nodeId}`, `{ruleId}` placeholders) |
 
@@ -385,6 +387,26 @@ A failing JSON rule is reported at the header line of the node it matched, which
 ```
 
 To choose among descendants with the same prefix, use `{ "selector": ..., "where": <check> }`: `where` is evaluated on each candidate, and the first one it holds for is reported (for example the first OSPF area without authentication, as `JSON-JUNOS-004` does). `where` uses the same check types as `check`. A blank selector, a selector with leading or trailing whitespace, unknown keys or an invalid `where` are rejected when the rule is loaded. The result's `nodeId` is the reported descendant.
+
+### Limiting Where a Rule Runs
+
+A `selector` matches a node at any depth, so a rule on `system` also runs on `groups <name> system` and `logical-systems <name> system`. Two optional fields limit that. For a node outside the limit the rule gives no result. With `topLevelOnly: true`, `notUnder` has no effect: a top-level node lies inside no block.
+
+- `"topLevelOnly": true` judges only a top-level node of the configuration (`JSON-JUNOS-003` and `JSON-JUNOS-005` use it for the `system` stanza).
+- `"notUnder": ["groups"]` skips a node that lies inside a block with one of the listed ids, at any depth (`JSON-JUNOS-004` uses it, so that an `ospf` stanza in a routing instance or a logical system is still judged). A name matches an enclosing block whose id is the name or begins with the name and a space, without regard to case: `"groups"` matches `groups` and `groups g1`, not `group-a`; `"router bgp"` matches `router bgp 65000`. It matches any enclosing block, whatever its role: a routing instance that is itself named `groups` (`routing-instances groups …`) is skipped as well.
+
+```json rule
+{
+  "id": "ORG-JUNOS-NTP-001",
+  "selector": "system",
+  "vendor": "juniper-junos",
+  "topLevelOnly": true,
+  "metadata": { "level": "warning", "obu": "Network", "owner": "NetOps" },
+  "check": { "type": "child_not_exists", "selector": "ntp" }
+}
+```
+
+Both fields are checked when the rule is loaded. Neither reads the skipped content: a statement that a Junos group supplies through `apply-groups` is not seen as present.
 
 ### Supported Vendors
 
@@ -805,6 +827,22 @@ interface Context {
 **Note:** Only use `context.getAst()` when you need cross-reference validation. Most rules should only inspect the current node.
 
 **Symbol table (experimental, Cisco IOS / IOS XE only).** `context.getSymbols()` returns the named objects the configuration defines (numbered and named IPv4 ACLs, IPv6 and MAC ACLs, prefix-lists, route-maps, community and as-path lists, class-maps, policy-maps) and every recognised command that refers to them, each with `kind`, `name`, `node` and `loc`; references also carry `kinds` (every kind they can resolve to) and `usage` (for example `interface-filter`, `route-map-match`, `bgp-neighbor`). The engine builds it once per run, on the first call. Ask it `isDefined(kind, name)`, `definitionsOf()`, `referencesTo()`, `undefinedReferences(kinds?)` and `unusedDefinitions(kinds?)`. Names are compared exactly (IOS names are case-sensitive); a numbered ACL is the same object whichever syntax defines it. `unusedDefinitions()` is conservative: a name that appears on any other line (except comments, `description` and `remark`) counts as used. The table describes one file, so a snippet that uses objects defined elsewhere shows undefined references. The built-in rules `CISCO-REF-001` to `CISCO-REF-005` are built on it; see the TypeScript Rules page of the documentation site for an example.
+
+**Limiting where a TypeScript rule runs.** A rule's `selector` matches a node at any depth, so a rule on `system` also runs on `groups <name> system`. A rule that judges only a top-level stanza, or only content outside some blocks, asks `ancestorsOf(ast, node)` from `@sentriflow/core` for the blocks that enclose the node, outermost first: `[]` for a top-level node, `undefined` when the node is not in that tree. Without `context.getAst`, judge the node you are given.
+
+```typescript
+import { ancestorsOf, type ConfigNode, type Context } from '@sentriflow/core';
+
+// True for a node that lies outside Junos `groups`, or when there is no AST to tell
+const isOutsideGroups = (node: ConfigNode, context: Context | undefined): boolean => {
+  const ast = context?.getAst?.();
+  if (!ast) return true;
+  const path = ancestorsOf(ast, node);
+  if (!path) return true; // not in this tree
+  const outermost = path[0];
+  return outermost === undefined || outermost.id.trim().toLowerCase() !== 'groups';
+};
+```
 
 ### Importing Helpers
 

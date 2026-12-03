@@ -4,7 +4,7 @@ import { describe, expect, test, beforeEach } from 'bun:test';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import { RuleEngine } from '../src/engine/Runner';
 import type { ConfigNode } from '../src/types/ConfigNode';
-import { JuniperJunOSSchema } from '../src/parser/vendors';
+import { CiscoIOSSchema, JuniperJunOSSchema } from '../src/parser/vendors';
 import { RuleCompileError } from '../src/json-rules/RuleErrors';
 import Ajv from 'ajv';
 import ruleSchema from '../src/json-rules/schema.json';
@@ -15,6 +15,7 @@ import {
     isJsonRule,
     isJsonRuleFile,
     isJsonArgValue,
+    isJsonNotUnder,
     type JsonRule,
     type JsonCheck,
     type JsonRuleFile,
@@ -1239,5 +1240,245 @@ describe('JSON Rules - schema.json locate (gecko#63)', () => {
             ' telnet', 'telnet ', { selector: 'area ' }, { selector: '\tarea' }]) {
             expect(validate(file({ locate }))).toBe(false);
         }
+    });
+});
+
+describe('JSON Rules - topLevelOnly and notUnder (gecko#60)', () => {
+    const junos = new SchemaAwareParser({ vendor: JuniperJunOSSchema });
+    const base = {
+        metadata: { level: 'warning' as const, obu: 'Net', owner: 'Me' },
+    };
+    // Fails on a `system` stanza without `ntp`, and on an `ospf` stanza without `area`.
+    const noNtp: JsonRule = { id: 'TEST-TOP', ...base, selector: 'system', check: { type: 'child_not_exists', selector: 'ntp' } };
+    const noArea: JsonRule = { id: 'TEST-UNDER', ...base, selector: 'ospf', check: { type: 'child_not_exists', selector: 'area' } };
+    const resultsOf = (rule: JsonRule, config: string) =>
+        new RuleEngine().run(junos.parse(config), [compileJsonRule(rule)]);
+
+    const nestedSystem = [
+        'groups {',
+        '    g1 {',
+        '        system {',
+        '            host-name r1;',
+        '        }',
+        '    }',
+        '}',
+        'system {',
+        '    domain-name example.net;',
+        '}',
+    ].join('\n');
+
+    const nestedOspf = [
+        'groups {',
+        '    g1 {',
+        '        protocols {',
+        '            ospf {',
+        '                traffic-engineering;',
+        '            }',
+        '        }',
+        '    }',
+        '}',
+        'routing-instances {',
+        '    RED {',
+        '        protocols {',
+        '            ospf {',
+        '                reference-bandwidth 10g;',
+        '            }',
+        '        }',
+        '    }',
+        '}',
+    ].join('\n');
+
+    beforeEach(() => {
+        clearJsonRuleCompiler();
+    });
+
+    describe('topLevelOnly', () => {
+        test('without it a rule runs on every matching node, at any depth', () => {
+            const failed = resultsOf(noNtp, nestedSystem).filter((r) => !r.passed);
+            expect(failed.map((r) => r.loc?.startLine)).toEqual([2, 7]);
+        });
+
+        test('with it a rule gives a result for the top-level node only', () => {
+            const results = resultsOf({ ...noNtp, topLevelOnly: true }, nestedSystem);
+            expect(results).toHaveLength(1);
+            expect(results[0]?.passed).toBe(false);
+            expect(results[0]?.loc?.startLine).toBe(7);
+        });
+
+        test('false behaves like an absent field', () => {
+            expect(resultsOf({ ...noNtp, topLevelOnly: false }, nestedSystem)).toHaveLength(2);
+        });
+
+        test('set-form input is judged the same way', () => {
+            const config = ['set groups g1 system host-name r1', 'set system domain-name example.net'].join('\n');
+            const results = resultsOf({ ...noNtp, topLevelOnly: true }, config);
+            expect(results).toHaveLength(1);
+            expect(results[0]?.loc?.startLine).toBe(1);
+        });
+
+        test('a check called without the engine judges the node it is given', () => {
+            const nodes = junos.parse(nestedSystem);
+            const nested = nodes[0]?.children[0]?.children[0];
+            expect(nested?.id).toBe('system');
+            if (!nested) return;
+            const rule = compileJsonRule({ ...noNtp, topLevelOnly: true });
+            const direct = rule.check(nested, {});
+            expect(Array.isArray(direct) ? direct : [direct]).toHaveLength(1);
+        });
+    });
+
+    describe('notUnder', () => {
+        test('skips a node inside a block with one of the names, at any depth', () => {
+            const all = resultsOf(noArea, nestedOspf).filter((r) => !r.passed);
+            expect(all.map((r) => r.loc?.startLine)).toEqual([3, 12]);
+
+            const results = resultsOf({ ...noArea, notUnder: ['groups'] }, nestedOspf);
+            expect(results).toHaveLength(1);
+            expect(results[0]?.loc?.startLine).toBe(12);
+        });
+
+        test('a name is compared without case and does not match inside a word', () => {
+            expect(resultsOf({ ...noArea, notUnder: ['GROUPS'] }, nestedOspf)).toHaveLength(1);
+            // "group" ends inside "groups", "g" inside "g1": neither is followed by a space
+            expect(resultsOf({ ...noArea, notUnder: ['group', 'g'] }, nestedOspf)).toHaveLength(2);
+            expect(resultsOf({ ...noArea, notUnder: ['groups', 'routing-instances'] }, nestedOspf)).toHaveLength(0);
+        });
+
+        test('a name matches a block whose id is the name followed by an argument', () => {
+            const zoned = [
+                'security {',
+                '    zones {',
+                '        security-zone INSIDE {',
+                '            ospf {',
+                '                traffic-engineering;',
+                '            }',
+                '        }',
+                '    }',
+                '}',
+            ].join('\n');
+            expect(resultsOf(noArea, zoned).filter((r) => !r.passed)).toHaveLength(1);
+            // the id of the block is `security-zone INSIDE`: equal to the name, or the name and a space
+            expect(resultsOf({ ...noArea, notUnder: ['security-zone'] }, zoned)).toHaveLength(0);
+            expect(resultsOf({ ...noArea, notUnder: ['SECURITY-ZONE INSIDE'] }, zoned)).toHaveLength(0);
+            // a name that stops inside a word does not match
+            expect(resultsOf({ ...noArea, notUnder: ['security'] }, zoned)).toHaveLength(0); // `security` block encloses it
+            expect(resultsOf({ ...noArea, notUnder: ['security-zon', 'secu'] }, zoned)).toHaveLength(1);
+        });
+
+        test('a name of several words matches the start of a longer id', () => {
+            const instance = [
+                'routing-instances {',
+                '    RED {',
+                '        protocols {',
+                '            ospf {',
+                '                traffic-engineering;',
+                '            }',
+                '        }',
+                '    }',
+                '}',
+            ].join('\n');
+            const spaced = (name: string) => resultsOf({ ...noArea, notUnder: [name] }, instance);
+            expect(spaced('red')).toHaveLength(0);
+            expect(spaced('routing-instances')).toHaveLength(0);
+            expect(spaced('routing-instances red')).toHaveLength(1);
+        });
+
+        test('a name does not match a longer word or a hyphenated id', () => {
+            const named = (id: string) =>
+                [`${id} {`, '    protocols {', '        ospf {', '            traffic-engineering;', '        }', '    }', '}'].join('\n');
+            expect(resultsOf({ ...noArea, notUnder: ['groups'] }, named('groups'))).toHaveLength(0);
+            expect(resultsOf({ ...noArea, notUnder: ['groups'] }, named('groups-x'))).toHaveLength(1);
+            expect(resultsOf({ ...noArea, notUnder: ['groups'] }, named('group-a'))).toHaveLength(1);
+            expect(resultsOf({ ...noArea, notUnder: ['groups'] }, named('groups g1'))).toHaveLength(0);
+            expect(resultsOf({ ...noArea, notUnder: ['GROUPS'] }, named('Groups G1'))).toHaveLength(0);
+        });
+
+        test('a name matches a Cisco block named by its first words', () => {
+            const ios = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+            const config = ['router bgp 65000', ' neighbor 192.0.2.1 remote-as 65001', ' neighbor 192.0.2.1 shutdown'].join('\n');
+            const rule: JsonRule = { id: 'TEST-IOS', ...base, selector: 'neighbor', check: { type: 'contains', text: 'zzz' } };
+            const run = (extra: Partial<JsonRule>) => new RuleEngine().run(ios.parse(config), [compileJsonRule({ ...rule, ...extra })]);
+            expect(run({}).length).toBeGreaterThan(0);
+            expect(run({ notUnder: ['router bgp'] })).toHaveLength(0);
+            expect(run({ notUnder: ['router bgp 65000'] })).toHaveLength(0);
+            expect(run({ notUnder: ['router'] })).toHaveLength(0);
+            expect(run({ notUnder: ['router bg'] }).length).toBeGreaterThan(0);
+        });
+
+        test('the matched node itself is not an ancestor', () => {
+            expect(resultsOf({ ...noNtp, notUnder: ['system'] }, nestedSystem)).toHaveLength(2);
+        });
+
+        test('combines with topLevelOnly', () => {
+            expect(resultsOf({ ...noNtp, topLevelOnly: true, notUnder: ['groups'] }, nestedSystem)).toHaveLength(1);
+        });
+    });
+
+    describe('type guard, validator and compiler', () => {
+        const rule = (extra: Record<string, unknown>) => ({ id: 'TEST-TOP', ...base, check: { type: 'contains', text: 'x' }, ...extra });
+        const file = (extra: Record<string, unknown>) => ({
+            version: '1.0',
+            rules: [{ ...rule(extra), metadata: { ...base.metadata, description: 'd', remediation: 'r' } }],
+        });
+        const badTopLevelOnly = ['yes', 1, null, []];
+        const badNotUnder = ['groups', [], [''], ['  '], [' groups'], ['groups', 7], {}, null];
+
+        test('accepts a boolean topLevelOnly and a list of names for notUnder', () => {
+            expect(isJsonRule(rule({ topLevelOnly: true }))).toBe(true);
+            expect(isJsonRule(rule({ topLevelOnly: false }))).toBe(true);
+            expect(isJsonRule(rule({ notUnder: ['groups'] }))).toBe(true);
+            expect(isJsonRule(rule({ notUnder: ['template', 'template-stack'] }))).toBe(true);
+            expect(validateJsonRuleFile(file({ topLevelOnly: true, notUnder: ['groups'] })).valid).toBe(true);
+        });
+
+        test('rejects a name with a line break, as the schema does', () => {
+            for (const name of ['a\nb', 'a\rb', 'a\r\nb']) {
+                expect(isJsonNotUnder([name])).toBe(false);
+                expect(isJsonRule(rule({ notUnder: [name] }))).toBe(false);
+                expect(validateJsonRuleFile(file({ notUnder: [name] })).valid).toBe(false);
+            }
+            expect(isJsonNotUnder(['router bgp'])).toBe(true);
+        });
+
+        test('rejects other values, naming the field', () => {
+            for (const topLevelOnly of badTopLevelOnly) {
+                expect(isJsonRule(rule({ topLevelOnly }))).toBe(false);
+                const result = validateJsonRuleFile(file({ topLevelOnly }));
+                expect(result.valid).toBe(false);
+                expect(result.errors.map((e) => e.path)).toContain('/rules/0/topLevelOnly');
+            }
+            for (const notUnder of badNotUnder) {
+                expect(isJsonRule(rule({ notUnder }))).toBe(false);
+                const result = validateJsonRuleFile(file({ notUnder }));
+                expect(result.valid).toBe(false);
+                expect(result.errors.map((e) => e.path)).toContain('/rules/0/notUnder');
+            }
+        });
+
+        test('the compiler rejects them too', () => {
+            expect(() => compileJsonRule(rule({ topLevelOnly: 'yes' }) as unknown as JsonRule)).toThrow(RuleCompileError);
+            expect(() => compileJsonRule(rule({ topLevelOnly: 'yes' }) as unknown as JsonRule)).toThrow(/topLevelOnly/);
+            expect(() => compileJsonRule(rule({ notUnder: [] }) as unknown as JsonRule)).toThrow(/notUnder/);
+        });
+    });
+
+    describe('schema.json', () => {
+        const validate = new Ajv({ strict: false, allErrors: true }).compile(ruleSchema);
+        const file = (extra: Record<string, unknown>) => ({
+            version: '1.0',
+            rules: [{ id: 'TEST-TOP', metadata: { level: 'info', obu: 'Net', owner: 'Me' }, check: { type: 'contains', text: 'x' }, ...extra }],
+        });
+
+        test('accepts both fields', () => {
+            expect(validate(file({ topLevelOnly: true }))).toBe(true);
+            expect(validate(file({ notUnder: ['groups', 'logical-systems'] }))).toBe(true);
+        });
+
+        test('rejects other values', () => {
+            for (const topLevelOnly of ['yes', 1, null]) expect(validate(file({ topLevelOnly }))).toBe(false);
+            for (const notUnder of ['groups', [], [''], ['  '], [' groups'], ['groups', 7]]) {
+                expect(validate(file({ notUnder }))).toBe(false);
+            }
+        });
     });
 });

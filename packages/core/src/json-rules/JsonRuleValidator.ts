@@ -9,7 +9,7 @@
 
 import { isValidVendorId, VALID_VENDOR_IDS, type RuleVendor } from '../types/IRule';
 import { RULE_ID_PATTERN, MAX_PATTERN_LENGTH, REDOS_PATTERN } from '../constants';
-import { isJsonRule, isJsonRuleFile, isJsonCheck, isJsonLocate, type JsonRule, type JsonRuleFile, type JsonCheck } from './types';
+import { isJsonRule, isJsonRuleFile, isJsonCheck, isJsonLocate, isJsonNotUnder, type JsonRule, type JsonRuleFile, type JsonCheck } from './types';
 import { getHelperRegistry, hasHelper, type HelperRegistry } from './HelperRegistry';
 import { isValidExpression } from './ExpressionEvaluator';
 import { compileRulePattern } from './SafeRegex';
@@ -105,6 +105,7 @@ export function validateJsonRuleFile(
             } else {
                 obj.rules.forEach((rule: unknown, i) => {
                     pushLocateError(rule, `/rules/${i}`, errors);
+                    pushScopeErrors(rule, `/rules/${i}`, errors);
                 });
             }
         }
@@ -174,6 +175,7 @@ export function validateJsonRule(
             severity: 'error',
         });
         pushLocateError(data, '', errors);
+        pushScopeErrors(data, '', errors);
         return { valid: false, errors, warnings };
     }
 
@@ -206,6 +208,29 @@ function pushLocateError(rule: unknown, path: string, errors: ValidationError[])
         message: 'Invalid "locate": expected a non-empty selector string without leading or trailing whitespace, or { "selector": string, "where"?: check }',
         severity: 'error',
     });
+}
+
+/**
+ * Name an invalid `topLevelOnly` or `notUnder` field, which otherwise only
+ * shows up as an invalid rule structure.
+ */
+function pushScopeErrors(rule: unknown, path: string, errors: ValidationError[]): void {
+    if (typeof rule !== 'object' || rule === null) return;
+    const { topLevelOnly, notUnder } = rule as Record<string, unknown>;
+    if (topLevelOnly !== undefined && typeof topLevelOnly !== 'boolean') {
+        errors.push({
+            path: `${path}/topLevelOnly`,
+            message: 'Invalid "topLevelOnly": expected true or false',
+            severity: 'error',
+        });
+    }
+    if (notUnder !== undefined && !isJsonNotUnder(notUnder)) {
+        errors.push({
+            path: `${path}/notUnder`,
+            message: 'Invalid "notUnder": expected a non-empty list of block ids, each a non-empty string without leading or trailing whitespace',
+            severity: 'error',
+        });
+    }
 }
 
 interface ValidationContext {

@@ -63,6 +63,7 @@
     {
       "id": "JSON-JUNOS-003",
       "selector": "system",
+      "topLevelOnly": true,
       "vendor": "juniper-junos",
       "category": "Documentation",
       "metadata": {
@@ -83,6 +84,7 @@
     {
       "id": "JSON-JUNOS-004",
       "selector": "ospf",
+      "notUnder": ["groups"],
       "vendor": "juniper-junos",
       "category": "Routing",
       "metadata": {
@@ -128,6 +130,7 @@
     {
       "id": "JSON-JUNOS-005",
       "selector": "system",
+      "topLevelOnly": true,
       "vendor": "juniper-junos",
       "category": "Logging",
       "metadata": {

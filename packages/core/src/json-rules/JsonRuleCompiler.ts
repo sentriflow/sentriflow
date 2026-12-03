@@ -8,8 +8,8 @@
  */
 
 import type { ConfigNode } from '../types/ConfigNode';
-import type { IRule, Context, RuleResult } from '../types/IRule';
-import { isJsonLocate, type JsonRule, type JsonCheck, type JsonArgValue } from './types';
+import type { IRule, Context, RuleCheckResult } from '../types/IRule';
+import { isJsonLocate, isJsonNotUnder, type JsonRule, type JsonCheck, type JsonArgValue } from './types';
 import {
     type HelperRegistry,
     type HelperFunction,
@@ -18,6 +18,7 @@ import {
 } from './HelperRegistry';
 import { ExpressionEvaluator, createExpressionEvaluator } from './ExpressionEvaluator';
 import { locOf } from '../helpers/common/locations';
+import { ancestorsOf } from '../engine/ancestors';
 import { compileRulePattern, testRulePattern } from './SafeRegex';
 import { RuleCompileError, abortedRuleResult } from './RuleErrors';
 
@@ -40,6 +41,26 @@ interface CompiledLocate {
     /** Lower-cased selector prefix */
     selector: string;
     where?: JsonCheck;
+}
+
+/**
+ * Whether one of the lower-cased `names` matches a lower-cased, trimmed block
+ * id: the id equals the name, or begins with the name and whitespace
+ * (`router bgp` matches `router bgp 65000`, `groups` matches `groups g1` but
+ * not `groups-x`). Plain string operations; no pattern is built from a name.
+ */
+function nameMatchesBlock(names: Set<string>, id: string): boolean {
+    for (const name of names) {
+        if (id === name || (id.startsWith(name) && /\s/.test(id.charAt(name.length)))) return true;
+    }
+    return false;
+}
+
+/** A rule's `topLevelOnly` and `notUnder`, normalised at compile time. */
+interface CompiledScope {
+    topLevelOnly: boolean;
+    /** Lower-cased names of the blocks whose content is not judged (see {@link nameMatchesBlock}) */
+    notUnder: Set<string>;
 }
 
 /**
@@ -107,6 +128,7 @@ export class JsonRuleCompiler {
     compile(jsonRule: JsonRule): IRule {
         this.prepareCheck(jsonRule.check, jsonRule.id, '/check');
         const locate = this.prepareLocate(jsonRule);
+        const scope = this.prepareScope(jsonRule);
 
         return {
             id: jsonRule.id,
@@ -114,7 +136,10 @@ export class JsonRuleCompiler {
             vendor: jsonRule.vendor,
             category: jsonRule.category,
             metadata: jsonRule.metadata,
-            check: (node: ConfigNode, _ctx: Context): RuleResult => {
+            check: (node: ConfigNode, ctx: Context): RuleCheckResult => {
+                // A node outside the rule's scope gets no result at all.
+                if (scope && !this.inScope(node, scope, ctx)) return [];
+
                 // Check defines failure conditions - invert to get pass status.
                 // A failed evaluation has no pass/fail answer: report it as
                 // aborted, whatever the polarity of the enclosing conditions.
@@ -180,6 +205,44 @@ export class JsonRuleCompiler {
             this.prepareCheck(locate.where, jsonRule.id, '/locate/where');
         }
         return { selector: locate.selector.toLowerCase(), where: locate.where };
+    }
+
+    /**
+     * Validate and normalise a rule's `topLevelOnly` and `notUnder` fields.
+     * @returns undefined when the rule runs on every matching node
+     * @throws RuleCompileError for a malformed field
+     */
+    private prepareScope(jsonRule: JsonRule): CompiledScope | undefined {
+        const topLevelOnly: unknown = jsonRule.topLevelOnly;
+        const notUnder: unknown = jsonRule.notUnder;
+        if (topLevelOnly !== undefined && typeof topLevelOnly !== 'boolean') {
+            throw new RuleCompileError(jsonRule.id, '/topLevelOnly', 'expected true or false');
+        }
+        if (notUnder !== undefined && !isJsonNotUnder(notUnder)) {
+            throw new RuleCompileError(
+                jsonRule.id,
+                '/notUnder',
+                'expected a non-empty list of block ids, each a non-empty string without leading or trailing whitespace'
+            );
+        }
+        if (!topLevelOnly && notUnder === undefined) return undefined;
+        return {
+            topLevelOnly: topLevelOnly === true,
+            notUnder: new Set((notUnder ?? []).map((name) => name.toLowerCase())),
+        };
+    }
+
+    /**
+     * Whether a scoped rule judges `node`. Without the AST there is no way to
+     * tell where the node lies, so a check called outside the engine judges
+     * the node it is given.
+     */
+    private inScope(node: ConfigNode, scope: CompiledScope, ctx: Context | undefined): boolean {
+        const ast = ctx?.getAst?.();
+        if (!ast) return true;
+        if (scope.topLevelOnly) return ast.includes(node);
+        const enclosing = ancestorsOf(ast, node) ?? [];
+        return !enclosing.some((block) => nameMatchesBlock(scope.notUnder, block.id.trim().toLowerCase()));
     }
 
     /**

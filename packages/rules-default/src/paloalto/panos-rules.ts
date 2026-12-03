@@ -2,7 +2,7 @@
 // Palo Alto PAN-OS specific rules
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
-import { locOf } from '@sentriflow/core';
+import { ancestorsOf, locOf } from '@sentriflow/core';
 import {
   hasChildCommand,
   findStanza,
@@ -88,23 +88,24 @@ const descendantsOf = (nodes: ConfigNode[]): ConfigNode[] => {
   return out;
 };
 
-/** The blocks enclosing `target`, outermost first ([] at the top level or when not found). */
-const ancestorsOf = (nodes: ConfigNode[], target: ConfigNode): ConfigNode[] => {
-  for (const node of nodes) {
-    if (node === target) return [];
-    if (node.children.includes(target)) return [node];
-    const path = ancestorsOf(node.children, target);
-    if (path.length > 0) return [node, ...path];
-  }
-  return [];
-};
+/** The blocks enclosing `node`, outermost first ([] at the top level, or without the AST). */
+const enclosingBlocks = (node: ConfigNode, context: Context | undefined): ConfigNode[] =>
+  ancestorsOf(context?.getAst?.() ?? [], node) ?? [];
 
 /**
- * True inside a Panorama template. A template holds only the settings it
- * pushes; anything it leaves out stays as configured on the firewall.
+ * True inside a Panorama template or template stack. A template holds only
+ * the settings it pushes; anything it leaves out stays as configured on the
+ * firewall. A rule that reports a missing device setting (hostname, NTP,
+ * DNS, ...) therefore does not judge a template: see TEMPLATE_CONTENT. A rule
+ * that reports a statement that is written (PAN-MGMT-004) still reports it in
+ * a template. The device's own stanza is not always a top-level node (a
+ * running-config.xml nests `deviceconfig` under `config devices <name>`), so
+ * these rules test for a template, not for the top level.
  */
-const inTemplate = (node: ConfigNode, context: Context): boolean =>
-  ancestorsOf(context.getAst?.() ?? [], node).some((a) => ['template', 'template-stack'].includes(keywordOf(a)));
+const inTemplate = (node: ConfigNode, context: Context | undefined): boolean =>
+  enclosingBlocks(node, context).some((a) => ['template', 'template-stack'].includes(keywordOf(a)));
+
+const TEMPLATE_CONTENT = 'Panorama template content is not judged as the device configuration.';
 
 // ============================================================================
 // System Security Rules
@@ -124,7 +125,10 @@ export const HostnameRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure hostname under deviceconfig > system.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (inTemplate(node, context)) {
+      return passResult('PAN-SYS-001', node, TEMPLATE_CONTENT);
+    }
     const system = findStanza(node, 'system');
     if (!system) {
       return {
@@ -174,7 +178,10 @@ export const NtpRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure NTP servers under deviceconfig > system > ntp-servers.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (inTemplate(node, context)) {
+      return passResult('PAN-SYS-002', node, TEMPLATE_CONTENT);
+    }
     const system = findStanza(node, 'system');
     if (!system) {
       return {
@@ -224,7 +231,10 @@ export const DnsRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure DNS servers under deviceconfig > system > dns-setting.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (inTemplate(node, context)) {
+      return passResult('PAN-SYS-003', node, TEMPLATE_CONTENT);
+    }
     const system = findStanza(node, 'system');
     if (!system) {
       return {
@@ -289,7 +299,10 @@ export const ManagementAccessRestricted: IRule = {
       cwe: ['CWE-284'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (inTemplate(node, context)) {
+      return passResult('PAN-SYS-004', node, TEMPLATE_CONTENT);
+    }
     const system = findStanza(node, 'system');
     if (!system) {
       return {
@@ -339,7 +352,10 @@ export const LoginBannerRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure login-banner under deviceconfig > system.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (inTemplate(node, context)) {
+      return passResult('PAN-SYS-005', node, TEMPLATE_CONTENT);
+    }
     const system = findStanza(node, 'system');
     if (!system) {
       return {
@@ -715,7 +731,7 @@ const NON_SECURITY_PROFILE_PARENTS = new Set(['network', 'log-settings', 'profil
 
 /** True for a security profiles container (in shared, a vsys, a device group, or at the top level). */
 const isSecurityProfilesBlock = (ast: ConfigNode[], node: ConfigNode): boolean => {
-  const parent = ancestorsOf(ast, node).at(-1);
+  const parent = ancestorsOf(ast, node)?.at(-1);
   return !parent || !NON_SECURITY_PROFILE_PARENTS.has(keywordOf(parent));
 };
 
@@ -987,7 +1003,10 @@ export const HARecommended: IRule = {
     owner: 'NetOps',
     remediation: 'Consider configuring High Availability (Active/Passive or Active/Active) for production environments.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (inTemplate(node, context)) {
+      return passResult('PAN-HA-001', node, TEMPLATE_CONTENT);
+    }
     const ha = findStanza(node, 'high-availability');
     if (!ha || ha.children.length === 0) {
       return {
@@ -1882,6 +1901,9 @@ export const LogForwardingRequired: IRule = {
     remediation: 'Configure log forwarding to syslog server, Panorama, or SIEM for centralized logging.',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
+    if (inTemplate(node, context)) {
+      return passResult('PAN-LOG-001', node, TEMPLATE_CONTENT);
+    }
     const logSettings = descendantsOf(context.getAst?.() ?? [node]).filter(
       (n) => n.children.length > 0 && keywordOf(n) === 'log-settings'
     );

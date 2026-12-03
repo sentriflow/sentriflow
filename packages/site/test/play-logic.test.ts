@@ -118,9 +118,16 @@ const FULL = ['hostname r1', ...Array(25).fill('interface x')].join('\n');
 
 test('outcomeDefaults: a missing confidence reads as high and missing parserWarnings as []', () => {
   const old: ScanOutcome = { vendor: { id: 'cisco-ios', name: 'Cisco IOS' }, findings: [] };
-  expect(outcomeDefaults(old)).toEqual({ confidence: 'high', parserWarnings: [], suppressed: 0 });
+  expect(outcomeDefaults(old)).toEqual({ confidence: 'high', parserWarnings: [], directiveWarnings: [], suppressed: 0 });
   const pw = [{ code: 'UNSTRUCTURED', lines: [3] }];
-  expect(outcomeDefaults({ ...old, confidence: 'low', parserWarnings: pw, suppressed: 2 })).toEqual({ confidence: 'low', parserWarnings: pw, suppressed: 2 });
+  expect(outcomeDefaults({ ...old, confidence: 'low', parserWarnings: pw, suppressed: 2 })).toEqual({ confidence: 'low', parserWarnings: pw, directiveWarnings: [], suppressed: 2 });
+});
+
+test('outcomeDefaults: missing directiveWarnings reads as []', () => {
+  const old: ScanOutcome = { vendor: { id: 'cisco-ios', name: 'Cisco IOS' }, findings: [] };
+  expect(outcomeDefaults(old).directiveWarnings).toEqual([]);
+  const dw = [{ message: 'unknown directive "sentriflow-x"', lines: [2] }];
+  expect(outcomeDefaults({ ...old, directiveWarnings: dw }).directiveWarnings).toEqual(dw);
 });
 
 test('suppressedNote: CLI-style wording, empty at 0', () => {

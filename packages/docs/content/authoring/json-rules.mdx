@@ -74,6 +74,8 @@ A JSON rule gives one result for each node it checks, located at that node's lin
 | `metadata` | object | Yes | Rule metadata (below) |
 | `check` | object | Yes | The check to evaluate (below) |
 | `locate` | string \| object | No | Report a failure at a child line instead of the matched node's header (see [Reporting a child line](#reporting-a-child-line)) |
+| `topLevelOnly` | boolean | No | Judge only a top-level node of the configuration (see [Limiting where a rule runs](#limiting-where-a-rule-runs)) |
+| `notUnder` | string[] | No | Names of blocks whose content the rule does not judge, such as `["groups"]` (see [Limiting where a rule runs](#limiting-where-a-rule-runs)) |
 | `failureMessage` | string | No | Message on failure. Supports `{nodeId}` (the matched node's id) and `{ruleId}` |
 | `successMessage` | string | No | Message on pass. Supports `{nodeId}` and `{ruleId}` |
 
@@ -265,6 +267,48 @@ When several descendants share a prefix, use the object form and add `where`: a 
 ```
 
 The `match` condition keeps `area-range` statements out. The result's `nodeId` is the reported descendant's id; `{nodeId}` in messages is still the matched node's id. `locate` is checked when the rule is loaded: a blank selector, a selector with leading or trailing whitespace (node ids never start with whitespace; use `where` to require a word boundary), unknown keys or an invalid `where` check are rejected like any other invalid field, and an error raised while evaluating `where` makes the result unknown, as for `check` (see [Limits and errors](#limits-and-errors)).
+
+## Limiting where a rule runs
+
+A `selector` matches a node at any depth. A rule on `system` therefore also runs on `groups <name> system`, on `logical-systems <name> system` and on `routing-instances <name> system`. Those hold part of a configuration, or another instance's, so a rule that reports a missing statement would report each of them. Two optional fields limit where a rule runs. For a node outside the limit the rule gives no result at all, neither a failure nor a pass. With `topLevelOnly: true`, `notUnder` has no effect: a top-level node lies inside no block.
+
+`topLevelOnly: true` judges only a top-level node of the configuration. Use it for a rule about a stanza that exists once per device:
+
+```json rule
+{
+  "id": "ORG-JUNOS-NTP-001",
+  "selector": "system",
+  "vendor": "juniper-junos",
+  "topLevelOnly": true,
+  "metadata": { "level": "warning", "obu": "Network", "owner": "NetOps" },
+  "check": { "type": "child_not_exists", "selector": "ntp" },
+  "failureMessage": "NTP is not configured"
+}
+```
+
+`notUnder` lists the ids of blocks whose content is not judged. The rule skips a node that lies inside a block with one of these ids, however deep. Use it when the node is nested by design, such as `protocols ospf`, which also appears in each routing instance:
+
+```json rule
+{
+  "id": "ORG-JUNOS-OSPF-002",
+  "selector": "ospf",
+  "vendor": "juniper-junos",
+  "notUnder": ["groups"],
+  "metadata": { "level": "warning", "obu": "Network", "owner": "NetOps" },
+  "check": {
+    "type": "and",
+    "conditions": [
+      { "type": "match", "pattern": "^ospf$" },
+      { "type": "child_not_exists", "selector": "area" }
+    ]
+  },
+  "failureMessage": "OSPF has no area"
+}
+```
+
+A name matches an enclosing block whose id is the name or begins with the name and a space, without regard to case: `"groups"` matches `groups` and `groups g1`, not `group-a`; `"router bgp"` matches `router bgp 65000`. The matched node itself is not one of its enclosing blocks. A name matches any enclosing block, whatever its role: a routing instance or a group that is itself named `groups` (`routing-instances groups …`) is skipped as well, so list names that are not likely to be used for instances. Both fields are checked when the rule is loaded: `topLevelOnly` must be `true` or `false`, and `notUnder` a list of one or more names without leading or trailing whitespace.
+
+Neither field reads the skipped content. A statement that a Junos group supplies through `apply-groups` is not seen as present on the top-level stanza.
 
 ## Complete Example
 

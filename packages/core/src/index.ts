@@ -8,6 +8,7 @@ export * from './parser/VendorSchema';
 export * from './parser/vendors';
 export * from './engine/Runner';
 export * from './engine/RuleExecutor';
+export { ancestorsOf } from './engine/ancestors';
 export { SECRET_MASK, maskSecretText, maskSecretWords, maskSecretParams, secretValueOffset } from './engine/secretMask';
 export type { SecretLineContext } from './engine/secretMask';
 export * from './parser/Sanitizer';

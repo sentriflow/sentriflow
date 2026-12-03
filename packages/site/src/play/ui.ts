@@ -48,6 +48,7 @@ const gutter = $('.gutter');
 const meta = $('#play-meta');
 const status = $('#play-status');
 const warnBox = $<HTMLDetailsElement>('#play-warn');
+const dirWarnBox = $<HTMLDetailsElement>('#play-dir-warn');
 const results = $('.results');
 const heading = $('#res-h');
 const filterGroup = $('.filters');
@@ -256,6 +257,13 @@ function show(s: CheckState, mode: Mode, c?: Checked): void {
   warnBox.innerHTML = warnings.length
     ? `<summary>The parser skipped or could not place ${lines(skippedLines(warnings))}</summary><ul>${warnings
         .map((w) => `<li><code>${esc(w.code)}</code>: ${w.lines.length === 1 ? 'line' : 'lines'} ${w.lines.join(', ')}</li>`)
+        .join('')}</ul>`
+    : '';
+  const dirWarnings = ran && c ? outcomeDefaults(c.o).directiveWarnings : [];
+  dirWarnBox.hidden = dirWarnings.length === 0;
+  dirWarnBox.innerHTML = dirWarnings.length
+    ? `<summary>${dirWarnings.length} ${dirWarnings.length === 1 ? 'warning' : 'warnings'} about inline comments</summary><ul>${dirWarnings
+        .map((w) => `<li>${w.lines.length ? `Line ${w.lines.join(', ')}: ` : ''}${esc(w.message)}</li>`)
         .join('')}</ul>`
     : '';
   if (ran && c) {

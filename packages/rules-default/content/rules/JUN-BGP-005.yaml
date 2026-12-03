@@ -1,8 +1,10 @@
 title: "eBGP peers should have a prefix limit"
 checks: |
-  Reads the `bgp` stanza under `protocols` on Juniper Junos and judges the peers of every group with `type external`. For each peer it reads the `family` statements of the most specific level (neighbour, group or `bgp`) that has any. A peer is a `warning` when those statements set no `prefix-limit` or `accepted-prefix-limit`, or when no level has a `family` statement.
+  Reads the `bgp` stanza under each `protocols` stanza that holds routing protocols on Juniper Junos (the top-level one, a logical system's, a tenant system's and a routing instance's) and judges the peers of every group with `type external`. For each peer it reads the `family` statements of the most specific level (neighbour, group or `bgp`) that has any. A peer is a `warning` when those statements set no `prefix-limit` or `accepted-prefix-limit`, or when no level has a `family` statement.
 
   When no peer of a group passes, the group gets one finding; otherwise each failing neighbour gets its own. The rule checks that a limit exists, not its value. iBGP groups are not judged.
+
+  A `protocols` stanza inside `groups` is not judged, and statements that `apply-groups` adds to a peer are not read.
 why: |
   RFC 7454 (BCP 194) recommends a limit on the number of routes accepted from a peer. From peers, the limit should be lower than the number of routes in the Internet, so that the session is shut down if the peer suddenly advertises the full table. From upstreams that send the full table, it should be higher, and still protects the routers' memory if the upstream sends too many routes.
 sources:
