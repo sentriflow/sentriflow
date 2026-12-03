@@ -188,7 +188,7 @@ describe('other pages', () => {
       for (const n of sub.matchAll(/<loc>([^<]+)<\/loc>/g)) locs.push(n[1] ?? '');
     }
     // Exactly the indexable pages (the catalogue included): no noindex rule page (unfinished or removed) is listed.
-    expect(locs.sort()).toEqual([...INDEXED, '/rules/', ...INDEXABLE_RULES].map((p) => `${ORIGIN}${p}`).sort());
+    expect(locs.sort()).toEqual([...INDEXED, '/rules/', '/vendors/', ...DATA.vendors.map((v) => `/vendors/${v.id}/`), ...INDEXABLE_RULES].map((p) => `${ORIGIN}${p}`).sort());
     expect(INDEXABLE_RULES.length).toBeGreaterThan(0);
   });
 
@@ -951,13 +951,12 @@ describe('rule catalogue', () => {
     expect(html).toContain('rules shown');
   });
 
-  test('jump links to /vendors/ appear only while VENDOR_PAGES is on', () => {
+  test('jump links to /vendors/<id>/#rules resolve to built pages with that anchor', () => {
+    expect(VENDOR_PAGES).toBe(true);
     const hrefs = hrefsOf(html).filter((h) => h.startsWith('/vendors/'));
-    if (VENDOR_PAGES) expect(hrefs).toEqual(DATA.vendors.map((v) => `/vendors/${v.id}/#rules`));
-    else {
-      expect(hrefs).toEqual([]);
-      expect(decode(html)).not.toContain('Jump to a platform');
-    }
+    expect(hrefs).toEqual(DATA.vendors.map((v) => `/vendors/${v.id}/#rules`));
+    for (const h of hrefs) expect({ h, ok: vendorLinkResolves(h) }).toEqual({ h, ok: true });
+    expect(decode(html)).toContain('Jump to a platform');
   });
 
   test('incomplete rules carry a tag that links to /community/#adopt', () => {
@@ -983,5 +982,243 @@ describe('rule catalogue', () => {
       for (const banned of ['examples', 'checks', 'why', 'messages', 'sources']) expect(r).not.toHaveProperty(banned);
       expect(String(r.url)).toBe(`${ORIGIN}/rules/${String(r.id)}/`);
     }
+  });
+});
+
+/** True when an internal /vendors/ link points at a built page that has the fragment's id. */
+function vendorLinkResolves(href: string): boolean {
+  const [path = '', frag] = href.split('#');
+  const file = join(DIST, pageFile(path));
+  if (!existsSync(file)) return false;
+  return frag === undefined || readFileSync(file, 'utf8').includes(`id="${frag}"`);
+}
+
+describe('vendor pages', () => {
+  const vendorPage = (id: string): string => read(`vendors/${id}/index.html`);
+  const MIN = DATA.corpus.minFilesForRate;
+  const CAVEAT = 'These are public lab and example configurations, not production networks.';
+  const cisco = DATA.vendors.find((v) => v.id === 'cisco-ios');
+  const small = DATA.vendors.find((v) => v.tier === 'experimental' && v.corpus !== undefined && v.corpus.deviceFiles < MIN);
+  const big = DATA.vendors.find((v) => v.tier === 'experimental' && (v.corpus?.deviceFiles ?? 0) >= MIN);
+  const none = DATA.vendors.find((v) => v.corpus === undefined);
+  const pct = (n: number): string => `${n}%`;
+
+  test('all platforms have a page, and the fixtures for the tests exist', () => {
+    expect(DATA.vendors.length).toBe(16);
+    for (const v of DATA.vendors) expect({ id: v.id, ok: existsSync(join(DIST, 'vendors', v.id, 'index.html')) }).toEqual({ id: v.id, ok: true });
+    expect(cisco && small && big && none).toBeTruthy();
+  });
+
+  test('VENDOR_PAGES is on', () => {
+    expect(VENDOR_PAGES).toBe(true);
+  });
+
+  test('cisco-ios: header line and the four stat values equal the summary', () => {
+    const html = vendorPage('cisco-ios');
+    const c = cisco?.corpus;
+    expect(c).toBeDefined();
+    const text = decode(html);
+    expect(text).toContain(`${cisco?.ruleCount} rules · tested on ${c?.deviceFiles} public device configs from ${c?.sources} sources`);
+    const stats = section(html, 'support');
+    const dds = [...stats.matchAll(/<dd>([\s\S]*?)<\/dd>/g)].map((m) => decode(m[1] ?? '').trim());
+    expect(dds).toEqual([String(c?.deviceFiles), String(c?.sources), pct(c?.detectedPct ?? -1), pct(c?.parseCleanPct ?? -1)]);
+    expect(html).toContain('<dl class="statrow">');
+  });
+
+  test('stat percentages of every vendor equal the summary', () => {
+    for (const v of DATA.vendors.filter((x) => x.corpus)) {
+      const dds = [...section(vendorPage(v.id), 'support').matchAll(/<dd>([\s\S]*?)<\/dd>/g)].map((m) => decode(m[1] ?? '').trim());
+      expect({ id: v.id, dds }).toEqual({ id: v.id, dds: [String(v.corpus?.deviceFiles), String(v.corpus?.sources), pct(v.corpus?.detectedPct ?? -1), pct(v.corpus?.parseCleanPct ?? -1)] });
+    }
+  });
+
+  test('"What it checks" lists exactly the rules whose vendors include the platform, grouped under H3s', () => {
+    for (const v of DATA.vendors) {
+      const html = vendorPage(v.id);
+      const body = between(html, /<section[^>]*aria-labelledby="rules"[^>]*>/, '</section>');
+      const ids = [...body.matchAll(/<th scope="row"><a class="mono" href="\/rules\/([^/"]+)\/">/g)].map((m) => m[1] ?? '');
+      const want = DATA.rules.filter((r) => r.vendors.includes(v.id)).map((r) => r.id).sort();
+      expect({ id: v.id, ids: [...ids].sort() }).toEqual({ id: v.id, ids: want });
+      expect(want.length).toBe(v.ruleCount);
+      expect(new Set(ids).size).toBe(ids.length);
+      const h3s = [...body.matchAll(/<h3[^>]*>([\s\S]*?)<\/h3>/g)].map((m) => decode(m[1] ?? ''));
+      const cats = new Set(DATA.rules.filter((r) => r.vendors.includes(v.id)).map((r) => r.category));
+      expect(h3s.length).toBe(cats.size);
+      expect(html).toContain('id="rules"');
+    }
+  });
+
+  test('H2 order, tier paragraphs and caveat, guides only when present', () => {
+    for (const v of DATA.vendors) {
+      const html = vendorPage(v.id);
+      const text = decode(html);
+      const main = between(html, /<div class="wrap page vendor">/, '<footer');
+      const heads = [...main.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => decode(m[1] ?? '').trim());
+      const shows = (v.corpus?.deviceFiles ?? 0) >= MIN;
+      const want = ['Support status', 'Check a config', 'What it checks', ...(shows ? ['Most common findings on public configs'] : []), ...(v.knownGaps.length > 0 ? ['Known gaps'] : []), ...(v.guides.length > 0 ? ['Guides and related'] : [])];
+      expect({ id: v.id, heads }).toEqual({ id: v.id, heads: want });
+      if (v.tier === 'tier1') {
+        expect(text).toContain('Tier 1 means: at least 20 configs from at least 2 sources, 99% parse clean, 95% detected. The bar covers parsing and detection, not the accuracy of every rule.');
+        expect(text).not.toContain('Experimental means');
+      } else {
+        expect(text).toContain('Experimental means the same engine and rules, but too few public configs to meet the Tier 1 bar. Expect parser gaps and false positives, and pass --vendor if auto-detection gets it wrong.');
+      }
+      if (v.corpus) expect(text).toContain(CAVEAT);
+    }
+  });
+
+  test('the Experimental vendor with few device files has no "Most common findings" and has the donation callout', () => {
+    const html = vendorPage(small?.id ?? '');
+    expect(decode(html)).not.toContain('Most common findings');
+    expect(decode(html)).toContain('Have a public or sanitised config for this platform?');
+    expect(hrefsOf(html)).toContain('/community/');
+    expect(decode(html)).toContain(`${small?.corpus?.deviceFiles} public device config`);
+    expect(decode(vendorPage('cisco-ios'))).not.toContain('Have a public or sanitised config');
+    expect(html).toContain('tag-exp');
+  });
+
+  test('cisco-ios: most common findings are the top 5 by filesFired, beside the caveat', () => {
+    const html = vendorPage('cisco-ios');
+    const sec = between(html, /<section[^>]*aria-labelledby="common"[^>]*>/, '</section>');
+    const ids = [...sec.matchAll(/<th scope="row"><a class="mono" href="\/rules\/([^/"]+)\/">/g)].map((m) => m[1] ?? '');
+    const ranked = DATA.rules
+      .filter((r) => (r.prevalence['cisco-ios']?.filesFired ?? 0) > 0)
+      .sort((a, b) => (b.prevalence['cisco-ios']?.filesFired ?? 0) - (a.prevalence['cisco-ios']?.filesFired ?? 0) || (a.id < b.id ? -1 : 1))
+      .slice(0, 5)
+      .map((r) => r.id);
+    expect(ids).toEqual(ranked);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(decode(sec)).toContain(CAVEAT);
+    const first = DATA.rules.find((r) => r.id === ids[0])?.prevalence['cisco-ios'];
+    expect(decode(sec)).toContain(`${first?.filesFired} of ${first?.applicableFiles}`);
+  });
+
+  test('a vendor at the threshold shows the section; the threshold comes from the data', () => {
+    expect(big).toBeDefined();
+    expect(decode(vendorPage(big?.id ?? ''))).toContain('Most common findings on public configs');
+    for (const v of DATA.vendors) {
+      const has = decode(vendorPage(v.id)).includes('Most common findings on public configs');
+      expect({ id: v.id, has }).toEqual({ id: v.id, has: (v.corpus?.deviceFiles ?? 0) >= MIN });
+    }
+  });
+
+  test('a platform without corpus files shows no corpus numbers', () => {
+    const html = vendorPage(none?.id ?? '');
+    const text = decode(html);
+    expect(text).not.toMatch(/tested on \d/);
+    expect(html).not.toContain('<dl class="statrow">');
+    expect(text).toContain('No public device configs');
+  });
+
+  test('check a config: export commands and the sentriflow command; no playground button while PLAYGROUND is off', () => {
+    for (const v of DATA.vendors) {
+      const html = vendorPage(v.id);
+      const sec = decode(between(html, /<section[^>]*aria-labelledby="check"[^>]*>/, '</section>'));
+      for (const c of v.exportCommands) expect(sec).toContain(c);
+      expect(sec).toContain(`sentriflow -f human -v ${v.id} router.cfg`);
+      expect(html.includes('/play/')).toBe(PLAYGROUND);
+    }
+  });
+
+  test('known gaps render inline code, and every gap appears', () => {
+    const v = DATA.vendors.find((x) => x.knownGaps.some((g) => g.includes('`')));
+    expect(v).toBeDefined();
+    const sec = between(vendorPage(v?.id ?? ''), /<section[^>]*aria-labelledby="gaps"[^>]*>/, '</section>');
+    expect(sec).toContain('<code>');
+    expect(decode(sec)).not.toContain('`');
+    for (const g of v?.knownGaps ?? []) expect(decode(sec)).toContain(g.replace(/`/g, ''));
+  });
+
+  test('guides and related appear only for a platform with guides', () => {
+    const html = vendorPage('cisco-ios');
+    expect(hrefsOf(html)).toContain(cisco?.guides[0]?.url ?? '?');
+  });
+
+  test('breadcrumb, canonical, title, description and indexability', () => {
+    for (const v of DATA.vendors) {
+      const html = vendorPage(v.id);
+      const trail = between(html, /<nav class="crumbs" aria-label="Breadcrumb">/, '</nav>');
+      const labels = [...trail.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => decode(m[1] ?? '').trim());
+      expect(labels).toEqual(['Vendors', v.name]);
+      expect(trail).toContain('href="/vendors/"');
+      const title = decode(html.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '');
+      expect(title).toBe(`${v.name} config linter: ${v.ruleCount} rules, ${v.tier === 'tier1' ? 'Tier 1' : 'Experimental'} | SentriFlow`);
+      const d = decode(html.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '');
+      expect({ id: v.id, ok: d.length >= 110 && d.length <= 155 }).toEqual({ id: v.id, ok: true });
+      expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/vendors/${v.id}/">`);
+      expect(html).not.toContain('name="robots"');
+      expect((html.match(/<h1[\s>]/g) ?? []).length).toBe(1);
+      expect(decode(between(html, /<h1[^>]*>/, '</h1>')).trim()).toBe(v.name);
+    }
+  });
+
+  test('banned wording stays out of the vendor pages', () => {
+    for (const v of DATA.vendors) {
+      // Engine rule text is not site prose (ruling C6): `$9$` is a legitimate Junos secret format.
+      const html = vendorPage(v.id);
+      const text = decode(html.replace(between(html, /<section[^>]*aria-labelledby="rules"[^>]*>/, '</section>'), ''));
+      expect(text).not.toMatch(/\b(best|cvss)\b/i);
+      expect(text).not.toMatch(/[$€£]\s?\d/);
+    }
+  });
+
+  test('index: 16 rows, Tier 1 first, and the numbers equal the summary', () => {
+    const html = read('vendors/index.html');
+    const body = between(html, /<tbody>/, '</tbody>');
+    const rows = [...body.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => m[1] ?? '');
+    expect(rows.length).toBe(16);
+    expect(decode(between(html, /<h1[^>]*>/, '</h1>')).trim()).toBe('Supported platforms');
+    const hrefs = rows.map((r) => r.match(/href="([^"]+)"/)?.[1]);
+    expect(hrefs).toEqual(DATA.vendors.map((v) => `/vendors/${v.id}/`));
+    const tiers = DATA.vendors.map((v) => v.tier);
+    expect(tiers).toEqual([...tiers].sort((a, b) => (a === b ? 0 : a === 'tier1' ? -1 : 1)));
+    rows.forEach((r, i) => {
+      const v = DATA.vendors[i];
+      const cells = [...r.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/g)].map((m) => decode(m[1] ?? '').trim());
+      expect(cells[0]).toBe(v?.name ?? '?');
+      expect(cells[1]).toBe(v?.tier === 'tier1' ? 'Tier 1' : 'Experimental');
+      expect(cells[2]).toBe(v?.corpus ? String(v.corpus.deviceFiles) : '0');
+      expect(cells[3]).toBe(v?.corpus ? pct(v.corpus.detectedPct) : 'n/a');
+      expect(cells[4]).toBe(v?.corpus ? pct(v.corpus.parseCleanPct) : 'n/a');
+      expect(cells[5]).toBe(String(v?.ruleCount));
+    });
+    const text = decode(html);
+    expect(text).toContain('What the labels mean');
+    expect(text).toContain('Not supported yet');
+    expect(text).toContain('Cisco ASA and IOS-XR');
+    expect(text).toContain(CAVEAT);
+    expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/vendors/">`);
+    const d = decode(html.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '');
+    expect(d.length).toBeGreaterThanOrEqual(110);
+    expect(d.length).toBeLessThanOrEqual(155);
+    expect(decode(html.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '')).toMatch(/ \| SentriFlow$/);
+  });
+
+  test('sitemap lastmod of vendor pages, the index and the catalogue is the release date', () => {
+    const index = read('sitemap-index.xml');
+    const entries: Array<{ loc: string; lastmod: string | undefined }> = [];
+    for (const m of index.matchAll(/<loc>([^<]+)<\/loc>/g)) {
+      const sub = read((m[1] ?? '').slice(ORIGIN.length));
+      for (const u of sub.matchAll(/<url>([\s\S]*?)<\/url>/g)) {
+        entries.push({ loc: u[1]?.match(/<loc>([^<]+)<\/loc>/)?.[1] ?? '', lastmod: u[1]?.match(/<lastmod>([^<]+)<\/lastmod>/)?.[1] });
+      }
+    }
+    const data = entries.filter((e) => e.loc.startsWith(`${ORIGIN}/vendors/`) || e.loc.startsWith(`${ORIGIN}/rules/`));
+    expect(data.length).toBe(1 + DATA.vendors.length + 1 + INDEXABLE_RULES.length);
+    for (const e of data) expect({ loc: e.loc, lastmod: e.lastmod?.slice(0, 10) }).toEqual({ loc: e.loc, lastmod: DATA.build.releaseDate });
+  });
+
+  test('link integrity: every /vendors/ link anywhere in dist points at a built page with its anchor', () => {
+    let seen = 0;
+    const withRules = new Set<string>();
+    for (const f of htmlFiles()) {
+      for (const h of hrefsOf(readFileSync(f, 'utf8')).filter((x) => x === '/vendors/' || x.startsWith('/vendors/'))) {
+        seen++;
+        if (h.endsWith('#rules')) withRules.add(h);
+        expect({ f: relative(DIST, f), h, ok: vendorLinkResolves(h) }).toEqual({ f: relative(DIST, f), h, ok: true });
+      }
+    }
+    expect(seen).toBeGreaterThan(DATA.rules.length);
+    expect(withRules.size).toBe(DATA.vendors.length);
   });
 });

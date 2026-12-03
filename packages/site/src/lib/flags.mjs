@@ -21,4 +21,4 @@ export const PLAYGROUND = false;
  * exist is not linked), in the breadcrumb and in the facts box.
  * @type {boolean}
  */
-export const VENDOR_PAGES = false;
+export const VENDOR_PAGES = true;

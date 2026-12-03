@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   asSentence, crumbsForRemoved, crumbsForRule, linkRuleIds, platformLabel, platformsPhrase, renderMessage, renderParagraphs, renderRemediation,
-  removedDescription, ruleDescription, ruleHeading,
+  mostCommonFindings, removedDescription, renderInline, ruleDescription, ruleHeading, rulesByCategory, vendorDescription, vendorTitle,
 } from '../src/lib/text';
 import type { RemovedRule, SiteRule, SiteVendor } from '../src/lib/types';
 
@@ -174,5 +174,31 @@ describe('removedDescription', () => {
       expect(d.length).toBeGreaterThanOrEqual(110);
       expect(d.length).toBeLessThanOrEqual(155);
     }
+  });
+});
+
+describe('vendor page helpers', () => {
+  test('renderInline escapes and marks code', () => {
+    expect(renderInline('pass `--vendor <id>` & go')).toBe('pass <code>--vendor &lt;id&gt;</code> &amp; go');
+  });
+  test('vendorTitle and vendorDescription', () => {
+    const v = { ...vendor('cisco-ios', 'Cisco IOS / IOS-XE'), ruleCount: 52, corpus: { deviceFiles: 1, sources: 1, detectedPct: 100, parseCleanPct: 100 } };
+    expect(vendorTitle(v)).toBe('Cisco IOS / IOS-XE config linter: 52 rules, Tier 1 | SentriFlow');
+    expect(vendorDescription(v)).toContain('on 1 public device config,');
+    expect(vendorDescription({ ...v, tier: 'experimental', corpus: undefined })).toContain('No public device configs have been tested yet.');
+  });
+  test('rulesByCategory groups by category and keeps only the vendor', () => {
+    const rs = [
+      rule({ id: 'B', category: 'Routing', vendors: ['cisco-ios'] }),
+      rule({ id: 'A', category: 'Routing', vendors: ['cisco-ios', 'arista-eos'] }),
+      rule({ id: 'C', category: 'Logging', vendors: ['arista-eos'] }),
+    ];
+    expect(rulesByCategory(rs, 'cisco-ios').map((g) => [g.category, g.rules.map((r) => r.id)])).toEqual([['Routing', ['A', 'B']]]);
+  });
+  test('mostCommonFindings ranks by filesFired, breaks ties by id, drops zeros, caps at 5', () => {
+    const p = (n: number) => ({ 'cisco-ios': { applicableFiles: 20, filesFired: n, findings: n } });
+    const rs = ['G', 'F', 'E', 'D', 'C', 'B', 'A'].map((id, i) => rule({ id, vendors: ['cisco-ios'], prevalence: p(i === 0 ? 0 : 3) }));
+    rs.push(rule({ id: 'Z', vendors: ['cisco-ios'], prevalence: p(9) }));
+    expect(mostCommonFindings(rs, 'cisco-ios').map((r) => r.id)).toEqual(['Z', 'A', 'B', 'C', 'D']);
   });
 });

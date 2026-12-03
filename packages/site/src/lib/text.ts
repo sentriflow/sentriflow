@@ -159,3 +159,62 @@ export function needsTags(rule: SiteRule): string[] {
   if (!rule.completeness.title || !rule.completeness.why) tags.push('needs explanation');
   return tags;
 }
+
+/** Escape, then `` `x` `` to `<code>`: one line of engine or data-file text, no paragraph wrapper. */
+export function renderInline(text: string): string {
+  return escapeHtml(text).replace(/`([^`]+)`/g, '<code>$1</code>');
+}
+
+/** "1 source", "7 sources". */
+export function countOf(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`;
+}
+
+/** A percentage as shown on the vendor pages: "100%", "98.1%". */
+export function formatPct(n: number): string {
+  return `${n}%`;
+}
+
+export const tierWord = (v: Pick<SiteVendor, 'tier'>): string => (v.tier === 'tier1' ? 'Tier 1' : 'Experimental');
+
+/** The corpus caveat, shown next to every corpus number (site design 3.5). */
+export const CORPUS_CAVEAT = 'These are public lab and example configurations, not production networks.';
+
+/** Site design 3.5, verbatim: what each platform label means. */
+export const TIER1_MEANS = 'Tier 1 means: at least 20 configs from at least 2 sources, 99% parse clean, 95% detected. The bar covers parsing and detection, not the accuracy of every rule.';
+export const EXPERIMENTAL_MEANS = 'Experimental means the same engine and rules, but too few public configs to meet the Tier 1 bar. Expect parser gaps and false positives, and pass `--vendor` if auto-detection gets it wrong.';
+
+/** Vendor page title (site design 6.1, ruling C3). */
+export function vendorTitle(v: SiteVendor): string {
+  return `${v.name} config linter: ${v.ruleCount} rules, ${tierWord(v)} | SentriFlow`;
+}
+
+/** Vendor page meta description (site design 6.1, ruling C2: 110 to 155 characters). */
+export function vendorDescription(v: SiteVendor): string {
+  return v.corpus
+    ? `What SentriFlow checks in ${v.name} configs, how it did on ${countOf(v.corpus.deviceFiles, 'public device config')}, what it does not cover yet, and how to run it.`
+    : `What SentriFlow checks in ${v.name} configs, what it does not cover yet, and how to run it. No public device configs have been tested yet.`;
+}
+
+/** The vendor's rules, grouped by category (alphabetical), each group sorted by id. */
+export function rulesByCategory(rules: SiteRule[], vendorId: string): Array<{ category: string; rules: SiteRule[] }> {
+  const groups = new Map<string, SiteRule[]>();
+  for (const r of rules) {
+    if (!r.vendors.includes(vendorId)) continue;
+    const g = groups.get(r.category);
+    if (g) g.push(r);
+    else groups.set(r.category, [r]);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([category, rs]) => ({ category, rules: rs.sort((a, b) => (a.id < b.id ? -1 : 1)) }));
+}
+
+/** Rules that fired on the most of the vendor's public device configs: top `limit`, fired at least once. */
+export function mostCommonFindings(rules: SiteRule[], vendorId: string, limit = 5): SiteRule[] {
+  const fired = (r: SiteRule): number => r.prevalence[vendorId]?.filesFired ?? 0;
+  return rules
+    .filter((r) => r.vendors.includes(vendorId) && fired(r) > 0)
+    .sort((a, b) => fired(b) - fired(a) || (a.id < b.id ? -1 : 1))
+    .slice(0, limit);
+}
