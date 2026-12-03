@@ -7,6 +7,7 @@ import { tokenize } from '../engine/secretMask';
 import type { Token } from '../engine/secretMask';
 import { isHexCode } from './chars';
 import { commentValues } from './comments';
+import { xmlLineValues } from './xml-values';
 import type { FoundKind, FoundValue, Span } from './found';
 import { trimSpan, value } from './found';
 import { isKeptName } from './names';
@@ -344,6 +345,9 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
     },
   },
   { vendors: ['fortinet-fortigate'], find: (s) => (parentIs(s, 1, 'config', 'user', 'local') ? first('user', 'edit')(s) : []) },
+  { vendors: ['fortinet-fortigate'], find: (s) => (parentIs(s, 1, 'config', 'system', 'admin') ? first('user', 'edit')(s) : []) },
+  { vendors: ['cisco-ios'], find: after('user', 'ip', 'http', 'client', 'username') },
+  { vendors: ['cisco-ios'], find: after('user', 'ip', 'ftp', 'username') },
   { vendors: ['huawei-vrp'], find: first('user', 'local-user') },
   { vendors: ['huawei-vrp'], find: after('user', 'ssh', 'user') },
   { vendors: ['huawei-vrp'], find: after('user', 'snmp-agent', 'usm-user', 'v3') },
@@ -365,6 +369,8 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
   { vendors: ['mikrotik-routeros'], find: routeros('/snmp', 'set', 'contact', 'text') },
   { vendors: ['mikrotik-routeros'], find: routeros('/snmp', 'set', 'location', 'text') },
   { vendors: ['mikrotik-routeros'], find: routeros('/user', 'add', 'name', 'user') },
+  { vendors: ['mikrotik-routeros'], find: routeros('/ppp secret', 'add', 'name', 'user') },
+  { vendors: ['mikrotik-routeros'], find: routeros('/tool e-mail', 'set', 'user', 'user') },
   { vendors: ['mikrotik-routeros'], find: routeros('/interface pppoe-client', 'add', 'user', 'user') },
   { vendors: ['mikrotik-routeros'], find: routeros('/interface pppoe-client', 'set', 'user', 'user') },
   { vendors: ['paloalto-panos'], find: after('user', 'mgt-config', 'users') },
@@ -412,6 +418,15 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
   },
 
   // Banners on one line (multi-line bodies are Task 4's)
+  { vendors: ['juniper-junos'], find: textAfter('login', 'message') },
+  { vendors: ['juniper-junos'], find: textAfter('login', 'announcement') },
+  {
+    // brace `login { message "..."; announcement "..."; }`
+    vendors: ['juniper-junos'],
+    find: (s) => ((s.words[0] === 'message' || s.words[0] === 'announcement') && parentIs(s, 1, 'login') ? restFrom(s, 1) : []),
+  },
+  { vendors: ['huawei-vrp'], find: textAfter('header', 'login', 'information') },
+  { vendors: ['huawei-vrp'], find: textAfter('header', 'shell', 'information') },
   { vendors: ['paloalto-panos'], find: textAfter('login-banner') },
   { vendors: ['paloalto-panos'], find: (s) => xmlElement(s, 'login-banner', 'text') },
 ])();
@@ -432,11 +447,15 @@ const isMacLike = (s: string): boolean => {
   return hex === 12;
 };
 
+const hasBlank = (s: string): boolean => s.includes(' ') || s.includes('\t');
+
 /** Drops kept values and settles the kind of a host name; undefined drops the value. */
 const settle = (line: string, v: FoundValue, keepText: boolean): FoundValue | undefined => {
   if (v.start >= v.end) return undefined;
   const text = line.slice(v.start, v.end);
-  if (text.trim() === '' || isPlaceholderValue(text) || isOwnPlaceholder(text)) return undefined;
+  if (text.trim() === '' || isOwnPlaceholder(text)) return undefined;
+  // free text of several words is never a placeholder another tool left (`<Uplink to HQ, call Jane>`)
+  if (isPlaceholderValue(text) && !(v.kind === 'text' && hasBlank(text.trim()))) return undefined;
   switch (v.kind) {
     case 'text':
       return keepText ? undefined : v;
@@ -500,5 +519,7 @@ export const identityValues = (line: string, vendorId: string | undefined, optio
     if (row.vendors !== ALL && vendorId !== undefined && !row.vendors.includes(vendorId)) continue;
     found.push(...row.find(s));
   }
+  // an XML line may hold several elements: each is read, not only the one that starts the line
+  if ((vendorId === undefined || vendorId === 'paloalto-panos') && line.trimStart().startsWith('<')) found.push(...xmlLineValues(line, options.parents ?? []));
   return settleAll(found);
 };

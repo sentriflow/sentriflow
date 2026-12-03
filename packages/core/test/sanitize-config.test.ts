@@ -263,8 +263,8 @@ describe('sanitizeConfig: the brief', () => {
 
   // Review Focus 2
   test('line endings, BOM and a missing final newline are kept', () => {
-    const r = sanitizeConfig('﻿hostname a-b-c\r\nenable password Hunter2xyz\nend', { vendorId: 'cisco-ios' });
-    expect(r.text).toBe('﻿hostname sfhost-1\r\nenable password sfsecret-1\nend');
+    const r = sanitizeConfig('\uFEFFhostname a-b-c\r\nenable password Hunter2xyz\nend', { vendorId: 'cisco-ios' });
+    expect(r.text).toBe('\uFEFFhostname sfhost-1\r\nenable password sfsecret-1\nend');
     expect(r.report.lines).toBe(3);
     // span offsets count the BOM: they index the output line
     const first = r.text.split('\n')[0] ?? '';
@@ -558,7 +558,7 @@ describe('sanitizeConfig: what the corpus showed', () => {
 
   test('a value that names its own setting or keyword is replaced only as the value', () => {
     expect(out('mikrotik-routeros', '/interface pppoe-client\nadd name=pppoe-out1 password=password user=user-1234\n/ppp secret\nadd name=x password=other-pw\n')).toBe(
-      '/interface pppoe-client\nadd name=pppoe-out1 password=sfsecret-1 user=sfuser-1\n/ppp secret\nadd name=x password=sfsecret-2\n'
+      '/interface pppoe-client\nadd name=pppoe-out1 password=sfsecret-1 user=sfuser-1\n/ppp secret\nadd name=sfuser-2 password=sfsecret-2\n'
     );
     expect(ios('enable password password\nusername jsmith password 0 Zx9abcde\n').text).toBe('enable password sfsecret-1\nusername sfuser-1 password 0 sfsecret-2\n');
     // the word before a value is configuration only when it is not a value itself
@@ -599,6 +599,214 @@ describe('sanitizeConfig: what the corpus showed', () => {
     expect(r.text).not.toContain('second line');
     expect(r.text).toContain('\nset name=sfhost-1\n');
     expectInvariants(ros, r, { vendorId: 'mikrotik-routeros' });
+  });
+});
+
+describe('sanitizeConfig: review round 1', () => {
+  const none = (text: string, ...leaks: string[]): void => {
+    for (const leak of leaks) expect(text).not.toContain(leak);
+  };
+
+  test('1: what follows the close of a wrapped value is read as the rest of the statement', () => {
+    const ros =
+      '/ppp secret\nadd comment="customer 4471, installed by the field team, see ticket\\\n     for details" name=larry6 password=RosPppSecret2 profile=default\n/ip ipsec identity\nadd comment="site to site tunnel, rotated every ninety day\\\n    s" peer=hq secret=RosIpsecSec1\n';
+    for (const keepText of [false, true]) {
+      const r = sanitizeConfig(ros, { vendorId: 'mikrotik-routeros', keepText });
+      none(r.text, 'larry6', 'RosPppSecret2', 'RosIpsecSec1');
+      expect(r.text).toContain('" name=sfuser-1 password=sfsecret-1 profile=default\n');
+      // the `\\` that continues the line stays
+      expect(r.text.split('\n')[1]?.endsWith('\\')).toBe(true);
+      expect(r.text).toContain('" peer=hq secret=sfsecret-2\n');
+      expectInvariants(ros, r, { vendorId: 'mikrotik-routeros', keepText });
+    }
+  });
+
+  test('2: only statement lines make a word a configuration word', () => {
+    const text = 'hostname edge-syd-01\nlogging origin-id string edge-syd-01\ncrypto key generate rsa label edge-syd-01\nbanner motd ^C\nedge-syd-01\n^C\n';
+    expect(ios(text, true).text).toBe('hostname sfhost-1\nlogging origin-id string sfhost-1\ncrypto key generate rsa label sfhost-1\nbanner motd ^C\nsfhost-1\n^C\n');
+    expect(ios(text).text).toBe('hostname sfhost-1\nlogging origin-id string sfhost-1\ncrypto key generate rsa label sfhost-1\nbanner motd ^C\nsfhost-1\n^C\n');
+    const junos = 'system {\n    host-name jn-core-9;\n    login {\n        message "Welcome\njn-core-9 is private";\n    }\n}\nsnmp {\n    name jn-core-9;\n}\n';
+    none(out('juniper-junos', junos, true), 'jn-core-9');
+    none(out('juniper-junos', junos), 'jn-core-9');
+  });
+
+  test('2: in set form the top of the path is a configuration word', () => {
+    // a value the tables take for a secret (`"system"`) must not rename the `system` hierarchy
+    const junos = 'set system host-name jn-login-9\nset system login class RO allow-configuration "system"\nset system login class RO permissions view\n';
+    const r = sanitizeConfig(junos, { vendorId: 'juniper-junos' });
+    for (const line of r.text.split('\n').slice(0, 3)) expect(line.startsWith('set system ')).toBe(true);
+    expectInvariants(junos, r, { vendorId: 'juniper-junos' });
+  });
+
+  test('3: a small number is a key id only where one stands', () => {
+    const text = [
+      'enable password 123',
+      'enable secret 0 42',
+      'username bob9 password 0 99',
+      'line vty 0 4',
+      ' password 007',
+      'snmp-server community 161 RO',
+      'key chain KC',
+      ' key 7',
+      '  key-string 12',
+      'radius-server key 999',
+      'interface Gi0/0',
+      ' ip ospf authentication-key 55',
+    ].join('\n');
+    const r = ios(text);
+    expect(r.text.split('\n')).toEqual([
+      'enable password sfsecret-1',
+      'enable secret 0 sfsecret-2',
+      'username sfuser-1 password 0 sfsecret-3',
+      'line vty 0 4',
+      ' password sfsecret-4',
+      'snmp-server community sfcommunity-1 RO',
+      'key chain KC',
+      ' key 7',
+      '  key-string sfsecret-5',
+      'radius-server key sfsecret-6',
+      'interface Gi0/0',
+      ' ip ospf authentication-key sfsecret-7',
+    ]);
+    expectInvariants(text, r, { vendorId: 'cisco-ios' });
+    expect(out('mikrotik-routeros', '/user\nadd name=bob9 password=123 group=full\n')).toBe('/user\nadd name=sfuser-1 password=sfsecret-1 group=full\n');
+    expect(out('fortinet-fortigate', 'config user local\n    edit "bob77"\n        set passwd 123\n    next\nend\n')).toContain('set passwd sfsecret-1\n');
+    const junos = out('juniper-junos', 'set system root-authentication plain-text-password-value 123\nset snmp community 999 authorization read-only\n');
+    expect(junos).toBe('set system root-authentication plain-text-password-value sfsecret-1\nset snmp community sfcommunity-1 authorization read-only\n');
+    // key ids stay, on the first run and on the second
+    const ids = 'ntp authentication-key 5 md5 NtpKey99x\nntp trusted-key 1\nntp server 10.1.1.10 key 1\ninterface Gi0/0\n ip ospf message-digest-key 1 md5 OspfMd5Key\n';
+    const k = ios(ids);
+    expect(k.text).toBe('ntp authentication-key 5 md5 sfsecret-1\nntp trusted-key 1\nntp server 10.1.1.10 key 1\ninterface Gi0/0\n ip ospf message-digest-key 1 md5 sfsecret-2\n');
+    expectInvariants(ids, k, { vendorId: 'cisco-ios' });
+    const jn = 'set system ntp authentication-key 1 type md5\nset system ntp trusted-key 1\n';
+    const j = sanitizeConfig(jn, { vendorId: 'juniper-junos' });
+    expect(j.text).toContain('authentication-key 1 ');
+    expect(j.text).toContain('trusted-key 1\n');
+    expectInvariants(jn, j, { vendorId: 'juniper-junos' });
+  });
+
+  test('4: an unbalanced quote does not hide the statements after it', () => {
+    const asa = 'ASA Version 9.8(2)\nhostname asa-fw-9\ninterface GigabitEthernet0/0\n description "Outside link\n nameif outside\nenable password AsaEnable9 encrypted\nusername asauser9 password AsaUserPw9 encrypted\nsnmp-server location "DC1"\nsnmp-server community AsaComm99\n';
+    for (const keepText of [false, true]) {
+      const r = sanitizeConfig(asa, { keepText });
+      expect(r.report.notices).toEqual(['vendor-unknown']);
+      none(r.text, 'AsaEnable9', 'asauser9', 'AsaUserPw9', 'AsaComm99', 'asa-fw-9');
+      if (!keepText) none(r.text, 'DC1', 'Outside link');
+      expectInvariants(asa, r, { keepText });
+    }
+    expect(sanitizeConfig(asa, { keepText: true }).text).toContain('enable password sfsecret-1 encrypted\nusername sfuser-1 password sfsecret-2 encrypted\n');
+    const fgt = 'config system global\n    set alias "open\n    set password AfterStray9\n    set alias "FG-ALIAS-SECRET"\nend\n';
+    for (const keepText of [false, true]) {
+      const r = sanitizeConfig(fgt, { vendorId: 'fortinet-fortigate', keepText });
+      none(r.text, 'AfterStray9');
+      if (!keepText) none(r.text, 'FG-ALIAS-SECRET');
+      expectInvariants(fgt, r, { vendorId: 'fortinet-fortigate', keepText });
+    }
+  });
+
+  test('5: an address glued to a name is still an address', () => {
+    expect(ios('ip host H_44.55.66.7 198.18.0.7\nobject-group network NET_44.55.66.0_24\nroute-map deny_export_2.2.2.2 permit 10\n', true).text).toBe(
+      'ip host H_192.0.2.7 198.18.0.7\nobject-group network NET_192.0.2.0_24\nroute-map deny_export_198.51.100.2 permit 10\n'
+    );
+    none(out('juniper-junos', 'security {\n    address-book {\n        address sfw_source_prefix_172.80.0.0/12 172.80.0.0/12;\n    }\n}\n'), '172.80');
+    none(out('fortinet-fortigate', 'config firewall address\n    edit "srv_141.142.143.150"\n    next\nend\n'), '141.142.143');
+    none(out('paloalto-panos', '<config>\n  <address>\n    <entry name="H_171.172.173.180"/>\n  </address>\n</config>\n'), '171.172.173');
+    // a software version is still not an address
+    const versions = '! image (vEOS, EOS-4.21.1.1F)\nversion 12.4.24.1\nboot system flash:asdm-7.8.2.151.bin\n';
+    expect(ios(versions, true).text).toBe(versions);
+  });
+
+  test('6: URL credentials are two whole values up to the last @', () => {
+    const text = 'archive\n path ftp://bkuser:P@ssw0rd9@198.51.100.9/cfg\n path scp://bkuser2:Pa/ss99@files.corp-x.com/cfg\n';
+    const r = ios(text);
+    expect(r.text).toBe('archive\n path ftp://sfuser-1:sfsecret-1@198.51.100.9/cfg\n path scp://sfuser-2:sfsecret-2@sfhost-1.d1.example.net/cfg\n');
+    expect(r.report.counts.secret).toEqual({ values: 2, replacements: 2 });
+    expectInvariants(text, r, { vendorId: 'cisco-ios' });
+    expect(ios('! copy run ftp://u9:Pw99xyz@10.2.3.4/\n', true).text).toBe('! copy run ftp://sfuser-1:sfsecret-1@10.2.3.4/\n');
+  });
+
+  test('7: one-line banners are free text', () => {
+    const junos = 'system {\n    host-name jn-core-9;\n    login {\n        message "Property of JunoCorp, call Bob";\n        announcement "JunoCorp maintenance Friday";\n    }\n}\n';
+    expect(out('juniper-junos', junos)).toBe('system {\n    host-name sfhost-1;\n    login {\n        message "sftext-1";\n        announcement "sftext-2";\n    }\n}\n');
+    expect(out('juniper-junos', junos, true)).toContain('message "Property of JunoCorp, call Bob";');
+    expect(out('juniper-junos', 'set system login message "Property of JunoCorp"\nset system login announcement "Friday"\n')).toBe('set system login message "sftext-1"\nset system login announcement "sftext-2"\n');
+    expect(out('huawei-vrp', 'sysname hw-core-1\nheader login information "HwCorp property"\nheader shell information "Call Wang"\n')).toBe(
+      'sysname sfhost-1\nheader login information "sftext-1"\nheader shell information "sftext-2"\n'
+    );
+  });
+
+  test('8: with keepText only a real directive comment skips rule 2', () => {
+    const text = '! old: enable password CommPw9 (see sentriflow-notes)\n! sentriflow-disable-next-line NET-SEC-001 -- password ok\nend\n';
+    const t = ios(text, true).text;
+    none(t, 'CommPw9');
+    expect(t).toContain('! sentriflow-disable-next-line NET-SEC-001 -- password ok\n');
+  });
+
+  test('9: a host name is found in any letter case', () => {
+    const text = 'hostname edge-syd-01\nip domain name acme.com\nsnmp-server chassis-id EDGE-SYD-01\nip host Edge-Syd-01.Acme.com 10.0.0.1\n';
+    const r = ios(text);
+    expect(r.text).toBe('hostname sfhost-1\nip domain name d1.example.net\nsnmp-server chassis-id sfhost-1\nip host sfhost-1.d1.example.net 10.0.0.1\n');
+    expectInvariants(text, r, { vendorId: 'cisco-ios' });
+  });
+
+  test('10: free text is not kept for looking like a placeholder', () => {
+    expect(ios('interface Gi0/0\n description <Uplink to Acme HQ call Jane>\n description ${SITE} uplink for Jane\nenable password <MyS3cretPw>\n').text).toBe(
+      'interface Gi0/0\n description sftext-1\n description sftext-2\nenable password <MyS3cretPw>\n'
+    );
+    // one word left by another tool is still kept
+    expect(ios('interface Gi0/0\n description <removed>\n').text).toBe('interface Gi0/0\n description <removed>\n');
+  });
+
+  test('11: an IPv4 address inside an IPv6 one is mapped', () => {
+    expect(ios('router bgp 1\n neighbor ::FFFF:44.55.66.77 remote-as 2\n neighbor 44.55.66.77 remote-as 2\n neighbor ::ffff:10.1.1.1 remote-as 3\n').text).toBe(
+      'router bgp 1\n neighbor ::FFFF:192.0.2.77 remote-as 2\n neighbor 192.0.2.77 remote-as 2\n neighbor ::ffff:10.1.1.1 remote-as 3\n'
+    );
+  });
+
+  test('12: a value continued on the next line with a backslash', () => {
+    const ros =
+      '/interface wireless security-profiles\nadd mode=dynamic-keys name=prof1 wpa2-pre-shared-key=\\\n    WpaKeyOnNextLine9\n/ppp secret\nadd name=mona7 password=RosSplitSecretThatIsWrapp\\\n    edByExport99 service=pppoe\n';
+    const r = sanitizeConfig(ros, { vendorId: 'mikrotik-routeros' });
+    expect(r.text).toBe(
+      '/interface wireless security-profiles\nadd mode=dynamic-keys name=prof1 wpa2-pre-shared-key=\\\n    sfsecret-1\n/ppp secret\nadd name=sfuser-1 password=sfsecret-2\\\n    sfsecret-3 service=pppoe\n'
+    );
+    expectInvariants(ros, r, { vendorId: 'mikrotik-routeros' });
+  });
+
+  test('13: a bare CR ends a line and stays', () => {
+    const text = 'hostname a-b-c\renable password Hunter2xyz\r\nusername carl9 secret Zzz99zzz\rinterface Gi0/0\r description to Jane\r';
+    const r = ios(text);
+    expect(r.text).toBe('hostname sfhost-1\renable password sfsecret-1\r\nusername sfuser-1 secret sfsecret-2\rinterface Gi0/0\r description sftext-1\r');
+    expect(r.report.lines).toBe(5);
+    expect(r.spans.map((s) => s.line)).toEqual([0, 1, 2, 2, 4]);
+    const again = ios(r.text);
+    expect(again.text).toBe(r.text);
+    expect(again.spans).toEqual([]);
+  });
+
+  test('14: every element of a one-line XML document is read', () => {
+    const xml =
+      '<config>\n  <mgt-config><users><entry name="ivan3"><phash>$1$abcdefgh$ijklmnopqrstuvwxyz0123</phash></entry><entry name="judy4"><phash>$1$abcdefgh$ijklmnopqrstuvwxyz0124</phash></entry><entry name="admin"><phash>*</phash></entry></users></mgt-config>\n  <devices><entry name="localhost.localdomain"><deviceconfig><system><hostname>pa-fw-7</hostname><snmp-setting><snmp-system><location>Floor 2 Queen St</location><contact>Harry</contact></snmp-system></snmp-setting></system></deviceconfig>\n    <vsys><entry name="vsys1"><address><entry name="H_171.172.173.180"><ip-netmask>171.172.173.180</ip-netmask><description>server of Harry</description></entry></address></entry></vsys>\n  </entry></devices>\n</config>\n';
+    const r = sanitizeConfig(xml, { vendorId: 'paloalto-panos' });
+    none(r.text, 'ivan3', 'judy4', 'pa-fw-7', 'Queen', 'Harry', '171.172.173');
+    expect(r.text).toContain('<entry name="sfuser-1">');
+    expect(r.text).toContain('<entry name="sfuser-2">');
+    expect(r.text).toContain('<entry name="admin">');
+    expect(r.text).toContain('<entry name="vsys1">');
+    expect(r.text).toContain('<entry name="localhost.localdomain">');
+    expect(r.text).toContain('<hostname>sfhost-1</hostname>');
+    expectInvariants(xml, r, { vendorId: 'paloalto-panos' });
+  });
+
+  test('17: accounts in more statements', () => {
+    expect(out('fortinet-fortigate', 'config system admin\n    edit "fgadmin7"\n        set accprofile "super_admin"\n    next\n    edit "admin"\n    next\nend\n')).toBe(
+      'config system admin\n    edit "sfuser-1"\n        set accprofile "super_admin"\n    next\n    edit "admin"\n    next\nend\n'
+    );
+    expect(out('mikrotik-routeros', '/ppp secret\nadd name=larry6 service=pppoe\n/tool e-mail\nset address=10.0.0.5 user=mailuser9\n')).toBe(
+      '/ppp secret\nadd name=sfuser-1 service=pppoe\n/tool e-mail\nset address=10.0.0.5 user=sfuser-2\n'
+    );
+    expect(ios('ip http client username webuser9\nip http client password WebPw99x\n').text).toBe('ip http client username sfuser-1\nip http client password sfsecret-1\n');
+    expect(ios('ip ftp username ftpuser9\n').text).toBe('ip ftp username sfuser-1\n');
   });
 });
 

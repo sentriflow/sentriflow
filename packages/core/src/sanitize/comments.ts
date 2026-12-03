@@ -127,6 +127,12 @@ const headerFields = (line: string, body: Span): FoundValue[] => {
   return out;
 };
 
+/** True for a comment line that the engine reads as an inline `sentriflow-` directive. */
+export const isDirectiveComment = (line: string): boolean => {
+  const body = commentBody(line);
+  return body !== undefined && parseDirectiveBody(line.slice(body.start, body.end)).ok;
+};
+
 /** Values of a comment line, or undefined when the line has no comment leader. */
 export const commentValues = (line: string): FoundValue[] | undefined => {
   const body = commentBody(line);

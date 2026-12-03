@@ -16,6 +16,8 @@ import type { SanitizeCategory } from './types';
 export interface ScanContext {
   /** Values collected in pass 1 that are replaced wherever they stand as a whole token (D3 rule 6). */
   propagate: ReadonlyMap<string, { category: SanitizeCategory; how: How }>;
+  /** Propagated host and domain names by their lower-case form: a name is found in any letter case. */
+  names: ReadonlyMap<string, string>;
   /** Domains the file declares in an identity statement, in lower case. */
   domains: ReadonlySet<string>;
   /** AOS-Switch writes MAC addresses as `xxxxxx-xxxxxx`. */
@@ -74,24 +76,41 @@ const isUrlEnd = (text: string, i: number): boolean => {
   return isBlankAt(text, i) || c === 34 || c === 39 || c === 60 || c === 62;
 };
 
-/** `scheme://user:password@host/path?query`: the user, a password rule 2 did not find, and the query. */
-const scanUrls = (claims: LineClaims): void => {
+/**
+ * `scheme://user:password@host`: the user and the password, each one whole value. The password runs
+ * to the last `@` of the word, so it may hold `@` and `/` (`ftp://u:P@ss/w0rd@host/`); a user without
+ * a password ends at the first `@`. An `@` after the first `/` with no `user:` before it is part of
+ * the path.
+ */
+export const claimUrlCredentials = (claims: LineClaims): void => {
   const text = claims.text;
   let at = text.indexOf('://');
   while (at >= 0) {
     const from = at + 3;
     let end = from;
     while (end < text.length && !isUrlEnd(text, end)) end++;
-    let authority = from;
-    while (authority < end && text[authority] !== '/' && text[authority] !== '?' && text[authority] !== '#') authority++;
-    const sign = text.lastIndexOf('@', authority - 1);
-    if (sign >= from) {
-      const colon = text.indexOf(':', from);
-      const userEnd = colon >= 0 && colon < sign ? colon : sign;
-      if (!DEFAULT_ACCOUNTS.has(text.slice(from, userEnd).toLowerCase())) claims.add(from, userEnd, 'account', 'plain');
-      claims.add(userEnd + 1, sign, 'secret', 'plain');
+    const last = text.lastIndexOf('@', end - 1);
+    if (last >= from) {
+      let userEnd = from;
+      while (userEnd < last && text[userEnd] !== ':' && text[userEnd] !== '/' && text[userEnd] !== '@') userEnd++;
+      if (text[userEnd] !== '/') {
+        if (!DEFAULT_ACCOUNTS.has(text.slice(from, userEnd).toLowerCase())) claims.add(from, userEnd, 'account', 'plain');
+        if (text[userEnd] === ':') claims.add(userEnd + 1, last, 'secret', 'plain');
+      }
     }
-    const query = text.indexOf('?', authority);
+    at = text.indexOf('://', Math.max(end, from));
+  }
+};
+
+/** The query string of a URL (`?token=...`), to the end of the word. */
+const scanUrlQueries = (claims: LineClaims): void => {
+  const text = claims.text;
+  let at = text.indexOf('://');
+  while (at >= 0) {
+    const from = at + 3;
+    let end = from;
+    while (end < text.length && !isUrlEnd(text, end)) end++;
+    const query = text.indexOf('?', Math.max(from, text.lastIndexOf('@', end - 1)));
     if (query >= 0 && query < end) {
       let queryEnd = end;
       while (queryEnd > query + 1 && (text[queryEnd - 1] === ';' || text[queryEnd - 1] === ',' || text[queryEnd - 1] === ')')) queryEnd--;
@@ -235,7 +254,8 @@ const scanIpv6 = (claims: LineClaims): void => {
       const second = first < 0 ? -1 : text.indexOf(':', first + 1);
       if (second < 0 || second >= end) return;
       const candidate = text.slice(start, end);
-      if (!isIPv6Address(candidate) || isWwn(candidate) || !claims.free(start, end)) return;
+      // an address that embeds an IPv4 one (`::ffff:1.2.3.4`) is left to the IPv4 scan, which maps the embedded address
+      if (candidate.includes('.') || !isIPv6Address(candidate) || isWwn(candidate) || !claims.free(start, end)) return;
       claims.add(start, end, 'ipv6', 'ipv6');
     }
   );
@@ -259,7 +279,9 @@ const scanIpv4 = (claims: LineClaims): void => {
       let end = runEnd;
       while (start < end && text.charCodeAt(start) === DOT) start++;
       while (end > start && text.charCodeAt(end - 1) === DOT) end--;
-      if (end - start < 7 || end - start > 15 || isWordAt(text, runStart - 1) || isWordAt(text, runEnd)) return;
+      // a name glued to the address does not hide it (`H_5.6.7.8`, `NET_5.6.7.0_24`); a letter right
+      // after it marks a software version (`EOS-4.21.1.1F`, `asdm-7.8.2.151.bin`)
+      if (end - start < 7 || end - start > 15 || (classAt(text, runEnd) & LETTER) !== 0) return;
       if (!isIPv4Address(text.slice(start, end)) || afterVersionWord(text, start) || !claims.free(start, end)) return;
       claims.add(start, end, 'ipv4', 'ipv4');
     }
@@ -335,7 +357,8 @@ const scanTokens = (claims: LineClaims, context: ScanContext): void => {
   const text = claims.text;
   const { propagate } = context;
   const spread = (start: number, end: number): boolean => {
-    const known = propagate.get(text.slice(start, end));
+    const word = text.slice(start, end);
+    const known = propagate.get(word) ?? propagate.get(context.names.get(word.toLowerCase()) ?? '');
     if (!known || !claims.free(start, end)) return false;
     claims.add(start, end, known.category, known.how);
     return true;
@@ -369,7 +392,8 @@ const scanTokens = (claims: LineClaims, context: ScanContext): void => {
 
 /** Claims what D3 rules 5 to 7 find in the parts of the line no earlier rule holds. */
 export const scanPatterns = (claims: LineClaims, context: ScanContext): void => {
-  scanUrls(claims);
+  claimUrlCredentials(claims);
+  scanUrlQueries(claims);
   scanEmails(claims);
   scanMacs(claims, context.macSixSix);
   scanIpv6(claims);

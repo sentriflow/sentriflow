@@ -1,0 +1,443 @@
+// Pass 1 of the config sanitiser (gecko#60, design D3 rules 1 to 4): what each line holds. It reads
+// every line once, in order, and records the ranges the block, secret, identity and free-text rules
+// claim, the category each value has everywhere in the file, and the words that stand as
+// configuration. Nothing is replaced here, and no pattern is built from the input.
+
+import { MAX_LINE_LENGTH } from '../constants';
+import { isBlobText, secretSpans, tokenize } from '../engine/secretMask';
+import type { SecretSpanKind } from '../engine/secretMask';
+import { PEM_BEGIN, PEM_END, armourEnd, bannerText, closingQuoteAt, delimiterAt, isHexDump, isPemBody, openQuoteAt } from './blocks';
+import { LineClaims } from './claims';
+import type { Claim, How } from './claims';
+import { KEPT_COMMENT, isDirectiveComment } from './comments';
+import { isBlankAt, openXmlText, tokenValue, withStorageWord, wordBefore, xmlNameBefore } from './line-text';
+import { claimUrlCredentials, firstTokenOf } from './patterns';
+import { isKeptValue } from './placeholders';
+import { NOT_A_SECRET, identityValues, isKeptCommunity } from './statements';
+import { NO_PARENTS } from './structure';
+import type { Structure } from './structure';
+import type { SanitizeCategory } from './types';
+
+/** The category and the kind of replacement a collected value has everywhere in the file (D2.2). */
+export interface Collected {
+  category: SanitizeCategory;
+  how: How;
+}
+
+export interface Analysis {
+  /** Per line: the claims of rules 1 to 4, not overlapping. */
+  claims: (readonly Claim[] | undefined)[];
+  /** Lines longer than MAX_LINE_LENGTH: replaced whole, not scanned. */
+  long: ReadonlySet<number>;
+  canon: ReadonlyMap<string, Collected>;
+  /** Words that stand as configuration: the first token of each statement and the word that names each value. */
+  configWords: ReadonlySet<string>;
+}
+
+/**
+ * Comment leaders of the supported CLIs. A line that starts with one is a comment on every platform:
+ * none of them writes a statement that way. A comment a platform marks without a leader (Junos
+ * `inactive:`, SR OS `echo`) is read as a statement, so its secrets are found.
+ */
+const COMMENT_LEADERS: readonly string[] = ['!', '#', ';', '//', '/*'];
+const isComment = (text: string): boolean => {
+  const trimmed = text.trimStart();
+  return COMMENT_LEADERS.some((leader) => trimmed.startsWith(leader));
+};
+
+/** A cheap test before `bannerText` splits the line. */
+const BANNER_HINT = /banner/i;
+/** `ntp` as a word: `ntp server A key 1` names a key, it does not hold one. */
+const NTP_WORD = /(?:^|\s)ntp(?:\s|$)/i;
+
+/** Words that start a line in set form. */
+const SET_WORDS: ReadonlySet<string> = new Set(['set', 'delete', 'activate', 'deactivate']);
+
+const SECRET_CATEGORIES: readonly SanitizeCategory[] = ['secret', 'snmp-community'];
+
+/** The Junos marker `## SECRET-DATA` is never a value, whatever stands before it. */
+const isSecretDataMarker = (value: string): boolean => value === '##' || value.toUpperCase() === 'SECRET-DATA';
+
+/** One to three digits. */
+const isSmallNumber = (value: string): boolean => {
+  if (value.length > 3) return false;
+  for (let i = 0; i < value.length; i++) if (value.charCodeAt(i) < 48 || value.charCodeAt(i) > 57) return false;
+  return value !== '';
+};
+
+/** A word after offset `from` is a placeholder already: the line was sanitised before. */
+const hasKeptWordAfter = (text: string, from: number): boolean => {
+  let start = -1;
+  for (let i = from; i <= text.length; i++) {
+    if (i < text.length && !isBlankAt(text, i)) {
+      if (start < 0) start = i;
+    } else if (start >= 0) {
+      const value = tokenValue(text, start, i);
+      if (value && isKeptValue(text.slice(value[0], value[1]))) return true;
+      start = -1;
+    }
+  }
+  return false;
+};
+
+/** The number of `"` in `text` that no backslash escapes. */
+const quotesIn = (text: string): number => {
+  let n = 0;
+  for (let at = closingQuoteAt(text, 0); at >= 0; at = closingQuoteAt(text, at + 1)) n++;
+  return n;
+};
+
+/** A value left open at the end of a line. */
+interface OpenValue {
+  /** What closes it: `"` or a closing tag. */
+  close: string;
+  /** It is a secret: its keyword said so. */
+  secret: boolean;
+  /** The statement before the value (`add ` of `add comment="...`): what follows the close continues it. */
+  head: string;
+  parents: readonly string[];
+  snmp: boolean;
+}
+
+export class Analyser {
+  readonly #texts: readonly string[];
+  readonly #structure: Structure;
+  /** The platform whose identity rows apply; undefined applies every platform's rows. */
+  readonly #vendorId: string | undefined;
+  readonly #keepText: boolean;
+  /** Quoted values may run over several lines on this platform. */
+  readonly #quotesRunOn: boolean;
+  /** The last line that holds a `"`: an open quote after it closes nowhere. */
+  readonly #lastQuoteLine: number;
+  /** The last line that holds `*` `/`: a block comment opened after it closes nowhere. */
+  readonly #lastCommentClose: number;
+
+  #pem = false;
+  #blockComment = false;
+  #open: OpenValue | undefined;
+  /** The value of the line before continues on this one (RouterOS `key=\`): its category. */
+  #carry: SanitizeCategory | undefined;
+  /** The line just analysed is a statement of its own, not a comment or the body of a block. */
+  #statementLine = false;
+
+  constructor(texts: readonly string[], structure: Structure, vendorId: string | undefined, quotesRunOn: boolean, keepText: boolean) {
+    this.#texts = texts;
+    this.#structure = structure;
+    this.#vendorId = vendorId;
+    this.#keepText = keepText;
+    this.#quotesRunOn = quotesRunOn;
+    const lastWith = (mark: string): number => {
+      let last = texts.length - 1;
+      while (last >= 0 && !(texts[last] ?? '').includes(mark)) last--;
+      return last;
+    };
+    this.#lastQuoteLine = lastWith('"');
+    this.#lastCommentClose = lastWith('*/');
+  }
+
+  run(): Analysis {
+    const texts = this.#texts;
+    const claims: (readonly Claim[] | undefined)[] = new Array<readonly Claim[] | undefined>(texts.length);
+    const long = new Set<number>();
+    const canon = new Map<string, Collected>();
+    const configWords = new Set<string>();
+    for (let i = 0; i < texts.length; i++) {
+      const text = texts[i] ?? '';
+      if (text === '') continue;
+      if (text.length > MAX_LINE_LENGTH) {
+        // too long to read: replaced whole (linear, and nothing of it survives)
+        long.add(i);
+        const whole = new LineClaims(text);
+        whole.add(0, text.length, 'token', 'plain');
+        claims[i] = whole.list;
+        continue;
+      }
+      this.#statementLine = false;
+      const line = this.#analyse(i, text);
+      // only a statement makes a word a configuration word: a banner line or a comment does not
+      const statement = this.#statementLine;
+      if (statement) {
+        const first = firstTokenOf(text);
+        configWords.add(first);
+        // in set form every line starts alike: the top of the path is the configuration word
+        if (SET_WORDS.has(first)) configWords.add(tokenize(text)[1]?.word ?? first);
+      }
+      if (line.list.length === 0) continue;
+      claims[i] = line.list;
+      for (const claim of line.list) {
+        if (claim.how !== 'domain' && (claim.how !== 'plain' || claim.category === 'text')) continue;
+        const value = text.slice(claim.start, claim.end);
+        if (!canon.has(value) && !isKeptValue(value)) canon.set(value, { category: claim.category, how: claim.how });
+        if (!statement) continue;
+        // the word that names the value is configuration, unless it is a value itself
+        const [from, to] = wordBefore(text, claim.start);
+        if (to > from && line.free(from, to)) configWords.add(text.slice(from, to));
+      }
+    }
+    return { claims, long, canon, configWords };
+  }
+
+  #analyse(i: number, text: string): LineClaims {
+    const claims = new LineClaims(text);
+    if (this.#carry) {
+      // the first word continues the value of the line before
+      let start = 0;
+      while (start < text.length && isBlankAt(text, start)) start++;
+      let end = start;
+      while (end < text.length && !isBlankAt(text, end)) end++;
+      const value = tokenValue(text, start, end);
+      if (value) claims.add(value[0], value[1], this.#carry, 'plain');
+      this.#carry = undefined;
+    }
+
+    // Rule 1: PEM armour. The armour lines stay; every line between them is generated.
+    let to = text.length;
+    if (this.#pem) {
+      const end = text.indexOf(PEM_END);
+      if (end >= 0) {
+        claims.add(0, end, 'secret', 'base64');
+        this.#pem = false;
+        if (this.#open && this.#closeOf(this.#open.close, text, armourEnd(text, end, PEM_END)) >= 0) this.#open = undefined;
+        return claims;
+      }
+      if (isPemBody(text)) {
+        claims.add(0, text.length, 'secret', 'base64');
+        return claims;
+      }
+      this.#pem = false; // no END line: the block ends at the first line that cannot be its body
+    }
+    const begin = text.indexOf(PEM_BEGIN);
+    if (begin >= 0) {
+      const body = armourEnd(text, begin, PEM_BEGIN);
+      const end = text.indexOf(PEM_END, body);
+      claims.add(body, end < 0 ? text.length : end, 'secret', 'base64');
+      this.#pem = end < 0;
+      to = begin; // the statement is what stands before the armour
+    }
+
+    // Rules 1 and 4: lines inside the parser's free-text blocks
+    const opaque = this.#structure.opaque.get(i);
+    if (opaque) {
+      if (opaque.kind === 'hex') claims.add(0, to, 'secret', 'hex');
+      else if (opaque.kind === 'text' && !this.#keepText) {
+        const until = opaque.until === undefined ? -1 : delimiterAt(text, opaque.until, 0);
+        claims.add(0, until < 0 ? to : Math.min(until, to), 'text', 'plain');
+      }
+      return claims;
+    }
+    if (this.#blockComment) {
+      const close = text.indexOf('*/');
+      if (!this.#keepText) claims.add(0, close < 0 ? to : Math.min(close, to), 'text', 'plain');
+      if (close >= 0) this.#blockComment = false;
+      return claims;
+    }
+    const head = to < text.length ? text.slice(0, to) : text;
+    const parents = this.#structure.parents.get(i) ?? NO_PARENTS;
+    const scope = this.#structure.contexts.get(i);
+    if (this.#open && this.#inOpenValue(claims, this.#open, head, parents, scope?.snmp === true)) return claims;
+    if (isHexDump(text)) {
+      claims.add(0, text.length, 'secret', 'hex');
+      return claims;
+    }
+
+    const comment = isComment(head);
+    this.#statement(claims, head, parents, scope?.snmp === true, scope?.whole === true, comment);
+    if (comment) {
+      if (head.trimStart().startsWith('/*') && !head.includes('*/') && this.#lastCommentClose > i) this.#blockComment = true;
+      return claims;
+    }
+    this.#statementLine = true;
+    if (to === text.length) {
+      this.#opens(i, text, claims, parents, scope?.snmp === true);
+      if (!this.#open) this.#continues(claims, text, parents, scope?.snmp === true);
+    }
+    return claims;
+  }
+
+  /**
+   * Rules 2 to 4 on a statement or a comment, in the order that keeps one value one claim: free text
+   * first (it is replaced whole, so a secret inside it needs no claim of its own), then URL
+   * credentials, secrets, identity.
+   */
+  #statement(claims: LineClaims, text: string, parents: readonly string[], snmp: boolean, whole: boolean, comment: boolean): void {
+    const values = identityValues(text, this.#vendorId, { keepText: this.#keepText, comment, parents });
+    for (const v of values) if (v.kind === 'text') claims.add(v.start, v.end, 'text', 'plain');
+    if (!comment && !this.#keepText && BANNER_HINT.test(text)) {
+      const banner = bannerText(text);
+      if (banner) claims.add(banner.start, banner.end, 'text', 'plain');
+    }
+    claimUrlCredentials(claims);
+    if (comment) {
+      // a kept comment may hold a commented-out statement: its secrets are still secrets. A kept
+      // header and a real directive are machine-written and go through rules 5 to 7 only.
+      if (this.#keepText && !isDirectiveComment(text) && !KEPT_COMMENT.some((re) => re.test(text))) this.#secrets(claims, text, false, false);
+    } else if (!NOT_A_SECRET.some((re) => re.test(text))) {
+      this.#secrets(claims, text, snmp, whole);
+    }
+    for (const v of values) {
+      if (v.kind !== 'text') claims.add(v.start, v.end, v.category, v.kind === 'domain' ? 'domain' : v.kind === 'mac' ? 'mac' : 'plain');
+    }
+  }
+
+  /** `#statement` on `head + rest`, where `rest` stands at offset `at` of the line: only what it finds in `rest` is claimed. */
+  #statementTail(claims: LineClaims, head: string, at: number, parents: readonly string[], snmp: boolean): void {
+    const rest = claims.text.slice(at);
+    if (rest.trim() === '') return;
+    const joined = new LineClaims(head + rest);
+    this.#statement(joined, joined.text, parents, snmp, false, false);
+    const shift = at - head.length;
+    for (const c of joined.list) if (c.start >= head.length) claims.add(c.start + shift, c.end + shift, c.category, c.how);
+  }
+
+  /**
+   * A line inside a value left open on a line before (rule 4). The value is free text, or a secret
+   * when its keyword said so. An unbalanced quote can make statements look like such a value, so the
+   * line is also read as a statement (fail safe), and what follows the close is the rest of the
+   * statement that opened the value. False when the line is not part of the value after all.
+   */
+  #inOpenValue(claims: LineClaims, open: OpenValue, text: string, parents: readonly string[], snmp: boolean): boolean {
+    const close = this.#closeOf(open.close, text, 0);
+    if (close < 0 && open.close !== '"' && text.includes('<')) {
+      this.#open = undefined; // other markup before the closing tag: not this element's text
+      return false;
+    }
+    const end = close < 0 ? text.length : close;
+    if (open.secret) claims.add(0, end, 'secret', 'plain');
+    else if (!this.#keepText) claims.add(0, end, 'text', 'plain');
+    if (close >= 0) {
+      this.#open = undefined;
+      const after = close + open.close.length;
+      // a quote left open after the close: this quote opened a value of the line's own statement
+      // (`snmp-server location "DC1"` after a stray quote), so the line is read whole below
+      if (open.close !== '"' || quotesIn(text.slice(after)) % 2 === 0) {
+        this.#statementTail(claims, open.close === '"' ? open.head : '', after, open.parents, open.snmp);
+        this.#continues(claims, text, open.parents, open.snmp);
+        return true;
+      }
+    }
+    this.#statement(claims, text, parents, snmp, false, isComment(text));
+    if (close < 0) this.#keepBackslash(claims, text);
+    return true;
+  }
+
+  /** A `\` that ends a line of an open value continues the line (RouterOS): it is not part of the value. */
+  #keepBackslash(claims: LineClaims, text: string): void {
+    if (text.endsWith('\\') && claims.text.length === text.length) claims.shorten(text.length - 1);
+  }
+
+  /** The offset of what closes an open value (`"` or a closing tag) at or after `from`, or -1. */
+  #closeOf(close: string, text: string, from: number): number {
+    return close === '"' ? closingQuoteAt(text, from) : text.indexOf(close, from);
+  }
+
+  /** Rule 2: the secret spans of a statement; on a `whole` line every token is one (ruling A2). */
+  #secrets(claims: LineClaims, text: string, snmp: boolean, whole: boolean): void {
+    if (whole) {
+      for (const token of tokenize(text)) {
+        const value = tokenValue(text, token.start, token.end);
+        if (value) this.#secret(claims, text, value[0], value[1], 'value', false);
+      }
+      return;
+    }
+    const spans = secretSpans(text, snmp ? { snmp: true } : {});
+    // an XML line holds elements, not keywords and their values: `name="..."` is an attribute
+    const markup = text.trimStart().startsWith('<');
+    for (let k = 0; k < spans.length; k++) {
+      const span = spans[k];
+      if (!span || (markup && (span.kind === 'value' || span.kind === 'community'))) continue;
+      const keyId = isSmallNumber(text.slice(span.start, span.end)) && this.#isKeyId(text, span.start, span.end, spans[k - 1]?.end ?? -1, k + 1 < spans.length);
+      this.#secret(claims, text, span.start, span.end, span.kind, keyId);
+    }
+    // Junos marks a line that holds a secret itself: when the tables found none in it, the value before the marker is one
+    if (!text.includes('SECRET-DATA')) return;
+    const tokens = tokenize(text);
+    const marker = tokens[tokens.length - 2];
+    const before = tokens[tokens.length - 3];
+    if (!marker || !before || text.slice(marker.start, marker.end) !== '##' || tokens[tokens.length - 1]?.word !== 'secret-data') return;
+    if (claims.list.some((c) => c.end <= marker.start && SECRET_CATEGORIES.includes(c.category))) return;
+    const value = tokenValue(text, before.start, before.end);
+    if (value) this.#secret(claims, text, value[0], value[1], 'value', false);
+  }
+
+  /**
+   * A small number in a key-id position, not a secret: another value follows it or stands right
+   * before it (`authentication-key 1 md5 <v>`, `md5 <v> 7`), or it follows `trusted-key`, `key-id`
+   * or an NTP `key`. Never the value of a `name=value` setting, and never the only value after
+   * `password`, `secret`, `community` or `key-string`. The same holds once the value beside it is a
+   * placeholder, so a second run agrees (D2.3).
+   */
+  #isKeyId(text: string, start: number, end: number, previousEnd: number, another: boolean): boolean {
+    const [from, to] = wordBefore(text, start);
+    if (text[to] === '=') return false;
+    if (another || hasKeptWordAfter(text, end)) return true;
+    const word = tokenValue(text, from, to);
+    if (word && (word[1] === previousEnd || isKeptValue(text.slice(word[0], word[1])))) return true;
+    const name = text.slice(from, to).toLowerCase();
+    return name === 'trusted-key' || name === 'key-id' || (name === 'key' && NTP_WORD.test(text));
+  }
+
+  #secret(claims: LineClaims, text: string, start: number, end: number, kind: SecretSpanKind, keyId: boolean): void {
+    const value = text.slice(start, end);
+    // a lone `\` continues the line: the value is on the next one
+    if (keyId || value === '\\' || isKeptValue(value) || isSecretDataMarker(value)) return;
+    // a structured secret keeps its scheme whatever found it (ruling A4), with its storage word
+    if (kind === 'blob' || isBlobText(value)) {
+      claims.add(withStorageWord(text, start, end), end, 'secret', 'blob');
+      return;
+    }
+    const community = kind === 'community' || (kind === 'xml' && xmlNameBefore(text, start).includes('community'));
+    if (community && isKeptCommunity(value)) return;
+    claims.add(start, end, community ? 'snmp-community' : 'secret', 'plain');
+  }
+
+  /** A statement that leaves a value open: the lines up to its closing quote or tag are that value (rule 4). */
+  #opens(i: number, text: string, claims: LineClaims, parents: readonly string[], snmp: boolean): void {
+    if (text.trimStart().startsWith('<')) {
+      const element = openXmlText(text);
+      if (!element) return;
+      const secret = claims.holdsAfter(element.at, SECRET_CATEGORIES) || secretSpans(`<${element.name}>x</${element.name}>`).length > 0;
+      if (secret) claims.add(element.at, text.length, 'secret', 'plain');
+      else if (!this.#keepText) claims.add(element.at, text.length, 'text', 'plain');
+      this.#open = { close: `</${element.name}>`, secret, head: '', parents, snmp };
+      return;
+    }
+    const quote = openQuoteAt(text);
+    if (quote < 0) return;
+    // the opening quote stays in the line (D2.1)
+    claims.uncover(quote);
+    // the parser's own block, or no closing quote in the rest of the file: one line
+    if (!this.#quotesRunOn || this.#structure.opaque.has(i + 1) || this.#lastQuoteLine <= i) return;
+    const secret = claims.holdsAfter(quote, SECRET_CATEGORIES);
+    if (secret) claims.add(quote + 1, text.length, 'secret', 'plain');
+    else if (!this.#keepText) {
+      // one value: text a statement rule found inside it (up to an escaped quote) is part of it
+      claims.release(quote, 'text');
+      claims.add(quote + 1, text.length, 'text', 'plain');
+    }
+    this.#keepBackslash(claims, text);
+    let word = quote;
+    while (word > 0 && !isBlankAt(text, word - 1)) word--;
+    this.#open = { close: '"', secret, head: text.slice(0, word), parents, snmp };
+  }
+
+  /**
+   * A line that ends in `\` continues on the next one (RouterOS). When its last value runs up to the
+   * `\`, or the `\` stands where the value of a setting would (`key=\`), the first word of the next
+   * line is the rest of that value; the `\` itself stays.
+   */
+  #continues(claims: LineClaims, text: string, parents: readonly string[], snmp: boolean): void {
+    const at = text.length - 1;
+    if (text[at] !== '\\' || at === 0) return;
+    const last = claims.shorten(at);
+    if (last) {
+      if (last.category !== 'text') this.#carry = last.category;
+      return;
+    }
+    if (text[at - 1] !== '=') return;
+    // what a value in the place of the `\` would be
+    const probe = new LineClaims(`${text.slice(0, at)}Zq7Zq7Zq7x`);
+    this.#statement(probe, probe.text, parents, snmp, false, false);
+    const found = probe.list.find((c) => c.start === at);
+    if (found && found.category !== 'text') this.#carry = found.category;
+  }
+}

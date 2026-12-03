@@ -111,6 +111,17 @@ export class LineClaims {
     else claim.start = at + 1;
   }
 
+  /** The claim that reaches the end of the line ends at `end` instead (dropped when nothing is left); returns it. */
+  shorten(end: number): Claim | undefined {
+    const i = this.list.findIndex((c) => c.end === this.text.length && c.start <= end);
+    const claim = this.list[i];
+    if (!claim) return undefined;
+    this.#mask().fill(0, end, claim.end);
+    if (claim.start >= end) this.list.splice(i, 1);
+    else claim.end = end;
+    return claim;
+  }
+
   /** Drops the claims of `category` that start after offset `at`, so the range can be claimed as one value. */
   release(at: number, category: SanitizeCategory): void {
     for (let i = this.list.length - 1; i >= 0; i--) {

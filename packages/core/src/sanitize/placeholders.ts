@@ -145,6 +145,9 @@ const mulberry32 = (seed: number): (() => number) => {
 
 export const isOwnPlaceholder = (token: string): boolean => plainNumber(token) !== undefined || isOwnBlob(token);
 
+/** A value that is already a placeholder: ours, or one another tool left (D1, D4). It is kept and not counted. */
+export const isKeptValue = (value: string): boolean => isPlaceholderValue(value) || isOwnPlaceholder(value) || hasMarker(value);
+
 export class Placeholders {
   readonly #next = new Map<PlainCategory, number>();
   readonly #values = new Map<string, string>();
@@ -168,12 +171,15 @@ export class Placeholders {
     }
   }
 
-  /** The stable placeholder of `value` in `category`; `value` itself when it is already a placeholder (D1, D4). */
-  plain(category: PlainCategory, value: string): string {
+  /**
+   * The stable placeholder of `value` in `category`; `value` itself when it is already a placeholder
+   * (D1, D4), unless the caller has ruled that out (`force`: free text of several words).
+   */
+  plain(category: PlainCategory, value: string, force = false): string {
     if ((category as SanitizeCategory) === 'ipv4' || (category as SanitizeCategory) === 'ipv6' || (category as SanitizeCategory) === 'mac') {
       throw new SanitizeError('addresses have no plain placeholder; use AddressMap');
     }
-    if (isPlaceholderValue(value) || isOwnPlaceholder(value)) return value;
+    if (!force && (isPlaceholderValue(value) || isOwnPlaceholder(value))) return value;
     const key = `${category}\u0000${value}`;
     const known = this.#values.get(key);
     if (known !== undefined) return known;
