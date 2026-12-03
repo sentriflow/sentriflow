@@ -66,16 +66,25 @@ export function gutterMarks(f: UiFinding[]): Map<number, Level> {
   return m;
 }
 
+const HOSTNAME = /^\s*(?:set\s+(?:[\w-]+\s+)*?)?(?:hostname|host-name|system name)(?![\w-])/im;
+/** Cumulus is checked at the /etc/network/interfaces level, which never names the host: its stanzas stand in for the hostname line. */
+const STANZA = /^\s*(?:auto|iface)\s+\S/m;
+
 /**
  * Heuristic (ruling C8): a config under 20 non-blank lines, or without a
  * hostname line, is probably a fragment. A hostname line may be in set form
  * (`set system host-name`, `set deviceconfig system hostname`); `name-server`
- * is not one.
+ * is not one. Cumulus Linux counts `auto`/`iface` stanzas instead. A set-form
+ * config (every statement starts with `set `) with a hostname line is
+ * complete however short it is: it has one statement per line.
  */
-export function looksPartial(text: string, _vendorId: string): boolean {
-  const nonBlank = text.split(/\r?\n/).filter((l) => l.trim() !== '').length;
-  if (nonBlank < 20) return true;
-  return !/^\s*(?:set\s+(?:[\w-]+\s+)*?)?(?:hostname|host-name|system name)(?![\w-])/im.test(text);
+export function looksPartial(text: string, vendorId: string): boolean {
+  const nonBlank = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '');
+  const named = vendorId === 'cumulus-linux' ? STANZA.test(text) : HOSTNAME.test(text);
+  if (!named) return true;
+  const statements = nonBlank.filter((l) => !l.startsWith('#'));
+  const setForm = statements.length > 0 && statements.every((l) => l.startsWith('set '));
+  return !setForm && nonBlank.length < 20;
 }
 
 export type Banner = 'experimental' | 'uncertain' | 'partial';

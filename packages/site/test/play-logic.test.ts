@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import {
   MAX_BYTES,
   banners,
@@ -16,7 +17,7 @@ import {
   type UiFinding,
 } from '../src/play/logic';
 import { EngineRunner } from '../src/play/runner';
-import type { ScanOutcome } from '../src/lib/types';
+import type { ScanOutcome, SiteData } from '../src/lib/types';
 
 const f = (level: UiFinding['level'], line = 1, ruleId = 'X-1'): UiFinding => ({ ruleId, level, message: 'm', line });
 
@@ -138,6 +139,34 @@ test('testedOn: the Experimental banner sentence from the corpus count', () => {
 test('skippedLines counts distinct lines across parser warnings', () => {
   expect(skippedLines([])).toBe(0);
   expect(skippedLines([{ code: 'A', lines: [3, 5] }, { code: 'B', lines: [5, 9] }])).toBe(3);
+});
+
+test('looksPartial: none of the playground samples looks like a fragment (fix round 1)', () => {
+  // The data file the build writes (scripts/site-data.ts), as site.test.ts reads it.
+  const data = JSON.parse(readFileSync(new URL('../src/data/site-data.json', import.meta.url), 'utf8')) as SiteData;
+  expect(data.playground.samples.length).toBe(7);
+  for (const s of data.playground.samples) expect({ sample: s.name, partial: looksPartial(s.text, s.vendorId) }).toEqual({ sample: s.name, partial: false });
+});
+
+test('looksPartial: Cumulus interfaces files count auto/iface stanzas instead of a hostname', () => {
+  const stanzas = Array.from({ length: 7 }, (_, i) => [`auto swp${i}`, `iface swp${i}`, '    alias x'].join('\n')).join('\n\n');
+  expect(looksPartial(stanzas, 'cumulus-linux')).toBe(false);
+  // The same text for another platform still needs a hostname line.
+  expect(looksPartial(stanzas, 'cisco-ios')).toBe(true);
+  // 5 lines with no auto/iface: partial (both by length and by the stanza test).
+  expect(looksPartial(['    address 10.0.0.1/24', '    alias Uplink', '    bond-mode 802.3ad', '    bridge-vids 10 20', '    mtu 9216'].join('\n'), 'cumulus-linux')).toBe(true);
+  // 25 lines with no auto/iface: partial by the stanza test alone.
+  expect(looksPartial(Array(25).fill('    alias x').join('\n'), 'cumulus-linux')).toBe(true);
+});
+
+test('looksPartial: a short set-form config with a hostname line is complete; without one it is a fragment', () => {
+  const body = ['set service ssh port 2222', 'set interfaces ethernet eth0 address 192.0.2.1/24', '# a comment'];
+  expect(looksPartial(["set system host-name 'r1'", ...body].join('\n'), 'vyos')).toBe(false);
+  expect(looksPartial(body.join('\n'), 'vyos')).toBe(true);
+  // Not set form (one line is not a set statement): the 20-line threshold still applies.
+  expect(looksPartial(["set system host-name 'r1'", 'interfaces { }', ...body].join('\n'), 'vyos')).toBe(true);
+  // A 5-line IOS snippet without a hostname.
+  expect(looksPartial(['interface Gi0/1', ' ip address 10.0.0.1 255.255.255.0', '!', 'line vty 0 4', ' transport input telnet'].join('\n'), 'cisco-ios')).toBe(true);
 });
 
 // ---- runner ----
