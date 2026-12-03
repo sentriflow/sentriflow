@@ -10,4 +10,7 @@ why: |
 sources:
   - title: "Juniper Junos OS CLI reference: ssh (System Services)"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/ssh-edit-system.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/ssh-edit-system.html
+  date: 2026-12-03
 topic: ssh-root-login

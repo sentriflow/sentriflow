@@ -8,4 +8,7 @@ why: |
 sources:
   - title: "Juniper Junos OS: NTP Authentication Keys"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/time-mgmt/topics/concept/ntp-authentication-keys.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/time-mgmt/topics/concept/ntp-authentication-keys.html
+  date: 2026-12-03
 topic: ntp-authentication

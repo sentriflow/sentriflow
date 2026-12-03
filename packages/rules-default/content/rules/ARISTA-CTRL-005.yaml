@@ -6,4 +6,7 @@ why: |
 sources:
   - title: "RFC 5880: Bidirectional Forwarding Detection (BFD)"
     url: https://www.rfc-editor.org/rfc/rfc5880
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc5880
+  date: 2026-12-03
 topic: bfd

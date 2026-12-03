@@ -10,4 +10,7 @@ sources:
     url: https://docs.paloaltonetworks.com/ngfw/administration/app-id/security-policy-rule-optimization/migrate-port-based-to-app-id-based-security-policy-rules
   - title: "Palo Alto Networks: Security Policy Rule Best Practices"
     url: https://docs.paloaltonetworks.com/best-practices/security-policy-best-practices/security-policy-best-practices/deploy-security-policy-best-practices/security-policy-rule-best-practices
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/administration/app-id/security-policy-rule-optimization/migrate-port-based-to-app-id-based-security-policy-rules
+  date: 2026-12-03
 topic: any-application

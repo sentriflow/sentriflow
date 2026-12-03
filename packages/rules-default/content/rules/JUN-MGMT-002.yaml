@@ -16,4 +16,7 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-xml-protocol/topics/concept/junos-xml-protocol-session-access-protocols.html
   - title: "Juniper Junos OS: Remote Access Overview"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/topic-map/junos-software-remote-access-overview.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-getting-started/topics/task/remote-access.html
+  date: 2026-12-03
 topic: cleartext-management

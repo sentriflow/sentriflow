@@ -10,4 +10,7 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc7454#section-5.2
   - title: "RFC 5082: The Generalized TTL Security Mechanism (GTSM)"
     url: https://www.rfc-editor.org/rfc/rfc5082
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc7454#section-5.2
+  date: 2026-12-03
 topic: bgp-ttl-security

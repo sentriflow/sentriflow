@@ -12,4 +12,7 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc8212
   - title: "Juniper Junos OS: Default Routing Policies"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policy-routing-policies-actions-defaults.html
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc8212
+  date: 2026-12-03
 topic: bgp-route-filtering

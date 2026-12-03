@@ -8,4 +8,7 @@ why: |
 sources:
   - title: "Palo Alto Networks PAN-OS 11.1: Dynamic Content Updates"
     url: https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-upgrade/software-and-content-updates/dynamic-content-updates
+checked:
+  against: https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-upgrade/software-and-content-updates/dynamic-content-updates
+  date: 2026-12-03
 topic: content-updates

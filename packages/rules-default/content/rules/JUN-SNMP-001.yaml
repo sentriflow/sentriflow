@@ -4,14 +4,19 @@ checks: |
 
   SNMPv1 and v2c communities in general are reported by JUN-MGMT-005.
 why: |
-  An SNMP community string is a password that controls a client's access to the device. Juniper's documentation says that if no `clients` statement is present, all clients are allowed. SNMPv1 and SNMPv2c send the community in plain text, and RFC 3410 calls them fundamentally insecure.
+  An SNMP community string is a password that controls a client's access to the device. Juniper's documentation says that if no `clients` statement is present, all clients are allowed, and that its minimal SNMP configuration, `community public`, grants read access to all MIB data to any client. SNMPv1 and SNMPv2c send the community in plain text, and RFC 3410 calls them fundamentally insecure.
 
-  Cisco's SNMP guide says not to use well-known community strings such as public or private.
+  `public` and `private` are well-known community strings, and Cisco's SNMP security guide says not to use well-known community strings.
 sources:
   - title: "Juniper Junos OS: SNMP Communities"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/snmp-communities.html
+  - title: "Juniper Junos OS: Configure SNMP in Junos OS"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/configure-snmp-in-junos-os.html
   - title: "RFC 3410: Introduction and Applicability Statements for Internet-Standard Management Framework"
     url: https://www.rfc-editor.org/rfc/rfc3410
   - title: "Cisco: Secure Simple Network Management Protocol"
     url: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/snmp-communities.html
+  date: 2026-12-03
 topic: snmp-community

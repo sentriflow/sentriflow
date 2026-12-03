@@ -6,4 +6,7 @@ why: |
 sources:
   - title: "RFC 4724: Graceful Restart Mechanism for BGP"
     url: https://www.rfc-editor.org/rfc/rfc4724
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc4724
+  date: 2026-12-03
 topic: bgp-graceful-restart

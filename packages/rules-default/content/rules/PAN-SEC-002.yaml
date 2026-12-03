@@ -10,4 +10,7 @@ sources:
     url: https://docs.paloaltonetworks.com/best-practices/security-policy-best-practices/security-policy-best-practices/deploy-security-policy-best-practices/security-policy-rule-best-practices
   - title: "Palo Alto Networks: Plan Security Policy Best Practices"
     url: https://docs.paloaltonetworks.com/best-practices/security-policy-best-practices/security-policy-best-practices/plan-security-policy-best-practices
+checked:
+  against: https://docs.paloaltonetworks.com/best-practices/security-policy-best-practices/security-policy-best-practices/deploy-security-policy-best-practices/security-policy-rule-best-practices
+  date: 2026-12-03
 topic: security-profiles

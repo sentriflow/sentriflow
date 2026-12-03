@@ -6,4 +6,7 @@ why: |
 sources:
   - title: "Palo Alto Networks PAN-OS 11.2 help: Device > Setup > Management"
     url: https://docs.paloaltonetworks.com/ngfw/help/11-2/device/device-setup-management
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/help/11-2/device/device-setup-management
+  date: 2026-12-03
 topic: password-complexity

@@ -1,6 +1,6 @@
 title: "Bonds should have member interfaces"
 checks: |
-  Reads each `iface` stanza in a Cumulus Linux `/etc/network/interfaces` file whose name contains `bond` followed by a digit, such as `bond0`. A stanza without a `bond-slaves` line is an `error`, one finding per stanza. Bonds with other names, such as `peerlink`, are not judged. The name test also matches VLAN sub-interfaces such as `bond0.10`, which are reported too.
+  Reads each `iface` stanza in a Cumulus Linux `/etc/network/interfaces` file whose name contains `bond` followed by a digit, such as `bond0`. A stanza without a `bond-slaves` line is an `error`, one finding per stanza. Bonds with other names, such as `peerlink`, are not judged. The name test also matches VLAN sub-interfaces such as `bond0.10`. A sub-interface is not a bond and takes no `bond-slaves` line, so those findings are false positives.
 
   MLAG settings on bonds are checked by CUM-BOND-002 and the CUM-MLAG rules.
 why: |
@@ -8,4 +8,7 @@ why: |
 sources:
   - title: "NVIDIA Cumulus Linux: Bonding - Link Aggregation"
     url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-2/Bonding-Link-Aggregation/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-2/Bonding-Link-Aggregation/
+  date: 2026-12-03
 topic: bond-members

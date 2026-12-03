@@ -459,8 +459,9 @@ function jsonLdBlocks(html: string): string[] {
   return [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? '');
 }
 
-const r = DATA.rules.find((x) => x.indexable);
-if (!r) throw new Error('no indexable rule in the site data (Task 5 guarantees one)');
+// An indexable rule for Cisco IOS only: the title test below expects "(Cisco IOS)".
+const r = DATA.rules.find((x) => x.indexable && x.vendors.length === 1 && x.vendors[0] === 'cisco-ios');
+if (!r) throw new Error('no indexable Cisco IOS rule in the site data (Task 5 guarantees one)');
 
 describe('rule pages', () => {
   test('every active rule id has a page', () => {

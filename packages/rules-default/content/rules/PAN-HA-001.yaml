@@ -8,4 +8,7 @@ why: |
 sources:
   - title: "Palo Alto Networks Next-Generation Firewall: High Availability"
     url: https://docs.paloaltonetworks.com/ngfw/administration/high-availability
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/administration/high-availability
+  date: 2026-12-03
 topic: high-availability

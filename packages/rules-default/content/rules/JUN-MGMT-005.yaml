@@ -8,4 +8,7 @@ why: |
 sources:
   - title: "RFC 3410: Introduction and Applicability Statements for Internet-Standard Management Framework"
     url: https://www.rfc-editor.org/rfc/rfc3410
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc3410
+  date: 2026-12-03
 topic: snmpv3

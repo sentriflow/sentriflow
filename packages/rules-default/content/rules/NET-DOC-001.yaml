@@ -8,4 +8,7 @@ why: |
 sources:
   - title: "Cisco IOS Interface and Hardware Component Command Reference: D through E (description)"
     url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/interface/command/ir-cr-book/ir-d1.html
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/interface/command/ir-cr-book/ir-d1.html
+  date: 2026-12-03
 topic: interface-description

@@ -1,6 +1,6 @@
 title: "NAT rules should have a translation"
 checks: |
-  Reads `nat source` and `nat destination` on VyOS. Each `rule` without a `translation` statement is an `error`, one finding per rule.
+  Reads `nat source` and `nat destination` on VyOS. Each `rule` without a `translation` statement is an `error`, one finding per rule. Rules with `exclude` are judged the same way. The VyOS NAT documentation cited here does not say whether an `exclude` rule needs a translation, so such a finding may be a false positive.
 
   The outbound interface of NAT rules is checked by VYOS-NAT-001.
 why: |
@@ -8,4 +8,7 @@ why: |
 sources:
   - title: "VyOS documentation: NAT44"
     url: https://docs.vyos.io/en/rolling/configuration/nat/nat44.html
+checked:
+  against: https://docs.vyos.io/en/rolling/configuration/nat/nat44.html
+  date: 2026-12-03
 topic: nat-translation

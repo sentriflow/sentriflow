@@ -4,8 +4,11 @@ checks: |
 
   When no peer of a group passes, the group gets one finding; otherwise each failing neighbour gets its own. The rule checks that a limit exists, not its value. iBGP groups are not judged.
 why: |
-  RFC 7454 (BCP 194) recommends a limit on the number of routes accepted from every peering. From peers, the limit should be lower than the number of routes in the Internet, so that the session is shut down if the peer suddenly advertises the full table. From upstreams that send the full table, it should be higher, and still protects the routers' memory if the upstream sends too many routes.
+  RFC 7454 (BCP 194) recommends a limit on the number of routes accepted from a peer. From peers, the limit should be lower than the number of routes in the Internet, so that the session is shut down if the peer suddenly advertises the full table. From upstreams that send the full table, it should be higher, and still protects the routers' memory if the upstream sends too many routes.
 sources:
   - title: "RFC 7454: BGP Operations and Security (BCP 194), section 8"
     url: https://www.rfc-editor.org/rfc/rfc7454#section-8
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc7454#section-8
+  date: 2026-12-03
 topic: bgp-maximum-prefix

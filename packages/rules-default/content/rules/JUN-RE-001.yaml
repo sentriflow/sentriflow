@@ -10,4 +10,7 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/firewall-filter-stateless-basic-uses-for.html
   - title: "Juniper Junos OS: Example: Configuring a Stateless Firewall Filter to Accept Traffic from Trusted Sources"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/example/routing-stateless-firewall-filter-security-accept-traffic-from-trusted-source-configuring.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/firewall-filter-stateless-basic-uses-for.html
+  date: 2026-12-03
 topic: control-plane-protection

@@ -1,6 +1,6 @@
 title: "VTY lines should set an exec-timeout of 15 minutes or less"
 checks: |
-  Reads each `line vty` section on Cisco IOS and NX-OS and its `exec-timeout` line. `exec-timeout 0` (no timeout) is a `warning`, and so is a timeout of more than 15 minutes. Only the minutes are read, so `exec-timeout 15 30` passes.
+  Reads each `line vty` section on Cisco IOS and NX-OS and its `exec-timeout` line. `exec-timeout 0` (no timeout) is a `warning`, and so is a timeout of more than 15 minutes. Only the minutes are read, so `exec-timeout 15 30` passes, and `exec-timeout 0 30`, a 30-second timeout, is reported as no timeout.
 
   With no `exec-timeout` line, an IOS section (`line vty 0 4`) passes, because the IOS default is 10 minutes. An NX-OS section (`line vty`, with no line numbers) is a `warning`, because the NX-OS default is 30 minutes. Console and AUX lines are not judged. Transports are checked by NET-MGMT-001.
 why: |
@@ -12,4 +12,7 @@ sources:
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
   - title: "Cisco Nexus 3548 Switch NX-OS Fundamentals Configuration Guide, Release 10.1(x): Configuring Terminal Settings and Sessions"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus3548/101x/configuration/fundamentals/cisco-nexus-3548-nx-os-fundamentals-configuration-guide-101x/mm-configuring-terminal-settings.html
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  date: 2026-12-03
 topic: session-timeout

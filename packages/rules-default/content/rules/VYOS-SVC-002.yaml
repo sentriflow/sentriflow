@@ -6,4 +6,7 @@ why: |
 sources:
   - title: "VyOS documentation: SSH"
     url: https://docs.vyos.io/en/rolling/configuration/service/ssh.html
+checked:
+  against: https://docs.vyos.io/en/rolling/configuration/service/ssh.html
+  date: 2026-12-03
 topic: ssh-key-auth

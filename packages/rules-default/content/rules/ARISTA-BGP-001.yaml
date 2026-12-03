@@ -14,4 +14,7 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc7454#section-5.1
   - title: "RFC 5925: The TCP Authentication Option"
     url: https://www.rfc-editor.org/rfc/rfc5925
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc7454#section-5.1
+  date: 2026-12-03
 topic: bgp-session-auth

@@ -10,4 +10,7 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc4724
   - title: "Juniper Junos OS CLI reference: graceful-restart (Enabling Globally)"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/graceful-restart-edit-routing-options.html
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc4724
+  date: 2026-12-03
 topic: bgp-graceful-restart
