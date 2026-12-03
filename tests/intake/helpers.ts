@@ -1,5 +1,5 @@
 // Shared by the intake tests: issue-form bodies and gitleaks reports laid out as gitleaks reports on
-// the scan file (a fixed header line, the pasted config, then the canary line).
+// the scan file (a fixed header line, the pasted config, a fixed separator line, then the canary line).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { extractSubmission } from '../../scripts/intake/extract';
@@ -31,5 +31,5 @@ export function fileReport(body: string, findings: Finding[] = [], canary = true
   const extracted = extractSubmission(body);
   const lines = extracted.ok ? extracted.config.split('\n').length : 0;
   const shifted = findings.map((f) => ({ ...f, StartLine: f.StartLine + 1 }));
-  return canary ? [...shifted, { RuleID: CANARY_RULE, StartLine: lines + 2, Match: 'REDACTED', Secret: 'REDACTED' }] : shifted;
+  return canary ? [...shifted, { RuleID: CANARY_RULE, StartLine: lines + 3, Match: 'REDACTED', Secret: 'REDACTED' }] : shifted;
 }

@@ -10,7 +10,7 @@
 //
 // The scan fails closed. gitleaks reads the scan file, not the bare config: a fixed first line, so
 // that gitleaks does not sniff the file as binary from the config's first bytes (it skips such a
-// file without a word), then the config, then a canary line, a fresh AWS-key-shaped value that the
+// file without a word), then the config, a fixed separator line, then a canary line, a fresh AWS-key-shaped value that the
 // default rules flag. A report without the canary means gitleaks did not read the file, and the
 // result is `manual` (reason `scan-incomplete`).
 //
@@ -74,6 +74,13 @@ export class VendorListError extends Error {
 /** The first line of the scan file: plain text, so gitleaks reads the file as text. */
 export const SCAN_FILE_HEADER = '# share-config intake';
 
+/**
+ * The line between the config and the canary. It starts with no word character, so a rule that
+ * reads a value across a line break (generic-api-key after a dangling `aws_secret=` on the config's
+ * last line) cannot take it, or the canary, as a value.
+ */
+export const SCAN_FILE_SEPARATOR = '# end of submitted config';
+
 /** The gitleaks default rule the canary is shaped for. */
 export const CANARY_RULE = 'aws-access-token';
 
@@ -99,9 +106,9 @@ export function makeCanary(): string {
   }
 }
 
-/** The text gitleaks scans: the header line, the pasted config (its line n is line n + 1), the canary line. */
+/** The text gitleaks scans: the header line, the pasted config (its line n is line n + 1), the separator line, the canary line. */
 export function scanFileText(config: string, canary: string): string {
-  return `${SCAN_FILE_HEADER}\n${config}\n${canary}\n`;
+  return `${SCAN_FILE_HEADER}\n${config}\n${SCAN_FILE_SEPARATOR}\n${canary}\n`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -172,12 +179,13 @@ export function sanitiserResidual(config: string, platform: string): ScanResult[
 /**
  * RuleID and StartLine of each finding, distinct and sorted, moved to lines of the pasted config;
  * every other field (Match, Secret, Line, File) is dropped. `canary` is whether gitleaks reported
- * the canary line, which is how we know it read the file; findings on the header and canary lines
- * are dropped.
+ * the canary line, which is how we know it read the file; findings on the header, separator and
+ * canary lines are dropped.
  */
 function readGitleaksReport(report: unknown, configLines: number): { findings: ScanResult['gitleaks']; canary: boolean } {
   if (!Array.isArray(report)) throw new GitleaksReportError('the report is not a list');
-  const canaryLine = configLines + 2;
+  const separatorLine = configLines + 2;
+  const canaryLine = configLines + 3;
   const seen = new Set<string>();
   const findings: ScanResult['gitleaks'] = [];
   let canary = false;
@@ -187,7 +195,7 @@ function readGitleaksReport(report: unknown, configLines: number): { findings: S
     if (typeof rule !== 'string' || !RULE_ID.test(rule)) throw new GitleaksReportError('a finding has no valid RuleID');
     if (typeof line !== 'number' || !Number.isInteger(line) || line < 1) throw new GitleaksReportError('a finding has no valid StartLine');
     if (line === canaryLine && rule === CANARY_RULE) canary = true;
-    if (line === 1 || line >= canaryLine) continue;
+    if (line === 1 || line >= separatorLine) continue;
     const key = `${rule}:${line}`;
     if (seen.has(key)) continue;
     seen.add(key);

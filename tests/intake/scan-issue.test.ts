@@ -9,6 +9,7 @@ import {
   CANARY_RULE,
   GitleaksReportError,
   SCAN_FILE_HEADER,
+  SCAN_FILE_SEPARATOR,
   makeCanary,
   scanFileText,
   scanSubmission,
@@ -123,12 +124,22 @@ describe('the scan file and its canary (gitleaks skips a file it sniffs as binar
     expect(CANARY_RULE).toBe('aws-access-token');
   });
 
-  test('the scan file is a fixed header line, the pasted config, and the canary', () => {
+  test('the scan file is a fixed header line, the pasted config, a fixed separator line, and the canary', () => {
     const config = ['MZ', 'hostname sfhost-1'].join('\n');
     const canary = makeCanary();
     const lines = scanFileText(config, canary).split('\n');
-    expect(lines).toEqual([SCAN_FILE_HEADER, 'MZ', 'hostname sfhost-1', canary, '']);
+    expect(lines).toEqual([SCAN_FILE_HEADER, 'MZ', 'hostname sfhost-1', SCAN_FILE_SEPARATOR, canary, '']);
     expect(SCAN_FILE_HEADER).toMatch(/^# [a-z -]+$/);
+    // starts with no word character, so a dangling `key=` on the config's last line cannot take it as a value
+    expect(SCAN_FILE_SEPARATOR).toMatch(/^# [a-z -]+$/);
+  });
+
+  test('a dangling assignment on the last line stays clean; a real key there is still reported', () => {
+    const body = formBody(['hostname sfhost-1', 'aws_secret='].join('\n'));
+    // gitleaks on the scan file: the separator stops generic-api-key at the end of the config
+    expect(scanSubmission(body, fileReport(body))).toEqual(CLEAN);
+    const key = formBody(['hostname sfhost-1', `aws_secret=${makeCanary()}`].join('\n'));
+    expect(scanSubmission(key, fileReport(key, [{ RuleID: 'aws-access-token', StartLine: 2 }])).gitleaks).toEqual([{ rule: 'aws-access-token', line: 2 }]);
   });
 
   test('an MZ first line with an AWS-style key is reported, on its line of the pasted config', () => {
@@ -153,19 +164,21 @@ describe('the scan file and its canary (gitleaks skips a file it sniffs as binar
     }
   });
 
-  test('the canary must be the aws-access-token finding on the line after the config', () => {
+  test('the canary must be the aws-access-token finding on the line after the separator', () => {
     const body = formBody('hostname sfhost-1');
     expect(scanSubmission(body, [{ RuleID: 'aws-access-token', StartLine: 2 }]).reason).toBe('scan-incomplete');
-    expect(scanSubmission(body, [{ RuleID: 'generic-api-key', StartLine: 3 }]).reason).toBe('scan-incomplete');
-    expect(scanSubmission(body, [{ RuleID: 'aws-access-token', StartLine: 3 }])).toEqual(CLEAN);
+    expect(scanSubmission(body, [{ RuleID: 'aws-access-token', StartLine: 3 }]).reason).toBe('scan-incomplete');
+    expect(scanSubmission(body, [{ RuleID: 'generic-api-key', StartLine: 4 }]).reason).toBe('scan-incomplete');
+    expect(scanSubmission(body, [{ RuleID: 'aws-access-token', StartLine: 4 }])).toEqual(CLEAN);
   });
 
-  test('findings on the header line and on the canary line are dropped', () => {
+  test('findings on the header, separator and canary lines are dropped', () => {
     const body = formBody('hostname sfhost-1');
     const report = [
       { RuleID: 'generic-api-key', StartLine: 1 },
       { RuleID: 'generic-api-key', StartLine: 3 },
-      { RuleID: 'aws-access-token', StartLine: 3 },
+      { RuleID: 'generic-api-key', StartLine: 4 },
+      { RuleID: 'aws-access-token', StartLine: 4 },
     ];
     expect(scanSubmission(body, report)).toEqual(CLEAN);
   });
@@ -252,6 +265,7 @@ describe('scan-issue.ts as the workflow runs it', () => {
           // the file gitleaks reads: header, config, canary; the report holds the canary only
           const lines = readFileSync(file, 'utf8').split('\n');
           expect(lines[0]).toBe(SCAN_FILE_HEADER);
+          expect(lines[lines.length - 3]).toBe(SCAN_FILE_SEPARATOR);
           expect(lines[lines.length - 2]).toMatch(/^AKIA[A-Z2-7]{16}$/);
           expect(lines[lines.length - 1]).toBe('');
           writeFileSync(join(dir, 'gitleaks.json'), JSON.stringify([{ RuleID: CANARY_RULE, StartLine: lines.length - 1 }]));
