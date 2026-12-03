@@ -3,6 +3,8 @@ import type { DirectiveWarning, Level, ParserWarning, ScanOutcome } from '../lib
 
 export const MAX_BYTES = 5_000_000;
 export const TIME_LIMIT_MS = 5000;
+/** The time limit of a sanitise request while the worker has not yet loaded the sanitiser module: the download is included. */
+export const SANITIZE_LOAD_LIMIT_MS = 20_000;
 
 export type { Level };
 
@@ -161,4 +163,12 @@ export function stateFor(outcome: ScanOutcome, platformName: string): CheckState
   if (outcome.vendor === null) return { kind: 'unknown-vendor', reason: outcome.reason };
   const findings = toUiFindings(outcome);
   return findings.length === 0 ? { kind: 'no-findings', platformName } : { kind: 'results', findings };
+}
+
+/**
+ * The engine worker's URL: the sanitiser module's URL, when the build made one, goes in the
+ * `sanitize` parameter (src/play/worker.ts reads it at start and reports `sanitize: true`).
+ */
+export function engineWorkerUrl(engineUrl: string, sanitizeUrl?: string): string {
+  return sanitizeUrl ? `${engineUrl}?sanitize=${encodeURIComponent(sanitizeUrl)}` : engineUrl;
 }

@@ -47,7 +47,7 @@ describe('_headers matcher', () => {
   test('the hashed playground bundles are cached for good; the page and the examples are not', () => {
     const blocks = parseHeaders(readFileSync(join(import.meta.dir, '..', 'public', '_headers'), 'utf8'));
     const forever = 'public, max-age=31536000, immutable';
-    for (const path of ['/play/engine.0123abcd.js', '/play/play.0123abcd.js']) {
+    for (const path of ['/play/engine.0123abcd.js', '/play/play.0123abcd.js', '/play/sanitize.0123abcd.js']) {
       const h = headersFor(blocks, path);
       expect(h['cache-control']).toBe(forever);
       // The bundles keep the single playground policy.

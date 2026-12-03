@@ -6,7 +6,7 @@
  */
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -16,7 +16,8 @@ import { readSnippet, type SnippetName } from '../src/lib/snippets';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
 import { PRERELEASE_404, prereleaseProblems } from './prerelease-pages';
 import { EXPERIMENTAL_MEANS, buildLabel, catalogueDescription, categorySlug, engineLabel, experimentalReason } from '../src/lib/text';
-import type { SiteData, SiteRule } from '../src/lib/types';
+import { buildPlayground } from '../scripts/build-playground';
+import type { PlaygroundAssets, SiteData, SiteRule } from '../src/lib/types';
 
 const SITE = resolve(import.meta.dir, '..');
 const DIST = join(SITE, 'dist');
@@ -118,41 +119,63 @@ describe('site source', () => {
 /** Nothing a visitor pastes leaves the page (plan 1b Global Constraints): no network or storage APIs in the playground scripts. */
 const PLAY_NETWORK = /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|importScripts|localStorage|sessionStorage|indexedDB|serviceWorker/;
 const PLAY_UI_GZIP_BUDGET = 8192;
+/** The sanitiser module the engine worker imports on the first sanitise request (ruling A14; tests/browser-bundle.test.ts has the same). */
+const SANITIZE_GZIP_BUDGET = 56_000;
+/** An engine root from a release before the sanitiser has no sanitiser entry: the playground then has no sanitiser module. */
+const HAS_SANITIZER = existsSync(join(ENGINE_ROOT, 'scripts', 'browser-sanitize-entry.ts'));
 
 describe('playground assets (plan 1b Task 3)', () => {
   const PLAY = join(DIST, 'play');
-  let assets: { engine: string; ui: string };
+  let assets: PlaygroundAssets;
+  let scriptUrls: string[];
   beforeAll(() => {
     // Written by scripts/build-playground.ts, before astro build.
-    assets = JSON.parse(readFileSync(join(SITE, 'src', 'data', 'playground-assets.json'), 'utf8')) as { engine: string; ui: string };
+    assets = JSON.parse(readFileSync(join(SITE, 'src', 'data', 'playground-assets.json'), 'utf8')) as PlaygroundAssets;
+    scriptUrls = [assets.engine, assets.ui, ...(assets.sanitize === undefined ? [] : [assets.sanitize])];
   });
 
-  test('the assets file names the two content-hashed scripts', () => {
+  test('the assets file names the content-hashed scripts: the sanitiser module only when the engine root has its entry', () => {
     expect(assets.engine).toMatch(/^\/play\/engine\.[0-9a-f]{8}\.js$/);
     expect(assets.ui).toMatch(/^\/play\/play\.[0-9a-f]{8}\.js$/);
+    if (HAS_SANITIZER) expect(assets.sanitize).toMatch(/^\/play\/sanitize\.[0-9a-f]{8}\.js$/);
+    else expect(assets.sanitize).toBeUndefined();
+    expect(Object.keys(assets).sort()).toEqual(HAS_SANITIZER ? ['engine', 'sanitize', 'ui'] : ['engine', 'ui']);
   });
 
-  test('both scripts are in dist/play/, named by the first 8 hex of their SHA-256, with no stale copies', () => {
-    for (const url of [assets.engine, assets.ui]) {
+  test('every script is in dist/play/, named by the first 8 hex of its SHA-256, with no stale copies', () => {
+    for (const url of scriptUrls) {
       const bytes = readFileSync(join(DIST, url));
       const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 8);
       expect(url.replace(/^.*\.([0-9a-f]{8})\.js$/, '$1')).toBe(hash);
     }
     const scripts = readdirSync(PLAY).filter((f) => f.endsWith('.js')).sort();
-    expect(scripts).toEqual([assets.engine, assets.ui].map((u) => u.replace('/play/', '')).sort());
+    expect(scripts).toEqual(scriptUrls.map((u) => u.replace('/play/', '')).sort());
   });
 
-  test(`the UI script is at most ${PLAY_UI_GZIP_BUDGET} bytes gzip`, () => {
+  test(`the UI script is at most ${PLAY_UI_GZIP_BUDGET} bytes gzip; the sanitiser module at most ${SANITIZE_GZIP_BUDGET}`, () => {
     const ui = readFileSync(join(DIST, assets.ui));
     const engine = readFileSync(join(DIST, assets.engine));
-    console.log(`playground UI: ${ui.length} bytes raw, ${gzipSync(ui).length} gzip; engine worker: ${engine.length} raw, ${gzipSync(engine).length} gzip`);
+    const sanitize = assets.sanitize === undefined ? undefined : readFileSync(join(DIST, assets.sanitize));
+    console.log(
+      `playground UI: ${ui.length} bytes raw, ${gzipSync(ui).length} gzip; engine worker: ${engine.length} raw, ${gzipSync(engine).length} gzip; ` +
+        (sanitize ? `sanitiser module: ${sanitize.length} raw, ${gzipSync(sanitize).length} gzip` : 'no sanitiser module'),
+    );
     expect(gzipSync(ui).length).toBeLessThanOrEqual(PLAY_UI_GZIP_BUDGET);
+    if (sanitize) expect(gzipSync(sanitize).length).toBeLessThanOrEqual(SANITIZE_GZIP_BUDGET);
   });
 
-  test('neither script uses the network or browser storage', () => {
-    for (const url of [assets.engine, assets.ui]) {
+  test('no script uses the network or browser storage', () => {
+    for (const url of scriptUrls) {
       expect({ url, hit: readFileSync(join(DIST, url), 'utf8').match(PLAY_NETWORK)?.[0] ?? null }).toEqual({ url, hit: null });
     }
+  });
+
+  test('the engine worker does not hold the sanitiser; the sanitiser module exports sanitizeForShare', () => {
+    expect(readFileSync(join(DIST, assets.engine), 'utf8')).not.toContain('sfcommunity');
+    if (assets.sanitize === undefined) return;
+    const code = readFileSync(join(DIST, assets.sanitize), 'utf8');
+    expect(code).toContain('sfcommunity');
+    expect(code).toMatch(/export\s*\{[^}]*\bas sanitizeForShare\b[^}]*\};?\s*$|export\s*\{\s*sanitizeForShare\s*\};?\s*$/);
   });
 
   test('one example module per rule with examples: its platform and failing example', () => {
@@ -187,6 +210,27 @@ describe('playground assets (plan 1b Task 3)', () => {
     expect(r.exitCode).toBe(1);
     expect(r.stderr.toString()).toContain(`${empty} has no scripts/browser-entry.ts`);
   });
+  test('an engine root without the sanitiser entry still builds: no sanitiser module, and its name is not in the assets', async () => {
+    // A release root from before the sanitiser: the engine's packages and browser entry, nothing else.
+    const tmp = mkdtempSync(join(tmpdir(), 'engine-root-'));
+    try {
+      const root = join(tmp, 'root');
+      mkdirSync(join(root, 'scripts'), { recursive: true });
+      symlinkSync(join(REPO, 'packages'), join(root, 'packages'));
+      symlinkSync(join(REPO, 'scripts', 'browser-entry.ts'), join(root, 'scripts', 'browser-entry.ts'));
+      const site = join(tmp, 'site');
+      mkdirSync(join(site, 'src'), { recursive: true });
+      symlinkSync(join(SITE, 'src', 'play'), join(site, 'src', 'play'));
+      const built = await buildPlayground(root, site);
+      expect(Object.keys(built).sort()).toEqual(['engine', 'ui']);
+      const written = JSON.parse(readFileSync(join(site, 'src', 'data', 'playground-assets.json'), 'utf8')) as PlaygroundAssets;
+      expect(written).toEqual(built);
+      const scripts = readdirSync(join(site, 'public', 'play')).filter((f) => f.endsWith('.js')).sort();
+      expect(scripts).toEqual([built.engine, built.ui].map((u) => u.replace('/play/', '')).sort());
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 120_000);
 });
 
 // ---------- Playground page (plan 1b Task 4, site design 3.2; rulings C1, C3) ----------
@@ -199,6 +243,7 @@ const SEV_RANK: Record<string, number> = { error: 0, warning: 1, info: 2 };
 
 interface PlayDataJson {
   engineUrl: string;
+  sanitizeUrl?: string;
   defaultSample: string;
   samples: Array<{ name: string; label: string; vendorId: string; text: string; findings: Array<{ ruleId: string; level: string; line: number; message: string }> }>;
   vendors: Array<{ id: string; name: string; tier: string; deviceFiles?: number }>;
@@ -207,8 +252,8 @@ interface PlayDataJson {
 
 describe('playground page (plan 1b Task 4)', () => {
   const html = (): string => read('play/index.html');
-  const assets = (): { engine: string; ui: string } =>
-    JSON.parse(readFileSync(join(SITE, 'src', 'data', 'playground-assets.json'), 'utf8')) as { engine: string; ui: string };
+  const assets = (): PlaygroundAssets =>
+    JSON.parse(readFileSync(join(SITE, 'src', 'data', 'playground-assets.json'), 'utf8')) as PlaygroundAssets;
   const sample = DATA.playground.samples.find((s) => s.name === DATA.playground.defaultSample);
   if (!sample) throw new Error(`default sample ${DATA.playground.defaultSample} is not in the site data`);
   const playData = (): PlayDataJson => {
@@ -403,6 +448,18 @@ describe('playground page (plan 1b Task 4)', () => {
     expect(page).not.toContain('modulepreload');
     expect(page.split(engine).length - 1).toBe(1);
     expect(playData().engineUrl).toBe(engine);
+  });
+
+  test('the sanitiser module URL is only in #play-data, and only when the build made the module', () => {
+    const page = html();
+    const { sanitize } = assets();
+    if (sanitize === undefined) {
+      expect(playData().sanitizeUrl).toBeUndefined();
+      expect(page).not.toContain('/play/sanitize.');
+      return;
+    }
+    expect(playData().sanitizeUrl).toBe(sanitize);
+    expect(page.split(sanitize).length - 1).toBe(1);
   });
 
   test('#play-data parses: the 7 samples, the default, and every platform with its tier (for ?vendor=, ruling C3)', () => {

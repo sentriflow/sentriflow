@@ -2,17 +2,20 @@
  * The playground page script (site design 3.2; plan 1b Task 7), bundled by
  * scripts/build-playground.ts into public/play/play.<hash8>.js. It is the only
  * script on /play/ (ruling C1): it starts the engine as a module Web Worker
- * after first paint, from the URL in `#play-data`, and drives every state in
+ * after first paint, from the URL in `#play-data` (with the sanitiser module's
+ * URL as its `sanitize` parameter when there is one), and drives every state in
  * the design's table. It also binds the Copy button (ruling C2: /play/ loads
  * no /copy.js).
  *
  * Nothing is stored anywhere: no localStorage, no cookies. The only request it
  * can make is `import()` of /play/examples/<RULE-ID>.js for `?rule=`, which the
- * page's script-src allows; connect-src is 'none'.
+ * page's script-src allows; connect-src is 'none'. (The worker, not this
+ * script, imports the same-origin sanitiser module on a sanitise request.)
  */
 import type { PlayData, ScanOutcome } from '../lib/types';
 import {
   bannersFor,
+  engineWorkerUrl,
   gutterMarks,
   lineRange,
   outcomeDefaults,
@@ -434,7 +437,7 @@ function engineFailed(): void {
 requestAnimationFrame(() =>
   setTimeout(() => {
     try {
-      runner = new EngineRunner(() => new Worker(data.engineUrl, { type: 'module' }), {
+      runner = new EngineRunner(() => new Worker(engineWorkerUrl(data.engineUrl, data.sanitizeUrl), { type: 'module' }), {
         set: setTimeout.bind(globalThis) as typeof setTimeout,
         clear: clearTimeout.bind(globalThis) as typeof clearTimeout,
       });

@@ -19,7 +19,7 @@ export const PLAY_CSP_META =
 
 const ASSETS_FILE = 'packages/site/src/data/playground-assets.json';
 
-/** The two content-hashed scripts, written by scripts/build-playground.ts before Astro runs. */
+/** The content-hashed scripts, written by scripts/build-playground.ts before Astro runs. */
 export function getPlaygroundAssets(): PlaygroundAssets {
   let text: string;
   try {
@@ -40,8 +40,10 @@ export function getDefaultSample(): PlaygroundSample {
 /** What `#play-data` holds. */
 export function getPlayData(): PlayData {
   const data = getSiteData();
+  const assets = getPlaygroundAssets();
   return {
-    engineUrl: getPlaygroundAssets().engine,
+    engineUrl: assets.engine,
+    ...(assets.sanitize !== undefined ? { sanitizeUrl: assets.sanitize } : {}),
     defaultSample: data.playground.defaultSample,
     samples: data.playground.samples,
     vendors: data.vendors.map((v) => ({ id: v.id, name: v.name, tier: v.tier, ...(v.corpus ? { deviceFiles: v.corpus.deviceFiles } : {}) })),

@@ -87,9 +87,45 @@ test.describe('with the engine', () => {
   });
 
   test('with the engine blocked, "The engine did not load." appears', async ({ page }) => {
-    await page.route('**/play/engine.*.js', (route) => route.abort());
+    // The worker URL may carry the sanitiser module's URL as a query (Task 7).
+    await page.route('**/play/engine.*', (route) => route.abort());
     await page.goto('/play/');
     await expect(page.getByText('The engine did not load.')).toBeVisible();
+  });
+
+  test('the engine worker gets the sanitiser module URL, imports it only on a sanitise request, and sanitises under the CSP', async ({ page }) => {
+    const paths: string[] = [];
+    page.on('request', (r) => paths.push(new URL(r.url()).pathname + new URL(r.url()).search));
+    await page.goto('/play/');
+    await engineReady(page);
+    const data = JSON.parse((await page.locator('#play-data').textContent()) ?? '{}') as { engineUrl: string; sanitizeUrl?: string };
+    expect(data.sanitizeUrl).toMatch(/^\/play\/sanitize\.[0-9a-f]{8}\.js$/);
+    const sanitizeUrl = data.sanitizeUrl ?? '';
+    // The page starts the worker with the module's URL; loading the engine does not load the sanitiser.
+    expect(paths).toContain(`${data.engineUrl}?sanitize=${encodeURIComponent(sanitizeUrl)}`);
+    expect(paths).not.toContain(sanitizeUrl);
+
+    // A worker as the page starts it, asked to sanitise: it imports the module under the playground CSP.
+    const replies = await page.evaluate(
+      ({ engineUrl, sanitizeUrl }) =>
+        new Promise<unknown[]>((resolve, reject) => {
+          const seen: unknown[] = [];
+          const w = new Worker(`${engineUrl}?sanitize=${encodeURIComponent(sanitizeUrl)}`, { type: 'module' });
+          w.onerror = (e) => reject(new Error(e.message || 'worker error'));
+          w.onmessage = (e: MessageEvent) => {
+            seen.push(e.data);
+            if ('ready' in e.data) w.postMessage({ id: 1, content: 'hostname edge-rtr-01\nsnmp-server community n0tPublic RO\n', vendorId: 'cisco-ios', kind: 'sanitize' });
+            else {
+              w.terminate();
+              resolve(seen);
+            }
+          };
+        }),
+      { engineUrl: data.engineUrl, sanitizeUrl },
+    );
+    expect(replies[0]).toEqual({ ready: true, sanitize: true });
+    expect(replies[1]).toMatchObject({ id: 1, sanitized: { text: 'hostname sfhost-1\nsnmp-server community sfcommunity-1 RO\n' } });
+    expect(paths).toContain(sanitizeUrl);
   });
 
   test('?rule=NET-MGMT-001 loads that rule\'s example and shows a NET-MGMT-001 finding', async ({ page, request }) => {

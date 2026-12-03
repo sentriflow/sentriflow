@@ -3,21 +3,65 @@
  * (plan 1b, ruling C1). scripts/build-playground.ts bundles it with the
  * engine's `scanConfig` into public/play/engine.<hash8>.js.
  *
- * Protocol: posts `{ ready: true }` once loaded; for each request
- * `{ id, content, vendorId? }` replies `{ id, outcome }`, or `{ id, error }`
- * when the request is malformed or the scan throws. Nothing leaves the worker
- * but these replies.
+ * Protocol: posts `{ ready: true, sanitize }` once loaded; for each request
+ * `{ id, content, vendorId?, kind?, keepText? }` replies `{ id, outcome }` to a
+ * scan (no kind, or 'scan') and `{ id, sanitized }` to a 'sanitize' request, or
+ * `{ id, error }` when the request is malformed or the work throws. Nothing
+ * leaves the worker but these replies.
+ *
+ * The sanitiser is not in this bundle (ruling A14: it would take the worker
+ * over its gzip budget). It is its own same-origin module,
+ * public/play/sanitize.<hash8>.js, built only when the engine root has one.
+ * The page names it in the worker URL's `sanitize` parameter
+ * (`engine.<hash8>.js?sanitize=%2Fplay%2Fsanitize.<hash8>.js`), so the worker
+ * knows at start whether it can sanitise, and a worker restarted after a time
+ * limit gets it again. It is loaded with `import()` on the first sanitise
+ * request, under the playground CSP (`script-src 'self'`).
  */
 import { scanConfig } from '@engine/browser-entry';
-import type { WorkerMessage, WorkerRequest } from '../lib/types';
+import type { SanitizeOutcome, WorkerMessage, WorkerRequest } from '../lib/types';
 
 interface WorkerScope {
+  location: { href: string };
   postMessage(message: WorkerMessage): void;
   addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void;
 }
 
+type SanitizeForShare = (content: string, vendorId?: string, keepText?: boolean) => SanitizeOutcome;
+
 // The site's type-check uses the DOM lib, where `self` is a Window.
 const scope = self as unknown as WorkerScope;
+
+/** The sanitiser module's absolute URL, from the `sanitize` parameter of this worker's URL; same origin only. */
+function sanitizerUrl(): string | undefined {
+  try {
+    const here = new URL(scope.location.href);
+    const param = here.searchParams.get('sanitize');
+    if (!param) return undefined;
+    const url = new URL(param, here);
+    return url.origin === here.origin ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const SANITIZER = sanitizerUrl();
+let sanitizer: Promise<SanitizeForShare> | undefined;
+
+/** Imports the sanitiser once; a failed import is forgotten, so the next request tries again. */
+function loadSanitizer(url: string): Promise<SanitizeForShare> {
+  if (sanitizer) return sanitizer;
+  const loading = (import(url) as Promise<unknown>).then((mod) => {
+    const fn = typeof mod === 'object' && mod !== null ? (mod as Record<string, unknown>)['sanitizeForShare'] : undefined;
+    if (typeof fn !== 'function') throw new Error('The sanitiser module has no sanitizeForShare');
+    return fn as SanitizeForShare;
+  });
+  loading.catch(() => {
+    if (sanitizer === loading) sanitizer = undefined;
+  });
+  sanitizer = loading;
+  return loading;
+}
 
 function isRequest(data: unknown): data is WorkerRequest {
   if (typeof data !== 'object' || data === null) return false;
@@ -25,7 +69,28 @@ function isRequest(data: unknown): data is WorkerRequest {
   return (
     typeof r['id'] === 'number' &&
     typeof r['content'] === 'string' &&
-    (r['vendorId'] === undefined || typeof r['vendorId'] === 'string')
+    (r['vendorId'] === undefined || typeof r['vendorId'] === 'string') &&
+    (r['kind'] === undefined || r['kind'] === 'scan' || r['kind'] === 'sanitize') &&
+    (r['keepText'] === undefined || typeof r['keepText'] === 'boolean')
+  );
+}
+
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+function sanitize(req: WorkerRequest): void {
+  if (SANITIZER === undefined) {
+    scope.postMessage({ id: req.id, error: 'This engine has no sanitiser' });
+    return;
+  }
+  loadSanitizer(SANITIZER).then(
+    (sanitizeForShare) => {
+      try {
+        scope.postMessage({ id: req.id, sanitized: sanitizeForShare(req.content, req.vendorId, req.keepText) });
+      } catch (e) {
+        scope.postMessage({ id: req.id, error: errorText(e) });
+      }
+    },
+    (e: unknown) => scope.postMessage({ id: req.id, error: `The sanitiser did not load: ${errorText(e)}` }),
   );
 }
 
@@ -36,11 +101,12 @@ scope.addEventListener('message', (event) => {
     scope.postMessage({ id: typeof id === 'number' ? id : -1, error: 'Malformed request' });
     return;
   }
+  if (data.kind === 'sanitize') return sanitize(data);
   try {
     scope.postMessage({ id: data.id, outcome: scanConfig(data.content, data.vendorId) });
   } catch (e) {
-    scope.postMessage({ id: data.id, error: e instanceof Error ? e.message : String(e) });
+    scope.postMessage({ id: data.id, error: errorText(e) });
   }
 });
 
-scope.postMessage({ ready: true });
+scope.postMessage({ ready: true, sanitize: SANITIZER !== undefined });

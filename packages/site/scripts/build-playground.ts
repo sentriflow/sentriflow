@@ -4,9 +4,15 @@
  *   public/play/engine.<hash8>.js   the engine worker: src/play/worker.ts with the
  *                                   engine root's scripts/browser-entry.ts (ESM)
  *   public/play/play.<hash8>.js     the page script: src/play/ui.ts
+ *   public/play/sanitize.<hash8>.js the config sanitiser: the engine root's
+ *                                   scripts/browser-sanitize-entry.ts (ESM), which
+ *                                   the worker imports on the first sanitise request
+ *                                   (ruling A14). Only when the engine root has that
+ *                                   file: an older release has none, and its
+ *                                   presence is the playground's capability to sanitise.
  *   public/play/examples/<ID>.js    `export default {"vendor":"<id>","text":"<failing example>"}`
  *                                   for every rule with examples in the engine root
- *   src/data/playground-assets.json `{ engine, ui }`: the two scripts' URLs
+ *   src/data/playground-assets.json `{ engine, ui, sanitize? }`: the scripts' URLs
  *
  * <hash8> is the first 8 hex digits of the file's SHA-256. public/play/ is
  * rebuilt from scratch, so no stale script is left behind. Every output is
@@ -30,6 +36,7 @@ import type { PlaygroundAssets } from '../src/lib/types';
 const SITE = resolve(import.meta.dir, '..');
 const REPO = resolve(SITE, '..', '..');
 const ENTRY = 'scripts/browser-entry.ts';
+const SANITIZE_ENTRY = 'scripts/browser-sanitize-entry.ts';
 const EXAMPLES = 'packages/rules-default/examples/index.ts';
 
 export class PlaygroundBuildError extends Error {
@@ -101,15 +108,24 @@ export async function buildPlayground(engineRoot: string, site: string = SITE): 
 
   const engine = await hashedBundle(out, 'engine', join(site, 'src', 'play', 'worker.ts'), { '@engine/browser-entry': entry });
   const ui = await hashedBundle(out, 'play', join(site, 'src', 'play', 'ui.ts'));
+  const sanitizeEntry = join(engineRoot, SANITIZE_ENTRY);
+  const sanitize = existsSync(sanitizeEntry) ? await hashedBundle(out, 'sanitize', sanitizeEntry) : undefined;
   const examples = await writeExamples(engineRoot, join(out, 'examples'));
 
-  const assets: PlaygroundAssets = { engine: `/play/${engine.file}`, ui: `/play/${ui.file}` };
+  const assets: PlaygroundAssets = {
+    engine: `/play/${engine.file}`,
+    ui: `/play/${ui.file}`,
+    ...(sanitize ? { sanitize: `/play/${sanitize.file}` } : {}),
+  };
   const assetsFile = join(site, 'src', 'data', 'playground-assets.json');
   mkdirSync(resolve(assetsFile, '..'), { recursive: true });
   writeFileSync(assetsFile, `${JSON.stringify(assets)}\n`);
 
   const size = (b: Buffer): string => `${b.length} bytes, ${gzipSync(b).length} gzip`;
-  console.log(`build-playground: engine ${assets.engine} (${size(engine.bytes)}); ui ${assets.ui} (${size(ui.bytes)}); ${examples} example modules (engine root ${engineRoot})`);
+  const sanitizeNote = sanitize ? `sanitiser ${assets.sanitize} (${size(sanitize.bytes)})` : `no sanitiser (the engine root has no ${SANITIZE_ENTRY})`;
+  console.log(
+    `build-playground: engine ${assets.engine} (${size(engine.bytes)}); ui ${assets.ui} (${size(ui.bytes)}); ${sanitizeNote}; ${examples} example modules (engine root ${engineRoot})`,
+  );
   return assets;
 }
 
