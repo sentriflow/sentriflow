@@ -4,9 +4,9 @@ checks: |
 
   Interfaces without such a description are not judged. The rule reads only the IPv4 command, not `ipv6 verify unicast`.
 why: |
-  Unicast Reverse Path Forwarding (uRPF) checks a packet's source address against the routing table. In strict mode the packet passes only if it arrived on the interface the router would use to reach that source; in loose mode it passes if any route to the source exists. RFC 3704 (BCP 84) describes both as ways to filter packets with spoofed source addresses.
+  Unicast Reverse Path Forwarding (uRPF) looks up a packet's source address in the forwarding table. In strict mode the packet passes only if it arrived on the interface the router would use to reach that source; RFC 3704 (BCP 84) calls this a simple way to implement an ingress filter, the filtering that denies traffic with spoofed source addresses. In loose mode the packet passes if any route to the source exists, so only packets from unrouted addresses, such as Martian addresses, are dropped; the RFC says this makes loose mode useless as an ingress filter in most cases.
 
-  Cisco's IOS hardening guide prefers loose mode where routing is asymmetric, because strict mode drops legitimate packets there. It also says not to rely on uRPF as the only protection against spoofing.
+  Cisco's IOS hardening guide prefers loose mode where routing is asymmetric, because strict mode is known to drop packets there. It also says not to rely on uRPF as the only protection against spoofing.
 sources:
   - title: "RFC 3704: Ingress Filtering for Multihomed Networks (BCP 84)"
     url: https://www.rfc-editor.org/rfc/rfc3704

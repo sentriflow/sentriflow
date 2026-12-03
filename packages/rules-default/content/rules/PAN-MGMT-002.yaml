@@ -11,4 +11,4 @@ sources:
 checked:
   against: https://docs.paloaltonetworks.com/ngfw/help/11-2/device/device-setup-operations/enable-snmp-monitoring
   date: 2026-12-03
-topic: snmp-community
+topic: snmpv3
