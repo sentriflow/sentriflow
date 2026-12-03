@@ -1,0 +1,57 @@
+# mar/03/2026 09:12:44 by RouterOS 6.49.10
+# software id = R4VN-7QK2
+#
+# model = RB4011iGS+
+# serial number = D4440E7RAV1
+# CPE for Ravensworth Bakery, Tomasz installed it
+/interface bridge
+add admin-mac=0A:5E:C2:7D:01:1F auto-mac=no name=bridge comment="LAN bridge for the Ravensworth shop floor"
+/interface ethernet
+set [ find default-name=ether1 ] comment="WAN to Selwyn Broadband acct SB-88012" mac-address=0A:5E:C2:7D:02:12
+/interface pppoe-client
+add add-default-route=yes disabled=no interface=ether1 name=pppoe-out1 password=MtPppoe2l4jnedEY!99 user=ravensworth@selwyn-bb.net
+/interface wireguard
+add listen-port=13231 name=wg0 private-key="ZE/ycgZMIpuF5tUgRxTWqZ63E/WNXgjMaBeWdPkLFIn="
+/interface wireguard peers
+add allowed-address=10.13.9.2/32 endpoint-address=44.55.13.40 interface=wg0 public-key="XiOsPCzi72M8TZ0Yr4sdnuZb/eRXxr1NaeMLTEz59+P="
+/ip address
+add address=10.13.1.1/24 interface=bridge network=10.13.1.0
+add address=44.55.13.1/30 interface=ether1 network=44.55.13.0
+/ipv6 address
+add address=2a0f:5e40:10d::1/64 interface=ether1
+/ip dns
+set servers=8.8.8.8
+/ip dns static
+add address=10.13.1.5 name=pos.ravensworth-bakery.com
+/ip ipsec identity
+add peer=peer1 secret=MtIpsec3fFpwv9Wl!93
+/ppp secret
+add name=vpn-tomasz password=MtPppFng049WGw!98 service=l2tp
+/routing bgp instance
+set default as=65113 router-id=10.13.1.1
+/routing bgp peer
+add name=upstream remote-address=44.55.13.2 remote-as=64999 tcp-md5-key=MtBgpXU7wRvzDe!86
+/snmp community
+set [ find default=yes ] name=public
+add name=mtRead8Ravensworth
+/snmp
+set contact="Ravensworth office 555-0112" enabled=yes location="Ravensworth Bakery back office shelf" trap-community=mtTrap2Selwyn
+/system clock
+set time-zone-name=Europe/London
+/system identity
+set name=mt-cpe-rav7
+/system logging action
+set remote remote=44.55.13.20
+/system note
+set note="Ravensworth Bakery router, no changes on Fridays"
+/system ntp client
+set enabled=yes server-dns-names=pool.ntp.org
+/system scheduler
+add name=report on-event="/tool fetch url=\"https://api.ravensworth-bakery.com/hb\?ref=S8PBJZXAyci3SyevL2tm\" keep-result=no" interval=1h
+/tool e-mail
+set address=10.13.1.9 from=router@ravensworth-bakery.com password=MtMailCWeZkR37O!36 user=mailrelay-rav
+/user
+add group=full name=tkowalczyk password=MtUserqsXyP8SvK!55
+add group=full name=admin password=MtAdminepspRebBA!66
+/system script
+add name=deploy source="global ref CNu3c6wj45nf8WLN98a7uiy4w97906S2DeKWkh9Q"

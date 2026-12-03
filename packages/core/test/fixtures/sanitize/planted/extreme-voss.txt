@@ -1,0 +1,85 @@
+#
+# Tue Mar 03 09:12:44 2026 UTC
+# box type             : VSP-4450GSX-PWR+
+# software version     : 8.4.2.0
+# cli mode             : ECLI
+# fabric core for Kilbride Hospital, page Aoife first
+#
+config terminal
+#
+#BOOT CONFIGURATION
+#
+boot config flags sshd
+boot config flags spbm-config-mode
+#
+#CLI CONFIGURATION
+#
+password password-history 3
+password access-level rwa VspRwac7RJY9eCa!37 1
+prompt "vsp-core-kil1"
+sys-name "vsp-core-kil1"
+banner custom
+banner "Kilbride Hospital network. Clinical systems, do not unplug."
+#
+#SYSTEM CONFIGURATION
+#
+sys name "vsp-core-kil1"
+snmp-server name "vsp-core-kil1"
+snmp-server contact "Kilbride estates 555-0139"
+snmp-server location "Kilbride Hospital, east wing comms 2"
+snmp-server community "vspRo2Kilbride" ro
+snmp-server community "vspRw9Kilbride" rw
+snmp-server community "public" ro
+snmp-server host 44.55.9.20 v2c "vspTrap6Lanark"
+#
+#SPBM CONFIGURATION
+#
+spbm
+spbm ethertype 0x8100
+router isis
+   spbm 1
+   spbm 1 nick-name 1.00.01
+   spbm 1 b-vid 4051-4052 primary 4051
+   exit
+#
+#VLAN CONFIGURATION
+#
+vlan create 10 type port-mstprstp 0
+vlan members 10 1/1-1/12 portmember
+vlan i-sid 10 10010
+interface Vlan 10
+   ip address 10.9.10.1 255.255.255.0
+   ipv6 interface address 2a0f:5e40:109::1/64
+   exit
+#
+#DVR CONFIGURATION
+#
+dvr gateway-mac 0a:5e:c2:79:01:fa
+#
+#PORT CONFIGURATION
+#
+interface GigabitEthernet 1/1
+   name "Uplink to Lanark exchange LK-2207"
+   no shutdown
+   brouter port 1/1 vlan 300 subnet 44.55.9.1/255.255.255.252
+   exit
+#
+#BGP CONFIGURATION
+#
+router bgp 65109 enable
+router bgp
+   neighbor "44.55.9.2"
+   neighbor 44.55.9.2 remote-as 64999
+   neighbor 44.55.9.2 password VspBgpTt1Ajtb1c!33
+   exit
+#
+#NTP CONFIGURATION
+#
+ntp server pool.ntp.org
+radius server host 44.55.9.30 key VspRadG1jwNGW8Y!54 used-by cli
+syslog host 1 address syslog.kilbride-hospital.org
+application
+   iqagent onboard-ref GfwWaw2VJVK5esf0IXmppRtNf2SStjuU5PoRtrjz
+   exit
+smtp receiver-email add estates-it@kilbride-hospital.org
+end

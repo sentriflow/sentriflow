@@ -1,0 +1,192 @@
+## Last commit: 2026-03-03 09:12:44 UTC by ewhitlock
+/* edge for Paxton Brewing, Edith Whitlock approves changes */
+version 21.4R3-S2.3;
+system {
+    host-name mx-edge-pax2;
+    domain-name paxton-brewing.com;
+    root-authentication {
+        encrypted-password "$6$fKYvaMqZaysKHm47$0ra3uiRJLiefsl7uqymnTfRBOX6qp3enfc.V4kIIpRjT9EIAD50ZjjIJLw3AeN8mMHijGAWCF3jyTXCa9lz4b7"; ## SECRET-DATA
+    }
+    login {
+        message "Paxton Brewing routers. Authorised engineers only.";
+        user admin {
+            class super-user;
+            authentication {
+                encrypted-password "$6$yOpzNsGC0fYY/1qP$5N67aoN8O2AROAYTU4Vnxi6T3Um2X170gmQWf8BDLv37c1eVG0O2xjlOWMBY/YTSItRMovHlv42D7goBohoM1p"; ## SECRET-DATA
+            }
+        }
+        user ewhitlock {
+            uid 2001;
+            class super-user;
+            authentication {
+                ssh-rsa "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQociRf7pH8kL5S4xmVgg8CXwgOP7M6ZizKOr6QOASHdYCPVvgJTOpFy+LoyWGr/gzN17AkAJreQXBhFzsaV5GjUE7dc+kYqeZA/UNwC2bQDMpg1AuEEUOzag8 edith@paxton-brewing.com"; ## SECRET-DATA
+                ssh-ed25519 "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI/U0z4yEOtVpXe+V2R48F5IglhEtSImd3zZt0L+LRRkB laptop"; ## SECRET-DATA
+            }
+        }
+    }
+    name-server {
+        8.8.8.8;
+    }
+    radius-server {
+        44.55.12.30 secret "$9$HXCj3m3FeP1o9D1rGyUndW47DnN.dT"; ## SECRET-DATA
+    }
+    tacplus-server {
+        10.12.0.40 {
+            secret "$9$k4T8wFG1h4DlP66IFANttURE/Xa3eg"; ## SECRET-DATA
+        }
+    }
+    syslog {
+        host syslog.paxton-brewing.com {
+            any notice;
+        }
+    }
+    archival {
+        configuration {
+            archive-sites {
+                "scp://cfgpush:JunScpP64yKKmUR!50@44.55.12.50/pax";
+            }
+        }
+    }
+    ntp {
+        authentication-key 1 type md5 value "$9$0BRED9PZmSaXbArK/Nih7oLcV/Obsp"; ## SECRET-DATA
+        server pool.ntp.org;
+    }
+}
+chassis {
+    aggregated-devices {
+        ethernet {
+            device-count 2;
+        }
+    }
+}
+security {
+    ike {
+        policy IKE-PAX {
+            pre-shared-key ascii-text "$9$vo3C5VdrzphwGW/MGZYXEAHpCVjIBd"; ## SECRET-DATA
+        }
+    }
+    macsec {
+        connectivity-association CA1 {
+            pre-shared-key {
+                ckn 848f52dc2836eabd6b88147970879fc39ef1fb24ed8bcaaf8d10fa45c1ce1d5f;
+                cak "$9$4ZCWKVfJgsGpW71RD-d3CaiLOb/HvG"; ## SECRET-DATA
+            }
+        }
+    }
+    certificates {
+        local {
+            pax-cert {
+                "-----BEGIN CERTIFICATE-----
+S/YCp7nBXDCqtyD/dhax/OPfu4uEpUQoPUgv45KA+m+vM72Zx+mwaTjW6Gwz5Xpg
+P+GKrJogGodHltTeKnPZPb3yHY8Az0Km1lQgaA0bROEr5V+aykRWejQ4mI2w4jZ/
+-----END CERTIFICATE-----"; ## SECRET-DATA
+            }
+        }
+    }
+}
+interfaces {
+    ge-0/0/0 {
+        description "Transit to Quarrington Net ckt QN-70233";
+        mac 0a:5e:c2:7c:01:1a;
+        unit 0 {
+            family inet {
+                address 44.55.12.1/30;
+            }
+            family inet6 {
+                address 2a0f:5e40:10c::1/64;
+            }
+        }
+    }
+    lo0 {
+        unit 0 {
+            family inet {
+                address 10.12.0.1/32;
+            }
+        }
+    }
+}
+snmp {
+    location "Paxton Brewing, bottling hall comms";
+    contact "Paxton IT 555-0164";
+    community jnRo3Paxton {
+        authorization read-only;
+    }
+    community public {
+        authorization read-only;
+    }
+    trap-group NMS {
+        targets {
+            44.55.12.20;
+        }
+    }
+}
+routing-options {
+    autonomous-system 65112;
+}
+protocols {
+    bgp {
+        group TRANSIT {
+            type external;
+            authentication-key "$9$a8Hsb/O2jd7MJ793PzrEYjLHKAPL96"; ## SECRET-DATA
+            peer-as 64999;
+            neighbor 44.55.12.2;
+        }
+    }
+    ospf {
+        area 0.0.0.0 {
+            interface ge-0/0/0.0 {
+                authentication {
+                    md5 1 key "$9$bsoDu5vM362EhCd0OVVhwnmW1YLU8T"; ## SECRET-DATA
+                }
+            }
+        }
+    }
+    l2circuit {
+        neighbor 10.12.0.9 {
+            interface ge-0/0/1.0 {
+                virtual-circuit-id 12;
+            }
+        }
+    }
+}
+access {
+    profile PPP-PAX {
+        client pppoe-paxton {
+            chap-secret "$9$-wxTv-oBAq5WefKsLKOYTOR9Na43YX"; ## SECRET-DATA
+        }
+    }
+    radius-server {
+        10.12.0.41 {
+            shared-key "$9$P/ydBF4DNJD90tKi2JWRbTzXkZK3B6"; ## SECRET-DATA
+        }
+    }
+}
+services {
+    ssl {
+        initiation {
+            profile PAX {
+                password "$9$nkRrsaaZJXSPduptErMOaNSkK75KMe"; ## SECRET-DATA
+            }
+        }
+    }
+}
+event-options {
+    policy NOTIFY {
+        events ui_commit;
+        then {
+            execute-commands {
+                commands {
+                    "op notify ref b7SLXDgJDKD6tVurrawr4iqdj6XIkSdlYqJJWvxm";
+                }
+            }
+            raise-trap;
+        }
+    }
+    destinations {
+        mail {
+            archive-sites {
+                "mailto:net-alerts@paxton-brewing.com";
+            }
+        }
+    }
+}

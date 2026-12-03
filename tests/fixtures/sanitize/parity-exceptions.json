@@ -1,0 +1,142 @@
+{
+  "textRules": [
+    {
+      "ruleId": "CISCO-MGMT-008",
+      "reason": "Reads the login banner text for a legal warning; the default mode replaces banner text."
+    },
+    {
+      "ruleId": "HUAWEI-IF-009",
+      "reason": "Reads the interface description to tell an external port; the default mode replaces descriptions."
+    },
+    {
+      "ruleId": "CISCO-DATA-001",
+      "reason": "Reads the interface description to tell an external (WAN, Internet, ISP) port from an internal one; the default mode replaces descriptions."
+    },
+    {
+      "ruleId": "CISCO-DATA-002",
+      "reason": "Reads the interface description to tell an external (WAN, Internet, ISP) port from an internal one; the default mode replaces descriptions."
+    },
+    {
+      "ruleId": "CISCO-DATA-003",
+      "reason": "Reads the interface description to tell an external (WAN, Internet, ISP) port from an internal one; the default mode replaces descriptions."
+    },
+    {
+      "ruleId": "CISCO-DATA-004",
+      "reason": "Reads the interface description to tell an external (WAN, Internet, ISP) port from an internal one; the default mode replaces descriptions."
+    },
+    {
+      "ruleId": "NET-SVC-005",
+      "reason": "Reads the interface description to tell an external (WAN, Internet, ISP) port from an internal one; the default mode replaces descriptions."
+    },
+    {
+      "ruleId": "NET-SVC-006",
+      "reason": "Reads the interface description to tell an external (WAN, Internet, ISP) port from an internal one; the default mode replaces descriptions."
+    },
+    {
+      "ruleId": "ARISTA-CTRL-002",
+      "reason": "Reads the interface description to tell an external (WAN, Internet, ISP) port from an internal one; the default mode replaces descriptions."
+    },
+    {
+      "ruleId": "ARISTA-SPOOF-001",
+      "reason": "Reads the interface description to tell an external (WAN, Internet, ISP) port from an internal one; the default mode replaces descriptions."
+    }
+  ],
+  "files": [
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as1border1.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+    },
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as1border1.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/london.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/london.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as1border1/show_running-config.txt",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as1border1/show_running-config.txt",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as1border2/show_running-config.txt",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as1border2/show_running-config.txt",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as3border1/show_running-config.txt",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as3border1/show_running-config.txt",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as3border2/show_running-config.txt",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as3border2/show_running-config.txt",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+    },
+    {
+      "source": "batfish",
+      "path": "projects/batfish/src/test/resources/org/batfish/grammar/palo_alto/testconfigs/high-availability",
+      "mode": "keep-text",
+      "reason": "A parser test whose host name is the configuration keyword it tests (the file's own name). D3 rule 6 replaces a host name wherever it stands as a whole word, so that keyword is renamed in the path of every line and the HA rules see no HA section. A device is not named after a configuration keyword."
+    },
+    {
+      "source": "batfish",
+      "path": "projects/batfish/src/test/resources/org/batfish/grammar/palo_alto/testconfigs/high-availability",
+      "mode": "default",
+      "reason": "A parser test whose host name is the configuration keyword it tests (the file's own name). D3 rule 6 replaces a host name wherever it stands as a whole word, so that keyword is renamed in the path of every line and the HA rules see no HA section. A device is not named after a configuration keyword."
+    },
+    {
+      "source": "batfish",
+      "path": "projects/batfish/src/test/resources/org/batfish/vendor/cisco_nxos/grammar/testconfigs/nxos_static_route",
+      "mode": "default",
+      "reason": "The detection sample is the first 2000 characters. Before sanitising it ends ahead of any NX-OS statement and the file is a low-confidence IOS guess; replacing the comments shortens the text, an NX-OS statement enters the sample, and the answer becomes the platform the corpus expects (cisco-nxos, high)."
+    },
+    {
+      "source": "batfish",
+      "path": "projects/batfish/src/test/resources/org/batfish/vendor/cisco_nxos/grammar/testconfigs/nxos_vrf",
+      "mode": "default",
+      "reason": "The detection sample is the first 2000 characters. Before sanitising it ends ahead of any NX-OS statement and the file is a low-confidence IOS guess; replacing the comments shortens the text, an NX-OS statement enters the sample, and the answer becomes the platform the corpus expects (cisco-nxos, high)."
+    }
+  ]
+}

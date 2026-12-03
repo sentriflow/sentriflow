@@ -1,0 +1,82 @@
+! Command: show running-config
+! device: eos-leaf-brk7 (DCS-7050SX3-48YC8, EOS-4.28.3M)
+!
+! boot system flash:/EOS-4.28.3M.swi
+!
+! rack 14 row C, ask Tobias Marlowe before changes
+!
+transceiver qsfp default-mode 4x10G
+!
+hostname eos-leaf-brk7
+ip domain-name quillfern-net.com
+ip name-server vrf default 8.8.8.8
+!
+ntp server pool.ntp.org
+!
+snmp-server contact Brakefield NOC desk 4471
+snmp-server location Brakefield Hall DC2 cage 9
+snmp-server community eosRo7Brakefield ro
+snmp-server community public ro
+snmp-server host 44.55.1.20 version 2c eosTrap9Wexley
+!
+spanning-tree mode mstp
+!
+aaa authorization exec default local
+!
+username admin privilege 15 role network-admin secret sha512 $6$.bTkAwmAVwQcVjVx$Wb7ZzaLIu/fzkcHyXzCqbig5ED9J.uaDTxQxEpemTrg8NEdJDA0IF0JFvxg1oXRNK6jm0WT3G142Sj/P1bOisN
+username tmarlowe privilege 15 role network-admin secret sha512 $6$Cv5cB/TBj0RbX7yu$ofD2O/dlhpCMeHW598McjHnglHCQTtwId2W8Ge9zfJifgkNiatTJ77Y0TfOiQkZZhS8dVVIfzEABqrRSkqLeGU
+!
+radius-server host 44.55.1.30 key 7 01EC33281B7E1958EC9AB021
+!
+management security
+   password encryption-key EosKeysK6nWQvxt!14
+!
+email
+   from-user eos-alerts@quillfern-net.com
+   server vrf default smtp.quillfern-net.com:587
+!
+daemon telemetry-agent
+   exec /usr/local/bin/telemetry-agent --stream-id flWNRkfoz4UKF1iqjlGeNGNm8bfklhNELMCzv9OJ
+   no shutdown
+!
+vlan 110
+   name SERVERS
+!
+interface Ethernet1
+   description Uplink to Wexley Carrier circuit WX-48213
+   no switchport
+   ip address 44.55.1.1/31
+   ipv6 address 2a0f:5e40:101::1/64
+   isis authentication key 7 0191DE5D1D4D044AC429B62B
+!
+interface Management1
+   ip address 10.1.0.10/24
+!
+interface Vlan110
+   ip address 10.1.110.2/24
+   ip virtual-router address 10.1.110.1
+   mac-address 0a:5e:c2:71:01:df
+!
+ip virtual-router mac-address 0a:5e:c2:71:02:6b
+!
+ip security
+   profile WAN-IPSEC
+      shared-key 7 139EB27A1A7C65DFFE3084A1
+!
+router bgp 65101
+   router-id 10.1.0.1
+   neighbor SPINES peer group
+   neighbor SPINES remote-as 65100
+   neighbor SPINES password 7 038C9CB4F3339EDECF3AAE33
+   neighbor 44.55.1.0 peer group SPINES
+!
+logging host syslog.quillfern-net.com
+!
+management api http-commands
+   no shutdown
+!
+banner login
+Property of Brakefield Holdings, call 555-0147
+EOF
+!
+end

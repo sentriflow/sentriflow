@@ -5,6 +5,7 @@
  */
 
 import { Glob } from 'bun';
+import { join } from 'path';
 import { isValidVendor } from '@sentriflow/core';
 
 /** 'device' = complete device configurations; 'syntax' = parser test snippets. */
@@ -127,4 +128,25 @@ export function matchesSet(set: CorpusSet, relPath: string): boolean {
     set.include.some((g) => new Glob(g).match(relPath)) &&
     !set.exclude.some((g) => new Glob(g).match(relPath))
   );
+}
+
+/**
+ * The directory that holds a source's files: its checkout under the cache. One resolver for every
+ * corpus script (run.ts, sanitize-parity.ts), so a source kept inside the repository can be added
+ * in one place; `repoRoot` is what such a source would resolve against.
+ */
+export function sourceRoot(source: CorpusSource, cache: string, _repoRoot: string): string {
+  return join(cache, 'sources', source.id);
+}
+
+/** Repo-relative paths (forward slashes) of a set's files under `root`, sorted. */
+export function setFiles(root: string, set: CorpusSet): string[] {
+  const found = new Set<string>();
+  for (const pattern of set.include) {
+    for (const rel of new Glob(pattern).scanSync({ cwd: root, onlyFiles: true, dot: false })) {
+      const posix = rel.split('\\').join('/');
+      if (matchesSet(set, posix)) found.add(posix);
+    }
+  }
+  return [...found].sort();
 }

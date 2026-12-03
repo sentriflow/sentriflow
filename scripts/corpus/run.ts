@@ -13,33 +13,22 @@
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
-import { Glob } from 'bun';
 import { analyzeFile, renderMarkdown, type CorpusReport, type FileRecord, type SourceStatus } from './analyze';
 import { parseArgs } from './args';
-import { matchesSet, parseManifest } from './manifest';
+import { parseManifest, setFiles, sourceRoot } from './manifest';
 import { buildSummary } from './summary';
 import { loadCorpusRules } from './rules';
 import type { FetchStatus } from './fetch';
 
+const REPO_ROOT = join(import.meta.dir, '..', '..');
+
 const engineCommit = (): string => {
   const proc = Bun.spawnSync(['git', 'rev-parse', '--short=12', 'HEAD'], {
-    cwd: join(import.meta.dir, '..', '..'),
+    cwd: REPO_ROOT,
     stdout: 'pipe',
     stderr: 'pipe',
   });
   return proc.exitCode === 0 ? proc.stdout.toString().trim() : 'unknown';
-};
-
-/** Repo-relative paths matching a set's include globs (minus excludes), sorted. */
-const listFiles = (root: string, include: string[], keep: (rel: string) => boolean): string[] => {
-  const found = new Set<string>();
-  for (const pattern of include) {
-    for (const rel of new Glob(pattern).scanSync({ cwd: root, onlyFiles: true, dot: false })) {
-      const posix = rel.split('\\').join('/');
-      if (keep(posix)) found.add(posix);
-    }
-  }
-  return [...found].sort();
 };
 
 async function main(): Promise<void> {
@@ -54,7 +43,7 @@ async function main(): Promise<void> {
   const sources: SourceStatus[] = [];
   for (const source of manifest.sources) {
     if (args.only && !args.only.has(source.id)) continue;
-    const root = join(cache, 'sources', source.id);
+    const root = sourceRoot(source, cache, REPO_ROOT);
     const fetched = fetchStatus[source.id];
     const base = { id: source.id, repo: source.repo, commit: source.commit, license: source.license };
     if (fetched?.status !== 'ok' || !existsSync(root)) {
@@ -64,7 +53,7 @@ async function main(): Promise<void> {
     }
     let count = 0;
     for (const set of source.sets) {
-      const paths = listFiles(root, set.include, (rel) => matchesSet(set, rel));
+      const paths = setFiles(root, set);
       const vendorRules = set.vendor === 'unsupported' ? [] : (rules.byVendor.get(set.vendor) ?? []);
       for (const rel of paths) {
         const full = join(root, rel);

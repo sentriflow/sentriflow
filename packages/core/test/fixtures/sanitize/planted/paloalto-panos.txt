@@ -1,0 +1,54 @@
+set deviceconfig system hostname pa-fw-ver6
+set deviceconfig system domain verity-insurance.com
+set deviceconfig system ip-address 10.15.0.10
+set deviceconfig system netmask 255.255.255.0
+set deviceconfig system default-gateway 10.15.0.1
+set deviceconfig system dns-setting servers primary 8.8.8.8
+set deviceconfig system ntp-servers primary-ntp-server ntp-server-address pool.ntp.org
+set deviceconfig system login-banner "Verity Insurance firewall. Activity is recorded."
+set deviceconfig system snmp-setting snmp-system contact "Verity secops 555-0136"
+set deviceconfig system snmp-setting snmp-system location "Verity Insurance, Wexford St level 2"
+set deviceconfig system snmp-setting access-setting version v2c snmp-community-string paRead9Verity
+set deviceconfig system update-server updates.paloaltonetworks.com
+set deviceconfig setting management master-key yA5ctSFaIs4ozRZH
+set mgt-config users admin phash $5$Y9SFjcr35lkRdPQA$gpK4F1sY8UNK9b3eNJ/DAFCmR7fb0MQtMYVe4S6WBGj
+set mgt-config users admin permissions role-based superuser yes
+set mgt-config users jmbeki phash $5$cHSeYQKRhJEOl0N0$Wx.x.OozBXXOyDIMrXr07ymEzWB0xFaz8KN/5yGw5Cj
+set mgt-config users jmbeki public-key c3NoLXJzYSBBQUFBQjNOemFDMXljMkVBQUFBREFRQUJBQUFCQVFEK8YHq9st+rc7VUaEi3hbFtzpd9z6WM2olu06xyyQPLLe62ruk8a/djCIHNtrGL/NKOVE+6RpYIA6rUe0x0G5VSp78sAj5p1V
+set mgt-config users jmbeki permissions role-based superuser yes
+set network interface ethernet ethernet1/1 layer3 ip 44.55.15.1/30
+set network interface ethernet ethernet1/1 layer3 ipv6 address 2a0f:5e40:10f::1/64
+set network interface ethernet ethernet1/1 comment "Internet via Yarrow Net svc YN-41906"
+set network interface ethernet ethernet1/2 layer3 ip 10.15.1.1/24
+set network profiles interface-management-profile mgmt https yes
+set network ike gateway GW-YARROW authentication pre-shared-key key -AQ==0UF9Azd+7JIElLij8pHADz9vNYn=Bt0jiQIkwOexoBitZG6thr==
+set network ike gateway GW-YARROW peer-address ip 44.55.15.40
+set network ike gateway GW-YARROW local-address interface ethernet1/1
+set network virtual-router default protocol bgp local-as 65115
+set network virtual-router default protocol bgp router-id 10.15.0.1
+set network virtual-router default protocol bgp peer-group TRANSIT peer P1 peer-address ip 44.55.15.2
+set network virtual-router default protocol bgp auth-profile BGP-AUTH secret -AQ==jG9BJjfDO9FwGCs4UorpoOpZT5Z=3GtyuYaqFXSM0kyCNIX542==
+set network virtual-wire vw1 link-state-pass-through enable yes
+set shared log-settings syslog SYSLOG-VER server S1 server syslog.verity-insurance.com
+set shared log-settings email EMAIL-VER server E1 to secops@verity-insurance.com
+set shared log-settings http HOOK server H1 address 10.15.0.80
+set shared log-settings http HOOK format config headers X-Deploy-Ref value hmfZ6CKU9nzk5kYisBk0r2RHbTxuA31zJpb5VV3j
+set shared server-profile radius RAD1 server R1 ip-address 44.55.15.30
+set shared server-profile radius RAD1 server R1 secret -AQ==ljgXdshYcAa7bbHni24/6T3NQkk=RE9LIBfZtJdk/pH9671Dlg==
+set shared local-user-database user gp-nomsa password $5$Qc4wWnbHSKQsVAqp$1vuBLZbOO55v9R4Ou4HMBxtMd/n6Kmx9IrNke3bohQF
+set shared certificate verity-cert private-key "-----BEGIN PRIVATE KEY-----
+oZFZd+8cFh59LX8GOSEkcuO4bSjjQypWQw9ER+ye7+7xkY7HfiKg6K8XqQS1Ik7F
+XUBgt539epbWCzaqFzvxiREySuOl1d3NDQHrV2ftN9YtMzHnNpzTObvBzH/bkDmd
+-----END PRIVATE KEY-----"
+set zone untrust network layer3 ethernet1/1
+set zone trust network layer3 ethernet1/2
+set address H-MAC-HOST description "badge reader near the Verity vault"
+set address H-MAC-HOST ip-netmask 10.15.1.50
+set rulebase security rules allow-out from trust
+set rulebase security rules allow-out to untrust
+set rulebase security rules allow-out source any
+set rulebase security rules allow-out destination any
+set rulebase security rules allow-out application any
+set rulebase security rules allow-out service application-default
+set rulebase security rules allow-out action allow
+set network dhcp interface ethernet1/2 server reserved 10.15.1.60 mac 0a:5e:c2:7f:01:28

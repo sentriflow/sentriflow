@@ -1,0 +1,160 @@
+#config-version=FGT60F-7.2.5-FW-build1517-230606:opmode=0:vdom=0:user=sbergstrom
+#conf_file_ver=184467440737
+#buildno=1517
+#global_vdom=1
+config system global
+    set alias "Morland branch firewall"
+    set hostname "fgt-edge-mor3"
+    set timezone 26
+end
+config system interface
+    edit "wan1"
+        set vdom "root"
+        set ip 44.55.10.1 255.255.255.252
+        set allowaccess ping
+        set description "WAN to Pendle Fibre order PF-66120"
+        set macaddr 0a:5e:c2:7a:01:82
+        config ipv6
+            set ip6-address 2a0f:5e40:10a::1/64
+        end
+    next
+    edit "internal"
+        set vdom "root"
+        set ip 10.10.1.1 255.255.255.0
+    next
+end
+config system admin
+    edit "admin"
+        set accprofile "super_admin"
+        set password ENC SH2v9FLU2FjVsbroEm4hV2OeofMVaMba9HqauV4DMutwgit7usFzlWe0uzwK+0e=
+    next
+    edit "sbergstrom"
+        set accprofile "super_admin"
+        set email-to "sven@morland-dental.com"
+        set password ENC SH2zsCRFVjxzTDChCVH7w+pBomAczzwZafxUaXQx4h82b0P5Jtg72MjbLy89Mtx=
+    next
+end
+config system dns
+    set primary 8.8.8.8
+    set domain "morland-dental.com"
+end
+config system ntp
+    set ntpsync enable
+    config ntpserver
+        edit 1
+            set server "pool.ntp.org"
+        next
+    end
+end
+config system snmp sysinfo
+    set status enable
+    set contact-info "Morland IT 555-0127"
+    set location "Morland Dental, Pendle branch rack"
+end
+config system snmp community
+    edit 1
+        set name "fgRead5Morland"
+    next
+    edit 2
+        set name "public"
+    next
+end
+config system snmp user
+    edit "snmpv3mon"
+        set auth-pwd ENC HpJesiszO8a2VOXGytrBtJYQaY1Ei1Urlh+L9GH5GWc=
+        set priv-pwd ENC sQZXPxbZkRX+GtL9TO0lOfdYE1v83NMWDzkZrNu/sgK=
+    next
+end
+config system ha
+    set group-name "morland-ha"
+    set password ENC o+TzUfIUo2QB2AblDE0xHzqrAU5v4FU76yzTmxNtqL9=
+end
+config system api-user
+    edit "automation"
+        set api-key ENC CyGyqL2mZIe0gVIRr5mcLTPiLG4SNtA68yPNjJNwFVZ=
+    next
+end
+config system ddns
+    edit 1
+        set ddns-server dyndns.org
+        set ddns-domain "fw.morland-dental.com"
+        set ddns-key ENC BzpwYQDL0Gz72quS5Q1vGOrizE1TuGh+/uRm52K48Hf=
+    next
+end
+config user local
+    edit "vpn-ingrid"
+        set type password
+        set passwd ENC dN/VJZ5bPIJ11ZmvPIHTd5lQEBr16LpVgUGeSPxBnjc=
+    next
+end
+config user radius
+    edit "RAD1"
+        set server "44.55.10.30"
+        set secret ENC dj1StVWWLKXVm+6ffvbFCgihpkECGFcty09OYaCZys/=
+        set secondary-secret ENC IcHlGPGHKI9RTue4arqfaPkUoJUgR+O2CeKiTMgAPvk=
+    next
+end
+config user tacacs+
+    edit "TAC1"
+        set server "10.10.1.40"
+        set key ENC duDnQVgboyfZhW9Hz+XrynmRI0NM3pM8/fXXAT7SQwh=
+        set secondary-key ENC Kn/+ZyZbisdrcRxiytbUxstn6TemX32saYwHkiwbHwx=
+    next
+end
+config vpn certificate local
+    edit "morland-cert"
+        set password ENC 5R8U1qS5zB8inPMnrZDGNRr1h0sKo6eaVY74qDA1+4Y=
+        set private-key "-----BEGIN ENCRYPTED PRIVATE KEY-----
+onpHNzHS+li0hRQGzjA0Tv6NfQ69Z0fXrjT80VIjcy3MU2aFzEmVG6FDPEB+SCJq
+GWX7M8ZM1J8px625JjxQF/3q2LARYyoQ6NlmeLp0ar07lZW6dnHzPovxo9RwcLMq
+-----END ENCRYPTED PRIVATE KEY-----"
+        set certificate "-----BEGIN CERTIFICATE-----
+sBTGy7bYkYMYwbNdNggxINPqdhKF3gRhq/R+hz2CsxgwhYN/nh99FAq7uiLlKcL1
+hODNhzfZ0jxBAK2h26POmKIBnYa9V0BSQQIlyeEJtwqAPVewq4k5k/gmxDtSiM3T
+-----END CERTIFICATE-----"
+    next
+end
+config vpn ipsec phase1-interface
+    edit "to-pendle"
+        set interface "wan1"
+        set remote-gw 44.55.10.40
+        set psksecret ENC 4Y13JwUyM/Wg/sRogB6qDybekR8B9wg+IV9FW0IQnkf=
+    next
+end
+config vpn ssl settings
+    set host-domain-name-suffix "vpn.morland-dental.com"
+end
+config log syslogd setting
+    set status enable
+    set server "syslog.morland-dental.com"
+end
+config system automation-action
+    edit "notify"
+        set action-type webhook
+        set uri "hooks.morland-dental.com/fgt"
+        set headers "X-Deploy-Ref: W0gkzHps8ethWTka5qu9zbft0Ud2Z5JbwzFn7u84"
+    next
+end
+config router bgp
+    set as 65110
+    set router-id 10.10.1.1
+    config neighbor
+        edit "44.55.10.2"
+            set remote-as 64999
+            set password ENC rXG46TRCUSy9RY0klGZ0ibe0CjndNduS5thrQziIpfs=
+        next
+    end
+end
+config firewall policy
+    edit 1
+        set name "out"
+        set srcintf "internal"
+        set dstintf "wan1"
+        set action accept
+        set srcaddr "all"
+        set dstaddr "all"
+        set schedule "always"
+        set service "ALL"
+        set comments "approved by Sven Bergstrom, ticket MD-4410"
+    next
+end
