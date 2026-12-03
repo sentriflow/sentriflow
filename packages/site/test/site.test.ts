@@ -9,7 +9,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { ABOUT_PLACEHOLDER, PLAYGROUND, VENDOR_PAGES } from '../src/lib/flags.mjs';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
-import { EXPERIMENTAL_MEANS, categorySlug, engineLabel, experimentalReason } from '../src/lib/text';
+import { EXPERIMENTAL_MEANS, buildLabel, catalogueDescription, categorySlug, engineLabel, experimentalReason } from '../src/lib/text';
 import type { SiteData, SiteRule } from '../src/lib/types';
 
 const SITE = resolve(import.meta.dir, '..');
@@ -536,11 +536,11 @@ describe('rule pages', () => {
 
   test('the caption names the version and says when the tool masks secrets', () => {
     const fail = decode(section(rulePage(r.id), 'fail'));
-    expect(fail).toContain(`Exact output of ${ENGINE} (run with -v ${r.examples?.vendor}) for this rule on the config above.`);
+    expect(fail).toContain(`Exact output of ${ENGINE} for this rule on the config above, run with -v ${r.examples?.vendor}.`);
     // The caption names each example's own platform id (review Minor 3).
     for (const x of DATA.rules.filter((y) => y.examples)) {
       const caption = decode(section(rulePage(x.id), 'fail'));
-      expect({ id: x.id, ok: caption.includes(`(run with -v ${x.examples?.vendor})`) }).toEqual({ id: x.id, ok: true });
+      expect({ id: x.id, ok: caption.includes(`on the config above, run with -v ${x.examples?.vendor}.`), doubled: caption.includes(') (') }).toEqual({ id: x.id, ok: true, doubled: false });
     }
     for (const x of DATA.rules.filter((y) => y.examples)) {
       const masked = decode(section(rulePage(x.id), 'fail')).includes('The tool masks the secret (****) in every message.');
@@ -1003,6 +1003,7 @@ describe('rule catalogue', () => {
     expect(d.length).toBeGreaterThanOrEqual(110);
     expect(d.length).toBeLessThanOrEqual(155);
     expect(d).toContain(String(DATA.rules.length));
+    expect(d).toBe(catalogueDescription(DATA.build, DATA.rules.length, DATA.vendors.length));
     expect(hrefsOf(html)).toContain('/rules/rules.json');
     const srcs = [...html.matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1]);
     expect(srcs).toEqual(['/copy.js']);
@@ -1381,6 +1382,17 @@ describe('navigation and rule links (Task 13)', () => {
     const offenders: string[] = [];
     for (const f of htmlFiles()) if (readFileSync(f, 'utf8').includes('docs.sentriflow.com.au/rules')) offenders.push(relative(DIST, f));
     expect(offenders).toEqual([]);
+  });
+
+  test('the footer of every page and the About page name the build the same way (review I1)', () => {
+    const label = buildLabel(DATA.build);
+    for (const file of htmlFiles()) {
+      const html = readFileSync(file, 'utf8');
+      if (!html.includes('class="foot-legal"')) continue;
+      expect({ file: relative(DIST, file), ok: html.includes(`Built from ${label} &middot; ${DATA.build.date}`) }).toEqual({ file: relative(DIST, file), ok: true });
+    }
+    expect(decode(read('about/index.html'))).toContain(`counted from the source this site was built from: ${label}.`);
+    if (DATA.build.tag === undefined) expect(label).toContain('a development build after');
   });
 
   test('home page: the demo note says each rule id links to a page that explains the finding; "Browse the rules" goes to /rules/', () => {

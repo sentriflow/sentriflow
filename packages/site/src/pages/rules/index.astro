@@ -9,7 +9,7 @@ import RuleTable from '../../components/RuleTable.astro';
 import SeverityMark from '../../components/SeverityMark.astro';
 import { getSiteData, ruleHref } from '../../lib/data';
 import { VENDOR_PAGES } from '../../lib/flags.mjs';
-import { categorySlug, engineLabel } from '../../lib/text';
+import { catalogueDescription, categorySlug, engineLabel } from '../../lib/text';
 import type { Level } from '../../lib/types';
 
 const { rules, vendors, removed, build } = getSiteData();
@@ -20,7 +20,7 @@ const sorted = [...rules].sort(
 const categories = [...new Set(rules.map((r) => r.category))].sort((a, b) => a.localeCompare(b));
 const levels: Level[] = ['error', 'warning', 'info'];
 const countOf = (l: Level): number => rules.filter((r) => r.level === l).length;
-const description = `The ${rules.length} rules SentriFlow ${build.version} checks, for ${vendors.length} network platforms. Filter by platform, severity or category; every rule has its own page.`;
+const description = catalogueDescription(build, rules.length, vendors.length);
 ---
 <BaseLayout title="All rules | SentriFlow" description={description} path="/rules/">
 <link slot="head" rel="stylesheet" href="/rules/filters.css">

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   asSentence, crumbsForRemoved, crumbsForRule, linkRuleIds, platformLabel, platformsPhrase, renderMessage, renderParagraphs, renderRemediation,
-  engineLabel, experimentalReason, linkCommits, mostCommonFindings, prevalenceRows, TIER1_BAR, TIER1_MEANS, removedDescription, renderInline, ruleDescription, ruleHeading, rulesByCategory, vendorDescription, vendorTitle,
+  buildLabel, catalogueDescription, engineLabel, experimentalReason, linkCommits, mostCommonFindings, prevalenceRows, TIER1_BAR, TIER1_MEANS, removedDescription, renderInline, ruleDescription, ruleHeading, rulesByCategory, vendorDescription, vendorTitle,
 } from '../src/lib/text';
 import { rulesJson } from '../src/lib/rules-json';
 import type { RemovedRule, SiteRule, SiteVendor } from '../src/lib/types';
@@ -221,6 +221,23 @@ describe('engine label and rules.json in tag and development builds (review I1)'
   });
   test('a development build names the release it follows and the commit', () => {
     expect(engineLabel(dev)).toBe('a development build after SentriFlow 0.11.0-rc.1 (commit 3ae645564746)');
+  });
+  test('the short build label: the version with a tag, else the development build and its commit', () => {
+    expect(buildLabel(tagged)).toBe('v0.11.0');
+    expect(buildLabel(dev)).toBe('a development build after v0.11.0-rc.1 (3ae645564746)');
+  });
+  test('the catalogue description names the build and stays 110 to 155 characters (C2)', () => {
+    expect(catalogueDescription(tagged, 564, 16)).toBe(
+      'The 564 rules SentriFlow 0.11.0 checks, for 16 network platforms. Filter by platform, severity or category; every rule has its own page.',
+    );
+    expect(catalogueDescription(dev, 564, 16)).toContain('a development build after v0.11.0-rc.1 (3ae645564746)');
+    const long = { ...dev, version: '10.12.13-rc.12', commit: 'abcdefabcdef' };
+    for (const b of [tagged, dev, long, { ...tagged, version: '10.12.13' }]) {
+      for (const [n, p] of [[9, 1], [564, 16], [12345, 16]] as const) {
+        const d = catalogueDescription(b, n, p);
+        expect({ d, ok: d.length >= 110 && d.length <= 155 }).toEqual({ d, ok: true });
+      }
+    }
   });
   test('rules.json keeps version, and marks a development build with its commit', () => {
     const rules = [rule({ id: 'X-1', title: 'T', vendors: ['cisco-ios'], level: 'error', levels: ['error'], category: 'C', cwe: [], indexable: true })];

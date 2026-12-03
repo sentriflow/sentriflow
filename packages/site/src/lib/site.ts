@@ -1,5 +1,6 @@
 /** Addresses and build facts used across the site. One place to change them. */
 import { getSiteData } from './data';
+import { buildLabel } from './text';
 
 export const ORIGIN = 'https://www.sentriflow.com.au';
 const DOCS = 'https://docs.sentriflow.com.au';
@@ -42,6 +43,8 @@ const data = getSiteData();
 
 export const build = {
   version: data.build.version,
+  /** "v<version>", or "a development build after v<version> (<commit>)" without a release tag. */
+  label: buildLabel(data.build),
   date: data.build.date,
   ruleCount: data.rules.length,
   platformCount: data.vendors.length,

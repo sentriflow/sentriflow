@@ -47,7 +47,7 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' 
       <div class="panel-head"><strong class="panel-title">What SentriFlow reports</strong><span class="count">{counts.map((c) => <SeverityMark level={c.level} count={c.n} />)}</span></div>
       <FindingList findings={findings} label={`Findings from ${rule.id} on fails.cfg`} lineIdPrefix="F" showRuleId={false} />
     </div>
-    <p class="small muted">Exact output of {engine} (run with <code>-v {examples.vendor}</code>) for this rule on the config above.{rule.masksSecrets && <span> The tool masks the secret (<code>****</code>) in every message.</span>}</p>
+    <p class="small muted">Exact output of {engine} for this rule on the config above, run with <code>-v {examples.vendor}</code>.{rule.masksSecrets && <span> The tool masks the secret (<code>****</code>) in every message.</span>}</p>
   </section>
   <section aria-labelledby="pass">
     <h2 id="pass">A config that passes</h2>

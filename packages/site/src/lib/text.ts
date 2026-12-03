@@ -69,6 +69,33 @@ export function engineLabel(build: Pick<SiteData['build'], 'version' | 'commit' 
     : `a development build after SentriFlow ${build.version} (commit ${build.commit})`;
 }
 
+/**
+ * The short form of the same label, for the footer and the About page: "v<version>"
+ * with a release tag, else "a development build after v<version> (<commit>)".
+ */
+export function buildLabel(build: Pick<SiteData['build'], 'version' | 'commit' | 'tag'>): string {
+  return build.tag !== undefined ? `v${build.version}` : `a development build after v${build.version} (${build.commit})`;
+}
+
+/**
+ * The catalogue's meta description (ruling C2: 110 to 155 characters). A
+ * development build names itself with `buildLabel`; the longest wording that
+ * fits is used.
+ */
+export function catalogueDescription(build: Pick<SiteData['build'], 'version' | 'commit' | 'tag'>, ruleCount: number, platformCount: number): string {
+  const rules = countOf(ruleCount, 'rule');
+  const platforms = countOf(platformCount, 'network platform');
+  const candidates =
+    build.tag !== undefined
+      ? [`The ${rules} SentriFlow ${build.version} checks, for ${platforms}. Filter by platform, severity or category; every rule has its own page.`]
+      : [
+          `The ${rules} of ${buildLabel(build)}, for ${platforms}. Filter by platform, severity or category; every rule has its own page.`,
+          `The ${rules} of ${buildLabel(build)}, for ${platforms}. Filter by platform, severity or category.`,
+          `The ${rules} of ${buildLabel(build)}, for ${platforms}.`,
+        ];
+  return candidates.find((d) => d.length >= 110 && d.length <= 155) ?? candidates.find((d) => d.length <= 155) ?? candidates[candidates.length - 1] ?? '';
+}
+
 /** The rule's title, else the first sentence of its remediation. */
 export function ruleHeading(rule: SiteRule): string {
   if (rule.title) return rule.title;

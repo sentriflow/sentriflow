@@ -29,7 +29,7 @@ import { SUPPORT_EMAIL, build, links } from '../../lib/site';
   <h2>How it is built and tested</h2>
   <ul>
     <li>The engine and the rules are written in TypeScript.</li>
-    <li>{build.ruleCount} rules for {build.platformCount} platforms, counted from the source this site was built from (v{build.version}).</li>
+    <li>{build.ruleCount} rules for {build.platformCount} platforms, counted from the source this site was built from: {build.label}.</li>
     <li>The parser and rules are run on public lab and example device configurations before each release. <a href={links.corpusResults}>Corpus results and method</a>.</li>
     <li>Each rule that has examples is tested against a failing and a passing config.</li>
   </ul>
