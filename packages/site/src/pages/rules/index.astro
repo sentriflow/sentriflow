@@ -63,7 +63,7 @@ const description = `The ${rules.length} rules SentriFlow ${build.version} check
   <p><a class="more" href="/rules/rules.json" download>Download the rule data as JSON</a></p>
 
   <h2>Removed rules</h2>
-  <p>These ids no longer run. Each page says what replaced it.</p>
+  <p>These ids no longer run. Each page says when and why the rule was removed.</p>
   <ul>
     {removed.map((x) => <li><a class="mono" href={ruleHref(x.id)}>{x.id}</a>, removed in {x.removedIn}</li>)}
   </ul>

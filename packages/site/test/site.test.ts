@@ -8,6 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { ABOUT_PLACEHOLDER, PLAYGROUND, VENDOR_PAGES } from '../src/lib/flags.mjs';
+import { categorySlug } from '../src/lib/text';
 import type { SiteData, SiteRule } from '../src/lib/types';
 
 const SITE = resolve(import.meta.dir, '..');
@@ -887,7 +888,6 @@ describe('rule catalogue', () => {
   const css = read('rules/filters.css');
   const json = JSON.parse(read('rules/rules.json')) as { version: string; generated: string; rules: Array<Record<string, unknown>> };
   const rows = [...html.matchAll(/<tr\b([^>]*\bdata-v="[^"]*"[^>]*)>/g)].map((m) => m[1] ?? '');
-  const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const categories = [...new Set(DATA.rules.map((r) => r.category))];
 
   test('has one row per active rule, in vendor order then id', () => {
@@ -901,8 +901,6 @@ describe('rule catalogue', () => {
   });
 
   test('rows carry data-v, data-s and data-c', () => {
-    const doc = rows.find((r) => r.includes('data-s=') && DATA.vendors.every((v) => r.includes(v.id)));
-    expect(doc).toBeDefined();
     const ids = [...html.matchAll(/<tr\b[^>]*\bdata-v="([^"]*)"[^>]*>\s*<th scope="row"><a class="mono" href="\/rules\/([^/"]+)\//g)];
     const docRow = ids.find((m) => m[2] === 'NET-DOC-001');
     expect((docRow?.[1] ?? '').split(' ')).toEqual(DATA.vendors.map((v) => v.id));
@@ -916,7 +914,7 @@ describe('rule catalogue', () => {
     const rules = css.split('\n').filter((l) => l.startsWith('.cat:has('));
     expect(rules.length).toBe(DATA.vendors.length + categories.length + 3);
     for (const v of DATA.vendors) expect(css).toContain(`#f-platform option[value="${v.id}"]:checked) tr[data-v]:not([data-v~="${v.id}"]) { display: none; }`);
-    for (const c of categories) expect(css).toContain(`#f-cat option[value="${slug(c)}"]:checked) tr[data-c]:not([data-c="${slug(c)}"]) { display: none; }`);
+    for (const c of categories) expect(css).toContain(`#f-cat option[value="${categorySlug(c)}"]:checked) tr[data-c]:not([data-c="${categorySlug(c)}"]) { display: none; }`);
     for (const s of ['error', 'warning', 'info']) expect(css).toContain(`#f-sev-${s}:not(:checked)) tr[data-s="${s}"] { display: none; }`);
     expect(css).toContain('@supports not selector(:has(*))');
     expect(css).toContain('counter-increment');
@@ -924,6 +922,8 @@ describe('rule catalogue', () => {
     const linking = htmlFiles().filter((f) => readFileSync(f, 'utf8').includes('/rules/filters.css')).map((f) => relative(DIST, f));
     expect(linking).toEqual([join('rules', 'index.html')]);
     expect(html).toContain('<link rel="stylesheet" href="/rules/filters.css">');
+    expect(css).toContain('@media (max-width: 39.99rem)');
+    expect(css).toContain('.rule-table.filterable');
   });
 
   test('the filter controls exist, with severity counts', () => {

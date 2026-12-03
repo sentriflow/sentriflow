@@ -24,7 +24,7 @@ const { rules, caption, showPlatform = false, filterable = false } = Astro.props
 const vendors = showPlatform ? getSiteData().vendors : [];
 ---
 <div class="table-scroll" role="region" aria-label={caption} tabindex="0">
-  <table class="rule-table">
+  <table class={filterable ? 'rule-table filterable' : 'rule-table'}>
     <caption class="sr">{caption}</caption>
     <thead><tr>
       <th scope="col">Rule</th><th scope="col">Title</th><th scope="col">Severity</th>
