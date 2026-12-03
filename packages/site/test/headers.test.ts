@@ -43,4 +43,17 @@ describe('_headers matcher', () => {
     }
     expect(headersFor(blocks, '/')['content-security-policy']).not.toContain('worker-src');
   });
+
+  test('the hashed playground bundles are cached for good; the page and the examples are not', () => {
+    const blocks = parseHeaders(readFileSync(join(import.meta.dir, '..', 'public', '_headers'), 'utf8'));
+    const forever = 'public, max-age=31536000, immutable';
+    for (const path of ['/play/engine.0123abcd.js', '/play/play.0123abcd.js']) {
+      const h = headersFor(blocks, path);
+      expect(h['cache-control']).toBe(forever);
+      // The bundles keep the single playground policy.
+      expect(h['content-security-policy']).toContain("worker-src 'self'");
+      expect(h['content-security-policy']).not.toContain(', ');
+    }
+    for (const path of ['/play/', '/play/examples/NET-AAA-003.js']) expect(headersFor(blocks, path)['cache-control']).toBeUndefined();
+  });
 });
