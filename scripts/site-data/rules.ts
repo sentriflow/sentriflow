@@ -169,6 +169,7 @@ export function buildRules(
         if (why !== undefined) record.why = why;
         if (checked) record.checked = checked;
         if (c?.topic !== undefined) record.topic = c.topic;
+        if (c?.knownIssue !== undefined) record.knownIssue = c.knownIssue;
         if (ran.examples) record.examples = ran.examples;
         const since = history.firstRelease.get(rule.id);
         if (since !== undefined) record.since = since;

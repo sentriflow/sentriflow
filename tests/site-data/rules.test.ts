@@ -231,6 +231,13 @@ describe('buildRules with a fake engine', () => {
         expect(built?.checked).toEqual({ against: src, date: '2026-12-01' });
     });
 
+    it('carries the content knownIssue onto the record, and leaves it out otherwise', () => {
+        const eng = { ...engine, rules: engine.rules.filter((r) => r.id === 'NET-DOC-001') };
+        const c = emptyContent(new Map([['NET-DOC-001', { knownIssue: 'Never fires.', sources: [] }]]));
+        expect(buildRules(eng, c, corpus, emptyHistory, RELEASE_DATE)[0]?.knownIssue).toBe('Never fires.');
+        expect(buildRules(eng, emptyContent(new Map()), corpus, emptyHistory, RELEASE_DATE)[0]).not.toHaveProperty('knownIssue');
+    });
+
     it('ignores content for an id the engine does not have', () => {
         const eng = { ...engine, rules: engine.rules.filter((r) => r.id === 'NET-DOC-001') };
         const c = emptyContent(new Map([['GHOST-001', { title: 'Ghost', sources: [] }]]));

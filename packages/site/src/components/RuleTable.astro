@@ -16,7 +16,8 @@ interface Props {
   showPlatform?: boolean | undefined;
   /**
    * Catalogue mode: rows carry data-v, data-s and data-c for the CSS filters,
-   * and an incomplete rule gets a "(needs example)" / "(needs explanation)" tag.
+   * an incomplete rule gets a "(needs example)" / "(needs explanation)" tag, and
+   * a rule with a known issue a "(known issue)" tag linking to its page.
    */
   filterable?: boolean | undefined;
 }
@@ -35,7 +36,7 @@ const vendors = showPlatform ? getSiteData().vendors : [];
       {rules.map((r) => (
         <tr {...(filterable ? { 'data-v': r.vendors.join(' '), 'data-s': r.level, 'data-c': categorySlug(r.category) } : {})}>
           <th scope="row"><a class="mono" href={ruleHref(r.id)}>{r.id}</a></th>
-          <td>{ruleHeading(r)}{filterable && needsTags(r).map((t) => <>{' '}<a class="needs" href="/community/#adopt">({t})</a></>)}</td>
+          <td>{ruleHeading(r)}{filterable && r.knownIssue && <>{' '}<a class="needs" href={ruleHref(r.id)}>(known issue)</a></>}{filterable && needsTags(r).map((t) => <>{' '}<a class="needs" href="/community/#adopt">({t})</a></>)}</td>
           <td><SeverityMark level={r.level} /></td>
           {showPlatform && <td>{platformLabel(r, vendors)}</td>}
           <td>{r.category}</td>

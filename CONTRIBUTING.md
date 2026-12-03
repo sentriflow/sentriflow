@@ -123,9 +123,10 @@ checked:                                      # when the claim was last checked,
   against: https://example.com/guide          # must be one of the sources urls
   date: 2026-12-01                            # YYYY-MM-DD
 topic: remote-access                          # optional, kebab-case
+knownIssue: This rule currently never reports a finding.   # optional plain text, shown as a warning on the page
 ```
 
-A file may hold only comments; it is read as empty. `vendors.yaml` and `removed-rules.yaml` in the same folder describe the platforms and the rules that were removed. `tests/site-data/content.test.ts` checks every file, and the error names the file and the key.
+`knownIssue` is for a rule that does not yet do what it should (for example, it never reports a finding): the page shows the text in a warning box and the catalogue tags the row "(known issue)". The rule keeps its page. A file may hold only comments; it is read as empty. `vendors.yaml` and `removed-rules.yaml` in the same folder describe the platforms and the rules that were removed. `tests/site-data/content.test.ts` checks every file, and the error names the file and the key.
 
 `checks` and `why` describe the rule's code, so `packages/rules-default/content/fingerprints.json` records, for every rule whose file has either key, a hash of the rule's `check` function (and of its JSON definition for a JSON rule) and of the findings its failing example produces. When the code or those findings change, `tests/site-data/fingerprints.test.ts` fails with "content for <RULE-ID> may be stale": re-read `checks` and `why` against the code, correct them, then run `bun scripts/site-data/fingerprints.ts --write`. Run the same command after adding `checks` or `why` to a rule. Code in helpers that the check calls is not hashed, so a helper change shows up only when it changes the example findings.
 

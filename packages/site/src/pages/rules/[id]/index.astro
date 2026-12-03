@@ -8,12 +8,15 @@
  * - A rule that is not indexable yet is the "adopt this rule" variant: the
  *   fix first, what it reports, then whatever else exists, and a box saying
  *   what is missing. Served `noindex, follow`.
+ * - A rule with a known issue (content `knownIssue`) shows it in a warning
+ *   box above the first section; the page is otherwise unchanged.
  * - A removed rule (removed-rules.yaml) gets a short notice page, `noindex,
  *   follow`, with no playground link, no corpus number and no false-positive
  *   form: there is nothing to run or report.
  */
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import AdoptBox from '../../../components/AdoptBox.astro';
+import Callout from '../../../components/Callout.astro';
 import RemovedBanner from '../../../components/RemovedBanner.astro';
 import RuleFacts from '../../../components/RuleFacts.astro';
 import RuleExample from '../../../components/RuleExample.astro';
@@ -93,6 +96,9 @@ if (rule) {
     {lede && <p class="lede">{lede}</p>}
     {rule && <nav class="jump" aria-label="On this page"><span>On this page:</span> {jump.map((j) => <a href={j.href}>{j.label}</a>)}</nav>}
   </header>
+  {rule?.knownIssue && (
+    <div class="known-issue"><Callout kind="warning" title="Known issue"><p>{rule.knownIssue}</p></Callout></div>
+  )}
   {removed && (
     <div class="removed-body"><RemovedBanner rule={removed} activeIds={activeIds} /></div>
   )}

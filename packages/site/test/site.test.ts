@@ -736,6 +736,37 @@ function checklist(html: string): Record<string, boolean> {
   return out;
 }
 
+describe('known issues (review I7)', () => {
+  const known = DATA.rules.filter((r) => r.knownIssue !== undefined);
+  const catalogue = read('rules/index.html');
+
+  test('the data marks the never-failing rules, and they keep their pages and rows', () => {
+    expect(known.map((r) => r.id).sort()).toEqual(['ARU-AAA-001', 'ARU-LOG-001', 'ARU-NTP-001', 'ARU-NTP-002', 'ARU-SEC-001']);
+    for (const r of known) expect(existsSync(join(DIST, pageFile(`/rules/${r.id}/`)))).toBe(true);
+  });
+
+  test('a rule page shows its known issue as a warning callout above the first section', () => {
+    for (const r of DATA.rules) {
+      const html = rulePage(r.id);
+      const at = html.indexOf('<div class="callout callout-warning"');
+      if (r.knownIssue === undefined) {
+        expect({ id: r.id, callout: at }).toEqual({ id: r.id, callout: -1 });
+        continue;
+      }
+      expect({ id: r.id, callout: at > 0 }).toEqual({ id: r.id, callout: true });
+      expect(at).toBeLessThan(html.indexOf('<h2'));
+      const box = html.slice(at, html.indexOf('</div></div>', at));
+      expect(decode(box)).toContain('Known issue');
+      expect(decode(box)).toContain(r.knownIssue);
+    }
+  });
+
+  test('the catalogue row carries a "(known issue)" tag that links to the rule page', () => {
+    const tags = [...catalogue.matchAll(/<a class="needs" href="([^"]+)">\(known issue\)<\/a>/g)].map((m) => m[1]);
+    expect(tags.sort()).toEqual(known.map((r) => `/rules/${r.id}/`).sort());
+  });
+});
+
 describe('unfinished rule pages ("adopt this rule")', () => {
   test('every removed id has a page, and no id is both active and removed', () => {
     expect(REMOVED.length).toBeGreaterThan(0);

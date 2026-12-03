@@ -385,6 +385,7 @@ meter::-moz-meter-bar { background: var(--text); border-radius: 999px; }
 .checklist li[data-done="true"] .ck { color: var(--pass); }
 .adopt-links { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); }
 .removed-body { max-width: 46rem; padding-bottom: var(--s8); }
+.known-issue { max-width: 46rem; margin-bottom: var(--s6); }
 
 /* Vendor pages and the platform index. */
 .vendor > header + section, .vendor section + section { margin-top: var(--s7); }

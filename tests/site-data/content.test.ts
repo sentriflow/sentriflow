@@ -99,6 +99,14 @@ describe('content files in the repository', () => {
         expect(checks('NET-SEC-001')).not.toMatch(/elsewhere, including under `line con 0`/);
     });
 
+    it('marks the never-failing Aruba rules with a known issue (review I7)', () => {
+        const ids = ['ARU-AAA-001', 'ARU-LOG-001', 'ARU-NTP-001', 'ARU-NTP-002', 'ARU-SEC-001'];
+        const text = 'This rule currently never reports a finding: it only runs when the feature is already configured. A fix is planned.';
+        for (const id of ids) expect({ id, knownIssue: content.rules.get(id)?.knownIssue }).toEqual({ id, knownIssue: text });
+        const marked = [...content.rules.entries()].filter(([, r]) => r.knownIssue !== undefined).map(([id]) => id);
+        expect(marked.sort()).toEqual(ids);
+    });
+
     it('lists every vendor, Tier 1 first', () => {
         const ids = content.vendors.map((v) => v.id);
         expect([...ids].sort()).toEqual([...getAvailableVendors()].sort());
@@ -162,6 +170,14 @@ describe('content validation', () => {
     it('rejects a title over 90 characters', () => {
         const p = problemsFor(`title: ${'a'.repeat(91)}\n`);
         expect(p.some((m) => m.includes('TEST-001.yaml') && m.includes('title'))).toBe(true);
+    });
+
+    it('accepts a plain-text knownIssue and rejects an empty one', () => {
+        withRule('knownIssue: Never reports a finding.\n', (dir) => {
+            expect(loadContent(dir).rules.get('TEST-001')?.knownIssue).toBe('Never reports a finding.');
+        });
+        const p = problemsFor('knownIssue: ""\n');
+        expect(p.some((m) => m.includes('TEST-001.yaml') && m.includes('knownIssue'))).toBe(true);
     });
 
     it('rejects an unknown key', () => {
