@@ -834,21 +834,43 @@ describe('sanitizeConfig: review round 2', () => {
     expect(sanitizeConfig(fragment).text).toBe('device-label core9\npassword sfsecret-1\nhostname frag-host-1\nsysname sfhost-1\n');
   });
 
+  /** Exact output, and a second run that replaces nothing. */
+  const exact = (vendorId: string, input: string, expected: string): void => {
+    const r = sanitizeConfig(input, { vendorId });
+    expect(r.text).toBe(expected);
+    expectInvariants(input, r, { vendorId });
+  };
+
   test('keyword tables still apply on a line that starts with markup', () => {
-    const attrs = out('paloalto-panos', '<config>\n  <snmp-setting>\n    <entry name="x9entry" password="AttrPw999" secret="AttrSec88"/>\n  </snmp-setting>\n</config>\n');
-    expect(attrs).not.toContain('AttrPw999');
-    expect(attrs).not.toContain('AttrSec88');
-    expect(attrs).toContain('<entry name="x9entry" ');
-    const plain = out('paloalto-panos', '<config>\n  <entry name="x9entry" password="AttrPw999" secret="AttrSec88"/>\n</config>\n');
-    expect(plain).not.toContain('AttrPw999');
-    expect(plain).not.toContain('AttrSec88');
-    const trail = out('paloalto-panos', '<config>\n  <wpa-passphrase>ElemPass777</wpa-passphrase> password TrailPw777\n</config>\n');
-    expect(trail).not.toContain('ElemPass777');
-    expect(trail).not.toContain('TrailPw777');
-    expect(ios('<enable password XmlIosPw9>\n').text).not.toContain('XmlIosPw9');
+    // a value is replaced inside its quotes; the `"`, `/>` and `>` that close the tag stay
+    exact(
+      'paloalto-panos',
+      '<config>\n  <snmp-setting>\n    <entry name="x9entry" password="AttrPw999" secret="AttrSec88"/>\n  </snmp-setting>\n</config>\n',
+      '<config>\n  <snmp-setting>\n    <entry name="x9entry" password="sfsecret-1" secret="sfsecret-2"/>\n  </snmp-setting>\n</config>\n'
+    );
+    exact('paloalto-panos', '<config>\n  <entry name="x9entry" password="AttrPw999" secret="AttrSec88"/>\n</config>\n', '<config>\n  <entry name="x9entry" password="sfsecret-1" secret="sfsecret-2"/>\n</config>\n');
+    exact(
+      'paloalto-panos',
+      '<config>\n  <wpa-passphrase>ElemPass777</wpa-passphrase> password TrailPw777\n</config>\n',
+      '<config>\n  <wpa-passphrase>sfsecret-1</wpa-passphrase> password sfsecret-2\n</config>\n'
+    );
+    exact('cisco-ios', '<enable password XmlIosPw9>\n', '<enable password sfsecret-1>\n');
+    exact('cisco-ios', '<x key=\'It"s9secret\'>\n', '<x key=\'sfsecret-1\'>\n');
     // the case behind the exemption: an attribute on an SNMP line is not an SNMP `name=` setting
     const snmp = '<config>\n  <devices><entry name="localhost.localdomain"><deviceconfig><system><snmp-setting><snmp-system><location>Floor 2</location></snmp-system></snmp-setting></system></deviceconfig></entry></devices>\n</config>\n';
-    expect(out('paloalto-panos', snmp)).toBe(snmp.replace('Floor 2', 'sftext-1'));
+    exact('paloalto-panos', snmp, snmp.replace('Floor 2', 'sftext-1'));
+    expect(out('paloalto-panos', snmp, true)).toBe(snmp);
+  });
+
+  test('only the `name` attribute itself is skipped: a community after it is still one', () => {
+    exact('cisco-ios', '<a name="n1" snmp-server community RoLeak56 RO>\n', '<a name="n1" snmp-server community sfcommunity-1 RO>\n');
+    exact(
+      'paloalto-panos',
+      '<config>\n  <snmp-setting>\n    <entry name="x" community="CommLeak9" password="Pw8888">\n    </entry>\n  </snmp-setting>\n</config>\n',
+      '<config>\n  <snmp-setting>\n    <entry name="x" community="sfcommunity-1" password="sfsecret-1">\n    </entry>\n  </snmp-setting>\n</config>\n'
+    );
+    // a `name` attribute is never read as a community, whatever the element; the tag keeps its shape
+    exact('cisco-ios', '<snmp-community name="PubComm77"/> snmp-server community Other99x RO\n', '<snmp-community name="PubComm77"/> snmp-server community sfcommunity-1 RO\n');
   });
 
   test('the labels of a name map without regard to letter case', () => {

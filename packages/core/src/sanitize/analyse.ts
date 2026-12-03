@@ -5,7 +5,7 @@
 
 import { MAX_LINE_LENGTH } from '../constants';
 import { isBlobText, secretSpans, tokenize } from '../engine/secretMask';
-import type { SecretSpanKind } from '../engine/secretMask';
+import type { SecretSpan, SecretSpanKind } from '../engine/secretMask';
 import { PEM_BEGIN, PEM_END, armourEnd, bannerText, closingQuoteAt, delimiterAt, isHexDump, isPemBody, openQuoteAt } from './blocks';
 import { LineClaims } from './claims';
 import type { Claim, How } from './claims';
@@ -85,6 +85,82 @@ const quotesIn = (text: string): number => {
   let n = 0;
   for (let at = closingQuoteAt(text, 0); at >= 0; at = closingQuoteAt(text, at + 1)) n++;
   return n;
+};
+
+/**
+ * The line with its markup blanked out, offsets kept: tag delimiters (`<`, `</`, `>`, `/>`) and the
+ * text of each element become spaces, and so does a closing tag whole. What is left is what the
+ * keyword tables can read as words: the names and attributes of opening tags, and text after a
+ * closing tag.
+ */
+/** No blank in `start`..`end`. */
+const bare = (text: string, start: number, end: number): boolean => {
+  for (let i = start; i < end; i++) if (isBlankAt(text, i)) return false;
+  return true;
+};
+
+const withoutMarkup = (text: string): string => {
+  let out = '';
+  let inTag = false;
+  /** The tag being read is a closing one. */
+  let closing = false;
+  /** The tag being read goes whole: a closing tag, or one that is only a name (`<phash>`), which holds nothing to read as a statement and must not read as a keyword with the next tag as its value. */
+  let whole = false;
+  let elementText = false;
+  let quote = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i] ?? '';
+    let keep = true;
+    if (inTag) {
+      if (quote !== '') {
+        if (c === quote) quote = '';
+      } else if (c === '"' || c === "'") {
+        quote = c;
+      } else if (c === '>' || (c === '/' && text[i + 1] === '>')) {
+        keep = false;
+        if (c === '>') {
+          inTag = false;
+          elementText = !closing && text[i - 1] !== '/';
+        }
+      }
+      if (whole) keep = false;
+    } else if (c === '<') {
+      inTag = true;
+      closing = text[i + 1] === '/';
+      const end = text.indexOf('>', i);
+      whole = closing || (end > i && bare(text, i + 1, end));
+      elementText = false;
+      keep = false;
+    } else {
+      keep = !elementText;
+    }
+    out += keep ? c : ' ';
+  }
+  return out;
+};
+
+/**
+ * The secret spans of an XML line: secret elements from the line as it is, and keyword values from
+ * the line without its markup, so a value never takes in the `"`, `>` or `/>` that closes a tag.
+ * A value that is a whole attribute (`<snmp-community name="c"/>`) is cut down to what its quotes hold.
+ */
+const markupSpans = (text: string, snmp: boolean): SecretSpan[] => {
+  const context = snmp ? { snmp: true } : {};
+  const elements = secretSpans(text, context).filter((s) => s.kind === 'xml');
+  const out = [...elements];
+  for (const span of secretSpans(withoutMarkup(text), context)) {
+    if (span.kind === 'xml' || elements.some((e) => e.start < span.end && span.start < e.end)) continue;
+    let { start, end } = span;
+    let at = start;
+    while (at < end && text[at] !== '=' && text[at] !== '"' && text[at] !== "'" && !isBlankAt(text, at)) at++;
+    if (at > start && text[at] === '=' && (text[at + 1] === '"' || text[at + 1] === "'")) {
+      const close = text.indexOf(text[at + 1] ?? '"', at + 2);
+      start = at + 2;
+      if (close >= start && close < end) end = close;
+    }
+    if (end > start) out.push({ start, end, kind: span.kind });
+  }
+  return out.sort((a, b) => a.start - b.start);
 };
 
 /** A value left open at the end of a line. */
@@ -339,21 +415,17 @@ export class Analyser {
       }
       return;
     }
-    const spans = secretSpans(text, snmp ? { snmp: true } : {});
-    // On an XML line `name="..."` is the attribute of an element, not the `name=` setting of an SNMP
-    // statement: the community the tables read from it, and the words they hang on it, are dropped.
-    // Every other span of the line stands.
+    // On an XML line the keyword tables read the line without its markup (see `markupSpans`), and
+    // `name="..."` is the attribute of an element, not the `name=` setting of an SNMP statement: the
+    // one span the tables read from it is dropped. Every other span stands.
     const markup = text.trimStart().startsWith('<');
-    let attribute = false;
+    const spans = markup ? markupSpans(text, snmp) : secretSpans(text, snmp ? { snmp: true } : {});
     for (let k = 0; k < spans.length; k++) {
       const span = spans[k];
       if (!span) continue;
       if (markup && span.kind === 'community') {
         const [from, to] = wordBefore(text, span.start);
-        if (text[to] === '=' && text.slice(from, to).toLowerCase() === 'name') attribute = true;
-        if (attribute) continue;
-      } else {
-        attribute = false;
+        if (text[to] === '=' && text.slice(from, to).toLowerCase() === 'name') continue;
       }
       const keyId = isSmallNumber(text.slice(span.start, span.end)) && this.#isKeyId(text, span.start, span.end, spans[k - 1]?.end ?? -1, k + 1 < spans.length);
       this.#secret(claims, text, span.start, span.end, span.kind, keyId);
