@@ -1,0 +1,183 @@
+/* edge for Wickham Vets, Femi Adeyemi looks after it */
+interfaces {
+    ethernet eth0 {
+        address 44.55.16.1/30
+        address 2a0f:5e40:110::1/64
+        description "WAN to Zennor Fibre ref ZF-12088"
+        hw-id 0a:5e:c2:80:01:60
+        mac 0a:5e:c2:80:02:f3
+    }
+    ethernet eth1 {
+        address 10.16.1.1/24
+        mac-address 0a:5e:c2:80:03:37
+    }
+    pppoe pppoe0 {
+        authentication {
+            password VyPppoe9wMWMAcSB!27
+            user wickham@zennor-fibre.net
+            username wickham-pppoe
+        }
+        user-id wickham-edgeos-id
+        source-interface eth0
+    }
+    wireguard wg0 {
+        address 10.16.9.1/24
+        peer branch {
+            allowed-ips 10.16.9.2/32
+            preshared-key 4s8AamS4Vlt3kBHv6SBc9kQqPlurnc/SFa7l4BN3YiX=
+            public-key EI6hvoaPiVv37tlqpsfXeWviRnjTNapm1Tfu8ZWrpLR=
+        }
+        private-key YQxFhrljpCryamIUSeeBLZJmWdy7lYeeLdFc4QU9cd2=
+    }
+}
+protocols {
+    bgp 65116 {
+        neighbor 44.55.16.2 {
+            password VyBgpBWQfPHdaz!19
+            remote-as 64999
+        }
+    }
+    ospf {
+        area 0 {
+            network 10.16.1.0/24
+        }
+        interface eth1 {
+            authentication {
+                md5 {
+                    key-id 1 {
+                        md5-key VyOspf5DIdEmVDl!23
+                    }
+                }
+            }
+        }
+    }
+}
+service {
+    dns {
+        dynamic {
+            interface eth0 {
+                service dyndns {
+                    host-name gw.wickham-vets.co.uk
+                    login wickham-ddns
+                    password VyDdnsa71hRINCF!10
+                }
+            }
+        }
+    }
+    snmp {
+        community vyRead4Wickham {
+            authorization ro
+        }
+        community public {
+            authorization ro
+        }
+        contact "Wickham practice manager 555-0158"
+        location "Wickham Vets, reception cupboard"
+        trap-target 44.55.16.20 {
+        }
+    }
+    ssh {
+        port 22
+    }
+}
+system {
+    config-management {
+        commit-archive {
+            location "scp://cfgkeep:VyScpfeGrb8Zm2!26@44.55.16.50/wic"
+        }
+    }
+    domain-name wickham-vets.co.uk
+    domain-search {
+        domain clinic.wickham-vets.co.uk
+    }
+    host-name vy-edge-wic9
+    login {
+        user fadeyemi {
+            full-name "Folake Adeyemi-Okoro"
+            authentication {
+                encrypted-password $6$fZLmB2p///Pum7.W$VF9m8uzyganHe030GzCAbhhkvJ1zhauuv39QkD/pSbeShWW7fwUBFpmZsGSNnoYqQgaET4ajY0hKSu4K5R4zaC
+                plaintext-password ""
+                public-keys laptop {
+                    key AAAAC3NzaC1lZDI1NTE5AAAAIvlLmHj5kjiqZBcNFSXItB56iqQutIPxTacws+2nKZ3B
+                    type ssh-ed25519
+                }
+            }
+        }
+        user vyos {
+            authentication {
+                encrypted-password $6$ITfRmZwseUeQbDYS$YeJ.ykvBWAeDtKGKcSLD9R/AucSkPHz5Cx4Fvh8E02EnW7oPMe3dhKVoDoV.H5y5o2SxvbGkPOFbrsl58z39yL
+                plaintext-password VyPlainjiIHqxfR4!15
+            }
+        }
+        radius-server 44.55.16.30 {
+            secret VyRadwCzCkmhd0!71
+        }
+    }
+    name-server 8.8.8.8
+    ntp {
+        server pool.ntp.org {
+        }
+    }
+    syslog {
+        host syslog.wickham-vets.co.uk {
+            facility all {
+                level notice
+            }
+        }
+    }
+    task-scheduler {
+        task report {
+            executable {
+                arguments "--ref vDIDEfbiTMroGDhi8XpbXcyMoDH1GkglX0hHth9m --mail it@wickham-vets.co.uk"
+                path /config/scripts/report.sh
+            }
+            interval 1h
+        }
+    }
+}
+vpn {
+    ipsec {
+        site-to-site {
+            peer 44.55.16.40 {
+                authentication {
+                    mode pre-shared-secret
+                    pre-shared-secret VyPskEHx2ceFGE!23
+                }
+            }
+        }
+    }
+    l2tp {
+        remote-access {
+            authentication {
+                local-users {
+                    username locum-vet {
+                        password VyL2tpGYNhA1IEG!88
+                    }
+                }
+            }
+            ipsec-settings {
+                authentication {
+                    mode pre-shared-secret
+                    pre-shared-secret VyL2pskr6UyppkOt!25
+                }
+            }
+        }
+    }
+    openvpn-keys {
+        key c1f2fd58f720bd2ba9355df44f2d169e98d506d5844ff22d323f3e10b4f77f04
+        secret VySecu5vJ6M88j!19
+        passphrase VyPassq8LC87qCc!54
+    }
+}
+pki {
+    certificate wickham {
+        certificate "-----BEGIN CERTIFICATE-----
+iu1wJ/8wDvHLV+gwzR9J/Vf0SpeCy9Ce686vuNdUUj4Dgv8yQAAExrg5ymvgxDDR
+TnYv/XlBu8fdCpAnQ9deVzjUFKB5hULdqMD7qX80a1lJwcuEutXJd4GpM2ta/blh
+-----END CERTIFICATE-----"
+    }
+}
+
+// Warning: Do not remove the following line.
+// vyos-config-version: "bgp@4:conntrack@5:dns-dynamic@4:firewall@10:interfaces@29:ipsec@12:nat@5:ntp@2:pppoe-server@6:snmp@3:ssh@2:system@26:wireguard@1"
+// Release version: 1.4.0

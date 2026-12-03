@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import {
   MAX_BYTES,
   banners,
+  engineWorkerUrl,
   bannersFor,
   outcomeDefaults,
   suppressedNote,
@@ -18,7 +19,7 @@ import {
   type UiFinding,
 } from '../src/play/logic';
 import { EngineRunner } from '../src/play/runner';
-import type { ScanOutcome, SiteData } from '../src/lib/types';
+import type { SanitizeOutcome, ScanOutcome, SiteData } from '../src/lib/types';
 
 const f = (level: UiFinding['level'], line = 1, ruleId = 'X-1'): UiFinding => ({ ruleId, level, message: 'm', line });
 
@@ -227,11 +228,13 @@ function fakeTimers() {
     }) as unknown as typeof clearTimeout,
     advance(ms: number) {
       now += ms;
-      for (const t of [...list]) {
-        if (t.at <= now) {
-          list.splice(list.indexOf(t), 1);
-          t.fn();
-        }
+      // Due timers fire in due-time order (ties in the order they were set), as real timers do.
+      const due = list.filter((t) => t.at <= now).sort((a, b) => a.at - b.at || a.id - b.id);
+      for (const t of due) {
+        // A timer cleared by an earlier one in this same advance does not fire (as with real timers).
+        if (!list.includes(t)) continue;
+        list.splice(list.indexOf(t), 1);
+        t.fn();
       }
     },
   };
@@ -393,4 +396,198 @@ test('a reply from the old worker after a timeout restart is ignored', async () 
   const ob: ScanOutcome = { vendor: null, findings: [], reason: 'fresh' };
   second.emit({ id: idOf(second), outcome: ob });
   expect(await pb).toEqual({ outcome: ob });
+});
+
+// ---- sanitise requests (Task 7) ----
+
+const sanitized: SanitizeOutcome = {
+  text: 'hostname sfhost-1\n',
+  spans: [{ line: 0, start: 9, end: 17, category: 'name' }],
+  report: {
+    vendor: { id: 'cisco-ios', name: 'Cisco IOS' },
+    lines: 1,
+    replacedLines: 1,
+    counts: {
+      secret: { values: 0, replacements: 0 },
+      'snmp-community': { values: 0, replacements: 0 },
+      account: { values: 0, replacements: 0 },
+      ipv4: { values: 0, replacements: 0 },
+      ipv6: { values: 0, replacements: 0 },
+      mac: { values: 0, replacements: 0 },
+      serial: { values: 0, replacements: 0 },
+      name: { values: 1, replacements: 1 },
+      text: { values: 0, replacements: 0 },
+      token: { values: 0, replacements: 0 },
+    },
+    notices: [],
+  },
+};
+
+test('canSanitize is false until a ready message says the engine has the sanitiser', async () => {
+  const { runner } = mk();
+  expect(runner.canSanitize).toBe(false);
+  FakeWorker.all[0]!.emit({ ready: true, sanitize: true });
+  await runner.ready;
+  expect(runner.canSanitize).toBe(true);
+});
+
+test('canSanitize stays false for a ready message without the sanitiser', async () => {
+  for (const ready of [{ ready: true }, { ready: true, sanitize: false }]) {
+    const { runner } = mk();
+    FakeWorker.all[0]!.emit(ready);
+    await runner.ready;
+    expect(runner.canSanitize).toBe(false);
+  }
+});
+
+test('canSanitize follows the ready message of a restarted worker', async () => {
+  const { runner, timers } = mk();
+  FakeWorker.all[0]!.emit({ ready: true, sanitize: true });
+  const p = runner.check('a');
+  timers.advance(5000);
+  expect(await p).toEqual({ timedOut: true });
+  FakeWorker.all[1]!.emit({ ready: true, sanitize: false });
+  await runner.ready;
+  expect(runner.canSanitize).toBe(false);
+});
+
+test('sanitize posts a sanitise request and resolves with the sanitised outcome', async () => {
+  const { runner } = mk();
+  const w = FakeWorker.all[0]!;
+  w.emit({ ready: true, sanitize: true });
+  const p = runner.sanitize('hostname r1\n', 'cisco-ios', true);
+  expect(w.sent).toEqual([{ id: idOf(w), content: 'hostname r1\n', vendorId: 'cisco-ios', kind: 'sanitize', keepText: true }]);
+  w.emit({ id: idOf(w), sanitized });
+  expect(await p).toEqual({ sanitized });
+});
+
+test('sanitize without a platform or keepText sends neither', async () => {
+  const { runner } = mk();
+  const w = FakeWorker.all[0]!;
+  w.emit({ ready: true, sanitize: true });
+  const p = runner.sanitize('hostname r1\n');
+  expect(w.sent).toEqual([{ id: idOf(w), content: 'hostname r1\n', kind: 'sanitize' }]);
+  w.emit({ id: idOf(w), error: 'boom' });
+  expect(await p).toEqual({ error: 'boom' });
+});
+
+test('sanitize times out like check: the worker is terminated and restarted', async () => {
+  const { runner, timers } = mk();
+  const first = FakeWorker.all[0]!;
+  first.emit({ ready: true, sanitize: true });
+  // The module is loaded, so later sanitise requests have check's limit.
+  const loaded = runner.sanitize('load');
+  first.emit({ id: idOf(first), sanitized });
+  await loaded;
+  const pc = runner.check('a');
+  const ps = runner.sanitize('b');
+  timers.advance(4999);
+  timers.advance(1);
+  expect(await pc).toEqual({ timedOut: true });
+  expect(await ps).toEqual({ error: 'The engine was restarted' });
+  expect(first.terminated).toBe(true);
+  expect(FakeWorker.all.length).toBe(2);
+
+  const second = FakeWorker.all[1]!;
+  second.emit({ ready: true, sanitize: true });
+  const loaded2 = runner.sanitize('load');
+  second.emit({ id: idOf(second), sanitized });
+  await loaded2;
+  const p = runner.sanitize('c');
+  timers.advance(5000);
+  expect(await p).toEqual({ timedOut: true });
+  expect(second.terminated).toBe(true);
+  expect(FakeWorker.all.length).toBe(3);
+});
+
+test('a reply of the wrong kind settles nothing but its own request', async () => {
+  const { runner } = mk();
+  const w = FakeWorker.all[0]!;
+  w.emit({ ready: true, sanitize: true });
+  const pc = runner.check('a');
+  const idC = idOf(w);
+  const ps = runner.sanitize('b');
+  const idS = idOf(w);
+  w.emit({ id: idS, sanitized });
+  const outcome: ScanOutcome = { vendor: null, findings: [], reason: 'r' };
+  w.emit({ id: idC, outcome });
+  expect(await ps).toEqual({ sanitized });
+  expect(await pc).toEqual({ outcome });
+});
+
+test('after a load error, sanitize fails fast with the error', async () => {
+  const { runner } = mk();
+  FakeWorker.all[0]!.onerror?.({ message: 'load failed' });
+  expect(await runner.ready.then(() => 'ready', (e: unknown) => (e instanceof Error ? e.message : String(e)))).toBe('load failed');
+  expect(await runner.sanitize('a')).toEqual({ error: 'load failed' });
+});
+
+test('engineWorkerUrl adds the sanitiser module URL as the sanitize parameter, when there is one', () => {
+  expect(engineWorkerUrl('/play/engine.0123abcd.js')).toBe('/play/engine.0123abcd.js');
+  expect(engineWorkerUrl('/play/engine.0123abcd.js', '')).toBe('/play/engine.0123abcd.js');
+  expect(engineWorkerUrl('/play/engine.0123abcd.js', '/play/sanitize.89abcdef.js')).toBe(
+    '/play/engine.0123abcd.js?sanitize=%2Fplay%2Fsanitize.89abcdef.js',
+  );
+});
+
+test('the sanitise request that loads the module gets 20 s; later ones the check limit; a restarted worker loads again', async () => {
+  const { runner, timers } = mk();
+  const first = FakeWorker.all[0]!;
+  first.emit({ ready: true, sanitize: true });
+  // First request: 5 s is not enough to time it out, 20 s is not reached before the reply.
+  const p1 = runner.sanitize('a');
+  timers.advance(19_999);
+  expect(first.terminated).toBe(false);
+  first.emit({ id: idOf(first), sanitized });
+  expect(await p1).toEqual({ sanitized });
+  // Second request: check's limit.
+  const p2 = runner.sanitize('b');
+  timers.advance(5000);
+  expect(await p2).toEqual({ timedOut: true });
+  expect(first.terminated).toBe(true);
+  // The restarted worker has not loaded the module: its first sanitise request gets 20 s again.
+  const second = FakeWorker.all[1]!;
+  second.emit({ ready: true, sanitize: true });
+  const p3 = runner.sanitize('c');
+  timers.advance(19_999);
+  expect(second.terminated).toBe(false);
+  timers.advance(1);
+  expect(await p3).toEqual({ timedOut: true });
+  expect(second.terminated).toBe(true);
+  expect(FakeWorker.all.length).toBe(3);
+});
+
+test('a sanitise request that fails to load keeps the long limit for the next one', async () => {
+  const { runner, timers } = mk();
+  const w = FakeWorker.all[0]!;
+  w.emit({ ready: true, sanitize: true });
+  const p1 = runner.sanitize('a');
+  w.emit({ id: idOf(w), error: 'The sanitiser did not load: x' });
+  expect(await p1).toEqual({ error: 'The sanitiser did not load: x' });
+  const p2 = runner.sanitize('b');
+  timers.advance(19_999);
+  expect(w.terminated).toBe(false);
+  timers.advance(1);
+  expect(await p2).toEqual({ timedOut: true });
+});
+
+test('a check keeps its own limit before the module is loaded', async () => {
+  const { runner, timers } = mk();
+  FakeWorker.all[0]!.emit({ ready: true, sanitize: true });
+  const p = runner.check('a');
+  timers.advance(5000);
+  expect(await p).toEqual({ timedOut: true });
+});
+
+test('one advance past both a 20 s and a 5 s limit fires the earlier-due one first', async () => {
+  const { runner, timers } = mk();
+  const first = FakeWorker.all[0]!;
+  first.emit({ ready: true, sanitize: true });
+  const ps = runner.sanitize('a'); // set first, due at 20 s (the module is not loaded)
+  const pc = runner.check('b'); // set second, due at 5 s
+  timers.advance(25_000);
+  // The check's limit is due first: it times out and the restart fails the sanitise, whose own timer is cleared.
+  expect(await pc).toEqual({ timedOut: true });
+  expect(await ps).toEqual({ error: 'The engine was restarted' });
+  expect(FakeWorker.all.length).toBe(2);
 });

@@ -1,0 +1,66 @@
+version 8.10
+! Serial No: DL0FEN5521
+! controller pair for the Fenwick head office
+hostname "wlc-hq-fen2"
+clock timezone UTC 0
+ip domain-name "fenwick-group.org"
+ip name-server 8.8.8.8
+mgmt-user admin root 577380884d4ec9a5fe52aa53c8007395ea971e8b1616e19034
+mgmt-user rokonkwo root 606bbfb2a7c46b010950cc4ddc1144f84002b123ba1ae8bbca
+!
+aaa authentication-server radius "RAD1"
+    host 44.55.4.30
+    key "WlcRadapyTTA1Hi!28"
+    nas-identifier "wlc-hq-fen2"
+!
+aaa server-group "Corp-RADIUS"
+    auth-server RAD1 position 1
+!
+wlan ssid-profile "Corp-Secure"
+    essid "FenwickStaff"
+    opmode wpa2-psk-aes
+    wpa-passphrase 4beb7421a9bee35b4be53e889556b1b1e533796e7adc4d9d
+!
+wlan virtual-ap "Corp-vap"
+    ssid-profile "Corp-Secure"
+    vlan 10
+!
+ap system-profile "default"
+    ap-console-password d77f06cc3e0ea92b1e4f566bf51c4df6b3c692d23a67644b
+    lms-ip 10.4.0.10
+!
+crypto-local ipsec-map SITE2 100
+    peer-ip 44.55.4.40
+    pre-shared-key "WlcPsklmJiLkVen!15"
+!
+snmp-server community wlcRead3Fenwick
+snmp-server community public
+snmp-server host 44.55.4.20 version 2c wlcTrap5Okonkwo
+syscontact "Fenwick wireless team, Ruth Okonkwo"
+syslocation "Fenwick House level 3 MDF"
+!
+interface gigabitethernet 0/0/0
+    description "Trunk to Fenwick core FC-221"
+    trusted
+!
+interface vlan 10
+    ip address 10.4.10.1 255.255.255.0
+    ipv6 address 2a0f:5e40:104::1/64
+!
+ip default-gateway 10.4.10.254
+router bgp 65104
+    bgp router-id 10.4.10.1
+    neighbor 10.4.10.254 remote-as 64999
+!
+ntp server pool.ntp.org
+logging syslog.fenwick-group.org
+ap-group "default"
+    virtual-ap "Corp-vap"
+!
+netdestination wired-clients
+    host 10.4.20.5
+!
+local-custom-cert local-mac "0a:5e:c2:74:01:49" ca-cert "fenwick-ca" server-cert "fenwick-wlc"
+airgroup cppm-server aaa query-id SHljV1VuaS0VizyJrlRjGcKJUDLmut4cB8BkGv76
+smtp-notify recipient wifi-oncall@fenwick-group.org
+end

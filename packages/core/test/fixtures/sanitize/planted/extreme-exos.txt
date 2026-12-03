@@ -1,0 +1,59 @@
+#
+# Module devmgr configuration.
+#
+# distribution stack for Jedburgh Council, see Morag
+configure snmp sysname "exos-dist-jed9"
+configure snmp syscontact "Jedburgh ICT desk 555-0155"
+configure snmp syslocation "Jedburgh Council annex, room 12"
+configure timezone 0
+create account admin mdalgleish encrypted "$5$nBh7AvbZdh0RNh.i$GjPr2j3920A1cAZfG8II1QMwsmhAnS7px6izeRuosTz"
+configure account admin encrypted "$5$AxTbzHqzeVe7yTKo$yh1IWXofqGICEnDV7QD4SKjIJmvQteHKrsV00pT8RCq"
+
+#
+# Module vlan configuration.
+#
+configure vlan default delete ports all
+create vlan "Mgmt" tag 10
+create vlan "Transit" tag 300
+configure vlan Mgmt ipaddress 10.8.10.1 255.255.255.0
+configure vlan Transit ipaddress 44.55.8.1 255.255.255.252
+configure vlan Transit ipaddress 2a0f:5e40:108::1/64
+configure vlan Mgmt add ports 1:1-1:4 untagged
+configure ports 1:49 display-string "uplink"
+configure ports 1:49 description-string "Fibre to Kelso exchange KX-1140"
+enable sharing 1:49 grouping 1:49-50 algorithm address-based L3 lacp
+configure mlag peer "peer1" lacp-mac 0a:5e:c2:78:01:cf
+create fdb 0a:5e:c2:78:02:5d vlan Mgmt port 1:2
+
+#
+# Module snmpMaster configuration.
+#
+configure snmp community "exRo4Jedburgh" read-only
+configure snmp community "exRw7Jedburgh" read-write
+configure snmp community "public" read-only
+configure snmp add trapreceiver 44.55.8.20 community "exTrap3Kelso"
+
+#
+# Module aaa configuration.
+#
+configure radius mgmt-access primary server 44.55.8.30 1812 client-ip 10.8.10.1 vr VR-Default
+configure radius mgmt-access primary shared-secret encrypted "#$r319LnJcoWrLXuRlYoJLET/h30eQzEDTLMjUNVJq=="
+
+#
+# Module bgp configuration.
+#
+configure bgp AS-number 65108
+configure bgp routerid 10.8.10.1
+create bgp neighbor 44.55.8.2 remote-AS-number 64999
+configure bgp neighbor 44.55.8.2 password encrypted "#$7LoilLnmI/GycxkTAxkeoYivZQiE=="
+
+#
+# Module exsshd configuration.
+#
+enable ssh2
+configure sntp-client primary pool.ntp.org vr VR-Default
+enable sntp-client
+configure syslog add syslog.jedburgh-council.net:514 vr VR-Default local7
+enable syslog
+configure ems xml-notification target relay-id dOOfUExPslv2TFDFmOqnS1v98F6FTBidJfPNDij8
+configure upm profile mailer recipient ict-alerts@jedburgh-council.net

@@ -47,7 +47,7 @@ describe('_headers matcher', () => {
   test('the hashed playground bundles are cached for good; the page and the examples are not', () => {
     const blocks = parseHeaders(readFileSync(join(import.meta.dir, '..', 'public', '_headers'), 'utf8'));
     const forever = 'public, max-age=31536000, immutable';
-    for (const path of ['/play/engine.0123abcd.js', '/play/play.0123abcd.js']) {
+    for (const path of ['/play/engine.0123abcd.js', '/play/play.0123abcd.js', '/play/sanitize.0123abcd.js', '/play/share.0123abcd.js']) {
       const h = headersFor(blocks, path);
       expect(h['cache-control']).toBe(forever);
       // The bundles keep the single playground policy.
@@ -55,5 +55,15 @@ describe('_headers matcher', () => {
       expect(h['content-security-policy']).not.toContain(', ');
     }
     for (const path of ['/play/', '/play/examples/NET-AAA-003.js']) expect(headersFor(blocks, path)['cache-control']).toBeUndefined();
+  });
+
+  test('/play/share.* (the share panel module, gecko#60 Task 8) is cached for good under the playground policy', () => {
+    const blocks = parseHeaders(readFileSync(join(import.meta.dir, '..', 'public', '_headers'), 'utf8'));
+    const h = headersFor(blocks, '/play/share.89abcdef.js');
+    expect(h['cache-control']).toBe('public, max-age=31536000, immutable');
+    expect(h['content-security-policy']).toContain("connect-src 'none'");
+    expect(h['content-security-policy']).not.toContain(', ');
+    // Only the hashed bundle: a page under /play/ named like it is not.
+    expect(headersFor(blocks, '/play/sharing/')['cache-control']).toBeUndefined();
   });
 });

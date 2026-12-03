@@ -1,0 +1,150 @@
+// The config sanitiser (gecko#60, design D1-D10): replaces secrets and identity in a device
+// configuration with stable placeholders, line by line. The CLI and the playground share this one
+// function. It keeps every line and its ending, maps one value to one placeholder, changes nothing on
+// a second run, and replaces when in doubt. Values are matched by string scanning and Map or Set
+// lookup only; no pattern is built from the input, and nothing reported or thrown holds an input value.
+//
+// Pass 1 (analyse.ts) reads what each line holds; pass 2 (rewrite.ts) replaces it.
+
+import { SchemaAwareParser } from '../parser/SchemaAwareParser';
+import type { VendorSchema } from '../parser/VendorSchema';
+import { defaultVendor, detectVendorWithConfidence, getVendor, isValidVendor } from '../parser/vendors';
+import { Analyser } from './analyse';
+import { Rewriter } from './rewrite';
+import type { SanitizedSpan } from './rewrite';
+import { emptyStructure, readStructure } from './structure';
+import type { Structure } from './structure';
+import { SANITIZE_CATEGORIES, SanitizeError } from './types';
+import type { SanitizeCategory, SanitizeNotice } from './types';
+
+export type { SanitizedSpan } from './rewrite';
+
+export interface SanitizeOptions {
+  /** A vendor id; omitted or 'auto' detects it as the CLI does. An unknown id throws SanitizeError. */
+  vendorId?: string;
+  /** Keep descriptions, remarks, comments and banners (default false). */
+  keepText?: boolean;
+}
+
+export interface SanitizeReport {
+  /** The platform whose statements were read; null when none was detected (notice `vendor-unknown`). */
+  vendor: { id: string; name: string } | null;
+  lines: number;
+  replacedLines: number;
+  /** values = distinct input values; replacements = places replaced. */
+  counts: Record<SanitizeCategory, { values: number; replacements: number }>;
+  notices: SanitizeNotice[];
+}
+
+export interface SanitizeResult {
+  text: string;
+  spans: SanitizedSpan[];
+  report: SanitizeReport;
+}
+
+/** Platforms whose quoted values never run over several lines (their banners are the parser's free-text blocks). */
+const ONE_LINE_QUOTES: ReadonlySet<string> = new Set(['arista-eos', 'aruba-aoscx', 'aruba-aosswitch', 'aruba-wlc', 'cisco-ios', 'cisco-nxos', 'cumulus-linux']);
+
+const BOM = '\uFEFF';
+
+/** The lines of `text` and the ending of each: `\n`, `\r\n`, a bare `\r`, or '' for a last line without one. */
+const splitLines = (text: string): { texts: string[]; endings: string[] } => {
+  const texts: string[] = [];
+  const endings: string[] = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c !== 10 && c !== 13) continue;
+    const ending = c === 13 && text.charCodeAt(i + 1) === 10 ? '\r\n' : text[i] ?? '\n';
+    texts.push(text.slice(start, i));
+    endings.push(ending);
+    i += ending.length - 1;
+    start = i + 1;
+  }
+  // what follows the last ending is a line too, as `split` counts it: empty after a final newline
+  texts.push(text.slice(start));
+  endings.push('');
+  return { texts, endings };
+};
+
+/** The platform, and whether it is certain: named by the caller, or detected with high confidence. */
+const resolveVendor = (content: string, vendorId: string | undefined): { schema: VendorSchema | undefined; certain: boolean } => {
+  if (vendorId !== undefined && vendorId !== 'auto') {
+    if (!isValidVendor(vendorId)) throw new SanitizeError('unknown vendor id');
+    return { schema: getVendor(vendorId), certain: true };
+  }
+  try {
+    const detected = detectVendorWithConfidence(content);
+    return { schema: detected.vendor ?? undefined, certain: detected.confidence === 'high' };
+  } catch {
+    return { schema: undefined, certain: false };
+  }
+};
+
+/**
+ * Replaces the secrets and the identity of a device configuration with stable placeholders.
+ * The output has the same lines and line endings; a second run changes nothing. A configuration
+ * whose platform is not detected is sanitised with every platform's statements (notice
+ * `vendor-unknown`), and so is one whose platform was detected without high confidence. Throws SanitizeError, whose message holds no input value, for an unknown
+ * vendor id or when the text cannot be sanitised; the input is never returned unsanitised.
+ */
+export function sanitizeConfig(content: string, options: SanitizeOptions = {}): SanitizeResult {
+  const { schema, certain } = resolveVendor(content, options.vendorId);
+  try {
+    const notices: SanitizeNotice[] = [];
+    if (!schema) notices.push('vendor-unknown');
+
+    // A leading BOM and each line's own ending are set aside and put back
+    const bom = content.startsWith(BOM) ? BOM : '';
+    const { texts, endings } = splitLines(bom ? content.slice(1) : content);
+    const lines = texts.length - (texts[texts.length - 1] === '' ? 1 : 0);
+
+    // The tree only tells where a line stands. It is read from the lines joined by `\n`, so its
+    // line numbers are ours whatever the endings. Without it (D2.4) every table applies.
+    let structure: Structure;
+    let parsed = true;
+    try {
+      const vendor = schema ?? defaultVendor;
+      const parser = new SchemaAwareParser({ vendor });
+      const nodes = parser.parse(texts.join('\n'));
+      const format = parser.getInputFormat();
+      structure = readStructure(nodes, vendor, texts, format === 'set' || format === 'flat');
+    } catch {
+      structure = emptyStructure();
+      parsed = false;
+      notices.push('parse-failed');
+    }
+
+    const vendorId = parsed ? schema?.id : undefined;
+    const quotesRunOn = vendorId === undefined || !ONE_LINE_QUOTES.has(vendorId);
+    // a platform that was only guessed still shapes the tree, but every platform's statements are read (D2.4)
+    const analysis = new Analyser(texts, structure, certain ? vendorId : undefined, quotesRunOn, options.keepText === true).run();
+    const rewriter = new Rewriter(content, texts, analysis, vendorId === 'aruba-aosswitch');
+    const out = rewriter.run();
+    if (rewriter.slotsExhausted) notices.push('ipv4-slots-exhausted');
+
+    let text = bom;
+    for (let i = 0; i < out.length; i++) text += `${out[i] ?? ''}${endings[i] ?? ''}`;
+    // offsets on the first line count the BOM: they index the output line
+    if (bom) {
+      for (const span of rewriter.spans) {
+        if (span.line !== 0) break;
+        span.start += bom.length;
+        span.end += bom.length;
+      }
+    }
+
+    const values = rewriter.values();
+    const counts = {} as Record<SanitizeCategory, { values: number; replacements: number }>;
+    for (const category of SANITIZE_CATEGORIES) counts[category] = { values: values[category], replacements: rewriter.replacements.get(category) ?? 0 };
+    return {
+      text,
+      spans: rewriter.spans,
+      report: { vendor: schema ? { id: schema.id, name: schema.name } : null, lines, replacedLines: rewriter.replacedLines, counts, notices },
+    };
+  } catch (error) {
+    if (error instanceof SanitizeError) throw error;
+    // never the input, and never the cause: its message may quote the text
+    throw new SanitizeError('the configuration could not be sanitised');
+  }
+}

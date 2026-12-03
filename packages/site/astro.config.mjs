@@ -3,7 +3,7 @@ import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { ABOUT_PLACEHOLDER } from './src/lib/flags.mjs';
+import { ABOUT_PLACEHOLDER, SHARE_CONFIG } from './src/lib/flags.mjs';
 import { pageCommitDates } from './src/lib/page-dates.mjs';
 
 // Rule pages that are not indexable (§10.1 indexing rule), the pages of
@@ -36,6 +36,7 @@ const STATIC_PAGES = /** @type {Record<string, string>} */ ({
   '/ci/': 'ci/index.astro',
   '/about/': 'about/index.astro',
   '/community/': 'community/index.astro',
+  '/community/share-config/': 'community/share-config/index.astro',
   '/privacy/': 'privacy/index.astro',
   '/legal/': 'legal/index.astro',
 });
@@ -68,6 +69,7 @@ export default defineConfig({
         if (/\/404\/?$/.test(path)) return false;
         // A noindex page does not belong in the sitemap.
         if (noindexRules.has(path)) return false;
+        if (!SHARE_CONFIG && path === '/community/share-config/') return false;
         return !(ABOUT_PLACEHOLDER && path === '/about/');
       },
     }),

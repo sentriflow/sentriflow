@@ -9,63 +9,66 @@
  * expected vendor (warnings by code, crashes, time), and every rule defined in
  * rules-default (shipped or not) that applies to that vendor. Files are
  * processed one at a time. Writes results.json, report.md and summary.json to --out.
+ * A `path` source (the community configs) is read from this repository, not the cache.
  */
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
-import { Glob } from 'bun';
 import { analyzeFile, renderMarkdown, type CorpusReport, type FileRecord, type SourceStatus } from './analyze';
 import { parseArgs } from './args';
-import { matchesSet, parseManifest } from './manifest';
+import { isPathSource, parseManifest, sourceFiles, sourceRoot, type CorpusManifest } from './manifest';
 import { buildSummary } from './summary';
-import { loadCorpusRules } from './rules';
+import { loadCorpusRules, type CorpusRules } from './rules';
 import type { FetchStatus } from './fetch';
+
+const REPO_ROOT = join(import.meta.dir, '..', '..');
 
 const engineCommit = (): string => {
   const proc = Bun.spawnSync(['git', 'rev-parse', '--short=12', 'HEAD'], {
-    cwd: join(import.meta.dir, '..', '..'),
+    cwd: REPO_ROOT,
     stdout: 'pipe',
     stderr: 'pipe',
   });
   return proc.exitCode === 0 ? proc.stdout.toString().trim() : 'unknown';
 };
 
-/** Repo-relative paths matching a set's include globs (minus excludes), sorted. */
-const listFiles = (root: string, include: string[], keep: (rel: string) => boolean): string[] => {
-  const found = new Set<string>();
-  for (const pattern of include) {
-    for (const rel of new Glob(pattern).scanSync({ cwd: root, onlyFiles: true, dot: false })) {
-      const posix = rel.split('\\').join('/');
-      if (keep(posix)) found.add(posix);
-    }
-  }
-  return [...found].sort();
-};
+export interface CorpusRunOptions {
+  cache: string;
+  /** What a `path` source resolves against. */
+  repoRoot: string;
+  fetchStatus: Readonly<Record<string, FetchStatus>>;
+  rules: CorpusRules;
+  /** Restrict to these source ids. */
+  only?: ReadonlySet<string>;
+  log?: (line: string) => void;
+}
 
-async function main(): Promise<void> {
-  const args = parseArgs(process.argv.slice(2));
-  const manifest = parseManifest(await Bun.file(args.manifest).json());
-  const cache = resolve(args.cache);
-  const statusFile = join(cache, 'fetch-status.json');
-  const fetchStatus: Record<string, FetchStatus> = existsSync(statusFile) ? await Bun.file(statusFile).json() : {};
-  const rules = await loadCorpusRules();
-
+/**
+ * Analyses every file of every source. A git source is read from its checkout under the cache and
+ * reported as failed when it was not fetched; a `path` source is read in place from the repository
+ * and reported only when it holds at least one file, so an empty one does not add to the source count.
+ */
+export function runCorpus(manifest: CorpusManifest, options: CorpusRunOptions): { files: FileRecord[]; sources: SourceStatus[] } {
+  const log = options.log ?? ((line: string) => console.log(line));
   const files: FileRecord[] = [];
   const sources: SourceStatus[] = [];
   for (const source of manifest.sources) {
-    if (args.only && !args.only.has(source.id)) continue;
-    const root = join(cache, 'sources', source.id);
-    const fetched = fetchStatus[source.id];
-    const base = { id: source.id, repo: source.repo, commit: source.commit, license: source.license };
-    if (fetched?.status !== 'ok' || !existsSync(root)) {
+    if (options.only && !options.only.has(source.id)) continue;
+    const root = sourceRoot(source, options.cache, options.repoRoot);
+    const local = isPathSource(source);
+    const base = local
+      ? { id: source.id, path: source.path, license: source.license }
+      : { id: source.id, repo: source.repo, commit: source.commit, license: source.license };
+    const fetched = options.fetchStatus[source.id];
+    if (!local && (fetched?.status !== 'ok' || !existsSync(root))) {
       sources.push({ ...base, status: 'failed', error: fetched?.error ?? 'not fetched', files: 0 });
-      console.log(`skip ${source.id}: ${fetched?.error ?? 'not fetched'}`);
+      log(`skip ${source.id}: ${fetched?.error ?? 'not fetched'}`);
       continue;
     }
     let count = 0;
     for (const set of source.sets) {
-      const paths = listFiles(root, set.include, (rel) => matchesSet(set, rel));
-      const vendorRules = set.vendor === 'unsupported' ? [] : (rules.byVendor.get(set.vendor) ?? []);
+      const paths = existsSync(root) ? sourceFiles(source, root, set) : [];
+      const vendorRules = set.vendor === 'unsupported' ? [] : (options.rules.byVendor.get(set.vendor) ?? []);
       for (const rel of paths) {
         const full = join(root, rel);
         if (statSync(full).size === 0) continue;
@@ -75,10 +78,25 @@ async function main(): Promise<void> {
         files.push(analyzeFile(meta, buf.toString('utf8'), vendorRules));
         count++;
       }
-      console.log(`${source.id}/${set.name}: ${paths.length} files (${set.vendor}, ${set.kind})`);
+      if (!local || paths.length > 0) log(`${source.id}/${set.name}: ${paths.length} files (${set.vendor}, ${set.kind})`);
+    }
+    if (local && count === 0) {
+      log(`skip ${source.id}: no files yet in ${source.path}`);
+      continue;
     }
     sources.push({ ...base, status: 'ok', files: count });
   }
+  return { files, sources };
+}
+
+async function main(): Promise<void> {
+  const args = parseArgs(process.argv.slice(2));
+  const manifest = parseManifest(await Bun.file(args.manifest).json());
+  const cache = resolve(args.cache);
+  const statusFile = join(cache, 'fetch-status.json');
+  const fetchStatus: Record<string, FetchStatus> = existsSync(statusFile) ? await Bun.file(statusFile).json() : {};
+  const rules = await loadCorpusRules();
+  const { files, sources } = runCorpus(manifest, { cache, repoRoot: REPO_ROOT, fetchStatus, rules, ...(args.only ? { only: args.only } : {}) });
 
   const report: CorpusReport = {
     generatedAt: new Date().toISOString(),

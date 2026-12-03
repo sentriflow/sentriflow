@@ -1,0 +1,79 @@
+!Command: show running-config
+!Running configuration last done at: Tue Mar  3 09:12:44 2026
+! core pair for Harrowgate Logistics, Dana on call
+
+version 9.3(8) Bios:version 05.45
+switchname nx-core-har6
+hostname nx-core-har6
+vdc nx-core-har6 id 1
+  limit-resource vlan minimum 16 maximum 4094
+
+feature bgp
+feature ospf
+feature pim
+feature interface-vlan
+feature vpc
+
+username admin password 5 $5$plmUlSVmCkW2/3Kc$rjYvYZ2Qqt52iB.rUTG2oyRPxK2oRQEbCzA41ltRqFb role network-admin
+username dabernathy password 5 $5$XOzVeeHnPTUDnrvN$XooLzagUTfu7Fxqf59.vHnMmaPGDK2GHmdQRZ8FDEzv role network-admin
+ip domain-lookup
+ip domain-name harrowgate-logistics.com
+ip name-server 8.8.8.8
+snmp-server contact Harrowgate NOC 555-0171
+snmp-server location Harrowgate DC1 hall B row 12
+snmp-server user dabernathy network-admin auth md5 0x34d8c977dbd0ca0530b4fc9b3da836ac priv 0x40ef40b3b1f4bbeea6b59d520e6e2204 localizedkey
+snmp-server community nxRo8Harrowgate group network-operator
+snmp-server community nxAcl4Harrowgate use-acl SNMP-ACL
+snmp-server community public group network-operator
+snmp-server host 44.55.6.20 traps version 2c nxTrap2Stanhope
+ntp server pool.ntp.org use-vrf management
+ntp authentication-key 1 md5 NxNtpwTF37Cs45!84 7
+callhome
+  email-contact dc-alerts@harrowgate-logistics.com
+  phone-contact +15550164210
+  streetaddress 9 Stanhope Way, Harrowgate Park
+  customer-id HarrowgateCust12
+  site-id HAR-DC-6
+  contract-id 77120934
+  transport email smtp-server smtp.harrowgate-logistics.com port 25 use-vrf management
+
+vlan 1,100
+
+key chain OSPF-KC
+  key 1
+    key-string 7 f7565673897af3b2606b9e59
+
+vrf context management
+  ip route 0.0.0.0/0 10.6.0.1
+
+interface mgmt0
+  vrf member management
+  ip address 10.6.0.10/24
+
+interface Ethernet1/1
+  description Peering to Stanhope Carrier xc SH-90417
+  no switchport
+  mac-address 0a5e.c276.0121
+  ip address 44.55.6.1/30
+  ipv6 address 2a0f:5e40:106::1/64
+  ip ospf message-digest-key 1 md5 3 d825a4b575aed828cd4d8c0935aac860
+  ip ospf authentication-key 3 b2c03c282ba02ffa
+  ip pim hello-authentication ah-md5 3 a8cfe5e9acdc899b49a1584199dcb083ba1047ec5f98bd3a
+  no shutdown
+
+interface Vlan100
+  ip address 10.6.100.2/24
+  no shutdown
+
+router bgp 65106
+  router-id 10.6.0.1
+  neighbor 44.55.6.2
+    remote-as 64999
+    password 3 7030bbf6a890d25934de8a8e322b951b
+    address-family ipv4 unicast
+
+logging server syslog.harrowgate-logistics.com 5 use-vrf management
+event manager environment deploy_ref h5UykVVJy5QYJlXXtz7Ctr1LKH3p5kBUePq79vhT
+banner motd #
+Harrowgate Logistics core. Authorised staff only.
+#

@@ -1,0 +1,52 @@
+; JL322A Configuration Editor; Created on release #WC.16.10.0012
+; Ver #14:27.6f.f8.1d.9b.3f.bf.bb.ef.7c.59.fc.6b.fb.9f.fc.ff.ff.37.ef:fe
+; Serial Number: CN8ELM27XH
+; patched by Giulia Ferrante for the Elmhurst office
+
+hostname "sw-floor-elm5"
+module 1 type jl322a
+ip dns domain-name "elmhurst-works.net"
+ip dns server-address priority 1 8.8.8.8
+ip default-gateway 10.3.0.1
+timesync ntp
+ntp unicast
+ntp server pool.ntp.org iburst
+sntp authentication key-id 1 authentication-mode md5 SwSntp0XkGumEiG!39 trusted
+snmp-server community "public" operator
+snmp-server community "swRead2Elmhurst" operator
+snmp-server host 44.55.3.20 community "swTrap8Corrigan"
+snmp-server contact "Elmhurst facilities 555-0118" location "Elmhurst Works floor 5 closet B"
+snmpv3 engineid "80:00:00:0b:03:9c:8c:d8:3e:71:40"
+snmpv3 user "snmpmon" auth sha "b7a19a10df2da835c808578d62df4d9c93d3ae22" priv aes "b5cacf419bfca2afa6c49bb4327b1cd3"
+radius-server host 44.55.3.30 key "SwRadLPIgcOMS9!52"
+tacacs-server host 10.3.0.50 encrypted-key "rj9AonJQpZN/ZfHDv5OaW3FMKMH6nEbtBTuav7EoZOZ="
+encrypt-credentials pre-shared-key plaintext "cf31e794c5bfd566625468a58644974def546f1f9c103b5b560f9d55e4905018"
+aaa port-access supplicant 24 identity "uplink-elm-supp" secret
+aaa authentication local-user "gferrante" group "Level-15" password sha256 "31d2cd7f8c8fce28645567fafe126f62ff6175e26e86f74a78b79074f63861c3"
+password manager user-name "elmmgr" sha256 "030f647111386155d5ebb64f8e9206cd594e497710b88fd706aa0903d45b6cf7"
+password operator plaintext "SwOperZ0IiVd1xI!34"
+encrypted-password port-access "0x9QsEzvYX63YzufY7Z8HU3eYvbT8m+U2b/hhNqP4UF="
+macsec policy "UPLINK"
+   mode pre-shared-key ckn e965ae621b42b7120ce02b3fe5503389 encrypted-cak "q76Ywo43/AXDlqVjFeiAu7Hh5AtKvm3mFVcpcn8KD4s="
+   exit
+port-security 5 learn-mode static mac-address 0a5ec2-730512
+vlan 1
+   name "DEFAULT_VLAN"
+   untagged 1-24
+   ip address 10.3.1.10 255.255.255.0
+   exit
+vlan 300
+   name "Transit"
+   tagged Trk1
+   ip address 44.55.3.1 255.255.255.252
+   ipv6 address 2a0f:5e40:103::1/64
+   exit
+router bgp 65103
+   neighbor 44.55.3.2 remote-as 64999
+   exit
+logging syslog.elmhurst-works.net
+sflow 1 destination 10.3.0.60
+job "cfgsync" at reboot "copy running-config tftp 10.3.0.70 sw-floor.cfg"
+activate provision-ref NYjpElcNH0mmStbMa9UGOaNqariaqBYdtjTiEs2o
+banner motd "Elmhurst Works private switch, contact gferrante@elmhurst-works.net"
+spanning-tree

@@ -1,0 +1,2429 @@
+{
+ "arista-eos": {
+  "values": [
+   {
+    "value": "eos-leaf-brk7",
+    "category": "name"
+   },
+   {
+    "value": "quillfern-net.com",
+    "category": "name"
+   },
+   {
+    "value": "tmarlowe",
+    "category": "account"
+   },
+   {
+    "value": "rack 14 row C, ask Tobias Marlowe before changes",
+    "category": "text"
+   },
+   {
+    "value": "Brakefield NOC desk 4471",
+    "category": "text"
+   },
+   {
+    "value": "Brakefield Hall DC2 cage 9",
+    "category": "text"
+   },
+   {
+    "value": "eosRo7Brakefield",
+    "category": "snmp-community"
+   },
+   {
+    "value": "44.55.1.20",
+    "category": "ipv4"
+   },
+   {
+    "value": "eosTrap9Wexley",
+    "category": "snmp-community"
+   },
+   {
+    "value": "$6$.bTkAwmAVwQcVjVx$Wb7ZzaLIu/fzkcHyXzCqbig5ED9J.uaDTxQxEpemTrg8NEdJDA0IF0JFvxg1oXRNK6jm0WT3G142Sj/P1bOisN",
+    "category": "secret"
+   },
+   {
+    "value": "$6$Cv5cB/TBj0RbX7yu$ofD2O/dlhpCMeHW598McjHnglHCQTtwId2W8Ge9zfJifgkNiatTJ77Y0TfOiQkZZhS8dVVIfzEABqrRSkqLeGU",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.1.30",
+    "category": "ipv4"
+   },
+   {
+    "value": "01EC33281B7E1958EC9AB021",
+    "category": "secret"
+   },
+   {
+    "value": "EosKeysK6nWQvxt!14",
+    "category": "secret"
+   },
+   {
+    "value": "eos-alerts@quillfern-net.com",
+    "category": "account"
+   },
+   {
+    "value": "smtp.quillfern-net.com",
+    "category": "name"
+   },
+   {
+    "value": "flWNRkfoz4UKF1iqjlGeNGNm8bfklhNELMCzv9OJ",
+    "category": "token"
+   },
+   {
+    "value": "Uplink to Wexley Carrier circuit WX-48213",
+    "category": "text"
+   },
+   {
+    "value": "44.55.1.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "2a0f:5e40:101::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "0191DE5D1D4D044AC429B62B",
+    "category": "secret"
+   },
+   {
+    "value": "0a:5e:c2:71:01:df",
+    "category": "mac"
+   },
+   {
+    "value": "0a:5e:c2:71:02:6b",
+    "category": "mac"
+   },
+   {
+    "value": "139EB27A1A7C65DFFE3084A1",
+    "category": "secret"
+   },
+   {
+    "value": "038C9CB4F3339EDECF3AAE33",
+    "category": "secret"
+   },
+   {
+    "value": "syslog.quillfern-net.com",
+    "category": "name"
+   },
+   {
+    "value": "Property of Brakefield Holdings, call 555-0147",
+    "category": "text"
+   }
+  ],
+  "kept": [
+   "pool.ntp.org",
+   "public",
+   "admin",
+   "Ethernet1",
+   "10.1.0.10",
+   "65101"
+  ]
+ },
+ "aruba-aoscx": {
+  "values": [
+   {
+    "value": "cx-agg-drm3",
+    "category": "name"
+   },
+   {
+    "value": "pnakamura",
+    "category": "account"
+   },
+   {
+    "value": "SG9ZKW41QT",
+    "category": "serial"
+   },
+   {
+    "value": "SG9ZKW42RV",
+    "category": "serial"
+   },
+   {
+    "value": "0a5ec2-720a11",
+    "category": "mac"
+   },
+   {
+    "value": "Dromore Campus IT, Priya Nakamura",
+    "category": "text"
+   },
+   {
+    "value": "Dromore Campus, Block F riser 2",
+    "category": "text"
+   },
+   {
+    "value": "spare uplinks reserved for the Halvorsen wing",
+    "category": "text"
+   },
+   {
+    "value": "AQBapbpuJnuMS/3XoWnfaemwMgsZCI+9lhrtKyx2k3S5Fa8Ia4UnsphTd1XPosN1==",
+    "category": "secret"
+   },
+   {
+    "value": "AQBapcLwjb5TtJcDg/oyeS275PHGsw09B4CJCSmANksuTrmBdHU20aSGLrJGaNaM==",
+    "category": "secret"
+   },
+   {
+    "value": "AAAAB3NzaC1yc2EAAAADAQABAAABAQ5MpRvR5Kw4gRXXuJn079ywSzOWF4buuSFW/XuICOvzbgfqIFxq9nAaUdFk0fNWoe9fLX6Hih5iv73xQuXYeTITdVop5QJ4l6hEpTlncuPVSLdh+txnPQRHYF",
+    "category": "secret"
+   },
+   {
+    "value": "pnakamura@dromore-campus.org",
+    "category": "account"
+   },
+   {
+    "value": "netops line 555-0162 ext 31",
+    "category": "text"
+   },
+   {
+    "value": "Dromore Block F comms room",
+    "category": "text"
+   },
+   {
+    "value": "cxRead4Dromore",
+    "category": "snmp-community"
+   },
+   {
+    "value": "44.55.2.20",
+    "category": "ipv4"
+   },
+   {
+    "value": "cxTrap6Halvorsen",
+    "category": "snmp-community"
+   },
+   {
+    "value": "44.55.2.30",
+    "category": "ipv4"
+   },
+   {
+    "value": "AQBapdsPdtrGLdt7gaWB9zNTi1UqMTSo8RWwIBXBVIXIQZB1=",
+    "category": "secret"
+   },
+   {
+    "value": "0a:5e:c2:72:01:8e",
+    "category": "mac"
+   },
+   {
+    "value": "Link to Halvorsen ISP handoff HV-7731",
+    "category": "text"
+   },
+   {
+    "value": "44.55.2.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "2a0f:5e40:102::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "0a:5e:c2:72:02:8b",
+    "category": "mac"
+   },
+   {
+    "value": "logs.dromore-campus.org",
+    "category": "name"
+   },
+   {
+    "value": "OBylUWeUWgmwY23UtN9NJbp5LDFkNl7vDQe98M9B",
+    "category": "token"
+   }
+  ],
+  "kept": [
+   "admin",
+   "pool.ntp.org",
+   "public",
+   "10.2.0.10",
+   "1/1/1",
+   "65102"
+  ]
+ },
+ "aruba-aosswitch": {
+  "values": [
+   {
+    "value": "sw-floor-elm5",
+    "category": "name"
+   },
+   {
+    "value": "gferrante",
+    "category": "account"
+   },
+   {
+    "value": "CN8ELM27XH",
+    "category": "serial"
+   },
+   {
+    "value": "patched by Giulia Ferrante for the Elmhurst office",
+    "category": "text"
+   },
+   {
+    "value": "elmhurst-works.net",
+    "category": "name"
+   },
+   {
+    "value": "SwSntp0XkGumEiG!39",
+    "category": "secret"
+   },
+   {
+    "value": "swRead2Elmhurst",
+    "category": "snmp-community"
+   },
+   {
+    "value": "44.55.3.20",
+    "category": "ipv4"
+   },
+   {
+    "value": "swTrap8Corrigan",
+    "category": "snmp-community"
+   },
+   {
+    "value": "Elmhurst facilities 555-0118",
+    "category": "text"
+   },
+   {
+    "value": "Elmhurst Works floor 5 closet B",
+    "category": "text"
+   },
+   {
+    "value": "80:00:00:0b:03:9c:8c:d8:3e:71:40",
+    "category": "serial"
+   },
+   {
+    "value": "b7a19a10df2da835c808578d62df4d9c93d3ae22",
+    "category": "secret"
+   },
+   {
+    "value": "b5cacf419bfca2afa6c49bb4327b1cd3",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.3.30",
+    "category": "ipv4"
+   },
+   {
+    "value": "SwRadLPIgcOMS9!52",
+    "category": "secret"
+   },
+   {
+    "value": "rj9AonJQpZN/ZfHDv5OaW3FMKMH6nEbtBTuav7EoZOZ=",
+    "category": "secret"
+   },
+   {
+    "value": "cf31e794c5bfd566625468a58644974def546f1f9c103b5b560f9d55e4905018",
+    "category": "secret"
+   },
+   {
+    "value": "uplink-elm-supp",
+    "category": "account"
+   },
+   {
+    "value": "31d2cd7f8c8fce28645567fafe126f62ff6175e26e86f74a78b79074f63861c3",
+    "category": "secret"
+   },
+   {
+    "value": "elmmgr",
+    "category": "account"
+   },
+   {
+    "value": "030f647111386155d5ebb64f8e9206cd594e497710b88fd706aa0903d45b6cf7",
+    "category": "secret"
+   },
+   {
+    "value": "SwOperZ0IiVd1xI!34",
+    "category": "secret"
+   },
+   {
+    "value": "0x9QsEzvYX63YzufY7Z8HU3eYvbT8m+U2b/hhNqP4UF=",
+    "category": "secret"
+   },
+   {
+    "value": "e965ae621b42b7120ce02b3fe5503389",
+    "category": "secret"
+   },
+   {
+    "value": "q76Ywo43/AXDlqVjFeiAu7Hh5AtKvm3mFVcpcn8KD4s=",
+    "category": "secret"
+   },
+   {
+    "value": "0a5ec2-730512",
+    "category": "mac"
+   },
+   {
+    "value": "44.55.3.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "2a0f:5e40:103::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "syslog.elmhurst-works.net",
+    "category": "name"
+   },
+   {
+    "value": "NYjpElcNH0mmStbMa9UGOaNqariaqBYdtjTiEs2o",
+    "category": "token"
+   },
+   {
+    "value": "Elmhurst Works private switch, contact gferrante@elmhurst-works.net",
+    "category": "text"
+   }
+  ],
+  "kept": [
+   "10.3.0.1",
+   "pool.ntp.org",
+   "public",
+   "operator",
+   "Trk1",
+   "65103"
+  ]
+ },
+ "aruba-wlc": {
+  "values": [
+   {
+    "value": "wlc-hq-fen2",
+    "category": "name"
+   },
+   {
+    "value": "rokonkwo",
+    "category": "account"
+   },
+   {
+    "value": "DL0FEN5521",
+    "category": "serial"
+   },
+   {
+    "value": "controller pair for the Fenwick head office",
+    "category": "text"
+   },
+   {
+    "value": "fenwick-group.org",
+    "category": "name"
+   },
+   {
+    "value": "577380884d4ec9a5fe52aa53c8007395ea971e8b1616e19034",
+    "category": "secret"
+   },
+   {
+    "value": "606bbfb2a7c46b010950cc4ddc1144f84002b123ba1ae8bbca",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.4.30",
+    "category": "ipv4"
+   },
+   {
+    "value": "WlcRadapyTTA1Hi!28",
+    "category": "secret"
+   },
+   {
+    "value": "FenwickStaff",
+    "category": "name"
+   },
+   {
+    "value": "4beb7421a9bee35b4be53e889556b1b1e533796e7adc4d9d",
+    "category": "secret"
+   },
+   {
+    "value": "d77f06cc3e0ea92b1e4f566bf51c4df6b3c692d23a67644b",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.4.40",
+    "category": "ipv4"
+   },
+   {
+    "value": "WlcPsklmJiLkVen!15",
+    "category": "secret"
+   },
+   {
+    "value": "wlcRead3Fenwick",
+    "category": "snmp-community"
+   },
+   {
+    "value": "44.55.4.20",
+    "category": "ipv4"
+   },
+   {
+    "value": "wlcTrap5Okonkwo",
+    "category": "snmp-community"
+   },
+   {
+    "value": "Fenwick wireless team, Ruth Okonkwo",
+    "category": "text"
+   },
+   {
+    "value": "Fenwick House level 3 MDF",
+    "category": "text"
+   },
+   {
+    "value": "Trunk to Fenwick core FC-221",
+    "category": "text"
+   },
+   {
+    "value": "2a0f:5e40:104::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "syslog.fenwick-group.org",
+    "category": "name"
+   },
+   {
+    "value": "0a:5e:c2:74:01:49",
+    "category": "mac"
+   },
+   {
+    "value": "SHljV1VuaS0VizyJrlRjGcKJUDLmut4cB8BkGv76",
+    "category": "token"
+   },
+   {
+    "value": "wifi-oncall@fenwick-group.org",
+    "category": "account"
+   }
+  ],
+  "kept": [
+   "admin",
+   "public",
+   "gigabitethernet 0/0/0",
+   "10.4.10.1",
+   "65104",
+   "pool.ntp.org"
+  ]
+ },
+ "cisco-ios": {
+  "values": [
+   {
+    "value": "edge-rtr-gal4",
+    "category": "name"
+   },
+   {
+    "value": "galbraith-freight.com",
+    "category": "name"
+   },
+   {
+    "value": "hvandermeer",
+    "category": "account"
+   },
+   {
+    "value": "owned by Galbraith Freight network team, Hanne first",
+    "category": "text"
+   },
+   {
+    "value": "$9$8CxkPpZFQbRwyL$11AoXVJPptMqVGK7y2X16odQmO71hNa7S3LUgvhtp8M",
+    "category": "secret"
+   },
+   {
+    "value": "10A1BDEF261687D69D77C00C",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.5.30",
+    "category": "ipv4"
+   },
+   {
+    "value": "101A02CE9CEB26A1AA387A9F",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.5.31",
+    "category": "ipv4"
+   },
+   {
+    "value": "03031BAC1C88103F004371EC",
+    "category": "secret"
+   },
+   {
+    "value": "FDO2GAL7K9Q",
+    "category": "serial"
+   },
+   {
+    "value": "$1$UuoAoUXN$ALgzLhafCyhsxnTL6M8U8J",
+    "category": "secret"
+   },
+   {
+    "value": "$9$Yy8lYr5BkdL/dz$diLj/qvoh4Dz0JwvttGFe0aTYK.xt9V4RXdcC71QJ8v",
+    "category": "secret"
+   },
+   {
+    "value": "svc-backup",
+    "category": "account"
+   },
+   {
+    "value": "05A6102C9898BAF0A0BB8F74",
+    "category": "secret"
+   },
+   {
+    "value": "IosKsaeZi2h9kW!46",
+    "category": "secret"
+   },
+   {
+    "value": "vpn-gal4",
+    "category": "name"
+   },
+   {
+    "value": "6D887EFE 3EDC8349 EC0934D0 C5796DCC 19EB20F0 AC31976C 9C782541 8FE5F3C0",
+    "category": "secret"
+   },
+   {
+    "value": "94EDC741 7CE5BDD3 AA268E25 5ABB44A4 57B2CE37 F5A04993 1D46F477 C7BF613F",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.5.40",
+    "category": "ipv4"
+   },
+   {
+    "value": "IosPskkY9XZn9qa!43",
+    "category": "secret"
+   },
+   {
+    "value": "IosWpagsRIaB8Dt!65",
+    "category": "secret"
+   },
+   {
+    "value": "cfgarch",
+    "category": "account"
+   },
+   {
+    "value": "IosScpDXPBFQJrY!48",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.5.50",
+    "category": "ipv4"
+   },
+   {
+    "value": "Transit to Northmoor Telecom ckt NM-55102",
+    "category": "text"
+   },
+   {
+    "value": "44.55.5.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "2a0f:5e40:105::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "0a5e.c275.0114",
+    "category": "mac"
+   },
+   {
+    "value": "11A371D575BDC9051BBFB5BA",
+    "category": "secret"
+   },
+   {
+    "value": "14F87FC0BE70C31773250552",
+    "category": "secret"
+   },
+   {
+    "value": "httpfetch",
+    "category": "account"
+   },
+   {
+    "value": "ftpsync",
+    "category": "account"
+   },
+   {
+    "value": "probe.galbraith-freight.com",
+    "category": "name"
+   },
+   {
+    "value": "QbdY5m8Ds87Hp8xX9ZpK",
+    "category": "token"
+   },
+   {
+    "value": "allow the Galbraith jump hosts only",
+    "category": "text"
+   },
+   {
+    "value": "syslog.galbraith-freight.com",
+    "category": "name"
+   },
+   {
+    "value": "iosRo5Galbraith",
+    "category": "snmp-community"
+   },
+   {
+    "value": "44.55.5.20",
+    "category": "ipv4"
+   },
+   {
+    "value": "iosTrap1Northmoor",
+    "category": "snmp-community"
+   },
+   {
+    "value": "IosV3af5DaTE0Nc!57",
+    "category": "secret"
+   },
+   {
+    "value": "IosV3pFB6atD6RF!65",
+    "category": "secret"
+   },
+   {
+    "value": "Galbraith depot 4, comms hut",
+    "category": "text"
+   },
+   {
+    "value": "noc@galbraith-freight.com 555-0193",
+    "category": "text"
+   },
+   {
+    "value": "00903194FBBC4639A58C4801",
+    "category": "secret"
+   },
+   {
+    "value": "t7oeKoJltzfePUlRwmWEhDqy1Vg8VdvIEcP5KZBh",
+    "category": "token"
+   },
+   {
+    "value": "ops-alerts@galbraith-freight.com",
+    "category": "account"
+   },
+   {
+    "value": "Galbraith Freight equipment. Unauthorised use is logged.",
+    "category": "text"
+   },
+   {
+    "value": "112157AB40A585474D3AD622",
+    "category": "secret"
+   },
+   {
+    "value": "085053134750EF661E914E64",
+    "category": "secret"
+   },
+   {
+    "value": "net-ops-gal",
+    "category": "name"
+   },
+   {
+    "value": "Galbraith Haulage Pty",
+    "category": "name"
+   },
+   {
+    "value": "galbraith-ppp7",
+    "category": "account"
+   },
+   {
+    "value": "0822455D0A165B1E0C1F",
+    "category": "secret"
+   },
+   {
+    "value": "galbraith-chap7",
+    "category": "name"
+   },
+   {
+    "value": "gal-core-sw3",
+    "category": "name"
+   },
+   {
+    "value": "FDO2GAL8M4T",
+    "category": "serial"
+   },
+   {
+    "value": "galbraith-ldap",
+    "category": "name"
+   },
+   {
+    "value": "ldapbind-gal",
+    "category": "name"
+   },
+   {
+    "value": "svc-gal",
+    "category": "name"
+   },
+   {
+    "value": "1403171818142B38373F",
+    "category": "secret"
+   },
+   {
+    "value": "callhome@galbraith-freight.com",
+    "category": "account"
+   },
+   {
+    "value": "+15550193477",
+    "category": "text",
+    "always": true
+   },
+   {
+    "value": "4 Depot Lane, Galbraith Yard",
+    "category": "text",
+    "always": true
+   },
+   {
+    "value": "GalbraithCust55",
+    "category": "serial"
+   },
+   {
+    "value": "GAL-DEPOT-4",
+    "category": "serial"
+   },
+   {
+    "value": "98807716",
+    "category": "serial"
+   }
+  ],
+  "kept": [
+   "admin",
+   "10.5.0.1",
+   "GigabitEthernet0/0/0",
+   "65105",
+   "public",
+   "pool.ntp.org"
+  ]
+ },
+ "cisco-nxos": {
+  "values": [
+   {
+    "value": "nx-core-har6",
+    "category": "name"
+   },
+   {
+    "value": "dabernathy",
+    "category": "account"
+   },
+   {
+    "value": "core pair for Harrowgate Logistics, Dana on call",
+    "category": "text"
+   },
+   {
+    "value": "$5$plmUlSVmCkW2/3Kc$rjYvYZ2Qqt52iB.rUTG2oyRPxK2oRQEbCzA41ltRqFb",
+    "category": "secret"
+   },
+   {
+    "value": "$5$XOzVeeHnPTUDnrvN$XooLzagUTfu7Fxqf59.vHnMmaPGDK2GHmdQRZ8FDEzv",
+    "category": "secret"
+   },
+   {
+    "value": "harrowgate-logistics.com",
+    "category": "name"
+   },
+   {
+    "value": "Harrowgate NOC 555-0171",
+    "category": "text"
+   },
+   {
+    "value": "Harrowgate DC1 hall B row 12",
+    "category": "text"
+   },
+   {
+    "value": "34d8c977dbd0ca0530b4fc9b3da836ac",
+    "category": "secret"
+   },
+   {
+    "value": "40ef40b3b1f4bbeea6b59d520e6e2204",
+    "category": "secret"
+   },
+   {
+    "value": "nxRo8Harrowgate",
+    "category": "snmp-community"
+   },
+   {
+    "value": "nxAcl4Harrowgate",
+    "category": "snmp-community"
+   },
+   {
+    "value": "44.55.6.20",
+    "category": "ipv4"
+   },
+   {
+    "value": "nxTrap2Stanhope",
+    "category": "snmp-community"
+   },
+   {
+    "value": "NxNtpwTF37Cs45!84",
+    "category": "secret"
+   },
+   {
+    "value": "dc-alerts@harrowgate-logistics.com",
+    "category": "account"
+   },
+   {
+    "value": "smtp.harrowgate-logistics.com",
+    "category": "name"
+   },
+   {
+    "value": "f7565673897af3b2606b9e59",
+    "category": "secret"
+   },
+   {
+    "value": "Peering to Stanhope Carrier xc SH-90417",
+    "category": "text"
+   },
+   {
+    "value": "0a5e.c276.0121",
+    "category": "mac"
+   },
+   {
+    "value": "44.55.6.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "2a0f:5e40:106::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "d825a4b575aed828cd4d8c0935aac860",
+    "category": "secret"
+   },
+   {
+    "value": "b2c03c282ba02ffa",
+    "category": "secret"
+   },
+   {
+    "value": "a8cfe5e9acdc899b49a1584199dcb083ba1047ec5f98bd3a",
+    "category": "secret"
+   },
+   {
+    "value": "7030bbf6a890d25934de8a8e322b951b",
+    "category": "secret"
+   },
+   {
+    "value": "syslog.harrowgate-logistics.com",
+    "category": "name"
+   },
+   {
+    "value": "h5UykVVJy5QYJlXXtz7Ctr1LKH3p5kBUePq79vhT",
+    "category": "token"
+   },
+   {
+    "value": "Harrowgate Logistics core. Authorised staff only.",
+    "category": "text"
+   },
+   {
+    "value": "+15550164210",
+    "category": "text",
+    "always": true
+   },
+   {
+    "value": "9 Stanhope Way, Harrowgate Park",
+    "category": "text",
+    "always": true
+   },
+   {
+    "value": "HarrowgateCust12",
+    "category": "serial"
+   },
+   {
+    "value": "HAR-DC-6",
+    "category": "serial"
+   },
+   {
+    "value": "77120934",
+    "category": "serial"
+   }
+  ],
+  "kept": [
+   "admin",
+   "public",
+   "pool.ntp.org",
+   "10.6.0.10",
+   "Ethernet1/1",
+   "65106"
+  ]
+ },
+ "cumulus-linux": {
+  "values": [
+   {
+    "value": "cl-leaf-isl8",
+    "category": "name"
+   },
+   {
+    "value": "leaf pair for Islington Media, ring Oskar before reloads",
+    "category": "text"
+   },
+   {
+    "value": "Uplink to Islington spine IS-3391",
+    "category": "text"
+   },
+   {
+    "value": "44.55.7.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "2a0f:5e40:107::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "0a:5e:c2:77:01:88",
+    "category": "mac"
+   },
+   {
+    "value": "0a:5e:c2:77:02:51",
+    "category": "mac"
+   },
+   {
+    "value": "clRead6Islington",
+    "category": "snmp-community"
+   },
+   {
+    "value": "netops@islington-media.net",
+    "category": "text"
+   },
+   {
+    "value": "44.55.7.20",
+    "category": "ipv4"
+   },
+   {
+    "value": "clNvRo3Islington",
+    "category": "snmp-community"
+   },
+   {
+    "value": "clNvSix5Islington",
+    "category": "snmp-community"
+   },
+   {
+    "value": "syslog.islington-media.net",
+    "category": "name"
+   },
+   {
+    "value": "NvsnafZsW4FiOpHCBpwCwJiNSqKfT0oJ09RofWYI",
+    "category": "token"
+   },
+   {
+    "value": "oskar-lindqvist",
+    "category": "account"
+   },
+   {
+    "value": "ClBgpwy4Q2gNs1!89",
+    "category": "secret"
+   }
+  ],
+  "kept": [
+   "10.7.0.1",
+   "swp51",
+   "pool.ntp.org",
+   "65107",
+   "public",
+   "cumulus"
+  ]
+ },
+ "extreme-exos": {
+  "values": [
+   {
+    "value": "exos-dist-jed9",
+    "category": "name"
+   },
+   {
+    "value": "distribution stack for Jedburgh Council, see Morag",
+    "category": "text"
+   },
+   {
+    "value": "Jedburgh ICT desk 555-0155",
+    "category": "text"
+   },
+   {
+    "value": "Jedburgh Council annex, room 12",
+    "category": "text"
+   },
+   {
+    "value": "mdalgleish",
+    "category": "account"
+   },
+   {
+    "value": "$5$nBh7AvbZdh0RNh.i$GjPr2j3920A1cAZfG8II1QMwsmhAnS7px6izeRuosTz",
+    "category": "secret"
+   },
+   {
+    "value": "$5$AxTbzHqzeVe7yTKo$yh1IWXofqGICEnDV7QD4SKjIJmvQteHKrsV00pT8RCq",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.8.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "2a0f:5e40:108::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "Fibre to Kelso exchange KX-1140",
+    "category": "text"
+   },
+   {
+    "value": "0a:5e:c2:78:01:cf",
+    "category": "mac"
+   },
+   {
+    "value": "0a:5e:c2:78:02:5d",
+    "category": "mac"
+   },
+   {
+    "value": "exRo4Jedburgh",
+    "category": "snmp-community"
+   },
+   {
+    "value": "exRw7Jedburgh",
+    "category": "snmp-community"
+   },
+   {
+    "value": "44.55.8.20",
+    "category": "ipv4"
+   },
+   {
+    "value": "exTrap3Kelso",
+    "category": "snmp-community"
+   },
+   {
+    "value": "44.55.8.30",
+    "category": "ipv4"
+   },
+   {
+    "value": "#$r319LnJcoWrLXuRlYoJLET/h30eQzEDTLMjUNVJq==",
+    "category": "secret"
+   },
+   {
+    "value": "#$7LoilLnmI/GycxkTAxkeoYivZQiE==",
+    "category": "secret"
+   },
+   {
+    "value": "syslog.jedburgh-council.net",
+    "category": "name"
+   },
+   {
+    "value": "dOOfUExPslv2TFDFmOqnS1v98F6FTBidJfPNDij8",
+    "category": "token"
+   },
+   {
+    "value": "ict-alerts@jedburgh-council.net",
+    "category": "account"
+   }
+  ],
+  "kept": [
+   "admin",
+   "10.8.10.1",
+   "1:1",
+   "public",
+   "65108",
+   "pool.ntp.org"
+  ]
+ },
+ "extreme-voss": {
+  "values": [
+   {
+    "value": "vsp-core-kil1",
+    "category": "name"
+   },
+   {
+    "value": "fabric core for Kilbride Hospital, page Aoife first",
+    "category": "text"
+   },
+   {
+    "value": "VspRwac7RJY9eCa!37",
+    "category": "secret"
+   },
+   {
+    "value": "Kilbride Hospital network. Clinical systems, do not unplug.",
+    "category": "text"
+   },
+   {
+    "value": "Kilbride estates 555-0139",
+    "category": "text"
+   },
+   {
+    "value": "Kilbride Hospital, east wing comms 2",
+    "category": "text"
+   },
+   {
+    "value": "vspRo2Kilbride",
+    "category": "snmp-community"
+   },
+   {
+    "value": "vspRw9Kilbride",
+    "category": "snmp-community"
+   },
+   {
+    "value": "44.55.9.20",
+    "category": "ipv4"
+   },
+   {
+    "value": "vspTrap6Lanark",
+    "category": "snmp-community"
+   },
+   {
+    "value": "2a0f:5e40:109::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "0a:5e:c2:79:01:fa",
+    "category": "mac"
+   },
+   {
+    "value": "Uplink to Lanark exchange LK-2207",
+    "category": "text"
+   },
+   {
+    "value": "44.55.9.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "VspBgpTt1Ajtb1c!33",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.9.30",
+    "category": "ipv4"
+   },
+   {
+    "value": "VspRadG1jwNGW8Y!54",
+    "category": "secret"
+   },
+   {
+    "value": "syslog.kilbride-hospital.org",
+    "category": "name"
+   },
+   {
+    "value": "GfwWaw2VJVK5esf0IXmppRtNf2SStjuU5PoRtrjz",
+    "category": "token"
+   },
+   {
+    "value": "estates-it@kilbride-hospital.org",
+    "category": "account"
+   }
+  ],
+  "kept": [
+   "public",
+   "10.9.10.1",
+   "GigabitEthernet 1/1",
+   "65109",
+   "pool.ntp.org"
+  ]
+ },
+ "fortinet-fortigate": {
+  "values": [
+   {
+    "value": "fgt-edge-mor3",
+    "category": "name"
+   },
+   {
+    "value": "sbergstrom",
+    "category": "account"
+   },
+   {
+    "value": "Morland branch firewall",
+    "category": "text"
+   },
+   {
+    "value": "44.55.10.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "WAN to Pendle Fibre order PF-66120",
+    "category": "text"
+   },
+   {
+    "value": "0a:5e:c2:7a:01:82",
+    "category": "mac"
+   },
+   {
+    "value": "2a0f:5e40:10a::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "SH2v9FLU2FjVsbroEm4hV2OeofMVaMba9HqauV4DMutwgit7usFzlWe0uzwK+0e=",
+    "category": "secret"
+   },
+   {
+    "value": "sven@morland-dental.com",
+    "category": "account"
+   },
+   {
+    "value": "SH2zsCRFVjxzTDChCVH7w+pBomAczzwZafxUaXQx4h82b0P5Jtg72MjbLy89Mtx=",
+    "category": "secret"
+   },
+   {
+    "value": "morland-dental.com",
+    "category": "name"
+   },
+   {
+    "value": "Morland IT 555-0127",
+    "category": "text"
+   },
+   {
+    "value": "Morland Dental, Pendle branch rack",
+    "category": "text"
+   },
+   {
+    "value": "fgRead5Morland",
+    "category": "snmp-community"
+   },
+   {
+    "value": "HpJesiszO8a2VOXGytrBtJYQaY1Ei1Urlh+L9GH5GWc=",
+    "category": "secret"
+   },
+   {
+    "value": "sQZXPxbZkRX+GtL9TO0lOfdYE1v83NMWDzkZrNu/sgK=",
+    "category": "secret"
+   },
+   {
+    "value": "o+TzUfIUo2QB2AblDE0xHzqrAU5v4FU76yzTmxNtqL9=",
+    "category": "secret"
+   },
+   {
+    "value": "CyGyqL2mZIe0gVIRr5mcLTPiLG4SNtA68yPNjJNwFVZ=",
+    "category": "secret"
+   },
+   {
+    "value": "fw.morland-dental.com",
+    "category": "name"
+   },
+   {
+    "value": "BzpwYQDL0Gz72quS5Q1vGOrizE1TuGh+/uRm52K48Hf=",
+    "category": "secret"
+   },
+   {
+    "value": "vpn-ingrid",
+    "category": "account"
+   },
+   {
+    "value": "dN/VJZ5bPIJ11ZmvPIHTd5lQEBr16LpVgUGeSPxBnjc=",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.10.30",
+    "category": "ipv4"
+   },
+   {
+    "value": "dj1StVWWLKXVm+6ffvbFCgihpkECGFcty09OYaCZys/=",
+    "category": "secret"
+   },
+   {
+    "value": "IcHlGPGHKI9RTue4arqfaPkUoJUgR+O2CeKiTMgAPvk=",
+    "category": "secret"
+   },
+   {
+    "value": "duDnQVgboyfZhW9Hz+XrynmRI0NM3pM8/fXXAT7SQwh=",
+    "category": "secret"
+   },
+   {
+    "value": "Kn/+ZyZbisdrcRxiytbUxstn6TemX32saYwHkiwbHwx=",
+    "category": "secret"
+   },
+   {
+    "value": "5R8U1qS5zB8inPMnrZDGNRr1h0sKo6eaVY74qDA1+4Y=",
+    "category": "secret"
+   },
+   {
+    "value": "onpHNzHS+li0hRQGzjA0Tv6NfQ69Z0fXrjT80VIjcy3MU2aFzEmVG6FDPEB+SCJq",
+    "category": "secret"
+   },
+   {
+    "value": "GWX7M8ZM1J8px625JjxQF/3q2LARYyoQ6NlmeLp0ar07lZW6dnHzPovxo9RwcLMq",
+    "category": "secret"
+   },
+   {
+    "value": "sBTGy7bYkYMYwbNdNggxINPqdhKF3gRhq/R+hz2CsxgwhYN/nh99FAq7uiLlKcL1",
+    "category": "secret"
+   },
+   {
+    "value": "hODNhzfZ0jxBAK2h26POmKIBnYa9V0BSQQIlyeEJtwqAPVewq4k5k/gmxDtSiM3T",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.10.40",
+    "category": "ipv4"
+   },
+   {
+    "value": "4Y13JwUyM/Wg/sRogB6qDybekR8B9wg+IV9FW0IQnkf=",
+    "category": "secret"
+   },
+   {
+    "value": "vpn.morland-dental.com",
+    "category": "name"
+   },
+   {
+    "value": "syslog.morland-dental.com",
+    "category": "name"
+   },
+   {
+    "value": "hooks.morland-dental.com",
+    "category": "name"
+   },
+   {
+    "value": "W0gkzHps8ethWTka5qu9zbft0Ud2Z5JbwzFn7u84",
+    "category": "token"
+   },
+   {
+    "value": "rXG46TRCUSy9RY0klGZ0ibe0CjndNduS5thrQziIpfs=",
+    "category": "secret"
+   },
+   {
+    "value": "approved by Sven Bergstrom, ticket MD-4410",
+    "category": "text"
+   },
+   {
+    "value": "morland-ppp@pendle-fibre.net",
+    "category": "account"
+   },
+   {
+    "value": "Qm9ndXNQcHBvZVBhc3N3b3JkRm9yTW9ybGFuZDAwMDE=",
+    "category": "secret"
+   },
+   {
+    "value": "morland-ddns",
+    "category": "account"
+   },
+   {
+    "value": "FMGVM0A22MOR771",
+    "category": "serial"
+   },
+   {
+    "value": "staff-mor",
+    "category": "name"
+   },
+   {
+    "value": "morland-ldap",
+    "category": "name"
+   },
+   {
+    "value": "fgt-bind",
+    "category": "account"
+   },
+   {
+    "value": "svc-mor",
+    "category": "account"
+   },
+   {
+    "value": "TGRhcEJpbmRQYXNzd29yZEZvck1vcmxhbmQwMDAwMDE=",
+    "category": "secret"
+   }
+  ],
+  "kept": [
+   "wan1",
+   "10.10.1.1",
+   "admin",
+   "pool.ntp.org",
+   "public",
+   "65110"
+  ]
+ },
+ "huawei-vrp": {
+  "values": [
+   {
+    "value": "vrp-agg-nor5",
+    "category": "name"
+   },
+   {
+    "value": "lchengwei",
+    "category": "account"
+   },
+   {
+    "value": "aggregation for Norcott Steel, Li Chengwei maintains",
+    "category": "text"
+   },
+   {
+    "value": "Norcott Steel plant network, staff only",
+    "category": "text"
+   },
+   {
+    "value": "norcott-steel.com",
+    "category": "name"
+   },
+   {
+    "value": "44.55.11.20",
+    "category": "ipv4"
+   },
+   {
+    "value": "44.55.11.30",
+    "category": "ipv4"
+   },
+   {
+    "value": "%^%#5Zzd7sq!FMNaNr9uSKo2WB4Vdhg6tnWij!7*COMv%^%#",
+    "category": "secret"
+   },
+   {
+    "value": "%^%#WJGf82KU84Giut5pI3y7!XpnW1C1by@Nl8*X7Mgk%^%#",
+    "category": "secret"
+   },
+   {
+    "value": "$1a$mlpKaP9i5o$d9QBJ6UraK54usWfU8OkfHCLR7cnhlpUN2ATT0oy2!cU$",
+    "category": "secret"
+   },
+   {
+    "value": "%^%#i4KsNs7Wk7sZFsyeqnP5!@AKdWeMzkWiM7ai3jz@%^%#",
+    "category": "secret"
+   },
+   {
+    "value": "svc-norcott",
+    "category": "account"
+   },
+   {
+    "value": "VrpSimpleSoAdld43w!56",
+    "category": "secret"
+   },
+   {
+    "value": "Uplink to Orwell Telecom line OT-3318",
+    "category": "text"
+   },
+   {
+    "value": "44.55.11.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "2a0f:5e40:10b::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "0a5e-c27b-0131",
+    "category": "mac"
+   },
+   {
+    "value": "%^%#dYMPZEZxquQ7pNTJeENAbCakz7iczrxC4E!Bj*8B%^%#",
+    "category": "secret"
+   },
+   {
+    "value": "%^%#q3y84n8H2gv@Y1HG0uKTtPEzaoq!o98PKA@bkviQ%^%#",
+    "category": "secret"
+   },
+   {
+    "value": "800007DB03F4A4D6C8E1B2",
+    "category": "serial"
+   },
+   {
+    "value": "%^%#sAWxaTg0Kq74xkYdTcHGxFbzjfawdWK9BNXxoX8m%^%#",
+    "category": "snmp-community"
+   },
+   {
+    "value": "vrpWrite7Norcott",
+    "category": "snmp-community"
+   },
+   {
+    "value": "Norcott plant IT 555-0181",
+    "category": "text"
+   },
+   {
+    "value": "Norcott Steel, mill 3 control room",
+    "category": "text"
+   },
+   {
+    "value": "nmsnorcott",
+    "category": "account"
+   },
+   {
+    "value": "vrpTrap4Orwell",
+    "category": "snmp-community"
+   },
+   {
+    "value": "opsnorcott",
+    "category": "account"
+   },
+   {
+    "value": "%^%#OdYyf5*19Mis~LP@guLEkpCQvV8TOHNcjHISZffn%^%#",
+    "category": "secret"
+   },
+   {
+    "value": "zrocrNlBMl717vYASMruu1lGxrnknBGGGKyNUA3z",
+    "category": "token"
+   },
+   {
+    "value": "plant-net@norcott-steel.com",
+    "category": "account"
+   },
+   {
+    "value": "syslog.norcott-steel.com",
+    "category": "name"
+   }
+  ],
+  "kept": [
+   "admin",
+   "10.11.10.1",
+   "GigabitEthernet0/0/1",
+   "65111",
+   "public",
+   "pool.ntp.org"
+  ]
+ },
+ "juniper-junos": {
+  "values": [
+   {
+    "value": "mx-edge-pax2",
+    "category": "name"
+   },
+   {
+    "value": "ewhitlock",
+    "category": "account"
+   },
+   {
+    "value": "edge for Paxton Brewing, Edith Whitlock approves changes",
+    "category": "text"
+   },
+   {
+    "value": "paxton-brewing.com",
+    "category": "name"
+   },
+   {
+    "value": "$6$fKYvaMqZaysKHm47$0ra3uiRJLiefsl7uqymnTfRBOX6qp3enfc.V4kIIpRjT9EIAD50ZjjIJLw3AeN8mMHijGAWCF3jyTXCa9lz4b7",
+    "category": "secret"
+   },
+   {
+    "value": "Paxton Brewing routers. Authorised engineers only.",
+    "category": "text"
+   },
+   {
+    "value": "$6$yOpzNsGC0fYY/1qP$5N67aoN8O2AROAYTU4Vnxi6T3Um2X170gmQWf8BDLv37c1eVG0O2xjlOWMBY/YTSItRMovHlv42D7goBohoM1p",
+    "category": "secret"
+   },
+   {
+    "value": "AAAAB3NzaC1yc2EAAAADAQABAAABAQociRf7pH8kL5S4xmVgg8CXwgOP7M6ZizKOr6QOASHdYCPVvgJTOpFy+LoyWGr/gzN17AkAJreQXBhFzsaV5GjUE7dc+kYqeZA/UNwC2bQDMpg1AuEEUOzag8",
+    "category": "secret"
+   },
+   {
+    "value": "edith@paxton-brewing.com",
+    "category": "account"
+   },
+   {
+    "value": "AAAAC3NzaC1lZDI1NTE5AAAAI/U0z4yEOtVpXe+V2R48F5IglhEtSImd3zZt0L+LRRkB",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.12.30",
+    "category": "ipv4"
+   },
+   {
+    "value": "$9$HXCj3m3FeP1o9D1rGyUndW47DnN.dT",
+    "category": "secret"
+   },
+   {
+    "value": "$9$k4T8wFG1h4DlP66IFANttURE/Xa3eg",
+    "category": "secret"
+   },
+   {
+    "value": "syslog.paxton-brewing.com",
+    "category": "name"
+   },
+   {
+    "value": "cfgpush",
+    "category": "account"
+   },
+   {
+    "value": "JunScpP64yKKmUR!50",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.12.50",
+    "category": "ipv4"
+   },
+   {
+    "value": "$9$0BRED9PZmSaXbArK/Nih7oLcV/Obsp",
+    "category": "secret"
+   },
+   {
+    "value": "$9$vo3C5VdrzphwGW/MGZYXEAHpCVjIBd",
+    "category": "secret"
+   },
+   {
+    "value": "848f52dc2836eabd6b88147970879fc39ef1fb24ed8bcaaf8d10fa45c1ce1d5f",
+    "category": "secret"
+   },
+   {
+    "value": "$9$4ZCWKVfJgsGpW71RD-d3CaiLOb/HvG",
+    "category": "secret"
+   },
+   {
+    "value": "S/YCp7nBXDCqtyD/dhax/OPfu4uEpUQoPUgv45KA+m+vM72Zx+mwaTjW6Gwz5Xpg",
+    "category": "secret"
+   },
+   {
+    "value": "P+GKrJogGodHltTeKnPZPb3yHY8Az0Km1lQgaA0bROEr5V+aykRWejQ4mI2w4jZ/",
+    "category": "secret"
+   },
+   {
+    "value": "Transit to Quarrington Net ckt QN-70233",
+    "category": "text"
+   },
+   {
+    "value": "0a:5e:c2:7c:01:1a",
+    "category": "mac"
+   },
+   {
+    "value": "44.55.12.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "2a0f:5e40:10c::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "Paxton Brewing, bottling hall comms",
+    "category": "text"
+   },
+   {
+    "value": "Paxton IT 555-0164",
+    "category": "text"
+   },
+   {
+    "value": "jnRo3Paxton",
+    "category": "snmp-community"
+   },
+   {
+    "value": "44.55.12.20",
+    "category": "ipv4"
+   },
+   {
+    "value": "$9$a8Hsb/O2jd7MJ793PzrEYjLHKAPL96",
+    "category": "secret"
+   },
+   {
+    "value": "$9$bsoDu5vM362EhCd0OVVhwnmW1YLU8T",
+    "category": "secret"
+   },
+   {
+    "value": "pppoe-paxton",
+    "category": "account"
+   },
+   {
+    "value": "$9$-wxTv-oBAq5WefKsLKOYTOR9Na43YX",
+    "category": "secret"
+   },
+   {
+    "value": "$9$P/ydBF4DNJD90tKi2JWRbTzXkZK3B6",
+    "category": "secret"
+   },
+   {
+    "value": "$9$nkRrsaaZJXSPduptErMOaNSkK75KMe",
+    "category": "secret"
+   },
+   {
+    "value": "b7SLXDgJDKD6tVurrawr4iqdj6XIkSdlYqJJWvxm",
+    "category": "token"
+   },
+   {
+    "value": "net-alerts@paxton-brewing.com",
+    "category": "account"
+   },
+   {
+    "value": "E. Whitlock-Sayer",
+    "category": "account"
+   }
+  ],
+  "kept": [
+   "admin",
+   "pool.ntp.org",
+   "ge-0/0/0",
+   "10.12.0.1",
+   "public",
+   "65112"
+  ]
+ },
+ "mikrotik-routeros": {
+  "values": [
+   {
+    "value": "mt-cpe-rav7",
+    "category": "name"
+   },
+   {
+    "value": "R4VN-7QK2",
+    "category": "serial"
+   },
+   {
+    "value": "D4440E7RAV1",
+    "category": "serial"
+   },
+   {
+    "value": "CPE for Ravensworth Bakery, Tomasz installed it",
+    "category": "text"
+   },
+   {
+    "value": "0A:5E:C2:7D:01:1F",
+    "category": "mac"
+   },
+   {
+    "value": "LAN bridge for the Ravensworth shop floor",
+    "category": "text"
+   },
+   {
+    "value": "WAN to Selwyn Broadband acct SB-88012",
+    "category": "text"
+   },
+   {
+    "value": "0A:5E:C2:7D:02:12",
+    "category": "mac"
+   },
+   {
+    "value": "MtPppoe2l4jnedEY!99",
+    "category": "secret"
+   },
+   {
+    "value": "ravensworth@selwyn-bb.net",
+    "category": "account"
+   },
+   {
+    "value": "ZE/ycgZMIpuF5tUgRxTWqZ63E/WNXgjMaBeWdPkLFIn=",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.13.40",
+    "category": "ipv4"
+   },
+   {
+    "value": "XiOsPCzi72M8TZ0Yr4sdnuZb/eRXxr1NaeMLTEz59+P=",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.13.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "2a0f:5e40:10d::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "pos.ravensworth-bakery.com",
+    "category": "name"
+   },
+   {
+    "value": "MtIpsec3fFpwv9Wl!93",
+    "category": "secret"
+   },
+   {
+    "value": "vpn-tomasz",
+    "category": "account"
+   },
+   {
+    "value": "MtPppFng049WGw!98",
+    "category": "secret"
+   },
+   {
+    "value": "MtBgpXU7wRvzDe!86",
+    "category": "secret"
+   },
+   {
+    "value": "mtRead8Ravensworth",
+    "category": "snmp-community"
+   },
+   {
+    "value": "Ravensworth office 555-0112",
+    "category": "text"
+   },
+   {
+    "value": "Ravensworth Bakery back office shelf",
+    "category": "text"
+   },
+   {
+    "value": "mtTrap2Selwyn",
+    "category": "snmp-community"
+   },
+   {
+    "value": "44.55.13.20",
+    "category": "ipv4"
+   },
+   {
+    "value": "Ravensworth Bakery router, no changes on Fridays",
+    "category": "text"
+   },
+   {
+    "value": "api.ravensworth-bakery.com",
+    "category": "name"
+   },
+   {
+    "value": "S8PBJZXAyci3SyevL2tm",
+    "category": "token"
+   },
+   {
+    "value": "router@ravensworth-bakery.com",
+    "category": "account"
+   },
+   {
+    "value": "MtMailCWeZkR37O!36",
+    "category": "secret"
+   },
+   {
+    "value": "mailrelay-rav",
+    "category": "account"
+   },
+   {
+    "value": "tkowalczyk",
+    "category": "account"
+   },
+   {
+    "value": "MtUserqsXyP8SvK!55",
+    "category": "secret"
+   },
+   {
+    "value": "MtAdminepspRebBA!66",
+    "category": "secret"
+   },
+   {
+    "value": "CNu3c6wj45nf8WLN98a7uiy4w97906S2DeKWkh9Q",
+    "category": "token"
+   },
+   {
+    "value": "ravensworth-ovpn",
+    "category": "account"
+   },
+   {
+    "value": "MtOvpnq7Lr2TzW!41",
+    "category": "secret"
+   },
+   {
+    "value": "rav-lte-user",
+    "category": "account"
+   },
+   {
+    "value": "MtLte5vKp9XwQ!27",
+    "category": "secret"
+   }
+  ],
+  "kept": [
+   "ether1",
+   "10.13.1.1",
+   "65113",
+   "public",
+   "pool.ntp.org",
+   "admin"
+  ]
+ },
+ "nokia-sros": {
+  "values": [
+   {
+    "value": "sr-pe-tam4",
+    "category": "name"
+   },
+   {
+    "value": "PE for Tamworth Rail, Ingrid Solberg signs off",
+    "category": "text"
+   },
+   {
+    "value": "Tamworth Rail telecoms 555-0149",
+    "category": "text"
+   },
+   {
+    "value": "Tamworth Rail, signal box 7 hut",
+    "category": "text"
+   },
+   {
+    "value": "0a:5e:c2:7e:01:3b",
+    "category": "mac"
+   },
+   {
+    "value": "Xw7.CYMsMl71mTZ29S2mOs",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.14.30",
+    "category": "ipv4"
+   },
+   {
+    "value": "gG8yJqS.oZKtU1hXDAM7MMC6RmQvWP7J",
+    "category": "secret"
+   },
+   {
+    "value": "$2y$10$zYoOCYkbaTfOopLI3pJ4kY1ZQNHd.cKGe5ftieL.I4j/6OVbf4mIz",
+    "category": "secret"
+   },
+   {
+    "value": "isolberg",
+    "category": "account"
+   },
+   {
+    "value": "$2y$10$PtRb1GPEFEiQP64l.PougyUwroA4SWh4ToZXqtUNZvrhVC5rw2cP1",
+    "category": "secret"
+   },
+   {
+    "value": "063OUxRjPJTjwRwR1.OJof",
+    "category": "snmp-community"
+   },
+   {
+    "value": "srRw5Tamworth",
+    "category": "snmp-community"
+   },
+   {
+    "value": "Tamworth Rail infrastructure. Authorised access only.",
+    "category": "text"
+   },
+   {
+    "value": "44.55.14.20",
+    "category": "ipv4"
+   },
+   {
+    "value": "srTrap1Uttoxeter",
+    "category": "snmp-community"
+   },
+   {
+    "value": "To Uttoxeter Carrier handoff UC-5527",
+    "category": "text"
+   },
+   {
+    "value": "44.55.14.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "2a0f:5e40:10e::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "jBBcqhdsPbcFiglSP5x4WL",
+    "category": "secret"
+   },
+   {
+    "value": "0yAaax3RG5xCZ9JKmggmoV6saD09GV.B",
+    "category": "secret"
+   },
+   {
+    "value": "Default customer for Tamworth depots",
+    "category": "text"
+   },
+   {
+    "value": "depots@tamworth-rail.co.uk",
+    "category": "account"
+   },
+   {
+    "value": "tamworth-rail.co.uk",
+    "category": "name"
+   },
+   {
+    "value": "scriptsync",
+    "category": "account"
+   },
+   {
+    "value": "SrFtp3SMU49VM3!51",
+    "category": "secret"
+   },
+   {
+    "value": "gWXOyKuTHJ79ayP4wEO1v11XgHyf9phByzdCcNh0",
+    "category": "token"
+   }
+  ],
+  "kept": [
+   "10.14.0.5",
+   "pool.ntp.org",
+   "admin",
+   "public",
+   "1/1/1",
+   "65114"
+  ]
+ },
+ "paloalto-panos": {
+  "values": [
+   {
+    "value": "pa-fw-ver6",
+    "category": "name"
+   },
+   {
+    "value": "jmbeki",
+    "category": "account"
+   },
+   {
+    "value": "verity-insurance.com",
+    "category": "name"
+   },
+   {
+    "value": "Verity Insurance firewall. Activity is recorded.",
+    "category": "text"
+   },
+   {
+    "value": "Verity secops 555-0136",
+    "category": "text"
+   },
+   {
+    "value": "Verity Insurance, Wexford St level 2",
+    "category": "text"
+   },
+   {
+    "value": "paRead9Verity",
+    "category": "snmp-community"
+   },
+   {
+    "value": "yA5ctSFaIs4ozRZH",
+    "category": "secret"
+   },
+   {
+    "value": "$5$Y9SFjcr35lkRdPQA$gpK4F1sY8UNK9b3eNJ/DAFCmR7fb0MQtMYVe4S6WBGj",
+    "category": "secret"
+   },
+   {
+    "value": "$5$cHSeYQKRhJEOl0N0$Wx.x.OozBXXOyDIMrXr07ymEzWB0xFaz8KN/5yGw5Cj",
+    "category": "secret"
+   },
+   {
+    "value": "c3NoLXJzYSBBQUFBQjNOemFDMXljMkVBQUFBREFRQUJBQUFCQVFEK8YHq9st+rc7VUaEi3hbFtzpd9z6WM2olu06xyyQPLLe62ruk8a/djCIHNtrGL/NKOVE+6RpYIA6rUe0x0G5VSp78sAj5p1V",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.15.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "2a0f:5e40:10f::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "Internet via Yarrow Net svc YN-41906",
+    "category": "text"
+   },
+   {
+    "value": "-AQ==0UF9Azd+7JIElLij8pHADz9vNYn=Bt0jiQIkwOexoBitZG6thr==",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.15.40",
+    "category": "ipv4"
+   },
+   {
+    "value": "-AQ==jG9BJjfDO9FwGCs4UorpoOpZT5Z=3GtyuYaqFXSM0kyCNIX542==",
+    "category": "secret"
+   },
+   {
+    "value": "syslog.verity-insurance.com",
+    "category": "name"
+   },
+   {
+    "value": "secops@verity-insurance.com",
+    "category": "account"
+   },
+   {
+    "value": "hmfZ6CKU9nzk5kYisBk0r2RHbTxuA31zJpb5VV3j",
+    "category": "token"
+   },
+   {
+    "value": "44.55.15.30",
+    "category": "ipv4"
+   },
+   {
+    "value": "-AQ==ljgXdshYcAa7bbHni24/6T3NQkk=RE9LIBfZtJdk/pH9671Dlg==",
+    "category": "secret"
+   },
+   {
+    "value": "gp-nomsa",
+    "category": "account"
+   },
+   {
+    "value": "$5$Qc4wWnbHSKQsVAqp$1vuBLZbOO55v9R4Ou4HMBxtMd/n6Kmx9IrNke3bohQF",
+    "category": "secret"
+   },
+   {
+    "value": "oZFZd+8cFh59LX8GOSEkcuO4bSjjQypWQw9ER+ye7+7xkY7HfiKg6K8XqQS1Ik7F",
+    "category": "secret"
+   },
+   {
+    "value": "XUBgt539epbWCzaqFzvxiREySuOl1d3NDQHrV2ftN9YtMzHnNpzTObvBzH/bkDmd",
+    "category": "secret"
+   },
+   {
+    "value": "badge reader near the Verity vault",
+    "category": "text"
+   },
+   {
+    "value": "0a:5e:c2:7f:01:28",
+    "category": "mac"
+   },
+   {
+    "value": "verity-ldap",
+    "category": "name"
+   },
+   {
+    "value": "pan-bind",
+    "category": "name"
+   },
+   {
+    "value": "svc-ver",
+    "category": "name"
+   }
+  ],
+  "kept": [
+   "10.15.0.10",
+   "pool.ntp.org",
+   "admin",
+   "ethernet1/1",
+   "65115"
+  ]
+ },
+ "vyos": {
+  "values": [
+   {
+    "value": "vy-edge-wic9",
+    "category": "name"
+   },
+   {
+    "value": "fadeyemi",
+    "category": "account"
+   },
+   {
+    "value": "edge for Wickham Vets, Femi Adeyemi looks after it",
+    "category": "text"
+   },
+   {
+    "value": "44.55.16.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "2a0f:5e40:110::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "WAN to Zennor Fibre ref ZF-12088",
+    "category": "text"
+   },
+   {
+    "value": "0a:5e:c2:80:01:60",
+    "category": "mac"
+   },
+   {
+    "value": "0a:5e:c2:80:02:f3",
+    "category": "mac"
+   },
+   {
+    "value": "0a:5e:c2:80:03:37",
+    "category": "mac"
+   },
+   {
+    "value": "VyPppoe9wMWMAcSB!27",
+    "category": "secret"
+   },
+   {
+    "value": "wickham@zennor-fibre.net",
+    "category": "account"
+   },
+   {
+    "value": "wickham-pppoe",
+    "category": "account"
+   },
+   {
+    "value": "wickham-edgeos-id",
+    "category": "account"
+   },
+   {
+    "value": "4s8AamS4Vlt3kBHv6SBc9kQqPlurnc/SFa7l4BN3YiX=",
+    "category": "secret"
+   },
+   {
+    "value": "EI6hvoaPiVv37tlqpsfXeWviRnjTNapm1Tfu8ZWrpLR=",
+    "category": "secret"
+   },
+   {
+    "value": "YQxFhrljpCryamIUSeeBLZJmWdy7lYeeLdFc4QU9cd2=",
+    "category": "secret"
+   },
+   {
+    "value": "VyBgpBWQfPHdaz!19",
+    "category": "secret"
+   },
+   {
+    "value": "VyOspf5DIdEmVDl!23",
+    "category": "secret"
+   },
+   {
+    "value": "gw.wickham-vets.co.uk",
+    "category": "name"
+   },
+   {
+    "value": "wickham-ddns",
+    "category": "account"
+   },
+   {
+    "value": "VyDdnsa71hRINCF!10",
+    "category": "secret"
+   },
+   {
+    "value": "vyRead4Wickham",
+    "category": "snmp-community"
+   },
+   {
+    "value": "Wickham practice manager 555-0158",
+    "category": "text"
+   },
+   {
+    "value": "Wickham Vets, reception cupboard",
+    "category": "text"
+   },
+   {
+    "value": "44.55.16.20",
+    "category": "ipv4"
+   },
+   {
+    "value": "cfgkeep",
+    "category": "account"
+   },
+   {
+    "value": "VyScpfeGrb8Zm2!26",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.16.50",
+    "category": "ipv4"
+   },
+   {
+    "value": "wickham-vets.co.uk",
+    "category": "name"
+   },
+   {
+    "value": "clinic.wickham-vets.co.uk",
+    "category": "name"
+   },
+   {
+    "value": "$6$fZLmB2p///Pum7.W$VF9m8uzyganHe030GzCAbhhkvJ1zhauuv39QkD/pSbeShWW7fwUBFpmZsGSNnoYqQgaET4ajY0hKSu4K5R4zaC",
+    "category": "secret"
+   },
+   {
+    "value": "AAAAC3NzaC1lZDI1NTE5AAAAIvlLmHj5kjiqZBcNFSXItB56iqQutIPxTacws+2nKZ3B",
+    "category": "secret"
+   },
+   {
+    "value": "$6$ITfRmZwseUeQbDYS$YeJ.ykvBWAeDtKGKcSLD9R/AucSkPHz5Cx4Fvh8E02EnW7oPMe3dhKVoDoV.H5y5o2SxvbGkPOFbrsl58z39yL",
+    "category": "secret"
+   },
+   {
+    "value": "VyPlainjiIHqxfR4!15",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.16.30",
+    "category": "ipv4"
+   },
+   {
+    "value": "VyRadwCzCkmhd0!71",
+    "category": "secret"
+   },
+   {
+    "value": "syslog.wickham-vets.co.uk",
+    "category": "name"
+   },
+   {
+    "value": "vDIDEfbiTMroGDhi8XpbXcyMoDH1GkglX0hHth9m",
+    "category": "token"
+   },
+   {
+    "value": "it@wickham-vets.co.uk",
+    "category": "account"
+   },
+   {
+    "value": "44.55.16.40",
+    "category": "ipv4"
+   },
+   {
+    "value": "VyPskEHx2ceFGE!23",
+    "category": "secret"
+   },
+   {
+    "value": "locum-vet",
+    "category": "account"
+   },
+   {
+    "value": "VyL2tpGYNhA1IEG!88",
+    "category": "secret"
+   },
+   {
+    "value": "VyL2pskr6UyppkOt!25",
+    "category": "secret"
+   },
+   {
+    "value": "c1f2fd58f720bd2ba9355df44f2d169e98d506d5844ff22d323f3e10b4f77f04",
+    "category": "secret"
+   },
+   {
+    "value": "VySecu5vJ6M88j!19",
+    "category": "secret"
+   },
+   {
+    "value": "VyPassq8LC87qCc!54",
+    "category": "secret"
+   },
+   {
+    "value": "iu1wJ/8wDvHLV+gwzR9J/Vf0SpeCy9Ce686vuNdUUj4Dgv8yQAAExrg5ymvgxDDR",
+    "category": "secret"
+   },
+   {
+    "value": "TnYv/XlBu8fdCpAnQ9deVzjUFKB5hULdqMD7qX80a1lJwcuEutXJd4GpM2ta/blh",
+    "category": "secret"
+   },
+   {
+    "value": "Folake Adeyemi-Okoro",
+    "category": "account"
+   }
+  ],
+  "kept": [
+   "eth0",
+   "10.16.1.1",
+   "65116",
+   "public",
+   "vyos",
+   "pool.ntp.org"
+  ]
+ },
+ "paloalto-panos-xml": {
+  "vendor": "paloalto-panos",
+  "values": [
+   {
+    "value": "pa-fw-xml7",
+    "category": "name"
+   },
+   {
+    "value": "nkhumalo",
+    "category": "account"
+   },
+   {
+    "value": "$5$bCbNnrrCK405aOn5$OBLGc.jhEwGOZuATXwdv56kDqTeSi3F33M.9/uKGlyH",
+    "category": "secret"
+   },
+   {
+    "value": "$5$8rjpzDtYs4SQNSBN$y3y1fE6J4sQdY1vXUXMTgIXPsJ9dj7yBE.wFB6ohIXJ",
+    "category": "secret"
+   },
+   {
+    "value": "c3NoLXJzYSBBQUFBQjNOemFDMXljMkVBQUFBREFRQUJBQUFCQVFEKPua6MY3dkaofQYENVFcqbtHZSdHinW3HxKQqylw6o2/sFHPbKT1Vwe51yyTbWc8cHvUn9t1TjkQ5j/KuwS+tssKOZ1wdAk0",
+    "category": "secret"
+   },
+   {
+    "value": "Verity Insurance branch firewall. Sessions are recorded.",
+    "category": "text"
+   },
+   {
+    "value": "verity-branch.com",
+    "category": "name"
+   },
+   {
+    "value": "Verity branch IT 555-0177",
+    "category": "text"
+   },
+   {
+    "value": "Verity Insurance, Calder Row basement",
+    "category": "text"
+   },
+   {
+    "value": "44.55.17.1",
+    "category": "ipv4"
+   },
+   {
+    "value": "2a0f:5e40:111::1",
+    "category": "ipv6"
+   },
+   {
+    "value": "Internet via Yarrow Net svc YN-52017",
+    "category": "text"
+   },
+   {
+    "value": "-AQ==KSe4f2KQGoAOULvPtwPerEBOfdn=jbaJnVkH9j/PqfL0wwJQtO==",
+    "category": "secret"
+   },
+   {
+    "value": "44.55.17.40",
+    "category": "ipv4"
+   },
+   {
+    "value": "0a:5e:c2:81:01:e2",
+    "category": "mac"
+   },
+   {
+    "value": "claims portal behind the Calder Row DMZ",
+    "category": "text"
+   },
+   {
+    "value": "portal.verity-branch.com",
+    "category": "name"
+   },
+   {
+    "value": "branch-secops@verity-branch.com",
+    "category": "account"
+   },
+   {
+    "value": "ggzENUCQYsi65BfzGIglXOn12UlNC4JwY6yacqvY",
+    "category": "token"
+   }
+  ],
+  "kept": [
+   "admin",
+   "10.15.9.10",
+   "pool.ntp.org",
+   "public",
+   "ethernet1/1",
+   "65117"
+  ]
+ }
+}

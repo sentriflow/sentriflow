@@ -7,6 +7,10 @@
  * binds the filters, the "line N" buttons and the Copy button. The empty
  * `#play-msgs`, the hidden `#vendor-err`, `#play-warn` and `#play-dir-warn` are its slots for
  * banners, state messages, the platform error, the parser warnings and the inline-comment warnings.
+ * The hidden "Sanitise to share" button and the empty `#share` section are the
+ * sanitised-copy panel's (gecko#60): the UI shows the button when the engine has
+ * the sanitiser, and src/play/share.ts fills the section on a click. Its
+ * contribute link exists only at run time, never in this HTML.
  *
  * No inline style anywhere: the page policy is style-src 'self'.
  */
@@ -84,6 +88,7 @@ const command = 'npm install -g @sentriflow/cli';
     <p class="field-err" id="vendor-err" hidden>Choose the platform: it could not be detected from the config.</p></div>
   {/* Hidden until the page script runs; without JavaScript the note below takes its place (site design 3.2, states). */}
   <button class="btn btn-primary" id="check" type="button" hidden>Check config <kbd>Ctrl+Enter</kbd></button>
+  <button class="btn btn-quiet" id="sanitise" type="button" hidden>Sanitise to share</button>
   <noscript><p class="play-nojs">The playground needs JavaScript to check your own config. The CLI gives the same results: <code>{command}</code>.</p></noscript>
 </div>
 
@@ -97,6 +102,7 @@ const command = 'npm install -g @sentriflow/cli';
     <div class="status"><span id="play-status">Checked {lineCount} lines</span><span>Stays in this tab</span></div>
     <details class="play-warn" id="play-warn" hidden></details>
     <details class="play-warn" id="play-dir-warn" hidden></details>
+    <section class="share" id="share" aria-labelledby="share-h" hidden></section>
   </section>
 
   <section class="results" aria-labelledby="res-h">

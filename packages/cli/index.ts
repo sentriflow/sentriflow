@@ -55,6 +55,7 @@ import {
 import { loadCliSuppressions, printSuppressionSummary, suppressedToJson } from './src/suppressions';
 import type { CliSuppressor } from './src/suppressions';
 import { loadPlugins, pluginRequestsFromEnv } from './src/plugins';
+import { registerSanitizeCommand } from './src/sanitize';
 import type { PackLoaderPlugin } from './src/plugins';
 import { redactPaths } from './src/errorText';
 import {
@@ -1317,6 +1318,7 @@ if (!isMainThread && parentPort && isScanWorkerInit(workerData)) {
   // gecko#52: this module was started as a --jobs scan worker (src/parallel/pool.ts)
   void runScanWorker(workerData, parentPort);
 } else {
+  registerSanitizeCommand(program);
   loadPlugins(program, {
     cliVersion,
     requestedModules: pluginRequests,

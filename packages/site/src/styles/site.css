@@ -500,6 +500,22 @@ button.f-line:hover { color: var(--text); text-decoration-thickness: 2px; }
 .btn.slow::before { content: ""; width: 0.9em; height: 0.9em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; }
 @media (prefers-reduced-motion: no-preference) { .btn.slow::before { animation: spin 0.8s linear infinite; } }
 @keyframes spin { to { transform: rotate(1turn); } }
+/* "Sanitise to share" (gecko#60): the panel under the editor, filled by src/play/share.ts. Each replaced
+   value is marked with the neutral accent tint and a dotted underline; the summary names the categories in words. */
+@media (min-width: 40rem) { .toolbar .btn + .btn { margin-left: 0; } }
+.share { display: grid; gap: var(--s3); padding: var(--s3) var(--s4); border-top: 1px solid var(--border); font-size: 0.9375rem; }
+.share[hidden] { display: none; }
+.share h2 { font-size: 1.0625rem; letter-spacing: 0; }
+.share-note, .share-how { color: var(--muted); font-size: 0.875rem; }
+.share-fail { color: var(--err); }
+.share-keep { display: flex; gap: var(--s2); align-items: center; width: fit-content; min-height: 1.5rem; }
+.share-pre { max-height: 24rem; overflow: auto; padding: var(--s3); background: var(--bg-code); border: 1px solid var(--border-soft); border-radius: var(--radius); font: 400 0.8125rem/1.6 var(--font-mono); white-space: pre; tab-size: 2; }
+.share[aria-busy="true"] .share-pre { opacity: 0.55; }
+mark.san { background: var(--accent-soft); color: var(--text); text-decoration: underline dotted; text-underline-offset: 0.2em; border-radius: 2px; }
+.san-ln { display: inline-block; min-width: 3.5rem; padding-right: var(--s3); color: var(--faint); text-align: right; user-select: none; }
+.share-acts { display: flex; flex-wrap: wrap; gap: var(--s3); }
+/* An open panel makes the editor column taller than the window, so it scrolls with the page. */
+@media (min-width: 62rem) and (min-height: 44rem) { .play > .file:has(.share:not([hidden])) { position: static; } }
 
 /* ---------- CI page ---------- */
 .ci .file, .ci .term { margin-top: var(--s3); }

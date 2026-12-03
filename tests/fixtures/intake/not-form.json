@@ -1,0 +1,20 @@
+{
+  "action": "opened",
+  "issue": {
+    "number": 106,
+    "title": "Config: example submission",
+    "body": "Here is my router config, please add it to the tests.\n\nhostname example\n",
+    "labels": [
+      {
+        "name": "share-config"
+      }
+    ],
+    "user": {
+      "login": "example-contributor"
+    }
+  },
+  "repository": {
+    "full_name": "example-org/example-repo",
+    "default_branch": "main"
+  }
+}

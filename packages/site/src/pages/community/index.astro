@@ -4,6 +4,7 @@
  * that handles their need. GitHub first. Each H2 is the visitor's intent.
  */
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import { SHARE_CONFIG } from '../../lib/flags.mjs';
 import { SUPPORT_EMAIL, links } from '../../lib/site';
 
 const corpusList = 'https://github.com/sentriflow/sentriflow/blob/main/scripts/corpus/corpus.json';
@@ -33,7 +34,9 @@ const corpusList = 'https://github.com/sentriflow/sentriflow/blob/main/scripts/c
   <h3>Good first issues</h3>
   <p>Small, well-described tasks are labelled <a class="ext" href={links.goodFirstIssues}>good first issue</a>.</p>
   <h3>Donate a config</h3>
-  <p>Links to public or sanitised configurations only, by pull request to the <a class="ext" href={corpusList}>corpus list</a>. Never upload a real config.</p>
+  {SHARE_CONFIG
+    ? <p>Sanitise a config on your machine and share it through an issue form, under CC0 1.0. <a href="/community/share-config/">Share a config</a>. Links to public configs are also welcome, by pull request to the <a class="ext" href={corpusList}>corpus list</a>.</p>
+    : <p>Links to public or sanitised configurations only, by pull request to the <a class="ext" href={corpusList}>corpus list</a>. Never upload a real config.</p>}
   <h3>How contributions work</h3>
   <p>Apache-2.0, with a DCO sign-off on every commit (<code>git commit -s</code>). <a class="ext" href={links.contributing}>CONTRIBUTING</a> &middot; <a class="ext" href={links.docsAuthoring}>Rule authoring guide</a></p>
 

@@ -538,8 +538,9 @@ describe('IncrementalParser matches a full parse after edits inside blocks (geck
     const fixtures: { name: string; path: string }[] = [];
     for (const entry of readdirSync(fixturesDir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
-        for (const file of readdirSync(join(fixturesDir, entry.name))) {
-          fixtures.push({ name: `${entry.name}/${file}`, path: join(fixturesDir, entry.name, file) });
+        // files only: `sanitize/` keeps the planted recall fixtures in a directory of its own
+        for (const file of readdirSync(join(fixturesDir, entry.name), { withFileTypes: true })) {
+          if (file.isFile()) fixtures.push({ name: `${entry.name}/${file.name}`, path: join(fixturesDir, entry.name, file.name) });
         }
       } else {
         fixtures.push({ name: entry.name, path: join(fixturesDir, entry.name) });

@@ -209,4 +209,16 @@ describe('summaries', () => {
     expect(md).toContain('0123456');
     expect(md).toMatch(/\| juniper-junos \| 1 \| 0 \| 1 \| 1 \|/);
   });
+
+  test('a source kept in the repository shows its path where a repository and commit would be', () => {
+    const report: CorpusReport = {
+      generatedAt: '2026-12-01T00:00:00Z',
+      engineCommit: 'abc1234',
+      sources: [{ id: 'community', path: 'tests/fixtures/community', license: 'CC0-1.0', status: 'ok', files: 1 }],
+      rules: ruleInfo,
+      ruleSets,
+      files: records,
+    };
+    expect(renderMarkdown(report)).toContain('| community | this repository: `tests/fixtures/community` | - | CC0-1.0 | 1 | ok |');
+  });
 });

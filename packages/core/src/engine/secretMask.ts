@@ -27,7 +27,11 @@ export const SECRET_MASK = '****';
 // ---------------------------------------------------------------------------
 // Tokens
 
-interface Token {
+/**
+ * A word of a line, as `tokenize` splits it.
+ * @internal
+ */
+export interface Token {
   /** Offset of the token's first character in the line. */
   start: number;
   /** Offset after the token's last character. */
@@ -48,8 +52,9 @@ const asciiLower = (s: string): string => (s.includes('\u0130') ? s.replace(/[A-
  * Splits a line like the parser's `parseParameters`: whitespace separates
  * words, a quote (`"` or `'`) groups words up to the same quote, with no
  * escapes. Each token keeps its offsets in the line.
+ * @internal
  */
-const tokenize = (line: string): Token[] => {
+export const tokenize = (line: string): Token[] => {
   const tokens: Token[] = [];
   let start = -1;
   let quote = 0;
@@ -58,7 +63,12 @@ const tokenize = (line: string): Token[] => {
     let word = line.slice(start, end).toLowerCase();
     if (quoted || word.includes('"') || word.includes("'")) word = word.replace(/["']/g, '');
     const last = word.charCodeAt(word.length - 1);
-    if (last === 59 || last === 123) word = word.replace(/[;{]+$/, ''); // `;` or `{`
+    if (last === 59 || last === 123) {
+      // trailing `;` or `{`, cut by index: a `[;{]+$` pattern backtracks on a long run (quadratic)
+      let cut = word.length - 1;
+      while (cut > 0 && (word.charCodeAt(cut - 1) === 59 || word.charCodeAt(cut - 1) === 123)) cut--;
+      word = word.slice(0, cut);
+    }
     tokens.push({ start, end, word, quoted });
     start = -1;
   };
@@ -527,6 +537,8 @@ interface ValueStart {
   token: number;
   /** A `name=value` setting: the value is one word, the next words are other settings. */
   setting: boolean;
+  /** The value is an SNMP community. */
+  community?: boolean;
 }
 
 /**
@@ -539,8 +551,9 @@ const findValues = (line: string, context: SecretLineContext, firstOnly = false)
   const tokens = tokenize(line);
   if (tokens.length === 0) return none;
   const scan: LineScan = { tokens, snmp: context.snmp };
-  const fixed = [snmpHostValue(tokens), positionalValue(tokens)].filter((v) => v >= 0);
-  const values: ValueStart[] = fixed.map((v) => ({ at: tokens[v]?.start ?? 0, token: v, setting: false }));
+  const host = snmpHostValue(tokens);
+  const fixed = [host, positionalValue(tokens)].filter((v) => v >= 0);
+  const values: ValueStart[] = fixed.map((v) => ({ at: tokens[v]?.start ?? 0, token: v, setting: false, community: v === host }));
   let community: boolean | undefined;
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
@@ -552,25 +565,26 @@ const findValues = (line: string, context: SecretLineContext, firstOnly = false)
     const eq = token.word.indexOf('=');
     if (eq > 0 && !token.quoted) {
       const name = token.word.slice(0, eq);
-      const secret =
-        name === 'community' || name === 'name' ? (community ??= snmpCommunity(tokens, scan.snmp)) : isCommunityWord(name) || isSecretSetting(name);
-      if (secret) {
+      const isCommunity = name === 'community' || name === 'name' ? (community ??= snmpCommunity(tokens, scan.snmp)) : isCommunityWord(name);
+      if (isCommunity || isSecretSetting(name)) {
         const at = line.indexOf('=', token.start) + 1;
-        if (at > 0 && at < token.end) values.push({ at, token: i, setting: true });
+        if (at > 0 && at < token.end) values.push({ at, token: i, setting: true, community: isCommunity });
       }
       continue;
     }
     if (scan.snmp === true && token.word === 'name' && tokens[i - 1]?.word === 'set' && tokens[i + 1]) {
       // FortiGate `config system snmp community` > `edit 1` > `set name "public"`
       const at = tokens[i + 1]?.start ?? 0;
-      values.push({ at, token: i + 1, setting: false });
+      values.push({ at, token: i + 1, setting: false, community: true });
       i += 1;
       continue;
     }
     if (!mayStartSecret(token.word)) continue;
     const v = valueAfter(scan, i);
     if (v >= 0 && v < tokens.length) {
-      values.push({ at: tokens[v]?.start ?? 0, token: v, setting: false });
+      // `valueAfter` reads `community` and `...-community` words as SNMP communities only (never as keywords)
+      const isCommunityKeyword = token.word === 'community' || isCommunityWord(token.word);
+      values.push({ at: tokens[v]?.start ?? 0, token: v, setting: false, community: isCommunityKeyword });
       i = v;
     }
   }
@@ -881,6 +895,260 @@ export const maskSecretWords = (text: string, context: SecretLineContext = {}): 
   });
 
 // ---------------------------------------------------------------------------
+// Secret spans
+
+/** What a secret span holds. */
+export type SecretSpanKind = 'value' | 'community' | 'blob' | 'url-password' | 'xml';
+
+/**
+ * Offsets in `line`; the span excludes surrounding quotes, a trailing `;` or `{`, and a `name=` prefix.
+ * Kind: 'url-password' and 'xml' by where the value was found; else 'blob' when the value matches one of
+ * BLOBS (the storage word such as `7` or `ENC` stays outside the span); else 'community' for an SNMP
+ * community; else 'value'.
+ */
+export interface SecretSpan {
+  start: number;
+  end: number;
+  kind: SecretSpanKind;
+}
+
+/** Anchored copies of the constant `BLOBS`: a value that is one blob, whole. */
+const WHOLE_BLOBS: readonly RegExp[] = BLOBS.map((re) => new RegExp(`^(?:${re.source})$`));
+
+/**
+ * True when `text` is one blob, whole (`$9$...`, `%^%#...`, `-AQ==...`, `0x...`): the config sanitiser
+ * keeps the scheme of such a value whatever its span kind.
+ * @internal
+ */
+export const isBlobText = (text: string): boolean => WHOLE_BLOBS.some((re) => re.test(text));
+
+/** The storage word a blob pattern starts with (`ENC <base64>`, `7 <hex>`); it is not part of the secret. */
+const BLOB_STORAGE_WORD = /^(?:ENC|7)\s+/;
+
+/**
+ * The value at `start`..`end` is one blob: alone (`$9$...`, `%^%#...`), or
+ * with the storage word before it (`ENC <base64>`, `7 <hex>`), which starts
+ * at `before`.
+ */
+const isBlobValue = (line: string, start: number, end: number, before: number): boolean => {
+  const text = line.slice(start, end);
+  if (WHOLE_BLOBS.some((re) => re.test(text))) return true;
+  return before >= 0 && before < start && WHOLE_BLOBS.some((re) => re.test(line.slice(before, end)));
+};
+
+const isQuoteCode = (c: number): boolean => c === 34 || c === 39;
+const isSpaceCode = (c: number): boolean => c === 32 || (c >= 9 && c <= 13);
+
+/** `start`..`end` holds a character other than braces, `;`, whitespace and quotes: a brace-only word is structure, not a secret. */
+const hasSecretText = (line: string, start: number, end: number): boolean => {
+  for (let i = start; i < end; i++) {
+    const c = line.charCodeAt(i);
+    if (c !== 123 && c !== 125 && c !== 59 && !isSpaceCode(c) && !isQuoteCode(c)) return true;
+  }
+  return false;
+};
+
+/**
+ * The parts of `start`..`end` that are a secret: without a leading quote and
+ * trailing quotes, `;` or `{` (as `secretPiecesOf` reads a word), and
+ * without PEM armour, which is not the secret. None when only braces, `;`,
+ * whitespace and quotes are left (`}` in a one-line brace document).
+ */
+const innerParts = (line: string, start: number, end: number): Array<[number, number]> => {
+  let s = start;
+  let e = end;
+  while (e > s && (isQuoteCode(line.charCodeAt(e - 1)) || line.charCodeAt(e - 1) === 59 || line.charCodeAt(e - 1) === 123)) e--;
+  if (s < e && isQuoteCode(line.charCodeAt(s))) s++;
+  if (!hasSecretText(line, s, e)) return [];
+  const text = line.slice(s, e);
+  if (!text.includes('-----')) return [[s, e]];
+  const parts: Array<[number, number]> = [];
+  let from = 0;
+  const keep = (a: number, b: number): void => {
+    while (a < b && (isSpaceCode(text.charCodeAt(a)) || isQuoteCode(text.charCodeAt(a)))) a++;
+    while (b > a && (isSpaceCode(text.charCodeAt(b - 1)) || isQuoteCode(text.charCodeAt(b - 1)))) b--;
+    if (hasSecretText(text, a, b)) parts.push([s + a, s + b]);
+  };
+  for (const m of text.matchAll(PEM_ARMOR)) {
+    keep(from, m.index);
+    from = m.index + m[0].length;
+  }
+  keep(from, text.length);
+  return parts;
+};
+
+/**
+ * Index of the token that starts the Junos marker `## SECRET-DATA` (any case)
+ * when it ends the line after a word ending in `;` (`"$9$..."; ## SECRET-DATA`),
+ * past the token `from`. `tokens.length` when the line has no such marker: any
+ * other `##` text stays part of the value.
+ */
+const secretDataMarkerAt = (line: string, tokens: readonly Token[], from: number): number => {
+  const k = tokens.length - 2;
+  const before = tokens[k - 1];
+  if (k <= from || !before || line.charCodeAt(before.end - 1) !== 59) return tokens.length;
+  const hashes = tokens[k];
+  const marker = tokens[k + 1];
+  if (!hashes || !marker || line.slice(hashes.start, hashes.end) !== '##' || line.slice(marker.start, marker.end).toLowerCase() !== 'secret-data') {
+    return tokens.length;
+  }
+  return k;
+};
+
+/**
+ * Spans of the keyword values of a line, word by word, as `secretPiecesOf`
+ * finds them: the first word of each value, and the later words unless they
+ * read as options (every word when the quoting is ambiguous). Unlike message
+ * masking, no word is let through for looking like a keyword or placeholder.
+ */
+const valueSpans = (line: string, context: SecretLineContext): SecretSpan[] => {
+  const { tokens, values } = findValues(line, context);
+  const first = values[0];
+  if (!first) return [];
+  const starts = new Map(values.map((v) => [v.token, v]));
+  // The Junos `## SECRET-DATA` marker is not part of the value: it would make the quoting look ambiguous
+  const comment = secretDataMarkerAt(line, tokens, first.token);
+  const head = line.slice(first.at, tokens[comment]?.start ?? line.length);
+  const ambiguous = isAmbiguousValue(head.includes('-----') ? head.replace(PEM_ARMOR, ' ') : head);
+  const spans: SecretSpan[] = [];
+  let owner = first;
+  for (let i = first.token; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (!token) break;
+    const value = starts.get(i);
+    if (value) {
+      owner = value;
+    } else if (i >= comment) {
+      continue;
+    } else if (!ambiguous) {
+      // `name=value` settings: the words after the value are other settings
+      if (first.setting && line.slice(token.start, token.end).includes('=')) continue;
+      const bare = line.slice(token.start, token.end).replace(/^["']|["';{]+$/g, '');
+      if (OPTION_WORD.test(bare)) continue;
+    }
+    const before = tokens[i - 1]?.start ?? -1;
+    for (const [start, end] of innerParts(line, value ? value.at : token.start, token.end)) {
+      const kind: SecretSpanKind = isBlobValue(line, start, end, before) ? 'blob' : owner.community ? 'community' : 'value';
+      spans.push({ start, end, kind });
+    }
+  }
+  return spans;
+};
+
+/** Spans of the blobs of a line (`BLOBS`), wherever they stand, without a storage word they start with. */
+const blobSpans = (line: string): SecretSpan[] => {
+  if (!BLOB_HINT.test(line)) return [];
+  const spans: SecretSpan[] = [];
+  for (const re of BLOBS) {
+    for (const m of line.matchAll(re)) {
+      const word = BLOB_STORAGE_WORD.exec(m[0]);
+      spans.push({ start: m.index + (word ? word[0].length : 0), end: m.index + m[0].length, kind: 'blob' });
+    }
+  }
+  return spans;
+};
+
+/** Spans of URL passwords (`ftp://user:<pw>@host`). */
+const urlSpans = (line: string): SecretSpan[] => {
+  if (!line.includes('://')) return [];
+  const spans: SecretSpan[] = [];
+  for (const m of line.matchAll(URL_PASSWORD)) {
+    const start = m.index + (m[1] ?? '').length;
+    const end = m.index + m[0].length - 1; // before the `@`
+    if (end > start) spans.push({ start, end, kind: 'url-password' });
+  }
+  return spans;
+};
+
+const CDATA_OPEN = '<![CDATA[';
+const CDATA_CLOSE = ']]>';
+
+/** Spans of the text of XML secret elements (`<phash>...</phash>`), inside a CDATA section, without surrounding whitespace. */
+const xmlSpans = (line: string): SecretSpan[] => {
+  if (!line.includes('</')) return [];
+  const spans: SecretSpan[] = [];
+  for (const m of line.matchAll(XML_SECRET)) {
+    const name = m[1] ?? '';
+    const inner = m[3] ?? '';
+    if (!isXmlSecretName(name)) continue;
+    let start = m.index + 1 + name.length + (m[2] ?? '').length + 1;
+    let end = start + inner.length;
+    if (inner.startsWith(CDATA_OPEN) && inner.endsWith(CDATA_CLOSE)) {
+      start += CDATA_OPEN.length;
+      end -= CDATA_CLOSE.length;
+    }
+    while (start < end && isSpaceCode(line.charCodeAt(start))) start++;
+    while (end > start && isSpaceCode(line.charCodeAt(end - 1))) end--;
+    if (end > start) spans.push({ start, end, kind: 'xml' });
+  }
+  return spans;
+};
+
+/**
+ * `spans` sorted by start, without a span that overlaps one of `kept`
+ * (sorted, not overlapping) or one before it in `spans`: the span found
+ * first wins.
+ */
+const withoutOverlaps = (spans: readonly SecretSpan[], kept: readonly SecretSpan[]): SecretSpan[] => {
+  const out: SecretSpan[] = [];
+  let k = 0;
+  let lastEnd = -1;
+  for (const span of [...spans].sort((a, b) => a.start - b.start)) {
+    while (k < kept.length && (kept[k]?.end ?? 0) <= span.start) k++;
+    const next = kept[k];
+    if ((next && next.start < span.end) || span.start < lastEnd) continue;
+    out.push(span);
+    lastEnd = span.end;
+  }
+  return out;
+};
+
+/**
+ * Value spans joined with the URL and XML spans they overlap: one span over
+ * all of them, with the kind of a span that covers it all (the whole value
+ * word holding a URL), else of the URL or XML span. Both lists are sorted
+ * and do not overlap.
+ */
+const joinSpans = (found: readonly SecretSpan[], values: readonly SecretSpan[]): SecretSpan[] => {
+  const out: SecretSpan[] = [];
+  let group: SecretSpan[] = [];
+  let end = -1;
+  const close = (): void => {
+    const head = group[0];
+    if (!head) return;
+    const start = head.start;
+    const kind = (group.find((s) => s.start === start && s.end === end) ?? group.find((s) => s.kind === 'url-password' || s.kind === 'xml') ?? head).kind;
+    out.push({ start, end, kind });
+  };
+  for (const span of [...values, ...found].sort((a, b) => a.start - b.start)) {
+    if (group.length > 0 && span.start < end) {
+      group.push(span);
+      end = Math.max(end, span.end);
+      continue;
+    }
+    close();
+    group = [span];
+    end = span.end;
+  }
+  close();
+  return out;
+};
+
+/**
+ * Every secret of a line, in line order, not overlapping: the words of each
+ * keyword value (by the same tables as `maskSecretWords`, word by word, with
+ * the options between and after them kept), URL passwords, XML secret
+ * elements and blobs anywhere. A trailing Junos `## SECRET-DATA` marker
+ * after a `;` is not part of a value. `context` as for `maskSecretText`.
+ */
+export const secretSpans = (line: string, context: SecretLineContext = {}): SecretSpan[] => {
+  const found = withoutOverlaps([...urlSpans(line), ...xmlSpans(line)], []);
+  const spans = joinSpans(found, valueSpans(line, context));
+  const blobs = withoutOverlaps(blobSpans(line), spans);
+  return blobs.length === 0 ? spans : [...spans, ...blobs].sort((a, b) => a.start - b.start);
+};
+
+// ---------------------------------------------------------------------------
 // Results
 
 /** Whether a node sits in an SNMP section and whether all of it is a secret value. */
@@ -895,6 +1163,56 @@ const contextOf = (scope: NodeScope | undefined): SecretLineContext => (scope?.s
 
 /** XML (PAN-OS): a node's raw text may be a whole one-line document, so only its id is its line. */
 const isXmlText = (raw: string): boolean => raw.trimStart().startsWith('<');
+
+/**
+ * Visits every node with its scope: whether it sits in an SNMP section, and
+ * whether all of it is part of a secret value (below a bare secret keyword,
+ * or cut from the source line of a secret's value).
+ */
+const walkSecretScopes = (nodes: readonly ConfigNode[], visit: (node: ConfigNode, scope: NodeScope) => void): void => {
+  const walk = (list: readonly ConfigNode[], snmp: boolean, whole: boolean): void => {
+    for (const node of list) {
+      const inSnmp = snmp || (node.type !== 'comment' && SNMP_SECTION.test(node.id));
+      visit(node, { snmp: inSnmp, whole });
+      if (node.children.length === 0) continue;
+      if (node.type === 'comment') {
+        walk(node.children, inSnmp, false);
+      } else if (whole || isBareKeyword(node.id, inSnmp)) {
+        // `secret {` > `<value>`
+        walk(node.children, inSnmp, true);
+      } else if (node.loc && secretValueOffset(node.id, contextOf({ snmp: inSnmp, whole })) >= 0) {
+        // Children cut from the section's own source line belong to its value (SR OS `secret "a" {` > `b"`)
+        const line = node.loc.startLine;
+        for (const child of node.children) walk([child], inSnmp, child.loc?.startLine === line);
+      } else {
+        walk(node.children, inSnmp, false);
+      }
+    }
+  };
+  walk(nodes, false, false);
+};
+
+/**
+ * Per 0-based source line: whether it sits in an SNMP section, and whether
+ * the whole line is a secret value (below a bare secret keyword). A line is
+ * keyed by the nodes that start on it; when several do (a one-line brace
+ * document, SR OS lines cut into nodes), it is in an SNMP section when any of
+ * them is, and a whole secret value only when all of them are.
+ */
+export const lineSecretContexts = (nodes: readonly ConfigNode[]): Map<number, { snmp: boolean; whole: boolean }> => {
+  const lines = new Map<number, { snmp: boolean; whole: boolean }>();
+  walkSecretScopes(nodes, (node, scope) => {
+    if (node.type === 'virtual_root' || !node.loc) return;
+    const at = lines.get(node.loc.startLine);
+    if (at) {
+      at.snmp ||= scope.snmp;
+      at.whole &&= scope.whole;
+    } else {
+      lines.set(node.loc.startLine, { snmp: scope.snmp, whole: scope.whole });
+    }
+  });
+  return lines;
+};
 
 /** Unmasked messages of masked results, for suppression matching only (never printed). */
 const unmaskedMessages = new WeakMap<RuleResult, string>();
@@ -924,35 +1242,18 @@ export class ResultMasker {
 
   constructor(private readonly nodes: readonly ConfigNode[]) {}
 
-  /** Visits every node with its scope: SNMP section, and whether it is part of a secret value. */
+  /** Records every node's scope, and the nodes that start on each line. */
   private index(): void {
     const scopes = new WeakMap<ConfigNode, NodeScope>();
     const byLine = new Map<number, ConfigNode[]>();
-    const walk = (list: readonly ConfigNode[], snmp: boolean, whole: boolean): void => {
-      for (const node of list) {
-        const inSnmp = snmp || (node.type !== 'comment' && SNMP_SECTION.test(node.id));
-        scopes.set(node, { snmp: inSnmp, whole });
-        if (node.type !== 'virtual_root' && node.loc) {
-          const at = byLine.get(node.loc.startLine);
-          if (at) at.push(node);
-          else byLine.set(node.loc.startLine, [node]);
-        }
-        if (node.children.length === 0) continue;
-        if (node.type === 'comment') {
-          walk(node.children, inSnmp, false);
-        } else if (whole || isBareKeyword(node.id, inSnmp)) {
-          // `secret {` > `<value>`
-          walk(node.children, inSnmp, true);
-        } else if (node.loc && secretValueOffset(node.id, contextOf({ snmp: inSnmp, whole })) >= 0) {
-          // Children cut from the section's own source line belong to its value (SR OS `secret "a" {` > `b"`)
-          const line = node.loc.startLine;
-          for (const child of node.children) walk([child], inSnmp, child.loc?.startLine === line);
-        } else {
-          walk(node.children, inSnmp, false);
-        }
+    walkSecretScopes(this.nodes, (node, scope) => {
+      scopes.set(node, scope);
+      if (node.type !== 'virtual_root' && node.loc) {
+        const at = byLine.get(node.loc.startLine);
+        if (at) at.push(node);
+        else byLine.set(node.loc.startLine, [node]);
       }
-    };
-    walk(this.nodes, false, false);
+    });
     this.scopes = scopes;
     this.byLine = byLine;
   }

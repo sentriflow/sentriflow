@@ -1,0 +1,20 @@
+{
+  "action": "reopened",
+  "issue": {
+    "number": 107,
+    "title": "Config: example submission",
+    "body": "### Platform\n\nVyOS\n\n### Software version\n\n1.4\n\n### Sanitised config\n\n```text\n\n```\n\n### Notes\n\n_No response_\n\n### Confirm\n\n- [X] The config is sanitised: it holds no passwords, keys, SNMP communities, PPPoE or dynamic-DNS credentials, and no public IP addresses, MAC addresses, serial numbers or host names of my network.\n- [X] I have the right to share this config, and I release it under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).",
+    "labels": [
+      {
+        "name": "share-config"
+      }
+    ],
+    "user": {
+      "login": "example-contributor"
+    }
+  },
+  "repository": {
+    "full_name": "example-org/example-repo",
+    "default_branch": "main"
+  }
+}

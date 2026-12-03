@@ -1,0 +1,66 @@
+name: Share a device config
+description: Contribute a sanitised config as test data for the parser and rules. Public, under CC0 1.0.
+labels: ["share-config"]
+title: "Config: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Sanitise the config before you paste it: in the playground ("Sanitise to share") or with `sentriflow sanitize <file>`. Both run on your machine and upload nothing. Leave "Keep descriptions and comments" unticked, and do not pass `--keep-text`: a shared config has its descriptions and comments replaced.
+
+        Read the result yourself before you post. A sanitiser can miss a secret it does not know about.
+
+        If you find a secret after posting, change it on the device first. Editing the issue does not remove it, because GitHub keeps the edit history. Then say so in the issue, so a maintainer can delete the issue.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Cisco IOS / IOS-XE
+        - Cisco NX-OS
+        - Juniper Junos
+        - Arista EOS
+        - Palo Alto PAN-OS
+        - VyOS
+        - Cumulus Linux
+        - Fortinet FortiOS
+        - Aruba AOS-CX
+        - Aruba AOS-Switch
+        - Aruba WLC
+        - Nokia SR OS
+        - Huawei VRP
+        - MikroTik RouterOS
+        - Extreme EXOS
+        - Extreme VOSS
+        - Other or not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Software version
+      placeholder: e.g. 17.9.4, 22.4R3, EdgeOS v2.0.9
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Sanitised config
+      description: Paste the whole sanitised config. A config longer than GitHub allows (65,536 characters for the whole issue) cannot be shared this way yet. An attached file is not read.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Model, how the config was exported (`show running-config`, `export`, a backup file), anything unusual.
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirm
+      options:
+        - label: "The config is sanitised: it holds no passwords, keys, SNMP communities, PPPoE or dynamic-DNS credentials, and no public IP addresses, MAC addresses, serial numbers or host names of my network."
+          required: true
+        - label: "I have the right to share this config, and I release it under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)."
+          required: true

@@ -2,17 +2,22 @@
  * The playground page script (site design 3.2; plan 1b Task 7), bundled by
  * scripts/build-playground.ts into public/play/play.<hash8>.js. It is the only
  * script on /play/ (ruling C1): it starts the engine as a module Web Worker
- * after first paint, from the URL in `#play-data`, and drives every state in
+ * after first paint, from the URL in `#play-data` (with the sanitiser module's
+ * URL as its `sanitize` parameter when there is one), and drives every state in
  * the design's table. It also binds the Copy button (ruling C2: /play/ loads
  * no /copy.js).
  *
- * Nothing is stored anywhere: no localStorage, no cookies. The only request it
- * can make is `import()` of /play/examples/<RULE-ID>.js for `?rule=`, which the
- * page's script-src allows; connect-src is 'none'.
+ * Nothing is stored anywhere: no localStorage, no cookies. The only requests it
+ * can make are `import()` of /play/examples/<RULE-ID>.js for `?rule=` and of the
+ * "Sanitise to share" panel (/play/share.<hash8>.js, gecko#60) on that button's
+ * first click, which the page's script-src allows; connect-src is 'none'. (The
+ * worker, not this script, imports the same-origin sanitiser module on a sanitise
+ * request.) The button shows only when the engine has the sanitiser.
  */
 import type { PlayData, ScanOutcome } from '../lib/types';
 import {
   bannersFor,
+  engineWorkerUrl,
   gutterMarks,
   lineRange,
   outcomeDefaults,
@@ -27,7 +32,9 @@ import {
   type Level,
   type UiFinding,
 } from './logic';
-import { EngineRunner, type CheckResult } from './runner';
+import { EngineRunner, type CheckResult, type SanitizeCheck } from './runner';
+import type openShare from './share';
+import { TOO_LARGE, failedHtml } from './share-logic';
 
 /** How a check was started: from the button or Ctrl/Cmd+Enter (focus moves to the results), a select, or the page itself. */
 type Mode = 'key' | 'select' | 'quiet';
@@ -57,6 +64,10 @@ const live = $('#play-live');
 const msgs = $('#play-msgs');
 const list = $('#findings');
 const auto = vendorSel.options[0];
+const sanitiseBtn = $<HTMLButtonElement>('#sanitise');
+const share = $('#share');
+/** Bumped by an edit or a platform change: a "Sanitise to share" click from before it opens no panel. */
+let shareGen = 0;
 
 const GUTTER: Record<Level, string> = { error: 'e', warning: 'w', info: 'n' };
 const CLI = '<code>npm install -g @sentriflow/cli</code>';
@@ -90,6 +101,9 @@ function paintButton(): void {
   const off = (!ready && !failed) || busy || ta.value.trim() === '';
   if (off) btn.setAttribute('aria-disabled', 'true');
   else btn.removeAttribute('aria-disabled');
+  // "Sanitise to share" is shown only once the engine is ready; like Check it is off on an empty editor.
+  if (ta.value.trim() === '') sanitiseBtn.setAttribute('aria-disabled', 'true');
+  else sanitiseBtn.removeAttribute('aria-disabled');
 }
 
 // ---------- the editor ----------
@@ -111,6 +125,8 @@ function edited(): void {
   ta.rows = n + 1;
   meta.textContent = lines(n);
   if (auto) auto.text = 'Auto-detect';
+  share.hidden = true; // the sanitised copy no longer matches the editor
+  shareGen++;
   // A check still running (or waiting for the engine) answers for text that is gone: drop it.
   // There is no run on typing, so the edit simply leaves the gutter unmarked until the next check.
   gen++;
@@ -333,7 +349,35 @@ sampleSel.addEventListener('change', () => {
   if (sample) request('select');
 });
 vendorSel.addEventListener('change', () => {
+  share.hidden = true;
+  shareGen++;
   if (ta.value.trim() !== '') request('select');
+});
+
+// "Sanitise to share" (gecko#60): the panel module is imported once, on the first click.
+let shareModule: Promise<{ default: typeof openShare }> | undefined;
+sanitiseBtn.addEventListener('click', () => {
+  const text = ta.value;
+  const vendorId = vendorSel.value || undefined;
+  const r = runner;
+  if (text.trim() === '' || !r) return;
+  const mine = shareGen;
+  // Over 5 MB the panel reports it at once rather than after the time limit.
+  const run = (keepText: boolean): Promise<SanitizeCheck> =>
+    precheck(text) ? Promise.resolve({ error: TOO_LARGE }) : r.ready.catch(() => undefined).then(() => r.sanitize(text, vendorId, keepText));
+  shareModule ??= import(data.shareUrl) as Promise<{ default: typeof openShare }>;
+  shareModule.then(
+    (m) => {
+      // The text or the platform changed while the module downloaded: this click no longer applies.
+      if (mine === shareGen) m.default(share, run, { issueForm: data.shareConfigUrl, guide: '/community/share-config/' });
+    },
+    () => {
+      shareModule = undefined;
+      if (mine !== shareGen) return;
+      share.hidden = false;
+      share.innerHTML = failedHtml();
+    },
+  );
 });
 
 for (const input of filters) {
@@ -434,7 +478,7 @@ function engineFailed(): void {
 requestAnimationFrame(() =>
   setTimeout(() => {
     try {
-      runner = new EngineRunner(() => new Worker(data.engineUrl, { type: 'module' }), {
+      runner = new EngineRunner(() => new Worker(engineWorkerUrl(data.engineUrl, data.sanitizeUrl), { type: 'module' }), {
         set: setTimeout.bind(globalThis) as typeof setTimeout,
         clear: clearTimeout.bind(globalThis) as typeof clearTimeout,
       });
@@ -443,6 +487,7 @@ requestAnimationFrame(() =>
     }
     runner.ready.then(() => {
       ready = true;
+      sanitiseBtn.hidden = runner?.canSanitize !== true;
       status.textContent = statusText;
       paintButton();
       pump();

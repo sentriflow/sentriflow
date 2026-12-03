@@ -35,6 +35,8 @@ export const links = {
   bugReport: `${REPO}/issues/new?template=bug_report.yml`,
   ruleRequest: `${REPO}/issues/new?template=rule_request.yml`,
   vendorRequest: `${REPO}/issues/new?template=vendor_request.yml`,
+  /** The playground's "Contribute this config" (gecko#60): a fixed address, never with a query made from the config. */
+  shareConfig: `${REPO}/issues/new?template=share-config.yml`,
   goodFirstIssues: `${REPO}/labels/good%20first%20issue`,
   cloudflarePrivacy: 'https://www.cloudflare.com/privacypolicy/',
   apacheLicence: 'https://www.apache.org/licenses/LICENSE-2.0',

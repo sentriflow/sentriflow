@@ -47,6 +47,9 @@ sentriflow --list-rules --category Authentication
 # List all categories
 sentriflow --list-categories
 
+# Print a copy of a config that is safe to share
+sentriflow sanitize router.conf > router.sanitised.cfg
+
 # Read from stdin
 cat router.conf | sentriflow -
 ```

@@ -3,6 +3,10 @@
  * browsers, stay small, run with no Node globals and match the CLI. The
  * playground loads it as a module Web Worker (packages/site/src/play/worker.ts),
  * so the worker build gets the same checks.
+ *
+ * The sanitiser is its own module (scripts/browser-sanitize-entry.ts, ruling
+ * A14): the worker loads it with import() on the first sanitise request, so
+ * the engine bundles stay under GZIP_BUDGET without it.
  */
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync } from 'node:fs';
@@ -11,6 +15,8 @@ import { join } from 'node:path';
 import vm from 'node:vm';
 import { buildBrowserBundle } from '../scripts/browser-bundle';
 import { scanConfig } from '../scripts/browser-entry';
+import { sanitizeConfig } from '../packages/core/src/index';
+import type { SanitizeOutcome as SiteSanitizeOutcome } from '../packages/site/src/lib/types';
 
 const root = join(import.meta.dir, '..');
 const samplesDir = join(root, 'tests/fixtures/site');
@@ -18,6 +24,8 @@ const samples = (Bun.YAML.parse(readFileSync(join(samplesDir, 'samples.yaml'), '
   (s) => ({ name: s.name, path: join(samplesDir, s.file) })
 );
 const GZIP_BUDGET = 200_000;
+/** The sanitiser module the worker imports on the first sanitise request (ruling A14; 52,053 B gzip at gzipSync default level when set). */
+const SANITIZE_GZIP_BUDGET = 56_000;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };
@@ -25,6 +33,8 @@ type Scan = (content: string) => { findings: Finding[] };
 const outDir = mkdtempSync(join(tmpdir(), 'browser-bundle-'));
 const outfile = join(outDir, 'bundle.mjs');
 const workerOutfile = join(outDir, 'worker.mjs');
+const sanitizeOutfile = join(outDir, 'sanitize.mjs');
+const SANITIZE_ENTRY = join(root, 'scripts/browser-sanitize-entry.ts');
 const WORKER_ENTRY = join(root, 'packages/site/src/play/worker.ts');
 const ENGINE_ALIAS = { '@engine/browser-entry': join(root, 'scripts/browser-entry.ts') };
 const FIXTURE = join(samplesDir, 'edge-rtr-01.cfg');
@@ -41,6 +51,27 @@ function expectBrowserSafe(code: string): void {
   expect(code).not.toMatch(/\bprocess\.(env|argv|cwd|platform|exit)\b|\bBuffer\.|(?<![.\w])require\s*\(/);
 }
 
+/** Runs an ESM bundle in an empty context (no Node or DOM globals) and returns its exports. */
+function loadBundle<T>(file: string): T {
+  const code = readFileSync(file, 'utf-8').replace(/export\s*\{([^}]*)\};?\s*$/, (_m, names: string) => {
+    const pairs = names.split(',').map((s) => s.trim().split(/\s+as\s+/));
+    return `globalThis.__bundle={${pairs.map(([a, b]) => `${b ?? a}:${a}`).join(',')}};`;
+  });
+  const context = vm.createContext({});
+  vm.runInContext(code, context);
+  return (context as { __bundle: T }).__bundle;
+}
+
+/** The names an ESM bundle exports. */
+const exportedNames = (file: string): string[] =>
+  (readFileSync(file, 'utf-8').match(/export\s*\{([^}]*)\};?\s*$/)?.[1] ?? '')
+    .split(',')
+    .map((s) => (s.trim().split(/\s+as\s+/).pop() ?? '').trim())
+    .filter((s) => s !== '')
+    .sort();
+
+type SanitizeForShare = (content: string, vendorId?: string, keepText?: boolean) => unknown;
+
 describe('browser bundle', () => {
   let size: { bytes: number; gzipBytes: number };
 
@@ -55,16 +86,16 @@ describe('browser bundle', () => {
     expectBrowserSafe(readFileSync(outfile, 'utf-8'));
   });
 
+  test('exports scanConfig only: the sanitiser is its own module (ruling A14)', () => {
+    expect(exportedNames(outfile)).toEqual(['scanConfig']);
+    // The placeholders are only in the sanitiser: none of its code is in the engine bundle.
+    expect(readFileSync(outfile, 'utf-8')).not.toContain('sfcommunity');
+  });
+
   describe('runs with no Node globals and matches the CLI', () => {
     for (const { name, path } of samples) {
       test(name, () => {
-        const code = readFileSync(outfile, 'utf-8').replace(/export\s*\{([^}]*)\};?\s*$/, (_m, names: string) => {
-          const pairs = names.split(',').map((s) => s.trim().split(/\s+as\s+/));
-          return `globalThis.__bundle={${pairs.map(([a, b]) => `${b ?? a}:${a}`).join(',')}};`;
-        });
-        const context = vm.createContext({});
-        vm.runInContext(code, context);
-        const bundle = (context as { __bundle: { scanConfig: Scan } }).__bundle;
+        const bundle = loadBundle<{ scanConfig: Scan }>(outfile);
         const content = readFileSync(path, 'utf-8');
         const findings = bundle.scanConfig(content).findings;
         const browser = findings.map((f) => `${f.ruleId}|${f.level}|${f.loc?.startLine}`).sort();
@@ -148,6 +179,53 @@ describe('scanConfig outcome: inline directive warnings', () => {
   });
 });
 
+describe('sanitiser module (scripts/browser-sanitize-entry.ts)', () => {
+  let size: { bytes: number; gzipBytes: number };
+  const fixture = readFileSync(FIXTURE, 'utf-8');
+
+  beforeAll(async () => {
+    size = await buildBrowserBundle(sanitizeOutfile, { entry: SANITIZE_ENTRY });
+  }, 60_000);
+
+  test('builds for browsers within its own size budget', () => {
+    const { bytes, gzipBytes } = size;
+    console.log(`sanitiser module: ${bytes} bytes raw, ${gzipBytes} bytes gzip`);
+    expect(gzipBytes).toBeLessThan(SANITIZE_GZIP_BUDGET);
+    expectBrowserSafe(readFileSync(sanitizeOutfile, 'utf-8'));
+  });
+
+  test('exports sanitizeForShare only', () => {
+    expect(exportedNames(sanitizeOutfile)).toEqual(['sanitizeForShare']);
+  });
+
+  test('under vm with no Node globals, sanitizeForShare equals sanitizeConfig from source', () => {
+    const { sanitizeForShare } = loadBundle<{ sanitizeForShare: SanitizeForShare }>(sanitizeOutfile);
+    const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v));
+    const outcome = sanitizeForShare(fixture);
+    expect(plain(outcome)).toEqual(plain(sanitizeConfig(fixture)));
+    // The fixture has secrets and names to replace, so the comparison is not vacuous.
+    expect((outcome as { spans: unknown[] }).spans.length).toBeGreaterThan(0);
+    expect(plain(sanitizeForShare(fixture, 'cisco-ios', true))).toEqual(plain(sanitizeConfig(fixture, { vendorId: 'cisco-ios', keepText: true })));
+    expect(plain(sanitizeForShare(fixture, 'auto', false))).toEqual(plain(sanitizeConfig(fixture, { vendorId: 'auto' })));
+  });
+
+  test('the outcome is plain data: a structured clone keeps all of it', () => {
+    const { sanitizeForShare } = loadBundle<{ sanitizeForShare: SanitizeForShare }>(sanitizeOutfile);
+    const outcome = sanitizeForShare(fixture);
+    expect(structuredClone(outcome)).toEqual(outcome);
+  });
+
+  test('an unknown vendor throws an error whose message holds no input', () => {
+    const { sanitizeForShare } = loadBundle<{ sanitizeForShare: SanitizeForShare }>(sanitizeOutfile);
+    expect(() => sanitizeForShare('hostname secret-host\n', 'no-such-vendor')).toThrow('unknown vendor id');
+  });
+
+  test("the site's plain SanitizeOutcome type accepts the engine's result (compile-time check)", () => {
+    const outcome: SiteSanitizeOutcome = sanitizeConfig('hostname r1\n');
+    expect(outcome.report.lines).toBe(1);
+  });
+});
+
 describe('playground engine worker', () => {
   let size: { bytes: number; gzipBytes: number };
 
@@ -162,28 +240,147 @@ describe('playground engine worker', () => {
     expectBrowserSafe(readFileSync(workerOutfile, 'utf-8'));
   });
 
-  /** Runs the worker file in an empty context with a fake worker scope; replies are cloned as postMessage would. */
-  function startWorker(): { posted: unknown[]; send: (data: unknown) => void } {
+  /**
+   * Runs the worker file in an empty context with a fake worker scope; replies are cloned as postMessage would.
+   * `sanitizeUrl` is what the page puts in the worker URL's `sanitize` parameter. The worker's one
+   * `import(url)` is pointed at `load`, which by default returns the sanitiser module built above.
+   */
+  function startWorker(
+    options: { sanitizeUrl?: string; load?: (url: string) => Promise<unknown> } = {},
+  ): { posted: unknown[]; imported: string[]; send: (data: unknown) => void; reply: (n: number) => Promise<unknown> } {
     const posted: unknown[] = [];
+    const imported: string[] = [];
     let onMessage: ((e: { data: unknown }) => void) | undefined;
+    const href = `https://www.example.test/play/engine.0123abcd.js${
+      options.sanitizeUrl === undefined ? '' : `?sanitize=${encodeURIComponent(options.sanitizeUrl)}`
+    }`;
     const self = {
+      location: { href },
       postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))),
       addEventListener: (type: string, listener: (e: { data: unknown }) => void) => {
         if (type === 'message') onMessage = listener;
       },
     };
-    vm.runInContext(readFileSync(workerOutfile, 'utf-8'), vm.createContext({ self }));
+    const load = options.load ?? (() => Promise.resolve(loadBundle<Record<string, unknown>>(sanitizeOutfile)));
+    const __import = (url: string): Promise<unknown> => {
+      imported.push(url);
+      return load(url);
+    };
+    const code = readFileSync(workerOutfile, 'utf-8');
+    expect(code.match(/\bimport\(/g)?.length).toBe(1);
+    // URL is a worker global (WorkerGlobalScope), not a Node one.
+    vm.runInContext(code.replace(/\bimport\(/, '__import('), vm.createContext({ self, URL, __import }));
     return {
       posted,
+      imported,
       send: (data) => {
         if (!onMessage) throw new Error('the worker registered no message listener');
         onMessage({ data });
       },
+      /** Waits until `n` messages were posted (a sanitise reply waits for the import). */
+      reply: async (n) => {
+        for (let i = 0; i < 50 && posted.length < n; i++) await new Promise((r) => setTimeout(r, 0));
+        return posted[n - 1];
+      },
     };
   }
 
-  test('posts { ready: true } once loaded', () => {
-    expect(startWorker().posted).toEqual([{ ready: true }]);
+  beforeAll(async () => {
+    await buildBrowserBundle(sanitizeOutfile, { entry: SANITIZE_ENTRY });
+  }, 60_000);
+
+  test('posts { ready: true, sanitize: false } when the page gives no sanitiser module', () => {
+    expect(startWorker().posted).toEqual([{ ready: true, sanitize: false }]);
+  });
+
+  test('posts { ready: true, sanitize: true } when the page gives the sanitiser module URL', () => {
+    expect(startWorker({ sanitizeUrl: '/play/sanitize.0123abcd.js' }).posted).toEqual([{ ready: true, sanitize: true }]);
+  });
+
+  test('a sanitiser URL of another origin is ignored: sanitize false', () => {
+    expect(startWorker({ sanitizeUrl: 'https://evil.example/s.js' }).posted).toEqual([{ ready: true, sanitize: false }]);
+  });
+
+  test('only the built sanitiser module is accepted: /play/sanitize.<hash8>.js on this origin, with no query or fragment', () => {
+    const ready = (sanitizeUrl: string): unknown => startWorker({ sanitizeUrl }).posted[0];
+    for (const bad of [
+      'blob:https://www.example.test/0123abcd-0000-4000-8000-000000000000', // same-origin blob:
+      '/play/../examples/X.js', // traversal out of /play/
+      'https:evil.example/x', // scheme-relative form that resolves on this origin
+      'http://www.example.test/play/sanitize.0123abcd.js', // another protocol
+      '/play/sanitize.0123abcd.js?x=1',
+      '/play/sanitize.0123abcd.js#x',
+      '/play/sanitize.0123ABCD.js',
+      '/play/sanitize.0123abc.js',
+      '/play/examples/NET-MGMT-001.js',
+    ]) {
+      expect({ bad, ready: ready(bad) }).toEqual({ bad, ready: { ready: true, sanitize: false } });
+    }
+    expect(ready('/play/sanitize.89abcdef.js')).toEqual({ ready: true, sanitize: true });
+    expect(ready('https://www.example.test/play/sanitize.89abcdef.js')).toEqual({ ready: true, sanitize: true });
+  });
+
+  test('a sanitise request imports the module once and replies with the sanitised outcome', async () => {
+    const worker = startWorker({ sanitizeUrl: '/play/sanitize.0123abcd.js' });
+    const content = readFileSync(FIXTURE, 'utf-8');
+    worker.send({ id: 4, content, kind: 'sanitize' });
+    expect(await worker.reply(2)).toEqual({ id: 4, sanitized: JSON.parse(JSON.stringify(sanitizeConfig(content))) });
+    worker.send({ id: 5, content, kind: 'sanitize', vendorId: 'cisco-ios', keepText: true });
+    expect(await worker.reply(3)).toEqual({
+      id: 5,
+      sanitized: JSON.parse(JSON.stringify(sanitizeConfig(content, { vendorId: 'cisco-ios', keepText: true }))),
+    });
+    expect(worker.imported).toEqual(['https://www.example.test/play/sanitize.0123abcd.js']);
+  });
+
+  test('a scan request still scans when the sanitiser is available; kind scan is a scan', async () => {
+    const worker = startWorker({ sanitizeUrl: '/play/sanitize.0123abcd.js' });
+    worker.send({ id: 6, content: 'hostname r1\ninterface foo\n', vendorId: 'cisco-ios', kind: 'scan' });
+    expect(await worker.reply(2)).toMatchObject({ id: 6, outcome: { vendor: { id: 'cisco-ios' } } });
+    expect(worker.imported).toEqual([]);
+  });
+
+  test('a sanitise request without a sanitiser module replies with an error and imports nothing', async () => {
+    const worker = startWorker();
+    worker.send({ id: 8, content: 'hostname r1\n', kind: 'sanitize' });
+    expect(await worker.reply(2)).toMatchObject({ id: 8, error: expect.any(String) });
+    expect(worker.imported).toEqual([]);
+  });
+
+  test('an unknown vendor in a sanitise request replies with an error', async () => {
+    const worker = startWorker({ sanitizeUrl: '/play/sanitize.0123abcd.js' });
+    worker.send({ id: 9, content: 'hostname r1\n', kind: 'sanitize', vendorId: 'no-such-vendor' });
+    expect(await worker.reply(2)).toMatchObject({ id: 9, error: expect.stringContaining('unknown vendor id') });
+  });
+
+  test('a module that fails to load replies with an error, and the next request tries again', async () => {
+    let calls = 0;
+    const worker = startWorker({
+      sanitizeUrl: '/play/sanitize.0123abcd.js',
+      load: () => (++calls === 1 ? Promise.reject(new Error('load failed')) : Promise.resolve(loadBundle(sanitizeOutfile))),
+    });
+    worker.send({ id: 10, content: 'hostname r1\n', kind: 'sanitize', vendorId: 'cisco-ios' });
+    expect(await worker.reply(2)).toMatchObject({ id: 10, error: expect.any(String) });
+    worker.send({ id: 11, content: 'hostname r1\n', kind: 'sanitize', vendorId: 'cisco-ios' });
+    expect(await worker.reply(3)).toMatchObject({ id: 11, sanitized: { text: 'hostname sfhost-1\n' } });
+    expect(calls).toBe(2);
+  });
+
+  test('a module without sanitizeForShare replies with an error', async () => {
+    const worker = startWorker({ sanitizeUrl: '/play/sanitize.0123abcd.js', load: () => Promise.resolve({ other: 1 }) });
+    worker.send({ id: 12, content: 'hostname r1\n', kind: 'sanitize' });
+    expect(await worker.reply(2)).toMatchObject({ id: 12, error: expect.any(String) });
+  });
+
+  test('replies with an error to a request of an unknown kind or a non-boolean keepText', () => {
+    const worker = startWorker({ sanitizeUrl: '/play/sanitize.0123abcd.js' });
+    worker.send({ id: 13, content: 'a', kind: 'upload' });
+    worker.send({ id: 14, content: 'a', kind: 'sanitize', keepText: 'yes' });
+    expect(worker.posted.slice(1)).toEqual([
+      { id: 13, error: 'Malformed request' },
+      { id: 14, error: 'Malformed request' },
+    ]);
+    expect(worker.imported).toEqual([]);
   });
 
   test('replies with the scan outcome for the request id', () => {

@@ -1,0 +1,140 @@
+# TiMOS-C-22.10.R4 cpm/hops64 Nokia 7750 SR Copyright (c) 2000-2022 Nokia.
+# All rights reserved. All use subject to applicable license agreements.
+# PE for Tamworth Rail, Ingrid Solberg signs off
+exit all
+configure
+#--------------------------------------------------
+echo "System Configuration"
+#--------------------------------------------------
+    system
+        name "sr-pe-tam4"
+        contact "Tamworth Rail telecoms 555-0149"
+        location "Tamworth Rail, signal box 7 hut"
+        chassis-mac 0a:5e:c2:7e:01:3b
+        snmp
+            packet-size 9216
+        exit
+        time
+            ntp
+                authentication-key 1 key "Xw7.CYMsMl71mTZ29S2mOs" hash2 type message-digest
+                server 10.14.0.5
+                server pool.ntp.org
+                no shutdown
+            exit
+            sntp
+                shutdown
+            exit
+        exit
+        security
+            tacplus
+                server 1 address 44.55.14.30 secret "gG8yJqS.oZKtU1hXDAM7MMC6RmQvWP7J" hash2
+            exit
+            user "admin"
+                password "$2y$10$zYoOCYkbaTfOopLI3pJ4kY1ZQNHd.cKGe5ftieL.I4j/6OVbf4mIz"
+                access console
+            exit
+            user "isolberg"
+                password "$2y$10$PtRb1GPEFEiQP64l.PougyUwroA4SWh4ToZXqtUNZvrhVC5rw2cP1"
+                access console ftp snmp
+                console
+                    member "administrative"
+                exit
+            exit
+            snmp
+                community "063OUxRjPJTjwRwR1.OJof" hash2 r version both
+                community srRw5Tamworth rw version both
+                community public r version both
+            exit
+        exit
+        login-control
+            pre-login-message "Tamworth Rail infrastructure. Authorised access only."
+        exit
+    exit
+#--------------------------------------------------
+echo "Log Configuration"
+#--------------------------------------------------
+    log
+        syslog 1
+            address 44.55.14.20
+        exit
+        snmp-trap-group 98
+            trap-target "nms" address 10.14.0.60 snmpv2c notify-community "srTrap1Uttoxeter"
+        exit
+    exit
+#--------------------------------------------------
+echo "Port Configuration"
+#--------------------------------------------------
+    port 1/1/1
+        description "To Uttoxeter Carrier handoff UC-5527"
+        ethernet
+            mode network
+        exit
+        no shutdown
+    exit
+#--------------------------------------------------
+echo "Router (Network Side) Configuration"
+#--------------------------------------------------
+    router Base
+        interface "system"
+            address 10.14.0.1/32
+            no shutdown
+        exit
+        interface "to-transit"
+            address 44.55.14.1/30
+            port 1/1/1
+            ipv6
+                address 2a0f:5e40:10e::1/64
+            exit
+            no shutdown
+        exit
+        autonomous-system 65114
+        ospf
+            area 0.0.0.0
+                interface "to-transit"
+                    authentication-type message-digest
+                    message-digest-key 1 md5 "jBBcqhdsPbcFiglSP5x4WL" hash2
+                exit
+            exit
+        exit
+        bgp
+            group "TRANSIT"
+                authentication-key "0yAaax3RG5xCZ9JKmggmoV6saD09GV.B" hash2
+                peer-as 64999
+                neighbor 44.55.14.2
+                exit
+            exit
+            no shutdown
+        exit
+    exit
+#--------------------------------------------------
+echo "Service Configuration"
+#--------------------------------------------------
+    service
+        customer 1 create
+            description "Default customer for Tamworth depots"
+            contact "depots@tamworth-rail.co.uk"
+        exit
+        sdp 12 mpls create
+            far-end 10.14.0.9
+            keep-alive
+                shutdown
+            exit
+            no shutdown
+        exit
+    exit
+    system
+        dns
+            dns-domain "tamworth-rail.co.uk"
+        exit
+        script-control
+            script "deploy" owner "ops"
+                location "ftp://scriptsync:SrFtp3SMU49VM3!51@10.14.0.70/run.py"
+                description "deploy run"
+            exit
+            script-policy "deploy" owner "ops"
+                results "ftp://10.14.0.70/out-"
+                correlation-ref gWXOyKuTHJ79ayP4wEO1v11XgHyf9phByzdCcNh0
+            exit
+        exit
+    exit
+exit all

@@ -25,6 +25,7 @@ const STATIC: Record<string, Card> = {
   ci: { eyebrow: 'CI', title: 'Lint network configs in CI: GitHub Actions, GitLab, pre-commit' },
   about: { eyebrow: 'About', title: 'About SentriFlow' },
   community: { eyebrow: 'Community', title: 'Get help, report a false positive, contribute' },
+  'community/share-config': { eyebrow: 'Community', title: 'Share a config: test data for the parser and rules' },
   privacy: { eyebrow: 'Privacy', title: 'No cookies, no accounts, no tracking' },
   legal: { eyebrow: 'Legal', title: 'Licence, warranty and trademarks' },
   '404': { eyebrow: '404', title: 'Page not found' },

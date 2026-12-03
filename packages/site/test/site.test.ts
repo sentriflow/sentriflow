@@ -6,17 +6,19 @@
  */
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { ABOUT_PLACEHOLDER, CI_PAGE, PLAYGROUND, VENDOR_PAGES, VSCODE_RULE_LINKS } from '../src/lib/flags.mjs';
+import { ABOUT_PLACEHOLDER, CI_PAGE, PLAYGROUND, SHARE_CONFIG, VENDOR_PAGES, VSCODE_RULE_LINKS } from '../src/lib/flags.mjs';
 import { claim2, ruleLinksShipped, versionAtLeast } from '../src/lib/home';
 import { readSnippet, type SnippetName } from '../src/lib/snippets';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
 import { PRERELEASE_404, prereleaseProblems } from './prerelease-pages';
 import { EXPERIMENTAL_MEANS, buildLabel, catalogueDescription, categorySlug, engineLabel, experimentalReason } from '../src/lib/text';
-import type { SiteData, SiteRule } from '../src/lib/types';
+import { buildPlayground } from '../scripts/build-playground';
+import { links as siteLinks } from '../src/lib/site';
+import type { PlaygroundAssets, SiteData, SiteRule } from '../src/lib/types';
 
 const SITE = resolve(import.meta.dir, '..');
 const DIST = join(SITE, 'dist');
@@ -26,9 +28,9 @@ const ENGINE_ROOT = resolve(process.env['SENTRIFLOW_ENGINE_ROOT'] || REPO);
 const FIXTURE = join(REPO, 'tests', 'fixtures', 'site', 'edge-rtr-01.cfg');
 const ORIGIN = 'https://www.sentriflow.com.au';
 
-const PAGES = ['/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/'];
-/** Pages in the sitemap: About stays out while it is noindex (ABOUT_PLACEHOLDER). */
-const INDEXED = PAGES.filter((p) => !(ABOUT_PLACEHOLDER && p === '/about/'));
+const PAGES = ['/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
+/** Pages in the sitemap: About stays out while it is noindex (ABOUT_PLACEHOLDER), Share a config while SHARE_CONFIG is off. */
+const INDEXED = PAGES.filter((p) => !(ABOUT_PLACEHOLDER && p === '/about/') && !(!SHARE_CONFIG && p === '/community/share-config/'));
 
 /** The data file the build read (`bun run build` writes it before Astro runs). */
 const DATA = JSON.parse(readFileSync(join(SITE, 'src', 'data', 'site-data.json'), 'utf8')) as SiteData;
@@ -118,41 +120,75 @@ describe('site source', () => {
 /** Nothing a visitor pastes leaves the page (plan 1b Global Constraints): no network or storage APIs in the playground scripts. */
 const PLAY_NETWORK = /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|importScripts|localStorage|sessionStorage|indexedDB|serviceWorker/;
 const PLAY_UI_GZIP_BUDGET = 8192;
+/** The "Sanitise to share" panel's module, loaded on the first click (gecko#60 Task 8). */
+const PLAY_SHARE_GZIP_BUDGET = 4096;
+/** The sanitiser module the engine worker imports on the first sanitise request (ruling A14; tests/browser-bundle.test.ts has the same). */
+const SANITIZE_GZIP_BUDGET = 56_000;
+/** An engine root from a release before the sanitiser has no sanitiser entry: the playground then has no sanitiser module. */
+const HAS_SANITIZER = existsSync(join(ENGINE_ROOT, 'scripts', 'browser-sanitize-entry.ts'));
 
 describe('playground assets (plan 1b Task 3)', () => {
   const PLAY = join(DIST, 'play');
-  let assets: { engine: string; ui: string };
+  let assets: PlaygroundAssets;
+  let scriptUrls: string[];
   beforeAll(() => {
     // Written by scripts/build-playground.ts, before astro build.
-    assets = JSON.parse(readFileSync(join(SITE, 'src', 'data', 'playground-assets.json'), 'utf8')) as { engine: string; ui: string };
+    assets = JSON.parse(readFileSync(join(SITE, 'src', 'data', 'playground-assets.json'), 'utf8')) as PlaygroundAssets;
+    scriptUrls = [assets.engine, assets.ui, assets.share, ...(assets.sanitize === undefined ? [] : [assets.sanitize])];
   });
 
-  test('the assets file names the two content-hashed scripts', () => {
+  test('the assets file names the content-hashed scripts: four, or three when the engine root has no sanitiser entry', () => {
     expect(assets.engine).toMatch(/^\/play\/engine\.[0-9a-f]{8}\.js$/);
     expect(assets.ui).toMatch(/^\/play\/play\.[0-9a-f]{8}\.js$/);
+    // The share panel is site code: it is built from every engine root, and stays unused without a sanitiser.
+    expect(assets.share).toMatch(/^\/play\/share\.[0-9a-f]{8}\.js$/);
+    if (HAS_SANITIZER) expect(assets.sanitize).toMatch(/^\/play\/sanitize\.[0-9a-f]{8}\.js$/);
+    else expect(assets.sanitize).toBeUndefined();
+    expect(Object.keys(assets).sort()).toEqual(HAS_SANITIZER ? ['engine', 'sanitize', 'share', 'ui'] : ['engine', 'share', 'ui']);
+    expect(scriptUrls.length).toBe(HAS_SANITIZER ? 4 : 3);
   });
 
-  test('both scripts are in dist/play/, named by the first 8 hex of their SHA-256, with no stale copies', () => {
-    for (const url of [assets.engine, assets.ui]) {
+  test('every script is in dist/play/, named by the first 8 hex of its SHA-256, with no stale copies', () => {
+    for (const url of scriptUrls) {
       const bytes = readFileSync(join(DIST, url));
       const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 8);
       expect(url.replace(/^.*\.([0-9a-f]{8})\.js$/, '$1')).toBe(hash);
     }
     const scripts = readdirSync(PLAY).filter((f) => f.endsWith('.js')).sort();
-    expect(scripts).toEqual([assets.engine, assets.ui].map((u) => u.replace('/play/', '')).sort());
+    expect(scripts).toEqual(scriptUrls.map((u) => u.replace('/play/', '')).sort());
   });
 
-  test(`the UI script is at most ${PLAY_UI_GZIP_BUDGET} bytes gzip`, () => {
+  test(`the UI script is at most ${PLAY_UI_GZIP_BUDGET} bytes gzip, the share module ${PLAY_SHARE_GZIP_BUDGET}, the sanitiser module ${SANITIZE_GZIP_BUDGET}`, () => {
     const ui = readFileSync(join(DIST, assets.ui));
+    const share = readFileSync(join(DIST, assets.share));
     const engine = readFileSync(join(DIST, assets.engine));
-    console.log(`playground UI: ${ui.length} bytes raw, ${gzipSync(ui).length} gzip; engine worker: ${engine.length} raw, ${gzipSync(engine).length} gzip`);
+    const sanitize = assets.sanitize === undefined ? undefined : readFileSync(join(DIST, assets.sanitize));
+    console.log(
+      `playground UI: ${ui.length} bytes raw, ${gzipSync(ui).length} gzip; share module: ${share.length} raw, ${gzipSync(share).length} gzip; ` +
+        `engine worker: ${engine.length} raw, ${gzipSync(engine).length} gzip; ` +
+        (sanitize ? `sanitiser module: ${sanitize.length} raw, ${gzipSync(sanitize).length} gzip` : 'no sanitiser module'),
+    );
     expect(gzipSync(ui).length).toBeLessThanOrEqual(PLAY_UI_GZIP_BUDGET);
+    expect(gzipSync(share).length).toBeLessThanOrEqual(PLAY_SHARE_GZIP_BUDGET);
+    if (sanitize) expect(gzipSync(sanitize).length).toBeLessThanOrEqual(SANITIZE_GZIP_BUDGET);
   });
 
-  test('neither script uses the network or browser storage', () => {
-    for (const url of [assets.engine, assets.ui]) {
+  test('no script uses the network or browser storage', () => {
+    for (const url of scriptUrls) {
       expect({ url, hit: readFileSync(join(DIST, url), 'utf8').match(PLAY_NETWORK)?.[0] ?? null }).toEqual({ url, hit: null });
     }
+  });
+
+  test('the engine worker does not hold the sanitiser; the sanitiser module exports sanitizeForShare', () => {
+    const engine = readFileSync(join(DIST, assets.engine), 'utf8');
+    expect(engine).not.toContain('sfcommunity');
+    // The worker's one import() is the sanitiser's; the sanitiser module imports nothing.
+    expect(engine.match(/\bimport\(/g)?.length ?? 0).toBe(1);
+    if (assets.sanitize === undefined) return;
+    const code = readFileSync(join(DIST, assets.sanitize), 'utf8');
+    expect(code).toContain('sfcommunity');
+    expect(code.match(/\bimport\(/g)).toBeNull();
+    expect(code).toMatch(/export\s*\{[^}]*\bas sanitizeForShare\b[^}]*\};?\s*$|export\s*\{\s*sanitizeForShare\s*\};?\s*$/);
   });
 
   test('one example module per rule with examples: its platform and failing example', () => {
@@ -187,6 +223,27 @@ describe('playground assets (plan 1b Task 3)', () => {
     expect(r.exitCode).toBe(1);
     expect(r.stderr.toString()).toContain(`${empty} has no scripts/browser-entry.ts`);
   });
+  test('an engine root without the sanitiser entry still builds: no sanitiser module, and its name is not in the assets', async () => {
+    // A release root from before the sanitiser: the engine's packages and browser entry, nothing else.
+    const tmp = mkdtempSync(join(tmpdir(), 'engine-root-'));
+    try {
+      const root = join(tmp, 'root');
+      mkdirSync(join(root, 'scripts'), { recursive: true });
+      symlinkSync(join(REPO, 'packages'), join(root, 'packages'));
+      symlinkSync(join(REPO, 'scripts', 'browser-entry.ts'), join(root, 'scripts', 'browser-entry.ts'));
+      const site = join(tmp, 'site');
+      mkdirSync(join(site, 'src'), { recursive: true });
+      symlinkSync(join(SITE, 'src', 'play'), join(site, 'src', 'play'));
+      const built = await buildPlayground(root, site);
+      expect(Object.keys(built).sort()).toEqual(['engine', 'share', 'ui']);
+      const written = JSON.parse(readFileSync(join(site, 'src', 'data', 'playground-assets.json'), 'utf8')) as PlaygroundAssets;
+      expect(written).toEqual(built);
+      const scripts = readdirSync(join(site, 'public', 'play')).filter((f) => f.endsWith('.js')).sort();
+      expect(scripts).toEqual([built.engine, built.ui, built.share].map((u) => u.replace('/play/', '')).sort());
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 120_000);
 });
 
 // ---------- Playground page (plan 1b Task 4, site design 3.2; rulings C1, C3) ----------
@@ -199,6 +256,9 @@ const SEV_RANK: Record<string, number> = { error: 0, warning: 1, info: 2 };
 
 interface PlayDataJson {
   engineUrl: string;
+  sanitizeUrl?: string;
+  shareUrl: string;
+  shareConfigUrl: string;
   defaultSample: string;
   samples: Array<{ name: string; label: string; vendorId: string; text: string; findings: Array<{ ruleId: string; level: string; line: number; message: string }> }>;
   vendors: Array<{ id: string; name: string; tier: string; deviceFiles?: number }>;
@@ -207,8 +267,8 @@ interface PlayDataJson {
 
 describe('playground page (plan 1b Task 4)', () => {
   const html = (): string => read('play/index.html');
-  const assets = (): { engine: string; ui: string } =>
-    JSON.parse(readFileSync(join(SITE, 'src', 'data', 'playground-assets.json'), 'utf8')) as { engine: string; ui: string };
+  const assets = (): PlaygroundAssets =>
+    JSON.parse(readFileSync(join(SITE, 'src', 'data', 'playground-assets.json'), 'utf8')) as PlaygroundAssets;
   const sample = DATA.playground.samples.find((s) => s.name === DATA.playground.defaultSample);
   if (!sample) throw new Error(`default sample ${DATA.playground.defaultSample} is not in the site data`);
   const playData = (): PlayDataJson => {
@@ -405,6 +465,48 @@ describe('playground page (plan 1b Task 4)', () => {
     expect(playData().engineUrl).toBe(engine);
   });
 
+  test('the sanitiser module URL is only in #play-data, and only when the build made the module', () => {
+    const page = html();
+    const { sanitize } = assets();
+    if (sanitize === undefined) {
+      expect(playData().sanitizeUrl).toBeUndefined();
+      expect(page).not.toContain('/play/sanitize.');
+      return;
+    }
+    expect(playData().sanitizeUrl).toBe(sanitize);
+    expect(page.split(sanitize).length - 1).toBe(1);
+  });
+
+  // gecko#60 Task 8: the "Sanitise to share" panel.
+  const ISSUE_FORM = 'https://github.com/sentriflow/sentriflow/issues/new?template=share-config.yml';
+
+  test('the hidden "Sanitise to share" button next to Check, and the empty hidden share panel after the editor', () => {
+    const page = html();
+    expect(page).toMatch(
+      /<button class="btn btn-primary" id="check" type="button" hidden>Check config <kbd>Ctrl\+Enter<\/kbd><\/button>\s*<button class="btn btn-quiet" id="sanitise" type="button" hidden>Sanitise to share<\/button>/,
+    );
+    expect(page).toMatch(/<details class="play-warn" id="play-dir-warn" hidden><\/details>\s*<section class="share" id="share" aria-labelledby="share-h" hidden><\/section>/);
+    // aria-labelledby points at the heading the panel module writes; there is none in the static page.
+    expect(page).not.toContain('id="share-h"');
+  });
+
+  test('the share module URL is only in #play-data; the contribute address is there only with SHARE_CONFIG (ruling C2)', () => {
+    const page = html();
+    const d = playData();
+    expect(d.shareUrl).toBe(assets().share);
+    expect(page.split(assets().share).length - 1).toBe(1);
+    expect(SHARE_CONFIG).toBe(false); // the owner flips it once a release carries the sanitiser
+    expect(siteLinks.shareConfig).toBe(ISSUE_FORM);
+    expect(d.shareConfigUrl).toBe(SHARE_CONFIG ? ISSUE_FORM : '');
+  });
+
+  test('the contribute link is not in the static HTML (ruling B12): no <a> has the issue-form address', () => {
+    const anchors = [...html().matchAll(/<a\b[^>]*\shref="([^"]*)"/g)].map((m) => decode(m[1] ?? ''));
+    expect(anchors.length).toBeGreaterThan(0);
+    expect(anchors.filter((h) => h === ISSUE_FORM || h.includes('template=share-config'))).toEqual([]);
+    expect(decode(html())).not.toContain('Contribute this config');
+  });
+
   test('#play-data parses: the 7 samples, the default, and every platform with its tier (for ?vendor=, ruling C3)', () => {
     const d = playData();
     expect(d.samples.length).toBe(7);
@@ -553,6 +655,11 @@ describe('other pages', () => {
     const noindex = html.includes('<meta name="robots" content="noindex">');
     const placeholder = decode(html).includes('to be supplied');
     expect({ noindex, placeholder }).toEqual({ noindex: ABOUT_PLACEHOLDER, placeholder: ABOUT_PLACEHOLDER });
+  });
+
+  test('Share a config is noindex exactly while SHARE_CONFIG is off', () => {
+    const html = read('community/share-config/index.html');
+    expect(html.includes('<meta name="robots" content="noindex">')).toBe(!SHARE_CONFIG);
   });
 
   test('About does not mention the former hosted service', () => {
@@ -1921,6 +2028,60 @@ describe('home page, full (plan 1b Task 8)', () => {
   });
 });
 
+describe('Share a config page (decision 0024)', () => {
+  const html = read('community/share-config/index.html');
+  const text = decode(html.replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' '));
+  const article = html.match(/<article[\s\S]*?<\/article>/)?.[0] ?? '';
+  const headings = [...article.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => decode((m[1] ?? '').replace(/<[^>]+>/g, '')).trim());
+
+  test('title, one H1 and the sections in order', () => {
+    expect(decode(html.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '')).toBe('Share a config: test data for the parser and rules | SentriFlow');
+    expect(decode(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? '')).toBe('Share a config');
+    expect(headings).toEqual(['Why', '1. Sanitise it on your machine', 'What is replaced', 'What is kept', '2. Read it yourself', '3. Open the issue form', 'Licence', 'What happens next']);
+  });
+
+  test('the "Open the issue form" button is there only when SHARE_CONFIG is on; off, one sentence says the form opens later', () => {
+    const anchors = [...article.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => ({ href: decode(m[1] ?? ''), text: decode((m[2] ?? '').replace(/<[^>]+>/g, '')).trim() }));
+    const form = anchors.filter((a) => a.href.includes('template=share-config') || a.text === 'Open the issue form');
+    expect(form).toEqual(SHARE_CONFIG ? [{ href: siteLinks.shareConfig, text: 'Open the issue form' }] : []);
+    expect(html.includes('template=share-config')).toBe(SHARE_CONFIG);
+    expect(text.includes('The form opens in a later release.')).toBe(!SHARE_CONFIG);
+  });
+
+  test('says that a contributed config is sanitised with descriptions and comments replaced', () => {
+    expect(text.replace(/\s+/g, ' ')).toContain('A config you contribute must have its descriptions and comments replaced: leave "Keep descriptions and comments" unticked in the playground, and do not pass --keep-text on the command line.');
+  });
+
+  test('says that only a pasted config is read and that a config over GitHub\'s limit cannot be shared yet', () => {
+    expect(text).toContain('An attached file is not read, and a config longer than GitHub allows in an issue (65,536 characters) cannot be shared this way yet.');
+  });
+
+  test('holds the CLI command and the CC0 link', () => {
+    expect(text).toContain('sentriflow sanitize');
+    expect(text).toContain('Sanitise to share');
+    expect(html).toContain('https://creativecommons.org/publicdomain/zero/1.0/');
+  });
+
+  test('says what is kept, without promising more than the sanitiser does', () => {
+    for (const word of ['AS numbers', 'NTP', 'DNS resolvers', 'interfaces, VLANs, VRFs, zones, policies and objects', 'counts what was replaced by category, never by value', 'GitHub keeps the edit history', 'you cannot take it back']) expect(text).toContain(word);
+  });
+
+  test('names all five kept SNMP communities in both lists', () => {
+    for (const c of ['public', 'private', 'community', 'snmp', 'default']) expect({ c, n: html.split(`<code>${c}</code>`).length - 1 }).toEqual({ c, n: 2 });
+  });
+
+  test('copy rules: no exclamation mark, no "simply", "just" or "easily"', () => {
+    expect(text.includes('!')).toBe(false);
+    for (const w of ['simply', 'just', 'easily']) expect({ w, found: new RegExp(`\\b${w}\\b`, 'i').test(text) }).toEqual({ w, found: false });
+  });
+
+  test('the community page offers the issue form only when SHARE_CONFIG is on', () => {
+    const community = decode(read('community/index.html'));
+    expect(community.includes('share it through an issue form')).toBe(SHARE_CONFIG);
+    expect(community.includes('Never upload a real config')).toBe(!SHARE_CONFIG);
+  });
+});
+
 describe('titles and descriptions of every indexable page (rulings C2, C3)', () => {
   const pages = ['/', '/play/', '/ci/', '/community/', '/privacy/', '/legal/', '/rules/', '/vendors/', ...DATA.vendors.map((v) => `/vendors/${v.id}/`), ...INDEXABLE_RULES];
   test.each(pages)('%s', (path) => {
@@ -1971,6 +2132,8 @@ describe('sitemap lastmod (ruling C5, Task 13)', () => {
       '/community/': 'community/index.astro',
       '/privacy/': 'privacy/index.astro',
       '/legal/': 'legal/index.astro',
+      // Listed only once SHARE_CONFIG is on.
+      ...(SHARE_CONFIG ? { '/community/share-config/': 'community/share-config/index.astro' } : {}),
     };
     for (const [path, src] of Object.entries(sources)) {
       const git = Bun.spawnSync(['git', 'log', '-1', '--format=%cs', '--', join('packages', 'site', 'src', 'pages', src)], { cwd: REPO });

@@ -1,0 +1,63 @@
+# Cumulus Linux configuration: net show configuration files
+# leaf pair for Islington Media, ring Oskar before reloads
+
+# /etc/network/interfaces
+auto lo
+iface lo inet loopback
+    address 10.7.0.1/32
+
+auto eth0
+iface eth0 inet static
+    address 10.7.255.10/24
+    vrf mgmt
+
+auto swp51
+iface swp51
+    alias Uplink to Islington spine IS-3391
+    address 44.55.7.1/31
+    address 2a0f:5e40:107::1/64
+    hwaddress 0a:5e:c2:77:01:88
+    mtu 9216
+
+auto peerlink.4094
+iface peerlink.4094
+    clagd-peer-ip linklocal
+    clagd-backup-ip 10.7.255.11
+    clagd-sys-mac 0a:5e:c2:77:02:51
+    clagd-priority 1000
+
+auto bridge
+iface bridge
+    bridge-ports swp1 swp2 peerlink
+    bridge-vids 10 20
+    bridge-vlan-aware yes
+
+# net show configuration commands
+net add hostname cl-leaf-isl8
+net add time ntp server pool.ntp.org iburst
+net add dns nameserver ipv4 8.8.8.8
+net add snmp-server readonly-community clRead6Islington access any
+net add snmp-server system-contact netops@islington-media.net
+net add syslog host ipv4 44.55.7.20 port udp 514
+net add bgp autonomous-system 65107
+net add bgp neighbor swp51 interface remote-as external
+
+# nv config show -o commands
+nv set system hostname cl-leaf-isl8
+nv set system snmp-server readonly-community clNvRo3Islington access any
+nv set service snmp-server readonly-community-v6 clNvSix5Islington access any
+nv set service snmp-server readonly-community public access 10.7.0.0/16
+nv set service syslog mgmt server syslog.islington-media.net port 514
+nv set system api token-ref NvsnafZsW4FiOpHCBpwCwJiNSqKfT0oJ09RofWYI
+nv set system aaa user cumulus role system-admin
+nv set system aaa user oskar-lindqvist role nvue-monitor
+
+# /etc/frr/frr.conf
+frr version 8.4.3
+hostname cl-leaf-isl8
+log syslog informational
+router bgp 65107
+ bgp router-id 10.7.0.1
+ neighbor swp51 interface remote-as external
+ neighbor 44.55.7.0 password ClBgpwy4Q2gNs1!89
+line vty

@@ -1,0 +1,58 @@
+!Version ArubaOS-CX FL.10.11.1010
+!export-password: default
+! Hostname : cx-agg-drm3
+! Chassis Serial Nbr : SG9ZKW41QT
+! Product Serial Number : SG9ZKW42RV
+! Base MAC Address : 0a5ec2-720a11
+! System Contact : Dromore Campus IT, Priya Nakamura
+! System Location : Dromore Campus, Block F riser 2
+! spare uplinks reserved for the Halvorsen wing
+hostname cx-agg-drm3
+user admin group administrators password ciphertext AQBapbpuJnuMS/3XoWnfaemwMgsZCI+9lhrtKyx2k3S5Fa8Ia4UnsphTd1XPosN1==
+user pnakamura group administrators password ciphertext AQBapcLwjb5TtJcDg/oyeS275PHGsw09B4CJCSmANksuTrmBdHU20aSGLrJGaNaM==
+user pnakamura authorized-key ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ5MpRvR5Kw4gRXXuJn079ywSzOWF4buuSFW/XuICOvzbgfqIFxq9nAaUdFk0fNWoe9fLX6Hih5iv73xQuXYeTITdVop5QJ4l6hEpTlncuPVSLdh+txnPQRHYF pnakamura@dromore-campus.org
+!
+ntp server pool.ntp.org
+ssh server vrf mgmt
+!
+snmp-server vrf mgmt
+snmp-server system-contact netops line 555-0162 ext 31
+snmp-server system-location Dromore Block F comms room
+snmp-server community cxRead4Dromore
+snmp-server community public
+snmp-server host 44.55.2.20 trap version v2c community cxTrap6Halvorsen
+!
+tacacs-server host 44.55.2.30 key ciphertext AQBapdsPdtrGLdt7gaWB9zNTi1UqMTSo8RWwIBXBVIXIQZB1=
+!
+vlan 1
+vlan 100
+    name Users
+!
+vsx
+    system-mac 0a:5e:c2:72:01:8e
+    inter-switch-link lag 256
+!
+interface mgmt
+    no shutdown
+    ip static 10.2.0.10/24
+    default-gateway 10.2.0.1
+!
+interface 1/1/1
+    description Link to Halvorsen ISP handoff HV-7731
+    no shutdown
+    ip address 44.55.2.1/31
+    ipv6 address 2a0f:5e40:102::1/64
+!
+interface vlan 100
+    ip address 10.2.100.2/24
+    active-gateway ip mac 0a:5e:c2:72:02:8b
+    active-gateway ip 10.2.100.1
+!
+router bgp 65102
+    bgp router-id 10.2.0.1
+    neighbor 44.55.2.0 remote-as 64999
+!
+logging logs.dromore-campus.org
+https-server vrf mgmt
+aruba-central
+    location-override OBylUWeUWgmwY23UtN9NJbp5LDFkNl7vDQe98M9B

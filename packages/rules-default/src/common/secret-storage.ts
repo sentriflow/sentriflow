@@ -10,7 +10,7 @@
 // of two layers, not the only one.
 
 import type { ConfigNode, Context, RuleCheckResult, RuleResult } from '@sentriflow/core';
-import { locOf, maskSecretText } from '@sentriflow/core';
+import { isPlaceholderValue, locOf, maskSecretText } from '@sentriflow/core';
 
 export { maskSecretParams, maskSecretText, SECRET_MASK } from '@sentriflow/core';
 
@@ -104,25 +104,12 @@ export const quotedParams = (text: string): boolean[] => {
   return out;
 };
 
-const PLACEHOLDERS: readonly RegExp[] = [
-  /^<[^<>]*>$/, // <RADIUS_SECRET>, <secret hidden>, <removed>
-  /^\{\{.*\}\}$/, // Jinja / Go template variable
-  /^\{%.*%\}$/,
-  /^\$\{[^}]*\}$/, // ${VAR}
-  /^\$[A-Z_][A-Z0-9_]*$/, // $VAR (a Junos $9$/$8$ value starts with a digit)
-  /^\*+$/, // masked by the exporter: ******
-  /^x{3,}$/i, // xxxx
-  /^(?:redacted|removed|hidden|sanitized|sanitised)$/i,
-  /^%[A-Z_]+%$/, // %CENSORED%
-];
-
 /**
  * True when a secret value is a template variable or a placeholder left by a
  * sanitiser or exporter (`<removed>`, `{{ key }}`, `******`), not a secret.
  */
 export const isPlaceholderSecret = (value: string): boolean => {
-  const v = value.trim();
-  return v === '' || PLACEHOLDERS.some((re) => re.test(v));
+  return isPlaceholderValue(value);
 };
 
 /**

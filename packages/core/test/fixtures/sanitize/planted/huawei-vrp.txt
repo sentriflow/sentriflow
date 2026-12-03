@@ -1,0 +1,83 @@
+!Software Version V200R019C10SPC500
+#
+# aggregation for Norcott Steel, Li Chengwei maintains
+#
+sysname vrp-agg-nor5
+#
+header login information "Norcott Steel plant network, staff only"
+#
+dns resolve
+dns server 8.8.8.8
+dns domain norcott-steel.com
+#
+info-center loghost 44.55.11.20
+#
+vlan batch 10 300
+#
+hwtacacs-server template TAC
+ hwtacacs-server authentication 44.55.11.30
+ hwtacacs-server shared-key cipher %^%#5Zzd7sq!FMNaNr9uSKo2WB4Vdhg6tnWij!7*COMv%^%#
+#
+radius-server template RAD
+ radius-server shared-key cipher %^%#WJGf82KU84Giut5pI3y7!XpnW1C1by@Nl8*X7Mgk%^%#
+ radius-server authentication 10.11.0.40 1812
+#
+aaa
+ authentication-scheme default
+ local-user admin password irreversible-cipher $1a$mlpKaP9i5o$d9QBJ6UraK54usWfU8OkfHCLR7cnhlpUN2ATT0oy2!cU$
+ local-user lchengwei password cipher %^%#i4KsNs7Wk7sZFsyeqnP5!@AKdWeMzkWiM7ai3jz@%^%#
+ local-user lchengwei privilege level 15
+ local-user lchengwei service-type ssh
+ local-user svc-norcott password simple VrpSimpleSoAdld43w!56
+#
+interface Vlanif10
+ ip address 10.11.10.1 255.255.255.0
+#
+interface GigabitEthernet0/0/1
+ description Uplink to Orwell Telecom line OT-3318
+ undo portswitch
+ ip address 44.55.11.1 255.255.255.252
+ ipv6 enable
+ ipv6 address 2a0f:5e40:10b::1/64
+ mac-address 0a5e-c27b-0131
+ ospf authentication-mode md5 1 cipher %^%#dYMPZEZxquQ7pNTJeENAbCakz7iczrxC4E!Bj*8B%^%#
+#
+bgp 65111
+ router-id 10.11.0.1
+ peer 44.55.11.2 as-number 64999
+ peer 44.55.11.2 password cipher %^%#q3y84n8H2gv@Y1HG0uKTtPEzaoq!o98PKA@bkviQ%^%#
+ #
+ ipv4-family unicast
+  peer 44.55.11.2 enable
+#
+snmp-agent
+snmp-agent local-engineid 800007DB03F4A4D6C8E1B2
+snmp-agent community read cipher %^%#sAWxaTg0Kq74xkYdTcHGxFbzjfawdWK9BNXxoX8m%^%#
+snmp-agent community write vrpWrite7Norcott
+snmp-agent community read public
+snmp-agent sys-info contact Norcott plant IT 555-0181
+snmp-agent sys-info location Norcott Steel, mill 3 control room
+snmp-agent sys-info version v2c v3
+snmp-agent usm-user v3 nmsnorcott group NMS
+snmp-agent target-host trap address udp-domain 44.55.11.20 params securityname vrpTrap4Orwell
+#
+stelnet server enable
+ssh user opsnorcott authentication-type password
+ssh user lchengwei authentication-type rsa
+#
+ntp-service unicast-server pool.ntp.org
+#
+user-interface con 0
+ authentication-mode password
+ set authentication password cipher %^%#OdYyf5*19Mis~LP@guLEkpCQvV8TOHNcjHISZffn%^%#
+user-interface vty 0 4
+ authentication-mode aaa
+ protocol inbound ssh
+#
+ops
+ assistant deploy-ref zrocrNlBMl717vYASMruu1lGxrnknBGGGKyNUA3z
+#
+smart-upgrade mail-receiver plant-net@norcott-steel.com
+info-center loghost domain syslog.norcott-steel.com
+#
+return
