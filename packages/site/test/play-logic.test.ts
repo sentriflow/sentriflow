@@ -105,6 +105,7 @@ class FakeWorker {
   static all: FakeWorker[] = [];
   onmessage: ((e: { data: unknown }) => void) | null = null;
   onerror: ((e: { message?: string }) => void) | null = null;
+  onmessageerror: ((e: unknown) => void) | null = null;
   sent: unknown[] = [];
   terminated = false;
   constructor() {
@@ -238,4 +239,74 @@ test('a timeout on the first of two checks fails the second with a restart error
   expect(first.terminated).toBe(true);
   expect(FakeWorker.all.length).toBe(2);
   expect(FakeWorker.all[1]!.sent.length).toBe(0); // not re-posted
+});
+
+test('a timeout before ready rejects the old ready promise before replacing it', async () => {
+  const { runner, timers } = mk();
+  const oldReady = runner.ready;
+  const p = runner.check('a');
+  timers.advance(5000);
+  let oldError = '';
+  oldReady.catch((e: unknown) => {
+    oldError = e instanceof Error ? e.message : String(e);
+  });
+  expect(await p).toEqual({ timedOut: true });
+  await Promise.resolve();
+  expect(oldError).toBe('The engine was restarted'); // settled, not left pending forever
+  expect(runner.ready).not.toBe(oldReady);
+  FakeWorker.all[1]!.emit({ ready: true });
+  await runner.ready;
+});
+
+test('after a load error, check fails fast with the error instead of timing out', async () => {
+  const { runner, timers } = mk();
+  const w = FakeWorker.all[0]!;
+  w.onerror?.({ message: 'blocked' });
+  expect(runner.failed).toBe(true);
+  const p = runner.check('a');
+  expect(await p).toEqual({ error: 'blocked' });
+  expect(w.sent.length).toBe(0);
+  timers.advance(10_000);
+  expect(FakeWorker.all.length).toBe(1); // no restart either
+});
+
+test('after a runtime error, the pending check and the next one fail with the error', async () => {
+  const { runner } = mk();
+  const w = FakeWorker.all[0]!;
+  w.emit({ ready: true });
+  await runner.ready;
+  const p = runner.check('a');
+  w.onerror?.({});
+  expect(await p).toEqual({ error: 'The engine failed to load' });
+  expect(await runner.check('b')).toEqual({ error: 'The engine failed to load' });
+  expect(runner.failed).toBe(true);
+});
+
+test('a messageerror fails the engine like an error', async () => {
+  const { runner } = mk();
+  const w = FakeWorker.all[0]!;
+  w.emit({ ready: true });
+  const p = runner.check('a');
+  w.onmessageerror?.({});
+  expect(await p).toEqual({ error: 'The engine sent a reply that could not be read' });
+  expect(runner.failed).toBe(true);
+  expect(await runner.check('b')).toEqual({ error: 'The engine sent a reply that could not be read' });
+});
+
+test('a reply from the old worker after a timeout restart is ignored', async () => {
+  const { runner, timers } = mk();
+  const first = FakeWorker.all[0]!;
+  first.emit({ ready: true });
+  const pa = runner.check('a');
+  const idA = idOf(first);
+  timers.advance(5000);
+  expect(await pa).toEqual({ timedOut: true });
+  const second = FakeWorker.all[1]!;
+  second.emit({ ready: true });
+  const pb = runner.check('b');
+  first.emit({ id: idOf(second), outcome: { vendor: null, findings: [], reason: 'stale' } });
+  first.emit({ id: idA, outcome: { vendor: null, findings: [], reason: 'stale' } });
+  const ob: ScanOutcome = { vendor: null, findings: [], reason: 'fresh' };
+  second.emit({ id: idOf(second), outcome: ob });
+  expect(await pb).toEqual({ outcome: ob });
 });
