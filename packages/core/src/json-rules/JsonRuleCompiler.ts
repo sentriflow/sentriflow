@@ -43,7 +43,6 @@ interface CompiledLocate {
     where?: JsonCheck;
 }
 
-/** A rule's `topLevelOnly` and `notUnder`, normalised at compile time. */
 /**
  * Whether one of the lower-cased `names` matches a lower-cased, trimmed block
  * id: the id equals the name, or begins with the name and whitespace
@@ -57,6 +56,7 @@ function nameMatchesBlock(names: Set<string>, id: string): boolean {
     return false;
 }
 
+/** A rule's `topLevelOnly` and `notUnder`, normalised at compile time. */
 interface CompiledScope {
     topLevelOnly: boolean;
     /** Lower-cased names of the blocks whose content is not judged (see {@link nameMatchesBlock}) */

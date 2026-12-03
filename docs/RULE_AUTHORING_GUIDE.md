@@ -840,7 +840,7 @@ const isOutsideGroups = (node: ConfigNode, context: Context | undefined): boolea
   const path = ancestorsOf(ast, node);
   if (!path) return true; // not in this tree
   const outermost = path[0];
-  return outermost === undefined || outermost.id !== 'groups';
+  return outermost === undefined || outermost.id.trim().toLowerCase() !== 'groups';
 };
 ```
 
