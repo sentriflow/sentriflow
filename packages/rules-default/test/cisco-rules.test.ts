@@ -1335,6 +1335,31 @@ line console 0
 `)).toHaveLength(1);
         });
 
+        test.each([
+            'line con 0',
+            'line console 0',
+            'line aux 0',
+            'line tty 1 8',
+            'line vty 0 4',
+            'LINE CON 0',
+            'line 1',
+        ])('uses the line-password message under "%s"', (header) => {
+            const failures = failuresOf(CiscoNoPlaintextPasswords, `
+${header}
+ password cisco123
+`);
+            expect(failures).toHaveLength(1);
+            expect(failures[0]?.message).toContain('login local');
+        });
+
+        test('does not treat a non-line section as a line', () => {
+            const failures = failuresOf(CiscoNoPlaintextPasswords, `
+line-protocol-group 1
+ password cisco123
+`);
+            expect(failures.every((f) => !f.message.includes('login local'))).toBe(true);
+        });
+
         test('fails for type 7 line password (reversible)', () => {
             const failures = failuresOf(CiscoNoPlaintextPasswords, `
 line vty 0 4

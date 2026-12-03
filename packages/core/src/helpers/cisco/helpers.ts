@@ -212,6 +212,13 @@ export const hasWeakUsernamePassword = (node: ConfigNode): boolean => {
 };
 
 /**
+ * IOS "line" section headers: "line [aux | console | tty | vty] <n> [<m>]" or a
+ * bare absolute line number ("line 1"). IOS accepts keyword abbreviations
+ * ("line con 0" is how it writes the console line).
+ */
+const IOS_LINE_SECTION = /^line\s+(?:con(?:s(?:o(?:l(?:e)?)?)?)?|aux|tty|vty|\d+)(?:\s|$)/i;
+
+/**
  * Check if password is under a line configuration section (vty, console, aux).
  * Line passwords cannot be encrypted in Cisco IOS - they only support plaintext.
  * Security for these should be enforced via AAA authentication instead.
@@ -223,10 +230,7 @@ export const hasWeakUsernamePassword = (node: ConfigNode): boolean => {
 export const isLineConfigPassword = (ast: ConfigNode[], node: ConfigNode): boolean => {
   const parent = findParentSection(ast, node);
   if (!parent) return false;
-  const parentId = parent.id.toLowerCase();
-  return parentId.startsWith('line vty') ||
-         parentId.startsWith('line console') ||
-         parentId.startsWith('line aux');
+  return IOS_LINE_SECTION.test(parent.id.trim());
 };
 
 /**

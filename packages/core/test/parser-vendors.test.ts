@@ -2275,7 +2275,7 @@ describe('A top-level line without indented children ends at the next unindented
       'line vty 0 4',
       ' transport input ssh',
     ]);
-    expect(ast).toEqual(['section control-plane', 'command line con 0', 'section line vty 0 4']);
+    expect(ast).toEqual(['section control-plane', 'section line con 0', 'section line vty 0 4']);
   });
 
   test('Huawei: lines that continue a one-line block header stay in it', () => {
