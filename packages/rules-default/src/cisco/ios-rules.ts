@@ -2016,7 +2016,7 @@ export const CiscoBgpLogNeighborChanges: IRule = {
         passed: false,
         message: explicitOff
           ? 'BGP neighbor changes are not logged. Configure "bgp log-neighbor-changes" for visibility.'
-          : 'BGP neighbor-change logging is not configured. The default differs between Cisco documents (the command reference says it is not enabled, the IOS XE 17.x BGP guide says it is enabled by default), so set "bgp log-neighbor-changes" explicitly.',
+          : 'BGP neighbor-change logging is not configured. Cisco documentation is not consistent on whether this is logged by default, so set "bgp log-neighbor-changes" explicitly.',
         ruleId: 'CISCO-BGP-005',
         nodeId: node.id,
         level: 'info',

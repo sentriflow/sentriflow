@@ -1473,12 +1473,12 @@ describe('CISCO-BGP-005: BGP neighbour-change logging', () => {
         expect(f).toHaveLength(1);
         expect(f[0]?.level).toBe('info');
         expect(f[0]?.message).toContain('not logged');
-        expect(f[0]?.message).not.toContain('differs between Cisco documents');
+        expect(f[0]?.message).not.toContain('not consistent on whether this is logged by default');
     });
-    test('neither line: reported at info and the message says the default differs between Cisco documents', () => {
+    test('neither line: reported at info and the message says the default not consistent on whether this is logged by default', () => {
         const f = run(base);
         expect(f).toHaveLength(1);
         expect(f[0]?.level).toBe('info');
-        expect(f[0]?.message).toContain('differs between Cisco documents');
+        expect(f[0]?.message).toContain('not consistent on whether this is logged by default');
     });
 });
