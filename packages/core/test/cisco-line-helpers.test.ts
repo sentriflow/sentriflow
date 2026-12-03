@@ -12,8 +12,8 @@ const find = (nodes: ConfigNode[], pred: (n: ConfigNode) => boolean): ConfigNode
   return undefined;
 };
 
-const check = (header: string, vendor?: string): boolean => {
-  const ast = new SchemaAwareParser().parse(`${header}\n password cisco123\n`, vendor ? { vendor } : undefined);
+const check = (header: string): boolean => {
+  const ast = new SchemaAwareParser().parse(`${header}\n password cisco123\n`);
   const pw = find(ast, (n) => n.id.toLowerCase().startsWith('password'));
   if (!pw) throw new Error('password node not found');
   return isLineConfigPassword(ast, pw);
