@@ -70,6 +70,35 @@ describe('content files in the repository', () => {
         }
     });
 
+    it('keeps each title to one clause (no run-on default note)', () => {
+        // A second clause: a lower-case word, then a capitalised word that starts a new
+        // sentence, or a note about the default. Seeded titles came from JSDoc lines that
+        // ran a summary and a "defaults to" note together. The "<Word> is/are/should/must"
+        // branch needs an all-lower-case word before it, so a multi-word name such as
+        // "IP Source Guard should" (VOSS-DATA-003) is accepted.
+        const secondClause =
+            /[a-z0-9]\s+(?:The|This|It|Default|Disabled|Enabled|Passive)\b|(?:^|\s)[a-z0-9][a-z0-9-]*\s+[A-Z][a-z]+\s+(?:is|are|should|must)\b/;
+        const defaultNote = /\bby default\b|\bdefaults? (?:to|is)\b/i;
+        const runOn = [...content.rules.entries()]
+            .filter(([, r]) => r.title !== undefined && (secondClause.test(r.title) || defaultNote.test(r.title)))
+            .map(([id, r]) => `${id}: ${r.title}`);
+        expect(runOn).toEqual([]);
+    });
+
+    it('describes the merged CDP, LLDP and console-line behaviour (gecko#60 review C1)', () => {
+        const checks = (id: string): string => content.rules.get(id)?.checks ?? '';
+        // Global switches now clear every interface.
+        expect(checks('NET-SVC-005')).toContain('`no cdp run`');
+        expect(checks('NET-SVC-005')).not.toContain('does not clear a finding');
+        expect(checks('NET-SVC-006')).toContain('`no lldp run`');
+        expect(checks('NET-SVC-006')).toContain('`feature lldp`');
+        expect(checks('NET-SVC-006')).toContain('`info`');
+        expect(checks('NET-SVC-006')).not.toContain('is not taken into account');
+        // Console, tty and absolute lines get the line-password message.
+        expect(checks('NET-SEC-001')).toContain('`line con 0`');
+        expect(checks('NET-SEC-001')).not.toMatch(/elsewhere, including under `line con 0`/);
+    });
+
     it('lists every vendor, Tier 1 first', () => {
         const ids = content.vendors.map((v) => v.id);
         expect([...ids].sort()).toEqual([...getAvailableVendors()].sort());
