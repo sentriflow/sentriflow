@@ -1,0 +1,41 @@
+---
+/**
+ * Rule list table: id (link), title, severity, category, and an optional
+ * Platform column for the catalogue (ruling C4). The wrapper is a focusable,
+ * labelled region so a wide table scrolls by keyboard (site design 7.1).
+ */
+import SeverityMark from './SeverityMark.astro';
+import { getSiteData, ruleHref } from '../lib/data';
+import { platformLabel, ruleHeading } from '../lib/text';
+import type { SiteRule } from '../lib/types';
+
+interface Props {
+  rules: SiteRule[];
+  caption: string;
+  /** Adds the Platform column. */
+  showPlatform?: boolean | undefined;
+}
+const { rules, caption, showPlatform = false } = Astro.props;
+const vendors = showPlatform ? getSiteData().vendors : [];
+---
+<div class="table-scroll" role="region" aria-label={caption} tabindex="0">
+  <table class="rule-table">
+    <caption class="sr">{caption}</caption>
+    <thead><tr>
+      <th scope="col">Rule</th><th scope="col">Title</th><th scope="col">Severity</th>
+      {showPlatform && <th scope="col">Platform</th>}
+      <th scope="col">Category</th>
+    </tr></thead>
+    <tbody>
+      {rules.map((r) => (
+        <tr>
+          <th scope="row"><a class="mono" href={ruleHref(r.id)}>{r.id}</a></th>
+          <td>{ruleHeading(r)}</td>
+          <td><SeverityMark level={r.level} /></td>
+          {showPlatform && <td>{platformLabel(r, vendors)}</td>}
+          <td>{r.category}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</div>

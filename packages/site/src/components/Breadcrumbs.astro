@@ -1,0 +1,18 @@
+---
+/**
+ * Visible breadcrumb trail (site design 2.3, 7.1). The last item is not a link
+ * and carries aria-current="page". BaseLayout builds the BreadcrumbList JSON-LD
+ * from the same array.
+ */
+import type { Crumb } from '../lib/text';
+interface Props {
+  crumbs: Crumb[];
+}
+const { crumbs } = Astro.props;
+const last = crumbs.length - 1;
+---
+<nav class="crumbs" aria-label="Breadcrumb"><ol>
+  {crumbs.map((c, i) => (
+    <li>{i === last || !c.href ? <span aria-current={i === last ? 'page' : undefined}>{c.label}</span> : <a href={c.href}>{c.label}</a>}</li>
+  ))}
+</ol></nav>

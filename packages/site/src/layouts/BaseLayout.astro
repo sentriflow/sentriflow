@@ -6,6 +6,8 @@
 import '../styles/site.css';
 import Header, { type NavKey } from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import type { Crumb } from '../lib/text';
 import { ORIGIN } from '../lib/site';
 
 interface Props {
@@ -16,9 +18,26 @@ interface Props {
   robots?: string | undefined;
   current?: NavKey | undefined;
   jsonLd?: unknown;
+  /** Visible trail and BreadcrumbList JSON-LD, from the one array. The last crumb is the page. */
+  breadcrumbs?: Crumb[] | undefined;
+  /** Absolute or site-relative image URL for social previews. */
+  ogImage?: string | undefined;
+  ogImageAlt?: string | undefined;
 }
-const { title, description, path, robots, current, jsonLd } = Astro.props;
+const { title, description, path, robots, current, jsonLd, breadcrumbs, ogImage, ogImageAlt } = Astro.props;
 const canonical = path === undefined ? undefined : `${ORIGIN}${path}`;
+const absolute = (url: string): string => (/^https?:\/\//.test(url) ? url : `${ORIGIN}${url}`);
+const image = ogImage === undefined ? undefined : absolute(ogImage);
+const crumbLd = breadcrumbs && breadcrumbs.length > 0
+  ? {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: breadcrumbs.map((c, i) => {
+        const url = c.href !== undefined ? absolute(c.href) : canonical;
+        return { '@type': 'ListItem', position: i + 1, name: c.label, ...(url === undefined ? {} : { item: url }) };
+      }),
+    }
+  : undefined;
 ---
 <!doctype html>
 <html lang="en">
@@ -36,7 +55,13 @@ const canonical = path === undefined ? undefined : `${ORIGIN}${path}`;
 <meta property="og:title" content={title}>
 <meta property="og:description" content={description}>
 {canonical && <meta property="og:url" content={canonical}>}
+<meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'}>
+{image && <meta property="og:image" content={image}>}
+{image && ogImageAlt && <meta property="og:image:alt" content={ogImageAlt}>}
+{image && <meta name="twitter:image" content={image}>}
+{image && ogImageAlt && <meta name="twitter:image:alt" content={ogImageAlt}>}
 {jsonLd !== undefined && <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
+{crumbLd && <script type="application/ld+json" set:html={JSON.stringify(crumbLd)} />}
 {/* Once per page, so a second command chip cannot register duplicate handlers. */}
 <script is:inline src="/copy.js" defer></script>
 </head>
@@ -50,6 +75,7 @@ const canonical = path === undefined ? undefined : `${ORIGIN}${path}`;
 <a class="skip" href="#main">Skip to content</a>
 <Header current={current} />
 <main id="main">
+{breadcrumbs && breadcrumbs.length > 0 && <div class="wrap"><Breadcrumbs crumbs={breadcrumbs} /></div>}
 <slot />
 </main>
 <Footer />
