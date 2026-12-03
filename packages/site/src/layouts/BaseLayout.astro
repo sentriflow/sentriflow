@@ -10,6 +10,7 @@ import Breadcrumbs from '../components/Breadcrumbs.astro';
 import type { Crumb } from '../lib/text';
 import { ORIGIN } from '../lib/site';
 import { jsonLdString } from '../lib/html';
+import { cardFor, cardText, ogPath } from '../lib/og-cards';
 
 interface Props {
   title: string;
@@ -21,11 +22,14 @@ interface Props {
   jsonLd?: unknown;
   /** Visible trail and BreadcrumbList JSON-LD, from the one array. The last crumb is the page. */
   breadcrumbs?: Crumb[] | undefined;
-  /** Absolute or site-relative image URL for social previews. */
+  /** Absolute or site-relative image URL for social previews. Default: the page's own generated share image. */
   ogImage?: string | undefined;
   ogImageAlt?: string | undefined;
 }
-const { title, description, path, robots, jsonLd, breadcrumbs, ogImage, ogImageAlt } = Astro.props;
+const { title, description, path, robots, jsonLd, breadcrumbs } = Astro.props;
+// Every page has a share image (site design 6.5); its alt text is the text on the card.
+const ogImage = Astro.props.ogImage ?? ogPath(path);
+const ogImageAlt = Astro.props.ogImageAlt ?? (Astro.props.ogImage === undefined ? cardText(cardFor(path)) : undefined);
 // The header marks the section the path is in: the catalogue and every rule page are "Rules".
 const sectionOf = (p: string | undefined): NavKey | undefined =>
   p?.startsWith('/rules/') ? 'rules' : p?.startsWith('/vendors/') ? 'vendors' : p?.startsWith('/community/') ? 'community' : undefined;
@@ -64,6 +68,8 @@ const crumbLd = breadcrumbs && breadcrumbs.length > 0
 {canonical && <meta property="og:url" content={canonical}>}
 <meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'}>
 {image && <meta property="og:image" content={image}>}
+{image && <meta property="og:image:width" content="1200">}
+{image && <meta property="og:image:height" content="630">}
 {image && ogImageAlt && <meta property="og:image:alt" content={ogImageAlt}>}
 {image && <meta name="twitter:image" content={image}>}
 {image && ogImageAlt && <meta name="twitter:image:alt" content={ogImageAlt}>}

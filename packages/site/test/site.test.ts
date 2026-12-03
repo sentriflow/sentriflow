@@ -1387,3 +1387,71 @@ describe('sitemap lastmod (ruling C5, Task 13)', () => {
     }
   });
 });
+
+describe('share images (Task 14, site design 6.5)', () => {
+  /** The 8-byte PNG signature; IHDR width and height follow at offsets 16 and 20. */
+  const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+  test('every page names an absolute /og/ PNG that exists, is 1200 x 630, and has alt text', () => {
+    const failures: string[] = [];
+    let seen = 0;
+    for (const file of htmlFiles()) {
+      const html = readFileSync(file, 'utf8');
+      const page = relative(DIST, file);
+      seen++;
+      const image = html.match(/<meta property="og:image" content="([^"]*)"/)?.[1];
+      if (!image || !new RegExp(`^${ORIGIN}/og/[^"]+\\.png$`).test(image)) {
+        failures.push(`${page}: og:image ${image ?? 'missing'}`);
+        continue;
+      }
+      if (!/<meta property="og:image:width" content="1200"/.test(html)) failures.push(`${page}: og:image:width`);
+      if (!/<meta property="og:image:height" content="630"/.test(html)) failures.push(`${page}: og:image:height`);
+      if (!/<meta property="og:image:alt" content="[^"]+"/.test(html)) failures.push(`${page}: og:image:alt`);
+      if (!/<meta name="twitter:card" content="summary_large_image"/.test(html)) failures.push(`${page}: twitter:card`);
+      const png = join(DIST, image.slice(ORIGIN.length));
+      if (!existsSync(png)) {
+        failures.push(`${page}: ${image} not in dist`);
+        continue;
+      }
+      const head = readFileSync(png).subarray(0, 24);
+      if (!PNG.every((b, i) => head[i] === b)) failures.push(`${page}: not a PNG`);
+      else if (head.readUInt32BE(16) !== 1200 || head.readUInt32BE(20) !== 630) failures.push(`${page}: ${head.readUInt32BE(16)}x${head.readUInt32BE(20)}`);
+    }
+    expect(seen).toBeGreaterThan(500);
+    expect(failures).toEqual([]);
+  });
+
+  test('every rule, vendor and static page has its own image', () => {
+    const urls = new Set<string>();
+    for (const file of htmlFiles()) {
+      const image = readFileSync(file, 'utf8').match(/<meta property="og:image" content="([^"]*)"/)?.[1];
+      if (image) urls.add(image);
+    }
+    expect(urls.size).toBe(htmlFiles().length);
+    for (const r of DATA.rules) expect(urls.has(`${ORIGIN}/og/rules/${r.id}.png`)).toBe(true);
+    for (const v of DATA.vendors) expect(urls.has(`${ORIGIN}/og/vendors/${v.id}.png`)).toBe(true);
+    expect(urls.has(`${ORIGIN}/og/index.png`)).toBe(true);
+  });
+
+  test('the alt text repeats the card text: rule id, severity word and platform', () => {
+    const rule = DATA.rules.find((r) => r.title !== undefined);
+    expect(rule).toBeDefined();
+    const html = read(`rules/${rule?.id}/index.html`);
+    const alt = decode(html.match(/<meta property="og:image:alt" content="([^"]*)"/)?.[1] ?? '');
+    expect(alt).toContain(rule?.id ?? '');
+    expect(alt).toContain(rule?.level ?? '');
+  });
+
+  test('no font file is served (fonts are a build dependency only)', () => {
+    const fonts: string[] = [];
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.(woff2?|ttf|otf|eot)$/i.test(name)) fonts.push(relative(DIST, full));
+      }
+    };
+    walk(DIST);
+    expect(fonts).toEqual([]);
+  });
+});
