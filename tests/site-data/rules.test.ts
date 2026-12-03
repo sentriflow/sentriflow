@@ -126,6 +126,41 @@ describe('buildRules on the real data', () => {
         }
     });
 
+    it('numbers finding lines from 1, as the CLI prints them', () => {
+        expect(rule('CISCO-SEC-001').examples?.fail.findings.map((f) => f.line)).toEqual([1, 2, 4]);
+        expect(rule('NET-MGMT-001').examples?.fail.findings.map((f) => f.line)).toEqual([2]);
+        for (const r of rules) {
+            const count = (r.examples?.fail.text ?? '').split('\n').length;
+            for (const f of r.examples?.fail.findings ?? []) {
+                expect(f.line).toBeGreaterThanOrEqual(0);
+                expect(f.line).toBeLessThanOrEqual(count);
+            }
+        }
+    });
+
+    // Same check on other platforms: the other rule shares the topic and reaches
+    // at least one platform this rule does not (a vendor outside this rule's list).
+    it('lists as the same check exactly the same-topic rules that reach another platform', () => {
+        let nonEmpty = 0;
+        for (const r of rules) {
+            const expected = rules
+                .filter((o) => o.id !== r.id && r.topic !== undefined && o.topic === r.topic)
+                .filter((o) => o.vendors.some((v) => !r.vendors.includes(v)))
+                .map((o) => o.id)
+                .sort();
+            expect({ id: r.id, sameCheck: [...r.sameCheck].sort() }).toEqual({ id: r.id, sameCheck: expected });
+            if (r.sameCheck.length > 0) nonEmpty++;
+        }
+        expect(nonEmpty).toBeGreaterThan(0);
+    });
+
+    it('never lists a same-platform rule as the same check on another platform', () => {
+        // NET-SEC-001 and NET-AAA-003 share the plaintext-passwords topic on Cisco IOS.
+        const sec = rule('NET-SEC-001');
+        expect(sec.topic).toBe(rule('NET-AAA-003').topic);
+        expect(sec.sameCheck).not.toContain('NET-AAA-003');
+    });
+
     it('dates every rule', () => {
         for (const r of rules) expect(r.lastModified).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     });

@@ -77,7 +77,7 @@ function examplePart(engine: Engine, rule: IRule): { examples?: SiteRule['exampl
     const example = engine.examples[rule.id];
     if (!example) return { levels: [], messages: [], masks: false };
     const results = engine.runExample(rule, example.vendor, example.fail).filter((r) => !r.passed);
-    const findings: ExampleFinding[] = results.map((r) => ({ line: r.loc?.startLine ?? 0, level: r.level, message: r.message }));
+    const findings: ExampleFinding[] = results.map((r) => ({ line: r.loc ? r.loc.startLine + 1 : 0, level: r.level, message: r.message }));
     const levels = [...new Set(findings.map((f) => f.level))];
     const messages = [...new Set(findings.map((f) => f.message))];
     const masks = messages.some((m) => m.includes(engine.core.SECRET_MASK));
@@ -152,7 +152,13 @@ export function buildRules(engine: Engine, content: Content, corpus: CorpusSumma
         byCategory.set(r.category, [...(byCategory.get(r.category) ?? []), r]);
     }
     for (const r of records) {
-        if (r.topic !== undefined) r.sameCheck = (byTopic.get(r.topic) ?? []).filter((o) => o.id !== r.id).map((o) => o.id);
+        // The same check on other platforms: same topic, and the other rule reaches
+        // at least one platform this rule does not (a vendor outside r.vendors).
+        if (r.topic !== undefined) {
+            r.sameCheck = (byTopic.get(r.topic) ?? [])
+                .filter((o) => o.id !== r.id && o.vendors.some((v) => !r.vendors.includes(v)))
+                .map((o) => o.id);
+        }
         r.sameCategory = (byCategory.get(r.category) ?? [])
             .filter((o) => o.id !== r.id && o.vendors.some((v) => r.vendors.includes(v)))
             .slice(0, SAME_CATEGORY_LIMIT)

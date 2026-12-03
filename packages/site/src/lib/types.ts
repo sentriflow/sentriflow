@@ -51,7 +51,7 @@ export interface SiteRule {
   lastModified: string;
   completeness: { title: boolean; why: boolean; examples: boolean };
   indexable: boolean;
-  /** Same topic on other rules. */
+  /** The same check on other platforms: same-topic rules with at least one vendor outside `vendors`, by id. */
   sameCheck: string[];
   /** Up to 6 rules of the same category sharing a vendor, by id. */
   sameCategory: string[];

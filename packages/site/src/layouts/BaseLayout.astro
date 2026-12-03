@@ -34,7 +34,9 @@ const crumbLd = breadcrumbs && breadcrumbs.length > 0
       '@context': 'https://schema.org',
       '@type': 'BreadcrumbList',
       itemListElement: breadcrumbs.map((c, i) => {
-        const url = c.href !== undefined ? absolute(c.href) : canonical;
+        // Only the last crumb (the page itself) falls back to the page URL; a middle
+        // crumb without a link (its page is not built yet) carries no URL at all.
+        const url = c.href !== undefined ? absolute(c.href) : i === breadcrumbs.length - 1 ? canonical : undefined;
         return { '@type': 'ListItem', position: i + 1, name: c.label, ...(url === undefined ? {} : { item: url }) };
       }),
     }

@@ -7,7 +7,8 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
-import { ABOUT_PLACEHOLDER } from '../src/lib/flags.mjs';
+import { ABOUT_PLACEHOLDER, PLAYGROUND, VENDOR_PAGES } from '../src/lib/flags.mjs';
+import type { SiteData, SiteRule } from '../src/lib/types';
 
 const SITE = resolve(import.meta.dir, '..');
 const DIST = join(SITE, 'dist');
@@ -18,6 +19,10 @@ const ORIGIN = 'https://www.sentriflow.com.au';
 const PAGES = ['/', '/about/', '/privacy/', '/legal/', '/community/'];
 /** Pages in the sitemap: About stays out while it is noindex (ABOUT_PLACEHOLDER). */
 const INDEXED = PAGES.filter((p) => !(ABOUT_PLACEHOLDER && p === '/about/'));
+
+/** The data file the build read (`bun run build` writes it before Astro runs). */
+const DATA = JSON.parse(readFileSync(join(SITE, 'src', 'data', 'site-data.json'), 'utf8')) as SiteData;
+const INDEXABLE_RULES = DATA.rules.filter((r) => r.indexable).map((r) => `/rules/${r.id}/`);
 
 // Fail fast, not with a pile of ENOENTs: these tests check the built site.
 if (!existsSync(join(DIST, 'index.html'))) {
@@ -181,8 +186,9 @@ describe('other pages', () => {
       const sub = read(url.slice(ORIGIN.length));
       for (const n of sub.matchAll(/<loc>([^<]+)<\/loc>/g)) locs.push(n[1] ?? '');
     }
-    expect(locs.sort()).toEqual(INDEXED.map((p) => `${ORIGIN}${p}`).sort());
-    if (ABOUT_PLACEHOLDER) expect(locs.length).toBe(4);
+    // Exactly the indexable pages: no noindex rule page (unfinished or removed) is listed.
+    expect(locs.sort()).toEqual([...INDEXED, ...INDEXABLE_RULES].map((p) => `${ORIGIN}${p}`).sort());
+    expect(INDEXABLE_RULES.length).toBeGreaterThan(0);
   });
 
   test('About is noindex exactly while it shows the placeholder', () => {
@@ -249,16 +255,40 @@ describe('Cloudflare Pages files', () => {
 describe('every page', () => {
   const files = () => htmlFiles();
 
-  test('has no banned words (pricing, accounts, compliance claims) and no dollar sign', () => {
+  // Ruling C6: the words are banned in site prose. Config text and engine output
+  // in <pre>/<code> (`$9$` secrets, for example) are not prose, so they are left out.
+  test('has no banned words (prices, accounts, compliance claims, CVSS, "<level> severity")', () => {
+    const banned = [
+      /\bprice\b/i,
+      /[$€£]\s?\d[\d,]*(?:\.\d+)?(?![\w$])/, // a price; `$9$abc` (a Junos secret) is not one
+      /\b\d+(?:\.\d+)?\s?(?:USD|AUD|EUR)\b/,
+      /\bSign In\b/i,
+      /\bsubscription\b/i,
+      /\bcompliant\b/i,
+      /\bcvss\b/i,
+      /\b(?:critical|high|medium|low)[- ]severity\b/i,
+    ];
     for (const file of files()) {
-      const html = readFileSync(file, 'utf8');
-      for (const banned of [/\bprice\b/i, /\$/, /\bSign In\b/i, /\bsubscription\b/i, /\bcompliant\b/i]) {
-        expect({ file: relative(DIST, file), hit: banned.test(html) }).toEqual({
+      const prose = readFileSync(file, 'utf8')
+        .replace(/<pre\b[\s\S]*?<\/pre>/g, ' ')
+        .replace(/<code\b[\s\S]*?<\/code>/g, ' ');
+      for (const word of banned) {
+        expect({ file: relative(DIST, file), word: String(word), hit: word.test(prose) }).toEqual({
           file: relative(DIST, file),
+          word: String(word),
           hit: false,
         });
       }
     }
+  });
+
+  test('the banned-word patterns catch prices and severity words but not config secrets', () => {
+    const price = /[$€£]\s?\d[\d,]*(?:\.\d+)?(?![\w$])/;
+    expect(price.test('only $9 a month')).toBe(true);
+    expect(price.test('$1,200.00')).toBe(true);
+    expect(price.test('$9$abc$def')).toBe(false);
+    expect(/\b(?:critical|high|medium|low)[- ]severity\b/i.test('a High severity finding')).toBe(true);
+    expect(/\b(?:critical|high|medium|low)[- ]severity\b/i.test('the critical IP address')).toBe(false);
   });
 
   test('ships no HTML comments (source notes stay in the source)', () => {
@@ -348,5 +378,330 @@ describe('every page', () => {
       }
     }
     expect(broken).toEqual([]);
+  });
+});
+
+// ---------- Rule pages (Task 9) ----------
+
+const MIN_FILES = DATA.corpus.minFilesForRate;
+const CAVEAT = 'The corpus is public lab and example configurations, not production networks.';
+const ALLOWED = new Set(
+  'html head meta title link script body svg symbol path circle use a header nav main footer section article aside div span p h1 h2 h3 ol ul li dl dt dd pre code figure figcaption details summary table caption thead tbody tr th td meter strong em br button'.split(' '),
+);
+const H2_ORDER = [
+  'What it checks',
+  'Why it matters',
+  'A config that fails',
+  'A config that passes',
+  'How to fix it',
+  'What it reports',
+  'How often it fires',
+  'How to suppress it',
+  'Related rules',
+];
+
+function rulePage(id: string): string {
+  return read(`rules/${id}/index.html`);
+}
+
+function ruleData(id: string): SiteRule {
+  const r = DATA.rules.find((x) => x.id === id);
+  if (!r) throw new Error(`no rule ${id} in the site data`);
+  return r;
+}
+
+/** The inner HTML of the first element matching `open` up to its closing tag (no nesting of the same tag inside). */
+function between(html: string, open: RegExp, close: string): string {
+  const m = open.exec(html);
+  if (!m) return '';
+  const start = m.index + m[0].length;
+  const end = html.indexOf(close, start);
+  return end < 0 ? '' : html.slice(start, end);
+}
+
+function section(html: string, id: string): string {
+  return between(html, new RegExp(`<section[^>]*aria-labelledby="${id}"[^>]*>`), '</section>');
+}
+
+function h2s(html: string): string[] {
+  const body = between(html, /<article class="rule-body"[^>]*>/, '</article>');
+  return [...body.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => decode(m[1] ?? '').trim());
+}
+
+function expectedH2s(r: SiteRule): string[] {
+  const present: Record<string, boolean> = {
+    'What it checks': r.checks !== undefined,
+    'Why it matters': r.why !== undefined,
+    'A config that fails': r.examples !== undefined,
+    'A config that passes': r.examples !== undefined,
+    'How to fix it': true,
+    'What it reports': !r.indexable && r.messages.length > 0,
+    'How often it fires': true,
+    'How to suppress it': true,
+    'Related rules': r.sameCheck.length > 0 || r.sameCategory.length > 0,
+  };
+  return H2_ORDER.filter((h) => present[h]);
+}
+
+function jsonLdBlocks(html: string): string[] {
+  return [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? '');
+}
+
+const r = DATA.rules.find((x) => x.indexable);
+if (!r) throw new Error('no indexable rule in the site data (Task 5 guarantees one)');
+
+describe('rule pages', () => {
+  test('every active rule id has a page', () => {
+    const missing = DATA.rules.filter((x) => !existsSync(join(DIST, 'rules', x.id, 'index.html'))).map((x) => x.id);
+    expect(missing).toEqual([]);
+  });
+
+  test('an indexable page: no robots meta, canonical, one H1 with id and title, H2s in order', () => {
+    const html = rulePage(r.id);
+    expect(html).not.toContain('name="robots"');
+    expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/rules/${r.id}/">`);
+    const h1s = html.match(/<h1[\s>][\s\S]*?<\/h1>/g) ?? [];
+    expect(h1s.length).toBe(1);
+    const h1 = decode(h1s[0] ?? '');
+    expect(h1).toContain(r.id);
+    expect(h1).toContain(r.title ?? '\u0000');
+    expect(h2s(html)).toEqual(expectedH2s(r));
+  });
+
+  test('every page has its sections in the fixed order, and no H3 without an H2', () => {
+    for (const x of DATA.rules) {
+      const html = rulePage(x.id);
+      expect({ id: x.id, h2: h2s(html) }).toEqual({ id: x.id, h2: expectedH2s(x) });
+    }
+  });
+
+  test('unfinished pages are noindex, follow; indexable pages are not', () => {
+    for (const x of DATA.rules) {
+      const noindex = rulePage(x.id).includes('<meta name="robots" content="noindex, follow">');
+      expect({ id: x.id, noindex }).toEqual({ id: x.id, noindex: !x.indexable });
+    }
+  });
+
+  test('"What SentriFlow reports" equals the failing example findings, and fails.cfg marks those lines', () => {
+    for (const x of DATA.rules.filter((y) => y.indexable)) {
+      const fail = section(rulePage(x.id), 'fail');
+      const shown = [...fail.matchAll(/<li class="f"[^>]*data-level="([^"]+)" data-line="(\d+)"/g)].map((m) => ({
+        line: Number(m[2]),
+        level: m[1],
+      }));
+      const want = (x.examples?.fail.findings ?? []).map((f) => ({ line: f.line, level: f.level }));
+      expect({ id: x.id, shown }).toEqual({ id: x.id, shown: want });
+
+      const rank: Record<string, number> = { info: 1, warning: 2, error: 3 };
+      const cls: Record<string, string> = { error: 'e', warning: 'w', info: 'n' };
+      const worst = new Map<number, string>();
+      for (const f of x.examples?.fail.findings ?? []) {
+        if (f.line === 0) continue;
+        const prev = worst.get(f.line);
+        if (!prev || (rank[f.level] ?? 0) > (rank[prev] ?? 0)) worst.set(f.line, f.level);
+      }
+      const marked = new Map<number, string>();
+      for (const m of fail.matchAll(/<span class="l( [ewn])?" id="F(\d+)"/g)) {
+        if (m[1]) marked.set(Number(m[2]), m[1].trim());
+      }
+      expect({ id: x.id, marked }).toEqual({ id: x.id, marked: new Map([...worst].map(([l, lv]) => [l, cls[lv] ?? '?'])) });
+    }
+  });
+
+  test('a finding without a location reads "file" and has no line link', () => {
+    // Every "line N" link targets a line that exists in fails.cfg.
+    for (const x of DATA.rules.filter((y) => y.examples)) {
+      const fail = section(rulePage(x.id), 'fail');
+      for (const m of fail.matchAll(/<a class="f-line" href="#F(\d+)">line (\d+)<\/a>/g)) {
+        expect(m[1]).toBe(m[2]);
+        expect(fail).toContain(`id="F${m[1]}"`);
+      }
+      expect(fail).not.toContain('href="#F0"');
+      const zero = (x.examples?.fail.findings ?? []).filter((f) => f.line === 0).length;
+      expect((fail.match(/<span class="f-line">file<\/span>/g) ?? []).length).toBe(zero);
+    }
+  });
+
+  test('the caption names the version and says when the tool masks secrets', () => {
+    const fail = decode(section(rulePage(r.id), 'fail'));
+    expect(fail).toContain(`Exact output of SentriFlow ${DATA.build.version} for this rule on the config above.`);
+    for (const x of DATA.rules.filter((y) => y.examples)) {
+      const masked = decode(section(rulePage(x.id), 'fail')).includes('The tool masks the secret (****) in every message.');
+      expect({ id: x.id, masked }).toEqual({ id: x.id, masked: x.masksSecrets });
+    }
+  });
+
+  test('a passing example shows the pass line', () => {
+    const pass = decode(section(rulePage(r.id), 'pass'));
+    expect(pass).toContain('passes.cfg');
+    expect(pass).toContain('pass No findings from this rule.');
+  });
+
+  test('rule pages use only allow-listed elements, and engine text is escaped', () => {
+    for (const x of DATA.rules) {
+      // Attribute values are not markup (a `<` there is text), so they are blanked first.
+      const html = rulePage(x.id)
+        .replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, '')
+        .replace(/="[^"]*"/g, '=""');
+      const names = new Set([...html.matchAll(/<([a-zA-Z][a-zA-Z0-9-]*)[\s>/]/g)].map((m) => (m[1] ?? '').toLowerCase()));
+      const extra = [...names].filter((n) => !ALLOWED.has(n));
+      expect({ id: x.id, extra }).toEqual({ id: x.id, extra: [] });
+    }
+    expect(rulePage('NET-SEC-004')).toContain('&lt;password&gt;');
+  });
+
+  test('message templates show a readable placeholder, never raw braces', () => {
+    const tmpl = DATA.rules.filter((x) => x.messages.some((m) => /\{\w+\}/.test(m)));
+    expect(tmpl.length).toBeGreaterThan(0);
+    for (const x of tmpl) {
+      const text = decode(rulePage(x.id).replace(/<script[\s\S]*?<\/script>/g, ''));
+      expect({ id: x.id, braces: /\{\w+\}/.test(text) }).toEqual({ id: x.id, braces: false });
+    }
+    const reports = section(rulePage('JSON-CISCO-001'), 'reports');
+    expect(reports).toContain('<em class="ph">');
+  });
+
+  test('prevalence: a rate only from minFilesForRate files, zero-file platforms hidden, the caveat beside every number', () => {
+    let rates = 0;
+    for (const x of DATA.rules) {
+      const seen = section(rulePage(x.id), 'seen');
+      const meters = [...seen.matchAll(/<meter min="0" max="(\d+)" value="(\d+)"/g)].map((m) => ({ max: Number(m[1]), value: Number(m[2]) }));
+      const want = x.vendors
+        .map((v) => x.prevalence[v])
+        .filter((p) => p !== undefined && p.applicableFiles >= MIN_FILES)
+        .map((p) => ({ max: p?.applicableFiles ?? 0, value: p?.filesFired ?? 0 }));
+      expect({ id: x.id, meters }).toEqual({ id: x.id, meters: want });
+      rates += meters.length;
+      expect({ id: x.id, caveat: decode(seen).includes(CAVEAT) }).toEqual({ id: x.id, caveat: true });
+      // Platforms named in the section: those with applicable files (or none in the summary);
+      // platforms with no applicable files only when no other platform is left.
+      const named = [...seen.matchAll(/\sdata-v="([^"]+)"/g)].flatMap((m) => (m[1] ?? '').split(' '));
+      const some = x.vendors.filter((v) => (x.prevalence[v]?.applicableFiles ?? 1) > 0);
+      expect({ id: x.id, named: named.sort() }).toEqual({ id: x.id, named: (some.length > 0 ? some : x.vendors).sort() });
+    }
+    expect(rates).toBeGreaterThan(0);
+  });
+
+  test('prevalence: a platform under minFilesForRate files shows "Not enough public" and no meter', () => {
+    const small = DATA.rules.find((x) => {
+      const ps = x.vendors.map((v) => x.prevalence[v]);
+      return ps.every((p) => p === undefined || p.applicableFiles < MIN_FILES) && ps.some((p) => p !== undefined && p.applicableFiles > 0);
+    });
+    expect(small).toBeDefined();
+    const seen = section(rulePage(small?.id ?? ''), 'seen');
+    expect(decode(seen)).toContain('Not enough public');
+    expect(seen).not.toContain('<meter');
+  });
+
+  test('NET-DOC-001 breadcrumb reads Rules / All platforms / NET-DOC-001, equal to the BreadcrumbList', () => {
+    const html = rulePage('NET-DOC-001');
+    const trail = between(html, /<nav class="crumbs" aria-label="Breadcrumb">/, '</nav>');
+    const labels = [...trail.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => decode(m[1] ?? '').trim());
+    expect(labels).toEqual(['Rules', 'All platforms', 'NET-DOC-001']);
+    const lists = jsonLdBlocks(html)
+      .map((b) => JSON.parse(b) as { '@type'?: string; itemListElement?: Array<{ name: string; item?: string }> })
+      .filter((b) => b['@type'] === 'BreadcrumbList');
+    expect(lists.length).toBe(1);
+    expect(lists[0]?.itemListElement?.map((i) => i.name)).toEqual(labels);
+    // The last crumb is the page itself; a middle crumb never points at the page.
+    const items = lists[0]?.itemListElement ?? [];
+    expect(items.at(-1)?.item).toBe(`${ORIGIN}/rules/NET-DOC-001/`);
+    expect(items[1]?.item).toBe(VENDOR_PAGES ? `${ORIGIN}/vendors/` : undefined);
+    expect(trail.includes('href="/vendors/"')).toBe(VENDOR_PAGES);
+  });
+
+  test('every rule page: visible crumbs equal the BreadcrumbList names; JSON-LD never holds a raw </script', () => {
+    for (const x of DATA.rules) {
+      const html = rulePage(x.id);
+      const trail = between(html, /<nav class="crumbs" aria-label="Breadcrumb">/, '</nav>');
+      const labels = [...trail.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => decode(m[1] ?? '').trim());
+      const blocks = jsonLdBlocks(html);
+      for (const b of blocks) {
+        expect({ id: x.id, raw: /<\/script/i.test(b) || b.includes('<') }).toEqual({ id: x.id, raw: false });
+      }
+      const list = blocks
+        .map((b) => JSON.parse(b) as { '@type'?: string; itemListElement?: Array<{ name: string }> })
+        .find((b) => b['@type'] === 'BreadcrumbList');
+      expect({ id: x.id, names: list?.itemListElement?.map((i) => i.name) }).toEqual({ id: x.id, names: labels });
+      expect(labels[0]).toBe('Rules');
+      expect(labels.at(-1)).toBe(x.id);
+    }
+  });
+
+  test('a rule for one platform has that platform in its breadcrumb', () => {
+    const one = DATA.rules.find((x) => x.vendors.length === 1 && x.vendors[0] === 'cisco-ios');
+    const html = rulePage(one?.id ?? '');
+    const trail = decode(between(html, /<nav class="crumbs" aria-label="Breadcrumb">/, '</nav>'));
+    expect(trail).toContain('Cisco IOS / IOS-XE');
+  });
+
+  test('the suppression panel uses the platform comment leader and the rule id', () => {
+    expect(decode(section(rulePage('NET-MGMT-001'), 'suppress'))).toContain('! sentriflow-disable-next-line NET-MGMT-001 -- ');
+    const junos = DATA.rules.find((x) => x.vendors[0] === 'juniper-junos');
+    expect(junos).toBeDefined();
+    expect(decode(section(rulePage(junos?.id ?? ''), 'suppress'))).toContain(`# sentriflow-disable-next-line ${junos?.id ?? ''} -- `);
+    expect(section(rulePage('NET-MGMT-001'), 'suppress')).toContain('href="https://docs.sentriflow.com.au/cli/suppressions/"');
+  });
+
+  test('actions: false-positive form with rule id and version, source at the commit or tag, edit link', () => {
+    for (const x of [r, ruleData('NET-DOC-001')]) {
+      const html = decode(rulePage(x.id));
+      const hrefs = [...rulePage(x.id).matchAll(/\shref="([^"]+)"/g)].map((m) => decode(m[1] ?? ''));
+      expect(hrefs).toContain(
+        `https://github.com/sentriflow/sentriflow/issues/new?template=false_result.yml&rule_id=${x.id}&version=${DATA.build.version}`,
+      );
+      expect(hrefs).toContain(
+        `https://github.com/sentriflow/sentriflow/blob/${DATA.build.tag ?? DATA.build.commit}/${x.source.path}#L${x.source.line}`,
+      );
+      expect(hrefs).toContain(`https://github.com/sentriflow/sentriflow/edit/main/packages/rules-default/content/rules/${x.id}.yaml`);
+      expect(hrefs.some((h) => h.startsWith('/play/'))).toBe(PLAYGROUND);
+      expect(html).toContain('SentriFlow checks configuration settings. It does not assess or certify compliance with any standard.');
+    }
+  });
+
+  test('facts: severity levels default first, platforms with tier, CWE links to MITRE, Added in', () => {
+    const sec = ruleData('CISCO-SEC-001');
+    const facts = between(rulePage(sec.id), /<dl class="facts"[^>]*>/, '</dl>');
+    const levels = [...facts.matchAll(/<span class="sev sev-(error|warning|info)">/g)].map((m) => m[1]);
+    expect(levels).toEqual(sec.levels);
+    expect(decode(facts)).toContain('Tier 1');
+    for (const c of sec.cwe) {
+      expect(facts).toContain(`href="https://cwe.mitre.org/data/definitions/${c.replace('CWE-', '')}.html"`);
+    }
+    if (sec.since) expect(decode(facts)).toContain(sec.since);
+  });
+
+  test('related rules: "The same check on other platforms" lists exactly sameCheck', () => {
+    const withSame = DATA.rules.filter((x) => x.sameCheck.length > 0);
+    expect(withSame.length).toBeGreaterThan(0);
+    for (const x of withSame) {
+      const rel = section(rulePage(x.id), 'related');
+      const list = between(rel, /<h3[^>]*>The same check on other platforms<\/h3>\s*<ul class="rel">/, '</ul>');
+      const ids = [...list.matchAll(/<a[^>]*href="\/rules\/([^/"]+)\/"/g)].map((m) => m[1]);
+      expect({ id: x.id, ids }).toEqual({ id: x.id, ids: x.sameCheck });
+    }
+  });
+
+  test('titles end "| SentriFlow" and descriptions are 110 to 155 characters (rulings C2, C3)', () => {
+    for (const x of DATA.rules) {
+      const html = rulePage(x.id);
+      const title = decode(html.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '');
+      const description = decode(html.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '');
+      expect({ id: x.id, ok: title.startsWith(`${x.id}: `) && title.endsWith(' | SentriFlow') }).toEqual({ id: x.id, ok: true });
+      expect({ id: x.id, description, ok: description.length >= 110 && description.length <= 155 }).toEqual({
+        id: x.id,
+        description,
+        ok: true,
+      });
+    }
+    const title = decode(rulePage(r.id).match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '');
+    expect(title).toBe(`${r.id}: ${r.title ?? ''} (Cisco IOS) | SentriFlow`);
+  });
+
+  test('home-page findings link each rule id to its rule page', () => {
+    const html = read('index.html');
+    const links = [...html.matchAll(/<a class="f-rule" href="([^"]+)">([^<]+)<\/a>/g)];
+    expect(links.length).toBeGreaterThan(0);
+    for (const m of links) expect(m[1]).toBe(`/rules/${m[2]}/`);
   });
 });

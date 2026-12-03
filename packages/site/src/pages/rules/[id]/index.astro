@@ -1,0 +1,109 @@
+---
+/**
+ * One page per rule id the tool prints (site design 3.4), at
+ * /rules/<RULE-ID>/. Every section comes from the site data file; a section
+ * without data is left out, never shown empty. An indexable rule gets the
+ * complete page. A rule that is not indexable yet gets the same sections plus
+ * "What it reports", served `noindex, follow` (the "adopt this rule" box and
+ * the removed-rule pages are added separately).
+ */
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import RuleFacts from '../../../components/RuleFacts.astro';
+import RuleExample from '../../../components/RuleExample.astro';
+import Prevalence from '../../../components/Prevalence.astro';
+import RuleSuppress from '../../../components/RuleSuppress.astro';
+import RelatedRules from '../../../components/RelatedRules.astro';
+import RuleActions from '../../../components/RuleActions.astro';
+import { getRule, getSiteData } from '../../../lib/data';
+import { VENDOR_PAGES } from '../../../lib/flags.mjs';
+import {
+  asSentence, crumbsForRule, linkRuleIds, platformsPhrase, renderMessage, renderParagraphs, renderRemediation,
+  ruleDescription, ruleHeading,
+} from '../../../lib/text';
+
+export function getStaticPaths() {
+  return getSiteData().rules.map((rule) => ({ params: { id: rule.id } }));
+}
+
+const { id } = Astro.params;
+const rule = getRule(id);
+if (!rule) throw new Error(`No rule ${id} in the site data`);
+
+const data = getSiteData();
+const vendors = data.vendors;
+const activeIds = new Set(data.rules.map((r) => r.id));
+const first = vendors.find((v) => v.id === rule.vendors[0]);
+const heading = ruleHeading(rule);
+const lede = rule.description ?? (rule.title ? asSentence(rule.title) : undefined);
+const titlePlatforms = platformsPhrase(rule, vendors, 'shortName').replace(/^all platforms$/, 'All platforms');
+// A page that does not exist yet is not linked (vendor pages come later).
+const crumbs = crumbsForRule(rule, vendors).map((c) =>
+  !VENDOR_PAGES && c.href?.startsWith('/vendors/') ? { label: c.label } : c,
+);
+const leader = first?.commentLeader ?? '#';
+const platformName = first?.name ?? 'All platforms';
+const checked = rule.checked;
+const jump = [
+  ...(rule.examples ? [{ href: '#fail', label: 'failing example' }] : []),
+  { href: '#fix', label: 'how to fix it' },
+  { href: '#suppress', label: 'how to suppress it' },
+  ...(rule.sameCheck.length > 0 || rule.sameCategory.length > 0 ? [{ href: '#related', label: 'related rules' }] : []),
+];
+---
+<BaseLayout
+  title={`${rule.id}: ${heading} (${titlePlatforms}) | SentriFlow`}
+  description={ruleDescription(rule, vendors)}
+  path={`/rules/${rule.id}/`}
+  robots={rule.indexable ? undefined : 'noindex, follow'}
+  breadcrumbs={crumbs}
+>
+<div class="wrap">
+  <header class="rule-head">
+    <h1><span class="rule-id">{rule.id}</span>{heading}</h1>
+    {lede && <p class="lede">{lede}</p>}
+    <nav class="jump" aria-label="On this page"><span>On this page:</span> {jump.map((j) => <a href={j.href}>{j.label}</a>)}</nav>
+  </header>
+  <div class="rule-grid">
+    <RuleFacts rule={rule} vendors={vendors} />
+    <article class="rule-body">
+      {rule.checks && (
+        <section aria-labelledby="what">
+          <h2 id="what">What it checks</h2>
+          <Fragment set:html={linkRuleIds(renderParagraphs(rule.checks), activeIds, rule.id)} />
+        </section>
+      )}
+      {rule.why && (
+        <section aria-labelledby="why">
+          <h2 id="why">Why it matters</h2>
+          <Fragment set:html={linkRuleIds(renderParagraphs(rule.why), activeIds, rule.id)} />
+          {rule.sources.length > 0 && (
+            <ul class="sources">
+              {rule.sources.map((s) => <li>Source: <a class="ext" href={s.url}>{s.title}</a></li>)}
+            </ul>
+          )}
+          {checked && <p class="sources">Checked against {checked.against.title} on {checked.date}.</p>}
+        </section>
+      )}
+      <RuleExample rule={rule} platform={platformName} comment={leader} version={data.build.version} />
+      <section aria-labelledby="fix">
+        <h2 id="fix">How to fix it</h2>
+        <Fragment set:html={renderRemediation(rule.remediation)} />
+      </section>
+      {!rule.indexable && rule.messages.length > 0 && (
+        <section aria-labelledby="reports">
+          <h2 id="reports">What it reports</h2>
+          <p>What the tool prints when this rule fires:</p>
+          <ul class="msgs">{rule.messages.map((m) => <li set:html={renderMessage(m)} />)}</ul>
+          {rule.messages.some((m) => /\{\w+\}/.test(m)) && (
+            <p class="small muted"><em class="ph">&lt;matching line&gt;</em> stands for the config line the rule matched.</p>
+          )}
+        </section>
+      )}
+      <Prevalence rule={rule} vendors={vendors} minFilesForRate={data.corpus.minFilesForRate} corpusDate={data.corpus.date} />
+      <RuleSuppress rule={rule} leader={leader} platform={platformName} />
+      <RelatedRules rule={rule} vendors={vendors} />
+    </article>
+    <RuleActions rule={rule} version={data.build.version} ref={data.build.tag ?? data.build.commit} />
+  </div>
+</div>
+</BaseLayout>

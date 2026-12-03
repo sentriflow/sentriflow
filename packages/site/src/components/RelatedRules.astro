@@ -1,0 +1,45 @@
+---
+/**
+ * "Related rules" (site design 3.4): the same check on other platforms (rules
+ * sharing the topic key that reach a platform this rule does not) and up to
+ * six other rules of the same category sharing a platform. Rendered only when
+ * one of the two lists has entries.
+ */
+import { getRule, ruleHref } from '../lib/data';
+import { platformLabel, platformsPhrase, ruleHeading } from '../lib/text';
+import type { SiteRule, SiteVendor } from '../lib/types';
+
+interface Props {
+  rule: SiteRule;
+  vendors: SiteVendor[];
+}
+const { rule, vendors } = Astro.props;
+const resolve = (ids: string[]): SiteRule[] => ids.flatMap((id) => {
+  const r = getRule(id);
+  return r ? [r] : [];
+});
+const same = resolve(rule.sameCheck);
+const category = resolve(rule.sameCategory);
+const platforms = platformsPhrase(rule, vendors, 'shortName');
+---
+{(same.length > 0 || category.length > 0) && (
+  <section aria-labelledby="related">
+    <h2 id="related">Related rules</h2>
+    {same.length > 0 && (
+      <Fragment>
+        <h3>The same check on other platforms</h3>
+        <ul class="rel">
+          {same.map((o) => <li><a href={ruleHref(o.id)}>{o.id}</a><span>{platformLabel(o, vendors)}: {ruleHeading(o)}</span></li>)}
+        </ul>
+      </Fragment>
+    )}
+    {category.length > 0 && (
+      <Fragment>
+        <h3>Other {rule.category} rules for {platforms}</h3>
+        <ul class="rel">
+          {category.map((o) => <li><a href={ruleHref(o.id)}>{o.id}</a><span>{ruleHeading(o)}</span></li>)}
+        </ul>
+      </Fragment>
+    )}
+  </section>
+)}

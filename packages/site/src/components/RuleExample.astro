@@ -1,0 +1,63 @@
+---
+/**
+ * "A config that fails" and "A config that passes" (site design 3.4). The
+ * findings are the rule's own output on the failing example, produced at
+ * build time by the engine; findings from other rules are not shown.
+ */
+import AnnotatedConfig from './AnnotatedConfig.astro';
+import FindingList from './FindingList.astro';
+import SeverityMark from './SeverityMark.astro';
+import type { Level, SiteRule } from '../lib/types';
+
+interface Props {
+  rule: SiteRule;
+  /** The platform name shown in the file panel header. */
+  platform: string;
+  /** The platform's comment leader, dimmed in the panels. */
+  comment: string;
+  version: string;
+}
+const { rule, platform, comment, version } = Astro.props;
+const examples = rule.examples;
+
+/** Lines of an example; the final newline does not start another line. */
+const linesOf = (text: string): string[] => text.replace(/\r?\n$/, '').split(/\r?\n/);
+const failLines = examples ? linesOf(examples.fail.text) : [];
+const passLines = examples ? linesOf(examples.pass.text) : [];
+const findings = (examples?.fail.findings ?? []).map((f) => ({ ...f, ruleId: rule.id }));
+const marks = findings.filter((f) => f.line > 0);
+const order: Level[] = ['error', 'warning', 'info'];
+const counts = order.map((level) => ({ level, n: findings.filter((f) => f.level === level).length })).filter((c) => c.n > 0);
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+---
+{examples && (
+  <section aria-labelledby="fail">
+    <h2 id="fail">A config that fails</h2>
+    <AnnotatedConfig
+      name="fails.cfg"
+      meta={platform}
+      lines={failLines}
+      marks={marks}
+      lineIdPrefix="F"
+      comment={comment}
+      ariaLabel={`Failing configuration, ${plural(failLines.length, 'line')}`}
+    />
+    <div class="panel">
+      <div class="panel-head"><strong class="panel-title">What SentriFlow reports</strong><span class="count">{counts.map((c) => <SeverityMark level={c.level} count={c.n} />)}</span></div>
+      <FindingList findings={findings} label={`Findings from ${rule.id} on fails.cfg`} lineIdPrefix="F" showRuleId={false} />
+    </div>
+    <p class="small muted">Exact output of SentriFlow {version} for this rule on the config above.{rule.masksSecrets && <span> The tool masks the secret (<code>****</code>) in every message.</span>}</p>
+  </section>
+  <section aria-labelledby="pass">
+    <h2 id="pass">A config that passes</h2>
+    <AnnotatedConfig
+      name="passes.cfg"
+      meta={platform}
+      lines={passLines}
+      lineIdPrefix="P"
+      comment={comment}
+      ariaLabel={`Passing configuration, ${plural(passLines.length, 'line')}`}
+    />
+    <div class="panel"><p class="result-pass"><SeverityMark level="pass" /> No findings from this rule.</p></div>
+  </section>
+)}

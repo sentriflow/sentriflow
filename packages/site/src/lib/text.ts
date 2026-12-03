@@ -61,3 +61,64 @@ export function platformLabel(rule: SiteRule, vendors: SiteVendor[]): string {
   if (first === undefined) return '';
   return rest.length === 0 ? name(first) : `${name(first)} +${rest.length}`;
 }
+
+/** Names for JSON-rule template placeholders (a `failureMessage` holds `{nodeId}`). */
+const PLACEHOLDERS: Record<string, string> = { nodeId: 'matching line' };
+
+/**
+ * An engine message, escaped. A JSON rule's message is a template: its
+ * `{nodeId}` is filled in with the matching config line when the rule fires, so
+ * it is shown as a marked placeholder ("<matching line>"), never as braces that
+ * read like literal config.
+ */
+export function renderMessage(text: string): string {
+  return escapeHtml(text).replace(/\{(\w+)\}/g, (_m, name: string) => `<em class="ph">&lt;${escapeHtml(PLACEHOLDERS[name] ?? name)}&gt;</em>`);
+}
+
+/** Platforms in prose: "all platforms", one platform, "A and B", or "A and N other platforms". */
+export function platformsPhrase(rule: SiteRule, vendors: SiteVendor[], form: 'name' | 'shortName'): string {
+  if (coversAll(rule, vendors)) return 'all platforms';
+  const names = rule.vendors.map((id) => vendors.find((v) => v.id === id)?.[form] ?? id);
+  const [first, second] = names;
+  if (first === undefined) return 'all platforms';
+  if (second === undefined) return first;
+  if (names.length === 2) return `${first} and ${second}`;
+  return `${first} and ${names.length - 1} other platforms`;
+}
+
+/** Ends the text with a full stop unless it already ends a sentence. */
+export function asSentence(text: string): string {
+  const t = text.trim();
+  return /[.!?]$/.test(t) ? t : `${t}.`;
+}
+
+/**
+ * Rule page meta description (site design 6.1; ruling C2: 110 to 155
+ * characters). A page without examples does not promise them. Falls back to
+ * short platform names when the full names make it too long.
+ */
+export function ruleDescription(rule: SiteRule, vendors: SiteVendor[]): string {
+  const text = (platforms: string): string =>
+    rule.examples
+      ? `What ${rule.id} checks on ${platforms}, a config that fails with the exact finding, a config that passes, and how to fix or suppress it.`
+      : `What ${rule.id} checks on ${platforms}, what it reports, and how to fix or suppress the finding. Example configs are still to come.`;
+  const long = text(platformsPhrase(rule, vendors, 'name'));
+  return long.length <= 155 ? long : text(platformsPhrase(rule, vendors, 'shortName'));
+}
+
+/**
+ * Links rule ids in rendered text to their pages. Only ids in `ids` are
+ * linked, never `self`, and never inside a tag or a `<code>` element.
+ */
+export function linkRuleIds(html: string, ids: ReadonlySet<string>, self?: string): string {
+  return html
+    .split(/(<code>[\s\S]*?<\/code>|<[^>]+>)/)
+    .map((part) =>
+      part.startsWith('<')
+        ? part
+        : part.replace(/\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d{3}\b/g, (id) =>
+            ids.has(id) && id !== self ? `<a class="mono" href="/rules/${id}/">${id}</a>` : id,
+          ),
+    )
+    .join('');
+}

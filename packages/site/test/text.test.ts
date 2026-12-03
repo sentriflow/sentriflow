@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { crumbsForRule, platformLabel, renderParagraphs, renderRemediation, ruleHeading } from '../src/lib/text';
+import {
+  asSentence, crumbsForRule, linkRuleIds, platformLabel, platformsPhrase, renderMessage, renderParagraphs, renderRemediation,
+  ruleDescription, ruleHeading,
+} from '../src/lib/text';
 import type { SiteRule, SiteVendor } from '../src/lib/types';
 
 const vendor = (id: string, name: string): SiteVendor => ({
@@ -88,5 +91,54 @@ describe('platformLabel', () => {
     expect(platformLabel(rule({ vendors: vendors.map((v) => v.id) }), vendors)).toBe('All platforms');
     expect(platformLabel(rule({ vendors: ['arista-eos'] }), vendors)).toBe('Arista EOS');
     expect(platformLabel(rule({ vendors: ['cisco-ios', 'arista-eos'] }), vendors)).toBe('Cisco IOS / IOS-XE +1');
+  });
+});
+
+describe('renderMessage', () => {
+  test('escapes engine text', () => {
+    expect(renderMessage('Use "username x secret <password>" & go')).toBe('Use &quot;username x secret &lt;password&gt;&quot; &amp; go');
+  });
+  test('shows a JSON-rule template placeholder as a marked placeholder, not as config braces', () => {
+    expect(renderMessage('Trunk port {nodeId} should have explicit allowed VLAN list')).toBe(
+      'Trunk port <em class="ph">&lt;matching line&gt;</em> should have explicit allowed VLAN list',
+    );
+    expect(renderMessage('{other}')).toBe('<em class="ph">&lt;other&gt;</em>');
+  });
+});
+
+describe('platformsPhrase', () => {
+  test('all, one, two, or the first and a count', () => {
+    expect(platformsPhrase(rule({ vendors: vendors.map((v) => v.id) }), vendors, 'name')).toBe('all platforms');
+    expect(platformsPhrase(rule({ vendors: ['arista-eos'] }), vendors, 'name')).toBe('Arista EOS');
+    expect(platformsPhrase(rule({ vendors: ['cisco-ios', 'arista-eos'] }), vendors, 'name')).toBe('Cisco IOS / IOS-XE and Arista EOS');
+    const four = [...vendors, vendor('vyos', 'VyOS')];
+    expect(platformsPhrase(rule({ vendors: ['cisco-ios', 'juniper-junos', 'arista-eos'] }), four, 'name')).toBe('Cisco IOS / IOS-XE and 2 other platforms');
+  });
+});
+
+describe('ruleDescription', () => {
+  const v = [{ ...vendor('cisco-ios', 'Cisco IOS / IOS-XE'), shortName: 'Cisco IOS' }, vendor('juniper-junos', 'Juniper Junos')];
+  test('a rule with examples promises the examples', () => {
+    const d = ruleDescription(rule({ id: 'CISCO-SEC-001', vendors: ['cisco-ios'], examples: { fail: { text: '', findings: [] }, pass: { text: '' } } }), v);
+    expect(d).toBe('What CISCO-SEC-001 checks on Cisco IOS / IOS-XE, a config that fails with the exact finding, a config that passes, and how to fix or suppress it.');
+  });
+  test('a rule without examples does not promise them, and stays within 155 characters', () => {
+    const d = ruleDescription(rule({ id: 'NET-ACCESS-002', vendors: ['cisco-ios'] }), v);
+    expect(d).not.toContain('a config that passes');
+    expect(d.length).toBeLessThanOrEqual(155);
+    expect(d.length).toBeGreaterThanOrEqual(110);
+  });
+});
+
+describe('asSentence and linkRuleIds', () => {
+  test('asSentence adds a full stop only when missing', () => {
+    expect(asSentence('VTY lines must accept SSH only')).toBe('VTY lines must accept SSH only.');
+    expect(asSentence('Done!')).toBe('Done!');
+  });
+  test('links known rule ids in text, not inside code or tags, and not the page itself', () => {
+    const ids = new Set(['CISCO-MGMT-004', 'JSON-CISCO-005', 'SELF-001']);
+    expect(linkRuleIds('<p>See JSON-CISCO-005, SELF-001 and <code>CISCO-MGMT-004</code>; NOPE-001.</p>', ids, 'SELF-001')).toBe(
+      '<p>See <a class="mono" href="/rules/JSON-CISCO-005/">JSON-CISCO-005</a>, SELF-001 and <code>CISCO-MGMT-004</code>; NOPE-001.</p>',
+    );
   });
 });

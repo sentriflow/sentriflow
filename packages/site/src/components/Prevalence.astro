@@ -1,0 +1,52 @@
+---
+/**
+ * "How often it fires" (site design 3.4). Per platform: "N of M public
+ * <platform> device configs (K findings)" and a <meter>, only when the
+ * platform has at least `minFilesForRate` applicable files in the corpus
+ * summary; otherwise "Not enough public <platform> configs to give a rate."
+ * Platforms with no applicable files are left out while another platform is
+ * shown. Every number sits next to the corpus caveat.
+ */
+import { links } from '../lib/site';
+import type { SiteRule, SiteVendor } from '../lib/types';
+
+interface Props {
+  rule: SiteRule;
+  vendors: SiteVendor[];
+  minFilesForRate: number;
+  corpusDate: string;
+}
+const { rule, vendors, minFilesForRate, corpusDate } = Astro.props;
+
+const entries = rule.vendors.flatMap((id) => {
+  const vendor = vendors.find((v) => v.id === id);
+  return vendor ? [{ vendor, p: rule.prevalence[id] }] : [];
+});
+const withFiles = entries.filter((e) => e.p === undefined || e.p.applicableFiles > 0);
+const shown = withFiles.length > 0 ? withFiles : entries;
+const rates = shown.flatMap((e) => (e.p && e.p.applicableFiles >= minFilesForRate ? [{ vendor: e.vendor, p: e.p }] : []));
+// No entry in the summary although the platform has enough device files: the
+// corpus run predates the rule, which is not the same as too few configs.
+const notRun = shown.filter((e) => e.p === undefined && (e.vendor.corpus?.deviceFiles ?? 0) >= minFilesForRate);
+const few = shown.filter((e) => !rates.some((r) => r.vendor === e.vendor) && !notRun.includes(e));
+
+const list = (names: string[]): string =>
+  names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`;
+const findingsWord = (n: number): string => `${n} finding${n === 1 ? '' : 's'}`;
+---
+<section aria-labelledby="seen">
+  <h2 id="seen">How often it fires</h2>
+  {rates.length > 0 && (
+    <ul class="prev">
+      {rates.map(({ vendor, p }) => (
+        <li data-v={vendor.id}>
+          <p class="stat"><strong>{p.filesFired} of {p.applicableFiles}</strong> <span>public {vendor.name} device configs ({findingsWord(p.findings)})</span></p>
+          <meter min="0" max={p.applicableFiles} value={p.filesFired} aria-label={`${p.filesFired} of ${p.applicableFiles} public ${vendor.name} device configs`}>{p.filesFired} of {p.applicableFiles}</meter>
+        </li>
+      ))}
+    </ul>
+  )}
+  {few.length > 0 && <p data-v={few.map((e) => e.vendor.id).join(' ')}>Not enough public {list(few.map((e) => e.vendor.name))} configs to give a rate.</p>}
+  {notRun.length > 0 && <p data-v={notRun.map((e) => e.vendor.id).join(' ')}>The corpus run of {corpusDate} has no result for this rule on {list(notRun.map((e) => e.vendor.name))}.</p>}
+  <p class="small muted">The corpus is public lab and example configurations, not production networks. <a class="more ext" href={links.corpusResults}>Corpus results and method</a></p>
+</section>

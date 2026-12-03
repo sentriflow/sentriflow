@@ -16,8 +16,11 @@ interface Props {
   lineIdPrefix?: string;
   lineNumbers?: boolean;
   ariaLabel: string;
+  /** The platform's comment leader (e.g. "//"), dimmed like `!` and `#` lines. */
+  comment?: string | undefined;
 }
-const { name, meta, lines, marks = [], lineIdPrefix = 'L', lineNumbers = true, ariaLabel } = Astro.props;
+const { name, meta, lines, marks = [], lineIdPrefix = 'L', lineNumbers = true, ariaLabel, comment } = Astro.props;
+const leaders = comment ? ['!', '#', comment] : ['!', '#'];
 
 const rank: Record<Level, number> = { info: 1, warning: 2, error: 3 };
 const cls: Record<Level, string> = { error: 'e', warning: 'w', info: 'n' };
@@ -35,7 +38,7 @@ const body = lines
     const klass = level ? `l ${cls[level]}` : 'l';
     const id = lineNumbers ? ` id="${lineIdPrefix}${n}"` : '';
     const trimmed = text.trimStart();
-    const content = trimmed.startsWith('!') || trimmed.startsWith('#')
+    const content = leaders.some((l) => trimmed.startsWith(l))
       ? `<span class="c">${escapeHtml(text)}</span>`
       : escapeHtml(text);
     return `<span class="${klass}"${id}>${content}</span>`;

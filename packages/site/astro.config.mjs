@@ -1,7 +1,14 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
+import { readFileSync } from 'node:fs';
 import { ABOUT_PLACEHOLDER } from './src/lib/flags.mjs';
+
+// Rule pages that are not indexable (§10.1 indexing rule) are noindex and stay
+// out of the sitemap. The build script writes the data file before Astro runs.
+/** @type {{ rules: Array<{ id: string; indexable: boolean }> }} */
+const siteData = JSON.parse(readFileSync(new URL('./src/data/site-data.json', import.meta.url), 'utf8'));
+const noindexRules = new Set(siteData.rules.filter((r) => !r.indexable).map((r) => `/rules/${r.id}/`));
 
 // www.sentriflow.com.au: static output for Cloudflare Pages.
 export default defineConfig({
@@ -20,6 +27,7 @@ export default defineConfig({
         const path = new URL(page).pathname;
         if (/\/404\/?$/.test(path)) return false;
         // A noindex page does not belong in the sitemap.
+        if (noindexRules.has(path)) return false;
         return !(ABOUT_PLACEHOLDER && path === '/about/');
       },
     }),
