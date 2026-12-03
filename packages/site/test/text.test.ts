@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   asSentence, crumbsForRemoved, crumbsForRule, linkRuleIds, platformLabel, platformsPhrase, renderMessage, renderParagraphs, renderRemediation,
-  engineLabel, mostCommonFindings, removedDescription, renderInline, ruleDescription, ruleHeading, rulesByCategory, vendorDescription, vendorTitle,
+  engineLabel, experimentalReason, mostCommonFindings, prevalenceRows, TIER1_BAR, TIER1_MEANS, removedDescription, renderInline, ruleDescription, ruleHeading, rulesByCategory, vendorDescription, vendorTitle,
 } from '../src/lib/text';
 import { rulesJson } from '../src/lib/rules-json';
 import type { RemovedRule, SiteRule, SiteVendor } from '../src/lib/types';
@@ -226,5 +226,60 @@ describe('engine label and rules.json in tag and development builds (review I1)'
     expect(d.version).toBe('0.11.0-rc.1');
     expect(d.build).toBe('development');
     expect(d.commit).toBe('3ae645564746');
+  });
+});
+
+describe('why an Experimental platform is Experimental (review I8)', () => {
+  const exp = (corpus?: SiteVendor['corpus']): SiteVendor => ({ ...vendor('nokia-sros', 'Nokia SR OS'), shortName: 'SR OS', tier: 'experimental', corpus });
+  test('the bar in the tier paragraph is TIER1_BAR', () => {
+    expect(TIER1_MEANS).toContain(`at least ${TIER1_BAR.minFiles} configs from at least ${TIER1_BAR.minSources} sources, ${TIER1_BAR.parseCleanPct}% parse clean, ${TIER1_BAR.detectedPct}% detected`);
+  });
+  test('names each part of the bar the platform misses, from the data', () => {
+    expect(experimentalReason(exp({ deviceFiles: 41, sources: 3, detectedPct: 100, parseCleanPct: 90.2 }), 10)).toBe(
+      'Why SR OS is Experimental: 90.2% of its public device configs parsed without a parser warning (the bar is 99%).',
+    );
+    expect(experimentalReason(exp({ deviceFiles: 13, sources: 3, detectedPct: 92.3, parseCleanPct: 100 }), 10)).toBe(
+      'Why SR OS is Experimental: 13 public device configs (the bar is 20); 92.3% detected as the right platform (the bar is 95%).',
+    );
+    expect(experimentalReason(exp({ deviceFiles: 1, sources: 1, detectedPct: 100, parseCleanPct: 100 }), 10)).toBe(
+      'Why SR OS is Experimental: 1 public device config (the bar is 20); 1 source (the bar is 2).',
+    );
+  });
+  test('gives no rate below the minimum file count', () => {
+    expect(experimentalReason(exp({ deviceFiles: 7, sources: 4, detectedPct: 50, parseCleanPct: 50 }), 10)).toBe(
+      'Why SR OS is Experimental: 7 public device configs (the bar is 20).',
+    );
+  });
+  test('a platform with no corpus files', () => {
+    expect(experimentalReason(exp(undefined), 10)).toBe('Why SR OS is Experimental: no public device configs have been tested yet.');
+  });
+});
+
+describe('prevalenceRows (review Minor 1)', () => {
+  const all = [vendor('cisco-ios', 'Cisco IOS'), vendor('juniper-junos', 'Junos'), vendor('arista-eos', 'EOS')];
+  const p = (fired: number, files: number) => ({ applicableFiles: files, filesFired: fired, findings: fired });
+  test('a rule for every platform shows only the platforms where it fired', () => {
+    const r = rule({ vendors: ['cisco-ios', 'juniper-junos', 'arista-eos'], prevalence: { 'cisco-ios': p(3, 50), 'juniper-junos': p(0, 300), 'arista-eos': p(2, 5) } });
+    const rows = prevalenceRows(r, all, 10);
+    expect(rows.rates.map((x) => x.vendor.id)).toEqual(['cisco-ios']);
+    expect(rows.few.map((x) => x.id)).toEqual(['arista-eos']);
+    expect(rows.notRun).toEqual([]);
+    expect(rows.neverFired).toBe(false);
+  });
+  test('a rule for every platform that never fired says so, and names no platform', () => {
+    const r = rule({ vendors: ['cisco-ios', 'juniper-junos', 'arista-eos'], prevalence: { 'cisco-ios': p(0, 50), 'juniper-junos': p(0, 300) } });
+    const rows = prevalenceRows(r, all, 10);
+    expect([rows.rates, rows.few, rows.notRun]).toEqual([[], [], []]);
+    expect(rows.neverFired).toBe(true);
+  });
+  test('a rule for every platform that the corpus run predates is not "never fired"', () => {
+    const many = all.map((v) => ({ ...v, corpus: { deviceFiles: 50, sources: 2, detectedPct: 100, parseCleanPct: 100 } }));
+    const rows = prevalenceRows(rule({ vendors: ['cisco-ios', 'juniper-junos', 'arista-eos'], prevalence: {} }), many, 10);
+    expect(rows.neverFired).toBe(false);
+    expect(rows.notRun.map((v) => v.id)).toEqual(['cisco-ios', 'juniper-junos', 'arista-eos']);
+  });
+  test('a rule for some platforms shows each of them, fired or not', () => {
+    const r = rule({ vendors: ['cisco-ios', 'juniper-junos'], prevalence: { 'cisco-ios': p(0, 50), 'juniper-junos': p(1, 300) } });
+    expect(prevalenceRows(r, all, 10).rates.map((x) => x.vendor.id)).toEqual(['cisco-ios', 'juniper-junos']);
   });
 });

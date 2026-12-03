@@ -15,7 +15,7 @@ import { getSiteData, getVendor, ruleHref } from '../../../lib/data';
 import { PLAYGROUND } from '../../../lib/flags.mjs';
 import { links } from '../../../lib/site';
 import {
-  CORPUS_CAVEAT, EXPERIMENTAL_MEANS, TIER1_MEANS, categorySlug, countOf, formatPct, mostCommonFindings, renderInline, rulesByCategory,
+  CORPUS_CAVEAT, EXPERIMENTAL_MEANS, TIER1_MEANS, categorySlug, countOf, experimentalReason, formatPct, mostCommonFindings, renderInline, rulesByCategory,
   vendorDescription, vendorTitle,
 } from '../../../lib/text';
 
@@ -61,7 +61,7 @@ const tested = corpus ? `tested on ${countOf(corpus.deviceFiles, 'public device 
       <p>No public device configs have been tested for this platform yet, so there are no numbers to show.</p>
     )}
     {experimental
-      ? <p set:html={renderInline(EXPERIMENTAL_MEANS)} />
+      ? <Fragment><p set:html={renderInline(EXPERIMENTAL_MEANS)} /><p class="tier-reason">{experimentalReason(vendor, minFiles)}</p></Fragment>
       : <p>{TIER1_MEANS}</p>}
     {corpus && <p>{CORPUS_CAVEAT} <a class="more ext" href={links.corpusResults}>Corpus and method</a></p>}
     {experimental && (

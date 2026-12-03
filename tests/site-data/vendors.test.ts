@@ -12,6 +12,8 @@ import { ruleHistory } from '../../scripts/site-data/history';
 import type { CorpusSummary } from '../../scripts/corpus/summary';
 import type { SiteRule, SiteVendor } from '../../packages/site/src/lib/types';
 import type { Engine } from '../../scripts/site-data/types';
+import { TIER1_BAR as CORPUS_BAR } from '../../scripts/corpus/analyze';
+import { TIER1_BAR } from '../../packages/site/src/lib/text';
 
 const ROOT = resolve(import.meta.dir, '../..');
 
@@ -76,5 +78,22 @@ describe('buildVendors', () => {
         expect(withCorpus).toBeGreaterThan(0);
         // A known non-integer case: NX-OS detected 52 of 53 files.
         expect(vendor('cisco-nxos').corpus?.detectedPct).toBe(98.1);
+    });
+});
+
+describe('vendor text holds no corpus numbers (review I8)', () => {
+    it('knownGaps keep the gap and leave the numbers to the corpus summary', () => {
+        const count = /\b\d+\s+(?:of\b|in the corpus|public\b|device\b|configs?\b|configurations?\b|files?\b|sources?\b)/i;
+        const numbered = vendors.flatMap((v) => v.knownGaps.filter((g) => count.test(g)).map((g) => `${v.id}: ${g}`));
+        expect(numbered).toEqual([]);
+    });
+
+    it('the site states the same Tier 1 bar as the corpus analysis', () => {
+        expect(TIER1_BAR).toEqual({
+            minFiles: CORPUS_BAR.minFiles,
+            minSources: CORPUS_BAR.minSources,
+            parseCleanPct: CORPUS_BAR.parseClean * 100,
+            detectedPct: CORPUS_BAR.detectionCorrect * 100,
+        });
     });
 });

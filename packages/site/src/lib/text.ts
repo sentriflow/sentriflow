@@ -191,9 +191,39 @@ export const tierWord = (v: Pick<SiteVendor, 'tier'>): string => (v.tier === 'ti
 /** The corpus caveat, shown next to every corpus number (site design 3.5). */
 export const CORPUS_CAVEAT = 'These are public lab and example configurations, not production networks.';
 
+/**
+ * The Tier 1 bar (decision 0013). The corpus analysis holds the same bar
+ * (scripts/corpus/analyze.ts TIER1_BAR); tests/site-data/vendors.test.ts keeps them equal.
+ */
+export const TIER1_BAR = { minFiles: 20, minSources: 2, parseCleanPct: 99, detectedPct: 95 } as const;
+
 /** Site design 3.5, verbatim: what each platform label means. */
-export const TIER1_MEANS = 'Tier 1 means: at least 20 configs from at least 2 sources, 99% parse clean, 95% detected. The bar covers parsing and detection, not the accuracy of every rule.';
+export const TIER1_MEANS = `Tier 1 means: at least ${TIER1_BAR.minFiles} configs from at least ${TIER1_BAR.minSources} sources, ${TIER1_BAR.parseCleanPct}% parse clean, ${TIER1_BAR.detectedPct}% detected. The bar covers parsing and detection, not the accuracy of every rule.`;
 export const EXPERIMENTAL_MEANS = 'Experimental means the same engine and rules, but too few public configs to meet the Tier 1 bar. Expect parser gaps and false positives, and pass `--vendor` if auto-detection gets it wrong.';
+
+/**
+ * Why one Experimental platform misses the Tier 1 bar, from its corpus numbers
+ * (review I8). EXPERIMENTAL_MEANS is the site design's text for every
+ * Experimental platform; this line says which part of the bar this one misses
+ * (for SR OS that is parsing, not the number of configs). No rate is given
+ * below `minFilesForRate` files, as on the rest of the page.
+ */
+export function experimentalReason(v: SiteVendor, minFilesForRate: number): string {
+  const c = v.corpus;
+  const lead = `Why ${v.shortName} is Experimental:`;
+  if (!c) return `${lead} no public device configs have been tested yet.`;
+  const misses: string[] = [];
+  if (c.deviceFiles < TIER1_BAR.minFiles) misses.push(`${countOf(c.deviceFiles, 'public device config')} (the bar is ${TIER1_BAR.minFiles})`);
+  if (c.sources < TIER1_BAR.minSources) misses.push(`${countOf(c.sources, 'source')} (the bar is ${TIER1_BAR.minSources})`);
+  if (c.deviceFiles >= minFilesForRate) {
+    if (c.parseCleanPct < TIER1_BAR.parseCleanPct) {
+      misses.push(`${formatPct(c.parseCleanPct)} of its public device configs parsed without a parser warning (the bar is ${TIER1_BAR.parseCleanPct}%)`);
+    }
+    if (c.detectedPct < TIER1_BAR.detectedPct) misses.push(`${formatPct(c.detectedPct)} detected as the right platform (the bar is ${TIER1_BAR.detectedPct}%)`);
+  }
+  if (misses.length === 0) return `${lead} its corpus numbers now meet the bar; the label changes when the platform is reviewed.`;
+  return `${lead} ${misses.join('; ')}.`;
+}
 
 /** Vendor page title (site design 6.1, ruling C3). */
 export function vendorTitle(v: SiteVendor): string {
@@ -219,6 +249,44 @@ export function rulesByCategory(rules: SiteRule[], vendorId: string): Array<{ ca
   return [...groups.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([category, rs]) => ({ category, rules: rs.sort((a, b) => (a.id < b.id ? -1 : 1)) }));
+}
+
+type Prevalence = SiteRule['prevalence'][string];
+
+/**
+ * The platforms "How often it fires" names (site design 3.4, review Minor 1).
+ *
+ * - A rule for every platform (`coversAll`) is shown only where it fired at
+ *   least once: such a rule's code often judges only some platforms, and
+ *   "0 of 314 Junos configs" would claim a check that never ran.
+ *   `neverFired` is true when it fired nowhere. When the summary has no
+ *   entry for the rule at all, the corpus run predates it, and the rule is
+ *   treated as one for some platforms.
+ * - A rule for some platforms shows each of them; one with no applicable
+ *   files is left out while another platform is shown.
+ *
+ * `rates`: at least `minFilesForRate` applicable files. `notRun`: no summary
+ * entry although the platform has enough device files (the corpus run
+ * predates the rule). `few`: the rest.
+ */
+export function prevalenceRows(
+  rule: SiteRule,
+  vendors: SiteVendor[],
+  minFilesForRate: number,
+): { rates: Array<{ vendor: SiteVendor; p: Prevalence }>; few: SiteVendor[]; notRun: SiteVendor[]; neverFired: boolean } {
+  let entries = rule.vendors.flatMap((id) => {
+    const vendor = vendors.find((v) => v.id === id);
+    return vendor ? [{ vendor, p: rule.prevalence[id] }] : [];
+  });
+  // A summary with no entry at all for the rule means the corpus run predates it (notRun below).
+  const common = coversAll(rule, vendors) && Object.keys(rule.prevalence).length > 0;
+  if (common) entries = entries.filter((e) => (e.p?.filesFired ?? 0) > 0);
+  const withFiles = entries.filter((e) => e.p === undefined || e.p.applicableFiles > 0);
+  const shown = withFiles.length > 0 ? withFiles : entries;
+  const rates = shown.flatMap((e) => (e.p && e.p.applicableFiles >= minFilesForRate ? [{ vendor: e.vendor, p: e.p }] : []));
+  const notRun = shown.filter((e) => e.p === undefined && (e.vendor.corpus?.deviceFiles ?? 0) >= minFilesForRate);
+  const few = shown.filter((e) => !rates.some((r) => r.vendor === e.vendor) && !notRun.includes(e));
+  return { rates, few: few.map((e) => e.vendor), notRun: notRun.map((e) => e.vendor), neverFired: common && entries.length === 0 };
 }
 
 /** Rules that fired on the most of the vendor's public device configs: top `limit`, fired at least once, on at least `minFiles` applicable files. */

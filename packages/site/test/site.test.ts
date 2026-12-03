@@ -9,7 +9,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { ABOUT_PLACEHOLDER, PLAYGROUND, VENDOR_PAGES } from '../src/lib/flags.mjs';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
-import { categorySlug, engineLabel } from '../src/lib/text';
+import { EXPERIMENTAL_MEANS, categorySlug, engineLabel, experimentalReason } from '../src/lib/text';
 import type { SiteData, SiteRule } from '../src/lib/types';
 
 const SITE = resolve(import.meta.dir, '..');
@@ -575,8 +575,16 @@ describe('rule pages', () => {
 
   test('prevalence: a rate only from minFilesForRate files, zero-file platforms hidden, the caveat beside every number', () => {
     let rates = 0;
-    for (const x of DATA.rules) {
-      const seen = section(rulePage(x.id), 'seen');
+    let commonChecked = 0;
+    for (const x0 of DATA.rules) {
+      const seen = section(rulePage(x0.id), 'seen');
+      // A rule for every platform is shown only where it fired (review Minor 1).
+      const common = DATA.vendors.every((v) => x0.vendors.includes(v.id)) && Object.keys(x0.prevalence).length > 0;
+      const x = common ? { ...x0, vendors: x0.vendors.filter((v) => (x0.prevalence[v]?.filesFired ?? 0) > 0) } : x0;
+      if (common) {
+        commonChecked++;
+        expect({ id: x.id, never: decode(seen).includes('did not fire on any public device config') }).toEqual({ id: x.id, never: x.vendors.length === 0 });
+      }
       const meters = [...seen.matchAll(/<meter min="0" max="(\d+)" value="(\d+)"/g)].map((m) => ({ max: Number(m[1]), value: Number(m[2]) }));
       const want = x.vendors
         .map((v) => x.prevalence[v])
@@ -592,6 +600,7 @@ describe('rule pages', () => {
       expect({ id: x.id, named: named.sort() }).toEqual({ id: x.id, named: (some.length > 0 ? some : x.vendors).sort() });
     }
     expect(rates).toBeGreaterThan(0);
+    expect(commonChecked).toBeGreaterThan(0);
   });
 
   test('prevalence: a platform under minFilesForRate files shows "Not enough public" and no meter', () => {
@@ -1123,6 +1132,15 @@ describe('vendor pages', () => {
       }
       if (v.corpus) expect(text).toContain(CAVEAT);
     }
+  });
+
+  test('every Experimental vendor keeps the site design paragraph and says, from its numbers, why it is Experimental (review I8)', () => {
+    for (const v of DATA.vendors.filter((x) => x.tier === 'experimental')) {
+      const text = decode(section(vendorPage(v.id), 'support'));
+      expect(text).toContain(EXPERIMENTAL_MEANS.replace(/`/g, ''));
+      expect({ id: v.id, reason: text.includes(experimentalReason(v, MIN)) }).toEqual({ id: v.id, reason: true });
+    }
+    expect(decode(vendorPage('nokia-sros'))).toContain('parsed without a parser warning (the bar is 99%)');
   });
 
   test('the Experimental vendor with few device files has no "Most common findings" and has the donation callout', () => {
