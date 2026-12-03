@@ -1,0 +1,20 @@
+{
+  "action": "opened",
+  "issue": {
+    "number": 103,
+    "title": "Config: example submission",
+    "body": "### Platform\n\nCisco IOS / IOS-XE\n\n### Software version\n\n15.2(4)M\n\n### Sanitised config\n\n```text\nhostname sfhost-1\n!\nenable password Hunter2xyz\n!\ninterface GigabitEthernet0/0\n ip address 5.6.7.8 255.255.255.0\n!\nevent manager environment api_token=Qx7vR2mT9pL4wZ8nB3kF6hJ1cD5sG0yA\n!\nend\n```\n\n### Notes\n\n_No response_\n\n### Confirm\n\n- [X] The config is sanitised: it holds no passwords, keys, SNMP communities, PPPoE or dynamic-DNS credentials, and no public IP addresses, MAC addresses, serial numbers or host names of my network.\n- [X] I have the right to share this config, and I release it under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).",
+    "labels": [
+      {
+        "name": "share-config"
+      }
+    ],
+    "user": {
+      "login": "example-contributor"
+    }
+  },
+  "repository": {
+    "full_name": "example-org/example-repo",
+    "default_branch": "main"
+  }
+}

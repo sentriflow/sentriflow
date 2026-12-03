@@ -1,0 +1,20 @@
+{
+  "action": "edited",
+  "issue": {
+    "number": 104,
+    "title": "Config: example submission",
+    "body": "### Platform\r\n\r\nOther or not sure\r\n\r\n### Software version\r\n\r\n17.3\r\n\r\n### Sanitised config\r\n\r\n```text\r\nhostname sfhost-1\r\n!\r\nbanner motd ^C\r\n```\r\n### Banner\r\n### Notes\r\nAuthorised access only\r\n^C\r\n!\r\nenable password Hunter2xyz\r\n!\r\ninterface GigabitEthernet0/0\r\n ip address 5.6.7.8 255.255.255.0\r\n!\r\nend\r\n```\r\n\r\n### Notes\r\n\r\n_No response_\r\n\r\n### Confirm\r\n\r\n- [X] The config is sanitised: it holds no passwords, keys, SNMP communities, PPPoE or dynamic-DNS credentials, and no public IP addresses, MAC addresses, serial numbers or host names of my network.\r\n- [X] I have the right to share this config, and I release it under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).",
+    "labels": [
+      {
+        "name": "share-config"
+      }
+    ],
+    "user": {
+      "login": "example-contributor"
+    }
+  },
+  "repository": {
+    "full_name": "example-org/example-repo",
+    "default_branch": "main"
+  }
+}

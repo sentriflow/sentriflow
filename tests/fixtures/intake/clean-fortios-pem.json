@@ -1,0 +1,20 @@
+{
+  "action": "opened",
+  "issue": {
+    "number": 102,
+    "title": "Config: example submission",
+    "body": "### Platform\n\nFortinet FortiOS\n\n### Software version\n\n7.2.5\n\n### Sanitised config\n\n```text\n#config-version=FGT60F-7.2.5-FW-build1517-230606:opmode=0:vdom=0:user=sfuser-1\nconfig system global\n    set hostname \"sfhost-1\"\nend\nconfig system interface\n    edit \"wan1\"\n        set ip 192.0.2.160 255.255.255.248\n    next\nend\nconfig vpn certificate local\n    edit \"example-cert\"\n        set private-key \"-----BEGIN RSA PRIVATE KEY-----\nSFsfoAh+9Rnub/dfIZPJfEZxSMCblzSNqiwMudx/PwJUaPJukIQDn3P/tZTr87s6\nSFsfuUSi4ofWyHyMb1lJrX+C6DIMA8co/OdWDhGD9zA+E+hMrDx60c8Et+1phC21\nSFsfuCdEwefKQjMFtey4UsSrh1iA4T7xatJXuAAe3mryllEXh1adfkx2qXssd+4t\nSFsf7VOFOgE+nsxXu4hvafv7+eWyRwhVdAfiwGzZVjDnRjJ926WLqfEx9Ae5sj+S\nSFsfsxOnFlud5OxvqAdT5SwuQByNRHe/PF2Ua/RYN3u4gzpIokUxnA7VW3PL1R/A\nSFsfhAqMiEA6+N7YBDcyoeaM/8R82+s898NjNSN1Zll4k4tkR2zNaXqBVSQTQXFX\nSFsfAD+shZdPjuQJ\n-----END RSA PRIVATE KEY-----\"\n    next\nend\nend\n```\n\n### Notes\n\nExported with `show full-configuration`.\n\n### Confirm\n\n- [X] The config is sanitised: it holds no passwords, keys, SNMP communities, PPPoE or dynamic-DNS credentials, and no public IP addresses, MAC addresses, serial numbers or host names of my network.\n- [X] I have the right to share this config, and I release it under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).",
+    "labels": [
+      {
+        "name": "share-config"
+      }
+    ],
+    "user": {
+      "login": "example-contributor"
+    }
+  },
+  "repository": {
+    "full_name": "example-org/example-repo",
+    "default_branch": "main"
+  }
+}

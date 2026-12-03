@@ -1,0 +1,89 @@
+name: Share-config intake
+
+# Scans a config shared through the share-config issue form (.github/ISSUE_TEMPLATE/share-config.yml,
+# gecko#60, decision 0024) and posts one comment and one label: scan-clean, needs-sanitising or
+# manual-scan. A maintainer still reads every submission before accepting it.
+#
+# The issue body is untrusted input from anyone with a GitHub account:
+# - No expression in this file reads the issue body, title or author. The scripts read the body from
+#   the event file at $GITHUB_EVENT_PATH and print fixed sentences only; no step echoes the config.
+# - The issues event runs this file and the scripts from the default branch. Nothing from the issue
+#   is executed, and the checkout does not keep the token.
+# - Top-level permissions are empty; the job has contents: read and issues: write. Only the last
+#   step has GH_TOKEN, and it renders the comment with the token removed from the environment.
+# - The workflow never accepts, closes, edits or deletes an issue.
+# - Actions are pinned by commit SHA; gitleaks is a pinned release checked against its SHA-256.
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+
+permissions: {}
+
+concurrency:
+  group: share-config-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    if: contains(github.event.issue.labels.*.name, 'share-config')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # An exact version needs no GitHub API lookup, so the action gets no token.
+          bun-version: 1.4.4
+          token: ''
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Install gitleaks
+        shell: bash
+        env:
+          GITLEAKS_VERSION: '8.30.1'
+          # gitleaks_8.30.1_linux_x64.tar.gz in the release's gitleaks_8.30.1_checksums.txt
+          GITLEAKS_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            --output "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          "$RUNNER_TEMP/gitleaks/gitleaks" version
+
+      - name: Scan the pasted config
+        shell: bash
+        run: |
+          bun scripts/intake/scan-issue.ts extract
+          if [ -f "$RUNNER_TEMP/config.txt" ]; then
+            "$RUNNER_TEMP/gitleaks/gitleaks" dir "$RUNNER_TEMP/config.txt" --config scripts/intake/gitleaks.toml --redact --no-banner --no-color --log-level error --exit-code 0 --report-format json --report-path "$RUNNER_TEMP/gitleaks.json"
+          fi
+          bun scripts/intake/scan-issue.ts scan
+
+      # Runs after a failed scan too: comment.ts reads a missing result.json as manual-scan.
+      - name: Comment and label
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          env -u GH_TOKEN bun scripts/intake/comment.ts
+          gh issue comment "$ISSUE" --edit-last --create-if-none --body-file "$RUNNER_TEMP/comment.md"
+          gh issue edit "$ISSUE" --add-label "$(cat "$RUNNER_TEMP/labels-add.txt")" --remove-label "$(cat "$RUNNER_TEMP/labels-remove.txt")"
