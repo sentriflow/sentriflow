@@ -102,6 +102,38 @@ When adding a new vendor:
 - Tag a complete JSON rule or rule file with ```` ```json rule ````, and a bare check object with ```` ```json check ````. Tagged blocks are validated against the JSON rule schema and compiled.
 - Lines starting with `sentriflow` in any other code block (shell, YAML, Jenkinsfile) are checked for real CLI flags, valid `-v` vendor ids, file (not directory) positional arguments and `.json` paths for `--json-rules`. Put the file operands before `--json-rules`, which accepts several paths.
 
+## Finishing a rule page
+
+Every rule has a page on the website, built from the rule itself, its example and a content file at `packages/rules-default/content/rules/<RULE-ID>.yaml`. A page is indexable by search engines only when it has a title, a "why it matters" paragraph with its source and a `checked` record, and both a failing and a passing example. Otherwise the page is marked `noindex`.
+
+A content file holds these keys (unknown keys are errors):
+
+```yaml
+title: Telnet must be disabled on VTY lines   # at most 90 characters, no trailing full stop
+checks: |
+  What the rule looks at, in plain text.
+
+  Paragraphs are separated by a blank line; put commands in `backticks`.
+why: |                                       # published only with a `checked` record
+  Why the setting matters, in plain text.
+sources:                                      # https:// only; required when `why` is present
+  - title: Cisco IOS hardening guide
+    url: https://example.com/guide
+checked:                                      # added by the reviewer, not the author: when the claim was checked, and against which source
+  against: https://example.com/guide          # must be one of the sources urls
+  date: 2026-12-01                            # YYYY-MM-DD
+topic: remote-access                          # optional, kebab-case
+knownIssue: This rule currently never reports a finding.   # optional plain text, shown as a warning on the page
+```
+
+`knownIssue` is for a rule that does not yet do what it should (for example, it never reports a finding): the page shows the text in a warning box and the catalogue tags the row "(known issue)". The rule keeps its page. A file may hold only comments; it is read as empty. `vendors.yaml` and `removed-rules.yaml` in the same folder describe the platforms and the rules that were removed. `tests/site-data/content.test.ts` checks every file, and the error names the file and the key.
+
+The `checked` record is added by the reviewer of the pull request, not by its author: the reviewer opens the source, confirms that every sentence of `why` is supported by it, and adds `checked` with that source's url and the date. An author leaves `checked` out; the page stays `noindex` until a reviewer adds it.
+
+`checks` and `why` describe the rule's code, so `packages/rules-default/content/fingerprints.json` records, for every rule whose file has either key, a hash of the rule's source text in `packages/rules-default/src` (the rule object and the module-level helpers in the same file that it names, with CRLF read as LF), of its JSON definition for a JSON rule, and of the findings its failing example produces. When the code or those findings change, `tests/site-data/fingerprints.test.ts` fails with "content for <RULE-ID> may be stale": re-read `checks` and `why` against the code, correct them, then run `bun scripts/site-data/fingerprints.ts --write`. Run the same command after adding `checks` or `why` to a rule. Helpers imported from other files (for example `@sentriflow/core` helpers) are not hashed, so a change there shows up only when it changes the example findings.
+
+To add an example, add the rule's id to `RULE_EXAMPLES` in `packages/rules-default/examples/index.ts` with a failing and a passing config (see "Adding New Rules"). Write it for one of the rule's own platforms, so that `sentriflow -v <platform>` on it prints what the page shows. Examples are published, so they must not name a real network: use IPv4 addresses from RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`) or RFC 1918, IPv6 addresses from RFC 3849 (`2001:db8::/32`), and private AS numbers (64512 to 65534, or 4200000000 to 4294967294). A rule that only judges public AS numbers can use one from the IANA-unallocated block 404381 to 4199999999. `packages/rules-default/test/examples-module.test.ts` checks this; its baseline lists the older examples that still break it and may only shrink.
+
 ## Questions?
 
 Open an issue with the `question` label if you need clarification on anything.

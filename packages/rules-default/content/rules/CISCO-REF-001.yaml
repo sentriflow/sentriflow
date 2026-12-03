@@ -1,0 +1,16 @@
+title: "An interface or line filter must not name an undefined ACL"
+checks: |
+  Reads the filters on interfaces and lines: `ip access-group` and `ipv6 traffic-filter` under an `interface`, and `access-class` and `ipv6 access-class` under a `line`. Each filter that names an IPv4 or IPv6 ACL defined nowhere in the configuration is an `error`, reported on the filter's line. When an ACL of the same name in a different letter case exists, the message names it.
+
+  The rule judges the whole configuration once, so it does not run on a snippet such as an editor selection, where the ACLs are usually defined outside the selected text. An undefined ACL named by other commands (SNMP, NTP, route-map and class-map matches, crypto maps, NAT, distribute-lists) is reported by CISCO-REF-002 as a `warning`.
+why: |
+  Cisco's ACL guide says: "If an access list is referenced by a name, but the access list does not exist, all packets pass."
+
+  So a misspelt ACL name, or a filter left behind after its ACL was deleted, lets all traffic through.
+sources:
+  - title: "Cisco IOS Security Configuration Guide: Access Control Lists, Release 15S. IP Access List Overview"
+    url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/sec_data_acl/configuration/15-s/sec-data-acl-15-s-book/sec-access-list-ov.html
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/sec_data_acl/configuration/15-s/sec-data-acl-15-s-book/sec-access-list-ov.html
+  date: 2026-12-03
+topic: undefined-acl

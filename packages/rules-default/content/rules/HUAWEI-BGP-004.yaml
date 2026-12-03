@@ -1,0 +1,2 @@
+title: "External BGP peers should have GTSM (TTL security) configured"
+topic: bgp-ttl-security

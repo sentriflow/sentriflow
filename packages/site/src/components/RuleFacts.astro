@@ -1,0 +1,44 @@
+---
+/**
+ * Rule facts box (site design 3.4): the levels the rule can report (default
+ * first), its platforms with their tier, category, CWE ids linked to MITRE and
+ * the release that added it. No CVSS score.
+ */
+import SeverityMark from './SeverityMark.astro';
+import TierTag from './TierTag.astro';
+import { VENDOR_PAGES } from '../lib/flags.mjs';
+import type { SiteRule, SiteVendor } from '../lib/types';
+
+interface Props {
+  rule: SiteRule;
+  vendors: SiteVendor[];
+}
+const { rule, vendors } = Astro.props;
+const [level, ...otherLevels] = rule.levels;
+const own = rule.vendors.flatMap((id) => vendors.filter((v) => v.id === id));
+const single = own.length === 1 ? own[0] : undefined;
+const groups = (['tier1', 'experimental'] as const)
+  .map((tier) => ({ tier, names: own.filter((v) => v.tier === tier).map((v) => v.shortName) }))
+  .filter((g) => g.names.length > 0);
+const cwes = rule.cwe.flatMap((c) => {
+  const n = /^CWE-(\d+)$/.exec(c)?.[1];
+  return n ? [{ label: c, href: `https://cwe.mitre.org/data/definitions/${n}.html` }] : [];
+});
+const releaseHref = (version: string): string => `https://github.com/sentriflow/sentriflow/releases/tag/cli-v${version}`;
+---
+<dl class="facts" aria-label="Rule details">
+  <div><dt>Severity</dt><dd>
+    {level && <SeverityMark level={level} />}
+    {otherLevels.length > 0 && <span class="small muted also">also reports {otherLevels.map((l) => <SeverityMark level={l} />)}</span>}
+  </dd></div>
+  <div><dt>{own.length === 1 ? 'Platform' : 'Platforms'}</dt><dd>
+    {single
+      ? <Fragment>{VENDOR_PAGES ? <a href={`/vendors/${single.id}/`}>{single.name}</a> : <span>{single.name}</span>}<br><TierTag tier={single.tier} /></Fragment>
+      : groups.map((g) => <p class="plats"><TierTag tier={g.tier} /> <span>{g.names.join(', ')}</span></p>)}
+  </dd></div>
+  <div><dt>Category</dt><dd>{rule.category}</dd></div>
+  {cwes.length > 0 && (
+    <div><dt>CWE</dt><dd>{cwes.map((c, i) => <Fragment>{i > 0 && ', '}<a class="ext" href={c.href}>{c.label}</a></Fragment>)}</dd></div>
+  )}
+  {rule.since && <div><dt>Added in</dt><dd><a class="ext" href={releaseHref(rule.since)}>{rule.since}</a></dd></div>}
+</dl>

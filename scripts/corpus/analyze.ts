@@ -318,6 +318,41 @@ export function summarizeRules(
   });
 }
 
+export interface RuleVendorCounts {
+  /** Device files of this vendor the rule runs on. */
+  applicableFiles: number;
+  /** Device files with at least one finding from the rule. */
+  filesFired: number;
+  findings: number;
+}
+
+/** Per-rule counts split by vendor, over device files only. Rule id -> vendor -> counts. */
+export function summarizeRulesByVendor(
+  records: FileRecord[],
+  rules: RuleInfo[],
+  ruleSets: Record<string, string[]>
+): Record<string, Record<string, RuleVendorCounts>> {
+  const device = records.filter((r) => r.kind === 'device' && r.rules);
+  const out: Record<string, Record<string, RuleVendorCounts>> = {};
+  for (const info of rules) {
+    const perVendor: Record<string, RuleVendorCounts> = {};
+    for (const [vendor, ids] of Object.entries(ruleSets)) {
+      if (!ids.includes(info.id)) continue;
+      const applicable = device.filter((r) => r.vendor === vendor);
+      let filesFired = 0;
+      let findings = 0;
+      for (const r of applicable) {
+        const n = r.rules?.findings[info.id] ?? 0;
+        if (n > 0) filesFired++;
+        findings += n;
+      }
+      perVendor[vendor] = { applicableFiles: applicable.length, filesFired, findings };
+    }
+    out[info.id] = perVendor;
+  }
+  return out;
+}
+
 /** Tier 1 bar from decision 0013, plus a minimum sample size (docs/corpus-results.md rulings). */
 export const TIER1_BAR = {
   parseClean: 0.99,

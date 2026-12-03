@@ -6,7 +6,11 @@
 import '../styles/site.css';
 import Header, { type NavKey } from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import type { Crumb } from '../lib/text';
 import { ORIGIN } from '../lib/site';
+import { jsonLdString } from '../lib/html';
+import { cardFor, cardText, ogPath } from '../lib/og-cards';
 
 interface Props {
   title: string;
@@ -16,9 +20,35 @@ interface Props {
   robots?: string | undefined;
   current?: NavKey | undefined;
   jsonLd?: unknown;
+  /** Visible trail and BreadcrumbList JSON-LD, from the one array. The last crumb is the page. */
+  breadcrumbs?: Crumb[] | undefined;
+  /** Absolute or site-relative image URL for social previews. Default: the page's own generated share image. */
+  ogImage?: string | undefined;
+  ogImageAlt?: string | undefined;
 }
-const { title, description, path, robots, current, jsonLd } = Astro.props;
+const { title, description, path, robots, jsonLd, breadcrumbs } = Astro.props;
+// Every page has a share image (site design 6.5); its alt text is the text on the card.
+const ogImage = Astro.props.ogImage ?? ogPath(path);
+const ogImageAlt = Astro.props.ogImageAlt ?? (Astro.props.ogImage === undefined ? cardText(cardFor(path)) : undefined);
+// The header marks the section the path is in: the catalogue and every rule page are "Rules".
+const sectionOf = (p: string | undefined): NavKey | undefined =>
+  p?.startsWith('/rules/') ? 'rules' : p?.startsWith('/vendors/') ? 'vendors' : p?.startsWith('/community/') ? 'community' : undefined;
+const current = Astro.props.current ?? sectionOf(path);
 const canonical = path === undefined ? undefined : `${ORIGIN}${path}`;
+const absolute = (url: string): string => (/^https?:\/\//.test(url) ? url : `${ORIGIN}${url}`);
+const image = ogImage === undefined ? undefined : absolute(ogImage);
+const crumbLd = breadcrumbs && breadcrumbs.length > 0
+  ? {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: breadcrumbs.map((c, i) => {
+        // Only the last crumb (the page itself) falls back to the page URL; a middle
+        // crumb without a link (its page is not built yet) carries no URL at all.
+        const url = c.href !== undefined ? absolute(c.href) : i === breadcrumbs.length - 1 ? canonical : undefined;
+        return { '@type': 'ListItem', position: i + 1, name: c.label, ...(url === undefined ? {} : { item: url }) };
+      }),
+    }
+  : undefined;
 ---
 <!doctype html>
 <html lang="en">
@@ -36,9 +66,19 @@ const canonical = path === undefined ? undefined : `${ORIGIN}${path}`;
 <meta property="og:title" content={title}>
 <meta property="og:description" content={description}>
 {canonical && <meta property="og:url" content={canonical}>}
-{jsonLd !== undefined && <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
+<meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'}>
+{image && <meta property="og:image" content={image}>}
+{image && <meta property="og:image:width" content="1200">}
+{image && <meta property="og:image:height" content="630">}
+{image && ogImageAlt && <meta property="og:image:alt" content={ogImageAlt}>}
+{image && <meta name="twitter:image" content={image}>}
+{image && ogImageAlt && <meta name="twitter:image:alt" content={ogImageAlt}>}
+{jsonLd !== undefined && <script type="application/ld+json" set:html={jsonLdString(jsonLd)} />}
+{crumbLd && <script type="application/ld+json" set:html={jsonLdString(crumbLd)} />}
 {/* Once per page, so a second command chip cannot register duplicate handlers. */}
 <script is:inline src="/copy.js" defer></script>
+{/* Page-specific head elements, e.g. the catalogue's filters.css. */}
+<slot name="head" />
 </head>
 <body>
 <svg class="sprite" aria-hidden="true" focusable="false">
@@ -50,6 +90,7 @@ const canonical = path === undefined ? undefined : `${ORIGIN}${path}`;
 <a class="skip" href="#main">Skip to content</a>
 <Header current={current} />
 <main id="main">
+{breadcrumbs && breadcrumbs.length > 0 && <div class="wrap"><Breadcrumbs crumbs={breadcrumbs} /></div>}
 <slot />
 </main>
 <Footer />

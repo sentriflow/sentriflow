@@ -1,0 +1,4 @@
+# Needs a title, a "why it matters" paragraph, its source and a checked record.
+
+title: "Logging to a syslog server should be configured"
+knownIssue: "This rule currently never reports a finding: it only runs when the feature is already configured. A fix is planned."

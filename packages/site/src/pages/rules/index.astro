@@ -1,0 +1,71 @@
+---
+/**
+ * Rule catalogue (site design 3.3, 6.1). One flat table; the filters are native
+ * controls styled by /rules/filters.css (CSS :has(), no script). Without :has()
+ * the controls are hidden and the full table and the jump links remain.
+ */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import RuleTable from '../../components/RuleTable.astro';
+import SeverityMark from '../../components/SeverityMark.astro';
+import { getSiteData, ruleHref } from '../../lib/data';
+import { VENDOR_PAGES } from '../../lib/flags.mjs';
+import { catalogueDescription, categorySlug, engineLabel } from '../../lib/text';
+import type { Level } from '../../lib/types';
+
+const { rules, vendors, removed, build } = getSiteData();
+const order = new Map(vendors.map((v, i) => [v.id, i]));
+const sorted = [...rules].sort(
+  (a, b) => (order.get(a.vendors[0] ?? '') ?? vendors.length) - (order.get(b.vendors[0] ?? '') ?? vendors.length) || (a.id < b.id ? -1 : 1),
+);
+const categories = [...new Set(rules.map((r) => r.category))].sort((a, b) => a.localeCompare(b));
+const levels: Level[] = ['error', 'warning', 'info'];
+const countOf = (l: Level): number => rules.filter((r) => r.level === l).length;
+const description = catalogueDescription(build, rules.length, vendors.length);
+---
+<BaseLayout title="All rules | SentriFlow" description={description} path="/rules/">
+<link slot="head" rel="stylesheet" href="/rules/filters.css">
+<div class="wrap page">
+  <h1>Rules</h1>
+  <p class="lede">{rules.length} rules for {vendors.length} platforms, as shipped in {engineLabel(build)}. Each has its own page.</p>
+
+  <div class="cat">
+    <div class="filters" role="group" aria-label="Filter the rules">
+      <div>
+        <label for="f-platform">Platform</label>
+        <select id="f-platform">
+          <option value="">All platforms</option>
+          {vendors.map((v) => <option value={v.id}>{v.name}</option>)}
+        </select>
+      </div>
+      <div>
+        <label for="f-cat">Category</label>
+        <select id="f-cat">
+          <option value="">All categories</option>
+          {categories.map((c) => <option value={categorySlug(c)}>{c}</option>)}
+        </select>
+      </div>
+      <fieldset class="sev-filters">
+        <legend>Severity</legend>
+        {levels.map((l) => (
+          <label for={`f-sev-${l}`}><input type="checkbox" id={`f-sev-${l}`} checked><SeverityMark level={l} /> ({countOf(l)})</label>
+        ))}
+      </fieldset>
+    </div>
+
+    {VENDOR_PAGES && (
+      <p class="jump">Jump to a platform: {vendors.map((v, i) => <>{i > 0 && ' · '}<a href={`/vendors/${v.id}/#rules`}>{v.name}</a></>)}</p>
+    )}
+
+    <RuleTable rules={sorted} caption="All rules" showPlatform filterable />
+    <p class="shown"><span class="total">Rules shown: {rules.length}</span></p>
+  </div>
+
+  <p><a class="more" href="/rules/rules.json" download>Download the rule data as JSON</a></p>
+
+  <h2>Removed rules</h2>
+  <p>These ids no longer run. Each page says when and why the rule was removed.</p>
+  <ul>
+    {removed.map((x) => <li><a class="mono" href={ruleHref(x.id)}>{x.id}</a>, removed in {x.removedIn}</li>)}
+  </ul>
+</div>
+</BaseLayout>

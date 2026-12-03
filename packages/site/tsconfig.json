@@ -6,9 +6,6 @@
     "noUncheckedIndexedAccess": true,
     "noImplicitReturns": true,
     "verbatimModuleSyntax": true,
-    "types": ["bun"],
-    "paths": {
-      "@sentriflow/rules-default": ["../rules-default/src/index.ts"]
-    }
+    "types": ["bun"]
   }
 }

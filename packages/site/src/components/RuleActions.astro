@@ -1,0 +1,36 @@
+---
+/**
+ * Rule actions (site design 3.4): the playground (only once it exists), the
+ * false-positive issue form with the rule id and version filled in, the rule
+ * source at the release tag (or the commit the site was built from) and line,
+ * and the edit link for the page's content file. An unfinished page leads
+ * with "Add what is missing" (the same edit link). Then the disclaimer.
+ */
+import { PLAYGROUND } from '../lib/flags.mjs';
+import { links, ruleEditUrl } from '../lib/site';
+import type { SiteRule } from '../lib/types';
+
+interface Props {
+  rule: SiteRule;
+  version: string;
+  /** Release tag, else the commit the site was built from. */
+  ref: string;
+}
+const { rule, version, ref } = Astro.props;
+const REPO = 'https://github.com/sentriflow/sentriflow';
+const finished = rule.indexable;
+const falsePositive = `${links.falseResult}&rule_id=${encodeURIComponent(rule.id)}&version=${encodeURIComponent(version)}`;
+const source = `${REPO}/blob/${ref}/${rule.source.path}#L${rule.source.line}`;
+const edit = ruleEditUrl(rule.id);
+---
+<aside class="rail" aria-label="Actions for this rule">
+  <div class="rail-actions">
+    <h2>Do something with it</h2>
+    {!finished && <a class="btn btn-primary ext" href={edit}>Add what is missing</a>}
+    {PLAYGROUND && <a class="btn btn-primary" href={`/play/?rule=${encodeURIComponent(rule.id)}`}>Open in the playground</a>}
+    <a class="btn btn-quiet ext" href={falsePositive}>Report a false positive</a>
+    <a class="btn btn-quiet ext" href={source}>View the rule source</a>
+    {finished && <a class="btn btn-quiet ext" href={edit}>Improve this page</a>}
+  </div>
+  <p class="small muted">SentriFlow checks configuration settings. It does not assess or certify compliance with any standard.</p>
+</aside>

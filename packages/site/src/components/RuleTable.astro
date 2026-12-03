@@ -1,0 +1,47 @@
+---
+/**
+ * Rule list table: id (link), title, severity, category, and an optional
+ * Platform column for the catalogue (ruling C4). The wrapper is a focusable,
+ * labelled region so a wide table scrolls by keyboard (site design 7.1).
+ */
+import SeverityMark from './SeverityMark.astro';
+import { getSiteData, ruleHref } from '../lib/data';
+import { categorySlug, needsTags, platformLabel, ruleHeading } from '../lib/text';
+import type { SiteRule } from '../lib/types';
+
+interface Props {
+  rules: SiteRule[];
+  caption: string;
+  /** Adds the Platform column. */
+  showPlatform?: boolean | undefined;
+  /**
+   * Catalogue mode: rows carry data-v, data-s and data-c for the CSS filters,
+   * an incomplete rule gets a "(needs example)" / "(needs explanation)" tag, and
+   * a rule with a known issue a "(known issue)" tag linking to its page.
+   */
+  filterable?: boolean | undefined;
+}
+const { rules, caption, showPlatform = false, filterable = false } = Astro.props;
+const vendors = showPlatform ? getSiteData().vendors : [];
+---
+<div class="table-scroll" role="region" aria-label={caption} tabindex="0">
+  <table class={filterable ? 'rule-table filterable' : 'rule-table'}>
+    <caption class="sr">{caption}</caption>
+    <thead><tr>
+      <th scope="col">Rule</th><th scope="col">Title</th><th scope="col">Severity</th>
+      {showPlatform && <th scope="col">Platform</th>}
+      <th scope="col">Category</th>
+    </tr></thead>
+    <tbody>
+      {rules.map((r) => (
+        <tr {...(filterable ? { 'data-v': r.vendors.join(' '), 'data-s': r.level, 'data-c': categorySlug(r.category) } : {})}>
+          <th scope="row"><a class="mono" href={ruleHref(r.id)}>{r.id}</a></th>
+          <td>{ruleHeading(r)}{filterable && r.knownIssue && <>{' '}<a class="needs" href={ruleHref(r.id)}>(known issue)</a></>}{filterable && needsTags(r).map((t) => <>{' '}<a class="needs" href="/community/#adopt">({t})</a></>)}</td>
+          <td><SeverityMark level={r.level} /></td>
+          {showPlatform && <td>{platformLabel(r, vendors)}</td>}
+          <td>{r.category}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</div>

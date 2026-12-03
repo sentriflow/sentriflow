@@ -2137,9 +2137,25 @@ export const JunosSecretStorage: IRule = {
 const SRX_SECURITY_STATEMENT =
   /^(zones|policies|screen|nat|flow|address-book|utm|alg|idp|application-firewall|log)\b/i;
 
-/** True for a top-level `security` stanza that holds SRX statements. */
+/**
+ * True for the `security` stanza of a logical system:
+ * `logical-systems <name> { security { ... } }` at the top level.
+ */
+const isLogicalSystemSecurity = (node: ConfigNode, context: Context): boolean => {
+  const logicalSystems = topLevelStanza(context, 'logical-systems');
+  return (
+    logicalSystems?.children.some((system) => system.children.some((child) => child === node)) ?? false
+  );
+};
+
+/**
+ * True for a `security` stanza that holds SRX statements and that the SRX rules
+ * judge on its own: the top-level one, or the one of a logical system. Each
+ * logical system is judged by its own stanza, never by the top-level one.
+ */
 const isSrxSecurityStanza = (node: ConfigNode, context: Context): boolean =>
-  isTopLevel(node, context) && node.children.some((child) => SRX_SECURITY_STATEMENT.test(child.id.trim()));
+  (isTopLevel(node, context) || isLogicalSystemSecurity(node, context)) &&
+  node.children.some((child) => SRX_SECURITY_STATEMENT.test(child.id.trim()));
 
 /**
  * JUN-CTRL-001: Every OSPF interface should have authentication
@@ -2308,8 +2324,9 @@ export const JunosBgpTtlSecurity: IRule = {
 /**
  * JUN-ZONE-001: Security zones should be configured (SRX)
  *
- * SRX only: evaluated on a top-level `security` stanza that holds SRX
- * statements (see SRX_SECURITY_STATEMENT). Routers and switches pass.
+ * SRX only: evaluated on a `security` stanza that holds SRX statements (see
+ * SRX_SECURITY_STATEMENT), at the top level or inside a logical system. Routers
+ * and switches pass.
  */
 export const JunosSecurityZonesRequired: IRule = {
   id: 'JUN-ZONE-001',
@@ -2423,6 +2440,11 @@ export const JunosSyslogLocalFile: IRule = {
  * JUN-LOG-002: Security logging should be enabled (SRX)
  *
  * SRX only, gated the same way as JUN-ZONE-001.
+ *
+ * Without a `security log` stanza the SRX keeps its default logging mode
+ * (event or stream, by platform) and no `stream` host is configured. The
+ * finding says only that no log stream to a log host is configured; event
+ * mode logs on the device (see docs/vendor-defaults.md).
  */
 export const JunosSecurityLogging: IRule = {
   id: 'JUN-LOG-002',
@@ -2433,7 +2455,8 @@ export const JunosSecurityLogging: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure security log with stream destination for traffic analysis.',
+    remediation:
+      'Configure "security log mode stream" with a "stream" host. Event-mode security logs stay on the device unless forwarded.',
     tags: generalTags('logging', 'monitoring'),
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
@@ -2444,7 +2467,7 @@ export const JunosSecurityLogging: IRule = {
       return failResult(
         'JUN-LOG-002',
         node,
-        'Security logging not configured. Enable security log for traffic analysis.',
+        'No security log stanza: no security log stream to a log host is configured.',
         'warning'
       );
     }

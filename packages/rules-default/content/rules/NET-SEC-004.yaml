@@ -1,0 +1,16 @@
+title: "Local user passwords must not be cleartext or type 7"
+checks: |
+  Reads every `username` line on Cisco IOS and NX-OS that uses the `password` keyword. The value after `password` is an `error` when it is cleartext (no type, or type 0) or type 7, one finding per line. Types 5, 6, 8 and 9 pass, and so does every `username ... secret` line.
+
+  `enable password` is checked by NET-AAA-003, line passwords by NET-SEC-001, and other stored keys by CISCO-SEC-001.
+why: |
+  `username <name> password` stores the password in cleartext, or as type 7 when `service password-encryption` is on. Cisco's IOS hardening guide says type 7 passwords "are not a secure form of password storage", that many tools decode them, and that a configuration file holding them must be treated with the same care as a cleartext list of the same passwords.
+
+  `username <name> secret` stores a one-way hash instead. The guide recommends type 9 (scrypt), for example `username <name> privilege 15 algorithm-type scrypt secret <secret>`.
+sources:
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  date: 2026-12-03
+topic: plaintext-passwords

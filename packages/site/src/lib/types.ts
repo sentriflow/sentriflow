@@ -1,0 +1,116 @@
+/**
+ * Plain types for the site data file (gecko#60, ruling M12). The site imports
+ * no engine types, so its type-check never pulls the engine in. The build
+ * script (scripts/site-data/types.ts) imports these same declarations, so the
+ * data the script writes and the data the pages read cannot drift apart.
+ */
+
+export type Level = 'error' | 'warning' | 'info';
+
+export interface Source {
+  title: string;
+  url: string;
+}
+
+/** One finding from running a failing example. `line` is 1-based; 0 means no location. */
+export interface ExampleFinding {
+  line: number;
+  level: Level;
+  message: string;
+}
+
+export interface SiteRule {
+  id: string;
+  title?: string;
+  /** Vendor ids where the rule applies, in vendors.yaml order. */
+  vendors: string[];
+  level: Level;
+  /** metadata.level first, then other levels seen in the failing example. */
+  levels: Level[];
+  category: string;
+  cwe: string[];
+  remediation: string;
+  description?: string;
+  checks?: string;
+  /** Present only when the content has a `checked` record. */
+  why?: string;
+  sources: Source[];
+  checked?: { against: Source; date: string };
+  topic?: string;
+  /** Plain text from the content file: a known problem with the rule, shown as a warning on its page. */
+  knownIssue?: string;
+  /** `vendor` is the site vendor id the example config is written for; it can differ from `vendors[0]`. */
+  examples?: { vendor: string; fail: { text: string; findings: ExampleFinding[] }; pass: { text: string } };
+  /** Distinct failing-example messages, else the JSON rule's failureMessage, else []. */
+  messages: string[];
+  /** A failing-example message contains the secret mask. */
+  masksSecrets: boolean;
+  /** Faithful to the corpus summary; pages apply `corpus.minFilesForRate`. */
+  prevalence: Record<string, { applicableFiles: number; filesFired: number; findings: number }>;
+  /** Repo-relative file and 1-based line of the rule id. */
+  source: { path: string; line: number };
+  since?: string;
+  /** The later of the content file's git date and the release date. */
+  lastModified: string;
+  completeness: { title: boolean; why: boolean; examples: boolean };
+  indexable: boolean;
+  /** The same check on other platforms: same-topic rules with at least one vendor outside `vendors`, by id. */
+  sameCheck: string[];
+  /** Up to 6 rules of the same category sharing a vendor, by id. */
+  sameCategory: string[];
+  /** Filled by plan 1C. */
+  frameworks: [];
+}
+
+export interface RemovedRule {
+  id: string;
+  title: string;
+  /** A vendor id, or `common` for all platforms. */
+  vendor: string;
+  removedIn: string;
+  reason: string;
+  replacedBy?: string;
+}
+
+export interface SiteVendor {
+  id: string;
+  name: string;
+  shortName: string;
+  tier: 'tier1' | 'experimental';
+  /** Number of rules that apply to the vendor. */
+  ruleCount: number;
+  /** Line-comment leader for example configs, e.g. "!" or "#". */
+  commentLeader: string;
+  exportCommands: string[];
+  knownGaps: string[];
+  guides: Source[];
+  /** Absent when the corpus holds no device files for the vendor. */
+  corpus?: { deviceFiles: number; sources: number; detectedPct: number; parseCleanPct: number };
+}
+
+export interface DemoFinding {
+  ruleId: string;
+  level: Level;
+  /** 1-based line, as the CLI prints it; 0 when the finding has no location. */
+  line: number;
+  message: string;
+}
+
+export interface HomeDemo {
+  file: string;
+  vendorId: string;
+  vendorName: string;
+  lines: string[];
+  /** Engine order, which is the order the CLI prints. */
+  findings: DemoFinding[];
+}
+
+export interface SiteData {
+  schemaVersion: 1;
+  build: { version: string; date: string; commit: string; tag?: string; releaseDate: string };
+  corpus: { date: string; engineCommit: string; deviceFiles: number; sources: number; minFilesForRate: number };
+  vendors: SiteVendor[];
+  rules: SiteRule[];
+  removed: RemovedRule[];
+  home: HomeDemo;
+}

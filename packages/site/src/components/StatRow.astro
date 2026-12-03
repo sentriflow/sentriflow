@@ -1,0 +1,14 @@
+---
+/**
+ * Four plain numbers in a definition list (site design 3.5), never a chart.
+ * The label is the term and the number its description; CSS shows the number
+ * first.
+ */
+interface Props {
+  items: Array<{ value: string; label: string }>;
+}
+const { items } = Astro.props;
+---
+<dl class="statrow">
+  {items.map((i) => <div><dt>{i.label}</dt><dd>{i.value}</dd></div>)}
+</dl>

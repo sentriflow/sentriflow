@@ -1,0 +1,18 @@
+title: "BGP neighbours should have a maximum-prefix limit"
+checks: |
+  Reads each `router bgp` section on Cisco IOS and judges every neighbour that has a remote AS, iBGP and eBGP alike. A neighbour without `neighbor ... maximum-prefix` (its own, its peer-group's or its peer template's, at the top of the section or under an `address-family`) is a `warning`, one finding per neighbour.
+
+  The rule checks that a limit exists, not its value.
+why: |
+  Every prefix a peer sends uses router memory. Cisco's IOS hardening guide recommends a maximum-prefix limit for each BGP peer to prevent memory exhaustion: the session is shut down when the limit is reached, and an optional percentage logs a message first.
+
+  RFC 7454 (BCP 194) recommends a limit on every peering: below the number of routes in the Internet for peers, so that a peer that suddenly sends the full table is shut down, and above it for upstreams that send the full table, to protect the routers' memory.
+sources:
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  - title: "RFC 7454: BGP Operations and Security (BCP 194), section 8"
+    url: https://www.rfc-editor.org/rfc/rfc7454#section-8
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  date: 2026-12-03
+topic: bgp-maximum-prefix

@@ -1,0 +1,37 @@
+---
+/**
+ * "How to suppress it" (site design 3.4): the inline comment for this
+ * platform's comment leader and this rule id, above the first failing line of
+ * the example when there is one; one sentence on the suppression file; the
+ * docs page.
+ */
+import AnnotatedConfig from './AnnotatedConfig.astro';
+import { links } from '../lib/site';
+import type { SiteRule } from '../lib/types';
+
+interface Props {
+  rule: SiteRule;
+  /** The line-comment leader of the example's platform (else the rule's first), e.g. "!" or "#". */
+  leader: string;
+  platform: string;
+}
+const { rule, leader, platform } = Astro.props;
+const failLines = rule.examples ? rule.examples.fail.text.replace(/\r?\n$/, '').split(/\r?\n/) : [];
+const firstLine = rule.examples?.fail.findings.find((f) => f.line > 0)?.line;
+const target = firstLine === undefined ? undefined : failLines[firstLine - 1];
+const indent = target === undefined ? '' : (/^\s*/.exec(target)?.[0] ?? '');
+const lines = [`${indent}${leader} sentriflow-disable-next-line ${rule.id} -- reason`, ...(target === undefined ? [] : [target])];
+---
+<section aria-labelledby="suppress">
+  <h2 id="suppress">How to suppress it</h2>
+  <p>If the finding is an accepted risk, record it next to the line with a reason. The CLI, CI and the VS Code extension all honour it.</p>
+  <AnnotatedConfig
+    name="Inline suppression"
+    meta={platform}
+    lines={lines}
+    lineNumbers={false}
+    comment={leader}
+    ariaLabel={`Inline suppression comment for ${rule.id}`}
+  />
+  <p>For configs you should not edit, list the finding in a suppression file (<code>.sentriflow-suppressions.json</code>) instead. <a class="more ext" href={links.docsSuppressions}>Suppressions in the docs</a></p>
+</section>

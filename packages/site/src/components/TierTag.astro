@@ -1,0 +1,10 @@
+---
+/** Platform tier as glyph + word (site design 1.3). */
+interface Props {
+  tier: 'tier1' | 'experimental';
+}
+const { tier } = Astro.props;
+---
+{tier === 'tier1'
+  ? <span class="tag tag-tier1"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-pass"/></svg>Tier 1</span>
+  : <span class="tag tag-exp"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-warning"/></svg>Experimental</span>}

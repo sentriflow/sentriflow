@@ -1,0 +1,43 @@
+---
+/**
+ * "How often it fires" (site design 3.4). Per platform: "N of M public
+ * <platform> device configs (K findings)" and a <meter>, only when the
+ * platform has at least `minFilesForRate` applicable files in the corpus
+ * summary; otherwise "Not enough public <platform> configs to give a rate."
+ * Which platforms are named is `prevalenceRows`: a rule for every platform is
+ * shown only where it fired. Every number sits next to the corpus caveat.
+ */
+import { links } from '../lib/site';
+import { prevalenceRows } from '../lib/text';
+import type { SiteRule, SiteVendor } from '../lib/types';
+
+interface Props {
+  rule: SiteRule;
+  vendors: SiteVendor[];
+  minFilesForRate: number;
+  corpusDate: string;
+}
+const { rule, vendors, minFilesForRate, corpusDate } = Astro.props;
+const { rates, few, notRun, neverFired } = prevalenceRows(rule, vendors, minFilesForRate);
+
+const list = (names: string[]): string =>
+  names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`;
+const findingsWord = (n: number): string => `${n} finding${n === 1 ? '' : 's'}`;
+---
+<section aria-labelledby="seen">
+  <h2 id="seen">How often it fires</h2>
+  {rates.length > 0 && (
+    <ul class="prev">
+      {rates.map(({ vendor, p }) => (
+        <li data-v={vendor.id}>
+          <p class="stat"><strong>{p.filesFired} of {p.applicableFiles}</strong> <span>public {vendor.name} device configs ({findingsWord(p.findings)})</span></p>
+          <meter min="0" max={p.applicableFiles} value={p.filesFired} aria-label={`${p.filesFired} of ${p.applicableFiles} public ${vendor.name} device configs`}>{p.filesFired} of {p.applicableFiles}</meter>
+        </li>
+      ))}
+    </ul>
+  )}
+  {few.length > 0 && <p data-v={few.map((v) => v.id).join(' ')}>Not enough public {list(few.map((v) => v.name))} configs to give a rate.</p>}
+  {notRun.length > 0 && <p data-v={notRun.map((v) => v.id).join(' ')}>The corpus run of {corpusDate} has no result for this rule on {list(notRun.map((v) => v.name))}.</p>}
+  {neverFired && <p>{rule.id} did not fire on any public device config in the corpus run of {corpusDate}.</p>}
+  <p class="small muted">The corpus is public lab and example configurations, not production networks. <a class="more ext" href={links.corpusResults}>Corpus results and method</a></p>
+</section>

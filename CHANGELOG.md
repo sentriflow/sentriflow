@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+<!-- release: fold rc.1-relative entries into Added -->
+
+### Breaking
+
+- **More findings from existing rules:** SRX `logical-systems` are now checked, so configurations that use them can get new `JUN-ZONE-001`, `JUN-ZONE-002` and `JUN-LOG-002` findings, and `CISCO-CTRL-003` now reports each non-md5 HSRP group. Either can fail runs that use `--fail-on warning`.
+
+### Changed
+
+- Rule ids in SARIF output (`helpUri`) and VS Code diagnostics now open the rule's own page on www.sentriflow.com.au, served by the website; the address no longer redirects to the rule catalogue in the documentation.
+- `JUN-LOG-002` now says what a missing `security log` stanza means: no security log stream to a log host is configured (the SRX keeps its default logging mode; event-mode logs stay on the device unless forwarded). Checked against the Junos documentation (see `docs/vendor-defaults.md`); the rule stays a `warning`. The message and remediation change, so SARIF fingerprints for it change too.
+- `NET-SVC-006` is reported at `info` instead of `warning` on Cisco IOS and IOS XE when the configuration has neither `lldp run` nor `no lldp run`, because Cisco documents a different LLDP default by platform (off on the Catalyst 9500, on on the Cisco IE3500). The message now says so, so SARIF fingerprints for these findings change (see `docs/vendor-defaults.md`).
+- `CISCO-BGP-005` has a new message when the configuration has neither `bgp log-neighbor-changes` nor `no bgp log-neighbor-changes`: it says Cisco documentation is not consistent on whether neighbor changes are logged by default, and asks to set the command explicitly. The level stays `info`; an explicit `no bgp log-neighbor-changes` keeps the old message. SARIF fingerprints for these findings change (see `docs/vendor-defaults.md`).
+- The IOS parser now treats `line con <n>` and `line tty <n>` as sections, as it already did `line console`, `line aux` and `line vty`. Custom rules and AST consumers see `line con 0` as a `section` with its children, not a `command`.
+
+### Fixed
+
+- `JUN-ZONE-001`, `JUN-ZONE-002` and `JUN-LOG-002` now evaluate `logical-systems <name> { security { ... } }`: each logical system that holds SRX security statements is judged on its own and reported on its own `security` stanza. A router with logical systems and no SRX security statements is still not reported.
+- `CISCO-CTRL-003` now checks each HSRP group: it reports every `standby <group> authentication` line (a line without a group number is group 0) whose authentication is not `md5`, even when another group on the interface uses `md5`. A group with no authentication line is still left to `NET-FHRP-002`. The message changes and the finding moves from the `interface` line to the `standby ... authentication` line, so SARIF fingerprints for it change; an inline `sentriflow-disable-next-line CISCO-CTRL-003` placed above the `interface` line, and suppression-file entries keyed to that line, stop matching.
+- `NET-SVC-005` no longer reports interfaces on a configuration that disables CDP globally (`no cdp run` on IOS and IOS XE, `no cdp enable` at the top level on NX-OS): those findings disappear. CDP is on by default, so a configuration without the line is still checked.
+- `NET-SVC-006` no longer reports interfaces on a configuration that disables LLDP globally (`no lldp run` on IOS and IOS XE, or no `feature lldp` on NX-OS, where LLDP is off until the feature is enabled): those findings disappear. Configurations with `lldp run` or `feature lldp` are checked as before.
+- `NET-SVC-005` and `NET-SVC-006` no longer read an IOS or IOS XE configuration as NX-OS because it has a top-level `feature <x>` line: a top-level `lldp run`, `no lldp run`, `cdp run` or `no cdp run` makes it IOS, whatever the other markers say.
+- `NET-SEC-001` now gives the line-password message (use `login local` or AAA) for a password under `line con` and `line tty`, and under an absolute `line <n>`; it gave the general "use secret" message (`line vty`, `line console` and `line aux` already had the line-password message). SARIF fingerprints for those findings change.
+
+### Known issues
+
+- `NET-FHRP-002` is interface-level, so an HSRP group with no authentication line, on an interface where another group has authentication, is reported by neither `NET-FHRP-002` nor `CISCO-CTRL-003`.
+
 ## [0.11.0-rc.1] - 2026-12-02
 
 ### Breaking
@@ -41,9 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Known issues
 
-- The SRX gate of `JUN-ZONE-001`, `JUN-ZONE-002` and `JUN-LOG-002` does not evaluate `logical-systems`, and an SRX with no `security` stanza is not reported by `JUN-ZONE-*`.
-- The default that `JUN-LOG-002` relies on (security log in event or stream mode) is not yet checked against vendor documentation.
-- `CISCO-CTRL-003` passes an interface where one HSRP group uses `md5` and another plain text.
+- An SRX with no `security` stanza is not reported by `JUN-ZONE-*`: without one the configuration cannot be identified as an SRX. (The other three rc.1 known issues are fixed in 0.11.0; see Unreleased.)
 
 ## [0.10.0] - 2026-12-02
 

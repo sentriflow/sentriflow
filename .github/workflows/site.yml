@@ -1,18 +1,33 @@
 name: Site
 
-# PR gating for the site lives in the `site` job of ci.yml. This workflow only
-# deploys: it rebuilds and re-tests the site, then publishes to Cloudflare Pages.
+# PR gating for the site lives in the `site` job of ci.yml (workspace engine).
+# This workflow only deploys: it builds the site from the latest release tag,
+# re-tests it, then publishes to Cloudflare Pages. Content, the corpus summary
+# and the site itself come from main; the engine comes from the tag
+# (scripts/site-engine-root.sh). While that tag predates the site data inputs,
+# the build falls back to main's engine with a warning (ruling M6).
 
 on:
   push:
     branches: [main]
     paths:
       - 'packages/site/**'
+      # The engine paths matter while the deploy is in checkout mode.
       - 'packages/core/**'
       - 'packages/rules-default/**'
+      - 'packages/rules-default/content/**'
       - 'tests/fixtures/site/**'
+      - 'scripts/site-data.ts'
+      - 'scripts/site-data*/**'
+      - 'scripts/site-engine-root.sh'
+      - 'docs/corpus-summary.json'
       - 'bun.lock'
       - '.github/workflows/site.yml'
+  # A tag pushed with GITHUB_TOKEN starts no workflow, so a release deploys the
+  # site when the release workflow completes.
+  workflow_run:
+    workflows: ['Release CLI']
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -24,6 +39,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -31,6 +47,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          # The site data script reads release tags and git history.
+          fetch-depth: 0
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -45,12 +65,31 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Pick the engine (latest release tag, else the checkout)
+        id: engine
+        run: |
+          # Final tags only: cli-vX.Y.Z (every tag has a hyphen in "cli-v", so match the whole name).
+          TAG=$(git tag --list 'cli-v*' --sort=-v:refname | grep -E '^cli-v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          if [ -n "$TAG" ]; then
+            git worktree add --detach "$RUNNER_TEMP/release" "$TAG"
+          fi
+          scripts/site-engine-root.sh "$TAG" "$RUNNER_TEMP/release" "$GITHUB_WORKSPACE"
+
+      - name: Install the release's dependencies
+        if: steps.engine.outputs.mode == 'tag'
+        working-directory: ${{ runner.temp }}/release
+        run: bun install --frozen-lockfile
+
       - name: Build site
         working-directory: packages/site
+        env:
+          SENTRIFLOW_ENGINE_ROOT: ${{ steps.engine.outputs.root }}
         run: bun run build
 
       - name: Test site (built output, CLI parity, links)
         working-directory: packages/site
+        env:
+          SENTRIFLOW_ENGINE_ROOT: ${{ steps.engine.outputs.root }}
         run: bun run test
 
       - name: Check Cloudflare credentials

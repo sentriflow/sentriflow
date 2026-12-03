@@ -1,0 +1,4328 @@
+{
+ "schemaVersion": 1,
+ "run": {
+  "date": "2026-12-03",
+  "engineCommit": "1c32327b52e8"
+ },
+ "totals": {
+  "deviceFiles": 947,
+  "sources": 16
+ },
+ "minFilesForRate": 10,
+ "vendors": {
+  "arista-eos": {
+   "deviceFiles": 226,
+   "sources": 5,
+   "detectionCorrect": 225,
+   "parseClean": 226
+  },
+  "aruba-aoscx": {
+   "deviceFiles": 7,
+   "sources": 3,
+   "detectionCorrect": 7,
+   "parseClean": 7
+  },
+  "aruba-aosswitch": {
+   "deviceFiles": 1,
+   "sources": 1,
+   "detectionCorrect": 1,
+   "parseClean": 1
+  },
+  "aruba-wlc": {
+   "deviceFiles": 2,
+   "sources": 2,
+   "detectionCorrect": 2,
+   "parseClean": 2
+  },
+  "cisco-ios": {
+   "deviceFiles": 165,
+   "sources": 7,
+   "detectionCorrect": 165,
+   "parseClean": 165
+  },
+  "cisco-nxos": {
+   "deviceFiles": 53,
+   "sources": 4,
+   "detectionCorrect": 52,
+   "parseClean": 53
+  },
+  "cumulus-linux": {
+   "deviceFiles": 30,
+   "sources": 2,
+   "detectionCorrect": 30,
+   "parseClean": 30
+  },
+  "fortinet-fortigate": {
+   "deviceFiles": 7,
+   "sources": 4,
+   "detectionCorrect": 7,
+   "parseClean": 7
+  },
+  "huawei-vrp": {
+   "deviceFiles": 13,
+   "sources": 3,
+   "detectionCorrect": 12,
+   "parseClean": 13
+  },
+  "juniper-junos": {
+   "deviceFiles": 314,
+   "sources": 7,
+   "detectionCorrect": 314,
+   "parseClean": 314
+  },
+  "mikrotik-routeros": {
+   "deviceFiles": 4,
+   "sources": 2,
+   "detectionCorrect": 4,
+   "parseClean": 4
+  },
+  "nokia-sros": {
+   "deviceFiles": 41,
+   "sources": 3,
+   "detectionCorrect": 41,
+   "parseClean": 37
+  },
+  "paloalto-panos": {
+   "deviceFiles": 27,
+   "sources": 3,
+   "detectionCorrect": 27,
+   "parseClean": 27
+  },
+  "vyos": {
+   "deviceFiles": 57,
+   "sources": 3,
+   "detectionCorrect": 57,
+   "parseClean": 57
+  }
+ },
+ "rules": {
+  "AOSCX-IF-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 6,
+    "findings": 136
+   }
+  },
+  "AOSCX-L2-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "AOSCX-L2-002": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 2,
+    "findings": 116
+   }
+  },
+  "AOSCX-L2-003": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 5,
+    "findings": 5
+   }
+  },
+  "AOSCX-LAG-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 1,
+    "findings": 4
+   }
+  },
+  "AOSCX-ROUTE-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "AOSCX-ROUTE-002": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "AOSCX-STP-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "AOSCX-STP-002": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 2,
+    "findings": 114
+   }
+  },
+  "AOSCX-VLAN-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "AOSSW-L2-001": {
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "AOSSW-L2-002": {
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "AOSSW-MGMT-001": {
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "AOSSW-MGMT-002": {
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "AOSSW-SEC-001": {
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "AOSSW-SEC-002": {
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "AOSSW-SEC-003": {
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "AOSSW-SEC-004": {
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "AOSSW-STP-001": {
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "AOSSW-TIME-001": {
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "AOSSW-TRUNK-001": {
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARI-API-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 7,
+    "findings": 7
+   }
+  },
+  "ARI-API-002": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARI-BGP-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 20,
+    "findings": 20
+   }
+  },
+  "ARI-BGP-002": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 5,
+    "findings": 5
+   }
+  },
+  "ARI-INT-002": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARI-MLAG-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARI-SEC-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARI-SEC-002": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARI-STP-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARI-SYS-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARI-SYS-002": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARI-SYS-003": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARI-SYS-004": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARI-VRF-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 121,
+    "findings": 258
+   }
+  },
+  "ARI-VXLAN-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARI-VXLAN-002": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-BGP-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 125,
+    "findings": 297
+   }
+  },
+  "ARISTA-BGP-002": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 157,
+    "findings": 368
+   }
+  },
+  "ARISTA-BGP-003": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-BGP-005": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-BGP-006": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 164,
+    "findings": 164
+   }
+  },
+  "ARISTA-CTRL-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-CTRL-002": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 18,
+    "findings": 43
+   }
+  },
+  "ARISTA-CTRL-003": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 15,
+    "findings": 16
+   }
+  },
+  "ARISTA-CTRL-004": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-CTRL-005": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 107,
+    "findings": 107
+   }
+  },
+  "ARISTA-DATA-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 12,
+    "findings": 12
+   }
+  },
+  "ARISTA-DATA-004": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 12,
+    "findings": 12
+   }
+  },
+  "ARISTA-HA-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-HA-002": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-LOG-002": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-LOG-003": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-MGMT-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 1,
+    "findings": 2
+   }
+  },
+  "ARISTA-MGMT-002": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-MGMT-003": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-MGMT-004": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-MGMT-005": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-MGMT-006": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-MGMT-007": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-MGMT-008": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-MGMT-009": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 2,
+    "findings": 3
+   }
+  },
+  "ARISTA-MGMT-010": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 92,
+    "findings": 141
+   }
+  },
+  "ARISTA-MGMT-011": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 109,
+    "findings": 109
+   }
+  },
+  "ARISTA-MGMT-012": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-MGMT-013": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-MGMT-014": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARISTA-MLAG-002": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 64,
+    "findings": 64
+   }
+  },
+  "ARISTA-MLAG-003": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 26,
+    "findings": 26
+   }
+  },
+  "ARISTA-RPKI-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 14,
+    "findings": 14
+   }
+  },
+  "ARISTA-SEC-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 78,
+    "findings": 189
+   }
+  },
+  "ARISTA-SPOOF-001": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 18,
+    "findings": 43
+   }
+  },
+  "ARISTA-VXLAN-002": {
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 24,
+    "findings": 24
+   }
+  },
+  "ARU-AAA-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARU-AAA-003": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 1,
+    "findings": 1
+   },
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARU-DOT1X-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 4,
+    "findings": 129
+   }
+  },
+  "ARU-HA-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARU-HARD-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 7,
+    "findings": 7
+   }
+  },
+  "ARU-HARD-002": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 7,
+    "findings": 7
+   }
+  },
+  "ARU-HARD-003": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "ARU-HARD-004": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 6,
+    "findings": 12
+   }
+  },
+  "ARU-HARD-006": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 5,
+    "findings": 5
+   }
+  },
+  "ARU-HTTP-001": {
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "ARU-L2-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 4,
+    "findings": 4
+   }
+  },
+  "ARU-L2-002": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 4,
+    "findings": 9
+   }
+  },
+  "ARU-L2-003": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 3,
+    "findings": 122
+   }
+  },
+  "ARU-LOG-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARU-LOG-002": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARU-LOG-003": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 5,
+    "findings": 6
+   }
+  },
+  "ARU-MACSEC-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARU-MGMT-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 4,
+    "findings": 4
+   }
+  },
+  "ARU-MGMT-004": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 7,
+    "findings": 7
+   }
+  },
+  "ARU-MGMT-005": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "ARU-NTP-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARU-NTP-002": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARU-RAD-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARU-RTG-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 1,
+    "findings": 5
+   }
+  },
+  "ARU-RTG-002": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 1,
+    "findings": 4
+   }
+  },
+  "ARU-SEC-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARU-SEC-002": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 1,
+    "findings": 2
+   },
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 1,
+    "findings": 2
+   }
+  },
+  "ARU-SEC-003": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 1,
+    "findings": 1
+   },
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARU-STP-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "ARU-STP-003": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 5,
+    "findings": 7
+   }
+  },
+  "ARU-STP-004": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 4,
+    "findings": 129
+   }
+  },
+  "ARU-STP-005": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 4,
+    "findings": 134
+   }
+  },
+  "ARU-TAC-001": {
+   "aruba-aoscx": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-aosswitch": {
+    "applicableFiles": 1,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARU-WIFI-001": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 1,
+    "findings": 3
+   }
+  },
+  "ARU-WIFI-002": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARU-WLC-001": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARU-WLC-004": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 1,
+    "findings": 6
+   }
+  },
+  "ARU-WLC-005": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARUWLC-AAA-001": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "ARUWLC-AAA-002": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "ARUWLC-AAA-003": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARUWLC-AP-001": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARUWLC-AP-002": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "ARUWLC-RF-001": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARUWLC-RF-002": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 1,
+    "findings": 6
+   }
+  },
+  "ARUWLC-VAP-001": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "ARUWLC-VAP-002": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "ARUWLC-VAP-003": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "ARUWLC-WLAN-001": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "ARUWLC-WLAN-002": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "ARUWLC-WLAN-003": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "ARUWLC-WLAN-004": {
+   "aruba-wlc": {
+    "applicableFiles": 2,
+    "filesFired": 2,
+    "findings": 5
+   }
+  },
+  "CISCO-BGP-002": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 113,
+    "findings": 337
+   }
+  },
+  "CISCO-BGP-003": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 88,
+    "findings": 205
+   }
+  },
+  "CISCO-BGP-004": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 110,
+    "findings": 331
+   }
+  },
+  "CISCO-BGP-005": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CISCO-CTRL-002": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 7,
+    "findings": 10
+   }
+  },
+  "CISCO-CTRL-003": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CISCO-DATA-001": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 14,
+    "findings": 32
+   }
+  },
+  "CISCO-DATA-002": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 14,
+    "findings": 32
+   }
+  },
+  "CISCO-DATA-003": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 14,
+    "findings": 32
+   }
+  },
+  "CISCO-DATA-004": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 14,
+    "findings": 32
+   }
+  },
+  "CISCO-DATA-005": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CISCO-MGMT-004": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CISCO-MGMT-008": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 37,
+    "findings": 37
+   }
+  },
+  "CISCO-REF-001": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "CISCO-REF-002": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "CISCO-REF-003": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 8,
+    "findings": 17
+   }
+  },
+  "CISCO-REF-004": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CISCO-REF-005": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 29,
+    "findings": 44
+   }
+  },
+  "CISCO-SEC-001": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 4,
+    "findings": 15
+   }
+  },
+  "CISCO-SEC-002": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CISCO-SNMP-001": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CISCO-SNMP-003": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CISCO-SVC-002": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "CUM-BGP-001": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 3,
+    "findings": 5
+   }
+  },
+  "CUM-BGP-002": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 1,
+    "findings": 2
+   }
+  },
+  "CUM-BGP-003": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 3,
+    "findings": 3
+   }
+  },
+  "CUM-BGP-004": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 23,
+    "findings": 147
+   }
+  },
+  "CUM-BGP-005": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 3,
+    "findings": 3
+   }
+  },
+  "CUM-BOND-001": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-BOND-002": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-BR-001": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-BR-002": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-CMD-001": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-CMD-002": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-DATA-001": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-EVPN-001": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-EVPN-002": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-EVPN-003": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-EVPN-004": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-EVPN-005": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-IF-001": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 28,
+    "findings": 183
+   }
+  },
+  "CUM-IF-002": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 14,
+    "findings": 28
+   }
+  },
+  "CUM-IF-003": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 14,
+    "findings": 28
+   }
+  },
+  "CUM-IF-004": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-IF-005": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 14,
+    "findings": 28
+   }
+  },
+  "CUM-LO-001": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 3,
+    "findings": 3
+   }
+  },
+  "CUM-MGMT-001": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 8,
+    "findings": 8
+   }
+  },
+  "CUM-MLAG-001": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-MLAG-002": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-MLAG-003": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-MLAG-004": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-MLAG-005": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-SEC-001": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-VLAN-001": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-VLAN-002": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-VLAN-003": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-BGP-001": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-BGP-002": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-BGP-003": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-BGP-004": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-BGP-005": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-CTRL-001": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-CTRL-003": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-CTRL-004": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-DATA-002": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-DATA-003": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-DATA-004": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-DATA-005": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-EAPS-001": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-LAG-001": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-MGMT-004": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-MGMT-007": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-MGMT-008": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-MGMT-009": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-MGMT-010": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-MLAG-001": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-NAC-001": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-NAC-002": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-OSPF-001": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-OSPF-002": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-OSPF-003": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-SEC-001": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-SEC-002": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-SEC-003": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-STACK-001": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-SYS-001": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-SYS-002": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-SYS-003": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-SYS-004": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-SYS-005": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-VLAN-001": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "EXOS-VLAN-002": {
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-ADMIN-001": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "FGT-ADMIN-002": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-DOS-001": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 7,
+    "findings": 7
+   }
+  },
+  "FGT-HA-001": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 7,
+    "findings": 7
+   }
+  },
+  "FGT-HA-002": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-HARD-002": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "FGT-HARD-004": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 7,
+    "findings": 7
+   }
+  },
+  "FGT-HARD-006": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 7,
+    "findings": 7
+   }
+  },
+  "FGT-IF-001": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-IF-002": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 4,
+    "findings": 4
+   }
+  },
+  "FGT-IF-003": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 6,
+    "findings": 33
+   }
+  },
+  "FGT-LOG-001": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 7,
+    "findings": 7
+   }
+  },
+  "FGT-MGMT-004": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 7,
+    "findings": 7
+   }
+  },
+  "FGT-MGMT-005": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-MGMT-006": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 3,
+    "findings": 3
+   }
+  },
+  "FGT-MGMT-009": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-MGMT-009B": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-NET-003": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "FGT-POL-001": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "FGT-POL-002": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 4,
+    "findings": 10
+   }
+  },
+  "FGT-POL-003": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 4,
+    "findings": 5
+   }
+  },
+  "FGT-POL-004": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "FGT-POL-005": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 3,
+    "findings": 4
+   }
+  },
+  "FGT-POL-006": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-PROF-001": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-PROF-002": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-PROF-003": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-PROF-004": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-SDW-002": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-SSL-002": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 4,
+    "findings": 5
+   }
+  },
+  "FGT-SYS-001": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "FGT-SYS-002": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 5,
+    "findings": 5
+   }
+  },
+  "FGT-SYS-003": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-SYS-004": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-SYS-005": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-SYS-006": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 7,
+    "findings": 7
+   }
+  },
+  "FGT-VPN-001": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-VPN-002": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-VPN-003": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-VPN-004": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-VPN-005": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "FGT-VPN-006": {
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 2,
+    "findings": 3
+   }
+  },
+  "HUAWEI-AAA-001": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 6,
+    "findings": 6
+   }
+  },
+  "HUAWEI-AAA-002": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-AAA-003": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-AAA-004": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-BGP-001": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-BGP-002": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-BGP-003": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-BGP-004": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-BGP-005": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-BGP-006": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-BGP-007": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-CTRL-001": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-IF-001": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-IF-002": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-IF-003": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-IF-004": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-IF-005": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 4,
+    "findings": 18
+   }
+  },
+  "HUAWEI-IF-006": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 6,
+    "findings": 25
+   }
+  },
+  "HUAWEI-IF-007": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 6,
+    "findings": 25
+   }
+  },
+  "HUAWEI-IF-008": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 4,
+    "findings": 18
+   }
+  },
+  "HUAWEI-IF-009": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-ISIS-001": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-ISIS-002": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-LOG-001": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-LOG-002": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-NTP-001": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-OSPF-001": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-OSPF-002": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-OSPF-003": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-SEC-001": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 4,
+    "findings": 4
+   }
+  },
+  "HUAWEI-SSH-001": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-SSH-002": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-SYS-001": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-SYS-002": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-SYS-003": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-SYS-004": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-SYS-005": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 12,
+    "findings": 12
+   }
+  },
+  "HUAWEI-SYS-006": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-VRRP-001": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "HUAWEI-VTY-001": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 9,
+    "findings": 12
+   }
+  },
+  "HUAWEI-VTY-002": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 9,
+    "findings": 12
+   }
+  },
+  "HUAWEI-VTY-003": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 10,
+    "findings": 24
+   }
+  },
+  "HUAWEI-VTY-004": {
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 10,
+    "findings": 13
+   }
+  },
+  "JSON-CISCO-001": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "JSON-CISCO-002": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "JSON-CISCO-004": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "JSON-CISCO-005": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 164,
+    "findings": 281
+   }
+  },
+  "JSON-JUNOS-001": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "JSON-JUNOS-002": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 3,
+    "findings": 3
+   }
+  },
+  "JSON-JUNOS-003": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 285,
+    "findings": 290
+   }
+  },
+  "JSON-JUNOS-004": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 24,
+    "findings": 65
+   }
+  },
+  "JSON-JUNOS-005": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 285,
+    "findings": 290
+   }
+  },
+  "JUN-BGP-001": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 178,
+    "findings": 317
+   }
+  },
+  "JUN-BGP-002": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 134,
+    "findings": 265
+   }
+  },
+  "JUN-BGP-003": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 240,
+    "findings": 1816
+   }
+  },
+  "JUN-BGP-004": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 168,
+    "findings": 319
+   }
+  },
+  "JUN-BGP-005": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 187,
+    "findings": 857
+   }
+  },
+  "JUN-BGP-006": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 173,
+    "findings": 1055
+   }
+  },
+  "JUN-BGP-007": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 33,
+    "findings": 33
+   }
+  },
+  "JUN-BGP-008": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 123,
+    "findings": 123
+   }
+  },
+  "JUN-CTRL-001": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "JUN-CTRL-002": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 12,
+    "findings": 46
+   }
+  },
+  "JUN-CTRL-003": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 149,
+    "findings": 564
+   }
+  },
+  "JUN-CTRL-004": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 285,
+    "findings": 285
+   }
+  },
+  "JUN-DATA-002": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 247,
+    "findings": 247
+   }
+  },
+  "JUN-DATA-003": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 285,
+    "findings": 285
+   }
+  },
+  "JUN-FW-001": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 72,
+    "findings": 84
+   }
+  },
+  "JUN-HA-001": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 10,
+    "findings": 10
+   }
+  },
+  "JUN-IF-001": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 297,
+    "findings": 9579
+   }
+  },
+  "JUN-LOG-001": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "JUN-LOG-002": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 18,
+    "findings": 18
+   }
+  },
+  "JUN-LOG-003": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 114,
+    "findings": 114
+   }
+  },
+  "JUN-MGMT-002": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 12,
+    "findings": 12
+   }
+  },
+  "JUN-MGMT-003": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 203,
+    "findings": 203
+   }
+  },
+  "JUN-MGMT-004": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 283,
+    "findings": 283
+   }
+  },
+  "JUN-MGMT-005": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 13,
+    "findings": 13
+   }
+  },
+  "JUN-MGMT-006": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 3,
+    "findings": 3
+   }
+  },
+  "JUN-MGMT-008": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 285,
+    "findings": 285
+   }
+  },
+  "JUN-MGMT-009": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 285,
+    "findings": 285
+   }
+  },
+  "JUN-OSPF-001": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 1,
+    "findings": 2
+   }
+  },
+  "JUN-POL-001": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 7,
+    "findings": 11
+   }
+  },
+  "JUN-RE-001": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 278,
+    "findings": 278
+   }
+  },
+  "JUN-SEC-001": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "JUN-SEC-002": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 19,
+    "findings": 19
+   }
+  },
+  "JUN-SNMP-001": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 1,
+    "findings": 2
+   }
+  },
+  "JUN-SYS-001": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 178,
+    "findings": 182
+   }
+  },
+  "JUN-SYS-002": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 83,
+    "findings": 87
+   }
+  },
+  "JUN-SYS-003": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 231,
+    "findings": 235
+   }
+  },
+  "JUN-SYS-004": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 282,
+    "findings": 287
+   }
+  },
+  "JUN-VPN-001": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 8,
+    "findings": 8
+   }
+  },
+  "JUN-VPN-002": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 3,
+    "findings": 3
+   }
+  },
+  "JUN-VPN-003": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 7,
+    "findings": 10
+   }
+  },
+  "JUN-ZONE-001": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "JUN-ZONE-002": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "JUN-ZONE-003": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 10,
+    "findings": 10
+   }
+  },
+  "MIK-ADDR-001": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 2,
+    "findings": 3
+   }
+  },
+  "MIK-BGP-001": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-BGP-002": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-BGP-003": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-FW-001": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "MIK-FW-002": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "MIK-FW-003": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-FW-004": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-FW-005": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "MIK-FW-006": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-FW-007": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-FW-008": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 3,
+    "findings": 5
+   }
+  },
+  "MIK-HA-001": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-HA-002": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-IF-001": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 2,
+    "findings": 13
+   }
+  },
+  "MIK-IF-002": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-LOG-001": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 3,
+    "findings": 3
+   }
+  },
+  "MIK-NAT-001": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-NAT-002": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-RTR-001": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-RTR-002": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-RTR-003": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-SEC-001": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 4,
+    "findings": 13
+   }
+  },
+  "MIK-SEC-002": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 4,
+    "findings": 4
+   }
+  },
+  "MIK-SEC-003": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 4,
+    "findings": 4
+   }
+  },
+  "MIK-SEC-004": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-SEC-005": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 4,
+    "findings": 4
+   }
+  },
+  "MIK-SEC-006": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 2,
+    "findings": 4
+   }
+  },
+  "MIK-SEC-007": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "MIK-SEC-008": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 4,
+    "findings": 4
+   }
+  },
+  "MIK-SEC-009": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "MIK-SEC-010": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-SEC-011": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-SEC-012": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-SEC-013": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-SEC-014": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-SEC-015": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 3,
+    "findings": 3
+   }
+  },
+  "MIK-SYS-001": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "MIK-SYS-002": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 4,
+    "findings": 4
+   }
+  },
+  "MIK-SYS-003": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-TOOL-001": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 4,
+    "findings": 4
+   }
+  },
+  "MIK-TOOL-002": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "MIK-VLAN-001": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-VPN-001": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "MIK-VPN-002": {
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NET-AAA-003": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 6,
+    "findings": 6
+   }
+  },
+  "NET-ACCESS-001": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NET-ACCESS-002": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NET-ACCESS-004": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 2,
+    "findings": 10
+   }
+  },
+  "NET-DOC-001": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 143,
+    "findings": 490
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 52,
+    "findings": 5837
+   },
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 136,
+    "findings": 986
+   },
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 10,
+    "findings": 170
+   },
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 5,
+    "findings": 10
+   }
+  },
+  "NET-FHRP-002": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "NET-IP-001": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 1,
+    "findings": 1
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "arista-eos": {
+    "applicableFiles": 226,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "fortinet-fortigate": {
+    "applicableFiles": 7,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "extreme-exos": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "huawei-vrp": {
+    "applicableFiles": 13,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "mikrotik-routeros": {
+    "applicableFiles": 4,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NET-MGMT-001": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 49,
+    "findings": 51
+   }
+  },
+  "NET-MGMT-003": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 1,
+    "findings": 2
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 52,
+    "findings": 52
+   }
+  },
+  "NET-MGMT-005": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 58,
+    "findings": 116
+   }
+  },
+  "NET-OSPF-001": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "NET-ROUTE-001": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 24,
+    "findings": 24
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NET-ROUTE-005": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NET-ROUTE-006": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 42,
+    "findings": 42
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 20,
+    "findings": 20
+   }
+  },
+  "NET-SEC-001": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NET-SEC-004": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 120,
+    "findings": 125
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NET-SNMP-002": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NET-SNMP-004": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 1,
+    "findings": 2
+   }
+  },
+  "NET-SVC-002": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NET-SVC-005": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 13,
+    "findings": 28
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NET-SVC-006": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 14,
+    "findings": 32
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NET-TRUNK-001": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NET-TRUNK-002": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 10,
+    "findings": 20
+   }
+  },
+  "NET-TRUNK-003": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NET-VLAN-001": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NET-VLAN-004": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-BGP-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-BGP-002": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-BGP-003": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 22,
+    "findings": 23
+   }
+  },
+  "NOKIA-BGP-004": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-BGP-005": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 22,
+    "findings": 22
+   }
+  },
+  "NOKIA-BGP-006": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 22,
+    "findings": 32
+   }
+  },
+  "NOKIA-BGP-007": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 12,
+    "findings": 12
+   }
+  },
+  "NOKIA-BGP-008": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-BGP-009": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 12,
+    "findings": 12
+   }
+  },
+  "NOKIA-CPM-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 34,
+    "findings": 34
+   }
+  },
+  "NOKIA-CPM-002": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 34,
+    "findings": 57
+   }
+  },
+  "NOKIA-CPM-003": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-CTRL-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 14,
+    "findings": 26
+   }
+  },
+  "NOKIA-CTRL-002": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 10,
+    "findings": 10
+   }
+  },
+  "NOKIA-CTRL-003": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 9,
+    "findings": 9
+   }
+  },
+  "NOKIA-CTRL-004": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 6,
+    "findings": 16
+   }
+  },
+  "NOKIA-DATA-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 34,
+    "findings": 57
+   }
+  },
+  "NOKIA-HA-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-HA-002": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 22,
+    "findings": 22
+   }
+  },
+  "NOKIA-IF-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 34,
+    "findings": 61
+   }
+  },
+  "NOKIA-IF-002": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "NOKIA-LAG-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 6,
+    "findings": 6
+   }
+  },
+  "NOKIA-LAG-002": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-LAG-003": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 4,
+    "findings": 4
+   }
+  },
+  "NOKIA-LOG-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 1,
+    "findings": 2
+   }
+  },
+  "NOKIA-LOG-002": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-LOG-003": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-LOG-004": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "NOKIA-MGMT-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 34,
+    "findings": 34
+   }
+  },
+  "NOKIA-MGMT-002": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 33,
+    "findings": 33
+   }
+  },
+  "NOKIA-MGMT-003": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-MGMT-004": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 1,
+    "findings": 3
+   }
+  },
+  "NOKIA-MGMT-005": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 34,
+    "findings": 34
+   }
+  },
+  "NOKIA-OSPF-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-OSPF-002": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-PORT-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 34,
+    "findings": 60
+   }
+  },
+  "NOKIA-PORT-002": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 4,
+    "findings": 30
+   }
+  },
+  "NOKIA-SEC-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-SEC-002": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-SEC-003": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-SVC-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-SVC-002": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-SVC-003": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-SVC-004": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-SYS-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 33,
+    "findings": 33
+   }
+  },
+  "NOKIA-SYS-002": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NOKIA-SYS-003": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "NOKIA-URPF-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 34,
+    "findings": 57
+   }
+  },
+  "NOKIA-VPRN-001": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "NOKIA-VPRN-002": {
+   "nokia-sros": {
+    "applicableFiles": 41,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-DEC-001": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-DEC-002": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-DOS-001": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "PAN-DOS-002": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-HA-001": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 27,
+    "findings": 27
+   }
+  },
+  "PAN-HA-002": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-HA-003": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-LOG-001": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 24,
+    "findings": 24
+   }
+  },
+  "PAN-MGMT-001": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 25,
+    "findings": 25
+   }
+  },
+  "PAN-MGMT-002": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-MGMT-003": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-NAT-001": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 7,
+    "findings": 7
+   }
+  },
+  "PAN-NET-001": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 25,
+    "findings": 25
+   }
+  },
+  "PAN-PROF-001": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-PROF-002": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-PROF-003": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-PROF-004": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-PROF-005": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-PROF-006": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-SEC-001": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-SEC-002": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 10,
+    "findings": 16
+   }
+  },
+  "PAN-SEC-003": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 9,
+    "findings": 13
+   }
+  },
+  "PAN-SEC-004": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 3,
+    "findings": 6
+   }
+  },
+  "PAN-SEC-005": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 10,
+    "findings": 20
+   }
+  },
+  "PAN-SYS-001": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-SYS-002": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 25,
+    "findings": 25
+   }
+  },
+  "PAN-SYS-003": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 25,
+    "findings": 25
+   }
+  },
+  "PAN-SYS-004": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 27,
+    "findings": 27
+   }
+  },
+  "PAN-SYS-005": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 23,
+    "findings": 23
+   }
+  },
+  "PAN-UID-001": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-UPD-001": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 25,
+    "findings": 25
+   }
+  },
+  "PAN-VPN-001": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-VPN-002": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "PAN-ZONE-001": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 23,
+    "findings": 41
+   }
+  },
+  "VOSS-DATA-002": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-DATA-003": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-DATA-004": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-DVR-001": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-HA-001": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-HA-002": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-INT-001": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-INT-002": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-ISIS-001": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-ISIS-002": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-ISIS-003": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-ISIS-005": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-LOG-002": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-LOG-003": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-LOG-004": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-MGMT-001": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-MGMT-003": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-MGMT-004": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-MGMT-005": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-MGMT-008": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-MGMT-009": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-MGMT-010": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-MGMT-011": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-MLT-001": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-NAC-001": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-SEC-001": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-SPBM-001": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-SPBM-002": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-SYS-001": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-SYS-002": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-SYS-003": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-VLAN-001": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VOSS-VLAN-002": {
+   "extreme-voss": {
+    "applicableFiles": 0,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VYOS-BGP-001": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 3,
+    "findings": 5
+   }
+  },
+  "VYOS-BGP-002": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 4,
+    "findings": 11
+   }
+  },
+  "VYOS-FW-001": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 4,
+    "findings": 58
+   }
+  },
+  "VYOS-FW-002": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VYOS-FW-003": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 7,
+    "findings": 62
+   }
+  },
+  "VYOS-HA-001": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 3,
+    "findings": 48
+   }
+  },
+  "VYOS-IF-001": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 56,
+    "findings": 123
+   }
+  },
+  "VYOS-IF-002": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 30,
+    "findings": 54
+   }
+  },
+  "VYOS-NAT-001": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VYOS-NAT-002": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VYOS-OSPF-001": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VYOS-SEC-001": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 1,
+    "findings": 1
+   }
+  },
+  "VYOS-SVC-001": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 10,
+    "findings": 12
+   }
+  },
+  "VYOS-SVC-002": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 22,
+    "findings": 22
+   }
+  },
+  "VYOS-SVC-003": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 22,
+    "findings": 22
+   }
+  },
+  "VYOS-SYS-001": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VYOS-SYS-002": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 20,
+    "findings": 20
+   }
+  },
+  "VYOS-SYS-003": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 7,
+    "findings": 7
+   }
+  },
+  "VYOS-SYS-004": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VYOS-SYS-005": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 34,
+    "findings": 34
+   }
+  },
+  "VYOS-VPN-001": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "VYOS-VPN-002": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 0,
+    "findings": 0
+   }
+  }
+ }
+}

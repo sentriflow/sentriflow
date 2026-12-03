@@ -1,0 +1,20 @@
+title: "VTY lines must have an access-class"
+checks: |
+  Reads each `line vty` section on Cisco IOS. A section with no line that starts with `access-class` is an `error`. Any `access-class` line counts, including `access-class <acl> out`, which applies to outgoing connections only. `ipv6 access-class` alone does not count.
+
+  Whether the named ACL exists is checked by CISCO-REF-001, and which transports are allowed by NET-MGMT-001.
+why: |
+  VTY lines carry every remote network connection to the device, whatever the protocol (SSH, SCP or Telnet). Cisco's VTY access guide says that by applying an access list to inbound VTYs "you can control who can access the lines to a router", with `access-class <acl> in`.
+
+  That 15.2 guide says the ACL must be numbered. Cisco's later IOS XE 16.8 guide says it can be a numbered or a named access list.
+sources:
+  - title: "Cisco IOS Security Configuration Guide: Controlling Access to a Virtual Terminal Line"
+    url: https://www.cisco.com/en/US/docs/ios-xml/ios/sec_data_acl/configuration/15-2mt/sec-cntrl-acc-vtl.html
+  - title: "Broadband Access Aggregation and DSL Configuration Guide, Cisco IOS XE Fuji 16.8.x: VRF Awareness Access Class Line"
+    url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/bbdsl/configuration/xe-16-8/bba-xe-16-8-book/bba-xe-16-8-book_chapter_0100101.html
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+checked:
+  against: https://www.cisco.com/en/US/docs/ios-xml/ios/sec_data_acl/configuration/15-2mt/sec-cntrl-acc-vtl.html
+  date: 2026-12-03
+topic: management-access-acl

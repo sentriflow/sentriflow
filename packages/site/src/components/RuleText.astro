@@ -1,0 +1,52 @@
+---
+/**
+ * The prose sections of a rule page: "What it checks", "Why it matters" (with
+ * its sources and the `checked` record), "How to fix it" and "What it reports".
+ * A section without data is left out. The page picks the order: a finished
+ * page reads checks, why, examples, fix; an unfinished one leads with the fix.
+ */
+import { linkRuleIds, renderMessage, renderParagraphs, renderRemediation } from '../lib/text';
+import type { SiteRule } from '../lib/types';
+
+interface Props {
+  rule: SiteRule;
+  part: 'checks' | 'why' | 'fix' | 'reports';
+  activeIds: ReadonlySet<string>;
+}
+const { rule, part, activeIds } = Astro.props;
+const checked = rule.checked;
+---
+{part === 'checks' && rule.checks && (
+  <section aria-labelledby="what">
+    <h2 id="what">What it checks</h2>
+    <Fragment set:html={linkRuleIds(renderParagraphs(rule.checks), activeIds, rule.id)} />
+  </section>
+)}
+{part === 'why' && rule.why && (
+  <section aria-labelledby="why">
+    <h2 id="why">Why it matters</h2>
+    <Fragment set:html={linkRuleIds(renderParagraphs(rule.why), activeIds, rule.id)} />
+    {rule.sources.length > 0 && (
+      <ul class="sources">
+        {rule.sources.map((s) => <li>Source: <a class="ext" href={s.url}>{s.title}</a></li>)}
+      </ul>
+    )}
+    {checked && <p class="sources">Checked against {checked.against.title} on {checked.date}.</p>}
+  </section>
+)}
+{part === 'fix' && (
+  <section aria-labelledby="fix">
+    <h2 id="fix">How to fix it</h2>
+    <Fragment set:html={renderRemediation(rule.remediation)} />
+  </section>
+)}
+{part === 'reports' && !rule.indexable && rule.messages.length > 0 && (
+  <section aria-labelledby="reports">
+    <h2 id="reports">What it reports</h2>
+    <p>What the tool prints when this rule fires:</p>
+    <ul class="msgs">{rule.messages.map((m) => <li set:html={renderMessage(m)} />)}</ul>
+    {rule.messages.some((m) => /\{\w+\}/.test(m)) && (
+      <p class="small muted"><em class="ph">&lt;matching line&gt;</em> stands for the config line the rule matched.</p>
+    )}
+  </section>
+)}

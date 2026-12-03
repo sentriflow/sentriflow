@@ -1,0 +1,6 @@
+title: "Interfaces should have a description"
+checks: |
+  Reads sections that define an interface with `interface <name>`, for every vendor that writes interfaces that way (Cisco IOS and NX-OS, Arista EOS and others). An interface with no `description` line is a `warning`. Interfaces that are `shutdown` or `disable`, and names that contain `loopback`, `null` or `lo0`, are skipped.
+
+  An `interface` line inside a protocol or service block (OSPF areas, LLDP, VRRP and similar) names an interface defined elsewhere and is not judged. Nokia SR OS router and service interfaces are judged by NOKIA-IF-001 instead. Vendors that define interfaces another way have their own rules, for example JUN-IF-001 for Juniper Junos and VYOS-IF-001 for VyOS.
+topic: interface-description

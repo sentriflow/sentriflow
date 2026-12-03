@@ -1,0 +1,37 @@
+# Rule ids that shipped in a release and are no longer in the engine (gecko#60).
+# tests/site-data/removed-rules.test.ts checks this list against the git tags.
+# removedIn is the first release without the rule; vendor `common` means all platforms.
+- id: JSON-COMMON-002
+  title: Shutdown interfaces should have a description explaining why
+  vendor: common
+  removedIn: 0.1.5
+  reason: Removed in commit e65e3a7, together with JSON-COMMON-003, which dropped the description requirement on shutdown interfaces.
+- id: JSON-COMMON-003
+  title: NTP should be configured for time synchronization
+  vendor: common
+  removedIn: 0.1.5
+  reason: Removed in commit e65e3a7 because it raised false positives on ntp server and source lines, due to how the AST represents them.
+- id: JSON-CISCO-003
+  title: All interfaces should have a description
+  vendor: cisco-ios
+  removedIn: 0.6.0
+  reason: Removed in 0.6.0 (commit de14f24) because it reported the same missing interface description as NET-DOC-001, so one interface produced several findings.
+  replacedBy: NET-DOC-001
+- id: JSON-COMMON-001
+  title: Interfaces should have a description for documentation
+  vendor: common
+  removedIn: 0.6.0
+  reason: Removed in 0.6.0 (commit de14f24) because it reported the same missing interface description as NET-DOC-001, so one interface produced several findings.
+  replacedBy: NET-DOC-001
+- id: ARI-INT-001
+  title: Physical interfaces should have descriptions
+  vendor: arista-eos
+  removedIn: 0.6.0
+  reason: Removed in 0.6.0 because NET-DOC-001 now reports undocumented interfaces once.
+  replacedBy: NET-DOC-001
+- id: ARI-MLAG-002
+  title: Port-Channel with MLAG should have description
+  vendor: arista-eos
+  removedIn: 0.7.0
+  reason: Removed in 0.7.0 as a duplicate of NET-DOC-001 on MLAG Port-Channels.
+  replacedBy: NET-DOC-001

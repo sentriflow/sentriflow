@@ -1,7 +1,6 @@
 /** Addresses and build facts used across the site. One place to change them. */
-import { allRules } from '@sentriflow/rules-default';
-import { getAvailableVendors } from '@sentriflow/core';
-import { cliVersion } from './repo';
+import { getSiteData } from './data';
+import { buildLabel } from './text';
 
 export const ORIGIN = 'https://www.sentriflow.com.au';
 const DOCS = 'https://docs.sentriflow.com.au';
@@ -13,7 +12,7 @@ export const links = {
   docsCi: `${DOCS}/integrations/github-actions/`,
   docsIntegrations: `${DOCS}/integrations/`,
   docsVscode: `${DOCS}/vscode/installation/`,
-  docsRules: `${DOCS}/rules/`,
+  docsSuppressions: `${DOCS}/cli/suppressions/`,
   docsAuthoring: `${DOCS}/authoring/typescript-rules/`,
   docsHardening: `${DOCS}/guides/cisco-ios-hardening-checklist/`,
   // Short redirects (public/_redirects), so a changed target never needs a copy change.
@@ -24,6 +23,7 @@ export const links = {
   releasesFeed: `${REPO}/releases.atom`,
   changelog: `${REPO}/blob/main/CHANGELOG.md`,
   contributing: `${REPO}/blob/main/CONTRIBUTING.md`,
+  finishRulePage: `${REPO}/blob/main/CONTRIBUTING.md#finishing-a-rule-page`,
   codeOfConduct: `${REPO}/blob/main/CODE_OF_CONDUCT.md`,
   licence: `${REPO}/blob/main/LICENSE`,
   corpusResults: `${REPO}/blob/main/docs/corpus-results.md`,
@@ -39,9 +39,18 @@ export const links = {
 
 export const SUPPORT_EMAIL = 'support@sentriflow.com.au';
 
+const data = getSiteData();
+
 export const build = {
-  version: cliVersion(),
-  date: new Date().toISOString().slice(0, 10),
-  ruleCount: allRules.length,
-  platformCount: getAvailableVendors().length,
+  version: data.build.version,
+  /** "v<version>", or "a development build after v<version> (<commit>)" without a release tag. */
+  label: buildLabel(data.build),
+  date: data.build.date,
+  ruleCount: data.rules.length,
+  platformCount: data.vendors.length,
 } as const;
+
+/** The content file that holds a rule page's title, text and sources, as GitHub's editor opens it. */
+export function ruleEditUrl(id: string): string {
+  return `${REPO}/edit/main/packages/rules-default/content/rules/${id}.yaml`;
+}

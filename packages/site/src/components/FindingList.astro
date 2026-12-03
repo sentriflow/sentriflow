@@ -1,20 +1,21 @@
 ---
 /**
  * A list of findings (site design 5.2): severity glyph + word, "line N"
- * linking to the line in the file panel, the message as the tool printed it,
- * and the rule id. Rule pages do not exist yet, so rule ids link to the rule
- * catalogue in the docs.
+ * linking to the line in the file panel ("file" without a link when the
+ * finding has no location), the message as the tool printed it, and the rule
+ * id linking to its rule page. A rule page leaves the id out (`showRuleId`).
  */
 import SeverityMark from './SeverityMark.astro';
-import { links } from '../lib/site';
+import { ruleHref } from '../lib/data';
 
 type Level = 'error' | 'warning' | 'info';
 interface Props {
   findings: ReadonlyArray<{ ruleId: string; level: Level; line: number; message: string }>;
   label: string;
   lineIdPrefix?: string;
+  showRuleId?: boolean;
 }
-const { findings, label, lineIdPrefix = 'L' } = Astro.props;
+const { findings, label, lineIdPrefix = 'L', showRuleId = true } = Astro.props;
 ---
 <ol class="findings" aria-label={label}>
   {findings.map((f) => (
@@ -22,7 +23,7 @@ const { findings, label, lineIdPrefix = 'L' } = Astro.props;
       <SeverityMark level={f.level} />
       {f.line > 0 ? <a class="f-line" href={`#${lineIdPrefix}${f.line}`}>line {f.line}</a> : <span class="f-line">file</span>}
       <p class="f-msg">{f.message}</p>
-      <a class="f-rule" href={links.docsRules} title="Rule catalogue in the docs">{f.ruleId}</a>
+      {showRuleId && <a class="f-rule" href={ruleHref(f.ruleId)}>{f.ruleId}</a>}
     </li>
   ))}
 </ol>

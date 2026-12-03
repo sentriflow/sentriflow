@@ -1,23 +1,22 @@
 ---
 /**
  * Site header (site design 2.1). Not sticky; the mobile menu is a <details>,
- * so there is no JavaScript. Pages that do not exist yet (playground, rule
- * catalogue, vendors, CI) are not linked: the rule catalogue lives in the docs.
+ * so there is no JavaScript. Pages that do not exist yet (playground, CI) are
+ * not linked. About is reached from the footer.
  */
 import { links } from '../lib/site';
 
-export type NavKey = 'community' | 'about';
+export type NavKey = 'rules' | 'vendors' | 'community';
 interface Props {
   current?: NavKey | undefined;
 }
 const { current } = Astro.props;
-const items: Array<{ key: NavKey | 'install'; href: string; label: string }> = [
-  { key: 'install', href: '/#install', label: 'Install' },
+const items: Array<{ key: NavKey; href: string; label: string }> = [
+  { key: 'rules', href: '/rules/', label: 'Rules' },
+  { key: 'vendors', href: '/vendors/', label: 'Vendors' },
   { key: 'community', href: '/community/', label: 'Community' },
-  { key: 'about', href: '/about/', label: 'About' },
 ];
 const aux = [
-  { href: links.docsRules, label: 'Rules', title: 'Rule catalogue on docs.sentriflow.com.au' },
   { href: links.docs, label: 'Docs', title: 'docs.sentriflow.com.au' },
   { href: links.github, label: 'GitHub', title: 'github.com/sentriflow/sentriflow' },
 ];
