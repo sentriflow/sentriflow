@@ -1085,6 +1085,63 @@ describe('sanitizeConfig: corpus parity (Task 5)', () => {
   });
 });
 
+describe('sanitizeConfig: Task 5 review round 1', () => {
+  const both = (vendorId: string, input: string, gone: readonly string[], stays: readonly string[] = []): void => {
+    for (const keepText of [false, true]) {
+      const r = sanitizeConfig(input, { vendorId, keepText });
+      for (const value of gone) expect({ keepText, value, leaked: r.text.includes(value) }).toEqual({ keepText, value, leaked: false });
+      for (const value of stays) expect({ keepText, value, kept: r.text.includes(value) }).toEqual({ keepText, value, kept: true });
+      expectInvariants(input, r, { vendorId, keepText });
+    }
+  };
+
+  test('a policy statement drops the secret rule for itself only, not for its line', () => {
+    both(
+      'juniper-junos',
+      'system { authentication-order [ password radius ]; root-authentication { encrypted-password "$6$Qx7Zp$Kq7ZpL2mWv9RtY4kHs8NcB3dXa5Ue1Gf"; } radius-server { 10.0.0.9 secret "Rad-Sec-8812"; } }\n',
+      ['Kq7ZpL2mWv9RtY4kHs8NcB3dXa5Ue1Gf', 'Rad-Sec-8812'],
+      ['authentication-order [ password radius ];']
+    );
+    both(
+      'juniper-junos',
+      'system { login { class ops { permissions all; } user bob { authentication { encrypted-password "$6$Ab$PlantedHashValue9x"; } } } }\n',
+      ['PlantedHashValue9x'],
+      ['permissions all;']
+    );
+    both('juniper-junos', 'policy-options { community GOLD members 65000:1; } protocols { bgp { group G { authentication-key "BgpKey-5511"; } } }\n', ['BgpKey-5511'], ['community GOLD members']);
+  });
+
+  test('`mpls ldp password option` holds a password', () => {
+    both('cisco-ios', 'hostname r1\nmpls ldp password option 1 for LDP_PEERS 0 LdpLeak771\nmpls ldp password option 2 for LDP_X 7 0822455D0A16\n', ['LdpLeak771', '0822455D0A16']);
+    both('cisco-ios', 'hostname r1\nmpls ldp password required for LDP_PEERS\n', [], ['mpls ldp password required for LDP_PEERS']);
+  });
+
+  test('an option word is kept only in the statement that has it as an option', () => {
+    both('cisco-ios', 'hostname r1\nusername bob secret 0 engineID\nsnmp-server community SystemOwner RO\nenable secret 0 !#\n', ['secret 0 engineID', 'community SystemOwner', 'secret 0 !#']);
+    both('cisco-ios', 'hostname r1\nusername bob password 0 ssh-rsa\n', ['password 0 ssh-rsa']);
+    both('arista-eos', 'hostname r1\nusername bob sshkey ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7Zq9Lm2Xk4Tn8Vw1Rb6Yd3Hs5Jf0Gp bob@lap\n', ['AAAAB3NzaC1yc2EAAAADAQABAAABAQC7Zq9Lm2Xk4Tn8Vw1Rb6Yd3Hs5Jf0Gp'], ['sshkey ssh-rsa ']);
+  });
+
+  test('a line below a bare secret keyword is a secret, every word but the keywords that name its values (ruling A2)', () => {
+    both('juniper-junos', 'system {\n    secret {\n        Bare9Value77 key Other8Value66;\n    }\n}\n', ['Bare9Value77', 'Other8Value66'], [' key ']);
+  });
+
+  test('a deep one-line brace document is read in time linear in its depth', () => {
+    const time = (depth: number): number => {
+      const text = `system { host-name r1; }\n${`${'a { '.repeat(depth)}${'}'.repeat(10)}\n`.repeat(40)}`;
+      let best = Infinity;
+      for (let k = 0; k < 3; k++) {
+        const start = performance.now();
+        sanitizeConfig(text, { vendorId: 'juniper-junos' });
+        best = Math.min(best, performance.now() - start);
+      }
+      return best;
+    };
+    // twice the depth in twice the time, not four times (a copy of the block stack per statement)
+    expect(time(3600)).toBeLessThan(Math.max(time(1800) * 3, 300));
+  }, 60_000);
+});
+
 describe('public API (ruling A11)', () => {
   test('sanitize/index.ts exports exactly the listed names', () => {
     expect(Object.keys(sanitizeIndex).sort()).toEqual(['SANITIZE_CATEGORIES', 'SanitizeError', 'sanitizeConfig']);

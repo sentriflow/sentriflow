@@ -13,7 +13,8 @@ import { KEPT_COMMENT, isDirectiveComment } from './comments';
 import { isBlankAt, openXmlText, tokenValue, withStorageWord, wordBefore, xmlNameBefore } from './line-text';
 import { claimUrlCredentials, firstTokenOf } from './patterns';
 import { isKeptValue } from './placeholders';
-import { identityValues, isKeptCommunity, isNotASecret, isOptionValue } from './statements';
+import { identityValues, isKeptCommunity, isOptionValue, notASecretSpans } from './statements';
+import type { Span } from './found';
 import { NO_PARENTS } from './structure';
 import type { Structure } from './structure';
 import type { SanitizeCategory } from './types';
@@ -71,6 +72,8 @@ const SECRET_CATEGORIES: readonly SanitizeCategory[] = ['secret', 'snmp-communit
 
 /** The Junos marker `## SECRET-DATA` is never a value, whatever stands before it. */
 const isSecretDataMarker = (value: string): boolean => value === '##' || value.toUpperCase() === 'SECRET-DATA';
+
+const NO_POLICY: readonly Span[] = [];
 
 /** One to three digits. */
 const isSmallNumber = (value: string): boolean => {
@@ -207,6 +210,8 @@ export class Analyser {
   #open: OpenValue | undefined;
   /** The value of the line before continues on this one (RouterOS `key=\`): its category. */
   #carry: SanitizeCategory | undefined;
+  /** Ranges of the statement being read where a value the tables find is a policy word (`notASecretSpans`). */
+  #policy: readonly Span[] = NO_POLICY;
   /** The line just analysed is a statement of its own, not a comment or the body of a block. */
   #statementLine = false;
 
@@ -372,9 +377,9 @@ export class Analyser {
     if (comment) {
       // a kept comment may hold a commented-out statement: its secrets are still secrets. A kept
       // header and a real directive are machine-written and go through rules 5 to 7 only.
-      if (this.#keepText && !isDirectiveComment(text) && !KEPT_COMMENT.some((re) => re.test(text))) this.#secrets(claims, text, false, false);
-    } else if (!isNotASecret(text, parents)) {
-      this.#secrets(claims, text, snmp, whole);
+      if (this.#keepText && !isDirectiveComment(text) && !KEPT_COMMENT.some((re) => re.test(text))) this.#secrets(claims, text, false, false, NO_POLICY);
+    } else {
+      this.#secrets(claims, text, snmp, whole, notASecretSpans(text, parents));
     }
     for (const v of values) {
       if (v.kind !== 'text') claims.add(v.start, v.end, v.category, v.kind === 'domain' ? 'domain' : v.kind === 'mac' ? 'mac' : 'plain');
@@ -433,16 +438,26 @@ export class Analyser {
   }
 
   /** Rule 2: the secret spans of a statement; on a `whole` line every token is one (ruling A2). */
-  #secrets(claims: LineClaims, text: string, snmp: boolean, whole: boolean): void {
-    // a line below a bare keyword that names its own values (`pre-shared-key {` > `ckn <v>; cak "<v>";`)
-    // is read by its own keywords, which stay; any other such line is a value, every word of it
-    if (whole && secretSpans(text, snmp ? { snmp: true } : {}).length === 0) {
+  #secrets(claims: LineClaims, text: string, snmp: boolean, whole: boolean, policy: readonly Span[]): void {
+    this.#policy = policy;
+    if (whole) {
+      // A line below a bare keyword is a value, every word of it (ruling A2). The one exception is a
+      // keyword that names a value of the line itself (`pre-shared-key {` > `ckn <v>; cak "<v>";`):
+      // the tables know the word and find its value after it, so the word is configuration.
+      const context = snmp ? { snmp: true } : {};
+      const own = secretSpans(text, context);
       const tokens = tokenize(text);
       // `key {` > `file <name>`: the word names what follows it
       const from = tokens.length > 1 && tokens[0]?.word === 'file' ? 1 : 0;
       for (let k = from; k < tokens.length; k++) {
         const token = tokens[k];
-        const value = token ? tokenValue(text, token.start, token.end) : undefined;
+        if (!token) continue;
+        const names =
+          !token.quoted &&
+          own.some((span) => span.start >= token.end) &&
+          secretSpans(`${text.slice(token.start, token.end)} Zq7Zq7Zq7x`, context).length > 0;
+        if (names) continue;
+        const value = tokenValue(text, token.start, token.end);
         if (value) this.#secret(claims, text, value[0], value[1], 'value', false);
       }
       return;
@@ -494,9 +509,12 @@ export class Analyser {
     const value = text.slice(start, end);
     // a lone `\` continues the line: the value is on the next one
     if (keyId || value === '\\' || isKeptValue(value) || isSecretDataMarker(value)) return;
+    // inside a statement that holds a policy word where the tables expect a secret
+    for (const span of this.#policy) if (start >= span.start && start < span.end) return;
     // an option of the statement that the tables took for a value
     const [from, to] = wordBefore(text, start);
-    if (isOptionValue(value, text.slice(from, to).toLowerCase())) return;
+    const head = tokenize(text.length > 200 ? text.slice(0, 200) : text);
+    if (isOptionValue(value, text.slice(from, to).toLowerCase(), head[0]?.word ?? '', head[1]?.word ?? '')) return;
     // a structured secret keeps its scheme whatever found it (ruling A4), with its storage word
     if (kind === 'blob' || isBlobText(value)) {
       claims.add(withStorageWord(text, start, end), end, 'secret', 'blob');

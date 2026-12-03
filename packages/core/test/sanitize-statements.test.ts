@@ -443,6 +443,8 @@ describe('NOT_A_SECRET (D3 rule 2)', () => {
       '   password encryption-key Zeta-Key-4471',
       'set snmp community Comm9zz authorization read-only',
       ' password simple Huawei-Pw-1',
+      'mpls ldp password option 1 for LDP_PEERS 0 LdpLeak771',
+      'mpls ldp password option 2 for LDP_X 7 0822455D0A16',
     ]) {
       expect(NOT_A_SECRET.some((re) => re.test(line))).toBe(false);
     }

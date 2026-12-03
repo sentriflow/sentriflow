@@ -92,7 +92,7 @@ export const NOT_A_SECRET: readonly RegExp[] = [
   /^\s*(?:set|delete|activate|deactivate)\s+policy-options\s/i, // Junos routing policy: BGP communities, term names
   /^\s*(?:undo\s+)?password\s+(?:expire|history|alert)\b/i, // Huawei password policy
   /^\s*local-aaa-user\s+password\s+policy\b/i, // Huawei
-  /^\s*mpls\s+ldp\s+password\s+(?:required|option|rollover)\b/i, // IOS
+  /^\s*mpls\s+ldp\s+password\s+(?:required|rollover)\b/i, // IOS (`option <n> for <acl> <password>` holds one)
   /^\s*crypto\s+key\s+(?:pubkey-chain|param)\b/i, // IOS, NX-OS
   /^\s*password\s+encryption-key\s+common\s*$/i, // EOS: the shared default, not a key
   /^\s*key\s+controller\s*$/i, // EOS
@@ -100,59 +100,65 @@ export const NOT_A_SECRET: readonly RegExp[] = [
 ];
 
 /** Sections whose statements hold no secret: routing policy (Junos and SR OS BGP communities and terms). */
-const isPolicySection = (parents: readonly string[]): boolean => {
-  for (const parent of parents) if (parent.includes('policy-options') && tokenize(parent)[0]?.word === 'policy-options') return true;
+const isPolicySection = (parents: Words): boolean => {
+  for (const parent of parents) if (parent[0] === 'policy-options') return true;
   return false;
 };
 
 /** Junos `login { password { minimum-length 8; } }`: a policy below a bare `password`. */
-const isPasswordPolicy = (parents: readonly string[]): boolean => {
-  const n = parents.length;
-  if (n < 2 || !(parents[n - 1] ?? '').includes('password')) return false;
-  const nearest = tokenize(parents[n - 1] ?? '');
-  return nearest.length === 1 && nearest[0]?.word === 'password' && tokenize(parents[n - 2] ?? '')[0]?.word === 'login';
+const isPasswordPolicy = (parents: Words): boolean => {
+  const nearest = parents[parents.length - 1];
+  return nearest !== undefined && nearest.length === 1 && nearest[0] === 'password' && parents[parents.length - 2]?.[0] === 'login';
 };
 
-/** True when the statement holds a policy word where the engine's tables expect a secret (D3 rule 2). */
-export const isNotASecret = (line: string, parents: readonly string[]): boolean =>
-  NOT_A_SECRET.some((re) => re.test(line)) || (parents.length > 0 && (isPolicySection(parents) || isPasswordPolicy(parents)));
+const NO_SPANS: readonly Span[] = [];
 
 /**
- * Words the engine's tables may take for a value, or for a word after one, that are options of the
- * statement: SSH key types, NX-OS and IOS-XR SNMP options. Lower case.
+ * The statements of a line that hold a policy word where the engine's tables expect a secret (D3
+ * rule 2), as ranges of the line: a value the tables find inside one is no secret. A line is one
+ * statement unless it is a one-line brace document, where each statement is judged on its own, so a
+ * policy statement never hides the secrets of the statements beside it.
  */
-const OPTION_WORDS: ReadonlySet<string> = new Set([
-  'ssh-rsa',
-  'ssh-dss',
-  'ssh-ed25519',
-  'ecdsa-sha2-nistp256',
-  'ecdsa-sha2-nistp384',
-  'ecdsa-sha2-nistp521',
-  'localizedkey',
-  'localizedv2key',
-  'engineid',
-  'systemowner',
-  'lrowner',
-]);
+export const notASecretSpans = (line: string, parents: readonly string[]): readonly Span[] => {
+  // most lines match no pattern and stand in no such section: nothing to split
+  let section = false;
+  for (const parent of parents) if (parent.includes('policy-options') || parent.includes('password')) section = true;
+  const brace = line.includes('{');
+  if (!section && !NOT_A_SECRET.some((re) => re.test(line)) && !(brace && (line.includes('policy-options') || line.includes('password')))) return NO_SPANS;
+  const out: Span[] = [];
+  const above = parents.map((p) => tokenize(p).map((t) => t.word));
+  for (const part of statementsOf(line, tokenize(line), above)) {
+    const first = part.all[0];
+    const last = part.all[part.all.length - 1];
+    if (!first || !last) continue;
+    const text = line.slice(first.start, last.end);
+    if (NOT_A_SECRET.some((re) => re.test(text)) || isPolicySection(part.parents) || isPasswordPolicy(part.parents)) out.push({ start: first.start, end: last.end });
+  }
+  return out;
+};
 
+/** SSH public key types: the word after a `...key` word that names the kind of key, not the key. */
+const KEY_TYPES: ReadonlySet<string> = new Set(['ssh-rsa', 'ssh-dss', 'ssh-ed25519', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521']);
+/** Options that end an NX-OS `snmp-server user` statement. */
+const SNMP_USER_OPTIONS: ReadonlySet<string> = new Set(['localizedkey', 'localizedv2key', 'engineid']);
+/** IOS-XR `snmp-server community <c> RO SystemOwner`: the owner after the access word. */
+const SNMP_COMMUNITY_OWNERS: ReadonlySet<string> = new Set(['systemowner', 'lrowner']);
 /** AOS-Switch `encrypted-password manager|operator|port-access ...`: the role, not the password. */
 const AOS_PASSWORD_ROLES: ReadonlySet<string> = new Set(['manager', 'operator', 'port-access']);
 
 /**
- * True for a value the engine's tables found that is an option word, not a secret: `value` after the
- * word `before` (lower case, '' when none).
+ * True for a value the engine's tables found that is an option of its statement, not a secret.
+ * Each word counts only where the statement has it as an option: `value` after the word `before`, in
+ * a line whose first two words are `first` and `second` (all lower case, '' when none). Anywhere
+ * else the same word is a value like any other (`username bob secret 0 engineID`).
  */
-export const isOptionValue = (value: string, before: string): boolean => {
+export const isOptionValue = (value: string, before: string, first: string, second: string): boolean => {
   const v = value.toLowerCase();
-  if (OPTION_WORDS.has(v)) return true;
-  if (before === 'encrypted-password' && AOS_PASSWORD_ROLES.has(v)) return true;
-  // one or two characters of punctuation (`/`, `]`) end a list or a path; they are no password
-  if (v.length > 2) return false;
-  for (let i = 0; i < v.length; i++) {
-    const c = v.charCodeAt(i);
-    if ((c >= 48 && c <= 57) || (c >= 97 && c <= 122) || c > 127) return false;
-  }
-  return true;
+  if (KEY_TYPES.has(v)) return before.endsWith('key');
+  if (before === 'encrypted-password') return AOS_PASSWORD_ROLES.has(v);
+  if (first !== 'snmp-server') return false;
+  if (second === 'user') return SNMP_USER_OPTIONS.has(v) && before !== 'user';
+  return second === 'community' && SNMP_COMMUNITY_OWNERS.has(v) && before !== 'community';
 };
 
 // ---------------------------------------------------------------------------
@@ -450,6 +456,7 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
       return startsWithSeq(s.words, ['configure', 'account']) ? tokenValue(s, 2, 'user') : [];
     },
   },
+  { vendors: ['cumulus-linux'], find: after('user', 'system', 'aaa', 'user') }, // NVUE `nv set system aaa user <user> ...`
   { vendors: ['huawei-vrp'], find: first('user', 'local-user') },
   { vendors: ['huawei-vrp'], find: after('user', 'ssh', 'user') },
   { vendors: ['huawei-vrp'], find: after('user', 'snmp-agent', 'usm-user', 'v3') },
@@ -612,6 +619,9 @@ const ordered = (values: FoundValue[]): FoundValue[] => {
 
 type Words = readonly (readonly string[])[];
 
+/** Enclosing blocks a statement of a one-line brace document is given. */
+const MAX_PARENTS = 8;
+
 /**
  * The statements of a line. One, the line itself, unless the line is a one-line brace document: a
  * block opens on it and goes on (`system { host-name r1; login { message "x"; } }`). Then each
@@ -634,7 +644,9 @@ const statementsOf = (line: string, all: readonly Token[], parents: Words): { al
   const stack: (readonly string[])[] = [...parents];
   let from = 0;
   const close = (to: number): void => {
-    if (to > from) out.push({ all: all.slice(from, to), parents: [...stack] });
+    // the nearest blocks only: no row looks further up, and a copy of the whole stack for every
+    // statement is quadratic in the depth of a one-line document
+    if (to > from) out.push({ all: all.slice(from, to), parents: stack.length > MAX_PARENTS ? stack.slice(-MAX_PARENTS) : stack.slice() });
     from = to;
   };
   for (let i = 0; i < all.length; i++) {
