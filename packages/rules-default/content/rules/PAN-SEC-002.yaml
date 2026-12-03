@@ -1,1 +1,13 @@
 title: "Allow rules should have security profiles attached"
+checks: |
+  Reads the security rules under `rulebase security rules` on Palo Alto PAN-OS. Each enabled rule whose action is `allow` and that has no `profile-setting` (a profile group or individual profiles) is an `error`, one finding per rule. Disabled rules and rules that deny, drop or reset are not judged.
+
+  Panorama pre-rules and post-rules are not read.
+why: |
+  Security profiles scan allowed traffic for threats such as viruses, malware and spyware. Palo Alto Networks' best practices say to attach the appropriate Security profiles or Security profile group to every Security policy rule that allows traffic. Traffic that a rule blocks is not inspected.
+sources:
+  - title: "Palo Alto Networks: Security Policy Rule Best Practices"
+    url: https://docs.paloaltonetworks.com/best-practices/security-policy-best-practices/security-policy-best-practices/deploy-security-policy-best-practices/security-policy-rule-best-practices
+  - title: "Palo Alto Networks: Plan Security Policy Best Practices"
+    url: https://docs.paloaltonetworks.com/best-practices/security-policy-best-practices/security-policy-best-practices/plan-security-policy-best-practices
+topic: security-profiles

@@ -1,3 +1,4 @@
 # Needs a title, a "why it matters" paragraph, its source and a checked record.
 
 title: "External BGP neighbors should have an import policy"
+topic: bgp-route-filtering

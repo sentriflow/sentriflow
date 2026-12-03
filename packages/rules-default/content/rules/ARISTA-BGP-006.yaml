@@ -1,1 +1,9 @@
-title: "BGP graceful restart recommended"
+title: "BGP graceful restart should be enabled"
+checks: |
+  Reads each `router bgp` section on Arista EOS. A section without `graceful-restart` (or `bgp graceful-restart`), with or without options such as `restart-time`, directly under it is an `info` finding. The line does not count under an address family or a VRF, and `graceful-restart-helper` does not count.
+why: |
+  When BGP on a router restarts, its peers see the session go down and come up again. RFC 4724 calls this a routing flap, and says such flaps may create transient forwarding black holes and forwarding loops. Graceful restart lets a router say that it can preserve its forwarding state during a BGP restart, and sets out how its peers temporarily retain the routing information they learned from it.
+sources:
+  - title: "RFC 4724: Graceful Restart Mechanism for BGP"
+    url: https://www.rfc-editor.org/rfc/rfc4724
+topic: bgp-graceful-restart

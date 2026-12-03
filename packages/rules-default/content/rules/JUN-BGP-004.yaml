@@ -1,2 +1,13 @@
-title: "EBGP groups should use TTL security (GTSM)"
+title: "eBGP groups should use TTL security (GTSM)"
+checks: |
+  Reads the top-level `protocols bgp` stanza on Juniper Junos and judges the peers of every group with `type external`. A peer passes when `ttl 255` or `apply-macro ttl-security` is set at the neighbour, group or `bgp` level. A single-hop peer without either is a `warning`. A peer with `multihop` at any level is an `info` finding instead, because GTSM does not apply to multihop sessions.
+
+  When no peer of a group passes, the group gets one finding; otherwise each failing neighbour gets its own. The firewall filter that discards BGP packets with a lower TTL is not checked. Session authentication is checked by JUN-BGP-003.
+why: |
+  The Generalized TTL Security Mechanism (GTSM, RFC 5082), also called TTL security, has BGP routers send their packets with a TTL of 255 and check the TTL of what they receive. A packet with TTL 255 cannot come from a host that is not directly connected, so this stops spoofing attacks from third parties outside the shared link. RFC 7454 (BCP 194) says operators should implement TTL security on directly connected BGP peerings.
+sources:
+  - title: "RFC 7454: BGP Operations and Security (BCP 194), section 5.2"
+    url: https://www.rfc-editor.org/rfc/rfc7454#section-5.2
+  - title: "RFC 5082: The Generalized TTL Security Mechanism (GTSM)"
+    url: https://www.rfc-editor.org/rfc/rfc5082
 topic: bgp-ttl-security

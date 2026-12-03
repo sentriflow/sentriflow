@@ -1,1 +1,13 @@
-title: "Avoid using \"any\" application in allow rules"
+title: "Allow rules should name applications, not \"any\""
+checks: |
+  Reads the security rules under `rulebase security rules` on Palo Alto PAN-OS. Each enabled allow rule whose `application` is `any` is a `warning`, one finding per rule. Disabled rules and rules that deny, drop or reset are not judged.
+
+  Rules with any source and any destination are reported by PAN-SEC-004.
+why: |
+  Palo Alto Networks' documentation says port-based rules allow any application on their ports, which increases the attack surface because any application can use an open port. Its best practices say to avoid them, and to select the applications you want to allow on each rule.
+sources:
+  - title: "Palo Alto Networks: Migrate Port-Based to App-ID Based Security Policy Rules"
+    url: https://docs.paloaltonetworks.com/ngfw/administration/app-id/security-policy-rule-optimization/migrate-port-based-to-app-id-based-security-policy-rules
+  - title: "Palo Alto Networks: Security Policy Rule Best Practices"
+    url: https://docs.paloaltonetworks.com/best-practices/security-policy-best-practices/security-policy-best-practices/deploy-security-policy-best-practices/security-policy-rule-best-practices
+topic: any-application

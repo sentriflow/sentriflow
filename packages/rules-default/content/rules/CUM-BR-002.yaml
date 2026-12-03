@@ -1,1 +1,13 @@
-title: "Bridge should have member ports configured"
+title: "Bridges should have member ports"
+checks: |
+  Reads each `iface` stanza in a Cumulus Linux `/etc/network/interfaces` file whose name contains `bridge`, or is `br_default` or `br` followed by digits. A stanza without a `bridge-ports` line is an `error`, one finding per stanza. The name test also matches sub-interfaces such as `bridge.10`, which are reported too.
+
+  VLANs on a VLAN-aware bridge are checked by CUM-BR-001.
+why: |
+  A bridge connects the physical and logical interfaces of the switch into a single layer 2 domain. NVIDIA's Cumulus Linux documentation says that Cumulus Linux does not put all ports into a bridge by default, and its VLAN-aware bridge example lists the member ports with `bridge-ports`.
+sources:
+  - title: "NVIDIA Cumulus Linux: Ethernet Bridging - VLANs"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-2/Ethernet-Bridging-VLANs/
+  - title: "NVIDIA Cumulus Linux: VLAN-aware Bridge Mode"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-2/Ethernet-Bridging-VLANs/VLAN-aware-Bridge-Mode/
+topic: bridge-members

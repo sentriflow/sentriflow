@@ -1,2 +1,17 @@
-title: "SNMP community should not be public/private"
+title: "SNMP communities must not be named public or private"
+checks: |
+  Reads the `snmp` stanza on Juniper Junos. Each `community` named `public` or `private`, in any letter case, is an `error`, one finding per community. The message masks the name.
+
+  SNMPv1 and v2c communities in general are reported by JUN-MGMT-005.
+why: |
+  An SNMP community string is a password that controls a client's access to the device. Juniper's documentation says that if no `clients` statement is present, all clients are allowed. SNMPv1 and SNMPv2c send the community in plain text, and RFC 3410 calls them fundamentally insecure.
+
+  Cisco's SNMP guide says not to use well-known community strings such as public or private.
+sources:
+  - title: "Juniper Junos OS: SNMP Communities"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/snmp-communities.html
+  - title: "RFC 3410: Introduction and Applicability Statements for Internet-Standard Management Framework"
+    url: https://www.rfc-editor.org/rfc/rfc3410
+  - title: "Cisco: Secure Simple Network Management Protocol"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html
 topic: snmp-community

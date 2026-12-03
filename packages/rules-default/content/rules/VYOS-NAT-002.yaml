@@ -1,1 +1,11 @@
-title: "NAT rules should have translation configured"
+title: "NAT rules should have a translation"
+checks: |
+  Reads `nat source` and `nat destination` on VyOS. Each `rule` without a `translation` statement is an `error`, one finding per rule.
+
+  The outbound interface of NAT rules is checked by VYOS-NAT-001.
+why: |
+  VyOS's NAT documentation says every NAT rule has a translation command defined, and that the translation address is the address used when the address information in a packet is replaced: the source address for source NAT, the destination address for destination NAT. For source NAT it can be `masquerade`, which uses the primary address of the outbound interface.
+sources:
+  - title: "VyOS documentation: NAT44"
+    url: https://docs.vyos.io/en/rolling/configuration/nat/nat44.html
+topic: nat-translation

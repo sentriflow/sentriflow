@@ -1,1 +1,6 @@
-title: "Management API should use HTTPS"
+title: "eAPI should use HTTPS, not plain HTTP"
+checks: |
+  Reads each `management api http-commands` section on Arista EOS. A section that serves plain HTTP (`protocol http`, or `protocol http port <n>`) and has no `protocol https` or `transport https` line is an `error`. `protocol http localhost` serves the loopback address only and does not count, and neither does HTTP switched off with `no protocol http`. A section with no `protocol` line passes, and so does one with `protocol https`. The section is judged whether or not it is `shutdown`.
+
+  HTTP served alongside HTTPS is reported by ARISTA-MGMT-014.
+topic: http-management

@@ -1,1 +1,11 @@
-title: "HA should be configured for production firewalls"
+title: "High availability should be configured"
+checks: |
+  Reads each `deviceconfig` stanza on Palo Alto PAN-OS. A stanza without a `high-availability` block, or with an empty one, is an `info` finding. Any setting inside the block passes, even `enabled no`.
+
+  Backup HA links are checked by PAN-HA-002, and link and path monitoring by PAN-HA-003.
+why: |
+  Palo Alto Networks' documentation describes two firewalls set up as an HA pair, with their configuration synchronized, to prevent a single point of failure: when one fails, a peer firewall takes over. HA provides redundancy to ensure business continuity.
+sources:
+  - title: "Palo Alto Networks Next-Generation Firewall: High Availability"
+    url: https://docs.paloaltonetworks.com/ngfw/administration/high-availability
+topic: high-availability

@@ -1,1 +1,15 @@
-title: "EBGP peers should have import and export policies"
+title: "eBGP peers should have import and export policies"
+checks: |
+  Reads the `bgp` stanza under `protocols` on Juniper Junos and judges the peers of every group with `type external`. A peer with no `import` statement at the neighbour, group or `bgp` level is a `warning`, and so is a peer with no `export` statement. When no peer of a group passes for a direction, the group gets one finding for it; otherwise each failing neighbour gets its own.
+
+  `defaults ebgp no-policy receive reject` (or `reject-always`) under `bgp` turns off the import check, and `defaults ebgp no-policy advertise reject` (or `reject-always`) the export check. The rule does not read what the policies do. iBGP groups are not judged.
+why: |
+  Without policies, the Junos default BGP policy accepts all routes received from configured neighbours and readvertises all active BGP routes to all BGP speakers. PTX Series routers have a different default.
+
+  RFC 8212 says many deployed BGP speakers send and accept any and all route announcements by default, and that permissive default policies can cause route leaks. It changes the default for eBGP: routes from an eBGP peer are not used without an explicit import policy, and none are sent to it without an explicit export policy.
+sources:
+  - title: "RFC 8212: Default External BGP (EBGP) Route Propagation Behavior without Policies"
+    url: https://www.rfc-editor.org/rfc/rfc8212
+  - title: "Juniper Junos OS: Default Routing Policies"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policy-routing-policies-actions-defaults.html
+topic: bgp-route-filtering

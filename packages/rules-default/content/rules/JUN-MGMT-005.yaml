@@ -1,1 +1,11 @@
-title: "SNMPv3 should be used instead of v1/v2c communities"
+title: "SNMPv3 should be used instead of v1 and v2c communities"
+checks: |
+  Reads the top-level `snmp` stanza on Juniper Junos. When it has at least one `community` and no `v3` statement, it is a `warning`, one finding per stanza. The rule does not check the SNMPv3 security level.
+
+  Communities named `public` or `private` are reported by JUN-SNMP-001.
+why: |
+  SNMPv1 and SNMPv2c support only trivial authentication, based on community strings sent in plain text, and RFC 3410 calls them fundamentally insecure. SNMPv3 adds authentication and privacy (encryption): its security capabilities provide data integrity, source authenticity and confidentiality.
+sources:
+  - title: "RFC 3410: Introduction and Applicability Statements for Internet-Standard Management Framework"
+    url: https://www.rfc-editor.org/rfc/rfc3410
+topic: snmpv3

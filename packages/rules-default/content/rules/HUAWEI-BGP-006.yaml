@@ -1,1 +1,2 @@
 title: "External BGP peers should have prefix filtering configured"
+topic: bgp-route-filtering
