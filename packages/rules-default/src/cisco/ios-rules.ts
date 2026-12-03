@@ -972,6 +972,17 @@ const globalStatementsOf = (ast: ConfigNode[]): GlobalStatements => {
     }
   };
   walk(ast);
+  // Explicit IOS statements win: "cdp run" / "lldp run" (with or without "no")
+  // do not exist on NX-OS, so a top-level "feature <x>" line on such a config
+  // does not make it NX-OS.
+  if (
+    statements.has('lldp run') ||
+    statements.has('no lldp run') ||
+    statements.has('cdp run') ||
+    statements.has('no cdp run')
+  ) {
+    nxos = false;
+  }
   const result = { statements, nxos };
   globalStatementsCache.set(ast, result);
   return result;

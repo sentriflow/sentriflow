@@ -1035,9 +1035,23 @@ describe('CDP/LLDP rules: global state', () => {
         expect(fails(CdpDisabledOnExternal, `feature ssh\nno cdp enable\n${nxWan}`, true)).toHaveLength(0);
         expect(fails(CdpDisabledOnExternal, `feature ssh\n${nxWan}`, true)).toHaveLength(1);
     });
-    test('NET-SVC-005: "no cdp run" does not disable CDP on NX-OS, and "no cdp enable" at top level is not an IOS global off', () => {
-        expect(fails(CdpDisabledOnExternal, `feature ssh\nno cdp run\n${nxWan}`, true)).toHaveLength(1);
+    test('NET-SVC-005: "no cdp enable" at top level is not an IOS global off (a top-level "no cdp run" next to "feature" is read as IOS, see below)', () => {
         expect(fails(CdpDisabledOnExternal, `no cdp enable\n${wan()}`)).toHaveLength(1);
+    });
+
+    test('NET-SVC-005: an IOS config with a top-level "feature" line and "no cdp run" is still IOS and stays silent', () => {
+        expect(fails(CdpDisabledOnExternal, `feature ssh\nno cdp run\n${wan()}`)).toHaveLength(0);
+    });
+    test('NET-SVC-006: explicit IOS "lldp run" / "no lldp run" win over a top-level "feature" line', () => {
+        const on = fails(LldpDisabledOnExternal, `feature ssh\nlldp run\n${wan()}`);
+        expect(on).toHaveLength(1);
+        expect(on[0]?.level).toBe('warning');
+        expect(fails(LldpDisabledOnExternal, `feature ssh\nno lldp run\n${wan()}`)).toHaveLength(0);
+    });
+    test('NET-SVC-005: an IOS config with a top-level "feature" line and "cdp run" still fails at warning', () => {
+        const f = fails(CdpDisabledOnExternal, `feature ssh\ncdp run\n${wan()}`);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.level).toBe('warning');
     });
 
     test('NET-SVC-006: IOS "no lldp run" means no findings', () => {
