@@ -793,9 +793,24 @@ function configurationStart(configText: string): number {
  */
 function detectionSample(configText: string): string {
   const start = configurationStart(configText);
-  if (start <= 0) return configText.slice(0, DETECTION_SAMPLE);
-  if (start <= DETECTION_SAMPLE) return configText.slice(0, start + DETECTION_SAMPLE);
-  return `${configText.slice(0, DETECTION_SAMPLE)}\n${configText.slice(start, start + DETECTION_SAMPLE)}`;
+  if (start <= 0) return wholeLines(configText, 0, DETECTION_SAMPLE);
+  if (start <= DETECTION_SAMPLE) return wholeLines(configText, 0, start + DETECTION_SAMPLE);
+  return `${wholeLines(configText, 0, DETECTION_SAMPLE)}\n${wholeLines(configText, start, DETECTION_SAMPLE)}`;
+}
+
+/**
+ * `length` characters of `text` from `from`, without a last line the cut
+ * would leave partial. Half a line is not what the device wrote: `interface
+ * Ethernet1/0` cut to `interface Ethernet1` reads as another platform, so the
+ * answer would depend on where the cut falls (gecko#60). A sample that is one
+ * long line is cut as before.
+ */
+function wholeLines(text: string, from: number, length: number): string {
+  const end = from + length;
+  if (end >= text.length) return text.slice(from);
+  if (text[end] === '\n' || text[end] === '\r' || text[end - 1] === '\n') return text.slice(from, end);
+  const lastBreak = text.lastIndexOf('\n', end - 1);
+  return lastBreak <= from ? text.slice(from, end) : text.slice(from, lastBreak + 1);
 }
 
 /**

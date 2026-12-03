@@ -31,12 +31,15 @@ const DIR_TO_VENDOR: Record<string, string> = {
   vyos: 'vyos',
 };
 
+/** Fixture directories that hold no vendor's configurations: `sanitize` (sanitize-recall.test.ts checks its detection). */
+const NOT_VENDOR_DIRS: ReadonlySet<string> = new Set(['sanitize']);
+
 describe('vendor detection over fixtures', () => {
   test('every fixture directory is mapped', () => {
     const dirs = readdirSync(FIXTURES).filter((d) =>
       statSync(join(FIXTURES, d)).isDirectory()
     );
-    expect(dirs.filter((d) => !(d in DIR_TO_VENDOR))).toEqual([]);
+    expect(dirs.filter((d) => !(d in DIR_TO_VENDOR) && !NOT_VENDOR_DIRS.has(d))).toEqual([]);
   });
 
   for (const [dir, expected] of Object.entries(DIR_TO_VENDOR)) {
@@ -50,6 +53,30 @@ describe('vendor detection over fixtures', () => {
       });
     }
   }
+});
+
+describe('the detection sample ends on a whole line (gecko#60)', () => {
+  // 2000 characters end right after `interface Ethernet1` of `interface Ethernet1/0`; the half line
+  // matched the Arista pattern for `interface Ethernet<n>`, so the answer depended on the length of
+  // the lines before it (the corpus file that showed it flipped when its descriptions were replaced)
+  const head = 'version 15.1\nhostname r1\n';
+  const cutAt = 2000 - 'interface Ethernet1'.length;
+  const text = `${head}${'!\n'.repeat((cutAt - head.length) / 2)}interface Ethernet1/0\n ip address 10.0.0.1 255.255.255.0\n!\nend\n`;
+
+  test('the cut falls inside the interface name', () => {
+    expect(text.slice(0, 2000).endsWith('interface Ethernet1')).toBe(true);
+  });
+
+  test('a line cut in half is not read', () => {
+    expect(detectVendorWithConfidence(text).vendor?.id).toBe('cisco-ios');
+    expect(detectVendor(text).id).toBe('cisco-ios');
+  });
+
+  test('one line shorter or longer, the answer is the same', () => {
+    for (const pad of ['', '!\n', '!!\n', 'service timestamps log datetime msec\n']) {
+      expect(detectVendorWithConfidence(`${head}${pad}${text.slice(head.length)}`).vendor?.id).toBe('cisco-ios');
+    }
+  });
 });
 
 describe('detectVendorWithConfidence', () => {
