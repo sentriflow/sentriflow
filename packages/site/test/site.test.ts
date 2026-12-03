@@ -186,8 +186,8 @@ describe('other pages', () => {
       const sub = read(url.slice(ORIGIN.length));
       for (const n of sub.matchAll(/<loc>([^<]+)<\/loc>/g)) locs.push(n[1] ?? '');
     }
-    // Exactly the indexable pages: no noindex rule page (unfinished or removed) is listed.
-    expect(locs.sort()).toEqual([...INDEXED, ...INDEXABLE_RULES].map((p) => `${ORIGIN}${p}`).sort());
+    // Exactly the indexable pages (the catalogue included): no noindex rule page (unfinished or removed) is listed.
+    expect(locs.sort()).toEqual([...INDEXED, '/rules/', ...INDEXABLE_RULES].map((p) => `${ORIGIN}${p}`).sort());
     expect(INDEXABLE_RULES.length).toBeGreaterThan(0);
   });
 
@@ -879,5 +879,109 @@ describe('community page, "Finish a rule page"', () => {
     expect(html).toContain('id="adopt"');
     expect(decode(html)).toContain('Finish a rule page');
     expect(hrefsOf(html)).toContain(CONTRIB);
+  });
+});
+
+describe('rule catalogue', () => {
+  const html = read('rules/index.html');
+  const css = read('rules/filters.css');
+  const json = JSON.parse(read('rules/rules.json')) as { version: string; generated: string; rules: Array<Record<string, unknown>> };
+  const rows = [...html.matchAll(/<tr\b([^>]*\bdata-v="[^"]*"[^>]*)>/g)].map((m) => m[1] ?? '');
+  const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const categories = [...new Set(DATA.rules.map((r) => r.category))];
+
+  test('has one row per active rule, in vendor order then id', () => {
+    expect(rows.length).toBe(DATA.rules.length);
+    const ids = [...html.matchAll(/<th scope="row"><a class="mono" href="\/rules\/([^/"]+)\/">/g)].map((m) => m[1] ?? '');
+    const order = new Map(DATA.vendors.map((v, i) => [v.id, i]));
+    const want = [...DATA.rules]
+      .sort((a, b) => (order.get(a.vendors[0] ?? '') ?? 99) - (order.get(b.vendors[0] ?? '') ?? 99) || (a.id < b.id ? -1 : 1))
+      .map((r) => r.id);
+    expect(ids).toEqual(want);
+  });
+
+  test('rows carry data-v, data-s and data-c', () => {
+    const doc = rows.find((r) => r.includes('data-s=') && DATA.vendors.every((v) => r.includes(v.id)));
+    expect(doc).toBeDefined();
+    const ids = [...html.matchAll(/<tr\b[^>]*\bdata-v="([^"]*)"[^>]*>\s*<th scope="row"><a class="mono" href="\/rules\/([^/"]+)\//g)];
+    const docRow = ids.find((m) => m[2] === 'NET-DOC-001');
+    expect((docRow?.[1] ?? '').split(' ')).toEqual(DATA.vendors.map((v) => v.id));
+    for (const r of rows) {
+      expect(r).toMatch(/data-s="(error|warning|info)"/);
+      expect(r).toMatch(/data-c="[a-z0-9-]+"/);
+    }
+  });
+
+  test('filters.css has one rule per platform, category and severity, and is linked from /rules/ only', () => {
+    const rules = css.split('\n').filter((l) => l.startsWith('.cat:has('));
+    expect(rules.length).toBe(DATA.vendors.length + categories.length + 3);
+    for (const v of DATA.vendors) expect(css).toContain(`#f-platform option[value="${v.id}"]:checked) tr[data-v]:not([data-v~="${v.id}"]) { display: none; }`);
+    for (const c of categories) expect(css).toContain(`#f-cat option[value="${slug(c)}"]:checked) tr[data-c]:not([data-c="${slug(c)}"]) { display: none; }`);
+    for (const s of ['error', 'warning', 'info']) expect(css).toContain(`#f-sev-${s}:not(:checked)) tr[data-s="${s}"] { display: none; }`);
+    expect(css).toContain('@supports not selector(:has(*))');
+    expect(css).toContain('counter-increment');
+    expect(css).not.toContain('<');
+    const linking = htmlFiles().filter((f) => readFileSync(f, 'utf8').includes('/rules/filters.css')).map((f) => relative(DIST, f));
+    expect(linking).toEqual([join('rules', 'index.html')]);
+    expect(html).toContain('<link rel="stylesheet" href="/rules/filters.css">');
+  });
+
+  test('the filter controls exist, with severity counts', () => {
+    expect(html).toContain('id="f-platform"');
+    expect(html).toContain('id="f-cat"');
+    for (const s of ['error', 'warning', 'info']) {
+      const n = DATA.rules.filter((r) => r.level === s).length;
+      expect(html).toMatch(new RegExp(`id="f-sev-${s}"[^>]*checked`));
+      expect(decode(html)).toContain(`(${n})`);
+    }
+    expect(html).toMatch(/<div class="cat"/);
+    expect(html).not.toContain('<input type="search"');
+  });
+
+  test('has the lede, title, description, JSON link and no script but copy.js', () => {
+    expect(decode(html)).toContain(`${DATA.rules.length} rules for ${DATA.vendors.length} platforms, as shipped in SentriFlow ${DATA.build.version}. Each has its own page.`);
+    expect(html).toContain('<title>All rules | SentriFlow</title>');
+    const d = decode(html.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '');
+    expect(d.length).toBeGreaterThanOrEqual(110);
+    expect(d.length).toBeLessThanOrEqual(155);
+    expect(d).toContain(String(DATA.rules.length));
+    expect(hrefsOf(html)).toContain('/rules/rules.json');
+    const srcs = [...html.matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1]);
+    expect(srcs).toEqual(['/copy.js']);
+    expect(html).toContain('rules shown');
+  });
+
+  test('jump links to /vendors/ appear only while VENDOR_PAGES is on', () => {
+    const hrefs = hrefsOf(html).filter((h) => h.startsWith('/vendors/'));
+    if (VENDOR_PAGES) expect(hrefs).toEqual(DATA.vendors.map((v) => `/vendors/${v.id}/#rules`));
+    else {
+      expect(hrefs).toEqual([]);
+      expect(decode(html)).not.toContain('Jump to a platform');
+    }
+  });
+
+  test('incomplete rules carry a tag that links to /community/#adopt', () => {
+    const needsEx = DATA.rules.filter((r) => !r.completeness.examples).length;
+    const needsExpl = DATA.rules.filter((r) => !r.completeness.title || !r.completeness.why).length;
+    expect(needsEx).toBeGreaterThan(0);
+    expect((html.match(/\(needs example\)/g) ?? []).length).toBe(needsEx);
+    expect((html.match(/\(needs explanation\)/g) ?? []).length).toBe(needsExpl);
+    expect(html).toContain('href="/community/#adopt"');
+  });
+
+  test('lists the removed rules with links to their pages', () => {
+    expect(decode(html)).toContain('Removed rules');
+    for (const x of DATA.removed) expect(hrefsOf(html)).toContain(`/rules/${x.id}/`);
+  });
+
+  test('rules.json has the public fields only', () => {
+    expect(json.version).toBe(DATA.build.version);
+    expect(json.rules.length).toBe(DATA.rules.length);
+    const fields = ['id', 'title', 'vendors', 'level', 'levels', 'category', 'cwe', 'remediation', 'description', 'url', 'indexable'];
+    for (const r of json.rules) {
+      expect(Object.keys(r).every((k) => fields.includes(k))).toBe(true);
+      for (const banned of ['examples', 'checks', 'why', 'messages', 'sources']) expect(r).not.toHaveProperty(banned);
+      expect(String(r.url)).toBe(`${ORIGIN}/rules/${String(r.id)}/`);
+    }
   });
 });

@@ -146,3 +146,16 @@ export function linkRuleIds(html: string, ids: ReadonlySet<string>, self?: strin
     )
     .join('');
 }
+
+/** Lower-case, hyphen-separated slug of a category name: the `data-c` value and the `#f-cat` option value. */
+export function categorySlug(category: string): string {
+  return category.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+/** What a rule page still lacks, as the catalogue's tag words (they link to the adopt section). */
+export function needsTags(rule: SiteRule): string[] {
+  const tags: string[] = [];
+  if (!rule.completeness.examples) tags.push('needs example');
+  if (!rule.completeness.title || !rule.completeness.why) tags.push('needs explanation');
+  return tags;
+}

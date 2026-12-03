@@ -67,6 +67,8 @@ const crumbLd = breadcrumbs && breadcrumbs.length > 0
 {crumbLd && <script type="application/ld+json" set:html={jsonLdString(crumbLd)} />}
 {/* Once per page, so a second command chip cannot register duplicate handlers. */}
 <script is:inline src="/copy.js" defer></script>
+{/* Page-specific head elements, e.g. the catalogue's filters.css. */}
+<slot name="head" />
 </head>
 <body>
 <svg class="sprite" aria-hidden="true" focusable="false">

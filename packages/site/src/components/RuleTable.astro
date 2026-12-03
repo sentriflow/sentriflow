@@ -6,7 +6,7 @@
  */
 import SeverityMark from './SeverityMark.astro';
 import { getSiteData, ruleHref } from '../lib/data';
-import { platformLabel, ruleHeading } from '../lib/text';
+import { categorySlug, needsTags, platformLabel, ruleHeading } from '../lib/text';
 import type { SiteRule } from '../lib/types';
 
 interface Props {
@@ -14,8 +14,13 @@ interface Props {
   caption: string;
   /** Adds the Platform column. */
   showPlatform?: boolean | undefined;
+  /**
+   * Catalogue mode: rows carry data-v, data-s and data-c for the CSS filters,
+   * and an incomplete rule gets a "(needs example)" / "(needs explanation)" tag.
+   */
+  filterable?: boolean | undefined;
 }
-const { rules, caption, showPlatform = false } = Astro.props;
+const { rules, caption, showPlatform = false, filterable = false } = Astro.props;
 const vendors = showPlatform ? getSiteData().vendors : [];
 ---
 <div class="table-scroll" role="region" aria-label={caption} tabindex="0">
@@ -28,9 +33,9 @@ const vendors = showPlatform ? getSiteData().vendors : [];
     </tr></thead>
     <tbody>
       {rules.map((r) => (
-        <tr>
+        <tr {...(filterable ? { 'data-v': r.vendors.join(' '), 'data-s': r.level, 'data-c': categorySlug(r.category) } : {})}>
           <th scope="row"><a class="mono" href={ruleHref(r.id)}>{r.id}</a></th>
-          <td>{ruleHeading(r)}</td>
+          <td>{ruleHeading(r)}{filterable && needsTags(r).map((t) => <>{' '}<a class="needs" href="/community/#adopt">({t})</a></>)}</td>
           <td><SeverityMark level={r.level} /></td>
           {showPlatform && <td>{platformLabel(r, vendors)}</td>}
           <td>{r.category}</td>
