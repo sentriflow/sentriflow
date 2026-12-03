@@ -2,7 +2,7 @@
 
 Results from the real-world configuration corpus (gecko#43). It measures, per vendor, how often SentriFlow detects the vendor correctly, parses the file without warnings or crashes, and how many findings each rule produces per thousand lines (kLOC). It feeds decision 0002 (which newly exported rules are noisy) and decision 0013 (vendor tiers, and the order of the parser fixes #47, #46 and #64). The vendor tiers below are published in the [README](../README.md#supported-vendors).
 
-Current run: 2026-12-03 against engine commit `13c9e5d` (the 0.11 follow-ups with the EdgeOS set-form detection fix, gecko#60), on the same 2,512 files from 16 public repositories as the previous run (see "EdgeOS set-form detection" below). Previous runs: 2026-12-03 against `c478f5c` (the 0.11 follow-ups: five new rules and the rule fixes, with the VyOS top-level stanza fix), `9cbaa56` (the same follow-ups without the VyOS top-level stanza fix) and `1c32327` (the 0.11.0 code with the CDP/LLDP and console-line fixes, which changed no finding), 2026-12-02 against `82c3d06` (the 0.11.0 integration code with the milestone review fixes: 11 rules opened from the former commercial set, three rule changes), `4ef9234` (the 0.11.0 code before the milestone review), `ee503a1` (part 5), `49f80a6` (part 4: the 1,652 files of the earlier runs at the same pins, the netutils ArubaOS sample, and 859 files from 7 new sources), `a2671f5` (part 3) and `5d2d0e0` (part 2). Baseline: 2026-12-01 against `c397f45` (part 1). Earlier numbers are quoted below where they changed.
+Current run: 2026-12-03 against engine commit `43f910b` (Junos and PAN-OS rules no longer judge group, instance and template stanzas, gecko#60), on the same 2,512 files from 16 public repositories as the previous run (see "Junos and PAN-OS nested stanzas" below). Previous runs: 2026-12-03 against `13c9e5d` (the 0.11 follow-ups with the EdgeOS set-form detection fix), `c478f5c` (the 0.11 follow-ups: five new rules and the rule fixes, with the VyOS top-level stanza fix), `9cbaa56` (the same follow-ups without the VyOS top-level stanza fix) and `1c32327` (the 0.11.0 code with the CDP/LLDP and console-line fixes, which changed no finding), 2026-12-02 against `82c3d06` (the 0.11.0 integration code with the milestone review fixes: 11 rules opened from the former commercial set, three rule changes), `4ef9234` (the 0.11.0 code before the milestone review), `ee503a1` (part 5), `49f80a6` (part 4: the 1,652 files of the earlier runs at the same pins, the netutils ArubaOS sample, and 859 files from 7 new sources), `a2671f5` (part 3) and `5d2d0e0` (part 2). Baseline: 2026-12-01 against `c397f45` (part 1). Earlier numbers are quoted below where they changed.
 
 ## How to reproduce
 
@@ -179,7 +179,51 @@ Parser test snippets: the SRX gate change removes the JUN-ZONE-001, JUN-ZONE-002
 
 **CDP/LLDP and console-line fixes** (NET-SVC-005 and NET-SVC-006 pass every interface when CDP or LLDP is off globally, NET-SVC-006 reports `info` on IOS when neither `lldp run` nor `no lldp run` is set, NET-SEC-001 treats `line con`, `line tty` and absolute `line <n>` as lines). Re-run on the same 2,512 files (engine `1c32327`): no rule's finding count or file count changed, device or snippet, and `docs/corpus-summary.json` changes only in its run date and engine commit. The one corpus file with a global `no cdp run` or `no lldp run` is an Aruba AOS-Switch Oxidized fixture, which these Cisco rules do not read; no NX-OS device file has a NET-SVC-005 or NET-SVC-006 finding to lose; none of the IOS files with a NET-SVC-006 finding has a global LLDP line, so those findings are `info` (the generated report counts findings, not levels); and the 4 NET-SEC-001 findings, all on one Cisco IOS parser test snippet, are unchanged in number.
 
-### `c478f5c` to `13c9e5d` (this run)
+### `13c9e5d` to `43f910b` (this run)
+
+#### Junos and PAN-OS nested stanzas
+
+Same 2,512 files and pins (a re-run at `90d77a6`, the commit before the change, reproduces the committed `docs/corpus-summary.json` apart from its engine commit, so the VYOS-IF-002 member-port fix made in between changes no corpus count). A rule's selector matches at any depth, so rules on a top-level stanza also ran on stanzas of the same name inside Junos `groups`, `logical-systems` and `routing-instances`, in a security zone's `host-inbound-traffic protocols` list, and inside a Panorama `template` (gecko#60). They now judge only the stanzas listed in the changelog.
+
+Every finding of every Junos and PAN-OS file (341 device files and the parser test snippets) was compared before and after, by file, rule, line, node, level and message: 29,376 findings before, 29,228 after, 148 removed and none added. No removed finding was on a top-level stanza. By where the reported node lies: 83 inside `groups` (6 in a device file), 6 inside `logical-systems`, 30 on `routing-instances <name> system` (24 in device files), 4 on a zone's `host-inbound-traffic protocols` (all in one device file) and 25 inside a `template` (all in snippets; the 38 findings of PAN-NET-001 and PAN-ZONE-001 inside templates are unchanged). 34 of the 148 were in device files, in 5 files.
+
+"Snippets" is the count on parser test snippets, which the other tables leave out; it is given here because most nested stanzas in the corpus are Batfish grammar tests.
+
+| Rule | Vendor | Device files fired / applicable (before → after) | Device findings (before → after) | Snippets (before → after) | Review |
+|---|---|---|---|---|---|
+| JUN-SYS-001 | Junos | 178 / 314 (56.7%) → 177 / 314 (56.4%) | 182 → 177 | 635 → 624 | **Fixed.** Device: 1 on `groups node0 system` (lab-validation `onug_cost_optimized_s3_path` `fwl01`, line 2: the group sets only `syslog source-address` and `ntp source-address`; the top-level `system` has root authentication, so the file no longer fires) and 4 on `routing-instances dhcp-subs system`, the DHCP local server of the JVD broadband-edge `bng1_mx304` to `bng4_mx480` (line 1918 in `bng1`). |
+| JUN-SYS-002 | Junos | 83 / 314 (26.4%) → 82 / 314 (26.1%) | 87 → 82 | 632 → 621 | **Fixed.** The same 5 nodes; `fwl01` has `system services ssh` at the top level and no longer fires. |
+| JUN-SYS-003 | Junos | 231 / 314 (73.6%) → 230 / 314 (73.2%) | 235 → 230 | 633 → 622 | **Fixed.** The same 5 nodes; `fwl01` has a top-level `system syslog` and no longer fires. |
+| JUN-SYS-004 | Junos | 282 / 314 (89.8%) → 282 / 314 (89.8%) | 287 → 282 | 633 → 622 | **Fixed.** The same 5 nodes. All 5 files keep their top-level finding. |
+| JSON-JUNOS-003 | Junos | 285 / 314 (90.8%) → 285 / 314 (90.8%) | 290 → 285 | 633 → 622 | **Fixed.** The same 5 nodes. All 5 files keep their top-level finding. |
+| JSON-JUNOS-005 | Junos | 285 / 314 (90.8%) → 285 / 314 (90.8%) | 290 → 285 | 634 → 623 | **Fixed.** The same 5 nodes. All 5 files keep their top-level finding. |
+| JUN-OSPF-001 | Junos | 1 / 314 (0.3%) → 0 / 314 | 2 → 0 | 15 → 15 | **Fixed.** Both were `host-inbound-traffic protocols ospf` of the security zones `INSIDE` and `VPN` in `fwl01` (lines 258 and 264), read as an OSPF stanza without areas. |
+| JUN-CTRL-003 | Junos | 149 / 314 (47.5%) → 149 / 314 (47.5%) | 564 → 562 | 148 → 140 | **Fixed** for the same two zone protocol lists in `fwl01`; the file keeps its findings on real `protocols` stanzas. |
+| JUN-CTRL-002 | Junos | 12 / 314 (3.8%) → 12 / 314 (3.8%) | 46 → 46 | 14 → 14 | Device files unchanged. |
+| JUN-BGP-003 | Junos | 240 / 314 (76.4%) → 240 / 314 (76.4%) | 1816 → 1816 | 92 → 90 | Device files unchanged. |
+| JUN-BGP-005 | Junos | 187 / 314 (59.6%) → 187 / 314 (59.6%) | 857 → 857 | 25 → 23 | Device files unchanged. |
+| JUN-BGP-006 | Junos | 173 / 314 (55.1%) → 173 / 314 (55.1%) | 1055 → 1055 | 47 → 43 | Device files unchanged. |
+| JSON-JUNOS-004 | Junos | 24 / 314 (7.6%) → 24 / 314 (7.6%) | 65 → 65 | 44 → 42 | Device files unchanged. |
+| JUN-BGP-001 | Junos | 178 / 314 (56.7%) → 178 / 314 (56.7%) | 317 → 317 | 114 → 111 | Device files unchanged. |
+| JUN-BGP-002 | Junos | 134 / 314 (42.7%) → 134 / 314 (42.7%) | 265 → 265 | 4 → 4 | Device files unchanged. |
+| JUN-FW-001 | Junos | 72 / 314 (22.9%) → 72 / 314 (22.9%) | 84 → 84 | 77 → 75 | Device files unchanged. |
+| JUN-POL-001 | Junos | 7 / 314 (2.2%) → 7 / 314 (2.2%) | 11 → 11 | 136 → 136 | Device files unchanged. |
+| JUN-ZONE-003 | Junos | 10 / 314 (3.2%) → 10 / 314 (3.2%) | 10 → 10 | 15 → 15 | Device files unchanged. |
+| JUN-VPN-003 | Junos | 7 / 314 (2.2%) → 7 / 314 (2.2%) | 10 → 10 | 9 → 9 | Device files unchanged. |
+| PAN-SYS-001 | PAN-OS | 0 / 27 → 0 / 27 | 0 → 0 | 3 → 2 | Device files unchanged. |
+| PAN-SYS-002 | PAN-OS | 25 / 27 (92.6%) → 25 / 27 (92.6%) | 25 → 25 | 173 → 170 | Device files unchanged. |
+| PAN-SYS-003 | PAN-OS | 25 / 27 (92.6%) → 25 / 27 (92.6%) | 25 → 25 | 172 → 169 | Device files unchanged. |
+| PAN-SYS-004 | PAN-OS | 27 / 27 (100.0%) → 27 / 27 (100.0%) | 27 → 27 | 178 → 173 | Device files unchanged. |
+| PAN-SYS-005 | PAN-OS | 23 / 27 (85.2%) → 23 / 27 (85.2%) | 23 → 23 | 169 → 164 | Device files unchanged. |
+| PAN-HA-001 | PAN-OS | 27 / 27 (100.0%) → 27 / 27 (100.0%) | 27 → 27 | 175 → 170 | Device files unchanged. |
+| PAN-LOG-001 | PAN-OS | 24 / 27 (88.9%) → 24 / 27 (88.9%) | 24 → 24 | 24 → 21 | Device files unchanged. |
+
+- **Groups in device files.** Only 1 of the 314 Junos device files has a `groups` stanza (`fwl01`, an SRX cluster with `groups node0` and `apply-groups node0`), so the corpus says little about how the rules behave on production configurations that keep `system` settings in groups. What `apply-groups` adds is not worked out (changelog, Known issues): in `fwl01` the group adds only source addresses, so nothing is missed there.
+- **Logical systems and routing instances are still judged per instance** by the routing protocol rules: the device counts of JUN-BGP-003, JUN-BGP-005, JUN-BGP-006, JUN-CTRL-003 and JSON-JUNOS-004 on `routing-instances` stanzas are unchanged (653, 538, 772, 456 and 49 findings).
+- **PAN-OS device files are unchanged**: none of the 27 has a template. The 25 removed findings are on Batfish Panorama snippets.
+- **Not changed, noted while reviewing:** JUN-BGP-001 and JUN-BGP-002 report 255 and 248 findings on `routing-instances <name> routing-options` stanzas in device files (a routing instance without its own `router-id` or `autonomous-system`). Whether a routing instance needs its own is a separate question from this change.
+
+### `c478f5c` to `13c9e5d`
 
 #### EdgeOS set-form detection
 
@@ -411,7 +455,7 @@ Published in the [README](../README.md#supported-vendors). Tier 1 means the vend
 
 Output of `bun scripts/corpus/run.ts` for the current run, unedited.
 
-Generated 2026-12-03T12:56:59.068Z against engine commit `13c9e5d372c4`.
+Generated 2026-12-03T14:05:08.293Z against engine commit `43f910b56e49`.
 
 ### Sources
 
@@ -438,20 +482,20 @@ Generated 2026-12-03T12:56:59.068Z against engine commit `13c9e5d372c4`.
 
 | Vendor | Files | kLOC | Sources | Detection correct | Parse clean | Crashes | Parser warnings (files) | Parse ms p50 / p95 | Findings/kLOC (shipped rules) | Findings/kLOC (all defined rules) | Tier |
 |---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---|
-| arista-eos | 226 | 51.5 | 5 | 99.6% | 100.0% | 0 | – | 0.37 / 2.34 | 56.5 | 56.5 | Tier 1 |
-| aruba-aoscx | 7 | 2.3 | 3 | 100.0% | 100.0% | 0 | – | 0.33 / 2.24 | 432.8 | 432.8 | Experimental (sample too small (7 files from 3 sources)) |
-| aruba-aosswitch | 1 | 0.1 | 1 | 100.0% | 100.0% | 0 | – | 0.38 / 0.38 | 72.0 | 72.0 | Experimental (sample too small (1 files from 1 source)) |
-| aruba-wlc | 2 | 1.7 | 2 | 100.0% | 100.0% | 0 | – | 0.47 / 8.95 | 21.5 | 21.5 | Experimental (sample too small (2 files from 2 sources)) |
-| cisco-ios | 165 | 33.0 | 7 | 100.0% | 100.0% | 0 | – | 0.54 / 1.13 | 71.0 | 71.0 | Tier 1 |
-| cisco-nxos | 53 | 16.2 | 4 | 98.1% | 100.0% | 0 | – | 0.73 / 1.99 | 372.6 | 372.6 | Tier 1 |
-| cumulus-linux | 30 | 2.7 | 2 | 100.0% | 100.0% | 0 | – | 0.52 / 0.68 | 167.2 | 167.2 | Tier 1 |
-| fortinet-fortigate | 7 | 33.7 | 4 | 100.0% | 100.0% | 0 | – | 16.4 / 40.5 | 3.8 | 3.8 | Experimental (sample too small (7 files from 4 sources)) |
-| huawei-vrp | 13 | 1.1 | 3 | 92.3% | 100.0% | 0 | – | 0.29 / 1.00 | 294.8 | 294.8 | Experimental (detection 92.3% < 95%; sample too small (13 files from 3 sources)) |
-| juniper-junos | 314 | 283.0 | 7 | 100.0% | 100.0% | 0 | – | 2.21 / 13.7 | 66.9 | 66.9 | Tier 1 |
-| mikrotik-routeros | 4 | 0.5 | 2 | 100.0% | 100.0% | 0 | – | 1.08 / 1.61 | 174.2 | 174.2 | Experimental (sample too small (4 files from 2 sources)) |
-| nokia-sros | 41 | 19.1 | 3 | 100.0% | 90.2% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (4) | 1.47 / 4.51 | 36.3 | 36.3 | Experimental (parse clean 90.2% < 99%) |
-| paloalto-panos | 27 | 13.7 | 3 | 100.0% | 100.0% | 0 | – | 3.63 / 12.5 | 24.9 | 24.9 | Tier 1 |
-| vyos | 57 | 14.9 | 3 | 100.0% | 100.0% | 0 | – | 0.86 / 8.54 | 24.0 | 24.0 | Tier 1 |
+| arista-eos | 226 | 51.5 | 5 | 99.6% | 100.0% | 0 | – | 0.36 / 1.80 | 56.5 | 56.5 | Tier 1 |
+| aruba-aoscx | 7 | 2.3 | 3 | 100.0% | 100.0% | 0 | – | 0.35 / 1.84 | 432.8 | 432.8 | Experimental (sample too small (7 files from 3 sources)) |
+| aruba-aosswitch | 1 | 0.1 | 1 | 100.0% | 100.0% | 0 | – | 0.44 / 0.44 | 72.0 | 72.0 | Experimental (sample too small (1 files from 1 source)) |
+| aruba-wlc | 2 | 1.7 | 2 | 100.0% | 100.0% | 0 | – | 0.51 / 4.92 | 21.5 | 21.5 | Experimental (sample too small (2 files from 2 sources)) |
+| cisco-ios | 165 | 33.0 | 7 | 100.0% | 100.0% | 0 | – | 0.52 / 1.13 | 71.0 | 71.0 | Tier 1 |
+| cisco-nxos | 53 | 16.2 | 4 | 98.1% | 100.0% | 0 | – | 0.94 / 2.52 | 372.6 | 372.6 | Tier 1 |
+| cumulus-linux | 30 | 2.7 | 2 | 100.0% | 100.0% | 0 | – | 0.38 / 0.55 | 167.2 | 167.2 | Tier 1 |
+| fortinet-fortigate | 7 | 33.7 | 4 | 100.0% | 100.0% | 0 | – | 12.4 / 78.8 | 3.8 | 3.8 | Experimental (sample too small (7 files from 4 sources)) |
+| huawei-vrp | 13 | 1.1 | 3 | 92.3% | 100.0% | 0 | – | 0.34 / 1.43 | 294.8 | 294.8 | Experimental (detection 92.3% < 95%; sample too small (13 files from 3 sources)) |
+| juniper-junos | 314 | 283.0 | 7 | 100.0% | 100.0% | 0 | – | 2.80 / 15.7 | 66.8 | 66.8 | Tier 1 |
+| mikrotik-routeros | 4 | 0.5 | 2 | 100.0% | 100.0% | 0 | – | 1.15 / 1.41 | 174.2 | 174.2 | Experimental (sample too small (4 files from 2 sources)) |
+| nokia-sros | 41 | 19.1 | 3 | 100.0% | 90.2% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (4) | 1.44 / 4.36 | 36.3 | 36.3 | Experimental (parse clean 90.2% < 99%) |
+| paloalto-panos | 27 | 13.7 | 3 | 100.0% | 100.0% | 0 | – | 3.90 / 10.8 | 24.9 | 24.9 | Tier 1 |
+| vyos | 57 | 14.9 | 3 | 100.0% | 100.0% | 0 | – | 0.87 / 7.86 | 24.0 | 24.0 | Tier 1 |
 
 No device configurations in the corpus: extreme-exos, extreme-voss.
 
@@ -461,18 +505,18 @@ Snippets exercise syntax, not whole devices: detection is expected to be weaker 
 
 | Vendor | Files | kLOC | Detection correct | Parse clean | Crashes | Parser warnings (files) | Parse ms p50 / p95 |
 |---|---:|---:|---:|---:|---:|---|---:|
-| arista-eos | 121 | 6.0 | 54.5% | 100.0% | 0 | – | 0.11 / 0.89 |
-| aruba-aoscx | 4 | 0.6 | 100.0% | 100.0% | 0 | – | 0.09 / 0.18 |
-| aruba-aosswitch | 2 | 0.1 | 0.0% | 100.0% | 0 | – | 0.11 / 0.16 |
-| cisco-ios | 175 | 4.5 | 77.1% | 100.0% | 0 | – | 0.11 / 0.40 |
-| cisco-nxos | 150 | 5.3 | 42.7% | 100.0% | 0 | – | 0.07 / 0.44 |
-| cumulus-linux | 54 | 1.4 | 88.9% | 100.0% | 0 | – | 0.08 / 0.30 |
-| fortinet-fortigate | 56 | 2.8 | 100.0% | 100.0% | 0 | – | 0.19 / 0.64 |
-| juniper-junos | 631 | 9.5 | 99.4% | 99.0% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (3), SET_LINES_IN_BRACE_FORMAT (2), UNBALANCED_BRACES (1) | 0.16 / 0.72 |
-| mikrotik-routeros | 1 | 0.0 | 100.0% | 100.0% | 0 | – | 0.27 / 0.27 |
-| nokia-sros | 32 | 1.4 | 100.0% | 93.8% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (2) | 0.16 / 0.94 |
-| paloalto-panos | 172 | 6.1 | 99.4% | 96.5% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (4), UNBALANCED_BRACES (2) | 0.31 / 1.09 |
-| vyos | 1 | 0.1 | 100.0% | 100.0% | 0 | – | 0.88 / 0.88 |
+| arista-eos | 121 | 6.0 | 54.5% | 100.0% | 0 | – | 0.10 / 1.14 |
+| aruba-aoscx | 4 | 0.6 | 100.0% | 100.0% | 0 | – | 0.10 / 0.24 |
+| aruba-aosswitch | 2 | 0.1 | 0.0% | 100.0% | 0 | – | 0.11 / 0.12 |
+| cisco-ios | 175 | 4.5 | 77.1% | 100.0% | 0 | – | 0.08 / 0.37 |
+| cisco-nxos | 150 | 5.3 | 42.7% | 100.0% | 0 | – | 0.07 / 0.48 |
+| cumulus-linux | 54 | 1.4 | 88.9% | 100.0% | 0 | – | 0.12 / 0.54 |
+| fortinet-fortigate | 56 | 2.8 | 100.0% | 100.0% | 0 | – | 0.26 / 1.11 |
+| juniper-junos | 631 | 9.5 | 99.4% | 99.0% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (3), SET_LINES_IN_BRACE_FORMAT (2), UNBALANCED_BRACES (1) | 0.15 / 0.75 |
+| mikrotik-routeros | 1 | 0.0 | 100.0% | 100.0% | 0 | – | 0.26 / 0.26 |
+| nokia-sros | 32 | 1.4 | 100.0% | 93.8% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (2) | 0.20 / 0.99 |
+| paloalto-panos | 172 | 6.1 | 99.4% | 96.5% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (4), UNBALANCED_BRACES (2) | 0.44 / 1.66 |
+| vyos | 1 | 0.1 | 100.0% | 100.0% | 0 | – | 0.98 / 0.98 |
 
 ### Construct prevalence in device configurations (decision 0013 review trigger)
 
@@ -550,8 +594,8 @@ Snippets exercise syntax, not whole devices: detection is expected to be weaker 
 | PAN-SYS-003 | paloalto-panos | yes | warning | 25 / 27 (92.6%) | 25 | 1.8 |
 | PAN-UPD-001 | paloalto-panos | yes | warning | 25 / 27 (92.6%) | 25 | 1.8 |
 | HUAWEI-SYS-005 | huawei-vrp | yes | info | 12 / 13 (92.3%) | 12 | 10.4 |
-| JSON-JUNOS-003 | juniper-junos | yes | warning | 285 / 314 (90.8%) | 290 | 1.0 |
-| JSON-JUNOS-005 | juniper-junos | yes | warning | 285 / 314 (90.8%) | 290 | 1.0 |
+| JSON-JUNOS-003 | juniper-junos | yes | warning | 285 / 314 (90.8%) | 285 | 1.0 |
+| JSON-JUNOS-005 | juniper-junos | yes | warning | 285 / 314 (90.8%) | 285 | 1.0 |
 | JUN-CTRL-004 | juniper-junos | yes | info | 285 / 314 (90.8%) | 285 | 1.0 |
 | JUN-DATA-003 | juniper-junos | yes | warning | 285 / 314 (90.8%) | 285 | 1.0 |
 | JUN-MGMT-008 | juniper-junos | yes | info | 285 / 314 (90.8%) | 285 | 1.0 |

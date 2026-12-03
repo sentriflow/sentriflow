@@ -2,7 +2,7 @@
  "schemaVersion": 1,
  "run": {
   "date": "2026-12-03",
-  "engineCommit": "13c9e5d372c4"
+  "engineCommit": "43f910b56e49"
  },
  "totals": {
   "deviceFiles": 947,
@@ -2345,7 +2345,7 @@
    "juniper-junos": {
     "applicableFiles": 314,
     "filesFired": 285,
-    "findings": 290
+    "findings": 285
    }
   },
   "JSON-JUNOS-004": {
@@ -2359,7 +2359,7 @@
    "juniper-junos": {
     "applicableFiles": 314,
     "filesFired": 285,
-    "findings": 290
+    "findings": 285
    }
   },
   "JUN-BGP-001": {
@@ -2436,7 +2436,7 @@
    "juniper-junos": {
     "applicableFiles": 314,
     "filesFired": 149,
-    "findings": 564
+    "findings": 562
    }
   },
   "JUN-CTRL-004": {
@@ -2554,8 +2554,8 @@
   "JUN-OSPF-001": {
    "juniper-junos": {
     "applicableFiles": 314,
-    "filesFired": 1,
-    "findings": 2
+    "filesFired": 0,
+    "findings": 0
    }
   },
   "JUN-POL-001": {
@@ -2596,29 +2596,29 @@
   "JUN-SYS-001": {
    "juniper-junos": {
     "applicableFiles": 314,
-    "filesFired": 178,
-    "findings": 182
+    "filesFired": 177,
+    "findings": 177
    }
   },
   "JUN-SYS-002": {
    "juniper-junos": {
     "applicableFiles": 314,
-    "filesFired": 83,
-    "findings": 87
+    "filesFired": 82,
+    "findings": 82
    }
   },
   "JUN-SYS-003": {
    "juniper-junos": {
     "applicableFiles": 314,
-    "filesFired": 231,
-    "findings": 235
+    "filesFired": 230,
+    "findings": 230
    }
   },
   "JUN-SYS-004": {
    "juniper-junos": {
     "applicableFiles": 314,
     "filesFired": 282,
-    "findings": 287
+    "findings": 282
    }
   },
   "JUN-VPN-001": {
