@@ -1047,6 +1047,18 @@ snmp-server community private RW
  transport input ssh
 `,
     },
+    'NET-MGMT-003': {
+        vendor: 'cisco',
+        // exec-timeout 0 0 never logs an idle session out.
+        fail: `line vty 0 4
+ exec-timeout 0 0
+ transport input ssh
+`,
+        pass: `line vty 0 4
+ exec-timeout 10 0
+ transport input ssh
+`,
+    },
     'NET-SVC-005': {
         vendor: 'cisco',
         // An external interface (description word "WAN") and an endpoint access port.
@@ -1423,6 +1435,17 @@ interface Ethernet1
     },
     // ---- TS: Arista EOS, ported from the former commercial set (0001 S3a) --
     // ---- TS: Arista, opened from the former commercial set (gecko#60) -----
+    'ARI-API-001': {
+        vendor: 'arista',
+        fail: `management api http-commands
+   protocol http
+   no shutdown
+`,
+        pass: `management api http-commands
+   protocol https
+   no shutdown
+`,
+    },
     // Partial port: eAPI HTTP enabled alongside HTTPS. HTTP without HTTPS
     // stays with ARI-API-001.
     'ARISTA-MGMT-014': {
@@ -3341,6 +3364,20 @@ end
         pass: `snmp {
     community s3cr3t-ro {
         authorization read-only;
+    }
+}`,
+    },
+    'VYOS-SVC-002': {
+        vendor: 'vyos',
+        fail: `service {
+    ssh {
+        port 22
+    }
+}`,
+        pass: `service {
+    ssh {
+        disable-password-authentication
+        port 22
     }
 }`,
     },
@@ -5268,6 +5305,31 @@ profile-group {
     software { network { layer3 [ ethernet1/5 ]; } enable-user-identification yes; }
 }`,
     },
+    'PAN-HA-001': {
+        vendor: 'paloalto',
+        fail: `deviceconfig {
+    system {
+        hostname fw-edge-01;
+    }
+}`,
+        pass: `deviceconfig {
+    system {
+        hostname fw-edge-01;
+    }
+    high-availability {
+        enabled yes;
+        group {
+            group-id 1;
+            peer-ip 10.255.0.2;
+            mode { active-passive; }
+        }
+        interface {
+            ha1 { port ethernet1/7; ip-address 10.255.0.1; netmask 255.255.255.252; }
+            ha2 { port ethernet1/8; }
+        }
+    }
+}`,
+    },
     'PAN-HA-002': {
         vendor: 'paloalto',
         fail: `deviceconfig {
@@ -5387,6 +5449,34 @@ profile-group {
 }`,
     },
     // ---- Cumulus Linux rules ported from the former commercial set (decision 0001 S3b)
+    'CUM-BOND-001': {
+        vendor: 'cumulus',
+        fail: `auto bond1
+iface bond1
+    bond-mode 802.3ad
+    clag-id 1
+`,
+        pass: `auto bond1
+iface bond1
+    bond-slaves swp1
+    bond-mode 802.3ad
+    clag-id 1
+`,
+    },
+    'CUM-BR-002': {
+        vendor: 'cumulus',
+        fail: `auto br_default
+iface br_default
+    bridge-vlan-aware yes
+    bridge-vids 10 20
+`,
+        pass: `auto br_default
+iface br_default
+    bridge-ports swp1 swp2
+    bridge-vlan-aware yes
+    bridge-vids 10 20
+`,
+    },
     'CUM-MGMT-001': {
         vendor: 'cumulus',
         fail: `auto eth0
