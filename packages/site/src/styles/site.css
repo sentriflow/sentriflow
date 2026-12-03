@@ -235,6 +235,7 @@ svg.i { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; s
 @media (min-width: 60rem) and (min-height: 44rem) { .demo > .file { position: sticky; top: var(--s4); } }
 .demo-note { margin-top: var(--s4); display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); align-items: baseline; justify-content: space-between; font-size: 0.9375rem; color: var(--muted); }
 .demo-note p { max-width: 44rem; }
+.demo-links { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); }
 .raw { margin-top: var(--s4); }
 .raw > summary { border: 0; padding-inline: 0; width: fit-content; }
 .cols-3 { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
@@ -242,6 +243,16 @@ svg.i { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; s
 .way h3 { margin-bottom: var(--s2); }
 .way p { color: var(--muted); font-size: 0.9375rem; margin-block: var(--s3); }
 .way .term, .way .file { margin-top: var(--s3); }
+/* Home: the four claims and the platform table beside what the labels mean. */
+.checks { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5) var(--s7); padding: 0; list-style: none; }
+@media (min-width: 48rem) { .checks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.checks li { padding-top: var(--s4); border-top: 2px solid var(--text); }
+.checks p { color: var(--muted); margin-block: var(--s2) var(--s3); }
+.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s6); }
+@media (min-width: 60rem) { .split { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); align-items: start; } }
+.aside-note { border-left: 3px solid var(--border); padding-left: var(--s4); color: var(--muted); font-size: 0.9375rem; }
+.aside-note h3 { color: var(--text); margin-bottom: var(--s2); }
+.aside-note p + p { margin-top: var(--s3); }
 .contrib { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); align-items: center; }
 @media (min-width: 56rem) { .contrib { grid-template-columns: minmax(0, 1fr) auto; } }
 .contrib .lede { margin-top: var(--s3); }

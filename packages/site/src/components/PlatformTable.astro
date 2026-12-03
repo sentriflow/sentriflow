@@ -1,0 +1,35 @@
+---
+/**
+ * The home page's platform table (site design 4.5): Tier 1 rows, then the
+ * Experimental ones with enough public configs to show. A rate is given only
+ * from `minFilesForRate` files, as on /vendors/.
+ */
+import TierTag from './TierTag.astro';
+import { formatPct } from '../lib/text';
+import type { SiteVendor } from '../lib/types';
+
+interface Props {
+  vendors: SiteVendor[];
+  minFilesForRate: number;
+  label: string;
+}
+const { vendors, minFilesForRate, label } = Astro.props;
+const rate = (v: SiteVendor): boolean => (v.corpus?.deviceFiles ?? 0) >= minFilesForRate;
+---
+<div class="table-scroll" tabindex="0" role="region" aria-label={label}>
+  <table>
+    <caption class="sr">{label}</caption>
+    <thead><tr><th scope="col">Platform</th><th scope="col">Status</th><th scope="col" class="num">Public configs tested</th><th scope="col" class="num">Parsed clean</th><th scope="col" class="num">Rules</th></tr></thead>
+    <tbody>
+      {vendors.map((v) => (
+        <tr>
+          <th scope="row"><a href={`/vendors/${v.id}/`}>{v.name}</a></th>
+          <td><TierTag tier={v.tier} /></td>
+          <td class="num">{v.corpus?.deviceFiles ?? 0}</td>
+          <td class="num">{v.corpus && rate(v) ? formatPct(v.corpus.parseCleanPct) : 'n/a'}</td>
+          <td class="num">{v.ruleCount}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</div>

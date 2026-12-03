@@ -1,0 +1,21 @@
+---
+/** "Check it yourself" (site design 4.5): each claim and, where there is one, the place to test it. */
+interface Claim {
+  title: string;
+  text: string;
+  link?: { href: string; label: string; external?: boolean };
+}
+interface Props {
+  claims: Claim[];
+}
+const { claims } = Astro.props;
+---
+<ul class="checks">
+  {claims.map((c) => (
+    <li>
+      <h3>{c.title}</h3>
+      <p>{c.text}</p>
+      {c.link && <a class={c.link.external ? 'more ext' : 'more'} href={c.link.href}>{c.link.label}</a>}
+    </li>
+  ))}
+</ul>

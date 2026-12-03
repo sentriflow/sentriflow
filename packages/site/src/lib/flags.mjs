@@ -30,3 +30,12 @@ export const VENDOR_PAGES = true;
  * @type {boolean}
  */
 export const CI_PAGE = false;
+
+/**
+ * True once the Marketplace extension whose findings link each rule id to its
+ * page is published (plan 1b Task 8, step 6: the owner flips it). Until then
+ * the home page's VS Code card keeps the plain sentence and claim 2 does not
+ * say the extension links to the rule pages.
+ * @type {boolean}
+ */
+export const VSCODE_RULE_LINKS = false;

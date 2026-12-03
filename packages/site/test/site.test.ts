@@ -10,7 +10,8 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync } from 'no
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { ABOUT_PLACEHOLDER, CI_PAGE, PLAYGROUND, VENDOR_PAGES } from '../src/lib/flags.mjs';
+import { ABOUT_PLACEHOLDER, CI_PAGE, PLAYGROUND, VENDOR_PAGES, VSCODE_RULE_LINKS } from '../src/lib/flags.mjs';
+import { claim2, versionAtLeast } from '../src/lib/home';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
 import { EXPERIMENTAL_MEANS, buildLabel, catalogueDescription, categorySlug, engineLabel, experimentalReason } from '../src/lib/text';
 import type { SiteData, SiteRule } from '../src/lib/types';
@@ -1772,6 +1773,122 @@ describe('navigation and rule links (Task 13)', () => {
     const html = read('404.html');
     expect(html).toContain('href="/rules/"');
     expect(html).not.toContain('docs.sentriflow.com.au/rules');
+  });
+});
+
+describe('home page, full (plan 1b Task 8)', () => {
+  const html = (): string => read('index.html');
+  /** Visible text: scripts, styles, <pre> and <code> removed, tags stripped. */
+  const prose = (): string =>
+    decode(
+      html()
+        .replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ')
+        .replace(/<pre\b[\s\S]*?<\/pre>/g, ' ')
+        .replace(/<code\b[\s\S]*?<\/code>/g, ' ')
+        .replace(/<[^>]+>/g, ''),
+    );
+  const section = (id: string): string => between(html(), new RegExp(`<section[^>]*aria-labelledby="${id}"`), '</section>');
+  const tier1 = DATA.vendors.filter((v) => v.tier === 'tier1');
+  const word = (n: number): string => ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][n] ?? String(n);
+
+  test('exactly one filled button, "Try it on a config", and it goes to /play/', () => {
+    const primaries = [...html().matchAll(/<a class="btn btn-primary[^"]*" href="([^"]+)">([^<]+)<\/a>/g)];
+    expect(primaries.length).toBe(1);
+    expect(primaries[0]?.[1]).toBe('/play/');
+    expect(primaries[0]?.[2]).toBe('Try it on a config');
+    expect((html().match(/btn-primary/g) ?? []).length).toBe(1);
+  });
+
+  test('the hero line under the button, and the demo links to the playground with the sample name', () => {
+    expect(prose()).toContain('Also a GitHub Action and a VS Code extension. The playground runs in your browser; your config is not uploaded.');
+    expect(html()).toContain('<a class="more" href="/play/?sample=cisco-ios-edge">Open this config in the playground</a>');
+  });
+
+  test('the description mentions the browser and keeps the length', () => {
+    const d = decode(html().match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '');
+    expect(d).toBe('Open-source linter for Cisco, Juniper, Arista and Palo Alto configs. Paste a config in the browser or run the CLI. Findings include line numbers and fixes.');
+    expect(d.length).toBeLessThanOrEqual(155);
+  });
+
+  test('"Check it yourself" shows the numbers from the data and four claims', () => {
+    const s = decode(section('check-h'));
+    expect(s).toContain(`run on ${DATA.corpus.deviceFiles} public lab and example device configurations from ${DATA.corpus.sources} open repositories. ${word(tier1.length)} platforms meet the Tier 1 bar`);
+    expect((section('check-h').match(/<li>/g) ?? []).length).toBe(4);
+    expect(section('check-h')).toContain('<a class="more ext" href="https://github.com/sentriflow/sentriflow/blob/main/docs/corpus-results.md">Corpus results and method</a>');
+    expect(section('check-h')).toContain('<a class="more" href="/play/#verify">How to verify it</a>');
+    // Claim 4 has no link yet (/compare/ is phase 2).
+    const claim4 = section('check-h').split('<li>')[4] ?? '';
+    expect(claim4).toContain('It says what it does not do');
+    expect(claim4).not.toContain('<a ');
+  });
+
+  test('claim 2 names the CLI and the extension only when each is true', () => {
+    const base = 'Each rule has a permanent address with a config that fails, a config that passes, the exact message, and how to fix or suppress it.';
+    expect(claim2('0.11.0', true)).toBe(`${base} The CLI and the extension link to it.`);
+    expect(claim2('0.11.0', false)).toBe(`${base} The CLI links to it.`);
+    expect(claim2('0.10.9', true)).toBe(base);
+    expect(claim2('0.11.0-rc.1', true)).toBe(base);
+    // The built page follows the data and the flag.
+    const shown = decode(section('check-h'));
+    expect(shown).toContain(claim2(DATA.build.version, VSCODE_RULE_LINKS));
+    expect(shown.includes('The CLI and the extension link to it.')).toBe(versionAtLeast(DATA.build.version, '0.11.0') && VSCODE_RULE_LINKS);
+  });
+
+  test('the version compare ranks a prerelease below its release', () => {
+    const cases: [string, boolean][] = [['0.11.0-rc.1', false], ['0.11.0', true], ['0.11.1', true], ['0.10.9', false], ['1.0.0', true], ['0.11.0+build.5', true], ['v0.12.0', true], ['not a version', false]];
+    for (const [v, ok] of cases) expect({ v, ok: versionAtLeast(v, '0.11.0') }).toEqual({ v, ok });
+    expect(versionAtLeast('0.11.0-rc.2', '0.11.0-rc.1')).toBe(true);
+    expect(versionAtLeast('0.11.0-rc.1', '0.11.0-rc.1')).toBe(true);
+    expect(versionAtLeast('0.11.0-rc.1', '0.11.0-rc.2')).toBe(false);
+    expect(versionAtLeast('0.11.0-rc.10', '0.11.0-rc.9')).toBe(true);
+    expect(versionAtLeast('0.11.0-rc', '0.11.0-rc.1')).toBe(false);
+  });
+
+  test('the VS Code card keeps the plain sentence until the rule links ship', () => {
+    const way = between(html(), /<h3>In VS Code<\/h3>/, '</article>');
+    const linked = 'Findings appear as you type. The rule id in each one links to its page, so the explanation is one click from the squiggle.';
+    expect(decode(way).includes(linked)).toBe(VSCODE_RULE_LINKS);
+    expect(decode(way)).toContain(VSCODE_RULE_LINKS ? linked : 'Findings appear as you type, with the rule id and the line');
+  });
+
+  test('"Set up CI" follows the CI_PAGE flag', () => {
+    const m = html().match(/<a class="(more(?: ext)?)" href="([^"]+)">Set up CI<\/a>/);
+    expect(m?.[2]).toBe(CI_PAGE ? '/ci/' : 'https://docs.sentriflow.com.au/integrations/github-actions/');
+    expect(m?.[1]).toBe(CI_PAGE ? 'more' : 'more ext');
+  });
+
+  test('the platform table lists Tier 1, then Experimental with at least 5 device files, each linking its vendor page', () => {
+    const expected = [...tier1, ...DATA.vendors.filter((v) => v.tier === 'experimental' && (v.corpus?.deviceFiles ?? 0) >= 5)];
+    const table = between(section('vendors-h'), /<table>/, '</table>');
+    const rows = [...table.matchAll(/<tr><th scope="row"><a href="([^"]+)">([^<]+)<\/a><\/th>([\s\S]*?)<\/tr>/g)];
+    expect(rows.map((m) => [m[1], decode(m[2] ?? '')])).toEqual(expected.map((v) => [`/vendors/${v.id}/`, v.name]));
+    for (const [i, v] of expected.entries()) {
+      const cells = [...(rows[i]?.[3] ?? '').matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => (c[1] ?? '').replace(/<[^>]+>/g, '').trim());
+      expect({ id: v.id, tested: cells[1], rules: cells[3] }).toEqual({ id: v.id, tested: String(v.corpus?.deviceFiles ?? 0), rules: String(v.ruleCount) });
+    }
+    // Tier 1 first.
+    const tiers = expected.map((v) => v.tier);
+    expect(tiers).toEqual([...tiers].sort((a, b) => Number(b === 'tier1') - Number(a === 'tier1')));
+  });
+
+  test('the labels aside names the other Experimental platforms, what is not supported, and links /vendors/', () => {
+    const aside = decode(between(section('vendors-h'), /<div class="aside-note">/, '</div>'));
+    const shown = new Set(DATA.vendors.filter((v) => v.tier === 'experimental' && (v.corpus?.deviceFiles ?? 0) >= 5).map((v) => v.id));
+    for (const v of DATA.vendors.filter((x) => x.tier === 'experimental')) expect({ id: v.id, named: aside.includes(v.name) }).toEqual({ id: v.id, named: !shown.has(v.id) });
+    expect(aside).toContain('Not supported yet: Cisco ASA and IOS-XR.');
+    expect(section('vendors-h')).toContain('<a class="more" href="/vendors/">All platforms and known gaps</a>');
+  });
+
+  test('no counts with a plus, "trusted by" or stars in the visible text', () => {
+    expect(/\b\d+\+|trusted by|stars?\b/i.test(prose())).toBe(false);
+  });
+
+  test('links to pages that do not exist yet are absent: no /ci/, /corpus/ or /compare/', () => {
+    const hrefs = [...html().matchAll(/href="([^"]+)"/g)].map((m) => m[1] ?? '');
+    for (const h of hrefs) {
+      if (!CI_PAGE) expect(h).not.toBe('/ci/');
+      expect(h.startsWith('/corpus/') || h.startsWith('/compare/')).toBe(false);
+    }
   });
 });
 
