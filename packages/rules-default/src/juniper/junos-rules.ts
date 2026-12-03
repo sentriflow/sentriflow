@@ -2,7 +2,7 @@
 // Juniper JunOS specific rules
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
-import { equalsIgnoreCase, startsWithIgnoreCase, includesIgnoreCase, locOf } from '@sentriflow/core';
+import { ancestorsOf, equalsIgnoreCase, startsWithIgnoreCase, includesIgnoreCase, locOf } from '@sentriflow/core';
 import {
   hasChildCommand,
   getChildCommand,
@@ -60,10 +60,52 @@ import {
   type SecretFinding,
   type Trailer,
 } from '../common/secret-storage';
-// Rules on a top-level stanza skip stanzas of the same name inside groups,
-// routing instances or security zones: those are partial or only reference
-// interfaces, so a missing statement there is not a finding.
+// The engine runs a rule on every node whose id starts with its selector, at
+// any depth. A stanza of the same name also sits inside `groups <name>`,
+// `logical-systems <name>`, `routing-instances <name>` and security zones, so
+// each rule says which of them it judges:
+//
+// - A rule on a stanza the device has once (`system`, `chassis`, ...) judges
+//   the top-level one only: `isTopLevel`.
+// - A rule on routing protocols judges each instance: `isRoutingProtocolsStanza`.
+// - A rule that reports a missing statement never judges `groups` content
+//   (`inGroup`). A group holds part of a stanza, and what `apply-groups`
+//   adds to the configuration is not worked out, so a statement missing from
+//   the group is not missing from the device. A rule that reports a statement
+//   that is written (a default community, a clear-text service) still reports
+//   it in a group.
 import { isTopLevel } from '../common/top-level';
+
+const idIs = (node: ConfigNode | undefined, name: string): boolean =>
+  node !== undefined && equalsIgnoreCase(node.id.trim(), name);
+
+/** The blocks enclosing `node`, outermost first ([] at the top level, or without the AST). */
+const enclosingBlocks = (node: ConfigNode, context: Context | undefined): ConfigNode[] =>
+  ancestorsOf(context?.getAst?.() ?? [], node) ?? [];
+
+/** True for a node inside a configuration group (`groups <name> ...`). */
+const inGroup = (node: ConfigNode, context: Context | undefined): boolean =>
+  idIs(enclosingBlocks(node, context)[0], 'groups');
+
+/**
+ * True for a `protocols` stanza that holds an instance's routing protocols:
+ * the top-level one, a logical system's (`logical-systems <name> protocols`)
+ * or a routing instance's (`routing-instances <name> protocols`, also inside a
+ * logical system). Each runs its own BGP, OSPF and IS-IS, so each is judged on
+ * its own. A `protocols` node in a group is not judged (see `inGroup`), and
+ * one elsewhere is no routing stanza: `host-inbound-traffic protocols` in a
+ * security zone lists the protocols the zone accepts.
+ */
+const isRoutingProtocolsStanza = (node: ConfigNode, context: Context | undefined): boolean => {
+  if (isTopLevel(node, context)) return true;
+  let path = enclosingBlocks(node, context);
+  if (idIs(path[0], 'logical-systems') && path.length >= 2) path = path.slice(2);
+  return path.length === 0 || (path.length === 2 && idIs(path[0], 'routing-instances'));
+};
+
+const NOT_TOP_LEVEL_SYSTEM = 'Not the top-level system stanza.';
+const NOT_ROUTING_PROTOCOLS = 'Not the protocols stanza of the device, a logical system or a routing instance.';
+const GROUP_CONTENT = 'Configuration group content is not judged.';
 
 /**
  * A failed result for one offending entry, anchored on its header line.
@@ -110,7 +152,10 @@ export const RootAuthRequired: IRule = {
       { type: 'general', label: 'hardening' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-SYS-001', node, NOT_TOP_LEVEL_SYSTEM);
+    }
     const rootAuth = findStanza(node, 'root-authentication');
     if (!rootAuth) {
       return {
@@ -169,7 +214,10 @@ export const SshServiceRequired: IRule = {
       cwe: ['CWE-319'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-SYS-002', node, NOT_TOP_LEVEL_SYSTEM);
+    }
     const services = findStanza(node, 'services');
     if (!services) {
       return {
@@ -219,7 +267,10 @@ export const SyslogRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "syslog" under system stanza with appropriate log destinations.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-SYS-003', node, NOT_TOP_LEVEL_SYSTEM);
+    }
     const syslog = findStanza(node, 'syslog');
     if (!syslog) {
       return {
@@ -272,7 +323,10 @@ export const NtpRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "ntp" under system stanza with at least one NTP server.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isTopLevel(node, context)) {
+      return passResult('JUN-SYS-004', node, NOT_TOP_LEVEL_SYSTEM);
+    }
     const ntp = findStanza(node, 'ntp');
     if (!ntp) {
       return {
@@ -387,7 +441,10 @@ export const JunosBgpRouterId: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "router-id" under routing-options stanza.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (inGroup(node, context)) {
+      return passResult('JUN-BGP-001', node, GROUP_CONTENT);
+    }
     const hasRouterId = hasChildCommand(node, 'router-id');
     if (!hasRouterId) {
       return {
@@ -426,6 +483,9 @@ export const JunosBgpAsNumber: IRule = {
     remediation: 'Configure "autonomous-system" under routing-options stanza.',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
+    if (inGroup(node, context)) {
+      return passResult('JUN-BGP-002', node, GROUP_CONTENT);
+    }
     // Only check if BGP is configured
     const ast = context.getAst?.();
     if (!ast) {
@@ -490,7 +550,10 @@ export const JunosOspfAreaInterfaces: IRule = {
     owner: 'NetOps',
     remediation: 'Configure interfaces under each OSPF area.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isRoutingProtocolsStanza(node, context)) {
+      return passResult('JUN-OSPF-001', node, NOT_ROUTING_PROTOCOLS);
+    }
     const ospf = findStanza(node, 'ospf');
     if (!ospf) {
       return { passed: true, message: 'OSPF not configured.', ruleId: 'JUN-OSPF-001', nodeId: node.id, level: 'info', loc: node.loc };
@@ -547,7 +610,10 @@ export const JunosPolicyAction: IRule = {
     owner: 'NetOps',
     remediation: 'Ensure all policy-statement terms have explicit "then accept" or "then reject" actions.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (inGroup(node, context)) {
+      return passResult('JUN-POL-001', node, GROUP_CONTENT);
+    }
     const policyStatements = findStanzas(node, /^policy-statement/i);
     if (policyStatements.length === 0) {
       return { passed: true, message: 'No policy statements configured.', ruleId: 'JUN-POL-001', nodeId: node.id, level: 'info', loc: node.loc };
@@ -638,7 +704,10 @@ export const JunosFirewallDefaultDeny: IRule = {
       { type: 'general', label: 'deny-by-default' },
     ],
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (inGroup(node, context)) {
+      return passResult('JUN-FW-001', node, GROUP_CONTENT);
+    }
     // Find all filters (could be under family inet, family inet6, or directly)
     const findFilters = (n: ConfigNode): ConfigNode[] => {
       const filters: ConfigNode[] = [];
@@ -1224,7 +1293,10 @@ export const JunosIsisAuthentication: IRule = {
     },
     tags: generalTags('routing', 'authentication', 'isis'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isRoutingProtocolsStanza(node, context)) {
+      return passResult('JUN-CTRL-002', node, NOT_ROUTING_PROTOCOLS);
+    }
     const isis = findStanza(node, 'isis');
     if (!isis) {
       return passResult('JUN-CTRL-002', node, 'IS-IS not configured.');
@@ -1260,7 +1332,10 @@ export const JunosBfdRecommended: IRule = {
     owner: 'NetOps',
     remediation: 'Configure BFD (bfd-liveness-detection) for routing protocol adjacencies.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isRoutingProtocolsStanza(node, context)) {
+      return passResult('JUN-CTRL-003', node, NOT_ROUTING_PROTOCOLS);
+    }
     const bgp = findStanza(node, 'bgp');
     const ospf = findStanza(node, 'ospf');
     const isis = findStanza(node, 'isis');
@@ -1407,7 +1482,10 @@ export const JunosBgpAuthentication: IRule = {
     },
     tags: generalTags('bgp', 'authentication', 'routing'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isRoutingProtocolsStanza(node, context)) {
+      return passResult('JUN-BGP-003', node, NOT_ROUTING_PROTOCOLS);
+    }
     const bgp = findStanza(node, 'bgp');
     if (!bgp) {
       return passResult('JUN-BGP-003', node, 'BGP not configured.');
@@ -1448,7 +1526,10 @@ export const JunosBgpPrefixLimit: IRule = {
     },
     tags: generalTags('bgp', 'dos', 'routing'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isRoutingProtocolsStanza(node, context)) {
+      return passResult('JUN-BGP-005', node, NOT_ROUTING_PROTOCOLS);
+    }
     const bgp = findStanza(node, 'bgp');
     if (!bgp) {
       return passResult('JUN-BGP-005', node, 'BGP not configured.');
@@ -1501,7 +1582,10 @@ export const JunosBgpPolicies: IRule = {
     },
     tags: generalTags('bgp', 'filtering', 'routing'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isRoutingProtocolsStanza(node, context)) {
+      return passResult('JUN-BGP-006', node, NOT_ROUTING_PROTOCOLS);
+    }
     const bgp = findStanza(node, 'bgp');
     if (!bgp) {
       return passResult('JUN-BGP-006', node, 'BGP not configured.');
@@ -1702,7 +1786,10 @@ export const JunosZoneScreens: IRule = {
     },
     tags: generalTags('ids', 'ddos', 'screen'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (inGroup(node, context)) {
+      return passResult('JUN-ZONE-003', node, GROUP_CONTENT);
+    }
     const zones = findStanza(node, 'zones');
     if (!zones) {
       return passResult('JUN-ZONE-003', node, 'Security zones not configured.');
@@ -1948,7 +2035,10 @@ export const JunosIkeDpd: IRule = {
     owner: 'NetOps',
     remediation: 'Enable dead-peer-detection on IKE gateways for tunnel health monitoring.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (inGroup(node, context)) {
+      return passResult('JUN-VPN-003', node, GROUP_CONTENT);
+    }
     const ike = findStanza(node, 'ike');
     if (!ike) {
       return passResult('JUN-VPN-003', node, 'IKE not configured.');
