@@ -2049,7 +2049,11 @@ describe('Share a config page (decision 0024)', () => {
   });
 
   test('says what is kept, without promising more than the sanitiser does', () => {
-    for (const word of ['AS numbers', 'NTP', 'DNS resolvers', 'interfaces, VLANs, VRFs, zones, policies and objects']) expect(text).toContain(word);
+    for (const word of ['AS numbers', 'NTP', 'DNS resolvers', 'interfaces, VLANs, VRFs, zones, policies and objects', 'counts what was replaced by category, never by value', 'GitHub keeps the edit history', 'you cannot take it back']) expect(text).toContain(word);
+  });
+
+  test('names all five kept SNMP communities in both lists', () => {
+    for (const c of ['public', 'private', 'community', 'snmp', 'default']) expect({ c, n: html.split(`<code>${c}</code>`).length - 1 }).toEqual({ c, n: 2 });
   });
 
   test('copy rules: no exclamation mark, no "simply", "just" or "easily"', () => {

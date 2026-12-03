@@ -19,14 +19,8 @@ export const FORM_FIELDS: readonly FormField[] = [
   { id: 'confirm', label: 'Confirm' },
 ];
 
-/** Label by field id. */
-export const FORM_LABEL: Readonly<Record<FormField['id'], string>> = {
-  platform: 'Platform',
-  version: 'Software version',
-  config: 'Sanitised config',
-  notes: 'Notes',
-  confirm: 'Confirm',
-};
+/** Label by field id, derived from FORM_FIELDS so the two cannot drift. */
+export const FORM_LABEL = Object.fromEntries(FORM_FIELDS.map((f) => [f.id, f.label])) as Readonly<Record<FormField['id'], string>>;
 
 /** The heading GitHub writes above a field's answer in the issue body. */
 export function formHeading(label: string): string {

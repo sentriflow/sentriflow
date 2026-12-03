@@ -10,7 +10,7 @@ body:
 
         Read the result yourself before you post. A sanitiser can miss a secret it does not know about.
 
-        If you find a secret after posting, change it on the device first, then edit the issue and say so.
+        If you find a secret after posting, change it on the device first. Editing the issue does not remove it, because GitHub keeps the edit history. Then say so in the issue, so a maintainer can delete the issue.
   - type: dropdown
     id: platform
     attributes:
