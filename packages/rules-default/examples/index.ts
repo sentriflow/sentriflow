@@ -991,11 +991,11 @@ routing-options {
     'NET-ROUTE-006': {
         vendor: 'cisco',
         fail: `router bgp 65000
- neighbor 192.168.1.1 remote-as 65001
+ neighbor 198.51.100.1 remote-as 65001
 `,
         pass: `router bgp 65000
- bgp router-id 10.255.0.1
- neighbor 192.168.1.1 remote-as 65001
+ bgp router-id 192.0.2.1
+ neighbor 198.51.100.1 remote-as 65001
 `,
     },
     // ---- TS: Cisco password storage ---------------------------------------
@@ -1105,7 +1105,7 @@ router ospf 1
     },
     'CISCO-BGP-002': {
         vendor: 'cisco',
-        // Two eBGP peers without authentication (errors) and an iBGP peer (info hint).
+        // Two eBGP peers without authentication (warnings) and an iBGP peer (info hint).
         fail: `router bgp 65000
  neighbor EBGP peer-group
  neighbor EBGP remote-as 65001
@@ -1113,7 +1113,7 @@ router ospf 1
  neighbor 192.0.2.5 remote-as 65002
  neighbor 192.0.2.5 password BgpKey2
  neighbor 192.0.2.9 remote-as 65003
- neighbor 10.0.0.2 remote-as 65000
+ neighbor 198.51.100.2 remote-as 65000
 `,
         failCount: 3,
         // The member inherits the password of its peer-group; TCP-AO counts as authentication.
@@ -1139,7 +1139,7 @@ router ospf 1
         pass: `router bgp 65000
  neighbor 192.0.2.1 remote-as 65001
  neighbor 192.0.2.1 ttl-security hops 1
- neighbor 10.0.0.2 remote-as 65000
+ neighbor 198.51.100.2 remote-as 65000
 `,
     },
     'CISCO-BGP-004': {
