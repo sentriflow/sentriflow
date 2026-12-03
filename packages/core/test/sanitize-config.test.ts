@@ -823,15 +823,16 @@ describe('sanitizeConfig: review round 2', () => {
     expect(r.report.notices).toEqual([]);
     expectInvariants(low, r, {});
     expect(sanitizeConfig(low, { vendorId: 'auto' }).text).toBe(r.text);
-    // an explicit vendor is taken at its word
+    // an explicit vendor is taken at its word, except for the host-name and `username` statements
+    // of the other platforms, which are read everywhere (Task 5: one changed line in the corpus)
     expect(sanitizeConfig(low, { vendorId: 'cisco-ios' }).text).toBe(
-      'hostname sfhost-1\ninterface Vlan1\n shutdown\nhost-name jn-core-9\nswitchname nx-core-9\nusername "sfuser-1" password "sfsecret-1"\nuser-name "aosuser1"\n'
+      'hostname sfhost-1\ninterface Vlan1\n shutdown\nhost-name sfhost-2\nswitchname sfhost-3\nusername "sfuser-1" password "sfsecret-1"\nuser-name "aosuser1"\n'
     );
     // the review's fragment holds `sysname`, which detection reads as Huawei VRP with HIGH confidence:
-    // the ruling does not reach it, so only the Huawei rows apply (see the task report)
-    const fragment = 'device-label core9\npassword FragPw12345\nhostname frag-host-1\nsysname frag-host-2\n';
+    // the Cisco `hostname` and `username` lines in it are still read
+    const fragment = 'device-label core9\npassword FragPw12345\nhostname frag-host-1\nsysname frag-host-2\nusername "fraguser1" privilege 15\n';
     expect(detectVendorWithConfidence(fragment).confidence).toBe('high');
-    expect(sanitizeConfig(fragment).text).toBe('device-label core9\npassword sfsecret-1\nhostname frag-host-1\nsysname sfhost-1\n');
+    expect(sanitizeConfig(fragment).text).toBe('device-label core9\npassword sfsecret-1\nhostname sfhost-1\nsysname sfhost-2\nusername "sfuser-1" privilege 15\n');
   });
 
   /** Exact output, and a second run that replaces nothing. */
@@ -918,7 +919,9 @@ describe('sanitizeConfig: every fixture', () => {
   const fixtures = join(import.meta.dir, 'fixtures');
   const files: string[] = [];
   for (const dir of readdirSync(fixtures, { withFileTypes: true })) {
-    if (dir.isDirectory()) for (const f of readdirSync(join(fixtures, dir.name))) files.push(join(dir.name, f));
+    if (!dir.isDirectory()) continue;
+    // files only: `sanitize/` holds the planted recall fixtures in a directory of its own
+    for (const f of readdirSync(join(fixtures, dir.name), { withFileTypes: true })) if (f.isFile()) files.push(join(dir.name, f.name));
   }
 
   test('there are fixtures to read', () => {
@@ -947,6 +950,139 @@ describe('sanitizeConfig: every fixture', () => {
       }
     }, 120_000);
   }
+});
+
+describe('sanitizeConfig: corpus parity (Task 5)', () => {
+  /** Exact output, and a second run that replaces nothing. */
+  const exact = (vendorId: string, input: string, expected: string, keepText = false): void => {
+    const r = sanitizeConfig(input, { vendorId, keepText });
+    expect(r.text).toBe(expected);
+    expectInvariants(input, r, { vendorId, keepText });
+  };
+
+  test('a set-form line is never the bare value of a keyword above it', () => {
+    exact(
+      'juniper-junos',
+      'set security ike policy P1 pre-shared-key ascii-text "psk-one-77"\nset security ike policy P1 pre-shared-key hexadecimal "f00ba4f00ba4"\nset security ike policy P1 mode main\n',
+      'set security ike policy P1 pre-shared-key ascii-text "sfsecret-1"\nset security ike policy P1 pre-shared-key hexadecimal "sfsecret-2"\nset security ike policy P1 mode main\n'
+    );
+    exact(
+      'juniper-junos',
+      'set snmp community Comm9zz routing-instance MGMT\nset snmp community Comm9zz routing-instance MGMT clients 192.0.2.0/24\n',
+      'set snmp community sfcommunity-1 routing-instance MGMT\nset snmp community sfcommunity-1 routing-instance MGMT clients 192.0.2.0/24\n'
+    );
+  });
+
+  test('a line below a bare keyword keeps the keywords it names its values with', () => {
+    exact(
+      'juniper-junos',
+      'security {\n    macsec {\n        connectivity-association CA1 {\n            pre-shared-key {\n                ckn abcd1234abcd1234;\n                cak "Cak-Value-991"; ## SECRET-DATA\n            }\n        }\n    }\n}\n',
+      'security {\n    macsec {\n        connectivity-association CA1 {\n            pre-shared-key {\n                ckn sfsecret-1;\n                cak "sfsecret-2"; ## SECRET-DATA\n            }\n        }\n    }\n}\n'
+    );
+    // a value alone below the keyword is still a secret, every word of it
+    exact('juniper-junos', 'system {\n    secret {\n        "Bare-Value-55";\n    }\n}\n', 'system {\n    secret {\n        "sfsecret-1";\n    }\n}\n');
+    // `file` names what follows it
+    exact('vyos', 'vpn {\n    key {\n        file Dtls-Site9.key\n    }\n}\n', 'vpn {\n    key {\n        file sfsecret-1\n    }\n}\n');
+  });
+
+  test('a statement after a block comment on its line is not kept unread', () => {
+    exact(
+      'juniper-junos',
+      'system {\n    /* ask Jane */ login { message "Call Jane Doe 555-0100"; } services { ssh; }\n}\n',
+      'system {\n    /* sftext-1 */ login { message "sftext-2"; } services { ssh; }\n}\n'
+    );
+    exact(
+      'juniper-junos',
+      'system {\n    /* note */ radius-server { 10.0.0.1 secret "Inline-Secret-9"; }\n}\n',
+      'system {\n    /* note */ radius-server { 10.0.0.1 secret "sfsecret-1"; }\n}\n',
+      true
+    );
+  });
+
+  test('free text in quotes that its statement closes is replaced inside the quotes (one-line brace documents)', () => {
+    exact(
+      'juniper-junos',
+      'interfaces { ge-0/0/0 { description "uplink; to {core}"; unit 0 { family inet { address 10.0.0.1/24; } } } }\n',
+      'interfaces { ge-0/0/0 { description "sftext-1"; unit 0 { family inet { address 10.0.0.1/24; } } } }\n'
+    );
+    exact('vyos', 'interfaces { ethernet eth0 {\n        description \'WAN { uplink }\' } }\n', 'interfaces { ethernet eth0 {\n        description \'sftext-1\' } }\n');
+    // free text that is not closed by its statement still runs to the end of the line
+    exact('cisco-ios', 'interface Gi0/1\n description "core" link, call Bob\n', 'interface Gi0/1\n description sftext-1\n');
+  });
+
+  test('a block comment keeps what closes it', () => {
+    exact('juniper-junos', 'system {\n    /* call Jane before changes */;\n    services;\n}\n', 'system {\n    /* sftext-1 */;\n    services;\n}\n');
+  });
+
+  test('policy words after a secret keyword stay (NOT_A_SECRET from the corpus run)', () => {
+    const kept = [
+      ['juniper-junos', 'set system authentication-order password\nset system authentication-order radius\n'],
+      ['juniper-junos', 'system {\n    authentication-order [ password radius ];\n    login {\n        class ops {\n            permissions [ secret trace view ];\n        }\n        password {\n            minimum-length 12;\n            format sha512;\n        }\n    }\n}\n'],
+      ['juniper-junos', 'set system login password minimum-length 12\nset system login password change-type character-sets\nset system ntp authentication-key 1 type md5\n'],
+      ['juniper-junos', 'set policy-options policy-statement IMPORT term TAG-COMMUNITY from route-filter 10.30.1.0/24 exact\nset policy-options policy-statement IMPORT term TAG-COMMUNITY then community add GOLD\nset policy-options community CUST-Z-community members target:65000:100\n'],
+      ['juniper-junos', 'policy-options {\n    policy-statement IMPORT {\n        term TAG-COMMUNITY {\n            from community GOLD;\n            then accept;\n        }\n    }\n    community CUST-Z-community members target:65000:100;\n}\n'],
+      ['huawei-vrp', 'sysname r1\naaa\n local-aaa-user password policy administrator\n  password expire 0\n  password history record number 0\n  undo password alert original\n'],
+      ['cisco-ios', 'mpls ldp password required for LDP_PEERS\ncrypto key pubkey-chain rsa\n'],
+      ['arista-eos', 'management security\n   password encryption-key common\n'],
+      ['paloalto-panos', 'set deviceconfig setting management api key lifetime 43200\n'],
+    ] as const;
+    for (const [vendorId, input] of kept) {
+      const r = sanitizeConfig(input, { vendorId });
+      expect({ input, secrets: r.report.counts.secret.replacements + r.report.counts['snmp-community'].replacements }).toEqual({ input, secrets: 0 });
+    }
+    // the same keywords with a value are still secrets
+    exact('arista-eos', 'management security\n   password encryption-key Zeta-Key-4471\n', 'management security\n   password encryption-key sfsecret-1\n');
+    exact('juniper-junos', 'set system ntp authentication-key 1 value "Ntp-Value-88"\n', 'set system ntp authentication-key 1 value "sfsecret-1"\n');
+  });
+
+  test('option words the tables take for a value stay', () => {
+    exact(
+      'aruba-aoscx',
+      'user deploy authorized-key ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7Zq9Lm2Xk4Tn8Vw1Rb6Yd3Hs5Jf0Gp deploy@build9\n',
+      'user sfuser-1 authorized-key ssh-rsa sfsecret-1 sfsecret-2\n'
+    );
+    exact(
+      'aruba-aosswitch',
+      'encrypted-password manager user-name "manager" U2FsdGVkX1Zq9Lm2Xk4Tn8Vw1Rb6Yd3Hs5Jf0GpQ7c=\nsnmp-server community "public" manager\n',
+      'encrypted-password manager user-name "manager" sfsecret-1\nsnmp-server community "public" manager\n'
+    );
+    const nxos = sanitizeConfig('snmp-server user admin network-admin auth md5 0x8b12d70e21bd0d7844982cf0a3319275 priv 0x8b12d70e21bd0d7844982cf0a3319275 localizedkey engineID 128:0:0:9:3:44:171:93\n', { vendorId: 'cisco-nxos' }).text;
+    expect(nxos).toContain(' localizedkey engineID ');
+    expect(nxos).not.toContain('8b12d70e21bd0d7844982cf0a3319275');
+    expect(nxos).not.toContain('128:0:0:9:3:44:171:93');
+  });
+
+  test('a FortiOS host name that is a keyword of a `config` path is replaced in its own statement only', () => {
+    exact(
+      'fortinet-fortigate',
+      'config system global\n    set hostname "policy"\nend\nconfig firewall policy\n    edit 1\n        set action deny\n    next\nend\n',
+      'config system global\n    set hostname "sfhost-1"\nend\nconfig firewall policy\n    edit 1\n        set action deny\n    next\nend\n'
+    );
+  });
+
+  test('dotted built-in names of a platform are not domain names', () => {
+    const fortigate = 'config firewall policy\n    edit 1\n        set srcintf "ssl.root"\n        set dstaddr "default.fqdn"\n        set logtraffic-start traffic.statistics\n        set dstaddr2 "portal.acme-corp.com"\n    next\nend\n';
+    exact('fortinet-fortigate', fortigate, fortigate.replace('portal.acme-corp.com', 'sfhost-1.d1.example.net'));
+    const vyos = 'system {\n    sysctl {\n        custom net.ipv4.conf.eth0.forwarding {\n            value 1\n        }\n    }\n}\n';
+    exact('vyos', vyos, vyos);
+  });
+
+  test('long names are not unknown tokens: interfaces, policies, descriptions', () => {
+    const input = [
+      'interface TenGigabitEthernet1/1/21',
+      ' description P2P_UPLINK_TO_DC9-SPINE7_Ethernet4',
+      ' ip access-group ACL-ZF-INTERNET-IN_Ethernet2 in',
+      'interface FiftyGigabitEthernet1/0/0',
+      ' service-policy input METRO_QRS_EVPN_VPWS_PPPoE_GROUP_3',
+      'crypto pki trustpoint TP-self-signed-4471120993',
+      'route-map RoutesOutExt-default-DCX1_2-30 permit 10',
+      'event manager environment _ref Kq7ZpL2mWv9RtY4kHs8NcB3dXa5Ue1Gf',
+      '',
+    ].join('\n');
+    const r = sanitizeConfig(input, { vendorId: 'cisco-ios', keepText: true });
+    expect(r.text).toBe(input.replace('Kq7ZpL2mWv9RtY4kHs8NcB3dXa5Ue1Gf', 'sftoken-1'));
+    expectInvariants(input, r, { vendorId: 'cisco-ios', keepText: true });
+  });
 });
 
 describe('public API (ruling A11)', () => {

@@ -46,7 +46,14 @@ const commentBody = (line: string): Span | undefined => {
   i += leader.length;
   while (i < line.length && line[i] === repeat) i++;
   let body = trimSpan(line, { start: i, end: line.length });
-  if (leader === '/*' && line.slice(body.start, body.end).endsWith('*/')) body = trimSpan(line, { start: body.start, end: body.end - 2 });
+  if (leader === '/*') {
+    // the body ends where the comment closes, also when a `;` follows the close (Junos `/* ... */;`).
+    // A statement after the close is read by the analyser, which passes the comment alone.
+    const close = line.lastIndexOf('*/');
+    let after = close < 0 ? line.length : close + 2;
+    while (after < line.length && (line[after] === ';' || line[after] === ' ' || line[after] === '\t')) after++;
+    if (close >= body.start && after === line.length) body = trimSpan(line, { start: body.start, end: close });
+  }
   return body;
 };
 

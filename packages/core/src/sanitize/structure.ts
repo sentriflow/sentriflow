@@ -37,6 +37,9 @@ export const emptyStructure = (): Structure => ({ parents: new Map(), contexts: 
  */
 export const readStructure = (nodes: readonly ConfigNode[], schema: VendorSchema, texts: readonly string[], pathInLine: boolean): Structure => {
   const structure: Structure = { parents: new Map(), contexts: lineSecretContexts(nodes), opaque: new Map() };
+  // a set or full-path line names its own keywords: it is never the bare value of a keyword above it,
+  // whatever tree the parser builds from the shared path
+  if (pathInLine) for (const context of structure.contexts.values()) context.whole = false;
   const blocks = schema.opaqueBlocks;
   const markOpaque = (from: number, to: number): void => {
     const first = texts[from] ?? '';

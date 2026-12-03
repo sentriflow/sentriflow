@@ -26,13 +26,24 @@ export const KEPT_NAMES: readonly string[] = [
   '.test',
 ];
 
+/**
+ * Dotted names a platform ships with that are no domain names: FortiOS's SSL-VPN tunnel interface
+ * and two of its default objects. Renaming them breaks every reference to a built-in, and they are
+ * the same on every device. Closed, like KEPT_NAMES; exact names only.
+ */
+const BUILT_IN_NAMES: ReadonlySet<string> = new Set(['ssl.root', 'traffic.statistics', 'default.fqdn']);
+
+/** Linux `net.` sysctl trees (VyOS `sysctl` parameters such as `net.ipv4.conf.eth0.forwarding`): keys, not names. */
+const SYSCTL_NET: readonly string[] = ['net.ipv4.', 'net.ipv6.', 'net.core.', 'net.netfilter.', 'net.bridge.', 'net.mpls.'];
+
 /** A name without one trailing root dot, in lower case. */
 const normalName = (name: string): string => (name.endsWith('.') ? name.slice(0, -1) : name).toLowerCase();
 
-/** True when `name` is on the D9 allowlist (case-insensitive, on label boundaries). */
+/** True when `name` is on the D9 allowlist (case-insensitive, on label boundaries) or is a built-in name of a platform. */
 export const isKeptName = (name: string): boolean => {
   const n = normalName(name);
   if (n === '') return false;
+  if (BUILT_IN_NAMES.has(n) || SYSCTL_NET.some((tree) => n.startsWith(tree))) return true;
   for (const kept of KEPT_NAMES) {
     if (kept.startsWith('.')) {
       if (n.length > kept.length && n.endsWith(kept)) return true;

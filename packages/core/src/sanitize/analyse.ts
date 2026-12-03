@@ -13,7 +13,7 @@ import { KEPT_COMMENT, isDirectiveComment } from './comments';
 import { isBlankAt, openXmlText, tokenValue, withStorageWord, wordBefore, xmlNameBefore } from './line-text';
 import { claimUrlCredentials, firstTokenOf } from './patterns';
 import { isKeptValue } from './placeholders';
-import { NOT_A_SECRET, identityValues, isKeptCommunity } from './statements';
+import { identityValues, isKeptCommunity, isNotASecret, isOptionValue } from './statements';
 import { NO_PARENTS } from './structure';
 import type { Structure } from './structure';
 import type { SanitizeCategory } from './types';
@@ -43,6 +43,20 @@ const COMMENT_LEADERS: readonly string[] = ['!', '#', ';', '//', '/*'];
 const isComment = (text: string): boolean => {
   const trimmed = text.trimStart();
   return COMMENT_LEADERS.some((leader) => trimmed.startsWith(leader));
+};
+
+/**
+ * `/* note *` `/ statement`: the offset after the close of a block comment that opens the line, when
+ * a statement follows it there; -1 otherwise (a `;` and blanks after the close are no statement).
+ */
+const inlineCommentEnd = (text: string): number => {
+  let i = 0;
+  while (i < text.length && isBlankAt(text, i)) i++;
+  if (!text.startsWith('/*', i)) return -1;
+  const close = text.indexOf('*/', i + 2);
+  if (close < 0) return -1;
+  for (let k = close + 2; k < text.length; k++) if (text[k] !== ';' && !isBlankAt(text, k)) return close + 2;
+  return -1;
 };
 
 /** A cheap test before `bannerText` splits the line. */
@@ -237,6 +251,8 @@ export class Analyser {
         configWords.add(first);
         // in set form every line starts alike: the top of the path is the configuration word
         if (SET_WORDS.has(first)) configWords.add(tokenize(text)[1]?.word ?? first);
+        // FortiOS `config firewall policy`: every word of the path is a keyword, none a name
+        else if (first === 'config') for (const token of tokenize(text)) configWords.add(text.slice(token.start, token.end));
       }
       if (line.list.length === 0) continue;
       claims[i] = line.list;
@@ -317,6 +333,16 @@ export class Analyser {
     }
 
     const comment = isComment(head);
+    const tail = comment ? inlineCommentEnd(head) : -1;
+    if (tail >= 0) {
+      // the comment ends at its close; what follows it on the line is a statement and is read as one
+      const note = new LineClaims(head.slice(0, tail));
+      this.#statement(note, note.text, parents, scope?.snmp === true, false, true);
+      for (const c of note.list) claims.add(c.start, c.end, c.category, c.how);
+      this.#statementTail(claims, '', tail, parents, scope?.snmp === true);
+      this.#statementLine = true;
+      return claims;
+    }
     this.#statement(claims, head, parents, scope?.snmp === true, scope?.whole === true, comment);
     if (comment) {
       if (head.trimStart().startsWith('/*') && !head.includes('*/') && this.#lastCommentClose > i) this.#blockComment = true;
@@ -347,7 +373,7 @@ export class Analyser {
       // a kept comment may hold a commented-out statement: its secrets are still secrets. A kept
       // header and a real directive are machine-written and go through rules 5 to 7 only.
       if (this.#keepText && !isDirectiveComment(text) && !KEPT_COMMENT.some((re) => re.test(text))) this.#secrets(claims, text, false, false);
-    } else if (!NOT_A_SECRET.some((re) => re.test(text))) {
+    } else if (!isNotASecret(text, parents)) {
       this.#secrets(claims, text, snmp, whole);
     }
     for (const v of values) {
@@ -408,9 +434,15 @@ export class Analyser {
 
   /** Rule 2: the secret spans of a statement; on a `whole` line every token is one (ruling A2). */
   #secrets(claims: LineClaims, text: string, snmp: boolean, whole: boolean): void {
-    if (whole) {
-      for (const token of tokenize(text)) {
-        const value = tokenValue(text, token.start, token.end);
+    // a line below a bare keyword that names its own values (`pre-shared-key {` > `ckn <v>; cak "<v>";`)
+    // is read by its own keywords, which stay; any other such line is a value, every word of it
+    if (whole && secretSpans(text, snmp ? { snmp: true } : {}).length === 0) {
+      const tokens = tokenize(text);
+      // `key {` > `file <name>`: the word names what follows it
+      const from = tokens.length > 1 && tokens[0]?.word === 'file' ? 1 : 0;
+      for (let k = from; k < tokens.length; k++) {
+        const token = tokens[k];
+        const value = token ? tokenValue(text, token.start, token.end) : undefined;
         if (value) this.#secret(claims, text, value[0], value[1], 'value', false);
       }
       return;
@@ -462,6 +494,9 @@ export class Analyser {
     const value = text.slice(start, end);
     // a lone `\` continues the line: the value is on the next one
     if (keyId || value === '\\' || isKeptValue(value) || isSecretDataMarker(value)) return;
+    // an option of the statement that the tables took for a value
+    const [from, to] = wordBefore(text, start);
+    if (isOptionValue(value, text.slice(from, to).toLowerCase())) return;
     // a structured secret keeps its scheme whatever found it (ruling A4), with its storage word
     if (kind === 'blob' || isBlobText(value)) {
       claims.add(withStorageWord(text, start, end), end, 'secret', 'blob');

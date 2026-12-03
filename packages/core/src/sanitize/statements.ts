@@ -77,14 +77,83 @@ export const isKeptCommunity = (value: string): boolean => KEPT_COMMUNITIES.has(
 
 /**
  * Lines the engine masks fail-closed although they hold a policy word, not a secret (D3 rule 2).
- * Seeded from the corpus; Task 5 extends the list from the corpus run.
+ * Seeded from the corpus, and extended from the corpus parity run of Task 5: each entry is a
+ * statement whose word after a secret keyword is an option of the platform, never a value.
  */
 export const NOT_A_SECRET: readonly RegExp[] = [
   /^\s*(?:no\s+)?password\s+strength-check\b/i, // NX-OS
   /^\s*ip\s+bgp-community\s+new-format\b/i, // IOS
   /^\s*password\s+encryption\s+aes\b/i,
   /^\s*aaa\s+password\s+policy\s+\S/i,
+  /(?:^|\s)authentication-order\s/i, // Junos: method names (`password`, `radius`)
+  /(?:^|\s)permissions\s/i, // Junos login class: permission names (`secret`, `trace`)
+  /(?:^|\s)login\s+password\s+(?:minimum-|maximum-|change-type\b|format\b)/i, // Junos password policy, set form
+  /(?:^|\s)authentication-key\s+\d+\s+type\s+\S+\s*;?\s*$/i, // Junos NTP key type
+  /^\s*(?:set|delete|activate|deactivate)\s+policy-options\s/i, // Junos routing policy: BGP communities, term names
+  /^\s*(?:undo\s+)?password\s+(?:expire|history|alert)\b/i, // Huawei password policy
+  /^\s*local-aaa-user\s+password\s+policy\b/i, // Huawei
+  /^\s*mpls\s+ldp\s+password\s+(?:required|option|rollover)\b/i, // IOS
+  /^\s*crypto\s+key\s+(?:pubkey-chain|param)\b/i, // IOS, NX-OS
+  /^\s*password\s+encryption-key\s+common\s*$/i, // EOS: the shared default, not a key
+  /^\s*key\s+controller\s*$/i, // EOS
+  /(?:^|\s)api\s+key\s+lifetime\s/i, // PAN-OS
 ];
+
+/** Sections whose statements hold no secret: routing policy (Junos and SR OS BGP communities and terms). */
+const isPolicySection = (parents: readonly string[]): boolean => {
+  for (const parent of parents) if (parent.includes('policy-options') && tokenize(parent)[0]?.word === 'policy-options') return true;
+  return false;
+};
+
+/** Junos `login { password { minimum-length 8; } }`: a policy below a bare `password`. */
+const isPasswordPolicy = (parents: readonly string[]): boolean => {
+  const n = parents.length;
+  if (n < 2 || !(parents[n - 1] ?? '').includes('password')) return false;
+  const nearest = tokenize(parents[n - 1] ?? '');
+  return nearest.length === 1 && nearest[0]?.word === 'password' && tokenize(parents[n - 2] ?? '')[0]?.word === 'login';
+};
+
+/** True when the statement holds a policy word where the engine's tables expect a secret (D3 rule 2). */
+export const isNotASecret = (line: string, parents: readonly string[]): boolean =>
+  NOT_A_SECRET.some((re) => re.test(line)) || (parents.length > 0 && (isPolicySection(parents) || isPasswordPolicy(parents)));
+
+/**
+ * Words the engine's tables may take for a value, or for a word after one, that are options of the
+ * statement: SSH key types, NX-OS and IOS-XR SNMP options. Lower case.
+ */
+const OPTION_WORDS: ReadonlySet<string> = new Set([
+  'ssh-rsa',
+  'ssh-dss',
+  'ssh-ed25519',
+  'ecdsa-sha2-nistp256',
+  'ecdsa-sha2-nistp384',
+  'ecdsa-sha2-nistp521',
+  'localizedkey',
+  'localizedv2key',
+  'engineid',
+  'systemowner',
+  'lrowner',
+]);
+
+/** AOS-Switch `encrypted-password manager|operator|port-access ...`: the role, not the password. */
+const AOS_PASSWORD_ROLES: ReadonlySet<string> = new Set(['manager', 'operator', 'port-access']);
+
+/**
+ * True for a value the engine's tables found that is an option word, not a secret: `value` after the
+ * word `before` (lower case, '' when none).
+ */
+export const isOptionValue = (value: string, before: string): boolean => {
+  const v = value.toLowerCase();
+  if (OPTION_WORDS.has(v)) return true;
+  if (before === 'encrypted-password' && AOS_PASSWORD_ROLES.has(v)) return true;
+  // one or two characters of punctuation (`/`, `]`) end a list or a path; they are no password
+  if (v.length > 2) return false;
+  for (let i = 0; i < v.length; i++) {
+    const c = v.charCodeAt(i);
+    if ((c >= 48 && c <= 57) || (c >= 97 && c <= 122) || c > 127) return false;
+  }
+  return true;
+};
 
 // ---------------------------------------------------------------------------
 // Spans
@@ -115,6 +184,12 @@ interface Statement {
 interface IdentityRow {
   /** Platforms the row applies to; with no detected platform every row applies. */
   vendors: readonly string[] | 'all';
+  /**
+   * The row applies on every platform, whatever was detected: its keyword names a host or a local
+   * account on the platforms that have it and means nothing else on the others, so a line of another
+   * platform in the file (a merged or mixed fragment) does not keep its identity.
+   */
+  always?: true;
   find(s: Statement): FoundValue[];
 }
 
@@ -169,7 +244,14 @@ const restFrom = (s: Statement, i: number): FoundValue[] => {
   const last = s.all[s.all.length - 1];
   if (!t || !last) return [];
   if (t === last) return [value(inner(s.line, t.start, t.end), 'text')];
-  return [value(trimSpan(s.line, { start: t.start, end: last.end }), 'text')];
+  // a quoted value that its statement closes (`description "x"; unit 0 { … } }` in a one-line brace
+  // document) is the text; what follows it is other statements
+  const next = s.all[i + 1];
+  if (t.quoted && (s.line[t.end - 1] === ';' || (next && s.line[next.start] === '}'))) return [value(inner(s.line, t.start, t.end), 'text')];
+  // the `;` or `{` that ends the statement stays (D2.1)
+  let end = last.end;
+  while (end > t.start + 1 && (s.line[end - 1] === ';' || s.line[end - 1] === '{')) end--;
+  return [value(trimSpan(s.line, { start: t.start, end }), 'text')];
 };
 
 /** Free text after the first occurrence of `seq`. */
@@ -271,6 +353,17 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
   { vendors: ALL, find: textAfter('snmp-server', 'system-location') },
   { vendors: ALL, find: textAfter('snmp-system', 'contact') }, // PAN-OS set form
   { vendors: ALL, find: textAfter('snmp-system', 'location') },
+  { vendors: ALL, find: textAfter('snmp', 'syscontact') }, // EXOS
+  { vendors: ALL, find: textAfter('snmp', 'syslocation') },
+  { vendors: ALL, find: (s) => (s.words[0] === 'syscontact' || s.words[0] === 'syslocation' ? restFrom(s, 1) : []) }, // ArubaOS controller
+  {
+    // FortiGate `config system snmp sysinfo` > `set contact-info "…"`, `set location "…"`
+    vendors: ALL,
+    find: (s) =>
+      parentIs(s, 1, 'config', 'system', 'snmp', 'sysinfo') && s.words[0] === 'set' && (s.words[1] === 'contact-info' || s.words[1] === 'location')
+        ? restFrom(s, 2)
+        : [],
+  },
   {
     // brace and section forms: `snmp { contact "…"; }`, SR OS `system` > `contact "…"`, PAN-OS `snmp-system { … }`
     vendors: ALL,
@@ -284,13 +377,14 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
 
   // Host names
   {
-    vendors: ['arista-eos', 'aruba-aoscx', 'aruba-aosswitch', 'cisco-ios', 'cisco-nxos', 'cumulus-linux', 'fortinet-fortigate', 'paloalto-panos'],
+    vendors: ['arista-eos', 'aruba-aoscx', 'aruba-aosswitch', 'aruba-wlc', 'cisco-ios', 'cisco-nxos', 'cumulus-linux', 'fortinet-fortigate', 'paloalto-panos'],
     find: after('host', 'hostname'),
+    always: true,
   },
   { vendors: ['paloalto-panos'], find: (s) => xmlElement(s, 'hostname', 'host') },
-  { vendors: ['cisco-nxos'], find: after('host', 'switchname') },
-  { vendors: ['juniper-junos', 'vyos'], find: after('host', 'host-name') },
-  { vendors: ['huawei-vrp', 'extreme-exos'], find: after('host', 'sysname') },
+  { vendors: ['cisco-nxos'], find: after('host', 'switchname'), always: true },
+  { vendors: ['juniper-junos', 'vyos'], find: after('host', 'host-name'), always: true },
+  { vendors: ['huawei-vrp', 'extreme-exos'], find: after('host', 'sysname'), always: true },
   { vendors: ['extreme-voss'], find: after('host', 'snmp-server', 'name') },
   { vendors: ['extreme-voss'], find: first('host', 'prompt') },
   { vendors: ['extreme-voss'], find: first('host', 'sys-name') },
@@ -325,7 +419,7 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
   { vendors: ['fortinet-fortigate'], find: domainAfter('host-domain-name-suffix') },
 
   // Accounts
-  { vendors: ['arista-eos', 'cisco-ios', 'cisco-nxos'], find: first('user', 'username') },
+  { vendors: ['arista-eos', 'cisco-ios', 'cisco-nxos'], find: first('user', 'username'), always: true },
   { vendors: ['aruba-aoscx', 'nokia-sros'], find: first('user', 'user') },
   { vendors: ['aruba-aosswitch'], find: after('user', 'user-name') },
   { vendors: ['aruba-aosswitch'], find: after('user', 'aaa', 'authentication', 'local-user') },
@@ -348,11 +442,28 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
   { vendors: ['fortinet-fortigate'], find: (s) => (parentIs(s, 1, 'config', 'system', 'admin') ? first('user', 'edit')(s) : []) },
   { vendors: ['cisco-ios'], find: after('user', 'ip', 'http', 'client', 'username') },
   { vendors: ['cisco-ios'], find: after('user', 'ip', 'ftp', 'username') },
+  {
+    // EXOS `create account admin|user <user> …`, `configure account <user> …`
+    vendors: ['extreme-exos'],
+    find: (s) => {
+      if (startsWithSeq(s.words, ['create', 'account'])) return tokenValue(s, s.words[2] === 'admin' || s.words[2] === 'user' ? 3 : 2, 'user');
+      return startsWithSeq(s.words, ['configure', 'account']) ? tokenValue(s, 2, 'user') : [];
+    },
+  },
   { vendors: ['huawei-vrp'], find: first('user', 'local-user') },
   { vendors: ['huawei-vrp'], find: after('user', 'ssh', 'user') },
   { vendors: ['huawei-vrp'], find: after('user', 'snmp-agent', 'usm-user', 'v3') },
   { vendors: ['juniper-junos', 'vyos'], find: after('user', 'login', 'user') },
   { vendors: ['juniper-junos', 'vyos'], find: (s) => (parentIs(s, 1, 'login') ? first('user', 'user')(s) : []) },
+  {
+    // `access profile <p> client <user>` (PPP and L2TP clients), set and brace form
+    vendors: ['juniper-junos'],
+    find: (s) => {
+      const i = indexOfSeq(s.words, ['access', 'profile']);
+      if (i >= 0) return s.words[i + 3] === 'client' ? tokenValue(s, i + 4, 'user') : [];
+      return parentAt(s, 1)[0] === 'profile' && parentIs(s, 2, 'access') ? first('user', 'client')(s) : [];
+    },
+  },
   { vendors: ['vyos'], find: after('user', 'user-id') },
   { vendors: ['vyos'], find: after('user', 'authentication', 'user') },
   { vendors: ['vyos'], find: after('user', 'username') },
@@ -363,7 +474,9 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
     find: (s) => {
       const i = indexOfSeq(s.words, ['dynamic']);
       const j = i < 0 ? -1 : indexOfSeq(s.words, ['login'], i);
-      return j < 0 ? [] : tokenValue(s, j + 1, 'user');
+      if (j >= 0) return tokenValue(s, j + 1, 'user');
+      // brace form: `dynamic { interface eth0 { service dyndns { login <user> } } }`
+      return s.parents.some((p) => p.length === 1 && p[0] === 'dynamic') ? first('user', 'login')(s) : [];
     },
   },
   { vendors: ['mikrotik-routeros'], find: routeros('/snmp', 'set', 'contact', 'text') },
@@ -374,6 +487,7 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
   { vendors: ['mikrotik-routeros'], find: routeros('/interface pppoe-client', 'add', 'user', 'user') },
   { vendors: ['mikrotik-routeros'], find: routeros('/interface pppoe-client', 'set', 'user', 'user') },
   { vendors: ['paloalto-panos'], find: after('user', 'mgt-config', 'users') },
+  { vendors: ['paloalto-panos'], find: after('user', 'local-user-database', 'user') },
   {
     // brace `mgt-config { users { <user> {` and XML `<users><entry name="<user>">`
     vendors: ['paloalto-panos'],
@@ -427,6 +541,13 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
   },
   { vendors: ['huawei-vrp'], find: textAfter('header', 'login', 'information') },
   { vendors: ['huawei-vrp'], find: textAfter('header', 'shell', 'information') },
+  { vendors: ['nokia-sros'], find: textAfter('pre-login-message') },
+  { vendors: ['extreme-exos'], find: textAfter('description-string') },
+  {
+    // VOSS has no description: the `name "…"` of a port is its free-text label
+    vendors: ['extreme-voss'],
+    find: (s) => (s.words[0] === 'name' && parentAt(s, 1)[0] === 'interface' ? restFrom(s, 1) : []),
+  },
   { vendors: ['paloalto-panos'], find: textAfter('login-banner') },
   { vendors: ['paloalto-panos'], find: (s) => xmlElement(s, 'login-banner', 'text') },
 ])();
@@ -489,6 +610,53 @@ const ordered = (values: FoundValue[]): FoundValue[] => {
 
 // ---------------------------------------------------------------------------
 
+type Words = readonly (readonly string[])[];
+
+/**
+ * The statements of a line. One, the line itself, unless the line is a one-line brace document: a
+ * block opens on it and goes on (`system { host-name r1; login { message "x"; } }`). Then each
+ * statement is read on its own, below the blocks the line opened before it, so the rows find the
+ * same values as in the multi-line form. Offsets stay those of the line.
+ */
+const statementsOf = (line: string, all: readonly Token[], parents: Words): { all: readonly Token[]; parents: Words }[] => {
+  // a brace of its own, as the brace forms write it; `:(){` in free text is not one
+  const opens = (t: Token): boolean => t.end - t.start === 1 && line[t.start] === '{';
+  let oneLine = false;
+  for (let i = 0; i + 1 < all.length && !oneLine; i++) {
+    const t = all[i];
+    if (!t) continue;
+    // free text before the first brace runs to the end of the line, braces and all
+    if (!t.quoted && TEXT_KEYWORDS.has(t.word)) break;
+    if (opens(t)) oneLine = true;
+  }
+  if (!oneLine) return [{ all, parents }];
+  const out: { all: readonly Token[]; parents: Words }[] = [];
+  const stack: (readonly string[])[] = [...parents];
+  let from = 0;
+  const close = (to: number): void => {
+    if (to > from) out.push({ all: all.slice(from, to), parents: [...stack] });
+    from = to;
+  };
+  for (let i = 0; i < all.length; i++) {
+    const t = all[i];
+    if (!t) continue;
+    if (!t.quoted && t.word === '}') {
+      close(i);
+      from = i + 1;
+      stack.pop();
+    } else if (opens(t)) {
+      // the head of the block, without the brace: the id of the statement it would be in the tree
+      const head = all.slice(from, i + 1).map((h) => h.word).filter((w) => w !== '');
+      close(i + 1);
+      stack.push(head);
+    } else if (line[t.end - 1] === ';') {
+      close(i + 1);
+    }
+  }
+  close(all.length);
+  return out;
+};
+
 /** Identity and free-text values of one line (D3 rules 3 and 4, D8). `vendorId` undefined applies every platform's rows. */
 export const identityValues = (line: string, vendorId: string | undefined, options: IdentityOptions): FoundValue[] => {
   const settleAll = (values: readonly FoundValue[]): FoundValue[] =>
@@ -501,23 +669,25 @@ export const identityValues = (line: string, vendorId: string | undefined, optio
   }
 
   const all = tokenize(line);
-  // the first free-text word that has a value after it: what follows it is text, not statements
-  let textAt = -1;
-  for (let i = 0; i + 1 < all.length; i++) {
-    const t = all[i];
-    if (t && !t.quoted && TEXT_KEYWORDS.has(t.word)) {
-      textAt = i;
-      break;
-    }
-  }
-  const words = (textAt < 0 ? all : all.slice(0, textAt)).map((t) => t.word);
   const parents = (options.parents ?? []).map((p) => tokenize(p).map((t) => t.word));
-  const s: Statement = { line, all, words, parents };
-
-  const found: FoundValue[] = textAt < 0 ? [] : restFrom(s, textAt + 1);
-  for (const row of IDENTITY_STATEMENTS) {
-    if (row.vendors !== ALL && vendorId !== undefined && !row.vendors.includes(vendorId)) continue;
-    found.push(...row.find(s));
+  const found: FoundValue[] = [];
+  for (const part of statementsOf(line, all, parents)) {
+    // the first free-text word that has a value after it: what follows it is text, not statements
+    let textAt = -1;
+    for (let i = 0; i + 1 < part.all.length; i++) {
+      const t = part.all[i];
+      if (t && !t.quoted && TEXT_KEYWORDS.has(t.word)) {
+        textAt = i;
+        break;
+      }
+    }
+    const words = (textAt < 0 ? part.all : part.all.slice(0, textAt)).map((t) => t.word);
+    const s: Statement = { line, all: part.all, words, parents: part.parents };
+    if (textAt >= 0) found.push(...restFrom(s, textAt + 1));
+    for (const row of IDENTITY_STATEMENTS) {
+      if (row.vendors !== ALL && row.always !== true && vendorId !== undefined && !row.vendors.includes(vendorId)) continue;
+      found.push(...row.find(s));
+    }
   }
   // an XML line may hold several elements: each is read, not only the one that starts the line
   if ((vendorId === undefined || vendorId === 'paloalto-panos') && line.trimStart().startsWith('<')) found.push(...xmlLineValues(line, options.parents ?? []));

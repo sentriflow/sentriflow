@@ -315,9 +315,18 @@ describe('identityValues: shape of the result', () => {
   });
 
   test('a row of another platform does not apply', () => {
-    expect(found('cisco-ios', 'set system host-name edge1')).toEqual([]);
-    expect(found('cisco-ios', 'sysname SW-CORE-01')).toEqual([]);
-    expect(found('huawei-vrp', 'hostname CORE-RTR-01')).toEqual([]);
+    expect(found('cisco-ios', 'local-user netadmin password cipher x')).toEqual([]);
+    expect(found('cisco-ios', 'user-name "netadmin"')).toEqual([]);
+    expect(found('huawei-vrp', 'ip domain name acme.com')).toEqual([]);
+    expect(found('aruba-wlc', 'user any svc-dhcp permit')).toEqual([]);
+  });
+
+  test('host-name and `username` rows apply on every platform (a mixed fragment keeps no identity)', () => {
+    expect(found('cisco-ios', 'set system host-name edge1')).toEqual(['name:edge1']);
+    expect(found('cisco-ios', 'sysname SW-CORE-01')).toEqual(['name:SW-CORE-01']);
+    expect(found('huawei-vrp', 'hostname CORE-RTR-01')).toEqual(['name:CORE-RTR-01']);
+    expect(found('juniper-junos', 'switchname nx-core-9')).toEqual(['name:nx-core-9']);
+    expect(found('huawei-vrp', 'username jsmith privilege 15')).toEqual(['account:jsmith']);
   });
 
   test('host names: dotted names are domains, kept and factory-default names are kept', () => {
@@ -373,6 +382,30 @@ describe('factory defaults and kept SNMP communities (preflight C4)', () => {
   });
 });
 
+describe('unknown tokens are not names (Task 5, from the corpus run)', () => {
+  const names = [
+    'TenGigabitEthernet1/1/21', // a word followed only by numbers
+    'FiftyGigabitEthernet1/0/0',
+    'FortyGigabitEthernet1/1/1',
+    'TP-self-signed-4471120993',
+    'P2P_UPLINK_TO_DC9-SPINE7_Ethernet4', // words joined by `-` and `_`
+    'MLAG_PEER_DC9-L2LEAF8A_Po5',
+    'RoutesOutExtV6-default-DCX1',
+    'RoutesOutExt-default-DCX1_2-30',
+    'EVPN_DCX_L3_OUTV6-teal-teal-DCX',
+    'ZETA-MPLS-INC_mpls-site9-wan2_mpls-cloud_Ethernet6',
+    'Norvane-Endpoint-Protection-FW-Vista-Win7',
+    'vlan3966-Transit-MarloweCore-Agg1-to-Umber-5',
+  ];
+  for (const name of names) test(name, () => expect(isUnknownSecretToken(name)).toBe(false));
+
+  test('keys of the same length are still tokens', () => {
+    for (const key of ['wvCNu4AMq18nZkGhHMOIqk15/+i9HTpJCY28wJhET1P=', 'TwJ5OacwTQmFuEHs8HzrPFnQ82plIn==', 'bef01385f6d3d69607ff6d0be82dbdca214d4021']) {
+      expect({ key, token: isUnknownSecretToken(key) }).toEqual({ key, token: true });
+    }
+  });
+});
+
 describe('NOT_A_SECRET (D3 rule 2)', () => {
   const seeds = [
     'password strength-check',
@@ -380,11 +413,37 @@ describe('NOT_A_SECRET (D3 rule 2)', () => {
     'ip bgp-community new-format',
     'password encryption aes',
     'aaa password policy STRICT',
+    // from the corpus parity run (Task 5)
+    'set system authentication-order password',
+    '    authentication-order [ password radius ];',
+    '            permissions [ secret trace view ];',
+    'set system login password minimum-length 12',
+    'set system login password change-type character-sets',
+    'set system ntp authentication-key 1 type md5',
+    'set policy-options policy-statement P term TAG-COMMUNITY then accept',
+    ' password expire 0',
+    ' undo password alert original',
+    ' local-aaa-user password policy administrator',
+    'mpls ldp password required for LDP_PEERS',
+    'crypto key pubkey-chain rsa',
+    '   password encryption-key common',
+    '   key controller',
+    'set deviceconfig setting management api key lifetime 43200',
   ];
   for (const line of seeds) test(line, () => expect(NOT_A_SECRET.some((re) => re.test(line))).toBe(true));
 
   test('real secrets do not match', () => {
-    for (const line of ['password 0 hunter2', 'enable password strength', 'username bob password 0 x', 'snmp-server community bgp-community RO']) {
+    for (const line of [
+      'password 0 hunter2',
+      'enable password strength',
+      'username bob password 0 x',
+      'snmp-server community bgp-community RO',
+      'set system login user bob authentication plain-text-password-value x',
+      'set system ntp authentication-key 1 value "x"',
+      '   password encryption-key Zeta-Key-4471',
+      'set snmp community Comm9zz authorization read-only',
+      ' password simple Huawei-Pw-1',
+    ]) {
       expect(NOT_A_SECRET.some((re) => re.test(line))).toBe(false);
     }
   });
@@ -502,6 +561,8 @@ describe('unknown secret tokens (D3 rule 7)', () => {
     expect(isUnknownSecretToken('9f86d081884c7d659a2feaa0c55ad015')).toBe(true); // 32 hex digits
     expect(isUnknownSecretToken('9F86D081884C7D659A2FEAA0C55AD0159F86D081')).toBe(true);
     expect(isUnknownSecretToken('Zx9QpL2mWv7RtY4kHs8NcB3d')).toBe(true); // 24 chars
+    expect(isUnknownSecretToken('ghp_Zx9QpL2mWv7RtY4kHs8NcB3dKq7ZpL2mWv9R')).toBe(true); // one name separator in 40 characters
+    expect(isUnknownSecretToken('Zx9QpL2m-Wv7RtY4kHs8N_cB3dKq7ZpL2mWv9RtY4k')).toBe(true); // base64url: two in 42
   });
 
   test('names and placeholders are not tokens', () => {
