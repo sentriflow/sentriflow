@@ -26,7 +26,9 @@ import {
   VyosBgpNeighborDescription,
   VyosOspfAreaInterfaces,
   VyosVrrpPreemptDelay,
+  VyosSnmpDefaultCommunity,
 } from '../src/vyos/vyos-rules';
+import { failures as failuresOf, fixture, lineOf } from './helpers/rule-test';
 
 const parseVyos = (config: string) => {
   const parser = new SchemaAwareParser({ vendor: VyOSSchema });
@@ -178,6 +180,45 @@ describe('VyOS System Rules', () => {
       const results = runRule(VyosUserAuthRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    const PLAINTEXT_ONLY =
+      'User "ops" has only a plaintext-password, which VyOS replaces with encrypted-password on commit; store the hashed encrypted-password (or SSH public-keys) in the configuration.';
+    const NO_CREDENTIAL = 'User "empty" has no password or SSH keys configured.';
+
+    test('names a plaintext-only password; an empty encrypted-password is no password (brace)', () => {
+      const config = fixture('vyos/sys004-plaintext.conf');
+      const results = failuresOf(VyosUserAuthRequired, config, VyOSSchema);
+      expect(results.map((r) => [r.loc?.startLine, r.message])).toEqual([
+        [lineOf(config, 'user ops'), PLAINTEXT_ONLY],
+        [lineOf(config, 'user empty'), NO_CREDENTIAL],
+      ]);
+    });
+
+    test('names a plaintext-only password; an empty plaintext-password is no password (set)', () => {
+      const config = fixture('vyos/sys004-plaintext-set.conf');
+      const results = failuresOf(VyosUserAuthRequired, config, VyOSSchema);
+      expect(results.map((r) => [r.loc?.startLine, r.message])).toEqual([
+        [1, PLAINTEXT_ONLY],
+        [2, NO_CREDENTIAL],
+      ]);
+    });
+
+    test('never says a plaintext-only user has no password', () => {
+      for (const path of ['vyos/sys004-plaintext.conf', 'vyos/sys004-plaintext-set.conf']) {
+        const ops = failuresOf(VyosUserAuthRequired, fixture(path), VyOSSchema).filter((r) =>
+          r.message.includes('"ops"')
+        );
+        expect(ops).toHaveLength(1);
+        for (const r of ops) expect(r.message).not.toContain('no password');
+      }
+    });
+
+    test('an empty encrypted-password with no keys fails', () => {
+      const config = "set system login user ops authentication encrypted-password ''";
+      expect(failuresOf(VyosUserAuthRequired, config, VyOSSchema).map((r) => r.message)).toEqual([
+        'User "ops" has no password or SSH keys configured.',
+      ]);
     });
   });
 
@@ -573,6 +614,24 @@ describe('VyOS NAT Rules', () => {
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    test('exclude rules need no translation (brace and set)', () => {
+      for (const path of ['vyos/nat-exclude.conf', 'vyos/nat-exclude-set.conf']) {
+        expect(failuresOf(VyosNatTranslation, fixture(path), VyOSSchema)).toEqual([]);
+      }
+    });
+
+    test('a rule with neither translation nor exclude still fails', () => {
+      const config = "set nat source rule 30 outbound-interface name 'eth0'";
+      expect(failuresOf(VyosNatTranslation, config, VyOSSchema).map((r) => r.message)).toEqual([
+        'Source NAT rule 30 missing translation configuration.',
+      ]);
+    });
+
+    test('a load-balance rule with a backend needs no translation', () => {
+      const config = 'set nat destination rule 40 load-balance backend 10.0.0.10';
+      expect(failuresOf(VyosNatTranslation, config, VyOSSchema)).toEqual([]);
+    });
   });
 });
 
@@ -804,7 +863,7 @@ describe('VyOS HA Rules', () => {
 describe('VyOS Rules Export', () => {
   test('should export all VyOS rules', () => {
     expect(allVyosRules.length).toBeGreaterThan(0);
-    expect(allVyosRules.length).toBe(22);
+    expect(allVyosRules.length).toBe(23);
   });
 
   test('should have unique rule IDs', () => {
@@ -854,5 +913,386 @@ describe('VYOS-SEC-001 plaintext password (gecko#77)', () => {
   test('flags a non-empty plaintext-password', () => {
     expect(failures(user('plaintext-password "hunter2"'))).toHaveLength(1);
     expect(failures(user('plaintext-password hunter2'))).toHaveLength(1);
+  });
+});
+
+describe('VYOS-SNMP-001: well-known SNMP community', () => {
+  const MESSAGE =
+    'SNMP community "****" is a well-known default. Use a unique community, or SNMPv3, and restrict which hosts may use it.';
+  const run = (config: string) => failuresOf(VyosSnmpDefaultCommunity, config, VyOSSchema);
+  const leaks = (config: string) => JSON.stringify(run(config)).match(/public|private/i);
+
+  test('reports each public and private community in set form, at its line', () => {
+    const config = fixture('vyos/snmp-public-set.conf');
+    expect(run(config).map((r) => [r.loc?.startLine, r.message])).toEqual([
+      [lineOf(config, 'community public'), MESSAGE],
+      [lineOf(config, 'community private'), MESSAGE],
+    ]);
+    expect(lineOf(config, 'community public')).toBe(1);
+    expect(lineOf(config, 'community private')).toBe(3);
+  });
+
+  test('reports a community in brace form', () => {
+    const config = fixture('vyos/snmp-public.conf');
+    expect(run(config).map((r) => [r.loc?.startLine, r.message])).toEqual([
+      [lineOf(config, 'community public'), MESSAGE],
+    ]);
+  });
+
+  test('reports a quoted community', () => {
+    expect(run(fixture('vyos/snmp-quoted-set.conf')).map((r) => r.message)).toEqual([MESSAGE]);
+    const brace = 'service {\n    snmp {\n        community "public" {\n            authorization ro\n        }\n    }\n}\n';
+    expect(run(brace).map((r) => r.message)).toEqual([MESSAGE]);
+    expect(leaks(brace)).toBeNull();
+  });
+
+  test('reports any letter case and never echoes the name', () => {
+    for (const config of [
+      "set service snmp community PUBLIC authorization 'ro'\n",
+      "set service snmp community Public authorization 'ro'\r\n",
+      "set service snmp community PRIVATE authorization 'rw'\r\n",
+      'service {\r\n    snmp {\r\n        community "Public" {\r\n            authorization ro\r\n        }\r\n    }\r\n}\r\n',
+    ]) {
+      expect(run(config).map((r) => r.message)).toEqual([MESSAGE]);
+      expect(leaks(config)).toBeNull();
+    }
+  });
+
+  test('delivers the whole message when the first set line is network, client or authorization', () => {
+    for (const rest of ["network '10.0.0.0/8'", "client '10.1.1.1'", "authorization 'ro'"]) {
+      const config = `set service snmp community public ${rest}\n`;
+      expect(run(config).map((r) => r.message)).toEqual([MESSAGE]);
+      expect(leaks(config)).toBeNull();
+    }
+  });
+
+  test('delivers the whole message for a brace community with network or client first', () => {
+    for (const rest of ['network 10.0.0.0/8', 'client 10.1.1.1']) {
+      const config = `service {\n    snmp {\n        community public {\n            ${rest}\n        }\n    }\n}\n`;
+      expect(run(config).map((r) => r.message)).toEqual([MESSAGE]);
+      expect(leaks(config)).toBeNull();
+    }
+  });
+
+  test('passes a unique, restricted community and a config without snmp', () => {
+    const results = (config: string) =>
+      new RuleEngine().run(new SchemaAwareParser({ vendor: VyOSSchema }).parse(config), [VyosSnmpDefaultCommunity]);
+    const unique = results("set service snmp community Xk7ro-unique network '192.0.2.0/24'\n");
+    expect(unique.filter((r) => !r.passed)).toEqual([]);
+    expect(unique.filter((r) => r.passed)).toHaveLength(1);
+    const none = results("set service ssh port '2222'\n");
+    expect(none.filter((r) => !r.passed)).toEqual([]);
+    expect(none.filter((r) => r.passed)).toHaveLength(1);
+  });
+});
+
+// ============================================================================
+// Top-level stanzas only (gecko#60)
+// ============================================================================
+
+describe('VyOS rules judge only the top-level stanza their selector names', () => {
+  /** Every result of `rule` on `config` (passed and failed). */
+  const resultsOf = (rule: typeof VyosSshRequired, config: string) =>
+    runRule(rule, config).filter((r) => r.ruleId === rule.id);
+  /** The rules whose selector names a top-level stanza (all but VYOS-SEC-001). */
+  const gated = allVyosRules.filter((rule) => rule !== VyosNoPlaintextPassword);
+  const failingOf = (config: string) =>
+    new RuleEngine().run(parseVyos(config), gated).filter((r) => !r.passed);
+
+  // The EdgeOS lines of the report: a dynamic DNS service named custom-noip.
+  const DDNS_SET = 'set service dns dynamic interface pppoe0 service custom-noip host-name home.example.net';
+  const SSH_SET = [
+    'set service ssh listen-address 192.168.2.1',
+    'set service ssh port 22',
+    'set service ssh protocol-version v2',
+  ];
+  const DDNS_BRACE = [
+    '    dns {',
+    '        dynamic {',
+    '            interface pppoe0 {',
+    '                service custom-noip {',
+    '                    host-name home.example.net',
+    '                }',
+    '            }',
+    '        }',
+    '    }',
+  ];
+  const SSH_BRACE = ['    ssh {', '        listen-address 192.168.2.1', '        port 22', '        protocol-version v2', '    }'];
+  const brace = (...blocks: string[][]) => ['service {', ...blocks.flat(), '}', ''].join('\n');
+  const reported = {
+    'set, dns first': [DDNS_SET, ...SSH_SET, ''].join('\n'),
+    'set, dns last': [...SSH_SET, DDNS_SET, ''].join('\n'),
+    'brace, dns first': brace(DDNS_BRACE, SSH_BRACE),
+    'brace, dns last': brace(SSH_BRACE, DDNS_BRACE),
+  };
+
+  for (const [form, config] of Object.entries(reported)) {
+    test(`VYOS-SVC-001 passes once on the reported EdgeOS lines (${form})`, () => {
+      const results = resultsOf(VyosSshRequired, config);
+      expect(results.map((r) => [r.passed, r.nodeId])).toEqual([[true, 'service']]);
+    });
+
+    test(`every service rule gives one result on the reported EdgeOS lines (${form})`, () => {
+      for (const rule of [VyosSshRequired, VyosSshKeyAuth, VyosSshNonDefaultPort, VyosSnmpDefaultCommunity]) {
+        expect(resultsOf(rule, config)).toHaveLength(1);
+      }
+    });
+  }
+
+  test('VYOS-SVC-001 reports a missing ssh once, absent, on the top-level service line (brace)', () => {
+    const config = brace(DDNS_BRACE);
+    const failures = failuresOf(VyosSshRequired, config, VyOSSchema);
+    expect(failures.map((r) => [r.loc?.startLine, r.nodeId, r.absent])).toEqual([[0, 'service', true]]);
+    expect(lineOf(config, 'service custom-noip')).toBe(4);
+  });
+
+  test('VYOS-SVC-001 reports a missing ssh once, absent, on the first service line (set)', () => {
+    const config = ['set service gui https-port 443', DDNS_SET, 'set system host-name er', ''].join('\n');
+    const failures = failuresOf(VyosSshRequired, config, VyOSSchema);
+    expect(failures.map((r) => [r.loc?.startLine, r.nodeId, r.absent])).toEqual([[0, 'service', true]]);
+    expect(lineOf(config, 'custom-noip')).toBe(1);
+  });
+
+  test('VYOS-SVC-001 reports a missing ssh once when the dynamic DNS line is the only service line (set)', () => {
+    // The top-level service stanza starts on its first set line, here the
+    // dynamic DNS line, so the absent finding is anchored there.
+    const config = [DDNS_SET, 'set system host-name er', ''].join('\n');
+    const failures = failuresOf(VyosSshRequired, config, VyOSSchema);
+    expect(failures.map((r) => [r.loc?.startLine, r.nodeId, r.absent])).toEqual([[0, 'service', true]]);
+  });
+
+  // VyOS 1.4+ config-sync names the sections to copy to the secondary router
+  // (service config-sync section <system|service|protocols|firewall|...>).
+  // Each section node has a top-level stanza's name and holds none of its settings.
+  const CONFIG_SYNC_BRACE = `service {
+    config-sync {
+        mode load
+        secondary {
+            address 192.0.2.2
+            key xxxxxx
+        }
+        section {
+            firewall
+            interfaces {
+                ethernet
+                wireguard
+            }
+            nat
+            protocols {
+                bgp
+                ospf
+                static
+            }
+            service {
+                dhcp-server
+                ntp
+            }
+            system {
+                login
+                time-zone
+            }
+            vpn
+        }
+    }
+    ssh {
+        port 2222
+        disable-password-authentication
+    }
+}
+system {
+    host-name vyos-a
+    name-server 1.1.1.1
+    ntp {
+        server 0.pool.ntp.org
+    }
+    syslog {
+        global {
+            facility all {
+                level notice
+            }
+        }
+    }
+}
+`;
+  const CONFIG_SYNC_SET = `set service config-sync mode load
+set service config-sync secondary address 192.0.2.2
+set service config-sync section firewall
+set service config-sync section interfaces ethernet
+set service config-sync section interfaces wireguard
+set service config-sync section nat
+set service config-sync section protocols bgp
+set service config-sync section protocols ospf
+set service config-sync section service dhcp-server
+set service config-sync section service ntp
+set service config-sync section system login
+set service config-sync section system time-zone
+set service config-sync section vpn
+set service ssh port 2222
+set service ssh disable-password-authentication
+set system host-name vyos-a
+set system name-server 1.1.1.1
+set system ntp server 0.pool.ntp.org
+set system syslog global facility all level notice
+`;
+
+  test('config-sync sections are not judged as system, service or protocols stanzas', () => {
+    expect(failingOf(CONFIG_SYNC_BRACE).map((r) => r.ruleId)).toEqual([]);
+    expect(failingOf(CONFIG_SYNC_SET).map((r) => r.ruleId)).toEqual([]);
+  });
+
+  test('rules on interfaces, firewall, nat, vpn and protocols give no result for config-sync sections alone', () => {
+    // No top-level interfaces, firewall, nat, vpn or protocols stanza: nothing to judge.
+    for (const config of [CONFIG_SYNC_BRACE, CONFIG_SYNC_SET]) {
+      for (const rule of [
+        VyosInterfaceDescription,
+        VyosInterfaceAddress,
+        VyosWireGuardAllowedIps,
+        VyosFirewallDefaultAction,
+        VyosFirewallRuleAction,
+        VyosFirewallStateful,
+        VyosNatOutboundInterface,
+        VyosNatTranslation,
+        VyosIpsecStrongEncryption,
+        VyosBgpRouterId,
+        VyosBgpNeighborDescription,
+        VyosOspfAreaInterfaces,
+      ]) {
+        expect([rule.id, resultsOf(rule, config)]).toEqual([rule.id, []]);
+      }
+    }
+  });
+
+  test('system rules judge the top-level system stanza once beside config-sync', () => {
+    for (const config of [CONFIG_SYNC_BRACE, CONFIG_SYNC_SET]) {
+      for (const rule of [VyosHostnameRequired, VyosNtpRequired, VyosSyslogRequired, VyosUserAuthRequired, VyosNameServersRequired]) {
+        expect(resultsOf(rule, config).map((r) => [r.ruleId, r.passed, r.nodeId])).toEqual([[rule.id, true, 'system']]);
+      }
+    }
+  });
+
+  // A zone's "from <zone> firewall name <ruleset>" only names the ruleset
+  // defined under the top-level firewall stanza.
+  const ZONE_POLICY = {
+    'EdgeOS brace': `firewall {
+    name WAN_LAN {
+        default-action drop
+        rule 10 {
+            action accept
+            state {
+                established enable
+            }
+        }
+    }
+}
+zone-policy {
+    zone LAN {
+        default-action drop
+        from WAN {
+            firewall {
+                name WAN_LAN
+            }
+        }
+        interface eth1
+    }
+}
+`,
+    'EdgeOS set': `set firewall name WAN_LAN default-action drop
+set firewall name WAN_LAN rule 10 action accept
+set firewall name WAN_LAN rule 10 state established enable
+set zone-policy zone LAN default-action drop
+set zone-policy zone LAN from WAN firewall name WAN_LAN
+set zone-policy zone LAN interface eth1
+`,
+    'VyOS 1.4 set': `set firewall ipv4 name WAN-LAN default-action drop
+set firewall ipv4 name WAN-LAN rule 10 action accept
+set firewall ipv4 name WAN-LAN rule 10 state established
+set firewall zone LAN default-action drop
+set firewall zone LAN from WAN firewall name WAN-LAN
+set firewall zone LAN member interface eth1
+set firewall zone WAN from LAN firewall name LAN-WAN
+set firewall zone WAN member interface eth0
+`,
+  };
+
+  for (const [form, config] of Object.entries(ZONE_POLICY)) {
+    test(`firewall rules do not judge a zone's firewall reference (${form})`, () => {
+      for (const rule of [VyosFirewallDefaultAction, VyosFirewallRuleAction, VyosFirewallStateful]) {
+        const results = resultsOf(rule, config);
+        expect([rule.id, results.filter((r) => !r.passed)]).toEqual([rule.id, []]);
+        expect([rule.id, results.map((r) => r.nodeId)]).toEqual([rule.id, ['firewall']]);
+      }
+    });
+  }
+
+  test('NAT rules do not judge the EdgeOS service nat stanza', () => {
+    // EdgeOS keeps NAT under "service nat rule <n>", which these rules do not read.
+    const config = `set service nat rule 5010 description masquerade-wan
+set service nat rule 5010 outbound-interface eth0
+set service nat rule 5010 type masquerade
+`;
+    expect(resultsOf(VyosNatOutboundInterface, config)).toEqual([]);
+    expect(resultsOf(VyosNatTranslation, config)).toEqual([]);
+  });
+
+  test('BGP rules still judge the protocols stanza of a VRF', () => {
+    const set = `set protocols bgp system-as 65001
+set protocols bgp parameters router-id 10.0.0.1
+set protocols bgp neighbor 10.0.0.2 remote-as 65002
+set protocols bgp neighbor 10.0.0.2 description upstream
+set vrf name RED table 100
+set vrf name RED protocols bgp system-as 65001
+set vrf name RED protocols bgp neighbor 10.1.0.2 remote-as 65003
+`;
+    const brace = `protocols {
+    bgp {
+        neighbor 10.0.0.2 {
+            description upstream
+            remote-as 65002
+        }
+        parameters {
+            router-id 10.0.0.1
+        }
+        system-as 65001
+    }
+}
+vrf {
+    name RED {
+        protocols {
+            bgp {
+                neighbor 10.1.0.2 {
+                    remote-as 65003
+                }
+                system-as 65001
+            }
+        }
+        table 100
+    }
+}
+`;
+    for (const config of [set, brace]) {
+      expect(failuresOf(VyosBgpRouterId, config, VyOSSchema).map((r) => [r.loc?.startLine, r.nodeId])).toEqual([
+        [lineOf(config, set === config ? 'RED protocols bgp system-as' : '            bgp {'), 'bgp'],
+      ]);
+      expect(failuresOf(VyosBgpNeighborDescription, config, VyOSSchema).map((r) => r.nodeId)).toEqual(['neighbor 10.1.0.2']);
+    }
+  });
+
+  test('VYOS-HA-001 does not judge a nested high-availability node (synthetic: VyOS never nests it)', () => {
+    const config = `service {
+    config-sync {
+        section {
+            high-availability {
+                vrrp {
+                    group LAN {
+                        interface eth1
+                        vrid 10
+                    }
+                }
+            }
+        }
+    }
+}
+`;
+    expect(resultsOf(VyosVrrpPreemptDelay, config)).toEqual([]);
   });
 });

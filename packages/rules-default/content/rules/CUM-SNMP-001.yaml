@@ -1,0 +1,20 @@
+title: "SNMP communities must not be named public or private"
+checks: |
+  Reads NVUE commands on Cumulus Linux (`nv config show -o commands`): `nv set system snmp-server readonly-community <name>` (Cumulus Linux 5.11 and later), `nv set service snmp-server readonly-community <name>` (5.10 and earlier), and the `readonly-community-v6` form of each. A community named `public` or `private`, in any letter case and with or without quotes, is an `error`, one finding per command, at its line. The message masks the name.
+
+  A community with a unique name is not reported here, even with `access any`. NCLU `net add snmp-server` commands, `/etc/snmp/snmpd.conf` and NVUE `startup.yaml` are not read.
+why: |
+  Cisco's SNMP security guide explains that SNMPv1 and SNMPv2c community strings work like shared passwords and are sent in clear text, and says not to use well-known community strings such as public or private.
+
+  Cumulus Linux sets no default community: snmpd answers no SNMPv1 or SNMPv2c request until a read-only community is set. By default (without an `access` source or a view), a community gives access to the full OID tree regardless of the request's source; NVIDIA's example `nv set system snmp-server readonly-community showitall access any` allows requests from any source IP address. Describing the snmpd.conf community `public`, NVIDIA strongly recommends changing that password to something else, and it recommends an SNMPv3 username and password instead of the read-only community, because SNMPv3 does not expose the password in GetRequest and GetResponse packets and can encrypt packet contents.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19: Configure SNMP"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Monitoring-and-Troubleshooting/Simple-Network-Management-Protocol-SNMP/Configure-SNMP/
+  - title: "NVIDIA NVUE command reference: SNMP Server"
+    url: https://docs.nvidia.com/networking-ethernet-software/nvue-reference/Set-and-Unset-Commands/SNMP-Server/
+  - title: "Cisco: Secure Simple Network Management Protocol"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Monitoring-and-Troubleshooting/Simple-Network-Management-Protocol-SNMP/Configure-SNMP/
+  date: 2026-12-03
+topic: snmp-community

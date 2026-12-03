@@ -403,7 +403,7 @@ meter::-moz-meter-bar { background: var(--text); border-radius: 999px; }
 .checklist .ck { display: inline-block; min-width: 3.25rem; font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
 .checklist li[data-done="true"] .ck { color: var(--pass); }
 .adopt-links { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); }
-.removed-body { max-width: 46rem; padding-bottom: var(--s8); }
+.removed-body, .prerelease-body { max-width: 46rem; padding-bottom: var(--s8); }
 .known-issue { max-width: 46rem; margin-bottom: var(--s6); }
 
 /* Vendor pages and the platform index. */

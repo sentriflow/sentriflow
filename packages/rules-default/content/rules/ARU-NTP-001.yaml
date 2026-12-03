@@ -1,4 +1,13 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
 title: "NTP should be configured"
-knownIssue: "This rule currently never reports a finding: it only runs when the feature is already configured. A fix is planned."
+checks: |
+  Reads a recognised AOS-CX or ArubaOS (WLC) configuration for an `ntp server <address>` line. With none, the rule reports one `warning` at the first line, marked absent. A fragment without platform statements gets no result.
+
+  An ArubaOS configuration is recognised by a `wlan ssid-profile`, `wlan virtual-ap`, `ap-group`, `rf arm-profile`, `rf dot11a-radio-profile`, `rf dot11g-radio-profile`, `aaa authentication-server radius "<name>"`, `aaa profile "<name>"` or `netservice` line. On AOS-Switch, time servers (`ntp server` or `sntp server priority`) are judged by AOSSW-TIME-001.
+why: |
+  Network time services synchronize clocks across a network. The CIS benchmark for HPE Aruba Networking CX switches warns that inaccurate timekeeping between network devices leads to an inability to correlate events between devices, which makes debugging difficult, and to failures of network authentication services, as many of them require time synchronization to operate.
+sources:
+  - title: "CIS HPE Aruba Networking CX Switch v1.0.1 L1, 1.3.2 Configuring Time Services (Tenable)"
+    url: https://www.tenable.com/audits/items/CIS_HPE_Aruba_Networking_CX_Switch_v1.0.1_L1.audit:b88a4fbeefb1696fa4f4f759178b8473
+checked:
+  against: https://www.tenable.com/audits/items/CIS_HPE_Aruba_Networking_CX_Switch_v1.0.1_L1.audit:b88a4fbeefb1696fa4f4f759178b8473
+  date: 2026-12-03

@@ -71,7 +71,9 @@ describe('Inline suppressions in set-format configurations', () => {
   // Fixture-driven: insert a directive right above a known set-format finding
   // and check that exactly that finding (now one line lower) is suppressed.
   const cases = [
-    { vendor: 'vyos', fixture: 'vyos/firewall-config-set.txt', ruleId: 'VYOS-FW-001', line: 44 },
+    // `set service ssh port 22`. (The VYOS-FW-001 finding this case used, on a
+    // zone's `from LAN firewall name LAN_IN` at line 44, was a false positive.)
+    { vendor: 'vyos', fixture: 'vyos/basic-config-set.txt', ruleId: 'VYOS-SVC-003', line: 19 },
     {
       vendor: 'paloalto-panos',
       fixture: 'paloalto-panos/security-policy-set.txt',

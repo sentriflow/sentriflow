@@ -99,9 +99,9 @@ describe('content files in the repository', () => {
         expect(checks('NET-SEC-001')).not.toMatch(/elsewhere, including under `line con 0`/);
     });
 
-    it('marks the never-failing Aruba rules with a known issue (review I7)', () => {
-        const ids = ['ARU-AAA-001', 'ARU-LOG-001', 'ARU-NTP-001', 'ARU-NTP-002', 'ARU-SEC-001'];
-        const text = 'This rule currently never reports a finding: it only runs when the feature is already configured. A fix is planned.';
+    it('marks the never-failing Cumulus command rules with a known issue', () => {
+        const ids = ['CUM-CMD-001', 'CUM-CMD-002'];
+        const text = 'This rule currently never reports a finding: it always passes. A fix is planned.';
         for (const id of ids) expect({ id, knownIssue: content.rules.get(id)?.knownIssue }).toEqual({ id, knownIssue: text });
         const marked = [...content.rules.entries()].filter(([, r]) => r.knownIssue !== undefined).map(([id]) => id);
         expect(marked.sort()).toEqual(ids);

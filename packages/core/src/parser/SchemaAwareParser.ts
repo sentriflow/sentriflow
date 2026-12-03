@@ -87,6 +87,10 @@ export interface ParseWarning {
    * - XML_DTD_IGNORED: XML input has a DOCTYPE declaration. It is skipped
    *   without being processed: entities it declares are not expanded and
    *   nothing it references is loaded.
+   * - UNSUPPORTED_FORMAT: the input looks like a format of this vendor that the
+   *   parser does not read (see VendorSchema.unsupportedFormats, e.g. Cumulus
+   *   Linux NVUE startup.yaml), so rules do not read its settings. Reported
+   *   once, at the first matching line.
    */
   code:
     | 'SET_FORMAT_UNSTRUCTURED_LINES'
@@ -96,7 +100,8 @@ export interface ParseWarning {
     | 'UNTERMINATED_BLOCK'
     | 'LINE_TOO_LONG'
     | 'XML_MALFORMED'
-    | 'XML_DTD_IGNORED';
+    | 'XML_DTD_IGNORED'
+    | 'UNSUPPORTED_FORMAT';
   message: string;
   /** Affected line numbers (same numbering as ConfigNode.loc). */
   lines: number[];
@@ -208,6 +213,7 @@ export class SchemaAwareParser {
 
     this.warnings = [];
     this.longLines = [];
+    this.reportUnsupportedFormat(configText);
 
     // Over-long lines are shortened, never dropped: dropping them would hide
     // them from every rule (e.g. a line padded with trailing spaces).
@@ -320,6 +326,24 @@ export class SchemaAwareParser {
       seenConfigLine = true;
     }
     return false;
+  }
+
+  /**
+   * Reports the first of the vendor's unsupported formats the text matches
+   * (see VendorSchema.unsupportedFormats), once, at its first matching line.
+   */
+  private reportUnsupportedFormat(text: string): void {
+    for (const format of this.vendor.unsupportedFormats ?? []) {
+      const match = format.pattern.exec(text);
+      if (!match) continue;
+      const lineIndex = text.slice(0, match.index).split('\n').length - 1;
+      this.warnings.push({
+        code: 'UNSUPPORTED_FORMAT',
+        message: format.message,
+        lines: [this.options.startLine + lineIndex],
+      });
+      return;
+    }
   }
 
   /**

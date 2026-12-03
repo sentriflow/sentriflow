@@ -30,7 +30,9 @@ import {
   JunosFlowMonitoring,
   JunosNonstopRouting,
   JunosLoginRetryOptions,
+  JunosHostInboundAll,
 } from '../src/juniper/junos-rules';
+import { failures, fixture } from './helpers/rule-test';
 
 const parseJunos = (config: string) => {
   const parser = new SchemaAwareParser({ vendor: JuniperJunOSSchema });
@@ -291,7 +293,7 @@ describe('Juniper Firewall Rules', () => {
 
 describe('Juniper Rules Integration', () => {
   test('allJuniperRules array should contain expected rules', () => {
-    expect(allJuniperRules.length).toBe(43);
+    expect(allJuniperRules.length).toBe(44);
 
     const ruleIds = allJuniperRules.map((r) => r.id);
     expect(ruleIds).toContain('JUN-SYS-001');
@@ -841,5 +843,201 @@ ${body}`;
     }
 }`;
     expect(fails(JunosFlowMonitoring, config)).toEqual([]);
+  });
+});
+
+describe('JUN-ZONE-004: host-inbound-traffic accepts all services or protocols', () => {
+  const run = (config: string) => failures(JunosHostInboundAll, config, JuniperJunOSSchema);
+  const summary = (config: string) => run(config).map((r) => ({ line: r.loc?.startLine, level: r.level, message: r.message }));
+
+  test('brace form: interface-level and zone-level "all", each at its "all" line', () => {
+    expect(summary(fixture('junos/host-inbound-all.conf'))).toEqual([
+      {
+        line: 7,
+        level: 'warning',
+        message:
+          'Interface ge-0/0/0.0 in zone "untrust" accepts every host-inbound system service ("system-services all"). List only the services it needs, such as ssh and ping.',
+      },
+      {
+        line: 10,
+        level: 'warning',
+        message:
+          'Interface ge-0/0/0.0 in zone "untrust" accepts every host-inbound routing protocol ("protocols all"). List only the protocols that run on it, such as bgp and ospf.',
+      },
+      {
+        line: 19,
+        level: 'info',
+        message:
+          'Zone "trust" accepts every host-inbound system service ("system-services all"). List only the services it needs, such as ssh and ping.',
+      },
+    ]);
+  });
+
+  test('set form: single values are statements, "all" plus "ssh except" is a section', () => {
+    expect(summary(fixture('junos/host-inbound-all-set.conf'))).toEqual([
+      {
+        line: 1,
+        level: 'warning',
+        message:
+          'Interface ge-0/0/0.0 in zone "untrust" accepts every host-inbound system service ("system-services all"). List only the services it needs, such as ssh and ping.',
+      },
+      {
+        line: 2,
+        level: 'warning',
+        message:
+          'Interface ge-0/0/0.0 in zone "untrust" accepts every host-inbound routing protocol ("protocols all"). List only the protocols that run on it, such as bgp and ospf.',
+      },
+      {
+        line: 3,
+        level: 'info',
+        message:
+          'Zone "trust" accepts every host-inbound system service except those marked "except" ("system-services all"). List only the services it needs, such as ssh and ping.',
+      },
+    ]);
+  });
+
+  test('brace form: "ssh { except; }" beside "all" is an exception', () => {
+    const config = `security {
+    zones {
+        security-zone trust {
+            host-inbound-traffic {
+                system-services {
+                    all;
+                    ssh {
+                        except;
+                    }
+                }
+            }
+        }
+    }
+}`;
+    expect(summary(config)).toEqual([
+      {
+        line: 5,
+        level: 'info',
+        message:
+          'Zone "trust" accepts every host-inbound system service except those marked "except" ("system-services all"). List only the services it needs, such as ssh and ping.',
+      },
+    ]);
+  });
+
+  test('every finding has the nodeId "<kw> all" in brace and set form', () => {
+    const brace = run(fixture('junos/host-inbound-all.conf')).map((r) => r.nodeId);
+    const set = run(fixture('junos/host-inbound-all-set.conf')).map((r) => r.nodeId);
+    expect(brace).toEqual(['system-services all', 'protocols all', 'system-services all']);
+    expect(set).toEqual(brace);
+  });
+
+  describe('level: info unless the zone name matches /untrust|external|internet/i (as JUN-ZONE-003)', () => {
+    const levels = (config: string) => run(config).map((r) => ({ line: r.loc?.startLine, level: r.level }));
+
+    test('a zone named trust, and an interface in it, report info', () => {
+      const config = [
+        'set security zones security-zone trust host-inbound-traffic system-services all',
+        'set security zones security-zone trust interfaces ge-0/0/1.0 host-inbound-traffic protocols all',
+      ].join('\n');
+      expect(levels(config)).toEqual([
+        { line: 0, level: 'info' },
+        { line: 1, level: 'info' },
+      ]);
+    });
+
+    test('a zone named untrust, and an interface in it, stay warning', () => {
+      const config = [
+        'set security zones security-zone untrust host-inbound-traffic protocols all',
+        'set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services all',
+      ].join('\n');
+      expect(levels(config)).toEqual([
+        { line: 0, level: 'warning' },
+        { line: 1, level: 'warning' },
+      ]);
+    });
+
+    test('Internet and EXTERNAL zone names match regardless of case', () => {
+      const config = [
+        'set security zones security-zone Internet-Edge host-inbound-traffic system-services all',
+        'set security zones security-zone EXTERNAL host-inbound-traffic system-services all',
+        'set security zones security-zone dmz host-inbound-traffic system-services all',
+      ].join('\n');
+      expect(levels(config).map((f) => f.level)).toEqual(['warning', 'warning', 'info']);
+    });
+
+    test('"all" with an exception: info on trust, warning on untrust', () => {
+      const config = [
+        'set security zones security-zone trust host-inbound-traffic system-services all',
+        'set security zones security-zone trust host-inbound-traffic system-services ssh except',
+        'set security zones security-zone untrust host-inbound-traffic system-services all',
+        'set security zones security-zone untrust host-inbound-traffic system-services telnet except',
+      ].join('\n');
+      expect(run(config).map((r) => ({ level: r.level, except: r.message.includes('except those marked "except"') }))).toEqual([
+        { level: 'info', except: true },
+        { level: 'warning', except: true },
+      ]);
+    });
+  });
+
+  test('functional-zone management', () => {
+    const config = `security {
+    zones {
+        functional-zone management {
+            host-inbound-traffic {
+                system-services {
+                    all;
+                }
+            }
+        }
+    }
+}`;
+    expect(summary(config)).toEqual([
+      {
+        line: 5,
+        level: 'info',
+        message:
+          'Functional zone "management" accepts every host-inbound system service ("system-services all"). List only the services it needs, such as ssh and ping.',
+      },
+    ]);
+  });
+
+  test('a zone under logical-systems is reported once', () => {
+    const config = `logical-systems LS1 {
+    security {
+        zones {
+            security-zone untrust {
+                host-inbound-traffic {
+                    system-services {
+                        all;
+                    }
+                }
+            }
+        }
+    }
+}`;
+    expect(run(config)).toHaveLength(1);
+  });
+
+  test('specific services pass; no zones gives one pass', () => {
+    const specific = `security {
+    zones {
+        security-zone untrust {
+            host-inbound-traffic {
+                system-services {
+                    ssh;
+                    ping;
+                }
+            }
+        }
+    }
+}`;
+    expect(run(specific)).toEqual([]);
+    const noZones = `security {
+    policies {
+        default-policy {
+            deny-all;
+        }
+    }
+}`;
+    const results = runRule(JunosHostInboundAll, noZones).filter((r) => r.ruleId === JunosHostInboundAll.id);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.passed).toBe(true);
   });
 });

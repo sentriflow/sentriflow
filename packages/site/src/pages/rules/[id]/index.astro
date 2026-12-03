@@ -13,10 +13,15 @@
  * - A removed rule (removed-rules.yaml) gets a short notice page, `noindex,
  *   follow`, with no playground link, no corpus number and no false-positive
  *   form: there is nothing to run or report.
+ * - An id only a prerelease has (spec Part B) gets a placeholder page,
+ *   `noindex, follow`: whether it is planned for a release or was withdrawn,
+ *   and its source at the prerelease tag. No playground link: the playground
+ *   runs this site's engine, which does not have the rule.
  */
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import AdoptBox from '../../../components/AdoptBox.astro';
 import Callout from '../../../components/Callout.astro';
+import PrereleaseBanner from '../../../components/PrereleaseBanner.astro';
 import RemovedBanner from '../../../components/RemovedBanner.astro';
 import RuleFacts from '../../../components/RuleFacts.astro';
 import RuleExample from '../../../components/RuleExample.astro';
@@ -28,12 +33,13 @@ import RuleActions from '../../../components/RuleActions.astro';
 import { getRule, getSiteData } from '../../../lib/data';
 import { VENDOR_PAGES } from '../../../lib/flags.mjs';
 import {
-  asSentence, crumbsForRemoved, engineLabel, crumbsForRule, platformsPhrase, removedDescription, ruleDescription, ruleHeading,
+  asSentence, crumbsForPrerelease, crumbsForRemoved, engineLabel, crumbsForRule, platformsPhrase, prereleaseDescription, prereleaseHeading,
+  removedDescription, ruleDescription, ruleHeading,
 } from '../../../lib/text';
 
 export function getStaticPaths() {
   const data = getSiteData();
-  return [...data.rules.map((r) => r.id), ...data.removed.map((r) => r.id)].map((id) => ({ params: { id } }));
+  return [...data.rules, ...data.removed, ...data.prerelease].map(({ id }) => ({ params: { id } }));
 }
 
 const { id } = Astro.params;
@@ -41,9 +47,12 @@ const data = getSiteData();
 const vendors = data.vendors;
 const activeIds = new Set(data.rules.map((r) => r.id));
 const rule = getRule(id);
-const removed = rule ? undefined : data.removed.find((r) => r.id === id);
-if (!rule && !removed) throw new Error(`No rule ${id} in the site data`);
-if (rule && removed) throw new Error(`${id} is both active and removed`);
+const removed = data.removed.find((r) => r.id === id);
+const prerelease = data.prerelease.find((r) => r.id === id);
+// One page per id: an id in two of the lists is a data error.
+const lists = [rule && 'active', removed && 'removed', prerelease && 'prerelease'].filter((x) => x !== undefined);
+if (lists.length === 0) throw new Error(`No rule ${id} in the site data`);
+if (lists.length > 1) throw new Error(`${id} is in more than one list: ${lists.join(', ')}`);
 
 // A page that does not exist yet is not linked (vendor pages come later).
 const unlinked = (crumbs: ReturnType<typeof crumbsForRule>) =>
@@ -87,12 +96,18 @@ if (rule) {
   description = removedDescription(removed);
   crumbs = unlinked(crumbsForRemoved(removed, vendors));
   robots = 'noindex, follow';
+} else if (prerelease) {
+  heading = prereleaseHeading(prerelease);
+  title = `${prerelease.id} (prerelease) | SentriFlow`;
+  description = prereleaseDescription(prerelease);
+  crumbs = crumbsForPrerelease(prerelease);
+  robots = 'noindex, follow';
 }
 ---
 <BaseLayout title={title!} description={description!} path={`/rules/${id}/`} robots={robots} breadcrumbs={crumbs!}>
 <div class="wrap">
   <header class="rule-head">
-    <h1><span class="rule-id">{id}{removed && ' (removed)'}</span>{heading}</h1>
+    <h1><span class="rule-id">{id}{removed && ' (removed)'}{prerelease && ' (prerelease)'}</span>{heading}</h1>
     {lede && <p class="lede">{lede}</p>}
     {rule && <nav class="jump" aria-label="On this page"><span>On this page:</span> {jump.map((j) => <a href={j.href}>{j.label}</a>)}</nav>}
   </header>
@@ -101,6 +116,9 @@ if (rule) {
   )}
   {removed && (
     <div class="removed-body"><RemovedBanner rule={removed} activeIds={activeIds} /></div>
+  )}
+  {prerelease && (
+    <div class="prerelease-body"><PrereleaseBanner rule={prerelease} /></div>
   )}
   {rule && (
     <div class="rule-grid">

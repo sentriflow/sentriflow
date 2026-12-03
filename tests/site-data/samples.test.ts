@@ -91,6 +91,24 @@ describe('SiteData.playground', () => {
         expect(data.playground.samples.map((s) => s.label)).toEqual(entries.map((e) => e.label));
     });
 
+    /** Planted mistakes restored by the 0.11 follow-ups: sample, exact line text, rule that must report that line. */
+    const PLANTED: ReadonlyArray<{ sample: string; line: string; ruleId: string }> = [
+        { sample: 'cisco-nxos-core', line: 'feature telnet', ruleId: 'CISCO-MGMT-009' },
+        { sample: 'cisco-nxos-core', line: '  neighbor 198.51.100.1', ruleId: 'CISCO-BGP-002' },
+        { sample: 'paloalto-panos-fw', line: 'set deviceconfig system service disable-telnet no', ruleId: 'PAN-MGMT-004' },
+        { sample: 'paloalto-panos-fw', line: 'set deviceconfig system service disable-http no', ruleId: 'PAN-MGMT-004' },
+        { sample: 'vyos-edge', line: "set service snmp community public authorization 'ro'", ruleId: 'VYOS-SNMP-001' },
+        { sample: 'juniper-junos-edge', line: 'set security zones security-zone untrust interfaces ge-0/0/0.0 host-inbound-traffic system-services all', ruleId: 'JUN-ZONE-004' },
+    ];
+    it('reports every restored planted mistake on its own line', () => {
+        for (const p of PLANTED) {
+            const s = data.playground.samples.find((x) => x.name === p.sample);
+            const at = (s?.text ?? '').split('\n').indexOf(p.line) + 1;
+            expect({ ...p, at: at > 0 }).toEqual({ ...p, at: true });
+            expect({ ...p, lines: s?.findings.filter((f) => f.ruleId === p.ruleId).map((f) => f.line) }).toEqual({ ...p, lines: expect.arrayContaining([at]) });
+        }
+    });
+
     it('keeps the exact file text', () => {
         for (const [i, e] of entries.entries()) expect(data.playground.samples[i]?.text).toBe(text(e));
     });

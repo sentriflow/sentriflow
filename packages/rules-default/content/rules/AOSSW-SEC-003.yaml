@@ -1,1 +1,13 @@
 title: "SSH should be enabled"
+checks: |
+  Reads a recognised AOS-Switch configuration (one with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists) for `no ip ssh`, which turns the SSH server off. That line is one `error`. Without it, the rule passes at the first line: the SSH server is on by default and only `no ip ssh` is written to the configuration (community evidence, not confirmed by a primary source). A fragment without AOS-Switch statements gets no result.
+
+  Telnet is reported by ARU-SEC-003. On AOS-CX, the SSH server is judged by ARU-SEC-001.
+why: |
+  Telnet sends all traffic across the wire in clear text, including user names and passwords, so anyone sniffing network traffic can intercept these credentials and potentially gain management access to the switch. The ArubaOS-Switch hardening guide recommends SSH instead, which uses asymmetric encryption to exchange keys and create a secure management session.
+sources:
+  - title: "ArubaOS-Switch 16.x Hardening Guide v1.0.0: Telnet vs. Secure Shell - ip ssh (Tenable)"
+    url: https://www.tenable.com/audits/items/ArubaOS-Switch-16.x-Hardening-Guide-v1.0.0.audit:1deff11a4656377acd053fb3a353b03c
+checked:
+  against: https://www.tenable.com/audits/items/ArubaOS-Switch-16.x-Hardening-Guide-v1.0.0.audit:1deff11a4656377acd053fb3a353b03c
+  date: 2026-12-03

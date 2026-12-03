@@ -9,6 +9,15 @@ import type { SiteData, SiteRule, SiteVendor } from './types';
 
 export const DATA_FILE = 'packages/site/src/data/site-data.json';
 
+/**
+ * The data file to read: SENTRIFLOW_SITE_DATA when set (an absolute path; the
+ * fixture build in test/prerelease-build.test.ts uses it), else DATA_FILE.
+ * astro.config.mjs reads the same variable.
+ */
+function dataPath(): string {
+  return process.env['SENTRIFLOW_SITE_DATA'] || repoPath(DATA_FILE);
+}
+
 let cached: SiteData | undefined;
 let rulesById: Map<string, SiteRule> | undefined;
 
@@ -16,7 +25,7 @@ export function getSiteData(): SiteData {
   if (cached) return cached;
   let text: string;
   try {
-    text = readFileSync(repoPath(DATA_FILE), 'utf8');
+    text = readFileSync(dataPath(), 'utf8');
   } catch (e) {
     throw new Error(`${DATA_FILE} is missing: run \`bun ../../scripts/site-data.ts\` first (${e instanceof Error ? e.message : String(e)})`);
   }

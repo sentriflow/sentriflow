@@ -15,7 +15,8 @@
  *   type ParserWarning = { code: string; lines: number[] };  // lines 1-based
  *   type ScanOutcome =
  *     | { vendor: { id: string; name: string }; confidence: 'high' | 'low';
- *         parserWarnings: ParserWarning[]; findings: BrowserFinding[] }
+ *         parserWarnings: ParserWarning[]; findings: BrowserFinding[];
+ *         suppressed?: number }
  *     | { vendor: null; confidence: 'none'; parserWarnings: []; findings: [];
  *         reason: string };   // vendor not detected
  *
@@ -25,13 +26,21 @@
  * 1-based (getWarnings() numbers them like ConfigNode.loc, from 0). Only
  * failed results are returned. Rule applicability and parsing mirror the CLI.
  *
- * Older releases return neither `confidence` nor `parserWarnings` (the site
- * can build its playground from one); the playground reads a missing
- * `confidence` as 'high' and missing `parserWarnings` as [].
+ * Inline `sentriflow-disable*` comments are applied as the CLI applies them
+ * (core's parseInlineDirectives and applySuppressions); there is no suppression
+ * file in the browser. `suppressed` counts the findings they hid; those are
+ * not listed.
+ *
+ * Older releases return none of `confidence`, `parserWarnings` and `suppressed`
+ * (the site can build its playground from one); the playground reads a missing
+ * `confidence` as 'high', missing `parserWarnings` as [] and missing
+ * `suppressed` as 0.
  */
 import {
   RuleEngine,
   SchemaAwareParser,
+  applySuppressions,
+  parseInlineDirectives,
   detectVendorWithConfidence,
   getVendor,
   ruleAppliesToVendor,
@@ -60,8 +69,10 @@ export type ScanOutcome =
       confidence: 'high' | 'low';
       parserWarnings: ParserWarning[];
       findings: BrowserFinding[];
+      /** Findings hidden by inline `sentriflow-disable*` comments. */
+      suppressed?: number;
     }
-  | { vendor: null; confidence: 'none'; parserWarnings: []; findings: []; reason: string };
+  | { vendor: null; confidence: 'none'; parserWarnings: []; findings: []; suppressed?: undefined; reason: string };
 
 export function scanConfig(content: string, vendorId?: string): ScanOutcome {
   let vendor;
@@ -81,7 +92,9 @@ export function scanConfig(content: string, vendorId?: string): ScanOutcome {
   const nodes = parser.parse(content);
   const parserWarnings = parser.getWarnings().map((w) => ({ code: w.code, lines: w.lines.map((line) => line + 1) }));
   const findings: BrowserFinding[] = [];
-  for (const r of new RuleEngine().run(nodes, rules)) {
+  const inline = parseInlineDirectives(content, vendor, { ast: nodes });
+  const { kept, suppressed } = applySuppressions(new RuleEngine().run(nodes, rules), { inline });
+  for (const r of kept) {
     if (r.passed) continue;
     const docsUrl = builtInRuleDocsUrl(r.ruleId);
     findings.push({
@@ -92,5 +105,5 @@ export function scanConfig(content: string, vendorId?: string): ScanOutcome {
       ...(r.loc ? { loc: { startLine: r.loc.startLine, endLine: r.loc.endLine } } : {}),
     });
   }
-  return { vendor: { id: vendor.id, name: vendor.name }, confidence, parserWarnings, findings };
+  return { vendor: { id: vendor.id, name: vendor.name }, confidence, parserWarnings, findings, suppressed: suppressed.length };
 }

@@ -60,6 +60,10 @@ import {
   type SecretFinding,
   type Trailer,
 } from '../common/secret-storage';
+// Rules on a top-level stanza skip stanzas of the same name inside groups,
+// routing instances or security zones: those are partial or only reference
+// interfaces, so a missing statement there is not a finding.
+import { isTopLevel } from '../common/top-level';
 
 /**
  * A failed result for one offending entry, anchored on its header line.
@@ -833,16 +837,6 @@ const failResult = (
   level,
   loc: node.loc,
 });
-
-/**
- * True for a top-level stanza. Stanzas of the same name inside groups,
- * routing instances or security zones are partial or only reference
- * interfaces, so a missing statement there is not a finding.
- */
-const isTopLevel = (node: ConfigNode, context: Context): boolean => {
-  const ast = context.getAst?.();
-  return !ast || ast.includes(node);
-};
 
 /** Top-level stanza by name (e.g. "chassis", "protocols"). */
 const topLevelStanza = (context: Context, name: string): ConfigNode | undefined =>
@@ -1687,6 +1681,9 @@ export const JunosProtectRe: IRule = {
   },
 };
 
+/** Zones facing untrusted networks, by name (JUN-ZONE-003 and JUN-ZONE-004). */
+const UNTRUSTED_ZONE = /untrust|external|internet/i;
+
 /**
  * JUN-ZONE-003: Security screens should be enabled on untrust zones (SRX)
  */
@@ -1713,13 +1710,125 @@ export const JunosZoneScreens: IRule = {
     const findings: RuleResult[] = [];
     for (const zone of findStanzas(zones, /^security-zone\s/i)) {
       const zoneName = zone.id.replace(/^security-zone\s+/i, '').trim();
-      const untrusted = /untrust|external|internet/i.test(zoneName);
+      const untrusted = UNTRUSTED_ZONE.test(zoneName);
       if (untrusted && !hasZoneScreen(zone)) {
         findings.push(offenderResult('JUN-ZONE-003', zone, `Zone "${zoneName}" should have a security screen configured.`, 'warning'));
       }
     }
     if (findings.length > 0) return findings;
     return passResult('JUN-ZONE-003', node, 'Security screens configured on appropriate zones.');
+  },
+};
+
+type HostInboundKind = 'system-services' | 'protocols';
+const HOST_INBOUND_KINDS: readonly HostInboundKind[] = ['system-services', 'protocols'];
+
+/** The JUN-ZONE-004 message for one `all` under `host-inbound-traffic`. */
+const hostInboundMessage = (scope: string, kind: HostInboundKind, exceptions: boolean): string => {
+  const x = exceptions ? ' except those marked "except"' : '';
+  return kind === 'system-services'
+    ? `${scope} accepts every host-inbound system service${x} ("system-services all"). List only the services it needs, such as ssh and ping.`
+    : `${scope} accepts every host-inbound routing protocol${x} ("protocols all"). List only the protocols that run on it, such as bgp and ospf.`;
+};
+
+const paramIs = (node: ConfigNode, index: number, word: string): boolean => {
+  const param = node.params[index];
+  return param !== undefined && equalsIgnoreCase(param, word);
+};
+
+/** `ssh except` (set form, or one brace line) or `ssh { except; }`. */
+const isExcepted = (node: ConfigNode): boolean =>
+  node.params.slice(1).some((p) => equalsIgnoreCase(p, 'except')) ||
+  node.children.some((child) => paramIs(child, 0, 'except'));
+
+/**
+ * The `all` entries under one `host-inbound-traffic`. A single value in set
+ * form is the statement `system-services all`; brace form, or several set
+ * values, is a section `system-services` with an `all` child. Exceptions are
+ * siblings of that `all` marked `except`.
+ */
+const hostInboundAlls = (
+  hostInbound: ConfigNode
+): Array<{ kind: HostInboundKind; entry: ConfigNode; exceptions: boolean }> => {
+  const found: Array<{ kind: HostInboundKind; entry: ConfigNode; exceptions: boolean }> = [];
+  for (const child of hostInbound.children) {
+    const kind = HOST_INBOUND_KINDS.find((k) => paramIs(child, 0, k));
+    if (!kind) continue;
+    if (child.params.length === 2 && paramIs(child, 1, 'all')) {
+      found.push({ kind, entry: child, exceptions: false });
+      continue;
+    }
+    const all = child.children.find((c) => paramIs(c, 0, 'all'));
+    if (!all) continue;
+    const exceptions = child.children.some((c) => c !== all && isExcepted(c));
+    found.push({ kind, entry: all, exceptions });
+  }
+  return found;
+};
+
+/**
+ * Each `host-inbound-traffic` of a zone, with the scope its message names and
+ * the zone's name: the zone's own, then each interface's (interface
+ * configuration overrides the zone's, so both are judged).
+ */
+const hostInboundScopes = (zones: ConfigNode): Array<{ scope: string; zoneName: string; hostInbound: ConfigNode }> => {
+  const scopes: Array<{ scope: string; zoneName: string; hostInbound: ConfigNode }> = [];
+  for (const zone of findStanzas(zones, /^(security-zone\s+\S|functional-zone\s+management\s*$)/i)) {
+    const functional = /^functional-zone\s/i.test(zone.id);
+    const name = functional ? 'management' : zone.id.replace(/^security-zone\s+/i, '').trim();
+    const zoneScope = functional ? `Functional zone "${name}"` : `Zone "${name}"`;
+    const inZone = functional ? `in functional zone "${name}"` : `in zone "${name}"`;
+    const own = findStanza(zone, 'host-inbound-traffic');
+    if (own) scopes.push({ scope: zoneScope, zoneName: name, hostInbound: own });
+    for (const ifl of findStanza(zone, 'interfaces')?.children ?? []) {
+      const hostInbound = findStanza(ifl, 'host-inbound-traffic');
+      if (hostInbound) scopes.push({ scope: `Interface ${ifl.id.trim()} ${inZone}`, zoneName: name, hostInbound });
+    }
+  }
+  return scopes;
+};
+
+/**
+ * JUN-ZONE-004: Security zones should not accept all host-inbound services or protocols (SRX)
+ *
+ * A finding is a `warning` on a zone named as JUN-ZONE-003 picks untrusted
+ * zones (untrust, external, internet), and `info` on every other zone, such as
+ * the factory `trust` zone; an interface's finding takes its zone's level.
+ */
+export const JunosHostInboundAll: IRule = {
+  id: 'JUN-ZONE-004',
+  selector: 'security',
+  vendor: 'juniper-junos',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation:
+      'Replace "host-inbound-traffic system-services all" and "protocols all" with the services and protocols each zone or interface needs (for example "system-services ssh", "protocols bgp").',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: generalTags('host-inbound', 'hardening'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const zones = findStanza(node, 'zones');
+    if (!zones) {
+      return passResult('JUN-ZONE-004', node, 'Security zones not configured.');
+    }
+    const findings: RuleResult[] = [];
+    for (const { scope, zoneName, hostInbound } of hostInboundScopes(zones)) {
+      const level = UNTRUSTED_ZONE.test(zoneName) ? 'warning' : 'info';
+      for (const { kind, entry, exceptions } of hostInboundAlls(hostInbound)) {
+        findings.push({
+          ...offenderResult('JUN-ZONE-004', entry, hostInboundMessage(scope, kind, exceptions), level),
+          // One id in both forms: brace "all" and set "system-services all" (C1).
+          nodeId: `${kind} all`,
+        });
+      }
+    }
+    if (findings.length > 0) return findings;
+    return passResult('JUN-ZONE-004', node, 'No zone accepts all host-inbound services or protocols.');
   },
 };
 
@@ -2511,6 +2620,7 @@ export const allJuniperRules: IRule[] = [
   JunosGracefulRestart,
   JunosProtectRe,
   JunosZoneScreens,
+  JunosHostInboundAll,
   JunosIkeDhGroup,
   JunosIpsecEncryption,
   JunosIkeDpd,

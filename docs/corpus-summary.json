@@ -2,7 +2,7 @@
  "schemaVersion": 1,
  "run": {
   "date": "2026-12-03",
-  "engineCommit": "1c32327b52e8"
+  "engineCommit": "13c9e5d372c4"
  },
  "totals": {
   "deviceFiles": 947,
@@ -232,8 +232,8 @@
   "AOSSW-TIME-001": {
    "aruba-aosswitch": {
     "applicableFiles": 1,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 1,
+    "findings": 1
    }
   },
   "AOSSW-TRUNK-001": {
@@ -610,18 +610,18 @@
   "ARU-AAA-001": {
    "aruba-aoscx": {
     "applicableFiles": 7,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 6,
+    "findings": 6
    },
    "aruba-aosswitch": {
     "applicableFiles": 1,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 1,
+    "findings": 1
    },
    "aruba-wlc": {
     "applicableFiles": 2,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 1,
+    "findings": 1
    }
   },
   "ARU-AAA-003": {
@@ -716,18 +716,18 @@
   "ARU-LOG-001": {
    "aruba-aoscx": {
     "applicableFiles": 7,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 6,
+    "findings": 6
    },
    "aruba-aosswitch": {
     "applicableFiles": 1,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 1,
+    "findings": 1
    },
    "aruba-wlc": {
     "applicableFiles": 2,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 2,
+    "findings": 2
    }
   },
   "ARU-LOG-002": {
@@ -775,33 +775,18 @@
   "ARU-NTP-001": {
    "aruba-aoscx": {
     "applicableFiles": 7,
-    "filesFired": 0,
-    "findings": 0
-   },
-   "aruba-aosswitch": {
-    "applicableFiles": 1,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 1,
+    "findings": 1
    },
    "aruba-wlc": {
     "applicableFiles": 2,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 1,
+    "findings": 1
    }
   },
   "ARU-NTP-002": {
-   "aruba-aoscx": {
-    "applicableFiles": 7,
-    "filesFired": 0,
-    "findings": 0
-   },
    "aruba-aosswitch": {
     "applicableFiles": 1,
-    "filesFired": 0,
-    "findings": 0
-   },
-   "aruba-wlc": {
-    "applicableFiles": 2,
     "filesFired": 0,
     "findings": 0
    }
@@ -840,16 +825,6 @@
   "ARU-SEC-001": {
    "aruba-aoscx": {
     "applicableFiles": 7,
-    "filesFired": 0,
-    "findings": 0
-   },
-   "aruba-aosswitch": {
-    "applicableFiles": 1,
-    "filesFired": 0,
-    "findings": 0
-   },
-   "aruba-wlc": {
-    "applicableFiles": 2,
     "filesFired": 0,
     "findings": 0
    }
@@ -1071,6 +1046,11 @@
     "applicableFiles": 165,
     "filesFired": 113,
     "findings": 337
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 35,
+    "findings": 84
    }
   },
   "CISCO-BGP-003": {
@@ -1155,6 +1135,13 @@
     "applicableFiles": 165,
     "filesFired": 37,
     "findings": 37
+   }
+  },
+  "CISCO-MGMT-009": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 12,
+    "findings": 12
    }
   },
   "CISCO-REF-001": {
@@ -1431,6 +1418,13 @@
    }
   },
   "CUM-SEC-001": {
+   "cumulus-linux": {
+    "applicableFiles": 30,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "CUM-SNMP-001": {
    "cumulus-linux": {
     "applicableFiles": 30,
     "filesFired": 0,
@@ -2669,6 +2663,13 @@
     "findings": 10
    }
   },
+  "JUN-ZONE-004": {
+   "juniper-junos": {
+    "applicableFiles": 314,
+    "filesFired": 12,
+    "findings": 55
+   }
+  },
   "MIK-ADDR-001": {
    "mikrotik-routeros": {
     "applicableFiles": 4,
@@ -3778,6 +3779,13 @@
     "findings": 0
    }
   },
+  "PAN-MGMT-004": {
+   "paloalto-panos": {
+    "applicableFiles": 27,
+    "filesFired": 10,
+    "findings": 10
+   }
+  },
   "PAN-NAT-001": {
    "paloalto-panos": {
     "applicableFiles": 27,
@@ -4187,8 +4195,8 @@
   "VYOS-FW-001": {
    "vyos": {
     "applicableFiles": 57,
-    "filesFired": 4,
-    "findings": 58
+    "filesFired": 1,
+    "findings": 1
    }
   },
   "VYOS-FW-002": {
@@ -4201,8 +4209,8 @@
   "VYOS-FW-003": {
    "vyos": {
     "applicableFiles": 57,
-    "filesFired": 7,
-    "findings": 62
+    "filesFired": 5,
+    "findings": 5
    }
   },
   "VYOS-HA-001": {
@@ -4254,11 +4262,18 @@
     "findings": 1
    }
   },
+  "VYOS-SNMP-001": {
+   "vyos": {
+    "applicableFiles": 57,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
   "VYOS-SVC-001": {
    "vyos": {
     "applicableFiles": 57,
-    "filesFired": 10,
-    "findings": 12
+    "filesFired": 6,
+    "findings": 6
    }
   },
   "VYOS-SVC-002": {

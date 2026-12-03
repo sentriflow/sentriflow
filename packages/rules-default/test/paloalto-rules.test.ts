@@ -3,6 +3,7 @@
 import { describe, test, expect } from 'bun:test';
 import { SchemaAwareParser, PaloAltoPANOSSchema, RuleEngine } from '@sentriflow/core';
 import type { IRule } from '@sentriflow/core';
+import { failures, fixture, lineOf } from './helpers/rule-test';
 import {
   allPaloAltoRules,
   HostnameRequired,
@@ -32,6 +33,7 @@ import {
   LogForwardingRequired,
   ContentUpdatesScheduled,
   FileBlockingRequired,
+  PanMgmtServiceCleartext,
 } from '../src/paloalto/panos-rules';
 
 const parsePanos = (config: string) => {
@@ -1046,5 +1048,98 @@ rulebase {
       'PAN-PROF-005',
       'PAN-PROF-006',
     ]);
+  });
+});
+
+describe('PAN-SEC-003 / PAN-SEC-004: any inside a member list', () => {
+  for (const file of ['any-list.conf', 'any-list-set.conf', 'any-list.xml']) {
+    test(`${file}: allow-web is reported by both rules`, () => {
+      const cfg = fixture(`paloalto/${file}`);
+      expect(failures(NoAnyApplication, cfg, PaloAltoPANOSSchema).map((r) => r.message).sort()).toEqual([
+        'Allow rule "allow-dns" uses "any" application. Consider specifying applications for better security posture.',
+        'Allow rule "allow-web" uses "any" application. Consider specifying applications for better security posture.',
+      ]);
+      expect(failures(NoOverlyPermissiveRules, cfg, PaloAltoPANOSSchema).map((r) => r.message)).toEqual([
+        'Rule "allow-web" allows any source to any destination. Consider restricting.',
+      ]);
+    });
+  }
+
+  const wrap = (lines: string[]) =>
+    `rulebase {\n  security {\n    rules {\n      r1 {\n${lines.map((l) => `        ${l}`).join('\n')}\n      }\n    }\n  }\n}`;
+
+  test('a list without any passes PAN-SEC-003', () => {
+    const cfg = wrap(['application [ web-browsing ssl ];', 'action allow;']);
+    expect(failures(NoAnyApplication, cfg, PaloAltoPANOSSchema)).toEqual([]);
+  });
+
+  test('PAN-SEC-004: any source in a list, any destination, any service', () => {
+    const cfg = wrap(['source [ any 10.0.0.0/8 ];', 'destination any;', 'service any;', 'action allow;']);
+    expect(failures(NoOverlyPermissiveRules, cfg, PaloAltoPANOSSchema).map((r) => r.message)).toEqual([
+      'Rule "r1" is overly permissive: any source, any destination, any service.',
+    ]);
+  });
+});
+
+describe('PAN-MGMT-004: Telnet and HTTP on the management interface', () => {
+  const TELNET =
+    'The management interface accepts Telnet ("disable-telnet no"). Telnet sends credentials in clear text: set "disable-telnet yes" and use SSH.';
+  const HTTP =
+    'The management interface accepts HTTP ("disable-http no"). HTTP sends credentials in clear text: set "disable-http yes" and use HTTPS.';
+
+  for (const file of ['mgmt.conf', 'mgmt-set.conf', 'mgmt.xml', 'service-set.conf']) {
+    test(`${file}: Telnet and HTTP are reported at their own lines`, () => {
+      const cfg = fixture(`paloalto/${file}`);
+      const found = failures(PanMgmtServiceCleartext, cfg, PaloAltoPANOSSchema);
+      expect(found.map((r) => [r.message, r.loc?.startLine])).toEqual([
+        [TELNET, lineOf(cfg, 'disable-telnet')],
+        [HTTP, lineOf(cfg, 'disable-http')],
+      ]);
+    });
+  }
+
+  const run = (cfg: string) => new RuleEngine().run(parsePanos(cfg), [PanMgmtServiceCleartext]);
+  const service = (lines: string[]) =>
+    `deviceconfig {\n  system {\n    service {\n${lines.map((l) => `      ${l}`).join('\n')}\n    }\n  }\n}`;
+
+  test('yes and yes pass once', () => {
+    const results = run(service(['disable-telnet yes;', 'disable-http yes;']));
+    expect(results.filter((r) => !r.passed)).toEqual([]);
+    expect(results.filter((r) => r.passed)).toHaveLength(1);
+  });
+
+  test('no service stanza passes once', () => {
+    const results = run('deviceconfig {\n  system {\n    hostname fw1;\n  }\n}');
+    expect(results.filter((r) => !r.passed)).toEqual([]);
+    expect(results.filter((r) => r.passed)).toHaveLength(1);
+  });
+
+  test('disable-https no and disable-ssh no alone are not Telnet or HTTP', () => {
+    const cfg = service(['disable-https no;', 'disable-ssh no;']);
+    expect(failures(PanMgmtServiceCleartext, cfg, PaloAltoPANOSSchema)).toEqual([]);
+  });
+
+  test('a Panorama template that pushes no is reported', () => {
+    const cfg = [
+      'template {',
+      '  lab {',
+      '    config {',
+      '      devices {',
+      '        localhost.localdomain {',
+      '          deviceconfig {',
+      '            system {',
+      '              service {',
+      '                disable-telnet no;',
+      '              }',
+      '            }',
+      '          }',
+      '        }',
+      '      }',
+      '    }',
+      '  }',
+      '}',
+    ].join('\n');
+    const found = failures(PanMgmtServiceCleartext, cfg, PaloAltoPANOSSchema);
+    expect(found.map((r) => r.message)).toEqual([TELNET]);
   });
 });

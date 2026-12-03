@@ -63,6 +63,13 @@ describe('site-data.ts output', () => {
         expect(data.removed.some((r) => r.vendor === 'common')).toBe(true);
     });
 
+    it('lists prerelease-only ids apart from the rules and the removed rules', () => {
+        expect(Array.isArray(data.prerelease)).toBe(true);
+        const pages = new Set([...data.rules.map((r) => r.id), ...data.removed.map((r) => r.id)]);
+        expect(data.prerelease.filter((p) => pages.has(p.id)).map((p) => p.id)).toEqual([]);
+        expect(new Set(data.prerelease.map((p) => p.id)).size).toBe(data.prerelease.length);
+    });
+
     it('home findings equal the CLI -f json output for the sample', () => {
         const p = Bun.spawnSync([process.execPath, 'packages/cli/index.ts', '-f', 'json', '--no-config', SAMPLE], {
             cwd: ROOT,

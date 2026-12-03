@@ -1,6 +1,6 @@
 title: "Bonds should have member interfaces"
 checks: |
-  Reads each `iface` stanza in a Cumulus Linux `/etc/network/interfaces` file whose name contains `bond` followed by a digit, such as `bond0`. A stanza without a `bond-slaves` line is an `error`, one finding per stanza. Bonds with other names, such as `peerlink`, are not judged. The name test also matches VLAN sub-interfaces such as `bond0.10`. A sub-interface is not a bond and takes no `bond-slaves` line, so those findings are false positives.
+  Reads each `iface` stanza in a Cumulus Linux `/etc/network/interfaces` file whose name contains `bond` followed by a digit, such as `bond0`. A stanza without a `bond-slaves` line is an `error`, one finding per stanza. Bonds with other names, such as `peerlink`, are not judged. VLAN sub-interfaces such as `bond1.100` and SVIs (a stanza with `vlan-raw-device` or `vlan-id`) are not judged: they are not bonds and take no `bond-slaves` line.
 
   MLAG settings on bonds are checked by CUM-BOND-002 and the CUM-MLAG rules.
 why: |

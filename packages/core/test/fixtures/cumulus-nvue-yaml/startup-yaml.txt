@@ -1,0 +1,25 @@
+- set:
+    system:
+      hostname: leaf01
+      ssh-server:
+        permit-root-login: enabled
+    service:
+      snmp-server:
+        enable: on
+        listening-address:
+          all: {}
+        readonly-community:
+          public:
+            access:
+              any: {}
+    router:
+      bgp:
+        autonomous-system: 65101
+        router-id: 10.255.0.11
+    vrf:
+      default:
+        router:
+          bgp:
+            neighbor:
+              192.0.2.1:
+                remote-as: external

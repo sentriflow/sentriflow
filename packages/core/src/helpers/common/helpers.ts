@@ -353,12 +353,24 @@ const canonicalIpv6 = (text: string): string | undefined => {
 /** Neighbor key: IPv6 addresses in canonical form, anything else (IPv4, peer-group names) as written. */
 const bgpNeighborKey = (id: string): string => canonicalIpv6(id) ?? id;
 
-type BgpTemplateKind = 'peer-session' | 'peer-policy';
+type BgpTemplateKind = 'peer' | 'peer-session' | 'peer-policy';
 const isBgpTemplateKind = (word: string | undefined): word is BgpTemplateKind =>
-  word === 'peer-session' || word === 'peer-policy';
+  word === 'peer' || word === 'peer-session' || word === 'peer-policy';
+
+/** Every line below `node`, at any depth, in config order. */
+const descendantsOf = (node: ConfigNode): ConfigNode[] =>
+  (node.children ?? []).flatMap((child) => [child, ...descendantsOf(child)]);
+
+/** `line` as if written "neighbor <id> <line>", keeping its location. */
+const asNeighborLine = (id: string, line: ConfigNode): ConfigNode => ({
+  ...line,
+  id: `neighbor ${id} ${line.id}`,
+  params: ['neighbor', id, ...line.params],
+  children: [],
+});
 
 /**
- * Resolve the neighbors of a Cisco IOS or Arista EOS "router bgp" section.
+ * Resolve the neighbors of a Cisco IOS, Cisco NX-OS or Arista EOS "router bgp" section.
  *
  * "neighbor <id> ..." lines are collected at any depth (address-family and vrf
  * sub-sections included). A neighbor that joins a peer group (IOS
@@ -374,6 +386,15 @@ const isBgpTemplateKind = (word: string | undefined): word is BgpTemplateKind =>
  * inside the template, at any depth). Template lines are presented in neighbor
  * form ("password 7 K" in a template becomes "neighbor X password 7 K") and keep
  * the template line's location, so `findBgpNeighborCommand` finds them.
+ *
+ * Cisco NX-OS writes a neighbor as a section: "neighbor X" (or
+ * "neighbor X remote-as AS") with its settings indented below it, address-family
+ * sub-sections included. Such a neighbor keeps its header as its first line and
+ * gets every line below it, at any depth, in neighbor form ("password 3 K" under
+ * "neighbor X" becomes "neighbor X password 3 K"). NX-OS "template peer T"
+ * sections ("inherit peer T" on the neighbor) are resolved like the IOS
+ * templates, including the "inherit peer-session U" inside them; template lines
+ * are read at any depth too.
  *
  * IPv6 neighbor addresses are keyed in canonical form (lowercase, compressed),
  * so "2001:DB8::2" and "2001:db8:0::2" are the same neighbor.
@@ -391,7 +412,8 @@ export const resolveBgpNeighbors = (routerBgp: ConfigNode): BgpNeighborTable => 
       const raw = params[1];
       if (head === 'neighbor' && raw) {
         const id = bgpNeighborKey(raw);
-        own.set(id, [...(own.get(id) ?? []), child]);
+        const section = child.children?.length ? descendantsOf(child).map((line) => asNeighborLine(id, line)) : [];
+        own.set(id, [...(own.get(id) ?? []), child, ...section]);
         const k2 = params[2]?.toLowerCase();
         const k3 = params[3]?.toLowerCase();
         if (k2 === 'peer-group') {
@@ -406,7 +428,7 @@ export const resolveBgpNeighbors = (routerBgp: ConfigNode): BgpNeighborTable => 
       } else if (head === 'template') {
         const kind = params[1]?.toLowerCase();
         const name = params[2];
-        if (isBgpTemplateKind(kind) && name) templates.set(`${kind} ${name}`, child.children ?? []);
+        if (isBgpTemplateKind(kind) && name) templates.set(`${kind} ${name}`, descendantsOf(child));
       }
       if (child.children?.length) visit(child);
     }
@@ -440,9 +462,7 @@ export const resolveBgpNeighbors = (routerBgp: ConfigNode): BgpNeighborTable => 
       const kind = line.params[3]?.toLowerCase();
       const name = line.params[4];
       if (!isBgpTemplateKind(kind) || !name) continue;
-      for (const t of expandTemplate(kind, name, new Set())) {
-        inherited.push({ ...t, id: `neighbor ${id} ${t.id}`, params: ['neighbor', id, ...t.params], children: [] });
-      }
+      for (const t of expandTemplate(kind, name, new Set())) inherited.push(asNeighborLine(id, t));
     }
     return inherited.length > 0 ? [...lines, ...inherited] : lines;
   };

@@ -866,6 +866,50 @@ protocols {
     }
 }`,
     },
+    'JUN-ZONE-004': {
+        vendor: 'junos',
+        fail: `security {
+    zones {
+        security-zone trust {
+            host-inbound-traffic {
+                system-services {
+                    all;
+                }
+            }
+            interfaces {
+                ge-0/0/1.0;
+            }
+        }
+        security-zone untrust {
+            interfaces {
+                ge-0/0/0.0 {
+                    host-inbound-traffic {
+                        system-services {
+                            all;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `security {
+    zones {
+        security-zone trust {
+            host-inbound-traffic {
+                system-services {
+                    ssh;
+                    ping;
+                }
+            }
+            interfaces {
+                ge-0/0/1.0;
+            }
+        }
+    }
+}`,
+    },
     'JUN-VPN-001': {
         vendor: 'junos',
         fail: `security {
@@ -3381,6 +3425,28 @@ end
     }
 }`,
     },
+    'VYOS-SNMP-001': {
+        vendor: 'vyos',
+        fail: `service {
+    snmp {
+        community public {
+            authorization ro
+        }
+        community private {
+            authorization rw
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `service {
+    snmp {
+        community Xk7ro-unique {
+            authorization ro
+            network 192.0.2.0/24
+        }
+    }
+}`,
+    },
     // ---- VyOS (one finding per offending entry, gecko#62) -----------------
     'VYOS-SYS-004': {
         vendor: 'vyos',
@@ -5126,6 +5192,32 @@ profile-group {
         interface-management-profile {
             mgmt-secure { https yes; ssh yes; ping yes; }
             ping-only { ping yes; http no; telnet no; }
+        }
+    }
+}`,
+    },
+    'PAN-MGMT-004': {
+        vendor: 'paloalto',
+        fail: `deviceconfig {
+    system {
+        hostname fw1;
+        service {
+            disable-telnet no;
+            disable-http no;
+            disable-https no;
+            disable-ssh no;
+        }
+    }
+}`,
+        failCount: 2,
+        pass: `deviceconfig {
+    system {
+        hostname fw1;
+        service {
+            disable-telnet yes;
+            disable-http yes;
+            disable-https no;
+            disable-ssh no;
         }
     }
 }`,
@@ -6921,6 +7013,17 @@ tacacs-server key 6 "FLgBaJHXdYY"
 radius-server host 10.0.0.2 key 6 "FLgBaJHXdYZ" authentication accounting
 `,
     },
+    'CISCO-MGMT-009': {
+        vendor: 'nxos',
+        fail: `hostname core-sw-01
+feature telnet
+feature ssh
+`,
+        // Other features pass; the rule reads every "feature" line.
+        pass: `hostname core-sw-01
+feature ssh
+`,
+    },
     'JUN-SEC-002': {
         vendor: 'junos',
         fail: `system {
@@ -7007,6 +7110,16 @@ nv set system security encryption db state disabled
 nv set system security encryption db state enabled
 `,
     },
+    'CUM-SNMP-001': {
+        vendor: 'cumulus',
+        fail: `nv set system hostname leaf1
+nv set system snmp-server readonly-community public access any
+`,
+        failCount: 1,
+        pass: `nv set system hostname leaf1
+nv set system snmp-server readonly-community Xk7ro-unique access 192.0.2.0/24
+`,
+    },
     'ARISTA-SEC-001': {
         vendor: 'arista',
         fail: `tacacs-server host 10.0.0.1 key 0 tacplain
@@ -7017,6 +7130,92 @@ router bgp 65000
         pass: `tacacs-server host 10.0.0.1 key 8a abcdefABCDEF==
 router bgp 65000
    neighbor 192.0.2.1 password 8a ghijklGHIJKL==
+`,
+    },
+    // ---- Aruba: whole-configuration SSH, time, syslog and AAA checks (gecko#60)
+    'ARU-SEC-001': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+ssh server vrf mgmt
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-NTP-001': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+ntp server 192.0.2.1
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-NTP-002': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+sntp server priority 1 192.0.2.1
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+timesync sntp
+sntp unicast
+sntp server priority 1 192.0.2.1
+`,
+    },
+    'ARU-LOG-001': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+logging facility local5
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+logging 192.0.2.10
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-AAA-001': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+aaa authentication login default local
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+aaa authentication login default group tacacs local
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'AOSSW-SEC-003': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+no ip ssh
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+`,
+    },
+    'AOSSW-TIME-001': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+timesync sntp
+sntp unicast
+sntp server priority 1 192.0.2.1
 `,
     },
 };

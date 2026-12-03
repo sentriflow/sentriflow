@@ -127,8 +127,12 @@ jobs:
         if: steps.creds.outputs.available == 'true'
         run: |
           # /play/ must carry exactly one policy, and it must be the playground's.
+          # Checked on the project's production alias: Pages applies _headers on
+          # every hostname, and this works before the custom domain is attached.
+          # Once www.sentriflow.com.au is attached, also curl https://www.sentriflow.com.au/play/:
+          # a zone-level header (a Cloudflare rule on the domain) would show only there.
           for attempt in 1 2 3 4 5; do
-            headers=$(curl -sI https://www.sentriflow.com.au/play/ || true)
+            headers=$(curl -sI --max-time 20 https://sentriflow-site.pages.dev/play/ || true)
             policies=$(printf '%s\n' "$headers" | tr -d '\r' | grep -i '^content-security-policy:' || true)
             count=$(printf '%s' "$policies" | grep -c . || true)
             if [ "$count" = "1" ] && printf '%s' "$policies" | grep -q "worker-src 'self'" && printf '%s' "$policies" | grep -q "connect-src 'none'"; then

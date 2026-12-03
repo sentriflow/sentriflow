@@ -18,7 +18,9 @@ import {
   CumulusBgpUnnumbered,
   CumulusPeerlinkMtu,
   CumulusLoopbackAddress,
+  CumulusSnmpDefaultCommunity,
 } from '../src/cumulus/cumulus-rules';
+import { failures, fixture, lineOf } from './helpers/rule-test';
 
 const parseCumulus = (config: string) => {
   const parser = new SchemaAwareParser({ vendor: CumulusLinuxSchema });
@@ -401,7 +403,7 @@ iface lo inet loopback
 describe('Cumulus Rules Export', () => {
   test('should export all Cumulus rules', () => {
     expect(allCumulusRules.length).toBeGreaterThan(0);
-    expect(allCumulusRules.length).toBe(33);
+    expect(allCumulusRules.length).toBe(34);
   });
 
   test('should have unique rule IDs', () => {
@@ -418,5 +420,70 @@ describe('Cumulus Rules Export', () => {
       expect(rule.metadata.owner).toBeDefined();
       expect(rule.vendor).toBe('cumulus-linux');
     }
+  });
+});
+
+describe('Cumulus VLAN devices are not bonds or bridges', () => {
+  const subif = fixture('cumulus/subif.interfaces');
+
+  test('CUM-BOND-001 skips VLAN sub-interfaces of a bond', () => {
+    expect(failures(CumulusBondSlaves, subif, CumulusLinuxSchema)).toEqual([]);
+  });
+
+  test('CUM-BR-002 skips VLAN sub-interfaces and SVIs of a bridge', () => {
+    expect(failures(CumulusBridgePorts, subif, CumulusLinuxSchema)).toEqual([]);
+  });
+
+  test('CUM-BOND-001 still reports a bond without slaves', () => {
+    const config = 'auto bond2\niface bond2\n    bond-mode 802.3ad\n';
+    expect(failures(CumulusBondSlaves, config, CumulusLinuxSchema)).toHaveLength(1);
+  });
+
+  test('CUM-BR-002 still reports a bridge without ports', () => {
+    const config = 'auto br_default\niface br_default\n    bridge-vlan-aware yes\n';
+    expect(failures(CumulusBridgePorts, config, CumulusLinuxSchema)).toHaveLength(1);
+  });
+});
+
+describe('CUM-SNMP-001: well-known SNMP community in NVUE commands', () => {
+  const MESSAGE =
+    'SNMP community "****" is a well-known default (NVUE "readonly-community"). Use a unique string restricted with "access <prefix>", or SNMPv3.';
+  const run = (config: string) => failures(CumulusSnmpDefaultCommunity, config, CumulusLinuxSchema);
+  const leaks = (config: string, value: RegExp) => JSON.stringify(run(config)).match(value);
+
+  test('reports the public community of the NVUE command fixture at its line', () => {
+    const config = fixture('cumulus/nvue-commands.txt');
+    const found = run(config);
+    expect(found.map((r) => [r.loc?.startLine, r.message])).toEqual([[2, MESSAGE]]);
+    expect(lineOf(config, 'readonly-community public')).toBe(2);
+    expect(found[0]?.nodeId).not.toContain('public');
+  });
+
+  test('reports the system path and the -v6 community without echoing the name', () => {
+    const config = 'nv set system snmp-server readonly-community-v6 PRIVATE access any\n';
+    expect(run(config).map((r) => r.message)).toEqual([MESSAGE]);
+    expect(leaks(config, /PRIVATE/)).toBeNull();
+  });
+
+  test('reports a quoted community in any letter case, masked', () => {
+    const config = "nv set system snmp-server readonly-community 'Public' access any\n";
+    expect(run(config).map((r) => r.message)).toEqual([MESSAGE]);
+    expect(leaks(config, /public/i)).toBeNull();
+  });
+
+  test('reports the fixture with CRLF line endings at the same line', () => {
+    const config = fixture('cumulus/nvue-commands.txt').replace(/\n/g, '\r\n');
+    expect(run(config).map((r) => [r.loc?.startLine, r.message])).toEqual([[2, MESSAGE]]);
+    expect(leaks(config, /public/i)).toBeNull();
+  });
+
+  test('passes a unique, restricted community and an ifupdown file', () => {
+    const results = (config: string) =>
+      new RuleEngine().run(parseCumulus(config), [CumulusSnmpDefaultCommunity]);
+    const unique = results('nv set system snmp-server readonly-community Xk7ro-unique access 192.0.2.0/24\n');
+    expect(unique.filter((r) => !r.passed)).toEqual([]);
+    expect(unique.filter((r) => r.passed)).toHaveLength(1);
+    const ifupdown = results('auto swp1\niface swp1\n');
+    expect(ifupdown.filter((r) => !r.passed)).toEqual([]);
   });
 });

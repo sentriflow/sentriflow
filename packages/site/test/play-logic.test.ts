@@ -5,6 +5,7 @@ import {
   banners,
   bannersFor,
   outcomeDefaults,
+  suppressedNote,
   skippedLines,
   testedOn,
   gutterMarks,
@@ -117,9 +118,15 @@ const FULL = ['hostname r1', ...Array(25).fill('interface x')].join('\n');
 
 test('outcomeDefaults: a missing confidence reads as high and missing parserWarnings as []', () => {
   const old: ScanOutcome = { vendor: { id: 'cisco-ios', name: 'Cisco IOS' }, findings: [] };
-  expect(outcomeDefaults(old)).toEqual({ confidence: 'high', parserWarnings: [] });
+  expect(outcomeDefaults(old)).toEqual({ confidence: 'high', parserWarnings: [], suppressed: 0 });
   const pw = [{ code: 'UNSTRUCTURED', lines: [3] }];
-  expect(outcomeDefaults({ ...old, confidence: 'low', parserWarnings: pw })).toEqual({ confidence: 'low', parserWarnings: pw });
+  expect(outcomeDefaults({ ...old, confidence: 'low', parserWarnings: pw, suppressed: 2 })).toEqual({ confidence: 'low', parserWarnings: pw, suppressed: 2 });
+});
+
+test('suppressedNote: CLI-style wording, empty at 0', () => {
+  expect(suppressedNote(0)).toBe('');
+  expect(suppressedNote(1)).toBe('1 finding suppressed by an inline comment');
+  expect(suppressedNote(3)).toBe('3 findings suppressed by inline comments');
 });
 
 test('a missing confidence shows no "uncertain" banner', () => {

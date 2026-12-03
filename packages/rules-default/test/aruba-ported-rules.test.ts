@@ -3,7 +3,7 @@
 // Fail/pass fixtures for every rule are in fixture-coverage.test.ts.
 
 import { describe, expect, test } from 'bun:test';
-import { ArubaAOSCXSchema, ArubaAOSSwitchSchema, ArubaWLCSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
+import { ArubaAOSCXSchema, ArubaAOSSwitchSchema, ArubaWLCSchema, RuleEngine, SchemaAwareParser, ruleAppliesToVendor } from '@sentriflow/core';
 import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
 import {
     AosCxArpInspection,
@@ -24,9 +24,16 @@ import {
     AosCxStormControl,
     AosCxUsbDisabled,
     AaaAccountingEnabled,
+    AaaConfigured,
+    AosSwitchSshEnabled,
+    AosSwitchTimesync,
     AosCxBgpRouterId,
     HttpDisabled,
+    LoggingConfigured,
+    NtpConfigured,
     RadiusKeyConfigured,
+    SntpConfigured,
+    SshEnabled,
     TacacsKeyConfigured,
     TelnetDisabled,
     WlcCpsecEnabled,
@@ -37,6 +44,7 @@ import {
     allAosCxRules,
     allAosSwitchRules,
 } from '../src/aruba';
+import { fixture, lineOf } from './helpers/rule-test';
 
 /** Parse with `vendor` (default AOS-CX); null parses with the default (Cisco IOS) parser. */
 const run = (rule: IRule, config: string, vendor: VendorSchema | null = ArubaAOSCXSchema): RuleResult[] => {
@@ -377,5 +385,154 @@ radius-server host 10.0.0.20 key ciphertext AQBapXN0dXZ3eHl6YWJjZGVmZ2hpamts vrf
         expect(failures(TacacsKeyConfigured, config).map((r) => r.nodeId)).toEqual(['tacacs-server host 10.0.0.30 vrf mgmt']);
         const radius = `${CX}radius-server host 10.0.0.20 vrf mgmt\nradius-server retries 3\n`;
         expect(failures(RadiusKeyConfigured, radius).map((r) => r.nodeId)).toEqual(['radius-server host 10.0.0.20 vrf mgmt']);
+    });
+});
+
+describe('Whole-configuration Aruba checks (0.11 follow-ups)', () => {
+    /** Platform markers (C9): every inline case starts with one. */
+    const SW = 'module 1 type j9728a\n';
+    const WLC = 'wlan ssid-profile "corp"\n';
+
+    const SSH_CX = 'SSH server is not enabled on any VRF (no "ssh server vrf <vrf>"). Enable it on the management VRF.';
+    const NTP = 'No NTP server is configured ("ntp server <address>").';
+    const TIME = 'No time server is configured ("ntp server <address>" or "sntp server priority <n> <address>").';
+    const LOG = 'No remote syslog server is configured ("logging <address>").';
+    const AAA = 'Management logins use local accounts only; configure RADIUS or TACACS+ authentication.';
+
+    /** One failed result: absent, at the first line, with this message and level. */
+    const expectOneAbsent = (rule: IRule, config: string, vendor: VendorSchema, message: string, level: RuleResult['level']) => {
+        const found = failures(rule, config, vendor);
+        expect(found.map((r) => ({ id: r.ruleId, absent: r.absent, line: r.loc?.startLine, message: r.message, level: r.level }))).toEqual([
+            { id: rule.id, absent: true, line: 0, message, level },
+        ]);
+    };
+
+    /** At least one result and no failure. */
+    const expectPasses = (rule: IRule, config: string, vendor: VendorSchema = ArubaAOSCXSchema) => {
+        const results = run(rule, config, vendor);
+        expect({ id: rule.id, results: results.length > 0, failed: results.filter((r) => !r.passed) }).toEqual({
+            id: rule.id,
+            results: true,
+            failed: [],
+        });
+    };
+
+    test('AOS-CX bare configuration: SSH, NTP, syslog and AAA are each reported once, marked absent', () => {
+        const config = fixture('aruba/aoscx-bare.cfg');
+        expectOneAbsent(SshEnabled, config, ArubaAOSCXSchema, SSH_CX, 'warning');
+        expectOneAbsent(NtpConfigured, config, ArubaAOSCXSchema, NTP, 'warning');
+        expectOneAbsent(LoggingConfigured, config, ArubaAOSCXSchema, LOG, 'warning');
+        expectOneAbsent(AaaConfigured, config, ArubaAOSCXSchema, AAA, 'warning');
+    });
+
+    test('AOS-CX configured: SSH, NTP, syslog and AAA pass', () => {
+        const config = fixture('aruba/aoscx-configured.cfg');
+        for (const rule of [SshEnabled, NtpConfigured, LoggingConfigured, AaaConfigured]) expectPasses(rule, config);
+    });
+
+    test('AOS-CX: "no ssh server vrf mgmt" does not enable SSH', () => {
+        const config = 'hostname core-sw1\nno ssh server vrf mgmt\ninterface mgmt\n';
+        expectOneAbsent(SshEnabled, config, ArubaAOSCXSchema, SSH_CX, 'warning');
+    });
+
+    test('AOS-Switch bare configuration: SSH is on by default; time, syslog and AAA are reported', () => {
+        const config = fixture('aruba/aosswitch-bare.cfg');
+        expectPasses(AosSwitchSshEnabled, config, ArubaAOSSwitchSchema);
+        expectOneAbsent(AosSwitchTimesync, config, ArubaAOSSwitchSchema, TIME, 'warning');
+        expectOneAbsent(LoggingConfigured, config, ArubaAOSSwitchSchema, LOG, 'warning');
+        expectOneAbsent(AaaConfigured, config, ArubaAOSSwitchSchema, AAA, 'warning');
+        expect(run(SntpConfigured, config, ArubaAOSSwitchSchema)).toEqual([]);
+        expect(run(NtpConfigured, config, ArubaAOSSwitchSchema)).toEqual([]);
+    });
+
+    test('AOS-Switch: "no ip ssh" fails at its line', () => {
+        const config = `${fixture('aruba/aosswitch-bare.cfg')}no ip ssh\n`;
+        const found = failures(AosSwitchSshEnabled, config, ArubaAOSSwitchSchema);
+        expect(found.map((r) => ({ line: r.loc?.startLine, absent: r.absent, message: r.message, level: r.level }))).toEqual([
+            {
+                line: lineOf(config, 'no ip ssh'),
+                absent: undefined,
+                message: 'SSH server is disabled ("no ip ssh"). Enable it with "ip ssh" and disable Telnet.',
+                level: 'error',
+            },
+        ]);
+    });
+
+    test('AOS-Switch: an NTP or SNTP server is a time server', () => {
+        expectPasses(AosSwitchTimesync, `${SW}ntp server 192.0.2.1\n`, ArubaAOSSwitchSchema);
+        expectPasses(AosSwitchTimesync, `${SW}sntp server priority 1 192.0.2.1\n`, ArubaAOSSwitchSchema);
+    });
+
+    test('AOS-Switch: SNTP from DHCP or broadcast, and TimeP, are time synchronization', () => {
+        expectPasses(AosSwitchTimesync, `${SW}timesync sntp\nsntp dhcp\n`, ArubaAOSSwitchSchema);
+        expectPasses(AosSwitchTimesync, `${SW}timesync sntp\nsntp broadcast\n`, ArubaAOSSwitchSchema);
+        expectPasses(AosSwitchTimesync, `${SW}timesync timep\nip timep dhcp\n`, ArubaAOSSwitchSchema);
+        expectPasses(AosSwitchTimesync, `${SW}ip timep manual 192.0.2.1\n`, ArubaAOSSwitchSchema);
+    });
+
+    test('AOS-Switch: NTP servers after "timesync ntp" are time servers', () => {
+        // The parser nests the unindented lines after `timesync ntp` under it.
+        expectPasses(AosSwitchTimesync, `${SW}timesync ntp\nntp unicast\nntp server 192.0.2.1 iburst\nntp enable\n`, ArubaAOSSwitchSchema);
+    });
+
+    test('AOS-Switch: an SNTP mode without "timesync sntp" is not time synchronization', () => {
+        expectOneAbsent(AosSwitchTimesync, `${SW}sntp dhcp\n`, ArubaAOSSwitchSchema, TIME, 'warning');
+        expectOneAbsent(AosSwitchTimesync, `${SW}timesync sntp\nsntp unicast\n`, ArubaAOSSwitchSchema, TIME, 'warning');
+    });
+
+    test('ArubaOS WLC bare configuration: NTP, syslog and AAA are reported; SSH is not judged', () => {
+        const config = fixture('aruba/wlc-bare.cfg');
+        expectOneAbsent(NtpConfigured, config, ArubaWLCSchema, NTP, 'warning');
+        expectOneAbsent(LoggingConfigured, config, ArubaWLCSchema, LOG, 'warning');
+        expectOneAbsent(AaaConfigured, config, ArubaWLCSchema, AAA, 'warning');
+        expect(ruleAppliesToVendor(SshEnabled, 'aruba-wlc')).toBe(false);
+    });
+
+    test('a fragment with no platform marker gets no result', () => {
+        const rules = [SshEnabled, NtpConfigured, SntpConfigured, LoggingConfigured, AaaConfigured, AosSwitchSshEnabled, AosSwitchTimesync];
+        for (const rule of rules) expect({ id: rule.id, results: run(rule, 'ntp server 192.0.2.1\n') }).toEqual({ id: rule.id, results: [] });
+    });
+
+    test('ARU-NTP-002: SNTP servers need "timesync sntp" and "sntp unicast"; no SNTP server, no result', () => {
+        const alone = `${SW}sntp server priority 1 192.0.2.1\n`;
+        const found = failures(SntpConfigured, alone, ArubaAOSSwitchSchema);
+        expect(found.map((r) => ({ line: r.loc?.startLine, absent: r.absent, message: r.message, level: r.level }))).toEqual([
+            {
+                line: lineOf(alone, 'sntp server'),
+                absent: undefined,
+                message: 'SNTP servers are configured but not used: add "timesync sntp" and "sntp unicast".',
+                level: 'warning',
+            },
+        ]);
+        expect(failures(SntpConfigured, `${alone}timesync sntp\n`, ArubaAOSSwitchSchema)).toHaveLength(1);
+        expectPasses(SntpConfigured, `${alone}timesync sntp\nsntp unicast\n`, ArubaAOSSwitchSchema);
+        expect(run(SntpConfigured, `${SW}ntp server 192.0.2.1\n`, ArubaAOSSwitchSchema)).toEqual([]);
+    });
+
+    test('AOSSW-TIME-001 and ARU-NTP-002 read `sntp server <address>` without priority', () => {
+        const legacy = `${SW}timesync sntp\nsntp unicast\nsntp server 10.1.1.5\n`;
+        expectPasses(AosSwitchTimesync, legacy, ArubaAOSSwitchSchema);
+        expectPasses(SntpConfigured, legacy, ArubaAOSSwitchSchema);
+        const alone = `${SW}sntp server 10.1.1.5\n`;
+        expect(failures(AosSwitchTimesync, alone, ArubaAOSSwitchSchema)).toEqual([]);
+        expect(failures(SntpConfigured, alone, ArubaAOSSwitchSchema).map((r) => r.loc?.startLine)).toEqual([lineOf(alone, 'sntp server')]);
+        expect(failures(SntpConfigured, `${alone}timesync sntp\n`, ArubaAOSSwitchSchema)).toHaveLength(1);
+        // `sntp server priority` with no address is not a server.
+        expect(failures(AosSwitchTimesync, `${SW}sntp server priority 1\n`, ArubaAOSSwitchSchema)).toHaveLength(1);
+    });
+
+    test('ARU-LOG-001: a logging destination is an address or a dotted name', () => {
+        expect(failures(LoggingConfigured, `${CX}logging facility local5\n`)).toHaveLength(1);
+        expectPasses(LoggingConfigured, `${CX}logging 192.0.2.10\n`);
+        expectPasses(LoggingConfigured, `${CX}logging 2001:db8::1\n`);
+        expectPasses(LoggingConfigured, `${CX}logging syslog.example.com vrf mgmt\n`);
+    });
+
+    test('ARU-AAA-001: local-only logins fail; a RADIUS or TACACS+ method or a WLC server group passes', () => {
+        expect(failures(AaaConfigured, `${CX}aaa authentication login default local\n`)).toHaveLength(1);
+        expectPasses(AaaConfigured, `${CX}aaa authentication login default group tacacs local\n`);
+        expectPasses(AaaConfigured, `${SW}aaa authentication ssh login tacacs local\n`, ArubaAOSSwitchSchema);
+        expectPasses(AaaConfigured, `${WLC}aaa authentication mgmt\n   server-group "corp"\n   enable\n`, ArubaWLCSchema);
+        expect(failures(AaaConfigured, `${WLC}aaa authentication mgmt\n   enable\n`, ArubaWLCSchema)).toHaveLength(1);
     });
 });

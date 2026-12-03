@@ -1,0 +1,22 @@
+---
+/**
+ * The notice on a prerelease placeholder page (spec Part B, option a): the id
+ * is in a prerelease and not in the release this site documents. It says
+ * whether the rule is planned for a release or was withdrawn, and links the
+ * rule's source at the prerelease tag. No playground link: the playground runs
+ * this site's engine, which does not have the rule.
+ */
+import Callout from './Callout.astro';
+import { prereleaseNotice, prereleaseSourceUrl } from '../lib/text';
+import type { PrereleaseRule } from '../lib/types';
+
+interface Props {
+  rule: PrereleaseRule;
+}
+const { rule } = Astro.props;
+---
+<Callout kind="note" title="Prerelease">
+  <p><strong>{prereleaseNotice(rule)}</strong></p>
+  <p>Read the rule's source at <a class="ext mono" href={prereleaseSourceUrl(rule)}>{rule.tag}</a> on GitHub.</p>
+  <p><a class="more" href="/rules/">All rules in the rule catalogue</a></p>
+</Callout>

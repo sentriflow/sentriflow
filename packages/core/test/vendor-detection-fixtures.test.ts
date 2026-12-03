@@ -19,6 +19,7 @@ const DIR_TO_VENDOR: Record<string, string> = {
   'cisco-ios': 'cisco-ios',
   'cisco-nxos': 'cisco-nxos',
   'cumulus-linux': 'cumulus-linux',
+  'cumulus-nvue-yaml': 'none',
   'extreme-exos': 'extreme-exos',
   'extreme-voss': 'extreme-voss',
   'fortinet-fortigate': 'fortinet-fortigate',
@@ -315,5 +316,189 @@ describe('the NX-OS version statement is NX-OS, not IOS (gecko#43)', () => {
 
   test('`version 15.2` stays IOS', () => {
     expect(detectVendorWithConfidence('version 15.2\nhostname r1\n').vendor?.id).toBe('cisco-ios');
+  });
+});
+
+describe('Cumulus Linux NVUE startup.yaml (gecko#60)', () => {
+  const REASON =
+    'Looks like Cumulus Linux NVUE startup.yaml (export it with "nv config show -o commands"), which is not yet supported';
+  const yaml = readFileSync(join(FIXTURES, 'cumulus-nvue-yaml', 'startup-yaml.txt'), 'utf-8');
+
+  test('NVUE startup.yaml is reported as unsupported', () => {
+    for (const text of [yaml, yaml.replace(/\n/g, '\r\n')]) {
+      const r = detectVendorWithConfidence(text);
+      expect(r.vendor).toBeNull();
+      expect(r.confidence).toBe('none');
+      expect(r.reason).toBe(REASON);
+    }
+  });
+
+  test('the Cumulus Linux fixtures still detect as cumulus-linux', () => {
+    const dir = join(FIXTURES, 'cumulus-linux');
+    const files = readdirSync(dir);
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      expect(detectVendorWithConfidence(readFileSync(join(dir, file), 'utf-8')).vendor?.id).toBe('cumulus-linux');
+    }
+  });
+
+  test('a lone "-" line before "header:" in an IOS banner is not startup.yaml', () => {
+    const ios = [
+      'version 15.2',
+      'hostname r1',
+      'banner motd ^C',
+      '-',
+      'header: authorised access only',
+      '-',
+      'set:',
+      '^C',
+      'interface GigabitEthernet0/1',
+      ' ip address 192.0.2.1 255.255.255.0',
+      '',
+    ].join('\n');
+    for (const text of [ios, ios.replace(/\n/g, '\r\n')]) {
+      expect(detectVendorWithConfidence(text).vendor?.id).toBe('cisco-ios');
+    }
+  });
+});
+
+describe('EdgeOS set exports that start with a long `set firewall` block (gecko#60)', () => {
+  const fixture = (dir: string, file: string): string => readFileSync(join(FIXTURES, dir, file), 'utf-8');
+  /** `set` lines both CLIs accept, with no VyOS or JunOS marker. */
+  const shared = (n: number): string =>
+    Array.from({ length: n }, (_, i) => `set system login user u${i} full-name "User ${i}"`).join('\n');
+
+  test.each(['edgeos-long-firewall-set.txt', 'edgeos-show-configuration-commands.txt'])(
+    'vyos/%s is VyOS with high confidence',
+    (file) => {
+      const text = fixture('vyos', file);
+      for (const variant of [text, text.replace(/\n/g, '\r\n')]) {
+        const r = detectVendorWithConfidence(variant);
+        expect(r.vendor?.id).toBe('vyos');
+        expect(r.confidence).toBe('high');
+        expect(detectVendor(variant).id).toBe('vyos');
+      }
+    }
+  );
+
+  test('a short EdgeOS export starting with `set firewall all-ping enable` is VyOS', () => {
+    const r = detectVendorWithConfidence(
+      'set firewall all-ping enable\nset firewall broadcast-ping disable\nset system host-name ubnt\n'
+    );
+    expect(r.vendor?.id).toBe('vyos');
+    expect(r.confidence).toBe('high');
+  });
+
+  test.each([
+    'set firewall all-ping enable',
+    'set firewall broadcast-ping disable',
+    'set firewall group address-group BLOCK address 192.0.2.1',
+    'set firewall ipv6-receive-redirects disable',
+    'set firewall ipv6-src-route disable',
+    'set firewall ip-src-route disable',
+    'set firewall log-martians enable',
+    'set firewall receive-redirects disable',
+    'set firewall send-redirects enable',
+    'set firewall source-validation disable',
+    'set firewall syn-cookies enable',
+    'set firewall twa-hazards-protection disable',
+    'set firewall options mss-clamp mss 1412',
+    'set firewall ipv6-name WANv6_IN default-action drop',
+    'set firewall modify PBR rule 10 action modify',
+    "set firewall global-options all-ping 'enable'",
+    "set firewall ipv4 forward filter rule 10 action 'accept'",
+    'set service gui https-port 443',
+    'set service ubnt-discover disable',
+    'set service unms disable',
+    'set service nat rule 5001 type masquerade',
+    'set interfaces switch switch0 address 192.0.2.1/24',
+    'set system offload hwnat enable',
+    'set port-forward auto-firewall enable',
+    'set interfaces loopback lo',
+    "set service snmp community public authorization 'ro'",
+    'set service dhcp-server disabled false',
+    "set system login user ops authentication plaintext-password 'x'",
+    'set system syslog global facility all level notice',
+    'set system config-management commit-revisions 100',
+    "set nat destination rule 10 inbound-interface name 'eth0'",
+  ])('`%s` is VyOS', (line) => {
+    expect(detectVendorWithConfidence(`${line}\nset system host-name r1\n`).vendor?.id).toBe('vyos');
+  });
+
+  test('every JunOS set fixture stays JunOS', () => {
+    const files = readdirSync(join(FIXTURES, 'juniper-junos')).filter((f) => f.endsWith('-set.txt'));
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const r = detectVendorWithConfidence(fixture('juniper-junos', file));
+      expect({ file, vendor: r.vendor?.id }).toEqual({ file, vendor: 'juniper-junos' });
+      expect(r.confidence).toBe('high');
+    }
+  });
+
+  test('a JunOS set config that starts with `set firewall family inet filter` is JunOS', () => {
+    const filter = Array.from(
+      { length: 40 },
+      (_, i) => `set firewall family inet filter PROTECT-RE term T${i} from source-address 192.0.2.${i}/32`
+    ).join('\n');
+    for (const rest of ['', 'set system host-name r1\nset interfaces lo0 unit 0 family inet filter input PROTECT-RE\n']) {
+      const r = detectVendorWithConfidence(`${filter}\n${rest}`);
+      expect(r.vendor?.id).toBe('juniper-junos');
+      expect(r.confidence).toBe('high');
+    }
+    for (const line of ['set firewall filter F term 1 then accept', 'set firewall policer P then discard']) {
+      expect(detectVendorWithConfidence(`${line}\n`).vendor?.id).toBe('juniper-junos');
+    }
+  });
+
+  test('PAN-OS service objects with EdgeOS service names are not VyOS', () => {
+    expect(detectVendorWithConfidence('set service gui protocol tcp port 8443\n').vendor?.id).toBe('paloalto-panos');
+  });
+
+  test('`set` lines both CLIs accept, with no marker for either, stay JunOS', () => {
+    for (const text of [
+      'set system host-name r1\nset system name-server 192.0.2.53\n',
+      'set system host-name r1\nset protocols ospf area 0.0.0.0 interface all\n',
+      `${shared(100)}\n`,
+    ]) {
+      const r = detectVendorWithConfidence(text);
+      expect(r.vendor?.id).toBe('juniper-junos');
+    }
+  });
+
+  test('a marker after the detection sample decides a set-form file', () => {
+    const vyos = detectVendorWithConfidence(`${shared(100)}\nset interfaces ethernet eth0 address dhcp\n`);
+    expect(vyos.vendor?.id).toBe('vyos');
+    expect(vyos.confidence).toBe('high');
+    const junos = detectVendorWithConfidence(`${shared(100)}\nset interfaces ge-0/0/0 unit 0 family inet address 192.0.2.1/24\n`);
+    expect(junos.vendor?.id).toBe('juniper-junos');
+    // The first marker decides
+    expect(
+      detectVendorWithConfidence(`${shared(100)}\nset firewall group address-group A address 192.0.2.1\nset version 23.4R1\n`)
+        .vendor?.id
+    ).toBe('vyos');
+  });
+
+  test('the scan past the sample is bounded', () => {
+    /** VyOS-like lines no marker matches, so the scan runs past the sample */
+    const unmarked = (n: number): string =>
+      Array.from({ length: n }, (_, i) => `set load-balancing wan rule ${i} description "rule ${i}"`).join('\n');
+    const marker = 'set interfaces ethernet eth0 address dhcp';
+    expect(detectVendorWithConfidence(`${unmarked(100)}\n${marker}\n`).vendor?.id).toBe('vyos');
+    expect(detectVendorWithConfidence(`${unmarked(100)}\n`).vendor).toBeNull();
+    const far = unmarked(Math.ceil((1024 * 1024) / 40));
+    expect(far.length).toBeGreaterThan(1024 * 1024);
+    expect(detectVendorWithConfidence(`${far}\n${marker}\n`).vendor).toBeNull();
+  });
+});
+
+describe('PAN-OS service objects named ssh are not a VyOS marker', () => {
+  test('a PAN-OS set fragment with `set service ssh protocol` is not detected as VyOS', () => {
+    const tags = Array.from({ length: 80 }, (_, i) => `set tag t${i} color color1`).join('\n');
+    const text = `${tags}\nset service ssh protocol tcp port 22\n`;
+    expect(detectVendorWithConfidence(text).vendor?.id).not.toBe('vyos');
+  });
+
+  test('a VyOS `set service ssh port` line is still a VyOS marker', () => {
+    expect(detectVendorWithConfidence('set service ssh port 22\n').vendor?.id).toBe('vyos');
   });
 });

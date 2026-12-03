@@ -3,7 +3,7 @@
 // inheritance, and two Arista helpers that missed current EOS syntax.
 
 import { describe, expect, test } from 'bun:test';
-import { AristaEOSSchema, SchemaAwareParser } from '../src';
+import { AristaEOSSchema, CiscoNXOSSchema, SchemaAwareParser } from '../src';
 import type { ConfigNode } from '../src';
 import { findBgpNeighborCommand, resolveBgpNeighbors } from '../src/helpers/common';
 import { cisco, arista } from '../src/helpers';
@@ -17,6 +17,11 @@ const eosNode = (config: string): ConfigNode => {
     const first = new SchemaAwareParser({ vendor: AristaEOSSchema }).parse(config)[0];
     // A lone top-level command can come back wrapped in a virtual root.
     const node = first?.type === 'virtual_root' ? first.children[0] : first;
+    if (!node) throw new Error('empty parse');
+    return node;
+};
+const nxosNode = (config: string): ConfigNode => {
+    const node = new SchemaAwareParser({ vendor: CiscoNXOSSchema }).parse(config)[0];
     if (!node) throw new Error('empty parse');
     return node;
 };
@@ -167,6 +172,63 @@ describe('resolveBgpNeighbors', () => {
     test('is exposed through the cisco and arista namespaces', () => {
         expect(cisco.resolveBgpNeighbors).toBe(resolveBgpNeighbors);
         expect(arista.resolveBgpNeighbors).toBe(resolveBgpNeighbors);
+    });
+});
+
+describe('resolveBgpNeighbors: NX-OS neighbour sections and template peer', () => {
+    test('a neighbor section keeps its header first and adds its lines, address-family included, in neighbor form', () => {
+        const table = resolveBgpNeighbors(
+            nxosNode(`router bgp 64512
+  neighbor 198.51.100.1
+    remote-as 64513
+    password 3 5b4e2a8c1f0d9e7a
+    address-family ipv4 unicast
+      maximum-prefix 1000
+`)
+        );
+        const ids = table.neighbors.get('198.51.100.1')?.map((l) => l.id) ?? [];
+        expect(ids[0]).toBe('neighbor 198.51.100.1');
+        expect(ids).toContain('neighbor 198.51.100.1 remote-as 64513');
+        expect(ids).toContain('neighbor 198.51.100.1 password 3 5b4e2a8c1f0d9e7a');
+        expect(ids).toContain('neighbor 198.51.100.1 address-family ipv4 unicast');
+        expect(ids).toContain('neighbor 198.51.100.1 maximum-prefix 1000');
+    });
+
+    test('"inherit peer" applies a template peer', () => {
+        const table = resolveBgpNeighbors(
+            nxosNode(`router bgp 64512
+  template peer EBGP
+    remote-as 64513
+    password 3 abc
+  neighbor 198.51.100.1
+    inherit peer EBGP
+`)
+        );
+        const lines = table.neighbors.get('198.51.100.1') ?? [];
+        expect(findBgpNeighborCommand(lines, 'remote-as')?.params[3]).toBe('64513');
+        expect(findBgpNeighborCommand(lines, 'password')).toBeDefined();
+    });
+
+    test('a template peer passes on the template peer-session it inherits', () => {
+        const table = resolveBgpNeighbors(
+            nxosNode(`router bgp 64512
+  template peer-session S
+    password 3 abc
+  template peer P
+    remote-as 64513
+    inherit peer-session S
+  neighbor 198.51.100.1
+    inherit peer P
+`)
+        );
+        const lines = table.neighbors.get('198.51.100.1') ?? [];
+        expect(findBgpNeighborCommand(lines, 'remote-as')?.params[3]).toBe('64513');
+        expect(findBgpNeighborCommand(lines, 'password')).toBeDefined();
+    });
+
+    test('IOS single-line neighbors resolve as before', () => {
+        const table = resolveBgpNeighbors(iosNode('router bgp 65000\n neighbor 192.0.2.1 remote-as 65001\n'));
+        expect(table.neighbors.get('192.0.2.1')?.map((l) => l.id)).toEqual(['neighbor 192.0.2.1 remote-as 65001']);
     });
 });
 

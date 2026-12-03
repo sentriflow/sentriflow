@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->564<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->569<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -83,11 +83,12 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NET-SEC-001` | cisco-ios, cisco-nxos | error | Authentication | - |
 | `NET-SEC-004` | cisco-ios, cisco-nxos | error | Authentication | - |
 | `CISCO-MGMT-004` | cisco-ios | error | Protocol-Security | - |
+| `CISCO-MGMT-009` | cisco-nxos | error | Service-Hardening | - |
 | `CISCO-MGMT-008` | cisco-ios | warning | Service-Hardening | - |
 | `CISCO-SNMP-003` | cisco-ios | warning | Protocol-Security | - |
 | `CISCO-SVC-002` | cisco-ios | error | Service-Hardening | - |
 | `CISCO-CTRL-002` | cisco-ios | warning | Routing | - |
-| `CISCO-BGP-002` | cisco-ios | warning | Routing | - |
+| `CISCO-BGP-002` | cisco-ios, cisco-nxos | warning | Routing | - |
 | `CISCO-BGP-003` | cisco-ios | warning | Routing | - |
 | `CISCO-BGP-004` | cisco-ios | warning | Routing | - |
 | `CISCO-BGP-005` | cisco-ios | info | Routing | - |
@@ -135,6 +136,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `JUN-BGP-008` | juniper-junos | info | Routing | - |
 | `JUN-RE-001` | juniper-junos | warning | Service-Hardening | - |
 | `JUN-ZONE-003` | juniper-junos | warning | Network-Segmentation | - |
+| `JUN-ZONE-004` | juniper-junos | warning | Service-Hardening | - |
 | `JUN-VPN-001` | juniper-junos | warning | VPN | - |
 | `JUN-VPN-002` | juniper-junos | warning | VPN | - |
 | `JUN-VPN-003` | juniper-junos | info | High-Availability | - |
@@ -148,11 +150,11 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `JUN-ZONE-002` | juniper-junos | warning | Network-Segmentation | - |
 | `JUN-LOG-001` | juniper-junos | warning | Logging | - |
 | `JUN-LOG-002` | juniper-junos | warning | Logging | - |
-| `ARU-SEC-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Session-Management | - |
+| `ARU-SEC-001` | aruba-aoscx | warning | Session-Management | - |
 | `ARU-SEC-002` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Protocol-Security | - |
 | `ARU-SEC-003` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Service-Hardening | - |
-| `ARU-NTP-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Time-Synchronization | - |
-| `ARU-NTP-002` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Time-Synchronization | - |
+| `ARU-NTP-001` | aruba-aoscx, aruba-wlc | warning | Time-Synchronization | - |
+| `ARU-NTP-002` | aruba-aosswitch | warning | Time-Synchronization | - |
 | `ARU-LOG-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Logging | - |
 | `ARU-AAA-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | warning | Authentication | - |
 | `ARU-RAD-001` | aruba-aoscx, aruba-aosswitch, aruba-wlc | error | Authentication | - |
@@ -243,6 +245,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `PAN-MGMT-001` | paloalto-panos | error | Authentication | - |
 | `PAN-MGMT-002` | paloalto-panos | warning | Protocol-Security | - |
 | `PAN-MGMT-003` | paloalto-panos | error | Service-Hardening | - |
+| `PAN-MGMT-004` | paloalto-panos | error | Service-Hardening | - |
 | `PAN-DEC-001` | paloalto-panos | error | Security-Profiles | - |
 | `PAN-DEC-002` | paloalto-panos | info | Documentation | - |
 | `PAN-VPN-001` | paloalto-panos | error | VPN | - |
@@ -329,6 +332,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `VYOS-BGP-002` | vyos | info | Documentation | - |
 | `VYOS-OSPF-001` | vyos | warning | Routing | - |
 | `VYOS-HA-001` | vyos | info | High-Availability | - |
+| `VYOS-SNMP-001` | vyos | error | Protocol-Security | - |
 | `FGT-SYS-001` | fortinet-fortigate | warning | Documentation | - |
 | `FGT-SYS-002` | fortinet-fortigate | warning | Time-Synchronization | - |
 | `FGT-SYS-003` | fortinet-fortigate | warning | IP-Addressing | - |
@@ -611,6 +615,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CUM-EVPN-005` | cumulus-linux | info | Network-Segmentation | - |
 | `CUM-DATA-001` | cumulus-linux | info | Network-Segmentation | - |
 | `CUM-SEC-001` | cumulus-linux | warning | Authentication | NVUE secret encryption ("system security encryption db") must not be disabled |
+| `CUM-SNMP-001` | cumulus-linux | error | Protocol-Security | - |
 | `JSON-CISCO-001` | cisco-ios | warning | Network-Segmentation | Trunk ports should have explicit allowed VLAN list |
 | `JSON-CISCO-002` | cisco-ios | info | Network-Segmentation | Access ports should have spanning-tree portfast enabled |
 | `JSON-CISCO-004` | cisco-ios | error | Protocol-Security | Trunk ports should disable DTP (Dynamic Trunking Protocol) |

@@ -1,6 +1,6 @@
 title: "Bridges should have member ports"
 checks: |
-  Reads each `iface` stanza in a Cumulus Linux `/etc/network/interfaces` file whose name contains `bridge`, or is `br_default` or `br` followed by digits. A stanza without a `bridge-ports` line is an `error`, one finding per stanza. The name test also matches VLAN sub-interfaces such as `bridge.10`. A sub-interface is not a bridge and takes no `bridge-ports` line, so those findings are false positives.
+  Reads each `iface` stanza in a Cumulus Linux `/etc/network/interfaces` file whose name contains `bridge`, or is `br_default` or `br` followed by digits. A stanza without a `bridge-ports` line is an `error`, one finding per stanza. VLAN sub-interfaces such as `bridge.10` and SVIs (a stanza with `vlan-raw-device` or `vlan-id`) are not judged: they are not bridges and take no `bridge-ports` line.
 
   VLANs on a VLAN-aware bridge are checked by CUM-BR-001.
 why: |

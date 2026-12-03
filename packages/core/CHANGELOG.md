@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0-rc.2] - 2026-12-03
+
+The root CHANGELOG.md also lists the fixes made after rc.1.
+
+### Breaking
+
+- `ParseWarning.code` gains `UNSUPPORTED_FORMAT`; exhaustive `switch` statements over it need a new case.
+- `getApplications` (PAN-OS helpers) returns the members of an inline list: `application [ any web-browsing ]` gives `['any', 'web-browsing']` (it gave `['[ any web-browsing ]']`).
+
+### Added
+
+- `VendorSchema.unsupportedFormats` (`{ pattern, message }` entries): `SchemaAwareParser.parse` checks them once on the input text and reports one `UNSUPPORTED_FORMAT` parse warning at the first matching line. `CumulusLinuxSchema` declares NVUE `startup.yaml`, so parsing it with `-v cumulus-linux` warns that the file is not read.
+- `detectVendor` / `detectVendorWithConfidence` list Cumulus Linux NVUE `startup.yaml` as an unsupported platform: "Looks like Cumulus Linux NVUE startup.yaml (export it with "nv config show -o commands"), which is not yet supported" (it was "No vendor-specific syntax recognised"). The CLI skips the file and exits 2 with `-v auto`, as for Cisco ASA and IOS-XR.
+
+### Changed
+
+- `hasAnySource`, `hasAnyDestination` and `hasAnyService` (PAN-OS helpers) find `any` inside an inline member list, such as `source [ any 10.0.0.0/8 ]`.
+- `resolveBgpNeighbors` reads the Cisco NX-OS form: a `neighbor <id>` section keeps its header as its first line and adds every line below it, at any depth (`address-family` included), in neighbor form; `template peer` is a template kind, so `inherit peer T` expands it together with the `inherit peer-session` inside it; template lines are read at any depth. IOS and EOS input resolves as before.
+- The IOS parser now treats `line con <n>` and `line tty <n>` as sections, as it already did `line console`, `line aux` and `line vty`. Custom rules and AST consumers see `line con 0` as a `section` with its children, not a `command`.
+
+### Fixed
+
+- `detectVendor` / `detectVendorWithConfidence` returned `juniper-junos` for an EdgeOS `show configuration commands` export that begins with a long `set firewall` block: the 2,000-character sample held only `set firewall` lines, which the Junos set-form check accepted. VyOS and EdgeOS set statements that Junos does not have (the firewall globals and groups, `set service gui`, `ubnt-discover`, `unms`, `nat rule`, `snmp`, `dhcp-server`, `set interfaces switch switch0`, `set system offload`, `set port-forward`, …) now give `vyos`; the Junos set-form check needs a Junos-only statement (`set version`, a Junos interface name, `set firewall family`, `filter` or `policer`, `routing-options`, …). When the sample holds only `set system`, `set interfaces`, `set protocols` or `set firewall` lines, the first statement of either vendor in the first 1 MiB decides, line by line; with none, the result is `juniper-junos` as before.
+
 ## [0.11.0-rc.1] - 2026-12-02
 
 ## [0.10.0] - 2026-12-02

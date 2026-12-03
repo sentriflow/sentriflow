@@ -16,7 +16,7 @@ import { ExtremeVOSSSchema } from './extreme-voss';
 import { HuaweiVRPSchema } from './huawei-vrp';
 import { MikroTikRouterOSSchema } from './mikrotik-routeros';
 import { NokiaSROSSchema } from './nokia-sros';
-import { CumulusLinuxSchema } from './cumulus-linux';
+import { CumulusLinuxSchema, NVUE_STARTUP_YAML } from './cumulus-linux';
 import { looksLikeXml } from '../xmlFormat';
 
 // ============================================================================
@@ -687,6 +687,76 @@ const VYOS_FOOTER_SAMPLE = 4000;
 const DETECTION_SAMPLE = 2000;
 
 /**
+ * VyOS, Vyatta and EdgeOS set-form statements that JunOS does not have.
+ * JunOS also writes `set system`, `set interfaces`, `set protocols` and
+ * `set firewall` (`family`, `filter`, `policer`), so no marker is a bare
+ * top-level word. An alphabetical EdgeOS `show configuration commands` export
+ * starts with the firewall globals and groups (gecko#60). PAN-OS service
+ * objects (`set service <name> protocol ...`) are excluded and also matched
+ * earlier. Each pattern is anchored and has no nested quantifier (SEC-002).
+ */
+const VYOS_SET_MARKERS: readonly RegExp[] = [
+  /^set\s+(interfaces\s+ethernet|service\s+ssh(?!\s+(protocol|description|tag)\s)|nat\s+(source|destination|static)|nat66\s+(source|destination)|firewall\s+name|high-availability|vpn\s+ipsec|traffic-policy|container\s+name|port-forward)\s+/m,
+  /^set\s+firewall\s+(all-ping|broadcast-ping|global-options|group|ip-src-route|ipv6-name|ipv6-receive-redirects|ipv6-src-route|log-martians|modify|receive-redirects|send-redirects|source-validation|syn-cookies|twa-hazards-protection|zone|options\s+mss-clamp|(ipv4|ipv6)\s+(forward|input|output|prerouting|name))\s/m,
+  /^set\s+service\s+((gui|ubnt-discover|unms|snmp|dhcp-server|dhcpv6-server|dhcp-relay|dhcpv6-relay|dns|lldp|ntp|https|mdns|upnp|router-advert|console-server|conntrack-sync|webproxy|tftp-server|pppoe-server|broadcast-relay|telnet)\s+(?!(protocol|description|tag)\s)|nat\s+rule\s)/m,
+  /^set\s+interfaces\s+(switch\s+switch\d|(loopback|dummy|tunnel|vti|openvpn|pppoe|pseudo-ethernet|vxlan|l2tpv3|wirelessmodem|macsec|geneve|sstpc|virtual-ethernet|ipv6-tunnel)\s)/m,
+  /^set\s+system\s+(offload|analytics-handler|crash-handler|traffic-analysis|config-management|syslog\s+global|login\s+user\s+\S+\s+authentication\s+plaintext-password)\s/m,
+  // Routing (JunOS uses routing-options and policy-options)
+  /^set\s+(protocols\s+static\s+route6?|protocols\s+bgp\s+system-as|policy\s+(route-map|prefix-list6?|access-list6?|as-path-list|community-list|large-community-list))\s+/m,
+  /^set\s+interfaces\s+(bonding\s+bond\d+|bridge\s+br\d+|wireguard\s+wg\d+)/m,
+];
+
+/**
+ * JunOS set-form statements that VyOS and EdgeOS do not have: the version,
+ * JunOS-only top-level stanzas, JunOS interface names (`ge-0/0/0`, `ae0`,
+ * `lo0`, `irb`), and JunOS-only `system`, `firewall` and `protocols`
+ * statements. `set snmp` is left out: Check Point Gaia writes it.
+ * Anchored, no nested quantifier (SEC-002).
+ */
+const JUNOS_SET_MARKER =
+  /^set\s+(version\s|(access|access-profile|accounting-options|applications|apply-groups|bridge-domains|chassis|class-of-service|dynamic-profiles|ethernet-switching-options|event-options|forwarding-options|groups|logical-systems|multi-chassis|multicast-snooping-options|poe|policy-options|routing-instances|routing-options|security|services|switch-options|virtual-chassis|virtual-network-functions|vlans|vmhost)\s|system\s+(root-authentication|services|extensions|management-instance)\s|firewall\s+(family|filter|policer|interface-set|three-color-policer|hierarchical-policer|load-balance-group|atm-policer)\s|interfaces\s+((ge|xe|et|fe|mge|sxe|xt|lt|gr|ip|ae)-\d|(ae|lo|fxp|em|me|reth|st|eth|re|fti|demux|pp|vme|bme|jsrv)\d|(irb|vlan|dsc|interface-range)[\s.])|protocols\s+(bgp\s+group|ospf3|evpn|igmp-snooping|lldp|lldp-med|rstp|vstp|mstp|dot1x|rsvp|ldp|l2circuit|router-advertisement|layer2-control|oam)\s)/m;
+
+/**
+ * Top-level set statements JunOS and VyOS share (with the JunOS-only words
+ * that used to be read the same way). Text with these and no marker for
+ * either vendor is JunOS, as before gecko#60.
+ */
+const SHARED_SET_STATEMENT =
+  /^set\s+(system|chassis|interfaces|protocols|policy-options|routing-options|routing-instances|security|firewall)/m;
+
+/** Characters of a set-form text that {@link setFormVendor} reads */
+const SET_FORM_SCAN = 1024 * 1024;
+
+/** Characters of each `set` line that {@link setFormVendor} tests */
+const SET_FORM_LINE = 256;
+
+/**
+ * VyOS or JunOS, from the first line in the first SET_FORM_SCAN characters
+ * that a VyOS or JunOS set-form marker matches; null when none does. Only
+ * lines starting with `set` are tested, and only their first SET_FORM_LINE
+ * characters, so the work is linear in SET_FORM_SCAN (SEC-002). Used when the
+ * detection sample has no marker: an alphabetical EdgeOS export can open
+ * with a `set firewall` block longer than the sample (gecko#60).
+ */
+function setFormVendor(configText: string): VendorSchema | null {
+  const text = configText.length > SET_FORM_SCAN ? configText.slice(0, SET_FORM_SCAN) : configText;
+  const end = text.length;
+  let offset = 0;
+  while (offset < end) {
+    const newline = text.indexOf('\n', offset);
+    const lineEnd = newline === -1 || newline > end ? end : newline;
+    if (text.startsWith('set', offset)) {
+      const line = text.slice(offset, Math.min(lineEnd, offset + SET_FORM_LINE));
+      if (VYOS_SET_MARKERS.some((re) => re.test(line))) return VyOSSchema;
+      if (JUNOS_SET_MARKER.test(line)) return JuniperJunOSSchema;
+    }
+    if (newline === -1) break;
+    offset = newline + 1;
+  }
+  return null;
+}
+
+/**
  * Most leading comment text skipped to reach the configuration. Oxidized
  * backups put `show version` and inventory output (16 KB on a modular switch)
  * as comments before it.
@@ -742,6 +812,8 @@ function detectionSample(configText: string): string {
  *
  * SEC-002: ReDoS protection implemented via:
  * - Reduced sample size (2000 chars of configuration, see detectionSample())
+ * - set-form text with no marker in the sample is scanned by setFormVendor(),
+ *   bounded to SET_FORM_SCAN characters and SET_FORM_LINE characters per line
  * - Line-by-line processing for complex pattern detection
  * - Replaced dangerous [\s\S]*? patterns with safe helper functions
  *
@@ -1026,8 +1098,9 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
   // Must be checked before JunOS since both use braces and 'set' commands
 
   // VyOS set commands with distinctive paths
-  // VyOS uses 'set interfaces ethernet' (not 'set interfaces ge-')
-  if (/^set\s+(interfaces\s+ethernet|service\s+ssh|nat\s+source|firewall\s+name|high-availability|vpn\s+ipsec|traffic-policy|container\s+name)\s+/m.test(sampleText)) {
+  // VyOS uses 'set interfaces ethernet' (not 'set interfaces ge-'); EdgeOS
+  // exports start with the firewall globals and groups (gecko#60)
+  if (VYOS_SET_MARKERS.some((re) => re.test(sampleText))) {
     return VyOSSchema;
   }
 
@@ -1050,29 +1123,9 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
     return VyOSSchema;
   }
 
-  // VyOS set commands for ethernet interfaces
-  if (/^set\s+interfaces\s+ethernet\s+eth\d+/m.test(sampleText)) {
-    return VyOSSchema;
-  }
-
   // VyOS firewall name ruleset (vs JunOS filter)
   // SEC-002: Use safe line-by-line helper instead of dangerous [\s\S]*? regex
   if (hasVyOSFirewallRuleBlock(lines)) {
-    return VyOSSchema;
-  }
-
-  // VyOS zone-based firewall
-  if (/^set\s+firewall\s+zone\s+/m.test(sampleText)) {
-    return VyOSSchema;
-  }
-
-  // VyOS routing set commands (JunOS uses routing-options / policy-options)
-  if (/^set\s+(protocols\s+static\s+route6?|protocols\s+bgp\s+system-as|policy\s+(route-map|prefix-list6?|access-list6?|as-path-list|community-list|large-community-list))\s+/m.test(sampleText)) {
-    return VyOSSchema;
-  }
-
-  // VyOS bonding/bridge interfaces (distinctive names)
-  if (/^set\s+interfaces\s+(bonding\s+bond\d+|bridge\s+br\d+|wireguard\s+wg\d+)/m.test(sampleText)) {
     return VyOSSchema;
   }
 
@@ -1109,9 +1162,16 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
   }
 
   // Set commands format: "set interfaces ge-0/0/0"
-  // JunOS flat configuration format
-  if (/^set\s+(system|chassis|interfaces|protocols|policy-options|routing-options|routing-instances|security|firewall)/m.test(sampleText)) {
+  // JunOS flat configuration format, from a JunOS-only statement
+  if (JUNOS_SET_MARKER.test(sampleText)) {
     return JuniperJunOSSchema;
+  }
+
+  // VyOS and EdgeOS also write `set system`, `set interfaces` and
+  // `set firewall`. With only those in the sample, a marker further on
+  // decides; with no marker for either vendor, JunOS (gecko#60).
+  if (SHARED_SET_STATEMENT.test(sampleText)) {
+    return setFormVendor(configText) ?? JuniperJunOSSchema;
   }
 
   // JunOS-style interface names (ge-, xe-, et-, ae-, lo0, etc.)
@@ -1700,7 +1760,8 @@ function matchVendorPatterns(configText: string): VendorSchema | null {
     return HuaweiVRPSchema;
   }
 
-  return null;
+  // Other set-form text with no VyOS or JunOS marker in the sample: read further
+  return /^set\s/m.test(sampleText) ? setFormVendor(configText) : null;
 }
 
 /** Confidence level of a vendor detection result */
@@ -1760,6 +1821,10 @@ const UNSUPPORTED_PLATFORMS: ReadonlyArray<{ name: string; patterns: readonly Re
       // `import route-target` with the values on the following lines (IOS: `route-target import 1:1`)
       /^\s+(import|export)\s+route-target\s*$/m,
     ],
+  },
+  {
+    name: 'Cumulus Linux NVUE startup.yaml (export it with "nv config show -o commands")',
+    patterns: [NVUE_STARTUP_YAML],
   },
 ];
 
