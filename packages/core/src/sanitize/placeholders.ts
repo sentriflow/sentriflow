@@ -20,16 +20,16 @@ const PREFIXES: Readonly<Record<PlainCategory, string>> = {
 };
 
 /** Prefixes of the `sf…-N` forms that also reserve numbers, including the block-line one. */
-const PREFIX_LIST: readonly (readonly [PlainCategory, string])[] = (
-  Object.keys(PREFIXES) as PlainCategory[]
-).map((c) => [c, PREFIXES[c]] as const);
+const PREFIX_LIST: readonly (readonly [PlainCategory, string])[] = /* @__PURE__ */ (() =>
+  (Object.keys(PREFIXES) as PlainCategory[]).map((c) => [c, PREFIXES[c]] as const))();
 
 const MARKER = 'SFsf';
 const HEX_MARKER = '5f5f5f5f';
 const ALNUM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-const ALPHA_CRYPT = `${ALNUM}./`;
-const ALPHA_JUNOS = `${ALNUM}./-`;
-const ALPHA_B64 = `${ALNUM}+/`;
+// plain concatenation, not templates: a bundle that does not use the sanitiser can drop these
+const ALPHA_CRYPT = ALNUM + './';
+const ALPHA_JUNOS = ALNUM + './-';
+const ALPHA_B64 = ALNUM + '+/';
 const ALPHA_HEX = '0123456789ABCDEF';
 const FIXED_BODY = 16;
 const MAX_ATTEMPTS = 64;
@@ -120,7 +120,8 @@ const parseScheme = (value: string): Scheme | undefined => {
   return undefined;
 };
 
-const hasMarker = (s: string): boolean => s.startsWith(MARKER) || s.toLowerCase().startsWith(HEX_MARKER);
+/** True when `s` starts with the marker of a generated body (`SFsf`, or `5f5f5f5f` in a hex alphabet): it is a placeholder (D4). */
+export const hasMarker = (s: string): boolean => s.startsWith(MARKER) || s.slice(0, HEX_MARKER.length).toLowerCase() === HEX_MARKER;
 
 /** True for a structured secret that this module generated (kept as it is, D4). */
 const isOwnBlob = (value: string): boolean => {
@@ -213,6 +214,16 @@ export class Placeholders {
     this.#blobs.set(value, out);
     this.#bump('secret');
     return out;
+  }
+
+  /**
+   * A generated body of `length` characters that starts with the marker, for one line of a block body
+   * (PEM armour, a certificate hex dump; D3 rule 1). Shorter than the marker, it is widened to the fixed
+   * length. No input character is used.
+   */
+  body(alphabet: 'hex' | 'base64', length: number): string {
+    if (alphabet === 'hex') return HEX_MARKER + this.#gen(ALPHA_HEX, Math.max(length, HEX_MARKER.length) - HEX_MARKER.length);
+    return this.#marked(ALPHA_B64, length);
   }
 
   /** Distinct values replaced so far, per category. */

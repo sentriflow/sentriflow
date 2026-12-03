@@ -248,8 +248,11 @@ const isSnmpSection = (s: Statement): boolean => parentIs(s, 1, 'snmp') || paren
 
 const ALL = 'all' as const;
 
-/** One row per cell of the D8 right column, plus the generic free text of D3 rule 4. */
-const IDENTITY_STATEMENTS: readonly IdentityRow[] = [
+/**
+ * One row per cell of the D8 right column, plus the generic free text of D3 rule 4. Built in a call
+ * marked pure, so a bundle that does not use the sanitiser drops the table.
+ */
+const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonly IdentityRow[] => [
   // Free text everywhere (D3 rule 4)
   { vendors: ALL, find: (s) => setting(s, 'comment', 'text') },
   { vendors: ALL, find: (s) => setting(s, 'note', 'text') },
@@ -411,7 +414,7 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = [
   // Banners on one line (multi-line bodies are Task 4's)
   { vendors: ['paloalto-panos'], find: textAfter('login-banner') },
   { vendors: ['paloalto-panos'], find: (s) => xmlElement(s, 'login-banner', 'text') },
-];
+])();
 
 /** Free-text words whose value runs to the end of the line (D3 rule 4). */
 const TEXT_KEYWORDS: ReadonlySet<string> = new Set(['description', 'remark', 'comment', 'comments', 'alias']);

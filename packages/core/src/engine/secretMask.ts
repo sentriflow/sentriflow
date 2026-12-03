@@ -915,6 +915,13 @@ export interface SecretSpan {
 /** Anchored copies of the constant `BLOBS`: a value that is one blob, whole. */
 const WHOLE_BLOBS: readonly RegExp[] = BLOBS.map((re) => new RegExp(`^(?:${re.source})$`));
 
+/**
+ * True when `text` is one blob, whole (`$9$...`, `%^%#...`, `-AQ==...`, `0x...`): the config sanitiser
+ * keeps the scheme of such a value whatever its span kind.
+ * @internal
+ */
+export const isBlobText = (text: string): boolean => WHOLE_BLOBS.some((re) => re.test(text));
+
 /** The storage word a blob pattern starts with (`ENC <base64>`, `7 <hex>`); it is not part of the secret. */
 const BLOB_STORAGE_WORD = /^(?:ENC|7)\s+/;
 

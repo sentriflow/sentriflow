@@ -94,6 +94,12 @@ const parseHextets = (address: string): number[] | undefined => {
   return [...left, ...new Array<number>(zeros).fill(0), ...right];
 };
 
+/** True for four decimal octets. */
+export const isIPv4Address = (text: string): boolean => parseOctets(text) !== undefined;
+
+/** True for an IPv6 address in any RFC 4291 text form (no zone, no prefix length). */
+export const isIPv6Address = (text: string): boolean => parseHextets(text) !== undefined;
+
 /** RFC 5952: lower case, no leading zeros, the longest run of two or more zero groups compressed. */
 const formatHextets = (h: readonly number[]): string => {
   let bestAt = -1;
@@ -123,13 +129,13 @@ const isMaskLike = (n: number): boolean => {
 };
 
 /** RFC 5737 slots first, then the 512 /24s of 198.18.0.0/15 (RFC 2544): 515 in all. */
-const IPV4_SLOTS: readonly string[] = [
+const IPV4_SLOTS: readonly string[] = /* @__PURE__ */ ((): string[] => [
   '192.0.2',
   '198.51.100',
   '203.0.113',
   ...Array.from({ length: 512 }, (_, x) => `198.${18 + (x >> 8)}.${x & 255}`),
-];
-const IPV4_SLOT_SET: ReadonlySet<string> = new Set(IPV4_SLOTS);
+])();
+const IPV4_SLOT_SET: ReadonlySet<string> = /* @__PURE__ */ new Set(IPV4_SLOTS);
 
 type MacNotation = { sep: string; group: 2 | 4 };
 
