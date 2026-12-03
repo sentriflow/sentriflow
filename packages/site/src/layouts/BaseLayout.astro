@@ -9,6 +9,7 @@ import Footer from '../components/Footer.astro';
 import Breadcrumbs from '../components/Breadcrumbs.astro';
 import type { Crumb } from '../lib/text';
 import { ORIGIN } from '../lib/site';
+import { jsonLdString } from '../lib/html';
 
 interface Props {
   title: string;
@@ -60,8 +61,8 @@ const crumbLd = breadcrumbs && breadcrumbs.length > 0
 {image && ogImageAlt && <meta property="og:image:alt" content={ogImageAlt}>}
 {image && <meta name="twitter:image" content={image}>}
 {image && ogImageAlt && <meta name="twitter:image:alt" content={ogImageAlt}>}
-{jsonLd !== undefined && <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
-{crumbLd && <script type="application/ld+json" set:html={JSON.stringify(crumbLd)} />}
+{jsonLd !== undefined && <script type="application/ld+json" set:html={jsonLdString(jsonLd)} />}
+{crumbLd && <script type="application/ld+json" set:html={jsonLdString(crumbLd)} />}
 {/* Once per page, so a second command chip cannot register duplicate handlers. */}
 <script is:inline src="/copy.js" defer></script>
 </head>

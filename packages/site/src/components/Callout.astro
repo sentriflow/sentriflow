@@ -12,7 +12,7 @@ const icon: Record<Props['kind'], string> = {
   note: 'info', warning: 'warning', experimental: 'warning', removed: 'error', unfinished: 'info',
 };
 ---
-<aside class={`callout callout-${kind}`} aria-label={title ?? label[kind]}>
+<div class={`callout callout-${kind}`} role="note">
   <p class="callout-title"><svg class="i" aria-hidden="true" focusable="false"><use href={`#i-${icon[kind]}`}/></svg>{title ?? label[kind]}</p>
   <div class="callout-body"><slot /></div>
-</aside>
+</div>
