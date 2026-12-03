@@ -2,7 +2,8 @@
 /**
  * Share a config (decision 0024). Explains how to sanitise a device config on your own machine and
  * contribute it through the GitHub issue form under CC0 1.0. Until a release carries the sanitiser
- * (SHARE_CONFIG), the page is noindex and left out of the sitemap.
+ * and the owner turns the intake on (SHARE_CONFIG; docs/config-intake.md in the repository), the
+ * page is noindex, left out of the sitemap, and has no link to the form.
  */
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { SHARE_CONFIG } from '../../../lib/flags.mjs';
@@ -59,7 +60,10 @@ import { links } from '../../../lib/site';
 
   <h2>3. Open the issue form</h2>
   <p>You need a GitHub account. The issue is public, and so is the config in it. The form asks for the platform, the software version and the sanitised config, and for two confirmations: that the config is sanitised, and that you release it under CC0 1.0.</p>
-  <div class="actions"><a class="btn btn-primary ext" href={links.shareConfig}>Open the issue form</a></div>
+  <p>Paste the whole config into the form. An attached file is not read, and a config longer than GitHub allows in an issue (65,536 characters) cannot be shared this way yet.</p>
+  {SHARE_CONFIG
+    ? <div class="actions"><a class="btn btn-primary ext" href={links.shareConfig}>Open the issue form</a></div>
+    : <p>The form opens in a later release.</p>}
 
   <h2>Licence</h2>
   <p>You release the config under <a class="ext" href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>. That gives up your rights in it as far as the law allows, so anyone can use and redistribute it, in the corpus or elsewhere, without attribution. This is a public domain dedication, and you cannot take it back.</p>

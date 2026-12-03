@@ -41,11 +41,15 @@ export const CI_PAGE = true;
 export const VSCODE_RULE_LINKS = false;
 
 /**
- * True once a release carries the config sanitiser (gecko#60: the owner flips
- * it). It turns on the playground's "Contribute this config" link to the
- * share-config issue form and the sentence under it. Off, `#play-data` holds
- * an empty `shareConfigUrl`: the sanitise button, the preview and the copy
- * still work, but the panel offers no way to contribute.
+ * True once a release carries the config sanitiser and the share-config
+ * intake is turned on (gecko#60: the owner flips it, with the other steps of
+ * "Turning intake on" in docs/config-intake.md; tests/github/intake-hold.test.ts
+ * keeps the flag, the place of the issue form and the links to it together).
+ * It turns on every link to the issue form: the "Open the issue form" button
+ * on /community/share-config/, the playground's "Contribute this config" link
+ * and the sentence under it, and the community page's paragraph. Off,
+ * `#play-data` holds an empty `shareConfigUrl`: the sanitise button, the
+ * preview and the copy still work, but the site offers no way to contribute.
  * @type {boolean}
  */
 export const SHARE_CONFIG = false;

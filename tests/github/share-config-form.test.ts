@@ -2,12 +2,16 @@
 // source the intake scripts parse issue bodies by: a GitHub issue-form body has "### <label>"
 // headings, not field ids.
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CONFIRM_BOXES, CONFIRM_TICKED, FORM_FIELDS, FORM_LABEL, formHeading } from '../../scripts/intake/form';
+import { SHARE_CONFIG } from '../../packages/site/src/lib/flags.mjs';
+import { CONFIRM_BOXES, CONFIRM_TICKED, FORM_FIELDS, FORM_FILE, FORM_LABEL, formHeading } from '../../scripts/intake/form';
 
 const ROOT = join(import.meta.dir, '..', '..');
-const FORM = join(ROOT, '.github', 'ISSUE_TEMPLATE', 'share-config.yml');
+// The form is held outside the issue chooser until the owner turns the intake on (docs/config-intake.md).
+const HELD = join(ROOT, FORM_FILE.held);
+const LIVE = join(ROOT, FORM_FILE.live);
+const FORM = SHARE_CONFIG ? LIVE : HELD;
 
 interface Field {
   type: string;
@@ -28,6 +32,18 @@ const form = Bun.YAML.parse(raw) as Form;
 const inputs = form.body.filter((f) => f.type !== 'markdown');
 
 describe('share-config issue form', () => {
+  test('the form is in the issue chooser exactly when SHARE_CONFIG is on', () => {
+    expect(FORM_FILE).toEqual({ held: 'scripts/intake/share-config.form.yml', live: '.github/ISSUE_TEMPLATE/share-config.yml' });
+    expect({ live: existsSync(LIVE), held: existsSync(HELD) }).toEqual({ live: SHARE_CONFIG, held: !SHARE_CONFIG });
+  });
+
+  test('the config field takes a pasted config only: no attachment route, and it says what GitHub\'s limit means', () => {
+    const description = inputs.find((f) => f.id === 'config')?.attributes.description ?? '';
+    expect(description).toBe("Paste the whole sanitised config. A config longer than GitHub allows (65,536 characters for the whole issue) cannot be shared this way yet. An attached file is not read.");
+    expect(raw).not.toContain("write 'attached'");
+    expect(inputs.find((f) => f.id === 'notes')?.attributes.description).not.toMatch(/attach/i);
+  });
+
   test('header', () => {
     expect(form.name).toBe('Share a device config');
     expect(form.description).toBe('Contribute a sanitised config as test data for the parser and rules. Public, under CC0 1.0.');

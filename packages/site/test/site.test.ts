@@ -2040,9 +2040,19 @@ describe('Share a config page (decision 0024)', () => {
     expect(headings).toEqual(['Why', '1. Sanitise it on your machine', 'What is replaced', 'What is kept', '2. Read it yourself', '3. Open the issue form', 'Licence', 'What happens next']);
   });
 
-  test('holds the issue form link, the CLI command and the CC0 link', () => {
-    expect(html).toContain(`href="${siteLinks.shareConfig}"`);
-    expect(text).toContain('Open the issue form');
+  test('the "Open the issue form" button is there only when SHARE_CONFIG is on; off, one sentence says the form opens later', () => {
+    const anchors = [...article.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => ({ href: decode(m[1] ?? ''), text: decode((m[2] ?? '').replace(/<[^>]+>/g, '')).trim() }));
+    const form = anchors.filter((a) => a.href.includes('template=share-config') || a.text === 'Open the issue form');
+    expect(form).toEqual(SHARE_CONFIG ? [{ href: siteLinks.shareConfig, text: 'Open the issue form' }] : []);
+    expect(html.includes('template=share-config')).toBe(SHARE_CONFIG);
+    expect(text.includes('The form opens in a later release.')).toBe(!SHARE_CONFIG);
+  });
+
+  test('says that only a pasted config is read and that a config over GitHub\'s limit cannot be shared yet', () => {
+    expect(text).toContain('An attached file is not read, and a config longer than GitHub allows in an issue (65,536 characters) cannot be shared this way yet.');
+  });
+
+  test('holds the CLI command and the CC0 link', () => {
     expect(text).toContain('sentriflow sanitize');
     expect(text).toContain('Sanitise to share');
     expect(html).toContain('https://creativecommons.org/publicdomain/zero/1.0/');

@@ -1,5 +1,5 @@
 // The comment and labels of the share-config intake scan (gecko#60 Task 10). The comment is built
-// from fixed sentences, category names, gitleaks rule ids that match RULE_ID, and integers: no value
+// from fixed sentences, category names, field names, gitleaks rule ids that match RULE_ID, and integers: no value
 // from the config or from the gitleaks report can reach it. The result is validated again here, so a
 // result.json that is missing or not the expected shape reads as `manual` (ruling B14).
 //
@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { SANITIZE_CATEGORIES } from '../../packages/core/src/sanitize/types';
 import type { SanitizeCategory } from '../../packages/core/src/sanitize/types';
 import { RULE_ID } from './rule-id';
-import type { ScanResult } from './scan-issue';
+import type { ScanField, ScanResult } from './scan-issue';
 
 export const MARKER = '<!-- share-config-intake -->';
 
@@ -31,7 +31,19 @@ const CLEAN =
 const NEEDS = 'Automated scan: this config does not look fully sanitised.';
 const NEEDS_END =
   'If any of these is a real credential, change it on the device now: this issue is public. Then run the config through the sanitiser again and edit the issue. Editing re-runs this scan.';
-const MANUAL = 'Automated scan: the config could not be read from the form (it is attached, or the form was changed). A maintainer will scan it by hand.';
+const MANUAL =
+  'Automated scan: the config could not be read from the form. Paste the whole sanitised config into the "Sanitised config" field and leave the other fields as they are: an attached file is not read, and a config longer than GitHub allows in an issue cannot be shared this way yet. Editing the issue re-runs this scan.';
+/** After the list, when a field other than the config holds a residual. */
+const FIELDS_HINT =
+  'The title and the answers are read as config text, so a word after `password`, `key` or `hostname` counts as a value. Reword them without names, addresses or values.';
+
+/** The fields the scan reads besides the config, in the order the comment lists them (scan-issue.ts SCAN_FIELDS), each with its fixed line. */
+const FIELD_LINES: ReadonlyArray<readonly [ScanField, string]> = [
+  ['title', '- the issue title holds something the sanitiser would replace'],
+  ['version', '- the "Software version" answer holds something the sanitiser would replace'],
+  ['notes', '- the "Notes" answer holds something the sanitiser would replace'],
+];
+const FIELDS: ReadonlySet<string> = new Set(FIELD_LINES.map((f) => f[0]));
 /** Also the workflow's fallback comment when this script cannot run (asserted by tests/github/intake-workflow.test.ts). */
 export const FAILED_TEXT = 'Automated scan: the scan could not finish. A maintainer will scan it by hand.';
 
@@ -51,7 +63,7 @@ const CATEGORY_NAMES: Readonly<Record<SanitizeCategory, string>> = {
 
 const STATUSES: ReadonlySet<string> = new Set(['clean', 'needs-sanitising', 'manual']);
 /** The form could not be read: the contributor's side. `scan-incomplete` (gitleaks did not read the file) is ours, as is a missing reason. */
-const FORM_REASONS: ReadonlySet<string> = new Set(['no-form', 'no-config', 'attached']);
+const FORM_REASONS: ReadonlySet<string> = new Set(['no-form', 'no-config', 'not-pasted']);
 const REASONS: ReadonlySet<string> = new Set([...FORM_REASONS, 'scan-incomplete']);
 const CATEGORIES: ReadonlySet<string> = new Set(SANITIZE_CATEGORIES);
 const LABELS = ['scan-clean', 'needs-sanitising', 'manual-scan'] as const;
@@ -65,7 +77,7 @@ const isLineNumber = (n: unknown): n is number => typeof n === 'number' && Numbe
 /** Checks every field the comment uses; throws CommentInputError on anything else. */
 function validate(value: unknown): ScanResult {
   if (typeof value !== 'object' || value === null) throw new CommentInputError('the result is not an object');
-  const { status, reason, residual, gitleaks } = value as Record<string, unknown>;
+  const { status, reason, residual, gitleaks, fields } = value as Record<string, unknown>;
   if (typeof status !== 'string' || !STATUSES.has(status)) throw new CommentInputError('unknown status');
   if (reason !== undefined && (typeof reason !== 'string' || !REASONS.has(reason) || status !== 'manual')) throw new CommentInputError('unknown reason');
   if (typeof residual !== 'object' || residual === null || Array.isArray(residual)) throw new CommentInputError('residual is not an object');
@@ -87,7 +99,18 @@ function validate(value: unknown): ScanResult {
     out.gitleaks.push({ rule, line });
   }
 
-  const found = Object.keys(out.residual).length > 0 || out.gitleaks.length > 0;
+  if (fields !== undefined) {
+    // present only with something in it, each name once, and only on a result that found something
+    if (!Array.isArray(fields) || fields.length === 0 || status !== 'needs-sanitising') throw new CommentInputError('fields is not a list of field names');
+    const names = new Set<string>();
+    for (const field of fields as unknown[]) {
+      if (typeof field !== 'string' || !FIELDS.has(field) || names.has(field)) throw new CommentInputError('unknown or repeated field');
+      names.add(field);
+    }
+    out.fields = FIELD_LINES.map((f) => f[0]).filter((f) => names.has(f));
+  }
+
+  const found = Object.keys(out.residual).length > 0 || out.gitleaks.length > 0 || (out.fields?.length ?? 0) > 0;
   if ((status === 'needs-sanitising') !== found) throw new CommentInputError('the status does not match the findings');
   return out;
 }
@@ -121,7 +144,10 @@ function render(r: ScanResult): string {
     items.push(`- gitleaks rule \`${rule}\`: ${lines.length}, ${onLines(lines)} of the pasted config`);
   }
   if (rules.length > MAX_RULES) items.push(`- ${rules.length - MAX_RULES} more gitleaks rules`);
-  return [MARKER, NEEDS, '', ...items, '', NEEDS_END, ''].join('\n');
+  const fields = new Set<string>(r.fields ?? []);
+  for (const [field, line] of FIELD_LINES) if (fields.has(field)) items.push(line);
+  const hint = fields.size > 0 ? [FIELDS_HINT, ''] : [];
+  return [MARKER, NEEDS, '', ...items, '', ...hint, NEEDS_END, ''].join('\n');
 }
 
 /** The comment for a scan result. Throws CommentInputError for a result that is not the expected shape. */

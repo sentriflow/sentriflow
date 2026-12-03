@@ -1,17 +1,78 @@
 # Accepting a shared config
 
-People share sanitised device configs through the share-config issue form
-(`.github/ISSUE_TEMPLATE/share-config.yml`; the site page is
+People share sanitised device configs through the share-config issue form (the site page is
 <https://www.sentriflow.com.au/community/share-config/>). An accepted config becomes test data: a
 file under `tests/fixtures/community/`, released under CC0 1.0, which the corpus run reads as the
 `community` source. Decision 0024 says a maintainer re-checks every submission, with an automated
 scan, before accepting it. This page is that re-check.
 
-The intake workflow (`.github/workflows/share-config-intake.yml`) scans each issue when it is opened,
-edited or reopened: the config goes through the sanitiser (what it would still replace) and through
-gitleaks. It posts one comment, starting `<!-- share-config-intake -->`, and one label: `scan-clean`,
-`needs-sanitising` or `manual-scan`. The comment holds categories, counts, gitleaks rule ids and line
+**The intake is off until the owner turns it on.** Nothing public leads to the form yet: the form
+file is held outside the issue chooser, the site shows no link to it, and `CONTRIBUTING.md` and the
+docs point to the site page only. The checklist below turns it on.
+
+## Turning intake on
+
+Do this once, in this order, after a release whose CLI has `sentriflow sanitize` is published: the
+form and the site page tell people to run that command, and the site's playground is built from the
+latest released engine, so before that release neither tool exists for a contributor.
+
+1. **Create the four labels.** The form adds `share-config`; the workflow adds one of the other
+   three, and its label step fails for a label that does not exist, which would leave a public issue
+   without a scan result.
+
+   ```bash
+   gh label create share-config --description "A device config shared through the issue form"
+   gh label create scan-clean --description "Intake scan: nothing found"
+   gh label create needs-sanitising --description "Intake scan: the config does not look fully sanitised"
+   gh label create manual-scan --description "Intake scan: a maintainer scans it by hand"
+   ```
+
+2. **Run the real-gitleaks test.** With gitleaks 8.30.1 on your PATH (the version the workflow
+   pins):
+
+   ```bash
+   bun test tests/intake/check-file-real.test.ts
+   ```
+
+   It sanitises the 17 planted fixtures and runs `scripts/intake/check-file.ts` on each; every one
+   must be clean. The test is skipped when no gitleaks is on the PATH, so check that it ran: the
+   summary must show passes, not skips.
+3. **Move the form into the issue chooser:**
+
+   ```bash
+   git mv scripts/intake/share-config.form.yml .github/ISSUE_TEMPLATE/share-config.yml
+   ```
+
+4. **Set `SHARE_CONFIG = true`** in `packages/site/src/lib/flags.mjs`. It turns on the "Open the
+   issue form" button on the share page, the playground's "Contribute this config" link, the
+   community page's paragraph, and the page's place in the sitemap.
+5. **Restore the form links** in the "Sharing a Config" section of `CONTRIBUTING.md` and the
+   "Sharing a Device Config" section of `packages/docs/content/contributing.mdx` (both CRLF):
+   `https://github.com/sentriflow/sentriflow/issues/new?template=share-config.yml`.
+6. **Run the tests.** `bun test ./tests/` and `(cd packages/site && bun run build && bun test)`.
+   `tests/github/share-config-form.test.ts` and `tests/github/intake-hold.test.ts` fail while the
+   flag, the place of the form and the links disagree, so steps 3 to 5 go in one change.
+7. **Open a test issue** through the form once the change is merged, see the comment and the label
+   arrive, then delete the issue.
+
+The workflow file (`.github/workflows/share-config-intake.yml`) is already in place. It runs only
+for an issue that carries the `share-config` label, which the form adds and a contributor cannot.
+
+## How the intake works
+
+The intake workflow scans each issue when it is opened, edited or reopened: the config goes through
+the sanitiser (what it would still replace) and through gitleaks. The sanitiser also reads the issue
+title, the "Software version" answer and the "Notes" answer. The workflow posts one comment,
+starting `<!-- share-config-intake -->`, and one label: `scan-clean`, `needs-sanitising` or
+`manual-scan`. The comment holds categories, field names, counts, gitleaks rule ids and line
 numbers, never a value.
+
+Only a config pasted into the form is read. An attached file is not, and a config longer than
+GitHub allows in an issue (65,536 characters) cannot be shared this way yet.
+
+A contributed config is sanitised with descriptions and comments replaced: without `--keep-text` on
+the command line, and with "Keep descriptions and comments" unticked in the playground. A copy that
+kept them is labelled `needs-sanitising`.
 
 Issues are public. Never copy a config, or any part of one, into a chat, a commit message, another
 issue or a pull request description. The only place the text goes is the fixture file that
@@ -23,10 +84,13 @@ issue or a pull request description. The only place the text goes is the fixture
    - `needs-sanitising`: not accepted as it stands. The comment already tells the contributor what
      to do (run the sanitiser again and edit the issue; the edit re-runs the scan). Go to step 2 if
      a real credential or identity is visible.
-   - `manual-scan`: not accepted as it stands. The form could not be read (the config is attached,
-     empty, or the form was changed) or the scan did not finish. Ask the contributor to paste the
-     config into the form; editing the issue re-runs the scan. When the comment says the scan could
-     not finish, re-run the workflow (edit or reopen the issue) before anything else.
+   - `manual-scan`: not accepted as it stands. The form could not be read (the config field is
+     empty or holds a note in place of a config, a file is attached, or the form was changed) or
+     the scan did not finish. The comment already asks the contributor to paste the whole config
+     into the form; editing the issue re-runs the scan. An attached file is never read or accepted,
+     and it is as public as the issue: open it only to decide whether step 2 applies. When the
+     comment says the scan could not finish, re-run the workflow (edit or reopen the issue) before
+     anything else.
 2. **A real secret or identity is visible** (a password, key or community that is not a
    placeholder, a public address, a host name, a serial number of their network): reply asking the
    contributor to change that credential on the device now, then delete the issue. Editing the issue
@@ -36,9 +100,12 @@ issue or a pull request description. The only place the text goes is the fixture
 3. **Read the whole config yourself.** The scans know common secret statements and common token
    shapes; you know what a config should look like. Look for anything that names the contributor's
    network or organisation: descriptions, banners, comments, certificate subjects, domain names,
-   user names, file paths. Read the "Software version" and "Notes" answers too: the version is
-   copied into `index.json`, and `accept.ts` refuses one the sanitiser would change, but it does not
-   read the notes. Anything doubtful is a reason to ask, not to accept.
+   user names, file paths. Read the issue title and the "Software version" and "Notes" answers
+   too. The scan runs the sanitiser over all three and labels the issue `needs-sanitising` when it
+   would replace something, but a host name or a company name in a sentence is nothing it can
+   know. The version is copied into `index.json`, and `accept.ts` refuses one the sanitiser would
+   change; it does not read the title or the notes. Anything doubtful is a reason to ask, not to
+   accept.
 4. **Write the fixture.** From the repository root, with the platform's vendor id (the `id` in
    `packages/rules-default/content/vendors.yaml`; the form shows its `name`):
 
@@ -89,15 +156,6 @@ issue or a pull request description. The only place the text goes is the fixture
 7. **Open a pull request** titled `test(corpus): add community config #<n> (<id>)`, with the two
    changed files only (the `.cfg` file and `index.json`), and `Closes #<n>` in its description. The
    description says nothing about the config's content.
-8. **One-time setup** for the repository: create the labels the form and the workflow use. The
-   workflow's label step fails for a label that does not exist.
-
-   ```bash
-   gh label create share-config --description "A device config shared through the issue form"
-   gh label create scan-clean --description "Intake scan: nothing found"
-   gh label create needs-sanitising --description "Intake scan: the config does not look fully sanitised"
-   gh label create manual-scan --description "Intake scan: a maintainer scans it by hand"
-   ```
 
 ## Licence
 

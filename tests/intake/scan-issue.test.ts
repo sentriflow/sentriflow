@@ -83,9 +83,37 @@ describe('scanSubmission', () => {
   });
 
   test('a form that cannot be read is manual, whatever the report', () => {
-    expect(scanSubmission(fixtureBody('attached'), undefined)).toEqual({ status: 'manual', reason: 'attached', residual: {}, gitleaks: [] });
+    expect(scanSubmission(fixtureBody('attached'), undefined)).toEqual({ status: 'manual', reason: 'not-pasted', residual: {}, gitleaks: [] });
     expect(scanSubmission(fixtureBody('not-form'), null)).toEqual({ status: 'manual', reason: 'no-form', residual: {}, gitleaks: [] });
     expect(scanSubmission(fixtureBody('empty-config'), [])).toEqual({ status: 'manual', reason: 'no-config', residual: {}, gitleaks: [] });
+  });
+
+  test('the title, the version and the notes are scanned too: a residual names the field, never the value', () => {
+    const sanitised = sanitizeConfig(RAW, { vendorId: 'cisco-ios' }).text;
+    const body = formBody(sanitised);
+    // a clean config under a clean title is clean, and the result has no `fields`
+    expect(scanSubmission(body, fileReport(body), 'Config: Cisco IOS XE 17.9.4 on an ISR4331')).toEqual(CLEAN);
+    // a public address in the title
+    const title = scanSubmission(body, fileReport(body), 'Config: edge router at 81.2.69.142');
+    expect(title).toEqual({ status: 'needs-sanitising', residual: {}, gitleaks: [], fields: ['title'] });
+    // a host name and a password in the notes
+    const notes = body.replace('_No response_', 'From hostname example-core-sw1, the old enable password was ExamplePassw0rd');
+    const noted = scanSubmission(notes, fileReport(notes), 'Config: example');
+    expect(noted).toEqual({ status: 'needs-sanitising', residual: {}, gitleaks: [], fields: ['notes'] });
+    // a domain name in the version answer
+    const versioned = body.replace('17.9.4', '17.9.4 from core.corp-example-internal.com');
+    const all = scanSubmission(versioned.replace('_No response_', 'mail me at ops@corp-example-internal.com'), fileReport(versioned), 'Config: 81.2.69.142');
+    expect(all.status).toBe('needs-sanitising');
+    expect(all.fields).toEqual(['title', 'version', 'notes']);
+    for (const r of [title, noted, all]) {
+      const text = JSON.stringify(r);
+      for (const value of ['81.2.69.142', 'example-core-sw1', 'ExamplePassw0rd', 'corp-example-internal']) expect(text).not.toContain(value);
+    }
+    // residuals of the config and of a field are reported together
+    const both = formBody(['hostname sfhost-1', 'enable password Hunter2xyz', 'end'].join('\n'));
+    const mixed = scanSubmission(both, fileReport(both), 'Config: 81.2.69.142');
+    expect(mixed.residual.secret).toEqual({ count: 1, lines: [2] });
+    expect(mixed.fields).toEqual(['title']);
   });
 
   test('a config holding a fence and form headings is scanned to its end', () => {
@@ -286,6 +314,26 @@ describe('scan-issue.ts as the workflow runs it', () => {
       }
     });
   }
+
+  test('the issue title is read from the event file and scanned', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'intake-'));
+    try {
+      const event = JSON.parse(readFileSync(fixturePath('clean-cisco-ios'), 'utf8')) as { issue: { title: string } };
+      event.issue.title = 'Config: core switch 81.2.69.142';
+      const eventFile = join(dir, 'event.json');
+      writeFileSync(eventFile, JSON.stringify(event));
+      const env = { GITHUB_EVENT_PATH: eventFile, RUNNER_TEMP: dir };
+      expect(run(['extract'], env).code).toBe(0);
+      const lines = readFileSync(join(dir, 'config.txt'), 'utf8').split('\n');
+      writeFileSync(join(dir, 'gitleaks.json'), JSON.stringify([{ RuleID: CANARY_RULE, StartLine: lines.length - 1 }]));
+      const scan = run(['scan'], env);
+      expect(scan.code).toBe(0);
+      expect(scan.out).not.toContain('81.2.69.142');
+      expect(JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8'))).toEqual({ status: 'needs-sanitising', residual: {}, gitleaks: [], fields: ['title'] });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   test('an empty gitleaks report (the file was skipped) gives manual', () => {
     const dir = mkdtempSync(join(tmpdir(), 'intake-'));

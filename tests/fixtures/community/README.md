@@ -1,7 +1,7 @@
 # Community configs
 
 Sanitised device configs that people shared through the
-[share-config issue form](../../../.github/ISSUE_TEMPLATE/share-config.yml) and a maintainer accepted
+share-config issue form and a maintainer accepted
 (decision 0024). They are test data for the parser and the rules: the corpus run reads this folder as
 the `community` source (`scripts/corpus/corpus.json`), and the sanitiser parity check reads it too.
 

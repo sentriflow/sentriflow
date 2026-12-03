@@ -17,8 +17,11 @@ const CLEAN =
 const NEEDS = 'Automated scan: this config does not look fully sanitised.';
 const NEEDS_END =
   'If any of these is a real credential, change it on the device now: this issue is public. Then run the config through the sanitiser again and edit the issue. Editing re-runs this scan.';
-const MANUAL = 'Automated scan: the config could not be read from the form (it is attached, or the form was changed). A maintainer will scan it by hand.';
+const MANUAL =
+  'Automated scan: the config could not be read from the form. Paste the whole sanitised config into the "Sanitised config" field and leave the other fields as they are: an attached file is not read, and a config longer than GitHub allows in an issue cannot be shared this way yet. Editing the issue re-runs this scan.';
 const FAILED = 'Automated scan: the scan could not finish. A maintainer will scan it by hand.';
+const FIELDS_HINT =
+  'The title and the answers are read as config text, so a word after `password`, `key` or `hostname` counts as a value. Reword them without names, addresses or values.';
 
 /** A gitleaks report whose Match and Secret fields hold planted values, as an unredacted report would. */
 const PLANTED_SECRET = 'Qx7vR2mT9pL4wZ8nB3kF6hJ1cD5sG0yA';
@@ -57,6 +60,42 @@ describe('renderComment', () => {
     );
   });
 
+  test('needs-sanitising: the title, the version and the notes are named, in that order, after the config lines', () => {
+    const result: ScanResult = { status: 'needs-sanitising', residual: { secret: { count: 1, lines: [7] } }, gitleaks: [], fields: ['notes', 'title', 'version'] };
+    expect(renderComment(result)).toBe(
+      [
+        MARKER,
+        NEEDS,
+        '',
+        '- secrets: 1, on line 7 of the pasted config',
+        '- the issue title holds something the sanitiser would replace',
+        '- the "Software version" answer holds something the sanitiser would replace',
+        '- the "Notes" answer holds something the sanitiser would replace',
+        '',
+        FIELDS_HINT,
+        '',
+        NEEDS_END,
+        '',
+      ].join('\n'),
+    );
+    // a field alone is enough
+    const only = renderComment({ status: 'needs-sanitising', residual: {}, gitleaks: [], fields: ['title'] });
+    expect(only).toBe([MARKER, NEEDS, '', '- the issue title holds something the sanitiser would replace', '', FIELDS_HINT, '', NEEDS_END, ''].join('\n'));
+    expect(labelsFor({ status: 'needs-sanitising', residual: {}, gitleaks: [], fields: ['title'] }).add).toEqual(['needs-sanitising']);
+  });
+
+  test('a result with unknown, repeated or misplaced fields is rejected', () => {
+    const bad: unknown[] = [
+      { status: 'needs-sanitising', residual: {}, gitleaks: [], fields: ['body'] },
+      { status: 'needs-sanitising', residual: {}, gitleaks: [], fields: ['title', 'title'] },
+      { status: 'needs-sanitising', residual: {}, gitleaks: [], fields: 'title' },
+      { status: 'needs-sanitising', residual: {}, gitleaks: [], fields: [] },
+      { status: 'clean', residual: {}, gitleaks: [], fields: ['title'] },
+      { status: 'manual', residual: {}, gitleaks: [], fields: ['notes'] },
+    ];
+    for (const b of bad) expect(() => renderComment(b as ScanResult)).toThrow(CommentInputError);
+  });
+
   test('a long list of lines is cut after ten', () => {
     const lines = Array.from({ length: 25 }, (_, i) => i + 1);
     const text = renderComment({ status: 'needs-sanitising', residual: { text: { count: 30, lines } }, gitleaks: [] });
@@ -71,7 +110,7 @@ describe('renderComment', () => {
   });
 
   test('manual, for a form that cannot be read and for a scan that did not finish', () => {
-    expect(renderComment({ status: 'manual', reason: 'attached', residual: {}, gitleaks: [] })).toBe(`${MARKER}\n${MANUAL}\n`);
+    expect(renderComment({ status: 'manual', reason: 'not-pasted', residual: {}, gitleaks: [] })).toBe(`${MARKER}\n${MANUAL}\n`);
     expect(renderComment({ status: 'manual', reason: 'no-form', residual: {}, gitleaks: [] })).toBe(`${MARKER}\n${MANUAL}\n`);
     expect(renderComment({ status: 'manual', reason: 'no-config', residual: {}, gitleaks: [] })).toBe(`${MARKER}\n${MANUAL}\n`);
     expect(renderComment({ status: 'manual', residual: {}, gitleaks: [] })).toBe(`${MARKER}\n${FAILED}\n`);
@@ -141,9 +180,9 @@ describe('parseResult (ruling B14)', () => {
   test('a valid result.json is read as it is', () => {
     const result: ScanResult = { status: 'needs-sanitising', residual: { mac: { count: 2, lines: [3, 4] } }, gitleaks: [{ rule: 'private-key', line: 9 }] };
     expect(parseResult(JSON.stringify(result))).toEqual(result);
-    expect(parseResult(JSON.stringify({ status: 'manual', reason: 'attached', residual: {}, gitleaks: [] }))).toEqual({
+    expect(parseResult(JSON.stringify({ status: 'manual', reason: 'not-pasted', residual: {}, gitleaks: [] }))).toEqual({
       status: 'manual',
-      reason: 'attached',
+      reason: 'not-pasted',
       residual: {},
       gitleaks: [],
     });

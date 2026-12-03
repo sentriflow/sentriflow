@@ -1,12 +1,18 @@
 name: Share-config intake
 
-# Scans a config shared through the share-config issue form (.github/ISSUE_TEMPLATE/share-config.yml,
-# gecko#60, decision 0024) and posts one comment and one label: scan-clean, needs-sanitising or
-# manual-scan. A maintainer still reads every submission before accepting it.
+# Scans a config shared through the share-config issue form (gecko#60, decision 0024) and posts one
+# comment and one label: scan-clean, needs-sanitising or manual-scan. A maintainer still reads every
+# submission before accepting it.
+#
+# The intake is held until the owner turns it on: the form is kept in
+# scripts/intake/share-config.form.yml, outside the issue chooser, and this workflow runs only for
+# an issue that carries the share-config label: the form adds it, and a contributor cannot. docs/config-intake.md,
+# "Turning intake on", is the checklist.
 #
 # The issue body is untrusted input from anyone with a GitHub account:
-# - No expression in this file reads the issue body, title or author. The scripts read the body from
-#   the event file at $GITHUB_EVENT_PATH and print fixed sentences only; no step echoes the config.
+# - No expression in this file reads the issue body, title or author. The scripts read the body and
+#   the title from the event file at $GITHUB_EVENT_PATH and print fixed sentences only; no step
+#   echoes the config.
 # - The issues event runs this file and the scripts from the default branch. Nothing from the issue
 #   is executed, and the checkout does not keep the token.
 # - Top-level permissions are empty; the job has contents: read and issues: write. Only the last

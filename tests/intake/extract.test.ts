@@ -43,18 +43,18 @@ const CONFIG = ['hostname sfhost-1', '!', 'interface GigabitEthernet0/0', ' ip a
 
 describe('extractSubmission', () => {
   test('a normal form body gives the platform, the version and the config', () => {
-    expect(extractSubmission(formBody(CONFIG))).toEqual({ ok: true, platform: 'Cisco IOS / IOS-XE', version: '17.9.4', config: CONFIG });
+    expect(extractSubmission(formBody(CONFIG))).toEqual({ ok: true, platform: 'Cisco IOS / IOS-XE', version: '17.9.4', config: CONFIG, notes: '' });
   });
 
   test('a config holding a fence line and form-like headings is returned whole', () => {
     const config = ['banner motd ^C', '```', '### Banner', '### Notes', '### Sanitised config', '```text', 'text', '^C', 'enable password sfsecret-1', 'end'].join('\n');
     const got = extractSubmission(formBody(config));
-    expect(got).toEqual({ ok: true, platform: 'Cisco IOS / IOS-XE', version: '17.9.4', config });
+    expect(got).toEqual({ ok: true, platform: 'Cisco IOS / IOS-XE', version: '17.9.4', config, notes: '' });
   });
 
   test('a config whose last line is a fence is returned whole', () => {
     const config = ['hostname sfhost-1', '```'].join('\n');
-    expect(extractSubmission(formBody(config))).toEqual({ ok: true, platform: 'Cisco IOS / IOS-XE', version: '17.9.4', config });
+    expect(extractSubmission(formBody(config))).toEqual({ ok: true, platform: 'Cisco IOS / IOS-XE', version: '17.9.4', config, notes: '' });
   });
 
   test('notes that hold a "### Notes" line never make the config shorter', () => {
@@ -70,16 +70,23 @@ describe('extractSubmission', () => {
   });
 
   test('the word attached in place of the config', () => {
-    expect(extractSubmission(formBody('attached'))).toEqual({ ok: false, reason: 'attached' });
-    expect(extractSubmission(formBody("'Attached'"))).toEqual({ ok: false, reason: 'attached' });
-    expect(extractSubmission(formBody('See the attached file.'))).toEqual({ ok: false, reason: 'attached' });
+    expect(extractSubmission(formBody('attached'))).toEqual({ ok: false, reason: 'not-pasted' });
+    expect(extractSubmission(formBody("'Attached'"))).toEqual({ ok: false, reason: 'not-pasted' });
+    expect(extractSubmission(formBody('See the attached file.'))).toEqual({ ok: false, reason: 'not-pasted' });
   });
 
   test('a file attached anywhere in the body, even with a config pasted', () => {
     const notes = '[router.txt](https://github.com/user-attachments/files/12345678/router.txt)';
-    expect(extractSubmission(formBody(CONFIG, { notes }))).toEqual({ ok: false, reason: 'attached' });
+    expect(extractSubmission(formBody(CONFIG, { notes }))).toEqual({ ok: false, reason: 'not-pasted' });
     const legacy = '[router.txt](https://github.com/example-org/example-repo/files/12345678/router.txt)';
-    expect(extractSubmission(formBody(CONFIG, { notes: legacy }))).toEqual({ ok: false, reason: 'attached' });
+    expect(extractSubmission(formBody(CONFIG, { notes: legacy }))).toEqual({ ok: false, reason: 'not-pasted' });
+  });
+
+  test('the notes answer is read up to the Confirm heading', () => {
+    const got = extractSubmission(formBody(CONFIG, { notes: 'Model RB4011.\nExported with `export`.' }));
+    expect(got).toEqual({ ok: true, platform: 'Cisco IOS / IOS-XE', version: '17.9.4', config: CONFIG, notes: 'Model RB4011.\nExported with `export`.' });
+    const noConfirm = ['### Sanitised config', '', '```text', CONFIG, '```', '', '### Notes', '', 'last words'].join('\n');
+    expect(extractSubmission(noConfirm)).toEqual({ ok: true, platform: '', version: '', config: CONFIG, notes: 'last words' });
   });
 
   test('an image in the notes is not an attached config', () => {
@@ -108,19 +115,20 @@ describe('extractSubmission', () => {
 
   test('CRLF bodies read like LF bodies', () => {
     const crlf = formBody(CONFIG).replace(/\n/g, '\r\n');
-    expect(extractSubmission(crlf)).toEqual({ ok: true, platform: 'Cisco IOS / IOS-XE', version: '17.9.4', config: CONFIG });
+    expect(extractSubmission(crlf)).toEqual({ ok: true, platform: 'Cisco IOS / IOS-XE', version: '17.9.4', config: CONFIG, notes: '' });
     const fence = ['banner motd ^C', '```', '### Notes', '^C', 'end'].join('\n');
     expect(extractSubmission(formBody(fence).replace(/\n/g, '\r\n'))).toEqual({
       ok: true,
       platform: 'Cisco IOS / IOS-XE',
       version: '17.9.4',
       config: fence,
+      notes: '',
     });
   });
 
   test('a missing platform or version heading reads as empty', () => {
     const body = ['### Sanitised config', '', '```text', CONFIG, '```', '', '### Notes', '', '_No response_'].join('\n');
-    expect(extractSubmission(body)).toEqual({ ok: true, platform: '', version: '', config: CONFIG });
+    expect(extractSubmission(body)).toEqual({ ok: true, platform: '', version: '', config: CONFIG, notes: '' });
   });
 
   test('fixture payloads', () => {
@@ -134,7 +142,7 @@ describe('extractSubmission', () => {
       expect(lines[14]).toBe('end');
       expect(fence.platform).toBe('Other or not sure');
     }
-    expect(extractSubmission(fixtureBody('attached'))).toEqual({ ok: false, reason: 'attached' });
+    expect(extractSubmission(fixtureBody('attached'))).toEqual({ ok: false, reason: 'not-pasted' });
     expect(extractSubmission(fixtureBody('not-form'))).toEqual({ ok: false, reason: 'no-form' });
     expect(extractSubmission(fixtureBody('empty-config'))).toEqual({ ok: false, reason: 'no-config' });
     expect(extractSubmission(fixtureBody('no-body'))).toEqual({ ok: false, reason: 'no-form' });

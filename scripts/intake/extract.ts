@@ -10,16 +10,21 @@
 
 import { FORM_LABEL, formHeading } from './form';
 
-export type ExtractFailure = 'no-form' | 'no-config' | 'attached';
+/**
+ * `not-pasted`: a file is attached to the issue, or the config field holds a note about one in place
+ * of a config. Attachments are not read (a config over GitHub's limit cannot be shared this way yet),
+ * so the outcome is the same as for any other form that cannot be read: a manual scan.
+ */
+export type ExtractFailure = 'no-form' | 'no-config' | 'not-pasted';
 
-export type Extracted = { ok: true; platform: string; version: string; config: string } | { ok: false; reason: ExtractFailure };
+export type Extracted = { ok: true; platform: string; version: string; config: string; notes: string } | { ok: false; reason: ExtractFailure };
 
 const NO_RESPONSE = '_No response_';
 
 /** A link to a file attached to an issue: today's user-attachments form and the older repository form. Images are `assets`, not `files`. */
 const ATTACHED_FILE = [/https:\/\/github\.com\/user-attachments\/files\//, /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/files\/\d+\//];
 
-/** The form asks for the word 'attached' in place of a config that is too long to paste. */
+/** A short note in the config field that points at an attachment ("attached", "see the attached file") is not a config. */
 const ATTACHED_WORD = /\battached\b/i;
 const ATTACHED_NOTE_MAX = 200;
 
@@ -50,10 +55,27 @@ const fieldBefore = (lines: readonly string[], label: string, end: number): stri
   return text === NO_RESPONSE ? '' : text;
 };
 
+/** The Notes answer: the text under the notes heading at `heading`, up to the last Confirm heading or the end, trimmed. */
+const notesAnswer = (lines: readonly string[], heading: number, confirmHeading: string): string => {
+  if (heading >= lines.length) return '';
+  let end = lines.length;
+  for (let i = lines.length - 1; i > heading; i--) {
+    if ((lines[i] ?? '').trimEnd() === confirmHeading) {
+      end = i;
+      break;
+    }
+  }
+  const text = lines
+    .slice(heading + 1, end)
+    .join('\n')
+    .trim();
+  return text === NO_RESPONSE ? '' : text;
+};
+
 /** Reads an issue-form body: the text of the fenced block under "### Sanitised config", from the line after the opening fence to the last closing fence before the last "### Notes" heading or the end. */
 export function extractSubmission(body: string): Extracted {
   const text = body.replace(/\r\n?/g, '\n');
-  if (ATTACHED_FILE.some((p) => p.test(text))) return { ok: false, reason: 'attached' };
+  if (ATTACHED_FILE.some((p) => p.test(text))) return { ok: false, reason: 'not-pasted' };
 
   const lines = text.split('\n');
   const configHeading = formHeading(FORM_LABEL.config);
@@ -92,7 +114,13 @@ export function extractSubmission(body: string): Extracted {
   const config = lines.slice(open + 1, close).join('\n');
   const trimmed = config.trim();
   if (trimmed === '') return { ok: false, reason: 'no-config' };
-  if (trimmed.length <= ATTACHED_NOTE_MAX && ATTACHED_WORD.test(trimmed)) return { ok: false, reason: 'attached' };
+  if (trimmed.length <= ATTACHED_NOTE_MAX && ATTACHED_WORD.test(trimmed)) return { ok: false, reason: 'not-pasted' };
 
-  return { ok: true, platform: fieldBefore(lines, FORM_LABEL.platform, start), version: fieldBefore(lines, FORM_LABEL.version, start), config };
+  return {
+    ok: true,
+    platform: fieldBefore(lines, FORM_LABEL.platform, start),
+    version: fieldBefore(lines, FORM_LABEL.version, start),
+    config,
+    notes: notesAnswer(lines, end, formHeading(FORM_LABEL.confirm)),
+  };
 }

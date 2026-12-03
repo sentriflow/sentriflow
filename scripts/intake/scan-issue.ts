@@ -3,9 +3,12 @@
 // `sanitizeConfig`, and whatever it would still replace is reported. gitleaks is the second layer,
 // for what the engine does not know (cloud keys, tokens, private keys).
 //
-// The issue body is untrusted. It is read from the event file at $GITHUB_EVENT_PATH, never from the
-// workflow's expressions. The result holds category names, counts, gitleaks rule ids and line
-// numbers only, and the script prints fixed sentences only: on any error, one sentence and the
+// The title, the software version and the notes are public too, so the sanitiser reads each of them
+// as well: a residual there gives `needs-sanitising` and names the field, never the value.
+//
+// The issue body and title are untrusted. They are read from the event file at $GITHUB_EVENT_PATH,
+// never from the workflow's expressions. The result holds category names, field names, counts,
+// gitleaks rule ids and line numbers only, and the script prints fixed sentences only: on any error, one sentence and the
 // error's class name.
 //
 // The scan fails closed. gitleaks reads the scan file, not the bare config: a fixed first line, so
@@ -27,6 +30,10 @@ import { extractSubmission } from './extract';
 import type { ExtractFailure } from './extract';
 import { RULE_ID } from './rule-id';
 
+/** The parts of an issue, other than the config, that the scan reads. */
+export type ScanField = 'title' | 'version' | 'notes';
+export const SCAN_FIELDS: readonly ScanField[] = ['title', 'version', 'notes'];
+
 /** Lines are 1-based within the pasted config. */
 export interface ScanResult {
   status: 'clean' | 'needs-sanitising' | 'manual';
@@ -34,6 +41,8 @@ export interface ScanResult {
   reason?: ExtractFailure | 'scan-incomplete';
   residual: Partial<Record<SanitizeCategory, { count: number; lines: number[] }>>;
   gitleaks: Array<{ rule: string; line: number }>;
+  /** The fields in which the sanitiser would replace something, in SCAN_FIELDS order; absent when there is none. */
+  fields?: ScanField[];
 }
 
 /** The gitleaks report is missing or not the shape gitleaks writes. */
@@ -179,6 +188,17 @@ export function sanitiserResidual(config: string, platform: string): ScanResult[
   return residual;
 }
 
+/**
+ * Whether the sanitiser would replace anything in a line of prose (the issue title, the notes). It
+ * is read as config text of no known platform with free text kept, so what counts is what a
+ * statement, a pattern or a keyword names: an address, a domain, an e-mail address, a long token, a
+ * word after `password` or `hostname`. Prose can trip it; the comment says so and asks for a reword.
+ */
+export function proseResidual(text: string): boolean {
+  if (text.trim() === '') return false;
+  return sanitizeConfig(text, { vendorId: 'auto', keepText: true }).spans.length > 0;
+}
+
 // ---------------------------------------------------------------------------------------------
 // The scan
 
@@ -215,8 +235,9 @@ export function readGitleaksReport(report: unknown, configLines: number): { find
  * Scans an issue-form body: what the sanitiser would still replace, and the gitleaks findings.
  * `gitleaksReport` is gitleaks' JSON report on the scan file (`scanFileText`); its shape is
  * validated and only RuleID and StartLine are taken. A report without the canary gives `manual`.
+ * `title` is the issue title; it, the version answer and the notes are checked with the sanitiser.
  */
-export function scanSubmission(body: string, gitleaksReport: unknown): ScanResult {
+export function scanSubmission(body: string, gitleaksReport: unknown, title = ''): ScanResult {
   const extracted = extractSubmission(body);
   if (!extracted.ok) return { status: 'manual', reason: extracted.reason, residual: {}, gitleaks: [] };
 
@@ -224,15 +245,23 @@ export function scanSubmission(body: string, gitleaksReport: unknown): ScanResul
   if (!canary) return { status: 'manual', reason: 'scan-incomplete', residual: {}, gitleaks: [] };
 
   const residual = sanitiserResidual(extracted.config, extracted.platform);
-  const clean = Object.keys(residual).length === 0 && findings.length === 0;
-  return { status: clean ? 'clean' : 'needs-sanitising', residual, gitleaks: findings };
+  const dirty: Record<ScanField, boolean> = {
+    title: proseResidual(title),
+    version: Object.keys(sanitiserResidual(extracted.version, extracted.platform)).length > 0,
+    notes: proseResidual(extracted.notes),
+  };
+  const fields = SCAN_FIELDS.filter((f) => dirty[f]);
+  const clean = Object.keys(residual).length === 0 && findings.length === 0 && fields.length === 0;
+  const result: ScanResult = { status: clean ? 'clean' : 'needs-sanitising', residual, gitleaks: findings };
+  if (fields.length > 0) result.fields = fields;
+  return result;
 }
 
 // ---------------------------------------------------------------------------------------------
 // The command the workflow runs.
 
-/** The issue body from the event file; '' when the issue has no body. */
-function readIssueBody(path: string): string {
+/** The issue body and title from the event file; '' for a body or a title the issue does not have. */
+function readIssue(path: string): { body: string; title: string } {
   let event: unknown;
   try {
     event = JSON.parse(readFileSync(path, 'utf8'));
@@ -241,10 +270,11 @@ function readIssueBody(path: string): string {
   }
   const issue = typeof event === 'object' && event !== null ? (event as { issue?: unknown }).issue : undefined;
   if (typeof issue !== 'object' || issue === null) throw new IntakeEventError('the event holds no issue');
-  const body = (issue as { body?: unknown }).body;
-  if (body === null || body === undefined) return '';
+  const { body, title } = issue as { body?: unknown; title?: unknown };
+  if (title !== null && title !== undefined && typeof title !== 'string') throw new IntakeEventError('the issue title is not text');
+  if (body === null || body === undefined) return { body: '', title: title ?? '' };
   if (typeof body !== 'string') throw new IntakeEventError('the issue body is not text');
-  return body;
+  return { body, title: title ?? '' };
 }
 
 function readGitleaksFile(path: string): unknown {
@@ -264,7 +294,7 @@ const env = (name: string): string => {
 
 function main(mode: string | undefined): void {
   if (mode !== 'extract' && mode !== 'scan') throw new IntakeUsageError('the mode is extract or scan');
-  const body = readIssueBody(env('GITHUB_EVENT_PATH'));
+  const { body, title } = readIssue(env('GITHUB_EVENT_PATH'));
   const temp = env('RUNNER_TEMP');
   const scanFile = join(temp, 'config.txt');
 
@@ -281,7 +311,7 @@ function main(mode: string | undefined): void {
   }
 
   const report = extractSubmission(body).ok ? readGitleaksFile(join(temp, 'gitleaks.json')) : undefined;
-  const result = scanSubmission(body, report);
+  const result = scanSubmission(body, report, title);
   writeFileSync(join(temp, 'result.json'), `${JSON.stringify(result)}\n`);
   rmSync(scanFile, { force: true });
   process.stdout.write(`Scan result: ${result.status}.\n`);

@@ -1,7 +1,13 @@
-// The share-config issue form (.github/ISSUE_TEMPLATE/share-config.yml), as the intake scripts
-// see it. A GitHub issue-form body has "### <label>" headings, not field ids, so the labels here
+// The share-config issue form, as the intake scripts see it. The form is held in
+// scripts/intake/share-config.form.yml, outside the issue chooser, until the owner turns the intake
+// on; it is then moved to .github/ISSUE_TEMPLATE/share-config.yml (docs/config-intake.md, "Turning
+// intake on"). tests/github/share-config-form.test.ts keeps its place and the site's SHARE_CONFIG
+// flag together. A GitHub issue-form body has "### <label>" headings, not field ids, so the labels here
 // are the single source: tests/github/share-config-form.test.ts asserts the YAML uses exactly
 // these, and the intake scripts parse issue bodies by them.
+
+/** Where the form file is, from the repository root: `held` while the intake is off, `live` once it is on. */
+export const FORM_FILE = { held: 'scripts/intake/share-config.form.yml', live: '.github/ISSUE_TEMPLATE/share-config.yml' } as const;
 
 export interface FormField {
   /** The field id in the YAML. */

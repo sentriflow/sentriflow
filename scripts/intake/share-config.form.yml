@@ -46,7 +46,7 @@ body:
     id: config
     attributes:
       label: Sanitised config
-      description: Paste the whole sanitised config. If it is longer than GitHub allows (65,536 characters for the whole issue), write 'attached' here and attach the sanitised file as .txt under Notes.
+      description: Paste the whole sanitised config. A config longer than GitHub allows (65,536 characters for the whole issue) cannot be shared this way yet. An attached file is not read.
       render: text
     validations:
       required: true
