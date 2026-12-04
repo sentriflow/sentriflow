@@ -1,1 +1,13 @@
-title: "SNMP RW access should be avoided"
+title: "SNMP communities should not give read-write access"
+checks: |
+  Reads every `snmp-server community` line on Cisco IOS. A line that contains a space followed by `RW`, in any letter case, is a `warning`, one finding per line. Other lines pass, such as `snmp-server community EXAMPLE RO` or `... RO 99`.
+
+  The match is on the line's text, not on the access keyword. A community, view or ACL name that starts with `rw`, as in `snmp-server community rwexample RO`, is reported too, a known false positive. Well-known community names are checked by NET-SNMP-002 and CISCO-SNMP-001, and SNMPv3 users by CISCO-SNMP-003.
+why: |
+  SNMPv1 and SNMPv2c communities are sent in clear text. Cisco's SNMP guide says that if a community string is reused, exposed in configuration files or captured from the network, an unauthorised user can poll device information, or with a read-write community, change the device settings.
+
+  The guide says to avoid read-write communities unless there is a specific operational requirement. If you need read-write access, restrict it to a dedicated management station, use a separate community string and apply a restrictive ACL. For secure deployments, Cisco prefers SNMPv3 with authentication and privacy.
+sources:
+  - title: "Cisco: Secure Simple Network Management Protocol"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html
+topic: snmp-write-access

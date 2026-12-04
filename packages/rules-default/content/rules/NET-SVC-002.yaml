@@ -1,1 +1,13 @@
-title: "IP source-route must be disabled"
+title: "IP source routing must not be turned on with ip source-route"
+checks: |
+  Reads `ip source-route` lines on Cisco IOS. The line `ip source-route` is an `error`, at that line.
+
+  `no ip source-route` is not read, and a configuration with no `ip source-route` line gets no result. Because IOS enables source routing by default, a device that leaves it on without the line in its configuration is not found.
+why: |
+  IP source routing uses the Loose Source Route or Strict Source Route option, with the Record Route option, so that the sender of an IP datagram can choose the path the packet takes through the network. Cisco's IOS hardening guide says this can be used to route traffic around security controls, and that source routing must be disabled unless IP options are dropped completely.
+
+  The guide says IP source routing is enabled by default in all Cisco IOS releases, and is disabled with `no ip source-route`.
+sources:
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+topic: source-routing

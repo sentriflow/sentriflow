@@ -1,3 +1,21 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
 title: "Secrets must not be stored in plain text or as type 7"
+checks: |
+  Reads the whole configuration once on Cisco IOS and IOS XE, and reports each stored secret at its line. A secret in plain text (no type, or type 0) is an `error`. A secret stored as type 7 is a `warning`, including BGP and OSPF keys, whose message says to move the key to a key chain that can store it as type 6. Type 6 passes. With no finding, the rule passes once, at the first line.
+
+  The secrets read are: RADIUS and TACACS+ keys (`radius-server` and `tacacs-server` keys, per-host keys, and `key` and `pac key` under `radius server` and `tacacs server`), AAA `server-private` keys and RADIUS dynamic-author keys; BGP `neighbor ... password`; OSPF `ip ospf message-digest-key`, `ip ospf authentication-key` and virtual-link keys; IS-IS `area-password`, `domain-password` and `isis password`, which the rule always reads as plain text; key chain `key-string`; `ntp authentication-key`; IKE pre-shared keys (`crypto isakmp key`, `pre-shared-key` in a `crypto keyring` or `crypto ikev2 keyring`, and `authentication ... pre-share key` in an IKEv2 profile); and the client passwords of `ppp chap password`, `ip ftp password`, `ip http client password` and `mpls ldp neighbor ... password`. For those client passwords type 7 passes. A placeholder value such as `<removed>` is not judged.
+
+  The message masks the secret and names the fix. For every secret except those client passwords, it also says when the configuration has no `password encryption aes` line. `enable` secrets are checked by NET-AAA-003, `username` passwords by NET-SEC-004 and other `password` commands by NET-SEC-001. SNMP communities are not judged, and NX-OS keys are checked by CISCO-SEC-002.
+why: |
+  Cisco's IOS hardening guide notes that a configuration can hold password information other than login passwords, such as an NTP key, an SNMP community string or a routing protocol key. Cisco's guide on protecting secrets says a type 0 credential is shown in plain text in the configuration file, so it is exposed to anyone with access to that file.
+
+  Type 7 is no better. The hardening guide says type 7 passwords are not a secure form of password storage: `service password-encryption` uses a simple Vigenère cipher that is not designed to protect configuration files against serious analysis. Cisco's guide on protecting secrets adds that type 7 uses a static key embedded in the operating system, which was discovered publicly decades ago, so type 7 credentials should be treated like plain text.
+
+  Type 6 encrypts the credential with AES, using a key unique to the device that is set with `key config-key` and never shown in a configuration file. Cisco's Encrypted Preshared Key guide says `password encryption aes` enables the encrypted form. Some routing protocols support type 6 only when their key is in a key chain.
+sources:
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  - title: "Cisco: Protecting Secrets on Cisco Network Devices"
+    url: https://www.cisco.com/c/en/us/about/trust-center/resilient-infrastructure/protecting-secrets.html
+  - title: "Cisco: Encrypted Preshared Key"
+    url: https://www.cisco.com/en/US/docs/ios-xml/ios/sec_conn_ikevpn/configuration/15-2mt/sec-encrypt-preshare.html
+topic: plaintext-passwords

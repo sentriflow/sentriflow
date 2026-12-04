@@ -1,1 +1,13 @@
-title: "Interfaces must not enable directed broadcast"
+title: "Interfaces must not enable IP directed broadcast"
+checks: |
+  Reads each `interface` on Cisco IOS. An interface with an `ip directed-broadcast` line and no `no ip directed-broadcast` line is an `error`, at the `interface` line. The form with an access list, `ip directed-broadcast 100`, is reported too. An interface without the line passes.
+
+  Interfaces that are `shutdown`, and Loopback interfaces, are not judged. Other interfaces, including VLAN and tunnel interfaces, are.
+why: |
+  An IP directed broadcast is sent to a remote subnet, where the last router sends it as a Layer 2 broadcast to every station on that subnet. Cisco's IOS hardening guide says this has been used to amplify and reflect several attacks, including the smurf attack.
+
+  Current Cisco IOS releases disable directed broadcast by default, and the `ip directed-broadcast` interface command turns it on; releases before 12.0 had it on by default. The guide says that if a network needs directed broadcasts, you can limit them with an ACL given to the `ip directed-broadcast` command.
+sources:
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+topic: directed-broadcast

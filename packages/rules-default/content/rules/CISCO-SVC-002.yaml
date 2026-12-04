@@ -1,1 +1,13 @@
-title: "Dangerous services must be disabled"
+title: "Small servers, finger, BOOTP, PAD and other listed services must be disabled"
+checks: |
+  Reads every line on Cisco IOS that starts with `service`, `ip finger`, `ip bootp server` or `boot network`. Each of these is an `error`, one finding per line, with or without arguments: `service tcp-small-servers`, `service udp-small-servers`, `ip finger`, `service finger`, `ip bootp server`, `service config`, `service pad`, `boot network` and `service call-home`. Other `service` lines, such as `service timestamps` or `service password-encryption`, pass.
+
+  The `no` forms, such as `no service pad`, are not read. A service that is on because of the release's default, with no line in the configuration, is not found. The HTTP server is checked by NET-MGMT-005.
+why: |
+  Cisco's IOS hardening guide says to disable any unnecessary service, as a security best practice. Unneeded services, especially those that use the User Datagram Protocol (UDP), are rarely used for legitimate purposes, but can be used to launch denial-of-service (DoS) and other attacks that packet filtering would otherwise prevent.
+
+  The guide names the commands for several of these services. The TCP and UDP small servers are disabled by default from Cisco IOS 12.0, and are turned off with `no service tcp-small-servers` and `no service udp-small-servers` in earlier releases. Finger is turned off with `no ip finger`, the Bootstrap Protocol (BOOTP) server with `no ip bootp server`, and the Packet Assembler/Disassembler (PAD) service with `no service pad`. Unless the device loads its configuration from the network when it starts, `no service config` stops it from trying to find a configuration file on the network with TFTP.
+sources:
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+topic: unused-services

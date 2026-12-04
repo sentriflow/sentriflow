@@ -1,1 +1,11 @@
-title: "Login banner must not reveal system information"
+title: "The login banner should not name Cisco, IOS or a software version"
+checks: |
+  Reads `banner login` on Cisco IOS, with its text. A banner that contains the whole word `cisco`, `ios` or `ios-xe`, in any letter case, or the word `version` followed by a number with a dot, such as `version 15.2`, is a `warning`, at the `banner login` line. Words that only contain these letters, such as `previous` or `various`, do not count, and neither does `version 3`. A word written straight after the delimiter, as in `^CIOS-XE`, is not matched.
+
+  `banner motd`, `banner exec` and other banners are not read. The host name, model and owner are not looked for, and a configuration with no `banner login` gets no result.
+why: |
+  Cisco's IOS hardening guide says that a banner set with `banner login` is one way to give legal notice to users. From a security point of view, it says, a login banner must not contain any specific information about the router name, model, software or ownership, because this information can be abused by malicious users.
+sources:
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+topic: banner-disclosure
