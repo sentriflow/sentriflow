@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+From the next release the rules include 39 NX-OS rules. The root CHANGELOG.md lists every rule change: the 39 NX-OS rules by area, the seven Cisco IOS rules that now also run on NX-OS, the fixes to NET-SEC-001, CISCO-SEC-002 and NET-SNMP-004, the new findings that can fail CI, and the known issues.
+
 ## [0.11.0] - 2026-12-04
 
 From this release `@sentriflow/rules-default` is not published to npm (it is marked private); the rules are bundled in `@sentriflow/cli` and the VS Code extension. The root CHANGELOG.md lists every rule change in 0.11.0: the 11 ported rules and five new rules, rules that now report settings they never reported, findings that move to another line or get a new message (SARIF fingerprints), the Junos, PAN-OS and VyOS rules that no longer judge nested stanzas of the same name, and the known issues.
