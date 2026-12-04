@@ -18,8 +18,9 @@ import type { PlayData, ScanOutcome } from '../lib/types';
 import {
   bannersFor,
   engineWorkerUrl,
-  gutterMarks,
+  findingsByLine,
   lineRange,
+  markLabel,
   outcomeDefaults,
   suppressedNote,
   precheck,
@@ -51,6 +52,7 @@ const vendorSel = $<HTMLSelectElement>('#vendor');
 const vendorErr = $('#vendor-err');
 const btn = $<HTMLButtonElement>('#check');
 const ta = $<HTMLTextAreaElement>('#cfg');
+const editor = $('.editor');
 const gutter = $('.gutter');
 const meta = $('#play-meta');
 const status = $('#play-status');
@@ -108,14 +110,114 @@ function paintButton(): void {
 
 // ---------- the editor ----------
 
-function paintGutter(n: number, marks?: Map<number, Level>): void {
+/**
+ * The line numbers stay hidden from assistive technology; a marked line's icon is a
+ * button named by its counts ("Line 12: 1 error. Show findings") and described by
+ * the popup (#gtip), so only marked lines are tab stops.
+ */
+function paintGutter(n: number, findings: readonly UiFinding[] = []): void {
+  hideTip();
+  marked = findingsByLine(findings);
   let html = '';
   for (let i = 1; i <= n; i++) {
-    const level = marks?.get(i);
-    html += level ? `<span class="${GUTTER[level]}">${i}</span>` : `<span>${i}</span>`;
+    const on = marked.get(i);
+    const level = on?.[0]?.level;
+    html +=
+      on && level
+        ? `<span class="${GUTTER[level]}"><span aria-hidden="true">${i}</span><button type="button" data-mark="${i}" aria-label="${markLabel(i, on)}" aria-describedby="gtip"></button></span>`
+        : `<span aria-hidden="true">${i}</span>`;
   }
   gutter.innerHTML = html;
   gutter.scrollTop = ta.scrollTop;
+}
+
+// ---------- the gutter popup ----------
+
+/** The findings of each marked line (none after an edit). */
+let marked = new Map<number, UiFinding[]>();
+/** The mark whose popup is open. */
+let tipFor: HTMLButtonElement | undefined;
+let tipTimer: ReturnType<typeof setTimeout> | undefined;
+let hlTimer: ReturnType<typeof setTimeout> | undefined;
+/** The last press was a touch, and whether it landed on the mark whose popup was open: a tap opens, the next one goes to the list. */
+let touch = false;
+let wasOpen = false;
+const tip = document.createElement('div');
+tip.id = 'gtip';
+tip.className = 'gtip';
+tip.setAttribute('role', 'tooltip');
+tip.hidden = true;
+editor.after(tip);
+
+const markOf = (t: EventTarget | null): HTMLButtonElement | null =>
+  t instanceof Element ? t.closest<HTMLButtonElement>('.gutter button') : null;
+const shownLevels = (): Set<string> => new Set(filters.filter((f) => f.checked).map((f) => f.value));
+
+function showTip(b: HTMLButtonElement): void {
+  clearTimeout(tipTimer);
+  const on = shownLevels();
+  tip.innerHTML = `<ul>${(marked.get(Number(b.dataset['mark'])) ?? [])
+    .map(
+      (f) =>
+        `<li><span class="sev sev-${f.level}">${glyph(f.level)}${f.level}</span> <span class="gtip-id">${esc(f.ruleId)}</span>${on.has(f.level) ? '' : ' <em>hidden by the severity filter</em>'}<p>${esc(f.message)}</p></li>`,
+    )
+    .join('')}</ul>${touch ? '<p class="gtip-note">Tap again to show in the list.</p>' : ''}`;
+  tip.hidden = false;
+  tipFor = b;
+  placeTip();
+}
+
+function hideTip(): void {
+  clearTimeout(tipTimer);
+  tipFor = undefined;
+  tip.hidden = true;
+  tip.innerHTML = '';
+}
+
+/** Below the line, or above it when there is more room there; inside the viewport (8 px margin) either way. A scroll that takes the line out of the editor closes it. */
+function placeTip(scrolled?: Event): void {
+  if (!tipFor) return;
+  const row = (tipFor.parentElement ?? tipFor).getBoundingClientRect();
+  const ed = editor.getBoundingClientRect();
+  if (scrolled && (row.bottom <= ed.top || row.top >= ed.bottom)) return hideTip();
+  tip.style.left = tip.style.top = '0px';
+  const { width, height } = tip.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth;
+  const vh = document.documentElement.clientHeight;
+  const below = vh - row.bottom;
+  const top = below >= height + 12 || below >= row.top ? row.bottom + 4 : row.top - 4 - height;
+  tip.style.left = `${Math.max(8, Math.min(row.left, vw - 8 - width))}px`;
+  tip.style.top = `${Math.max(8, Math.min(top, vh - 8 - height))}px`;
+}
+
+/** The pointer left the mark or the popup: close unless it moved onto the other, or the mark has focus. */
+function leave(): void {
+  clearTimeout(tipTimer);
+  tipTimer = setTimeout(() => {
+    if (tipFor && document.activeElement !== tipFor) hideTip();
+  }, 150);
+}
+
+/** Scroll the list to the line's first shown finding, highlight all of them and focus the first; say so when the filters hide them all. */
+function goList(b: HTMLButtonElement): void {
+  const line = b.dataset['mark'] ?? '';
+  const items = [...list.querySelectorAll<HTMLElement>(`.f[data-line="${line}"]`)];
+  const shown = items.filter((li) => !li.hidden);
+  const first = shown[0];
+  if (!first) {
+    live.textContent = `Line ${line}: ${items.length === 1 ? 'its finding is' : 'its findings are'} hidden by the severity filter`;
+    return showTip(b);
+  }
+  hideTip();
+  clearTimeout(hlTimer);
+  for (const li of list.querySelectorAll('.hl')) li.classList.remove('hl');
+  for (const li of shown) li.classList.add('hl');
+  hlTimer = setTimeout(() => {
+    for (const li of shown) li.classList.remove('hl');
+  }, 1200);
+  first.tabIndex = -1;
+  first.scrollIntoView({ block: 'nearest' });
+  first.focus({ preventScroll: true });
 }
 
 /** After any change to the text: line numbers, size, the "N lines" note and a plain "Auto-detect" (the old guess no longer applies). */
@@ -267,7 +369,7 @@ function show(s: CheckState, mode: Mode, c?: Checked): void {
 
   // Editor: gutter marks, "N lines · Platform (detected)", the status line, parser warnings.
   const n = lineCount(ta.value);
-  paintGutter(n, gutterMarks(findings));
+  paintGutter(n, findings);
   const warnings = ran && c ? outcomeDefaults(c.o).parserWarnings : [];
   warnBox.hidden = warnings.length === 0;
   warnBox.innerHTML = warnings.length
@@ -341,6 +443,44 @@ ta.addEventListener('input', () => {
 ta.addEventListener('scroll', () => {
   gutter.scrollTop = ta.scrollTop;
 });
+
+// The gutter marks: hover or focus opens the popup; a click, Enter or Space goes to the list. On touch a tap opens it and a second tap goes to the list.
+gutter.addEventListener('pointerover', (e) => {
+  const b = markOf(e.target);
+  if (!b || e.pointerType === 'touch') return;
+  if (b === tipFor) clearTimeout(tipTimer);
+  else showTip(b);
+});
+gutter.addEventListener('pointerout', (e) => {
+  if (markOf(e.target) && !tip.contains(e.relatedTarget as Node | null)) leave();
+});
+tip.addEventListener('pointerover', () => clearTimeout(tipTimer));
+tip.addEventListener('pointerleave', leave);
+gutter.addEventListener('focusin', (e) => {
+  const b = markOf(e.target);
+  if (b && b !== tipFor) showTip(b);
+});
+gutter.addEventListener('focusout', (e) => {
+  if (markOf(e.target) === tipFor) hideTip();
+});
+gutter.addEventListener('click', (e) => {
+  const b = markOf(e.target);
+  if (!b) return;
+  if (e.detail && touch && !wasOpen) showTip(b);
+  else goList(b);
+});
+document.addEventListener('pointerdown', (e) => {
+  touch = e.pointerType === 'touch';
+  const b = markOf(e.target);
+  wasOpen = b !== null && b === tipFor;
+  if (tipFor && !b && !tip.contains(e.target as Node)) hideTip();
+});
+document.addEventListener('keydown', (e) => {
+  touch = false;
+  if (e.key === 'Escape' && tipFor) hideTip();
+});
+addEventListener('scroll', placeTip, { capture: true, passive: true });
+addEventListener('resize', () => placeTip());
 
 sampleSel.addEventListener('change', () => {
   const sample = data.samples.find((s) => s.name === sampleSel.value);
@@ -426,6 +566,10 @@ keys.className = 'sr';
 keys.textContent = 'Press Ctrl+Enter or Cmd+Enter to check the config.';
 ta.after(keys);
 ta.setAttribute('aria-describedby', 'privacy cfg-keys');
+// The prerendered gutter is aria-hidden as a whole; from here each line number is, and each mark is a button.
+gutter.removeAttribute('aria-hidden');
+const prerendered = data.samples.find((s) => s.name === data.defaultSample);
+paintGutter(lineCount(ta.value), prerendered && ta.value === prerendered.text.replace(/\r?\n$/, '') ? prerendered.findings : []);
 
 paintButton();
 btn.hidden = false;

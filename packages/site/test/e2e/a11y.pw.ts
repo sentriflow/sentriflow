@@ -60,6 +60,17 @@ for (const scheme of SCHEMES) {
       expect(await violations(page)).toEqual([]);
     });
 
+    test('/play/ with a gutter popup open and a finding highlighted has no axe violations', async ({ page }) => {
+      await page.goto('/play/');
+      await engineReady(page);
+      // The highlight from a gutter mark, then the popup of another mark (focus opens it).
+      await page.locator('.gutter button').first().click();
+      await expect(page.locator('#findings > li.hl').first()).toBeVisible();
+      await page.locator('.gutter button').nth(1).focus();
+      await expect(page.getByRole('tooltip')).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+    });
+
     test('/play/ with the "Sanitise to share" panel open has no axe violations', async ({ page }) => {
       await page.goto('/play/');
       await engineReady(page);

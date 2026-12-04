@@ -9,7 +9,8 @@ import {
   suppressedNote,
   skippedLines,
   testedOn,
-  gutterMarks,
+  findingsByLine,
+  markLabel,
   lineRange,
   looksPartial,
   precheck,
@@ -67,11 +68,21 @@ test('toUiFindings converts to 1-based, missing loc to 0, and sorts', () => {
   ]);
 });
 
-test('gutterMarks keeps the worst level per line', () => {
-  const m = gutterMarks([f('info', 3), f('error', 3), f('warning', 5), f('info', 0)]);
-  expect(m.get(3)).toBe('error');
-  expect(m.get(5)).toBe('warning');
+test('findingsByLine groups by line, worst level first, keeping ties in order; line 0 is left out', () => {
+  const m = findingsByLine([f('info', 3, 'I'), f('warning', 3, 'W1'), f('error', 3, 'E'), f('warning', 5), f('warning', 3, 'W2'), f('info', 0)]);
+  expect([...m.keys()].sort()).toEqual([3, 5]);
+  expect(m.get(3)?.map((x) => x.ruleId)).toEqual(['E', 'W1', 'W2', 'I']);
+  // The first finding gives the line's gutter mark: the worst level.
+  expect(m.get(3)?.[0]?.level).toBe('error');
+  expect(m.get(5)?.[0]?.level).toBe('warning');
   expect(m.has(0)).toBe(false);
+  expect(findingsByLine([]).size).toBe(0);
+});
+
+test('markLabel names the line and its counts per level', () => {
+  expect(markLabel(12, [f('error', 12), f('warning', 12)])).toBe('Line 12: 1 error, 1 warning. Show findings');
+  expect(markLabel(3, [f('warning', 3), f('warning', 3), f('info', 3), f('info', 3)])).toBe('Line 3: 2 warnings, 2 info. Show findings');
+  expect(markLabel(1, [f('error'), f('error'), f('error')])).toBe('Line 1: 3 errors. Show findings');
 });
 
 test('looksPartial', () => {
