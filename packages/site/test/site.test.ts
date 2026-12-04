@@ -1034,8 +1034,10 @@ describe('rule pages', () => {
       const text = decode(rulePage(x.id).replace(/<script[\s\S]*?<\/script>/g, ''));
       expect({ id: x.id, braces: /\{\w+\}/.test(text) }).toEqual({ id: x.id, braces: false });
     }
-    const reports = section(rulePage('JSON-CISCO-001'), 'reports');
-    expect(reports).toContain('<em class="ph">');
+    // Only an unfinished page lists what the rule reports; a finished page shows the example instead.
+    const shown = tmpl.map((x) => section(rulePage(x.id), 'reports')).filter((r) => r !== '');
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown.some((r) => r.includes('<em class="ph">'))).toBe(true);
   });
 
   test('prevalence: a rate only from minFilesForRate files, zero-file platforms hidden, the caveat beside every number', () => {
