@@ -1,1 +1,18 @@
-title: "HTTP/HTTPS server must be disabled"
+title: "The HTTP and HTTPS servers should be disabled"
+checks: |
+  Reads every line on Cisco IOS that starts with `ip http`. `ip http server` and `ip http secure-server` are each a `warning`, one finding per line. Other `ip http` lines, such as `ip http authentication local` or `ip http client source-interface Loopback0`, pass. An `ip http access-class` line that limits who may connect does not change the finding.
+
+  `no ip http server` and `no ip http secure-server` do not start with `ip http`, so they are not read, and a configuration with no `ip http` line gets no result. CISCO-SVC-002 does not report the HTTP server.
+why: |
+  Cisco IOS XE runs its web user interface (web UI) when `ip http server` or `ip http secure-server` is configured. In its security advisory on vulnerabilities in the IOS XE web UI feature, Cisco says it is aware of active exploitation, and strongly recommends that you disable the HTTP Server feature on all internet-facing systems. If both the HTTP and HTTPS servers are in use, you need both `no ip http server` and `no ip http secure-server` to disable it.
+
+  Cisco's IOS hardening guide says to disable any unnecessary service, and gives the same two commands for the HTTP and HTTPS servers.
+sources:
+  - title: "Cisco: Multiple Vulnerabilities in Cisco IOS XE Software Web UI Feature"
+    url: https://www.cisco.com/c/en/us/support/docs/csa/cisco-sa-iosxe-webui-privesc-j22SaA4z.html
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/csa/cisco-sa-iosxe-webui-privesc-j22SaA4z.html
+  date: 2026-12-04
+topic: http-management

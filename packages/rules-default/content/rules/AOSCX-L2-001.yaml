@@ -1,1 +1,2 @@
 title: "Trunk ports must have allowed VLANs explicitly configured"
+topic: trunk-allowed-vlans

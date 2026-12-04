@@ -1,1 +1,6 @@
-title: "Route-map references must resolve"
+title: "Commands should not name an undefined route-map"
+checks: |
+  Reads the whole configuration on Cisco IOS for commands that name a route-map: BGP `neighbor ... route-map` and the same in a peer-policy template; `table-map`, `advertise-map`, `exist-map`, `non-exist-map`, `unsuppress-map`, `suppress-map`, `attribute-map` and `inject-map` under `router bgp`; `redistribute ... route-map` and `default-information originate route-map`; `ip policy route-map` and `ip local policy route-map`; NAT `ip nat ... route-map`; VRF `import map` and `export map`; and any other line where `route-map` is followed by a name, such as `distribute-list route-map` or `bgp dampening route-map`. Each one that names a route-map defined nowhere in the configuration is a `warning`, on its line.
+
+  Names are compared exactly, because IOS names are case-sensitive; when a route-map of the same name in a different letter case exists, the message names it. The message says routing policy does not apply as intended, and that a BGP policy naming a missing route-map is reported to deny every route. Lines that start with `no` are not read. The rule judges the whole configuration once, so it does not run on a snippet such as an editor selection.
+topic: undefined-route-map

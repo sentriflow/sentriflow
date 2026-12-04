@@ -1,1 +1,20 @@
-title: "OSPF interfaces must have authentication"
+title: "Interfaces with ip ospf settings should have OSPF authentication"
+checks: |
+  Reads each `interface` on Cisco IOS. An interface with at least one line starting `ip ospf`, such as `ip ospf network point-to-point`, `ip ospf cost 10` or `ip ospf 1 area 0`, and no OSPF authentication line is a `warning`, at the interface line. A line starting `ip ospf authentication` or `ip ospf message-digest-key` counts as authentication. An interface whose name contains `Loopback` passes, because a loopback forms no OSPF adjacency. Shut-down interfaces are read too.
+
+  Lines are matched by how they start, so `ip ospf authentication null` (no authentication) passes, plain-text `ip ospf authentication` with `ip ospf authentication-key` passes, and an `ip ospf message-digest-key` line passes without a line that turns MD5 authentication on. Authentication set for a whole area under `router ospf`, such as `area 0 authentication message-digest`, is not read. An interface that runs OSPF only because a `network` statement matches its address, with no `ip ospf` line, is not judged.
+why: |
+  Open Shortest Path First (OSPF) routers exchange routing information with their neighbours. Cisco's IOS hardening guide says that failure to secure this exchange allows an attacker to introduce false routing information into the network.
+
+  OSPF authentication is none (null) by default. With plain-text authentication, the password goes over the network in clear text, where a sniffer can capture the packets and read it. With Message Digest 5 (MD5) authentication, the password does not pass over the network: each packet carries a hash computed from its contents and the key, with a sequence number that prevents replay attacks. Cisco's OSPF authentication guide calls MD5 the most secure OSPF authentication mode.
+
+  The hardening guide adds that MD5 authentication is still open to brute-force and dictionary attacks if you use weak passwords.
+sources:
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  - title: "Cisco: Configure Authentication in Open Shortest Path First"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/13697-25.html
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/13697-25.html
+  date: 2026-12-04
+topic: ospf-authentication
