@@ -6,9 +6,9 @@ checks: |
 
   `ntp` is read only as a block: the hand-written one-line form `ntp server 192.0.2.123;` directly under `system` is reported as a missing NTP configuration in brace form, and passes in `set` form. What `apply-groups` adds is not worked out, so NTP set only in a configuration group is reported as missing. NTP authentication is judged by JUN-MGMT-006.
 why: |
-  Juniper's NTP example says debugging and troubleshooting are much easier when the timestamps in the log files of all switches are synchronised, because events that span a network can be correlated with synchronous entries in multiple logs. It recommends the Network Time Protocol (NTP) to synchronise the system clocks of network equipment. Juniper's page on Network Time Security adds that the most important security processes depend on accurate time.
+  Juniper's NTP example says that when the log files of every switch carry synchronised timestamps, debugging and troubleshooting get much easier, because an event that crosses the network can be matched with the entries it left at the same moment in several logs. It recommends the Network Time Protocol (NTP) for keeping the system clocks of network equipment in step. Juniper's page on Network Time Security adds that the most important security processes depend on accurate time.
 
-  The `server` statement names the NTP server used for periodic time synchronisation, with the device in client mode. The `boot-server` statement sets the server the device queries for the date and time when it boots. It is deprecated from Junos OS 20.4R1 and not supported in Junos OS Evolved.
+  The `server` statement names the NTP server that the device, in client mode, synchronises its time with at regular intervals. The `boot-server` statement sets the server the device queries for the date and time when it boots. It is deprecated from Junos OS 20.4R1 and not supported in Junos OS Evolved.
 sources:
   - title: "Juniper Junos OS: Example: Configure NTP"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/time-mgmt/topics/example/example-configure-ntp.html

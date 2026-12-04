@@ -8,7 +8,7 @@ checks: |
 
   SSH protocol version 1 is reported by JSON-JUNOS-001, SSH root logins by JUN-MGMT-003, and Telnet by JSON-JUNOS-002.
 why: |
-  Junos OS disables SSH, Telnet and FTP by default, and you must enable at least one of these services before authorised users can access the device remotely. Juniper recommends SSH: it uses strong authentication and encryption, encrypts all traffic, including passwords, and succeeds Telnet as the recommended method for remote access. Telnet and FTP are legacy applications that use cleartext passwords.
+  Junos OS disables SSH, Telnet and FTP by default, and you must enable at least one of these services before authorised users can access the device remotely. Juniper recommends SSH: it uses strong authentication and encryption, encrypts all traffic, including passwords, and succeeds Telnet as the recommended method for remote access. Telnet and FTP are legacy applications whose passwords travel in clear text.
 
   Juniper's guide sets these services inside a configuration group, which must then be applied with `apply-groups` at the top level of the configuration to take effect.
 sources:

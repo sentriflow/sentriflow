@@ -6,7 +6,7 @@ checks: |
 
   `login` is read only as a block: `login message "...";` directly under `system` is reported in brace form, and passes in `set` form. What `apply-groups` adds is not worked out, so a message set only in a configuration group is reported as missing.
 why: |
-  By default, Junos OS displays no login message or announcement. The device displays a login message after a user connects and before the user logs in, and an announcement only after the user has logged in successfully. Juniper's documentation gives a security warning, displayed to any user that connects to the device, as an example of a message, and an upcoming maintenance event as an example of an announcement.
+  By default, Junos OS displays no login message or announcement. A login message appears once a user has connected and before they log in; an announcement appears only after a successful login. Juniper's documentation offers a security warning, shown to everyone who connects, as an example of a message, and notice of upcoming maintenance as an example of an announcement.
 sources:
   - title: "Juniper Junos OS: Login Settings"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/topic-map/junos-os-login-settings.html

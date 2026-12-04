@@ -4,7 +4,7 @@ checks: |
 
   `redundancy` is read only as a block: `redundancy graceful-switchover;` on one line is not seen in brace form, so the router passes, and is judged in `set` form. Switchover set in `groups` is not read, a `chassis` displayed as `protect: chassis { ... }` is not read in brace form, and a `nonstop-routing` marked `inactive:` is not counted. A logical system's `routing-options` is not judged. JUN-BGP-008 also accepts `nonstop-routing`, as an alternative to graceful restart for Border Gateway Protocol (BGP).
 why: |
-  Nonstop active routing (NSR) lets a router with two Routing Engines switch over to the backup Routing Engine without restarting the supported routing protocols. Both Routing Engines are fully active in processing protocol sessions, so each can take over for the other, and the switchover is transparent to neighbours. NSR is disabled by default, and it requires graceful Routing Engine switchover (GRES), which you enable with `graceful-switchover` under `chassis redundancy`.
+  Nonstop active routing (NSR) lets a router with two Routing Engines switch over to the backup Routing Engine without restarting the supported routing protocols. Both Routing Engines take a full part in the protocol sessions, so either one can replace the other, and neighbours do not notice the switchover. NSR is disabled by default, and it requires graceful Routing Engine switchover (GRES), which you enable with `graceful-switchover` under `chassis redundancy`.
 
   Juniper's reference for `nonstop-routing` notes that the statement is also accepted at the logical-systems hierarchy level but is not supported there.
 sources:

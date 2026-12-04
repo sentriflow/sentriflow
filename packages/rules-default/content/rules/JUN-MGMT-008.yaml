@@ -6,9 +6,9 @@ checks: |
 
   The console's `insecure` and `disable` statements are not read. What `apply-groups` adds is not worked out, and a `system` stanza in a configuration group or a logical system is not judged.
 why: |
-  By default, a Junos console session is not logged out when the data carrier on the console modem control lines is lost. The `log-out-on-disconnect` statement logs the session out automatically when that happens. Juniper's guidelines for securing console port access list logging out of the console session when the serial cable is unplugged as one of the ways to secure the port.
+  By default, Junos keeps a console session logged in when the console modem control lines lose their data carrier. The `log-out-on-disconnect` statement logs the session out automatically when that happens. Juniper's guidelines for securing console port access name, as one way to secure the port, logging the user out of the console when the serial cable is pulled out.
 
-  The statement does not work everywhere: Juniper names the SRX1500, SRX4100, SRX4200 and SRX4600 devices and MX80 routers, where you log out of the console with the `request system logout` command. Juniper's documentation also says the auxiliary port is disabled by default.
+  The statement does not work everywhere: Juniper names the SRX1500, SRX4100, SRX4200 and SRX4600 devices and MX80 routers, where you end a console session with the `request system logout` command instead. Juniper's documentation also says the auxiliary port is disabled by default.
 sources:
   - title: "Juniper Junos OS: Configuring Junos OS to Set Console and Auxiliary Port Properties"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-overview/topics/task/port-console-and-auxiliary-configuring.html

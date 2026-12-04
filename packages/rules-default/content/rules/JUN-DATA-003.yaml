@@ -4,9 +4,9 @@ checks: |
 
   A missing `internet-options` block is also reported by JUN-CTRL-004, at `info`, which looks for ICMP rate limiting in the same block. `internet-options` is read only as a block: `internet-options no-source-quench;` on one line under `system` is reported as a missing block in brace form, and as a missing `tcp-drop-synfin-set` in `set` form. What `apply-groups` adds is not worked out, and a `system` stanza in a configuration group or a logical system is not judged.
 why: |
-  By default, Junos reacts to Internet Control Message Protocol (ICMP) source quench messages; `no-source-quench` makes the device ignore them. RFC 6633 deprecates source quench: it says a router must ignore any source quench message it receives, and that the messages could be used for blind throughput-reduction attacks against TCP.
+  By default, Junos acts on the source quench messages of Internet Control Message Protocol (ICMP); `no-source-quench` makes the device ignore them. RFC 6633 deprecates source quench: it says a router must ignore any source quench message it receives, and that the messages could be used for blind throughput-reduction attacks against TCP.
 
-  Also by default, the device accepts packets that have both the SYN and FIN bits set. Juniper's TCP documentation says the two flags are not normally set in the same segment, and that an attacker can send a segment with both set to see what kind of reply comes back and so determine the operating system. With `tcp-drop-synfin-set`, Junos drops those packets.
+  Also by default, the device accepts a packet with the SYN and FIN bits both set. Juniper's TCP documentation says the two flags do not normally appear together in one segment, and that an attacker can set both in a segment and use the kind of reply that comes back to work out the operating system. With `tcp-drop-synfin-set`, Junos drops those packets.
 sources:
   - title: "Juniper Junos OS: ICMP Features"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/transport-ip/topics/topic-map/icmp.html

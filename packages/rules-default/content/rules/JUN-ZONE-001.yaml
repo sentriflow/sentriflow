@@ -4,7 +4,7 @@ checks: |
 
   Any `zones` statement passes, even one that holds only `functional-zone management` and no security zone, and the zones' interfaces are not read. A `zones` marked `inactive:` is not counted. What `apply-groups` adds is not worked out, so zones set only in a configuration group are reported as missing. A `security` displayed as `protect: security { ... }` gets no result in brace form, and in brace form a `zones` displayed as `protect: zones { ... }` is not read and a `security` written on one line, such as `security zones security-zone untrust;`, is not taken as an SRX stanza. JUN-ZONE-002 and JUN-LOG-002 use the same test for an SRX stanza.
 why: |
-  A security zone is a collection of one or more network segments whose inbound and outbound traffic is regulated through policies, and interfaces are bound to zones. Juniper says interfaces are in the null zone by default and do not pass traffic until they are assigned to a zone, and that at a minimum you define two security zones to protect one area of the network from the other.
+  A security zone groups one or more network segments, and policies regulate the traffic that enters and leaves it; interfaces are bound to zones. Juniper says interfaces are in the null zone by default and do not pass traffic until they are assigned to a zone, and that you need at least two security zones, so that one part of the network is protected from the other.
 
   Security policies apply to traffic that enters one zone and leaves by another, and Juniper calls zones the building blocks for policies. Screen options and address books are also properties of a zone.
 sources:

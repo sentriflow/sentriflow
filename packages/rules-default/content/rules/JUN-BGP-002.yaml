@@ -4,7 +4,7 @@ checks: |
 
   `protocols { bgp; }` with no groups counts as BGP, and a `bgp` marked `inactive:` does not. In brace form, `bgp` listed under a security zone's `host-inbound-traffic protocols` also counts as BGP, so a device that only accepts BGP traffic on a zone gets the error. A one-line top-level `protocols bgp group PEERS type external;` is not seen as BGP in brace form, and is in `set` form. `routing-options` is read only as a block: a one-line `routing-options autonomous-system 64512;` is reported in brace form and passes in `set` form, and a stanza displayed as `protect: routing-options { ... }` is not read in brace form.
 why: |
-  Juniper's reference for `autonomous-system` says that if you are using Border Gateway Protocol (BGP) on the routing device, you must configure an autonomous system (AS) number. An AS is a set of routing devices under a single technical administration. Each time the device advertises a route to an external BGP peer, it prepends its AS number to the route's AS path.
+  Juniper's reference for `autonomous-system` says a routing device that runs Border Gateway Protocol (BGP) needs an autonomous system (AS) number. An AS is a set of routing devices under a single technical administration. Each time the device advertises a route to an external BGP peer, it prepends its AS number to the route's AS path.
 sources:
   - title: "Juniper Junos OS CLI reference: autonomous-system"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/autonomous-system-edit-routing-options.html

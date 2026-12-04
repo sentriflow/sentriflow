@@ -6,7 +6,7 @@ checks: |
 why: |
   Junos evaluates a routing policy term by term. When a route matches a term whose action is `accept` or `reject`, that action is taken and evaluation ends. When the term has no flow control action, or no `then` at all, evaluation goes on to the next term, then the next policy, and finally the accept or reject action of the protocol's default policy: Juniper calls `next term` the default control action when a route matches and you specify none.
 
-  The default policies differ by protocol. For Border Gateway Protocol (BGP), except on PTX Series routers, whose default BGP policy differs, the default import policy accepts all routes received from configured neighbours, and the default export policy readvertises all active BGP routes to all BGP speakers, within the rules for internal BGP.
+  The default policies differ by protocol. For Border Gateway Protocol (BGP), except on PTX Series routers, whose default BGP policy differs, the default import policy accepts all routes received from configured neighbours, and the default export policy passes every active BGP route on to every BGP speaker, within the rules for internal BGP.
 sources:
   - title: "Juniper Junos OS: How a Routing Policy Is Evaluated"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policy-routing-policies-evaluation-method.html
