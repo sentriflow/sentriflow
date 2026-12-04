@@ -1,6 +1,6 @@
 title: "Line passwords and other password commands must not be cleartext or type 7"
 checks: |
-  Reads every command that is the bare word `password` followed by a value on Cisco IOS and NX-OS, such as `password` under a `line` section. A cleartext value (no type, or type 0) or a type 7 value is an `error`, one finding per line. Types 5, 6, 8 and 9 pass. `password encryption ...` and commands that only start with the word, such as `password-policy`, are not judged.
+  Reads every command that is the bare word `password` followed by a value on Cisco IOS and NX-OS, such as `password` under a `line` section. A cleartext value (no type, or type 0) or a type 7 value is an `error`, one finding per line. Types 5, 6, 8 and 9 pass. `password encryption ...`, the NX-OS password policy commands `password strength-check`, `password secure-mode` and `password prompt username`, and commands that only start with the word, such as `password-policy`, are not judged.
 
   Under a `line` section the message says to use `login local` with `username ... secret`, or AAA, instead; elsewhere it says to use `secret` with type 8 or 9. `enable password` is checked by NET-AAA-003, `username ... password` by NET-SEC-004, and other stored keys by CISCO-SEC-001. On Cisco IOS the line sections are `line vty`, `line con 0` or `line console`, `line aux`, `line tty` and an absolute `line <n>`; on NX-OS they are `line console` and `line vty`.
 

@@ -1466,6 +1466,8 @@ const bgpKeyNotJudged = (ast: readonly ConfigNode[], node: ConfigNode): boolean 
   });
 };
 
+const NOT_A_PASSWORD_WORD: ReadonlySet<string> = new Set(['encryption', 'strength-check', 'secure-mode', 'prompt']);
+
 /**
  * NET-SEC-001: Line / bare "password" commands must not be cleartext or type 7
  *
@@ -1479,6 +1481,8 @@ const bgpKeyNotJudged = (ast: readonly ConfigNode[], node: ConfigNode): boolean 
  *
  * Related: NET-SEC-004 (username ... password). "enable password" is covered
  * by NET-AAA-003.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_p_cmds.html
  */
 export const CiscoNoPlaintextPasswords: IRule = {
   id: 'NET-SEC-001',
@@ -1514,7 +1518,9 @@ export const CiscoNoPlaintextPasswords: IRule = {
 
     // Only the bare "password" command; skip "password encryption aes",
     // "password-policy ...", etc.
-    if (params[0]?.toLowerCase() !== 'password' || params[1]?.toLowerCase() === 'encryption') {
+    // NX-OS password policy commands ("password strength-check", "password
+    // secure-mode", "password prompt username") set no password either.
+    if (params[0]?.toLowerCase() !== 'password' || NOT_A_PASSWORD_WORD.has(params[1]?.toLowerCase() ?? '')) {
       return notApplicable;
     }
 
