@@ -28,6 +28,36 @@ export const isShutdown = (node: ConfigNode): boolean => {
 };
 
 /**
+ * Check whether an NX-OS interface is administratively enabled, for rules that
+ * must not judge ports that are not in service.
+ *
+ * `shutdown` always means disabled. An `interface Ethernet...` (including
+ * subinterfaces such as `Ethernet1/1.10`) or `interface Vlan...` stanza counts
+ * as enabled only when it carries `no shutdown`: the documented default for
+ * these interfaces is shut, and `show running-config` lists every port, most
+ * with no `shutdown` or `no shutdown` line. Whether a bare Ethernet stanza is
+ * really down also depends on the platform and on
+ * `system default switchport shutdown`, so the helper only lets a rule skip
+ * ports, never report them. Every other interface (loopback, mgmt,
+ * port-channel, nve, tunnel) is treated as enabled unless it has `shutdown`.
+ *
+ * Unlike `isShutdown`, which reads "no `shutdown` line" as up (IOS behaviour),
+ * this reads it as down for Ethernet and Vlan interfaces.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/interfaces/cisco-nexus-9000-series-nx-os-interfaces-configuration-guide-release-105x/m_configuring_basic_interface_parameters_93x.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/interfaces/cisco-nexus-9000-series-nx-os-interfaces-configuration-guide-release-105x/m_configuring_layer_3_interfaces_9x.html
+ */
+export const isNxosInterfaceEnabled = (node: ConfigNode): boolean => {
+  const children = node?.children ?? [];
+  const has = (text: string): boolean =>
+    children.some((child) => !!child?.id && equalsIgnoreCase(child.id.trim(), text));
+  if (has('shutdown')) return false;
+  const name = (node?.id ?? '').trim().replace(/^interface\s+/i, '');
+  const defaultsDown = startsWithIgnoreCase(name, 'ethernet') || startsWithIgnoreCase(name, 'vlan');
+  return defaultsDown ? has('no shutdown') : true;
+};
+
+/**
  * Check if interface is a physical port (not Loopback, Vlan, Null, etc.)
  */
 export const isPhysicalPort = (interfaceName: string): boolean => {

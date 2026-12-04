@@ -1,6 +1,6 @@
 title: "BGP should log neighbour changes"
 checks: |
-  Reads each `router bgp` section on Cisco IOS. A section without `bgp log-neighbor-changes` directly under it is an `info` finding. A `no bgp log-neighbor-changes` line does not count as the command.
+  Reads each `router bgp` section on Cisco IOS and NX-OS. A section without `bgp log-neighbor-changes` (IOS) or `log-neighbor-changes` (NX-OS) directly under it is an `info` finding. A `no bgp log-neighbor-changes` line does not count as the command, and on NX-OS the last of `log-neighbor-changes` and `no log-neighbor-changes` decides; the per-neighbour `log-neighbor-changes disable` and a line under a `vrf` section are not the router setting. The NX-OS finding says to configure `log-neighbor-changes` under `router bgp`.
 why: |
   `bgp log-neighbor-changes` logs each BGP neighbour going up or down, and each reset. Cisco's BGP command reference says the messages help troubleshoot connectivity problems and measure network stability, that unexpected resets can point to high error rates or packet loss, and that the logging has no substantial performance impact.
 

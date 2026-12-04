@@ -19,11 +19,13 @@ import {
   includesIgnoreCase,
   startsWithIgnoreCase,
   locOf,
+  NXOS_STATEMENT_MARKERS,
 } from '@sentriflow/core';
 import {
   hasChildCommand,
   getChildCommand,
   isShutdown,
+  isNxosInterfaceEnabled,
   isPhysicalPort,
   isTrunkPort,
   isAccessPort,
@@ -899,18 +901,40 @@ export const SnmpNoDefaultCommunity: IRule = {
 };
 
 /**
+ * True when an `snmp-server community <name> ...` line is read-write. The access keyword is the first `ro` or `rw` word; the values of
+ * `view`, `group`, `ipv6` and the NX-OS ACL keywords are names (a view or ACL
+ * called `rw` is not the access), and the community name is skipped. A
+ * community named `rwsnmpcom` is no longer reported, as the earlier substring
+ * test did.
+ */
+const isSnmpReadWrite = (node: ConfigNode): boolean => {
+  const words = node.params.slice(3).map((w) => w.toLowerCase());
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w === 'rw') return true;
+    if (w === 'ro') return false;
+    if (w === 'view' || w === 'group' || w === 'ipv6' || w === 'use-acl' || w === 'use-ipv4acl' || w === 'use-ipv6acl') i++;
+  }
+  return false;
+};
+
+/**
  * NET-SNMP-004: SNMP RW access should be avoided
+ *
+ * Read-write means the word `rw` after the community name (IOS and NX-OS
+ * `snmp-server community <name> [ro | rw]`); NX-OS `group network-admin` is not judged.
  */
 export const SnmpNoRwAccess: IRule = {
   id: 'NET-SNMP-004',
   selector: 'snmp-server community',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Protocol-Security',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Remove SNMP RW access unless specifically required. Use RO for monitoring.',
+    remediation:
+      'Remove SNMP RW access unless specifically required. Use RO for monitoring. On NX-OS, use "ro" or "group network-operator".',
     security: {
       cwe: ['CWE-284'],
       cvssScore: 7.5,
@@ -921,9 +945,7 @@ export const SnmpNoRwAccess: IRule = {
     ],
   },
   check: (node: ConfigNode): RuleResult => {
-    const rawText = node.rawText.toUpperCase();
-
-    if (rawText.includes(' RW')) {
+    if (isSnmpReadWrite(node)) {
       return {
         passed: false,
         message: 'SNMP RW (write) access is configured. This is a security risk.',
@@ -934,7 +956,7 @@ export const SnmpNoRwAccess: IRule = {
       };
     }
 
-    return { passed: true, message: 'SNMP is read-only.', ruleId: 'NET-SNMP-004', nodeId: node.id, level: 'info', loc: node.loc };
+    return { passed: true, message: 'This SNMP community line does not use the "rw" keyword.', ruleId: 'NET-SNMP-004', nodeId: node.id, level: 'info', loc: node.loc };
   },
 };
 
@@ -946,7 +968,9 @@ export const SnmpNoRwAccess: IRule = {
  * Global CDP/LLDP state, read from the top-level statements (looking through
  * the synthetic virtual_root wrapper). IOS and NX-OS spell it differently, and
  * the rules cover both, so the platform is inferred from NX-OS-only top-level
- * statements (`feature <name>`, `vrf context`, `vdc`). Sources:
+ * statements (`feature <name>`, `vrf context`, `vdc`, and the markers shared
+ * with vendor detection: `switchname`, `copp profile`, `nxapi`, `userpassphrase`,
+ * `password strength-check`, a `version n.n(n)` line). Sources:
  * docs/vendor-defaults.md.
  */
 interface GlobalStatements {
@@ -968,7 +992,7 @@ const globalStatementsOf = (ast: ConfigNode[]): GlobalStatements => {
       if (n.type === 'comment') continue;
       const id = n.id.trim().toLowerCase();
       statements.add(id);
-      if (/^(feature\s|vrf context\s|vdc\s)/.test(id)) nxos = true;
+      if (/^(feature\s|vrf context\s|vdc\s)/.test(id) || NXOS_STATEMENT_MARKERS.some((m) => m.test(id))) nxos = true;
     }
   };
   walk(ast);
@@ -986,6 +1010,22 @@ const globalStatementsOf = (ast: ConfigNode[]): GlobalStatements => {
   const result = { statements, nxos };
   globalStatementsCache.set(ast, result);
   return result;
+};
+
+/**
+ * Whether an interface is administratively down, for rules that judge only
+ * interfaces in service. IOS: a `shutdown` line. NX-OS (read from the
+ * configuration, see globalStatementsOf): an Ethernet or Vlan interface is down
+ * unless it has `no shutdown` (isNxosInterfaceEnabled). Without a syntax tree
+ * it is the IOS reading.
+ */
+const isAdminDown = (node: ConfigNode, context: Context | undefined): boolean =>
+  isNxosConfiguration(context) ? !isNxosInterfaceEnabled(node) : isShutdown(node);
+
+/** Whether the configuration is NX-OS (see globalStatementsOf); without a syntax tree it is not. */
+const isNxosConfiguration = (context: Context | undefined): boolean => {
+  const ast = context?.getAst?.();
+  return ast !== undefined && globalStatementsOf(ast).nxos;
 };
 
 /** IOS: top-level "no cdp run". NX-OS: top-level "no cdp enable". */
@@ -1463,6 +1503,9 @@ const bgpKeyNotJudged = (ast: readonly ConfigNode[], node: ConfigNode): boolean 
   });
 };
 
+/** The NX-OS password policy commands, exactly: global statements that set no password. */
+const NXOS_PASSWORD_POLICIES: ReadonlySet<string> = new Set(['strength-check', 'secure-mode', 'prompt username']);
+
 /**
  * NET-SEC-001: Line / bare "password" commands must not be cleartext or type 7
  *
@@ -1476,6 +1519,8 @@ const bgpKeyNotJudged = (ast: readonly ConfigNode[], node: ConfigNode): boolean 
  *
  * Related: NET-SEC-004 (username ... password). "enable password" is covered
  * by NET-AAA-003.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_p_cmds.html
  */
 export const CiscoNoPlaintextPasswords: IRule = {
   id: 'NET-SEC-001',
@@ -1523,7 +1568,13 @@ export const CiscoNoPlaintextPasswords: IRule = {
       };
     }
     const onLine = ast ? isLineConfigPassword(ast, node) : false;
-    return evaluatePasswordStorage({
+    // The NX-OS password policy commands ("password strength-check", "password
+    // secure-mode", "password prompt username") set no password; under a line
+    // section the same words are a line password.
+    if (!onLine && NXOS_PASSWORD_POLICIES.has(params.slice(1).join(' ').toLowerCase())) {
+      return notApplicable;
+    }
+    const result = evaluatePasswordStorage({
       ruleId: 'NET-SEC-001',
       node,
       label: onLine ? 'line password' : '"password" command',
@@ -1532,6 +1583,11 @@ export const CiscoNoPlaintextPasswords: IRule = {
         : `Use "secret" with ${STRONG_STORAGE_HINT} where the platform supports it.`,
       args: params.slice(1),
     });
+    // The shared mask leaves a policy phrase as it is; under a line section it is a password, so mask it here.
+    if (onLine && NXOS_PASSWORD_POLICIES.has(params.slice(1).join(' ').toLowerCase())) {
+      return { ...result, nodeId: 'password ****' };
+    }
+    return result;
   },
 };
 
@@ -1992,18 +2048,29 @@ export const CiscoBgpNeighborAuthentication: IRule = {
 };
 
 /**
+ * A NX-OS prefix peer with a dynamic AS list ("neighbor <prefix> remote-as route-map <name>"): the
+ * BGP configuration guide says its sessions "ignore any configured eBGP multihop time-to-live (TTL)
+ * value", so "ebgp-multihop" does not exempt it from TTL security.
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/configuring-bgp.html
+ */
+const isDynamicAsPrefixPeer = (peer: { id: string; remoteAs: string }): boolean =>
+  peer.id.includes('/') && peer.remoteAs.toLowerCase() === 'route-map';
+
+/**
  * CISCO-BGP-003: eBGP neighbors should have TTL security (GTSM)
+ * On NX-OS the setting is "ttl-security hops <n>" under the neighbor section or its "template peer".
  */
 export const CiscoBgpTtlSecurity: IRule = {
   id: 'CISCO-BGP-003',
   selector: 'router bgp',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Routing',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure "neighbor <ip> ttl-security hops <1-254>" for eBGP peers.',
+    remediation:
+      'Configure "neighbor <ip> ttl-security hops <1-254>" for eBGP peers. On NX-OS, configure "ttl-security hops <1-254>" under "neighbor <ip>" or its "template peer".',
     security: {
       cwe: ['CWE-290'],
     },
@@ -2016,21 +2083,29 @@ export const CiscoBgpTtlSecurity: IRule = {
     // GTSM protects single-hop eBGP sessions: iBGP peers (same AS) are not checked, nor
     // multihop peers ("ttl-security" and "ebgp-multihop" are mutually exclusive on IOS).
     const ebgp = bgpPeers(node).filter(
-      (p) => bgpSessionKind(node, p) !== 'ibgp' && !findBgpNeighborCommand(p.lines, 'ebgp-multihop')
+      (p) =>
+        bgpSessionKind(node, p) !== 'ibgp' &&
+        (isDynamicAsPrefixPeer(p) || !findBgpNeighborCommand(p.lines, 'ebgp-multihop'))
     );
     if (ebgp.length === 0) {
       return passResult('CISCO-BGP-003', node, 'No eBGP neighbors configured.');
     }
     const findings = ebgp
       .filter((p) => !findBgpNeighborCommand(p.lines, 'ttl-security'))
-      .map((p) =>
-        offenderResult(
+      .map((p) => {
+        const line = peerLine(p, node);
+        // An NX-OS neighbor section: its settings are written below "neighbor <ip>".
+        return offenderResult(
           'CISCO-BGP-003',
-          peerLine(p, node),
-          `eBGP peer ${p.id} has no TTL security (GTSM). Configure "neighbor ${p.id} ttl-security hops 1".`,
+          line,
+          `eBGP peer ${p.id} has no TTL security (GTSM). Configure ${
+            line.children.length > 0
+              ? `"ttl-security hops 1" under "neighbor ${p.id}" or its "template peer"`
+              : `"neighbor ${p.id} ttl-security hops 1"`
+          }.`,
           'warning'
-        )
-      );
+        );
+      });
     if (findings.length > 0) return findings;
     return passResult('CISCO-BGP-003', node, 'eBGP peers have TTL security configured.');
   },
@@ -2038,18 +2113,19 @@ export const CiscoBgpTtlSecurity: IRule = {
 
 /**
  * CISCO-BGP-004: BGP neighbors should have maximum-prefix limits
+ * On NX-OS the setting is "maximum-prefix <limit>" under the neighbor's address family or its "template peer-policy".
  */
 export const CiscoBgpMaxPrefix: IRule = {
   id: 'CISCO-BGP-004',
   selector: 'router bgp',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Routing',
   metadata: {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
     remediation:
-      'Configure "neighbor <ip> maximum-prefix <limit> <threshold> restart <minutes>" to prevent route table exhaustion.',
+      'Configure "neighbor <ip> maximum-prefix <limit> <threshold> restart <minutes>" to prevent route table exhaustion. On NX-OS, configure "maximum-prefix <limit>" under the neighbor\'s address family or its "template peer-policy".',
   },
   check: (node: ConfigNode): RuleCheckResult => {
     const peers = bgpPeers(node);
@@ -2059,35 +2135,66 @@ export const CiscoBgpMaxPrefix: IRule = {
     // maximum-prefix is usually set under "address-family"; resolveBgpNeighbors includes those lines.
     const findings = peers
       .filter((p) => !findBgpNeighborCommand(p.lines, 'maximum-prefix'))
-      .map((p) =>
-        offenderResult(
+      .map((p) => {
+        const line = peerLine(p, node);
+        return offenderResult(
           'CISCO-BGP-004',
-          peerLine(p, node),
-          `BGP peer ${p.id} has no maximum-prefix limit. Configure one to prevent route table exhaustion.`,
+          line,
+          `BGP peer ${p.id} has no maximum-prefix limit. Configure ${
+            line.children.length > 0
+              ? '"maximum-prefix <limit>" under the neighbor\'s address family or its "template peer-policy"'
+              : 'one to prevent route table exhaustion'
+          }.`,
           'warning'
-        )
-      );
+        );
+      });
     if (findings.length > 0) return findings;
     return passResult('CISCO-BGP-004', node, 'BGP peers have maximum-prefix configured.');
   },
 };
 
+/** NX-OS writes the router setting without "bgp": "log-neighbor-changes" (the per-neighbor form has "disable"). */
+const NXOS_LOG_NEIGHBOR_CHANGES = /^(?:no\s+)?log-neighbor-changes\s*$/i;
+/** Children only NX-OS has under "router bgp": a "vrf <name>" or "template peer <name>" section (a neighbor with settings below it counts too). */
+const NXOS_BGP_CHILD = /^(?:vrf\s+\S|template\s+peer\s+\S)/i;
+
 /**
  * CISCO-BGP-005: BGP must have log-neighbor-changes enabled
+ * IOS: "bgp log-neighbor-changes". NX-OS: "log-neighbor-changes" directly under "router bgp".
  */
 export const CiscoBgpLogNeighborChanges: IRule = {
   id: 'CISCO-BGP-005',
   selector: 'router bgp',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Routing',
   metadata: {
     level: 'info',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure "bgp log-neighbor-changes" under BGP process.',
+    remediation:
+      'Configure "bgp log-neighbor-changes" under BGP process. On NX-OS, configure "log-neighbor-changes" under "router bgp".',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context?: Context): RuleResult => {
+    // NX-OS: the last of "log-neighbor-changes" and "no log-neighbor-changes" under the router decides.
+    const nxosLine = node.children.filter((c) => NXOS_LOG_NEIGHBOR_CHANGES.test(c.id.trim())).pop();
+    if (nxosLine && !/^no\s/i.test(nxosLine.id.trim())) {
+      return passResult('CISCO-BGP-005', nxosLine, 'BGP log-neighbor-changes is enabled.');
+    }
     if (!hasBgpLogNeighborChanges(node)) {
+      const nxos =
+        nxosLine !== undefined ||
+        isNxosConfiguration(context) ||
+        node.children.some((c) => NXOS_BGP_CHILD.test(c.id.trim()) || (/^neighbor\s/i.test(c.id.trim()) && c.children.length > 0));
+      if (nxos) {
+        return {
+          passed: false,
+          message: 'BGP neighbor-change logging is not configured. Configure "log-neighbor-changes" under "router bgp".',
+          ruleId: 'CISCO-BGP-005',
+          nodeId: node.id,
+          level: 'info',
+          loc: node.loc,
+        };
+      }
       // Cisco documents two defaults: the command reference says logging of
       // neighbor resets "is not enabled", the IOS XE 17.x basic BGP guide says
       // it is enabled by default. Without an explicit "no ..." line the state
@@ -2109,12 +2216,26 @@ export const CiscoBgpLogNeighborChanges: IRule = {
 };
 
 /**
+ * Whether the last top-level `system default switchport` or `no system default
+ * switchport` line is the positive one (NX-OS: interfaces default to Layer 2).
+ */
+const systemDefaultSwitchport = (ast: readonly ConfigNode[]): boolean => {
+  let on = false;
+  for (const n of ast.flatMap((x) => (x.type === 'virtual_root' ? x.children : [x]))) {
+    const id = n.id.trim().toLowerCase();
+    if (id === 'system default switchport') on = true;
+    else if (id === 'no system default switchport') on = false;
+  }
+  return on;
+};
+
+/**
  * CISCO-DATA-001: WAN interfaces should have uRPF enabled
  */
 export const CiscoWanUrpf: IRule = {
   id: 'CISCO-DATA-001',
   selector: 'interface',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Protocol-Security',
   metadata: {
     level: 'warning',
@@ -2130,8 +2251,16 @@ export const CiscoWanUrpf: IRule = {
       { type: 'general', label: 'urpf' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (isShutdown(node) || isLoopbackInterface(node.id) || isTunnelInterface(node.id)) {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    // uRPF is an interface command of Layer 3 interfaces: an NX-OS switchport (a trunk to an "edge" switch) has none.
+    // Layer 2 by a switchport line, or by "system default switchport" with no "no switchport" line.
+    const ast = context?.getAst?.();
+    const nxosSwitchport =
+      isNxosConfiguration(context) &&
+      !hasChildCommand(node, 'no switchport') &&
+      (node.children.some((c) => /^switchport(?:\s|$)/i.test(c.id.trim())) ||
+        (ast !== undefined && systemDefaultSwitchport(ast)));
+    if (isAdminDown(node, context) || isLoopbackInterface(node.id) || isTunnelInterface(node.id) || nxosSwitchport) {
       return passResult('CISCO-DATA-001', node, 'Not applicable.');
     }
     if (!isWanInterface(node)) {
@@ -2277,7 +2406,7 @@ export const CiscoWanNoProxyArp: IRule = {
 export const CiscoNoDirectedBroadcast: IRule = {
   id: 'CISCO-DATA-005',
   selector: 'interface',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Service-Hardening',
   metadata: {
     level: 'error',
@@ -2293,8 +2422,8 @@ export const CiscoNoDirectedBroadcast: IRule = {
       { type: 'general', label: 'smurf-attack' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (isShutdown(node) || isLoopbackInterface(node.id)) {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (isAdminDown(node, context) || isLoopbackInterface(node.id)) {
       return passResult('CISCO-DATA-005', node, 'Not applicable.');
     }
     // Disabled by default since IOS 12.0; only an explicit "ip directed-broadcast" enables it.
@@ -2322,7 +2451,7 @@ export const CiscoNoDirectedBroadcast: IRule = {
 export const CiscoSnmpNoDefaultCommunity: IRule = {
   id: 'CISCO-SNMP-001',
   selector: 'snmp-server community',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Protocol-Security',
   metadata: {
     level: 'error',
@@ -3069,6 +3198,13 @@ const NXOS_TYPE6 =
  *
  * NX-OS stores BGP and OSPF keys as type 3 or 7 with no stronger form, so
  * only the AAA keys, which take type 6, are judged.
+ *
+ * A RADIUS key that is exactly "radsec" is the fixed shared secret of RadSec
+ * (RADIUS over TLS): TLS protects the exchange, so it is not judged when
+ * "radius-server secure tls" is configured. DTLS has no fixed key, so
+ * "key radius/dtls" is still judged.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-radius.html
  */
 export const NxosSecretStorage: IRule = {
   id: 'CISCO-SEC-002',
@@ -3092,28 +3228,37 @@ export const NxosSecretStorage: IRule = {
   },
   check: judgeWholeConfig('CISCO-SEC-002', 'No RADIUS or TACACS+ key is stored in plain text or as type 7.', (ast, scope) => {
     const findings: SecretFinding[] = [];
+    const radsec = new Set<SecretFinding>();
     let aes = false;
+    let tls = false;
     walkStatements(ast, (node) => {
       if (/^feature\s+password\s+encryption\s+aes\b/i.test(node.id)) aes = true;
+      if (/^radius-server\s+secure\s+tls\s*$/i.test(node.id)) tls = true;
       const match = nxosAaaSecret(node);
       const value = match?.value;
       if (!match || !value || value.storage === 'ok') return;
       if (value.storage === 'plain' && isPlaceholderSecret(node.params.slice(value.from, value.to).join(' '))) return;
       const masked = maskSecretParams(node.params, value.from);
       const plain = value.storage === 'plain';
-      findings.push({
+      const finding: SecretFinding = {
         node,
         level: plain ? 'error' : 'warning',
         message: plain
           ? `${match.label} is stored in plain text: "${masked}". ${NXOS_TYPE6}`
           : `${match.label} is stored as type 7, a reversible encoding: "${masked}". ${NXOS_TYPE6}`,
         masked,
-      });
+      };
+      findings.push(finding);
+      // The RadSec shared secret is the fixed word "radsec"; the order of the two lines is free, so decide at the end.
+      if (node.params[0]?.toLowerCase() === 'radius-server' && value.to === value.from + 1 && node.params[value.from]?.toLowerCase() === 'radsec') {
+        radsec.add(finding);
+      }
     });
+    const judged = tls ? findings.filter((f) => !radsec.has(f)) : findings;
     if (!aes && !scope.snippet) {
-      for (const f of findings) f.message += ' This configuration has no "feature password encryption aes".';
+      for (const f of judged) f.message += ' This configuration has no "feature password encryption aes".';
     }
-    return findings;
+    return judged;
   }),
 };
 
