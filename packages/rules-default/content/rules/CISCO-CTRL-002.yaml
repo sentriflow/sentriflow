@@ -14,4 +14,7 @@ sources:
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
   - title: "Cisco: Configure Authentication in Open Shortest Path First"
     url: https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/13697-25.html
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/13697-25.html
+  date: 2026-12-04
 topic: ospf-authentication

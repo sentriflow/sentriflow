@@ -3,11 +3,4 @@ checks: |
   Reads each `router bgp` section on Cisco IOS. A neighbour is a line directly under it that starts with `neighbor` and contains `remote-as`. It counts as shut down when a line directly under the section starts with `neighbor`, names the same address or peer group, and contains `shutdown`. When every such neighbour is shut down, the process is a `warning`, at the `router bgp` line, and the message gives the number of neighbours. A process with no `remote-as` neighbours passes, and so does one with at least one neighbour that is not shut down.
 
   Lines are matched by the words they contain, so `neighbor 192.0.2.2 shutdown graceful 60` counts as shut down, and so does a neighbour whose description contains the word `shutdown`. A peer group with its own `remote-as` line counts as one neighbour; members that take the remote AS from the peer group are not counted. Neighbours inside an `address-family ... vrf` block are not read, so a process whose only active neighbours are in a VRF is reported.
-why: |
-  The `neighbor shutdown` command disables a Border Gateway Protocol (BGP) neighbour or peer group. Cisco's BGP command reference says it terminates any active session for that neighbour or peer group and removes all associated routing information. In `show ip bgp summary`, a neighbour disabled this way shows an Idle status with the Admin entry.
-
-  So when every neighbour is shut down, the BGP process has no active session.
-sources:
-  - title: "Cisco IOS IP Routing: BGP Command Reference, BGP Commands: M through N"
-    url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-m1.html
 topic: bgp-neighbors-shutdown

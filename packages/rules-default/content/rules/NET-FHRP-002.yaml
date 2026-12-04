@@ -12,4 +12,7 @@ sources:
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
   - title: "Cisco: HSRP MD5 Authentication, Network Services Configuration Guide, Cisco IOS XE 17.x"
     url: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ntw-servs/b-network-services/m_fhp-hsrp-md5.html
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  date: 2026-12-04
 topic: fhrp-authentication
