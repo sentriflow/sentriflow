@@ -145,7 +145,7 @@ describe('Cisco IOS login banner', () => {
 });
 
 describe('Cisco IOS dangerous services', () => {
-    test('CISCO-SVC-002 reaches services that do not start with "service"', () => {
+    test('CISCO-SVC-002 reaches services that do not start with "service"; boot network is not listed', () => {
         const config = `service tcp-small-servers
 service password-encryption
 ip finger rfc-compliant
@@ -154,18 +154,18 @@ boot network tftp://192.0.2.1/net.cfg
 ip http server
 `;
         const ids = failures(CiscoNoDangerousServices, config).map((r) => r.nodeId);
-        // "ip http server" is reported by NET-MGMT-005 only (one rule per concern).
+        // "ip http server" is reported by NET-MGMT-005 only (one rule per concern);
+        // "boot network" has no source that names it unsafe.
         expect(ids).toEqual([
             'service tcp-small-servers',
             'ip finger rfc-compliant',
             'ip bootp server',
-            'boot network tftp://192.0.2.1/net.cfg',
         ]);
     });
 
     test('CISCO-SVC-002 has selectors, so it does not run on every node (review 0.8.0)', () => {
         expect(CiscoNoDangerousServices.selector).toBeUndefined();
-        expect(CiscoNoDangerousServices.selectors).toEqual(['service', 'ip finger', 'ip bootp server', 'boot network']);
+        expect(CiscoNoDangerousServices.selectors).toEqual(['service', 'ip finger', 'ip bootp server']);
         const seen: string[] = [];
         const spy: IRule = {
             ...CiscoNoDangerousServices,

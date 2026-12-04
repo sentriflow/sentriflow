@@ -61,6 +61,7 @@ import {
   type SecretFinding,
   type Trailer,
 } from '../common/secret-storage';
+import { absentFinding, judgeOnce, statementsMatching } from '../common/whole-config';
 
 /**
  * A failed result for one offending entry, anchored on its header line.
@@ -1348,11 +1349,15 @@ export const VlanNameRequired: IRule = {
 // ============================================================================
 
 /**
- * NET-SVC-002: IP source-route must be disabled
+ * NET-SVC-002: IP source routing must be disabled
+ *
+ * IOS enables IP source routing by default and does not print the default,
+ * so the rule judges the whole configuration once: an explicit
+ * `ip source-route` line is an error at that line, and a configuration with no
+ * `no ip source-route` line is an absent error at its first statement.
  */
 export const NoIpSourceRoute: IRule = {
   id: 'NET-SVC-002',
-  selector: 'ip source-route',
   vendor: 'cisco-ios',
   category: 'Service-Hardening',
   metadata: {
@@ -1368,24 +1373,61 @@ export const NoIpSourceRoute: IRule = {
       { type: 'general', label: 'routing' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (node.id.toLowerCase() === 'ip source-route') {
-      return {
+  check: judgeOnce((statements, anchor) => {
+    const explicit = statementsMatching(statements, /^ip\s+source-route$/i);
+    if (explicit.length > 0) {
+      return explicit.map((node) => ({
         passed: false,
         message: 'IP source-route is enabled. Disable with "no ip source-route".',
         ruleId: 'NET-SVC-002',
         nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
+        level: 'error' as const,
+        loc: locOf(node),
+      }));
     }
+    const disabled = statementsMatching(statements, /^no\s+ip\s+source-route$/i)[0];
+    if (!disabled) {
+      return absentFinding(
+        'NET-SVC-002',
+        anchor,
+        'error',
+        'No "no ip source-route" line: IOS enables IP source routing by default, so the device forwards packets that carry a source route. Configure "no ip source-route".'
+      );
+    }
+    return passResult('NET-SVC-002', disabled, 'IP source routing is disabled ("no ip source-route").');
+  }),
+};
 
-    return { passed: true, message: 'IP source-route check passed.', ruleId: 'NET-SVC-002', nodeId: node.id, level: 'info', loc: node.loc };
-  },
+/**
+ * The hash type of an `enable [algorithm-type <a>] secret [level <n>] [<type>] <value>`
+ * line: the algorithm named by `algorithm-type` (md5 5, sha256 8, scrypt 9),
+ * else the digit before the value. A value alone, or type 0, is a cleartext
+ * value the device hashes when it reads the line: `undefined`.
+ */
+const enableSecretType = (params: readonly string[]): string | undefined => {
+  const words = params.map((p) => p.toLowerCase());
+  const at = words.indexOf('algorithm-type');
+  if (at !== -1) {
+    const algorithm = words[at + 1];
+    if (algorithm === 'md5') return '5';
+    if (algorithm === 'sha256') return '8';
+    if (algorithm === 'scrypt') return '9';
+  }
+  let i = words.indexOf('secret') + 1;
+  if (i === 0) return undefined;
+  if (words[i] === 'level') i += 2;
+  const type = words[i];
+  // A type digit is always followed by its value; a single word is the value.
+  if (type === undefined || words[i + 1] === undefined || !/^\d$/.test(type) || type === '0') return undefined;
+  return type;
 };
 
 /**
  * NET-AAA-003: Enable secret must use strong encryption (not type 7 or plaintext)
+ *
+ * `enable password` is an error. On `enable secret`, type 4 (one unsalted
+ * SHA-256 iteration, deprecated by Cisco) is an error and type 5 (MD5) a
+ * warning; types 8 and 9, and the `algorithm-type sha256 | scrypt` forms, pass.
  */
 export const EnableSecretStrong: IRule = {
   id: 'NET-AAA-003',
@@ -1428,6 +1470,30 @@ export const EnableSecretStrong: IRule = {
         ruleId: 'NET-AAA-003',
         nodeId: maskSecretLine(node),
         level: 'error',
+        loc: node.loc,
+      };
+    }
+
+    const type = node.params.some((p) => p.toLowerCase() === 'secret') ? enableSecretType(node.params) : undefined;
+    if (type === '4') {
+      return {
+        passed: false,
+        message:
+          'Enable secret uses type 4, a single unsalted SHA-256 pass that Cisco has deprecated. Use type 9 ("enable algorithm-type scrypt secret") or type 8.',
+        ruleId: 'NET-AAA-003',
+        nodeId: maskSecretLine(node),
+        level: 'error',
+        loc: node.loc,
+      };
+    }
+    if (type === '5') {
+      return {
+        passed: false,
+        message:
+          'Enable secret uses type 5 (MD5). Use type 9 ("enable algorithm-type scrypt secret") or type 8 ("enable algorithm-type sha256 secret").',
+        ruleId: 'NET-AAA-003',
+        nodeId: maskSecretLine(node),
+        level: 'warning',
         loc: node.loc,
       };
     }
@@ -1636,11 +1702,50 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const params = node.params;
-    const idx = params.findIndex((p, i) => i >= 2 && p.toLowerCase() === 'password');
-    if (params[0]?.toLowerCase() !== 'username' || idx === -1) {
-      return { passed: true, message: 'Username does not use a "password" keyword.', ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
+    const userName = params[1];
+    if (params[0]?.toLowerCase() !== 'username' || userName === undefined) {
+      return { passed: true, message: 'Not a username line.', ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
+    }
+    const keywordAt = (line: ConfigNode, keyword: string): number =>
+      line.params.findIndex((p, i) => i >= 2 && p.toLowerCase() === keyword);
+    if (keywordAt(node, 'nopassword') !== -1) {
+      return {
+        passed: false,
+        message: `Local user "${userName}" is configured with "nopassword": it logs in without any password. Give it "algorithm-type scrypt secret <password>" (${STRONG_STORAGE_HINT}).`,
+        ruleId: 'NET-SEC-004',
+        nodeId: maskSecretLine(node),
+        level: 'error',
+        loc: node.loc,
+      };
+    }
+    const idx = keywordAt(node, 'password');
+    if (idx === -1) {
+      if (keywordAt(node, 'secret') !== -1) {
+        return { passed: true, message: 'Username uses "secret", not "password".', ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
+      }
+      // A user's attributes can sit on several top-level lines; judge the
+      // user once, at its first line, from all of them. A `username` entry
+      // nested in another section (an SSH public-key chain) is not an account line.
+      const ast = context?.getAst?.();
+      const top = ast ? ast.flatMap((n) => (n.type === 'virtual_root' ? n.children : [n])) : [node];
+      if (!top.includes(node)) {
+        return { passed: true, message: 'Not a local account line.', ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
+      }
+      const lines = top.filter((n) => n.params[0]?.toLowerCase() === 'username' && n.params[1] === userName);
+      const credential = lines.some((l) => ['secret', 'password', 'nopassword', 'sshkey'].some((k) => keywordAt(l, k) !== -1));
+      if (credential || lines[0] !== node) {
+        return { passed: true, message: `Local user "${userName}" has its credential on another line.`, ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
+      }
+      return {
+        passed: false,
+        message: `Local user "${userName}" has neither a "secret" nor a "password" on any of its lines. Give it "algorithm-type scrypt secret <password>" (${STRONG_STORAGE_HINT}).`,
+        ruleId: 'NET-SEC-004',
+        nodeId: maskSecretLine(node),
+        level: 'warning',
+        loc: node.loc,
+      };
     }
     return evaluatePasswordStorage({
       ruleId: 'NET-SEC-004',
@@ -1760,12 +1865,35 @@ const bgpAuthFinding = (
   }
 };
 
+/** A `line vty` section with a `transport input` line that names `ssh`. */
+const vtyAcceptsSsh = (statement: ConfigNode): boolean =>
+  /^line\s+vty\b/i.test(statement.id.trim()) &&
+  statement.children.some((c) => {
+    const words = c.params.map((p) => p.toLowerCase());
+    return words[0] === 'transport' && words[1] === 'input' && words.slice(2).includes('ssh');
+  });
+
+/** True for a `version <major>.<minor>` line of IOS XE 17.10 or later. */
+const isIosXe1710OrLater = (statement: ConfigNode): boolean => {
+  const m = statement.id.trim().match(/^version\s+(\d+)\.(\d+)\b/i);
+  if (!m?.[1] || !m[2]) return false;
+  const major = Number(m[1]);
+  const minor = Number(m[2]);
+  return major > 17 || (major === 17 && minor >= 10);
+};
+
 /**
- * CISCO-MGMT-004: SSH must be version 2
+ * CISCO-MGMT-004: SSH must be set to version 2
+ *
+ * Judged once for the whole configuration. Without `ip ssh version 2`, IOS
+ * runs SSH 1.99 and accepts SSHv1 too, so when SSH is in use (an `ip ssh`
+ * line, `crypto key generate`, or a VTY line whose `transport input` names
+ * `ssh`) a missing line is an absent error. `ip ssh version 1` is an error at
+ * that line. IOS XE 17.10 and later do not support SSH 1.99, so a
+ * configuration whose `version` line is 17.10 or later passes without the line.
  */
 export const CiscoSshVersion2: IRule = {
   id: 'CISCO-MGMT-004',
-  selector: 'ip ssh version',
   vendor: 'cisco-ios',
   category: 'Protocol-Security',
   metadata: {
@@ -1783,19 +1911,40 @@ export const CiscoSshVersion2: IRule = {
       { type: 'general', label: 'protocol' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (node.params[3] === '1') {
-      return {
+  check: judgeOnce((statements, anchor) => {
+    const versions = statementsMatching(statements, /^ip\s+ssh\s+version\s/i);
+    const v1 = versions.filter((v) => v.params[3] === '1');
+    if (v1.length > 0) {
+      return v1.map((node) => ({
         passed: false,
         message: 'SSH version 1 is insecure and deprecated. Configure "ip ssh version 2".',
         ruleId: 'CISCO-MGMT-004',
         nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
+        level: 'error' as const,
+        loc: locOf(node),
+      }));
     }
-    return passResult('CISCO-MGMT-004', node, 'SSH version 2 is configured.');
-  },
+    const v2 = versions.find((v) => v.params[3] === '2');
+    if (v2) return passResult('CISCO-MGMT-004', v2, 'SSH version 2 is configured.');
+    const inUse = statements.some(
+      (s) => /^ip\s+ssh\b/i.test(s.id.trim()) || /^crypto\s+key\s+generate\b/i.test(s.id.trim()) || vtyAcceptsSsh(s)
+    );
+    if (!inUse) return [];
+    const release = statements.find(isIosXe1710OrLater);
+    if (release) {
+      return passResult(
+        'CISCO-MGMT-004',
+        release,
+        'No "ip ssh version 2" line, but IOS XE 17.10 and later do not support SSH 1.99, so the device accepts SSH version 2 only.'
+      );
+    }
+    return absentFinding(
+      'CISCO-MGMT-004',
+      anchor,
+      'error',
+      'SSH is in use and there is no "ip ssh version 2" line: IOS then runs SSH 1.99, which also accepts SSH version 1 connections. Configure "ip ssh version 2".'
+    );
+  }),
 };
 
 /**
@@ -1848,6 +1997,24 @@ export const NxosTelnetFeature: IRule = {
 const BANNER_DISCLOSURE = /\b(cisco|ios|ios-xe)\b|\bversion\s+\d+\.\d+/i;
 
 /**
+ * The text of a `banner <kind> <d>text<d>` statement between its delimiters.
+ * The delimiter is `^C` (how IOS prints the Ctrl-C character) or the first
+ * character after the banner kind; the text ends at the next delimiter, or
+ * at the end of the statement. Without this, a word written straight after
+ * `^C` ("^CIOS-XE") has no word boundary before it.
+ */
+const bannerBody = (rawText: string): string => {
+  const m = rawText.match(/^\s*banner\s+\S+\s*/i);
+  const rest = m ? rawText.slice(m[0].length) : rawText;
+  const caretC = /^\^c/i.test(rest);
+  const delimiter = caretC ? rest.slice(0, 2) : rest.slice(0, 1);
+  if (delimiter === '') return '';
+  const body = rest.slice(delimiter.length);
+  const end = caretC ? body.search(/\^c/i) : body.indexOf(delimiter);
+  return end === -1 ? body : body.slice(0, end);
+};
+
+/**
  * CISCO-MGMT-008: Login banner must not reveal system information
  */
 export const CiscoLoginBannerNoDisclosure: IRule = {
@@ -1867,7 +2034,7 @@ export const CiscoLoginBannerNoDisclosure: IRule = {
   },
   check: (node: ConfigNode): RuleResult => {
     // Whole words only: "ios" must not match "previous" or "various".
-    if (BANNER_DISCLOSURE.test(node.rawText)) {
+    if (BANNER_DISCLOSURE.test(bannerBody(node.rawText))) {
       return {
         passed: false,
         message: 'Login banner reveals system information. Remove vendor/version details from banner.',
@@ -1882,11 +2049,44 @@ export const CiscoLoginBannerNoDisclosure: IRule = {
 };
 
 /**
+ * The words after the version keyword of an `snmp-server user <user> <group>
+ * [remote <host> [udp-port <port>] [vrf <vrf>]] {v1 | v2c | v3 ...}` line,
+ * with the version: the user and group names and the remote engine's values
+ * are skipped, so a group named `v3` or `priv` is not read as a keyword.
+ */
+const snmpUserVersion = (params: readonly string[]): { version: string; after: string[] } | undefined => {
+  const words = params.map((p) => p.toLowerCase());
+  let i = 4;
+  if (words[i] === 'remote') {
+    i += 2;
+    while (words[i] === 'udp-port' || words[i] === 'vrf') i += 2;
+  }
+  const version = words[i];
+  if (version === undefined) return undefined;
+  return { version, after: words.slice(i + 1) };
+};
+
+/**
+ * Whether the words after `v3` on a user line set auth-priv: `[encrypted]
+ * auth <algorithm> <password> priv ...`. The keywords are read at their
+ * positions, so a password spelled `priv` is not the priv keyword.
+ */
+const snmpUserIsAuthPriv = (after: readonly string[]): boolean => {
+  const i = after[0] === 'encrypted' ? 1 : 0;
+  return after[i] === 'auth' && after[i + 3] === 'priv';
+};
+
+/**
  * CISCO-SNMP-003: SNMPv3 users must use authentication and privacy (auth-priv)
+ *
+ * Reads `snmp-server group <group> v3 {noauth | auth | priv}` (the level is
+ * the word after `v3`; IOS prints group lines in full but hides most of a
+ * user line) and `snmp-server user` lines, whose level is read only from the
+ * words after `v3`.
  */
 export const CiscoSnmpv3AuthPriv: IRule = {
   id: 'CISCO-SNMP-003',
-  selector: 'snmp-server user',
+  selectors: ['snmp-server user', 'snmp-server group'],
   vendor: 'cisco-ios',
   category: 'Protocol-Security',
   metadata: {
@@ -1902,14 +2102,31 @@ export const CiscoSnmpv3AuthPriv: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    // Keywords, not substrings: a user or group named "author" or "private" proves nothing.
-    const words = node.params.slice(3).map((p) => p.toLowerCase());
+  check: (node: ConfigNode): RuleCheckResult => {
+    const kind = node.params[1]?.toLowerCase();
+    if (kind === 'group') {
+      // snmp-server group <group> {v1 | v2c | v3 {noauth | auth | priv}} ...
+      if (node.params[3]?.toLowerCase() !== 'v3') return passResult('CISCO-SNMP-003', node, 'Not an SNMPv3 group.');
+      const level = node.params[4]?.toLowerCase();
+      if (level === 'priv') return passResult('CISCO-SNMP-003', node, 'SNMPv3 group uses the priv (auth-priv) security level.');
+      return {
+        passed: false,
+        message: `SNMPv3 group "${node.params[2] ?? ''}" uses the ${level ?? 'missing'} security level: its users are not both authenticated and encrypted. Use "snmp-server group ${node.params[2] ?? '<group>'} v3 priv".`,
+        ruleId: 'CISCO-SNMP-003',
+        nodeId: node.id,
+        level: 'warning',
+        loc: node.loc,
+      };
+    }
+    if (kind !== 'user') return [];
+    // The level is read only after the version keyword: the user and group
+    // names, such as a group called "priv", are not keywords.
+    const parsed = snmpUserVersion(node.params);
     // v1 and v2c user lines have no security level to judge.
-    if (!words.includes('v3')) {
+    if (parsed?.version !== 'v3') {
       return passResult('CISCO-SNMP-003', node, 'Not an SNMPv3 user.');
     }
-    if (!(words.includes('auth') && words.includes('priv'))) {
+    if (!snmpUserIsAuthPriv(parsed.after)) {
       return {
         passed: false,
         message: `SNMPv3 user "${node.params[2] ?? ''}" should use auth-priv security level for authentication and encryption.`,
@@ -1924,12 +2141,16 @@ export const CiscoSnmpv3AuthPriv: IRule = {
 };
 
 /**
- * CISCO-SVC-002: Dangerous services must be disabled
+ * CISCO-SVC-002: Listed services must not be turned on by a configuration line
+ *
+ * Judges the lines that turn a listed service on. A service that is on by the
+ * release's default, with no line, is not judged: no Cisco page read gives
+ * those defaults.
  */
 export const CiscoNoDangerousServices: IRule = {
   id: 'CISCO-SVC-002',
   // The services isDangerousService checks ("ip http server" is NET-MGMT-005's).
-  selectors: ['service', 'ip finger', 'ip bootp server', 'boot network'],
+  selectors: ['service', 'ip finger', 'ip bootp server'],
   vendor: 'cisco-ios',
   category: 'Service-Hardening',
   metadata: {

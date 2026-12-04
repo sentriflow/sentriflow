@@ -1,6 +1,8 @@
 title: "Local user passwords must not be cleartext or type 7"
 checks: |
-  Reads every `username` line on Cisco IOS and NX-OS that uses the `password` keyword. The value after `password` is an `error` when it is cleartext (no type, or type 0) or type 7, one finding per line. Types 5, 6, 8 and 9 pass, and so does every `username ... secret` line.
+  Reads every `username` line on Cisco IOS and NX-OS. On a line with the `password` keyword, the value after it is an `error` when it is cleartext (no type, or type 0) or type 7, one finding per line. Types 5, 6, 8 and 9 pass, and so does every `username ... secret` line. A line with `nopassword` is an `error`, because that user logs in with no password at all.
+
+  A user can have its settings on several `username` lines. A user with none of `secret`, `password`, `nopassword` or the NX-OS `sshkey` on any of its lines is a `warning`, once, at its first line; the lines of a user that has a credential on another line pass. A `username` entry inside another section, such as an SSH public-key chain, is not an account line and passes.
 
   `enable password` is checked by NET-AAA-003, line passwords by NET-SEC-001, and other stored keys by CISCO-SEC-001.
 why: |

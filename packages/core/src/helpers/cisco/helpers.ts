@@ -557,7 +557,10 @@ export const hasTcpKeepalives = (node: ConfigNode): boolean => {
 };
 
 /**
- * Check if service is a dangerous/unnecessary service that should be disabled
+ * Check if service is a dangerous/unnecessary service that should be disabled.
+ * The list holds the services Cisco's IOS hardening guide says to turn off;
+ * `service call-home` and `boot network` are not on it (no source names them
+ * as unsafe).
  */
 export const isDangerousService = (node: ConfigNode): boolean => {
   const cmd = node.id.trim();
@@ -570,11 +573,9 @@ export const isDangerousService = (node: ConfigNode): boolean => {
     'service config',
     'ip http server',
     'service pad',
-    'boot network',
-    'service call-home',
   ];
-  // The command itself or followed by its arguments ("boot network tftp://...",
-  // "ip finger rfc-compliant"); "service padding" is not "service pad".
+  // The command itself or followed by its arguments ("ip finger rfc-compliant");
+  // "service padding" is not "service pad".
   return dangerousServices.some(
     (svc) => equalsIgnoreCase(cmd, svc) || startsWithIgnoreCase(cmd, `${svc} `)
   );

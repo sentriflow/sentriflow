@@ -1284,10 +1284,8 @@ function isDangerousService(node: ConfigNode): boolean
 - service config
 - ip http server
 - service pad
-- boot network
-- service call-home
 
-A command matches when it is one of these or one of these followed by arguments (`boot network tftp://...`, `ip finger rfc-compliant`).
+A command matches when it is one of these or one of these followed by arguments (`ip finger rfc-compliant`). `service call-home` and `boot network` are not on the list.
 
 **Example:**
 ```typescript

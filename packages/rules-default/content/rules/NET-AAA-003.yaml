@@ -1,16 +1,22 @@
 title: "Privileged access must use enable secret, not enable password"
 checks: |
-  Reads every line that starts with `enable` on Cisco IOS. Each `enable password` line is an `error`, whether the password is in cleartext or type 7; the message says when it is type 7. `enable secret` lines pass whatever their type.
+  Reads every line that starts with `enable` on Cisco IOS. Each `enable password` line is an `error`, whether the password is in cleartext or type 7; the message says when it is type 7.
+
+  On an `enable secret` line the hash type is the digit after `secret` (after `level <n>` when there is one), or the algorithm named by `algorithm-type`. Type 4 is an `error`. Type 5, which is MD5 and also what `algorithm-type md5` gives, is a `warning` whose message names types 8 and 9. Types 8 and 9, also given by `algorithm-type sha256` and `algorithm-type scrypt`, pass. A value with no type, or type 0, is cleartext that the device hashes when it reads the line, and passes. A configuration with no `enable` line gets no result.
 
   Line passwords are checked by NET-SEC-001, `username ... password` by NET-SEC-004, and other stored keys (AAA, routing, NTP, IKE) by CISCO-SEC-001.
 why: |
   Cisco's IOS hardening guide says `enable secret` must be used rather than the older `enable password`, which "uses a weak encryption algorithm". That algorithm is the one behind type 7 passwords, and the guide says type 7 passwords "are not a secure form of password storage" and that many tools decode them.
 
-  `enable secret` stores a one-way hash instead. The guide recommends type 9 (scrypt) wherever possible.
+  `enable secret` stores a one-way hash instead, and the type says which one. Cisco's command reference gives type 5 as MD5, type 8 as PBKDF2 with SHA-256 and type 9 as scrypt, and marks the type 4 keyword as deprecated. Cisco's advisory on type 4 explains why: through an implementation mistake, a type 4 hash is one round of SHA-256 with no salt, which stands up to brute force worse than a type 5 hash. The hardening guide recommends type 9 wherever the device supports it.
 sources:
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  - title: "Cisco IOS Security Command Reference: enable secret"
+    url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/security/d1/sec-d1-cr-book/sec-cr-e1.html
+  - title: "Cisco Security Advisory: Cisco IOS and Cisco IOS XE Type 4 Passwords Issue"
+    url: https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-20130318-type4
 checked:
-  against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
-  date: 2026-12-03
+  against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/security/d1/sec-d1-cr-book/sec-cr-e1.html
+  date: 2026-12-04
 topic: plaintext-passwords

@@ -1231,16 +1231,22 @@ routing-options {
     },
     'NET-SEC-004': {
         vendor: 'cisco',
+        // A reversible type 7 password, and a user that needs no password at all.
         fail: `username admin privilege 15 password 7 0822455D0A16
+username guest privilege 1 nopassword
 `,
+        failCount: 2,
         pass: `username admin privilege 15 algorithm-type scrypt secret cisco123
 `,
     },
     // ---- TS: Cisco rules in the website's home demonstration ----
     'NET-AAA-003': {
         vendor: 'cisco',
-        fail: `enable password EXAMPLE-ONLY
+        // An MD5 (type 5) enable secret is a warning; an enable password an error.
+        fail: `enable secret 5 $1$abcd$abcdefghijklmnopqrstu.
+enable password EXAMPLE-ONLY
 `,
+        failCount: 2,
         pass: `enable algorithm-type scrypt secret EXAMPLE-ONLY
 `,
     },
@@ -1294,6 +1300,19 @@ ip http secure-server
         pass: `no ip http server
 no ip http secure-server
 ip http client source-interface Loopback0
+`,
+    },
+    'NET-SVC-002': {
+        vendor: 'cisco',
+        // IOS enables source routing by default and does not print the line.
+        fail: `hostname R1
+interface GigabitEthernet0/0
+ ip address 192.0.2.1 255.255.255.0
+`,
+        pass: `hostname R1
+no ip source-route
+interface GigabitEthernet0/0
+ ip address 192.0.2.1 255.255.255.0
 `,
     },
     'NET-SVC-005': {
@@ -1451,16 +1470,21 @@ vtp version 3
     // ---- TS: Cisco IOS, ported rules ---
     'CISCO-MGMT-004': {
         vendor: 'cisco',
-        fail: `ip ssh version 1
+        // SSH is in use and no "ip ssh version 2": IOS runs SSH 1.99, which accepts SSHv1.
+        fail: `hostname R1
+line vty 0 4
+ transport input ssh
 `,
-        pass: `ip ssh version 2
+        pass: `hostname R1
+ip ssh version 2
+line vty 0 4
+ transport input ssh
 `,
     },
     'CISCO-MGMT-008': {
         vendor: 'cisco',
-        fail: `banner login ^C
-Cisco IOS version 15.2 - authorized access only
-^C
+        // The platform name written straight after the ^C delimiter.
+        fail: `banner login ^CIOS-XE 17.3 router - authorized access only^C
 `,
         // "previous" and "various" must not count as "ios".
         pass: `banner login ^C
@@ -1477,9 +1501,13 @@ Authorized access only. All previous and various sessions are logged.
     },
     'CISCO-SNMP-003': {
         vendor: 'cisco',
-        fail: `snmp-server user monitor authors v3 auth sha AuthPass1
+        // A group at the auth level, and a user with authentication but no privacy.
+        fail: `snmp-server group OPS v3 auth
+snmp-server user monitor OPS v3 auth sha example-auth
 `,
-        pass: `snmp-server user monitor OPS v3 auth sha AuthPass1 priv aes 256 PrivPass1
+        failCount: 2,
+        pass: `snmp-server group OPS v3 priv
+snmp-server user monitor OPS v3 auth sha example-auth priv aes 256 example-priv
 `,
     },
     'CISCO-SVC-002': {

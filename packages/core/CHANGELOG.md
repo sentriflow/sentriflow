@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `isDangerousService(node)` (Cisco helpers) no longer lists `service call-home` and `boot network`: no source names them unsafe. The other services are unchanged.
 - `hasSecurityLogging(security)` (Juniper helpers) is true only when a security log stream has a host address, logging is not disabled and the mode is not `event`. It was true for any `log` statement.
 - `hasRpkiValidation(routingOptions)` (Juniper helpers) is true only with an RPKI cache session or static records (see `getRpkiValidation`). It was true for any `validation` statement, one with only `traceoptions` included.
 - `isBgpGroupExternal(group)` (Juniper helpers) reads only the group's own `type` statement (the last one wins). It was true when any statement of the group contained "type external", a description included.

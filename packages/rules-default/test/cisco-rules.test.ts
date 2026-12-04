@@ -1493,9 +1493,13 @@ username admin password 7 0822455D0A16
             'username admin secret 9 $9$abcdefghijklmnop$qrstuvwxyz0123456789',
             'username admin privilege 15 algorithm-type scrypt secret cisco123',
             'username admin password 8 $8$abcdefghijklmnop$qrstuvwxyz0123456789',
-            'username guest nopassword',
         ])('passes for %s', (line) => {
             expect(failuresOf(CiscoNoPlaintextUsernamePasswords, `\n${line}\n`)).toHaveLength(0);
+        });
+
+        test('nopassword is an error: the user logs in without a password', () => {
+            const failures = failuresOf(CiscoNoPlaintextUsernamePasswords, '\nusername guest nopassword\n');
+            expect(failures.map((r) => r.level)).toEqual(['error']);
         });
     });
 });

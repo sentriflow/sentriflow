@@ -1,8 +1,8 @@
-title: "Small servers, finger, BOOTP, PAD and other listed services must be disabled"
+title: "No line may turn on small servers, finger, BOOTP, PAD or the other listed services"
 checks: |
-  Reads every line on Cisco IOS that starts with `service`, `ip finger`, `ip bootp server` or `boot network`. These are each an `error`, one finding per line, with or without arguments: `service tcp-small-servers`, `service udp-small-servers`, `ip finger`, `service finger`, `ip bootp server`, `service config`, `service pad`, `boot network` and `service call-home`. Other `service` lines, such as `service timestamps` or `service password-encryption`, pass.
+  Reads every line on Cisco IOS that starts with `service`, `ip finger` or `ip bootp server`. These are each an `error`, one finding per line, with or without arguments: `service tcp-small-servers`, `service udp-small-servers`, `ip finger`, `service finger`, `ip bootp server`, `service config` and `service pad`. Other `service` lines, such as `service timestamps`, `service password-encryption` or `service call-home`, pass, and `boot network` lines are not read.
 
-  The `no` forms, such as `no service pad`, are not read. A service that is on because of the release's default, with no line in the configuration, is not found. The HTTP server is checked by NET-MGMT-005.
+  Only lines that turn a service on are judged. The `no` forms, such as `no service pad`, are not read, and a service that is on because of the release's default, with no line in the configuration, is not found: the Cisco pages read give the commands that turn these services off, not their defaults. The HTTP server is checked by NET-MGMT-005.
 why: |
   Cisco's IOS hardening guide says to disable any unnecessary service, as a security best practice. Unneeded services, especially those that use the User Datagram Protocol (UDP), are rarely used for legitimate purposes, but can be used to launch denial-of-service (DoS) and other attacks that packet filtering would otherwise prevent.
 
