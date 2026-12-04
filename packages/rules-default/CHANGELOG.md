@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - CISCO-REF-002: the message for an SNMP, NTP or HTTP server ACL that does not exist now reads "Cisco's ACL guide says all packets pass when an access list referenced by name does not exist. It does not say so for this command or for numbered ACLs, so assume this filter admits every host." The level stays `warning`.
-- Rule pages: rule explanations for 7 rules (CISCO-MGMT-009, PAN-MGMT-004, ARU-SEC-001, ARU-NTP-001, AOSSW-TIME-001, ARU-AAA-001, AOSSW-SEC-003) were rewritten from vendor documentation and RFCs; the explanations of NET-FHRP-002, NET-ROUTE-001, CISCO-REF-002 and NET-ACCESS-001 were corrected; ARU-LOG-001 no longer has an explanation.
+- Rule pages: rule explanations for 7 rules (CISCO-MGMT-009, PAN-MGMT-004, ARU-SEC-001, ARU-NTP-001, AOSSW-TIME-001, ARU-AAA-001, AOSSW-SEC-003) were rewritten from vendor documentation and RFCs; the explanations of NET-FHRP-002, CISCO-REF-002 and NET-ACCESS-001 and the check description of NET-ROUTE-001 were corrected; ARU-LOG-001 no longer has an explanation.
 
 ## [0.11.0] - 2026-12-04
 
