@@ -2020,8 +2020,12 @@ export const InterfaceUrpfRequired: IRule = {
 /** Words in an interface description that mark an external link. */
 const EXTERNAL_DESCRIPTION = /\b(wan|isp|external|uplink|internet)\b/i;
 
+/** The message of an interface HUAWEI-IF-009 does not judge, with the words it reads (keep in step with EXTERNAL_DESCRIPTION). */
+const NOT_JUDGED_MESSAGE =
+  'Not judged: the description does not mark this interface as WAN or external (words: wan, isp, external, uplink, internet)';
+
 /**
- * HUAWEI-IF-009: External interfaces should have LLDP disabled
+ * HUAWEI-IF-009: Interfaces described as WAN or external should have LLDP disabled
  *
  * Interfaces whose description names an external link (WAN, ISP, external,
  * uplink, Internet as whole words) should run `undo lldp enable` unless LLDP
@@ -2054,7 +2058,7 @@ export const InterfaceLldpDisabled: IRule = {
       const description = /^description\s+(.+)$/i.exec(lineOf(c))?.[1];
       return description !== undefined && EXTERNAL_DESCRIPTION.test(description.replace(/[-_]/g, ' '));
     });
-    if (!external) return pass('HUAWEI-IF-009', node, 'Interface is not described as external.');
+    if (!external) return pass('HUAWEI-IF-009', node, NOT_JUDGED_MESSAGE);
 
     const lldpOff = node.children.some((c) => /^(undo\s+lldp\s+enable|lldp\s+disable|lldp\s+admin-status\s+disable)$/i.test(lineOf(c)));
     if (lldpOff || hasGlobalLine(context, node, 'undo lldp enable')) {

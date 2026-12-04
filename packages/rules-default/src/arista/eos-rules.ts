@@ -1804,8 +1804,14 @@ export const EosControlPlaneAcl: IRule = {
   }),
 };
 
+/** Description words that mark an interface as external (see isExternalInterface in the core helpers). */
+const EXTERNAL_DESCRIPTION_WORDS = ['wan', 'internet', 'isp', 'external', 'peering'] as const;
+
+/** The message of an interface the description-based rules do not judge, with the words they read. */
+const NOT_JUDGED_MESSAGE = `Not judged: the description does not mark this interface as WAN or external (words: ${EXTERNAL_DESCRIPTION_WORDS.join(', ')})`;
+
 /**
- * ARISTA-CTRL-002: External interfaces should disable ICMP redirects
+ * ARISTA-CTRL-002: Interfaces described as WAN or external should disable ICMP redirects
  */
 export const EosNoIcmpRedirects: IRule = {
   id: 'ARISTA-CTRL-002',
@@ -1829,7 +1835,7 @@ export const EosNoIcmpRedirects: IRule = {
       return passResult('ARISTA-CTRL-002', node, 'Interface is shutdown.');
     }
     if (!isExternalInterface(node)) {
-      return passResult('ARISTA-CTRL-002', node, 'Not identified as external interface.');
+      return passResult('ARISTA-CTRL-002', node, NOT_JUDGED_MESSAGE);
     }
     if (!hasNoIpRedirects(node)) {
       return failResult(
@@ -2617,7 +2623,7 @@ export const EosRpkiOriginValidation: IRule = {
 };
 
 /**
- * ARISTA-SPOOF-001: External interfaces should have uRPF configured
+ * ARISTA-SPOOF-001: Interfaces described as WAN or external should have uRPF configured
  */
 export const EosExternalUrpf: IRule = {
   id: 'ARISTA-SPOOF-001',
@@ -2641,7 +2647,7 @@ export const EosExternalUrpf: IRule = {
       return passResult('ARISTA-SPOOF-001', node, 'Interface is shutdown.');
     }
     if (!isExternalInterface(node)) {
-      return passResult('ARISTA-SPOOF-001', node, 'Not identified as external interface.');
+      return passResult('ARISTA-SPOOF-001', node, NOT_JUDGED_MESSAGE);
     }
     const urpf = getUrpfMode(node);
     if (!urpf.enabled) {

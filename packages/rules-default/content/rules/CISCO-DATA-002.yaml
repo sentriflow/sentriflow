@@ -1,8 +1,8 @@
-title: "External interfaces should not send ICMP redirects"
+title: "Interfaces described as WAN or external should not send ICMP redirects"
 checks: |
-  Reads each `interface` on Cisco IOS that is not `shutdown` or a Loopback. Only external interfaces are judged, recognised by a whole word of their `description`: `wan`, `internet`, `isp`, `external`, `outside`, `border`, `edge`, `dmz` or `perimeter`. An external interface without `no ip redirects` is a `warning`.
+  Reads each `interface` on Cisco IOS that is not `shutdown` or a Loopback. Only an interface described as WAN or external is judged: a whole word of its `description` is `wan`, `internet`, `isp`, `external`, `outside`, `border`, `edge`, `dmz` or `perimeter`. Such an interface without `no ip redirects` is a `warning`.
 
-  Interfaces without such a description are not judged. ICMP unreachables are checked by CISCO-DATA-003 and proxy ARP by CISCO-DATA-004.
+  Interfaces without such a description are not judged, whatever their address; the result is a pass whose message says "Not judged" and lists these words. ICMP unreachables are checked by CISCO-DATA-003 and proxy ARP by CISCO-DATA-004.
 why: |
   IOS sends an ICMP redirect when it routes a packet back out of the interface it arrived on, to tell the sender about a better next hop. Cisco's IOS hardening guide says an attacker can make the router send many redirects, which raises its CPU load, and recommends turning them off with `no ip redirects`.
 sources:

@@ -1130,8 +1130,15 @@ export const CdpDisabledOnExternal: IRule = {
   },
 };
 
+/** The message of an interface the description-based rules do not judge, with the words they read. */
+const notJudgedMessage = (words: readonly string[]): string =>
+  `Not judged: the description does not mark this interface as WAN or external (words: ${words.join(', ')})`;
+
+/** Description words that mark an external-facing port for NET-SVC-006 (see isExternalFacing in the core helpers). */
+const LLDP_EXTERNAL_WORDS = ['wan', 'external', 'internet', 'isp', 'dmz', 'perimeter'] as const;
+
 /**
- * NET-SVC-006: LLDP should be disabled on external-facing and endpoint ports
+ * NET-SVC-006: LLDP should be disabled on interfaces described as external-facing and on endpoint ports
  */
 export const LldpDisabledOnExternal: IRule = {
   id: 'NET-SVC-006',
@@ -1212,6 +1219,17 @@ export const LldpDisabledOnExternal: IRule = {
           loc: node.loc,
         };
       }
+    }
+
+    if (!isExternalFacing(node) && !isEndpointPort(node)) {
+      return {
+        passed: true,
+        message: `${notJudgedMessage(LLDP_EXTERNAL_WORDS)} and it is not an endpoint port.`,
+        ruleId: 'NET-SVC-006',
+        nodeId: node.id,
+        level: 'info',
+        loc: node.loc,
+      };
     }
 
     return { passed: true, message: 'LLDP configuration is appropriate.', ruleId: 'NET-SVC-006', nodeId: node.id, level: 'info', loc: node.loc };
@@ -2229,8 +2247,14 @@ const systemDefaultSwitchport = (ast: readonly ConfigNode[]): boolean => {
   return on;
 };
 
+/** Description words that mark a WAN interface for CISCO-DATA-001 (see isWanInterface in the core helpers). */
+const URPF_WAN_WORDS = ['wan', 'internet', 'isp', 'external', 'outside', 'border', 'edge'] as const;
+
+/** Description words that mark an external interface for CISCO-DATA-002..004 (isWanInterface or isExternalFacing). */
+const EXTERNAL_INTERFACE_WORDS = [...URPF_WAN_WORDS, 'dmz', 'perimeter'] as const;
+
 /**
- * CISCO-DATA-001: WAN interfaces should have uRPF enabled
+ * CISCO-DATA-001: Interfaces described as WAN or external should have uRPF enabled
  */
 export const CiscoWanUrpf: IRule = {
   id: 'CISCO-DATA-001',
@@ -2264,7 +2288,7 @@ export const CiscoWanUrpf: IRule = {
       return passResult('CISCO-DATA-001', node, 'Not applicable.');
     }
     if (!isWanInterface(node)) {
-      return passResult('CISCO-DATA-001', node, 'Not a WAN interface.');
+      return passResult('CISCO-DATA-001', node, notJudgedMessage(URPF_WAN_WORDS));
     }
     if (!hasUrpf(node)) {
       return {
@@ -2288,13 +2312,13 @@ interface ExternalInterfaceCheck {
   ok: string;
 }
 
-/** Shared check of CISCO-DATA-002..004: an external interface must disable a feature. */
+/** Shared check of CISCO-DATA-002..004: an interface described as external must disable a feature. */
 const checkExternalInterface = (node: ConfigNode, opts: ExternalInterfaceCheck): RuleResult => {
   if (isShutdown(node) || isLoopbackInterface(node.id)) {
     return passResult(opts.ruleId, node, 'Not applicable.');
   }
   if (!isWanInterface(node) && !isExternalFacing(node)) {
-    return passResult(opts.ruleId, node, 'Not an external interface.');
+    return passResult(opts.ruleId, node, notJudgedMessage(EXTERNAL_INTERFACE_WORDS));
   }
   if (!opts.present(node)) {
     return {
@@ -2310,7 +2334,7 @@ const checkExternalInterface = (node: ConfigNode, opts: ExternalInterfaceCheck):
 };
 
 /**
- * CISCO-DATA-002: WAN interfaces should have IP redirects disabled
+ * CISCO-DATA-002: Interfaces described as WAN or external should have IP redirects disabled
  */
 export const CiscoWanNoIpRedirects: IRule = {
   id: 'CISCO-DATA-002',
@@ -2371,7 +2395,7 @@ export const CiscoWanNoIpUnreachables: IRule = {
 };
 
 /**
- * CISCO-DATA-004: WAN interfaces should have proxy-arp disabled
+ * CISCO-DATA-004: Interfaces described as WAN or external should have proxy-arp disabled
  */
 export const CiscoWanNoProxyArp: IRule = {
   id: 'CISCO-DATA-004',

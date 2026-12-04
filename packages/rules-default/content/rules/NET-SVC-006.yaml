@@ -1,10 +1,10 @@
-title: "LLDP should be disabled on external-facing and endpoint ports"
+title: "Interfaces described as external, and endpoint ports, should have LLDP disabled"
 checks: |
   Reads each physical `interface` on Cisco IOS and NX-OS that is not `shutdown` (Loopback, Null, Vlan, Tunnel, Port-channel, BVI and NVE interfaces are skipped).
 
   The port's role comes from its `description`. A port is external-facing when a whole word of the description is `wan`, `external`, `internet`, `isp`, `dmz` or `perimeter`. It is an endpoint port when the description contains `endpoint:`, `user:`, `workstation`, `desktop` or `desk`, or, with no description, when it has `switchport mode access`. It is a phone or access-point port when the description contains `phone`, `voice`, `cisco-ap`, `aruba-ap`, `ap-` or `-ap`, or, with no description, when it has `switchport voice vlan`.
 
-  An external-facing or endpoint port without both `no lldp transmit` and `no lldp receive` is reported. Phone and access-point ports pass, except one whose description contains `cisco-ap`: without both commands it is reported too. Ports with none of these roles are not judged.
+  An external-facing or endpoint port without both `no lldp transmit` and `no lldp receive` is reported. Phone and access-point ports pass, except one whose description contains `cisco-ap`: without both commands it is reported too. Ports with none of these roles are not judged, whatever their address; the result is a pass whose message says "Not judged", lists the external-facing words (`wan`, `external`, `internet`, `isp`, `dmz`, `perimeter`) and says the port is not an endpoint port. An external-facing port is therefore found only through its description.
 
   The level depends on the global LLDP setting. With `lldp run` on IOS, or `feature lldp` on NX-OS, a finding is a `warning`. With `no lldp run` on IOS, or without `feature lldp` on NX-OS, LLDP is off and every interface passes. On IOS with neither `lldp run` nor `no lldp run`, a finding is `info`, and its message says that the LLDP default depends on the platform. The rule reads a configuration as NX-OS when it has a top-level `feature`, `vrf context` or `vdc` line, a `version n.n(n)` line, or a `switchname`, `copp profile`, `nxapi http|https|ssl`, `userpassphrase` or `[no] password strength-check` line, and none of `cdp run`, `no cdp run`, `lldp run` or `no lldp run` at the top level. CDP is checked by NET-SVC-005.
 why: |
