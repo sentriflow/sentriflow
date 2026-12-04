@@ -420,9 +420,9 @@ sentriflow -D ./configs -R -f human
 
 ## Relating Findings to Frameworks
 
-The built-in rules check the settings that vendor hardening guides commonly ask for: authentication, access control, logging and service hardening. The rule explanations on the website rest on vendor documentation and standards. The rules do not carry framework control mappings (which rule maps to which NIST, PCI DSS or CIS control), so SentriFlow does not report results per framework on its own.
+The built-in rules check the settings that vendor hardening guides commonly ask for: authentication, access control, logging and service hardening. The rule explanations on the website rest on vendor documentation and standards. The rules themselves carry no framework tags. The website lists the [related NIST CSF 2.0 controls](https://www.sentriflow.com.au/frameworks/nist-csf/), and each rule page shows its own under "Related controls". Each entry names a rule, the NIST CSF 2.0 subcategory that the checked setting relates to, and a note in SentriFlow's own words. Each mapping was drafted from NIST CSWP 29, the CSF 2.0 publication, and checked against it by a separate automated pass; an independent automated review then checked a sample. The data is in [`packages/rules-default/content/frameworks/`](https://github.com/sentriflow/sentriflow/tree/main/packages/rules-default/content/frameworks).
 
-If your auditors need that mapping, keep it alongside your configuration and key it by rule ID. The `category` field on [custom rules](/authoring/json-rules) can also carry your own framework labels.
+These are related controls only. SentriFlow checks device settings; it does not assess or certify a network against any framework, and your assessor decides what applies to your environment. For other frameworks, or controls the file does not list, keep your own mapping alongside your configuration and key it by rule ID. The `category` field on [custom rules](/authoring/json-rules) can also carry your own framework labels.
 
 ---
 

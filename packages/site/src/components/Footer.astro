@@ -1,6 +1,12 @@
 ---
-/** Site footer (site design 2.2), trimmed to pages that exist in this phase. */
+/**
+ * Site footer (site design 2.2), trimmed to pages that exist in this phase. The
+ * Tool column links /frameworks/ only while a framework is published (0022 §5).
+ */
+import { getSiteData } from '../lib/data';
 import { build, links } from '../lib/site';
+
+const frameworks = getSiteData().frameworks.some((f) => f.published);
 
 type Item = { href: string; label: string; ext?: boolean };
 const cols: Array<{ title: string; items: Item[] }> = [
@@ -11,6 +17,7 @@ const cols: Array<{ title: string; items: Item[] }> = [
       { href: '/rules/', label: 'Rules' },
       { href: '/vendors/', label: 'Vendors' },
       { href: '/ci/', label: 'CI' },
+      ...(frameworks ? [{ href: '/frameworks/', label: 'Frameworks' }] : []),
       { href: '/#install', label: 'Install' },
       { href: links.vscode, label: 'VS Code extension', ext: true },
       { href: links.changelog, label: 'Changelog', ext: true },

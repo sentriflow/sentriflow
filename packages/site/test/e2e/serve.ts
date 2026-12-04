@@ -1,12 +1,13 @@
 /**
  * Serves dist/ over HTTP with the headers public/_headers assigns to each path.
  * Used by Playwright's webServer: `bun test/e2e/serve.ts` (PORT, default 4321).
+ * SITE_DIST serves another build instead (test/e2e/serve-frameworks.ts).
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { headersFor, parseHeaders } from './headers';
 
-const DIST = resolve(import.meta.dir, '..', '..', 'dist');
+const DIST = resolve(process.env['SITE_DIST'] || join(import.meta.dir, '..', '..', 'dist'));
 const PORT = Number(process.env['PORT'] ?? 4321);
 const blocks = parseHeaders(readFileSync(join(DIST, '_headers'), 'utf8'));
 

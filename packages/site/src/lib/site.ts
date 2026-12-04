@@ -59,3 +59,8 @@ export const build = {
 export function ruleEditUrl(id: string): string {
   return `${REPO}/edit/main/packages/rules-default/content/rules/${id}.yaml`;
 }
+
+/** A framework mapping file (decision 0022) at main, as GitHub shows it. */
+export function frameworkFileUrl(slug: string): string {
+  return `${REPO}/blob/main/packages/rules-default/content/frameworks/${slug}.yaml`;
+}

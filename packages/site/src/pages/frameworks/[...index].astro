@@ -1,0 +1,29 @@
+---
+/**
+ * The frameworks index (site design 3.6), at /frameworks/: the published
+ * frameworks as plain links with one sentence each, under the same disclaimer.
+ * A rest route, not index.astro, so that the page exists only while at least
+ * one framework is published (decision 0022 §5): with none, getStaticPaths
+ * returns nothing and there is no /frameworks/ at all.
+ */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Callout from '../../components/Callout.astro';
+import { getSiteData } from '../../lib/data';
+import { FRAMEWORKS_INDEX_DESCRIPTION, FRAMEWORKS_INDEX_TITLE, frameworkLabel, frameworkSummary, frameworksDisclaimer } from '../../lib/text';
+
+export function getStaticPaths() {
+  return getSiteData().frameworks.some((f) => f.published) ? [{ params: { index: undefined } }] : [];
+}
+
+const { frameworks, vendors } = getSiteData();
+const published = frameworks.filter((f) => f.published);
+---
+<BaseLayout title={FRAMEWORKS_INDEX_TITLE} description={FRAMEWORKS_INDEX_DESCRIPTION} path="/frameworks/">
+<div class="wrap page framework">
+  <h1>Frameworks</h1>
+  <Callout kind="note"><p>{frameworksDisclaimer(published)}</p></Callout>
+  <ul class="fw-list">
+    {published.map((f) => <li><a href={`/frameworks/${f.slug}/`}>{frameworkLabel(f)}</a>: {frameworkSummary(f, vendors)}</li>)}
+  </ul>
+</div>
+</BaseLayout>

@@ -45,3 +45,20 @@ export function pageCommitDates(siteRoot) {
   }
   return dates;
 }
+
+/**
+ * The newest commit date (YYYY-MM-DD) of one file, path relative to `cwd`;
+ * undefined without git, in a shallow clone, or for a file git does not know.
+ * @param {string} cwd
+ * @param {string} path
+ * @returns {string | undefined}
+ */
+export function fileCommitDate(cwd, path) {
+  if (isShallowRepository(cwd)) return undefined;
+  try {
+    const out = execFileSync('git', ['log', '-1', '--format=%cs', '--', path], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return out.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}

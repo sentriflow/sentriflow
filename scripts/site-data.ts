@@ -7,6 +7,8 @@
 // deploy job sets it to a worktree of the latest release tag (scripts/site-engine-root.sh);
 // content, the corpus summary, the home sample and the playground samples always come from this repo.
 // Content directory: SENTRIFLOW_CONTENT_DIR, else packages/rules-default/content.
+// Framework mappings are shown on rule pages only while FRAMEWORKS_PUBLISHED is on
+// (packages/site/src/lib/flags.mjs; SITE_FRAMEWORKS_PUBLISHED=1 or =0 overrides it).
 // --home-sample <file> exists for tests only.
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,6 +17,8 @@ import { parseArgs } from 'node:util';
 import type { CorpusSummary } from './corpus/summary';
 import { loadContent } from './site-data/content';
 import { loadEngine, SiteDataError } from './site-data/engine';
+import { buildFrameworks } from './site-data/framework-data';
+import { loadFrameworks } from './site-data/frameworks';
 import { buildHome } from './site-data/home';
 import { buildSamples } from './site-data/samples';
 import { buildUpcoming, prereleaseIds, removedIds, ruleHistory } from './site-data/history';
@@ -22,6 +26,7 @@ import { buildRules } from './site-data/rules';
 import type { RuleHistory } from './site-data/history';
 import type { SiteData } from './site-data/types';
 import { buildVendors } from './site-data/vendors';
+import { FRAMEWORKS_PUBLISHED, REVIEWED_FRAMEWORKS } from '../packages/site/src/lib/flags.mjs';
 
 const REPO = resolve(import.meta.dir, '..');
 const HOME_SAMPLE = 'tests/fixtures/site/edge-rtr-01.cfg';
@@ -75,6 +80,12 @@ export async function buildSiteData(engineRoot: string, contentDir: string, home
 
     // Content dates come from the repo the content is read from, not the engine root.
     const rules = buildRules(engine, content, corpus, history, releaseDate, REPO);
+    // Mappings are checked against this repository's rules and then restricted to the
+    // engine root's (preflight A5): a mapping to a rule added after the release is left out.
+    const repoRuleIds = resolve(engineRoot) === REPO ? active : (await loadEngine(REPO)).rules.map((r) => r.id);
+    // A mapping file whose slug is not in REVIEWED_FRAMEWORKS fails the build; only listed frameworks are published.
+    const mappings = loadFrameworks(join(contentDir, 'frameworks'), new Set(repoRuleIds), new Set(content.vendors.map((v) => v.id)), REVIEWED_FRAMEWORKS);
+    const frameworks = buildFrameworks(mappings, rules, FRAMEWORKS_PUBLISHED, REVIEWED_FRAMEWORKS);
     const vendors = buildVendors(engine, content, corpus, rules);
     const home = buildHome(engine, homeSample);
     const playground = buildSamples(engine, join(REPO, SAMPLES_DIR, 'samples.yaml'), join(REPO, SAMPLES_DIR));
@@ -105,6 +116,7 @@ export async function buildSiteData(engineRoot: string, contentDir: string, home
         prerelease,
         home,
         playground,
+        frameworks,
     };
 }
 
@@ -124,7 +136,10 @@ async function main(): Promise<void> {
     const data = await buildSiteData(engineRoot, contentDir, sample);
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, `${JSON.stringify(data)}\n`);
-    console.log(`site-data: ${data.rules.length} rules, ${data.vendors.length} vendors, ${data.removed.length} removed, ${data.prerelease.length} prerelease -> ${out}`);
+    const published = data.frameworks.filter((f) => f.published).length;
+    console.log(
+        `site-data: ${data.rules.length} rules, ${data.vendors.length} vendors, ${data.removed.length} removed, ${data.prerelease.length} prerelease, ${data.frameworks.length} frameworks (${published} published) -> ${out}`,
+    );
 }
 
 if (import.meta.main) {

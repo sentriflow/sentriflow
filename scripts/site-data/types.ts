@@ -6,7 +6,7 @@ import type { IRule, JsonRuleFile } from '@sentriflow/core';
 import type * as Core from '../../packages/core/src/index';
 import type { RuleExample, runExample } from '../../packages/rules-default/examples/index';
 
-export type { DemoFinding, ExampleFinding, HomeDemo, Level, PlaygroundSample, PrereleaseRule, RemovedRule, SiteData, SiteRule, SiteVendor, Source } from '../../packages/site/src/lib/types';
+export type { DemoFinding, ExampleFinding, FrameworkRef, HomeDemo, Level, PlaygroundSample, PrereleaseRule, RemovedRule, SiteData, SiteFramework, SiteRule, SiteVendor, Source } from '../../packages/site/src/lib/types';
 
 export interface Engine {
     root: string;

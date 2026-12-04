@@ -70,7 +70,7 @@ Contributions are accepted under Apache-2.0 with a [DCO 1.1](https://developerce
 
 1. Place rules in the appropriate vendor file under `packages/rules-default/src/` and add them to that vendor's rule array, so they are in `allRules` (a test fails for a rule that is defined but not exported)
 2. Follow the rule ID format: `[A-Z][A-Z0-9_-]{2,49}` (e.g., `SEC-001`, [`NET-TRUNK-001`](https://www.sentriflow.com.au/rules/NET-TRUNK-001/))
-3. Include metadata: `level`, `description`, `remediation`. A rule in a security category (`Authentication`, `Session-Management`, `Service-Hardening`, `Protocol-Security`, `Security-Profiles`, `VPN`) needs at least one CWE in `security.cwe`; built-in rules carry no compliance-framework tags or categories
+3. Include metadata: `level`, `description`, `remediation`. A rule in a security category (`Authentication`, `Session-Management`, `Service-Hardening`, `Protocol-Security`, `Security-Profiles`, `VPN`) needs at least one CWE in `security.cwe`; built-in rules carry no framework tags or categories: related framework controls live only in the checked mapping files under `packages/rules-default/content/frameworks/`
 4. Add a failing and a passing fixture for the rule to the registry in `packages/rules-default/test/fixture-coverage.test.ts`
 5. A rule that inspects many entries reports one finding per offending entry, at that entry's line (`locOf()`)
 6. A rule that judges an absent setting by the vendor's default records that default and its source in `docs/vendor-defaults.md`

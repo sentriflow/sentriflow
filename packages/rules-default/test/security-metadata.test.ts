@@ -3,12 +3,14 @@
 // - Every rule in a security category carries at least one CWE id, so SARIF
 //   consumers (GitHub Code Scanning) can classify and rank its findings.
 // - CWE ids and CVSS data are well-formed.
-// - Framework control mappings (NIST CSF, PCI DSS, CIS) are not part of the
-//   open rules: no compliance-type tags, no framework-prefixed
-//   tag labels or categories.
+// - Framework control mappings (NIST CSF, PCI DSS, CIS) live only in the checked
+//   mapping files under content/frameworks/ (decision 0022), never on a rule:
+//   no compliance-type tags, no framework-prefixed tag labels or categories.
 
 import { describe, expect, test } from 'bun:test';
+import { join } from 'node:path';
 import type { IRule } from '@sentriflow/core';
+import { loadFrameworks } from '../../../scripts/site-data/frameworks';
 import { allRules } from '../src/index';
 import { collectAllExportedRules } from './helpers/collect-rules';
 
@@ -73,7 +75,7 @@ describe('Security metadata (decision 0003)', () => {
         expect(bad).toEqual([]);
     });
 
-    test('no open rule carries framework control mappings', async () => {
+    test('framework mappings live only in the checked mapping files (decision 0022)', async () => {
         const bad: string[] = [];
         for (const rule of await collectAllExportedRules()) {
             for (const tag of rule.metadata.tags ?? []) {
@@ -86,5 +88,10 @@ describe('Security metadata (decision 0003)', () => {
             }
         }
         expect(bad).toEqual([]);
+
+        // The mapping files load (every entry checked, every rule id active) and hold at least one mapping.
+        const frameworks = loadFrameworks(join(import.meta.dir, '../content/frameworks'), new Set(allRules.map((r) => r.id)));
+        const mappings = frameworks.flatMap((f) => f.controls.flatMap((c) => c.rules));
+        expect(mappings.length).toBeGreaterThan(0);
     });
 });
