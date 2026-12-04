@@ -77,6 +77,8 @@ describe('maskSecretText: keyword lines', () => {
     ['password strength-check example-pass', `password ${M}`],
     ['password secure-mode example-pass', `password ${M}`],
     ['password prompt username example-pass', `password ${M}`],
+    // `password prompt` alone is not an NX-OS command (only `[no] password prompt username` is): `prompt` may be a password
+    ['password prompt', `password ${M}`],
     // A secret that is a skip or storage word of another keyword or vendor
     ['snmp-server community read RO', `snmp-server community ${M}`],
     ['username admin password local role x', `username admin password ${M}`],
@@ -147,6 +149,7 @@ describe('maskSecretText: keyword lines', () => {
     'password secure-mode',
     'password prompt username',
     'no password prompt username',
+    'no password secure-mode',
     'route-map RM permit 10',
     ' set community 65000:100 additive',
     'ip community-list standard CL permit 65000:1',

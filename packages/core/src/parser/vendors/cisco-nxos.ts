@@ -5,18 +5,31 @@ import type { VendorSchema } from '../VendorSchema';
 /**
  * Commands of a `vlan <list>` block (config-vlan mode), each also with `no`:
  * `name`, `state`, `shutdown`, `mode ce|fabricpath`, `vn-segment`,
- * `private-vlan ...`, `remote-span`, `xconnect`. In flattened text the block
- * ends at the first other command (see BlockStarterDef.body).
+ * `private-vlan ...`, `remote-span`, `xconnect`. The list is closed: in
+ * flattened text the block ends at the first other command, and that line and
+ * the ones after it are top-level (see BlockStarterDef.body).
  */
 const VLAN_BODY = /^(?:no\s+)?(?:name|state|shutdown|mode|vn-segment|private-vlan|remote-span|xconnect)\b/i;
 
 /**
  * Commands of a `role name <name>` block (config-role mode), each also with
- * `no`: `rule <n> ...`, `description`, the `vlan|interface|vrf|vsan policy
- * deny` sub-modes and their `permit vlan|interface|vrf|vsan ...` lines.
+ * `no`: `rule <n> ...`, `description`, and the `vlan|vsan policy deny`
+ * sub-modes and their `permit vlan|vsan ...` lines, which are commands here
+ * (flattened text cannot tell a `permit` line from its sub-mode). The
+ * `interface|vrf policy deny` sub-modes are blocks of their own
+ * (ROLE_POLICY_BLOCK).
  */
-const ROLE_BODY =
-  /^(?:no\s+)?(?:rule\s+\d+|description\b|(?:vlan|interface|vrf|vsan)\s+policy\b|permit\s+(?:vlan|interface|vrf|vsan)\b)/i;
+const ROLE_BODY = /^(?:no\s+)?(?:rule\s+\d+|description\b|(?:vlan|vsan)\s+policy\b|permit\s+(?:vlan|vsan)\b)/i;
+
+/**
+ * The `interface policy deny` and `vrf policy deny` sub-modes of a role,
+ * which also match the `interface` and `vrf` block starters. They are
+ * depth-1 blocks under `role name` that hold only their `permit interface|vrf
+ * ...` lines, so in flattened text neither ends the role at the top level
+ * nor holds the lines after the role.
+ */
+const ROLE_POLICY_BLOCK = /^(?:interface|vrf)\s+policy\s+deny\b/i;
+const ROLE_POLICY_BODY = /^(?:no\s+)?permit\s+(?:interface|vrf)\b/i;
 
 /**
  * Cisco NX-OS configuration schema.
@@ -59,6 +72,9 @@ export const CiscoNXOSSchema: VendorSchema = {
 
     // Banners (text between delimiters, see opaqueBlocks)
     { pattern: /^banner\s+(motd|exec)\b/i, depth: 0 },
+
+    // Role policy sub-modes: before `interface` and `vrf`, which also match
+    { pattern: ROLE_POLICY_BLOCK, depth: 1, parents: [/^role\s+name\s/i], body: ROLE_POLICY_BODY },
 
     // Interface blocks (same as IOS)
     { pattern: /^interface\s+\S+/i, depth: 0 },

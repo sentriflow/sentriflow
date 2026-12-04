@@ -143,6 +143,60 @@ describe('NX-OS vlan and role blocks', () => {
     ]);
   });
 
+  // The policy sub-modes of a role (`interface|vlan|vrf policy deny`) and their `permit` lines stay in the role
+  for (const [mode, permit] of [
+    ['interface policy deny', 'permit interface Ethernet1/1'],
+    ['vlan policy deny', 'permit vlan 10'],
+    ['vrf policy deny', 'permit vrf blue'],
+  ] as const) {
+    test(`flattened role with "${mode}": the lines after it are top-level`, () => {
+      const text = `role name R\nrule 1 permit read\n${mode}\n${permit}\nno cdp enable\nssh login-attempts 3\n`;
+      const [role, ...rest] = parse(text);
+      const inRole = (role?.children ?? []).flatMap((c) => [c.id, ...(c.children ?? []).map((g) => g.id)]);
+      expect(role?.id).toBe('role name R');
+      expect(inRole).toEqual(['rule 1 permit read', mode, permit]);
+      expect(rest).toEqual([{ id: 'no cdp enable' }, { id: 'ssh login-attempts 3' }]);
+    });
+  }
+
+  test('flattened role with every policy sub-mode, then a rule and top-level lines', () => {
+    const text =
+      'role name R\ninterface policy deny\npermit interface Ethernet1/1\nvrf policy deny\npermit vrf blue\n' +
+      'vlan policy deny\npermit vlan 10\nrule 1 permit read\nno cdp enable\n';
+    expect(parse(text)).toEqual([
+      {
+        id: 'role name R',
+        children: [
+          { id: 'interface policy deny', children: [{ id: 'permit interface Ethernet1/1' }] },
+          { id: 'vrf policy deny', children: [{ id: 'permit vrf blue' }] },
+          { id: 'vlan policy deny' },
+          { id: 'permit vlan 10' },
+          { id: 'rule 1 permit read' },
+        ],
+      },
+      { id: 'no cdp enable' },
+    ]);
+  });
+
+  test('indented role with policy sub-modes parses as before', () => {
+    const text =
+      'role name R\n  rule 1 permit read\n  interface policy deny\n    permit interface Ethernet1/1\n' +
+      '  vlan policy deny\n    permit vlan 10\n  vrf policy deny\n    permit vrf blue\nno cdp enable\n';
+    type Typed = [string, string, number | undefined, Typed[]];
+    const typed = (nodes: readonly ConfigNode[]): Typed[] =>
+      nodes.map((n) => [n.type, n.id, n.blockDepth, typed(n.children)]);
+    const ast = new SchemaAwareParser({ vendor: CiscoNXOSSchema }).parse(text);
+    expect(typed(ast)).toEqual([
+      ['section', 'role name R', 0, [
+        ['command', 'rule 1 permit read', undefined, []],
+        ['section', 'interface policy deny', 1, [['command', 'permit interface Ethernet1/1', undefined, []]]],
+        ['command', 'vlan policy deny', undefined, [['command', 'permit vlan 10', undefined, []]]],
+        ['section', 'vrf policy deny', 1, [['command', 'permit vrf blue', undefined, []]]],
+      ]],
+      ['virtual_root', 'virtual_root_line_8', undefined, [['command', 'no cdp enable', undefined, []]]],
+    ]);
+  });
+
   test('indented role: indented children, then top-level lines', () => {
     const text = 'role name OPS\n  rule 1 permit read\nssh login-attempts 3\n';
     expect(parse(text)).toEqual([

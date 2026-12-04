@@ -41,4 +41,17 @@ describe('NX-OS global state in unindented text', () => {
     expect(failures(CdpDisabledOnExternal, `feature lldp\nno cdp enable\n${flatWan}`, CiscoNXOSSchema)).toHaveLength(0);
     expect(failures(CdpDisabledOnExternal, `hostname leaf1\nfeature lldp\n${flatWan}`, CiscoNXOSSchema)).toHaveLength(1);
   });
+
+  test('a global "no cdp enable" after a role policy sub-mode is the NX-OS global off', () => {
+    const flatWan = 'interface Ethernet1/1\ndescription WAN:ISP:Circuit123\nno switchport\nno shutdown\nip address 203.0.113.1/30\n';
+    for (const [mode, permit] of [
+      ['interface policy deny', 'permit interface Ethernet1/1'],
+      ['vlan policy deny', 'permit vlan 10'],
+      ['vrf policy deny', 'permit vrf blue'],
+    ]) {
+      const role = `hostname h\nfeature lldp\nrole name R\nrule 1 permit read\n${mode}\n${permit}\n`;
+      expect(failures(CdpDisabledOnExternal, `${role}no cdp enable\n${flatWan}`, CiscoNXOSSchema)).toHaveLength(0);
+      expect(failures(CdpDisabledOnExternal, `${role}${flatWan}`, CiscoNXOSSchema)).toHaveLength(1);
+    }
+  });
 });
