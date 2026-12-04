@@ -9,7 +9,7 @@ import { Callout, Steps, Tabs } from 'nextra/components';
 
 Manual network configuration reviews are slow, inconsistent, and don't scale. A single engineer might review 5-10 configurations per hour. A fleet of 500 devices means weeks of work — and by the time you're done, the first configs have already drifted.
 
-This guide shows you how to build an automated compliance checking pipeline using SentriFlow that validates every configuration change against security baselines, flags violations immediately, and generates audit-ready reports.
+This guide shows you how to build an automated compliance checking pipeline using SentriFlow that validates every configuration change against security baselines, flags violations immediately, and produces reports you can keep as a record of each check.
 
 <Callout type="info">
 **What you'll build:** By the end of this guide, you'll have the network configuration linter running in your CI/CD pipeline, catching misconfigurations before they reach production.
@@ -420,7 +420,7 @@ sentriflow -D ./configs -R -f human
 
 ## Relating Findings to Frameworks
 
-The built-in rules check the settings that vendor hardening guides commonly ask for: authentication, access control, logging and service hardening. The rule explanations on the website rest on vendor documentation and standards. The rules themselves carry no framework tags. The website lists the [related NIST CSF 2.0 controls](https://www.sentriflow.com.au/frameworks/nist-csf/), and each rule page shows its own under "Related controls". Each entry names a rule, the NIST CSF 2.0 subcategory that the checked setting relates to, and a note in SentriFlow's own words. Each mapping was drafted from NIST CSWP 29, the CSF 2.0 publication, and checked against it by a separate automated pass; an independent automated review then checked a sample. The data is in [`packages/rules-default/content/frameworks/`](https://github.com/sentriflow/sentriflow/tree/main/packages/rules-default/content/frameworks).
+The built-in rules check the settings that vendor hardening guides commonly ask for: authentication, access control, logging and service hardening. The rule explanations on the website rest on vendor documentation and standards. The rules themselves carry no framework tags. The website lists the [related NIST CSF 2.0 controls](https://www.sentriflow.com.au/frameworks/nist-csf/) and the [related PCI DSS v4.0.1 controls](https://www.sentriflow.com.au/frameworks/pci-dss/), and each rule page shows its own under "Related controls". Each entry names a rule, the NIST CSF 2.0 subcategory or PCI DSS v4.0.1 requirement that the checked setting relates to, and a note in SentriFlow's own words. The PCI DSS requirement titles are SentriFlow's own short labels, not quotes from the standard. Each mapping was drafted from its source, NIST CSWP 29 (the CSF 2.0 publication) or PCI DSS v4.0.1, and checked against it by a separate automated pass; independent automated reviews then checked a sample of each. The data is in [`packages/rules-default/content/frameworks/`](https://github.com/sentriflow/sentriflow/tree/main/packages/rules-default/content/frameworks).
 
 These are related controls only. SentriFlow checks device settings; it does not assess or certify a network against any framework, and your assessor decides what applies to your environment. For other frameworks, or controls the file does not list, keep your own mapping alongside your configuration and key it by rule ID. The `category` field on [custom rules](/authoring/json-rules) can also carry your own framework labels.
 
@@ -456,7 +456,7 @@ Here's a recommended compliance automation architecture:
 └──────────────┘   └───────────────┘
 ```
 
-**The result:** Every configuration change is validated automatically. Engineers get immediate feedback. Auditors get continuous compliance evidence. No more quarterly fire drills.
+**The result:** Every configuration change is validated automatically. Engineers get immediate feedback. Reviewers get a record of what each check found. No more quarterly fire drills.
 
 ---
 

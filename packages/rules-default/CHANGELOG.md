@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `content/frameworks/nist-csf.yaml`: the NIST CSF 2.0 subcategories related to settings the rules check, with the rules for each and a note, every mapping checked against NIST CSWP 29. The website lists them as related controls. Rules carry no framework tags.
+- `content/frameworks/pci-dss.yaml`: the PCI DSS v4.0.1 requirements related to settings the rules check, with the rules for each and a note, every mapping checked against PCI DSS v4.0.1. The requirement titles are SentriFlow's own short labels, not quotes from PCI DSS. The website lists them as related controls. Rules carry no framework tags.
 
 ### Changed
 

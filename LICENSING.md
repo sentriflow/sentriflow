@@ -36,7 +36,7 @@ See [LICENSE](LICENSE) for the full text.
 
 ## Scope
 
-All rule logic is open source and everything in this repository is Apache-2.0, except the shared device configs described below. Rules carry no framework tags; the related NIST CSF 2.0 controls are published in `packages/rules-default/content/frameworks/nist-csf.yaml`. That file quotes NIST CSF 2.0 subcategory ids and statements from NIST CSWP 29, a NIST publication.
+All rule logic is open source and everything in this repository is Apache-2.0, except the shared device configs described below. Rules carry no framework tags; the related NIST CSF 2.0 and PCI DSS v4.0.1 controls are published in `packages/rules-default/content/frameworks/`. `nist-csf.yaml` quotes NIST CSF 2.0 subcategory ids and statements from NIST CSWP 29, a NIST publication. In `pci-dss.yaml`, the requirement numbers are those of PCI DSS v4.0.1, a PCI Security Standards Council publication, and the requirement titles are SentriFlow's own short labels.
 
 ## Shared Device Configs
 

@@ -59,10 +59,11 @@ describe('site-data.ts output', () => {
         });
     });
 
-    it('carries the related controls: NIST CSF 2.0, published while FRAMEWORKS_PUBLISHED is on, and each rule\'s refs', () => {
-        expect(data.frameworks.map((f) => f.slug)).toEqual(['nist-csf']);
-        // At least five related rules, so the flag alone decides whether it is published (preflight A7).
+    it('carries the related controls: NIST CSF 2.0 and PCI DSS v4.0.1, published while FRAMEWORKS_PUBLISHED is on, and each rule\'s refs', () => {
+        expect(data.frameworks.map((f) => f.slug)).toEqual(['nist-csf', 'pci-dss']);
+        // At least five related rules each, so the flag alone decides whether they are published (preflight A7).
         expect(data.frameworks[0]?.ruleCount ?? 0).toBeGreaterThanOrEqual(5);
+        expect(data.frameworks[1]?.ruleCount ?? 0).toBeGreaterThanOrEqual(5);
         for (const f of data.frameworks) {
             expect({ slug: f.slug, published: f.published }).toEqual({ slug: f.slug, published: FRAMEWORKS_PUBLISHED && REVIEWED_FRAMEWORKS.includes(f.slug) && f.ruleCount >= 5 });
             const refs = data.rules.flatMap((r) => r.frameworks.filter((x) => x.framework === f.slug));
@@ -70,6 +71,8 @@ describe('site-data.ts output', () => {
         }
         const r = data.rules.find((x) => x.id === 'NET-MGMT-001');
         expect(r?.frameworks.some((x) => x.framework === 'nist-csf' && x.controlId === 'PR.DS-02')).toBe(true);
+        const fgt = data.rules.find((x) => x.id === 'FGT-HARD-006');
+        expect(fgt?.frameworks.some((x) => x.framework === 'pci-dss' && x.controlId === '8.3.2')).toBe(true);
     });
 
     it('lists the removed rules, including those for all platforms', () => {

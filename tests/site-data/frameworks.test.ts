@@ -28,6 +28,7 @@ const FRAMEWORKS_DIR = join(CONTENT_DIR, 'frameworks');
 const RULE_IDS: ReadonlySet<string> = new Set(allRules.map((r) => r.id));
 
 const NIST_URL = 'https://doi.org/10.6028/NIST.CSWP.29';
+const PCI_URL = 'https://www.pcisecuritystandards.org/document_library/';
 const REQ_URL = 'https://example.org/example-requirements';
 const BENCH_A_L1 = 'https://example.org/example-benchmark-a-l1';
 const BENCH_A_L2 = 'https://example.org/example-benchmark-a-l2';
@@ -127,22 +128,45 @@ function expectOne(problems: string[], file: string, ...parts: string[]): void {
 describe('mapping files in the repository', () => {
     const frameworks = loadFrameworks(FRAMEWORKS_DIR, RULE_IDS);
 
-    it('load: NIST CSF 2.0 only, the one framework whose mappings passed the independent review', () => {
-        expect(readdirSync(FRAMEWORKS_DIR).sort()).toEqual(['nist-csf.yaml']);
-        expect(frameworks.map((f) => f.slug)).toEqual(['nist-csf']);
+    it('load: NIST CSF 2.0 and PCI DSS v4.0.1 only, the frameworks whose mappings passed the independent review', () => {
+        expect(readdirSync(FRAMEWORKS_DIR).sort()).toEqual(['nist-csf.yaml', 'pci-dss.yaml']);
+        expect(frameworks.map((f) => f.slug)).toEqual(['nist-csf', 'pci-dss']);
     });
 
     it('hold the name, display version and source the pages print', () => {
-        const [n] = frameworks;
+        const [n, p] = frameworks;
         expect(n).toMatchObject({ name: 'NIST Cybersecurity Framework', version: '2.0', source: { title: 'NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0', url: NIST_URL } });
         expect(n?.benchmarks).toBeUndefined();
+        expect(p).toMatchObject({ name: 'PCI DSS', version: 'v4.0.1', source: { title: 'PCI DSS v4.0.1 (June 2024), PCI SSC Document Library', url: PCI_URL } });
+        expect(p?.benchmarks).toBeUndefined();
         // "<name> <version>" is the page heading form.
         expect(`${n?.name} ${n?.version}`).toBe('NIST Cybersecurity Framework 2.0');
+        expect(`${p?.name} ${p?.version}`).toBe('PCI DSS v4.0.1');
     });
 
     it('say in their header who owns control numbers and titles', () => {
         const head = (slug: string): string => readFileSync(join(FRAMEWORKS_DIR, `${slug}.yaml`), 'utf8');
         expect(head('nist-csf')).toContain('belong to their owner, NIST');
+        expect(head('pci-dss')).toContain('belong to their owner, the PCI Security Standards Council');
+        // PCI DSS titles are SentriFlow's own labels, not text of the standard.
+        expect(head('pci-dss')).toContain("SentriFlow's own short labels of each requirement, not quotes");
+        for (const slug of ['nist-csf', 'pci-dss']) {
+            expect(head(slug)).not.toMatch(/public domain|not licensed/i);
+        }
+    });
+
+    it('PCI DSS v4.0.1: 30 related rules, each under one of 8 requirements', () => {
+        const pci = frameworks.find((f) => f.slug === 'pci-dss');
+        const pairs = pci?.controls.flatMap((c) => c.rules.map((m) => `${m.id} / ${c.id}`)) ?? [];
+        expect(pci?.controls.map((c) => c.id)).toEqual(['2.2.2', '2.2.4', '2.2.7', '8.2.8', '8.3.2', '10.2.1.2', '10.3.3', '10.6.1']);
+        expect(pairs).toHaveLength(30);
+        expect(new Set(pci?.controls.flatMap((c) => c.rules.map((m) => m.id)))).toHaveProperty('size', 30);
+        // Left out: Telnet passes behind the Junos `protect:` prefix.
+        expect(pairs).not.toContain('JSON-JUNOS-002 / 2.2.7');
+        expect(pci?.controls.find((c) => c.id === '2.2.7')?.rules).toHaveLength(10);
+        // The FortiGate maintainer-account note states the release that removed the account.
+        const fgt = pci?.controls.find((c) => c.id === '2.2.2')?.rules.find((m) => m.id === 'FGT-HARD-004');
+        expect(fgt?.note).toContain('FortiOS 7.2.4 removed the account');
     });
 
     it('load in page order, and a framework without a file is not an error (fixture files)', () => {
@@ -159,11 +183,11 @@ describe('mapping files in the repository', () => {
 });
 
 describe('review gate (REVIEWED_FRAMEWORKS, decisions 0022 and 0025)', () => {
-    it('lists NIST CSF 2.0 only, and every mapping file in the repository is on the list', () => {
-        expect(REVIEWED_FRAMEWORKS).toEqual(['nist-csf']);
+    it('lists NIST CSF 2.0 and PCI DSS v4.0.1 only, and every mapping file in the repository is on the list', () => {
+        expect(REVIEWED_FRAMEWORKS).toEqual(['nist-csf', 'pci-dss']);
         for (const name of readdirSync(FRAMEWORKS_DIR)) expect(REVIEWED_FRAMEWORKS).toContain(name.replace(/\.yaml$/, ''));
         // The default list is the one the site data script passes.
-        expect(loadFrameworks(FRAMEWORKS_DIR, RULE_IDS).map((f) => f.slug)).toEqual(['nist-csf']);
+        expect(loadFrameworks(FRAMEWORKS_DIR, RULE_IDS).map((f) => f.slug)).toEqual(['nist-csf', 'pci-dss']);
     });
 
     it('fails the load for a file whose slug has not passed review, even a valid one, naming the file', () => {
@@ -434,6 +458,15 @@ describe('frameworkRefsByRule', () => {
         for (const ref of nist) {
             expect(CSF2_IDS.has(ref.controlId)).toBe(true);
             expect(ref.checkedAgainst).toEqual({ title: 'NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0', url: NIST_URL });
+        }
+    });
+
+    it('gives the mapped rules in the repository their checked PCI DSS v4.0.1 refs', () => {
+        const pci = [...frameworkRefsByRule(loadFrameworks(FRAMEWORKS_DIR, RULE_IDS)).values()].flat().filter((r) => r.framework === 'pci-dss');
+        expect(pci).toHaveLength(30);
+        for (const ref of pci) {
+            expect(ref).toMatchObject({ frameworkName: 'PCI DSS', version: 'v4.0.1' });
+            expect(ref.checkedAgainst).toEqual({ title: 'PCI DSS v4.0.1 (June 2024), PCI SSC Document Library', url: PCI_URL });
         }
     });
 
