@@ -93,7 +93,9 @@ describe('Cisco reference rules', () => {
     test('CISCO-REF-002 explains an undefined management-plane ACL', () => {
         const [finding] = failures(CiscoUndefinedAclReference, CONFIG);
         expect(finding?.message).toContain('ACL "98"');
-        expect(finding?.message).toContain('Cisco documents that all packets pass when a referenced ACL does not exist, so this filter admits every host.');
+        expect(finding?.message).toContain(
+            "Cisco's ACL guide says all packets pass when an access list referenced by name does not exist. It does not say so for this command or for numbered ACLs, so assume this filter admits every host."
+        );
     });
 
     test('CISCO-REF-005 reports unused objects once, with their definition count', () => {
