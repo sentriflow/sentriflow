@@ -224,7 +224,7 @@ See the **[Rule Authoring Guide](docs/RULE_AUTHORING_GUIDE.md)** for complete do
 
 SentriFlow is open source under the Apache License 2.0. The engine, CLI, VS Code extension and every built-in rule are in this repository; each check ships with its severity, description, remediation text and security metadata in `@sentriflow/rules-default`.
 
-The website lists the [related NIST CSF 2.0 controls](https://www.sentriflow.com.au/frameworks/nist-csf/): which rules check a setting that relates to a NIST CSF 2.0 subcategory, each mapping checked against NIST CSWP 29. The data is in [`packages/rules-default/content/frameworks/`](packages/rules-default/content/frameworks/). They are related controls only: SentriFlow does not assess or certify a network against a framework, and the rules themselves carry no framework tags. See [LICENSING.md](LICENSING.md).
+The website lists the [related NIST CSF 2.0 controls](https://www.sentriflow.com.au/frameworks/nist-csf/) and the [related PCI DSS v4.0.1 controls](https://www.sentriflow.com.au/frameworks/pci-dss/): which rules check a setting that relates to a NIST CSF 2.0 subcategory or a PCI DSS v4.0.1 requirement, each mapping checked against its source (NIST CSWP 29, PCI DSS v4.0.1). The PCI DSS requirement titles are SentriFlow's own short labels. The data is in [`packages/rules-default/content/frameworks/`](packages/rules-default/content/frameworks/). They are related controls only: SentriFlow does not assess or certify a network against a framework, and the rules themselves carry no framework tags. See [LICENSING.md](LICENSING.md).
 
 ---
 
