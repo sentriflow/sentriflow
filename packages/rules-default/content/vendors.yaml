@@ -20,6 +20,9 @@
     - show running-config
   knownGaps:
     - NET-DOC-001 is noisy on unconfigured ports, which `show running-config` lists as bare `interface` lines.
+    - The interface rules shared with Cisco IOS (NET-DOC-001, NET-TRUNK-002 and others) read an Ethernet port without `shutdown` as in service, although NX-OS Ethernet ports are shut until `no shutdown`; the `NXOS-*` rules, CISCO-DATA-001 and CISCO-DATA-005 judge only ports in service.
+    - Configurations without indentation are read by block starters and a list of global-only statements, so a command that also exists inside a block, such as `ip route` after a `vrf context`, joins the block before it. Scan `show running-config` output with its indentation where you can.
+    - The BGP rules do not apply a later `no neighbor` line, so a neighbour removed that way is still judged.
   guides: []
 - id: juniper-junos
   name: Juniper Junos
