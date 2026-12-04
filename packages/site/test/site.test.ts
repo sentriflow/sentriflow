@@ -685,6 +685,7 @@ describe('Cloudflare Pages files', () => {
       '/vscode https://marketplace.visualstudio.com/items?itemName=sentriflow.sentriflow-vscode 302',
       '/rules /rules/ 301',
       '/vendors /vendors/ 301',
+      '/sitemap.xml /sitemap-index.xml 301',
     ]) {
       expect(lines).toContain(want);
     }

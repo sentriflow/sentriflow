@@ -15,3 +15,6 @@
 # The rule and platform pages are built here; these only add the trailing slash.
 /rules /rules/ 301
 /vendors /vendors/ 301
+
+# Crawlers and people often try /sitemap.xml; the build writes a sitemap index.
+/sitemap.xml /sitemap-index.xml 301
