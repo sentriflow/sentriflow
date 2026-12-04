@@ -1053,56 +1053,6 @@ export const JunosSnmpNoCommunity: IRule = {
 // Protocol Security Rules
 // ============================================================================
 
-/**
- * JUN-SEC-001: LLDP should be disabled on external interfaces
- */
-export const JunosLldpExternal: IRule = {
-  id: 'JUN-SEC-001',
-  selector: 'protocols',
-  vendor: 'juniper-junos',
-  category: 'Protocol-Security',
-  metadata: {
-    level: 'info',
-    obu: 'Security',
-    owner: 'SecOps',
-    remediation: 'Disable LLDP on external-facing interfaces.',
-    security: {
-      cwe: ['CWE-200'],
-    },
-  },
-  check: (node: ConfigNode): RuleResult => {
-    const lldp = findStanza(node, 'lldp');
-    if (!lldp) {
-      return { passed: true, message: 'LLDP not configured.', ruleId: 'JUN-SEC-001', nodeId: node.id, level: 'info', loc: node.loc };
-    }
-
-    // Check if "interface all" is configured without any disable statements
-    const hasInterfaceAll = lldp.children.some(
-      (child) => equalsIgnoreCase(child.id.trim(), 'interface all')
-    );
-
-    if (hasInterfaceAll) {
-      return {
-        passed: true,
-        message: 'LLDP enabled on all interfaces. Consider disabling on external-facing interfaces.',
-        ruleId: 'JUN-SEC-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'LLDP configuration reviewed.',
-      ruleId: 'JUN-SEC-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
-};
-
 // ============================================================================
 // Ported rules
 // ============================================================================
@@ -3052,7 +3002,6 @@ export const allJuniperRules: IRule[] = [
   JunosPolicyAction,
   JunosFirewallDefaultDeny,
   JunosSnmpNoCommunity,
-  JunosLldpExternal,
   // Ported rules
   JunosInsecureServices,
   JunosSshRootLogin,

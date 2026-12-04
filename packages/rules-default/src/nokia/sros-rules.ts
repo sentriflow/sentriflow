@@ -792,52 +792,6 @@ export const BgpGroupDescriptionRequired: IRule = {
   },
 };
 
-/**
- * NOKIA-BGP-004: BGP peers should have authentication configured
- */
-export const BgpPeerAuthenticationRecommended: IRule = {
-  id: 'NOKIA-BGP-004',
-  selector: 'neighbor',
-  vendor: 'nokia-sros',
-  category: 'Authentication',
-  metadata: {
-    level: 'info',
-    obu: 'Security',
-    owner: 'SecOps',
-    remediation: 'Configure BGP authentication: neighbor <ip> > auth-keychain "<name>" or > authentication-key <key>',
-    security: {
-      cwe: ['CWE-287'],
-    },
-    tags: [
-      { type: 'general', label: 'authentication' },
-      { type: 'general', label: 'bgp' },
-    ],
-  },
-  check: (node: ConfigNode): RuleResult => {
-    // Check for authentication
-    if (!hasAuthentication(node)) {
-      const neighborIp = node.id.replace(/^neighbor\s+/i, '').trim();
-      return {
-        passed: true, // Just informational
-        message: `BGP neighbor ${neighborIp} does not have authentication configured. Consider enabling authentication.`,
-        ruleId: 'NOKIA-BGP-004',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'BGP neighbor has authentication configured.',
-      ruleId: 'NOKIA-BGP-004',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
-};
-
 // ============================================================================
 // OSPF Configuration Rules
 // ============================================================================
@@ -2927,7 +2881,6 @@ export const allNokiaRules: IRule[] = [
   BgpRouterIdRequired,
   BgpAdminStateRequired,
   BgpGroupDescriptionRequired,
-  BgpPeerAuthenticationRecommended,
   OspfAdminStateRequired,
   OspfAreaInterfaceRequired,
   ServiceCustomerRequired,

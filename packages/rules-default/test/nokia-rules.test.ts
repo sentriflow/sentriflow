@@ -16,7 +16,6 @@ import {
   BgpRouterIdRequired,
   BgpAdminStateRequired,
   BgpGroupDescriptionRequired,
-  BgpPeerAuthenticationRecommended,
   OspfAdminStateRequired,
   OspfAreaInterfaceRequired,
   ServiceCustomerRequired,
@@ -780,39 +779,6 @@ describe('Nokia BGP Rules', () => {
       // Groups with descriptions; neighbors only reference them
       const referencing = nokiaFixture('bgp-config.txt');
       expect(runRule(BgpGroupDescriptionRequired, referencing).filter((r) => !r.passed)).toEqual([]);
-    });
-  });
-
-  describe('NOKIA-BGP-004: BGP Neighbor Auth', () => {
-    test('should process BGP neighbor without authentication', () => {
-      const config = `configure {
-    router "Base" {
-        bgp {
-            neighbor "192.168.1.1" {
-                peer-as 65001
-            }
-        }
-    }
-}`;
-      const results = runRule(BgpPeerAuthenticationRecommended, config);
-      // Rule runs - check it executes without error
-      expect(results).toBeDefined();
-    });
-
-    test('should pass when BGP neighbor has authentication', () => {
-      const config = `configure {
-    router "Base" {
-        bgp {
-            neighbor "192.168.1.1" {
-                peer-as 65001
-                auth-keychain "BGP-AUTH"
-            }
-        }
-    }
-}`;
-      const results = runRule(BgpPeerAuthenticationRecommended, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
     });
   });
 });
@@ -2006,7 +1972,7 @@ describe('Nokia rules on a section with many lines', () => {
 describe('Nokia Rules Export', () => {
   test('should export all Nokia rules', () => {
     expect(allNokiaRules.length).toBeGreaterThan(0);
-    expect(allNokiaRules.length).toBe(50);
+    expect(allNokiaRules.length).toBe(49);
   });
 
   test('should have unique rule IDs', () => {

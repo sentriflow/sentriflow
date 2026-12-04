@@ -17,14 +17,11 @@ import {
   VtyIdleTimeoutRequired,
   VtyAclRequired,
   LocalUserEncryptedPassword,
-  HighPrivilegeUserWarning,
   BgpRouterIdRequired,
   BgpPeerDescriptionRequired,
   OspfRouterIdRequired,
-  OspfAuthenticationRecommended,
   InfoCenterEnabled,
   SyslogServerRequired,
-  SshServerEnabled,
   TelnetDisabled,
   BgpPeerAuthenticationRequired,
   BgpPeerGtsmRequired,
@@ -450,18 +447,6 @@ describe('Huawei AAA Rules', () => {
       ]);
     });
   });
-
-  describe('HUAWEI-AAA-002: High Privilege User Warning', () => {
-    test('should report privilege level 15 users', () => {
-      const config = `local-user admin
- privilege level 15
- password cipher %$%$abc123...`;
-      const results = runRule(HighPrivilegeUserWarning, config);
-      const passed = results.filter((r) => r.passed);
-      expect(passed.length).toBeGreaterThan(0);
-      expect(passed[0]?.message).toContain('privilege level 15');
-    });
-  });
 });
 
 // ============================================================================
@@ -545,27 +530,6 @@ describe('Huawei Routing Protocol Rules', () => {
       expect(results.map((r) => [r.nodeId, r.passed])).toEqual([['ospf 1 router-id 1.1.1.1', true]]);
     });
   });
-
-  describe('HUAWEI-OSPF-002: OSPF Authentication Recommended', () => {
-    test('should report when OSPF area has no authentication', () => {
-      const config = `area 0.0.0.0
- network 10.0.0.0 0.0.0.255`;
-      const results = runRule(OspfAuthenticationRecommended, config);
-      const passed = results.filter((r) => r.passed);
-      expect(passed.length).toBeGreaterThan(0);
-      expect(passed[0]?.message).toContain('does not have authentication');
-    });
-
-    test('should pass when OSPF area has authentication', () => {
-      const config = `area 0.0.0.0
- authentication-mode md5
- network 10.0.0.0 0.0.0.255`;
-      const results = runRule(OspfAuthenticationRecommended, config);
-      const passed = results.filter((r) => r.passed);
-      expect(passed.length).toBeGreaterThan(0);
-      expect(passed[0]?.message).toContain('has authentication');
-    });
-  });
 });
 
 // ============================================================================
@@ -597,15 +561,6 @@ describe('Huawei Logging Rules', () => {
 // ============================================================================
 
 describe('Huawei SSH Rules', () => {
-  describe('HUAWEI-SSH-001: SSH Server Enabled', () => {
-    test('should pass when SSH server is enabled', () => {
-      const config = `ssh server enable`;
-      const results = runRule(SshServerEnabled, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
-    });
-  });
-
   describe('HUAWEI-SSH-002: Telnet Disabled', () => {
     test('should pass when Telnet is disabled', () => {
       const config = `undo telnet server enable`;
@@ -858,7 +813,7 @@ ntp-service unicast-server 10.0.0.1 authentication-keyid 1
 describe('Huawei Rules Export', () => {
   test('should export all Huawei rules', () => {
     expect(allHuaweiRules.length).toBeGreaterThan(0);
-    expect(allHuaweiRules.length).toBe(43);
+    expect(allHuaweiRules.length).toBe(40);
   });
 
   test('should have unique rule IDs', () => {

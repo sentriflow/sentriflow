@@ -83,6 +83,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `JUN-BGP-002` judges a `routing-options` stanza only where BGP runs: in its own instance's `protocols`, or, for the top-level stanza, in a routing instance that has no `routing-options` of its own. `bgp` under a security zone's `host-inbound-traffic protocols` is no longer read as BGP running, and a routing instance that runs BGP without its own `autonomous-system` uses the top-level one (Juniper, Autonomous Systems for BGP Sessions), so it is reported only when neither is set. When no `autonomous-system` applies but every BGP session takes its AS from `local-as` (at the `bgp` level, on every group, or on every neighbour of a group without one), the finding is `info`, not `error`: Junos runs such a configuration, and Juniper's `local-as` reference advises setting the global number as well. In the corpus: 269 `error` findings become 11 `info` findings and no `error`; all 11 rely on `local-as`.
 - `isBgpGroupExternal` (`@sentriflow/core`) reads only a group's own `type` statement, so `JUN-BGP-004`, `JUN-BGP-005` and `JUN-BGP-006` no longer take a group with "type external" in a description as external. No corpus file changes.
 
+### Removed
+
+Nine rules could not fail: each is removed, and a configuration that matched one of them gets no new finding, because none of them reported a finding on a real configuration. Their ids stay in the removed-rules list (`removedIn` 0.14.0) and the site shows the replacement where there is one.
+
+- `ARUWLC-WLAN-002`: both branches passed, so an open SSID never failed; judging it needs the virtual AP, its AAA profile and the captive portal to be followed, which the rule did not do.
+- `HUAWEI-SSH-001`: matched only the `ssh server enable` line and always passed. Replaced by `HUAWEI-SSH-002`, which reports Telnet being on (SSH being on does not turn Telnet off).
+- `HUAWEI-AAA-002`: every branch passed, level 15 users included; whether privileged users are too many depends on intent that a configuration does not show.
+- `HUAWEI-OSPF-002`: every branch passed, including an area with no authentication. Replaced by `HUAWEI-OSPF-003`, which reports that area.
+- `ARI-SEC-001`: passed any line that starts with `aaa` and gave no result when there was none. Replaced by `ARISTA-MGMT-007`, which reports a missing, local-only or `none` default login list.
+- `ARISTA-MGMT-004`: read an `ip ssh version 1` line, and EOS has no such configuration command, so it could not fail on a real configuration. `ARISTA-MGMT-005` reports weak SSH ciphers.
+- `JUN-SEC-001`: every branch passed, including `lldp interface all`, and a Junos configuration carries no marker of an external interface for it to read. LLDP is off unless configured, so there is no replacement.
+- `NOKIA-BGP-004`: every branch passed, an unauthenticated neighbour included. Replaced by `NOKIA-BGP-006`, which reports it for external neighbours.
+- `FGT-PROF-003`: failed only an empty web filter profile table, and FortiOS ships preloaded profiles, so it always passed. Replaced by `FGT-POL-002`, which reports policies without security profiles.
+
 ## [0.13.0] - 2026-12-04
 
 ### Breaking

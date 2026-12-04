@@ -763,46 +763,6 @@ export const SpanningTreeMode: IRule = {
 // ============================================================================
 
 /**
- * ARI-SEC-001: AAA should be configured
- */
-export const AaaConfigured: IRule = {
-  id: 'ARI-SEC-001',
-  selector: 'aaa',
-  vendor: 'arista-eos',
-  category: 'Authentication',
-  metadata: {
-    level: 'warning',
-    obu: 'Security',
-    owner: 'SecOps',
-    remediation: 'Configure AAA authentication: aaa authentication login default ...',
-    security: {
-      cwe: ['CWE-287'],
-    },
-  },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (startsWithIgnoreCase(node.id, 'aaa ')) {
-      return {
-        passed: true,
-        message: 'AAA is configured.',
-        ruleId: 'ARI-SEC-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: false,
-      message: 'AAA configuration not found.',
-      ruleId: 'ARI-SEC-001',
-      nodeId: node.id,
-      level: 'warning',
-      loc: node.loc,
-    };
-  },
-};
-
-/**
  * ARI-SEC-002: Management SSH should be enabled
  */
 export const ManagementSshEnabled: IRule = {
@@ -1236,34 +1196,6 @@ export const EosHttpServerDisabled: IRule = {
       );
     }
     return passResult('ARISTA-MGMT-003', node, 'HTTP server configuration is acceptable.');
-  },
-};
-
-/**
- * ARISTA-MGMT-004: SSH version 2 must be used
- */
-export const EosSshVersion2: IRule = {
-  id: 'ARISTA-MGMT-004',
-  selector: 'ip ssh',
-  vendor: 'arista-eos',
-  category: 'Protocol-Security',
-  metadata: {
-    level: 'error',
-    obu: 'Security',
-    owner: 'SecOps',
-    remediation: 'Configure SSH version 2: ip ssh version 2',
-    security: {
-      cwe: ['CWE-327'],
-      cvssScore: 7.5,
-      cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N',
-    },
-    tags: generalTags('ssh', 'cryptography'),
-  },
-  check: (node: ConfigNode): RuleResult => {
-    if (/^ip\s+ssh\s+version\s+1\b/i.test(node.id)) {
-      return failResult('ARISTA-MGMT-004', node, 'SSH version 1 is insecure and deprecated. Use version 2.', 'error');
-    }
-    return passResult('ARISTA-MGMT-004', node, 'SSH version 1 is not configured.');
   },
 };
 
@@ -3147,14 +3079,12 @@ export const allAristaRules: IRule[] = [
   BgpRouterId,
   EvpnConfigured,
   SpanningTreeMode,
-  AaaConfigured,
   ManagementSshEnabled,
   VrfDescription,
   // Ported rules
   EosUsernamePasswordEncryption,
   EosEnableSecretEncryption,
   EosHttpServerDisabled,
-  EosSshVersion2,
   EosSshStrongCiphers,
   EosTelnetDisabled,
   EosAaaCentralAuthentication,

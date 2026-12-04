@@ -1879,13 +1879,6 @@ username admin ssh-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample admin@host
         pass: `ip http client source-interface Management1
 `,
     },
-    'ARISTA-MGMT-004': {
-        vendor: 'arista',
-        fail: `ip ssh version 1
-`,
-        pass: `ip ssh version 2
-`,
-    },
     'ARISTA-MGMT-005': {
         vendor: 'arista',
         fail: `management ssh

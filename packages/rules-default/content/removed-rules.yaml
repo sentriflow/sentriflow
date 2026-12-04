@@ -35,3 +35,53 @@
   removedIn: 0.7.0
   reason: Removed in 0.7.0 as a duplicate of NET-DOC-001 on MLAG Port-Channels.
   replacedBy: NET-DOC-001
+- id: ARUWLC-WLAN-002
+  title: Open SSIDs should have captive portal or MAC authentication
+  vendor: aruba-wlc
+  removedIn: 0.14.0
+  reason: Removed in 0.14.0 because both of its branches passed, so it never failed; judging an open SSID would need the virtual AP, AAA profile and captive portal to be followed, which it did not do.
+- id: HUAWEI-SSH-001
+  title: SSH server should be enabled
+  vendor: huawei-vrp
+  removedIn: 0.14.0
+  reason: Removed in 0.14.0 because it matched only the line that enables the SSH server and always passed; a device with SSH on can still run Telnet, which HUAWEI-SSH-002 reports.
+  replacedBy: HUAWEI-SSH-002
+- id: HUAWEI-AAA-002
+  title: High privilege users should be minimized
+  vendor: huawei-vrp
+  removedIn: 0.14.0
+  reason: Removed in 0.14.0 because every branch passed, level 15 users included, and whether the privileged users are too many depends on intent that the configuration does not show.
+- id: HUAWEI-OSPF-002
+  title: OSPF authentication should be enabled on area
+  vendor: huawei-vrp
+  removedIn: 0.14.0
+  reason: Removed in 0.14.0 because every branch passed, including an area with no authentication, which HUAWEI-OSPF-003 reports.
+  replacedBy: HUAWEI-OSPF-003
+- id: ARI-SEC-001
+  title: AAA should be configured
+  vendor: arista-eos
+  removedIn: 0.14.0
+  reason: Removed in 0.14.0 because it passed any line that starts with aaa and gave no result when there was none; ARISTA-MGMT-007 reports a missing, local-only or none default login list.
+  replacedBy: ARISTA-MGMT-007
+- id: ARISTA-MGMT-004
+  title: SSH version 2 must be used
+  vendor: arista-eos
+  removedIn: 0.14.0
+  reason: Removed in 0.14.0 because it read an ip ssh version 1 line, and EOS has no such configuration command, so it could not fail on a real configuration; ARISTA-MGMT-005 reports weak SSH ciphers.
+- id: JUN-SEC-001
+  title: LLDP should be disabled on external interfaces
+  vendor: juniper-junos
+  removedIn: 0.14.0
+  reason: Removed in 0.14.0 because every branch passed, including lldp interface all, and a Junos configuration carries no marker of an external interface for it to read.
+- id: NOKIA-BGP-004
+  title: BGP peers should have authentication configured
+  vendor: nokia-sros
+  removedIn: 0.14.0
+  reason: Removed in 0.14.0 because every branch passed, an unauthenticated neighbour included, which NOKIA-BGP-006 reports for external neighbours.
+  replacedBy: NOKIA-BGP-006
+- id: FGT-PROF-003
+  title: Web filter profile should be configured
+  vendor: fortinet-fortigate
+  removedIn: 0.14.0
+  reason: Removed in 0.14.0 because it failed only an empty web filter profile table, and FortiOS ships preloaded profiles, so it always passed; FGT-POL-002 reports policies without security profiles.
+  replacedBy: FGT-POL-002

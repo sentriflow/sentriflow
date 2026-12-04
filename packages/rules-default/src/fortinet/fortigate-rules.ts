@@ -1279,47 +1279,6 @@ export const IpsSensorRequired: IRule = {
 };
 
 /**
- * FGT-PROF-003: Web filter profile should be configured
- */
-export const WebFilterProfileRequired: IRule = {
-  id: 'FGT-PROF-003',
-  selector: 'config webfilter profile',
-  vendor: 'fortinet-fortigate',
-  category: 'Security-Profiles',
-  metadata: {
-    level: 'warning',
-    obu: 'Security',
-    owner: 'SecOps',
-    remediation: 'Configure at least one web filter profile for URL filtering.',
-    security: {
-      cwe: ['CWE-693'],
-    },
-  },
-  check: (node: ConfigNode): RuleResult => {
-    const profiles = getEditEntries(node);
-    if (profiles.length === 0) {
-      return {
-        passed: false,
-        message: 'No web filter profiles are configured.',
-        ruleId: 'FGT-PROF-003',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: `${profiles.length} web filter profile(s) configured.`,
-      ruleId: 'FGT-PROF-003',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
-};
-
-/**
  * FGT-PROF-004: Application control list should be configured
  */
 export const ApplicationListRequired: IRule = {
@@ -2273,7 +2232,6 @@ export const allFortinetRules: IRule[] = [
   SyslogRequired,
   AntivirusProfileRequired,
   IpsSensorRequired,
-  WebFilterProfileRequired,
   ApplicationListRequired,
   UsbAutoInstallDisabled,
   AdminMaintainerDisabled,

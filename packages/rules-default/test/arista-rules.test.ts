@@ -14,7 +14,6 @@ import {
   BgpRouterId,
   EvpnConfigured,
   SpanningTreeMode,
-  AaaConfigured,
   ManagementSshEnabled,
   VrfDescription,
 } from '../src/arista/eos-rules';
@@ -337,15 +336,6 @@ interface Ethernet2
 // ============================================================================
 
 describe('Arista Security Rules', () => {
-  describe('ARI-SEC-001: AAA Configured', () => {
-    test('should pass when AAA is configured', () => {
-      const config = `aaa authentication login default local`;
-      const results = runRule(AaaConfigured, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
-    });
-  });
-
   describe('ARI-SEC-002: Management SSH Enabled', () => {
     test('should warn when SSH is shutdown', () => {
       const config = `management ssh

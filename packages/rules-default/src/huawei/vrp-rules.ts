@@ -811,49 +811,6 @@ export const LocalUserEncryptedPassword: IRule = {
   },
 };
 
-/**
- * HUAWEI-AAA-002: High privilege users should be minimized
- */
-export const HighPrivilegeUserWarning: IRule = {
-  id: 'HUAWEI-AAA-002',
-  selector: 'local-user',
-  vendor: 'huawei-vrp',
-  category: 'Authentication',
-  metadata: {
-    level: 'info',
-    obu: 'Security',
-    owner: 'SecOps',
-    remediation: 'Limit privilege level 15 users. Use lower privilege levels where possible.',
-    security: {
-      cwe: ['CWE-269'],
-    },
-  },
-  check: (node: ConfigNode): RuleResult => {
-    const privLevel = getPrivilegeLevel(node);
-
-    if (privLevel === 15) {
-      const userName = node.id.replace(/^local-user\s+/i, '').trim();
-      return {
-        passed: true, // Just informational
-        message: `User "${userName}" has privilege level 15 (full access). Ensure this is intended.`,
-        ruleId: 'HUAWEI-AAA-002',
-        nodeId: maskSecretLine(node),
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'User privilege level is acceptable.',
-      ruleId: 'HUAWEI-AAA-002',
-      nodeId: maskSecretLine(node),
-      level: 'info',
-      loc: node.loc,
-    };
-  },
-};
-
 // ============================================================================
 // Routing Protocol Rules
 // ============================================================================
@@ -998,57 +955,6 @@ export const OspfRouterIdRequired: IRule = {
   },
 };
 
-/**
- * HUAWEI-OSPF-002: OSPF authentication should be enabled on area
- */
-export const OspfAuthenticationRecommended: IRule = {
-  id: 'HUAWEI-OSPF-002',
-  selector: 'area',
-  vendor: 'huawei-vrp',
-  category: 'Routing',
-  metadata: {
-    level: 'info',
-    obu: 'Security',
-    owner: 'SecOps',
-    remediation: 'Enable OSPF authentication on area using "authentication-mode md5" or on interfaces.',
-    security: {
-      cwe: ['CWE-287'],
-    },
-    tags: [
-      { type: 'general', label: 'authentication' },
-      { type: 'general', label: 'ospf' },
-      { type: 'general', label: 'routing' },
-    ],
-  },
-  check: (node: ConfigNode): RuleResult => {
-    // Check if area has authentication configured
-    const hasAuth = node.children.some((child) =>
-      includesIgnoreCase(child.rawText, 'authentication-mode')
-    );
-
-    if (!hasAuth) {
-      const areaId = node.id.replace(/^area\s+/i, '').trim();
-      return {
-        passed: true, // Informational
-        message: `OSPF area ${areaId} does not have authentication configured.`,
-        ruleId: 'HUAWEI-OSPF-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'OSPF area has authentication configured.',
-      ruleId: 'HUAWEI-OSPF-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
-};
-
 // ============================================================================
 // Logging and Monitoring Rules
 // ============================================================================
@@ -1133,35 +1039,6 @@ export const SyslogServerRequired: IRule = {
 // ============================================================================
 // SSH Server Rules
 // ============================================================================
-
-/**
- * HUAWEI-SSH-001: SSH server should be enabled
- */
-export const SshServerEnabled: IRule = {
-  id: 'HUAWEI-SSH-001',
-  selector: 'ssh server enable',
-  vendor: 'huawei-vrp',
-  category: 'Service-Hardening',
-  metadata: {
-    level: 'info',
-    obu: 'Security',
-    owner: 'SecOps',
-    remediation: 'Enable SSH server using "ssh server enable" command.',
-    security: {
-      cwe: ['CWE-319'],
-    },
-  },
-  check: (node: ConfigNode): RuleResult => {
-    return {
-      passed: true,
-      message: 'SSH server is enabled.',
-      ruleId: 'HUAWEI-SSH-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
-};
 
 /**
  * HUAWEI-SSH-002: Telnet should be disabled
@@ -2600,14 +2477,11 @@ export const allHuaweiRules: IRule[] = [
   VtyIdleTimeoutRequired,
   VtyAclRequired,
   LocalUserEncryptedPassword,
-  HighPrivilegeUserWarning,
   BgpRouterIdRequired,
   BgpPeerDescriptionRequired,
   OspfRouterIdRequired,
-  OspfAuthenticationRecommended,
   InfoCenterEnabled,
   SyslogServerRequired,
-  SshServerEnabled,
   TelnetDisabled,
   // Ported rules
   BgpPeerAuthenticationRequired,

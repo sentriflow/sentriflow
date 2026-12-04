@@ -95,47 +95,6 @@ export const WlcSsidEncryption: IRule = {
 };
 
 /**
- * ARUWLC-WLAN-002: Open SSIDs should have captive portal or MAC authentication.
- */
-export const WlcOpenSsidCaptivePortal: IRule = {
-  id: 'ARUWLC-WLAN-002',
-  selector: 'wlan ssid-profile',
-  vendor: 'aruba-wlc',
-  category: 'Wireless',
-  metadata: {
-    level: 'warning',
-    obu: 'Security',
-    owner: 'SecOps',
-    remediation: 'For open SSIDs, ensure the associated AAA profile uses captive portal authentication.',
-  },
-  check: (node: ConfigNode): RuleResult => {
-    const profileName = extractProfileName(node.id);
-
-    // Only check open SSIDs
-    if (!isOpenSsid(node)) {
-      return {
-        passed: true,
-        message: 'SSID is not open.',
-        ruleId: 'ARUWLC-WLAN-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    // Open SSID detected - this is informational as AAA profile check happens at VAP level
-    return {
-      passed: true,
-      message: `Open SSID "${profileName}" detected. Ensure associated virtual-AP uses captive portal.`,
-      ruleId: 'ARUWLC-WLAN-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
-};
-
-/**
  * ARUWLC-WLAN-003: SSID profiles should have ESSID configured.
  */
 export const WlcSsidEssid: IRule = {
@@ -823,7 +782,6 @@ export const WlcSsidMaxClients: IRule = {
 
 export const allWlcRules: IRule[] = [
   WlcSsidEncryption,
-  WlcOpenSsidCaptivePortal,
   WlcSsidEssid,
   WlcVapAaaProfile,
   WlcVapSsidProfile,

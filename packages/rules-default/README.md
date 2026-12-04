@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->608<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->599<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -156,7 +156,6 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `JUN-POL-001` | juniper-junos | warning | Routing | - |
 | `JUN-FW-001` | juniper-junos | warning | Network-Segmentation | - |
 | `JUN-SNMP-001` | juniper-junos | error | Protocol-Security | - |
-| `JUN-SEC-001` | juniper-junos | info | Protocol-Security | - |
 | `JUN-MGMT-002` | juniper-junos | error | Service-Hardening | - |
 | `JUN-MGMT-003` | juniper-junos | error | Authentication | - |
 | `JUN-MGMT-004` | juniper-junos | warning | Authentication | - |
@@ -244,7 +243,6 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARU-HTTP-001` | aruba-aosswitch | warning | Service-Hardening | - |
 | `AOSSW-SEC-004` | aruba-aosswitch | error | Authentication | Credentials in the configuration must be encrypted ("encrypt-credentials"), not plain text |
 | `ARUWLC-WLAN-001` | aruba-wlc | error | Wireless | - |
-| `ARUWLC-WLAN-002` | aruba-wlc | warning | Wireless | - |
 | `ARUWLC-WLAN-003` | aruba-wlc | error | Wireless | - |
 | `ARUWLC-VAP-001` | aruba-wlc | error | Wireless | - |
 | `ARUWLC-VAP-002` | aruba-wlc | error | Wireless | - |
@@ -310,13 +308,11 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `ARI-BGP-001` | arista-eos | warning | Routing | - |
 | `ARI-BGP-002` | arista-eos | info | Routing | - |
 | `ARI-STP-001` | arista-eos | info | Network-Segmentation | - |
-| `ARI-SEC-001` | arista-eos | warning | Authentication | - |
 | `ARI-SEC-002` | arista-eos | info | Session-Management | - |
 | `ARI-VRF-001` | arista-eos | info | Documentation | - |
 | `ARISTA-MGMT-001` | arista-eos | error | Authentication | - |
 | `ARISTA-MGMT-002` | arista-eos | error | Authentication | - |
 | `ARISTA-MGMT-003` | arista-eos | error | Service-Hardening | - |
-| `ARISTA-MGMT-004` | arista-eos | error | Protocol-Security | - |
 | `ARISTA-MGMT-005` | arista-eos | error | Protocol-Security | - |
 | `ARISTA-MGMT-006` | arista-eos | error | Session-Management | - |
 | `ARISTA-MGMT-007` | arista-eos | warning | Authentication | - |
@@ -395,7 +391,6 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-LOG-001` | fortinet-fortigate | warning | Logging | - |
 | `FGT-PROF-001` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-PROF-002` | fortinet-fortigate | warning | Security-Profiles | - |
-| `FGT-PROF-003` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-PROF-004` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-HARD-002` | fortinet-fortigate | error | Service-Hardening | - |
 | `FGT-HARD-004` | fortinet-fortigate | warning | Authentication | - |
@@ -496,14 +491,11 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `HUAWEI-VTY-003` | huawei-vrp | warning | Session-Management | - |
 | `HUAWEI-VTY-004` | huawei-vrp | warning | Session-Management | - |
 | `HUAWEI-AAA-001` | huawei-vrp | error | Authentication | - |
-| `HUAWEI-AAA-002` | huawei-vrp | info | Authentication | - |
 | `HUAWEI-BGP-001` | huawei-vrp | warning | Routing | - |
 | `HUAWEI-BGP-002` | huawei-vrp | info | Routing | - |
 | `HUAWEI-OSPF-001` | huawei-vrp | warning | Routing | - |
-| `HUAWEI-OSPF-002` | huawei-vrp | info | Routing | - |
 | `HUAWEI-LOG-001` | huawei-vrp | warning | Logging | - |
 | `HUAWEI-LOG-002` | huawei-vrp | warning | Logging | - |
-| `HUAWEI-SSH-001` | huawei-vrp | info | Service-Hardening | - |
 | `HUAWEI-SSH-002` | huawei-vrp | warning | Service-Hardening | - |
 | `HUAWEI-BGP-003` | huawei-vrp | error | Routing | - |
 | `HUAWEI-BGP-004` | huawei-vrp | warning | Routing | - |
@@ -581,7 +573,6 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NOKIA-BGP-001` | nokia-sros | warning | Routing | - |
 | `NOKIA-BGP-002` | nokia-sros | info | Routing | - |
 | `NOKIA-BGP-003` | nokia-sros | info | Routing | - |
-| `NOKIA-BGP-004` | nokia-sros | info | Authentication | - |
 | `NOKIA-OSPF-001` | nokia-sros | info | Routing | - |
 | `NOKIA-OSPF-002` | nokia-sros | warning | Routing | - |
 | `NOKIA-SVC-001` | nokia-sros | warning | Network-Segmentation | - |
