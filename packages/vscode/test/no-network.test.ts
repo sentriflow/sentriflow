@@ -1,8 +1,8 @@
 /**
  * Guard: the extension makes no network calls (decision 0004).
  *
- * Licensing, cloud pack downloads and machine binding were removed from the
- * open extension. This test fails if network APIs come back into src/.
+ * The extension makes no network calls and reads no machine identifier.
+ * This test fails if network APIs come back into src/.
  */
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';

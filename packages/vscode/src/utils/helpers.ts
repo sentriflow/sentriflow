@@ -230,7 +230,6 @@ export function formatPackDetails(pack: RulePack, rules: IRule[]): string {
   lines.push(`Version:     ${pack.version}`);
   lines.push(`Publisher:   ${pack.publisher}`);
   lines.push(`Priority:    ${pack.priority}`);
-  lines.push(`License:     ${pack.license ?? 'Not specified'}`);
   lines.push(`Description: ${pack.description ?? 'No description'}`);
   if (pack.homepage) {
     lines.push(`Homepage:    ${pack.homepage}`);

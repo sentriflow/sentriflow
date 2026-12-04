@@ -169,7 +169,7 @@ const defaultPack: RulePack = {
   version: __VERSION__,
   publisher: 'SentriFlow',
   description: 'Default rules for network configuration validation',
-  license: 'MIT',
+  license: 'Apache-2.0',
   priority: 0,
   rules: [], // Populated dynamically via getRulesByVendor
 };
@@ -820,8 +820,7 @@ export function activate(context: vscode.ExtensionContext) {
        *   name: 'acme-secpack',
        *   version: '1.0.0',
        *   publisher: 'ACME Corp',
-       *   description: 'Enterprise security rules',
-       *   license: 'Commercial',
+       *   description: 'Additional security rules',
        *   homepage: 'https://acme.com/secpack',
        *   priority: 100,
        *   rules: [
