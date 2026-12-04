@@ -1296,13 +1296,14 @@ export const EosTelnetDisabled: IRule = {
 };
 
 /**
- * ARISTA-MGMT-007: Login authentication should not be local-only
+ * ARISTA-MGMT-007: Login authentication should not be local-only or fall back to none
  * When the default login list is not configured, EOS sets it to local
  * (https://www.arista.com/assets/data/docs/Manuals/EOS-4.20.1F-Manual.pdf):
  * a configuration without an "aaa authentication login default" line
  * authenticates locally only, like an explicit local-only list. The manual
  * says of the method "none" that all access attempts succeed, so a default
- * list that starts with "none" (or is only "none") lets every login in. A
+ * list that starts with "none" (or is only "none") lets every login in, and
+ * "none" after a server group does so when the servers do not answer. A
  * later default list replaces an earlier one, so the last line is judged.
  * Judged once for the whole configuration.
  */
@@ -1344,11 +1345,22 @@ export const EosAaaCentralAuthentication: IRule = {
       );
     }
     const central = words.some((w) => w === 'tacacs+' || w === 'radius' || w === 'group');
+    const noneFallback = words.includes('none');
+    if (noneFallback && central) {
+      return failResult(
+        id,
+        list,
+        'The default login list has "none" after a server group: when the servers do not answer, EOS lets every login attempt in without checking credentials. Remove "none" and keep "local" as the fallback.',
+        'warning'
+      );
+    }
     if (words.includes('local') && !central) {
       return failResult(
         id,
         list,
-        'AAA uses local-only authentication. Configure centralized authentication (TACACS+/RADIUS).',
+        noneFallback
+          ? 'AAA uses local-only authentication and ends in "none", a method that lets every login attempt in once the earlier methods are passed over. Configure centralized authentication (TACACS+/RADIUS) and remove "none".'
+          : 'AAA uses local-only authentication. Configure centralized authentication (TACACS+/RADIUS).',
         'warning'
       );
     }

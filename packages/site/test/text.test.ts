@@ -127,6 +127,27 @@ describe('platformsPhrase', () => {
   });
 });
 
+describe('ruleDescription range (ruling C2: 110 to 155 characters)', () => {
+  const ids = ['A-1', 'NET-ACCESS-002', 'ARISTA-MGMT-013', 'ARISTA-VERY-LONG-RULE-ID-01'];
+  for (const count of [2, 3, 12, 50, 99]) {
+    for (const nameLength of [4, 26, 60]) {
+      for (const id of ids) {
+        for (const withExamples of [true, false]) {
+          test(`${id}, ${count} vendors, ${nameLength}-character names, ${withExamples ? 'with' : 'without'} examples`, () => {
+            const all = Array.from({ length: count }, (_, i) => vendor(`v${i}`, `${'N'.repeat(nameLength - 2)}${String(i).padStart(2, '0')}`));
+            const examples = withExamples ? { vendor: 'v0', fail: { text: '', findings: [] }, pass: { text: '' } } : undefined;
+            // Fewer rule vendors than site vendors, so the "all platforms" phrase is not used.
+            const r = rule({ id, vendors: all.slice(0, count - 1).map((v) => v.id), examples });
+            const d = ruleDescription(r, all);
+            expect(d.length).toBeGreaterThanOrEqual(110);
+            expect(d.length).toBeLessThanOrEqual(155);
+          });
+        }
+      }
+    }
+  }
+});
+
 describe('ruleDescription', () => {
   const v = [{ ...vendor('cisco-ios', 'Cisco IOS / IOS-XE'), shortName: 'Cisco IOS' }, vendor('juniper-junos', 'Juniper Junos')];
   test('a rule with examples promises the examples', () => {

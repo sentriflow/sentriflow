@@ -51,6 +51,10 @@ const MSG = {
         'No "aaa authentication login default" line: EOS then authenticates logins against local accounts only. Configure centralized authentication (TACACS+/RADIUS).',
     aaaLocal: 'AAA uses local-only authentication. Configure centralized authentication (TACACS+/RADIUS).',
     aaaPass: 'The default login authentication list is not local-only.',
+    aaaLocalNone:
+        'AAA uses local-only authentication and ends in "none", a method that lets every login attempt in once the earlier methods are passed over. Configure centralized authentication (TACACS+/RADIUS) and remove "none".',
+    aaaNoneFallback:
+        'The default login list has "none" after a server group: when the servers do not answer, EOS lets every login attempt in without checking credentials. Remove "none" and keep "local" as the fallback.',
     aaaNone:
         'The default login list is "none", which EOS counts as success for every access attempt: any user gets in without credentials being checked. Name a real method first, for example "group tacacs+ local".',
     cpAbsent:
@@ -216,13 +220,34 @@ const task1: DefectCase[] = [
         vendor: 'arista',
         name: 'local none (none as a fallback)',
         config: 'hostname sw1\naaa authentication login default local none\n',
-        expect: present(1, MSG.aaaLocal),
+        expect: present(1, MSG.aaaLocalNone),
     },
     {
         rule: 'ARISTA-MGMT-007',
         vendor: 'arista',
         name: 'tacacs then none (none as a fallback)',
         config: 'hostname sw1\naaa authentication login default group tacacs+ none\n',
+        expect: present(1, MSG.aaaNoneFallback),
+    },
+    {
+        rule: 'ARISTA-MGMT-007',
+        vendor: 'arista',
+        name: 'tacacs, local, then none',
+        config: 'hostname sw1\naaa authentication login default group tacacs+ local none\n',
+        expect: present(1, MSG.aaaNoneFallback),
+    },
+    {
+        rule: 'ARISTA-MGMT-007',
+        vendor: 'arista',
+        name: 'tacacs, none, then local',
+        config: 'hostname sw1\naaa authentication login default group tacacs+ none local\n',
+        expect: present(1, MSG.aaaNoneFallback),
+    },
+    {
+        rule: 'ARISTA-MGMT-007',
+        vendor: 'arista',
+        name: 'a group named none-servers is not the none method',
+        config: 'hostname sw1\naaa authentication login default group none-servers local\n',
         expect: passes(MSG.aaaPass),
     },
     {

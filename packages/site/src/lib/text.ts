@@ -223,7 +223,7 @@ export function asSentence(text: string): string {
 /**
  * Rule page meta description (site design 6.1; ruling C2: 110 to 155
  * characters). A page without examples does not promise them. Falls back to
- * short platform names when the full names make it too long.
+ * short platform names, then to a platform count, when the names make it too long.
  */
 export function ruleDescription(rule: SiteRule, vendors: SiteVendor[]): string {
   const text = (platforms: string): string =>
@@ -231,7 +231,9 @@ export function ruleDescription(rule: SiteRule, vendors: SiteVendor[]): string {
       ? `What ${rule.id} checks on ${platforms}, a config that fails with the exact finding, a config that passes, and how to fix or suppress it.`
       : `What ${rule.id} checks on ${platforms}, what it reports, and how to fix or suppress the finding. Example configs are still to come.`;
   const long = text(platformsPhrase(rule, vendors, 'name'));
-  return long.length <= 155 ? long : text(platformsPhrase(rule, vendors, 'shortName'));
+  if (long.length <= 155) return long;
+  const short = text(platformsPhrase(rule, vendors, 'shortName'));
+  return short.length <= 155 ? short : text(`${rule.vendors.length} platforms`);
 }
 
 /**

@@ -1,1 +1,1 @@
-title: "Login authentication should not be local-only"
+title: "Login authentication should not be local-only or fall back to none"
