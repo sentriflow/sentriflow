@@ -7,7 +7,7 @@ export * from './exos-rules';
 export * from '@sentriflow/core/helpers/extreme';
 export * from './voss-rules';
 
-import type { IRule } from '@sentriflow/core';
+import { ruleAppliesToVendor, type IRule } from '@sentriflow/core';
 import { allExosRules } from './exos-rules';
 import { allVossRules } from './voss-rules';
 import { allCommonRules } from '../common/network-rules';
@@ -25,7 +25,8 @@ export const allExtremeRules: IRule[] = [
  * @returns Array of all applicable rules for EXOS switches
  */
 export function getRulesByExosVendor(): IRule[] {
-  return [...allCommonRules, ...allExosRules];
+  // A common rule that names its platforms (NET-IP-001) is left out of the others.
+  return [...allCommonRules.filter((rule) => ruleAppliesToVendor(rule, 'extreme-exos')), ...allExosRules];
 }
 
 /**

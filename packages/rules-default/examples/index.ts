@@ -1344,14 +1344,28 @@ Authorized access only. All previous and various sessions are logged.
  standby 1 authentication md5 key-string Example-Key-1
 `,
     },
-    // A host address that is the subnet's broadcast address.
+    // A host address that is the subnet's network address.
     'NET-IP-001': {
-        vendor: 'cisco',
-        fail: `interface GigabitEthernet0/1
- ip address 192.0.2.255 255.255.255.0
+        vendor: 'junos',
+        fail: `interfaces {
+    ge-0/0/1 {
+        unit 0 {
+            family inet {
+                address 192.0.2.0/24;
+            }
+        }
+    }
+}
 `,
-        pass: `interface GigabitEthernet0/1
- ip address 192.0.2.1 255.255.255.0
+        pass: `interfaces {
+    ge-0/0/1 {
+        unit 0 {
+            family inet {
+                address 192.0.2.1/24;
+            }
+        }
+    }
+}
 `,
     },
     'CISCO-CTRL-003': {
@@ -7547,6 +7561,42 @@ no ip ssh
 `,
         pass: `hostname "SW1"
 module 1 type j9728a
+`,
+    },
+    'AOSSW-SEC-001': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+include-credentials
+password operator user-name "ops" sha1 "abc"
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+include-credentials
+password manager user-name "admin" sha1 "abc"
+`,
+    },
+    'AOSSW-SEC-002': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+include-credentials
+password manager user-name "admin" sha1 "abc"
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+include-credentials
+password operator user-name "ops" sha1 "abc"
+`,
+    },
+    'AOSSW-MGMT-002': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+console inactivity-timer 5
 `,
     },
     'AOSSW-TIME-001': {
