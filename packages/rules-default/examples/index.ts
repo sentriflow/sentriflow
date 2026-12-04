@@ -1082,6 +1082,13 @@ snmp-server community private RW
         pass: `snmp-server community EXAMPLE-RO-STRING RO
 `,
     },
+    'NET-SNMP-004': {
+        vendor: 'cisco',
+        fail: `snmp-server community EXAMPLE-STRING RW
+`,
+        pass: `snmp-server community EXAMPLE-STRING RO
+`,
+    },
     'NET-MGMT-001': {
         vendor: 'cisco',
         fail: `line vty 0 4
@@ -1101,6 +1108,20 @@ snmp-server community private RW
         pass: `line vty 0 4
  exec-timeout 10 0
  transport input ssh
+`,
+    },
+    'NET-MGMT-005': {
+        vendor: 'cisco',
+        // One finding per server line.
+        fail: `ip http server
+ip http secure-server
+`,
+        failCount: 2,
+        // The rule reads "ip http" lines; "no ip http ..." is not one, so the
+        // client line gives the rule a line to pass.
+        pass: `no ip http server
+no ip http secure-server
+ip http client source-interface Loopback0
 `,
     },
     'NET-SVC-005': {
@@ -1372,11 +1393,11 @@ router ospf 1
     'CISCO-DATA-005': {
         vendor: 'cisco',
         fail: `interface GigabitEthernet0/1
- ip address 10.1.1.1 255.255.255.0
+ ip address 192.0.2.1 255.255.255.0
  ip directed-broadcast
 `,
         pass: `interface GigabitEthernet0/1
- ip address 10.1.1.1 255.255.255.0
+ ip address 192.0.2.1 255.255.255.0
  no ip directed-broadcast
 `,
     },
@@ -6990,7 +7011,7 @@ configure mlag peer "P1" ipaddress 10.0.0.2 vr VR-Default
     'CISCO-SEC-001': {
         vendor: 'cisco',
         fail: `tacacs-server key 7 0822455D0A16
-crypto isakmp key cisco123 address 10.1.1.1
+crypto isakmp key cisco123 address 192.0.2.2
 router bgp 65000
  neighbor 192.0.2.1 password bgpplain
 `,
@@ -6998,7 +7019,7 @@ router bgp 65000
         pass: `key config-key password-encrypt
 password encryption aes
 tacacs-server key 6 FLgBaJHXdYY_AUHbDQfmgYAeBWAEE
-crypto isakmp key 6 FLgBaJHXdYY_Vcd address 10.1.1.1
+crypto isakmp key 6 FLgBaJHXdYY_Vcd address 192.0.2.2
 username admin privilege 15 algorithm-type scrypt secret 9 $9$abc$def
 `,
     },
