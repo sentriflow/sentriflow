@@ -8,7 +8,7 @@ checks: |
 why: |
   Juniper's reference for `system services ssh` calls SSH protocol version 1 nonsecure. Version 2 has been the default since Junos OS 11.4. Starting in Junos OS 19.3R1 and 18.3R3, the `v1` option is removed on all SRX Series devices; earlier releases still accept it.
 
-  RFC 4253, which defines the SSH version 2 transport, says the 1.x versions were never formally documented. It describes a compatibility mode in which a server that also accepts the old versions should identify itself as version 1.99.
+  RFC 4253, which defines the SSH version 2 transport, says the 1.x versions had not been formally documented. It describes a compatibility mode in which a server that also accepts the old versions should identify itself as version 1.99.
 sources:
   - title: "Juniper Junos OS CLI reference: ssh (System Services)"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/ssh-edit-system.html

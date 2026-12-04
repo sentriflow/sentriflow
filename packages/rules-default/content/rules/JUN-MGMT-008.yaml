@@ -1,6 +1,6 @@
 title: "Console log-out-on-disconnect should be set, and a configured auxiliary port disabled"
 checks: |
-  The console setting is read only as a nested block, `console { log-out-on-disconnect; }`, or as a `set` line, and the one-line `ports { console log-out-on-disconnect; }`, which a Juniper page shows a device displaying, is reported as missing. So on a configuration taken from a device, the console half of a finding can be wrong.
+  The console setting is read only as a nested block, `console { log-out-on-disconnect; }`, or as a `set` line, and the one-line `ports { console log-out-on-disconnect; }`, which a Juniper page shows a device displaying, is reported as missing. So on a configuration taken from a device whose console has only `log-out-on-disconnect` set, the console half of the finding is wrong.
 
   Reads the top-level `system` stanza on Juniper Junos and reports one `info` finding on the `system` line, with one or both of two messages. "Console log-out-on-disconnect not configured" is given when `system ports console` has no `log-out-on-disconnect`, including when there is no `ports` block at all. "Auxiliary port configured but not disabled" is given when `system ports` has an `auxiliary` block without `disable`. With no `ports` block, or no `auxiliary` block, the auxiliary half passes. The auxiliary port has the same one-line gap the other way round: `auxiliary type vt100;` on one line passes in brace form and is reported in `set` form.
 
@@ -24,3 +24,4 @@ checked:
   against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-overview/topics/task/port-console-and-auxiliary-configuring.html
   date: 2026-12-04
 topic: console-port
+knownIssue: "A device prints a console that has only log-out-on-disconnect set on one line, ports { console log-out-on-disconnect; }, and this rule reports that form as missing: a false positive on configurations taken from a device. A fix is planned."
