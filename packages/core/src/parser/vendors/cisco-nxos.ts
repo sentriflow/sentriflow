@@ -34,6 +34,20 @@ const ROLE_BODY = /^(?:no\s+)?(?:rule\s+\d+|description\b|(?:vlan|vsan)\s+policy
 const AAA_GROUP_BODY = /^(?:no\s+)?(?:server|use-vrf|source-interface|deadtime)\b/i;
 
 /**
+ * Commands of a `line console` block (config-console mode: `databits`,
+ * `exec-timeout`, `parity`, `speed`, `stopbits`) and a `line vty` block
+ * (config-line mode: `exec-timeout`, `session-limit`, and `access-class`,
+ * `ipv6 access-class`, `absolute-timeout` and `logout-warning` as printed in
+ * the NX-OS configurations of the test corpus), each also with `no`. The
+ * list is closed: in flattened text the block ends at the first other
+ * command (see BlockStarterDef.body).
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/fundamentals/cisco-nexus-9000-series-nx-os-fundamentals-configuration-guide-release-105x/m-configuring-terninal-settings.html
+ */
+const LINE_BODY =
+  /^(?:no\s+)?(?:exec-timeout|session-limit|absolute-timeout|logout-warning|(?:ip\s+|ipv6\s+)?access-class|databits|parity|speed|stopbits)\b/i;
+
+/**
  * The `interface policy deny` and `vrf policy deny` sub-modes of a role,
  * which also match the `interface` and `vrf` block starters. They are
  * depth-1 blocks under `role name` that hold only their `permit interface|vrf
@@ -140,8 +154,8 @@ export const CiscoNXOSSchema: VendorSchema = {
     { pattern: /^class-map\s+\S+/i, depth: 0 },
     { pattern: /^policy-map\s+\S+/i, depth: 0 },
 
-    // Line and management
-    { pattern: /^line\s+(vty|console)\s+\S+/i, depth: 0 },
+    // Line and management: NX-OS writes the bare `line console` and `line vty`
+    { pattern: /^line\s+(?:vty|console)\b/i, depth: 0, body: LINE_BODY },
 
     // AAA
     { pattern: /^aaa\s+group\s+server\s+\S+/i, depth: 0, body: AAA_GROUP_BODY },

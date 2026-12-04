@@ -13,6 +13,7 @@ import {
   CiscoWanUrpf,
   NxosSecretStorage,
   SnmpNoRwAccess,
+  VtyExecTimeout,
 } from '../src/cisco/ios-rules';
 import {
   NxosAaaAccounting,
@@ -55,6 +56,7 @@ import {
   NxosSshLoginAttempts,
   NxosVtyAccessClass,
 } from '../src/cisco/nxos-rules';
+import { RULE_EXAMPLES } from '../examples';
 import { failures, lineOf } from './helpers/rule-test';
 
 const parse = (config: string): ConfigNode[] => new SchemaAwareParser({ vendor: CiscoNXOSSchema }).parse(config);
@@ -344,6 +346,41 @@ describe('NXOS-MGMT-006', () => {
     const f = failures(NxosVtyAccessClass, 'line vty\n  ipv6 access-class V6-ACL in\n', CiscoNXOSSchema);
     expect(f).toHaveLength(1);
     expect(f[0]?.message).toContain('IPv4');
+  });
+});
+
+describe('line console and line vty in unindented text', () => {
+  const flatten = (config: string): string => config.replace(/^[ \t]+/gm, '');
+  const outcome = (rule: IRule, config: string) =>
+    results(rule, config).map((r) => ({ passed: r.passed, level: r.level, message: r.message, nodeId: r.nodeId, line: r.loc?.startLine }));
+  const vtyTimeout = 'line vty\n  exec-timeout 10\n';
+  const cases: Array<[string, IRule, string]> = [
+    ['NXOS-MGMT-005 pass example', NxosConsoleExecTimeout, RULE_EXAMPLES['NXOS-MGMT-005']?.pass ?? ''],
+    ['NXOS-MGMT-005 fail example', NxosConsoleExecTimeout, RULE_EXAMPLES['NXOS-MGMT-005']?.fail ?? ''],
+    ['NXOS-MGMT-006 pass example', NxosVtyAccessClass, RULE_EXAMPLES['NXOS-MGMT-006']?.pass ?? ''],
+    ['NXOS-MGMT-006 fail example', NxosVtyAccessClass, RULE_EXAMPLES['NXOS-MGMT-006']?.fail ?? ''],
+    ['NET-MGMT-003 pass example', VtyExecTimeout, RULE_EXAMPLES['NET-MGMT-003']?.pass ?? ''],
+    ['NET-MGMT-003 on the NX-OS form', VtyExecTimeout, vtyTimeout],
+  ];
+  for (const [name, rule, config] of cases) {
+    test(`${name}: the same results flattened as indented`, () => {
+      expect(config).not.toBe('');
+      expect(flatten(config)).not.toBe(config);
+      expect(outcome(rule, flatten(config))).toEqual(outcome(rule, config));
+    });
+  }
+
+  test('pass examples flattened after an interface and with a hostname still pass', () => {
+    const head = 'hostname leaf1\ninterface mgmt0\nvrf member management\nip address 192.0.2.5/24\n';
+    for (const [rule, config] of [
+      [NxosConsoleExecTimeout, RULE_EXAMPLES['NXOS-MGMT-005']?.pass ?? ''],
+      [NxosVtyAccessClass, RULE_EXAMPLES['NXOS-MGMT-006']?.pass ?? ''],
+      [VtyExecTimeout, vtyTimeout],
+    ] as const) {
+      const r = results(rule, head + flatten(config));
+      expect(r).toHaveLength(1);
+      expect(r[0]?.passed).toBe(true);
+    }
   });
 });
 

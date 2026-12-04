@@ -245,3 +245,54 @@ describe('NX-OS vlan and role blocks', () => {
     ]);
   });
 });
+
+describe('NX-OS line console and line vty blocks', () => {
+  test('flattened line console and line vty after an interface: their own commands, then top-level lines', () => {
+    const text =
+      'interface mgmt0\nvrf member management\nip address 192.0.2.5/24\n' +
+      'line console\nexec-timeout 15\nspeed 9600\nline vty\nexec-timeout 10\nsession-limit 5\naccess-class VTY in\n' +
+      'ipv6 access-class VTY6 in\nabsolute-timeout 60\nlogout-warning 20\nno ip access-class OLD in\nip route 0.0.0.0/0 192.0.2.1\n';
+    expect(parse(text)).toEqual([
+      { id: 'interface mgmt0', children: [{ id: 'vrf member management' }, { id: 'ip address 192.0.2.5/24' }] },
+      { id: 'line console', children: [{ id: 'exec-timeout 15' }, { id: 'speed 9600' }] },
+      {
+        id: 'line vty',
+        children: [
+          { id: 'exec-timeout 10' },
+          { id: 'session-limit 5' },
+          { id: 'access-class VTY in' },
+          { id: 'ipv6 access-class VTY6 in' },
+          { id: 'absolute-timeout 60' },
+          { id: 'logout-warning 20' },
+          { id: 'no ip access-class OLD in' },
+        ],
+      },
+      { id: 'ip route 0.0.0.0/0 192.0.2.1' },
+    ]);
+  });
+
+  test('the IOS-style forms with a line range are the same blocks', () => {
+    expect(parse('line vty 0 4\nexec-timeout 10\nip route 0.0.0.0/0 192.0.2.1\n')).toEqual([
+      { id: 'line vty 0 4', children: [{ id: 'exec-timeout 10' }] },
+      { id: 'ip route 0.0.0.0/0 192.0.2.1' },
+    ]);
+  });
+
+  test('indented: indented children; an unindented line after a childless line block is top-level', () => {
+    const text = 'line console\n  exec-timeout 0\nline vty\nip route 0.0.0.0/0 192.0.2.1\n';
+    expect(parse(text)).toEqual([
+      { id: 'line console', children: [{ id: 'exec-timeout 0' }] },
+      { id: 'line vty' },
+      { id: 'ip route 0.0.0.0/0 192.0.2.1' },
+    ]);
+  });
+
+  test('a childless line console is a section, as in indented text', () => {
+    const ast = new SchemaAwareParser({ vendor: CiscoNXOSSchema }).parse('line console\nline vty\n');
+    const types = ast.flatMap((n) => (n.type === 'virtual_root' ? n.children : [n])).map((n) => [n.type, n.id]);
+    expect(types).toEqual([
+      ['section', 'line console'],
+      ['section', 'line vty'],
+    ]);
+  });
+});

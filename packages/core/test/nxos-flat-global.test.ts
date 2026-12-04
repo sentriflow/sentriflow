@@ -219,9 +219,11 @@ describe('NX-OS global-only statements after a block in flattened text', () => {
       { id: 'interface Ethernet1/1', children: [{ id: 'no shutdown' }] },
       {
         id: 'interface mgmt0',
-        // `vrf member` is one line of the interface; `line console` is not a block starter and stays in the interface
-        children: [{ id: 'vrf member management' }, { id: 'ip address 192.0.2.5/24' }, { id: 'line console' }],
+        // `vrf member` is one line of the interface
+        children: [{ id: 'vrf member management' }, { id: 'ip address 192.0.2.5/24' }],
       },
+      // the bare `line console` is a block of its own, which `router ospf` ends
+      { id: 'line console' },
       { id: 'router ospf 1', children: [{ id: 'router-id 192.0.2.1' }] },
       { id: 'logging server 192.0.2.20 6 use-vrf management' },
       { id: 'logging timestamp milliseconds' },
