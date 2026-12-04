@@ -22,6 +22,7 @@ import {
   MAX_NESTING_DEPTH,
 } from '../src';
 import { buildFlatPathHierarchy } from '../src/parser/flatPathFormat';
+import { scalingRatio } from './helpers/timing';
 
 // ============ Vendor Detection Tests ============
 
@@ -2057,20 +2058,24 @@ describe('Nokia SR OS MD-CLI flat format', () => {
   });
 
   test('long full-path lines are rebuilt in bounded time and memory', () => {
-    // 4,800 lines of 1,000 one-letter tokens (9.7 MB): every token used to
-    // become a trie node, 4.8 million of them (3 GB, 8 s)
+    // Lines of 1,000 one-letter tokens (2,000 bytes each): every token used to
+    // become a trie node (4,800 lines gave 4.8 million of them, 3 GB, 8 s).
+    // Time N lines against 4N: linear work gives a ratio near 4, quadratic near 16.
     const tail = Array.from({ length: 1000 }, (_, i) => String.fromCharCode(97 + (i % 26))).join(' ');
-    const text = Array.from({ length: 4800 }, (_, i) => `/configure x${i} ${tail}`).join('\n');
+    const build = (n: number): string => Array.from({ length: n }, (_, i) => `/configure x${i} ${tail}`).join('\n');
+    const N = 400;
+    const small = build(N);
+    const big = build(4 * N);
     Bun.gc(true);
     const heapBefore = process.memoryUsage().heapUsed;
-    const start = performance.now();
-    const { ast } = parse(text);
-    const ms = performance.now() - start;
+    const { ast } = parse(big);
     const heapGrowth = process.memoryUsage().heapUsed - heapBefore;
-    expect(ms).toBeLessThan(3000);
+    const { small: smallMs, big: bigMs, ratio } = scalingRatio(() => parse(small), () => parse(big), 3);
+    expect(ratio, `N=${smallMs.toFixed(0)}ms 4N=${bigMs.toFixed(0)}ms`).toBeLessThan(10);
+    expect(bigMs).toBeLessThan(10000); // loose safety cap
     expect(heapGrowth).toBeLessThan(600_000_000);
     expect(ast.length).toBeGreaterThan(0);
-  });
+  }, 30_000); // many timed runs; slow under load
 
   test('a trie past its node budget is not rebuilt; the lines are reported instead', () => {
     const lines = Array.from({ length: 4 }, (_, i) => ({ text: `/configure a${i} b c d`, lineIndex: i }));
