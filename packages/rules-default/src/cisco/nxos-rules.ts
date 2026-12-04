@@ -905,21 +905,10 @@ const lastSetting = (index: NxosIndex, name: RegExp): NxosLine | undefined => {
 const loggingServers = (index: NxosIndex): NxosLine[] =>
   topMatching(index, /^logging\s+server\s+(?!dns-refresh-interval\b)\S+/i);
 
-/** Severity written right after the host (0 to 7), if any. */
-const serverSeverity = (line: NxosLine): number | undefined => {
-  const word = line.text.split(/\s+/)[3];
-  const n = word !== undefined && /^\d+$/.test(word) ? parseInteger(word) : null;
-  return n === null || n === undefined ? undefined : n;
-};
-
-/** Severity 0 to 3 sends emergencies, alerts, critical and error messages only: no warnings, no login events. */
-const MIN_USEFUL_SEVERITY = 4;
-
 /**
  * NXOS-LOG-001: System messages must be sent to a remote syslog server
  *
- * Syslog server logging is disabled until `logging server` is configured. A
- * server limited to severity 0 to 3 receives almost nothing, so it does not count.
+ * Syslog server logging is disabled until `logging server` is configured.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-system-message-logging-10x.html
  * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
@@ -940,18 +929,8 @@ export const NxosSyslogServer: IRule = {
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-LOG-001';
     const servers = loggingServers(index);
-    const useful = servers.find((l) => (serverSeverity(l) ?? MIN_USEFUL_SEVERITY) >= MIN_USEFUL_SEVERITY);
-    if (useful) return [passAt(id, useful.node, 'System messages are sent to a remote syslog server.')];
-    if (servers.length > 0) {
-      return servers.map((l) =>
-        failAt(
-          id,
-          l.node,
-          'warning',
-          `This syslog server is limited to severity ${serverSeverity(l)}: warnings and login events never reach it. Use severity 4 to 6.`
-        )
-      );
-    }
+    const first = servers[0];
+    if (first) return [passAt(id, first.node, 'System messages are sent to a remote syslog server.')];
     if (index.whole) {
       return [failAt(id, anchor, 'warning', 'No "logging server" is configured: system messages stay on the switch.', true)];
     }
@@ -1101,9 +1080,9 @@ export const NxosNtpServers: IRule = {
 /**
  * NXOS-NTP-002: NTP authentication must be enabled
  *
- * "NTP authentication is disabled by default." With `ntp authenticate` the
- * device synchronizes only to a source carrying a key named by `ntp trusted-key`,
- * so authentication with no trusted key does not protect anything.
+ * "NTP authentication is disabled by default." Judged only when an `ntp server`
+ * or `ntp peer` exists. `ntp authenticate` does not authenticate configured
+ * associations by itself: NXOS-NTP-003 judges each source line.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
  * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
@@ -1132,16 +1111,6 @@ export const NxosNtpAuthenticate: IRule = {
         return [failAt(id, first.node, 'warning', 'NTP authentication is not enabled: any source can set the clock.', true)];
       }
       return [passAt(id, anchor, 'Not a whole configuration: NTP authentication is not judged.')];
-    }
-    if (index.whole && idsOf(index, /^ntp\s+trusted-key\s+\S+/i, false).size === 0) {
-      return [
-        failAt(
-          id,
-          line.node,
-          'warning',
-          'NTP authentication is on but no "ntp trusted-key" is configured: no source can be trusted, so the switch cannot synchronize.'
-        ),
-      ];
     }
     return [passAt(id, line.node, 'NTP authentication is enabled.')];
   }),

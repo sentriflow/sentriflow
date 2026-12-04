@@ -825,24 +825,16 @@ describe('NXOS-LOG-001 remote syslog server', () => {
     expect(r.filter((x) => !x.passed)).toEqual([]);
   });
 
-  test('a severity that switches the server off (0 to 3) does not count', () => {
-    for (const sev of ['0', '1', '2', '3']) {
-      const config = `${HOST}logging server 192.0.2.20 ${sev} use-vrf management\n`;
-      const f = failures(NxosSyslogServer, config, CiscoNXOSSchema);
-      expect(f).toHaveLength(1);
-      expect(f[0]?.absent).toBeUndefined();
-      expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'logging server'));
-    }
-    for (const sev of ['4', '5', '6', '7']) {
-      expect(failures(NxosSyslogServer, `${HOST}logging server 192.0.2.20 ${sev}\n`, CiscoNXOSSchema)).toEqual([]);
+  test('any severity is accepted: the guides give no minimum', () => {
+    for (const sev of ['0', '3', '4', '6', '7']) {
+      expect(failures(NxosSyslogServer, `${HOST}logging server 192.0.2.20 ${sev} use-vrf management\n`, CiscoNXOSSchema)).toEqual([]);
     }
   });
 
-  test('one useful server is enough; several useless ones are each reported', () => {
-    const ok = `${HOST}logging server 192.0.2.20 0\nlogging server 192.0.2.21 6 use-vrf management\n`;
-    expect(failures(NxosSyslogServer, ok, CiscoNXOSSchema)).toEqual([]);
-    const bad = `${HOST}logging server 192.0.2.20 0\nlogging server 192.0.2.21 2 use-vrf management\n`;
-    expect(failures(NxosSyslogServer, bad, CiscoNXOSSchema).map((r) => r.loc?.startLine)).toEqual([1, 2]);
+  test('a second server does not change the result; the first is reported as the pass', () => {
+    const config = `${HOST}logging server 192.0.2.20 0\nlogging server 192.0.2.21 6 use-vrf management\n`;
+    expect(failures(NxosSyslogServer, config, CiscoNXOSSchema)).toEqual([]);
+    expect(results(NxosSyslogServer, config)[0]?.loc?.startLine).toBe(1);
   });
 
   test('a port number after the host is not read as the severity', () => {
@@ -997,13 +989,10 @@ describe('NXOS-NTP-002 NTP authentication', () => {
     expect(JSON.stringify(r)).not.toContain('example-key');
   });
 
-  test('authenticate with no trusted key switches the control off: warning on the authenticate line', () => {
+  test('authenticate with no trusted key is not judged here: NXOS-NTP-003 reports each source line', () => {
     const config = `${HOST}ntp authenticate\nntp authentication-key 42 md5 example-key\n${NTP_A}`;
-    const f = failures(NxosNtpAuthenticate, config, CiscoNXOSSchema);
-    expect(f).toHaveLength(1);
-    expect(f[0]?.absent).toBeUndefined();
-    expect(f[0]?.loc?.startLine).toBe(1);
-    expect(JSON.stringify(f)).not.toContain('example-key');
+    expect(failures(NxosNtpAuthenticate, config, CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosNtpServerKeys, config, CiscoNXOSSchema)).toHaveLength(1);
   });
 
   test('"no ntp authenticate" after the line turns it off again', () => {
@@ -1074,8 +1063,11 @@ describe('NXOS-NTP-003 every NTP source uses a trusted key', () => {
   test('the key word may come after use-vrf, and a host named "key" is not a key', () => {
     const ok = `${base}ntp server 192.0.2.30 use-vrf management key 42\n`;
     expect(failures(NxosNtpServerKeys, ok, CiscoNXOSSchema)).toEqual([]);
-    const f = failures(NxosNtpServerKeys, `${base}ntp server key.example.net\n`, CiscoNXOSSchema);
-    expect(f).toHaveLength(1);
+    for (const host of ['key.example.net', 'key', 'key 42']) {
+      const f = failures(NxosNtpServerKeys, `${base}ntp server ${host}\n`, CiscoNXOSSchema);
+      expect(f).toHaveLength(1);
+      expect(f[0]?.message).toBe('This NTP source has no "key": it will continue to operate without authentication.');
+    }
   });
 
   test('no message or node id carries a key value (flat text, after feature lines)', () => {
@@ -1090,5 +1082,106 @@ describe('NXOS-NTP-003 every NTP source uses a trusted key', () => {
     const f = failures(NxosNtpServerKeys, frag, CiscoNXOSSchema);
     expect(f).toHaveLength(1);
     expect(f[0]?.loc?.startLine).toBe(2);
+  });
+});
+
+describe('Task 7 messages and node ids, in full', () => {
+  const one = (rule: IRule, config: string) => {
+    const r = results(rule, config);
+    expect(r).toHaveLength(1);
+    return r[0];
+  };
+  const shape = (r: { passed: boolean; level: string; message: string; nodeId: string; absent?: boolean } | undefined) =>
+    r && { passed: r.passed, level: r.level, message: r.message, nodeId: r.nodeId, absent: r.absent };
+  const KEYS = 'ntp authenticate\nntp authentication-key 42 md5 example-key\nntp trusted-key 42\n';
+
+  test('NXOS-LOG-001', () => {
+    expect(shape(one(NxosSyslogServer, `${HOST}logging logfile messages 6\n`))).toEqual({
+      passed: false, level: 'warning', absent: true, nodeId: 'hostname leaf1',
+      message: 'No "logging server" is configured: system messages stay on the switch.',
+    });
+    expect(shape(one(NxosSyslogServer, `${HOST}${SYSLOG}`))).toEqual({
+      passed: true, level: 'info', absent: undefined, nodeId: 'logging server 192.0.2.20 6 use-vrf management',
+      message: 'System messages are sent to a remote syslog server.',
+    });
+    expect(shape(one(NxosSyslogServer, 'logging logfile messages 6\n'))).toEqual({
+      passed: true, level: 'info', absent: undefined, nodeId: 'logging logfile messages 6',
+      message: 'Not a whole configuration: the syslog server is not judged.',
+    });
+  });
+
+  test('NXOS-LOG-002', () => {
+    expect(shape(one(NxosLogTimestamps, `${HOST}logging timestamp seconds\n`))).toEqual({
+      passed: false, level: 'info', absent: undefined, nodeId: 'logging timestamp seconds',
+      message: 'Log timestamps are in seconds: events from different devices cannot be ordered closely.',
+    });
+    expect(shape(one(NxosLogTimestamps, HOST))).toEqual({
+      passed: false, level: 'info', absent: true, nodeId: 'hostname leaf1',
+      message: 'No "logging timestamp" is configured: the default is seconds.',
+    });
+    expect(shape(one(NxosLogTimestamps, `${HOST}logging timestamp milliseconds\n`))).toEqual({
+      passed: true, level: 'info', absent: undefined, nodeId: 'logging timestamp milliseconds',
+      message: 'Log timestamps have sub-second precision.',
+    });
+    expect(one(NxosLogTimestamps, 'logging server 192.0.2.20\n')?.message).toBe('Not a whole configuration: the log timestamp unit is not judged.');
+  });
+
+  test('NXOS-LOG-003', () => {
+    expect(shape(one(NxosLogSourceInterface, `${HOST}${SYSLOG}`))).toEqual({
+      passed: false, level: 'info', absent: true, nodeId: 'logging server 192.0.2.20 6 use-vrf management',
+      message: 'No "logging source-interface" is configured: the source address of log messages follows the outgoing interface.',
+    });
+    expect(shape(one(NxosLogSourceInterface, `${HOST}${SYSLOG}logging source-interface loopback 0\n`))).toEqual({
+      passed: true, level: 'info', absent: undefined, nodeId: 'logging source-interface loopback 0',
+      message: 'Remote logging uses a fixed source interface.',
+    });
+    expect(one(NxosLogSourceInterface, SYSLOG)?.message).toBe('Not a whole configuration: the logging source interface is not judged.');
+  });
+
+  test('NXOS-NTP-001', () => {
+    expect(shape(one(NxosNtpServers, HOST))).toEqual({
+      passed: false, level: 'warning', absent: true, nodeId: 'hostname leaf1',
+      message: 'No NTP server is configured: the clock, and so the log times, can drift.',
+    });
+    expect(shape(one(NxosNtpServers, `${HOST}${NTP_A}`))).toEqual({
+      passed: false, level: 'info', absent: undefined, nodeId: 'ntp server 192.0.2.30 use-vrf management',
+      message: 'Only one NTP time source is configured: there is no redundancy if it fails or is wrong.',
+    });
+    expect(shape(one(NxosNtpServers, `${HOST}${NTP_A}${NTP_B}`))).toEqual({
+      passed: true, level: 'info', absent: undefined, nodeId: 'ntp server 192.0.2.30 use-vrf management',
+      message: 'Two or more NTP time sources are configured.',
+    });
+    expect(one(NxosNtpServers, 'logging server 192.0.2.20\n')?.message).toBe('Not a whole configuration: NTP servers are not judged.');
+  });
+
+  test('NXOS-NTP-002', () => {
+    expect(shape(one(NxosNtpAuthenticate, `${HOST}${NTP_A}`))).toEqual({
+      passed: false, level: 'warning', absent: true, nodeId: 'ntp server 192.0.2.30 use-vrf management',
+      message: 'NTP authentication is not enabled: any source can set the clock.',
+    });
+    expect(shape(one(NxosNtpAuthenticate, `${HOST}${KEYS}ntp server 192.0.2.30 key 42\n`))).toEqual({
+      passed: true, level: 'info', absent: undefined, nodeId: 'ntp authenticate',
+      message: 'NTP authentication is enabled.',
+    });
+    expect(one(NxosNtpAuthenticate, NTP_A)?.message).toBe('Not a whole configuration: NTP authentication is not judged.');
+  });
+
+  test('NXOS-NTP-003 (the engine masks the id after "key" in node ids; messages carry the id)', () => {
+    const f = results(NxosNtpServerKeys, `${HOST}${KEYS}ntp server 192.0.2.30 key 7\nntp server 192.0.2.31 key 42\nntp peer 192.0.2.32\n`);
+    expect(f.map(shape)).toEqual([
+      { passed: false, level: 'warning', absent: undefined, nodeId: 'ntp server 192.0.2.30 key ****',
+        message: 'This NTP source uses key 7, which is not named by any "ntp trusted-key".' },
+      { passed: false, level: 'warning', absent: undefined, nodeId: 'ntp peer 192.0.2.32',
+        message: 'This NTP source has no "key": it will continue to operate without authentication.' },
+    ]);
+    const g = results(NxosNtpServerKeys, `${HOST}ntp authenticate\nntp trusted-key 42\nntp server 192.0.2.30 key 42\n`);
+    expect(g.map(shape)).toEqual([
+      { passed: false, level: 'warning', absent: undefined, nodeId: 'ntp server 192.0.2.30 key ****',
+        message: 'This NTP source uses key 42, which has no "ntp authentication-key" line.' },
+    ]);
+    expect(shape(one(NxosNtpServerKeys, `${HOST}${KEYS}ntp server 192.0.2.30 key 42\n`))).toEqual({
+      passed: true, level: 'info', absent: undefined, nodeId: 'ntp server 192.0.2.30 key ****',
+      message: 'Every NTP source uses a trusted authentication key.',
+    });
   });
 });
