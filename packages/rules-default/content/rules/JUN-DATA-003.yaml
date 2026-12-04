@@ -16,4 +16,7 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/internet-options-edit-system.html
   - title: "RFC 6633: Deprecation of ICMP Source Quench Messages"
     url: https://www.rfc-editor.org/rfc/rfc6633
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/transport-ip/topics/topic-map/tcp-configure-features.html
+  date: 2026-12-04
 topic: tcp-ip-options

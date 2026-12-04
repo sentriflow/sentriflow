@@ -16,4 +16,7 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/master-password-edit-system.html
   - title: "Juniper Junos OS: Root Password"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/topic-map/user-access-root-password.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/topic-map/master-password-configuration-encryption.html
+  date: 2026-12-04
 topic: plaintext-passwords

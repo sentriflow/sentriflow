@@ -1,6 +1,6 @@
 title: "Root authentication must be configured with a password or an SSH key"
 checks: |
-  Reads the top-level `system` stanza on Juniper Junos. A `system` stanza in a configuration group or a logical system is not judged, and a configuration with no top-level `system` stanza gets no result.
+  Reads the top-level `system` stanza on Juniper Junos. A `system` stanza in a configuration group or a logical system is not judged, and a configuration with no top-level `system` stanza gets no finding.
 
   With no `root-authentication` statement, it is an `error` on the `system` line: "System missing root-authentication configuration." A `root-authentication` block with no `encrypted-password`, `ssh-rsa`, `ssh-ecdsa` or `ssh-ed25519` statement is an `error` on the `root-authentication` line: "Root authentication has no password or SSH key configured." One of them is enough to pass; the password and key values are not read.
 
@@ -8,10 +8,13 @@ checks: |
 why: |
   The root user, also called the superuser, has unrestricted access and full permissions within the system. Juniper's guide says it is crucial to protect the account by setting a strong password when you set up a new device. A new device lets you log in as `root` with no password, and Junos requires a root password before it accepts a commit.
 
-  You can enter a plain-text password, which the device encrypts, a password that is already encrypted, or an SSH public key. Juniper calls a pre-encrypted password or an SSH public key the most secure, because the plain-text password then never crosses the network. As a best practice, the guide also suggests setting the root password in a configuration group instead of directly under `system`.
+  You can enter a plain-text password, which the device encrypts, a password that is already encrypted, or an SSH public key. Juniper calls a pre-encrypted password or an SSH public key the most secure, because the plain-text password is then never transferred over the Internet. As a best practice, the guide also suggests setting the root password in a configuration group instead of directly under `system`.
 sources:
   - title: "Juniper Junos OS: Protect Network Security by Configuring the Root Password"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-getting-started/junos-install-upgrade/topics/task/root-password.html
   - title: "Juniper Junos OS CLI reference: root-authentication"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/root-authentication-edit-system.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-getting-started/junos-install-upgrade/topics/task/root-password.html
+  date: 2026-12-04
 topic: root-authentication

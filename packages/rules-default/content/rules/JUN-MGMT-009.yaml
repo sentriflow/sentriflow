@@ -12,4 +12,7 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/topic-map/junos-os-login-settings.html
   - title: "Juniper Junos OS CLI reference: retry-options"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/retry-options-edit-system.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/topic-map/junos-os-login-settings.html
+  date: 2026-12-04
 topic: login-lockout
