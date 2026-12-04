@@ -350,15 +350,16 @@ const good = (line: number, message: string): Outcome => ({ ok: true, level: und
 
 // ---- ARISTA-CTRL-003 ------------------------------------------------------
 
+const OSPF_FIX = 'Use "ip ospf authentication message-digest" with "ip ospf message-digest-key".';
 const OSPF = {
-    missing: (iface: string, proc: string, area: string) =>
-        `OSPF interface ${iface} (process ${proc}) has no authentication. Configure "ip ospf authentication message-digest" with a message-digest key on the interface, or "area ${area} authentication message-digest" under "router ospf".`,
+    missing: (iface: string, proc: string) =>
+        `OSPF interface ${iface} (process ${proc}) has no authentication. Configure "ip ospf authentication message-digest" with "ip ospf message-digest-key <id> md5 <key>" on the interface.`,
     plain: (iface: string, proc: string, via: string) =>
-        `OSPF interface ${iface} (process ${proc}) uses plain text (simple) authentication ("${via}"): the key is sent unprotected. Use "ip ospf authentication message-digest".`,
+        `OSPF interface ${iface} (process ${proc}) uses plain text (simple) authentication ("${via}"): the key is sent unprotected. ${OSPF_FIX}`,
     off: (iface: string, proc: string, via: string) =>
-        `OSPF interface ${iface} (process ${proc}) has authentication switched off ("${via}"). Use "ip ospf authentication message-digest".`,
+        `OSPF interface ${iface} (process ${proc}) has authentication switched off ("${via}"). ${OSPF_FIX}`,
     other: (iface: string, proc: string, via: string) =>
-        `OSPF interface ${iface} (process ${proc}) does not use message-digest authentication ("${via}"). Use "ip ospf authentication message-digest".`,
+        `OSPF interface ${iface} (process ${proc}) does not use message-digest authentication ("${via}"). ${OSPF_FIX}`,
     pass: (n: number, proc: string) => `All ${n} OSPF interface(s) of process ${proc} use message-digest authentication.`,
     none: (proc: string) =>
         `No non-passive interface joins OSPF process ${proc} ("ip ospf area" or a matching "network" statement), so there is nothing to authenticate.`,
@@ -377,7 +378,7 @@ const ospf1 = (extra: string, body = '   network 10.0.0.0/8 area 0.0.0.0\n'): st
 
 describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
     test('one-of-two: the interface without authentication fails, at its own line', () => {
-        expect(outcomes('ARISTA-CTRL-003', OSPF_ONE_OF_TWO)).toEqual([bad('error', 5, OSPF.missing('Ethernet2', '1', '0.0.0.0'))]);
+        expect(outcomes('ARISTA-CTRL-003', OSPF_ONE_OF_TWO)).toEqual([bad('error', 5, OSPF.missing('Ethernet2', '1'))]);
     });
     test('plaintext: simple authentication is its own error', () => {
         expect(outcomes('ARISTA-CTRL-003', OSPF_PLAINTEXT)).toEqual([bad('error', 0, OSPF.plain('Ethernet1', '1', 'ip ospf authentication'))]);
@@ -392,34 +393,32 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
             ospf1('') +
             'interface Ethernet2\n   no switchport\n   ip address 10.0.1.1/31\n';
         expect(outcomes('ARISTA-CTRL-003', config)).toEqual([
-            bad('error', 0, OSPF.missing('Ethernet0', '1', '0.0.0.0')),
-            bad('error', 3, OSPF.missing('Ethernet1', '1', '0.0.0.0')),
-            bad('error', 8, OSPF.missing('Ethernet2', '1', '0.0.0.0')),
+            bad('error', 0, OSPF.missing('Ethernet0', '1')),
+            bad('error', 3, OSPF.missing('Ethernet1', '1')),
+            bad('error', 8, OSPF.missing('Ethernet2', '1')),
         ]);
     });
-    test('area authentication message-digest covers the interfaces of the area (area written as 0)', () => {
-        const config = ospf1('', '   network 10.0.0.0/8 area 0\n   area 0.0.0.0 authentication message-digest\n');
-        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(3, OSPF.pass(1, '1'))]);
+    // EOS has no OSPFv2 area-level authentication command (the manual configures it per interface):
+    // an "area <id> authentication" line authenticates nothing, in any area spelling.
+    test('an area authentication line does not authenticate the interface (area written as 0 or 0.0.0.0)', () => {
+        for (const area of ['0', '0.0.0.0']) {
+            const config = ospf1('', `   network 10.0.0.0/8 area ${area}\n   area ${area} authentication message-digest\n`);
+            expect(outcomes('ARISTA-CTRL-003', config)).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
+        }
     });
-    test('area authentication of another area does not cover the interface', () => {
-        const config = ospf1('', '   network 10.0.0.0/8 area 0.0.0.1\n   area 0.0.0.0 authentication message-digest\n');
-        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1', '0.0.0.1'))]);
+    test('interface message-digest passes beside an area line, and interface null still fails', () => {
+        const area = '   network 10.0.0.0/8 area 0.0.0.0\n   area 0.0.0.0 authentication message-digest\n';
+        expect(outcomes('ARISTA-CTRL-003', ospf1('   ip ospf authentication message-digest\n', area))).toEqual([good(4, OSPF.pass(1, '1'))]);
+        expect(outcomes('ARISTA-CTRL-003', ospf1('   ip ospf authentication null\n', area))).toEqual([
+            bad('error', 0, OSPF.off('Ethernet1', '1', 'ip ospf authentication null')),
+        ]);
     });
-    test('area plain text authentication fails every interface of the area', () => {
-        const config = ospf1('', '   network 10.0.0.0/8 area 0.0.0.0\n   area 0.0.0.0 authentication\n');
-        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([bad('error', 0, OSPF.plain('Ethernet1', '1', 'area 0.0.0.0 authentication'))]);
-    });
-    test('area authentication null fails (it switches authentication off)', () => {
-        const config = ospf1('', '   network 10.0.0.0/8 area 0.0.0.0\n   area 0.0.0.0 authentication null\n');
-        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([bad('error', 0, OSPF.off('Ethernet1', '1', 'area 0.0.0.0 authentication null'))]);
-    });
-    test('interface authentication null overrides an area with message-digest', () => {
-        const config = ospf1('   ip ospf authentication null\n', '   network 10.0.0.0/8 area 0.0.0.0\n   area 0.0.0.0 authentication message-digest\n');
-        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([bad('error', 0, OSPF.off('Ethernet1', '1', 'ip ospf authentication null'))]);
-    });
-    test('interface message-digest overrides a plain text area', () => {
-        const config = ospf1('   ip ospf authentication message-digest\n', '   network 10.0.0.0/8 area 0.0.0.0\n   area 0.0.0.0 authentication\n');
-        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(4, OSPF.pass(1, '1'))]);
+    test('decimal and dotted area ids in network and ip ospf area place the interface alike', () => {
+        for (const area of ['0', '0.0.0.0']) {
+            expect(outcomes('ARISTA-CTRL-003', ospf1('', `   network 10.0.0.0/8 area ${area}\n`))).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
+            const config = `interface Ethernet1\n   no switchport\n   ip ospf area ${area}\nrouter ospf 1\n   router-id 10.255.0.1\n`;
+            expect(outcomes('ARISTA-CTRL-003', config)).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
+        }
     });
     test('an authentication type other than message-digest is reported with its text', () => {
         expect(outcomes('ARISTA-CTRL-003', ospf1('   ip ospf authentication md5\n'))).toEqual([
@@ -428,11 +427,11 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
     });
     test('a later "no ip ospf authentication" removes the authentication', () => {
         const config = ospf1('   ip ospf authentication message-digest\n   no ip ospf authentication message-digest\n');
-        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1', '0.0.0.0'))]);
+        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
     });
     test('"ip ospf authentication-key" alone is not authentication', () => {
         expect(outcomes('ARISTA-CTRL-003', ospf1('   ip ospf authentication-key 7 abc\n'))).toEqual([
-            bad('error', 0, OSPF.missing('Ethernet1', '1', '0.0.0.0')),
+            bad('error', 0, OSPF.missing('Ethernet1', '1')),
         ]);
     });
     test('an interface outside every network range and without "ip ospf area" is not judged', () => {
@@ -441,11 +440,11 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
     });
     test('an interface with "ip ospf area" is judged without any network statement', () => {
         const config = 'interface Ethernet1\n   no switchport\n   ip address 192.0.2.1/31\n   ip ospf area 0.0.0.5\nrouter ospf 1\n   router-id 10.255.0.1\n';
-        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1', '0.0.0.5'))]);
+        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
     });
     test('network statements in wildcard form place the interface', () => {
         const wildcard = 'interface Ethernet1\n   no switchport\n   ip address 192.0.2.5 255.255.255.254\nrouter ospf 1\n   network 192.0.2.0 0.0.0.255 area 0\n';
-        expect(outcomes('ARISTA-CTRL-003', wildcard)).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1', '0.0.0.0'))]);
+        expect(outcomes('ARISTA-CTRL-003', wildcard)).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
         const outside = wildcard.replace('192.0.2.0 0.0.0.255', '198.51.100.0 0.0.0.255');
         expect(outcomes('ARISTA-CTRL-003', outside)).toEqual([good(3, OSPF.none('1'))]);
     });
@@ -459,13 +458,13 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
         const byDefault = ospf1('', '   network 10.0.0.0/8 area 0.0.0.0\n   passive-interface default\n');
         expect(outcomes('ARISTA-CTRL-003', byDefault)).toEqual([good(3, OSPF.none('1'))]);
         const opened = ospf1('', '   network 10.0.0.0/8 area 0.0.0.0\n   passive-interface default\n   no passive-interface Ethernet1\n');
-        expect(outcomes('ARISTA-CTRL-003', opened)).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1', '0.0.0.0'))]);
+        expect(outcomes('ARISTA-CTRL-003', opened)).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
     });
     test('a process without interfaces says so instead of claiming authentication', () => {
         expect(outcomes('ARISTA-CTRL-003', 'router ospf 1\n   router-id 10.255.0.1\n')).toEqual([good(0, OSPF.none('1'))]);
     });
     test('a shut down interface is still judged', () => {
-        expect(outcomes('ARISTA-CTRL-003', ospf1('   shutdown\n'))).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1', '0.0.0.0'))]);
+        expect(outcomes('ARISTA-CTRL-003', ospf1('   shutdown\n'))).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
     });
     test('VRF processes: an interface belongs to the process of its own VRF', () => {
         const config =
@@ -475,7 +474,7 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
             'router ospf 2 vrf RED\n   router-id 10.255.0.2\n';
         expect(outcomes('ARISTA-CTRL-003', config)).toEqual([
             good(10, OSPF.pass(1, '1')),
-            bad('error', 5, OSPF.missing('Ethernet2', '2 vrf RED', '0.0.0.0')),
+            bad('error', 5, OSPF.missing('Ethernet2', '2 vrf RED')),
         ]);
     });
 });
@@ -491,7 +490,7 @@ const ISIS = {
         `IS-IS instance ${inst} uses plain text authentication ("${via}"): the key is sent unprotected. Use "authentication mode sha key-id <id>" or md5.`,
     partial: (iface: string, level: string) =>
         `IS-IS interface ${iface} is authenticated for one level only: ${level} has no authentication. Set the mode without a level, or for both levels.`,
-    pass: (n: number, inst: string) => `All ${n} IS-IS interface(s) of instance ${inst} have authentication.`,
+    pass: (n: number, inst: string) => `All ${n} IS-IS interface(s) of instance ${inst} have "authentication mode" set, on the interface or on the instance.`,
     none: (inst: string) => `No non-passive interface enables IS-IS instance ${inst}, so there is nothing to authenticate.`,
 };
 
@@ -540,6 +539,28 @@ describe('ARISTA-CTRL-004 judges every IS-IS interface', () => {
     test('level-1 and level-2 lines together cover the interface', () => {
         const config = isis1('   isis authentication mode md5 level-1\n   isis authentication mode sha key-id 1 level-2\n');
         expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
+    });
+    test('level-2-only instance: authentication for level-2 is enough, level-1-only needs level-1', () => {
+        const l2 = (is: string, mode: string) => isis1('', `   is-type ${is}\n   authentication mode ${mode}\n`);
+        expect(outcomes('ARISTA-CTRL-004', l2('level-2', 'md5 level-2'))).toEqual([good(3, ISIS.pass(1, 'CORE'))]);
+        expect(outcomes('ARISTA-CTRL-004', l2('level-1', 'md5 level-1'))).toEqual([good(3, ISIS.pass(1, 'CORE'))]);
+        expect(outcomes('ARISTA-CTRL-004', l2('level-2', 'md5 level-1'))).toEqual([bad('error', 0, ISIS.missing('Ethernet1', 'CORE'))]);
+        expect(outcomes('ARISTA-CTRL-004', l2('level-1', 'md5 level-2'))).toEqual([bad('error', 0, ISIS.missing('Ethernet1', 'CORE'))]);
+        expect(outcomes('ARISTA-CTRL-004', l2('level-1-2', 'md5 level-2'))).toEqual([bad('error', 0, ISIS.partial('Ethernet1', 'level-1'))]);
+        expect(outcomes('ARISTA-CTRL-004', l2('level-1-2', 'md5'))).toEqual([good(3, ISIS.pass(1, 'CORE'))]);
+    });
+    test('interface circuit-type limits the levels an interface runs', () => {
+        const c = (circuit: string, mode: string) => isis1(`   isis circuit-type ${circuit}\n   isis authentication mode ${mode}\n`);
+        expect(outcomes('ARISTA-CTRL-004', c('level-2', 'md5 level-2'))).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
+        expect(outcomes('ARISTA-CTRL-004', c('level-1', 'md5 level-1'))).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
+        expect(outcomes('ARISTA-CTRL-004', c('level-2', 'md5 level-1'))).toEqual([bad('error', 0, ISIS.missing('Ethernet1', 'CORE'))]);
+        expect(outcomes('ARISTA-CTRL-004', c('level-1-2', 'md5 level-2'))).toEqual([bad('error', 0, ISIS.partial('Ethernet1', 'level-1'))]);
+    });
+    test('the instance and the interface levels intersect; no common level means no adjacency', () => {
+        const config = isis1('   isis circuit-type level-1\n', '   is-type level-2\n');
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(4, ISIS.none('CORE'))]);
+        const both = isis1('   isis circuit-type level-2\n   isis authentication mode text level-2\n', '   is-type level-1-2\n');
+        expect(outcomes('ARISTA-CTRL-004', both)).toEqual([bad('error', 0, ISIS.plain('Ethernet1', 'isis authentication mode text level-2'))]);
     });
     test('interfaces of another instance are not judged for this one', () => {
         const config = ISIS_ONE_OF_TWO.replace('interface Ethernet2\n   no switchport\n   isis enable CORE', 'interface Ethernet2\n   no switchport\n   isis enable EDGE');
@@ -631,6 +652,9 @@ describe('ARISTA-DATA-004 treats a default-mode Ethernet port as an access port'
     test('a routed port (no switchport) passes as not an access port', () => {
         expect(outcomes('ARISTA-DATA-004', 'interface Ethernet2\n   no switchport\n   ip address 192.0.2.1/31\n')).toEqual([good(0, PORTSEC.notAccess)]);
     });
+    test('no switchport alone (no ip address) is a routed port', () => {
+        expect(outcomes('ARISTA-DATA-004', 'interface Ethernet2\n   no switchport\n')).toEqual([good(0, PORTSEC.notAccess)]);
+    });
     for (const mode of ['trunk', 'trunk phone', 'routed', 'dot1q-tunnel', 'tap', 'tool']) {
         test(`switchport mode ${mode} is not an access port`, () => {
             expect(outcomes('ARISTA-DATA-004', `interface Ethernet1\n   switchport mode ${mode}\n`)).toEqual([good(0, PORTSEC.notAccess)]);
@@ -676,7 +700,7 @@ const SNMP = {
     v2c: (host: string) => `SNMP host ${host} sends SNMPv2c with a community string. Migrate to SNMPv3 with authentication and privacy.`,
     v1: (host: string) => `SNMP host ${host} sends SNMPv1 with a community string. Migrate to SNMPv3 with authentication and privacy.`,
     bare: (host: string) =>
-        `SNMP host ${host} names no "version", so it sends with a community string (SNMPv1 or v2c). Migrate to SNMPv3 with authentication and privacy.`,
+        `SNMP host ${host} names no "version", so it sends SNMPv2c (the default) with a community string. Migrate to SNMPv3 with authentication and privacy.`,
     dflt: (host: string, c: string) => `Default SNMP community "${c}" detected on host ${host}. Use SNMPv3 with auth and priv.`,
     noPriv: (host: string, v: string) => `SNMP host ${host} uses SNMPv3 without privacy ("${v}"). Use "version 3 priv".`,
 };
@@ -808,6 +832,19 @@ describe('ARISTA-BGP-001 judges listen ranges and interface peers', () => {
     test('a negated listen range is not a peer', () => {
         const config = 'router bgp 65001\n   no bgp listen range 10.0.0.0/24 peer-group LEAVES remote-as 65002\n';
         expect(outcomes('ARISTA-BGP-001', config)).toEqual([good(0, BGP.none)]);
+    });
+    test('a group-level local-as decides the session type of a dynamic peer', () => {
+        const config =
+            'router bgp 65001\n   bgp listen range 10.0.0.0/24 peer-group LEAVES remote-as 65002\n   neighbor LEAVES peer group\n   neighbor LEAVES local-as 65002\n';
+        expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('info', 1, BGP.listenIbgp('LEAVES'))]);
+    });
+    test('a later "no" form cancels the matching listen range and interface peer line', () => {
+        const listen = 'router bgp 65001\n   bgp listen range 10.0.0.0/24 peer-group LEAVES remote-as 65002\n   no bgp listen range 10.0.0.0/24 peer-group LEAVES\n';
+        expect(outcomes('ARISTA-BGP-001', listen)).toEqual([good(0, BGP.none)]);
+        const iface = 'router bgp 65001\n   neighbor interface Ethernet1-4 peer-group FABRIC remote-as 65002\n   no neighbor interface Ethernet1-4 peer-group FABRIC\n';
+        expect(outcomes('ARISTA-BGP-001', iface)).toEqual([good(0, BGP.none)]);
+        const other = iface.replace('no neighbor interface Ethernet1-4', 'no neighbor interface Ethernet9');
+        expect(outcomes('ARISTA-BGP-001', other)).toEqual([bad('warning', 1, BGP.iface('FABRIC', '65002', 'Ethernet1-4'))]);
     });
     test('static neighbors and dynamic groups are judged together', () => {
         const config =

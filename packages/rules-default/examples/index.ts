@@ -1844,7 +1844,7 @@ router ospf 1
 `,
         // Ethernet1 is authenticated, Ethernet2 is not: one finding for it.
         failCount: 1,
-        // Every OSPF interface is authenticated: its own message-digest, or its area's.
+        // Every OSPF interface has its own message-digest authentication.
         pass: `interface Ethernet1
    no switchport
    ip address 192.0.2.1/31
@@ -1853,10 +1853,11 @@ router ospf 1
 interface Ethernet2
    no switchport
    ip address 192.0.2.3/31
+   ip ospf authentication message-digest
+   ip ospf message-digest-key 1 md5 7 OspfKey2
 router ospf 1
    router-id 10.255.0.1
    network 192.0.2.0/24 area 0.0.0.0
-   area 0.0.0.0 authentication message-digest
 `,
     },
     'ARISTA-CTRL-004': {

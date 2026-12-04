@@ -1476,6 +1476,7 @@ export const EosAaaAccounting: IRule = {
  * a host with version 1, 2c or no version sends with a community string; version 3 needs "priv".
  * Returns the failure, or a pass for a host the line does not make unsafe.
  */
+// EOS 4.20.1F manual, snmp-server host: "VERSION ... <no parameter> SNMPv2c (default)".
 const snmpHostResult = (node: ConfigNode, words: string[]): RuleResult => {
   const host = node.params[2] ?? '';
   let version: string | undefined;
@@ -1522,7 +1523,7 @@ const snmpHostResult = (node: ConfigNode, words: string[]): RuleResult => {
   }
   const sends =
     version === undefined
-      ? 'names no "version", so it sends with a community string (SNMPv1 or v2c)'
+      ? 'names no "version", so it sends SNMPv2c (the default) with a community string'
       : `sends SNMPv${version === '1' ? '1' : '2c'} with a community string`;
   return failResult(
     'ARISTA-MGMT-009',
@@ -1945,12 +1946,6 @@ const ipv4Range = (first: string, second: string | undefined): [number, number] 
   return [net, wildcard ? (~other >>> 0) : other];
 };
 
-/** An OSPF area id in dotted form: "0" and "0.0.0.0" are the same area. */
-const areaId = (text: string): string =>
-  /^\d+$/.test(text) && Number(text) <= 0xffffffff
-    ? [24, 16, 8, 0].map((shift) => Math.floor(Number(text) / 2 ** shift) % 256).join('.')
-    : text;
-
 /** How a line sets a protocol's authentication: message-digest, plain text, off ("null"), another type, or not at all. */
 type OspfAuthKind = 'strong' | 'plain' | 'off' | 'other' | 'none';
 interface OspfAuth {
@@ -1960,8 +1955,7 @@ interface OspfAuth {
 }
 
 /**
- * The authentication set by the lines of `lines` that start with `prefix` ("ip ospf authentication",
- * or "area <id> authentication"), read in order: a later line replaces an earlier one and a
+ * The authentication set by the lines of `lines` that start with `prefix` ("ip ospf authentication"), read in order: a later line replaces an earlier one and a
  * "no <prefix> ..." line removes it.
  */
 const ospfAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): OspfAuth => {
@@ -1980,80 +1974,75 @@ const ospfAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): 
   return auth;
 };
 
-/** "area <id> authentication ..." lines of a process for one area (the id may be written as a number). */
-const areaAuthLines = (process: ConfigNode, area: string): ConfigNode[] =>
-  process.children.filter((line) => {
-    const words = lowerWords(line);
-    const id = words[0] === 'no' ? line.params[2] : line.params[1];
-    const head = words[0] === 'no' ? words.slice(1) : words;
-    return head[0] === 'area' && head[2] === 'authentication' && id !== undefined && areaId(id) === area;
-  });
-
-/** Whether an interface is passive for a process ("passive-interface <name>", or "default" without "no passive-interface <name>"). */
-const ospfPassive = (process: ConfigNode, name: string): boolean => {
+/** The interfaces a process makes passive: a predicate read from its "passive-interface" lines once. */
+const ospfPassiveOf = (process: ConfigNode): ((name: string) => boolean) => {
   let byDefault = false;
-  let passive = false;
-  let active = false;
+  const passive = new Set<string>();
+  const active = new Set<string>();
   for (const line of process.children) {
     const words = lowerWords(line);
     if (startsWords(words, ['passive-interface'])) {
       if (words[1] === 'default') byDefault = true;
-      else if (words[1] === name) passive = true;
-    } else if (startsWords(words, ['no', 'passive-interface']) && words[2] === name) {
-      active = true;
+      else if (words[1] !== undefined) passive.add(words[1]);
+    } else if (startsWords(words, ['no', 'passive-interface']) && words[2] !== undefined) {
+      active.add(words[2]);
     }
   }
-  return passive || (byDefault && !active);
+  return (name) => passive.has(name) || (byDefault && !active.has(name));
 };
 
 /**
  * One finding for every interface of one "router ospf" process that is not authenticated with
  * message-digest. An interface is in the process when it has "ip ospf area" or an address inside a
- * "network" range, and is in the process's VRF. Its own "ip ospf authentication" decides; without
- * one, "area <id> authentication" of the process does. Loopbacks and passive interfaces form no
- * adjacency and are not judged.
+ * "network" range, and is in the process's VRF. Its own "ip ospf authentication" line decides: the
+ * EOS manual configures OSPFv2 authentication per interface only and lists no "area <id>
+ * authentication" command (EOS 4.20.1F "Configuring Authentication"; the OSPFv2 pages of the
+ * current manual on arista.com describe the same per-interface commands), so an area line is not read.
+ * Loopbacks and passive interfaces form no adjacency and are not judged. The process lines are read
+ * once, and a "network" range is looked up by mask length, so the work is linear in the
+ * interfaces plus the process lines.
  */
 const ospfFindings = (process: ConfigNode, context: Context): RuleResult[] => {
   const label = process.params.slice(2).join(' ');
   const vrfAt = process.params.findIndex((p, i) => i >= 2 && p.toLowerCase() === 'vrf');
   const processVrf = vrfAt < 0 ? '' : (process.params[vrfAt + 1] ?? '');
-  const networks: Array<{ range: [number, number]; area: string }> = [];
+  const isPassive = ospfPassiveOf(process);
+  // network ranges by mask: mask -> set of masked network addresses
+  const networks = new Map<number, Set<number>>();
   for (const line of process.children) {
     const words = lowerWords(line);
     const at = words.indexOf('area');
     if (words[0] !== 'network' || at < 0 || line.params[at + 1] === undefined) continue;
     const range = ipv4Range(line.params[1] ?? '', at > 2 ? line.params[2] : undefined);
-    if (range) networks.push({ range, area: areaId(line.params[at + 1] ?? '') });
+    if (!range) continue;
+    const [net, mask] = range;
+    const set = networks.get(mask) ?? new Set<number>();
+    set.add((net & mask) >>> 0);
+    networks.set(mask, set);
   }
+  const inNetworks = (address: number): boolean => {
+    for (const [mask, set] of networks) if (set.has((address & mask) >>> 0)) return true;
+    return false;
+  };
   const results: RuleResult[] = [];
   let judged = 0;
   for (const iface of interfaceSections(context.getAst?.() ?? []).list) {
     const name = (iface.params[1] ?? '').toLowerCase();
-    if (/^loopback/.test(name) || interfaceVrf(iface) !== processVrf || ospfPassive(process, name)) continue;
-    let area: string | undefined;
+    if (/^loopback/.test(name) || interfaceVrf(iface) !== processVrf || isPassive(name)) continue;
+    let member = false;
     for (const child of iface.children) {
       const words = lowerWords(child);
-      if (startsWords(words, ['ip', 'ospf', 'area']) && child.params[3] !== undefined) area = areaId(child.params[3]);
-    }
-    if (area === undefined) {
-      for (const child of iface.children) {
-        const words = lowerWords(child);
-        if (!startsWords(words, ['ip', 'address'])) continue;
+      if (startsWords(words, ['ip', 'ospf', 'area']) && child.params[3] !== undefined) member = true;
+      else if (!member && startsWords(words, ['ip', 'address'])) {
         const number = ipv4Number((child.params[2] ?? '').split('/')[0] ?? '');
-        if (number === undefined) continue;
-        const hit = networks.find(({ range: [net, mask] }) => (number & mask) >>> 0 === (net & mask) >>> 0);
-        if (hit) {
-          area = hit.area;
-          break;
-        }
+        if (number !== undefined && inNetworks(number)) member = true;
       }
     }
-    if (area === undefined) continue;
+    if (!member) continue;
     judged += 1;
-    const own = ospfAuthFrom(iface.children, ['ip', 'ospf', 'authentication']);
-    const auth = own.kind !== 'none' ? own : ospfAuthFrom(areaAuthLines(process, area), ['area', area, 'authentication']);
+    const auth = ospfAuthFrom(iface.children, ['ip', 'ospf', 'authentication']);
     const where = `OSPF interface ${iface.params[1]} (process ${label})`;
-    const fix = 'Use "ip ospf authentication message-digest".';
+    const fix = 'Use "ip ospf authentication message-digest" with "ip ospf message-digest-key".';
     const message =
       auth.kind === 'strong'
         ? undefined
@@ -2063,7 +2052,7 @@ const ospfFindings = (process: ConfigNode, context: Context): RuleResult[] => {
             ? `${where} has authentication switched off ("${auth.via}"). ${fix}`
             : auth.kind === 'other'
               ? `${where} does not use message-digest authentication ("${auth.via}"). ${fix}`
-              : `${where} has no authentication. Configure "ip ospf authentication message-digest" with a message-digest key on the interface, or "area ${area} authentication message-digest" under "router ospf".`;
+              : `${where} has no authentication. Configure "ip ospf authentication message-digest" with "ip ospf message-digest-key <id> md5 <key>" on the interface.`;
     if (message !== undefined) results.push(failResult('ARISTA-CTRL-003', iface, message, 'error'));
   }
   if (results.length > 0) return results;
@@ -2113,16 +2102,34 @@ const isisAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): 
   return auth;
 };
 
+/** The levels a "level-1" / "level-2" / "level-1-2" word stands for, as [level-1, level-2]. */
+const isisLevels = (word: string | undefined): [boolean, boolean] =>
+  word === 'level-1' ? [true, false] : word === 'level-2' ? [false, true] : [true, true];
+
+/** The last "<prefix> level-..." line of `lines` as levels; both levels when there is none ("no <prefix>" resets). */
+const isisLevelsFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): [boolean, boolean] => {
+  let levels: [boolean, boolean] = [true, true];
+  for (const line of lines) {
+    const words = lowerWords(line);
+    if (startsWords(words, prefix)) levels = isisLevels(words[prefix.length]);
+    else if (words[0] === 'no' && startsWords(words.slice(1), prefix)) levels = [true, true];
+  }
+  return levels;
+};
+
 /**
  * One finding for every interface that enables one "router isis" instance without keyed
  * authentication. An interface's own "isis authentication mode" decides, per level; where it
  * sets none, the instance's "authentication mode" does. Loopbacks and "isis passive" interfaces
- * form no adjacency and are not judged. An instance with plain text authentication and no
- * interface is reported at that line.
+ * form no adjacency and are not judged. Only the levels the instance ("is-type") and the interface
+ * ("isis circuit-type") both run are required to be authenticated; with no common level the
+ * interface forms no adjacency and is not judged. An instance with plain text authentication and
+ * no interface is reported at that line.
  */
 const isisFindings = (instance: ConfigNode, context: Context): RuleResult[] => {
   const name = instance.params[2] ?? '';
   const inherited = isisAuthFrom(instance.children, ['authentication', 'mode']);
+  const instanceLevels = isisLevelsFrom(instance.children, ['is-type']);
   const results: RuleResult[] = [];
   let judged = 0;
   for (const iface of interfaceSections(context.getAst?.() ?? []).list) {
@@ -2132,11 +2139,16 @@ const isisFindings = (instance: ConfigNode, context: Context): RuleResult[] => {
     });
     if (!enable) continue;
     if (/^loopback/i.test(iface.params[1] ?? '') || iface.children.some((c) => lowerWords(c).join(' ') === 'isis passive')) continue;
+    const circuit = isisLevelsFrom(iface.children, ['isis', 'circuit-type']);
+    const run = [instanceLevels[0] && circuit[0], instanceLevels[1] && circuit[1]];
+    if (!run[0] && !run[1]) continue;
     judged += 1;
     const own = isisAuthFrom(iface.children, ['isis', 'authentication', 'mode']);
-    const kinds = [0, 1].map((l) => (own.kinds[l as 0 | 1] !== 'none' ? own.kinds[l as 0 | 1] : inherited.kinds[l as 0 | 1]));
-    const vias = [0, 1].map((l) => (own.kinds[l as 0 | 1] !== 'none' ? own.via[l as 0 | 1] : inherited.via[l as 0 | 1]));
-    const missing = kinds.findIndex((k) => k === 'none');
+    const levels = ([0, 1] as const).filter((l) => run[l]);
+    const kinds = levels.map((l) => (own.kinds[l] !== 'none' ? own.kinds[l] : inherited.kinds[l]));
+    const vias = levels.map((l) => (own.kinds[l] !== 'none' ? own.via[l] : inherited.via[l]));
+    const missingAt = kinds.findIndex((k) => k === 'none');
+    const missing = missingAt < 0 ? -1 : (levels[missingAt] ?? 0);
     const where = `IS-IS interface ${iface.params[1]}`;
     let message: string | undefined;
     if (missing >= 0 && kinds.some((k) => k !== 'none')) {
@@ -2164,7 +2176,7 @@ const isisFindings = (instance: ConfigNode, context: Context): RuleResult[] => {
     }
     return [passResult('ARISTA-CTRL-004', instance, `No non-passive interface enables IS-IS instance ${name}, so there is nothing to authenticate.`)];
   }
-  return [passResult('ARISTA-CTRL-004', instance, `All ${judged} IS-IS interface(s) of instance ${name} have authentication.`)];
+  return [passResult('ARISTA-CTRL-004', instance, `All ${judged} IS-IS interface(s) of instance ${name} have "authentication mode" set, on the interface or on the instance.`)];
 };
 
 /**
@@ -2375,7 +2387,14 @@ const dynamicPeerGroups = (routerBgp: ConfigNode): DynamicPeerGroup[] => {
         const at = words.indexOf('remote-as');
         return at < 0 ? undefined : line.params[at + 1];
       };
-      if (words[0] === 'bgp' && words[1] === 'listen' && words[2] === 'range' && line.params[3] !== undefined) {
+      const cancel = (scope: string): void => {
+        for (let i = found.length - 1; i >= 0; i--) if (found[i]?.scope === scope) found.splice(i, 1);
+      };
+      if (words[0] === 'no' && words[1] === 'bgp' && words[2] === 'listen' && words[3] === 'range' && line.params[4] !== undefined) {
+        cancel(`listen range ${line.params[4]}`);
+      } else if (words[0] === 'no' && words[1] === 'neighbor' && words[2] === 'interface' && line.params[3] !== undefined) {
+        cancel(`interfaces ${line.params[3]}`);
+      } else if (words[0] === 'bgp' && words[1] === 'listen' && words[2] === 'range' && line.params[3] !== undefined) {
         const g = group(4);
         if (g !== undefined) {
           found.push({ line, group: g, noun: 'listen-range peer group', scope: `listen range ${line.params[3]}`, remoteAs: remoteAs() });

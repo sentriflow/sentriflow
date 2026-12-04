@@ -2,6 +2,7 @@
 
 import { describe, test, expect } from 'bun:test';
 import { SchemaAwareParser, AristaEOSSchema, RuleEngine } from '@sentriflow/core';
+import { scalingRatio } from '../../core/test/helpers/timing';
 import {
   allAristaRules,
   MlagConfigComplete,
@@ -533,6 +534,33 @@ describe('Arista rules on many matching lines', () => {
         expect(results.filter((r) => !r.passed)).toHaveLength(failed);
         expect(ms).toBeLessThan(500);
       }
+    });
+  }
+});
+
+// ARISTA-CTRL-003 judged each interface against every line of the process: the
+// time grew with interfaces times process lines.
+describe('ARISTA-CTRL-003 and ARISTA-CTRL-004 scale with interfaces and process lines together', () => {
+  const build = (n: number, kind: 'ospf' | 'isis'): string => {
+    const lines: string[] = [];
+    for (let i = 0; i < n; i++) {
+      lines.push(`interface Vlan${i + 1}`, kind === 'ospf' ? `   ip address 10.${i >> 8}.${i & 255}.1/24` : '   isis enable CORE');
+    }
+    lines.push(kind === 'ospf' ? 'router ospf 1' : 'router isis CORE');
+    for (let i = 0; i < n; i++) {
+      lines.push(kind === 'ospf' ? `   network 10.${i >> 8}.${i & 255}.0/24 area 0.0.0.0` : `   authentication mode md5 level-${(i % 2) + 1}`);
+      if (kind === 'ospf') lines.push(`   passive-interface Vlan${i + 1}`);
+    }
+    return lines.join('\n');
+  };
+  for (const [id, kind] of [['ARISTA-CTRL-003', 'ospf'], ['ARISTA-CTRL-004', 'isis']] as const) {
+    test(`${id}: 4N interfaces and lines take about 4x the time of N`, () => {
+      const rule = allAristaRules.find((r) => r.id === id);
+      if (!rule) throw new Error(`${id} not found`);
+      const small = parseArista(build(1000, kind));
+      const big = parseArista(build(4000, kind));
+      const { ratio } = scalingRatio(() => new RuleEngine().run(small, [rule]), () => new RuleEngine().run(big, [rule]), 3);
+      expect(ratio).toBeLessThan(10);
     });
   }
 });
