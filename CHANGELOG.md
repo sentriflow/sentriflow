@@ -10,12 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking
 
 - **The CLI no longer loads a built-in default plugin;** plugins load only from `SENTRIFLOW_PLUGINS`.
-- **A `--pack` file that is not a JS/TS module** (`.js`, `.ts`, `.mjs`, `.cjs`) and that no plugin loader claims is reported as `unsupported pack format: <file>`, with exit code 2 as before. Pack files with the `.grx2` or `.grpx` extension are reported as an unsupported format. A file with another extension, such as `.json`, was imported as a module and failed to load (also exit code 2); a file is no longer judged by its first bytes.
 - **Core API:** exports removed from `@sentriflow/core` (see Removed and the `@sentriflow/core` changelog).
 
 ### Changed
 
-- The unsupported-pack-format error is `unsupported pack format: <file>`, with no further text.
+- **A `--pack` file that is not a JS/TS module** (`.js`, `.ts`, `.mjs`, `.cjs`) and that no plugin loader claims is reported as `unsupported pack format: <file>` (it was a `Failed to load pack …` error naming the invalid file extension); the exit code is 2, as before. A programmatic `resolveRules` caller that passes `strictPacks: false` now gets this error instead of a warning and a skipped pack.
 
 ### Removed
 

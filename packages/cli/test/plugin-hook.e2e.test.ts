@@ -52,8 +52,8 @@ afterAll(() => {
 
 describe('without a plugin', () => {
   test.each([
-    ['pack.grx2', binaryPack()],
-    ['pack.grpx', binaryPack()],
+    ['pack.dat', binaryPack()],
+    ['pack.pkg', binaryPack()],
     ['pack.bin', binaryPack()],
     ['pack.json', '{}'],
     ['no-extension', 'not a pack'],
@@ -65,10 +65,10 @@ describe('without a plugin', () => {
   });
 
   test('the unsupported-format error is only the generic message', () => {
-    const pack = writePack('plain.grx2', binaryPack());
+    const pack = writePack('plain.dat', binaryPack());
     const r = run([cfg, '--allow-external', '-q', '--pack', pack]);
     expect(r.code).toBe(2);
-    expect(r.stderr.trim()).toBe(`Error: [CONFIG_ERROR] ${UNSUPPORTED}: plain.grx2`);
+    expect(r.stderr.trim()).toBe(`Error: [CONFIG_ERROR] ${UNSUPPORTED}: plain.dat`);
   });
 
   test('the error names the pack by file name, not its absolute path', () => {
