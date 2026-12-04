@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `hasTelnetAccess(interface)` (FortiGate helpers) also reads `config ipv6` (`set ip6-allowaccess`) and the `allowaccess` of each `config secondaryip` entry, and reads each list in order (`set`, `select`, `append`, `unselect`, `unset`; a later `set` replaces the list). It used to read only the interface's own `set allowaccess` lines. Its only caller in this repository is `FGT-IF-001`.
 
+### Fixed
+
+- FortiOS parser: a `config` table inside an `edit` entry that sits in another table (`config ipv6` > `config ip6-extra-addr`, `config ip6-prefix-list`; BGP `config neighbor` > `edit` > `config conditional-advertise`) stays in its block. It used to become a top-level section, which pulled the interfaces and entries that follow out of their `config system interface` (or `config router bgp`) section, so rules did not see them. Six corpus FortiOS files change; no other vendor does.
+
 ## [0.12.0] - 2026-12-04
 
 ### Breaking
