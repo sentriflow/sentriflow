@@ -6,7 +6,7 @@
  * false in the same change that adds the owner's text.
  * @type {boolean}
  */
-export const ABOUT_PLACEHOLDER = true;
+export const ABOUT_PLACEHOLDER = false;
 
 /**
  * True once the playground (/play/) exists (plan 1B Task 4). It turns on the
