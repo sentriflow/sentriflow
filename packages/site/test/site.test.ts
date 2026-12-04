@@ -15,7 +15,7 @@ import { claim2, ruleLinksShipped, versionAtLeast } from '../src/lib/home';
 import { readSnippet, type SnippetName } from '../src/lib/snippets';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
 import { PRERELEASE_404, prereleaseProblems } from './prerelease-pages';
-import { EXPERIMENTAL_MEANS, buildLabel, catalogueDescription, categorySlug, engineLabel, experimentalReason } from '../src/lib/text';
+import { EXPERIMENTAL_MEANS, buildLabel, catalogueDescription, categorySlug, engineLabel, experimentalReason, renderMessage } from '../src/lib/text';
 import { buildPlayground } from '../scripts/build-playground';
 import { links as siteLinks } from '../src/lib/site';
 import type { PlaygroundAssets, SiteData, SiteRule } from '../src/lib/types';
@@ -1034,10 +1034,12 @@ describe('rule pages', () => {
       const text = decode(rulePage(x.id).replace(/<script[\s\S]*?<\/script>/g, ''));
       expect({ id: x.id, braces: /\{\w+\}/.test(text) }).toEqual({ id: x.id, braces: false });
     }
-    // Only an unfinished page lists what the rule reports; a finished page shows the example instead.
+    // The renderer itself: a placeholder becomes a marked label, never braces.
+    expect(renderMessage('Bad line {nodeId} found')).toBe('Bad line <em class="ph">&lt;matching line&gt;</em> found');
+    // Only an unfinished page lists what the rule reports (a finished page shows the example instead),
+    // so check each one that does, even when there are none.
     const shown = tmpl.map((x) => section(rulePage(x.id), 'reports')).filter((r) => r !== '');
-    expect(shown.length).toBeGreaterThan(0);
-    expect(shown.some((r) => r.includes('<em class="ph">'))).toBe(true);
+    for (const r of shown) expect(r).toContain('<em class="ph">');
   });
 
   test('prevalence: a rate only from minFilesForRate files, zero-file platforms hidden, the caveat beside every number', () => {

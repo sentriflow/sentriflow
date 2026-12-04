@@ -1,6 +1,6 @@
 title: "Small servers, finger, BOOTP, PAD and other listed services must be disabled"
 checks: |
-  Reads every line on Cisco IOS that starts with `service`, `ip finger`, `ip bootp server` or `boot network`. Each of these is an `error`, one finding per line, with or without arguments: `service tcp-small-servers`, `service udp-small-servers`, `ip finger`, `service finger`, `ip bootp server`, `service config`, `service pad`, `boot network` and `service call-home`. Other `service` lines, such as `service timestamps` or `service password-encryption`, pass.
+  Reads every line on Cisco IOS that starts with `service`, `ip finger`, `ip bootp server` or `boot network`. These are each an `error`, one finding per line, with or without arguments: `service tcp-small-servers`, `service udp-small-servers`, `ip finger`, `service finger`, `ip bootp server`, `service config`, `service pad`, `boot network` and `service call-home`. Other `service` lines, such as `service timestamps` or `service password-encryption`, pass.
 
   The `no` forms, such as `no service pad`, are not read. A service that is on because of the release's default, with no line in the configuration, is not found. The HTTP server is checked by NET-MGMT-005.
 why: |

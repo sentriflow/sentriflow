@@ -2,7 +2,7 @@ title: "Trunks whose description names a non-Cisco device should turn off DTP"
 checks: |
   Reads each interface on Cisco IOS that has a `switchport mode trunk` line. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line.
 
-  A trunk is judged only when its `description` contains one of these words anywhere, in any letter case: `server:`, `storage:`, `esx`, `vmware`, `hyperv`, `hyper-v`, `linux`, `appliance`, `firewall`, `loadbalancer`, `lb:`, `nas:` or `san:`. Such a trunk without a `switchport nonegotiate` line is a `warning`, at the interface line. A trunk with any other description, or none, passes: the rule relies on the description to know what is at the other end.
+  A trunk is judged only when its `description` contains one of these words anywhere, as part of a longer word too, in any letter case: `server:`, `storage:`, `esx`, `vmware`, `hyperv`, `hyper-v`, `linux`, `appliance`, `firewall`, `loadbalancer`, `lb:`, `nas:` or `san:`. Such a trunk without a `switchport nonegotiate` line is a `warning`, at the interface line. A trunk with any other description, or none, passes: the rule relies on the description to know what is at the other end.
 
   This check is a subset of JSON-CISCO-004, which reports every trunk without `switchport nonegotiate` as an `error`, whatever its description. On a trunk to a device named in the list, both rules report. A port in `switchport mode dynamic auto` or `dynamic desirable` is not a trunk to either rule.
 why: |
