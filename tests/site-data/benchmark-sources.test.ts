@@ -4,10 +4,11 @@
  * fails when a rule content file cites a benchmark page (cisecurity.org or
  * tenable.com/audits), as a source or as the `checked.against` url (normalised,
  * and through archive.org wrappers), or names the benchmark publisher in its
- * why, checks or source titles.
+ * title, why, checks, knownIssue or source titles.
  */
 import { describe, it, expect } from 'bun:test';
 import { loadContent } from '../../scripts/site-data/content';
+import type { RuleContent } from '../../scripts/site-data/content';
 
 const CONTENT_DIR = 'packages/rules-default/content';
 
@@ -67,9 +68,29 @@ function isBenchmarkUrl(url: string, depth = 0): boolean {
     return false;
 }
 
-/** True when prose names the benchmark publisher. */
+/**
+ * True when prose names the benchmark publisher: the acronym in any letter case,
+ * alone or with a version (`v8`), the full name in either spelling across line
+ * breaks and repeated spaces, or the publisher's domain name.
+ */
 function mentionsBenchmark(text: string): boolean {
-    return /\bCIS\b/.test(text) || /center for internet security/i.test(text);
+    return (
+        /\bcis(?:v?\d[\w.]*)?\b/i.test(text) ||
+        /\bcent(?:er|re)\s+for\s+internet\s+security\b/i.test(text) ||
+        /cisecurity/i.test(text)
+    );
+}
+
+/** The prose fields of a rule page that name the benchmark publisher. */
+function fieldsNamingBenchmark(rule: RuleContent): string[] {
+    const texts: [string, string | undefined][] = [
+        ['title', rule.title],
+        ['why', rule.why],
+        ['checks', rule.checks],
+        ['knownIssue', rule.knownIssue],
+        ...rule.sources.map((s): [string, string] => ['source title', s.title]),
+    ];
+    return texts.filter(([, text]) => text !== undefined && mentionsBenchmark(text)).map(([field]) => field);
 }
 
 describe('benchmark sources (decision 0026)', () => {
@@ -105,6 +126,31 @@ describe('benchmark sources (decision 0026)', () => {
         expect(mentionsBenchmark('precise timekeeping')).toBe(false);
     });
 
+    it('recognises wrapped, British, lower-case and versioned forms', () => {
+        expect(mentionsBenchmark('the Center for\n  Internet Security')).toBe(true);
+        expect(mentionsBenchmark('the Center  for Internet  Security')).toBe(true);
+        expect(mentionsBenchmark('the Centre for Internet Security')).toBe(true);
+        expect(mentionsBenchmark('the cis benchmark')).toBe(true);
+        expect(mentionsBenchmark('CISv8 control 4.1')).toBe(true);
+        expect(mentionsBenchmark('see cisecurity for the text')).toBe(true);
+    });
+
+    it('does not flag vendor names and other acronyms', () => {
+        for (const text of ['Cisco IOS', 'CISCO-SEC-001', 'CISA advisory', 'ACIS server', 'Cisco Nexus 9000']) {
+            expect({ text, hit: mentionsBenchmark(text) }).toEqual({ text, hit: false });
+        }
+    });
+
+    it('scans every prose field of a rule page', () => {
+        const base: RuleContent = { sources: [] };
+        expect(fieldsNamingBenchmark({ ...base, title: 'Telnet must be off (CIS 1.2.7)' })).toEqual(['title']);
+        expect(fieldsNamingBenchmark({ ...base, knownIssue: 'The CIS default differs.' })).toEqual(['knownIssue']);
+        expect(fieldsNamingBenchmark({ ...base, why: 'Cisco says so.', checks: 'Reads `feature telnet`.' })).toEqual([]);
+        expect(
+            fieldsNamingBenchmark({ ...base, sources: [{ title: 'Centre for Internet Security item', url: 'https://example.com/' }] })
+        ).toEqual(['source title']);
+    });
+
     it('leaves vendor and standards urls alone', () => {
         expect(isBenchmarkUrl('https://www.tenable.com/blog/telnet')).toBe(false);
         expect(isBenchmarkUrl('https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html')).toBe(false);
@@ -122,17 +168,10 @@ describe('benchmark sources (decision 0026)', () => {
         expect(cited).toEqual([]);
     });
 
-    it('no rule page names a benchmark in its why, checks or source titles', () => {
+    it('no rule page names a benchmark in its prose', () => {
         const content = loadContent(CONTENT_DIR);
         const named: string[] = [];
-        for (const [id, rule] of content.rules) {
-            const texts: [string, string | undefined][] = [
-                ['why', rule.why],
-                ['checks', rule.checks],
-                ...rule.sources.map((s): [string, string] => ['source title', s.title]),
-            ];
-            for (const [field, text] of texts) if (text !== undefined && mentionsBenchmark(text)) named.push(`${id}: ${field}`);
-        }
+        for (const [id, rule] of content.rules) for (const field of fieldsNamingBenchmark(rule)) named.push(`${id}: ${field}`);
         expect(named).toEqual([]);
     });
 });
