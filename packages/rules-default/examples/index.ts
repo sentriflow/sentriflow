@@ -752,7 +752,8 @@ policy-options {
     }
 }`,
     },
-    // Any routing-options outside a configuration group is judged, BGP or not.
+    // The top-level routing-options is always judged; a routing instance's only
+    // when that instance runs BGP, OSPF or OSPFv3.
     'JUN-BGP-001': {
         vendor: 'junos',
         fail: `routing-options {
@@ -763,7 +764,8 @@ policy-options {
     autonomous-system 64512;
 }`,
     },
-    // Judged once BGP runs anywhere in the configuration.
+    // Judged where BGP runs: the instance's own protocols, or a routing instance
+    // that has no routing-options and so uses this autonomous-system.
     'JUN-BGP-002': {
         vendor: 'junos',
         fail: `routing-options {

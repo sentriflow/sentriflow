@@ -397,7 +397,10 @@ describe('Junos rules that report a missing statement do not judge group content
       });
 
       test(`${id} (${form}): a logical system's own stanza is judged`, () => {
-        const config = [under(LOGICAL_SYSTEM, stanza, form), ...rest].join('\n');
+        // What the stanza depends on sits in the same logical system: JUN-BGP-002
+        // judges a stanza only where BGP runs in that instance.
+        const both: Stanza = needs ? { set: [...stanza.set, ...needs.set], brace: `${stanza.brace}\n${needs.brace}` } : stanza;
+        const config = under(LOGICAL_SYSTEM, both, form);
         const found = junosFailures(rule, config);
         expect(found).toHaveLength(1);
         expect(found[0]?.loc?.startLine).toBeLessThan(under(LOGICAL_SYSTEM, stanza, form).split('\n').length);

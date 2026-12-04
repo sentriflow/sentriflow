@@ -1,16 +1,16 @@
-title: "SSH must not accept root logins"
+title: "SSH must not accept root password logins"
 checks: |
-  Reads the top-level `system` stanza on Juniper Junos when `system services ssh` is configured. `root-login allow` is an `error`, reported on that line. With no `root-login` statement, the stanza gets an `info` finding, because the default depends on the device and release. `root-login deny` and `root-login deny-password` pass.
+  Reads the top-level `system` stanza on Juniper Junos when `system services ssh` is configured. `root-login allow` is an `error`, reported on that line. With no `root-login` statement, the stanza gets an `info` finding, because the default depends on the device and release. `root-login deny` passes, and so does `root-login deny-password`, with a message that says key logins remain possible: `deny-password` refuses root logins only for authentication methods that need a password. When `set` lines repeat `root-login`, the last one wins. A one-line statement such as `services ssh root-login allow;` and a statement printed with a `protect:` prefix are read; one marked `inactive:` or deactivated is not. A `system` stanza in a configuration group is not judged, and what `apply-groups` adds is not worked out; a `system` displayed as `protect: system { ... }` gets no result in brace form.
 
   A missing SSH service is reported by JUN-SYS-002, and SSH protocol version 1 by JSON-JUNOS-001.
 why: |
   The `root-login` statement controls whether users can log in as root through SSH: `allow` permits it, `deny` blocks it, and `deny-password` allows it only when the authentication method, such as RSA, does not require a password.
 
-  Juniper's reference says `deny-password` is the default for most systems. On MX Series routers the default is `deny` from Junos 17.4R1; in earlier releases, the default on the MX240, MX480, MX960, MX2010 and MX2020 was `allow`.
+  Juniper's reference says `deny-password` is the default for most systems. On MX Series routers the default is `deny` from Junos 17.4R1; before that release, the MX240, MX480, MX960, MX2010 and MX2020 defaulted to `allow`.
 sources:
   - title: "Juniper Junos OS CLI reference: ssh (System Services)"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/ssh-edit-system.html
 checked:
   against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/ssh-edit-system.html
-  date: 2026-12-03
+  date: 2026-12-04
 topic: ssh-root-login

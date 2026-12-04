@@ -113,6 +113,60 @@ export const findStanzas = (node: ConfigNode, pattern: RegExp): ConfigNode[] => 
 };
 
 /**
+ * A leaf statement of a Junos configuration subtree, written out with the
+ * statements that enclose it.
+ */
+export interface JunosStatement {
+  /**
+   * The statement's words from the subtree root down, joined by single
+   * spaces, as `display set` prints them without `set` and the hierarchy
+   * above the roots: `stream SIEM host 192.0.2.50`. A `protect:` prefix
+   * (printed on protected statements) and a trailing `;` are left out.
+   */
+  path: string;
+  /** The nodes from the root to the leaf, outermost first. */
+  nodes: ConfigNode[];
+  /** For each node in `nodes`, the path up to and including it. */
+  prefixes: string[];
+}
+
+/** A statement's text without a `protect:` prefix or a trailing `;`, spaces collapsed. */
+const statementText = (id: string): string =>
+  id.trim().replace(/^protect:\s+/i, '').replace(/\s*;$/, '').replace(/\s+/g, ' ');
+
+/**
+ * Every leaf statement under `roots` (the roots included), in document
+ * order. A block, a one-line statement (`stream SIEM host 192.0.2.50;`) and
+ * the `set` form, which the parser may split at other words, give the same
+ * paths, so a caller matches statements by path rather than by tree shape.
+ * Repeated `set` lines for a one-value statement stay in file order, so the
+ * last path wins. `inactive:` statements and `deactivate`d ones are not in
+ * the tree. Comments are skipped.
+ */
+export const junosStatements = (roots: readonly ConfigNode[]): JunosStatement[] => {
+  const out: JunosStatement[] = [];
+  const visit = (node: ConfigNode, nodes: ConfigNode[], prefixes: string[]): void => {
+    if (node.type === 'comment') return;
+    if (node.type === 'virtual_root') {
+      for (const child of node.children) visit(child, nodes, prefixes);
+      return;
+    }
+    const text = statementText(node.id);
+    const before = prefixes.at(-1);
+    const path = before ? `${before} ${text}` : text;
+    const here = [...nodes, node];
+    const herePrefixes = [...prefixes, path];
+    if (node.children.length === 0) {
+      out.push({ path, nodes: here, prefixes: herePrefixes });
+      return;
+    }
+    for (const child of node.children) visit(child, here, herePrefixes);
+  };
+  for (const root of roots) visit(root, [], []);
+  return out;
+};
+
+/**
  * Get all interface units from a JunOS interface node
  * @param interfaceNode The interface ConfigNode
  * @returns Array of unit nodes
@@ -686,11 +740,18 @@ export const hasBgpPolicies = (groupNode: ConfigNode): boolean => {
 };
 
 /**
- * Check if BGP group type is external (eBGP)
+ * Check if BGP group type is external (eBGP): the group's own `type`
+ * statement says `external`. The last `type` wins (repeated `set` lines);
+ * the words "type external" elsewhere, such as in a description, do not count.
  */
 export const isBgpGroupExternal = (groupNode: ConfigNode): boolean => {
   if (!groupNode?.children) return false;
-  return groupNode.children.some((child) => child?.id && includesIgnoreCase(child.id, 'type external'));
+  let type: string | undefined;
+  for (const statement of junosStatements(groupNode.children.filter((child) => /^(protect:\s+)?type(\s|$)/i.test(child.id.trim())))) {
+    const match = statement.path.match(/^type (\S+)$/i)?.[1];
+    if (match) type = match.toLowerCase();
+  }
+  return type === 'external';
 };
 
 /**
@@ -893,11 +954,57 @@ export const hasSyslogArchive = (syslogNode: ConfigNode): boolean => {
 };
 
 /**
- * Check if security logging is configured (SRX)
+ * The security log settings of a `security` stanza (SRX), from its `log`
+ * statements: a block, one-line statements or `set` lines.
+ */
+export interface JunosSecurityLog {
+  /** At least one `log` statement under `security`. */
+  configured: boolean;
+  /** The `disable` statement ("Disable the security logging for the device"). */
+  disable?: ConfigNode;
+  /** The last `mode` (event, stream or stream-event), lower-cased; undefined means the default, stream. */
+  mode?: string;
+  /** The node of the last `mode` statement. */
+  modeNode?: ConfigNode;
+  /** Streams with a host address, in order: stream name and host. */
+  streamHosts: { stream: string; host: string }[];
+  /** The first `log` statement. */
+  logNode?: ConfigNode;
+}
+
+/** Read the `log` statements of a `security` stanza. */
+export const getSecurityLog = (securityNode: ConfigNode): JunosSecurityLog => {
+  const logs = (securityNode.children ?? []).filter((child) => /^(protect:\s+)?log(\s|;|$)/i.test(child.id.trim()));
+  const result: JunosSecurityLog = { configured: logs.length > 0, streamHosts: [], logNode: logs[0] };
+  for (const statement of junosStatements(logs)) {
+    const leaf = statement.nodes.at(-1);
+    if (/^log disable$/i.test(statement.path)) {
+      result.disable ??= leaf;
+      continue;
+    }
+    const mode = statement.path.match(/^log mode (\S+)$/i)?.[1];
+    if (mode) {
+      result.mode = mode.toLowerCase();
+      result.modeNode = leaf;
+      continue;
+    }
+    // stream <name> host { <address>; port <n>; routing-instance <name>; }:
+    // the address is the one word after `host`.
+    const host = statement.path.match(/^log stream (\S+) host (\S+)$/i);
+    if (host?.[1] && host[2]) result.streamHosts.push({ stream: host[1], host: host[2] });
+  }
+  return result;
+};
+
+/**
+ * Check if security logs are sent to a log host (SRX): a `log` stream with a
+ * host, logging not disabled, and the mode not `event` (stream mode is the
+ * default; event mode saves security logs on the device).
  * JUNOS-LOG-002: Security logging
  */
 export const hasSecurityLogging = (securityNode: ConfigNode): boolean => {
-  return hasChildCommand(securityNode, 'log');
+  const log = getSecurityLog(securityNode);
+  return !log.disable && log.mode !== 'event' && log.streamHosts.length > 0;
 };
 
 /**
@@ -912,12 +1019,48 @@ export const hasFlowMonitoring = (forwardingOptionsNode: ConfigNode): boolean =>
 // RPKI Helpers
 // ============================================================================
 
+/** An IPv4 or IPv6 address, as a validation session names its cache server. */
+const SERVER_ADDRESS = /^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]*:[0-9a-f:.]*)$/i;
+
 /**
- * Check if RPKI validation is configured
- * JUNOS-BGP-006: RPKI origin validation
+ * The origin validation settings of a `routing-options` stanza: whether it
+ * has a `validation` statement, its first cache server session
+ * (`validation group <g> session <address>`) and whether it has static
+ * records in the default database (`validation static record <prefix>
+ * maximum-length <n> origin-autonomous-system <as>`). Records in a named
+ * `database` are not counted.
+ */
+export interface JunosOriginValidation {
+  configured: boolean;
+  session?: { group: string; address: string };
+  staticRecords: boolean;
+}
+
+/** Read the `validation` statements of a `routing-options` stanza. */
+export const getRpkiValidation = (routingOptionsNode: ConfigNode): JunosOriginValidation => {
+  const statements = (routingOptionsNode.children ?? []).filter((child) => /^(protect:\s+)?validation(\s|;|$)/i.test(child.id.trim()));
+  const result: JunosOriginValidation = { configured: statements.length > 0, staticRecords: false };
+  for (const statement of junosStatements(statements)) {
+    const session = statement.path.match(/^validation group (\S+) session (\S+)(?:\s|$)/i);
+    if (!result.session && session?.[1] && session[2] && SERVER_ADDRESS.test(session[2])) {
+      result.session = { group: session[1], address: session[2] };
+    }
+    if (/^validation static record \S+ maximum-length \d+ origin-autonomous-system \S+/i.test(statement.path)) {
+      result.staticRecords = true;
+    }
+  }
+  return result;
+};
+
+/**
+ * Check if RPKI origin validation has data to validate against: a session
+ * to a cache server or static records (see getRpkiValidation). A
+ * `validation` statement with only `traceoptions` does not count.
+ * JUNOS-BGP-007: RPKI origin validation
  */
 export const hasRpkiValidation = (routingOptionsNode: ConfigNode): boolean => {
-  return hasChildCommand(routingOptionsNode, 'validation');
+  const validation = getRpkiValidation(routingOptionsNode);
+  return validation.session !== undefined || validation.staticRecords;
 };
 
 // ============================================================================

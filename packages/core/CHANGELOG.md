@@ -11,9 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `getIdleTimeoutParts(node)` (Huawei VRP helpers): the idle timeout of a `user-interface` as `{ minutes, seconds }` (`idle-timeout 0 30` is 0 minutes 30 seconds; the last `idle-timeout` line counts), or `undefined`. `getIdleTimeout` is unchanged: it still returns the minutes of the first `idle-timeout` line.
 - `getTelnetAccessSettings(interface)` (FortiGate helpers): the names of the settings that allow Telnet on an interface (`allowaccess`, `ip6-allowaccess`, `secondaryip allowaccess`), empty when none does.
+- `junosStatements(nodes)` (Juniper helpers): every leaf statement under the nodes as its full path (`stream SIEM host 192.0.2.50`), with the nodes along it, so a block, a one-line statement and `set` lines read the same; a `protect:` prefix is left out.
+- `getSecurityLog(security)` (Juniper helpers): the `log` settings of a `security` stanza: whether a `log` statement exists, the `disable` statement, the last `mode`, and the streams with a host address.
+- `getRpkiValidation(routingOptions)` (Juniper helpers): whether a `validation` statement exists, its first RPKI cache session (`group <g> session <address>`) and whether it has static records in the default database.
 
 ### Changed
 
+- `hasSecurityLogging(security)` (Juniper helpers) is true only when a security log stream has a host address, logging is not disabled and the mode is not `event`. It was true for any `log` statement.
+- `hasRpkiValidation(routingOptions)` (Juniper helpers) is true only with an RPKI cache session or static records (see `getRpkiValidation`). It was true for any `validation` statement, one with only `traceoptions` included.
+- `isBgpGroupExternal(group)` (Juniper helpers) reads only the group's own `type` statement (the last one wins). It was true when any statement of the group contained "type external", a description included.
 - `hasTelnetAccess(interface)` (FortiGate helpers) also reads `config ipv6` (`set ip6-allowaccess`) and the `allowaccess` of each `config secondaryip` entry, and reads each list in order (`set`, `select`, `append`, `unselect`, `unset`; a later `set` replaces the list). It used to read only the interface's own `set allowaccess` lines. Its only caller in this repository is `FGT-IF-001`.
 
 ### Fixed

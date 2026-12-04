@@ -1,8 +1,8 @@
 title: "SNMPv3 should be used instead of v1 and v2c communities"
 checks: |
-  Reads the top-level `snmp` stanza on Juniper Junos. When it has at least one `community` and no `v3` statement, it is a `warning`, one finding per stanza. The rule does not check the SNMPv3 security level.
+  Reads the top-level `snmp` stanza on Juniper Junos and the `snmp` stanza of each configuration group. Each `community` is a `warning` on its own line, a one-line `community <name> authorization read-only;` and one printed with a `protect:` prefix included; a `community` marked `inactive:` or deactivated is not reported. When the same stanza has a `v3` statement (for a group's stanza, also when the top-level `snmp` has one), the message says that SNMPv3 is also configured and the community is still sent in plain text; the level is the same. The rule does not check the SNMPv3 security level, and an `snmp` stanza anywhere else is not read.
 
-  Communities named `public` or `private` are reported by JUN-SNMP-001.
+  JUN-SNMP-001 also reports communities named `public` or `private`.
 why: |
   SNMPv1 and SNMPv2c support only trivial authentication, based on community strings sent in plain text, and RFC 3410 calls them fundamentally insecure. SNMPv3 adds authentication and privacy (encryption): its security capabilities provide data integrity, source authenticity and confidentiality.
 sources:
