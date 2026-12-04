@@ -6,7 +6,7 @@ checks: |
 
   The message masks the secret and names the fix. For every secret except those client passwords, it also says when the configuration has no `password encryption aes` line. `enable` secrets are checked by NET-AAA-003, `username` passwords by NET-SEC-004 and other `password` commands by NET-SEC-001. SNMP communities are not judged, and NX-OS keys are checked by CISCO-SEC-002.
 why: |
-  Cisco's IOS hardening guide notes that a configuration can hold password information other than login passwords, such as an NTP key, an SNMP community string or a routing protocol key. Cisco's guide on protecting secrets says a type 0 credential is shown in plain text in the configuration file, so it is exposed to anyone with access to that file.
+  Cisco's IOS hardening guide notes that a configuration can hold other password information, such as an NTP key, an SNMP community string or a routing protocol key. Cisco's guide on protecting secrets says a type 0 credential is shown in plain text in the configuration file, so it is exposed to anyone with access to that file.
 
   Type 7 is no better. The hardening guide says type 7 passwords are not a secure form of password storage: `service password-encryption` uses a simple Vigenère cipher that is not designed to protect configuration files against serious analysis. Cisco's guide on protecting secrets adds that type 7 uses a static key embedded in the operating system, which was discovered publicly decades ago, so type 7 credentials should be treated like plain text.
 
@@ -18,4 +18,7 @@ sources:
     url: https://www.cisco.com/c/en/us/about/trust-center/resilient-infrastructure/protecting-secrets.html
   - title: "Cisco: Encrypted Preshared Key"
     url: https://www.cisco.com/en/US/docs/ios-xml/ios/sec_conn_ikevpn/configuration/15-2mt/sec-encrypt-preshare.html
+checked:
+  against: https://www.cisco.com/c/en/us/about/trust-center/resilient-infrastructure/protecting-secrets.html
+  date: 2026-12-04
 topic: plaintext-passwords

@@ -4,8 +4,11 @@ checks: |
 
   `banner motd`, `banner exec` and other banners are not read. The host name, model and owner are not looked for, and a configuration with no `banner login` gets no result.
 why: |
-  Cisco's IOS hardening guide says that a banner set with `banner login` is one way to give legal notice to users. From a security point of view, it says, a login banner must not contain any specific information about the router name, model, software or ownership, because this information can be abused by malicious users.
+  Cisco's IOS hardening guide suggests a banner set with `banner login` as one way to notify users that they are not permitted to use the system. From a security point of view, rather than a legal one, it says that a login banner must not contain any specific information about the router name, model, software or ownership, because this information can be abused by malicious users.
 sources:
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  date: 2026-12-04
 topic: banner-disclosure

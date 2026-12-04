@@ -10,4 +10,7 @@ why: |
 sources:
   - title: "Cisco: Secure Simple Network Management Protocol"
     url: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html
+  date: 2026-12-04
 topic: snmp-write-access
