@@ -7359,6 +7359,75 @@ login on-failure log
 logging level authpriv 6
 `,
     },
+    'NXOS-LOG-001': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+logging logfile messages 6
+`,
+        pass: `hostname leaf1
+logging server 192.0.2.20 6 use-vrf management
+`,
+    },
+    'NXOS-LOG-002': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+logging timestamp seconds
+`,
+        pass: `hostname leaf1
+logging timestamp milliseconds
+`,
+    },
+    'NXOS-LOG-003': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+logging server 192.0.2.20 6 use-vrf management
+`,
+        pass: `hostname leaf1
+logging server 192.0.2.20 6 use-vrf management
+logging source-interface loopback 0
+`,
+    },
+    'NXOS-NTP-001': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+ntp server 192.0.2.30 use-vrf management
+`,
+        pass: `hostname leaf1
+ntp server 192.0.2.30 use-vrf management
+ntp server 192.0.2.31 use-vrf management
+`,
+    },
+    'NXOS-NTP-002': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+ntp server 192.0.2.30 use-vrf management
+ntp server 192.0.2.31 use-vrf management
+`,
+        pass: `hostname leaf1
+ntp authenticate
+ntp authentication-key 42 md5 example-key
+ntp trusted-key 42
+ntp server 192.0.2.30 key 42 use-vrf management
+`,
+    },
+    'NXOS-NTP-003': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+ntp authenticate
+ntp authentication-key 42 md5 example-key
+ntp trusted-key 42
+ntp server 192.0.2.30 key 42 use-vrf management
+ntp server 192.0.2.31 use-vrf management
+`,
+        failCount: 1,
+        pass: `hostname leaf1
+ntp authenticate
+ntp authentication-key 42 md5 example-key
+ntp trusted-key 42
+ntp server 192.0.2.30 key 42 use-vrf management
+ntp server 192.0.2.31 key 42 use-vrf management
+`,
+    },
     'JUN-SEC-002': {
         vendor: 'junos',
         fail: `system {

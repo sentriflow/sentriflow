@@ -890,6 +890,307 @@ export const NxosLoginFailureLog: IRule = {
   }),
 };
 
+// ============================================================================
+// Logging and NTP
+// ============================================================================
+
+/** The last `[no] <name>` line wins; a `no` form returns the setting to its default. */
+const lastSetting = (index: NxosIndex, name: RegExp): NxosLine | undefined => {
+  const lines = topMatching(index, new RegExp(`^(?:no\\s+)?${name.source}`, 'i'));
+  const last = lines[lines.length - 1];
+  return last && !/^no\s/i.test(last.text) ? last : undefined;
+};
+
+/** `logging server <host> [<severity> [use-vrf <vrf>]]`; `logging server dns-refresh-interval` is not a server. */
+const loggingServers = (index: NxosIndex): NxosLine[] =>
+  topMatching(index, /^logging\s+server\s+(?!dns-refresh-interval\b)\S+/i);
+
+/** Severity written right after the host (0 to 7), if any. */
+const serverSeverity = (line: NxosLine): number | undefined => {
+  const word = line.text.split(/\s+/)[3];
+  const n = word !== undefined && /^\d+$/.test(word) ? parseInteger(word) : null;
+  return n === null || n === undefined ? undefined : n;
+};
+
+/** Severity 0 to 3 sends emergencies, alerts, critical and error messages only: no warnings, no login events. */
+const MIN_USEFUL_SEVERITY = 4;
+
+/**
+ * NXOS-LOG-001: System messages must be sent to a remote syslog server
+ *
+ * Syslog server logging is disabled until `logging server` is configured. A
+ * server limited to severity 0 to 3 receives almost nothing, so it does not count.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-system-message-logging-10x.html
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ */
+export const NxosSyslogServer: IRule = {
+  id: 'NXOS-LOG-001',
+  vendor: 'cisco-nxos',
+  category: 'Logging',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'System messages must be sent to a remote syslog server (NX-OS)',
+    remediation:
+      'Configure "logging server <host> [<severity>] use-vrf <vrf>", for example "logging server 192.0.2.20 6 use-vrf management".',
+    tags: tags('logging', 'syslog'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-LOG-001';
+    const servers = loggingServers(index);
+    const useful = servers.find((l) => (serverSeverity(l) ?? MIN_USEFUL_SEVERITY) >= MIN_USEFUL_SEVERITY);
+    if (useful) return [passAt(id, useful.node, 'System messages are sent to a remote syslog server.')];
+    if (servers.length > 0) {
+      return servers.map((l) =>
+        failAt(
+          id,
+          l.node,
+          'warning',
+          `This syslog server is limited to severity ${serverSeverity(l)}: warnings and login events never reach it. Use severity 4 to 6.`
+        )
+      );
+    }
+    if (index.whole) {
+      return [failAt(id, anchor, 'warning', 'No "logging server" is configured: system messages stay on the switch.', true)];
+    }
+    return [passAt(id, anchor, 'Not a whole configuration: the syslog server is not judged.')];
+  }),
+};
+
+/**
+ * NXOS-LOG-002: Log timestamps must have millisecond precision
+ *
+ * "By default, the units are seconds." `logging timestamp seconds` is the
+ * default and is not printed by the device.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-system-message-logging-10x.html
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ */
+export const NxosLogTimestamps: IRule = {
+  id: 'NXOS-LOG-002',
+  vendor: 'cisco-nxos',
+  category: 'Logging',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Log timestamps must have millisecond precision (NX-OS)',
+    remediation: 'Configure "logging timestamp milliseconds".',
+    tags: tags('logging', 'timestamp'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-LOG-002';
+    const line = lastSetting(index, /logging\s+timestamp\s+\S+/);
+    const unit = line?.text.split(/\s+/)[2]?.toLowerCase();
+    if (line && (unit === 'milliseconds' || unit === 'microseconds')) {
+      return [passAt(id, line.node, 'Log timestamps have sub-second precision.')];
+    }
+    if (line) return [failAt(id, line.node, 'info', 'Log timestamps are in seconds: events from different devices cannot be ordered closely.')];
+    if (index.whole) {
+      return [failAt(id, anchor, 'info', 'No "logging timestamp" is configured: the default is seconds.', true)];
+    }
+    return [passAt(id, anchor, 'Not a whole configuration: the log timestamp unit is not judged.')];
+  }),
+};
+
+/**
+ * NXOS-LOG-003: Remote logging must use a fixed source interface
+ *
+ * Judged only when a syslog server is configured.
+ *
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-system-message-logging-10x.html
+ */
+export const NxosLogSourceInterface: IRule = {
+  id: 'NXOS-LOG-003',
+  vendor: 'cisco-nxos',
+  category: 'Logging',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Remote logging must use a fixed source interface (NX-OS)',
+    remediation:
+      'Configure "logging source-interface <interface>", for example "logging source-interface loopback 0".',
+    tags: tags('logging', 'syslog', 'source-interface'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-LOG-003';
+    const first = loggingServers(index)[0];
+    if (!first) return [];
+    const line = lastSetting(index, /logging\s+source-interface\b/);
+    if (line) return [passAt(id, line.node, 'Remote logging uses a fixed source interface.')];
+    if (index.whole) {
+      return [
+        failAt(
+          id,
+          first.node,
+          'info',
+          'No "logging source-interface" is configured: the source address of log messages follows the outgoing interface.',
+          true
+        ),
+      ];
+    }
+    return [passAt(id, anchor, 'Not a whole configuration: the logging source interface is not judged.')];
+  }),
+};
+
+/** `ntp server|peer <host> [key <id>] [use-vrf <vrf>] ...` */
+const ntpSources = (index: NxosIndex): NxosLine[] => topMatching(index, /^ntp\s+(?:server|peer)\s+\S+/i);
+
+/** Key id written as `key <id>` after the host (a host named "key" is words[2], not read). */
+const ntpKeyId = (line: NxosLine): number | undefined => {
+  const words = line.text.split(/\s+/);
+  const at = words.findIndex((w, i) => i > 2 && w.toLowerCase() === 'key');
+  const id = at < 0 ? undefined : words[at + 1];
+  const n = id !== undefined && /^\d+$/.test(id) ? parseInteger(id) : null;
+  return n === null || n === undefined ? undefined : n;
+};
+
+/** Numbers written after a command, for example the ids of `ntp trusted-key 42`. */
+const idsOf = (index: NxosIndex, pattern: RegExp, firstOnly: boolean): Set<number> => {
+  const ids = new Set<number>();
+  for (const l of topMatching(index, pattern)) {
+    const words = l.text.split(/\s+/).slice(2);
+    for (const w of firstOnly ? words.slice(0, 1) : words) {
+      const n = /^\d+$/.test(w) ? parseInteger(w) : null;
+      if (n !== null) ids.add(n);
+    }
+  }
+  return ids;
+};
+
+/**
+ * NXOS-NTP-001: At least two NTP servers must be configured
+ *
+ * Servers and peers both count; the same address in two lines is one source.
+ *
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
+ */
+export const NxosNtpServers: IRule = {
+  id: 'NXOS-NTP-001',
+  vendor: 'cisco-nxos',
+  category: 'Time-Synchronization',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    description: 'At least two NTP servers must be configured (NX-OS)',
+    remediation: 'Configure two or more NTP servers, each with "ntp server <ip> use-vrf <vrf>".',
+    tags: tags('ntp', 'time'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-NTP-001';
+    const sources = ntpSources(index);
+    const distinct = new Set(sources.map((l) => l.text.split(/\s+/)[2]?.toLowerCase()));
+    const first = sources[0];
+    if (first && distinct.size >= 2) return [passAt(id, first.node, 'Two or more NTP time sources are configured.')];
+    if (first) {
+      return [failAt(id, first.node, 'info', 'Only one NTP time source is configured: there is no redundancy if it fails or is wrong.')];
+    }
+    if (index.whole) {
+      return [failAt(id, anchor, 'warning', 'No NTP server is configured: the clock, and so the log times, can drift.', true)];
+    }
+    return [passAt(id, anchor, 'Not a whole configuration: NTP servers are not judged.')];
+  }),
+};
+
+/**
+ * NXOS-NTP-002: NTP authentication must be enabled
+ *
+ * "NTP authentication is disabled by default." With `ntp authenticate` the
+ * device synchronizes only to a source carrying a key named by `ntp trusted-key`,
+ * so authentication with no trusted key does not protect anything.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ */
+export const NxosNtpAuthenticate: IRule = {
+  id: 'NXOS-NTP-002',
+  vendor: 'cisco-nxos',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'NTP authentication must be enabled (NX-OS)',
+    remediation:
+      'Define a key ("ntp authentication-key <id> md5 <key>" or "aes128cmac"), trust it ("ntp trusted-key <id>"), name it on each server ("ntp server <ip> key <id>"), and turn checking on with "ntp authenticate".',
+    security: { cwe: ['CWE-345'] },
+    tags: tags('ntp', 'authentication'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-NTP-002';
+    const first = ntpSources(index)[0];
+    if (!first) return [];
+    const line = lastSetting(index, /ntp\s+authenticate\s*$/);
+    if (!line) {
+      if (index.whole) {
+        return [failAt(id, first.node, 'warning', 'NTP authentication is not enabled: any source can set the clock.', true)];
+      }
+      return [passAt(id, anchor, 'Not a whole configuration: NTP authentication is not judged.')];
+    }
+    if (index.whole && idsOf(index, /^ntp\s+trusted-key\s+\S+/i, false).size === 0) {
+      return [
+        failAt(
+          id,
+          line.node,
+          'warning',
+          'NTP authentication is on but no "ntp trusted-key" is configured: no source can be trusted, so the switch cannot synchronize.'
+        ),
+      ];
+    }
+    return [passAt(id, line.node, 'NTP authentication is enabled.')];
+  }),
+};
+
+/**
+ * NXOS-NTP-003: Each NTP server must use a trusted authentication key
+ *
+ * `ntp authenticate` does not authenticate `ntp server` and `ntp peer`
+ * associations: "Any ntp server or ntp peer commands that do not specify the
+ * key keyword will continue to operate without authentication."
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
+ */
+export const NxosNtpServerKeys: IRule = {
+  id: 'NXOS-NTP-003',
+  vendor: 'cisco-nxos',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Each NTP server must use a trusted authentication key (NX-OS)',
+    remediation:
+      'Add "key <id>" to every "ntp server" and "ntp peer" line, with "ntp trusted-key <id>" and "ntp authentication-key <id> ..." for that id.',
+    security: { cwe: ['CWE-345'] },
+    tags: tags('ntp', 'authentication', 'keys'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-NTP-003';
+    if (!lastSetting(index, /ntp\s+authenticate\s*$/)) return [];
+    const sources = ntpSources(index);
+    const trusted = idsOf(index, /^ntp\s+trusted-key\s+\S+/i, false);
+    const defined = idsOf(index, /^ntp\s+authentication-key\s+\S+/i, true);
+    const results: RuleResult[] = [];
+    for (const l of sources) {
+      const key = ntpKeyId(l);
+      let problem: string | undefined;
+      if (key === undefined) problem = 'has no "key": it will continue to operate without authentication.';
+      else if (index.whole && !trusted.has(key)) problem = `uses key ${key}, which is not named by any "ntp trusted-key".`;
+      else if (index.whole && !defined.has(key)) problem = `uses key ${key}, which has no "ntp authentication-key" line.`;
+      if (problem) results.push(failAt(id, l.node, 'warning', `This NTP source ${problem}`));
+    }
+    const first = sources[0];
+    if (results.length > 0) return results;
+    return [passAt(id, first ? first.node : anchor, 'Every NTP source uses a trusted authentication key.')];
+  }),
+};
+
 export const allNxosRules: IRule[] = [
   NxosSshKeyStrength,
   NxosSshAlgorithms,
@@ -909,4 +1210,10 @@ export const allNxosRules: IRule[] = [
   NxosAaaCommandAuthorization,
   NxosAaaServerKey,
   NxosLoginFailureLog,
+  NxosSyslogServer,
+  NxosLogTimestamps,
+  NxosLogSourceInterface,
+  NxosNtpServers,
+  NxosNtpAuthenticate,
+  NxosNtpServerKeys,
 ];

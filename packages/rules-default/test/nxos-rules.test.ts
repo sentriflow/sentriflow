@@ -8,7 +8,13 @@ import {
   NxosAaaNoneMethod,
   NxosAaaServerKey,
   NxosConsoleExecTimeout,
+  NxosLogSourceInterface,
+  NxosLogTimestamps,
   NxosLoginFailureLog,
+  NxosNtpAuthenticate,
+  NxosNtpServerKeys,
+  NxosNtpServers,
+  NxosSyslogServer,
   NxosRemoteAaaLogin,
   NxosBannerDisclosure,
   NxosBannerRequired,
@@ -781,5 +787,308 @@ describe('NXOS-AAA-007 judges a host, not a line', () => {
     const config = 'hostname leaf1\nradius-server host 192.0.2.11 key 0 example-key\nradius-server host 192.0.2.13 timeout 10\n';
     const f = failures(NxosAaaServerKey, config, CiscoNXOSSchema);
     expect(f.map((r) => r.nodeId)).toEqual(['radius-server host 192.0.2.13 timeout 10']);
+  });
+});
+
+const HOST = 'hostname leaf1\n';
+const SYSLOG = 'logging server 192.0.2.20 6 use-vrf management\n';
+
+describe('NXOS-LOG-001 remote syslog server', () => {
+  test('a whole configuration without a server: one absent warning at the first line', () => {
+    const f = failures(NxosSyslogServer, `${HOST}logging logfile messages 6\n`, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('warning');
+    expect(f[0]?.absent).toBe(true);
+    expect(f[0]?.loc?.startLine).toBe(0);
+  });
+
+  test('a server passes, at its line, with or without severity and vrf', () => {
+    for (const line of ['logging server 192.0.2.20 6 use-vrf management', 'logging server syslog.example.net', 'logging server 2001:db8::3 5 use-vrf red']) {
+      const config = `${HOST}${line}\n`;
+      expect(failures(NxosSyslogServer, config, CiscoNXOSSchema)).toEqual([]);
+      const r = results(NxosSyslogServer, config);
+      expect(r).toHaveLength(1);
+      expect(r[0]?.passed).toBe(true);
+      expect(r[0]?.loc?.startLine).toBe(1);
+    }
+  });
+
+  test('logging server dns-refresh-interval is not a server', () => {
+    const f = failures(NxosSyslogServer, `${HOST}logging server dns-refresh-interval 60\n`, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.absent).toBe(true);
+  });
+
+  test('a fragment is not reported as missing a server', () => {
+    expect(failures(NxosSyslogServer, 'logging logfile messages 6\n', CiscoNXOSSchema)).toEqual([]);
+    const r = new RuleEngine().run(snippet(`${HOST}logging logfile messages 6\n`), [NxosSyslogServer]);
+    expect(r.filter((x) => !x.passed)).toEqual([]);
+  });
+
+  test('a severity that switches the server off (0 to 3) does not count', () => {
+    for (const sev of ['0', '1', '2', '3']) {
+      const config = `${HOST}logging server 192.0.2.20 ${sev} use-vrf management\n`;
+      const f = failures(NxosSyslogServer, config, CiscoNXOSSchema);
+      expect(f).toHaveLength(1);
+      expect(f[0]?.absent).toBeUndefined();
+      expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'logging server'));
+    }
+    for (const sev of ['4', '5', '6', '7']) {
+      expect(failures(NxosSyslogServer, `${HOST}logging server 192.0.2.20 ${sev}\n`, CiscoNXOSSchema)).toEqual([]);
+    }
+  });
+
+  test('one useful server is enough; several useless ones are each reported', () => {
+    const ok = `${HOST}logging server 192.0.2.20 0\nlogging server 192.0.2.21 6 use-vrf management\n`;
+    expect(failures(NxosSyslogServer, ok, CiscoNXOSSchema)).toEqual([]);
+    const bad = `${HOST}logging server 192.0.2.20 0\nlogging server 192.0.2.21 2 use-vrf management\n`;
+    expect(failures(NxosSyslogServer, bad, CiscoNXOSSchema).map((r) => r.loc?.startLine)).toEqual([1, 2]);
+  });
+
+  test('a port number after the host is not read as the severity', () => {
+    expect(failures(NxosSyslogServer, `${HOST}logging server 192.0.2.20 port 514 facility local7\n`, CiscoNXOSSchema)).toEqual([]);
+  });
+
+  test('flat text after a feature line is judged', () => {
+    const config = `${HOST}feature ssh\nlogging server 192.0.2.20 6 use-vrf management\n`;
+    expect(failures(NxosSyslogServer, config, CiscoNXOSSchema)).toEqual([]);
+    expect(results(NxosSyslogServer, config)[0]?.passed).toBe(true);
+  });
+});
+
+describe('NXOS-LOG-002 millisecond timestamps', () => {
+  test('seconds is an info finding on the line', () => {
+    const config = `${HOST}logging timestamp seconds\n`;
+    const f = failures(NxosLogTimestamps, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('info');
+    expect(f[0]?.loc?.startLine).toBe(1);
+    expect(f[0]?.nodeId).toBe('logging timestamp seconds');
+  });
+
+  test('no line on a whole configuration: the default is seconds, so one absent finding', () => {
+    const f = failures(NxosLogTimestamps, `${HOST}logging server 192.0.2.20\n`, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.absent).toBe(true);
+    expect(f[0]?.loc?.startLine).toBe(0);
+  });
+
+  test('a fragment is not judged', () => {
+    expect(failures(NxosLogTimestamps, 'logging server 192.0.2.20\n', CiscoNXOSSchema)).toEqual([]);
+  });
+
+  test('milliseconds and microseconds pass', () => {
+    for (const unit of ['milliseconds', 'microseconds']) {
+      const config = `${HOST}logging timestamp ${unit}\n`;
+      expect(failures(NxosLogTimestamps, config, CiscoNXOSSchema)).toEqual([]);
+      expect(results(NxosLogTimestamps, config)[0]?.passed).toBe(true);
+    }
+  });
+
+  test('the last line wins, and "no" returns to the default', () => {
+    expect(failures(NxosLogTimestamps, `${HOST}logging timestamp seconds\nlogging timestamp milliseconds\n`, CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosLogTimestamps, `${HOST}logging timestamp milliseconds\nlogging timestamp seconds\n`, CiscoNXOSSchema)).toHaveLength(1);
+    const reset = failures(NxosLogTimestamps, `${HOST}logging timestamp milliseconds\nno logging timestamp milliseconds\n`, CiscoNXOSSchema);
+    expect(reset).toHaveLength(1);
+  });
+});
+
+describe('NXOS-LOG-003 fixed logging source interface', () => {
+  test('a server without a source interface: info on the first server line', () => {
+    const config = `${HOST}logging server 192.0.2.20 6 use-vrf management\nlogging server 192.0.2.21\n`;
+    const f = failures(NxosLogSourceInterface, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('info');
+    expect(f[0]?.loc?.startLine).toBe(1);
+  });
+
+  test('no server: not judged (NXOS-LOG-001 owns it)', () => {
+    expect(results(NxosLogSourceInterface, HOST)).toEqual([]);
+    expect(failures(NxosLogSourceInterface, `${HOST}logging server dns-refresh-interval 60\n`, CiscoNXOSSchema)).toEqual([]);
+  });
+
+  test('a source interface passes, written as the guide writes it', () => {
+    for (const form of ['loopback 0', 'Loopback 0', 'mgmt0']) {
+      const config = `${HOST}${SYSLOG}logging source-interface ${form}\n`;
+      expect(failures(NxosLogSourceInterface, config, CiscoNXOSSchema)).toEqual([]);
+      expect(results(NxosLogSourceInterface, config)[0]?.passed).toBe(true);
+    }
+  });
+
+  test('"no logging source-interface" after the line removes it', () => {
+    const config = `${HOST}${SYSLOG}logging source-interface loopback 0\nno logging source-interface\n`;
+    expect(failures(NxosLogSourceInterface, config, CiscoNXOSSchema)).toHaveLength(1);
+  });
+
+  test('a fragment is not judged', () => {
+    expect(failures(NxosLogSourceInterface, SYSLOG, CiscoNXOSSchema)).toEqual([]);
+  });
+});
+
+const NTP_A = 'ntp server 192.0.2.30 use-vrf management\n';
+const NTP_B = 'ntp server 192.0.2.31 use-vrf management\n';
+
+describe('NXOS-NTP-001 two NTP servers', () => {
+  test('none on a whole configuration: absent warning', () => {
+    const f = failures(NxosNtpServers, HOST, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('warning');
+    expect(f[0]?.absent).toBe(true);
+  });
+
+  test('a fragment is not judged', () => {
+    expect(failures(NxosNtpServers, 'logging server 192.0.2.20\n', CiscoNXOSSchema)).toEqual([]);
+  });
+
+  test('one server is an info finding on it', () => {
+    const f = failures(NxosNtpServers, `${HOST}${NTP_A}`, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('info');
+    expect(f[0]?.loc?.startLine).toBe(1);
+  });
+
+  test('two different servers pass at the first', () => {
+    const config = `${HOST}${NTP_A}${NTP_B}`;
+    expect(failures(NxosNtpServers, config, CiscoNXOSSchema)).toEqual([]);
+    expect(results(NxosNtpServers, config)[0]?.loc?.startLine).toBe(1);
+  });
+
+  test('the same server written twice (two vrfs) counts once', () => {
+    const config = `${HOST}${NTP_A}ntp server 192.0.2.30 use-vrf red\n`;
+    expect(failures(NxosNtpServers, config, CiscoNXOSSchema)).toHaveLength(1);
+  });
+
+  test('a peer is a time source too', () => {
+    expect(failures(NxosNtpServers, `${HOST}${NTP_A}ntp peer 2001:db8::4101\n`, CiscoNXOSSchema)).toEqual([]);
+  });
+
+  test('"no ntp server" is not a server; "ntp source-interface" is not a source', () => {
+    const f = failures(NxosNtpServers, `${HOST}no ntp server 192.0.2.30\nntp source-interface ethernet 2/1\n`, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.absent).toBe(true);
+  });
+});
+
+describe('NXOS-NTP-002 NTP authentication', () => {
+  const keyed = `${HOST}ntp authenticate\nntp authentication-key 42 md5 example-key\nntp trusted-key 42\nntp server 192.0.2.30 key 42 use-vrf management\n`;
+
+  test('sources without ntp authenticate: absent warning on the first source line', () => {
+    const config = `${HOST}${NTP_A}${NTP_B}`;
+    const f = failures(NxosNtpAuthenticate, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('warning');
+    expect(f[0]?.absent).toBe(true);
+    expect(f[0]?.loc?.startLine).toBe(1);
+  });
+
+  test('no source at all: not judged', () => {
+    expect(results(NxosNtpAuthenticate, HOST)).toEqual([]);
+  });
+
+  test('a fragment of servers is not judged', () => {
+    expect(failures(NxosNtpAuthenticate, `${NTP_A}${NTP_B}`, CiscoNXOSSchema)).toEqual([]);
+  });
+
+  test('authenticate with a trusted key passes, at the authenticate line; no secret shows', () => {
+    expect(failures(NxosNtpAuthenticate, keyed, CiscoNXOSSchema)).toEqual([]);
+    const r = results(NxosNtpAuthenticate, keyed);
+    expect(r).toHaveLength(1);
+    expect(r[0]?.loc?.startLine).toBe(1);
+    expect(JSON.stringify(r)).not.toContain('example-key');
+  });
+
+  test('authenticate with no trusted key switches the control off: warning on the authenticate line', () => {
+    const config = `${HOST}ntp authenticate\nntp authentication-key 42 md5 example-key\n${NTP_A}`;
+    const f = failures(NxosNtpAuthenticate, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.absent).toBeUndefined();
+    expect(f[0]?.loc?.startLine).toBe(1);
+    expect(JSON.stringify(f)).not.toContain('example-key');
+  });
+
+  test('"no ntp authenticate" after the line turns it off again', () => {
+    const config = `${keyed}no ntp authenticate\n`;
+    const f = failures(NxosNtpAuthenticate, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+  });
+
+  test('a peer-only configuration is judged too', () => {
+    const f = failures(NxosNtpAuthenticate, `${HOST}ntp peer 192.0.2.40\n`, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.loc?.startLine).toBe(1);
+  });
+});
+
+describe('NXOS-NTP-003 every NTP source uses a trusted key', () => {
+  const base = `${HOST}ntp authenticate\nntp authentication-key 42 md5 example-key\nntp trusted-key 42\n`;
+
+  test('not judged without ntp authenticate', () => {
+    expect(results(NxosNtpServerKeys, `${HOST}${NTP_A}`)).toEqual([]);
+  });
+
+  test('a keyed source passes; the other keyless one is the only finding', () => {
+    const config = `${base}ntp server 192.0.2.30 key 42 use-vrf management\n${NTP_B}`;
+    const f = failures(NxosNtpServerKeys, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('warning');
+    expect(f[0]?.loc?.startLine).toBe(lineOf(config, '192.0.2.31'));
+    expect(f[0]?.message).toContain('without authentication');
+  });
+
+  test('every source keyed: pass at the first source, aes128cmac accepted', () => {
+    const config = `${HOST}ntp authenticate\nntp authentication-key 42 aes128cmac example-key\nntp trusted-key 42\nntp server 192.0.2.30 key 42 use-vrf management\nntp peer 192.0.2.31 key 42\n`;
+    expect(failures(NxosNtpServerKeys, config, CiscoNXOSSchema)).toEqual([]);
+    const r = results(NxosNtpServerKeys, config);
+    expect(r).toHaveLength(1);
+    expect(r[0]?.passed).toBe(true);
+    expect(r[0]?.loc?.startLine).toBe(4);
+  });
+
+  test('a key that is not trusted is a finding', () => {
+    const config = `${base}ntp authentication-key 7 md5 example-other\nntp server 192.0.2.30 key 7\n`;
+    const f = failures(NxosNtpServerKeys, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.message).toContain('trusted');
+    expect(JSON.stringify(f)).not.toContain('example-');
+  });
+
+  test('a key with no ntp authentication-key is a finding', () => {
+    const config = `${HOST}ntp authenticate\nntp trusted-key 42\nntp server 192.0.2.30 key 42\n`;
+    const f = failures(NxosNtpServerKeys, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.message).toContain('authentication-key');
+  });
+
+  test('a peer without a key is a finding', () => {
+    const config = `${base}ntp peer 192.0.2.40\n`;
+    const f = failures(NxosNtpServerKeys, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'ntp peer'));
+  });
+
+  test('authenticate with no trusted key at all: every keyed source is a finding', () => {
+    const config = `${HOST}ntp authenticate\nntp authentication-key 42 md5 example-key\nntp server 192.0.2.30 key 42\nntp server 192.0.2.31 key 42\n`;
+    expect(failures(NxosNtpServerKeys, config, CiscoNXOSSchema)).toHaveLength(2);
+  });
+
+  test('the key word may come after use-vrf, and a host named "key" is not a key', () => {
+    const ok = `${base}ntp server 192.0.2.30 use-vrf management key 42\n`;
+    expect(failures(NxosNtpServerKeys, ok, CiscoNXOSSchema)).toEqual([]);
+    const f = failures(NxosNtpServerKeys, `${base}ntp server key.example.net\n`, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+  });
+
+  test('no message or node id carries a key value (flat text, after feature lines)', () => {
+    const config = `${HOST}feature ssh\n${base.replace(HOST, '')}ntp server 192.0.2.30 key 7\n${NTP_B}`;
+    const f = failures(NxosNtpServerKeys, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(2);
+    expect(JSON.stringify(results(NxosNtpServerKeys, config))).not.toContain('example-key');
+  });
+
+  test('a fragment judges a keyless source but not key ids defined elsewhere', () => {
+    const frag = 'ntp authenticate\nntp server 192.0.2.30 key 42\nntp server 192.0.2.31\n';
+    const f = failures(NxosNtpServerKeys, frag, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.loc?.startLine).toBe(2);
   });
 });

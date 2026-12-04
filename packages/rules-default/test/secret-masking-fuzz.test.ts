@@ -122,7 +122,7 @@ export const CASES: readonly SecretCase[] = [
     },
     {
         vendor: CiscoNXOSSchema,
-        rules: ['CISCO-SEC-002', 'NET-SEC-001', 'NET-SEC-004'],
+        rules: ['CISCO-SEC-002', 'NET-SEC-001', 'NET-SEC-004', 'NXOS-NTP-003'],
         templates: [
             'radius-server host 10.1.1.1 key 0 {V}',
             'radius-server host 10.1.1.1 key 7 {V} authentication accounting',
@@ -130,6 +130,8 @@ export const CASES: readonly SecretCase[] = [
             'tacacs-server key 0 {V}',
             'tacacs-server host 10.1.1.2 key {V} port 49 timeout 5',
             'username admin password 0 {V} role network-admin',
+            // NXOS-NTP-003 reports the keyless server below it, so the template is reported and the key line is read
+            'ntp authenticate\nntp authentication-key 42 md5 {V}\nntp trusted-key 42\nntp server 192.0.2.30',
         ],
     },
     {

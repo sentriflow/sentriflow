@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->587<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->593<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -124,6 +124,12 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NXOS-AAA-006` | cisco-nxos | info | Authentication | Commands must be authorised by TACACS+ when TACACS+ handles login (NX-OS) |
 | `NXOS-AAA-007` | cisco-nxos | error | Authentication | TACACS+ and RADIUS servers must have a shared key (NX-OS) |
 | `NXOS-AAA-008` | cisco-nxos | info | Logging | Failed login attempts must be logged (NX-OS) |
+| `NXOS-LOG-001` | cisco-nxos | warning | Logging | System messages must be sent to a remote syslog server (NX-OS) |
+| `NXOS-LOG-002` | cisco-nxos | info | Logging | Log timestamps must have millisecond precision (NX-OS) |
+| `NXOS-LOG-003` | cisco-nxos | info | Logging | Remote logging must use a fixed source interface (NX-OS) |
+| `NXOS-NTP-001` | cisco-nxos | warning | Time-Synchronization | At least two NTP servers must be configured (NX-OS) |
+| `NXOS-NTP-002` | cisco-nxos | warning | Protocol-Security | NTP authentication must be enabled (NX-OS) |
+| `NXOS-NTP-003` | cisco-nxos | warning | Protocol-Security | Each NTP server must use a trusted authentication key (NX-OS) |
 | `JUN-SYS-001` | juniper-junos | error | Authentication | - |
 | `JUN-SYS-002` | juniper-junos | warning | Session-Management | - |
 | `JUN-SYS-003` | juniper-junos | warning | Logging | - |
