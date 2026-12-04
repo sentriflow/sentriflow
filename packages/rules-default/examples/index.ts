@@ -1030,11 +1030,23 @@ routing-options {
     'NET-ROUTE-001': {
         vendor: 'cisco',
         fail: `router ospf 1
- network 10.0.0.0 0.0.0.255 area 0
+ network 192.0.2.0 0.0.0.255 area 0
 `,
         pass: `router ospf 1
- router-id 10.255.0.1
- network 10.0.0.0 0.0.0.255 area 0
+ router-id 192.0.2.1
+ network 192.0.2.0 0.0.0.255 area 0
+`,
+    },
+    'NET-ROUTE-005': {
+        vendor: 'cisco',
+        fail: `router bgp 64512
+ neighbor 192.0.2.2 remote-as 64513
+ neighbor 192.0.2.2 shutdown
+`,
+        pass: `router bgp 64512
+ neighbor 192.0.2.2 remote-as 64513
+ neighbor 192.0.2.2 shutdown
+ neighbor 198.51.100.2 remote-as 64514
 `,
     },
     'NET-ROUTE-006': {
@@ -1319,32 +1331,55 @@ Authorized access only. All previous and various sessions are logged.
         pass: `service timestamps log datetime msec
 `,
     },
+    // MD5 authentication, so CISCO-CTRL-003 passes this config as well.
+    'NET-FHRP-002': {
+        vendor: 'cisco',
+        fail: `interface Vlan10
+ ip address 192.0.2.2 255.255.255.0
+ standby 1 ip 192.0.2.1
+`,
+        pass: `interface Vlan10
+ ip address 192.0.2.2 255.255.255.0
+ standby 1 ip 192.0.2.1
+ standby 1 authentication md5 key-string Example-Key-1
+`,
+    },
+    // A host address that is the subnet's broadcast address.
+    'NET-IP-001': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet0/1
+ ip address 192.0.2.255 255.255.255.0
+`,
+        pass: `interface GigabitEthernet0/1
+ ip address 192.0.2.1 255.255.255.0
+`,
+    },
     'CISCO-CTRL-003': {
         vendor: 'cisco',
         fail: `interface Vlan10
- ip address 10.0.10.2 255.255.255.0
- standby 1 ip 10.0.10.1
+ ip address 192.0.2.2 255.255.255.0
+ standby 1 ip 192.0.2.1
  standby 1 authentication text hsrpkey
 `,
         pass: `interface Vlan10
- ip address 10.0.10.2 255.255.255.0
- standby 1 ip 10.0.10.1
+ ip address 192.0.2.2 255.255.255.0
+ standby 1 ip 192.0.2.1
  standby 1 authentication md5 key-string hsrpkey
 `,
     },
     'CISCO-CTRL-002': {
         vendor: 'cisco',
         fail: `interface GigabitEthernet0/1
- ip address 10.0.0.1 255.255.255.252
+ ip address 192.0.2.1 255.255.255.252
  ip ospf network point-to-point
 `,
         pass: `interface GigabitEthernet0/1
- ip address 10.0.0.1 255.255.255.252
+ ip address 192.0.2.1 255.255.255.252
  ip ospf network point-to-point
  ip ospf authentication message-digest
  ip ospf message-digest-key 1 md5 OspfKey1
 interface Loopback0
- ip address 10.255.0.1 255.255.255.255
+ ip address 198.51.100.1 255.255.255.255
  ip ospf network point-to-point
 `,
     },
@@ -1355,7 +1390,7 @@ interface Loopback0
 router ospf 1
  network 192.0.2.1 0.0.0.0 area 0
  network 192.0.2.2 0.0.0.0 area 0
- network 10.0.0.0 0.0.0.7 area 1
+ network 198.51.100.0 0.0.0.7 area 1
 `,
         failCount: 2,
         pass: `interface Loopback0
@@ -1521,7 +1556,7 @@ route-map RM permit 10
         failCount: 2,
         pass: `access-list 99 permit 192.0.2.10
 ip access-list standard PRESENT
- permit 10.0.0.0 0.255.255.255
+ permit 198.51.100.0 0.0.0.255
 snmp-server community s3cret RO 99
 route-map RM permit 10
  match ip address PRESENT
@@ -1563,7 +1598,7 @@ router bgp 65000
         vendor: 'cisco',
         fail: `ip access-list extended OLD-FILTER
  permit ip any any
-ip prefix-list STALE seq 5 permit 10.0.0.0/8
+ip prefix-list STALE seq 5 permit 198.51.100.0/24
 route-map ORPHAN permit 10
  match ip address prefix-list STALE
 `,
