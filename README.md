@@ -220,9 +220,9 @@ See the **[Rule Authoring Guide](docs/RULE_AUTHORING_GUIDE.md)** for complete do
 
 ---
 
-## Open Core Model
+## Open Source
 
-All rule logic is open source. The engine, CLI, VS Code extension and every built-in rule are licensed under Apache-2.0; each check ships with its severity, description, remediation text and security metadata in `@sentriflow/rules-default`.
+SentriFlow is open source under the Apache License 2.0. The engine, CLI, VS Code extension and every built-in rule are in this repository; each check ships with its severity, description, remediation text and security metadata in `@sentriflow/rules-default`.
 
 Rules do not carry framework control mappings (which rule maps to which NIST CSF, PCI DSS or CIS control); the project does not ship them. See [LICENSING.md](LICENSING.md).
 
@@ -238,7 +238,7 @@ sentriflow --pack ./baseline.js router.conf
 sentriflow --pack ./baseline.js --pack ./custom.ts -D configs/ -R
 ```
 
-A rule pack is a plain JS, TS or JSON module that exports rules. Encrypted pack files (`.grx2`, `.grpx`) are not read by the open CLI and need a plugin.
+A rule pack is a JS or TS module (`.js`, `.ts`, `.mjs`, `.cjs`) that exports rules; JSON rule files load with `--json-rules`. Other pack file formats are reported as unsupported unless a plugin named in `SENTRIFLOW_PLUGINS` registers a loader for them.
 
 ---
 

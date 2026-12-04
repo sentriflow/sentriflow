@@ -46,7 +46,7 @@ Besides `allRules` and `getRulesByVendor(vendorId)`, the package exports one get
 - **Missing blocks are reported once.** On FortiGate, a missing block (such as `config system password-policy`) is reported at `config system global`. A file without `config system global` is a fragment and gets no absent-block findings.
 - **One finding per offender.** A rule that inspects many entries (profiles, zones, policies, services) returns one result per offending entry, each at its own line. `check` may return an array of results.
 - **Cisco IOS reference rules are experimental.** `CISCO-REF-001` to `CISCO-REF-005` resolve ACL, prefix-list and route-map names across the whole file (undefined references, unused objects), so run them on complete configurations; they skip a configuration parsed as a snippet.
-- **Ported rules keep their IDs.** Rules ported from the former commercial set keep their original IDs. Rules carry no compliance framework control mappings.
+- **Ported rules keep their IDs.** A rule ported from another rule set keeps its original ID. Rules carry no compliance framework control mappings.
 
 ## Rules
 

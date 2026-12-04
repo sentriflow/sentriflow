@@ -4,7 +4,7 @@
 /github https://github.com/sentriflow/sentriflow 302
 /vscode https://marketplace.visualstudio.com/items?itemName=sentriflow.sentriflow-vscode 302
 
-# Old commercial-site paths.
+# Paths from the previous site.
 /about /about/ 301
 /contact /community/ 301
 /privacy /privacy/ 301

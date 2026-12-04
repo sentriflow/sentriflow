@@ -119,7 +119,7 @@ Exit code 2 means the run could not complete as asked; the reason is printed on 
 - A file was not found, is outside the working directory (add `--allow-external`) or is larger than 10MB.
 - A file's vendor could not be detected (pass `-v <vendor>`).
 - A rule source failed to load: a `--rules`, `--pack` or `--json-rules` file, or a `rules`, `rulePacks` or `jsonRules` entry in the config file. The CLI does not skip a broken source with a warning; fix or remove it.
-- A plugin failed to load, for example `Failed to load plugin './my-plugin.js': <reason>`. Check the `SENTRIFLOW_PLUGINS` environment variable, or the installed `@sentriflow/licensing` package if the message names `@sentriflow/licensing/cli`.
+- A plugin failed to load, for example `Failed to load plugin './my-plugin.js': <reason>`. Check the `SENTRIFLOW_PLUGINS` environment variable.
 - The suppression file is invalid (for example an entry without a `reason`).
 
 See [Exit Codes](/cli/commands#exit-codes) for the full list.

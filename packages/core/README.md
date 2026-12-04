@@ -164,7 +164,7 @@ An address written with a mask is reported as a subnet (`192.168.1.1/24`).
 
 ## Rule Packs
 
-Rule packs are plain objects (`RulePack`) validated with `validateRulePack` / `isValidRulePack`. Core does not read pack files and contains no encrypted-pack, licensing or machine-binding code. A host that loads packs from elsewhere can register an `IPackProvider` with `setPackProvider()`; core ships no provider of its own.
+Rule packs are plain objects (`RulePack`) validated with `validateRulePack` / `isValidRulePack`. Core does not read pack files. A host that loads packs from elsewhere can register an `IPackProvider` with `setPackProvider()`; core ships no provider of its own.
 
 ## Security
 
