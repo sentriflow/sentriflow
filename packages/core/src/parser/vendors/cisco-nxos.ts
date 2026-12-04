@@ -23,6 +23,17 @@ const VLAN_BODY = /^(?:no\s+)?(?:name|state|shutdown|mode|vn-segment|private-vla
 const ROLE_BODY = /^(?:no\s+)?(?:rule\s+\d+|description\b|(?:vlan|vsan)\s+policy\b|permit\s+(?:vlan|vsan)\b|no\s+(?:interface|vrf)\s+policy\b)/i;
 
 /**
+ * Commands of an `aaa group server tacacs+|radius <name>` block (config-tacacs+
+ * and config-radius modes), each also with `no`: `server`, `use-vrf`,
+ * `source-interface`, `deadtime` (Cisco NX-OS security guide, TACACS+ and
+ * RADIUS chapters). The list is closed: in flattened text the block ends at
+ * the first other command, and that line and the ones after it are top-level
+ * (see BlockStarterDef.body), so the `aaa authentication|accounting|
+ * authorization` lines that follow a group are never swallowed.
+ */
+const AAA_GROUP_BODY = /^(?:no\s+)?(?:server|use-vrf|source-interface|deadtime)\b/i;
+
+/**
  * The `interface policy deny` and `vrf policy deny` sub-modes of a role,
  * which also match the `interface` and `vrf` block starters. They are
  * depth-1 blocks under `role name` that hold only their `permit interface|vrf
@@ -104,7 +115,7 @@ export const CiscoNXOSSchema: VendorSchema = {
     { pattern: /^line\s+(vty|console)\s+\S+/i, depth: 0 },
 
     // AAA
-    { pattern: /^aaa\s+group\s+server\s+\S+/i, depth: 0 },
+    { pattern: /^aaa\s+group\s+server\s+\S+/i, depth: 0, body: AAA_GROUP_BODY },
 
     // VRF definition (NX-OS style)
     { pattern: /^vrf\s+context\s+\S+/i, depth: 0 },

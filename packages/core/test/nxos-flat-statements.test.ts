@@ -130,6 +130,36 @@ describe('NX-OS vlan and role blocks', () => {
     ]);
   });
 
+  test('flattened aaa group server: its server, use-vrf, source-interface and deadtime, then top-level lines', () => {
+    const text =
+      'aaa group server tacacs+ T\nserver 192.0.2.10\nuse-vrf management\nsource-interface mgmt0\ndeadtime 5\n' +
+      'aaa group server radius R\nserver 192.0.2.11\n' +
+      'aaa authentication login default group T none\naaa accounting default group T\nno cdp enable\n';
+    expect(parse(text)).toEqual([
+      {
+        id: 'aaa group server tacacs+ T',
+        children: [
+          { id: 'server 192.0.2.10' },
+          { id: 'use-vrf management' },
+          { id: 'source-interface mgmt0' },
+          { id: 'deadtime 5' },
+        ],
+      },
+      { id: 'aaa group server radius R', children: [{ id: 'server 192.0.2.11' }] },
+      { id: 'aaa authentication login default group T none' },
+      { id: 'aaa accounting default group T' },
+      { id: 'no cdp enable' },
+    ]);
+  });
+
+  test('indented aaa group server: indented children, then top-level lines', () => {
+    const text = 'aaa group server tacacs+ T\n  server 192.0.2.10\naaa authentication login default group T\n';
+    expect(parse(text)).toEqual([
+      { id: 'aaa group server tacacs+ T', children: [{ id: 'server 192.0.2.10' }] },
+      { id: 'aaa authentication login default group T' },
+    ]);
+  });
+
   test('flattened role: its rules and description, then top-level lines', () => {
     const text =
       'role name OPS\ndescription Operators\nrule 2 deny command reload\nrule 1 permit read\nssh login-attempts 3\nno cdp enable\n';
