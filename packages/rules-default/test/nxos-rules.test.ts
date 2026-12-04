@@ -1185,3 +1185,93 @@ describe('Task 7 messages and node ids, in full', () => {
     });
   });
 });
+
+describe('logging and NTP rules after blocks in unindented text', () => {
+  // show running-config prints logging and NTP after interface, ACL, vrf, routing and QoS blocks;
+  // in flattened text a global-only statement ends the block before it (parser, Task 7b)
+  const BLOCKS: Record<string, string> = {
+    interface: 'interface Ethernet1/1\ndescription uplink\nip address 192.0.2.1/30\nno shutdown\n',
+    'ip access-list': 'ip access-list ACL-MGMT\n10 permit ip 192.0.2.0/24 any\n',
+    'vrf context': 'vrf context management\nip route 0.0.0.0/0 192.0.2.254\n',
+    'router bgp': 'router bgp 65001\nneighbor 192.0.2.2\nremote-as 65002\nvrf TENANT\naddress-family ipv4 unicast\n',
+    'router ospf': 'router ospf 1\nrouter-id 192.0.2.1\n',
+    'class-map': 'class-map type qos match-any CM-VOICE\nmatch dscp 46\n',
+  };
+  const LOGGING = 'logging server 192.0.2.20 6 use-vrf management\n';
+  const NTP =
+    'ntp authenticate\nntp authentication-key 42 md5 example-key 7\nntp trusted-key 42\n' +
+    'ntp server 192.0.2.30 key 42 use-vrf management\nntp server 192.0.2.31 use-vrf management\n';
+
+  for (const [name, block] of Object.entries(BLOCKS)) {
+    test(`${name}: LOG-001 and NTP-001/002/003 judge the statements after it`, () => {
+      const config = `${HOST}${block}${LOGGING}${NTP}`;
+      const log = results(NxosSyslogServer, config);
+      expect(log).toHaveLength(1);
+      expect(log[0]?.passed).toBe(true);
+      expect(log[0]?.loc?.startLine).toBe(lineOf(config, 'logging server'));
+
+      const servers = results(NxosNtpServers, config);
+      expect(servers).toHaveLength(1);
+      expect(servers[0]?.passed).toBe(true);
+      expect(servers[0]?.loc?.startLine).toBe(lineOf(config, 'ntp server 192.0.2.30'));
+
+      const auth = results(NxosNtpAuthenticate, config);
+      expect(auth).toHaveLength(1);
+      expect(auth[0]?.passed).toBe(true);
+      expect(auth[0]?.loc?.startLine).toBe(lineOf(config, 'ntp authenticate'));
+
+      const keys = failures(NxosNtpServerKeys, config, CiscoNXOSSchema);
+      expect(keys).toHaveLength(1);
+      expect(keys[0]?.loc?.startLine).toBe(lineOf(config, 'ntp server 192.0.2.31'));
+    });
+
+    test(`${name}: with neither logging nor NTP, the absence is still reported once`, () => {
+      const config = `${HOST}${block}snmp-server contact noc@example.net\n`;
+      const log = failures(NxosSyslogServer, config, CiscoNXOSSchema);
+      expect(log).toHaveLength(1);
+      expect(log[0]?.absent).toBe(true);
+      const ntp = failures(NxosNtpServers, config, CiscoNXOSSchema);
+      expect(ntp).toHaveLength(1);
+      expect(ntp[0]?.absent).toBe(true);
+    });
+
+    test(`${name}: NTP-002 reports a missing ntp authenticate after it`, () => {
+      const config = `${HOST}${block}ntp server 192.0.2.30 use-vrf management\n`;
+      const f = failures(NxosNtpAuthenticate, config, CiscoNXOSSchema);
+      expect(f).toHaveLength(1);
+      expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'ntp server'));
+    });
+  }
+
+  test('the hostname after a block still makes it a whole configuration', () => {
+    const config = `interface Ethernet1/1\nno shutdown\n${HOST}`;
+    const f = failures(NxosSyslogServer, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.absent).toBe(true);
+  });
+
+  test('batfish nxos_ntp (flattened): two servers, authentication on, the keyless server reported', () => {
+    const config =
+      '!RANCID-CONTENT-TYPE: cisco-nx\n!\nhostname nxos_ntp\n!\n\n' +
+      'ip access-list acl_peer\nip access-list acl_query_only\nip access-list acl_serve\nip access-list acl_serve_only\n\n' +
+      'ntp access-group match-all\nntp access-group peer acl_peer\nntp access-group query-only acl_query_only\n' +
+      'ntp access-group serve acl_serve\nntp access-group serve-only acl_serve_only\n\n' +
+      'ntp authenticate\nntp authentication-key 1 md5 example-key 7\nntp authentication-key 12345 md5 example-other\n' +
+      'ntp trusted-key 1\nntp trusted-key 12345\n\nntp commit\nntp distribute\n\n' +
+      'ntp peer 198.51.100.1\nntp peer 198.51.100.2\n\n' +
+      'ntp server 192.0.2.1\nntp server 192.0.2.2 key 12345\nntp server 192.0.2.2 maxpoll 10\nntp server 192.0.2.2 minpoll 10\n' +
+      'ntp server 192.0.2.3 use-vrf management key 12345 minpoll 10 maxpoll 10\nntp server 192.0.2.4 prefer\n\n' +
+      'ntp source-interface mgmt0\n';
+    expect(failures(NxosNtpServers, config, CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosNtpAuthenticate, config, CiscoNXOSSchema)).toEqual([]);
+    const keys = failures(NxosNtpServerKeys, config, CiscoNXOSSchema);
+    const lines = keys.map((r) => r.loc?.startLine);
+    // the keyless server under ntp authenticate (it was hidden in the last ACL before Task 7b)
+    for (const needle of ['ntp peer 198.51.100.1', 'ntp peer 198.51.100.2', 'ntp server 192.0.2.1', 'ntp server 192.0.2.4']) {
+      expect(lines).toContain(lineOf(config, needle));
+    }
+    expect(lines).not.toContain(lineOf(config, 'ntp server 192.0.2.2 key'));
+    expect(lines).not.toContain(lineOf(config, 'ntp server 192.0.2.3'));
+    for (const r of keys) expect(r.message).toContain('without authentication');
+  });
+});
