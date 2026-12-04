@@ -14,6 +14,9 @@ import { ruleHistory } from '../../scripts/site-data/history';
 import type { RuleHistory } from '../../scripts/site-data/history';
 import { loadEngine, SiteDataError } from '../../scripts/site-data/engine';
 import { buildRules } from '../../scripts/site-data/rules';
+import { buildFrameworks, FRAMEWORK_PAGE_MIN_RULES } from '../../scripts/site-data/framework-data';
+import { loadFrameworks, type Framework } from '../../scripts/site-data/frameworks';
+import { REVIEWED_FRAMEWORKS } from '../../packages/site/src/lib/flags.mjs';
 import type { Engine, SiteRule } from '../../scripts/site-data/types';
 import type { CorpusSummary } from '../../scripts/corpus/summary';
 
@@ -276,5 +279,143 @@ describe('buildRules with a fake engine', () => {
         const [built] = buildRules(eng, emptyContent(new Map()), corpus, h, RELEASE_DATE);
         expect(built?.since).toBe('0.1.0');
         expect(built?.lastModified).toBe(RELEASE_DATE);
+    });
+});
+
+/**
+ * A fictitious benchmark-shaped framework for the benchmark paths of buildFrameworks
+ * (the `cis` slug's shape): a fixture, not a mapping file, implying no published mapping.
+ */
+const BENCH_FIXTURE_URL = 'https://example.org/example-benchmark-l1';
+const BENCH_FIXTURE: Framework = {
+    slug: 'cis',
+    name: 'Example Benchmarks',
+    benchmarks: [
+        {
+            id: 'example-bench',
+            name: 'Example Benchmark',
+            version: 'v1.0.0',
+            listings: [{ level: 1, title: 'Example Benchmark v1.0.0 L1', url: BENCH_FIXTURE_URL }],
+            vendors: ['cisco-ios'],
+        },
+    ],
+    controls: [
+        {
+            id: '1.1.1',
+            title: 'Example recommendation',
+            benchmark: 'example-bench',
+            rules: [{ id: 'NET-AAA-003', note: 'Fixture note.', checked: { against: BENCH_FIXTURE_URL, date: '2026-12-05' } }],
+        },
+    ],
+};
+
+/** A fictitious framework under a slug that is not in REVIEWED_FRAMEWORKS, with the rules of `like` (at least five). */
+function exampleFramework(like: Framework): Framework {
+    const url = 'https://example.org/example-framework';
+    const rules = like.controls.flatMap((c) => c.rules).map((m) => ({ ...m, note: 'Fixture note.', checked: { against: url, date: '2026-12-05' } }));
+    return { slug: 'example-framework', name: 'Example Framework', version: '1.0', source: { title: 'Example Framework 1.0', url }, controls: [{ id: 'EX-1.1', title: 'Example control', rules }] };
+}
+
+describe('related controls in site data (buildFrameworks)', () => {
+    let loaded: Framework[];
+    beforeAll(() => {
+        loaded = loadFrameworks(join(ROOT, 'packages/rules-default/content/frameworks'), new Set(allRules.map((r) => r.id)), new Set(content.vendors.map((v) => v.id)));
+    });
+    /** Fresh copies: buildFrameworks fills `frameworks` on the records it is given. */
+    const fresh = (): SiteRule[] => structuredClone(rules);
+    const nistRuleIds = (): string[] => [...new Set(loaded.find((f) => f.slug === 'nist-csf')?.controls.flatMap((c) => c.rules.map((m) => m.id)) ?? [])];
+
+    it('gives a rule mapped in nist-csf.yaml a FrameworkRef with the framework name, version and control id', () => {
+        const recs = fresh();
+        buildFrameworks(loaded, recs, false);
+        const r = recs.find((x) => x.id === 'NET-MGMT-001');
+        expect(r?.frameworks).toContainEqual(
+            expect.objectContaining({
+                framework: 'nist-csf',
+                frameworkName: 'NIST Cybersecurity Framework',
+                version: '2.0',
+                controlId: 'PR.DS-02',
+                checkedAgainst: { title: 'NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0', url: 'https://doi.org/10.6028/NIST.CSWP.29' },
+            }),
+        );
+    });
+
+    it('leaves a rule with no mapping an empty list', () => {
+        const recs = fresh();
+        buildFrameworks(loaded, recs, true);
+        const mapped = new Set(loaded.flatMap((f) => f.controls.flatMap((c) => c.rules.map((m) => m.id))));
+        const unmapped = recs.find((x) => !mapped.has(x.id));
+        expect(unmapped?.frameworks).toEqual([]);
+    });
+
+    it('lists the frameworks in page order with controls and the number of related rules: NIST CSF 2.0 only', () => {
+        const site = buildFrameworks(loaded, fresh(), false);
+        expect(site.map((f) => f.slug)).toEqual(['nist-csf']);
+        for (const f of site) {
+            const ids = new Set(f.controls.flatMap((c) => c.rules.map((m) => m.id)));
+            expect({ slug: f.slug, ruleCount: f.ruleCount }).toEqual({ slug: f.slug, ruleCount: ids.size });
+            for (const c of f.controls) for (const m of c.rules) expect(m.checked.against.url).toMatch(/^https:\/\//);
+        }
+        const nist = site.find((f) => f.slug === 'nist-csf');
+        expect(nist?.version).toBe('2.0');
+        expect(nist?.benchmarks).toBeUndefined();
+    });
+
+    it('gives a benchmark-shaped framework its benchmarks and listings (fixture framework)', () => {
+        const site = buildFrameworks([BENCH_FIXTURE], fresh(), false);
+        expect(site.map((f) => f.slug)).toEqual(['cis']);
+        expect(site[0]?.benchmarks).toEqual([{ id: 'example-bench', name: 'Example Benchmark', version: 'v1.0.0', listings: [{ level: 1, title: 'Example Benchmark v1.0.0 L1', url: BENCH_FIXTURE_URL }], vendors: ['cisco-ios'] }]);
+        expect(site[0]?.controls[0]).toEqual({ id: '1.1.1', title: 'Example recommendation', benchmark: 'example-bench', rules: [{ id: 'NET-AAA-003', note: 'Fixture note.', checked: { against: { title: 'Example Benchmark v1.0.0 L1', url: BENCH_FIXTURE_URL }, date: '2026-12-05' } }] });
+    });
+
+    it('publishes only frameworks in REVIEWED_FRAMEWORKS: a fixture framework with enough rules stays unpublished with the flag on', () => {
+        expect(REVIEWED_FRAMEWORKS).toEqual(['nist-csf']);
+        const nist = loaded.find((f) => f.slug === 'nist-csf');
+        if (!nist) throw new Error('no nist-csf in the repository');
+        const example = exampleFramework(nist);
+        const site = buildFrameworks([...loaded, example], fresh(), true);
+        const got = site.map((f) => ({ slug: f.slug, ruleCount: f.ruleCount >= 5, published: f.published }));
+        expect(got).toEqual([{ slug: 'nist-csf', ruleCount: true, published: true }, { slug: 'example-framework', ruleCount: true, published: false }]);
+        // Listed, it is published like any other; the flag still has to be on.
+        expect(buildFrameworks([example], fresh(), true, ['example-framework']).map((f) => f.published)).toEqual([true]);
+        expect(buildFrameworks([example], fresh(), false, ['example-framework']).map((f) => f.published)).toEqual([false]);
+        // And NIST CSF is published only while it is on the list.
+        expect(buildFrameworks(loaded, fresh(), true, []).map((f) => f.published)).toEqual([false]);
+    });
+
+    it('publishes a framework only with the flag on and at least FRAMEWORK_PAGE_MIN_RULES related rules (preflight A7)', () => {
+        expect(FRAMEWORK_PAGE_MIN_RULES).toBe(5);
+        expect(buildFrameworks(loaded, fresh(), false).map((f) => f.published)).toEqual([false]);
+        expect(buildFrameworks(loaded, fresh(), true).map((f) => f.published)).toEqual([true]);
+        // Four NIST rules left in the engine: no page for NIST CSF; five: a page.
+        const nist = nistRuleIds();
+        const keep = (n: number): SiteRule[] => fresh().filter((x) => !nist.includes(x.id) || nist.slice(0, n).includes(x.id));
+        const four = buildFrameworks(loaded, keep(4), true).find((f) => f.slug === 'nist-csf');
+        expect({ ruleCount: four?.ruleCount, published: four?.published }).toEqual({ ruleCount: 4, published: false });
+        const five = buildFrameworks(loaded, keep(5), true).find((f) => f.slug === 'nist-csf');
+        expect({ ruleCount: five?.ruleCount, published: five?.published }).toEqual({ ruleCount: 5, published: true });
+    });
+
+    it('drops mappings to rules the engine root does not have (preflight A5)', () => {
+        const gone = 'NET-MGMT-001';
+        const recs = fresh().filter((x) => x.id !== gone);
+        const site = buildFrameworks(loaded, recs, true);
+        expect(site.flatMap((f) => f.controls.flatMap((c) => c.rules.map((m) => m.id)))).not.toContain(gone);
+        for (const f of site) for (const c of f.controls) expect(c.rules.length).toBeGreaterThan(0);
+        const all = buildFrameworks(loaded, fresh(), true);
+        expect(site.find((f) => f.slug === 'nist-csf')?.ruleCount).toBe((all.find((f) => f.slug === 'nist-csf')?.ruleCount ?? 0) - 1);
+    });
+
+    it('fails when a benchmark mapping names a rule that runs on none of the benchmark vendors (preflight E4; fixture framework)', () => {
+        const id = BENCH_FIXTURE.controls[0]?.rules[0]?.id;
+        if (id === undefined) throw new Error('no mapping in the benchmark fixture');
+        const frameworks = [...loaded, BENCH_FIXTURE];
+        expect(() => buildFrameworks(frameworks, fresh(), false)).not.toThrow();
+        const recs = fresh();
+        const target = recs.find((x) => x.id === id);
+        if (!target) throw new Error(`no site rule ${id}`);
+        target.vendors = ['no-such-vendor'];
+        expect(() => buildFrameworks(frameworks, recs, false)).toThrow(SiteDataError);
+        expect(() => buildFrameworks(frameworks, recs, false)).toThrow(new RegExp(`rule ${id} applies to none of the benchmark's vendors`));
     });
 });

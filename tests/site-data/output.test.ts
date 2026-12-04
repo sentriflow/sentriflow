@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { allRules } from '@sentriflow/rules-default';
 import type { SiteData } from '../../packages/site/src/lib/types';
+import { FRAMEWORKS_PUBLISHED, REVIEWED_FRAMEWORKS } from '../../packages/site/src/lib/flags.mjs';
 
 const ROOT = resolve(import.meta.dir, '../..');
 const SCRIPT = join(ROOT, 'scripts/site-data.ts');
@@ -56,6 +57,19 @@ describe('site-data.ts output', () => {
             sources: summary.totals.sources,
             minFilesForRate: summary.minFilesForRate,
         });
+    });
+
+    it('carries the related controls: NIST CSF 2.0, published while FRAMEWORKS_PUBLISHED is on, and each rule\'s refs', () => {
+        expect(data.frameworks.map((f) => f.slug)).toEqual(['nist-csf']);
+        // At least five related rules, so the flag alone decides whether it is published (preflight A7).
+        expect(data.frameworks[0]?.ruleCount ?? 0).toBeGreaterThanOrEqual(5);
+        for (const f of data.frameworks) {
+            expect({ slug: f.slug, published: f.published }).toEqual({ slug: f.slug, published: FRAMEWORKS_PUBLISHED && REVIEWED_FRAMEWORKS.includes(f.slug) && f.ruleCount >= 5 });
+            const refs = data.rules.flatMap((r) => r.frameworks.filter((x) => x.framework === f.slug));
+            expect({ slug: f.slug, refs: refs.length }).toEqual({ slug: f.slug, refs: f.controls.reduce((n, c) => n + c.rules.length, 0) });
+        }
+        const r = data.rules.find((x) => x.id === 'NET-MGMT-001');
+        expect(r?.frameworks.some((x) => x.framework === 'nist-csf' && x.controlId === 'PR.DS-02')).toBe(true);
     });
 
     it('lists the removed rules, including those for all platforms', () => {

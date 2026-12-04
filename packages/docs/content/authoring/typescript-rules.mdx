@@ -480,7 +480,7 @@ export const allEnterpriseRules: IRule[] = [
 
 `security.cwe` takes CWE ids formatted `CWE-<number>`; SARIF output turns them into CWE taxonomy relationships. `cvssScore` and `cvssVector` are **author-assigned rankings of a misconfiguration's worst plausible impact**, not scores of a published vulnerability. Leave them out when you can't defend a ranking: for a rule with a CWE and no CVSS score, SARIF `security-severity` falls back to a fixed table by level (`error` 8.0, `warning` 5.0, `info` 2.0).
 
-Built-in rules in a security category (`Authentication`, `Session-Management`, `Service-Hardening`, `Protocol-Security`, `Security-Profiles`, `VPN`) always carry at least one CWE, and carry no compliance-framework tags or categories (`compliance` tags, labels starting `nist-`, `pci-dss-`, `cis-net-`). Your own rules may use them.
+Built-in rules in a security category (`Authentication`, `Session-Management`, `Service-Hardening`, `Protocol-Security`, `Security-Profiles`, `VPN`) always carry at least one CWE, and carry no framework tags or categories (`compliance` tags, labels starting `nist-`, `pci-dss-`, `cis-net-`): their related framework controls live in the checked mapping files under `packages/rules-default/content/frameworks/`. Your own rules may use the tags.
 
 ## Building a Rule Pack
 

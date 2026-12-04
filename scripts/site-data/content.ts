@@ -57,15 +57,15 @@ export class ContentError extends Error {
 
 const MAX_TITLE = 90;
 const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+export const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-type Obj = Record<string, unknown>;
+export type Obj = Record<string, unknown>;
 
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isStr = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
+export const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isStr = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 
 /** `Bun.YAML.parse` reads a file of only comments as null; that is empty content. */
-function parseYaml(text: string, file: string, problems: string[]): unknown {
+export function parseYaml(text: string, file: string, problems: string[]): unknown {
     try {
         return Bun.YAML.parse(text);
     } catch (e) {

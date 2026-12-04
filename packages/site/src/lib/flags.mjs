@@ -54,3 +54,39 @@ export const VSCODE_RULE_LINKS = true;
  * @type {boolean}
  */
 export const SHARE_CONFIG = true;
+
+/**
+ * On: the independent review of a sample of the framework mappings is done
+ * (decision 0022 §5, plan 1C Task 10) for the frameworks in REVIEWED_FRAMEWORKS.
+ * Off, nothing about the mappings is shown. It is read when the site data is
+ * written: a framework is published (site data `frameworks[].published`,
+ * preflight A7) when this is on, it is in REVIEWED_FRAMEWORKS and it has at
+ * least five related rules. Rule pages show the "Related
+ * controls" of published frameworks only, linked to /frameworks/<slug>/.
+ * SITE_FRAMEWORKS_PUBLISHED=1 or =0 overrides it for one build (preflight B12).
+ * @type {boolean}
+ */
+export const FRAMEWORKS_PUBLISHED = envFlag('SITE_FRAMEWORKS_PUBLISHED', true);
+
+/**
+ * The framework slugs whose mappings passed the independent review of a sample
+ * (decisions 0022 §3 and 0025). A slug is added here only after that review has
+ * passed and its verdict is recorded. A framework is published only when it is
+ * listed here, FRAMEWORKS_PUBLISHED is on and it has at least five related rules
+ * (scripts/site-data/framework-data.ts), and the site data script fails when
+ * content/frameworks/ holds a file whose slug is not listed
+ * (scripts/site-data/frameworks.ts, `loadFrameworks`).
+ * @type {readonly string[]}
+ */
+export const REVIEWED_FRAMEWORKS = ['nist-csf'];
+
+/**
+ * `1` or `0` in the environment variable `name`, else `fallback`.
+ * @param {string} name
+ * @param {boolean} fallback
+ * @returns {boolean}
+ */
+function envFlag(name, fallback) {
+  const value = typeof process === 'undefined' ? undefined : process.env[name];
+  return value === '1' ? true : value === '0' ? false : fallback;
+}

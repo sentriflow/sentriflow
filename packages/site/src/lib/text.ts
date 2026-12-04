@@ -4,7 +4,7 @@
  * wrapped in `<p>` and `<code>`.
  */
 import { escapeHtml } from './html';
-import type { PrereleaseRule, RemovedRule, SiteData, SiteRule, SiteVendor } from './types';
+import type { FrameworkRef, PrereleaseRule, RemovedRule, SiteBenchmark, SiteData, SiteFramework, SiteFrameworkControl, SiteRule, SiteVendor, Source } from './types';
 
 export type Crumb = { label: string; href?: string };
 
@@ -283,6 +283,181 @@ export const tierWord = (v: Pick<SiteVendor, 'tier'>): string => (v.tier === 'ti
 
 /** The corpus caveat, shown next to every corpus number (site design 3.5). */
 export const CORPUS_CAVEAT = 'These are public lab and example configurations, not production networks.';
+
+/**
+ * Words that never appear in framework mapping data (control titles, notes), nor on pages
+ * outside the disclaimer's negations (decision 0022 §5, 0021 §6). The mapping loader
+ * (scripts/site-data/frameworks.ts) and the page tests share this one pattern.
+ */
+export const FRAMEWORK_BANNED = /\b(compliant|compliance|coverage|covers|certified|audit-ready|satisfies)\b/i;
+
+const ASSESSOR = 'Your assessor decides what applies to your environment.';
+
+/**
+ * The framework disclaimer, verbatim (0022 §5, plan 1C Global Constraints): first
+ * after every framework page H1, and again in one line under the table. It names
+ * the framework's units by its own noun ("subcategories" for NIST CSF), not "requirements".
+ */
+export function frameworkDisclaimer(f: Pick<SiteFramework, 'slug' | 'name' | 'version'>): string {
+  return `SentriFlow does not assess or certify compliance with ${frameworkLabel(f)}. The rules below check device settings that relate to the listed ${controlNoun(f).many}. Passing them is not evidence of compliance, and failing one does not by itself mean non-compliance. ${ASSESSOR}`;
+}
+
+/** The first line of a rule page's "Related controls" section. */
+export const RELATED_CONTROLS_INTRO = 'This rule checks a setting related to these controls. Passing it is not evidence of compliance.';
+
+/**
+ * The one-line disclaimer under a rule page's "Related controls": the framework
+ * disclaimer for one rule, without repeating what the intro already says.
+ */
+export function relatedControlsDisclaimer(names: readonly string[]): string {
+  return `SentriFlow does not assess or certify compliance with ${joinList(names, 'or')}. Failing this rule does not by itself mean non-compliance. ${ASSESSOR}`;
+}
+
+/** "A", "A or B", "A, B or C" (with `and` likewise). */
+function joinList(items: readonly string[], word: 'and' | 'or'): string {
+  return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} ${word} ${items[items.length - 1] ?? ''}`;
+}
+
+/** "NIST Cybersecurity Framework 2.0", "PCI DSS v4.0.1"; a CIS ref names its benchmark, version and level. */
+export function frameworkRefLabel(ref: FrameworkRef): string {
+  const label = `${ref.benchmark ?? ref.frameworkName} ${ref.version}`;
+  return ref.level === undefined ? label : `${label}, Level ${ref.level}`;
+}
+
+/**
+ * What a rule page's "Related controls" shows: the refs of published frameworks
+ * only (preflight A7, C12), one "Checked against" per source and date, and the
+ * framework labels for the disclaimer (name and version, as frameworkLabel gives
+ * them: "NIST Cybersecurity Framework 2.0"), each in order of first appearance.
+ */
+export function relatedControls(rule: SiteRule, frameworks: SiteFramework[]): { refs: FrameworkRef[]; checks: Array<{ source: Source; date: string }>; names: string[] } {
+  const published = new Map(frameworks.filter((f) => f.published).map((f) => [f.slug, f]));
+  const refs = rule.frameworks.filter((r) => published.has(r.framework));
+  const checks = uniqueChecks(refs.map((r) => ({ source: r.checkedAgainst, date: r.date })));
+  const label = (r: FrameworkRef): string => {
+    const f = published.get(r.framework);
+    return f === undefined ? r.frameworkName : frameworkLabel(f);
+  };
+  return { refs, checks, names: [...new Set(refs.map(label))] };
+}
+
+/** One entry per source and date, in order of first appearance. */
+function uniqueChecks(checks: Array<{ source: Source; date: string }>): Array<{ source: Source; date: string }> {
+  const seen = new Map<string, { source: Source; date: string }>();
+  for (const c of checks) {
+    const key = `${c.source.url} ${c.date}`;
+    if (!seen.has(key)) seen.set(key, c);
+  }
+  return [...seen.values()];
+}
+
+// ---------- Framework pages (/frameworks/, /frameworks/<slug>/; site design 3.6, plan 1C Task 12) ----------
+
+/** What a framework calls its controls, by slug: the table's first column and the index sentence. */
+const CONTROL_NOUN: Record<string, { one: string; many: string }> = {
+  'nist-csf': { one: 'Subcategory', many: 'subcategories' },
+  'pci-dss': { one: 'Requirement', many: 'requirements' },
+  cis: { one: 'Recommendation', many: 'recommendations' },
+};
+const controlNoun = (f: Pick<SiteFramework, 'slug'>): { one: string; many: string } => CONTROL_NOUN[f.slug] ?? { one: 'Control', many: 'controls' };
+
+/** "NIST Cybersecurity Framework 2.0", "PCI DSS v4.0.1"; "CIS Benchmarks", whose versions are per benchmark. */
+export function frameworkLabel(f: Pick<SiteFramework, 'name' | 'version'>): string {
+  return f.version === undefined ? f.name : `${f.name} ${f.version}`;
+}
+
+/** The H1 and the title of a framework page (0022 §5: "related SentriFlow rules", never a claim). */
+export function frameworkHeading(f: Pick<SiteFramework, 'name' | 'version'>): string {
+  return `${frameworkLabel(f)}: related SentriFlow rules`;
+}
+
+/** Meta description (site design 6.1, "with notes"); its only banned word is in the negation. */
+export function frameworkDescription(f: Pick<SiteFramework, 'slug' | 'name' | 'version'>): string {
+  const controls = `${frameworkLabel(f).replace(/ Benchmarks$/, ' Benchmark')} ${controlNoun(f).many}`;
+  return `Rules that check device settings related to ${controls}, with notes. SentriFlow does not assess or certify compliance.`;
+}
+
+export const FRAMEWORKS_INDEX_TITLE = 'Frameworks: related SentriFlow rules';
+export const FRAMEWORKS_INDEX_DESCRIPTION =
+  'Framework controls related to the device settings that SentriFlow rules check, with notes. SentriFlow does not assess or certify compliance.';
+
+/** The heading of a framework table's first column: "Subcategory", "Requirement", "Recommendation". */
+export function frameworkColumn(f: Pick<SiteFramework, 'slug'>): string {
+  return controlNoun(f).one;
+}
+
+/** The "How these were chosen" paragraph (0022 §3; "checked against", never a reviewer's name). */
+export function howMappingsWereChosen(f: Pick<SiteFramework, 'slug' | 'source'>): string {
+  const from = f.source?.title ?? 'the public recommendation listing of its benchmark';
+  const { one, many } = controlNoun(f);
+  return (
+    `Each mapping was drafted from ${from} and checked against it by a separate automated pass; an independent automated review then checked a sample. ` +
+    `A rule is listed only where the setting it checks is directly named by, or is a common way to meet, the ${one.toLowerCase()}. ` +
+    `${many.charAt(0).toUpperCase()}${many.slice(1)} that are only about process, people or documentation have no rules and are not listed.`
+  );
+}
+
+/** The framework page's second H2: "Related rules by subcategory" (the framework's own noun). */
+export function frameworkRowsHeading(f: Pick<SiteFramework, 'slug'>): string {
+  return `Related rules by ${controlNoun(f).one.toLowerCase()}`;
+}
+
+/** The framework page's "What this page cannot tell you" item on units that are not device settings. */
+export function frameworkNotSettings(f: Pick<SiteFramework, 'slug'>): string {
+  return `Anything about ${controlNoun(f).many} that are not device settings.`;
+}
+
+/** The sources the controls' rules were checked against, one per source and date. */
+export function frameworkChecks(controls: readonly SiteFrameworkControl[]): Array<{ source: Source; date: string }> {
+  return uniqueChecks(controls.flatMap((c) => c.rules.map((m) => ({ source: m.checked.against, date: m.checked.date }))));
+}
+
+/** CIS: the controls of each benchmark, in declaration and file order, without empty groups. Others: one group. */
+export function frameworkGroups(f: Pick<SiteFramework, 'benchmarks' | 'controls'>): Array<{ benchmark?: SiteBenchmark; controls: SiteFrameworkControl[] }> {
+  if (f.benchmarks === undefined) return [{ controls: f.controls }];
+  return f.benchmarks
+    .map((benchmark) => ({ benchmark, controls: f.controls.filter((c) => c.benchmark === benchmark.id) }))
+    .filter((g) => g.controls.length > 0);
+}
+
+/** CIS: the level of the benchmark listing a control was checked against. */
+export function frameworkControlLevel(c: SiteFrameworkControl, benchmark: SiteBenchmark | undefined): 1 | 2 | undefined {
+  const url = c.rules[0]?.checked.against.url;
+  return benchmark?.listings.find((l) => l.url === url)?.level;
+}
+
+/**
+ * A note on the control titles, where they are not the source's own words. PCI DSS
+ * titles are our short labels, not quotes (SDD ruling C5).
+ */
+export function frameworkTitleNote(f: Pick<SiteFramework, 'slug'>): string | undefined {
+  return f.slug === 'pci-dss' ? "The requirement titles are SentriFlow's own short labels, not quotes from PCI DSS." : undefined;
+}
+
+/** The index's one sentence for a framework; no counts (0022 §5). CIS names the platforms of its benchmarks. */
+export function frameworkSummary(f: Pick<SiteFramework, 'slug' | 'benchmarks' | 'controls'>, vendors: readonly SiteVendor[]): string {
+  const many = controlNoun(f).many;
+  let scope = '';
+  if (f.benchmarks !== undefined) {
+    const ids = new Set(frameworkGroups(f).flatMap((g) => g.benchmark?.vendors ?? []));
+    const names = vendors.filter((v) => ids.has(v.id)).map((v) => v.shortName);
+    scope = ` of the benchmarks for ${joinList(names, 'and')}`;
+  }
+  return `${many.charAt(0).toUpperCase()}${many.slice(1)}${scope} that a device setting relates to, each with the SentriFlow rules that check that setting.`;
+}
+
+/**
+ * The framework disclaimer on the index, naming every published framework. The
+ * index lists no rules and no controls, so its second sentence points at the
+ * framework pages; the other sentences are those of frameworkDisclaimer (0025).
+ * The units are named by the frameworks' own noun when they share one, else "controls".
+ */
+export function frameworksDisclaimer(frameworks: ReadonlyArray<Pick<SiteFramework, 'slug' | 'name' | 'version'>>): string {
+  const names = joinList(frameworks.map(frameworkLabel), 'or');
+  const nouns = new Set(frameworks.map((f) => controlNoun(f).many));
+  const units = nouns.size === 1 ? [...nouns][0] ?? 'controls' : 'controls';
+  return `SentriFlow does not assess or certify compliance with ${names}. The rules on these pages check device settings that relate to the ${units} listed there. Passing them is not evidence of compliance, and failing one does not by itself mean non-compliance. ${ASSESSOR}`;
+}
 
 /**
  * The Tier 1 bar (decision 0013). The corpus analysis holds the same bar

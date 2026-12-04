@@ -393,6 +393,12 @@ meter::-moz-meter-bar { background: var(--text); border-radius: 999px; }
 .msgs li { border-left: 3px solid var(--border); padding-left: var(--s3); }
 .rule-body .msgs li { margin-top: 0; }
 .ph { font-style: italic; color: var(--muted); }
+.rule-body .controls { margin-top: var(--s4); }
+.rule-body .controls + p { margin-top: var(--s4); }
+.rule-body p.sources + p.sources { margin-top: var(--s1); }
+.controls td { vertical-align: top; }
+.controls td:first-child { min-width: 11rem; }
+.control-id { font: 600 0.8125rem var(--font-mono); white-space: nowrap; }
 
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 @media print { .site-head, .site-foot, .rail-actions, .hero-cta { display: none; } }
@@ -421,6 +427,22 @@ meter::-moz-meter-bar { background: var(--text); border-radius: 999px; }
 .statrow dd { font: 700 2rem/1.1 var(--font-sans); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .statrow dt { color: var(--muted); font-size: 0.875rem; margin-top: var(--s1); }
 @media (min-width: 40rem) { .statrow { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* Framework pages and their index (site design 3.6). */
+.framework h1 { font-size: clamp(1.75rem, 1.3rem + 2vw, 2.5rem); letter-spacing: -0.02em; line-height: 1.2; }
+.framework > h1 + .callout { margin-top: var(--s4); max-width: 46rem; }
+.framework > section { margin-top: var(--s7); }
+.framework section > * + * { margin-top: var(--s3); }
+.framework section > h3 { margin-top: var(--s6); }
+.framework section > p.sources + p.sources, .framework section > h3 + p.sources { margin-top: var(--s1); }
+.framework section > p { max-width: 46rem; }
+.framework section > ul { padding-left: 1.25rem; }
+.framework section li + li, .fw-list li + li { margin-top: var(--s1); }
+.fw-list { margin-top: var(--s5); padding-left: 1.25rem; max-width: 46rem; }
+.fw-table th, .fw-table td { vertical-align: top; }
+.fw-table tbody + tbody { border-top: 2px solid var(--border); }
+.fw-table .level { display: block; font-size: 0.8125rem; font-weight: 400; color: var(--muted); }
+.fw-rule { white-space: nowrap; }
 
 /* ---------- Playground (/play/, site design 3.2; mockup play.html) ---------- */
 .play-head { padding-block: var(--s5) var(--s4); }
