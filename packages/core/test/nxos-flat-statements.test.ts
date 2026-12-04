@@ -159,6 +159,16 @@ describe('NX-OS vlan and role blocks', () => {
     });
   }
 
+  for (const line of ['no interface policy deny', 'no vrf policy deny']) {
+    test(`flattened role with "${line}": it stays in the role`, () => {
+      const text = `role name R\nrule 1 permit read\n${line}\nno cdp enable\n`;
+      expect(parse(text)).toEqual([
+        { id: 'role name R', children: [{ id: 'rule 1 permit read' }, { id: line }] },
+        { id: 'no cdp enable' },
+      ]);
+    });
+  }
+
   test('flattened role with every policy sub-mode, then a rule and top-level lines', () => {
     const text =
       'role name R\ninterface policy deny\npermit interface Ethernet1/1\nvrf policy deny\npermit vrf blue\n' +

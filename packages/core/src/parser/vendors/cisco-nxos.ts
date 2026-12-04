@@ -17,9 +17,10 @@ const VLAN_BODY = /^(?:no\s+)?(?:name|state|shutdown|mode|vn-segment|private-vla
  * sub-modes and their `permit vlan|vsan ...` lines, which are commands here
  * (flattened text cannot tell a `permit` line from its sub-mode). The
  * `interface|vrf policy deny` sub-modes are blocks of their own
- * (ROLE_POLICY_BLOCK).
+ * (ROLE_POLICY_BLOCK); only their negated form, which is not a block
+ * starter, is a command here.
  */
-const ROLE_BODY = /^(?:no\s+)?(?:rule\s+\d+|description\b|(?:vlan|vsan)\s+policy\b|permit\s+(?:vlan|vsan)\b)/i;
+const ROLE_BODY = /^(?:no\s+)?(?:rule\s+\d+|description\b|(?:vlan|vsan)\s+policy\b|permit\s+(?:vlan|vsan)\b|no\s+(?:interface|vrf)\s+policy\b)/i;
 
 /**
  * The `interface policy deny` and `vrf policy deny` sub-modes of a role,
