@@ -56,7 +56,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 
 | Rule | Vendor | Severity | Category | Description |
 |---|---|---|---|---|
-| `NET-IP-001` | cisco-ios, cisco-nxos, juniper-junos, arista-eos, vyos, extreme-voss, huawei-vrp, nokia-sros, cumulus-linux | error | IP-Addressing | Ensure IP addresses are not Multicast, Broadcast, Class E, loopback or Network ID addresses. |
+| `NET-IP-001` | cisco-ios, cisco-nxos, juniper-junos, arista-eos, vyos, aruba-aoscx, aruba-aosswitch, aruba-wlc, extreme-voss, huawei-vrp, nokia-sros, cumulus-linux | error | IP-Addressing | Ensure IP addresses are not Multicast, Broadcast, Class E, loopback or Network ID addresses. |
 | `NET-DOC-001` | common | warning | Documentation | Ensure interfaces have descriptive labels for operational clarity. |
 | `NET-TRUNK-001` | cisco-ios | warning | Network-Segmentation | - |
 | `NET-TRUNK-002` | cisco-ios, cisco-nxos | error | Network-Segmentation | - |

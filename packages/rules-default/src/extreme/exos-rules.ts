@@ -921,7 +921,7 @@ export const ExosSnmpV1V2cDisabled: IRule = {
           id,
           anchor,
           'info',
-          'No "enable snmp access" or "disable snmp access" line is configured. ExtremeXOS 16.1 enables both SNMP versions by default and 22.1 disables both, so whether SNMPv1/v2c is on depends on the release. Run "disable snmp access snmp-v1v2c" to be sure.',
+          'No line enables or disables SNMPv1/v2c access ("enable snmp access" or "disable snmp access", with or without "snmp-v1v2c"). ExtremeXOS 16.1 enables both SNMP versions by default and 22.1 disables both, so whether SNMPv1/v2c is on depends on the release. Run "disable snmp access snmp-v1v2c" to be sure.',
           true
         ),
       ];

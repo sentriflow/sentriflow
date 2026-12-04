@@ -116,7 +116,10 @@ const ipAddressLine = (node: ConfigNode): AddressForm | undefined => {
  *   (under `interfaces`), SR OS classic and Cumulus Linux, and SR OS MD-CLI
  *   `primary` `address` with `prefix-length`.
  * FortiOS, PAN-OS, RouterOS and EXOS write addresses in other forms, which it
- * does not read, so it is not registered for them.
+ * does not read, so it is not registered for them. The Aruba platforms are
+ * listed: a directory scan with automatic vendor detection runs every rule that
+ * applies to the detected vendor, so it judges AOS-CX, AOS-Switch and Aruba WLC
+ * files (their single-file rule sets do not include common rules).
  */
 export const NoMulticastBroadcastIp: IRule = {
   id: 'NET-IP-001',
@@ -126,6 +129,9 @@ export const NoMulticastBroadcastIp: IRule = {
     'juniper-junos',
     'arista-eos',
     'vyos',
+    'aruba-aoscx',
+    'aruba-aosswitch',
+    'aruba-wlc',
     'extreme-voss',
     'huawei-vrp',
     'nokia-sros',

@@ -5,9 +5,9 @@
 // outcome, and the exact pass message.
 
 import { describe, expect, test } from 'bun:test';
-import { ArubaAOSSwitchSchema, applySuppressions, parseInlineDirectives } from '@sentriflow/core';
+import { ArubaAOSSwitchSchema, RuleEngine, applySuppressions, parseInlineDirectives, ruleAppliesToVendor } from '@sentriflow/core';
 import { allRules } from '../../src/index';
-import { runExample, type ExampleVendor } from '../../examples';
+import { parseExample, runExample, type ExampleVendor } from '../../examples';
 import { defectSuite, type DefectCase } from './cases';
 
 const ruleOf = (id: string) => {
@@ -201,6 +201,13 @@ describe.each([
         ]);
     });
 
+    test('only the bare include-credentials is read: a form with an option is neither on nor off', () => {
+        expect(outcomes(id, 'aosswitch', `${base}include-credentials store-in-config\n`)).toEqual([]);
+        expect(outcomes(id, 'aosswitch', `${base}include-credentials\nno include-credentials store-in-config\n`)).toEqual([
+            bad(0, absentMessage, level, true),
+        ]);
+    });
+
     test('"no password ..." is not a password; a password nested in a block is not a top-level setting', () => {
         expect(outcomes(id, 'aosswitch', `${base}include-credentials\nno password ${word}\n`)).toEqual([
             bad(0, absentMessage, level, true),
@@ -336,12 +343,17 @@ describe('AOSSW-MGMT-002: console timeout', () => {
 describe('EXOS-MGMT-008: SNMPv1/v2c access', () => {
     const id = 'EXOS-MGMT-008';
     const hint =
-        'No "enable snmp access" or "disable snmp access" line is configured. ExtremeXOS 16.1 enables both SNMP versions by default and 22.1 disables both, so whether SNMPv1/v2c is on depends on the release. Run "disable snmp access snmp-v1v2c" to be sure.';
+        'No line enables or disables SNMPv1/v2c access ("enable snmp access" or "disable snmp access", with or without "snmp-v1v2c"). ExtremeXOS 16.1 enables both SNMP versions by default and 22.1 disables both, so whether SNMPv1/v2c is on depends on the release. Run "disable snmp access snmp-v1v2c" to be sure.';
     const enabled =
         'SNMPv1/v2c access is enabled; community strings travel in cleartext. Disable it and use SNMPv3.';
 
     test('absent is an info hint naming both defaults, marked absent', () => {
         expect(outcomes(id, 'exos', 'configure snmp sysname "sw1"\n')).toEqual([bad(0, hint, 'info', true)]);
+    });
+
+    test('a line for snmpv3 alone does not set SNMPv1/v2c access: the hint says so truthfully', () => {
+        expect(outcomes(id, 'exos', 'enable snmp access snmpv3\n')).toEqual([bad(0, hint, 'info', true)]);
+        expect(outcomes(id, 'exos', 'disable snmp access snmpv3\n')).toEqual([bad(0, hint, 'info', true)]);
     });
 
     test('an explicit enable stays an error at its line; an explicit disable passes', () => {
@@ -426,18 +438,20 @@ describe('NET-IP-001: every address form it reads', () => {
 
     test('Huawei VRP valid addresses pass: host, /31 and /32 lengths, dotted mask, secondary', () => {
         const cfg = (a: string) => `interface GigabitEthernet0/0/1\n ip address ${a}\n`;
-        for (const a of [
-            '192.0.2.1 24',
-            '192.0.2.0 31',
-            '192.0.2.1 31',
-            '192.0.2.5 32',
-            '192.0.2.1 255.255.255.0',
-            '198.51.100.1 24 sub',
-        ]) {
-            const out = ipOut('huawei', cfg(a));
-            expect(out.map((o) => o.ok)).toEqual([true]);
+        const valid = 'IP address 192.0.2.1 is valid.';
+        const point = (a: string, kind: string) => `IP address ${a} with ${kind} is valid (RFC 3021 point-to-point).`;
+        for (const [a, message] of [
+            ['192.0.2.1 24', valid],
+            ['192.0.2.0 31', point('192.0.2.0', '/31 mask')],
+            ['192.0.2.1 31', point('192.0.2.1', '/31 mask')],
+            ['192.0.2.5 32', 'IP address 192.0.2.5 with /32 mask is valid (host route/loopback).'],
+            ['192.0.2.1 255.255.255.0', valid],
+            ['198.51.100.1 24 sub', 'IP address 198.51.100.1 is valid.'],
+            // a length of 0 is a /0 mask: neither a /31 nor a /32 message
+            ['192.0.2.1 0', valid],
+        ] as const) {
+            expect(ipOut('huawei', cfg(a)), a).toEqual([good(1, message)]);
         }
-        expect(ipOut('huawei', cfg('192.0.2.1 24')).map((o) => o.message)).toEqual(['IP address 192.0.2.1 is valid.']);
     });
 
     test('Junos brace form under family inet: network ID, broadcast, Class E, loopback, host passes', () => {
@@ -506,7 +520,20 @@ describe('NET-IP-001: every address form it reads', () => {
     }
 }
 `;
-        expect(ipOut('junos', lo).map((o) => o.ok)).toEqual([true, true, true]);
+        expect(ipOut('junos', lo)).toEqual([
+            good(4, 'IP address 127.0.0.1/32 with /32 mask is valid (host route/loopback).'),
+            good(5, 'IP address 127.0.0.64/32 with /32 mask is valid (host route/loopback).'),
+            good(6, 'IP address 192.0.2.1/32 with /32 mask is valid (host route/loopback).'),
+        ]);
+    });
+
+    test('Junos: addresses outside a top-level interfaces (logical-systems, groups) are judged under family inet', () => {
+        const ls = 'set logical-systems LS1 interfaces ge-0/0/0 unit 0 family inet address 192.0.2.0/24\n';
+        expect(failures('junos', ls)).toEqual([bad(0, netId('192.0.2.0/24', '/24'), 'error')]);
+        const groups = 'set groups G1 interfaces ge-0/0/0 unit 0 family inet address 198.51.100.255/24\n';
+        expect(failures('junos', groups)).toEqual([bad(0, bcast('198.51.100.255/24', '/24'), 'error')]);
+        // no family inet around it: not an interface address
+        expect(ipOut('junos', 'set logical-systems LS1 security address-book global address h1 192.0.2.0/24\n')).toEqual([]);
     });
 
     test('Junos: IPv6, family inet6 and address-book / NAT / policy addresses are not interface addresses', () => {
@@ -633,10 +660,11 @@ exit
         ]);
         expect(ipOut('cumulus', 'auto swp1\niface swp1\n    address 2001:db8::/64\n')).toEqual([]);
         expect(
-            ipOut('cumulus', 'auto lo\niface lo inet loopback\n    address 127.0.0.1/8\n    address 192.0.2.1/32\n').map(
-                (o) => o.ok
-            )
-        ).toEqual([true, true]);
+            ipOut('cumulus', 'auto lo\niface lo inet loopback\n    address 127.0.0.1/8\n    address 192.0.2.1/32\n')
+        ).toEqual([
+            good(2, 'IP address 127.0.0.1/8 is valid.'),
+            good(3, 'IP address 192.0.2.1/32 with /32 mask is valid (host route/loopback).'),
+        ]);
     });
 });
 
@@ -678,18 +706,45 @@ describe('NET-IP-001: what must keep passing', () => {
 });
 
 describe('NET-IP-001: vendors it runs on', () => {
-    test('lists only the platforms whose address syntax it reads', () => {
+    test('lists the platforms whose address syntax it reads, the Aruba platforms included', () => {
         expect(ruleOf('NET-IP-001').vendor).toEqual([
             'cisco-ios',
             'cisco-nxos',
             'juniper-junos',
             'arista-eos',
             'vyos',
+            'aruba-aoscx',
+            'aruba-aosswitch',
+            'aruba-wlc',
             'extreme-voss',
             'huawei-vrp',
             'nokia-sros',
             'cumulus-linux',
         ]);
+    });
+
+    // A directory scan (`-D`, the GitHub Action, `--vendor auto`) runs every rule of allRules that
+    // `ruleAppliesToVendor` accepts for the file's detected vendor.
+    test.each([
+        ['aruba-aoscx', 'aoscx', 'interface 1/1/1\n    ip address 192.0.2.0/24\n', '192.0.2.0/24', '/24', 1],
+        ['aruba-aosswitch', 'aosswitch', 'vlan 10\n   ip address 192.0.2.0 255.255.255.0\n', '192.0.2.0', '255.255.255.0', 1],
+        ['aruba-wlc', 'arubawlc', 'interface vlan 10\n ip address 192.0.2.0 255.255.255.0\n', '192.0.2.0', '255.255.255.0', 1],
+    ] as const)('%s: applies in a directory scan and reports the network ID', (vendorId, example, config, token, label, line) => {
+        const rule = ruleOf('NET-IP-001');
+        expect(ruleAppliesToVendor(rule, vendorId)).toBe(true);
+        const rules = allRules.filter((r) => ruleAppliesToVendor(r, vendorId));
+        expect(rules).toContain(rule);
+        const results = new RuleEngine()
+            .run(parseExample(example, config), rules)
+            .filter((r) => r.ruleId === 'NET-IP-001');
+        expect(results.map((r) => ({ ok: r.passed, level: r.level, line: r.loc?.startLine, message: r.message }))).toEqual([
+            { ok: false, level: 'error', line, message: netId(token, label) },
+        ]);
+        // and a valid host passes, with the exact message
+        const ok = new RuleEngine()
+            .run(parseExample(example, config.replace('192.0.2.0', '192.0.2.1')), rules)
+            .filter((r) => r.ruleId === 'NET-IP-001');
+        expect(ok.map((r) => r.message)).toEqual([`IP address ${token.replace('192.0.2.0', '192.0.2.1')} is valid.`]);
     });
 
     test('linear in the configuration', () => {
