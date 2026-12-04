@@ -3075,6 +3075,13 @@ const NXOS_TYPE6 =
  *
  * NX-OS stores BGP and OSPF keys as type 3 or 7 with no stronger form, so
  * only the AAA keys, which take type 6, are judged.
+ *
+ * A RADIUS key that is exactly "radsec" is the fixed shared secret of RadSec
+ * (RADIUS over TLS): TLS protects the exchange, so it is not judged when
+ * "radius-server secure tls" is configured. DTLS has no fixed key, so
+ * "key radius/dtls" is still judged.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-radius.html
  */
 export const NxosSecretStorage: IRule = {
   id: 'CISCO-SEC-002',
@@ -3098,28 +3105,37 @@ export const NxosSecretStorage: IRule = {
   },
   check: judgeWholeConfig('CISCO-SEC-002', 'No RADIUS or TACACS+ key is stored in plain text or as type 7.', (ast, scope) => {
     const findings: SecretFinding[] = [];
+    const radsec = new Set<SecretFinding>();
     let aes = false;
+    let tls = false;
     walkStatements(ast, (node) => {
       if (/^feature\s+password\s+encryption\s+aes\b/i.test(node.id)) aes = true;
+      if (/^radius-server\s+secure\s+tls\s*$/i.test(node.id)) tls = true;
       const match = nxosAaaSecret(node);
       const value = match?.value;
       if (!match || !value || value.storage === 'ok') return;
       if (value.storage === 'plain' && isPlaceholderSecret(node.params.slice(value.from, value.to).join(' '))) return;
       const masked = maskSecretParams(node.params, value.from);
       const plain = value.storage === 'plain';
-      findings.push({
+      const finding: SecretFinding = {
         node,
         level: plain ? 'error' : 'warning',
         message: plain
           ? `${match.label} is stored in plain text: "${masked}". ${NXOS_TYPE6}`
           : `${match.label} is stored as type 7, a reversible encoding: "${masked}". ${NXOS_TYPE6}`,
         masked,
-      });
+      };
+      findings.push(finding);
+      // The RadSec shared secret is the fixed word "radsec"; the order of the two lines is free, so decide at the end.
+      if (node.params[0]?.toLowerCase() === 'radius-server' && value.to === value.from + 1 && node.params[value.from]?.toLowerCase() === 'radsec') {
+        radsec.add(finding);
+      }
     });
+    const judged = tls ? findings.filter((f) => !radsec.has(f)) : findings;
     if (!aes && !scope.snippet) {
-      for (const f of findings) f.message += ' This configuration has no "feature password encryption aes".';
+      for (const f of judged) f.message += ' This configuration has no "feature password encryption aes".';
     }
-    return findings;
+    return judged;
   }),
 };
 
