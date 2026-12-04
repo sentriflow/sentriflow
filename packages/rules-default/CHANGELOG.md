@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-04
+
 From the next release the rules include 39 NX-OS rules. The root CHANGELOG.md lists every rule change: the 39 NX-OS rules by area, the seven Cisco IOS rules that now also run on NX-OS, the fixes to NET-SEC-001, CISCO-SEC-002 and NET-SNMP-004, the new findings that can fail CI, and the known issues.
 
 ### Added

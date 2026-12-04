@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-04
+
 ### Breaking
 
 - **New error-level findings fail CI with the default `--fail-on error`:** the new rules `NXOS-MGMT-009`, `NXOS-AAA-004` and `NXOS-AAA-007` (see Added), and `CISCO-SNMP-001` and `CISCO-DATA-005`, which now also run on NX-OS (see Changed). None of them reports any of the 53 NX-OS device configurations of the real-world corpus.
