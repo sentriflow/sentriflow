@@ -1,3 +1,4 @@
 # Needs a title, a "why it matters" paragraph, its source and a checked record.
 
 title: "IPsec tunnels should have DPD enabled"
+topic: ike-dpd

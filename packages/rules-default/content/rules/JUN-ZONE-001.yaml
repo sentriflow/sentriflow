@@ -1,1 +1,13 @@
-title: "Security zones should be configured (SRX)"
+title: "An SRX security stanza should define security zones"
+checks: |
+  Judges a `security` stanza on Juniper Junos only when it holds a statement that the rule takes as a sign of an SRX Series Firewall: `zones`, `policies`, `screen`, `nat`, `flow`, `address-book`, `utm`, `alg`, `idp`, `application-firewall` or `log` directly under it. Only the top-level `security` stanza and a logical system's are judged. A stanza with only other statements, such as `ike` or `ipsec` on a router, passes as "Not an SRX security stanza.", and so do a tenant system's `security` stanza and one in a configuration group. When a judged stanza has no statement starting with `zones`, it is a `warning` on the `security` line: "Security zones not configured. Configure zones for traffic segmentation." So a `security` stanza with only `screen`, `nat` or `policies` is reported.
+
+  Any `zones` statement passes, even one that holds only `functional-zone management` and no security zone, and the zones' interfaces are not read. A `zones` marked `inactive:` is not counted. What `apply-groups` adds is not worked out, so zones set only in a configuration group are reported as missing. A `security` displayed as `protect: security { ... }` gets no result in brace form. JUN-ZONE-002 and JUN-LOG-002 use the same test for an SRX stanza.
+why: |
+  On an SRX Series Firewall, a security zone is a collection of one or more network segments whose inbound and outbound traffic is regulated through policies, and interfaces are bound to zones. Juniper says interfaces are in the null zone by default and do not pass traffic until they are assigned to a zone, and that at a minimum you define two security zones to protect one area of the network from the other.
+
+  Security policies are written for traffic that enters one zone and leaves by another, so zones are the building blocks for policies. Screen options and address books are also set per zone.
+sources:
+  - title: "Juniper Junos OS: Security Zones"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/topics/topic-map/security-zone-configuration.html
+topic: security-zones

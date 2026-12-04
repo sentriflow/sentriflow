@@ -1,1 +1,17 @@
 title: "Syslog should keep a local file when it sends to a remote host"
+checks: |
+  Reads the `syslog` block of the top-level `system` stanza on Juniper Junos. When it has a `host` statement and no `file` statement, it is a `warning` on the `syslog` line: "No local syslog file configured; logs go only to the remote host." Any `file` passes, whatever it logs, and `host other-routing-engine` counts as a host. A statement marked `inactive:` is not counted.
+
+  Other cases are left to the two sibling rules: no `syslog` block, or one with neither `file` nor `host`, is JUN-SYS-003's finding, and a `file` without a `host` is JSON-JUNOS-005's. So JSON-JUNOS-005's pass example, a remote host alone, is reported here. A one-line `syslog host 192.0.2.10 any notice;` directly under `system` is not read in brace form (JUN-SYS-003 reports syslog as missing) and is reported here in `set` form. A `system` stanza in a configuration group or a logical system is not judged, and what `apply-groups` adds is not worked out.
+why: |
+  A `file` statement writes system log messages to a file in the `/var/log` directory of the local Routing Engine, and a `host` statement sends them to a remote machine. RFC 5424, The Syslog Protocol, describes no mechanism to ensure delivery. Over an unreliable transport such as UDP (User Datagram Protocol) some messages may be lost: dropped through network congestion, or intercepted and discarded by an attacker to hide unauthorised activities.
+
+  A local file has limits of its own. By default Junos writes each log file as a sequence of up to 10 archive files, and once that number is reached the contents of the last archived file are overwritten.
+sources:
+  - title: "Juniper Junos OS: Direct System Log Messages to a Remote Destination"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/directing-system-log-messages-to-a-remote-destination.html
+  - title: "Juniper Junos OS: System Logging on a Single-Chassis System"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/system-logging-on-a-single-chassis-system.html
+  - title: "RFC 5424: The Syslog Protocol"
+    url: https://www.rfc-editor.org/rfc/rfc5424
+topic: syslog-local-file
