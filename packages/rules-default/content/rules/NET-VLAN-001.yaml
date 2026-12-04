@@ -3,9 +3,4 @@ checks: |
   Reads each `vlan` section, such as `vlan 10`, on Cisco IOS and NX-OS. The first line under it that starts with `name` is read: a `name` with no value is an `error`, at that line. A name with a value passes.
 
   A VLAN with no `name` line passes, including a bare `vlan 10`, so the rule does not ask for VLANs to be named. Other `vlan` commands, such as `vlan internal allocation policy ascending`, pass.
-why: |
-  In VLAN configuration mode, `name` gives the VLAN a name. Cisco's Catalyst 9300 command reference describes the name as an ASCII string from 1 to 32 characters that must be unique within the administrative domain, so a `name` line with no string is not a valid VLAN name. A VLAN that is not named takes the default name VLANxxxx, its VLAN ID in four digits with leading zeros.
-sources:
-  - title: "Cisco: VLAN Commands, Command Reference, IOS XE 17.3 (Catalyst 9300)"
-    url: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-3/command_reference/b_173_9300_cr/vlan_commands.html
 topic: empty-vlan-name

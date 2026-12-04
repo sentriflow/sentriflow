@@ -4,7 +4,7 @@ checks: |
 
   The VTP domain, mode and password are not judged. A configuration with `vtp version 2` and no `vtp domain` passes, and one with no `vtp` line gets no result, so a switch that runs version 1 without a `vtp version 1` line is not found. `vtp version 1` is reported in transparent mode too.
 why: |
-  VLAN Trunking Protocol (VTP) shares the VLAN database between the switches of a VTP domain. Cisco's VLAN configuration guide says VTP operates in version 1 by default, and versions 2 and 3 are disabled by default.
+  VLAN Trunking Protocol (VTP) sends a change made to the VLAN configuration on a VTP server to every device in the VTP domain. Cisco's VLAN configuration guide says VTP operates in version 1 by default, and versions 2 and 3 are disabled by default.
 
   Version 2 adds VLAN consistency checks, such as on VLAN names and values, when you enter new information through the command line or SNMP, and it passes on type-length-value (TLV) entries it cannot parse. Version 3 adds hidden or secret passwords, a primary server whose database updates every device honours, and propagation of the extended-range VLANs 1006 to 4094.
 
@@ -14,4 +14,7 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
   - title: "Cisco: Campus Network for High Availability Design Guide"
     url: https://www.cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
+  date: 2026-12-04
 topic: vtp-version
