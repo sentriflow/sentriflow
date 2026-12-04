@@ -1503,7 +1503,8 @@ const bgpKeyNotJudged = (ast: readonly ConfigNode[], node: ConfigNode): boolean 
   });
 };
 
-const NOT_A_PASSWORD_WORD: ReadonlySet<string> = new Set(['encryption', 'strength-check', 'secure-mode', 'prompt']);
+/** The NX-OS password policy commands, exactly: global statements that set no password. */
+const NXOS_PASSWORD_POLICIES: ReadonlySet<string> = new Set(['strength-check', 'secure-mode', 'prompt username']);
 
 /**
  * NET-SEC-001: Line / bare "password" commands must not be cleartext or type 7
@@ -1555,9 +1556,7 @@ export const CiscoNoPlaintextPasswords: IRule = {
 
     // Only the bare "password" command; skip "password encryption aes",
     // "password-policy ...", etc.
-    // NX-OS password policy commands ("password strength-check", "password
-    // secure-mode", "password prompt username") set no password either.
-    if (params[0]?.toLowerCase() !== 'password' || NOT_A_PASSWORD_WORD.has(params[1]?.toLowerCase() ?? '')) {
+    if (params[0]?.toLowerCase() !== 'password' || params[1]?.toLowerCase() === 'encryption') {
       return notApplicable;
     }
 
@@ -1569,6 +1568,12 @@ export const CiscoNoPlaintextPasswords: IRule = {
       };
     }
     const onLine = ast ? isLineConfigPassword(ast, node) : false;
+    // The NX-OS password policy commands ("password strength-check", "password
+    // secure-mode", "password prompt username") set no password; under a line
+    // section the same words are a line password.
+    if (!onLine && NXOS_PASSWORD_POLICIES.has(params.slice(1).join(' ').toLowerCase())) {
+      return notApplicable;
+    }
     return evaluatePasswordStorage({
       ruleId: 'NET-SEC-001',
       node,
@@ -2206,6 +2211,20 @@ export const CiscoBgpLogNeighborChanges: IRule = {
 };
 
 /**
+ * Whether the last top-level `system default switchport` or `no system default
+ * switchport` line is the positive one (NX-OS: interfaces default to Layer 2).
+ */
+const systemDefaultSwitchport = (ast: readonly ConfigNode[]): boolean => {
+  let on = false;
+  for (const n of ast.flatMap((x) => (x.type === 'virtual_root' ? x.children : [x]))) {
+    const id = n.id.trim().toLowerCase();
+    if (id === 'system default switchport') on = true;
+    else if (id === 'no system default switchport') on = false;
+  }
+  return on;
+};
+
+/**
  * CISCO-DATA-001: WAN interfaces should have uRPF enabled
  */
 export const CiscoWanUrpf: IRule = {
@@ -2235,7 +2254,7 @@ export const CiscoWanUrpf: IRule = {
       isNxosConfiguration(context) &&
       !hasChildCommand(node, 'no switchport') &&
       (node.children.some((c) => /^switchport(?:\s|$)/i.test(c.id.trim())) ||
-        (ast !== undefined && globalStatementsOf(ast).statements.has('system default switchport')));
+        (ast !== undefined && systemDefaultSwitchport(ast)));
     if (isAdminDown(node, context) || isLoopbackInterface(node.id) || isTunnelInterface(node.id) || nxosSwitchport) {
       return passResult('CISCO-DATA-001', node, 'Not applicable.');
     }

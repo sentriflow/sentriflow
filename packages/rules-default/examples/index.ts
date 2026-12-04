@@ -7472,13 +7472,15 @@ copp profile strict
     },
     'NXOS-L2-001': {
         vendor: 'nxos',
-        fail: `interface Ethernet1/5
+        fail: `hostname leaf1
+interface Ethernet1/5
   switchport
   switchport access vlan 10
   spanning-tree port type edge
   no shutdown
 `,
-        pass: `interface Ethernet1/5
+        pass: `hostname leaf1
+interface Ethernet1/5
   switchport
   switchport access vlan 10
   spanning-tree port type edge

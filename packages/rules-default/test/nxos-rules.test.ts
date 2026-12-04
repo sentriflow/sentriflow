@@ -85,6 +85,25 @@ describe('NET-SEC-001 on NX-OS', () => {
     const cfg = 'hostname leaf1\nfeature telnet\nline vty\n  password 0 example-pass\n';
     expect(failures(CiscoNoPlaintextPasswords, cfg, CiscoNXOSSchema)).toHaveLength(1);
   });
+
+  test('only the exact global policy forms are exempt', () => {
+    for (const line of ['password prompt example-pass', 'password secure-mode example-pass', 'password strength-check example-pass']) {
+      expect(failures(CiscoNoPlaintextPasswords, `hostname leaf1\n${line}\n`, CiscoNXOSSchema)).toHaveLength(1);
+    }
+    for (const word of ['secure-mode', 'strength-check', 'prompt username']) {
+      expect(failures(CiscoNoPlaintextPasswords, `hostname leaf1\nline vty\n  password ${word}\n`, CiscoNXOSSchema)).toHaveLength(1);
+    }
+  });
+});
+
+describe('NET-SEC-001 on IOS', () => {
+  test('a line password that starts with a policy word is an error', () => {
+    for (const value of ['prompt', 'prompt me 123', 'secure-mode', 'strength-check', 'prompt username']) {
+      const f = failures(CiscoNoPlaintextPasswords, `hostname r1\nline vty 0 4\n password ${value}\n login\n`);
+      expect(f).toHaveLength(1);
+      expect(f[0]?.level).toBe('error');
+    }
+  });
 });
 
 describe('CISCO-SEC-002 on NX-OS RadSec', () => {
@@ -621,10 +640,17 @@ describe('NXOS-AAA-005', () => {
     expect(r[0]?.loc?.startLine).toBe(lineOf(config, 'aaa accounting'));
   });
 
-  test('local accounting, local login and fragments are not judged', () => {
+  test('local accounting is a finding; local login and no login line give no result', () => {
     expect(results(NxosAaaAccounting, `${login}aaa accounting default local\n`).filter((r) => !r.passed)).toHaveLength(1);
     expect(results(NxosAaaAccounting, 'hostname leaf1\naaa authentication login default local\n')).toEqual([]);
     expect(results(NxosAaaAccounting, 'hostname leaf1\n')).toEqual([]);
+  });
+
+  test('a fragment with a group login and no accounting line is not judged', () => {
+    for (const ast of [parse('aaa authentication login default group TACACS\n'), snippet(login)]) {
+      const r = new RuleEngine().run(ast, [NxosAaaAccounting]).filter((x) => x.ruleId === 'NXOS-AAA-005');
+      expect(r.map((x) => [x.passed, x.message])).toEqual([[true, 'Not a whole configuration: AAA accounting is not judged.']]);
+    }
   });
 });
 
@@ -657,7 +683,14 @@ describe('NXOS-AAA-006', () => {
     expect(failures(NxosAaaCommandAuthorization, 'hostname leaf1\naaa authentication login default group tacacs+\n', CiscoNXOSSchema)).toHaveLength(1);
   });
 
-  test('a RADIUS group, local login and fragments give no result', () => {
+  test('a fragment with a TACACS+ login and no authorization line is not judged', () => {
+    for (const ast of [parse('aaa authentication login default group tacacs+\n'), snippet(tacacs)]) {
+      const r = new RuleEngine().run(ast, [NxosAaaCommandAuthorization]).filter((x) => x.ruleId === 'NXOS-AAA-006');
+      expect(r.map((x) => [x.passed, x.message])).toEqual([[true, 'Not a whole configuration: command authorization is not judged.']]);
+    }
+  });
+
+  test('a RADIUS group, local login and no login line give no result', () => {
     const radius = 'hostname leaf1\naaa group server radius RAD\n  server 192.0.2.11\naaa authentication login default group RAD\n';
     expect(results(NxosAaaCommandAuthorization, radius)).toEqual([]);
     expect(results(NxosAaaCommandAuthorization, 'hostname leaf1\naaa authentication login default group radius\n')).toEqual([]);
@@ -700,7 +733,7 @@ describe('NXOS-AAA-007', () => {
     expect(JSON.stringify(r)).not.toContain('example-key');
   });
 
-  test('a global key covers the hosts of its protocol only', () => {
+  test('a global key counts for the hosts of its protocol only', () => {
     const config = 'hostname leaf1\ntacacs-server key 7 "example-key"\ntacacs-server host 192.0.2.10\nradius-server host 192.0.2.11\n';
     const f = failures(NxosAaaServerKey, config, CiscoNXOSSchema);
     expect(f).toHaveLength(1);
@@ -726,9 +759,19 @@ describe('NXOS-AAA-007', () => {
     expect(JSON.stringify(f)).not.toContain('example-pw');
   });
 
-  test('no server and a fragment pass or stay silent', () => {
+  test('no server passes, and a keyless host of a fragment is not judged', () => {
     expect(failures(NxosAaaServerKey, 'hostname leaf1\n', CiscoNXOSSchema)).toEqual([]);
-    expect(failures(NxosAaaServerKey, 'tacacs-server host 192.0.2.10\n', CiscoNXOSSchema)).toHaveLength(1);
+    expect(failures(NxosAaaServerKey, 'tacacs-server host 192.0.2.10\n', CiscoNXOSSchema)).toEqual([]);
+    expect(results(NxosAaaServerKey, 'tacacs-server host 192.0.2.10\n')).toEqual([
+      expect.objectContaining({
+        passed: true,
+        nodeId: 'tacacs-server host 192.0.2.10',
+        message:
+          'The TACACS+ server 192.0.2.10 has no key on its lines, and the global "tacacs-server key" is not in this text, so it is not judged.',
+      }),
+    ]);
+    const r = new RuleEngine().run(snippet('hostname leaf1\nradius-server host 192.0.2.11\n'), [NxosAaaServerKey]);
+    expect(r.filter((x) => !x.passed)).toEqual([]);
     expect(failures(NxosAaaServerKey, 'tacacs-server timeout 5\n', CiscoNXOSSchema)).toEqual([]);
   });
 });
@@ -757,7 +800,7 @@ describe('NXOS-AAA-008', () => {
 });
 
 describe('AAA rules on unindented text', () => {
-  // body-less NX-OS one-liners must not hide later statements (parser, Task 5b)
+  // body-less NX-OS one-liners must not hide later statements (parser)
   const config =
     'hostname leaf1\nfeature tacacs+\ntacacs-server host 192.0.2.10\naaa authentication login default group TACACS none\nno cdp enable\n';
 
@@ -1149,7 +1192,7 @@ describe('NXOS-NTP-003 every NTP source uses a trusted key', () => {
   });
 });
 
-describe('Task 7 messages and node ids, in full', () => {
+describe('logging and NTP messages and node ids, in full', () => {
   const one = (rule: IRule, config: string) => {
     const r = results(rule, config);
     expect(r).toHaveLength(1);
@@ -1252,7 +1295,7 @@ describe('Task 7 messages and node ids, in full', () => {
 
 describe('logging and NTP rules after blocks in unindented text', () => {
   // show running-config prints logging and NTP after interface, ACL, vrf, routing and QoS blocks;
-  // in flattened text a global-only statement ends the block before it (parser, Task 7b)
+  // in flattened text a global-only statement ends the block before it (parser)
   const BLOCKS: Record<string, string> = {
     interface: 'interface Ethernet1/1\ndescription uplink\nip address 192.0.2.1/30\nno shutdown\n',
     'ip access-list': 'ip access-list ACL-MGMT\n10 permit ip 192.0.2.0/24 any\n',
@@ -1330,7 +1373,7 @@ describe('logging and NTP rules after blocks in unindented text', () => {
     expect(failures(NxosNtpAuthenticate, config, CiscoNXOSSchema)).toEqual([]);
     const keys = failures(NxosNtpServerKeys, config, CiscoNXOSSchema);
     const lines = keys.map((r) => r.loc?.startLine);
-    // the keyless server under ntp authenticate (it was hidden in the last ACL before Task 7b)
+    // the keyless server under ntp authenticate (it was hidden in the last ACL before the global-only statements ended blocks)
     for (const needle of ['ntp peer 198.51.100.1', 'ntp peer 198.51.100.2', 'ntp server 192.0.2.1', 'ntp server 192.0.2.4']) {
       expect(lines).toContain(lineOf(config, needle));
     }
@@ -1340,7 +1383,7 @@ describe('logging and NTP rules after blocks in unindented text', () => {
   });
 });
 
-describe('Task 8: SNMP and control-plane policing', () => {
+describe('SNMP and control-plane policing', () => {
   const one = (rule: IRule, config: string) => {
     const r = results(rule, config);
     expect(r).toHaveLength(1);
@@ -1745,7 +1788,7 @@ describe('Task 8: SNMP and control-plane policing', () => {
   });
 });
 
-describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
+describe('Layer 2, data plane and anti-spoofing', () => {
   /** The same text with nothing indented: what a paste that lost its indentation looks like. */
   const flatten = (config: string): string =>
     config
@@ -1778,6 +1821,8 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
 
   describe('NXOS-L2-001', () => {
     const FAIL_MSG = 'This edge port has no BPDU Guard, per interface or by default.';
+    // a missing global default is judged only on a whole configuration
+    const whole = (config: string): string => `${HOST}${config}`;
     test('metadata', () => {
       expect(NxosBpduGuard.id).toBe('NXOS-L2-001');
       expect(NxosBpduGuard.vendor).toBe('cisco-nxos');
@@ -1791,11 +1836,31 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
       );
     });
     test('an edge port without BPDU Guard is a warning on its interface line', () => {
-      bothForms(EDGE_PORT, (config) => {
+      bothForms(whole(EDGE_PORT), (config) => {
         expect(shape(NxosBpduGuard, config)).toEqual([
-          { passed: false, level: 'warning', message: FAIL_MSG, nodeId: 'interface Ethernet1/5', line: 0, absent: undefined },
+          { passed: false, level: 'warning', message: FAIL_MSG, nodeId: 'interface Ethernet1/5', line: 1, absent: undefined },
         ]);
       });
+    });
+    test('in a fragment an edge port without its own BPDU Guard line is not judged: the global default may be elsewhere', () => {
+      bothForms(EDGE_PORT, (config) => {
+        expect(shape(NxosBpduGuard, config)).toEqual([
+          {
+            passed: true,
+            level: 'info',
+            message:
+              'This edge port has no "spanning-tree bpduguard enable", and the global "spanning-tree port type edge bpduguard default" is not in this text, so BPDU Guard is not judged.',
+            nodeId: 'interface Ethernet1/5',
+            line: 0,
+            absent: undefined,
+          },
+        ]);
+      });
+      const r = new RuleEngine().run(snippet(whole(EDGE_PORT)), [NxosBpduGuard]);
+      expect(r.filter((x) => x.ruleId === 'NXOS-L2-001' && !x.passed)).toEqual([]);
+      bothForms(EDGE_PORT.replace('  no shutdown\n', '  spanning-tree bpduguard disable\n  no shutdown\n'), (c) =>
+        expect(fails(NxosBpduGuard, c)).toHaveLength(1)
+      );
     });
     test('the interface "spanning-tree bpduguard enable" passes, at that line', () => {
       bothForms(EDGE_GUARDED, (config) => {
@@ -1834,13 +1899,13 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
       expect(fails(NxosBpduGuard, `${base}  spanning-tree bpduguard enable\n  spanning-tree bpduguard disable\n  no shutdown\n`)).toHaveLength(1);
     });
     test('a negated or lookalike global is not the default', () => {
-      expect(fails(NxosBpduGuard, `no ${GLOBAL_GUARD}${EDGE_PORT}`)).toHaveLength(1);
-      expect(fails(NxosBpduGuard, `spanning-tree port type edge bpduguard default extra\n${EDGE_PORT}`)).toHaveLength(1);
-      expect(fails(NxosBpduGuard, `spanning-tree port type network bpduguard default\n${EDGE_PORT}`)).toHaveLength(1);
-      expect(fails(NxosBpduGuard, `${GLOBAL_GUARD}no ${GLOBAL_GUARD}${EDGE_PORT}`)).toHaveLength(1);
+      expect(fails(NxosBpduGuard, whole(`no ${GLOBAL_GUARD}${EDGE_PORT}`))).toHaveLength(1);
+      expect(fails(NxosBpduGuard, whole(`spanning-tree port type edge bpduguard default extra\n${EDGE_PORT}`))).toHaveLength(1);
+      expect(fails(NxosBpduGuard, whole(`spanning-tree port type network bpduguard default\n${EDGE_PORT}`))).toHaveLength(1);
+      expect(fails(NxosBpduGuard, whole(`${GLOBAL_GUARD}no ${GLOBAL_GUARD}${EDGE_PORT}`))).toHaveLength(1);
     });
     test('the global edge default makes an access port without a port-type line an edge port', () => {
-      bothForms(`${EDGE_DEFAULT}${ACCESS_PORT}`, (c) => {
+      bothForms(whole(`${EDGE_DEFAULT}${ACCESS_PORT}`), (c) => {
         const f = fails(NxosBpduGuard, c);
         expect(f).toHaveLength(1);
         expect(f[0]?.nodeId).toBe('interface Ethernet1/6');
@@ -1856,7 +1921,7 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
     });
     test('an explicit "spanning-tree port type edge trunk" is an edge port even on a trunk', () => {
       const port = 'interface Ethernet1/6\n  switchport\n  switchport mode trunk\n  spanning-tree port type edge trunk\n  no shutdown\n';
-      bothForms(port, (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
+      bothForms(whole(port), (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
     });
     test('without the global edge default a port with no port-type line is not an edge port', () => {
       bothForms(ACCESS_PORT, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
@@ -1868,7 +1933,7 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
     });
     test('"system default switchport" makes a port without a switchport line Layer 2, but not a routed port or subinterface', () => {
       const bare = 'interface Ethernet1/5\n  spanning-tree port type edge\n  no shutdown\n';
-      bothForms(`system default switchport\n${bare}`, (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
+      bothForms(whole(`system default switchport\n${bare}`), (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
       bothForms(bare, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
       bothForms(`no system default switchport\n${bare}`, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
       const routed = 'interface Ethernet1/5\n  ip address 203.0.113.1/30\n  spanning-tree port type edge\n  no shutdown\n';
@@ -1887,7 +1952,7 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
       bothForms(fex('  spanning-tree bpduguard disable\n'), (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
       bothForms(`${EDGE_DEFAULT}interface Ethernet199/1/48\n  switchport\n  no shutdown\n`, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
       for (const name of ['Ethernet1/49/1', 'Ethernet200/1/1', 'Ethernet101/1', 'Ethernet1011/1/1']) {
-        bothForms(fex('').replace('Ethernet101/1/1', name), (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
+        bothForms(whole(fex('').replace('Ethernet101/1/1', name)), (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
       }
     });
     test('an access-only default: dot1q-tunnel, fex-fabric and other modes are not edge ports under the global edge default', () => {
@@ -1897,7 +1962,7 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
       }
       for (const mode of ['access', 'private-vlan host']) {
         const port = `interface Ethernet1/6\n  switchport\n  switchport mode ${mode}\n  no shutdown\n`;
-        bothForms(`${EDGE_DEFAULT}${port}`, (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
+        bothForms(whole(`${EDGE_DEFAULT}${port}`), (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
       }
     });
     test('"spanning-tree port type edge" without "trunk" does not make a non-access port an edge port; "edge trunk" does', () => {
@@ -1906,10 +1971,10 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
         bothForms(plain, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
       }
       const accessMode = 'interface Ethernet1/6\n  switchport\n  switchport mode access\n  spanning-tree port type edge\n  no shutdown\n';
-      bothForms(accessMode, (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
+      bothForms(whole(accessMode), (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
     });
     test('one unguarded edge port among guarded ones is reported, once, at its own line', () => {
-      const config = `${EDGE_GUARDED}${EDGE_PORT.replace('Ethernet1/5', 'Ethernet1/7')}${EDGE_GUARDED.replace('Ethernet1/5', 'Ethernet1/8')}`;
+      const config = whole(`${EDGE_GUARDED}${EDGE_PORT.replace('Ethernet1/5', 'Ethernet1/7')}${EDGE_GUARDED.replace('Ethernet1/5', 'Ethernet1/8')}`);
       bothForms(config, (c) => {
         const f = fails(NxosBpduGuard, c);
         expect(f.map((r) => [r.nodeId, r.loc?.startLine])).toEqual([['interface Ethernet1/7', lineOf(c, 'interface Ethernet1/7')]]);
@@ -1917,13 +1982,13 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
     });
     test('a port-channel is an edge port when it says so, and is enabled unless shut', () => {
       const pc = 'interface port-channel10\n  switchport\n  spanning-tree port type edge trunk\n';
-      bothForms(pc, (c) => expect(fails(NxosBpduGuard, c).map((r) => r.nodeId)).toEqual(['interface port-channel10']));
+      bothForms(whole(pc), (c) => expect(fails(NxosBpduGuard, c).map((r) => r.nodeId)).toEqual(['interface port-channel10']));
       bothForms(`${pc}  spanning-tree bpduguard enable\n`, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
       bothForms(`${pc}  shutdown\n`, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
     });
     test('a member port is judged on its own lines, as the device prints them', () => {
       const member = 'interface Ethernet1/5\n  switchport\n  spanning-tree port type edge\n  channel-group 10 mode active\n  no shutdown\n';
-      bothForms(member, (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
+      bothForms(whole(member), (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
     });
     test('Vlan, loopback, mgmt0 and tunnel interfaces are never edge ports', () => {
       for (const name of ['Vlan10', 'loopback0', 'mgmt0', 'Tunnel1']) {
@@ -1931,15 +1996,16 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
         bothForms(config, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
       }
     });
-    test('a configuration with no interface has no result, a fragment is judged as declared', () => {
+    test('a configuration with no interface has no result; a fragment is judged only on its own lines', () => {
       expect(results(NxosBpduGuard, `${HOST}${EDGE_DEFAULT}`)).toEqual([]);
-      expect(fails(NxosBpduGuard, EDGE_PORT)).toHaveLength(1);
+      expect(fails(NxosBpduGuard, EDGE_PORT)).toEqual([]);
+      expect(fails(NxosBpduGuard, whole(EDGE_PORT))).toHaveLength(1);
     });
     test('port-type and bpduguard keywords are matched per word', () => {
       const base = (line: string) => `interface Ethernet1/5\n  switchport\n  ${line}\n  no shutdown\n`;
       expect(fails(NxosBpduGuard, base('spanning-tree port type edge-foo'))).toEqual([]);
       expect(fails(NxosBpduGuard, base('spanning-tree port type edge trunkx'))).toEqual([]);
-      expect(fails(NxosBpduGuard, `${base('spanning-tree port type edge')}`.replace('  no shutdown\n', '  spanning-tree bpduguard enablex\n  no shutdown\n'))).toHaveLength(1);
+      expect(fails(NxosBpduGuard, whole(base('spanning-tree port type edge')).replace('  no shutdown\n', '  spanning-tree bpduguard enablex\n  no shutdown\n'))).toHaveLength(1);
     });
     test('a bare port stanza, as show running-config lists most ports, has no result that fails', () => {
       expect(fails(NxosBpduGuard, `${EDGE_DEFAULT}interface Ethernet1/9\n  switchport\n  spanning-tree port type edge\n`)).toEqual([]);
@@ -2394,6 +2460,11 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
       bothForms(bare, (c) => expect(nx(CiscoWanUrpf, c)).toEqual([]));
       bothForms(bare.replace('  no shutdown\n', '  no switchport\n  ip address 203.0.113.1/30\n  no shutdown\n'), (c) => expect(nx(CiscoWanUrpf, c)).toHaveLength(1));
     });
+    test('the last of "system default switchport" and its no form wins', () => {
+      const port = 'interface Ethernet1/1\n  description WAN uplink\n  ip address 203.0.113.1/30\n  no shutdown\n';
+      bothForms(`feature ospf\nsystem default switchport\nno system default switchport\n${port}`, (c) => expect(nx(CiscoWanUrpf, c)).toHaveLength(1));
+      bothForms(`feature ospf\nno system default switchport\nsystem default switchport\n${port}`, (c) => expect(nx(CiscoWanUrpf, c)).toEqual([]));
+    });
     test('an interface that is not a WAN interface, or a loopback, is not judged', () => {
       bothForms(URPF_WAN.replace('WAN uplink', 'servers'), (c) => expect(nx(CiscoWanUrpf, c)).toEqual([]));
       bothForms('feature ospf\ninterface loopback0\n  description WAN\n  ip address 192.0.2.1/32\n', (c) => expect(nx(CiscoWanUrpf, c)).toEqual([]));
@@ -2454,7 +2525,7 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
   });
 });
 
-describe('Task 10: routing protocol authentication', () => {
+describe('routing protocol authentication', () => {
   /** The same text with nothing indented: what a paste that lost its indentation looks like. */
   const flatten = (config: string): string =>
     config
@@ -3293,7 +3364,7 @@ describe('Task 10: routing protocol authentication', () => {
     });
   });
 
-  describe('fix round 1', () => {
+  describe('VRF neighbours, peer templates, mixed first-hop groups and OSPF edge cases', () => {
     const BGP_VRF = `router bgp 65001
   log-neighbor-changes
   template peer-policy PP
@@ -3396,4 +3467,133 @@ describe('Task 10: routing protocol authentication', () => {
       expect(fails(CiscoBgpLogNeighborChanges, 'router bgp 65001\n  log-neighbor-changes disable\n')).toHaveLength(1);
     });
   });
+});
+
+describe('the last line wins over a later no form', () => {
+  /** A whole configuration with an indented interface before the global lines, as written and flattened. */
+  const config = (...lines: string[]): string => `${HOST}interface Ethernet1/1\n  description uplink\n  no shutdown\n${lines.map((l) => `${l}\n`).join('')}`;
+  const flatten = (text: string): string => text.replace(/^[ \t]+/gm, '');
+  const outcome = (rule: IRule, text: string) =>
+    failures(rule, text, CiscoNXOSSchema).map((r) => ({ level: String(r.level), nodeId: r.nodeId, absent: r.absent === true }));
+
+  const LOGIN = 'aaa authentication login default group TACACS';
+  const cases: Array<{ rule: IRule; lines: string[]; undo: string[]; before: number; after: Array<{ level: string; nodeId: string; absent: boolean }> }> = [
+    { rule: NxosSshKeyStrength, lines: ['ssh key rsa 1024'], undo: ['no ssh key rsa', 'ssh key ecdsa 256'], before: 1, after: [] },
+    { rule: NxosSshAlgorithms, lines: ['ssh ciphers all'], undo: ['no ssh ciphers all'], before: 1, after: [] },
+    { rule: NxosSshLoginAttempts, lines: ['ssh login-attempts 5'], undo: ['no ssh login-attempts 5'], before: 1, after: [] },
+    {
+      rule: NxosLoginBlockFor,
+      lines: ['system login block-for 120 attempts 3 within 60'],
+      undo: ['no system login block-for 120 attempts 3 within 60'],
+      before: 0,
+      after: [{ level: 'warning', nodeId: 'hostname leaf1', absent: true }],
+    },
+    {
+      rule: NxosBannerRequired,
+      lines: ['banner motd #Authorised access only.#'],
+      undo: ['no banner motd'],
+      before: 0,
+      after: [{ level: 'info', nodeId: 'hostname leaf1', absent: true }],
+    },
+    { rule: NxosNxapiHttp, lines: ['nxapi http port 80'], undo: ['no nxapi http'], before: 1, after: [] },
+    { rule: NxosNxapiTls, lines: ['nxapi ssl ciphers weak'], undo: ['no nxapi ssl ciphers weak'], before: 1, after: [] },
+    { rule: NxosPasswordMinLength, lines: ['userpassphrase min-length 4 max-length 80'], undo: ['no userpassphrase min-length'], before: 1, after: [] },
+    {
+      rule: NxosRemoteAaaLogin,
+      lines: [LOGIN],
+      undo: [`no ${LOGIN}`],
+      before: 0,
+      after: [{ level: 'warning', nodeId: 'hostname leaf1', absent: true }],
+    },
+    { rule: NxosAaaNoneMethod, lines: [`${LOGIN} none`], undo: [LOGIN], before: 1, after: [] },
+    {
+      rule: NxosAaaAccounting,
+      lines: [LOGIN, 'aaa accounting default group TACACS'],
+      undo: ['no aaa accounting default group TACACS'],
+      before: 0,
+      after: [{ level: 'warning', nodeId: LOGIN, absent: true }],
+    },
+    {
+      rule: NxosAaaServerKey,
+      lines: ['tacacs-server key 7 "example-key"', 'tacacs-server host 192.0.2.10'],
+      undo: ['no tacacs-server key 7 "example-key"'],
+      before: 0,
+      after: [{ level: 'error', nodeId: 'tacacs-server host 192.0.2.10', absent: false }],
+    },
+    { rule: NxosAaaServerKey, lines: ['tacacs-server host 192.0.2.10'], undo: ['no tacacs-server host 192.0.2.10'], before: 1, after: [] },
+    {
+      rule: NxosLoginFailureLog,
+      lines: ['login on-failure log'],
+      undo: ['no login on-failure log'],
+      before: 0,
+      after: [{ level: 'info', nodeId: 'hostname leaf1', absent: true }],
+    },
+    {
+      rule: NxosSyslogServer,
+      lines: ['logging server 192.0.2.20 6 use-vrf management'],
+      undo: ['no logging server 192.0.2.20 6 use-vrf management'],
+      before: 0,
+      after: [{ level: 'warning', nodeId: 'hostname leaf1', absent: true }],
+    },
+    {
+      rule: NxosNtpServers,
+      lines: ['ntp server 192.0.2.1 use-vrf management', 'ntp server 192.0.2.2 use-vrf management'],
+      undo: ['no ntp server 192.0.2.2 use-vrf management'],
+      before: 0,
+      after: [{ level: 'info', nodeId: 'ntp server 192.0.2.1 use-vrf management', absent: false }],
+    },
+    {
+      rule: NxosNtpServerKeys,
+      lines: ['ntp authenticate', 'ntp authentication-key 1 md5 example-key 7', 'ntp trusted-key 1', 'ntp server 192.0.2.1', 'ntp server 192.0.2.2 key 1'],
+      undo: ['no ntp server 192.0.2.1'],
+      before: 1,
+      after: [],
+    },
+    { rule: NxosSnmpUserPriv, lines: ['snmp-server user u1 network-operator'], undo: ['no snmp-server user u1'], before: 1, after: [] },
+    { rule: NxosSnmpCommunityAcl, lines: ['snmp-server community example-comm group network-operator'], undo: ['no snmp-server community example-comm'], before: 1, after: [] },
+    {
+      rule: NxosSnmpCommunityAcl,
+      lines: ['snmp-server community example-comm group network-operator', 'snmp-server community example-comm use-ipv4acl SNMP-ACL'],
+      undo: ['no snmp-server community example-comm use-ipv4acl SNMP-ACL'],
+      before: 0,
+      after: [{ level: 'warning', nodeId: 'snmp-server community ****', absent: false }],
+    },
+    {
+      rule: NxosLogTimestamps,
+      lines: ['logging timestamp milliseconds'],
+      undo: ['no logging timestamp'],
+      before: 0,
+      after: [{ level: 'info', nodeId: 'hostname leaf1', absent: true }],
+    },
+    {
+      rule: NxosAaaCommandAuthorization,
+      lines: ['aaa authentication login default group tacacs+', 'aaa authorization commands default group tacacs+ local'],
+      undo: ['no aaa authorization commands default group tacacs+ local'],
+      before: 0,
+      after: [{ level: 'info', nodeId: 'aaa authentication login default group tacacs+', absent: true }],
+    },
+    {
+      rule: NxosSnmpEnforcePriv,
+      lines: ['snmp-server user u1 network-operator auth sha example-auth priv aes-128 example-priv', 'snmp-server user u1 enforcePriv'],
+      undo: ['no snmp-server user u1 enforcePriv'],
+      before: 0,
+      after: [{ level: 'info', nodeId: 'snmp-server user u1 network-operator auth sha ****', absent: true }],
+    },
+    {
+      rule: NxosCopp,
+      lines: ['copp profile strict'],
+      undo: ['no copp profile strict'],
+      before: 0,
+      after: [{ level: 'warning', nodeId: 'hostname leaf1', absent: true }],
+    },
+  ];
+
+  for (const { rule, lines, undo, before, after } of cases) {
+    test(`${rule.id}: "${lines.at(-1)}" then "${undo[0]}"`, () => {
+      for (const form of [(t: string) => t, flatten]) {
+        expect(failures(rule, form(config(...lines)), CiscoNXOSSchema)).toHaveLength(before);
+        expect(outcome(rule, form(config(...lines, ...undo)))).toEqual(after);
+      }
+    });
+  }
 });

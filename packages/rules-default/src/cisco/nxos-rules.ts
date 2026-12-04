@@ -84,6 +84,53 @@ const judgedOnce =
 
 const topMatching = (index: NxosIndex, pattern: RegExp): NxosLine[] => index.top.filter((l) => pattern.test(l.text));
 
+const NO_FORM = /^no\s/i;
+
+/**
+ * Last line wins: of the top-level `[no] <name> ...` lines of one setting, the
+ * last decides, and a `no` form returns the setting to its default. `key` names
+ * the setting from the words of a line without its `no` (one setting when
+ * omitted: a server or user name makes one setting per server or user); a `no`
+ * form whose key is `undefined` clears every setting of `name`, and a line
+ * whose key is `undefined` is otherwise ignored. Returns the deciding lines that
+ * are not `no` forms, in configuration order.
+ */
+const lastSettings = (index: NxosIndex, name: RegExp, key: (words: string[]) => string | undefined = () => ''): NxosLine[] => {
+  const pattern = new RegExp(`^(?:no\\s+)?${name.source}`, 'i');
+  const last = new Map<string, NxosLine>();
+  for (const l of index.top) {
+    if (!pattern.test(l.text)) continue;
+    const negated = NO_FORM.test(l.text);
+    const k = key(l.text.replace(/^no\s+/i, '').split(/\s+/));
+    if (k === undefined) {
+      if (negated) last.clear();
+      continue;
+    }
+    last.delete(k);
+    last.set(k, l);
+  }
+  return [...last.values()].filter((l) => !NO_FORM.test(l.text));
+};
+
+/** The last `[no] <name>` line wins; a `no` form returns the setting to its default. */
+const lastSetting = (index: NxosIndex, name: RegExp): NxosLine | undefined => lastSettings(index, name)[0];
+
+/**
+ * The top-level `<name> ...` lines that no later `no <name> ...` line with the same key removes, in
+ * configuration order: for objects such as servers that several lines can configure.
+ */
+const liveLines = (index: NxosIndex, name: RegExp, key: (words: string[]) => string | undefined): NxosLine[] => {
+  const pattern = new RegExp(`^(?:no\\s+)?${name.source}`, 'i');
+  let live: Array<{ line: NxosLine; key: string | undefined }> = [];
+  for (const l of index.top) {
+    if (!pattern.test(l.text)) continue;
+    const k = key(l.text.replace(/^no\s+/i, '').split(/\s+/));
+    if (NO_FORM.test(l.text)) live = live.filter((x) => x.key !== k);
+    else live.push({ line: l, key: k });
+  }
+  return live.map((x) => x.line);
+};
+
 const passAt = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
   passed: true,
   message,
@@ -110,7 +157,14 @@ const tags = (...labels: string[]): Tag[] => labels.map((label) => ({ type: 'gen
 // ============================================================================
 
 /** `ssh key {dsa | rsa [bits] | ecdsa [bits]} [force]`; `ssh key rsa export ...` is not a key. */
-const SSH_KEY = /^ssh\s+key\s+(rsa|dsa|ecdsa)\b/i;
+const SSH_KEY_TYPES: ReadonlySet<string> = new Set(['rsa', 'dsa', 'ecdsa']);
+
+/** One setting per key type; `no ssh key` without a type removes every key; an `export` line is a setting of its own. */
+const sshKeyOf = (words: string[]): string | undefined => {
+  if (words.some((w) => w.toLowerCase() === 'export')) return 'export';
+  const type = words[2]?.toLowerCase();
+  return type !== undefined && SSH_KEY_TYPES.has(type) ? type : undefined;
+};
 
 /**
  * NXOS-MGMT-001: SSH server key must be RSA of at least 2048 bits or ECDSA
@@ -118,7 +172,7 @@ const SSH_KEY = /^ssh\s+key\s+(rsa|dsa|ecdsa)\b/i;
  * The default server key is RSA with 1024 bits; a DSA key is always 1024 bits
  * and DSA is deprecated from 10.6(1)F. With no `ssh key` line the switch uses
  * its default key, which is an info hint on a whole configuration where SSH is
- * not disabled.
+ * not disabled. The last `[no] ssh key <type>` line of a key type wins.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-ssh-and-telnet.html
  */
@@ -138,7 +192,7 @@ export const NxosSshKeyStrength: IRule = {
   },
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-MGMT-001';
-    const keys = topMatching(index, SSH_KEY).filter((l) => !/\bexport\b/i.test(l.text));
+    const keys = lastSettings(index, /ssh\s+key(?:\s|$)/, sshKeyOf).filter((l) => !/\bexport\b/i.test(l.text));
     if (keys.length === 0) {
       if (index.whole && topMatching(index, /^no\s+feature\s+ssh\s*$/i).length === 0) {
         return [
@@ -179,7 +233,8 @@ export const NxosSshKeyStrength: IRule = {
  *
  * NX-OS offers only strong SSH algorithms by default; `ssh ciphers all`,
  * `ssh kexalgos all` and `ssh macs all` allow every supported algorithm, and
- * `ssh cipher-mode weak` (deprecated from 10.6(1)F) allows weak ciphers.
+ * `ssh cipher-mode weak` (deprecated from 10.6(1)F) allows weak ciphers. The
+ * last line of each of the four commands, `no` form included, wins.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-ssh-and-telnet.html
  */
@@ -199,7 +254,9 @@ export const NxosSshAlgorithms: IRule = {
   },
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-MGMT-002';
-    const weak = topMatching(index, /^ssh\s+(?:(?:ciphers|kexalgos|macs)\s+all|cipher-mode\s+weak)\s*$/i);
+    const weak = lastSettings(index, /ssh\s+(?:ciphers|kexalgos|macs|cipher-mode)(?:\s|$)/, (words) => words[1]?.toLowerCase()).filter((l) =>
+      /^ssh\s+(?:(?:ciphers|kexalgos|macs)\s+all|cipher-mode\s+weak)\s*$/i.test(l.text)
+    );
     if (weak.length === 0) return [passAt(id, anchor, 'SSH offers only its default or named algorithms.')];
     return weak.map((l) =>
       failAt(id, l.node, 'warning', `"${l.text}" lets SSH negotiate weak algorithms: keep the strong defaults.`)
@@ -211,7 +268,8 @@ export const NxosSshAlgorithms: IRule = {
  * NXOS-MGMT-003: SSH must allow at most 3 login attempts
  *
  * `ssh login-attempts <number>` sets the attempts per SSH session (1 to 10);
- * the default is 3.
+ * the default is 3. The last line wins; `no ssh login-attempts` restores the
+ * default.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-ssh-and-telnet.html
  */
@@ -230,9 +288,9 @@ export const NxosSshLoginAttempts: IRule = {
   },
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-MGMT-003';
-    const line = topMatching(index, /^ssh\s+login-attempts\s+\d+\s*$/i).pop();
+    const line = lastSetting(index, /ssh\s+login-attempts(?:\s|$)/);
     if (!line) return [passAt(id, anchor, 'SSH login attempts are at the default of 3.')];
-    const attempts = parseInteger(line.text.match(/(\d+)\s*$/)?.[1] ?? '');
+    const attempts = parseInteger(line.text.match(/^ssh\s+login-attempts\s+(\d+)\s*$/i)?.[1] ?? '');
     if (attempts !== null && attempts > 3) {
       return [failAt(id, line.node, 'warning', `SSH allows ${attempts} login attempts per session: set 3 or fewer.`)];
     }
@@ -246,7 +304,7 @@ export const NxosSshLoginAttempts: IRule = {
  * `system login block-for <seconds> attempts <tries> within <seconds>` (written
  * `login block-for ...` before the rename) denies Telnet and SSH logins for a
  * quiet period after repeated failures. Without it, failed logins are never
- * blocked.
+ * blocked. The last line, of either spelling, wins over a `no` form.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_s_cmds.html
@@ -267,7 +325,8 @@ export const NxosLoginBlockFor: IRule = {
   },
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-MGMT-004';
-    const line = topMatching(index, /^(?:system\s+)?login\s+block-for\s+\d+\s+attempts\s+\d+\s+within\s+\d+/i)[0];
+    const setting = lastSetting(index, /(?:system\s+)?login\s+block-for(?:\s|$)/);
+    const line = setting && /^(?:system\s+)?login\s+block-for\s+\d+\s+attempts\s+\d+\s+within\s+\d+/i.test(setting.text) ? setting : undefined;
     if (line) return [passAt(id, line.node, 'Repeated failed logins start a quiet period.')];
     if (index.whole) {
       return [
@@ -336,7 +395,7 @@ const VTY_ACCESS_CLASS_IN = /^(?:ip\s+)?access-class\s+\S+\s+in\s*$/i;
  * NXOS-MGMT-006: VTY lines must restrict sources with an inbound access class
  *
  * `ip access-class <acl> in` under `line vty` restricts incoming connections to
- * all VTY lines; `ipv6 access-class <acl> in` covers IPv6 only.
+ * all VTY lines; `ipv6 access-class <acl> in` applies to IPv6 only.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-ip-acls.html
  * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
@@ -381,7 +440,8 @@ export const NxosVtyAccessClass: IRule = {
  * NXOS-MGMT-007: A login banner (MOTD) must be configured
  *
  * `banner motd <delimiter><message><delimiter>` sets the message shown at
- * login; the default text is "User Access Verification".
+ * login; the default text is "User Access Verification". A later `no banner
+ * motd` removes it.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/fundamentals/cisco-nexus-9000-series-nx-os-fundamentals-configuration-guide-release-105x/m-basic-device-management.html
  * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
@@ -401,7 +461,7 @@ export const NxosBannerRequired: IRule = {
   },
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-MGMT-007';
-    const banner = topMatching(index, /^banner\s+motd\b/i)[0];
+    const banner = lastSetting(index, /banner\s+motd\b/);
     if (banner) return [passAt(id, banner.node, 'A MOTD banner is configured.')];
     if (index.whole) {
       return [
@@ -461,7 +521,8 @@ export const NxosBannerDisclosure: IRule = {
  *
  * NX-API listens on HTTPS port 443 by default and HTTP port 80 is disabled;
  * `nxapi http port <port>` enables the clear-text listener, and NX-API uses
- * HTTP basic authentication.
+ * HTTP basic authentication. The last line wins, so a later `no nxapi http`
+ * removes the listener.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/programmability/cisco-nexus-9000-series-nx-os-programmability-guide-106x/m-nx-api-cli.html
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_n_cmds.html
@@ -482,11 +543,9 @@ export const NxosNxapiHttp: IRule = {
   },
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-MGMT-009';
-    const http = topMatching(index, /^nxapi\s+http\s+port\s+\d+/i);
-    if (http.length === 0) return [passAt(id, anchor, 'NX-API does not listen on HTTP.')];
-    return http.map((l) =>
-      failAt(id, l.node, 'error', 'NX-API listens on HTTP: the username and password cross the network in clear text.')
-    );
+    const http = lastSetting(index, /nxapi\s+http(?:\s|$)/);
+    if (!http || !/^nxapi\s+http\s+port\s+\d+/i.test(http.text)) return [passAt(id, anchor, 'NX-API does not listen on HTTP.')];
+    return [failAt(id, http.node, 'error', 'NX-API listens on HTTP: the username and password cross the network in clear text.')];
   }),
 };
 
@@ -499,7 +558,8 @@ const OLD_TLS: ReadonlySet<string> = new Set(['tlsv1', 'tlsv1.0', 'tlsv1.1']);
  * Weak ciphers are disabled by default and only TLSv1.2 is enabled by default;
  * `nxapi ssl ciphers weak` and a `nxapi ssl protocols` list with TLSv1.0 or
  * TLSv1.1 change that. Some releases print the commands with a hyphen
- * (`nxapi ssl-ciphers weak`).
+ * (`nxapi ssl-ciphers weak`). The last line of each command, `no` form
+ * included, wins.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/programmability/cisco-nexus-9000-series-nx-os-programmability-guide-106x/m-nx-api-cli.html
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_n_cmds.html
@@ -521,7 +581,10 @@ export const NxosNxapiTls: IRule = {
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-MGMT-010';
     const results: RuleResult[] = [];
-    for (const l of index.top) {
+    const settings = [lastSetting(index, /nxapi\s+ssl[\s-]ciphers\s+weak\s*$/), lastSetting(index, /nxapi\s+ssl[\s-]protocols(?:\s|$)/)]
+      .filter((l): l is NxosLine => l !== undefined)
+      .sort((a, b) => index.top.indexOf(a) - index.top.indexOf(b));
+    for (const l of settings) {
       if (/^nxapi\s+ssl[\s-]ciphers\s+weak\s*$/i.test(l.text)) {
         results.push(failAt(id, l.node, 'warning', 'NX-API allows weak TLS ciphers: remove "nxapi ssl ciphers weak".'));
         continue;
@@ -579,7 +642,8 @@ export const NxosPasswordStrengthCheck: IRule = {
  *
  * `userpassphrase min-length <min-len> max-length <max-len>` sets the length
  * limits of local user passwords; the hardening guide counts a password with
- * fewer than eight characters as weak.
+ * fewer than eight characters as weak. The last line that sets `min-length`
+ * wins, so a later `no userpassphrase min-length` restores the default.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_u_cmds.html
  * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
@@ -599,7 +663,7 @@ export const NxosPasswordMinLength: IRule = {
   },
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-AAA-002';
-    const line = topMatching(index, /^userpassphrase\b.*\bmin-length\s+\d+/i).pop();
+    const line = lastSetting(index, /userpassphrase\b.*\bmin-length\b/);
     if (!line) return [passAt(id, anchor, 'No minimum password length below 8 is configured.')];
     const length = parseInteger(line.text.match(/\bmin-length\s+(\d+)/i)?.[1] ?? '');
     if (length !== null && length < 8) {
@@ -615,13 +679,11 @@ export const NxosPasswordMinLength: IRule = {
 
 const LOGIN_GROUP = /^aaa\s+authentication\s+login\s+default\s+group\s+(\S+)/i;
 
-/** The first `aaa authentication login default group <g> ...` line and its first group name. */
+/** The deciding `aaa authentication login default ...` line (the last one wins) when it names a group, and its first group name. */
 const loginGroup = (index: NxosIndex): { line: NxosLine; group: string } | undefined => {
-  for (const line of index.top) {
-    const group = line.text.match(LOGIN_GROUP)?.[1];
-    if (group) return { line, group };
-  }
-  return undefined;
+  const line = lastSetting(index, /aaa\s+authentication\s+login\s+default(?:\s|$)/);
+  const group = line?.text.match(LOGIN_GROUP)?.[1];
+  return line && group ? { line, group } : undefined;
 };
 
 /**
@@ -629,7 +691,8 @@ const loginGroup = (index: NxosIndex): { line: NxosLine; group: string } | undef
  *
  * The default login authentication method is local. `aaa authentication login
  * default group <group>` sends logins to a TACACS+ or RADIUS server group; the
- * local accounts remain the fallback when no server answers.
+ * local accounts remain the fallback when no server answers. The last login
+ * line wins.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
@@ -672,7 +735,8 @@ export const NxosRemoteAaaLogin: IRule = {
  *
  * With `none` in the method list, "no authentication is performed if you are
  * unable to authenticate using AAA group g1". Without it the switch falls
- * back to local accounts.
+ * back to local accounts. The last `default` and the last `console` line
+ * win.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
  */
@@ -692,7 +756,7 @@ export const NxosAaaNoneMethod: IRule = {
   },
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-AAA-004';
-    const offenders = topMatching(index, /^aaa\s+authentication\s+login\s+(?:default|console)\b/i).filter((l) =>
+    const offenders = lastSettings(index, /aaa\s+authentication\s+login\s+(?:default|console)\b/, (words) => words[3]?.toLowerCase()).filter((l) =>
       l.text.toLowerCase().split(/\s+/).slice(4).includes('none')
     );
     if (offenders.length === 0) return [passAt(id, anchor, 'No login method list ends in "none".')];
@@ -708,7 +772,8 @@ export const NxosAaaNoneMethod: IRule = {
  * `aaa accounting default group <group>` sends information about each EXEC and
  * configuration command to the TACACS+ and RADIUS servers; the default
  * accounting method is local. Judged only when login uses a server group
- * (NXOS-AAA-003 covers the rest).
+ * (NXOS-AAA-003 reports the rest), and a missing accounting line only on a
+ * whole configuration. The last `aaa accounting default` line wins.
  *
  * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
@@ -726,12 +791,15 @@ export const NxosAaaAccounting: IRule = {
       'Configure "aaa accounting default group <group>" so every command entered is recorded on the AAA servers.',
     tags: tags('aaa', 'accounting'),
   },
-  check: judgedOnce((index) => {
+  check: judgedOnce((index, anchor) => {
     const id = 'NXOS-AAA-005';
     const login = loginGroup(index);
     if (!login) return [];
-    const accounting = topMatching(index, /^aaa\s+accounting\s+default\s+group\s+\S+/i)[0];
-    if (accounting) return [passAt(id, accounting.node, 'AAA accounting is sent to a server group.')];
+    const accounting = lastSetting(index, /aaa\s+accounting\s+default(?:\s|$)/);
+    if (accounting && /^aaa\s+accounting\s+default\s+group\s+\S+/i.test(accounting.text)) {
+      return [passAt(id, accounting.node, 'AAA accounting is sent to a server group.')];
+    }
+    if (!index.whole) return [passAt(id, anchor, 'Not a whole configuration: AAA accounting is not judged.')];
     return [
       failAt(
         id,
@@ -751,7 +819,8 @@ export const NxosAaaAccounting: IRule = {
  * TACACS+ server, which permits or denies it: `aaa authorization commands
  * default group <group> [local]` and `aaa authorization config-commands default
  * group <group> [local]`. RADIUS has no command authorization, so only a
- * TACACS+ login group is judged.
+ * TACACS+ login group is judged, and a missing authorization line only on a
+ * whole configuration.
  *
  * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
@@ -770,7 +839,7 @@ export const NxosAaaCommandAuthorization: IRule = {
     security: { cwe: ['CWE-862'] },
     tags: tags('aaa', 'tacacs', 'authorization'),
   },
-  check: judgedOnce((index) => {
+  check: judgedOnce((index, anchor) => {
     const id = 'NXOS-AAA-006';
     const login = loginGroup(index);
     if (!login) return [];
@@ -778,8 +847,11 @@ export const NxosAaaCommandAuthorization: IRule = {
       login.group.toLowerCase() === 'tacacs+' ||
       index.top.some((l) => l.text.match(/^aaa\s+group\s+server\s+tacacs\+\s+(\S+)/i)?.[1] === login.group);
     if (!tacacs) return [];
-    const authz = topMatching(index, /^aaa\s+authorization\s+(?:config-)?commands\s+default\s+group\s+\S+/i)[0];
+    const authz = lastSettings(index, /aaa\s+authorization\s+(?:config-)?commands\s+default(?:\s|$)/, (words) => words[2]?.toLowerCase()).find((l) =>
+      /^aaa\s+authorization\s+(?:config-)?commands\s+default\s+group\s+\S+/i.test(l.text)
+    );
     if (authz) return [passAt(id, authz.node, 'Commands are authorised by a server group.')];
+    if (!index.whole) return [passAt(id, anchor, 'Not a whole configuration: command authorization is not judged.')];
     return [
       failAt(
         id,
@@ -798,7 +870,10 @@ export const NxosAaaCommandAuthorization: IRule = {
  * "You must configure the TACACS+ secret key to authenticate the switch to the
  * TACACS+ server", and RADIUS likewise: a global `tacacs-server key` or
  * `radius-server key`, or `key <key>` on the `host` line. `key radsec` (RadSec
- * servers) counts as a key. Messages never echo configuration values.
+ * servers) counts as a key. The last `[no] <protocol>-server key` line wins,
+ * and `no <protocol>-server host <host>` removes the host. Without a key on
+ * its lines, a host of a fragment is not judged: the global key may be
+ * elsewhere. Messages never echo configuration values.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-radius.html
@@ -820,29 +895,42 @@ export const NxosAaaServerKey: IRule = {
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-AAA-007';
     const results: RuleResult[] = [];
-    for (const protocol of ['tacacs', 'radius']) {
-      if (index.top.some((l) => new RegExp(`^${protocol}-server\\s+key\\s+\\S`, 'i').test(l.text))) continue;
+    for (const protocol of ['tacacs', 'radius'] as const) {
+      const globalKey = lastSetting(index, protocol === 'tacacs' ? /tacacs-server\s+key(?:\s|$)/ : /radius-server\s+key(?:\s|$)/);
+      if (globalKey && /^\S+\s+key\s+\S/i.test(globalKey.text)) continue;
       // A host can have one line per option (RadSec: key, tls client-trustpoint, tls idle-timeout):
       // judge each host once, keyed when any of its lines has a key, reported at its first line.
       const hosts = new Map<string, { first: NxosLine; keyed: boolean }>();
       for (const l of index.top) {
-        const words = l.text.split(/\s+/);
+        const negated = NO_FORM.test(l.text);
+        const words = l.text.split(/\s+/).slice(negated ? 1 : 0);
         const host = words[2];
         if (words[0]?.toLowerCase() !== `${protocol}-server` || words[1]?.toLowerCase() !== 'host' || !host) continue;
+        if (negated) {
+          if (words.length === 3) hosts.delete(host);
+          continue;
+        }
         const keyed = words.some((w) => w.toLowerCase() === 'key');
         const seen = hosts.get(host);
         if (seen) seen.keyed ||= keyed;
         else hosts.set(host, { first: l, keyed });
       }
+      const name = protocol === 'tacacs' ? 'TACACS+' : 'RADIUS';
       for (const [host, { first, keyed }] of hosts) {
         if (keyed) continue;
         results.push(
-          failAt(
-            id,
-            first.node,
-            'error',
-            `The ${protocol === 'tacacs' ? 'TACACS+' : 'RADIUS'} server ${host} has no key and no global "${protocol}-server key" is set: the switch cannot authenticate to it.`
-          )
+          index.whole
+            ? failAt(
+                id,
+                first.node,
+                'error',
+                `The ${name} server ${host} has no key and no global "${protocol}-server key" is set: the switch cannot authenticate to it.`
+              )
+            : passAt(
+                id,
+                first.node,
+                `The ${name} server ${host} has no key on its lines, and the global "${protocol}-server key" is not in this text, so it is not judged.`
+              )
         );
       }
     }
@@ -856,7 +944,8 @@ export const NxosAaaServerKey: IRule = {
  *
  * `login on-failure log` "logs all failed authentication messages to the
  * configured syslog server only if the logging level is set to 6", so it needs
- * `logging level authpriv 6` as well.
+ * `logging level authpriv 6` as well. A later `no login on-failure log`
+ * removes it.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
  */
@@ -875,7 +964,7 @@ export const NxosLoginFailureLog: IRule = {
   },
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-AAA-008';
-    const line = topMatching(index, /^login\s+on-failure\s+log\s*$/i)[0];
+    const line = lastSetting(index, /login\s+on-failure\s+log\s*$/);
     if (line) return [passAt(id, line.node, 'Failed logins are logged.')];
     if (index.whole) {
       return [
@@ -896,16 +985,12 @@ export const NxosLoginFailureLog: IRule = {
 // Logging and NTP
 // ============================================================================
 
-/** The last `[no] <name>` line wins; a `no` form returns the setting to its default. */
-const lastSetting = (index: NxosIndex, name: RegExp): NxosLine | undefined => {
-  const lines = topMatching(index, new RegExp(`^(?:no\\s+)?${name.source}`, 'i'));
-  const last = lines[lines.length - 1];
-  return last && !/^no\s/i.test(last.text) ? last : undefined;
-};
-
-/** `logging server <host> [<severity> [use-vrf <vrf>]]`; `logging server dns-refresh-interval` is not a server. */
+/**
+ * `logging server <host> [<severity> [use-vrf <vrf>]]`; `logging server dns-refresh-interval` is not a server.
+ * A later `no logging server <host>` removes the host's lines.
+ */
 const loggingServers = (index: NxosIndex): NxosLine[] =>
-  topMatching(index, /^logging\s+server\s+(?!dns-refresh-interval\b)\S+/i);
+  liveLines(index, /logging\s+server\s+(?!dns-refresh-interval\b)\S+/, (words) => words[2]?.toLowerCase());
 
 /**
  * NXOS-LOG-001: System messages must be sent to a remote syslog server
@@ -963,7 +1048,7 @@ export const NxosLogTimestamps: IRule = {
   },
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-LOG-002';
-    const line = lastSetting(index, /logging\s+timestamp\s+\S+/);
+    const line = lastSetting(index, /logging\s+timestamp(?:\s|$)/);
     const unit = line?.text.split(/\s+/)[2]?.toLowerCase();
     if (line && (unit === 'milliseconds' || unit === 'microseconds')) {
       return [passAt(id, line.node, 'Log timestamps have sub-second precision.')];
@@ -1018,8 +1103,9 @@ export const NxosLogSourceInterface: IRule = {
   }),
 };
 
-/** `ntp server|peer <host> [key <id>] [use-vrf <vrf>] ...` */
-const ntpSources = (index: NxosIndex): NxosLine[] => topMatching(index, /^ntp\s+(?:server|peer)\s+\S+/i);
+/** `ntp server|peer <host> [key <id>] [use-vrf <vrf>] ...`; a later `no ntp server|peer <host>` removes the host's lines. */
+const ntpSources = (index: NxosIndex): NxosLine[] =>
+  liveLines(index, /ntp\s+(?:server|peer)\s+\S+/, (words) => words[2]?.toLowerCase());
 
 /** Key id written as `key <id>` after the host (a host named "key" is words[2], not read). */
 const ntpKeyId = (line: NxosLine): number | undefined => {
@@ -1180,10 +1266,18 @@ const SNMP_USER_PRIV_ABSENT = 'This SNMPv3 user has neither authentication nor p
 const SNMP_USER_AUTH_ONLY = 'This SNMPv3 user has authentication but no privacy: its messages are not encrypted.';
 const SNMP_AUTH_ALGORITHM = /^(?:md5|sha(?:-\d+)?)$/;
 
-/** The users defined by top-level `snmp-server user <name> ...` lines, by exact (case-sensitive) name, with their lines in order. */
+/**
+ * The users defined by top-level `snmp-server user <name> ...` lines, by exact (case-sensitive) name, with their
+ * lines in order. `no snmp-server user <name>` removes the user and its earlier lines.
+ */
 const snmpUsers = (index: NxosIndex): Map<string, NxosLine[]> => {
   const users = new Map<string, NxosLine[]>();
-  for (const l of topMatching(index, /^snmp-server\s+user\s+\S/i)) {
+  for (const l of topMatching(index, /^no\s+snmp-server\s+user\s+\S|^snmp-server\s+user\s+\S/i)) {
+    if (NO_FORM.test(l.text)) {
+      const removed = l.node.params[3];
+      if (removed !== undefined && l.node.params.length === 4) users.delete(removed);
+      continue;
+    }
     const name = l.node.params[2];
     if (name === undefined || !isSnmpUserDefinition(snmpUserWords(l.node))) continue;
     const lines = users.get(name);
@@ -1270,7 +1364,8 @@ const SNMP_ENFORCE_FAIL =
  * the only pass: the local accounts are SNMPv3 users of the agent whether or not
  * a `snmp-server user` line is printed, so per-user lines leave some unenforced.
  * With users only, every user defined by a `snmp-server user` line needs an
- * `enforcePriv` line (a lone `enforcePriv` line defines no user).
+ * `enforcePriv` line (a lone `enforcePriv` line defines no user), and the last
+ * `[no] snmp-server user <name> enforcePriv` line of a user wins.
  *
  * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
  * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-simple_network_management_protocol.html
@@ -1299,14 +1394,18 @@ export const NxosSnmpEnforcePriv: IRule = {
       return [passAt(id, last.node, 'Privacy is enforced for every SNMPv3 message ("snmp-server globalEnforcePriv").')];
     }
     // with a community, only the global line passes: per-user lines leave the default local users unenforced
-    const hasCommunity = topMatching(index, /^snmp-server\s+community\s+\S/i).length > 0;
+    const hasCommunity = snmpCommunities(index).size > 0;
     if (!hasCommunity) {
       const defined = [...snmpUsers(index).keys()];
       const enforced = new Map<string, NxosLine>();
-      for (const l of topMatching(index, /^snmp-server\s+user\s+\S/i)) {
-        const words = snmpUserWords(l.node);
-        const name = l.node.params[2];
-        if (name !== undefined && words.length === 1 && words[0] === 'enforcepriv' && !enforced.has(name)) enforced.set(name, l);
+      // the last `[no] snmp-server user <name> enforcePriv` line of a user wins
+      for (const l of topMatching(index, /^(?:no\s+)?snmp-server\s+user\s+\S/i)) {
+        const negated = NO_FORM.test(l.text);
+        const params = negated ? l.node.params.slice(1) : l.node.params;
+        const name = params[2];
+        if (name === undefined || params.length !== 4 || params[3]?.toLowerCase() !== 'enforcepriv') continue;
+        if (negated) enforced.delete(name);
+        else if (!enforced.has(name)) enforced.set(name, l);
       }
       const proof = defined.length > 0 ? enforced.get(defined[0] ?? '') : undefined;
       if (proof && defined.every((name) => enforced.has(name))) {
@@ -1321,8 +1420,8 @@ export const NxosSnmpEnforcePriv: IRule = {
 const SNMP_ACL_WORDS: ReadonlySet<string> = new Set(['use-acl', 'use-ipv4acl', 'use-ipv6acl']);
 
 /** True when the words after a community name carry an ACL keyword; the value after `group` is a role name, not a keyword. */
-const communityHasAcl = (node: ConfigNode): boolean => {
-  const words = node.params.slice(3).map((w) => w.toLowerCase());
+const communityHasAcl = (after: string[]): boolean => {
+  const words = after.map((w) => w.toLowerCase());
   for (let i = 0; i < words.length; i++) {
     const w = words[i];
     if (w === 'group') i++;
@@ -1332,13 +1431,35 @@ const communityHasAcl = (node: ConfigNode): boolean => {
 };
 
 /**
+ * The communities of the top-level `snmp-server community <name> ...` lines, by exact name, each with its first
+ * line and whether a line restricts it by an ACL. A later `no snmp-server community <name> <acl keyword> ...`
+ * removes the ACL, and any other `no snmp-server community <name> ...` the community.
+ */
+const snmpCommunities = (index: NxosIndex): Map<string, { first: NxosLine; restricted: boolean }> => {
+  const communities = new Map<string, { first: NxosLine; restricted: boolean }>();
+  for (const l of topMatching(index, /^(?:no\s+)?snmp-server\s+community\s+\S/i)) {
+    const at = NO_FORM.test(l.text) ? 3 : 2;
+    const name = l.node.params[at] ?? '';
+    const restricted = communityHasAcl(l.node.params.slice(at + 1));
+    const seen = communities.get(name);
+    if (at === 3) {
+      if (restricted && seen) seen.restricted = false;
+      else if (!restricted) communities.delete(name);
+    } else if (seen) seen.restricted ||= restricted;
+    else communities.set(name, { first: l, restricted });
+  }
+  return communities;
+};
+
+/**
  * NXOS-SNMP-003: SNMP communities must be restricted by an ACL
  *
  * "an ACL should be applied that further restricts SNMP access". The ACL is
  * applied with `snmp-server community <name> use-ipv4acl <acl>` (`use-acl` on
  * older releases, `use-ipv6acl` for IPv6), and `show running-config` prints it as
  * a line of its own, so the lines of one community are grouped by its exact name
- * and the community is judged once, at its first line.
+ * and the community is judged once, at its first line. A later `no` form
+ * removes the ACL or the community (see snmpCommunities).
  *
  * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
  * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-simple_network_management_protocol.html
@@ -1360,14 +1481,7 @@ export const NxosSnmpCommunityAcl: IRule = {
   },
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-SNMP-003';
-    const communities = new Map<string, { first: NxosLine; restricted: boolean }>();
-    for (const l of topMatching(index, /^snmp-server\s+community\s+\S/i)) {
-      const name = l.node.params[2] ?? '';
-      const seen = communities.get(name);
-      const restricted = communityHasAcl(l.node);
-      if (seen) seen.restricted ||= restricted;
-      else communities.set(name, { first: l, restricted });
-    }
+    const communities = snmpCommunities(index);
     const results: RuleResult[] = [];
     for (const { first, restricted } of communities.values()) {
       if (!restricted) {
@@ -1393,7 +1507,8 @@ const CONTROL_PLANE_POLICY = /^service-policy\s+input\s+\S+/i;
  * select the skip option and do not configure CoPP protection, your Cisco NX-OS
  * device can be vulnerable to DoS attacks". A policy is applied by `copp profile
  * {strict | moderate | lenient | dense}`, or by `service-policy input <policy>`
- * under `control-plane`. Absence is judged only on a whole configuration.
+ * under `control-plane`, the last line of each winning over its `no` form.
+ * Absence is judged only on a whole configuration.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-copp.html
  * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
@@ -1414,11 +1529,12 @@ export const NxosCopp: IRule = {
   },
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-CTRL-001';
-    const profile = topMatching(index, COPP_PROFILE)[0];
-    if (profile) return [passAt(id, profile.node, 'A CoPP policy is applied.')];
-    const plane = topMatching(index, /^control-plane\s*$/i).find((l) =>
-      l.node.children.some((c) => CONTROL_PLANE_POLICY.test(c.id.trim()))
-    );
+    const profile = lastSetting(index, /copp\s+profile(?:\s|$)/);
+    if (profile && COPP_PROFILE.test(profile.text)) return [passAt(id, profile.node, 'A CoPP policy is applied.')];
+    const plane = topMatching(index, /^control-plane\s*$/i).find((l) => {
+      const policy = l.node.children.filter((c) => /^(?:no\s+)?service-policy\s+input(?:\s|$)/i.test(c.id.trim())).pop();
+      return policy !== undefined && CONTROL_PLANE_POLICY.test(policy.id.trim());
+    });
     if (plane) return [passAt(id, plane.node, 'A CoPP policy is applied.')];
     if (!index.whole) return [passAt(id, anchor, 'Not a whole configuration: control-plane policing is not judged.')];
     return [
@@ -1434,7 +1550,6 @@ export const NxosCopp: IRule = {
 const interfaceName = (node: ConfigNode): string => node.id.trim().replace(/^interface\s+/i, '');
 const childrenMatching = (node: ConfigNode, pattern: RegExp): ConfigNode[] => node.children.filter((c) => pattern.test(c.id.trim()));
 const hasChildMatching = (node: ConfigNode, pattern: RegExp): boolean => node.children.some((c) => pattern.test(c.id.trim()));
-const NO_FORM = /^no\s/i;
 
 /** The last top-level statement matching `pattern` (which allows a leading `no`) is not a `no` form. */
 const topIsOn = (index: NxosIndex | undefined, pattern: RegExp): boolean => {
@@ -1497,6 +1612,8 @@ const LOCAL_PROXY_ARP = /^(?:no\s+)?ip\s+local-proxy-arp(?:\s+(?:reachable|no-hw
  * default`. It passes with `spanning-tree bpduguard enable` or the global
  * `spanning-tree port type edge bpduguard default`; `spanning-tree bpduguard
  * disable` on the port is reported at that line (the last of the two lines wins).
+ * A port without either is reported only on a whole configuration: in a
+ * fragment the global default may be elsewhere.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/layer-2-switching/cisco-nexus-9000-series-nx-os-layer-2-switching-configuration-guide-105x/m-configuring-stp-extensions.html
  */
@@ -1531,6 +1648,13 @@ export const NxosBpduGuard: IRule = {
     }
     if (topIsOn(index, EDGE_BPDUGUARD_DEFAULT)) {
       return passAt(id, node, 'BPDU Guard is enabled on edge ports by "spanning-tree port type edge bpduguard default".');
+    }
+    if (index?.whole !== true) {
+      return passAt(
+        id,
+        node,
+        'This edge port has no "spanning-tree bpduguard enable", and the global "spanning-tree port type edge bpduguard default" is not in this text, so BPDU Guard is not judged.'
+      );
     }
     return failAt(id, node, 'warning', 'This edge port has no BPDU Guard, per interface or by default.');
   },
