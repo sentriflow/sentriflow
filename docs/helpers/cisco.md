@@ -113,7 +113,7 @@ function isNxosInterfaceEnabled(node: ConfigNode): boolean
 |------|------|-------------|
 | node | `ConfigNode` | The NX-OS interface node to check |
 
-**Returns:** `boolean` - `false` when the interface has `shutdown`. An `interface Ethernet...` (subinterfaces included) or `interface Vlan...` is `true` only when it has `no shutdown`, because these interfaces are shut by default and `show running-config` lists every port, most with neither line. Any other interface (loopback, mgmt, port-channel, nve, tunnel) is `true` unless it has `shutdown`.
+**Returns:** `boolean` - `false` when the interface has `shutdown`. An `interface Ethernet...` (subinterfaces included) or `interface Vlan...` is `true` only when it has `no shutdown`, because these interfaces are shut by default on Nexus 9000 switches and `show running-config` lists every port, most with neither line. Any other interface (loopback, mgmt, port-channel, nve, tunnel) is `true` unless it has `shutdown`.
 
 Unlike `isShutdown`, which reads "no `shutdown` line" as up (the IOS behaviour), this reads it as down for Ethernet and Vlan interfaces. Whether a bare Ethernet port is really down also depends on the platform and on `system default switchport shutdown`, so use the helper to skip ports, not to report them. The defaults and their sources are in [`docs/vendor-defaults.md`](../vendor-defaults.md).
 
