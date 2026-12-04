@@ -1,1 +1,23 @@
-title: "Console and auxiliary port security"
+title: "Console log-out-on-disconnect should be set, and a configured auxiliary port disabled"
+checks: |
+  The console setting is read only as a nested block, `console { log-out-on-disconnect; }`, or as a `set` line. A Juniper page shows a device displaying the statement on one line, `ports { console log-out-on-disconnect; }`, and in that form the rule reports the console setting as missing. So on a configuration taken from a device, the console half of a finding can be wrong.
+
+  Reads the top-level `system` stanza on Juniper Junos and reports one `info` finding on the `system` line, with one or both of two messages. "Console log-out-on-disconnect not configured" is given when `system ports console` has no `log-out-on-disconnect`, including when there is no `ports` block at all. "Auxiliary port configured but not disabled" is given when `system ports` has an `auxiliary` block without `disable`. With no `ports` block, or no `auxiliary` block, the auxiliary half passes. The auxiliary port has the same one-line gap the other way round: `auxiliary type vt100;` on one line passes in brace form and is reported in `set` form.
+
+  The console's `insecure` and `disable` statements are not read. What `apply-groups` adds is not worked out, and a `system` stanza in a configuration group or a logical system is not judged.
+why: |
+  By default, a Junos console session is not logged out when the data carrier on the console modem control lines is lost. The `log-out-on-disconnect` statement logs the session out automatically when that happens. Juniper's guidelines for securing console port access list logging out of the console session when the serial cable is unplugged as one of the ways to secure the port.
+
+  The statement does not work everywhere: Juniper names the SRX1500, SRX4100, SRX4200 and SRX4600 devices and MX80 routers, where you log out of the console with the `request system logout` command. Juniper's documentation also says the auxiliary port is disabled by default.
+sources:
+  - title: "Juniper Junos OS: Configuring Junos OS to Set Console and Auxiliary Port Properties"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-overview/topics/task/port-console-and-auxiliary-configuring.html
+  - title: "Juniper Junos OS: Configuration Guidelines for Securing Console Port Access"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/task/security-securing-console-port-configuring.html
+  - title: "Juniper Junos OS CLI reference: console (System Ports)"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/console-edit-system-ports.html
+  - title: "Juniper Junos OS CLI reference: ports (System)"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/ports-edit-system.html
+  - title: "Juniper Junos OS: Master Password for Configuration Encryption"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/topic-map/master-password-configuration-encryption.html
+topic: console-port

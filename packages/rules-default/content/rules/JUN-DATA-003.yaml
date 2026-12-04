@@ -1,1 +1,19 @@
-title: "TCP/IP security options should be configured"
+title: "System internet-options should set no-source-quench and tcp-drop-synfin-set"
+checks: |
+  Reads the top-level `system` stanza on Juniper Junos and reports one `warning` on the `system` line. Without an `internet-options` block, the message says internet-options is not configured. With one, it lists whichever of `no-source-quench` and `tcp-drop-synfin-set` is missing. Other `internet-options` statements are not read.
+
+  A missing `internet-options` block is also reported by JUN-CTRL-004, at `info`, which looks for ICMP rate limiting in the same block. `internet-options` is read only as a block: `internet-options no-source-quench;` on one line under `system` is reported as a missing block in brace form, and as a missing `tcp-drop-synfin-set` in `set` form. What `apply-groups` adds is not worked out, and a `system` stanza in a configuration group or a logical system is not judged.
+why: |
+  By default, Junos reacts to ICMP source quench messages; `no-source-quench` makes the device ignore them. RFC 6633 deprecates source quench: it says a router must ignore any source quench message it receives, and that the messages could be used for blind throughput-reduction attacks against TCP.
+
+  Also by default, the device accepts packets that have both the SYN and FIN bits set. Juniper's TCP documentation says the two flags are not normally set in the same segment, and that an attacker can send a segment with both set to see what kind of reply comes back and so determine the operating system. With `tcp-drop-synfin-set`, Junos drops those packets.
+sources:
+  - title: "Juniper Junos OS: ICMP Features"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/transport-ip/topics/topic-map/icmp.html
+  - title: "Juniper Junos OS: TCP"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/transport-ip/topics/topic-map/tcp-configure-features.html
+  - title: "Juniper Junos OS CLI reference: internet-options"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/internet-options-edit-system.html
+  - title: "RFC 6633: Deprecation of ICMP Source Quench Messages"
+    url: https://www.rfc-editor.org/rfc/rfc6633
+topic: tcp-ip-options

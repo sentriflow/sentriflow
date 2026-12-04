@@ -100,7 +100,7 @@ describe('content files in the repository', () => {
     });
 
     it('marks the never-failing Cumulus command rules with a known issue', () => {
-        const ids = ['CUM-CMD-001', 'CUM-CMD-002'];
+        const ids = ['CUM-CMD-001', 'CUM-CMD-002', 'JUN-SEC-001'];
         const text = 'This rule currently never reports a finding: it always passes. A fix is planned.';
         for (const id of ids) expect({ id, knownIssue: content.rules.get(id)?.knownIssue }).toEqual({ id, knownIssue: text });
         const marked = [...content.rules.entries()].filter(([, r]) => r.knownIssue !== undefined).map(([id]) => id);
