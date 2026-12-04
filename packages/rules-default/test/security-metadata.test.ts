@@ -4,7 +4,7 @@
 //   consumers (GitHub Code Scanning) can classify and rank its findings.
 // - CWE ids and CVSS data are well-formed.
 // - Framework control mappings (NIST CSF, PCI DSS, CIS) are not part of the
-//   open rules (decision 0001): no compliance-type tags, no framework-prefixed
+//   open rules: no compliance-type tags, no framework-prefixed
 //   tag labels or categories.
 
 import { describe, expect, test } from 'bun:test';

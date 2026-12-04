@@ -1392,7 +1392,7 @@ export const LogConfigured: IRule = {
 };
 
 // ============================================================================
-// Rules ported from the former commercial set (decision 0001 S3b)
+// Ported rules
 // ============================================================================
 //
 // These rules read a tree rebuilt from line indentation (`treeOf`), which is
@@ -2065,8 +2065,8 @@ export const BgpGracefulRestartRecommended: IRule = {
 
 /**
  * NOKIA-BGP-006: BGP neighbors should use authentication
- * (formerly NOKIA-BGP-001 in the commercial set; that id is taken in the
- * open set). External neighbors without a key are warnings, internal ones
+ * (formerly NOKIA-BGP-001; that id is taken by another rule
+ * here). External neighbors without a key are warnings, internal ones
  * info.
  */
 export const BgpAuthenticationRequired: IRule = {
@@ -2105,7 +2105,7 @@ export const BgpAuthenticationRequired: IRule = {
 
 /**
  * NOKIA-BGP-007: External BGP neighbors should use TTL security (GTSM)
- * (formerly NOKIA-BGP-002 in the commercial set).
+ * (formerly NOKIA-BGP-002).
  */
 export const BgpTtlSecurityRequired: IRule = {
   id: 'NOKIA-BGP-007',
@@ -2138,7 +2138,7 @@ export const BgpTtlSecurityRequired: IRule = {
 
 /**
  * NOKIA-BGP-008: External BGP neighbors should have an import policy
- * (formerly NOKIA-BGP-003 in the commercial set).
+ * (formerly NOKIA-BGP-003).
  *
  * Without an import policy, SR OS 19.5.R1 and later reject all routes from
  * external peers (`ebgp-default-reject-policy import`, default true), so
@@ -2189,7 +2189,7 @@ export const BgpPrefixFilteringRequired: IRule = {
 
 /**
  * NOKIA-BGP-009: External BGP neighbors should have prefix limits
- * (formerly NOKIA-BGP-004 in the commercial set).
+ * (formerly NOKIA-BGP-004).
  */
 export const BgpMaxPrefixRequired: IRule = {
   id: 'NOKIA-BGP-009',
@@ -2599,8 +2599,8 @@ export const AccountingRequired: IRule = {
 
 /**
  * NOKIA-LAG-003: LAGs should run LACP
- * (formerly NOKIA-LAG-001 in the commercial set; that id is taken in the
- * open set). A LAG without `lacp` is static.
+ * (formerly NOKIA-LAG-001; that id is taken by another rule
+ * here). A LAG without `lacp` is static.
  */
 export const LagLacpRequired: IRule = {
   id: 'NOKIA-LAG-003',
@@ -2835,7 +2835,7 @@ export const allNokiaRules: IRule[] = [
   LagDescriptionRequired,
   LagAdminStateRequired,
   LogConfigured,
-  // Ported from the former commercial set (decision 0001 S3b)
+  // Ported rules
   AaaWithTacacsRequired,
   SshV2Required,
   SnmpV3Required,

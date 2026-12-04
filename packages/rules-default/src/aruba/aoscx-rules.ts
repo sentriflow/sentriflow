@@ -615,7 +615,7 @@ export const AosCxLagLacp: IRule = {
 };
 
 // =============================================================================
-// Rules ported from the former commercial set (decision 0001 S3b)
+// Ported rules
 // =============================================================================
 //
 // Absent settings are judged by their AOS-CX default (docs/vendor-defaults.md):
@@ -1450,7 +1450,7 @@ const DEFAULT_COMMUNITIES = new Set(['public', 'private']);
 /**
  * ARU-LOG-003: SNMPv3 must be used instead of SNMPv2c.
  *
- * Ported from the AOS-CX "ARU-LOG-001" of the former commercial set (that id
+ * Ported from the AOS-CX rule "ARU-LOG-001" (that id
  * is the common syslog rule here). SNMP runs once `snmp-server vrf <vrf>` is
  * set; with no `snmp-server community` the default community "public" is in
  * effect. Explicit public/private communities are ARU-SEC-002's finding.
@@ -1540,7 +1540,7 @@ export const allAosCxRules: IRule[] = [
   AosCxOspfRouterId,
   AosCxBgpRouterId,
   AosCxLagLacp,
-  // Ported from the former commercial set (decision 0001 S3b)
+  // Ported rules
   AosCxUsbDisabled,
   AosCxPasswordComplexity,
   AosCxHostname,

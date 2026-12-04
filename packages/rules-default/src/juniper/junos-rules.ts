@@ -880,7 +880,7 @@ export const JunosLldpExternal: IRule = {
 };
 
 // ============================================================================
-// Rules ported from the former commercial set (decision 0001 S3b)
+// Ported rules
 // ============================================================================
 
 const generalTags = (...labels: string[]) => labels.map((label) => ({ type: 'general' as const, label }));
@@ -2323,7 +2323,7 @@ export const JunosSecretStorage: IRule = {
 };
 
 // ============================================================================
-// Paid-only rules opened from the former commercial set
+// More ported rules
 // ============================================================================
 
 /**
@@ -2692,7 +2692,7 @@ export const allJuniperRules: IRule[] = [
   JunosFirewallDefaultDeny,
   JunosSnmpNoCommunity,
   JunosLldpExternal,
-  // Ported from the former commercial set (decision 0001 S3b)
+  // Ported rules
   JunosInsecureServices,
   JunosSshRootLogin,
   JunosAaaRequired,
@@ -2718,7 +2718,7 @@ export const allJuniperRules: IRule[] = [
   JunosFlowMonitoring,
   JunosNonstopRouting,
   JunosSecretStorage,
-  // Paid-only rules opened
+  // More ported rules
   JunosOspfInterfaceAuth,
   JunosIcmpRateLimit,
   JunosBgpTtlSecurity,

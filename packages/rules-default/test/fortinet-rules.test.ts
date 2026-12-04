@@ -865,7 +865,7 @@ describe('FortiGate Rules Export', () => {
 });
 
 // ============================================================================
-// Rules ported from the former commercial set (decision 0001 S3b)
+// Ported rules
 // A plain `show` omits default values, so an absent setting is judged by its
 // FortiOS default.
 // ============================================================================

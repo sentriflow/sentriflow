@@ -501,7 +501,7 @@ export const AosSwitchTimesync: IRule = {
 };
 
 // =============================================================================
-// Rules ported from the former commercial set (decision 0001 S3b)
+// Ported rules
 // =============================================================================
 
 /**
@@ -669,7 +669,7 @@ export const allAosSwitchRules: IRule[] = [
   AosSwitchMgmtVlanIp,
   AosSwitchConsoleTimeout,
   AosSwitchTimesync,
-  // Ported from the former commercial set (decision 0001 S3b)
+  // Ported rules
   HttpDisabled,
   // Secret storage
   AosSwitchSecretStorage,

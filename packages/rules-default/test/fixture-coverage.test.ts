@@ -162,7 +162,7 @@ describe('Fixture coverage: PAN-OS XML format', () => {
     }
 });
 
-// Duplicate guard for rules opened from the former commercial set.
+// Duplicate guard for the ported rules.
 // Each id's `fail` fixture, run through every rule of that vendor, must not
 // produce a second finding on the same line with an equivalent message. To
 // guard a new port, add its id here (it must also have a FIXTURES entry).

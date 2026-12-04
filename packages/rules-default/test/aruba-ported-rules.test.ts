@@ -1,4 +1,4 @@
-// Aruba rules ported from the former commercial set (decision 0001 S3b):
+// Aruba ported rules:
 // corrections made while porting (paths, AOS-CX defaults, absent settings).
 // Fail/pass fixtures for every rule are in fixture-coverage.test.ts.
 
@@ -330,7 +330,7 @@ describe('ArubaOS WLC: ported rules', () => {
     });
 });
 
-describe('Open rules: false-positive fixes folded in from the former commercial set', () => {
+describe('Open rules: false-positive fixes from the ported rules', () => {
     test('AOSCX-ROUTE-002 accepts the AOS-CX "bgp router-id" statement', () => {
         expect(failures(AosCxBgpRouterId, 'router bgp 65000\n    bgp router-id 10.255.0.1\n')).toEqual([]);
         expect(failures(AosCxBgpRouterId, 'router bgp 65000\n    router-id 10.255.0.1\n')).toEqual([]);

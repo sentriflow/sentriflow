@@ -1098,7 +1098,7 @@ export const TelnetDisabled: IRule = {
 };
 
 // ============================================================================
-// Rules ported from the former commercial set (decision 0001 S3b)
+// Ported rules
 // ============================================================================
 //
 // `display current-configuration` writes most global settings as flat lines
@@ -2407,7 +2407,7 @@ export const allHuaweiRules: IRule[] = [
   SyslogServerRequired,
   SshServerEnabled,
   TelnetDisabled,
-  // Ported from the former commercial set (decision 0001 S3b)
+  // Ported rules
   BgpPeerAuthenticationRequired,
   BgpPeerGtsmRequired,
   BgpPeerMaxPrefixRequired,

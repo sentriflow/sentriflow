@@ -1111,7 +1111,7 @@ export const VirtualRouterDefaultRoute: IRule = {
 };
 
 // ============================================================================
-// Rules ported from the former commercial set (decision 0001 S3b)
+// Ported rules
 // ============================================================================
 //
 // Absent settings are judged by their PAN-OS default: `show config running`
@@ -2061,7 +2061,7 @@ export const allPaloAltoRules: IRule[] = [
   NatRuleDescription,
   HARecommended,
   VirtualRouterDefaultRoute,
-  // Ported from the former commercial set (decision 0001 S3b)
+  // Ported rules
   PasswordComplexityRequired,
   SnmpSecurityRequired,
   InterfaceManagementSecure,

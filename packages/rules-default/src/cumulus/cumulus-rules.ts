@@ -916,7 +916,7 @@ export const CumulusLoopbackAddress: IRule = {
 };
 
 // ============================================================================
-// Rules ported from the former commercial set (decision 0001 S3b)
+// Ported rules
 // ============================================================================
 //
 // These read the ifupdown2 file (/etc/network/interfaces: `iface` stanzas),
@@ -1937,7 +1937,7 @@ export const allCumulusRules: IRule[] = [
   CumulusNcluCommit,
   CumulusNvueApply,
   CumulusLoopbackAddress,
-  // Ported from the former commercial set (decision 0001 S3b)
+  // Ported rules
   CumulusManagementVrf,
   CumulusUplinkMtu,
   CumulusRootGuard,

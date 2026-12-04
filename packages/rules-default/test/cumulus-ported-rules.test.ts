@@ -1,5 +1,5 @@
 // packages/rules-default/test/cumulus-ported-rules.test.ts
-// Cumulus Linux rules ported from the former commercial set (decision 0001 S3b).
+// Cumulus Linux ported rules.
 // Basic fail/pass fixtures live in fixture-coverage.test.ts; this file covers
 // defaults, context-dependent cases and the corrections made while porting.
 

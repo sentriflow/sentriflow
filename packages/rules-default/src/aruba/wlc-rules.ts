@@ -594,7 +594,7 @@ export const WlcRadioArmProfile: IRule = {
 };
 
 // =============================================================================
-// Rules ported from the former commercial set (decision 0001 S3b)
+// Ported rules
 // =============================================================================
 
 /** Quoted or bare profile name of a block (`wlan ssid-profile "corp"` gives corp). */
@@ -835,7 +835,7 @@ export const allWlcRules: IRule[] = [
   WlcApGroupRegDomain,
   WlcArmProfile,
   WlcRadioArmProfile,
-  // Ported from the former commercial set (decision 0001 S3b)
+  // Ported rules
   WlcCpsecEnabled,
   WlcUserRoleFirewall,
   WlcSsidLimit,

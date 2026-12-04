@@ -1,6 +1,6 @@
 // packages/rules-default/src/aruba/ported-shared.ts
-// Shared helpers for the Aruba rules ported from the former commercial set
-// (decision 0001 S3b). Not rules: nothing here is an IRule.
+// Shared helpers for the ported Aruba rules.
+// Not rules: nothing here is an IRule.
 //
 // `show running-config` on AOS-CX and AOS-Switch lists only what differs from
 // the default, so a setting that is absent is judged by its documented default

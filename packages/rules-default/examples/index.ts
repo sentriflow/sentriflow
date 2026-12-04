@@ -223,8 +223,8 @@ policy-options {
     }
 }`,
     },
-    // ---- TS: JunOS (ported from the former commercial set) ----------------
-    // ---- TS: Juniper, opened from the former commercial set -----
+    // ---- TS: JunOS (ported rules) ----------------
+    // ---- TS: Juniper, more ported rules -----
     // Partial port: an interface without authentication in an area where other
     // interfaces have it. An area with none stays with JSON-JUNOS-004.
     'JUN-CTRL-001': {
@@ -1166,7 +1166,7 @@ interface GigabitEthernet1/0/5
  ip address 192.0.2.1 255.255.255.0
 `,
     },
-    // ---- TS: Cisco IOS, ported from the former commercial set (0001 S3a) ---
+    // ---- TS: Cisco IOS, ported rules ---
     'CISCO-MGMT-004': {
         vendor: 'cisco',
         fail: `ip ssh version 1
@@ -1477,8 +1477,8 @@ interface Ethernet1
    spanning-tree bpduguard enable
 `,
     },
-    // ---- TS: Arista EOS, ported from the former commercial set (0001 S3a) --
-    // ---- TS: Arista, opened from the former commercial set -----
+    // ---- TS: Arista EOS, ported rules --
+    // ---- TS: Arista, more ported rules -----
     'ARI-API-001': {
         vendor: 'arista',
         fail: `management api http-commands
@@ -1973,7 +1973,7 @@ end
 end
 `,
     },
-    // ---- FortiGate rules ported from the former commercial set (0001 S3b) --
+    // ---- FortiGate: ported rules --
     // Plain `show` omits defaults: absent settings are judged by their FortiOS default.
     'FGT-HARD-002': {
         vendor: 'fortinet',
@@ -2403,7 +2403,7 @@ end
 end
 `,
     },
-    // ---- TS: MikroTik RouterOS (S3a port, decision 0001) -------------------
+    // ---- TS: MikroTik RouterOS (ported rules) -------------------
     // Compact `/export` omits default values, so a missing property means the
     // RouterOS default. Some pass fixtures use `/export terse` or wrapped lines.
     'MIK-SYS-001': {
@@ -3812,7 +3812,7 @@ end
  peer 192.0.2.1 description ISP-A
 `,
     },
-    // ---- Huawei VRP: ported from the former commercial set (decision 0001 S3b)
+    // ---- Huawei VRP: ported rules
     'HUAWEI-BGP-003': {
         vendor: 'huawei',
         fail: `bgp 65000
@@ -4087,7 +4087,7 @@ header login information "Authorized access only"
         pass: `snmp-agent usm-user v3 monitor authentication-mode sha2-256 cipher %^%#key%^%# privacy-mode aes256 cipher %^%#key%^%#
 `,
     },
-    // ---- Nokia SR OS: ported from the former commercial set (decision 0001 S3b)
+    // ---- Nokia SR OS: ported rules
     'NOKIA-MGMT-001': {
         vendor: 'nokia',
         fail: `configure {
@@ -5127,7 +5127,7 @@ profile-group {
     builtin { vulnerability [ strict ]; }
 }`,
     },
-    // ---- PAN-OS rules ported from the former commercial set (decision 0001 S3b)
+    // ---- PAN-OS: ported rules
     'PAN-MGMT-001': {
         vendor: 'paloalto',
         fail: `mgt-config {
@@ -5540,7 +5540,7 @@ profile-group {
     }
 }`,
     },
-    // ---- Cumulus Linux rules ported from the former commercial set (decision 0001 S3b)
+    // ---- Cumulus Linux: ported rules
     'CUM-BOND-001': {
         vendor: 'cumulus',
         fail: `auto bond1
@@ -5835,7 +5835,7 @@ nv set interface swp2 storm-control broadcast 400
 nv set interface swp1-2 storm-control broadcast 400
 `,
     },
-    // ---- Aruba AOS-CX: ported from the former commercial set (decision 0001 S3b)
+    // ---- Aruba AOS-CX: ported rules
     'ARU-HARD-001': {
         vendor: 'aoscx',
         fail: `hostname core-sw-01
@@ -6192,7 +6192,7 @@ interface 1/1/1
     no shutdown
 `,
     },
-    // ---- Aruba AOS-Switch: ported from the former commercial set (decision 0001 S3b)
+    // ---- Aruba AOS-Switch: ported rules
     'ARU-HTTP-001': {
         vendor: 'aosswitch',
         fail: `; J9729A Configuration Editor; Created on release #WC.16.10.0010
@@ -6207,7 +6207,7 @@ web-management ssl
 no web-management plaintext
 `,
     },
-    // ---- Aruba WLC (ArubaOS): ported from the former commercial set (decision 0001 S3b)
+    // ---- Aruba WLC (ArubaOS): ported rules
     'ARU-WLC-001': {
         vendor: 'arubawlc',
         fail: `control-plane-security
@@ -6298,7 +6298,7 @@ wlan ssid-profile "staff"
 !
 `,
     },
-    // ---- Extreme EXOS rules ported from the former commercial set (decision 0001 S3b)
+    // ---- Extreme EXOS: ported rules
     'EXOS-MGMT-004': {
         vendor: 'exos',
         fail: `configure snmp sysname "sw1"
@@ -6534,7 +6534,7 @@ enable netlogin ports 1:13-1:24 dot1x mac
 enable netlogin ports 1:1-1:24 dot1x
 `,
     },
-    // ---- Extreme VOSS rules ported from the former commercial set (decision 0001 S3b)
+    // ---- Extreme VOSS: ported rules
     'VOSS-MGMT-001': {
         vendor: 'voss',
         fail: `boot config flags sshd

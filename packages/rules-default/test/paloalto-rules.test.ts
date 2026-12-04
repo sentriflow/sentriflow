@@ -766,7 +766,7 @@ describe('Palo Alto Rules Export', () => {
 });
 
 // ============================================================================
-// Rules ported from the former commercial set: PAN-OS defaults
+// Ported rules: PAN-OS defaults
 // ============================================================================
 
 describe('Palo Alto ported rules: PAN-OS defaults', () => {
