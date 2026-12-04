@@ -101,9 +101,6 @@ controls:
       - id: NOKIA-SEC-002
         note: "Telnet, plain HTTP and similar services send management sessions, passwords included, unencrypted; turning them off leaves only encrypted management protocols."
         checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
-      - id: JSON-JUNOS-001
-        note: "Allowing only SSH protocol version 2 keeps management sessions off the weaker version 1 protocol. The rule reports v1 in protocol-version; it does not check ciphers."
-        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
   - id: PR.PS-01
     title: "Configuration management practices are established and applied"
     rules:
