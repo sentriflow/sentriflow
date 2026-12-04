@@ -865,6 +865,11 @@ const enabledServiceRule = (
  * `ddns-enabled=yes` publishes the address. `auto` (the default from RouterOS
  * 7.17; earlier releases defaulted to `no`) enables DDNS only while Back To
  * Home is enabled, which `back-to-home-vpn=enabled` in `/ip cloud` does.
+ * Sources: help.mikrotik.com Cloud page ("Before 7.17, the default value for
+ * ddns-enabled was no"; "If set to auto, ddns will only be enabled if Back To
+ * Home is enabled") and Back To Home page (help.mikrotik.com/docs/spaces/ROS/pages/197984280:
+ * `/ip/cloud/set back-to-home-vpn=enabled`, values `enabled | revoked-and-disabled`,
+ * default `revoked-and-disabled`, "ddns-enabled has to be set to yes, for BTH to function").
  */
 export const MikrotikCloudDdnsDisabled: IRule = {
   id: 'MIK-SEC-010',
@@ -908,12 +913,14 @@ export const MikrotikCloudDdnsDisabled: IRule = {
       );
     }
     if (ddns === undefined && backToHome) {
+      // A compact /export leaves out defaults, and from RouterOS 7.17 the default is auto. Before 7.17 Back To Home
+      // needs ddns-enabled=yes, which an export prints, so this shape is a 7.17+ export with DDNS on.
       return result(
         'MIK-SEC-010',
         node,
-        true,
-        'ddns-enabled is not set while Back To Home is enabled: RouterOS 7.17 and later default to auto, which enables IP Cloud DDNS with Back To Home (earlier releases defaulted to no).',
-        'info'
+        false,
+        'IP Cloud DDNS is enabled: ddns-enabled is not set, and RouterOS 7.17 and later default it to auto, which enables DDNS while Back To Home is enabled (back-to-home-vpn=enabled). Earlier releases need ddns-enabled=yes for Back To Home, and an export prints it. This exposes router information externally.',
+        'warning'
       );
     }
     return result('MIK-SEC-010', node, true, 'IP Cloud DDNS is disabled.', 'info');

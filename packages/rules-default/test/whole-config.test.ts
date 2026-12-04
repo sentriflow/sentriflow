@@ -114,6 +114,42 @@ describe('judgeOnce', () => {
         expect(engine.run(parseExample('huawei', 'interface Vlanif1\n ip address 192.0.2.1 255.255.255.0\n'), [nested]).map((r) => r.passed)).toEqual([true]);
     });
 
+    test('markerParent: the marker counts only directly under a matching statement (needs searchNested)', () => {
+        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing');
+        const rule = (options: Parameters<typeof judgeOnce>[1]): IRule => ({
+            ...ruleWith(judge),
+            vendor: 'nokia-sros',
+            check: judgeOnce(judge, options),
+        });
+        const withParent = rule({ wholeMarker: /^name\s+\S/i, markerParent: /^system$/i, searchNested: true });
+        const noNested = rule({ wholeMarker: /^name\s+\S/i, markerParent: /^system$/i });
+        const underSystem = 'configure {\n    system {\n        name "R1"\n    }\n}';
+        const underPolicy = 'configure {\n    router "Base" {\n        policy {\n            name "P1"\n        }\n    }\n}';
+        const passed = (r: IRule, text: string) => new RuleEngine().run(parseExample('nokia', text), [r]).map((x) => x.passed);
+        expect(passed(withParent, underSystem)).toEqual([false]);
+        expect(passed(withParent, underPolicy)).toEqual([true]);
+        // A top-level statement has no parent: without searchNested nothing is whole
+        expect(passed(noNested, underSystem)).toEqual([true]);
+    });
+
+    test('alsoMarkers: any one marker with its parent makes the input whole', () => {
+        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing');
+        const rule: IRule = {
+            ...ruleWith(judge),
+            vendor: 'nokia-sros',
+            check: judgeOnce(judge, {
+                wholeMarker: /^name\s+\S/i,
+                markerParent: /^system$/i,
+                alsoMarkers: [{ marker: /^user-params$/i, parent: /^security$/i }],
+                searchNested: true,
+            }),
+        };
+        const passed = (text: string) => new RuleEngine().run(parseExample('nokia', text), [rule]).map((x) => x.passed);
+        expect(passed('configure {\n    system {\n        security {\n            user-params {\n            }\n        }\n    }\n}')).toEqual([false]);
+        expect(passed('configure {\n    system {\n        name "R1"\n    }\n}')).toEqual([false]);
+        expect(passed('configure {\n    system {\n        user-params {\n        }\n    }\n}')).toEqual([true]);
+    });
+
     test('a fragment keeps findings that are not about an absent setting', () => {
         const fragment = 'interface Ethernet1\n   description access\n';
         const results = run(

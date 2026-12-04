@@ -225,6 +225,47 @@ exit`;
             good(7, 'Judged with the first block (line 3).'),
         ]);
     });
+    test('last wins across system security blocks: server-shutdown then no server-shutdown is enabled', () => {
+        const classic = (first: string, second: string) =>
+            `configure\n    system\n        security\n            ssh\n                ${first}\n            exit\n        exit\n    exit\n    system\n        security\n            ssh\n                ${second}\n            exit\n        exit\n    exit\nexit`;
+        expect(outcomes(id, 'nokia', classic('server-shutdown', 'no server-shutdown'))).toEqual([
+            bad(3, noList, true),
+            good(9, 'Judged with the first block (line 3).'),
+        ]);
+        expect(outcomes(id, 'nokia', classic('no server-shutdown', 'server-shutdown'))).toEqual([
+            good(2, off),
+            good(9, 'Judged with the first block (line 3).'),
+        ]);
+    });
+    test('an ssh block in each system security block: a cipher list in the second one counts', () => {
+        const config = `configure
+    system
+        security
+            ssh
+                preserve-key
+            exit
+        exit
+    exit
+    system
+        security
+            ssh
+                server-cipher-list
+                    cipher 190 name aes256-ctr
+                exit
+            exit
+        exit
+    exit
+exit`;
+        expect(outcomes(id, 'nokia', config)).toEqual([good(2, ok), good(9, 'Judged with the first block (line 3).')]);
+    });
+    test('the last version line of all ssh blocks decides', () => {
+        const classic = (first: string, second: string) =>
+            `configure\n    system\n        security\n            ssh\n                ${first}\n                server-cipher-list\n                    cipher 190 name aes256-ctr\n                exit\n            exit\n        exit\n    exit\n    system\n        security\n            ssh\n                ${second}\n            exit\n        exit\n    exit\nexit`;
+        expect(outcomes(id, 'nokia', classic('version 1', 'version 2')).filter((o) => !o.ok)).toEqual([]);
+        expect(outcomes(id, 'nokia', classic('version 2', 'version 1')).filter((o) => !o.ok)).toEqual([
+            bad(14, 'SSH version 1 is enabled. SSHv1 is insecure and must be disabled.', false, 'error'),
+        ]);
+    });
     test('a security block that is not system security is not judged', () => {
         expect(outcomes(id, 'nokia', 'configure {\n    router "Base" {\n        security {\n        }\n    }\n}')).toEqual([]);
     });
@@ -256,8 +297,11 @@ describe('NOKIA-MGMT-003: a hashed community has no readable name', () => {
             expect(outcomes(id, 'nokia', classic(`community "private" ${kw} rw version v2c`)), kw).toEqual([bad(4, noPrivacy)]);
         }
     });
-    test('the keyword counts only after the string: a community named hash2 is cleartext', () => {
+    // The string is one token, so a community named after a keyword is not a default name either way: the strip in
+    // isHashedCommunity is defensive and no outcome depends on it.
+    test('a community named hash2 or public without a keyword is read as cleartext', () => {
         expect(outcomes(id, 'nokia', classic('community "hash2" r version both'))).toEqual([bad(4, noPrivacy)]);
+        expect(outcomes(id, 'nokia', classic('community hash2 r version both'))).toEqual([bad(4, noPrivacy)]);
         expect(outcomes(id, 'nokia', classic('community public r version both'))).toEqual([bad(4, dflt('public'), false, 'error')]);
         expect(outcomes(id, 'nokia', classic('community "Private" rw version both'))).toEqual([bad(4, dflt('Private'), false, 'error')]);
     });
@@ -350,6 +394,61 @@ exit`;
         const config = 'configure {\n    system {\n        name "PE1"\n    }\n    router "Base" {\n        time {\n            ntp {\n                admin-state enable\n            }\n        }\n    }\n}';
         expect(outcomes(id, 'nokia', config)).toEqual([bad(0, absent, true)]);
     });
+    test('last wins across system sections: no shutdown then shutdown is not enabled, and the reverse is', () => {
+        const blocks = (first: string, second: string) =>
+            `configure\n    system\n        name "PE1"\n        time\n            ntp\n                ${first}\n                server 192.0.2.1\n            exit\n        exit\n    exit\n    system\n        time\n            ntp\n                ${second}\n            exit\n        exit\n    exit\nexit`;
+        expect(outcomes(id, 'nokia', blocks('no shutdown', 'shutdown'))).toEqual([bad(4, notEnabled)]);
+        expect(outcomes(id, 'nokia', blocks('shutdown', 'no shutdown'))).toEqual([good(4, pass)]);
+    });
+    test('a whole export without a node name is whole when system security holds the local users (MD-CLI user-params)', () => {
+        const config = `configure {
+    router "Base" {
+        interface "system" {
+            ipv4 {
+                primary {
+                    address 192.0.2.1
+                    prefix-length 32
+                }
+            }
+        }
+    }
+    system {
+        security {
+            user-params {
+                local-user {
+                    user "admin" {
+                        access {
+                            console true
+                        }
+                    }
+                }
+            }
+        }
+    }
+}`;
+        expect(outcomes(id, 'nokia', config)).toEqual([bad(0, absent, true)]);
+    });
+    test('a whole export without a node name is whole when system security holds a classic user', () => {
+        const config = 'configure\n    system\n        security\n            user "admin"\n                access console\n            exit\n        exit\n    exit\nexit';
+        expect(outcomes(id, 'nokia', config)).toEqual([bad(0, absent, true)]);
+    });
+    test('a security stanza with neither a node name nor local users is a fragment', () => {
+        for (const config of [
+            NO_SSH_BLOCK,
+            'configure {\n    system {\n        security {\n            aaa {\n                remote-servers {\n                    tacplus {\n                        server 1 {\n                            address 192.0.2.5\n                        }\n                    }\n                }\n            }\n        }\n    }\n}',
+        ]) {
+            const got = outcomes(id, 'nokia', config);
+            expect(got).toHaveLength(1);
+            expect(got[0]?.ok).toBe(true);
+            expect(got[0]?.message).toMatch(/^Not judged/);
+        }
+    });
+    test('user-params or user directly under security counts; a user deeper down or under another block does not', () => {
+        const deeper = 'configure {\n    system {\n        security {\n            aaa {\n                user "x"\n            }\n        }\n    }\n}';
+        expect(outcomes(id, 'nokia', deeper)[0]?.message).toMatch(/^Not judged/);
+        const elsewhere = 'configure {\n    router "Base" {\n        user "x"\n    }\n}';
+        expect(outcomes(id, 'nokia', elsewhere)[0]?.message).toMatch(/^Not judged/);
+    });
     test('a fragment (no system name) is not reported as missing NTP', () => {
         const got = outcomes(id, 'nokia', 'configure {\n    system {\n        security {\n            telnet-server false\n        }\n    }\n}');
         expect(got).toHaveLength(1);
@@ -430,7 +529,7 @@ describe('MIK-SEC-010: ddns-enabled=auto follows Back To Home', () => {
         'ddns-enabled=auto enables IP Cloud DDNS only while Back To Home is enabled, and back-to-home-vpn=enabled is not set in /ip cloud.';
     const off = 'IP Cloud DDNS is disabled.';
     const unsetBth =
-        'ddns-enabled is not set while Back To Home is enabled: RouterOS 7.17 and later default to auto, which enables IP Cloud DDNS with Back To Home (earlier releases defaulted to no).';
+        'IP Cloud DDNS is enabled: ddns-enabled is not set, and RouterOS 7.17 and later default it to auto, which enables DDNS while Back To Home is enabled (back-to-home-vpn=enabled). Earlier releases need ddns-enabled=yes for Back To Home, and an export prints it. This exposes router information externally.';
     const cloud = (...sets: string[]) => `/ip cloud\n${sets.map((s) => `set ${s}\n`).join('')}`;
 
     test('auto with Back To Home enabled fails at the path line', () => {
@@ -439,15 +538,15 @@ describe('MIK-SEC-010: ddns-enabled=auto follows Back To Home', () => {
     test('auto alone passes with a message that names the condition', () => {
         expect(outcomes(id, 'mikrotik', cloud('ddns-enabled=auto'))).toEqual([good(0, autoOff)]);
     });
-    test('auto with Back To Home disabled or revoked passes', () => {
-        for (const v of ['disabled', 'revoked-and-disabled']) {
-            expect(outcomes(id, 'mikrotik', cloud(`ddns-enabled=auto back-to-home-vpn=${v}`)), v).toEqual([good(0, autoOff)]);
-        }
+    // back-to-home-vpn values: enabled | revoked-and-disabled, default revoked-and-disabled
+    // (help.mikrotik.com Back To Home page, /ip/cloud/set back-to-home-vpn=enabled)
+    test('auto with Back To Home revoked-and-disabled passes', () => {
+        expect(outcomes(id, 'mikrotik', cloud('ddns-enabled=auto back-to-home-vpn=revoked-and-disabled'))).toEqual([good(0, autoOff)]);
     });
     test('the settings may be on separate set lines; the last one wins', () => {
         expect(outcomes(id, 'mikrotik', cloud('ddns-enabled=auto', 'back-to-home-vpn=enabled'))).toEqual([bad(0, autoOn)]);
-        expect(outcomes(id, 'mikrotik', cloud('ddns-enabled=auto', 'back-to-home-vpn=enabled', 'back-to-home-vpn=disabled'))).toEqual([good(0, autoOff)]);
-        expect(outcomes(id, 'mikrotik', cloud('back-to-home-vpn=enabled', 'ddns-enabled=yes', 'ddns-enabled=auto', 'back-to-home-vpn=disabled'))).toEqual([good(0, autoOff)]);
+        expect(outcomes(id, 'mikrotik', cloud('ddns-enabled=auto', 'back-to-home-vpn=enabled', 'back-to-home-vpn=revoked-and-disabled'))).toEqual([good(0, autoOff)]);
+        expect(outcomes(id, 'mikrotik', cloud('back-to-home-vpn=enabled', 'ddns-enabled=yes', 'ddns-enabled=auto', 'back-to-home-vpn=revoked-and-disabled'))).toEqual([good(0, autoOff)]);
     });
     test('terse and verbose exports', () => {
         expect(outcomes(id, 'mikrotik', '/ip cloud set ddns-enabled=auto back-to-home-vpn=enabled\n')).toEqual([bad(0, autoOn)]);
@@ -455,12 +554,14 @@ describe('MIK-SEC-010: ddns-enabled=auto follows Back To Home', () => {
     });
     test('yes still fails; no passes', () => {
         expect(outcomes(id, 'mikrotik', cloud('ddns-enabled=yes'))).toEqual([bad(0, on)]);
-        expect(outcomes(id, 'mikrotik', cloud('ddns-enabled=yes back-to-home-vpn=disabled'))).toEqual([bad(0, on)]);
+        expect(outcomes(id, 'mikrotik', cloud('ddns-enabled=yes back-to-home-vpn=revoked-and-disabled'))).toEqual([bad(0, on)]);
         expect(outcomes(id, 'mikrotik', cloud('ddns-enabled=no update-time=no'))).toEqual([good(0, off)]);
     });
-    test('ddns-enabled not set: disabled without Back To Home; version-dependent with it', () => {
+    test('ddns-enabled not set: disabled without Back To Home; the 7.17+ default auto with it (compact export)', () => {
         expect(outcomes(id, 'mikrotik', cloud('update-time=no'))).toEqual([good(0, off)]);
-        expect(outcomes(id, 'mikrotik', cloud('back-to-home-vpn=enabled'))).toEqual([good(0, unsetBth)]);
+        expect(outcomes(id, 'mikrotik', cloud('back-to-home-vpn=enabled'))).toEqual([bad(0, unsetBth)]);
+        expect(outcomes(id, 'mikrotik', '/ip cloud set back-to-home-vpn=enabled\n')).toEqual([bad(0, unsetBth)]);
+        expect(outcomes(id, 'mikrotik', cloud('back-to-home-vpn=enabled', 'back-to-home-vpn=revoked-and-disabled'))).toEqual([good(0, off)]);
     });
 });
 
@@ -521,7 +622,8 @@ describe('VYOS-FW-001: default-action accept in a custom ruleset', () => {
     const id = 'VYOS-FW-001';
     const acc = (name: string) =>
         `Firewall ruleset "${name}" has default-action accept: traffic that matches no rule is allowed. Use default-action drop or reject.`;
-    const passMsg = 'No firewall ruleset has default-action accept.';
+    const passMsg = 'No custom firewall ruleset has default-action accept (a custom rule set drops when none is set).';
+    const noCustom = 'No custom firewall rulesets configured.';
 
     test('accept fails at the default-action line', () => {
         expect(outcomes(id, 'vyos', ACCEPT)).toEqual([bad(2, acc('WAN_IN'))]);
@@ -566,7 +668,7 @@ describe('VYOS-FW-001: default-action accept in a custom ruleset', () => {
         }
     }
 }`;
-        expect(outcomes(id, 'vyos', config)).toEqual([good(0, 'No firewall rulesets configured.')]);
+        expect(outcomes(id, 'vyos', config)).toEqual([good(0, noCustom)]);
     });
     test('set format, quoted values; the last default-action line wins', () => {
         expect(outcomes(id, 'vyos', "set firewall name WAN_IN default-action 'accept'\n")).toEqual([bad(0, acc('WAN_IN'))]);
@@ -577,7 +679,13 @@ describe('VYOS-FW-001: default-action accept in a custom ruleset', () => {
         const config = 'firewall {\n    name WAN_IN {\n        default-action drop\n        rule 10 {\n            default-action accept\n            action accept\n        }\n    }\n}';
         expect(outcomes(id, 'vyos', config)).toEqual([good(0, passMsg)]);
     });
+    test('1.4 bridge rulesets are judged (docs.vyos.io firewall/bridge: custom rule set default-action)', () => {
+        const brace = 'firewall {\n    bridge {\n        name BR_IN {\n            default-action accept\n        }\n    }\n}';
+        expect(outcomes(id, 'vyos', brace)).toEqual([bad(3, acc('BR_IN'))]);
+        expect(outcomes(id, 'vyos', brace.replace('accept', 'drop'))).toEqual([good(0, passMsg)]);
+        expect(outcomes(id, 'vyos', "set firewall bridge name BR_IN default-action 'accept'\n")).toEqual([bad(0, acc('BR_IN'))]);
+    });
     test('no firewall rulesets at all', () => {
-        expect(outcomes(id, 'vyos', 'firewall {\n    all-ping enable\n}')).toEqual([good(0, 'No firewall rulesets configured.')]);
+        expect(outcomes(id, 'vyos', 'firewall {\n    all-ping enable\n}')).toEqual([good(0, noCustom)]);
     });
 });

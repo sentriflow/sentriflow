@@ -271,8 +271,10 @@ export const SnmpConfigured: IRule = {
  * (MD-CLI default: disable; classic `no shutdown`) and needs a `server` as its
  * time source. A whole configuration with no `time ntp` block at all gets one
  * absent warning at its first statement. Whole means a `system` block that
- * names the node (`name "PE1"`), which every export of a configured node
- * carries; an editor selection does not, and is not reported as missing NTP.
+ * names the node (`name "PE1"`), or a `security` block with the node's local users (`user-params`,
+ * classic `user "<name>"`): the lab exports of SR OS 26.3 in the corpus have no
+ * node name but always have the users. An editor selection (source `snippet`) is
+ * never whole.
  */
 export const NtpRequired: IRule = {
   id: 'NOKIA-SYS-003',
@@ -316,7 +318,13 @@ export const NtpRequired: IRule = {
       }
       return npass('NOKIA-SYS-003', first, 'NTP is enabled and a server is configured.');
     },
-    { wholeMarker: /^name\s+\S/i, markerParent: /^system$/i, searchNested: true }
+    {
+      wholeMarker: /^name\s+\S/i,
+      markerParent: /^system$/i,
+      // Every node also exports its local users under `system security`: MD-CLI `user-params`, classic `user "<name>"`
+      alsoMarkers: [{ marker: /^(?:user-params|user\s+\S+)$/i, parent: /^security$/i }],
+      searchNested: true,
+    }
   ),
 };
 
@@ -1629,16 +1637,19 @@ const systemSecurityBlocks = (tree: IndentTree): ConfigNode[] => {
 };
 
 /**
- * Whether an `ssh` block turns the SSH server off: the last of `server-admin-state
- * enable|disable` (MD-CLI, default enable) and `[no] server-shutdown` (classic,
- * default no server-shutdown) decides (docs/vendor-defaults.md).
+ * Whether the `ssh` blocks (in configuration order) turn the SSH server off: the
+ * last of `server-admin-state enable|disable` (MD-CLI, default enable) and
+ * `[no] server-shutdown` (classic, default no server-shutdown) decides, across
+ * all of them (docs/vendor-defaults.md).
  */
-const sshServerDisabled = (tree: IndentTree, ssh: ConfigNode): boolean => {
+const sshServerDisabled = (tree: IndentTree, sshBlocks: readonly ConfigNode[]): boolean => {
   let disabled = false;
-  for (const child of kidsOf(tree, ssh)) {
-    const text = keyOf(child).toLowerCase().replace(/\s+/g, ' ');
-    if (text === 'server-admin-state disable' || text === 'server-shutdown') disabled = true;
-    else if (text === 'server-admin-state enable' || text === 'no server-shutdown') disabled = false;
+  for (const ssh of sshBlocks) {
+    for (const child of kidsOf(tree, ssh)) {
+      const text = keyOf(child).toLowerCase().replace(/\s+/g, ' ');
+      if (text === 'server-admin-state disable' || text === 'server-shutdown') disabled = true;
+      else if (text === 'server-admin-state enable' || text === 'no server-shutdown') disabled = false;
+    }
   }
   return disabled;
 };
@@ -1681,7 +1692,7 @@ export const SshV2Required: IRule = {
     const first = blocks[0] ?? node;
     if (first !== node) return mergedPass('NOKIA-MGMT-002', node, first);
     const sshBlocks = blocks.flatMap((block) => kidsOf(tree, block).filter((c) => keyOf(c).toLowerCase() === 'ssh'));
-    const serverOff = sshBlocks.some((ssh) => sshServerDisabled(tree, ssh));
+    const serverOff = sshServerDisabled(tree, sshBlocks);
     const findings: RuleResult[] = [];
     if (sshBlocks.length === 0) {
       findings.push(
@@ -1694,22 +1705,23 @@ export const SshV2Required: IRule = {
         )
       );
     }
-    for (const ssh of sshBlocks) {
-      const version = childWithWord(tree, ssh, 'version');
-      if (version && /^version\s+1(-2)?$/i.test(keyOf(version))) {
-        findings.push(nfail('NOKIA-MGMT-002', version, 'error', 'SSH version 1 is enabled. SSHv1 is insecure and must be disabled.'));
-      }
-      const list = kidsOf(tree, ssh).find((c) => /^server-cipher-list(-v2)?$/.test(wordOf(c)));
-      if (!list) {
-        findings.push(
-          nfail('NOKIA-MGMT-002', ssh, 'warning', `No SSH server cipher list is configured; ${SSH_DEFAULT_LIST}`, true)
-        );
-      } else {
-        for (const cipher of kidsOf(tree, list).filter((c) => wordOf(c) === 'cipher')) {
-          const name = (/\bname\s+(\S+)/i.exec(keyOf(cipher))?.[1] ?? childValue(tree, cipher, 'name'))?.toLowerCase();
-          if (name !== undefined && WEAK_SSH_CIPHERS.has(name)) {
-            findings.push(nfail('NOKIA-MGMT-002', cipher, 'error', `Weak SSH cipher ${name} is in the server cipher list. Remove it.`));
-          }
+    // The last `version` line of all ssh blocks decides; a cipher list in any ssh block is the list in use
+    const version = sshBlocks.flatMap((ssh) => kidsOf(tree, ssh).filter((c) => wordOf(c) === 'version')).pop();
+    if (version && /^version\s+1(-2)?$/i.test(keyOf(version))) {
+      findings.push(nfail('NOKIA-MGMT-002', version, 'error', 'SSH version 1 is enabled. SSHv1 is insecure and must be disabled.'));
+    }
+    const lists = sshBlocks.flatMap((ssh) => kidsOf(tree, ssh).filter((c) => /^server-cipher-list(-v2)?$/.test(wordOf(c))));
+    const firstSsh = sshBlocks[0];
+    if (firstSsh && lists.length === 0) {
+      findings.push(
+        nfail('NOKIA-MGMT-002', firstSsh, 'warning', `No SSH server cipher list is configured; ${SSH_DEFAULT_LIST}`, true)
+      );
+    }
+    for (const list of lists) {
+      for (const cipher of kidsOf(tree, list).filter((c) => wordOf(c) === 'cipher')) {
+        const name = (/\bname\s+(\S+)/i.exec(keyOf(cipher))?.[1] ?? childValue(tree, cipher, 'name'))?.toLowerCase();
+        if (name !== undefined && WEAK_SSH_CIPHERS.has(name)) {
+          findings.push(nfail('NOKIA-MGMT-002', cipher, 'error', `Weak SSH cipher ${name} is in the server cipher list. Remove it.`));
         }
       }
     }

@@ -646,7 +646,7 @@ export const VyosInterfaceAddress: IRule = {
 
 /**
  * The custom rulesets of a `firewall` block: `name <x>` and `ipv6-name <x>`
- * (VyOS 1.3) and `ipv4`/`ipv6` > `name <x>` (VyOS 1.4 and later). The base
+ * (VyOS 1.3) and `ipv4`/`ipv6`/`bridge` > `name <x>` (VyOS 1.4 and later). The base
  * chains of 1.4 (`forward`, `input`, `output` > `filter`) are not rulesets
  * of this kind: their default action is accept when unset.
  */
@@ -655,8 +655,11 @@ const customRulesets = (firewall: ConfigNode): ConfigNode[] => {
   const found: ConfigNode[] = [];
   for (const child of firewall.children) {
     if (isRuleset(child, /^(?:name|ipv6-name)\s+\S+$/i)) found.push(child);
-    else if (isRuleset(child, /^ipv[46]$/i)) {
+    else if (isRuleset(child, /^(?:ipv[46]|bridge)$/i)) {
       for (const inner of child.children) if (isRuleset(inner, /^name\s+\S+$/i)) found.push(inner);
+    } else if (isRuleset(child, /^bridge\s+name$/i)) {
+      // set-format input: the parser keeps `bridge name` as one section whose children are the rulesets
+      found.push(...child.children);
     }
   }
   return found;
@@ -676,8 +679,13 @@ const lastDefaultAction = (ruleset: ConfigNode): { node: ConfigNode; action: str
  * VYOS-FW-001: Firewall rulesets should not default to accept
  *
  * `default-action accept` in a custom ruleset lets every packet that matches
- * no rule through. A ruleset without `default-action` is not reported: the
- * VyOS documentation says a custom rule set drops then.
+ * no rule through. A ruleset without `default-action` is not reported: a
+ * custom rule set drops then. Sources: docs.vyos.io (1.4 and later,
+ * firewall/ipv4, ipv6 and bridge pages): "If you do not configure the default
+ * action, the firewall uses accept in a base rule set and drop in a custom rule
+ * set"; VyOS 1.3: vyos/vyatta-cfg-firewall, branch equuleus,
+ * templates/firewall/{name,ipv6-name}/node.tag/default-action/node.def,
+ * `default: "drop"` (the 1.3 documentation states no default).
  */
 export const VyosFirewallDefaultAction: IRule = {
   id: 'VYOS-FW-001',
@@ -696,7 +704,7 @@ export const VyosFirewallDefaultAction: IRule = {
     if (rulesets.length === 0) {
       return {
         passed: true,
-        message: 'No firewall rulesets configured.',
+        message: 'No custom firewall rulesets configured.',
         ruleId: 'VYOS-FW-001',
         nodeId: node.id,
         level: 'info',
@@ -724,7 +732,7 @@ export const VyosFirewallDefaultAction: IRule = {
 
     return {
       passed: true,
-      message: 'No firewall ruleset has default-action accept.',
+      message: 'No custom firewall ruleset has default-action accept (a custom rule set drops when none is set).',
       ruleId: 'VYOS-FW-001',
       nodeId: node.id,
       level: 'info',
