@@ -98,10 +98,12 @@ export const RULE_EXAMPLES: Readonly<Record<string, RuleExample>> = {
  switchport mode access
  switchport access vlan 10
 `,
+        // BPDU guard too, so NET-ACCESS-004 passes this config as well.
         pass: `interface GigabitEthernet1/0/2
  switchport mode access
  switchport access vlan 10
  spanning-tree portfast
+ spanning-tree bpduguard enable
 `,
     },
     'JSON-CISCO-004': {
@@ -1185,6 +1187,95 @@ interface GigabitEthernet1/0/5
         pass: `interface GigabitEthernet0/1
  description LAN: office floor 2
  ip address 192.0.2.1 255.255.255.0
+`,
+    },
+    // ---- TS: Cisco IOS Layer 2 switching (physical ports, not shut down) ---
+    'NET-TRUNK-001': {
+        vendor: 'cisco',
+        // The rule judges only trunks whose description names a non-Cisco
+        // device ("Server:" is one of the words it looks for).
+        fail: `interface GigabitEthernet1/0/1
+ description Server: srv-01
+ switchport mode trunk
+`,
+        pass: `interface GigabitEthernet1/0/1
+ description Server: srv-01
+ switchport mode trunk
+ switchport nonegotiate
+`,
+    },
+    'NET-TRUNK-002': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet1/0/2
+ switchport mode trunk
+`,
+        pass: `interface GigabitEthernet1/0/2
+ switchport mode trunk
+ switchport trunk native vlan 999
+`,
+    },
+    'NET-TRUNK-003': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet1/0/3
+ switchport mode trunk
+`,
+        pass: `interface GigabitEthernet1/0/3
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20
+`,
+    },
+    'NET-ACCESS-001': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet1/0/5
+ switchport access vlan 10
+`,
+        pass: `interface GigabitEthernet1/0/5
+ switchport mode access
+ switchport access vlan 10
+`,
+    },
+    'NET-ACCESS-002': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet1/0/6
+ switchport mode access
+`,
+        pass: `interface GigabitEthernet1/0/6
+ switchport mode access
+ switchport access vlan 10
+`,
+    },
+    'NET-ACCESS-004': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet1/0/7
+ switchport mode access
+ switchport access vlan 10
+ spanning-tree portfast
+`,
+        pass: `interface GigabitEthernet1/0/7
+ switchport mode access
+ switchport access vlan 10
+ spanning-tree portfast
+ spanning-tree bpduguard enable
+`,
+    },
+    'NET-VLAN-004': {
+        vendor: 'cisco',
+        // The rule reports only "vtp version 1"; the domain is not judged.
+        fail: `vtp version 1
+`,
+        pass: `vtp domain EXAMPLE
+vtp version 3
+`,
+    },
+    'NET-VLAN-001': {
+        vendor: 'cisco',
+        // The rule reports a "name" line with no value; a VLAN with no
+        // "name" line passes.
+        fail: `vlan 10
+ name
+`,
+        pass: `vlan 10
+ name USERS
 `,
     },
     // ---- TS: Cisco IOS, ported rules ---
