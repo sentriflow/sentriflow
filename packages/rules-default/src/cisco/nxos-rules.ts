@@ -194,7 +194,9 @@ export const NxosSshKeyStrength: IRule = {
     const id = 'NXOS-MGMT-001';
     const keys = lastSettings(index, /ssh\s+key(?:\s|$)/, sshKeyOf).filter((l) => !/\bexport\b/i.test(l.text));
     if (keys.length === 0) {
-      if (index.whole && topMatching(index, /^no\s+feature\s+ssh\s*$/i).length === 0) {
+      // the last `[no] feature ssh` line decides whether SSH is off
+      const feature = topMatching(index, /^(?:no\s+)?feature\s+ssh\s*$/i).pop();
+      if (index.whole && !(feature && NO_FORM.test(feature.text))) {
         return [
           failAt(
             id,
@@ -1116,14 +1118,17 @@ const ntpKeyId = (line: NxosLine): number | undefined => {
   return n === null || n === undefined ? undefined : n;
 };
 
-/** Numbers written after a command, for example the ids of `ntp trusted-key 42`. */
+/** Numbers written after a command, for example the ids of `ntp trusted-key 42`; a later `no` form removes its ids. */
 const idsOf = (index: NxosIndex, pattern: RegExp, firstOnly: boolean): Set<number> => {
   const ids = new Set<number>();
   for (const l of topMatching(index, pattern)) {
-    const words = l.text.split(/\s+/).slice(2);
+    const negated = NO_FORM.test(l.text);
+    const words = l.text.replace(/^no\s+/i, '').split(/\s+/).slice(2);
     for (const w of firstOnly ? words.slice(0, 1) : words) {
       const n = /^\d+$/.test(w) ? parseInteger(w) : null;
-      if (n !== null) ids.add(n);
+      if (n === null) continue;
+      if (negated) ids.delete(n);
+      else ids.add(n);
     }
   }
   return ids;
@@ -1231,8 +1236,8 @@ export const NxosNtpServerKeys: IRule = {
     const id = 'NXOS-NTP-003';
     if (!lastSetting(index, /ntp\s+authenticate\s*$/)) return [];
     const sources = ntpSources(index);
-    const trusted = idsOf(index, /^ntp\s+trusted-key\s+\S+/i, false);
-    const defined = idsOf(index, /^ntp\s+authentication-key\s+\S+/i, true);
+    const trusted = idsOf(index, /^(?:no\s+)?ntp\s+trusted-key\s+\S+/i, false);
+    const defined = idsOf(index, /^(?:no\s+)?ntp\s+authentication-key\s+\S+/i, true);
     const results: RuleResult[] = [];
     for (const l of sources) {
       const key = ntpKeyId(l);
@@ -1349,6 +1354,27 @@ export const NxosSnmpUserPriv: IRule = {
   }),
 };
 
+/**
+ * The first `snmp-server user|community` line that no later `no snmp-server user <name>` or
+ * `no snmp-server community <name>` removes; undefined when every user and community was removed.
+ */
+const firstLiveSnmpLine = (index: NxosIndex): NxosLine | undefined => {
+  let live: Array<{ line: NxosLine; kind: string; name: string | undefined }> = [];
+  for (const l of topMatching(index, /^(?:no\s+)?snmp-server\s+(?:user|community)\s+\S/i)) {
+    const negated = NO_FORM.test(l.text);
+    const params = negated ? l.node.params.slice(1) : l.node.params;
+    const kind = params[1]?.toLowerCase() ?? '';
+    const name = params[2];
+    if (!negated) live.push({ line: l, kind, name });
+    else {
+      // a `no` form with an ACL keyword removes only the ACL of a community; any other removes the user or community
+      const removes = kind === 'community' ? !communityHasAcl(params.slice(3)) : params.length === 3;
+      if (removes) live = live.filter((x) => !(x.kind === kind && x.name === name));
+    }
+  }
+  return live[0]?.line;
+};
+
 const SNMP_ENFORCE_FAIL =
   'SNMPv3 privacy is not enforced: the agent accepts messages without authentication and encryption.';
 
@@ -1385,7 +1411,7 @@ export const NxosSnmpEnforcePriv: IRule = {
   },
   check: judgedOnce((index, anchor) => {
     const id = 'NXOS-SNMP-002';
-    const first = topMatching(index, /^snmp-server\s+(?:user|community)\s+\S/i)[0];
+    const first = firstLiveSnmpLine(index);
     if (!first) return [];
     // the last `[no] snmp-server globalEnforcePriv` line wins
     const globals = topMatching(index, /^(?:no\s+)?snmp-server\s+globalEnforcePriv(?=\s|$)/i);

@@ -3597,3 +3597,62 @@ describe('the last line wins over a later no form', () => {
     });
   }
 });
+
+describe('the last line of a setting wins, `no` forms included (indented and flat)', () => {
+  const flatten = (config: string): string => config.replace(/^[ \t]+/gm, '');
+  const withInterface = (config: string): string => `interface Ethernet1/1\n  no shutdown\n${config}`;
+  const forms = (config: string): string[] => [withInterface(config), flatten(withInterface(config))];
+  const HEAD = 'hostname leaf1\n';
+
+  test('NXOS-NTP-003: a later no ntp trusted-key or no ntp authentication-key removes the key', () => {
+    const keyed = `${HEAD}ntp authenticate\nntp authentication-key 42 md5 example-key\nntp trusted-key 42\nntp server 192.0.2.30 key 42\n`;
+    for (const [config, expected] of [
+      [keyed, 0],
+      [`${keyed}no ntp trusted-key 42\n`, 1],
+      [`${keyed}no ntp authentication-key 42\n`, 1],
+      [`${keyed}no ntp trusted-key 42\nntp trusted-key 42\n`, 0],
+      [`${keyed}no ntp authentication-key 42\nntp authentication-key 42 md5 example-key\n`, 0],
+    ] as const) {
+      for (const form of forms(config)) expect(failures(NxosNtpServerKeys, form, CiscoNXOSSchema)).toHaveLength(expected);
+    }
+  });
+
+  test('NXOS-SNMP-002: no finding once the only community or user is removed', () => {
+    const community = 'snmp-server community example-ro group network-operator\n';
+    const user = 'snmp-server user monitor network-operator auth sha example-auth priv example-priv\n';
+    for (const [config, expected] of [
+      [`${HEAD}${community}`, 1],
+      [`${HEAD}${community}no snmp-server community example-ro\n`, 0],
+      [`${HEAD}${user}`, 1],
+      [`${HEAD}${user}no snmp-server user monitor\n`, 0],
+      [`${HEAD}${community}no snmp-server community example-ro\n${user}`, 1],
+    ] as const) {
+      for (const form of forms(config)) {
+        expect(failures(NxosSnmpEnforcePriv, form, CiscoNXOSSchema)).toHaveLength(expected);
+        if (expected === 0) expect(results(NxosSnmpEnforcePriv, form)).toEqual([]);
+      }
+    }
+  });
+
+  test('NXOS-MGMT-001: feature ssh after no feature ssh turns SSH back on', () => {
+    for (const [config, expected] of [
+      [`${HEAD}no feature ssh\n`, 0],
+      [`${HEAD}no feature ssh\nfeature ssh\n`, 1],
+      [`${HEAD}feature ssh\nno feature ssh\n`, 0],
+    ] as const) {
+      for (const form of forms(config)) expect(failures(NxosSshKeyStrength, form, CiscoNXOSSchema)).toHaveLength(expected);
+    }
+  });
+});
+
+describe('NET-SEC-001 node id of a line password that equals a policy phrase', () => {
+  test('is masked under a line section, indented and flat', () => {
+    for (const word of ['secure-mode', 'Strength-Check', 'PROMPT USERNAME']) {
+      const nx = failures(CiscoNoPlaintextPasswords, `hostname leaf1\nline vty\n  password ${word}\n`, CiscoNXOSSchema);
+      expect(nx.map((r) => r.nodeId)).toEqual(['password ****']);
+      for (const config of [`hostname r1\nline vty 0 4\n password ${word}\n login\n`, `hostname r1\nline vty 0 4\npassword ${word}\nlogin\n`]) {
+        expect(failures(CiscoNoPlaintextPasswords, config).map((r) => r.nodeId)).toEqual(['password ****']);
+      }
+    }
+  });
+});

@@ -1574,7 +1574,7 @@ export const CiscoNoPlaintextPasswords: IRule = {
     if (!onLine && NXOS_PASSWORD_POLICIES.has(params.slice(1).join(' ').toLowerCase())) {
       return notApplicable;
     }
-    return evaluatePasswordStorage({
+    const result = evaluatePasswordStorage({
       ruleId: 'NET-SEC-001',
       node,
       label: onLine ? 'line password' : '"password" command',
@@ -1583,6 +1583,11 @@ export const CiscoNoPlaintextPasswords: IRule = {
         : `Use "secret" with ${STRONG_STORAGE_HINT} where the platform supports it.`,
       args: params.slice(1),
     });
+    // The shared mask leaves a policy phrase as it is; under a line section it is a password, so mask it here.
+    if (onLine && NXOS_PASSWORD_POLICIES.has(params.slice(1).join(' ').toLowerCase())) {
+      return { ...result, nodeId: 'password ****' };
+    }
+    return result;
   },
 };
 
