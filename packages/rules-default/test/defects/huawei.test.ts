@@ -63,10 +63,18 @@ const MSG = {
     isisSendOnly: (kind: 'area' | 'domain') =>
         `IS-IS ${kind} authentication authenticates sent packets only ("all-send-only"); received LSPs and SNPs are not checked. Remove "all-send-only".`,
     isisPass: (kind: 'area' | 'domain') => `IS-IS has ${kind} authentication configured.`,
+    isisSnp: (kind: 'area' | 'domain', opt: string) =>
+        `IS-IS has ${kind} authentication configured; received SNPs are not checked ("snp-packet ${opt}").`,
+    ntpPeers:
+        'No NTP server is configured ("ntp-service unicast-server <address>"): only "unicast-peer" lines are present, and a peer is not a server. Time synchronization is critical for logging.',
     isisNone: (kind: 'area' | 'domain') =>
         `IS-IS does not have ${kind} authentication configured. Enable MD5 authentication.`,
     isisSimple: (kind: 'area' | 'domain') =>
         `IS-IS ${kind} authentication is plain text (simple). Use MD5, HMAC-SHA256 or a keychain.`,
+    snmpDefault: (access: string) =>
+        `SNMPv1/v2c community configured (${access}). Community strings are sent in clear text whenever SNMPv1/v2c is enabled; use SNMPv3 with authentication and encryption.`,
+    snmpOff: (access: string) =>
+        `SNMPv1/v2c community configured (${access}) but "snmp-agent sys-info version" enables SNMPv3 only, so it is not served. Remove it: community strings are sent in clear text if SNMPv1/v2c is enabled later.`,
     snmp: (access: string) =>
         `SNMPv1/v2c community configured (${access}). Community strings travel in clear text; use SNMPv3 with authentication and encryption.`,
     snmpV3: (access: string) =>
@@ -245,7 +253,7 @@ describe('HUAWEI-VTY-003: idle timeout', () => {
         expect(outcomes(id, ui('idle-timeout 30 0'))).toEqual([good(0, MSG.vtyPass)]);
         expect(outcomes(id, ui('idle-timeout 31 0'))).toEqual([bad(1, MSG.vtyLong('31 minutes'))]);
         expect(outcomes(id, ui('idle-timeout 60'))).toEqual([bad(1, MSG.vtyLong('60 minutes'))]);
-        expect(outcomes(id, ui('idle-timeout 30 1'))).toEqual([bad(1, MSG.vtyLong('30 minutes 1 seconds'))]);
+        expect(outcomes(id, ui('idle-timeout 30 1'))).toEqual([bad(1, MSG.vtyLong('30 minutes 1 second'))]);
     });
     test('zero minutes and zero seconds disables the timeout, in either spelling', () => {
         expect(outcomes(id, ui('idle-timeout 0'))).toEqual([bad(1, MSG.vtyZero)]);
@@ -287,7 +295,11 @@ describe('HUAWEI-ISIS-001/002: send-only authentication', () => {
         expect(outcomes(domain, isis('domain-authentication-mode md5 cipher Key123'))).toEqual([good(0, MSG.isisPass('domain'))]);
     });
     test('snp-packet send-only checks received LSPs, so it still passes', () => {
-        expect(outcomes(area, isis('area-authentication-mode md5 cipher Key123 snp-packet send-only'))).toEqual([good(0, MSG.isisPass('area'))]);
+        expect(outcomes(area, isis('area-authentication-mode md5 cipher Key123 snp-packet send-only'))).toEqual([good(0, MSG.isisSnp('area', 'send-only'))]);
+        expect(outcomes(domain, isis('domain-authentication-mode md5 cipher Key123 snp-packet authentication-avoid'))).toEqual([good(0, MSG.isisSnp('domain', 'authentication-avoid'))]);
+    });
+    test('a later mode line without snp-packet drops the SNP note', () => {
+        expect(outcomes(area, isis('area-authentication-mode md5 cipher Key123 snp-packet send-only', 'area-authentication-mode md5 cipher Key123'))).toEqual([good(0, MSG.isisPass('area'))]);
     });
     test('area send-only does not fail the domain rule and the reverse', () => {
         const config = isis('area-authentication-mode md5 cipher Key123 all-send-only', 'domain-authentication-mode md5 cipher Key123');
@@ -332,8 +344,8 @@ describe('HUAWEI-SYS-004: SNMP communities', () => {
     const id = 'HUAWEI-SYS-004';
     test('read and write communities are each a finding, at their line', () => {
         expect(outcomes(id, 'snmp-agent\nsnmp-agent community read cipher %^%#a%^%#\nsnmp-agent community write cipher %^%#b%^%#\n')).toEqual([
-            bad(1, MSG.snmp('read-only')),
-            bad(2, MSG.snmp('read-write')),
+            bad(1, MSG.snmpDefault('read-only')),
+            bad(2, MSG.snmpDefault('read-write')),
         ]);
     });
     test('a configuration is judged once, not once per snmp-agent line', () => {
@@ -341,27 +353,28 @@ describe('HUAWEI-SYS-004: SNMP communities', () => {
         expect(got).toHaveLength(1);
     });
     test('children of a snmp-agent block are read', () => {
-        expect(outcomes(id, 'snmp-agent\n community read my-community\n')).toEqual([bad(1, MSG.snmp('read-only'))]);
+        expect(outcomes(id, 'snmp-agent\n community read my-community\n')).toEqual([bad(1, MSG.snmpDefault('read-only'))]);
     });
     test('communities without a leading snmp-agent line are found', () => {
-        expect(outcomes(id, 'sysname R1\nsnmp-agent community read cipher %^%#abc%^%#\n')).toEqual([bad(1, MSG.snmp('read-only'))]);
+        expect(outcomes(id, 'sysname R1\nsnmp-agent community read cipher %^%#abc%^%#\n')).toEqual([bad(1, MSG.snmpDefault('read-only'))]);
     });
     test('the v3 sentence needs a v3 user or version, not a v2c user', () => {
         const base = 'snmp-agent community read cipher %^%#abc%^%#\n';
-        expect(outcomes(id, `${base}snmp-agent usm-user v3 admin\n`)).toEqual([bad(0, MSG.snmpV3('read-only'))]);
-        expect(outcomes(id, `${base}snmp-agent sys-info version v3\n`)).toEqual([bad(0, MSG.snmpV3('read-only'))]);
-        expect(outcomes(id, `${base}snmp-agent usm-user v2c ops\n`)).toEqual([bad(0, MSG.snmp('read-only'))]);
-        expect(outcomes(id, `${base}snmp-agent sys-info version v2c\n`)).toEqual([bad(0, MSG.snmp('read-only'))]);
+        const v2c = `${base}snmp-agent sys-info version v2c\n`;
+        expect(outcomes(id, `${v2c}snmp-agent usm-user v3 admin\n`)).toEqual([bad(0, MSG.snmpV3('read-only'))]);
+        expect(outcomes(id, `${base}snmp-agent sys-info version v2c v3\n`)).toEqual([bad(0, MSG.snmpV3('read-only'))]);
+        expect(outcomes(id, `${v2c}snmp-agent usm-user v2c ops\n`)).toEqual([bad(0, MSG.snmp('read-only'))]);
+        expect(outcomes(id, v2c)).toEqual([bad(0, MSG.snmp('read-only'))]);
     });
     test('the v3 sentence also applies when v3 comes first', () => {
-        expect(outcomes(id, 'snmp-agent usm-user v3 admin\nsnmp-agent community write cipher %^%#abc%^%#\n')).toEqual([bad(1, MSG.snmpV3('read-write'))]);
+        expect(outcomes(id, 'snmp-agent usm-user v3 admin\nsnmp-agent sys-info version v1 v3\nsnmp-agent community write cipher %^%#abc%^%#\n')).toEqual([bad(2, MSG.snmpV3('read-write'))]);
     });
     test('community complexity-check is not a community', () => {
         expect(outcomes(id, 'snmp-agent community complexity-check disable\n')).toEqual([good(0, MSG.snmpPass)]);
     });
     test('undo removes that community only', () => {
         expect(outcomes(id, 'snmp-agent community read cipher %^%#a%^%#\nundo snmp-agent community read cipher %^%#a%^%#\n')).toEqual([good(0, MSG.snmpPass)]);
-        expect(outcomes(id, 'snmp-agent community read cipher %^%#a%^%#\nsnmp-agent community read cipher %^%#b%^%#\nundo snmp-agent community read cipher %^%#a%^%#\n')).toEqual([bad(1, MSG.snmp('read-only'))]);
+        expect(outcomes(id, 'snmp-agent community read cipher %^%#a%^%#\nsnmp-agent community read cipher %^%#b%^%#\nundo snmp-agent community read cipher %^%#a%^%#\n')).toEqual([bad(1, MSG.snmpDefault('read-only'))]);
     });
     test('v3 only passes', () => {
         expect(outcomes(id, 'snmp-agent\nsnmp-agent sys-info version v3\nsnmp-agent usm-user v3 admin\n')).toEqual([good(0, MSG.snmpPass)]);
@@ -373,6 +386,101 @@ describe('HUAWEI-SYS-004: SNMP communities', () => {
             expect(r.message).not.toMatch(/SeCrEt|plainsecret/);
             expect(r.nodeId).not.toMatch(/SeCrEt|plainsecret/);
         }
+    });
+});
+
+// ---- Fix round 1 ------------------------------------------------------------
+
+describe('VRP whole-configuration marker is sysname, at any depth', () => {
+    const log = 'HUAWEI-LOG-002';
+    const ntp = 'HUAWEI-SYS-002';
+    const absentBoth = (id: string, line: number) => [bad(line, id === log ? MSG.logAbsent : MSG.ntpAbsent, true)];
+    test('a banner file with sysname nested under [V...] is judged whole', () => {
+        const config = '[V200R003C00]\n#\n sysname DHCP\n#\n';
+        expect(outcomes(log, config)).toEqual(absentBoth(log, 0));
+        expect(outcomes(ntp, config)).toEqual(absentBoth(ntp, 0));
+    });
+    test('sysname nested under another section is judged whole (filewall.cfg shape)', () => {
+        const config = '# CLI_VERSION=V300R001\nright-manager server-group\n sysname SRG\n#\n';
+        expect(outcomes(log, config)[0]?.absent).toBe(true);
+        expect(outcomes(ntp, config)[0]?.absent).toBe(true);
+    });
+    test('a rip fragment with version 2 is not judged whole', () => {
+        const config = 'rip 1\n version 2\n network 198.51.100.0\n';
+        for (const id of [log, ntp, 'HUAWEI-SYS-004']) {
+            const got = outcomes(id, config);
+            expect(got.some((o) => !o.ok), id).toBe(false);
+            expect(got).toHaveLength(1);
+        }
+        expect(outcomes(log, config)[0]?.message).toMatch(/^Not judged/);
+    });
+    test('an ike peer fragment with version 2 is not judged whole', () => {
+        const config = 'ike peer p1\n version 2\n';
+        for (const id of [log, ntp]) expect(outcomes(id, config).some((o) => !o.ok), id).toBe(false);
+    });
+    test('a top-level version line alone does not make a VRP file whole', () => {
+        expect(outcomes(log, 'version 2\ninfo-center enable\n').some((o) => !o.ok)).toBe(false);
+    });
+});
+
+describe('HUAWEI-SYS-002: other NTP spellings and edge cases', () => {
+    const id = 'HUAWEI-SYS-002';
+    const passAt = (line: number) => [good(line, MSG.ntpPass)];
+    test('YunShan OS writes "ntp unicast-server" (oxidized S5700 V600R024 shape)', () => {
+        const config = '# Huawei YunShan OS\nsysname S5700\nntp ipv6 server disable\nntp unicast-server 192.0.2.21\nntp unicast-server 192.0.2.22\n';
+        expect(outcomes(id, config)).toEqual(passAt(3));
+        expect(outcomes(id, 'sysname S5700\nntp ipv6 unicast-server 2001:db8::1\n')).toEqual(passAt(1));
+        expect(outcomes(id, 'sysname S5700\nntp unicast-server 192.0.2.21\nundo ntp unicast-server 192.0.2.21\n')).toEqual([bad(0, MSG.ntpAbsent, true)]);
+    });
+    test('two servers in the "unicast-server ipv6" form: undoing one keeps the other', () => {
+        const two = 'sysname R1\nntp-service unicast-server ipv6 2001:db8::1\nntp-service unicast-server ipv6 2001:db8::2\n';
+        expect(outcomes(id, `${two}undo ntp-service unicast-server ipv6 2001:db8::1\n`)).toEqual(passAt(2));
+        expect(outcomes(id, `${two}undo ntp-service unicast-server ipv6 2001:db8::1\nundo ntp-service unicast-server ipv6 2001:db8::2\n`)).toEqual([bad(0, MSG.ntpAbsent, true)]);
+    });
+    test('a repeated server line anchors the pass at its first line', () => {
+        expect(outcomes(id, 'sysname R1\nntp-service enable\nntp-service unicast-server 192.0.2.1\nntp-service unicast-server 192.0.2.1\n')).toEqual(passAt(2));
+    });
+    test('a peer is not a server, and the message says so', () => {
+        expect(outcomes(id, 'sysname R1\nntp-service unicast-peer 192.0.2.1\n')).toEqual([bad(0, MSG.ntpPeers, true)]);
+        expect(outcomes(id, 'sysname R1\nntp unicast-peer 192.0.2.1\n')).toEqual([bad(0, MSG.ntpPeers, true)]);
+    });
+});
+
+describe('HUAWEI-SYS-004: what the SNMP version line enables', () => {
+    const id = 'HUAWEI-SYS-004';
+    const c = 'snmp-agent community read cipher %^%#a%^%#\n';
+    test('version all enables v1/v2c: the clear-text message, without a v3 claim', () => {
+        expect(outcomes(id, `${c}snmp-agent sys-info version all\n`)).toEqual([bad(0, MSG.snmp('read-only'))]);
+    });
+    test('version v1 enables v1/v2c', () => {
+        expect(outcomes(id, `${c}snmp-agent sys-info version v1\n`)).toEqual([bad(0, MSG.snmp('read-only'))]);
+    });
+    test('version v3 only: the community is not served, an info finding', () => {
+        expect(outcomes(id, `${c}snmp-agent sys-info version v3\n`)).toEqual([
+            { ok: false, level: 'info', line: 0, absent: false, message: MSG.snmpOff('read-only') },
+        ]);
+    });
+    test('version v2c v3 gets the v3 sentence; no version line gets the neutral message', () => {
+        expect(outcomes(id, `${c}snmp-agent sys-info version v2c v3\n`)).toEqual([bad(0, MSG.snmpV3('read-only'))]);
+        expect(outcomes(id, c)).toEqual([bad(0, MSG.snmpDefault('read-only'))]);
+    });
+    test('the last version line wins and undo returns to no version line', () => {
+        expect(outcomes(id, `${c}snmp-agent sys-info version v2c\nsnmp-agent sys-info version v3\n`)[0]?.level).toBe('info');
+        expect(outcomes(id, `${c}snmp-agent sys-info version v3\nsnmp-agent sys-info version v2c\n`)).toEqual([bad(0, MSG.snmp('read-only'))]);
+        expect(outcomes(id, `${c}snmp-agent sys-info version v3\nundo snmp-agent sys-info version\n`)).toEqual([bad(0, MSG.snmpDefault('read-only'))]);
+    });
+    test('undo of a community by name, with or without read or write', () => {
+        const both = 'snmp-agent community read cipher %^%#a%^%#\nsnmp-agent community write cipher %^%#a%^%#\n';
+        expect(outcomes(id, `${both}undo snmp-agent community write cipher %^%#a%^%#\n`)).toEqual([bad(0, MSG.snmpDefault('read-only'))]);
+        expect(outcomes(id, `${both}undo snmp-agent community read cipher %^%#a%^%#\n`)).toEqual([bad(1, MSG.snmpDefault('read-write'))]);
+        expect(outcomes(id, `${both}undo snmp-agent community cipher %^%#a%^%#\n`)).toEqual([good(0, MSG.snmpPass)]);
+    });
+});
+
+describe('HUAWEI-VTY-003: message grammar', () => {
+    test('one second is singular', () => {
+        expect(outcomes('HUAWEI-VTY-003', 'user-interface vty 0 4\n idle-timeout 30 1\n')).toEqual([bad(1, MSG.vtyLong('30 minutes 1 second'))]);
+        expect(outcomes('HUAWEI-VTY-003', 'user-interface vty 0 4\n idle-timeout 30 2\n')).toEqual([bad(1, MSG.vtyLong('30 minutes 2 seconds'))]);
     });
 });
 

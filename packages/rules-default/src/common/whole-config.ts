@@ -42,7 +42,8 @@ export interface JudgeOnceOptions {
    * Look for the marker in nested statements too. A platform that prints its
    * global lines indented (Huawei VRP after a `[V200R003C00]` banner) gets
    * them nested under the line before, so `sysname` is not a top-level
-   * statement there.
+   * statement there. A marker found in any section, an interface included,
+   * makes the input whole.
    */
   searchNested?: boolean;
 }

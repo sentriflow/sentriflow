@@ -44,9 +44,11 @@ import { absentFinding, judgeOnce } from '../common/whole-config';
 /**
  * `display current-configuration` indents its global lines after a version
  * banner, and the parser nests them under the line before: `sysname` can be
- * nested, so the whole-configuration marker is searched at any depth.
+ * nested, so the whole-configuration marker is searched at any depth. Only
+ * `sysname` marks a whole file: `version` also stands inside `rip` and
+ * `ike peer` blocks, so a fragment would pass for a whole configuration.
  */
-const WHOLE_VRP = { searchNested: true } as const;
+const WHOLE_VRP = { wholeMarker: /^sysname\s+\S/i, searchNested: true } as const;
 
 // ============================================================================
 // System Security Rules
@@ -109,18 +111,25 @@ export const NtpRequired: IRule = {
     remediation: 'Configure NTP using "ntp-service unicast-server <ip-address>" command.',
   },
   check: judgeOnce((_statements, anchor, context) => {
+    // `ntp-service ...` on VRP, `ntp ...` on YunShan OS; a bare `unicast-server` is nested under `ntp-service`.
+    const server = '(?:(?:ntp-service|ntp)\\s+)?(?:ipv6\\s+)?unicast-server\\s+(?:ipv6\\s+)?(\\S+)(?:\\s+.*?\\bvpn-instance\\s+(\\S+))?';
     const first = configuredServers(
       context,
       anchor,
-      /^(?:ntp-service\s+)?(?:ipv6\s+)?unicast-server\s+(\S+)(?:\s+.*?\bvpn-instance\s+(\S+))?/i,
-      /^undo\s+(?:ntp-service\s+)?(?:ipv6\s+)?unicast-server\s+(\S+)(?:\s+.*?\bvpn-instance\s+(\S+))?/i
+      new RegExp(`^${server}`, 'i'),
+      new RegExp(`^undo\\s+${server}`, 'i')
     )[0];
     if (!first) {
+      const peers = globalLines(context, anchor).some((n) =>
+        /^(?:(?:ntp-service|ntp)\s+)?(?:ipv6\s+)?unicast-peer\s+\S/i.test(lineOf(n))
+      );
       return absentFinding(
         'HUAWEI-SYS-002',
         anchor,
         'warning',
-        'No NTP server is configured ("ntp-service unicast-server <address>"). Time synchronization is critical for logging.'
+        peers
+          ? 'No NTP server is configured ("ntp-service unicast-server <address>"): only "unicast-peer" lines are present, and a peer is not a server. Time synchronization is critical for logging.'
+          : 'No NTP server is configured ("ntp-service unicast-server <address>"). Time synchronization is critical for logging.'
       );
     }
     return pass('HUAWEI-SYS-002', first, 'NTP server is configured.');
@@ -203,16 +212,25 @@ export const SnmpV3Recommended: IRule = {
   },
   check: judgeOnce((_statements, anchor, context) => {
     const community = /^(?:snmp-agent\s+)?community\s+(read|write)\s+(?:(?:irreversible-)?cipher\s+)?(\S+)/i;
-    const undoCommunity = /^undo\s+(?:snmp-agent\s+)?community\s+(read|write)\s+(?:(?:irreversible-)?cipher\s+)?(\S+)/i;
+    // `undo ... community [read|write] [cipher] <name>`: without read or write it removes the name in both.
+    const undoCommunity = /^undo\s+(?:snmp-agent\s+)?community\s+(?:(read|write)\s+)?(?:(?:irreversible-)?cipher\s+)?(\S+)/i;
     const v3User = /^(?:snmp-agent\s+)?usm-user\s+v3\b/i;
-    const v3Version = /^(?:snmp-agent\s+)?sys-info\s+version\b.*\bv3\b/i;
+    const version = /^(?:snmp-agent\s+)?sys-info\s+version\s+(.+)$/i;
+    const undoVersion = /^undo\s+(?:snmp-agent\s+)?sys-info\s+version\b/i;
     const active = new Map<string, { node: ConfigNode; access: string }>();
-    let hasV3 = false;
+    let hasV3User = false;
+    // Tokens of the last `snmp-agent sys-info version` line; none means the platform default (SNMPv3, per Huawei's S9300 manual).
+    let versions: string[] | undefined;
     for (const n of globalLines(context, anchor)) {
       const text = lineOf(n);
+      if (undoVersion.test(text)) {
+        versions = undefined;
+        continue;
+      }
       const undone = undoCommunity.exec(text);
-      if (undone?.[1] && undone[2]) {
-        active.delete(`${undone[1].toLowerCase()}|${undone[2]}`);
+      if (undone?.[2] && !community.test(text)) {
+        const name = undone[2];
+        for (const access of undone[1] ? [undone[1].toLowerCase()] : ['read', 'write']) active.delete(`${access}|${name}`);
         continue;
       }
       const added = community.exec(text);
@@ -221,21 +239,41 @@ export const SnmpV3Recommended: IRule = {
         active.set(`${added[1].toLowerCase()}|${added[2]}`, { node: n, access });
         continue;
       }
-      if (v3User.test(text) || v3Version.test(text)) hasV3 = true;
+      const ver = version.exec(text);
+      if (ver?.[1]) versions = ver[1].toLowerCase().split(/\s+/);
+      else if (v3User.test(text)) hasV3User = true;
     }
     if (active.size === 0) {
       return pass('HUAWEI-SYS-004', anchor, 'No SNMPv1/v2c community string is configured.');
     }
-    return [...active.values()].map(({ node, access }) =>
-      fail(
+    const clearText = versions?.some((v) => v === 'v1' || v === 'v2c' || v === 'all') === true;
+    const v3Also = hasV3User || versions?.includes('v3') === true;
+    return [...active.values()].map(({ node, access }) => {
+      if (versions && !clearText) {
+        return fail(
+          'HUAWEI-SYS-004',
+          node,
+          'info',
+          `SNMPv1/v2c community configured (${access}) but "snmp-agent sys-info version" enables SNMPv3 only, so it is not served. Remove it: community strings are sent in clear text if SNMPv1/v2c is enabled later.`
+        );
+      }
+      if (!versions) {
+        return fail(
+          'HUAWEI-SYS-004',
+          node,
+          'warning',
+          `SNMPv1/v2c community configured (${access}). Community strings are sent in clear text whenever SNMPv1/v2c is enabled; use SNMPv3 with authentication and encryption.`
+        );
+      }
+      return fail(
         'HUAWEI-SYS-004',
         node,
         'warning',
-        hasV3
+        v3Also
           ? `SNMPv1/v2c community configured (${access}). SNMPv3 is also configured; the communities still travel in clear. Remove them.`
           : `SNMPv1/v2c community configured (${access}). Community strings travel in clear text; use SNMPv3 with authentication and encryption.`
-      )
-    );
+      );
+    });
   }, WHOLE_VRP),
 };
 
@@ -619,7 +657,10 @@ export const VtyIdleTimeoutRequired: IRule = {
         );
       }
       if (parts.minutes * 60 + parts.seconds > 30 * 60) {
-        const written = parts.seconds === 0 ? `${parts.minutes} minutes` : `${parts.minutes} minutes ${parts.seconds} seconds`;
+        const written =
+          parts.seconds === 0
+            ? `${parts.minutes} minutes`
+            : `${parts.minutes} minutes ${parts.seconds} ${parts.seconds === 1 ? 'second' : 'seconds'}`;
         return fail('HUAWEI-VTY-003', last, 'warning', `Idle timeout is ${written}. Consider reducing to 30 minutes or less.`);
       }
     }
@@ -1746,17 +1787,20 @@ const isisAuthCheck = (ruleId: string, keyword: string, kind: string, skipLevel:
     // The last mode line decides; `undo` takes it away.
     let mode: string | undefined;
     let sendOnly = false;
+    let snp: string | undefined;
     for (const c of node.children) {
       const text = lineOf(c);
       if (new RegExp(`^undo\\s+${keyword}\\b`, 'i').test(text)) {
         mode = undefined;
         sendOnly = false;
+        snp = undefined;
         continue;
       }
       const found = authModeOf(text, keyword);
       if (found !== undefined) {
         mode = found;
         sendOnly = /\sall-send-only(?:\s|$)/i.test(text);
+        snp = /\ssnp-packet\s+(send-only|authentication-avoid)(?:\s|$)/i.exec(text)?.[1]?.toLowerCase();
       }
     }
     if (mode === 'simple') {
@@ -1772,6 +1816,9 @@ const isisAuthCheck = (ruleId: string, keyword: string, kind: string, skipLevel:
         'warning',
         `IS-IS ${kind} authentication authenticates sent packets only ("all-send-only"); received LSPs and SNPs are not checked. Remove "all-send-only".`
       );
+    }
+    if (snp) {
+      return pass(ruleId, node, `IS-IS has ${kind} authentication configured; received SNPs are not checked ("snp-packet ${snp}").`);
     }
     return pass(ruleId, node, `IS-IS has ${kind} authentication configured.`);
   };
