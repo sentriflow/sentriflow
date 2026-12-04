@@ -56,7 +56,7 @@ SentriFlow generates SARIF reports conforming to the [SARIF 2.1.0 specification]
       "tool": {
         "driver": {
           "name": "Sentriflow",
-          "version": "0.10.0",
+          "version": "0.11.0",
           "informationUri": "https://github.com/sentriflow/sentriflow",
           "rules": [...],
           "supportedTaxonomies": [...]
@@ -81,7 +81,7 @@ The `tool.driver` object identifies SentriFlow and its version:
   "tool": {
     "driver": {
       "name": "Sentriflow",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "informationUri": "https://github.com/sentriflow/sentriflow",
       "rules": [...]
     }
@@ -403,7 +403,7 @@ Here is a complete example of SentriFlow SARIF output for a single configuration
       "tool": {
         "driver": {
           "name": "Sentriflow",
-          "version": "0.10.0",
+          "version": "0.11.0",
           "informationUri": "https://github.com/sentriflow/sentriflow",
           "rules": [
             {
@@ -414,6 +414,11 @@ Here is a complete example of SentriFlow SARIF output for a single configuration
               },
               "defaultConfiguration": {
                 "level": "error"
+              },
+              "helpUri": "https://www.sentriflow.com.au/rules/CISCO-MGMT-004/",
+              "help": {
+                "text": "Configure \"ip ssh version 2\" to enforce SSHv2 only.\n\nSee https://www.sentriflow.com.au/rules/CISCO-MGMT-004/",
+                "markdown": "Configure \"ip ssh version 2\" to enforce SSHv2 only.\n\n[Rule documentation](https://www.sentriflow.com.au/rules/CISCO-MGMT-004/)"
               },
               "relationships": [
                 {
@@ -438,6 +443,11 @@ Here is a complete example of SentriFlow SARIF output for a single configuration
               },
               "defaultConfiguration": {
                 "level": "error"
+              },
+              "helpUri": "https://www.sentriflow.com.au/rules/NET-SNMP-002/",
+              "help": {
+                "text": "Use complex, non-default SNMP community strings. Preferably migrate to SNMPv3.\n\nSee https://www.sentriflow.com.au/rules/NET-SNMP-002/",
+                "markdown": "Use complex, non-default SNMP community strings. Preferably migrate to SNMPv3.\n\n[Rule documentation](https://www.sentriflow.com.au/rules/NET-SNMP-002/)"
               },
               "relationships": [
                 {
