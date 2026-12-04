@@ -1,8 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Community chat (Discord)
-    url: https://discord.gg/ZWsEfUW5
-    about: Ask questions and discuss SentriFlow with the community.
+  - name: Ask a question
+    url: https://github.com/sentriflow/sentriflow/discussions/categories/q-a
+    about: Questions about the CLI, the VS Code extension, the GitHub Action or a rule's result go to Discussions.
+  - name: Suggest an idea
+    url: https://github.com/sentriflow/sentriflow/discussions/categories/ideas
+    about: Ideas for rules, platforms and workflows go to Discussions.
   - name: Documentation
     url: https://docs.sentriflow.com.au
     about: Read the docs before opening an issue.
