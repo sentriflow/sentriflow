@@ -1,9 +1,18 @@
 {
   "name": "sentriflow-vscode",
-  "displayName": "SentriFlow Compliance Validator",
-  "description": "Validate network configurations against security best practices and compliance rules. Supports Cisco, Juniper, Arista, and more.",
-  "version": "0.6.0",
+  "displayName": "SentriFlow — Network Config Linter",
+  "description": "Finds security and operational issues in network device configurations from Cisco, Juniper, Arista, Palo Alto, Fortinet and more.",
+  "version": "0.6.1",
   "license": "Apache-2.0",
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#0a0a0a",
+    "theme": "dark"
+  },
+  "homepage": "https://www.sentriflow.com.au",
+  "bugs": {
+    "url": "https://github.com/sentriflow/sentriflow/issues"
+  },
   "qna": "marketplace",
   "privacy": {
     "dataCollection": {
@@ -20,19 +29,39 @@
   },
   "main": "./dist/extension.js",
   "categories": [
-    "Other",
     "Linters"
   ],
   "keywords": [
     "network",
-    "compliance",
+    "network-config",
+    "linter",
+    "lint",
     "security",
+    "hardening",
     "configuration",
-    "validation",
+    "router",
+    "switch",
+    "firewall",
     "cisco",
+    "ios",
+    "nx-os",
     "juniper",
+    "junos",
     "arista",
-    "best-practices"
+    "eos",
+    "palo-alto",
+    "pan-os",
+    "fortinet",
+    "fortigate",
+    "aruba",
+    "mikrotik",
+    "routeros",
+    "huawei",
+    "nokia",
+    "vyos",
+    "cumulus",
+    "extreme",
+    "netdevops"
   ],
   "activationEvents": [
     "onLanguage:network-config",
@@ -601,7 +630,7 @@
         "sentriflow.packVendorOverrides": {
           "type": "object",
           "default": {},
-          "description": "Per-pack vendor settings. Use 'SENTRIFLOW: Show Rule Packs' command to manage.",
+          "description": "Per-pack vendor settings. Use the 'SentriFlow: Show Rule Packs' command to manage.",
           "additionalProperties": {
             "type": "object",
             "properties": {
@@ -702,7 +731,7 @@
       {
         "id": "sentriflow.welcome",
         "title": "Get Started with SentriFlow",
-        "description": "Learn how to validate network configurations against compliance rules",
+        "description": "Learn how to check network configurations for security and operational issues",
         "steps": [
           {
             "id": "openFile",
@@ -717,7 +746,7 @@
           },
           {
             "id": "scan",
-            "title": "Scan for Compliance Issues",
+            "title": "Scan for Issues",
             "description": "SentriFlow automatically scans your configuration. You can also manually trigger a scan.\n\n[Scan Now](command:sentriflow.scan)",
             "media": {
               "markdown": "Issues are shown as inline diagnostics in the editor and in the Problems panel."

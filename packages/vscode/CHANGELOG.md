@@ -1,46 +1,46 @@
 # Changelog
 
-All notable changes to SentriFlow Compliance Validator will be documented in this file.
+All notable changes to SentriFlow for VS Code are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-04
+
+### Changed
+- Store page rewritten for first-time visitors: what the extension checks, getting started, supported platforms and file types, and reference tables for every command and setting.
+- New extension icon, gallery banner, homepage and issue tracker links. The display name is now "SentriFlow — Network Config Linter" and the description lists the supported vendors. The welcome walkthrough and one setting description were reworded to match.
+- No change to the extension's behaviour, rules or settings.
+
 ## [0.6.0] - 2026-12-04
 
+### Security
+- **Custom JSON rules no longer execute code** - `expr` checks in custom JSON rules (`~/.sentriflow/rules`) are evaluated by a restricted expression interpreter instead of Node.js `vm`; affected versions <= 0.5.6. See the [security policy](https://github.com/sentriflow/sentriflow/blob/main/SECURITY.md).
+
 ### Added
-- Bundles the 0.11.0 rule set: 569 rules, including the FortiGate, Juniper JunOS and Palo Alto PAN-OS rules ported from the former commercial set in 0.8.0 and the Cisco IOS, Juniper, Arista and Aruba rules opened in 0.11.0. The rule, parser and vendor-detection changes are those of SentriFlow 0.11.0; see the project changelog.
+- Bundles the 0.11.0 rule set: 569 rules, including the FortiGate, Juniper JunOS and Palo Alto PAN-OS rules ported from the former commercial set in 0.8.0 and the Cisco IOS, Juniper, Arista and Aruba rules opened in 0.11.0. The rule, parser and vendor-detection changes are those of SentriFlow 0.11.0; see the [project changelog](https://github.com/sentriflow/sentriflow/blob/main/CHANGELOG.md).
 - Built-in rule ids in the Problems panel link to `https://www.sentriflow.com.au/rules/<ID>/`. Rules from custom JSON rules and other extensions' rule packs keep a plain id.
 - Rules that inspect many entries report one diagnostic per offending entry at its own line, instead of one for the first.
-- Inline suppressions accept `RULE:word` to silence one of several findings on a line; `sentriflow-enable RULE` also ends `RULE:word` ranges.
+- **Inline suppressions** - `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable`/`sentriflow-enable` and `sentriflow-disable-file` comments in configurations hide the matching diagnostics, exactly as in the CLI. `RULE:word` silences one of several findings on a line; `sentriflow-enable RULE` also ends `RULE:word` ranges.
+- **Migrate Suppressions to Shared File** command - Moves suppressions stored only in VS Code workspace state by earlier versions to `.sentriflow-suppressions.json` (offered once per workspace). Until migrated they still apply and are shown as "workspace only".
+- JSON schema validation for `.sentriflow-suppressions.json`.
 - Rule details list every selector of a rule that has several.
-
-### Removed
-- **BREAKING: licence and cloud pack features** (decision 0004). The License view, the `Enter License Key`, `Clear License Key`, `Show License Status`, `Check for Pack Updates`, `Download Pack Updates`, `Reload Rule Packs` and `Show Pack Status` commands, and the `sentriflow.packs.enabled`, `sentriflow.packs.directory`, `sentriflow.packs.autoUpdate` and `sentriflow.packs.showInTree` settings are gone, together with the code that loaded encrypted `.grx2`/`.grpx` packs from `~/.sentriflow/packs`.
-- The extension makes no network calls and no longer reads a machine identifier; the `node-machine-id` dependency is removed.
-
-### Unchanged
-- The extension API (`registerRulePack`, `unregisterRulePack`, `getRegisteredPacks`, `getPackInfo` and the legacy methods) is unchanged, so other extensions can still contribute rules.
-
-### Fixed
-- `sentriflow.defaultVendor` offered `vyos-vyos`, which the engine does not recognise, so VyOS silently fell back to auto-detection; the option is now `vyos`. If you chose VyOS before, select it again.
-- Diagnostics no longer go stale after editing a line inside a block: the incremental parser re-parses the whole edited section.
-
-## [0.6.0] - 2026-12-01
-
-### Security
-- **Custom JSON rules no longer execute code** - `expr` checks in custom JSON rules (`~/.sentriflow/rules`) are evaluated by a restricted expression interpreter instead of Node.js `vm`; affected versions <= 0.5.6. See the 0.6.0 security advisory and SECURITY.md.
 
 ### Changed
 - **Undetected vendors are reported instead of guessed** - When auto-detection finds no vendor, SentriFlow no longer scans the file as Cisco IOS. It shows an Information hint at line 1 (with a "Choose vendor for this file..." quick fix) and a "Vendor: undetected" status bar item; low-confidence detections show a hint too.
 - **Parser warnings are visible** - Unbalanced braces, unterminated banners and set/brace format mixes now appear as Information diagnostics (source `sentriflow-parser`) at the affected lines.
 - **Suppressions are shared with the CLI** - "Suppress This Occurrence" and "Suppress Rule in This File" now ask for a reason and write to `.sentriflow-suppressions.json` at the root of the workspace folder, which the CLI and CI honour when run from that folder. Commit the file to share suppressions with your team.
 
-### Added
-- **Inline suppressions** - `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable`/`sentriflow-enable` and `sentriflow-disable-file` comments in configurations hide the matching diagnostics, exactly as in the CLI.
-- **Migrate Suppressions to Shared File** command - Moves suppressions stored only in VS Code workspace state by earlier versions to `.sentriflow-suppressions.json` (offered once per workspace). Until migrated they still apply and are shown as "workspace only".
-- JSON schema validation for `.sentriflow-suppressions.json`.
+### Removed
+- **BREAKING: licence and cloud pack features.** SentriFlow's hosted licensing and rule-pack service has been shut down and the former commercial rules are part of the bundled rule set, so the extension no longer needs licence or download features. The License view, the `Enter License Key`, `Clear License Key`, `Show License Status`, `Check for Pack Updates`, `Download Pack Updates`, `Reload Rule Packs` and `Show Pack Status` commands, and the `sentriflow.packs.enabled`, `sentriflow.packs.directory`, `sentriflow.packs.autoUpdate` and `sentriflow.packs.showInTree` settings are gone, together with the code that loaded encrypted `.grx2`/`.grpx` packs from `~/.sentriflow/packs`. Entries below for 0.2.3 to 0.5.6 that mention licences, the License view, encrypted packs or pack tiers describe these removed features.
+- The extension makes no network calls and no longer reads a machine identifier; the `node-machine-id` dependency is removed.
+- Not removed: the extension API (`registerRulePack`, `unregisterRulePack`, `getRegisteredPacks`, `getPackInfo` and the legacy methods) is unchanged, so other extensions can still contribute rules.
+
+### Fixed
+- `sentriflow.defaultVendor` offered `vyos-vyos`, which the engine does not recognise, so VyOS silently fell back to auto-detection; the option is now `vyos`. If you chose VyOS before, select it again.
+- Diagnostics no longer go stale after editing a line inside a block: the incremental parser re-parses the whole edited section.
 
 ## [0.5.6] - 2026-01-17
 
@@ -50,11 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Activity Bar Reordering** - Suppressions panel moved between IP Addresses and License sections
-
-### Technical
-- Proper Disposable pattern for EventEmitters and subscriptions
-- Type-safe `diagnostic.code` handling (replaced unsafe casts with type guards)
-- Bounds checking for `document.lineAt()` calls
+- Internal: event emitters and subscriptions are disposed properly, `diagnostic.code` is handled with type guards, and `document.lineAt()` calls are bounds-checked
 
 ## [0.5.5] - 2026-01-17
 
@@ -71,11 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Status bar suppression indicator** - Shows active suppression count in tooltip
 - **Context key** - `sentriflow.hasSuppressions` available for keyboard shortcut when clauses
 
-### Technical
-- New `SuppressionManager` service with CRUD operations and change events
-- `SuppressionsTreeProvider` for TreeView display
-- `SentriFlowCodeActionProvider` for quick fix menu integration
-- Extracted pure helper functions to `suppressionHelpers.ts` for testability
+### Changed
+- Internal: suppressions are managed by a dedicated service that drives the Suppressions view and the quick fix menu
 
 ## [0.5.4] - 2026-01-16
 
@@ -98,10 +91,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.5.2] - 2026-01-13
 
 ### Added
-- **Multi-Tier Pack Support** - Professional and Enterprise licenses can now decrypt packs from all entitled tiers:
+- **Multi-Tier Pack Support** - Professional and Enterprise licences can now decrypt packs from all entitled tiers (removed in 0.6.0):
   - Professional: access to both Basic and Professional rule packs
   - Enterprise: access to Basic, Professional, and Enterprise rule packs
-  - Automatic TMK selection based on pack tier header
+  - The pack key is chosen automatically from the pack's tier
 
 ### Changed
 - **Tier Naming** - Renamed 'Community' tier to 'Basic' for clarity
@@ -117,7 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `ui/` - Status bar management
   - `utils/` - Helper functions
 - **Improved Code Organization** - All 29+ command handlers extracted to specialized modules
-- **Better Maintainability** - No circular dependencies, cleaner separation of concerns
+- **Better Maintainability** - No circular dependencies, cleaner separation of concerns; bundle size unchanged
 - **Custom Rules System Directory** - Custom rules now stored in system directory instead of workspace:
   - Unix/macOS: `~/.sentriflow/rules/`
   - Windows: `%USERPROFILE%\.sentriflow\rules\`
@@ -128,12 +121,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Custom Rules Pack Toggle** - Custom Rules pack now properly responds to enable/disable toggle with correct icon state
 - **Custom Rules Pack Visibility** - Pack now shows as disabled instead of disappearing when custom rules are disabled
 
-### Technical
-- Extension.ts reduced from 5,200+ to ~1,200 lines
-- Bundle size unchanged (within 1.5% of previous version)
-- All 1,205 tests passing
-- TypeScript strict mode compliance verified
-- Added DRY constants for system paths (SENTRIFLOW_HOME, DEFAULT_RULES_DIRECTORY, CACHE_DIRECTORY) in core package
 
 ## [0.4.0] - 2026-01-11
 
@@ -153,6 +140,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - "Delete Custom Rule" - Remove rule from source file with confirmation (context menu)
 - **Enable/Disable Custom Rules** - Toggle custom rules on/off with inline icons, same as built-in rules
 - **Smart Rule Copying** - When copying a custom rule, preserves the full JSON including check logic; built-in rules get a template placeholder
+- `sentriflow.customRules.enabled` setting - Enable/disable custom rules loading (default: true)
+- `sentriflow.customRules.disabledRules` setting - List of custom rule IDs to disable
 
 ### Fixed
 - **Custom Rules Not Applied Immediately** - When editing a custom rules JSON file, config files are now rescanned immediately instead of waiting until you switch editors
@@ -161,19 +150,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Disabled Custom Rules Not Tracked** - Custom rules now properly show disabled state in tree view
 
 ### Security
-- **SEC-001: XSS Prevention** - Removed `isTrusted` and `supportHtml` from HoverProvider markdown to prevent XSS
-- **SEC-002: Secure Nonce** - Replaced `Math.random()` with `crypto.randomBytes()` for CSP nonce generation
+- **XSS Prevention** - Removed `isTrusted` and `supportHtml` from hover markdown to prevent XSS
+- **Secure Nonce** - Replaced `Math.random()` with `crypto.randomBytes()` for the Settings view's CSP nonce
 
 ### Changed
-- **DRY-001: Rule Sorting** - Extracted `compareRulesByLevel` utility to eliminate duplicate sorting logic
-- **DRY-002: Comma Parsing** - Extracted `parseCommaSeparated` utility for disabled rules parsing
-- **PERF-001: Tags Caching** - Added caching for `getAllTags()` to improve tree view performance
+- **Tags Caching** - The By Tag section is cached, so the Rules view refreshes faster
+- Internal: rule sorting and comma-separated rule id parsing share common helpers
 
-### New Settings
-- `sentriflow.customRules.enabled` - Enable/disable custom rules loading (default: true)
-- `sentriflow.customRules.disabledRules` - List of custom rule IDs to disable
-
-## [0.3.6] - 2025-01-08
+## [0.3.6] - 2026-01-08
 
 ### Added
 - **Persistent Debug Setting** - New `sentriflow.debug` setting that persists across window reloads:
@@ -184,7 +168,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Entitled Feeds Display** - License panel now shows entitled feeds section with load status and source indicators
 
-## [0.3.5] - 2025-01-06
+## [0.3.5] - 2026-01-06
 
 ### Added
 - **Bulk Scanning from Explorer** - Right-click context menu support for scanning folders and multiple files:
@@ -232,10 +216,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Windows: `%USERPROFILE%\.sentriflow\packs`
   - Leave setting empty to use platform default
 - **Enhanced Debug Logging** - Debug mode now shows API URL and machine ID for troubleshooting
-- **Machine ID Verification** - License bound to a specific machine now verified at load time
+- **Machine ID Verification** - A licence bound to a specific machine is now verified at load time
 
 ### Fixed
-- **Portable License Loading** - Fixed TMK unwrap failure for portable licenses by using `portable-pack` convention for machine ID
+- **Portable License Loading** - Fixed packs failing to unlock with a portable (not machine-bound) licence
 - **TreeView Unique IDs** - Fixed "Data tree node not found" error by adding unique IDs to LicenseTreeItem
 - **License Info Visibility** - License information now visible even when encrypted packs are disabled
 - **Logging Separation** - Split logging into `logInfo()` (always visible) and `log()` (debug only) for cleaner output
@@ -331,7 +315,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.1.6] - 2025-12-22
 
 ### Changed
-- Documentation clarification: SentriFlow is a compliance validator, not a syntax linter
+- Documentation clarification: SentriFlow checks configurations against security and operational rules; it does not check syntax
 
 ## [0.1.5] - 2025-12-21
 

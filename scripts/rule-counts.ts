@@ -29,6 +29,7 @@ const CLI = join(ROOT, 'packages', 'cli', 'index.ts');
 export const COUNTED_FILES = [
   'README.md',
   'packages/rules-default/README.md',
+  'packages/vscode/README.md',
   'packages/docs/content/index.mdx',
   'packages/docs/content/guides/automating-network-compliance.mdx',
 ];
