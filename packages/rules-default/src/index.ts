@@ -7,6 +7,7 @@ import { ruleAppliesToVendor, ruleDocsUrl } from '@sentriflow/core';
 // Import rule arrays from each module
 import { allCommonRules } from './common/network-rules';
 import { allCiscoRules } from './cisco/ios-rules';
+import { allNxosRules } from './cisco/nxos-rules';
 import { allJuniperRules } from './juniper/junos-rules';
 import { allArubaRules, getRulesByArubaVendor } from './aruba';
 import { allPaloAltoRules, getRulesByPaloAltoVendor } from './paloalto';
@@ -77,6 +78,7 @@ export const allRules: IRule[] = [
   ...allCommonRules,
   // Cisco-specific rules
   ...allCiscoRules,
+  ...allNxosRules,
   // Juniper-specific rules
   ...allJuniperRules,
   // Aruba HPE rules (all platforms)
@@ -119,7 +121,7 @@ export function builtInRuleDocsUrl(ruleId: string): string | undefined {
 }
 
 const ciscoRulesFor = (vendorId: string): IRule[] =>
-  allCiscoRules.filter((rule) => ruleAppliesToVendor(rule, vendorId));
+  [...allCiscoRules, ...allNxosRules].filter((rule) => ruleAppliesToVendor(rule, vendorId));
 
 /**
  * Vendor-to-rules mapping registry.
@@ -177,7 +179,7 @@ export function getCommonRules(): IRule[] {
  * Get only Cisco-specific rules.
  */
 export function getCiscoRules(): IRule[] {
-  return [...allCiscoRules];
+  return [...allCiscoRules, ...allNxosRules];
 }
 
 /**

@@ -7333,6 +7333,479 @@ feature ssh
 feature ssh
 `,
     },
+    'NXOS-MGMT-001': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+ssh key rsa 1024
+`,
+        pass: `hostname leaf1
+ssh key rsa 2048
+`,
+    },
+    'NXOS-MGMT-002': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+ssh ciphers all
+ssh kexalgos all
+`,
+        failCount: 2,
+        pass: `hostname leaf1
+ssh ciphers aes256-ctr
+`,
+    },
+    'NXOS-MGMT-003': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+ssh login-attempts 5
+`,
+        pass: `hostname leaf1
+ssh login-attempts 3
+`,
+    },
+    'NXOS-MGMT-004': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+ssh login-attempts 3
+`,
+        pass: `hostname leaf1
+system login block-for 120 attempts 3 within 60
+`,
+    },
+    'NXOS-MGMT-005': {
+        vendor: 'nxos',
+        fail: `line console
+  exec-timeout 0
+`,
+        pass: `line console
+  exec-timeout 10
+`,
+    },
+    'NXOS-MGMT-006': {
+        vendor: 'nxos',
+        fail: `line vty
+  exec-timeout 10
+`,
+        pass: `ip access-list VTY-ACL
+  10 permit tcp 192.0.2.0/24 any eq 22
+line vty
+  exec-timeout 10
+  ip access-class VTY-ACL in
+`,
+    },
+    'NXOS-MGMT-007': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature ssh
+`,
+        pass: `hostname leaf1
+banner motd #Authorised access only. Activity may be monitored.#
+`,
+    },
+    'NXOS-MGMT-008': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+banner motd #Nexus 9000 switch, NX-OS version 10.3(9)#
+`,
+        pass: `hostname leaf1
+banner motd #Authorised access only. Activity may be monitored.#
+`,
+    },
+    'NXOS-MGMT-009': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature nxapi
+nxapi http port 80
+`,
+        pass: `hostname leaf1
+feature nxapi
+nxapi https port 443
+`,
+    },
+    'NXOS-MGMT-010': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature nxapi
+nxapi ssl ciphers weak
+nxapi ssl protocols TLSv1.0 TLSv1.1 TLSv1.2
+`,
+        failCount: 2,
+        pass: `hostname leaf1
+feature nxapi
+nxapi ssl protocols TLSv1.2 TLSv1.3
+`,
+    },
+    'NXOS-AAA-001': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+no password strength-check
+`,
+        pass: `hostname leaf1
+password strength-check
+`,
+    },
+    'NXOS-AAA-002': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+userpassphrase min-length 6 max-length 80
+`,
+        pass: `hostname leaf1
+userpassphrase min-length 12 max-length 80
+`,
+    },
+    'NXOS-AAA-003': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature ssh
+`,
+        pass: `hostname leaf1
+feature tacacs+
+tacacs-server host 192.0.2.10 key 7 "example-key"
+aaa group server tacacs+ TACACS
+  server 192.0.2.10
+  use-vrf management
+aaa authentication login default group TACACS
+`,
+    },
+    'NXOS-AAA-004': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+aaa authentication login default group TACACS none
+`,
+        pass: `hostname leaf1
+aaa authentication login default group TACACS
+`,
+    },
+    'NXOS-AAA-005': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+aaa authentication login default group TACACS
+`,
+        pass: `hostname leaf1
+aaa authentication login default group TACACS
+aaa accounting default group TACACS
+`,
+    },
+    'NXOS-AAA-006': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+aaa group server tacacs+ TACACS
+  server 192.0.2.10
+aaa authentication login default group TACACS
+`,
+        pass: `hostname leaf1
+aaa group server tacacs+ TACACS
+  server 192.0.2.10
+aaa authentication login default group TACACS
+aaa authorization commands default group TACACS local
+`,
+    },
+    'NXOS-AAA-007': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature tacacs+
+tacacs-server host 192.0.2.10
+`,
+        pass: `hostname leaf1
+feature tacacs+
+tacacs-server key 7 "example-key"
+tacacs-server host 192.0.2.10
+`,
+    },
+    'NXOS-AAA-008': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature ssh
+`,
+        pass: `hostname leaf1
+login on-failure log
+logging level authpriv 6
+`,
+    },
+    'NXOS-LOG-001': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+logging logfile messages 6
+`,
+        pass: `hostname leaf1
+logging server 192.0.2.20 6 use-vrf management
+`,
+    },
+    'NXOS-LOG-002': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+logging timestamp seconds
+`,
+        pass: `hostname leaf1
+logging timestamp milliseconds
+`,
+    },
+    'NXOS-LOG-003': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+logging server 192.0.2.20 6 use-vrf management
+`,
+        pass: `hostname leaf1
+logging server 192.0.2.20 6 use-vrf management
+logging source-interface loopback 0
+`,
+    },
+    'NXOS-NTP-001': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+ntp server 192.0.2.30 use-vrf management
+`,
+        pass: `hostname leaf1
+ntp server 192.0.2.30 use-vrf management
+ntp server 192.0.2.31 use-vrf management
+`,
+    },
+    'NXOS-NTP-002': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+ntp server 192.0.2.30 use-vrf management
+ntp server 192.0.2.31 use-vrf management
+`,
+        pass: `hostname leaf1
+ntp authenticate
+ntp authentication-key 42 md5 example-key
+ntp trusted-key 42
+ntp server 192.0.2.30 key 42 use-vrf management
+`,
+    },
+    'NXOS-NTP-003': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+ntp authenticate
+ntp authentication-key 42 md5 example-key
+ntp trusted-key 42
+ntp server 192.0.2.30 key 42 use-vrf management
+ntp server 192.0.2.31 use-vrf management
+`,
+        failCount: 1,
+        pass: `hostname leaf1
+ntp authenticate
+ntp authentication-key 42 md5 example-key
+ntp trusted-key 42
+ntp server 192.0.2.30 key 42 use-vrf management
+ntp server 192.0.2.31 key 42 use-vrf management
+`,
+    },
+    'NXOS-SNMP-001': {
+        vendor: 'nxos',
+        fail: `snmp-server user monitor network-operator auth sha example-auth
+`,
+        failCount: 1,
+        pass: `snmp-server user monitor network-operator auth sha example-auth priv aes-128 example-priv
+`,
+    },
+    'NXOS-SNMP-002': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+snmp-server user monitor network-operator auth sha example-auth priv aes-128 example-priv
+`,
+        failCount: 1,
+        pass: `hostname leaf1
+snmp-server user monitor network-operator auth sha example-auth priv aes-128 example-priv
+snmp-server globalEnforcePriv
+`,
+    },
+    'NXOS-SNMP-003': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+snmp-server community example-ro group network-operator
+`,
+        failCount: 1,
+        pass: `hostname leaf1
+ip access-list SNMP-ACL
+  10 permit udp 192.0.2.0/24 any eq snmp
+snmp-server community example-ro group network-operator
+snmp-server community example-ro use-ipv4acl SNMP-ACL
+`,
+    },
+    'NXOS-CTRL-001': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature ssh
+`,
+        failCount: 1,
+        pass: `hostname leaf1
+copp profile strict
+`,
+    },
+    'NXOS-L2-001': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+interface Ethernet1/5
+  switchport
+  switchport access vlan 10
+  spanning-tree port type edge
+  no shutdown
+`,
+        pass: `hostname leaf1
+interface Ethernet1/5
+  switchport
+  switchport access vlan 10
+  spanning-tree port type edge
+  spanning-tree bpduguard enable
+  no shutdown
+`,
+    },
+    'NXOS-L2-002': {
+        vendor: 'nxos',
+        fail: `interface Ethernet1/5
+  switchport
+  switchport access vlan 10
+  spanning-tree port type edge
+  spanning-tree bpduguard enable
+  no shutdown
+`,
+        pass: `interface Ethernet1/5
+  switchport
+  switchport access vlan 10
+  spanning-tree port type edge
+  spanning-tree bpduguard enable
+  storm-control broadcast level 1.00
+  no shutdown
+`,
+    },
+    'NXOS-L2-003': {
+        vendor: 'nxos',
+        fail: `feature vpc
+vpc domain 10
+  peer-gateway
+`,
+        pass: `feature vpc
+vpc domain 10
+  peer-keepalive destination 192.0.2.2 source 192.0.2.1 vrf management
+`,
+    },
+    'NXOS-DATA-001': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature ssh
+`,
+        pass: `hostname leaf1
+no ip source-route
+`,
+    },
+    'NXOS-DATA-002': {
+        vendor: 'nxos',
+        fail: `interface Ethernet1/1
+  no switchport
+  ip address 203.0.113.1/30
+  no shutdown
+`,
+        pass: `interface Ethernet1/1
+  no switchport
+  ip address 203.0.113.1/30
+  no ip redirects
+  no shutdown
+`,
+    },
+    'NXOS-DATA-003': {
+        vendor: 'nxos',
+        fail: `interface Vlan10
+  ip address 198.51.100.1/24
+  ip proxy-arp
+  no shutdown
+`,
+        pass: `interface Vlan10
+  ip address 198.51.100.1/24
+  no ip redirects
+  no shutdown
+`,
+    },
+    'NXOS-OSPF-001': {
+        vendor: 'nxos',
+        fail: `feature ospf
+router ospf 1
+  router-id 192.0.2.1
+interface Ethernet1/1
+  no switchport
+  ip address 203.0.113.1/30
+  ip router ospf 1 area 0.0.0.0
+  no shutdown
+`,
+        pass: `feature ospf
+router ospf 1
+  router-id 192.0.2.1
+  area 0.0.0.0 authentication message-digest
+interface Ethernet1/1
+  no switchport
+  ip address 203.0.113.1/30
+  ip ospf message-digest-key 1 md5 3 example-hash
+  ip router ospf 1 area 0.0.0.0
+  no shutdown
+`,
+    },
+    'NXOS-OSPF-002': {
+        vendor: 'nxos',
+        fail: `router ospf 1
+  router-id 192.0.2.1
+  area 0.0.0.0 authentication
+`,
+        pass: `router ospf 1
+  router-id 192.0.2.1
+  area 0.0.0.0 authentication message-digest
+`,
+    },
+    'NXOS-OSPF-003': {
+        vendor: 'nxos',
+        fail: `router ospf 1
+  router-id 192.0.2.1
+`,
+        pass: `router ospf 1
+  router-id 192.0.2.1
+  log-adjacency-changes
+`,
+    },
+    'NXOS-EIGRP-001': {
+        vendor: 'nxos',
+        fail: `feature eigrp
+router eigrp 1
+  router-id 192.0.2.1
+interface Ethernet1/2
+  no switchport
+  ip address 203.0.113.5/30
+  ip router eigrp 1
+  no shutdown
+`,
+        pass: `feature eigrp
+key chain EIGRP-KEYS
+  key 1
+    key-string 7 example-key
+router eigrp 1
+  router-id 192.0.2.1
+  authentication mode md5
+  authentication key-chain EIGRP-KEYS
+interface Ethernet1/2
+  no switchport
+  ip address 203.0.113.5/30
+  ip router eigrp 1
+  no shutdown
+`,
+    },
+    'NXOS-FHRP-001': {
+        vendor: 'nxos',
+        fail: `feature hsrp
+interface Vlan10
+  ip address 198.51.100.2/24
+  hsrp 10
+    ip 198.51.100.1
+  no shutdown
+`,
+        pass: `feature hsrp
+key chain HSRP-KEYS
+  key 1
+    key-string 7 example-key
+interface Vlan10
+  ip address 198.51.100.2/24
+  hsrp 10
+    authentication md5 key-chain HSRP-KEYS
+    ip 198.51.100.1
+  no shutdown
+`,
+    },
     'JUN-SEC-002': {
         vendor: 'junos',
         fail: `system {

@@ -6,7 +6,7 @@ checks: |
 
   An external-facing or endpoint port without `no cdp enable` is a `warning`. Phone and access-point ports pass, except one whose description contains `aruba`: without `no cdp enable` it is a `warning` too. Ports with none of these roles are not judged.
 
-  When CDP is disabled for the whole device, every interface passes: `no cdp run` on IOS, or `no cdp enable` at the top level on NX-OS. The rule reads a configuration as NX-OS when it has a top-level `feature`, `vrf context` or `vdc` line and none of `cdp run`, `no cdp run`, `lldp run` or `no lldp run` at the top level. LLDP is checked by NET-SVC-006.
+  When CDP is disabled for the whole device, every interface passes: `no cdp run` on IOS, or `no cdp enable` at the top level on NX-OS. The rule reads a configuration as NX-OS when it has a top-level `feature`, `vrf context` or `vdc` line, a `version n.n(n)` line, or a `switchname`, `copp profile`, `nxapi http|https|ssl`, `userpassphrase` or `[no] password strength-check` line, and none of `cdp run`, `no cdp run`, `lldp run` or `no lldp run` at the top level. LLDP is checked by NET-SVC-006.
 why: |
   CDP lets a device discover its CDP-enabled neighbours and the network topology. Cisco's IOS hardening guide says CDP "can be used by a malicious user for reconnaissance and to map a network", and that it must be disabled on all interfaces connected to untrusted networks with `no cdp enable`, or globally with `no cdp run`.
 sources:

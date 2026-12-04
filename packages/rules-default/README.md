@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->569<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->608<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -73,7 +73,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NET-ROUTE-005` | cisco-ios | warning | Routing | - |
 | `NET-OSPF-001` | cisco-ios | warning | Routing | - |
 | `NET-SNMP-002` | cisco-ios, cisco-nxos | error | Protocol-Security | - |
-| `NET-SNMP-004` | cisco-ios | warning | Protocol-Security | - |
+| `NET-SNMP-004` | cisco-ios, cisco-nxos | warning | Protocol-Security | - |
 | `NET-SVC-005` | cisco-ios, cisco-nxos | warning | Protocol-Security | - |
 | `NET-SVC-006` | cisco-ios, cisco-nxos | warning | Protocol-Security | - |
 | `NET-FHRP-002` | cisco-ios | warning | High-Availability | - |
@@ -89,15 +89,15 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CISCO-SVC-002` | cisco-ios | error | Service-Hardening | - |
 | `CISCO-CTRL-002` | cisco-ios | warning | Routing | - |
 | `CISCO-BGP-002` | cisco-ios, cisco-nxos | warning | Routing | - |
-| `CISCO-BGP-003` | cisco-ios | warning | Routing | - |
-| `CISCO-BGP-004` | cisco-ios | warning | Routing | - |
-| `CISCO-BGP-005` | cisco-ios | info | Routing | - |
-| `CISCO-DATA-001` | cisco-ios | warning | Protocol-Security | - |
+| `CISCO-BGP-003` | cisco-ios, cisco-nxos | warning | Routing | - |
+| `CISCO-BGP-004` | cisco-ios, cisco-nxos | warning | Routing | - |
+| `CISCO-BGP-005` | cisco-ios, cisco-nxos | info | Routing | - |
+| `CISCO-DATA-001` | cisco-ios, cisco-nxos | warning | Protocol-Security | - |
 | `CISCO-DATA-002` | cisco-ios | warning | Service-Hardening | - |
 | `CISCO-DATA-003` | cisco-ios | warning | Service-Hardening | - |
 | `CISCO-DATA-004` | cisco-ios | warning | Service-Hardening | - |
-| `CISCO-DATA-005` | cisco-ios | error | Service-Hardening | - |
-| `CISCO-SNMP-001` | cisco-ios | error | Protocol-Security | - |
+| `CISCO-DATA-005` | cisco-ios, cisco-nxos | error | Service-Hardening | - |
+| `CISCO-SNMP-001` | cisco-ios, cisco-nxos | error | Protocol-Security | - |
 | `CISCO-CTRL-003` | cisco-ios | warning | High-Availability | - |
 | `CISCO-REF-001` | cisco-ios | error | Network-Segmentation | An interface or line filter (ip access-group, ipv6 traffic-filter, access-class) must name an ACL that is defined; IOS passes all traffic through a missing ACL. |
 | `CISCO-REF-002` | cisco-ios | warning | Network-Segmentation | Commands that name an ACL (SNMP, NTP, route-map and class-map matches, crypto maps, NAT, distribute-lists) must name an ACL that is defined. |
@@ -106,6 +106,45 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CISCO-REF-005` | cisco-ios | info | Documentation | ACLs, prefix-lists and route-maps should be referenced somewhere; an unused one is dead configuration or a filter that was never applied. |
 | `CISCO-SEC-001` | cisco-ios | error | Authentication | Secrets (AAA, routing, key chain, NTP and IKE keys) must not be stored in plain text or as type 7 |
 | `CISCO-SEC-002` | cisco-nxos | error | Authentication | RADIUS and TACACS+ keys must not be stored in plain text or as type 7 (NX-OS) |
+| `NXOS-MGMT-001` | cisco-nxos | warning | Protocol-Security | SSH server key must be RSA of at least 2048 bits or ECDSA (NX-OS) |
+| `NXOS-MGMT-002` | cisco-nxos | warning | Protocol-Security | SSH must not enable all or weak algorithms (NX-OS) |
+| `NXOS-MGMT-003` | cisco-nxos | warning | Authentication | SSH must allow at most 3 login attempts (NX-OS) |
+| `NXOS-MGMT-004` | cisco-nxos | warning | Authentication | Repeated failed logins must start a quiet period (NX-OS) |
+| `NXOS-MGMT-005` | cisco-nxos | warning | Session-Management | Console sessions must time out within 15 minutes (NX-OS) |
+| `NXOS-MGMT-006` | cisco-nxos | warning | Session-Management | VTY lines must restrict sources with an inbound access class (NX-OS) |
+| `NXOS-MGMT-007` | cisco-nxos | info | Documentation | A login banner (MOTD) must be configured (NX-OS) |
+| `NXOS-MGMT-008` | cisco-nxos | warning | Service-Hardening | The MOTD banner must not name the platform or software version (NX-OS) |
+| `NXOS-MGMT-009` | cisco-nxos | error | Protocol-Security | NX-API must not listen on HTTP (NX-OS) |
+| `NXOS-MGMT-010` | cisco-nxos | warning | Protocol-Security | NX-API must not enable weak TLS ciphers or versions (NX-OS) |
+| `NXOS-AAA-001` | cisco-nxos | warning | Authentication | Password strength checking must not be disabled (NX-OS) |
+| `NXOS-AAA-002` | cisco-nxos | warning | Authentication | Minimum password length must be at least 8 characters (NX-OS) |
+| `NXOS-AAA-003` | cisco-nxos | warning | Authentication | Login must use a TACACS+ or RADIUS server group (NX-OS) |
+| `NXOS-AAA-004` | cisco-nxos | error | Authentication | Login authentication must not fall back to no authentication (NX-OS) |
+| `NXOS-AAA-005` | cisco-nxos | warning | Logging | AAA accounting must be sent to a server group (NX-OS) |
+| `NXOS-AAA-006` | cisco-nxos | info | Authentication | Commands must be authorised by TACACS+ when TACACS+ handles login (NX-OS) |
+| `NXOS-AAA-007` | cisco-nxos | error | Authentication | TACACS+ and RADIUS servers must have a shared key (NX-OS) |
+| `NXOS-AAA-008` | cisco-nxos | info | Logging | Failed login attempts must be logged (NX-OS) |
+| `NXOS-LOG-001` | cisco-nxos | warning | Logging | System messages must be sent to a remote syslog server (NX-OS) |
+| `NXOS-LOG-002` | cisco-nxos | info | Logging | Log timestamps must have millisecond precision (NX-OS) |
+| `NXOS-LOG-003` | cisco-nxos | info | Logging | Remote logging must use a fixed source interface (NX-OS) |
+| `NXOS-NTP-001` | cisco-nxos | warning | Time-Synchronization | At least two NTP servers must be configured (NX-OS) |
+| `NXOS-NTP-002` | cisco-nxos | warning | Protocol-Security | NTP authentication must be enabled (NX-OS) |
+| `NXOS-NTP-003` | cisco-nxos | warning | Protocol-Security | Each NTP server must use a trusted authentication key (NX-OS) |
+| `NXOS-SNMP-001` | cisco-nxos | warning | Protocol-Security | SNMPv3 users must use authentication and privacy (NX-OS) |
+| `NXOS-SNMP-002` | cisco-nxos | info | Protocol-Security | SNMP must require privacy for every SNMPv3 message (NX-OS) |
+| `NXOS-SNMP-003` | cisco-nxos | warning | Protocol-Security | SNMP communities must be restricted by an ACL (NX-OS) |
+| `NXOS-CTRL-001` | cisco-nxos | warning | Service-Hardening | Control-plane policing must be applied (NX-OS) |
+| `NXOS-L2-001` | cisco-nxos | warning | Network-Segmentation | Spanning-tree edge ports must have BPDU Guard (NX-OS) |
+| `NXOS-L2-002` | cisco-nxos | info | Network-Segmentation | Spanning-tree edge ports should limit broadcast storms (NX-OS) |
+| `NXOS-L2-003` | cisco-nxos | warning | High-Availability | A vPC domain must have a peer-keepalive link (NX-OS) |
+| `NXOS-DATA-001` | cisco-nxos | warning | Service-Hardening | IP source routing must be disabled (NX-OS) |
+| `NXOS-DATA-002` | cisco-nxos | warning | Service-Hardening | Layer 3 interfaces must not send ICMP redirects (NX-OS) |
+| `NXOS-DATA-003` | cisco-nxos | warning | Service-Hardening | Proxy ARP must not be enabled on interfaces (NX-OS) |
+| `NXOS-OSPF-001` | cisco-nxos | warning | Routing | OSPF interfaces must authenticate their adjacencies (NX-OS) |
+| `NXOS-OSPF-002` | cisco-nxos | warning | Routing | OSPF must not use clear-text authentication (NX-OS) |
+| `NXOS-OSPF-003` | cisco-nxos | info | Logging | OSPF must log adjacency changes (NX-OS) |
+| `NXOS-EIGRP-001` | cisco-nxos | warning | Routing | EIGRP interfaces must authenticate their neighbours (NX-OS) |
+| `NXOS-FHRP-001` | cisco-nxos | warning | High-Availability | HSRP groups must use MD5 authentication (NX-OS) |
 | `JUN-SYS-001` | juniper-junos | error | Authentication | - |
 | `JUN-SYS-002` | juniper-junos | warning | Session-Management | - |
 | `JUN-SYS-003` | juniper-junos | warning | Logging | - |

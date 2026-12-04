@@ -9,6 +9,7 @@ import type { ConfigNode } from '../src/types/ConfigNode';
 import type { VendorSchema } from '../src/parser/VendorSchema';
 import {
   CiscoIOSSchema,
+  CiscoNXOSSchema,
   JuniperJunOSSchema,
   NokiaSROSSchema,
   detectVendor,
@@ -460,6 +461,25 @@ describe('IncrementalParser matches a full parse after edits inside blocks', () 
     expect(stats?.fullParse).toBe(false);
     // The edited section, its neighbours and nothing else
     expect(stats?.sectionsReparsed).toBeLessThanOrEqual(3);
+  });
+
+  const nxosFlatPad = repeat(12, (i) => `interface Ethernet1/${i + 1}\ndescription d${i}\nno shutdown\n`);
+
+  test('NX-OS flattened text: an edit that makes a line global-only splits the block', () => {
+    const parser = expectEditMatchesFullParse(
+      CiscoNXOSSchema,
+      `${nxosFlatPad}router ospf 1\nrouter-id 192.0.2.1\nlog-adjacency-changes\n${nxosFlatPad}`,
+      `${nxosFlatPad}router ospf 1\nrouter-id 192.0.2.1\nlogging server 192.0.2.20\n${nxosFlatPad}`
+    );
+    expect(parser.getLastStats()?.fullParse).toBe(false);
+  });
+
+  test('NX-OS flattened text: removing a global-only line joins the lines after it to the block', () => {
+    expectEditMatchesFullParse(
+      CiscoNXOSSchema,
+      `${nxosFlatPad}ip access-list A\n10 permit ip any any\nntp server 192.0.2.30\ncdp enable\n${nxosFlatPad}`,
+      `${nxosFlatPad}ip access-list A\n10 permit ip any any\ncdp enable\n${nxosFlatPad}`
+    );
   });
 
   test('Junos: a line inserted into a nested brace block is parsed', () => {

@@ -122,7 +122,7 @@ export const CASES: readonly SecretCase[] = [
     },
     {
         vendor: CiscoNXOSSchema,
-        rules: ['CISCO-SEC-002', 'NET-SEC-001', 'NET-SEC-004'],
+        rules: ['CISCO-SEC-002', 'NET-SEC-001', 'NET-SEC-004', 'NXOS-NTP-003'],
         templates: [
             'radius-server host 10.1.1.1 key 0 {V}',
             'radius-server host 10.1.1.1 key 7 {V} authentication accounting',
@@ -130,6 +130,8 @@ export const CASES: readonly SecretCase[] = [
             'tacacs-server key 0 {V}',
             'tacacs-server host 10.1.1.2 key {V} port 49 timeout 5',
             'username admin password 0 {V} role network-admin',
+            // NXOS-NTP-003 reports the keyless server below it, so the template is reported and the key line is read
+            'ntp authenticate\nntp authentication-key 42 md5 {V}\nntp trusted-key 42\nntp server 192.0.2.30',
         ],
     },
     {
@@ -261,7 +263,14 @@ const EXTRA: Readonly<Record<string, readonly string[]>> = {
         'snmp-server host 10.1.1.1 traps version 2c {V}',
         'snmp-server host 10.1.1.1 use-vrf management\nsnmp-server host 10.1.1.1 traps version 2c {V}',
         'interface Vlan10\n  hsrp 1\n    authentication md5 key-string {V}\n  vrrp 2\n    authentication text {V}',
+        'interface Ethernet1/1\n  ip ospf authentication-key 0 {V}',
+        'interface Ethernet1/1\n  ip ospf message-digest-key 1 md5 0 {V}',
+        'router bgp 65001\n  neighbor 198.51.100.2\n    remote-as 65002\n    password 3 {V}',
+        'interface Ethernet1/1\n  ip router ospf 1 area 0.0.0.0\n  ip ospf authentication\n  ip ospf authentication-key 0 {V}\n  ip ospf message-digest-key 1 md5 0 {V}\n  no shutdown',
+        'interface Vlan10\n  hsrp 1\n    authentication text {V}\n  hsrp 2\n    authentication md5 key-string {V}\n  no shutdown',
         'set-key ascii 0 {V}',
+        'tacacs-server host 10.1.1.1 key 7 "{V}"',
+        'radius-server host 10.1.1.2 key 0 {V} authentication accounting',
     ],
     'arista-eos': [
         'snmp-server host 10.1.1.1 version 2c {V}',

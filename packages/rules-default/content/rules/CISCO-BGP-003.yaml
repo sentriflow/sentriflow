@@ -1,8 +1,10 @@
 title: "eBGP neighbours should have TTL security"
 checks: |
-  Reads each `router bgp` section on Cisco IOS and judges every eBGP neighbour: a neighbour whose remote AS (its own, or from its peer-group or peer-session template) differs from its `local-as`, else from the `router bgp` AS. Neighbours in another member AS of a confederation, and neighbours whose session type cannot be worked out, count as eBGP. Each such neighbour without `neighbor ... ttl-security` (its own, its peer-group's or its template's) is a `warning`, one finding per neighbour.
+  Reads each `router bgp` section on Cisco IOS and NX-OS and judges every eBGP neighbour: a neighbour whose remote AS (its own, or from its peer-group or peer-session template) differs from its `local-as`, else from the `router bgp` AS. Neighbours in another member AS of a confederation, and neighbours whose session type cannot be worked out, count as eBGP. Each such neighbour without `neighbor ... ttl-security` (its own, its peer-group's or its template's) is a `warning`, one finding per neighbour.
 
   iBGP neighbours and neighbours with `ebgp-multihop` are not judged. Session authentication is checked by CISCO-BGP-002.
+
+  On NX-OS a neighbour is a section (`neighbor <ip>` with its settings below it, also under a `vrf` section) and `ttl-security hops` counts from the section or from a `template peer` it inherits; the finding names that form. A prefix peer (`neighbor <prefix>`) is a neighbour like any other, and one with `remote-as route-map` is judged even with `ebgp-multihop`, because the BGP guide says its sessions ignore the multihop TTL.
 why: |
   The Generalized TTL Security Mechanism (GTSM, RFC 5082), also called TTL security, has BGP routers send their packets with a TTL of 255 and check the TTL of what they receive. A packet with TTL 255 cannot come from a host that is not directly connected, so this stops spoofing attacks from third parties outside the shared link. RFC 7454 (BCP 194) says operators should implement TTL security on directly connected BGP peerings.
 
