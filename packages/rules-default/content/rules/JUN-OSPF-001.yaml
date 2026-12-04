@@ -1,1 +1,15 @@
-title: "OSPF areas should have interfaces assigned"
+title: "Each OSPF area should have at least one interface statement"
+checks: |
+  Reads the `ospf` stanza under each `protocols` stanza that holds routing protocols on Juniper Junos: the top-level one, a logical system's, a tenant system's and a routing instance's. Each `area` without an `interface` statement is a `warning` at the area's line, and an `ospf` stanza with no `area` at all is one `warning` at the `protocols` line. A `passive` or disabled interface still counts, and so does `interface all`; an area with only a `virtual-link` is reported.
+
+  OSPF version 3 (`ospf3`) is not read, and a `protocols` stanza inside `groups` is not judged. `area` is read only as a block: a one-line `area 0.0.0.0 interface ge-0/0/0.0;` is reported in brace form and passes in `set` form, and an `ospf` displayed as `protect: ospf { ... }` is not read in brace form.
+why: |
+  Junos runs Open Shortest Path First (OSPF) on an interface when you include an `interface` statement for it under an area. Juniper's reference for that statement says you must include at least one `interface` statement to enable OSPF on the routing device. Its area guide says that to enable OSPF you configure one or more interfaces within an OSPF area, and that once the interfaces are configured, link-state advertisements are sent on all OSPF-enabled interfaces.
+sources:
+  - title: "Juniper Junos OS CLI reference: interface (Protocols OSPF)"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/interface-edit-protocols-ospf.html
+  - title: "Juniper Junos OS: Configuring OSPF Areas"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/ospf/topics/topic-map/configuring-ospf-areas.html
+  - title: "Juniper Junos OS CLI reference: passive (Protocols OSPF)"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/passive-edit-protocols-ospf.html
+topic: ospf-area-interfaces

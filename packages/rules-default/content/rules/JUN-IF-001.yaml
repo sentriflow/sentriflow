@@ -1,2 +1,11 @@
-title: "Physical interfaces should have descriptions"
+title: "Ethernet, aggregated and management interfaces should have a description"
+checks: |
+  Reads the top-level `interfaces` stanza on Juniper Junos. Each interface whose name starts with `ge-`, `xe-`, `et-`, `ae`, `em` or `fxp` and that is not disabled is a `warning` at its line when it has no `description` statement of its own; a description on a `unit` does not count. Other interfaces, such as `mge-`, `irb`, `lo0`, `reth` and `st0`, are not judged. The `interfaces` stanzas of logical systems and configuration groups are not judged, and interface names listed in security zones or protocols are not read.
+
+  An interface written on one line, such as `ge-0/0/0 description "Uplink";`, is reported in brace form and passes in `set` form. An interface marked `inactive:` is not judged, nor is one displayed as `protect: ge-0/0/0 { ... }` in brace form.
+why: |
+  An interface description is descriptive text. Junos shows it in the output of the `show interfaces` commands and exposes it in the ifAlias Management Information Base (MIB) object, and it has no effect on how the interface operates.
+sources:
+  - title: "Juniper Junos OS CLI reference: description (Interfaces)"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/description-edit-interfaces.html
 topic: interface-description
