@@ -111,6 +111,18 @@ export const NtpRequired: IRule = {
     remediation: 'Configure NTP using "ntp-service unicast-server <ip-address>" command.',
   },
   check: judgeOnce((_statements, anchor, context) => {
+    // `ntp-service disable` switches NTP off, `undo ntp-service disable` back on (Huawei S9300 configuration
+    // guide: NTP is enabled by default; run `ntp-service disable` to not use NTP). The last line decides.
+    const toggles = globalLines(context, anchor).filter((n) => /^(?:undo\s+)?ntp-service\s+disable$/i.test(lineOf(n)));
+    const lastToggle = toggles[toggles.length - 1];
+    if (lastToggle && !/^undo\s/i.test(lineOf(lastToggle))) {
+      return fail(
+        'HUAWEI-SYS-002',
+        lastToggle,
+        'warning',
+        'NTP service is disabled ("ntp-service disable"), so no NTP server is used. Re-enable it with "undo ntp-service disable".'
+      );
+    }
     // `ntp-service ...` on VRP, `ntp ...` on YunShan OS; a bare `unicast-server` is nested under `ntp-service`.
     const server = '(?:(?:ntp-service|ntp)\\s+)?(?:ipv6\\s+)?unicast-server\\s+(?:ipv6\\s+)?(\\S+)(?:\\s+.*?\\bvpn-instance\\s+(\\S+))?';
     const first = configuredServers(
@@ -219,10 +231,21 @@ export const SnmpV3Recommended: IRule = {
     const undoVersion = /^undo\s+(?:snmp-agent\s+)?sys-info\s+version\b/i;
     const active = new Map<string, { node: ConfigNode; access: string }>();
     let hasV3User = false;
+    // `undo snmp-agent` disables the agent and keeps its configuration; the last bare `snmp-agent` or
+    // `undo snmp-agent` line decides (Huawei CloudEngine S-series SNMP command reference, `snmp-agent`).
+    let agentOff = false;
     // Tokens of the last `snmp-agent sys-info version` line; none means the platform default (SNMPv3, per Huawei's S9300 manual).
     let versions: string[] | undefined;
     for (const n of globalLines(context, anchor)) {
       const text = lineOf(n);
+      if (/^undo\s+snmp-agent$/i.test(text)) {
+        agentOff = true;
+        continue;
+      }
+      if (/^snmp-agent$/i.test(text)) {
+        agentOff = false;
+        continue;
+      }
       if (undoVersion.test(text)) {
         versions = undefined;
         continue;
@@ -249,6 +272,14 @@ export const SnmpV3Recommended: IRule = {
     const clearText = versions?.some((v) => v === 'v1' || v === 'v2c' || v === 'all') === true;
     const v3Also = hasV3User || versions?.includes('v3') === true;
     return [...active.values()].map(({ node, access }) => {
+      if (agentOff) {
+        return fail(
+          'HUAWEI-SYS-004',
+          node,
+          'info',
+          `SNMPv1/v2c community configured (${access}) but "undo snmp-agent" disables the SNMP agent, so it is not served. Remove it: community strings are sent in clear text if the agent is enabled later.`
+        );
+      }
       if (versions && !clearText) {
         return fail(
           'HUAWEI-SYS-004',
@@ -616,7 +647,7 @@ export const VtySshRequired: IRule = {
 };
 
 /**
- * HUAWEI-VTY-003: VTY lines should have idle timeout configured
+ * HUAWEI-VTY-003: User-interface idle timeout should not be disabled or too long
  */
 export const VtyIdleTimeoutRequired: IRule = {
   id: 'HUAWEI-VTY-003',

@@ -484,6 +484,68 @@ describe('HUAWEI-VTY-003: message grammar', () => {
     });
 });
 
+// ---- Fix round 2 ------------------------------------------------------------
+
+describe('HUAWEI-SYS-004: undo snmp-agent disables the agent', () => {
+    const id = 'HUAWEI-SYS-004';
+    const c = 'snmp-agent community read cipher %^%#a%^%#\n';
+    const off = (access: string): Outcome => ({
+        ok: false,
+        level: 'info',
+        line: 0,
+        absent: false,
+        message: `SNMPv1/v2c community configured (${access}) but "undo snmp-agent" disables the SNMP agent, so it is not served. Remove it: community strings are sent in clear text if the agent is enabled later.`,
+    });
+    test('undo snmp-agent after communities: info, not served', () => {
+        expect(outcomes(id, `${c}undo snmp-agent\n`)).toEqual([off('read-only')]);
+        const two = 'snmp-agent community read cipher %^%#a%^%#\nsnmp-agent community write cipher %^%#b%^%#\nundo snmp-agent\n';
+        expect(outcomes(id, two).map((o) => [o.level, o.line])).toEqual([['info', 0], ['info', 1]]);
+    });
+    test('the agent disabled wins over a version line', () => {
+        expect(outcomes(id, `${c}snmp-agent sys-info version v2c\nundo snmp-agent\n`)).toEqual([off('read-only')]);
+    });
+    test('snmp-agent after undo snmp-agent enables it again', () => {
+        expect(outcomes(id, `undo snmp-agent\nsnmp-agent\n${c}`)).toEqual([bad(2, MSG.snmpDefault('read-only'))]);
+        expect(outcomes(id, `${c}undo snmp-agent\nsnmp-agent\n`)).toEqual([bad(0, MSG.snmpDefault('read-only'))]);
+    });
+    test('no bare snmp-agent line: communities are judged as before', () => {
+        expect(outcomes(id, c)).toEqual([bad(0, MSG.snmpDefault('read-only'))]);
+    });
+    test('undo snmp-agent with no community passes', () => {
+        expect(outcomes(id, 'undo snmp-agent\n')).toEqual([good(0, MSG.snmpPass)]);
+    });
+    test('undo of another snmp-agent command does not disable the agent', () => {
+        expect(outcomes(id, `${c}undo snmp-agent trap enable\n`)).toEqual([bad(0, MSG.snmpDefault('read-only'))]);
+    });
+});
+
+describe('HUAWEI-SYS-002: ntp-service disable', () => {
+    const id = 'HUAWEI-SYS-002';
+    const disabled = (line: number): Outcome => ({
+        ok: false,
+        level: 'warning',
+        line,
+        absent: false,
+        message:
+            'NTP service is disabled ("ntp-service disable"), so no NTP server is used. Re-enable it with "undo ntp-service disable".',
+    });
+    const srv = 'ntp-service unicast-server 192.0.2.1\n';
+    test('disable with a server present is reported at the disable line', () => {
+        expect(outcomes(id, `sysname R1\n${srv}ntp-service disable\n`)).toEqual([disabled(2)]);
+    });
+    test('the last of disable and undo disable decides', () => {
+        expect(outcomes(id, `sysname R1\n${srv}ntp-service disable\nundo ntp-service disable\n`)).toEqual([good(1, MSG.ntpPass)]);
+        expect(outcomes(id, `sysname R1\n${srv}undo ntp-service disable\nntp-service disable\n`)).toEqual([disabled(3)]);
+    });
+    test('disable is reported in a fragment too, and without servers', () => {
+        expect(outcomes(id, 'ntp-service disable\n')).toEqual([disabled(0)]);
+        expect(outcomes(id, 'sysname R1\nntp-service disable\n')).toEqual([disabled(1)]);
+    });
+    test('ntp-service server disable is a different command', () => {
+        expect(outcomes(id, `sysname R1\n${srv}ntp-service server disable\n`)).toEqual([good(1, MSG.ntpPass)]);
+    });
+});
+
 // ---- Linear time ------------------------------------------------------------
 
 describe('Huawei defect rules scale linearly', () => {
