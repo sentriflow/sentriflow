@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Custom JSON rules no longer execute code** - `expr` checks in custom JSON rules (`~/.sentriflow/rules`) are evaluated by a restricted expression interpreter instead of Node.js `vm`; affected versions <= 0.5.6. See the [security policy](https://github.com/sentriflow/sentriflow/blob/main/SECURITY.md).
 
 ### Added
-- Bundles the 0.11.0 rule set: 569 rules, including the FortiGate, Juniper JunOS and Palo Alto PAN-OS rules ported from the former commercial set in 0.8.0 and the Cisco IOS, Juniper, Arista and Aruba rules opened in 0.11.0. The rule, parser and vendor-detection changes are those of SentriFlow 0.11.0; see the [project changelog](https://github.com/sentriflow/sentriflow/blob/main/CHANGELOG.md).
+- Bundles the 0.11.0 rule set: 569 rules, including the FortiGate, Juniper JunOS and Palo Alto PAN-OS rules ported in 0.8.0 and the Cisco IOS, Juniper, Arista and Aruba rules ported in 0.11.0. The rule, parser and vendor-detection changes are those of SentriFlow 0.11.0; see the [project changelog](https://github.com/sentriflow/sentriflow/blob/main/CHANGELOG.md).
 - Built-in rule ids in the Problems panel link to `https://www.sentriflow.com.au/rules/<ID>/`. Rules from custom JSON rules and other extensions' rule packs keep a plain id.
 - Rules that inspect many entries report one diagnostic per offending entry at its own line, instead of one for the first.
 - **Inline suppressions** - `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable`/`sentriflow-enable` and `sentriflow-disable-file` comments in configurations hide the matching diagnostics, exactly as in the CLI. `RULE:word` silences one of several findings on a line; `sentriflow-enable RULE` also ends `RULE:word` ranges.
@@ -33,11 +33,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Parser warnings are visible** - Unbalanced braces, unterminated banners and set/brace format mixes now appear as Information diagnostics (source `sentriflow-parser`) at the affected lines.
 - **Suppressions are shared with the CLI** - "Suppress This Occurrence" and "Suppress Rule in This File" now ask for a reason and write to `.sentriflow-suppressions.json` at the root of the workspace folder, which the CLI and CI honour when run from that folder. Commit the file to share suppressions with your team.
 
-### Removed
-- **BREAKING: licence and cloud pack features.** SentriFlow's hosted licensing and rule-pack service has been shut down and the former commercial rules are part of the bundled rule set, so the extension no longer needs licence or download features. The License view, the `Enter License Key`, `Clear License Key`, `Show License Status`, `Check for Pack Updates`, `Download Pack Updates`, `Reload Rule Packs` and `Show Pack Status` commands, and the `sentriflow.packs.enabled`, `sentriflow.packs.directory`, `sentriflow.packs.autoUpdate` and `sentriflow.packs.showInTree` settings are gone, together with the code that loaded encrypted `.grx2`/`.grpx` packs from `~/.sentriflow/packs`. Entries below for 0.2.3 to 0.5.6 that mention licences, the License view, encrypted packs or pack tiers describe these removed features.
-- The extension makes no network calls and no longer reads a machine identifier; the `node-machine-id` dependency is removed.
-- Not removed: the extension API (`registerRulePack`, `unregisterRulePack`, `getRegisteredPacks`, `getPackInfo` and the legacy methods) is unchanged, so other extensions can still contribute rules.
-
 ### Fixed
 - `sentriflow.defaultVendor` offered `vyos-vyos`, which the engine does not recognise, so VyOS silently fell back to auto-detection; the option is now `vyos`. If you chose VyOS before, select it again.
 - Diagnostics no longer go stale after editing a line inside a block: the incremental parser re-parses the whole edited section.
@@ -49,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Race Condition Prevention** - Suppress commands now validate file path matches active editor
 
 ### Changed
-- **Activity Bar Reordering** - Suppressions panel moved between IP Addresses and License sections
+- **Activity Bar Reordering** - Suppressions panel moved below IP Addresses
 - Internal: event emitters and subscriptions are disposed properly, `diagnostic.code` is handled with type guards, and `document.lineAt()` calls are bounds-checked
 
 ## [0.5.5] - 2026-01-17
@@ -90,20 +85,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.5.2] - 2026-01-13
 
-### Added
-- **Multi-Tier Pack Support** - Professional and Enterprise licences can now decrypt packs from all entitled tiers (removed in 0.6.0):
-  - Professional: access to both Basic and Professional rule packs
-  - Enterprise: access to Basic, Professional, and Enterprise rule packs
-  - The pack key is chosen automatically from the pack's tier
-
-### Changed
-- **Tier Naming** - Renamed 'Community' tier to 'Basic' for clarity
+Maintenance release.
 
 ## [0.5.0] - 2026-01-11
 
 ### Changed
 - **Major Internal Refactoring** - Modularized extension.ts (5,200+ lines) into organized modules:
-  - `commands/` - License, scanning, rules, packs, and custom rules commands (6 modules)
+  - `commands/` - Scanning, rules, packs, and custom rules commands (6 modules)
   - `services/` - Scanner, rule manager, and pack manager
   - `handlers/` - Event handlers (editor, config, file watcher)
   - `state/` - Centralized singleton state management
@@ -165,9 +153,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Setting and command stay synchronized
   - Output channel auto-opens when debug is enabled
 
-### Fixed
-- **Entitled Feeds Display** - License panel now shows entitled feeds section with load status and source indicators
-
 ## [0.3.5] - 2026-01-06
 
 ### Added
@@ -179,10 +164,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Supports 15 config file extensions (.cfg, .conf, .ios, .junos, .nx-os, etc.)
 
 ### Changed
-- **External Packs Settings UI** - Improved settings interface:
-  - Renamed "Encrypted Packs" to "External Packs" throughout settings
-  - Added directory picker (Browse button) for packs directory
-  - Added blocked packs input field to External Packs section
+- **Packs Settings UI** - Improved settings interface:
+  - Added blocked packs input field
   - Blocked packs now reload immediately on setting change
 
 ## [0.3.2] - 2025-12-29
@@ -196,32 +179,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.3.0] - 2025-12-29
 
-### Added
-- **Unified Pack Loading** - Support for multiple pack formats (GRX2 + GRPX):
-  - Automatic format detection based on file content
-  - Format indicator [GRX2]/[GRPX] shown in License panel
-  - Shared validation across CLI and VS Code extension
-
 ### Fixed
 - **Tags View Pack Filtering** - Tags section now only shows rules from enabled packs, properly respecting `enableDefaultRules` and `blockedPacks` settings
 
-### Changed
-- **BREAKING**: VS Code settings renamed from `sentriflow.encryptedPacks.*` to `sentriflow.packs.*`
-
 ## [0.2.3] - 2025-12-27
 
-### Added
-- **Platform-Aware Pack Paths** - Encrypted pack directory now uses platform-aware paths:
-  - Unix/macOS: `~/.sentriflow/packs`
-  - Windows: `%USERPROFILE%\.sentriflow\packs`
-  - Leave setting empty to use platform default
-- **Enhanced Debug Logging** - Debug mode now shows API URL and machine ID for troubleshooting
-- **Machine ID Verification** - A licence bound to a specific machine is now verified at load time
-
 ### Fixed
-- **Portable License Loading** - Fixed packs failing to unlock with a portable (not machine-bound) licence
-- **TreeView Unique IDs** - Fixed "Data tree node not found" error by adding unique IDs to LicenseTreeItem
-- **License Info Visibility** - License information now visible even when encrypted packs are disabled
+- **TreeView Unique IDs** - Fixed "Data tree node not found" error by adding unique IDs to tree items
 - **Logging Separation** - Split logging into `logInfo()` (always visible) and `log()` (debug only) for cleaner output
 
 ## [0.2.2] - 2025-12-26
