@@ -39,7 +39,6 @@ import {
   isManagementInterface,
   isExternalInterface,
   hasNoIpRedirects,
-  hasRoutingProtocolAuth,
   isAccessPort,
   getStormControlStatus,
   hasPortSecurity,
@@ -1062,23 +1061,24 @@ const bgpAuthFinding = (
   id: string,
   remoteAs: string,
   fix: string,
-  where: string
+  where: string,
+  noun = 'neighbor'
 ): { level: RuleResult['level']; message: string } => {
   const missing = 'has no session authentication.';
   switch (kind) {
     case 'ibgp':
-      return { level: 'info', message: `iBGP neighbor ${id} ${missing} Optional inside one AS; consider ${fix}.` };
+      return { level: 'info', message: `iBGP ${noun} ${id} ${missing} Optional inside one AS; consider ${fix}.` };
     case 'confederation':
       return {
         level: 'warning',
-        message: `Confederation eBGP neighbor ${id} (member AS ${remoteAs}) ${missing} Configure ${fix} ${where}.`,
+        message: `Confederation eBGP ${noun} ${id} (member AS ${remoteAs}) ${missing} Configure ${fix} ${where}.`,
       };
     case 'ebgp':
-      return { level: 'warning', message: `eBGP neighbor ${id} (AS ${remoteAs}) ${missing} Configure ${fix} ${where}.` };
+      return { level: 'warning', message: `eBGP ${noun} ${id} (AS ${remoteAs}) ${missing} Configure ${fix} ${where}.` };
     case 'unknown':
       return {
         level: 'warning',
-        message: `BGP neighbor ${id} (session type unknown, treated as eBGP) ${missing} Configure ${fix} ${where}.`,
+        message: `BGP ${noun} ${id} (session type unknown, treated as eBGP) ${missing} Configure ${fix} ${where}.`,
       };
   }
 };
@@ -1328,12 +1328,38 @@ export const EosTelnetDisabled: IRule = {
     },
     tags: generalTags('telnet', 'unencrypted-transport'),
   },
-  check: (node: ConfigNode): RuleResult => {
-    // Telnet is shut down by default on EOS; only "no shutdown" turns it on.
-    if (node.children.some((child) => equalsIgnoreCase(child.id, 'no shutdown'))) {
-      return failResult('ARISTA-MGMT-006', node, 'Telnet management is enabled. Disable it for security.', 'error');
+  check: (node: ConfigNode): RuleCheckResult => {
+    // Telnet is shut down by default on EOS; only "no shutdown" turns it on, under
+    // "management telnet" itself or inside a "vrf <name>" sub-section.
+    const enabled: Array<{ line: ConfigNode; vrf: string | undefined }> = [];
+    const scan = (block: ConfigNode, vrf: string | undefined): void => {
+      let last: ConfigNode | undefined;
+      for (const child of block.children) {
+        const words = child.params.map((p) => p.toLowerCase());
+        const text = words.join(' ');
+        if (text === 'no shutdown') last = child;
+        else if (text === 'shutdown') last = undefined;
+        else if (words[0] === 'vrf' && child.params[1] !== undefined) scan(child, child.params[1]);
+        else scan(child, vrf);
+      }
+      if (last) enabled.push({ line: last, vrf });
+    };
+    scan(node, undefined);
+    if (enabled.length === 0) {
+      return passResult('ARISTA-MGMT-006', node, 'No "no shutdown" under management telnet: Telnet stays disabled.');
     }
-    return passResult('ARISTA-MGMT-006', node, 'Telnet is disabled.');
+    return enabled
+      .sort((a, b) => a.line.loc.startLine - b.line.loc.startLine)
+      .map(({ line, vrf }) =>
+        failResult(
+          'ARISTA-MGMT-006',
+          line,
+          vrf === undefined
+            ? 'Telnet management is enabled. Disable it for security.'
+            : `Telnet management is enabled in VRF ${vrf}. Disable it for security.`,
+          'error'
+        )
+      );
   },
 };
 
@@ -1446,6 +1472,67 @@ export const EosAaaAccounting: IRule = {
 };
 
 /**
+ * "snmp-server host <host> [vrf <v>] [informs|traps] [version 1|2c|3 [auth|noauth|priv]] <community|user>":
+ * a host with version 1, 2c or no version sends with a community string; version 3 needs "priv".
+ * Returns the failure, or a pass for a host the line does not make unsafe.
+ */
+const snmpHostResult = (node: ConfigNode, words: string[]): RuleResult => {
+  const host = node.params[2] ?? '';
+  let version: string | undefined;
+  let level: string | undefined;
+  let i = 3;
+  while (i < words.length) {
+    const word = words[i];
+    if (word === 'vrf') {
+      i += 2;
+    } else if (word === 'informs' || word === 'traps') {
+      i += 1;
+    } else if (word === 'version') {
+      version = words[i + 1]?.replace(/^v/, '');
+      i += 2;
+      const next = words[i];
+      if (version === '3' && (next === 'auth' || next === 'noauth' || next === 'priv')) {
+        level = next;
+        i += 1;
+      }
+    } else {
+      break;
+    }
+  }
+  if (version === '3') {
+    if (level === 'priv') return passResult('ARISTA-MGMT-009', node, 'SNMP configuration checked.');
+    return failResult(
+      'ARISTA-MGMT-009',
+      node,
+      `SNMP host ${host} uses SNMPv3 without privacy ("version 3${level ? ` ${level}` : ''}"). Use "version 3 priv".`,
+      'error'
+    );
+  }
+  if (version !== undefined && version !== '1' && version !== '2' && version !== '2c') {
+    return passResult('ARISTA-MGMT-009', node, 'SNMP configuration checked.');
+  }
+  const community = words[i];
+  if (community === 'public' || community === 'private') {
+    return failResult(
+      'ARISTA-MGMT-009',
+      node,
+      `Default SNMP community "${community}" detected on host ${host}. Use SNMPv3 with auth and priv.`,
+      'error'
+    );
+  }
+  const sends =
+    version === undefined
+      ? 'names no "version", so it sends with a community string (SNMPv1 or v2c)'
+      : `sends SNMPv${version === '1' ? '1' : '2c'} with a community string`;
+  return failResult(
+    'ARISTA-MGMT-009',
+    node,
+    `SNMP host ${host} ${sends}. Migrate to SNMPv3 with authentication and privacy.`,
+    'error'
+  );
+};
+
+/**
  * ARISTA-MGMT-009: SNMPv1/v2c communities should be replaced by SNMPv3 auth-priv
  */
 export const EosSnmpV3Required: IRule = {
@@ -1483,6 +1570,9 @@ export const EosSnmpV3Required: IRule = {
         'SNMPv1/v2c community string detected. Migrate to SNMPv3 with authentication and privacy.',
         'error'
       );
+    }
+    if (words[1] === 'host' && node.params[2] !== undefined) {
+      return snmpHostResult(node, words);
     }
     if (words[1] === 'group' && words[3] === 'v3' && !words.slice(4).includes('priv')) {
       return failResult(
@@ -1802,16 +1892,280 @@ export const EosNoIcmpRedirects: IRule = {
   },
 };
 
-/** Any interface in the configuration carries a line matching `pattern`. */
-/** Whether any interface has a child line matching `pattern`, computed once per configuration. */
-const anyInterfaceHas = (pattern: RegExp): ((context: Context) => boolean) => {
-  const has = perConfig((ast) => ({
-    value: ast.some((n) => /^interface\s/i.test(n.id) && n.children.some((child) => pattern.test(child.id))),
-  }));
-  return (context) => has(context.getAst?.() ?? []).value;
+/** Every `interface` section of the configuration, in order, computed once per configuration. */
+const interfaceSections = perConfig((ast) => {
+  const list: ConfigNode[] = [];
+  const visit = (n: ConfigNode): void => {
+    if (n.params[0]?.toLowerCase() === 'interface' && n.params[1] !== undefined) list.push(n);
+    else n.children.forEach(visit);
+  };
+  ast.forEach(visit);
+  return { list };
+});
+
+const lowerWords = (node: ConfigNode): string[] => node.params.map((p) => p.toLowerCase());
+
+/** True when `words` start with `prefix`. */
+const startsWords = (words: readonly string[], prefix: readonly string[]): boolean =>
+  prefix.every((w, i) => words[i] === w);
+
+/** The VRF an interface belongs to ("vrf <name>" or "vrf forwarding <name>"); '' for the default VRF. */
+const interfaceVrf = (iface: ConfigNode): string => {
+  for (const child of iface.children) {
+    const words = lowerWords(child);
+    if (words[0] !== 'vrf') continue;
+    const name = words[1] === 'forwarding' ? child.params[2] : child.params[1];
+    if (name !== undefined) return name;
+  }
+  return '';
 };
-const ospfAuthOnInterface = anyInterfaceHas(/^ip\s+ospf\s+authentication\b/i);
-const isisAuthOnInterface = anyInterfaceHas(/^isis\s+authentication\b/i);
+
+/** An IPv4 address in dotted form as a number; undefined when `text` is not one. */
+const ipv4Number = (text: string): number | undefined => {
+  const parts = text.split('.');
+  if (parts.length !== 4 || !parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255)) return undefined;
+  return parts.reduce((acc, p) => acc * 256 + Number(p), 0);
+};
+
+/** Network mask for a prefix length (0 to 32). */
+const maskOf = (length: number): number => (length === 0 ? 0 : (0xffffffff << (32 - length)) >>> 0);
+
+/** An address range as [network, mask]: "a.b.c.d/len", or "a.b.c.d" with a dotted mask or (leading 0) wildcard. */
+const ipv4Range = (first: string, second: string | undefined): [number, number] | undefined => {
+  const slash = first.split('/');
+  const net = ipv4Number(slash[0] ?? '');
+  if (net === undefined) return undefined;
+  if (slash.length === 2) {
+    const length = Number(slash[1]);
+    return Number.isInteger(length) && length >= 0 && length <= 32 ? [net, maskOf(length)] : undefined;
+  }
+  const other = second === undefined ? undefined : ipv4Number(second);
+  if (other === undefined) return undefined;
+  const wildcard = second?.startsWith('0.') === true || second === '0.0.0.0';
+  return [net, wildcard ? (~other >>> 0) : other];
+};
+
+/** An OSPF area id in dotted form: "0" and "0.0.0.0" are the same area. */
+const areaId = (text: string): string =>
+  /^\d+$/.test(text) && Number(text) <= 0xffffffff
+    ? [24, 16, 8, 0].map((shift) => Math.floor(Number(text) / 2 ** shift) % 256).join('.')
+    : text;
+
+/** How a line sets a protocol's authentication: message-digest, plain text, off ("null"), another type, or not at all. */
+type OspfAuthKind = 'strong' | 'plain' | 'off' | 'other' | 'none';
+interface OspfAuth {
+  kind: OspfAuthKind;
+  /** The line that set it, as written. */
+  via: string;
+}
+
+/**
+ * The authentication set by the lines of `lines` that start with `prefix` ("ip ospf authentication",
+ * or "area <id> authentication"), read in order: a later line replaces an earlier one and a
+ * "no <prefix> ..." line removes it.
+ */
+const ospfAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): OspfAuth => {
+  let auth: OspfAuth = { kind: 'none', via: '' };
+  for (const line of lines) {
+    const words = lowerWords(line);
+    if (words[0] === 'no' && startsWords(words.slice(1), prefix)) {
+      auth = { kind: 'none', via: '' };
+    } else if (startsWords(words, prefix) && words.length >= prefix.length) {
+      const arg = words[prefix.length];
+      const kind: OspfAuthKind =
+        arg === undefined ? 'plain' : arg === 'message-digest' ? 'strong' : arg === 'null' ? 'off' : 'other';
+      auth = { kind, via: line.params.join(' ') };
+    }
+  }
+  return auth;
+};
+
+/** "area <id> authentication ..." lines of a process for one area (the id may be written as a number). */
+const areaAuthLines = (process: ConfigNode, area: string): ConfigNode[] =>
+  process.children.filter((line) => {
+    const words = lowerWords(line);
+    const id = words[0] === 'no' ? line.params[2] : line.params[1];
+    const head = words[0] === 'no' ? words.slice(1) : words;
+    return head[0] === 'area' && head[2] === 'authentication' && id !== undefined && areaId(id) === area;
+  });
+
+/** Whether an interface is passive for a process ("passive-interface <name>", or "default" without "no passive-interface <name>"). */
+const ospfPassive = (process: ConfigNode, name: string): boolean => {
+  let byDefault = false;
+  let passive = false;
+  let active = false;
+  for (const line of process.children) {
+    const words = lowerWords(line);
+    if (startsWords(words, ['passive-interface'])) {
+      if (words[1] === 'default') byDefault = true;
+      else if (words[1] === name) passive = true;
+    } else if (startsWords(words, ['no', 'passive-interface']) && words[2] === name) {
+      active = true;
+    }
+  }
+  return passive || (byDefault && !active);
+};
+
+/**
+ * One finding for every interface of one "router ospf" process that is not authenticated with
+ * message-digest. An interface is in the process when it has "ip ospf area" or an address inside a
+ * "network" range, and is in the process's VRF. Its own "ip ospf authentication" decides; without
+ * one, "area <id> authentication" of the process does. Loopbacks and passive interfaces form no
+ * adjacency and are not judged.
+ */
+const ospfFindings = (process: ConfigNode, context: Context): RuleResult[] => {
+  const label = process.params.slice(2).join(' ');
+  const vrfAt = process.params.findIndex((p, i) => i >= 2 && p.toLowerCase() === 'vrf');
+  const processVrf = vrfAt < 0 ? '' : (process.params[vrfAt + 1] ?? '');
+  const networks: Array<{ range: [number, number]; area: string }> = [];
+  for (const line of process.children) {
+    const words = lowerWords(line);
+    const at = words.indexOf('area');
+    if (words[0] !== 'network' || at < 0 || line.params[at + 1] === undefined) continue;
+    const range = ipv4Range(line.params[1] ?? '', at > 2 ? line.params[2] : undefined);
+    if (range) networks.push({ range, area: areaId(line.params[at + 1] ?? '') });
+  }
+  const results: RuleResult[] = [];
+  let judged = 0;
+  for (const iface of interfaceSections(context.getAst?.() ?? []).list) {
+    const name = (iface.params[1] ?? '').toLowerCase();
+    if (/^loopback/.test(name) || interfaceVrf(iface) !== processVrf || ospfPassive(process, name)) continue;
+    let area: string | undefined;
+    for (const child of iface.children) {
+      const words = lowerWords(child);
+      if (startsWords(words, ['ip', 'ospf', 'area']) && child.params[3] !== undefined) area = areaId(child.params[3]);
+    }
+    if (area === undefined) {
+      for (const child of iface.children) {
+        const words = lowerWords(child);
+        if (!startsWords(words, ['ip', 'address'])) continue;
+        const number = ipv4Number((child.params[2] ?? '').split('/')[0] ?? '');
+        if (number === undefined) continue;
+        const hit = networks.find(({ range: [net, mask] }) => (number & mask) >>> 0 === (net & mask) >>> 0);
+        if (hit) {
+          area = hit.area;
+          break;
+        }
+      }
+    }
+    if (area === undefined) continue;
+    judged += 1;
+    const own = ospfAuthFrom(iface.children, ['ip', 'ospf', 'authentication']);
+    const auth = own.kind !== 'none' ? own : ospfAuthFrom(areaAuthLines(process, area), ['area', area, 'authentication']);
+    const where = `OSPF interface ${iface.params[1]} (process ${label})`;
+    const fix = 'Use "ip ospf authentication message-digest".';
+    const message =
+      auth.kind === 'strong'
+        ? undefined
+        : auth.kind === 'plain'
+          ? `${where} uses plain text (simple) authentication ("${auth.via}"): the key is sent unprotected. ${fix}`
+          : auth.kind === 'off'
+            ? `${where} has authentication switched off ("${auth.via}"). ${fix}`
+            : auth.kind === 'other'
+              ? `${where} does not use message-digest authentication ("${auth.via}"). ${fix}`
+              : `${where} has no authentication. Configure "ip ospf authentication message-digest" with a message-digest key on the interface, or "area ${area} authentication message-digest" under "router ospf".`;
+    if (message !== undefined) results.push(failResult('ARISTA-CTRL-003', iface, message, 'error'));
+  }
+  if (results.length > 0) return results;
+  if (judged === 0) {
+    return [
+      passResult(
+        'ARISTA-CTRL-003',
+        process,
+        `No non-passive interface joins OSPF process ${label} ("ip ospf area" or a matching "network" statement), so there is nothing to authenticate.`
+      ),
+    ];
+  }
+  return [passResult('ARISTA-CTRL-003', process, `All ${judged} OSPF interface(s) of process ${label} use message-digest authentication.`)];
+};
+
+/** IS-IS authentication per level: none, plain text, or a keyed mode. */
+type IsisKind = 'none' | 'text' | 'strong';
+interface IsisAuth {
+  kinds: [IsisKind, IsisKind];
+  /** The line that set each level, as written. */
+  via: [string, string];
+  lines: [ConfigNode | undefined, ConfigNode | undefined];
+}
+
+/**
+ * The IS-IS authentication set by the lines of `lines` that start with `prefix`
+ * ("isis authentication mode" on an interface, "authentication mode" under the instance),
+ * read in order. "level-1" or "level-2" at the end limits a line to that level; a
+ * "no <prefix> ..." line removes it.
+ */
+const isisAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): IsisAuth => {
+  const auth: IsisAuth = { kinds: ['none', 'none'], via: ['', ''], lines: [undefined, undefined] };
+  for (const line of lines) {
+    const words = lowerWords(line);
+    const negated = words[0] === 'no';
+    const head = negated ? words.slice(1) : words;
+    if (!startsWords(head, prefix)) continue;
+    const mode = head[prefix.length];
+    if (!negated && mode === undefined) continue;
+    const levels: Array<0 | 1> = head.includes('level-1') ? [0] : head.includes('level-2') ? [1] : [0, 1];
+    for (const level of levels) {
+      auth.kinds[level] = negated ? 'none' : mode === 'text' ? 'text' : 'strong';
+      auth.via[level] = negated ? '' : line.params.join(' ');
+      auth.lines[level] = negated ? undefined : line;
+    }
+  }
+  return auth;
+};
+
+/**
+ * One finding for every interface that enables one "router isis" instance without keyed
+ * authentication. An interface's own "isis authentication mode" decides, per level; where it
+ * sets none, the instance's "authentication mode" does. Loopbacks and "isis passive" interfaces
+ * form no adjacency and are not judged. An instance with plain text authentication and no
+ * interface is reported at that line.
+ */
+const isisFindings = (instance: ConfigNode, context: Context): RuleResult[] => {
+  const name = instance.params[2] ?? '';
+  const inherited = isisAuthFrom(instance.children, ['authentication', 'mode']);
+  const results: RuleResult[] = [];
+  let judged = 0;
+  for (const iface of interfaceSections(context.getAst?.() ?? []).list) {
+    const enable = iface.children.find((child) => {
+      const words = lowerWords(child);
+      return startsWords(words, ['isis', 'enable']) && words[2] === name.toLowerCase();
+    });
+    if (!enable) continue;
+    if (/^loopback/i.test(iface.params[1] ?? '') || iface.children.some((c) => lowerWords(c).join(' ') === 'isis passive')) continue;
+    judged += 1;
+    const own = isisAuthFrom(iface.children, ['isis', 'authentication', 'mode']);
+    const kinds = [0, 1].map((l) => (own.kinds[l as 0 | 1] !== 'none' ? own.kinds[l as 0 | 1] : inherited.kinds[l as 0 | 1]));
+    const vias = [0, 1].map((l) => (own.kinds[l as 0 | 1] !== 'none' ? own.via[l as 0 | 1] : inherited.via[l as 0 | 1]));
+    const missing = kinds.findIndex((k) => k === 'none');
+    const where = `IS-IS interface ${iface.params[1]}`;
+    let message: string | undefined;
+    if (missing >= 0 && kinds.some((k) => k !== 'none')) {
+      message = `${where} is authenticated for one level only: level-${missing + 1} has no authentication. Set the mode without a level, or for both levels.`;
+    } else if (missing >= 0) {
+      message = `${where} has no authentication: instance ${name} sets no "authentication mode" and the interface sets no "isis authentication mode". Configure "isis authentication mode sha key-id <id>" on the interface or "authentication mode sha key-id <id>" under "router isis ${name}".`;
+    } else if (kinds.includes('text')) {
+      message = `${where} uses plain text authentication ("${vias[kinds.indexOf('text')]}"): the key is sent unprotected. Use "isis authentication mode sha key-id <id>" or md5.`;
+    }
+    if (message !== undefined) results.push(failResult('ARISTA-CTRL-004', iface, message, 'error'));
+  }
+  if (results.length > 0) return results;
+  if (judged === 0) {
+    const text = inherited.kinds.indexOf('text');
+    const line = text < 0 ? undefined : inherited.lines[text as 0 | 1];
+    if (line) {
+      return [
+        failResult(
+          'ARISTA-CTRL-004',
+          line,
+          `IS-IS instance ${name} uses plain text authentication ("${line.params.join(' ')}"): the key is sent unprotected. Use "authentication mode sha key-id <id>" or md5.`,
+          'error'
+        ),
+      ];
+    }
+    return [passResult('ARISTA-CTRL-004', instance, `No non-passive interface enables IS-IS instance ${name}, so there is nothing to authenticate.`)];
+  }
+  return [passResult('ARISTA-CTRL-004', instance, `All ${judged} IS-IS interface(s) of instance ${name} have authentication.`)];
+};
 
 /**
  * ARISTA-CTRL-003: OSPF must use authentication
@@ -1834,17 +2188,10 @@ export const EosOspfAuthentication: IRule = {
     },
     tags: generalTags('routing', 'authentication', 'ospf'),
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    // EOS usually configures OSPF authentication on the interfaces.
-    if (hasRoutingProtocolAuth(node) || ospfAuthOnInterface(context)) {
-      return passResult('ARISTA-CTRL-003', node, 'OSPF authentication is configured.');
-    }
-    return failResult(
-      'ARISTA-CTRL-003',
-      node,
-      'OSPF authentication is not configured. Enable MD5 or SHA-256 authentication.',
-      'error'
-    );
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    // "router ospfv3" shares the selector prefix; OSPFv3 authenticates with IPsec and is not judged here.
+    if (node.params[1]?.toLowerCase() !== 'ospf') return [];
+    return ospfFindings(node, context);
   },
 };
 
@@ -1869,17 +2216,7 @@ export const EosIsisAuthentication: IRule = {
     },
     tags: generalTags('routing', 'authentication', 'isis'),
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (hasRoutingProtocolAuth(node) || isisAuthOnInterface(context)) {
-      return passResult('ARISTA-CTRL-004', node, 'IS-IS authentication is configured.');
-    }
-    return failResult(
-      'ARISTA-CTRL-004',
-      node,
-      'IS-IS authentication is not configured. Enable SHA-256 authentication.',
-      'error'
-    );
-  },
+  check: (node: ConfigNode, context: Context): RuleCheckResult => isisFindings(node, context),
 };
 
 /**
@@ -1936,6 +2273,42 @@ export const EosStormControl: IRule = {
 };
 
 /**
+ * The switchport mode of an "interface Ethernet" section. A port prints no "switchport mode"
+ * line in the default access mode, so a port without one is an access port unless it is
+ * routed ("no switchport"), a subinterface, addressed ("ip address"), or a channel-group
+ * member (its mode comes from the Port-Channel), or the configuration sets
+ * "switchport default mode routed" (EOS 4.18 and later). A "switchport mode" line decides on its own:
+ * "access" is an access port, any other mode (trunk, routed, dot1q-tunnel, tap, tool) is not.
+ */
+const switchportMode = (node: ConfigNode, routedDefault: boolean): 'access' | 'member' | 'other' => {
+  let explicit: string | undefined;
+  for (const child of node.children) {
+    const words = child.params.map((p) => p.toLowerCase());
+    if (words[0] === 'switchport' && words[1] === 'mode' && words[2] !== undefined) explicit = words[2];
+  }
+  if (explicit !== undefined) return explicit === 'access' ? 'access' : 'other';
+  const words = node.children.map((child) => child.params.map((p) => p.toLowerCase()));
+  // "switchport default mode routed" makes a port routed unless it carries a bare "switchport".
+  if (routedDefault && !words.some((w) => w.length === 1 && w[0] === 'switchport')) return 'other';
+  if (/\.\d+$/.test(node.params[1] ?? '')) return 'other';
+  if (words.some((w) => w[0] === 'no' && w[1] === 'switchport' && w.length === 2)) return 'other';
+  if (words.some((w) => w[0] === 'ip' && w[1] === 'address')) return 'other';
+  return words.some((w) => w[0] === 'channel-group') ? 'member' : 'access';
+};
+
+/** Whether the configuration sets "switchport default mode routed" (the last default line wins), once per configuration. */
+const routedDefault = perConfig((ast) => {
+  let routed = false;
+  const visit = (n: ConfigNode): void => {
+    const words = n.params.map((p) => p.toLowerCase());
+    if (words[0] === 'switchport' && words[1] === 'default' && words[2] === 'mode') routed = words[3] === 'routed';
+    n.children.forEach(visit);
+  };
+  ast.forEach(visit);
+  return { value: routed };
+});
+
+/**
  * ARISTA-DATA-004: Port security on access ports
  */
 export const EosPortSecurity: IRule = {
@@ -1953,9 +2326,12 @@ export const EosPortSecurity: IRule = {
     },
     tags: generalTags('mac-flooding', 'access-control'),
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (isShutdown(node) || !isAccessPort(node)) {
-      return passResult('ARISTA-DATA-004', node, 'Not an active access port.');
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const mode = switchportMode(node, routedDefault(context.getAst?.() ?? []).value);
+    if (mode === 'other') return passResult('ARISTA-DATA-004', node, 'Not an access port.');
+    if (isShutdown(node)) return passResult('ARISTA-DATA-004', node, 'Interface is shut down.');
+    if (mode === 'member') {
+      return passResult('ARISTA-DATA-004', node, 'Channel-group member: its switchport mode comes from the Port-Channel.');
     }
     if (!hasPortSecurity(node)) {
       return failResult(
@@ -1967,6 +2343,54 @@ export const EosPortSecurity: IRule = {
     }
     return passResult('ARISTA-DATA-004', node, 'Port security is configured.');
   },
+};
+
+/** A peer group that accepts sessions from a listen range or from interfaces, so it has no "neighbor <address>" line. */
+interface DynamicPeerGroup {
+  /** The "bgp listen range" or "neighbor interface" line. */
+  line: ConfigNode;
+  group: string;
+  noun: string;
+  /** What the line accepts, as written: "listen range 10.0.0.0/24" or "interfaces Ethernet1-4". */
+  scope: string;
+  /** The remote AS on the line, if it names one ("peer-filter" names none). */
+  remoteAs: string | undefined;
+}
+
+/**
+ * Peer groups created by "bgp listen range <prefix> [peer-id include router-id] peer-group <g>
+ * (remote-as <n> | peer-filter <f>)" and "neighbor interface <range> peer-group <g> [remote-as <n>]",
+ * at any depth (vrf sections included). Negated lines are not peers.
+ */
+const dynamicPeerGroups = (routerBgp: ConfigNode): DynamicPeerGroup[] => {
+  const found: DynamicPeerGroup[] = [];
+  const visit = (section: ConfigNode): void => {
+    for (const line of section.children) {
+      const words = line.params.map((p) => p.toLowerCase());
+      const group = (from: number): string | undefined => {
+        const at = words.indexOf('peer-group', from);
+        return at < 0 ? undefined : line.params[at + 1];
+      };
+      const remoteAs = (): string | undefined => {
+        const at = words.indexOf('remote-as');
+        return at < 0 ? undefined : line.params[at + 1];
+      };
+      if (words[0] === 'bgp' && words[1] === 'listen' && words[2] === 'range' && line.params[3] !== undefined) {
+        const g = group(4);
+        if (g !== undefined) {
+          found.push({ line, group: g, noun: 'listen-range peer group', scope: `listen range ${line.params[3]}`, remoteAs: remoteAs() });
+        }
+      } else if (words[0] === 'neighbor' && words[1] === 'interface' && line.params[2] !== undefined) {
+        const g = group(3);
+        if (g !== undefined) {
+          found.push({ line, group: g, noun: 'interface peer group', scope: `interfaces ${line.params[2]}`, remoteAs: remoteAs() });
+        }
+      }
+      visit(line);
+    }
+  };
+  visit(routerBgp);
+  return found;
 };
 
 /**
@@ -1994,7 +2418,8 @@ export const EosBgpNeighborAuthentication: IRule = {
   check: (node: ConfigNode): RuleCheckResult => {
     // "password <key>" (TCP MD5) or "password shared-secret profile <p> algorithm <a>" (TCP-AO);
     // a password set on the peer group covers its members.
-    const findings = bgpPeers(node)
+    const peers = bgpPeers(node);
+    const findings = peers
       .filter((p) => !findBgpNeighborCommand(p.lines, 'password'))
       .map((p) => {
         const { level, message } = bgpAuthFinding(
@@ -2006,8 +2431,33 @@ export const EosBgpNeighborAuthentication: IRule = {
         );
         return neighborResult('ARISTA-BGP-001', node, p.id, p.lines, message, level);
       });
+    // Dynamic peer groups have no neighbor line: the group's own lines are the session's settings.
+    const table = resolveBgpNeighbors(node);
+    const dynamic = dynamicPeerGroups(node);
+    for (const d of dynamic) {
+      const groupLines = table.peerGroups.get(d.group) ?? table.neighbors.get(d.group) ?? [];
+      if (findBgpNeighborCommand(groupLines, 'password')) continue;
+      const remoteAs = d.remoteAs ?? findBgpNeighborCommand(groupLines, 'remote-as')?.params[3] ?? '';
+      const { level, message } = bgpAuthFinding(
+        bgpSessionKind(node, { lines: [d.line, ...groupLines], remoteAs }),
+        d.group,
+        remoteAs,
+        `TCP MD5 ("neighbor ${d.group} password <key>") or TCP-AO ("neighbor ${d.group} password shared-secret profile <profile> algorithm aes-128-cmac-96")`,
+        `on the peer group (${d.scope})`,
+        d.noun
+      );
+      findings.push({ passed: false, message, ruleId: 'ARISTA-BGP-001', nodeId: d.line.id, level, loc: locOf(d.line) });
+    }
     if (findings.length > 0) return findings;
-    return passResult('ARISTA-BGP-001', node, 'All BGP neighbors have authentication configured.');
+    const judged = peers.length + dynamic.length;
+    if (judged === 0) {
+      return passResult('ARISTA-BGP-001', node, 'No BGP neighbor with a remote AS, listen range or interface peer to judge.');
+    }
+    return passResult(
+      'ARISTA-BGP-001',
+      node,
+      `Authentication is configured on all ${judged} BGP peer(s) judged (neighbors, listen ranges and interface peers).`
+    );
   },
 };
 

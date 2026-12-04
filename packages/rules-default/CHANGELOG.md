@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-The root CHANGELOG.md lists every rule change in this release, starting with the Arista EOS rules that now report missing NTP, logging, banner, console timeout, login authentication and control-plane ACL settings.
+The root CHANGELOG.md lists every rule change in this release, starting with the Arista EOS rules that now report missing NTP, logging, banner, console timeout, login authentication and control-plane ACL settings, and the Arista EOS OSPF, IS-IS, BGP, Telnet, port security and SNMP rules that now read every interface, peer and VRF.
 
 ## [0.11.0] - 2026-12-04
 

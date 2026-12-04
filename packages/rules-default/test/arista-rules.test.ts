@@ -488,8 +488,24 @@ describe('Arista rules on many matching lines', () => {
     ['ARI-STP-001', many((i) => `spanning-tree mst ${i} priority 4096`), 'spanning-tree mode mstp', 1, 0],
     ['ARISTA-MGMT-008', many((i) => `aaa authentication login L${i} group tacacs+ local`), 'aaa accounting commands all default start-stop group tacacs+', 1, 0],
     ['ARISTA-LOG-003', many((i) => `logging host 10.0.${i >> 8}.${i & 255}`), 'logging source-interface Loopback0', 1, 0],
-    ['ARISTA-CTRL-003', many((i) => `router ospf ${i + 1}`), 'interface Ethernet1\n   ip ospf authentication message-digest', 10_000, 0],
-    ['ARISTA-CTRL-004', many((i) => `router isis I${i}`), 'interface Ethernet1\n   isis authentication mode sha key-id 1', 10_000, 0],
+    // One finding per interface of the process: the interfaces are the many lines.
+    ['ARISTA-CTRL-003', many((i) => `interface Ethernet${i}\n   ip ospf area 0.0.0.0`), 'router ospf 1', 0, 10_000],
+    ['ARISTA-CTRL-004', many((i) => `interface Ethernet${i}\n   isis enable CORE`), 'router isis CORE', 0, 10_000],
+    // Many processes, one unauthenticated interface that each of them judges.
+    [
+      'ARISTA-CTRL-003',
+      `interface Ethernet1\n   ip ospf area 0.0.0.0\n${many((i) => `router ospf ${i + 1}`)}`,
+      'hostname sw1',
+      10_000,
+      10_000,
+    ],
+    [
+      'ARISTA-CTRL-004',
+      `interface Ethernet1\n   isis enable CORE\n${many(() => 'router isis CORE')}`,
+      'hostname sw1',
+      10_000,
+      10_000,
+    ],
     [
       'ARISTA-BGP-003',
       many(() => 'router bgp 65000\n   neighbor 10.0.0.1 remote-as 65001\n   neighbor 10.0.0.1 maximum-routes 0'),

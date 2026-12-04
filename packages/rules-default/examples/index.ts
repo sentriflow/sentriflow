@@ -1727,10 +1727,16 @@ username admin ssh-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample admin@host
         vendor: 'arista',
         fail: `management telnet
    no shutdown
+   vrf MGMT
+      no shutdown
 `,
-        // Telnet is shut down by default.
+        // One finding for the default instance and one for the VRF.
+        failCount: 2,
+        // Telnet is shut down by default, also inside a VRF.
         pass: `management telnet
    idle-timeout 5
+   vrf MGMT
+      shutdown
 `,
     },
     'ARISTA-MGMT-007': {
@@ -1751,8 +1757,12 @@ aaa accounting commands all default start-stop group tacacs+
     'ARISTA-MGMT-009': {
         vendor: 'arista',
         fail: `snmp-server community public ro
+snmp-server host 192.0.2.5 version 2c MonitorKey1
 `,
+        // A community line and a v2c trap host.
+        failCount: 2,
         pass: `snmp-server group OPS v3 priv
+snmp-server host 192.0.2.5 version 3 priv NMSUSER
 `,
     },
     'ARISTA-MGMT-010': {
@@ -1820,24 +1830,57 @@ EOF
     },
     'ARISTA-CTRL-003': {
         vendor: 'arista',
-        fail: `router ospf 1
-   router-id 10.255.0.1
-`,
-        // Interface-level authentication counts.
-        pass: `interface Ethernet1
+        fail: `interface Ethernet1
    no switchport
+   ip address 192.0.2.1/31
    ip ospf authentication message-digest
    ip ospf message-digest-key 1 md5 7 OspfKey1
+interface Ethernet2
+   no switchport
+   ip address 192.0.2.3/31
 router ospf 1
    router-id 10.255.0.1
+   network 192.0.2.0/24 area 0.0.0.0
+`,
+        // Ethernet1 is authenticated, Ethernet2 is not: one finding for it.
+        failCount: 1,
+        // Every OSPF interface is authenticated: its own message-digest, or its area's.
+        pass: `interface Ethernet1
+   no switchport
+   ip address 192.0.2.1/31
+   ip ospf authentication message-digest
+   ip ospf message-digest-key 1 md5 7 OspfKey1
+interface Ethernet2
+   no switchport
+   ip address 192.0.2.3/31
+router ospf 1
+   router-id 10.255.0.1
+   network 192.0.2.0/24 area 0.0.0.0
+   area 0.0.0.0 authentication message-digest
 `,
     },
     'ARISTA-CTRL-004': {
         vendor: 'arista',
-        fail: `router isis CORE
+        fail: `interface Ethernet1
+   no switchport
+   isis enable CORE
+   isis authentication mode sha key-id 1
+interface Ethernet2
+   no switchport
+   isis enable CORE
+router isis CORE
    net 49.0001.0000.0000.0001.00
 `,
-        pass: `router isis CORE
+        // Ethernet1 is authenticated, Ethernet2 is not: one finding for it.
+        failCount: 1,
+        // The instance's mode covers both interfaces.
+        pass: `interface Ethernet1
+   no switchport
+   isis enable CORE
+interface Ethernet2
+   no switchport
+   isis enable CORE
+router isis CORE
    net 49.0001.0000.0000.0001.00
    authentication mode sha key-id 1
 `,
@@ -1870,11 +1913,21 @@ router ospf 1
         fail: `interface Ethernet10
    switchport mode access
    switchport access vlan 10
+interface Ethernet11
+   switchport access vlan 10
 `,
+        // Ethernet11 prints no "switchport mode": the default is access.
+        failCount: 2,
         pass: `interface Ethernet10
    switchport mode access
    switchport access vlan 10
    switchport port-security
+interface Ethernet11
+   switchport access vlan 10
+   switchport port-security
+interface Ethernet12
+   no switchport
+   ip address 192.0.2.1/31
 `,
     },
     'ARISTA-BGP-001': {
@@ -1887,9 +1940,11 @@ router ospf 1
    neighbor 192.0.2.5 password 7 BgpKey2
    neighbor 192.0.2.9 remote-as 65003
    neighbor 10.0.0.2 remote-as 65000
+   neighbor LEAVES peer group
+   bgp listen range 198.51.100.0/24 peer-group LEAVES remote-as 65004
 `,
-        // Two eBGP peers without authentication (errors) and an iBGP peer (info hint).
-        failCount: 3,
+        // Two eBGP peers and a listen-range group without authentication, and an iBGP peer (info hint).
+        failCount: 4,
         // The member inherits the password of its peer group; TCP-AO counts as authentication.
         pass: `router bgp 65000
    neighbor UNDERLAY peer group
@@ -1898,6 +1953,9 @@ router ospf 1
    neighbor 192.0.2.1 peer group UNDERLAY
    neighbor 192.0.2.9 remote-as 65003
    neighbor 192.0.2.9 password shared-secret profile BGP algorithm aes-128-cmac-96
+   neighbor LEAVES peer group
+   neighbor LEAVES password 7 BgpKey3
+   bgp listen range 198.51.100.0/24 peer-group LEAVES remote-as 65004
 `,
     },
     'ARISTA-BGP-002': {
