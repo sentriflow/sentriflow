@@ -2,7 +2,7 @@
 
 **Policy validation for network device configurations.**
 
-**[Documentation](https://docs.sentriflow.com.au)** | **[Discord](https://discord.gg/ZWsEfUW5)**
+**[Documentation](https://docs.sentriflow.com.au)** | **[Discussions](https://github.com/sentriflow/sentriflow/discussions)**
 
 ---
 
@@ -274,7 +274,7 @@ Contributions are welcome! Please read our [Contributing Guide](CONTRIBUTING.md)
 
 ## Community
 
-- [Discord](https://discord.gg/ZWsEfUW5) — Chat with us and other network engineers
+- [GitHub Discussions](https://github.com/sentriflow/sentriflow/discussions) — Questions, ideas and show and tell
 - [GitHub Issues](https://github.com/sentriflow/sentriflow/issues) — Bug reports and feature requests
 - [Documentation](https://docs.sentriflow.com.au) — Guides and API reference
 - [Changelog](CHANGELOG.md) — Release history
@@ -290,5 +290,5 @@ Apache 2.0 — see [LICENSE](LICENSE) for details.
 <p align="center">
   <a href="https://sentriflow.com.au">sentriflow.com.au</a> ·
   <a href="https://docs.sentriflow.com.au">Documentation</a> ·
-  <a href="https://discord.gg/ZWsEfUW5">Discord</a>
+  <a href="https://github.com/sentriflow/sentriflow/discussions">Discussions</a>
 </p>
