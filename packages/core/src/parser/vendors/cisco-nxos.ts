@@ -3,6 +3,22 @@
 import type { VendorSchema } from '../VendorSchema';
 
 /**
+ * Commands of a `vlan <list>` block (config-vlan mode), each also with `no`:
+ * `name`, `state`, `shutdown`, `mode ce|fabricpath`, `vn-segment`,
+ * `private-vlan ...`, `remote-span`, `xconnect`. In flattened text the block
+ * ends at the first other command (see BlockStarterDef.body).
+ */
+const VLAN_BODY = /^(?:no\s+)?(?:name|state|shutdown|mode|vn-segment|private-vlan|remote-span|xconnect)\b/i;
+
+/**
+ * Commands of a `role name <name>` block (config-role mode), each also with
+ * `no`: `rule <n> ...`, `description`, the `vlan|interface|vrf|vsan policy
+ * deny` sub-modes and their `permit vlan|interface|vrf|vsan ...` lines.
+ */
+const ROLE_BODY =
+  /^(?:no\s+)?(?:rule\s+\d+|description\b|(?:vlan|interface|vrf|vsan)\s+policy\b|permit\s+(?:vlan|interface|vrf|vsan)\b)/i;
+
+/**
  * Cisco NX-OS configuration schema.
  *
  * NX-OS (Nexus Operating System) is used on Cisco Nexus data center switches.
@@ -25,10 +41,12 @@ export const CiscoNXOSSchema: VendorSchema = {
   blockStarters: [
     // ============ DEPTH 0: Top-level blocks (NX-OS specific) ============
 
-    // NX-OS specific features
-    { pattern: /^feature\s+\S+/i, depth: 0 },
+    // NX-OS specific features. `feature` and `install feature-set` are one
+    // line: they end the blocks before them but have no body (see
+    // BlockStarterDef.body), also in flattened text.
+    { pattern: /^feature\s+\S+/i, depth: 0, body: false },
     { pattern: /^vdc\s+\S+/i, depth: 0 },
-    { pattern: /^install\s+feature-set\s+\S+/i, depth: 0 },
+    { pattern: /^install\s+feature-set\s+\S+/i, depth: 0, body: false },
 
     // Port-channel and vPC (NX-OS specific)
     { pattern: /^vpc\s+domain\s+\d+/i, depth: 0 },
@@ -49,17 +67,17 @@ export const CiscoNXOSSchema: VendorSchema = {
     { pattern: /^router\s+(?!router-id)\S+/i, depth: 0 },
 
     // VLAN
-    { pattern: /^vlan\s+\d+/i, depth: 0 },
+    { pattern: /^vlan\s+\d+/i, depth: 0, body: VLAN_BODY },
 
     // ACL (NX-OS uses similar syntax)
     { pattern: /^ip\s+access-list\s+\S+/i, depth: 0 },
     { pattern: /^ipv6\s+access-list\s+\S+/i, depth: 0 },
     { pattern: /^mac\s+access-list\s+\S+/i, depth: 0 },
 
-    // Route-map and prefix-list
+    // Route-map and prefix-list (a prefix-list entry is one line)
     { pattern: /^route-map\s+\S+/i, depth: 0 },
-    { pattern: /^ip\s+prefix-list\s+\S+/i, depth: 0 },
-    { pattern: /^ipv6\s+prefix-list\s+\S+/i, depth: 0 },
+    { pattern: /^ip\s+prefix-list\s+\S+/i, depth: 0, body: false },
+    { pattern: /^ipv6\s+prefix-list\s+\S+/i, depth: 0, body: false },
 
     // QoS (NX-OS Modular QoS CLI)
     { pattern: /^class-map\s+\S+/i, depth: 0 },
@@ -84,10 +102,10 @@ export const CiscoNXOSSchema: VendorSchema = {
     { pattern: /^spanning-tree\s+mst\s+configuration/i, depth: 0 },
 
     // Role-based CLI
-    { pattern: /^role\s+name\s+\S+/i, depth: 0 },
+    { pattern: /^role\s+name\s+\S+/i, depth: 0, body: ROLE_BODY },
 
-    // SNMP server
-    { pattern: /^snmp-server\s+user\s+\S+/i, depth: 0 },
+    // SNMP server (a user is one line)
+    { pattern: /^snmp-server\s+user\s+\S+/i, depth: 0, body: false },
 
     // ============ DEPTH 1: Inside routing protocols ============
 

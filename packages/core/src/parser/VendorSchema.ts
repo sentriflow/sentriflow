@@ -24,6 +24,21 @@ export interface BlockStarterDef {
    * MAC-VRF under `router bgp`).
    */
   parents?: RegExp[];
+  /**
+   * What a block of this kind holds of the lines that are not indented under
+   * it (flattened text, see leavesSection in SchemaAwareParser). Without it,
+   * every command up to the next block starter.
+   * - `false`: the statement never has a body (NX-OS `feature bgp`,
+   *   `ip prefix-list ... seq ...`). It still ends the blocks before it like
+   *   any block starter of its depth, but holds no lines, indented or not, so
+   *   the lines after it belong to the enclosing block or the top level.
+   * - a RegExp: the block holds only the commands matching it (NX-OS
+   *   `vlan 10` holds `name ...`, `state ...`), and the first other command
+   *   ends it. Indented children are nested by indentation as usual.
+   * Read from the first definition matching the block's header, by the
+   * indentation-based parse (not by `nestByIndentation`).
+   */
+  body?: RegExp | false;
 }
 
 /**

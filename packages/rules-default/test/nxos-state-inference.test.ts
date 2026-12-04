@@ -33,3 +33,12 @@ describe('NX-OS global-state inference without a feature line', () => {
     expect(failures(CdpDisabledOnExternal, cfg, CiscoNXOSSchema)).toHaveLength(1);
   });
 });
+
+describe('NX-OS global state in unindented text', () => {
+  test('a global "no cdp enable" after a feature line is the NX-OS global off', () => {
+    const flatWan = 'interface Ethernet1/1\ndescription WAN:ISP:Circuit123\nno switchport\nno shutdown\nip address 203.0.113.1/30\n';
+    expect(failures(CdpDisabledOnExternal, `hostname leaf1\nfeature lldp\nno cdp enable\n${flatWan}`, CiscoNXOSSchema)).toHaveLength(0);
+    expect(failures(CdpDisabledOnExternal, `feature lldp\nno cdp enable\n${flatWan}`, CiscoNXOSSchema)).toHaveLength(0);
+    expect(failures(CdpDisabledOnExternal, `hostname leaf1\nfeature lldp\n${flatWan}`, CiscoNXOSSchema)).toHaveLength(1);
+  });
+});

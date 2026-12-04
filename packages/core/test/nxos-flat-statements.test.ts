@@ -1,0 +1,153 @@
+// packages/core/test/nxos-flat-statements.test.ts
+//
+// NX-OS one-line statements that the schema lists as block starters (so that
+// they end the blocks before them) must not take the lines after them as
+// children when nothing is indented: pasted snippets and other flattened text.
+// `vlan` and `role name` blocks have a body, and in flattened text they hold
+// only the commands of that body.
+
+import { describe, expect, test } from 'bun:test';
+import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
+import { CiscoNXOSSchema } from '../src/parser/vendors/cisco-nxos';
+import type { ConfigNode } from '../src/types/ConfigNode';
+
+interface Shape {
+  id: string;
+  children?: Shape[];
+}
+
+/** Top-level statements with their children, virtual_root runs unwrapped and comments dropped. */
+const shape = (nodes: readonly ConfigNode[]): Shape[] => {
+  const out: Shape[] = [];
+  for (const node of nodes) {
+    if (node.type === 'comment') continue;
+    if (node.type === 'virtual_root') {
+      out.push(...shape(node.children));
+      continue;
+    }
+    const children = shape(node.children);
+    out.push(children.length > 0 ? { id: node.id, children } : { id: node.id });
+  }
+  return out;
+};
+
+const parse = (text: string): Shape[] => shape(new SchemaAwareParser({ vendor: CiscoNXOSSchema }).parse(text));
+
+const ONE_LINERS = [
+  'feature lldp',
+  'install feature-set fex',
+  'snmp-server user admin network-admin auth sha 0x0123abcd priv aes-128 0x0123abcd localizedkey',
+  'ip prefix-list PL-LOOPBACKS seq 10 permit 192.168.255.0/24 le 32',
+  'ipv6 prefix-list PL6 seq 5 permit 2001:db8::/32 le 64',
+];
+
+describe('NX-OS one-line statements in flattened text', () => {
+  for (const line of ONE_LINERS) {
+    test(`${line.split(' ').slice(0, 2).join(' ')}: the next lines are top-level`, () => {
+      const text = `hostname leaf1\n${line}\nno cdp enable\nssh login-attempts 3\n`;
+      expect(parse(text)).toEqual([
+        { id: 'hostname leaf1' },
+        { id: line },
+        { id: 'no cdp enable' },
+        { id: 'ssh login-attempts 3' },
+      ]);
+    });
+
+    test(`${line.split(' ').slice(0, 2).join(' ')}: across a blank or "!" line`, () => {
+      const text = `${line}\n\n!\nlogin block-for 120 attempts 3 within 60\n`;
+      expect(parse(text)).toEqual([{ id: line }, { id: 'login block-for 120 attempts 3 within 60' }]);
+    });
+
+    test(`${line.split(' ').slice(0, 2).join(' ')}: still ends the block before it`, () => {
+      const text = `interface Ethernet1/1\ndescription uplink\n${line}\nno cdp enable\n`;
+      expect(parse(text)).toEqual([
+        { id: 'interface Ethernet1/1', children: [{ id: 'description uplink' }] },
+        { id: line },
+        { id: 'no cdp enable' },
+      ]);
+    });
+
+    test(`${line.split(' ').slice(0, 2).join(' ')}: a section, as in indented text`, () => {
+      const [node] = new SchemaAwareParser({ vendor: CiscoNXOSSchema }).parse(`${line}\nno cdp enable\n`);
+      expect(node?.type).toBe('section');
+      expect(node?.children).toEqual([]);
+    });
+  }
+
+  test('consecutive one-line statements are siblings', () => {
+    expect(parse('feature ssh\nfeature nxapi\ninstall feature-set fex\nnxapi http port 80\n')).toEqual([
+      { id: 'feature ssh' },
+      { id: 'feature nxapi' },
+      { id: 'install feature-set fex' },
+      { id: 'nxapi http port 80' },
+    ]);
+  });
+});
+
+describe('NX-OS one-line statements in indented text', () => {
+  for (const line of ONE_LINERS) {
+    test(`${line.split(' ').slice(0, 2).join(' ')}: the next lines are top-level`, () => {
+      const text = `${line}\nno cdp enable\ninterface Ethernet1/1\n  description uplink\nssh login-attempts 3\n`;
+      expect(parse(text)).toEqual([
+        { id: line },
+        { id: 'no cdp enable' },
+        { id: 'interface Ethernet1/1', children: [{ id: 'description uplink' }] },
+        { id: 'ssh login-attempts 3' },
+      ]);
+    });
+  }
+});
+
+describe('NX-OS vlan and role blocks', () => {
+  test('flattened vlan: its own commands, then top-level lines', () => {
+    const text = 'vlan 10\nname USERS\nstate active\nno shutdown\nvn-segment 10010\nno cdp enable\nssh login-attempts 3\n';
+    expect(parse(text)).toEqual([
+      {
+        id: 'vlan 10',
+        children: [{ id: 'name USERS' }, { id: 'state active' }, { id: 'no shutdown' }, { id: 'vn-segment 10010' }],
+      },
+      { id: 'no cdp enable' },
+      { id: 'ssh login-attempts 3' },
+    ]);
+  });
+
+  test('flattened vlan list without a body, across a "!" line', () => {
+    const text = 'vlan 1,10-20\n!\nspanning-tree vlan 1-20 priority 4096\nvlan 30\nmode fabricpath\nprivate-vlan primary\n';
+    expect(parse(text)).toEqual([
+      { id: 'vlan 1,10-20' },
+      { id: 'spanning-tree vlan 1-20 priority 4096' },
+      { id: 'vlan 30', children: [{ id: 'mode fabricpath' }, { id: 'private-vlan primary' }] },
+    ]);
+  });
+
+  test('indented vlan: indented children; an unindented line after a childless vlan is top-level', () => {
+    const text = 'vlan 1,10\nspanning-tree vlan 1-20 priority 4096\nvlan 10\n  name USERS\nno cdp enable\n';
+    expect(parse(text)).toEqual([
+      { id: 'vlan 1,10' },
+      { id: 'spanning-tree vlan 1-20 priority 4096' },
+      { id: 'vlan 10', children: [{ id: 'name USERS' }] },
+      { id: 'no cdp enable' },
+    ]);
+  });
+
+  test('flattened role: its rules and description, then top-level lines', () => {
+    const text =
+      'role name OPS\ndescription Operators\nrule 2 deny command reload\nrule 1 permit read\nssh login-attempts 3\nno cdp enable\n';
+    expect(parse(text)).toEqual([
+      {
+        id: 'role name OPS',
+        children: [{ id: 'description Operators' }, { id: 'rule 2 deny command reload' }, { id: 'rule 1 permit read' }],
+      },
+      { id: 'ssh login-attempts 3' },
+      { id: 'no cdp enable' },
+    ]);
+  });
+
+  test('indented role: indented children, then top-level lines', () => {
+    const text = 'role name OPS\n  rule 1 permit read\nssh login-attempts 3\n';
+    expect(parse(text)).toEqual([
+      { id: 'role name OPS', children: [{ id: 'rule 1 permit read' }] },
+      { id: 'ssh login-attempts 3' },
+    ]);
+  });
+});

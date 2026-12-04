@@ -232,6 +232,24 @@ describe('NXOS-MGMT-004', () => {
   test('a quiet-mode access class alone does not start a quiet period', () => {
     expect(failures(NxosLoginBlockFor, 'hostname leaf1\nsystem login quiet-mode access-class QUIET\n', CiscoNXOSSchema)).toHaveLength(1);
   });
+
+  // Unindented text: one-line statements the schema lists as block starters do not take the lines after them
+  for (const before of [
+    'feature ssh',
+    'install feature-set fex',
+    'snmp-server user admin network-admin auth sha 0x0123abcd localizedkey',
+    'ip prefix-list PL seq 5 permit 10.0.0.0/8',
+    'vlan 10\nname USERS',
+    'role name OPS\nrule 1 permit read',
+  ]) {
+    test(`login block-for after "${before.split('\n')[0] ?? ''}" in unindented text is found`, () => {
+      const config = `hostname leaf1\n${before}\nlogin block-for 120 attempts 3 within 60\n`;
+      const r = results(NxosLoginBlockFor, config);
+      expect(r).toHaveLength(1);
+      expect(r[0]?.passed).toBe(true);
+      expect(r[0]?.loc?.startLine).toBe(lineOf(config, 'block-for'));
+    });
+  }
 });
 
 describe('NXOS-MGMT-005', () => {

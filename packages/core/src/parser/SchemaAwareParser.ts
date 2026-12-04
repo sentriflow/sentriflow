@@ -872,12 +872,19 @@ export class SchemaAwareParser {
     // all of it, unless the command continues the header (Huawei `snmp-agent`
     // then `snmp-agent community ...`). A section of any kind ends there too
     // when a blank or comment line separates it from the command (IOS
-    // `interface Vlan10`, `!`, `ip default-gateway ...`). Otherwise the
-    // flattened-text rule applies (see leavesSection).
-    const isOneLiner = (section: ConfigNode, line: ParsedLine): boolean =>
-      indentedKinds.size > 0 &&
-      !line.sanitized.toLowerCase().startsWith(`${section.id.toLowerCase()} `) &&
-      (line.afterSeparator === true || !indentedKinds.has(this.blockStarterIndex(section.id)));
+    // `interface Vlan10`, `!`, `ip default-gateway ...`). A section whose
+    // kind lists the commands of its body ends at any other command, also in
+    // flattened text (NX-OS `vlan 10`, see BlockStarterDef.body). Otherwise
+    // the flattened-text rule applies (see leavesSection).
+    const isOneLiner = (section: ConfigNode, line: ParsedLine): boolean => {
+      const body = this.blockBody(section.id);
+      if (body instanceof RegExp && !body.test(line.sanitized)) return true;
+      return (
+        indentedKinds.size > 0 &&
+        !line.sanitized.toLowerCase().startsWith(`${section.id.toLowerCase()} `) &&
+        (line.afterSeparator === true || !indentedKinds.has(this.blockStarterIndex(section.id)))
+      );
+    };
 
     for (const currentLine of lineContexts) {
       // SEC-FIX: Context-aware block starter override (CUMULUS_FIX.md)
@@ -1061,8 +1068,9 @@ export class SchemaAwareParser {
         rootNodes.push(newNode);
       }
 
-      // A free-text block has no children: following lines go to its parent
-      if (!currentLine.opaque) {
+      // A free-text block has no children, nor has a block starter that never
+      // has a body (BlockStarterDef.body): following lines go to its parent
+      if (!currentLine.opaque && !(isBlockStarter && this.blockBody(currentLine.sanitized) === false)) {
         parentStack.push(newNode);
       }
     }
@@ -1173,6 +1181,12 @@ export class SchemaAwareParser {
   /** Index of the first block starter definition matching a line, or -1. */
   private blockStarterIndex(sanitizedLine: string): number {
     return this.vendor.blockStarters.findIndex((def) => def.pattern.test(sanitizedLine));
+  }
+
+  /** The body (BlockStarterDef.body) of the first block starter definition matching a line. */
+  private blockBody(sanitizedLine: string): RegExp | false | undefined {
+    if (!this.vendor.blockStarters.some((def) => def.body !== undefined)) return undefined;
+    return this.vendor.blockStarters.find((def) => def.pattern.test(sanitizedLine))?.body;
   }
 
   /**
@@ -1329,7 +1343,9 @@ function enclosingSection(parentStack: readonly ConfigNode[], indent: number): C
  * without indented children that is a `oneLiner`: in text laid out by
  * indentation, a kind of block that never has an indented body there (e.g.
  * `ntp server ...` followed by another top-level line), or any block that a
- * blank or comment line separates from the command.
+ * blank or comment line separates from the command; in any text, a block
+ * whose kind lists the commands of its body and the command is not one of
+ * them (BlockStarterDef.body).
  */
 function leavesSection(
   section: ConfigNode,
