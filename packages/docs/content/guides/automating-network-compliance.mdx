@@ -420,7 +420,7 @@ sentriflow -D ./configs -R -f human
 
 ## Relating Findings to Frameworks
 
-The built-in rules check the settings that hardening guides such as the CIS Network Device Benchmarks commonly ask for: authentication, access control, logging and service hardening. The rules do not carry framework control mappings (which rule maps to which NIST, PCI DSS or CIS control), so SentriFlow does not report framework coverage on its own.
+The built-in rules check the settings that vendor hardening guides commonly ask for: authentication, access control, logging and service hardening. The rule explanations on the website rest on vendor documentation and standards. The rules do not carry framework control mappings (which rule maps to which NIST, PCI DSS or CIS control), so SentriFlow does not report results per framework on its own.
 
 If your auditors need that mapping, keep it alongside your configuration and key it by rule ID. The `category` field on [custom rules](/authoring/json-rules) can also carry your own framework labels.
 

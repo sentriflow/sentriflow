@@ -1281,8 +1281,8 @@ export const InterfaceManagementSecure: IRule = {
  * PAN-MGMT-004: The management interface must not accept Telnet or HTTP
  *
  * `deviceconfig system service disable-telnet no` / `disable-http no` turn the
- * clear-text services on. Both are disabled by default, so an absent statement
- * passes. Interface management profiles are PAN-MGMT-003's.
+ * clear-text services on. The rule reports only an explicit `no`; an absent
+ * statement passes. Interface management profiles are PAN-MGMT-003's.
  */
 export const PanMgmtServiceCleartext: IRule = {
   id: 'PAN-MGMT-004',

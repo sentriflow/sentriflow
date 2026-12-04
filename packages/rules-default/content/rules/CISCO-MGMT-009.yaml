@@ -1,18 +1,18 @@
 title: "The Telnet server must be disabled (NX-OS)"
 checks: |
-  Reads every top-level `feature` statement on Cisco NX-OS. `feature telnet` is an `error`, reported at that line. Any other `feature` statement, such as `feature ssh` or `feature bgp`, passes. `no feature telnet` is not reported.
+  Reads every `feature` statement on Cisco NX-OS, at any level. `feature telnet` is an `error`, reported at that line. Any other `feature` statement, such as `feature ssh` or `feature bgp`, passes. `no feature telnet` is not reported.
 
-  The rule judges only the statement. A configuration without `feature telnet` passes, so a device that has Telnet enabled by some other means is not found. NX-OS does not use IOS's `transport input` on `line vty`, so NET-MGMT-001, which reads that line on Cisco IOS, does not cover NX-OS.
+  The rule judges only the statement. A configuration without `feature telnet` passes, so a device that has Telnet enabled by some other means is not found. NX-OS does not use IOS's `transport input` on `line vty`, so NET-MGMT-001, which reads that line on Cisco IOS, does not apply to NX-OS.
 why: |
-  Telnet is a clear-text administrative protocol. Both the credentials used to establish the session and all commands and data within it are readable in clear text, so they can be intercepted or modified by an attacker (CIS Cisco NX-OS Benchmark v1.2.0, item 1.2.7). The benchmark's remediation is `no feature telnet`.
+  Cisco's NX-OS hardening guide recommends SSHv2 in place of Telnet, so that both the login data and the management information of a session are encrypted. It warns that when management traffic crosses the network in clear text, an attacker can learn sensitive information about the device and the network. A vty line accepts any remote protocol that is turned on, so the guide's way to keep Telnet sessions off the vty lines is to turn Telnet off globally with `no feature telnet`.
 
-  The DISA STIG for Cisco NX-OS switches lists `feature telnet` among the unnecessary or non-secure features that must not be enabled (V-220486, CISC-ND-000470), and its fix text ends: "Telnet must always be disabled."
+  DISA's STIG for Cisco NX-OS switches (V-220486, CISC-ND-000470) names `feature telnet` as a feature that should never be enabled, and its fix text says Telnet must always be disabled.
 sources:
-  - title: "Tenable: CIS Cisco NX-OS Benchmark v1.2.0, 1.2.7 Disable the Telnet Feature"
-    url: https://www.tenable.com/audits/items/CIS_Cisco_NX-OS_v1.2.0_L1.audit:a2854527ca3fd53681f1251095e07674
+  - title: "Cisco NX-OS Software Hardening Guide"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
   - title: "STIG Viewer: Cisco NX OS Switch NDM STIG, V-220486"
     url: https://stigviewer.com/stigs/cisco_nx_os_switch_ndm/2025-05-19/finding/V-220486
 checked:
-  against: https://www.tenable.com/audits/items/CIS_Cisco_NX-OS_v1.2.0_L1.audit:a2854527ca3fd53681f1251095e07674
-  date: 2026-12-03
+  against: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  date: 2026-12-04
 topic: telnet

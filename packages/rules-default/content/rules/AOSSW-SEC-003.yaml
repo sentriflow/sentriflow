@@ -4,10 +4,10 @@ checks: |
 
   Telnet is reported by ARU-SEC-003. On AOS-CX, the SSH server is judged by ARU-SEC-001.
 why: |
-  Telnet sends all traffic across the wire in clear text, including user names and passwords, so anyone sniffing network traffic can intercept these credentials and potentially gain management access to the switch. The ArubaOS-Switch hardening guide recommends SSH instead, which uses asymmetric encryption to exchange keys and create a secure management session.
+  SSH gives remote management of a switch an encrypted channel. RFC 4251, which sets out the architecture of the SSH protocol, says its transport layer authenticates the server and protects the session with encryption and integrity checks, and that it keeps passwords and other secret login data confidential. The RFC adds that even when the server's host key is not checked on first contact, SSH is far more secure than older remote login protocols such as Telnet.
 sources:
-  - title: "ArubaOS-Switch 16.x Hardening Guide v1.0.0: Telnet vs. Secure Shell - ip ssh (Tenable)"
-    url: https://www.tenable.com/audits/items/ArubaOS-Switch-16.x-Hardening-Guide-v1.0.0.audit:1deff11a4656377acd053fb3a353b03c
+  - title: "RFC 4251: The Secure Shell (SSH) Protocol Architecture"
+    url: https://www.rfc-editor.org/rfc/rfc4251
 checked:
-  against: https://www.tenable.com/audits/items/ArubaOS-Switch-16.x-Hardening-Guide-v1.0.0.audit:1deff11a4656377acd053fb3a353b03c
-  date: 2026-12-03
+  against: https://www.rfc-editor.org/rfc/rfc4251
+  date: 2026-12-04
