@@ -1,1 +1,11 @@
-title: "ACL references outside interface and line filters must resolve"
+title: "Commands other than interface and line filters should not name an undefined ACL"
+checks: |
+  Reads the whole configuration on Cisco IOS for commands that name an IPv4 or IPv6 ACL, apart from interface and line filters, which CISCO-REF-001 reports as an `error`. Each command that names an ACL defined nowhere in the configuration is a `warning`, on its line. The commands read are the ACLs of `snmp-server community`, `snmp-server group` and `snmp-server user`, `ntp access-group`, `ip http access-class`, `match ip address` and `match ipv6 address` in a route-map, `match access-group` in a class-map, `match address` in a crypto map or GETVPN group, NAT `ip nat ... list`, `distribute-list` under a routing process, and BGP `neighbor ... distribute-list`.
+
+  The message says what the broken reference does: for the SNMP, NTP and HTTP server ACLs, that IOS does not document what a missing ACL does there, so it may admit every host or none. When an ACL of the same name in a different letter case exists, the message names it, because IOS names are case-sensitive. An SNMP community string in the message is shown as `****`. Lines that start with `no` are not read. The rule judges the whole configuration once, so it does not run on a snippet such as an editor selection.
+why: |
+  Cisco's ACL guide says an access list does not take effect until it is applied to an interface or a line, or referenced by another command that accepts an access list, and many IOS commands accept one. It advises you to create an ACL before you apply it, to an interface or elsewhere. If you apply an ACL that does not exist and then configure it, its first statement takes effect at once, and the implicit deny that follows can cause immediate access problems.
+sources:
+  - title: "Cisco IOS Security Configuration Guide: Access Control Lists, Release 15S. IP Access List Overview"
+    url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/sec_data_acl/configuration/15-s/sec-data-acl-15-s-book/sec-access-list-ov.html
+topic: undefined-acl

@@ -1,3 +1,21 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
+title: "IP addresses must not be multicast, broadcast or network addresses"
+checks: |
+  Runs on all 16 platforms (Cisco IOS, NX-OS, Junos, EOS, PAN-OS, VyOS, Cumulus Linux, FortiOS, AOS-CX, AOS-Switch, Aruba WLC, SR OS, VRP, RouterOS, EXOS and VOSS), but reads only lines that start with `ip address`. In configurations tested on each platform, it finds addresses on Cisco IOS, NX-OS, EOS, AOS-CX, AOS-Switch, Aruba WLC, VRP and VOSS, and in Cumulus Linux `interface` sections that use `ip address`. On the other platforms addresses are written in other forms, such as Junos `address 192.0.2.1/24` under `family inet`, so the rule finds nothing there.
 
-title: "IP addresses must not be multicast, broadcast or network IDs"
+  The forms read are `ip address A.B.C.D M.M.M.M` (with an optional `secondary`), `ip address A.B.C.D/N`, VOSS `ip address A.B.C.D/M.M.M.M` and `ip address <index> A.B.C.D/M.M.M.M`, and EOS `ip address virtual A.B.C.D/N` and `ip address virtual source-nat [vrf <name>] address A.B.C.D`. Each line is an `error` when the address is multicast (224.0.0.0 to 239.255.255.255), is 255.255.255.255, is not a valid IPv4 address, has a mask that is not contiguous, or is the network or broadcast address of its subnet. A /31 or /32 mask passes, because neither has a network or broadcast address. Dynamic and keyword forms, such as `dhcp`, `negotiated` and `unnumbered`, pass.
+
+  A mask written as a number after a space, such as VRP `ip address 198.51.100.255 24`, is not read as a mask, so only the multicast and 255.255.255.255 checks apply to it. Class E (240.0.0.0/4) and loopback (127.0.0.0/8) addresses are not judged. Shut-down interfaces are read too.
+why: |
+  RFC 1122, the requirements for internet hosts, says a host sends every packet from one of its own IP addresses, and never from a broadcast or multicast address. RFC 1812, the requirements for IPv4 routers, says an IP address may not have a host part of all 0 bits or all 1 bits, apart from listed special cases. The all-1s address of a prefix is its directed broadcast, and 255.255.255.255 is the limited broadcast: neither may be used as a source address.
+
+  RFC 1812 also treats a source address that is not a unicast address as invalid, and says a router should not forward a packet with an invalid source address.
+
+  RFC 3021 makes an exception for point-to-point links with a 31-bit mask, which leaves only two addresses: on such a link, both must be read as host addresses.
+sources:
+  - title: "RFC 1812: Requirements for IP Version 4 Routers"
+    url: https://www.rfc-editor.org/rfc/rfc1812
+  - title: "RFC 1122: Requirements for Internet Hosts - Communication Layers"
+    url: https://www.rfc-editor.org/rfc/rfc1122
+  - title: "RFC 3021: Using 31-Bit Prefixes on IPv4 Point-to-Point Links"
+    url: https://www.rfc-editor.org/rfc/rfc3021
+topic: invalid-interface-address
