@@ -2,7 +2,7 @@
  "schemaVersion": 1,
  "run": {
   "date": "2026-12-04",
-  "engineCommit": "f66477e21c8d"
+  "engineCommit": "4dfeff191d12"
  },
  "totals": {
   "deviceFiles": 947,
@@ -1058,6 +1058,11 @@
     "applicableFiles": 165,
     "filesFired": 88,
     "findings": 205
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 23,
+    "findings": 62
    }
   },
   "CISCO-BGP-004": {
@@ -1065,6 +1070,11 @@
     "applicableFiles": 165,
     "filesFired": 110,
     "findings": 331
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 35,
+    "findings": 84
    }
   },
   "CISCO-BGP-005": {
@@ -1072,6 +1082,11 @@
     "applicableFiles": 165,
     "filesFired": 0,
     "findings": 0
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 34,
+    "findings": 34
    }
   },
   "CISCO-CTRL-002": {
@@ -1093,6 +1108,11 @@
     "applicableFiles": 165,
     "filesFired": 14,
     "findings": 32
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
    }
   },
   "CISCO-DATA-002": {
@@ -1119,6 +1139,11 @@
   "CISCO-DATA-005": {
    "cisco-ios": {
     "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
     "filesFired": 0,
     "findings": 0
    }
@@ -1196,6 +1221,11 @@
   "CISCO-SNMP-001": {
    "cisco-ios": {
     "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
     "filesFired": 0,
     "findings": 0
    }
@@ -3264,6 +3294,11 @@
     "applicableFiles": 165,
     "filesFired": 1,
     "findings": 2
+   },
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
    }
   },
   "NET-SVC-002": {
@@ -3700,6 +3735,279 @@
     "applicableFiles": 41,
     "filesFired": 0,
     "findings": 0
+   }
+  },
+  "NXOS-AAA-001": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 52,
+    "findings": 52
+   }
+  },
+  "NXOS-AAA-002": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-AAA-003": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 53,
+    "findings": 53
+   }
+  },
+  "NXOS-AAA-004": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-AAA-005": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-AAA-006": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-AAA-007": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-AAA-008": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 53,
+    "findings": 53
+   }
+  },
+  "NXOS-CTRL-001": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 4,
+    "findings": 4
+   }
+  },
+  "NXOS-DATA-001": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 53,
+    "findings": 53
+   }
+  },
+  "NXOS-DATA-002": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 52,
+    "findings": 129
+   }
+  },
+  "NXOS-DATA-003": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-EIGRP-001": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 4,
+    "findings": 8
+   }
+  },
+  "NXOS-FHRP-001": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 4,
+    "findings": 4
+   }
+  },
+  "NXOS-L2-001": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-L2-002": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-L2-003": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-LOG-001": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 52,
+    "findings": 52
+   }
+  },
+  "NXOS-LOG-002": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 53,
+    "findings": 53
+   }
+  },
+  "NXOS-LOG-003": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-MGMT-001": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 42,
+    "findings": 42
+   }
+  },
+  "NXOS-MGMT-002": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-MGMT-003": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-MGMT-004": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 53,
+    "findings": 53
+   }
+  },
+  "NXOS-MGMT-005": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 52,
+    "findings": 52
+   }
+  },
+  "NXOS-MGMT-006": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 52,
+    "findings": 52
+   }
+  },
+  "NXOS-MGMT-007": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 52,
+    "findings": 52
+   }
+  },
+  "NXOS-MGMT-008": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-MGMT-009": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-MGMT-010": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 1,
+    "findings": 2
+   }
+  },
+  "NXOS-NTP-001": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 51,
+    "findings": 51
+   }
+  },
+  "NXOS-NTP-002": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 2,
+    "findings": 2
+   }
+  },
+  "NXOS-NTP-003": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-OSPF-001": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 4,
+    "findings": 6
+   }
+  },
+  "NXOS-OSPF-002": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-OSPF-003": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 4,
+    "findings": 4
+   }
+  },
+  "NXOS-SNMP-001": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 0,
+    "findings": 0
+   }
+  },
+  "NXOS-SNMP-002": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 53,
+    "findings": 53
+   }
+  },
+  "NXOS-SNMP-003": {
+   "cisco-nxos": {
+    "applicableFiles": 53,
+    "filesFired": 2,
+    "findings": 3
    }
   },
   "PAN-DEC-001": {
