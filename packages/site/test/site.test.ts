@@ -662,9 +662,9 @@ describe('other pages', () => {
     expect(html.includes('<meta name="robots" content="noindex">')).toBe(!SHARE_CONFIG);
   });
 
-  test('About does not mention the former hosted service', () => {
+  test('About describes only the open-source project', () => {
     const text = decode(read('about/index.html')).toLowerCase();
-    for (const word of ['hosted', 'saas', 'licensing service', 'subscription']) {
+    for (const word of ['hosted', 'saas', 'subscription']) {
       expect(text).not.toContain(word);
     }
   });

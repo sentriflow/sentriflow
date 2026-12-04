@@ -188,7 +188,7 @@ export interface RulePackMetadata {
     description?: string;
 
     /**
-     * License type (e.g., 'Commercial', 'MIT', 'Proprietary').
+     * License of the pack's rules (e.g., 'Apache-2.0', 'MIT').
      */
     license?: string;
 

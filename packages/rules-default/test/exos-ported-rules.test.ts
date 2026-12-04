@@ -1,5 +1,5 @@
 // packages/rules-default/test/exos-ported-rules.test.ts
-// Extreme EXOS rules ported from the former commercial set (decision 0001 S3b).
+// Extreme EXOS ported rules.
 // Basic fail/pass fixtures live in fixture-coverage.test.ts; this file covers
 // defaults, context-dependent cases and the corrections made while porting.
 
@@ -89,7 +89,7 @@ describe('EXOS-MGMT-004: idle timeout', () => {
     expect(f[0]?.message).toContain('20 minutes');
   });
 
-  test('values are minutes: 10 passes, 11 fails (the commercial rule read seconds)', () => {
+  test('values are minutes: 10 passes, 11 fails (the earlier rule read seconds)', () => {
     expect(failures(ExosIdleTimeout, 'configure cli idle-timeout 10\n')).toEqual([]);
     expect(failures(ExosIdleTimeout, 'configure cli idle-timeout 11\n')).toHaveLength(1);
   });

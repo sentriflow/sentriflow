@@ -1248,10 +1248,10 @@ describe('Cisco Rules Integration', () => {
     const engine = new RuleEngine();
 
     test('allCiscoRules array should contain all expected rules', () => {
-        // 24 open rules + 14 ported from the former commercial set (decision 0001 S3a)
+        // 24 open rules + 14 ported rules
         // + 5 reference rules on the symbol table
         // + 2 secret storage rules
-        // + 2 paid-only rules opened
+        // + 2 more ported rules
         // + CISCO-MGMT-009
         expect(allCiscoRules.length).toBe(48);
     });

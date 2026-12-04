@@ -127,11 +127,11 @@ JSON and SARIF output include an `ipSummary` of the IP addresses and subnets fou
 
 A rule source you name must load, or the CLI prints the reason and exits with code 2 before scanning: a `--pack`, `--json-rules` or `--rules` entry that is missing, invalid or unsafe, and the `rules`, `rulePacks` and `jsonRules` entries of a config file.
 
-The CLI loads plain JS/TS rule packs. Encrypted pack files (`.grx2`, `.grpx`) are rejected with `unsupported pack format (encrypted packs need the SentriFlow licensing plugin)` and exit code 2, unless a plugin has registered a loader for them.
+The CLI loads plain JS/TS rule packs (`.js`, `.ts`, `.mjs`, `.cjs`). Any other pack file is rejected with `unsupported pack format: <file>` and exit code 2, unless a plugin has registered a loader for it.
 
-Plugins are ES modules the CLI imports before parsing the command line: `@sentriflow/licensing/cli` if it is installed, plus any listed in `SENTRIFLOW_PLUGINS` (comma-separated package names or file paths). A plugin exports `registerCommands(program, context)`; it may add commands and options to `program` and call `context.registerPackLoader({ name, canLoad, load })` to handle extra pack formats. Plugins are trusted code. The contract is documented in [`src/plugins.ts`](src/plugins.ts).
+Plugins are ES modules the CLI imports before parsing the command line, only from `SENTRIFLOW_PLUGINS` (comma-separated package names or file paths); no plugin is loaded when it is unset. A plugin exports `registerCommands(program, context)`; it may add commands and options to `program` and call `context.registerPackLoader({ name, canLoad, load })` to handle extra pack formats. Plugins are trusted code. The contract is documented in [`src/plugins.ts`](src/plugins.ts).
 
-A plugin that fails to load stops the run with exit code 2 and a message such as `Failed to load plugin './my-plugin.js': <reason>`, naming the plugin as written in `SENTRIFLOW_PLUGINS`. This includes `@sentriflow/licensing/cli` when it is installed but throws on load; when it is not installed, the CLI says nothing.
+A plugin that fails to load stops the run with exit code 2 and a message such as `Failed to load plugin './my-plugin.js': <reason>`, naming the plugin as written in `SENTRIFLOW_PLUGINS`.
 
 ### Directory Scanning
 

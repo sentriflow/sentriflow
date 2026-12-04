@@ -967,9 +967,8 @@ export const VrfDescription: IRule = {
 };
 
 // ============================================================================
-// Rules ported from the former commercial set (decision 0001 S3a)
-// They keep their original ids. Framework control mappings are not part of
-// the open rules (decision 0001).
+// Ported rules
+// They keep their original ids. Rules carry no framework control mappings.
 // ============================================================================
 
 const passResult = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
@@ -2587,7 +2586,7 @@ export const EosSecretStorage: IRule = {
 };
 
 // ============================================================================
-// Paid-only rules opened from the former commercial set
+// More ported rules
 // ============================================================================
 
 /**
@@ -2653,7 +2652,7 @@ export const allAristaRules: IRule[] = [
   AaaConfigured,
   ManagementSshEnabled,
   VrfDescription,
-  // Ported from the former commercial set (decision 0001 S3a)
+  // Ported rules
   EosUsernamePasswordEncryption,
   EosEnableSecretEncryption,
   EosHttpServerDisabled,
@@ -2689,6 +2688,6 @@ export const allAristaRules: IRule[] = [
   EosVrrpAuthentication,
   EosVirtualRouterMac,
   EosSecretStorage,
-  // Paid-only rules opened
+  // More ported rules
   EosEapiHttpWithHttps,
 ];

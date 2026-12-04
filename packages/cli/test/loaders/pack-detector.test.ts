@@ -7,15 +7,12 @@ import { tmpdir } from 'node:os';
 import { SentriflowConfigError } from '@sentriflow/core';
 import {
   readPackHeader,
-  detectPackFormat,
-  isEncryptedPackFormat,
+  isPlainPackFile,
   UnsupportedPackFormatError,
   UNSUPPORTED_PACK_FORMAT_MESSAGE,
 } from '../../src/loaders/pack-detector';
 
-const bytes = (s: string) => new Uint8Array(Buffer.from(s, 'latin1'));
-
-describe('Pack Format Detection', () => {
+describe('Pack format checks', () => {
   let testDir: string;
 
   beforeAll(async () => {
@@ -27,46 +24,31 @@ describe('Pack Format Detection', () => {
     await rm(testDir, { recursive: true, force: true });
   });
 
-  describe('detectPackFormat', () => {
-    test('detects GRX2 from magic bytes', () => {
-      expect(detectPackFormat('/p/pack.bin', bytes('GRX2\0\0\0\0'))).toBe('grx2');
+  describe('isPlainPackFile', () => {
+    test('accepts JS/TS module extensions, in any case', () => {
+      expect(isPlainPackFile('/p/rules.js')).toBe(true);
+      expect(isPlainPackFile('/p/rules.ts')).toBe(true);
+      expect(isPlainPackFile('/p/rules.mjs')).toBe(true);
+      expect(isPlainPackFile('/p/rules.cjs')).toBe(true);
+      expect(isPlainPackFile('/p/RULES.JS')).toBe(true);
     });
 
-    test('detects legacy GRPX from magic bytes', () => {
-      expect(detectPackFormat('/p/pack.bin', bytes('GRPX\0\0\0\0'))).toBe('grpx');
-    });
-
-    test('falls back to the file extension', () => {
-      expect(detectPackFormat('/p/pack.grx2', bytes('xxxx'))).toBe('grx2');
-      expect(detectPackFormat('/p/PACK.GRPX', bytes(''))).toBe('grpx');
-    });
-
-    test('treats JS/TS modules as unencrypted', () => {
-      expect(detectPackFormat('/p/rules.js', bytes('export default {}'))).toBe('unencrypted');
-      expect(detectPackFormat('/p/rules.ts', bytes('impo'))).toBe('unencrypted');
-      expect(detectPackFormat('/p/tiny.js', bytes('ab'))).toBe('unencrypted');
-    });
-
-    test('magic bytes are case-sensitive', () => {
-      expect(detectPackFormat('/p/x.js', bytes('grx2'))).toBe('unencrypted');
-    });
-  });
-
-  describe('isEncryptedPackFormat', () => {
-    test('only unencrypted packs are readable without a plugin', () => {
-      expect(isEncryptedPackFormat('grx2')).toBe(true);
-      expect(isEncryptedPackFormat('grpx')).toBe(true);
-      expect(isEncryptedPackFormat('unencrypted')).toBe(false);
+    test('rejects every other extension', () => {
+      expect(isPlainPackFile('/p/pack.bin')).toBe(false);
+      expect(isPlainPackFile('/p/pack.json')).toBe(false);
+      expect(isPlainPackFile('/p/pack.fakepack')).toBe(false);
+      expect(isPlainPackFile('/p/pack')).toBe(false);
+      expect(isPlainPackFile('/p/pack.js.bak')).toBe(false);
     });
   });
 
   describe('readPackHeader', () => {
     test('returns at most the requested number of bytes', async () => {
-      const file = join(testDir, 'long.grx2');
-      await writeFile(file, Buffer.concat([Buffer.from('GRX2'), Buffer.alloc(100)]));
+      const file = join(testDir, 'long.bin');
+      await writeFile(file, Buffer.concat([Buffer.from('MAGC'), Buffer.alloc(100)]));
       const header = await readPackHeader(file, 16);
       expect(header.length).toBe(16);
-      expect(Buffer.from(header.subarray(0, 4)).toString('ascii')).toBe('GRX2');
+      expect(Buffer.from(header.subarray(0, 4)).toString('ascii')).toBe('MAGC');
     });
 
     test('returns fewer bytes for short files', async () => {
@@ -76,7 +58,7 @@ describe('Pack Format Detection', () => {
     });
 
     test('reports missing files', async () => {
-      await expect(readPackHeader(join(testDir, 'missing.grx2'), 16)).rejects.toThrow(
+      await expect(readPackHeader(join(testDir, 'missing.bin'), 16)).rejects.toThrow(
         'Pack file not found'
       );
     });
@@ -84,23 +66,21 @@ describe('Pack Format Detection', () => {
 
   describe('UnsupportedPackFormatError', () => {
     test('is a config error with the plain unsupported-format message', () => {
-      const err = new UnsupportedPackFormatError('/p/pack.grx2');
+      const err = new UnsupportedPackFormatError('/p/pack.bin');
       expect(err).toBeInstanceOf(SentriflowConfigError);
-      expect(err.message).toBe(`${UNSUPPORTED_PACK_FORMAT_MESSAGE}: pack.grx2`);
-      expect(UNSUPPORTED_PACK_FORMAT_MESSAGE).toBe(
-        'unsupported pack format (encrypted packs need the SentriFlow licensing plugin)'
-      );
+      expect(err.message).toBe(`${UNSUPPORTED_PACK_FORMAT_MESSAGE}: pack.bin`);
+      expect(UNSUPPORTED_PACK_FORMAT_MESSAGE).toBe('unsupported pack format');
     });
 
     test('reduces an absolute path to its file name, like other pack errors', () => {
-      expect(new UnsupportedPackFormatError('/home/alice/secret dir/pack.grx2').message).toBe(
-        `${UNSUPPORTED_PACK_FORMAT_MESSAGE}: pack.grx2`
+      expect(new UnsupportedPackFormatError('/home/alice/secret dir/pack.bin').message).toBe(
+        `${UNSUPPORTED_PACK_FORMAT_MESSAGE}: pack.bin`
       );
-      expect(new UnsupportedPackFormatError('C:\\Users\\alice\\pack.grpx').message).toBe(
-        `${UNSUPPORTED_PACK_FORMAT_MESSAGE}: pack.grpx`
+      expect(new UnsupportedPackFormatError('C:\\Users\\alice\\pack.dat').message).toBe(
+        `${UNSUPPORTED_PACK_FORMAT_MESSAGE}: pack.dat`
       );
-      expect(new UnsupportedPackFormatError('packs/pack.grx2').message).toBe(
-        `${UNSUPPORTED_PACK_FORMAT_MESSAGE}: packs/pack.grx2`
+      expect(new UnsupportedPackFormatError('packs/pack.bin').message).toBe(
+        `${UNSUPPORTED_PACK_FORMAT_MESSAGE}: packs/pack.bin`
       );
     });
   });

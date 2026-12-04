@@ -1,19 +1,17 @@
 /**
  * CLI plugin hook.
  *
- * The open CLI has no knowledge of encrypted rule packs, licences or cloud
- * services (decision 0004). Anything like that lives in a plugin: an ES module
- * the CLI imports at start-up, before it parses the command line.
+ * A plugin is an ES module the CLI imports at start-up, before it parses the
+ * command line. It can add commands, options and loaders for pack formats
+ * the CLI does not read itself.
  *
  * ## Which plugins are loaded
  *
- * 1. `@sentriflow/licensing/cli`, if it is installed. A missing module is
- *    skipped silently, so the CLI works the same without it.
- * 2. Every entry of the `SENTRIFLOW_PLUGINS` environment variable, a
- *    comma-separated list of package names or file paths (relative paths are
- *    resolved against the working directory). A listed plugin that fails to
- *    load stops the run with exit code 2 ({@link PluginLoadError}); so does
- *    `@sentriflow/licensing/cli` when it is installed but throws on load.
+ * Only the entries of the `SENTRIFLOW_PLUGINS` environment variable, a
+ * comma-separated list of package names or file paths (relative paths are
+ * resolved against the working directory). No plugin is loaded when it is
+ * unset or empty. A listed plugin that fails to load stops the run with exit
+ * code 2 ({@link PluginLoadError}).
  *
  * Plugins are trusted code with the same access as the CLI itself, exactly
  * like config files and JS/TS rule packs.
@@ -25,8 +23,8 @@
  * ```
  *
  * - `program` is the root commander `Command`. A plugin may add subcommands
- *   (`program.command('activate')`) and root options
- *   (`program.option('--license-key <key>')`).
+ *   (`program.command('hello')`) and root options
+ *   (`program.option('--token <token>')`).
  * - `context.cliVersion` is the CLI version string.
  * - `context.registerPackLoader(loader)` registers a {@link PackLoaderPlugin}
  *   that handles `--pack` files the CLI cannot read itself.
@@ -40,10 +38,10 @@
  * (default 300) plus the file's position in the `--pack` list.
  *
  * If no loader claims the file:
- * - an encrypted pack (`.grx2`/`.grpx` extension or `GRX2`/`GRPX` magic bytes)
- *   is rejected with "unsupported pack format" and the CLI exits with code 2;
- * - anything else is imported as a plain JS/TS rule pack module (priority
- *   100 plus position).
+ * - a `.js`, `.ts`, `.mjs` or `.cjs` file is imported as a plain JS/TS rule
+ *   pack module (priority 100 plus position);
+ * - anything else is rejected with "unsupported pack format" and the CLI
+ *   exits with code 2.
  *
  * @module plugins
  */
@@ -57,8 +55,8 @@ import { describeLoadError, redactPath } from './errorText';
 export interface PackLoadContext {
   /**
    * Parsed root command options, including any options the plugin added
-   * with `program.option()` (commander camel-cases them: `--license-key`
-   * becomes `licenseKey`).
+   * with `program.option()` (commander camel-cases them: `--api-token`
+   * becomes `apiToken`).
    */
   readonly options: Readonly<Record<string, unknown>>;
 }
@@ -99,10 +97,7 @@ export const PACK_HEADER_BYTES = 16;
 /** Default base priority for packs loaded by a plugin. */
 export const DEFAULT_PLUGIN_PACK_PRIORITY = 300;
 
-/** Plugins tried on every run; a missing module is skipped silently. */
-export const DEFAULT_PLUGIN_MODULES: readonly string[] = ['@sentriflow/licensing/cli'];
-
-/** Environment variable listing extra plugins (comma-separated). */
+/** Environment variable listing the plugins to load (comma-separated). */
 export const PLUGINS_ENV_VAR = 'SENTRIFLOW_PLUGINS';
 
 /** A plugin to import, and how messages name it. */
@@ -153,18 +148,6 @@ function pluginLabel(request: string | PluginRequest): string {
   }
 }
 
-function isModuleNotFound(error: unknown, specifier: string): boolean {
-  if (!(error instanceof Error)) return false;
-  const code = (error as NodeJS.ErrnoException).code;
-  const notFound =
-    code === 'ERR_MODULE_NOT_FOUND' ||
-    code === 'MODULE_NOT_FOUND' ||
-    error.message.includes('Cannot find module') ||
-    error.message.includes('Cannot find package');
-  // Only "the plugin itself is absent", not "the plugin failed to import something"
-  return notFound && error.message.includes(specifier.split('/').slice(0, 2).join('/'));
-}
-
 function isPluginModule(value: unknown): value is SentriflowCliPlugin {
   if (typeof value !== 'object' || value === null) return false;
   const register = (value as Record<string, unknown>).registerCommands;
@@ -173,8 +156,6 @@ function isPluginModule(value: unknown): value is SentriflowCliPlugin {
 
 export interface LoadPluginsOptions {
   cliVersion: string;
-  /** Plugins whose absence is silent (default {@link DEFAULT_PLUGIN_MODULES}). */
-  optionalModules?: readonly string[];
   /**
    * Plugins the user asked for; any load failure rejects with {@link PluginLoadError}.
    * A {@link PluginRequest} names the plugin in messages as the user wrote it.
@@ -185,7 +166,7 @@ export interface LoadPluginsOptions {
 }
 
 /**
- * A plugin that is installed or was requested but cannot be loaded. Continuing
+ * A plugin that was requested but cannot be loaded. Continuing
  * without it would silently drop the commands or pack formats it provides.
  * The message names the plugin as the user wrote it and, like pack errors,
  * shows no absolute paths or stack frames.
@@ -212,7 +193,6 @@ export async function loadPlugins(
 ): Promise<PackLoaderPlugin[]> {
   const {
     cliVersion,
-    optionalModules = DEFAULT_PLUGIN_MODULES,
     requestedModules = [],
     importer = (specifier: string) => import(/* @vite-ignore */ specifier),
   } = options;
@@ -234,20 +214,12 @@ export async function loadPlugins(
     },
   };
 
-  const entries: Array<{ specifier: string; label: string; optional: boolean }> = [
-    ...optionalModules.map((specifier) => ({
-      specifier,
-      label: pluginLabel(specifier),
-      optional: true,
-    })),
-    ...requestedModules.map((request) => ({
-      specifier: typeof request === 'string' ? request : request.specifier,
-      label: pluginLabel(request),
-      optional: false,
-    })),
-  ];
+  const entries = requestedModules.map((request) => ({
+    specifier: typeof request === 'string' ? request : request.specifier,
+    label: pluginLabel(request),
+  }));
 
-  for (const { specifier, label, optional } of entries) {
+  for (const { specifier, label } of entries) {
     try {
       const mod = await importer(specifier);
       if (!isPluginModule(mod)) {
@@ -255,7 +227,6 @@ export async function loadPlugins(
       }
       await mod.registerCommands?.(program, context);
     } catch (error) {
-      if (optional && isModuleNotFound(error, specifier)) continue;
       const message = describeLoadError(error, String(error));
       throw new PluginLoadError(specifier, message, label);
     }

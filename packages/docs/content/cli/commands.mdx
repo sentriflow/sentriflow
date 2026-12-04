@@ -261,7 +261,7 @@ sentriflow --pack ./custom-rules.js router.conf
 sentriflow --pack pack1.js --pack pack2.ts router.conf
 ```
 
-Encrypted pack files (`.grx2`, `.grpx`) are not read by the open CLI. Without a plugin that handles them, the CLI stops with `unsupported pack format (encrypted packs need the SentriFlow licensing plugin)` and exit code 2. See [Plugins](#plugins).
+A pack is a JS or TS module (`.js`, `.ts`, `.mjs`, `.cjs`). For any other pack file, unless a plugin handles it, the CLI stops with `unsupported pack format: <file>` and exit code 2. See [Plugins](#plugins).
 
 #### JSON Rules
 
@@ -445,15 +445,13 @@ Keeps:
 
 ## Plugins
 
-The CLI has a plugin hook. Before parsing the command line it imports `@sentriflow/licensing/cli` if that package is installed, plus every module listed in the `SENTRIFLOW_PLUGINS` environment variable (comma-separated package names or file paths; relative paths are resolved against the working directory). A plugin is trusted code, like a config file.
+The CLI has a plugin hook. Before parsing the command line it imports every module listed in the `SENTRIFLOW_PLUGINS` environment variable (comma-separated package names or file paths; relative paths are resolved against the working directory). No plugin is loaded when the variable is unset or empty. A plugin is trusted code, like a config file.
 
 A plugin that fails to load stops the run with exit code 2 before anything is scanned, because continuing would silently drop the commands or pack formats it provides. The message names the plugin as you wrote it, without absolute paths or stack frames:
 
 ```text
 Failed to load plugin './my-plugin.js': Cannot find module 'my-plugin.js' imported from plugins.ts
 ```
-
-This applies to every module in `SENTRIFLOW_PLUGINS` and to `@sentriflow/licensing/cli` when it is installed but throws on load. When `@sentriflow/licensing/cli` is not installed, the CLI skips it silently.
 
 A plugin module exports one function:
 

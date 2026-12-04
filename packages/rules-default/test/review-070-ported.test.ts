@@ -1,5 +1,5 @@
 // Regression tests for the 0.7.0 review of the Cisco IOS and Arista EOS rules
-// ported from the former commercial set (decision 0001 S3a). Each case is
+// ported rules. Each case is
 // reduced from a reviewer reproduction whose finding was a false positive.
 
 import { describe, expect, test } from 'bun:test';

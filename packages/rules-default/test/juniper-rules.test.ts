@@ -317,14 +317,14 @@ describe('Juniper Rules Integration', () => {
 });
 
 // ============================================================================
-// Rules ported from the former commercial set (decision 0001 S3b)
+// Ported rules
 // ============================================================================
 
 const fails = (rule: IRule, config: string): RuleResult[] =>
   runRule(rule, config).filter((r) => !r.passed && r.ruleId === rule.id);
 const messages = (rule: IRule, config: string): string[] => fails(rule, config).map((r) => r.message);
 
-describe('Juniper rules ported from the former commercial set', () => {
+describe('Juniper ported rules', () => {
   test('JUN-MGMT-002: telnet is left to JSON-JUNOS-002; https is not http', () => {
     const config = `system {
     services {

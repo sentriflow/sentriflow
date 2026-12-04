@@ -33,20 +33,11 @@ export const MAX_TRAVERSAL_DEPTH = 20;
 /** Allowed extensions for config/rules files */
 export const ALLOWED_CONFIG_EXTENSIONS = ['.js', '.ts', '.mjs', '.cjs'];
 
-/** SEC-012: Allowed extensions for encrypted rule packs (.grpx legacy format) */
-export const ALLOWED_ENCRYPTED_PACK_EXTENSIONS = ['.grpx'];
-
-/** Allowed extensions for GRX2 extended encrypted rule packs */
-export const ALLOWED_GRX2_PACK_EXTENSIONS = ['.grx2'];
-
 /** Allowed extensions for JSON rule files */
 export const ALLOWED_JSON_RULES_EXTENSIONS = ['.json'];
 
 /** Maximum file size for config/rules files (1MB) */
 export const MAX_CONFIG_FILE_SIZE = 1024 * 1024;
-
-/** SEC-012: Maximum file size for encrypted rule packs (5MB) */
-export const MAX_ENCRYPTED_PACK_SIZE = 5 * 1024 * 1024;
 
 /** Maximum number of external rules that can be registered */
 export const MAX_EXTERNAL_RULES = 2000;

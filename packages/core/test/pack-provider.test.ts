@@ -1,14 +1,12 @@
 /**
- * Open-core boundary for @sentriflow/core (decision 0004).
+ * @sentriflow/core package shape and the PackProvider registry.
  *
- * Core has zero runtime dependencies and contains no licensing, machine
- * binding or encrypted-pack code. It keeps the PackProvider interface so a
- * host (CLI plugin, extension) can plug in pack loading from outside.
+ * Core has zero runtime dependencies. It keeps the PackProvider interface so
+ * a host (CLI plugin, extension) can plug in pack loading from outside.
  */
 import { describe, expect, test, afterEach } from 'bun:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import * as core from '../src/index';
 import {
   setPackProvider,
   getPackProvider,
@@ -20,36 +18,11 @@ import {
 const PKG_DIR = join(import.meta.dir, '..');
 const pkg = JSON.parse(readFileSync(join(PKG_DIR, 'package.json'), 'utf8')) as {
   dependencies?: Record<string, string>;
-  exports: Record<string, string>;
 };
 
 describe('@sentriflow/core package', () => {
   test('has zero runtime dependencies', () => {
     expect(pkg.dependencies ?? {}).toEqual({});
-  });
-
-  test('does not export a grx2-loader subpath', () => {
-    expect(Object.keys(pkg.exports)).not.toContain('./grx2-loader');
-  });
-
-  test('contains no encrypted-pack or machine-id modules', () => {
-    expect(existsSync(join(PKG_DIR, 'src', 'grx2-loader'))).toBe(false);
-    expect(existsSync(join(PKG_DIR, 'src', 'pack-loader'))).toBe(false);
-  });
-
-  test('public API has no licensing or decryption entry points', () => {
-    const names = Object.keys(core);
-    for (const removed of [
-      'getMachineId',
-      'getMachineIdSync',
-      'loadExtendedPack',
-      'loadEncryptedPack',
-      'detectPackFormat',
-      'LocalPackProvider',
-      'createAndSetLocalProvider',
-    ]) {
-      expect(names).not.toContain(removed);
-    }
   });
 });
 

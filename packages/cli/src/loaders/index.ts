@@ -79,13 +79,11 @@ export async function loadAndValidate<T>(options: LoadOptions<T>): Promise<T> {
   }, errorContext);
 }
 
-// Pack format detection exports
+// Pack format exports
 export {
   readPackHeader,
-  detectPackFormat,
-  isEncryptedPackFormat,
+  isPlainPackFile,
   UnsupportedPackFormatError,
   UNSUPPORTED_PACK_FORMAT_MESSAGE,
-  UNENCRYPTED_PACK_PRIORITY,
+  PLAIN_PACK_PRIORITY,
 } from './pack-detector';
-export type { PackFormat } from './pack-detector';

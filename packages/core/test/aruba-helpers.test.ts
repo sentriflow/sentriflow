@@ -1,5 +1,4 @@
-// Aruba AOS-CX helpers used by the rules ported from the former commercial set
-// (decision 0001 S3b).
+// Aruba AOS-CX helpers used by the ported rules.
 
 import { describe, expect, test } from 'bun:test';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';

@@ -1359,7 +1359,7 @@ export const ApplicationListRequired: IRule = {
 };
 
 // ============================================================================
-// Rules ported from the former commercial set (decision 0001 S3b)
+// Ported rules
 //
 // Plain `show` output omits settings that are at their default value (only
 // `show full-configuration` prints them), so an absent setting is judged by

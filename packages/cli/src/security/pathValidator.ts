@@ -4,11 +4,8 @@ import { existsSync, statSync, realpathSync } from 'fs';
 import { extname, resolve, isAbsolute, sep } from 'path';
 import {
   ALLOWED_CONFIG_EXTENSIONS,
-  ALLOWED_ENCRYPTED_PACK_EXTENSIONS,
-  ALLOWED_GRX2_PACK_EXTENSIONS,
   ALLOWED_JSON_RULES_EXTENSIONS,
   MAX_CONFIG_FILE_SIZE,
-  MAX_ENCRYPTED_PACK_SIZE,
 } from '@sentriflow/core';
 import { SentriflowPathError } from '@sentriflow/core';
 
@@ -189,46 +186,6 @@ export function validateConfigPath(
 }
 
 /**
- * SEC-012: Validates an encrypted rule pack (.grpx) file path.
- * Wrapper around validatePath with encrypted pack-specific defaults.
- *
- * @param packPath - Path to the encrypted pack file
- * @param baseDirs - Optional allowed base directories
- * @returns Validation result
- */
-export function validateEncryptedPackPath(
-  packPath: string,
-  baseDirs?: string[]
-): PathValidationResult {
-  return validatePath(packPath, {
-    allowedBaseDirs: baseDirs,
-    allowedExtensions: ALLOWED_ENCRYPTED_PACK_EXTENSIONS,
-    maxFileSize: MAX_ENCRYPTED_PACK_SIZE,
-    mustExist: true,
-  });
-}
-
-/**
- * Validates a GRX2 extended encrypted rule pack (.grx2) file path.
- * Wrapper around validatePath with GRX2 pack-specific defaults.
- *
- * @param packPath - Path to the GRX2 pack file
- * @param baseDirs - Optional allowed base directories
- * @returns Validation result
- */
-export function validateGrx2PackPath(
-  packPath: string,
-  baseDirs?: string[]
-): PathValidationResult {
-  return validatePath(packPath, {
-    allowedBaseDirs: baseDirs,
-    allowedExtensions: ALLOWED_GRX2_PACK_EXTENSIONS,
-    maxFileSize: MAX_ENCRYPTED_PACK_SIZE,
-    mustExist: true,
-  });
-}
-
-/**
  * Validates a JSON rules file path.
  * Wrapper around validatePath with JSON-specific defaults.
  *
@@ -270,10 +227,12 @@ export function validateInputFilePath(
   });
 }
 
+/** Maximum file size for a --pack file (5MB). */
+export const MAX_PACK_FILE_SIZE = 5 * 1024 * 1024;
+
 /**
- * Validates a unified pack file path (any format: .grx2, .grpx, .js, etc.).
- * Used by the unified --pack argument. Format detection is done via magic bytes,
- * so any extension is allowed.
+ * Validates a --pack file path. Any extension is allowed here: a plugin
+ * loader may claim the file, and the caller rejects other formats.
  *
  * @param packPath - Path to the pack file
  * @param baseDirs - Optional allowed base directories
@@ -285,8 +244,8 @@ export function validatePackPath(
 ): PathValidationResult {
   return validatePath(packPath, {
     allowedBaseDirs: baseDirs,
-    allowedExtensions: [], // Allow any extension - format detected via magic bytes
-    maxFileSize: MAX_ENCRYPTED_PACK_SIZE,
+    allowedExtensions: [], // Any extension: the caller checks the format
+    maxFileSize: MAX_PACK_FILE_SIZE,
     mustExist: true,
   });
 }

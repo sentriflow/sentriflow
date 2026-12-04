@@ -1579,9 +1579,8 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
 };
 
 // ============================================================================
-// Rules ported from the former commercial set (decision 0001 S3a)
-// They keep their original ids. Framework control mappings are not part of
-// the open rules (decision 0001).
+// Ported rules
+// They keep their original ids. Rules carry no framework control mappings.
 // ============================================================================
 
 const passResult = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
@@ -3144,7 +3143,7 @@ export const allCiscoRules: IRule[] = [
   EnableSecretStrong,
   CiscoNoPlaintextPasswords,
   CiscoNoPlaintextUsernamePasswords,
-  // Ported from the former commercial set (decision 0001 S3a)
+  // Ported rules
   CiscoSshVersion2,
   NxosTelnetFeature,
   CiscoLoginBannerNoDisclosure,
@@ -3160,7 +3159,7 @@ export const allCiscoRules: IRule[] = [
   CiscoWanNoIpUnreachables,
   CiscoWanNoProxyArp,
   CiscoNoDirectedBroadcast,
-  // Paid-only rules opened
+  // More ported rules
   CiscoSnmpNoDefaultCommunity,
   CiscoHsrpMd5Authentication,
   // Reference rules on the symbol table

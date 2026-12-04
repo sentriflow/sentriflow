@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-04
+
+### Breaking
+
+- **The CLI no longer loads a built-in default plugin;** plugins load only from `SENTRIFLOW_PLUGINS`. No plugin is loaded when it is unset or empty.
+
+### Changed
+
+- **A `--pack` file that is not a JS/TS module** (`.js`, `.ts`, `.mjs`, `.cjs`) and that no plugin loader claims is reported as `unsupported pack format: <file>` (it was a `Failed to load pack …` error naming the invalid file extension); the exit code is 2, as before. A programmatic `resolveRules` caller that passes `strictPacks: false` now gets this error instead of a warning and a skipped pack.
+
 ## [0.11.0] - 2026-12-04
 
 See the root CHANGELOG for rule, parser and vendor-detection changes.

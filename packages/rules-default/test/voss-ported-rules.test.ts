@@ -1,5 +1,5 @@
 // packages/rules-default/test/voss-ported-rules.test.ts
-// Extreme VOSS rules ported from the former commercial set (decision 0001 S3b).
+// Extreme VOSS ported rules.
 // Basic fail/pass fixtures live in fixture-coverage.test.ts; this file covers
 // defaults, the VOSS running-config layout (flat lines, blocks closed by
 // `exit`) and the corrections made while porting.
@@ -113,7 +113,7 @@ no boot config flags telnetd
     expect(failures(VossTelnetDisabled, config)).toEqual([]);
   });
 
-  test('the commercial telnet-server syntax is not VOSS and is not read', () => {
+  test('the old telnet-server syntax is not VOSS and is not read', () => {
     expect(failures(VossTelnetDisabled, `${HEAD}telnet-server enable\n`)).toEqual([]);
   });
 });
@@ -220,7 +220,7 @@ snmp-server user "good" group "grp" sha aes
     expect(failures(VossSnmpv3Required, `${HEAD}snmp-server user sha group grp\n`)).toHaveLength(1);
   });
 
-  test('md5 with des is still authPriv (the commercial rule accepted it)', () => {
+  test('md5 with des is still authPriv (the earlier rule accepted it)', () => {
     expect(failures(VossSnmpv3Required, `${HEAD}snmp-server user u1 md5 des\n`)).toEqual([]);
   });
 });
@@ -354,7 +354,7 @@ exit
     expect(failures(VossIpSourceGuard, config)).toEqual([]);
   });
 
-  test('the commercial ip verify source syntax is not VOSS', () => {
+  test('the old ip verify source syntax is not VOSS', () => {
     const config = `${snooping}interface GigabitEthernet 1/1
 ip verify source
 exit
@@ -524,7 +524,7 @@ describe('VOSS-LOG-002/003/004 and NAC-001: global enables', () => {
     expect(f).toHaveLength(1);
     expect(f[0]?.absent).toBe(true);
     expect(f[0]?.level).toBe('warning');
-    // The commercial `cli log enable` is not VOSS syntax.
+    // The earlier rule's `cli log enable` is not VOSS syntax.
     expect(failures(VossCliLogging, `${HEAD}cli log enable\n`)).toHaveLength(1);
   });
 

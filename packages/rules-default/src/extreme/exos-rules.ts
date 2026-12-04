@@ -762,7 +762,7 @@ export const ExosMlagIsc: IRule = {
 };
 
 // ============================================================================
-// Rules ported from the former commercial set (decision 0001 S3b)
+// Ported rules
 // ============================================================================
 
 // ---------------------------------------------------------------------------
@@ -1756,7 +1756,7 @@ export const allExosRules: IRule[] = [
   ExosEapsControlVlan,
   ExosStackingPriority,
   ExosMlagIsc,
-  // Ported from the former commercial set (decision 0001 S3b)
+  // Ported rules
   ExosIdleTimeout,
   ExosSnmpv3UserSecurity,
   ExosSnmpV1V2cDisabled,

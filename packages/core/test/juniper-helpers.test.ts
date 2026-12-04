@@ -1,5 +1,5 @@
-// Juniper JunOS helpers used by the rules ported from the former commercial set
-// (decision 0001 S3b): brace display and set-format forms of the same statement.
+// Juniper JunOS helpers used by the ported rules:
+// brace display and set-format forms of the same statement.
 
 import { describe, expect, test } from 'bun:test';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';

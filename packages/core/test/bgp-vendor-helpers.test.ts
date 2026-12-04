@@ -1,5 +1,4 @@
-// Helpers added for the Cisco IOS / Arista EOS rules ported from the former
-// commercial set (decision 0001 S3a): BGP neighbor resolution with peer-group
+// Helpers added for the ported Cisco IOS / Arista EOS rules: BGP neighbor resolution with peer-group
 // inheritance, and two Arista helpers that missed current EOS syntax.
 
 import { describe, expect, test } from 'bun:test';

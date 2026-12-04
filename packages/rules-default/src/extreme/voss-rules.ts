@@ -902,7 +902,7 @@ export const VossDvrDomainId: IRule = {
 };
 
 // ============================================================================
-// Rules ported from the former commercial set (decision 0001 S3b)
+// Ported rules
 // ============================================================================
 
 // ---------------------------------------------------------------------------
@@ -913,7 +913,7 @@ export const VossDvrDomainId: IRule = {
  * VOSS-MGMT-001: Telnet server should be disabled
  *
  * VOSS turns the Telnet server on with `boot config flags telnetd`; it is
- * disabled by default. (The commercial rule read `telnet-server enable`,
+ * disabled by default. (The earlier rule read `telnet-server enable`,
  * which is not a VOSS command.)
  */
 export const VossTelnetDisabled: IRule = {
@@ -955,7 +955,7 @@ const DEFAULT_CLI_TIMEOUT = 900;
  * VOSS-MGMT-003: Idle CLI sessions should time out within 600 seconds
  *
  * `cli timeout <30-65535>` is the idle logoff for CLI sessions (console,
- * Telnet, SSH); the default is 900 seconds. The commercial rule read
+ * Telnet, SSH); the default is 900 seconds. The earlier rule read
  * `ssh timeout`, which is the SSH authentication timeout (1-120 seconds,
  * default 60), so its 600-second limit could never be exceeded.
  */
@@ -1008,7 +1008,7 @@ export const VossCliTimeout: IRule = {
  *
  * `web-server secure-only` is on by default and the web server is off by
  * default, so only `no web-server secure-only` on an enabled web server is
- * reported. (The commercial rule read `no web-server secure-only enable`,
+ * reported. (The earlier rule read `no web-server secure-only enable`,
  * which is not the VOSS syntax.)
  */
 export const VossWebServerSecure: IRule = {
@@ -1060,7 +1060,7 @@ const isCliRadiusServer = (node: ConfigNode): boolean => {
 /**
  * VOSS-MGMT-005: CLI logins should use a RADIUS or TACACS+ server
  *
- * Either protocol satisfies the rule (the commercial VOSS-MGMT-006 asked for
+ * Either protocol satisfies the rule (the earlier VOSS-MGMT-006 asked for
  * TACACS+ separately and is folded in here). RADIUS needs `radius enable` and
  * a server used by cli; TACACS+ needs a server and `tacacs protocol enable`.
  * Both are disabled by default.
@@ -1152,7 +1152,7 @@ const snmpUserProtocols = (node: ConfigNode): { auth?: string; priv?: string } =
  * VOSS-MGMT-008: SNMPv3 users should use authentication and privacy
  *
  * One finding per `snmp-server user` line that names no authentication
- * protocol (md5/sha) or no privacy protocol (aes/des). The commercial rule
+ * protocol (md5/sha) or no privacy protocol (aes/des). The earlier rule
  * expected `group <g> <auth> <password> <priv> <password>`; VOSS does not
  * take the passwords on that line.
  */
@@ -1195,7 +1195,7 @@ export const VossSnmpv3Required: IRule = {
 /**
  * VOSS-MGMT-009: SNMPv1/v2c community access should be removed
  *
- * VOSS has no snmpv1/snmpv2c switch (the commercial rule read `snmpv1` and
+ * VOSS has no snmpv1/snmpv2c switch (the earlier rule read `snmpv1` and
  * `snmpv2c` lines, which do not exist). It ships the communities public and
  * private (public:512 and private:512 in the management VRF), and community
  * strings are not stored in the configuration file, so their removal cannot
@@ -1261,7 +1261,7 @@ const MAX_LOCKOUT_RETRIES = 5;
  *
  * VOSS always locks out a host after `password default-lockout-retries`
  * failed logins (default 3) for `password default-lockout-time` (default 60
- * seconds), so an absent setting passes. (The commercial rule read
+ * seconds), so an absent setting passes. (The earlier rule read
  * `cli password lockout`, which is not a VOSS command, and failed whenever it
  * was absent.)
  */
@@ -1435,7 +1435,7 @@ export const VossDhcpSnooping: IRule = {
  *
  * IP Source Guard (`ip source verify enable` on a port; disabled by default)
  * filters on the DHCP snooping bindings, so the rule applies only where DHCP
- * snooping is active (VOSS-DATA-002 reports where it is not). The commercial
+ * snooping is active (VOSS-DATA-002 reports where it is not). The earlier
  * rule read `ip verify source`, which is not the VOSS syntax.
  */
 export const VossIpSourceGuard: IRule = {
@@ -1480,7 +1480,7 @@ export const VossIpSourceGuard: IRule = {
 /**
  * VOSS-DATA-004: MAC learning should be limited on ports
  *
- * VOSS has no `mac-security enable` (the commercial syntax); its port MAC
+ * VOSS has no `mac-security enable` (the earlier rule's syntax); its port MAC
  * security is `mac-security limit-learning enable`, which some platforms do
  * not support. Info level.
  */
@@ -1543,7 +1543,7 @@ const helloAuthType = (lines: readonly ConfigNode[], prefix: RegExp): { type: st
  *
  * One finding per port or MLT that enables IS-IS (`isis enable`) without
  * `isis hello-auth type hmac-md5|hmac-sha-256`; the default type is none,
- * and `simple` sends the key in cleartext. The commercial rule read
+ * and `simple` sends the key in cleartext. The earlier rule read
  * `isis authentication-type md5`, which is not a VOSS command.
  */
 export const VossIsisHelloAuth: IRule = {
@@ -1691,7 +1691,7 @@ export const VossVrrpCriticalIp: IRule = {
  * VOSS-HA-002: SMLT needs a virtual IST peer
  *
  * VOSS pairs SMLT switches over a virtual IST (`virtual-ist peer-ip <ip>
- * vlan <vid>`). The commercial rule read `ist peer-ip`, which VOSS does not
+ * vlan <vid>`). The earlier rule read `ist peer-ip`, which VOSS does not
  * have, and never failed. One finding per MLT with `smlt` when no virtual
  * IST is configured.
  */
@@ -1762,7 +1762,7 @@ export const VossSflowEnabled: IRule = {
 /**
  * VOSS-LOG-003: CLI command logging should be enabled
  *
- * `clilog enable` (disabled by default). The commercial rule read
+ * `clilog enable` (disabled by default). The earlier rule read
  * `cli log enable`, which is not a VOSS command.
  */
 export const VossCliLogging: IRule = {
@@ -1832,7 +1832,7 @@ export const VossSnmpLogging: IRule = {
  *
  * Info level. VOSS enables 802.1X globally with `eapol enable` and per port
  * with `eapol status auto`; ports set to auto authenticate nobody while the
- * global switch is off, and are reported one by one. The commercial rule read
+ * global switch is off, and are reported one by one. The earlier rule read
  * `eap enable`, which is not a VOSS command.
  */
 export const VossEapolEnabled: IRule = {
@@ -1888,7 +1888,7 @@ export const allVossRules: IRule[] = [
   VossIsisEnabled,
   VossIsisSpbm,
   VossDvrDomainId,
-  // Ported from the former commercial set (decision 0001 S3b)
+  // Ported rules
   VossTelnetDisabled,
   VossCliTimeout,
   VossWebServerSecure,

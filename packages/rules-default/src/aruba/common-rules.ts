@@ -461,7 +461,7 @@ export const TacacsKeyConfigured: IRule = {
 };
 
 // =============================================================================
-// Rules ported from the former commercial set (decision 0001 S3b)
+// Ported rules
 // =============================================================================
 
 /** Accounting sent to a server: AOS-CX `... group <name>`, AOS-Switch `... tacacs|radius|syslog`. */
@@ -523,6 +523,6 @@ export const allArubaCommonRules: IRule[] = [
   AaaConfigured,
   RadiusKeyConfigured,
   TacacsKeyConfigured,
-  // Ported from the former commercial set (decision 0001 S3b)
+  // Ported rules
   AaaAccountingEnabled,
 ];
