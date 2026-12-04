@@ -1308,11 +1308,11 @@ program
   });
 
 /**
- * Plugin hook (decision 0004).
+ * Plugin hook.
  *
- * Plugins add commands, options and pack loaders before the command line is
- * parsed. Without any plugin the CLI works fully; it just cannot read
- * encrypted pack formats. The plugin contract is documented in src/plugins.ts.
+ * Plugins named in SENTRIFLOW_PLUGINS add commands, options and pack loaders
+ * before the command line is parsed. No plugin is loaded by default. The
+ * plugin contract is documented in src/plugins.ts.
  */
 if (!isMainThread && parentPort && isScanWorkerInit(workerData)) {
   // this module was started as a --jobs scan worker (src/parallel/pool.ts)
@@ -1330,8 +1330,8 @@ if (!isMainThread && parentPort && isScanWorkerInit(workerData)) {
       program.parse();
     })
     .catch((error: unknown) => {
-      // A plugin that is installed or requested but broken must not be skipped:
-      // the run would proceed without the pack formats or checks it provides.
+      // A requested plugin that is broken must not be skipped: the run would
+      // proceed without the pack formats or checks it provides.
       console.error(error instanceof Error ? error.message : String(error));
       process.exit(2);
     });

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- Exports and the `IPackProvider` and `PackLoadResult` members listed under Removed are gone; code that uses them no longer compiles.
+
+### Removed
+
+- `ALLOWED_ENCRYPTED_PACK_EXTENSIONS`, `ALLOWED_GRX2_PACK_EXTENSIONS` and `MAX_ENCRYPTED_PACK_SIZE` (constants); the types `PackUpdateInfo` and `PackProviderLicenseStatus`; the optional `IPackProvider` methods `checkForUpdates`, `applyUpdates` and `getLicenseStatus`; and the optional `PackLoadResult.validUntil` field. `IPackProvider` keeps `loadPacks` and `destroy`, and `setPackProvider`, `getPackProvider`, `hasPackProvider` and `clearPackProvider` are unchanged.
+
 ## [0.11.0] - 2026-12-04
 
 The root CHANGELOG.md also lists rule, parser and vendor-detection changes.

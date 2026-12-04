@@ -6,8 +6,6 @@ bun.lockb
 dist/
 *.vsix
 *.exe
-*.grpx
-*.grx2
 
 # Logs
 *.log

@@ -39,10 +39,9 @@ import {
   validatePathOrThrow,
   wrapLoadError,
   readPackHeader,
-  detectPackFormat,
-  isEncryptedPackFormat,
+  isPlainPackFile,
   UnsupportedPackFormatError,
-  UNENCRYPTED_PACK_PRIORITY,
+  PLAIN_PACK_PRIORITY,
 } from './loaders';
 import { describeLoadError } from './errorText';
 import {
@@ -615,7 +614,7 @@ export function describePackError(error: unknown): string {
  * 7. CLI --pack file(s), priority by loader:
  *    - Plain JS/TS packs (priority 100 + index)
  *    - Packs loaded by a plugin (loader basePriority, default 300, + index)
- *    Encrypted packs (.grx2/.grpx) without a plugin loader are rejected.
+ *    Other pack files that no plugin loader claims are rejected.
  *
  * Disables are collected from all packs and applied to default rules.
  */
@@ -734,7 +733,7 @@ export async function resolveRules(
   }
 
   // --pack files: plugin loaders first, then plain JS/TS modules.
-  // Encrypted formats need a plugin (decision 0004).
+  // Any other format needs a plugin loader.
   if (packPathsArray.length > 0) {
     // Track loading statistics
     let loadedCount = 0;
@@ -769,12 +768,12 @@ export async function resolveRules(
           loadedPack = pack;
           loadedPack.priority =
             (pluginLoader.basePriority ?? DEFAULT_PLUGIN_PACK_PRIORITY) + i;
-        } else if (isEncryptedPackFormat(detectPackFormat(canonicalPath, header))) {
+        } else if (!isPlainPackFile(canonicalPath)) {
           // A usage error, not a load failure: fatal even for programmatic strictPacks: false
           throw new UnsupportedPackFormatError(canonicalPath);
         } else {
           loadedPack = await loadRulePackFile(canonicalPath, allowedBaseDirs);
-          loadedPack.priority = UNENCRYPTED_PACK_PRIORITY + i;
+          loadedPack.priority = PLAIN_PACK_PRIORITY + i;
         }
 
         allPacks.push(loadedPack);

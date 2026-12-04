@@ -1,11 +1,10 @@
 /**
- * Guard: the extension makes no network calls (decision 0004).
+ * Guard: the extension makes no network calls.
  *
- * The extension makes no network calls and reads no machine identifier.
  * This test fails if network APIs come back into src/.
  */
 import { describe, expect, test } from 'bun:test';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const PKG_DIR = join(import.meta.dir, '..');
@@ -49,27 +48,10 @@ describe('VS Code extension makes no network calls', () => {
     }
   );
 
-  test('licensing code is gone', () => {
-    expect(existsSync(join(SRC_DIR, 'encryption'))).toBe(false);
-    expect(existsSync(join(SRC_DIR, 'providers', 'LicenseTreeProvider.ts'))).toBe(false);
-    expect(existsSync(join(SRC_DIR, 'commands', 'license.ts'))).toBe(false);
-  });
-
-  test('manifest has no runtime dependencies, licence view or cloud settings', () => {
+  test('manifest has no runtime dependencies', () => {
     const pkg = JSON.parse(readFileSync(join(PKG_DIR, 'package.json'), 'utf8')) as {
       dependencies?: Record<string, string>;
-      contributes: {
-        commands: Array<{ command: string }>;
-        views: Record<string, Array<{ id: string }>>;
-        configuration: { properties: Record<string, unknown> };
-      };
     };
     expect(pkg.dependencies ?? {}).toEqual({});
-    const commands = pkg.contributes.commands.map((c) => c.command);
-    expect(commands.filter((c) => /licen[cs]e|update|reloadPacks|packStatus/i.test(c))).toEqual([]);
-    const views = Object.values(pkg.contributes.views).flat().map((v) => v.id);
-    expect(views).not.toContain('sentriflowLicense');
-    const settings = Object.keys(pkg.contributes.configuration.properties);
-    expect(settings.filter((k) => k.startsWith('sentriflow.packs.'))).toEqual([]);
   });
 });

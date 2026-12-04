@@ -118,7 +118,6 @@ describe('sentriflow commands in docs use real flags', () => {
       if (arity) takesValue.set(flag[1], arity);
     }
   }
-  const SUBCOMMANDS = new Set(['activate', 'update', 'offline', 'license'])
   /** Flags of `sentriflow sanitize` (its own and the root options it reads). */
   const SANITIZE_FLAGS = new Set(['--keep-text', '-q', '--quiet', '-v', '--vendor', '--allow-external']);
 
@@ -161,7 +160,6 @@ describe('sentriflow commands in docs use real flags', () => {
       });
       continue;
     }
-    if (tokens[0] && SUBCOMMANDS.has(tokens[0])) continue;
     test(`${where}: ${cmd}`, () => {
       const flags = tokens
         .filter((t) => /^--?[A-Za-z]/.test(t))

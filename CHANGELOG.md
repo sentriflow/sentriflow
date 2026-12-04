@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **The CLI no longer loads a built-in default plugin;** plugins load only from `SENTRIFLOW_PLUGINS`.
+- **A `--pack` file that is not a JS/TS module** (`.js`, `.ts`, `.mjs`, `.cjs`) and that no plugin loader claims is reported as `unsupported pack format: <file>`, with exit code 2 as before. Pack files with the `.grx2` or `.grpx` extension are reported as an unsupported format. A file with another extension, such as `.json`, was imported as a module and failed to load (also exit code 2); a file is no longer judged by its first bytes.
+- **Core API:** exports removed from `@sentriflow/core` (see Removed and the `@sentriflow/core` changelog).
+
+### Changed
+
+- The unsupported-pack-format error is `unsupported pack format: <file>`, with no further text.
+
+### Removed
+
+- `@sentriflow/core`: `ALLOWED_ENCRYPTED_PACK_EXTENSIONS`, `ALLOWED_GRX2_PACK_EXTENSIONS` and `MAX_ENCRYPTED_PACK_SIZE` (constants); the types `PackUpdateInfo` and `PackProviderLicenseStatus`; the optional `IPackProvider` methods `checkForUpdates`, `applyUpdates` and `getLicenseStatus`; and the optional `PackLoadResult.validUntil` field. `IPackProvider` keeps `loadPacks` and `destroy`, and `setPackProvider`, `getPackProvider`, `hasPackProvider` and `clearPackProvider` are unchanged.
+
 ## [0.11.0] - 2026-12-04
 
 ### Breaking

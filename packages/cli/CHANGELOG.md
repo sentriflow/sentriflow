@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **The CLI no longer loads a built-in default plugin;** plugins load only from `SENTRIFLOW_PLUGINS`. No plugin is loaded when it is unset or empty.
+- **A `--pack` file that is not a JS/TS module** (`.js`, `.ts`, `.mjs`, `.cjs`) and that no plugin loader claims is reported as `unsupported pack format: <file>`, with exit code 2 as before. Pack files with the `.grx2` or `.grpx` extension are reported as an unsupported format. A file with another extension, such as `.json`, was imported as a module and failed to load (also exit code 2); a file is no longer judged by its first bytes.
+
+### Changed
+
+- The unsupported-pack-format error is `unsupported pack format: <file>`, with no further text.
+
 ## [0.11.0] - 2026-12-04
 
 See the root CHANGELOG for rule, parser and vendor-detection changes.
