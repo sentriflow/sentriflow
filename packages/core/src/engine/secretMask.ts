@@ -341,9 +341,6 @@ const SKIP_PAIRS: ReadonlySet<string> = new Set(['level', 'user-name', 'address'
 /** Words that may sit before any value: a chained `key`/`value` (`pre-shared-key key <v>`, `type md5 value <v>`). */
 const SKIP_ALWAYS: ReadonlySet<string> = new Set(['key', 'value']);
 /** AOS-Switch `password manager|operator|port-access [user-name U] plaintext <v>`. */
-/** Words after a leading `password` that make it a policy command, not a password. */
-const PASSWORD_POLICY: ReadonlySet<string> = new Set(['strength-check', 'secure-mode', 'prompt']);
-
 const SKIP_AOS_PASSWORD: ReadonlySet<string> = new Set([...SKIP_ALWAYS, 'manager', 'operator', 'port-access']);
 /** IKEv2 `pre-shared-key local|remote <v>`. */
 const SKIP_IKE: ReadonlySet<string> = new Set([...SKIP_ALWAYS, 'local', 'remote']);
@@ -352,6 +349,17 @@ const SKIP_VRP_COMMUNITY: ReadonlySet<string> = new Set([...SKIP_ALWAYS, 'read',
 /** `standby 1 authentication text <v>`, NX-OS `authentication text <v>`. */
 const SKIP_TEXT: ReadonlySet<string> = new Set([...SKIP_ALWAYS, 'text']);
 const SKIP_NONE: ReadonlySet<string> = new Set();
+
+/**
+ * NX-OS password policy commands, the whole line after `password` (itself
+ * first, or after `no`): `password strength-check`, `password secure-mode`,
+ * `password prompt username`. Any other word after them may be a password.
+ */
+const PASSWORD_POLICIES: readonly string[] = ['strength-check', 'secure-mode', 'prompt username'];
+const isPasswordPolicy = (tokens: readonly Token[], i: number): boolean => {
+  const rest = tokens.slice(i + 1).map((t) => t.word).join(' ');
+  return PASSWORD_POLICIES.includes(rest);
+};
 
 /**
  * Index of the token where the secret value starts, after the keyword at
@@ -367,8 +375,7 @@ const valueAfter = (scan: LineScan, i: number): number => {
   let from: number;
   let skip: ReadonlySet<string> = SKIP_ALWAYS;
   let storage = true;
-  // NX-OS password policy commands (`[no] password strength-check`, `password secure-mode`, `password prompt username`)
-  if (word === 'password' && (i === 0 || (i === 1 && first === 'no')) && PASSWORD_POLICY.has(nextWord)) return -1;
+  if (word === 'password' && (i === 0 || (i === 1 && first === 'no')) && isPasswordPolicy(tokens, i)) return -1;
   if (word === 'password' && i === 0) {
     from = i + 1;
     skip = SKIP_AOS_PASSWORD;

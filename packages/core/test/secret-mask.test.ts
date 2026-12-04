@@ -72,6 +72,11 @@ describe('maskSecretText: keyword lines', () => {
     ['authentication hash md5 AuthPw111 privacy des-key PrivPw222', `authentication hash md5 ${M}`],
     ['snmp-server user monitor md5 AuthPw111', `snmp-server user monitor md5 ${M}`],
     ['snmp-server user mon2 group g sha AuthPw111 aes PrivPw222', `snmp-server user mon2 group g sha ${M}`],
+    // A password after a policy word is still a password: only the exact NX-OS policy commands are not
+    ['password prompt example-pass', `password ${M}`],
+    ['password strength-check example-pass', `password ${M}`],
+    ['password secure-mode example-pass', `password ${M}`],
+    ['password prompt username example-pass', `password ${M}`],
     // A secret that is a skip or storage word of another keyword or vendor
     ['snmp-server community read RO', `snmp-server community ${M}`],
     ['username admin password local role x', `username admin password ${M}`],
@@ -141,6 +146,7 @@ describe('maskSecretText: keyword lines', () => {
     'no password strength-check',
     'password secure-mode',
     'password prompt username',
+    'no password prompt username',
     'route-map RM permit 10',
     ' set community 65000:100 additive',
     'ip community-list standard CL permit 65000:1',
