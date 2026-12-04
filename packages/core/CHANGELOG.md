@@ -12,8 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `getIdleTimeoutParts(node)` (Huawei VRP helpers): the idle timeout of a `user-interface` as `{ minutes, seconds }` (`idle-timeout 0 30` is 0 minutes 30 seconds; the last `idle-timeout` line counts), or `undefined`. `getIdleTimeout` is unchanged: it still returns the minutes of the first `idle-timeout` line.
 - `getTelnetAccessSettings(interface)` (FortiGate helpers): the names of the settings that allow Telnet on an interface (`allowaccess`, `ip6-allowaccess`, `secondaryip allowaccess`), empty when none does.
 - `junosStatements(nodes)` (Juniper helpers): every leaf statement under the nodes as its full path (`stream SIEM host 192.0.2.50`), with the nodes along it, so a block, a one-line statement and `set` lines read the same; a `protect:` prefix is left out.
-- `getSecurityLog(security)` (Juniper helpers): the `log` settings of a `security` stanza: whether a `log` statement exists, the `disable` statement, the last `mode`, and the streams with a host address.
-- `getRpkiValidation(routingOptions)` (Juniper helpers): whether a `validation` statement exists, its first RPKI cache session (`group <g> session <address>`) and whether it has static records in the default database.
+- `getSecurityLog(security)` (Juniper helpers): the `log` settings of a `security` stanza: whether a `log` statement exists, the `disable` statement, the last `mode` (undefined when none is set, so the model's default applies), and the streams with a host address (a quoted stream name is kept as written).
+- `getRpkiValidation(routingOptions)` (Juniper helpers): whether a `validation` statement exists, its first RPKI cache session (`group <g> session <address>`, a group name may be quoted) and whether it has static records in the default database.
 
 ### Changed
 

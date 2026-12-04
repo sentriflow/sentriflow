@@ -962,11 +962,16 @@ export interface JunosSecurityLog {
   configured: boolean;
   /** The `disable` statement ("Disable the security logging for the device"). */
   disable?: ConfigNode;
-  /** The last `mode` (event, stream or stream-event), lower-cased; undefined means the default, stream. */
+  /**
+   * The last `mode` (event, stream or stream-event), lower-cased; undefined
+   * when no `mode` is set, so the platform's default applies: the `mode`
+   * reference gives event mode on some SRX models and vSRX, stream mode on
+   * others.
+   */
   mode?: string;
   /** The node of the last `mode` statement. */
   modeNode?: ConfigNode;
-  /** Streams with a host address, in order: stream name and host. */
+  /** Streams with a host address, in order: stream name (as written, quotes kept) and host. */
   streamHosts: { stream: string; host: string }[];
   /** The first `log` statement. */
   logNode?: ConfigNode;
@@ -989,17 +994,19 @@ export const getSecurityLog = (securityNode: ConfigNode): JunosSecurityLog => {
       continue;
     }
     // stream <name> host { <address>; port <n>; routing-instance <name>; }:
-    // the address is the one word after `host`.
-    const host = statement.path.match(/^log stream (\S+) host (\S+)$/i);
+    // the address is the one word after `host`. A name may be quoted.
+    const host = statement.path.match(/^log stream ("[^"]*"|\S+) host (\S+)$/i);
     if (host?.[1] && host[2]) result.streamHosts.push({ stream: host[1], host: host[2] });
   }
   return result;
 };
 
 /**
- * Check if security logs are sent to a log host (SRX): a `log` stream with a
- * host, logging not disabled, and the mode not `event` (stream mode is the
- * default; event mode saves security logs on the device).
+ * Check if a security log stream sends to a log host (SRX): a `log` stream
+ * with a host, logging not disabled, and the mode not `event` (event mode
+ * saves security logs on the device). Without a `mode` statement the
+ * platform's default applies, which depends on the model; this helper does
+ * not tell the two apart.
  * JUNOS-LOG-002: Security logging
  */
 export const hasSecurityLogging = (securityNode: ConfigNode): boolean => {
@@ -1041,7 +1048,7 @@ export const getRpkiValidation = (routingOptionsNode: ConfigNode): JunosOriginVa
   const statements = (routingOptionsNode.children ?? []).filter((child) => /^(protect:\s+)?validation(\s|;|$)/i.test(child.id.trim()));
   const result: JunosOriginValidation = { configured: statements.length > 0, staticRecords: false };
   for (const statement of junosStatements(statements)) {
-    const session = statement.path.match(/^validation group (\S+) session (\S+)(?:\s|$)/i);
+    const session = statement.path.match(/^validation group ("[^"]*"|\S+) session (\S+)(?:\s|$)/i);
     if (!result.session && session?.[1] && session[2] && SERVER_ADDRESS.test(session[2])) {
       result.session = { group: session[1], address: session[2] };
     }

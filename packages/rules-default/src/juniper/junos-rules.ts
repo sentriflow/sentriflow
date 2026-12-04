@@ -129,6 +129,50 @@ const statementsNamed = (nodes: readonly ConfigNode[], keyword: string): ConfigN
 const hasStatement = (node: ConfigNode, keyword: string, pattern: RegExp): boolean =>
   junosStatements(statementsNamed(node.children, keyword)).some((statement) => pattern.test(statement.path));
 
+/** A name without the double quotes Junos writes around a name with spaces. */
+const unquote = (name: string): string => name.replace(/^"(.*)"$/, '$1');
+
+/** A statement name in a path: a quoted name with spaces, or one word. */
+const NAME = '("[^"]*"|\\S+)';
+const BGP_LOCAL_AS = new RegExp(`^protocols bgp local-as \\S+`, 'i');
+const BGP_GROUP = new RegExp(`^protocols bgp group ${NAME}(?: (.*))?$`, 'i');
+
+/**
+ * True when every BGP session of an instance takes its AS from `local-as`:
+ * `local-as` at the `bgp` level, or on every group, or, for a group without
+ * one, on every neighbour of that group (a group with no neighbour needs its
+ * own). `nodes` are the statements of the instance. False without groups.
+ * The `local-as` reference lists the bgp, group and neighbor levels.
+ */
+const bgpLocalAsEverywhere = (nodes: readonly ConfigNode[]): boolean => {
+  const paths = junosStatements(statementsNamed(nodes, 'protocols'))
+    .map((statement) => statement.path)
+    .filter((path) => /^protocols bgp(\s|$)/i.test(path));
+  if (paths.some((path) => BGP_LOCAL_AS.test(path))) return true;
+  const groups = new Map<string, { local: boolean; neighbors: Map<string, boolean> }>();
+  for (const path of paths) {
+    const match = path.match(BGP_GROUP);
+    const name = match?.[1];
+    if (!name) continue;
+    const group = groups.get(name) ?? { local: false, neighbors: new Map<string, boolean>() };
+    groups.set(name, group);
+    const rest = match[2] ?? '';
+    if (/^local-as \S+/i.test(rest)) group.local = true;
+    const neighbor = rest.match(/^neighbor (\S+)(?: (.*))?$/i);
+    if (neighbor?.[1]) {
+      const local = /^local-as \S+/i.test(neighbor[2] ?? '');
+      group.neighbors.set(neighbor[1], (group.neighbors.get(neighbor[1]) ?? false) || local);
+    }
+  }
+  if (groups.size === 0) return false;
+  return [...groups.values()].every(
+    (group) => group.local || (group.neighbors.size > 0 && [...group.neighbors.values()].every(Boolean))
+  );
+};
+
+const LOCAL_AS_ADVICE =
+  "Juniper's local-as reference advises also setting routing-options autonomous-system, because some BGP features use that number even when the sessions take their AS from local-as.";
+
 /** Top-level nodes with `virtual_root` wrappers opened. */
 const topLevelNodes = (context: Context): ConfigNode[] =>
   (context.getAst?.() ?? []).flatMap((n) => (n.type === 'virtual_root' ? n.children : [n]));
@@ -647,11 +691,24 @@ export const JunosBgpAsNumber: IRule = {
       // A routing instance without its own number uses the main instance's
       // ("the global AS number defined in the master instance", Juniper,
       // Autonomous Systems for BGP Sessions).
+      if (place.outer && statementsNamed(place.outer, 'routing-options').some((stanza) => hasAs(stanza) || /^routing-options autonomous-system \S+/i.test(bareId(stanza)))) {
+        return passResult('JUN-BGP-002', node, `Routing instance ${place.name} sets no autonomous-system; the one in ${place.outerLabel} applies.`);
+      }
+      // Sessions that all take their AS from local-as run (Junos commits it),
+      // but Juniper advises setting the global number too.
+      if (bgpLocalAsEverywhere(place.siblings)) {
+        return failResult(
+          'JUN-BGP-002',
+          node,
+          place.outer
+            ? `BGP in routing instance ${place.name} takes its AS from local-as, and autonomous-system is set neither in its routing-options nor in ${place.outerLabel}. ${LOCAL_AS_ADVICE}`
+            : `BGP in routing instance ${place.name} takes its AS from local-as, and its routing-options has no autonomous-system. ${LOCAL_AS_ADVICE}`,
+          'info'
+        );
+      }
+      // The device's number is not taken for a tenant system's routing instance.
       if (!place.outer) {
         return failResult('JUN-BGP-002', node, `BGP runs in routing instance ${place.name} but its routing-options has no autonomous-system.`, 'error');
-      }
-      if (statementsNamed(place.outer, 'routing-options').some((stanza) => hasAs(stanza) || /^routing-options autonomous-system \S+/i.test(bareId(stanza)))) {
-        return passResult('JUN-BGP-002', node, `Routing instance ${place.name} sets no autonomous-system; the one in ${place.outerLabel} applies.`);
       }
       return failResult(
         'JUN-BGP-002',
@@ -672,12 +729,23 @@ export const JunosBgpAsNumber: IRule = {
       );
     }
     if (!hasAs(node)) {
+      const names = relying.map((instance) => bareId(instance)).join(', ');
+      if ((!ownBgp || bgpLocalAsEverywhere(place.siblings)) && relying.every((instance) => bgpLocalAsEverywhere(instance.children))) {
+        return failResult(
+          'JUN-BGP-002',
+          node,
+          ownBgp
+            ? `BGP takes its AS from local-as, and autonomous-system is not defined in routing-options. ${LOCAL_AS_ADVICE}`
+            : `BGP runs in routing instance ${names} without routing-options of its own and takes its AS from local-as, and autonomous-system is not defined in routing-options. ${LOCAL_AS_ADVICE}`,
+          'info'
+        );
+      }
       return failResult(
         'JUN-BGP-002',
         node,
         ownBgp
           ? 'BGP configured but autonomous-system not defined in routing-options.'
-          : `BGP runs in routing instance ${relying.map((instance) => bareId(instance)).join(', ')} without routing-options of its own, but autonomous-system is not defined in routing-options.`,
+          : `BGP runs in routing instance ${names} without routing-options of its own, but autonomous-system is not defined in routing-options.`,
         'error'
       );
     }
@@ -2201,14 +2269,15 @@ export const JunosIpsecEncryption: IRule = {
     const algorithms = new Map<string, { algorithm: string; anchor: ConfigNode }>();
     const sets = new Map<string, { set: string; anchor: ConfigNode }>();
     for (const statement of junosStatements(ipsec)) {
-      const algorithm = statement.path.match(/^ipsec proposal (\S+) encryption-algorithm (\S+)$/i);
+      // A name may be quoted ("my p"); the message shows it without quotes.
+      const algorithm = statement.path.match(/^ipsec proposal ("[^"]*"|\S+) encryption-algorithm (\S+)$/i);
       if (algorithm?.[1] && algorithm[2]) {
-        const at = statement.prefixes.findIndex((prefix) => /^ipsec proposal \S+/i.test(prefix));
+        const at = statement.prefixes.findIndex((prefix) => /^ipsec proposal ("[^"]*"|\S+)/i.test(prefix));
         const anchor = statement.nodes[at] ?? statement.nodes[0] ?? node;
         algorithms.set(algorithm[1], { algorithm: algorithm[2].toLowerCase(), anchor });
         continue;
       }
-      const set = statement.path.match(/^ipsec policy (\S+) proposal-set (\S+)$/i);
+      const set = statement.path.match(/^ipsec policy ("[^"]*"|\S+) proposal-set (\S+)$/i);
       if (set?.[1] && set[2]) sets.set(set[1], { set: set[2].toLowerCase(), anchor: statement.nodes.at(-1) ?? node });
     }
     // One finding per offending proposal or proposal set, at its own line.
@@ -2217,13 +2286,13 @@ export const JunosIpsecEncryption: IRule = {
     for (const [name, { algorithm, anchor }] of algorithms) {
       const label = WEAK_IPSEC_ALGORITHMS.get(algorithm);
       if (label) {
-        findings.push(offenderResult('JUN-VPN-002', anchor, `IPsec proposal "${name}" uses ${algorithm} (${label}). ${advice}`, 'warning'));
+        findings.push(offenderResult('JUN-VPN-002', anchor, `IPsec proposal "${unquote(name)}" uses ${algorithm} (${label}). ${advice}`, 'warning'));
       }
     }
     for (const [name, { set, anchor }] of sets) {
       const holds = WEAK_IPSEC_SETS.get(set);
       if (holds) {
-        findings.push(offenderResult('JUN-VPN-002', anchor, `IPsec policy "${name}" uses "proposal-set ${set}", ${holds}. ${advice}`, 'warning'));
+        findings.push(offenderResult('JUN-VPN-002', anchor, `IPsec policy "${unquote(name)}" uses "proposal-set ${set}", ${holds}. ${advice}`, 'warning'));
       }
     }
     if (findings.length > 0) return findings;
@@ -2845,6 +2914,26 @@ export const JunosSyslogLocalFile: IRule = {
   },
 };
 
+/** Syslog severities, as a facility's level in `system syslog host <h> <facility> <severity>`. */
+const SYSLOG_SEVERITY = /^\S+ (any|emergency|alert|critical|error|warning|notice|info|none)$/i;
+
+/**
+ * The top-level `system syslog host` destinations, each with its filters:
+ * `<facility> <severity>` and `match` statements, in order.
+ */
+const syslogHosts = (context: Context): Map<string, string[]> => {
+  const hosts = new Map<string, string[]>();
+  for (const statement of junosStatements(statementsNamed(topLevelNodes(context), 'system'))) {
+    const match = statement.path.match(/^system syslog host ("[^"]*"|\S+)(?: (.*))?$/i);
+    if (!match?.[1]) continue;
+    const filters = hosts.get(match[1]) ?? [];
+    hosts.set(match[1], filters);
+    const rest = match[2] ?? '';
+    if (SYSLOG_SEVERITY.test(rest) || /^match\s/i.test(rest)) filters.push(rest);
+  }
+  return hosts;
+};
+
 /**
  * JUN-LOG-002: SRX security logs should be sent to a log host
  *
@@ -2853,8 +2942,11 @@ export const JunosSyslogLocalFile: IRule = {
  * Juniper: security logs "can be saved locally (event mode) or sent to an
  * external server (stream mode)", and stream mode is the default (Configure
  * System Logging for Security Devices). A stream sends to a file or a host.
- * In event mode the logs go to eventd, which sends them to a system syslog
- * host; Juniper's setup for that uses `host <address> any any`.
+ * In event mode the logs also go to the external system log destinations
+ * ("security logs are also sent to that destination even if you are using
+ * event-mode security logging"); Juniper's eventd setup uses
+ * `host <address> any any`, and a host with another filter gets the logs its
+ * filter selects.
  */
 export const JunosSecurityLogging: IRule = {
   id: 'JUN-LOG-002',
@@ -2886,22 +2978,39 @@ export const JunosSecurityLogging: IRule = {
       return offenderResult('JUN-LOG-002', log.disable, 'Security logging is disabled for the device ("log disable").', 'warning');
     }
     if (log.mode === 'event') {
-      const syslogHost = isTopLevel(node, context)
-        ? junosStatements(topLevelNodes(context).filter((n) => equalsIgnoreCase(bareId(n), 'system')))
-            .map((statement) => statement.path.match(/^system syslog host (\S+) any any$/i)?.[1])
-            .find((host) => host !== undefined)
-        : undefined;
-      if (syslogHost) {
+      const anchor = log.modeNode ?? node;
+      if (!isTopLevel(node, context)) {
+        return offenderResult(
+          'JUN-LOG-002',
+          anchor,
+          "Security logs are in event mode: event mode keeps security logs on the device (stream hosts apply in stream mode). The device's system syslog hosts are not read for a logical system.",
+          'warning'
+        );
+      }
+      // Juniper: with system logs sent to an external destination, security
+      // logs go there too, also in event mode; the eventd setup uses `any any`.
+      const hosts = syslogHosts(context);
+      const everything = [...hosts].find(([, filters]) => filters.some((filter) => /^any any$/i.test(filter)))?.[0];
+      if (everything) {
         return passResult(
           'JUN-LOG-002',
           node,
-          `Security logs are in event mode and system syslog host ${syslogHost} logs "any any", so eventd sends them to that host.`
+          `Security logs are in event mode and system syslog host ${everything} logs "any any", so eventd sends them to that host.`
+        );
+      }
+      if (hosts.size > 0) {
+        const named = [...hosts].map(([host, filters]) => `${host} (${filters.length > 0 ? filters.join(', ') : 'no facility and severity'})`).join('; ');
+        return offenderResult(
+          'JUN-LOG-002',
+          anchor,
+          `Security logs are in event mode. Juniper also sends them to external system log destinations, so they reach system syslog host ${named} only if its filter includes them.`,
+          'info'
         );
       }
       return offenderResult(
         'JUN-LOG-002',
-        log.modeNode ?? node,
-        'Security logs are in event mode: event mode keeps security logs on the device (stream hosts apply in stream mode), and no system syslog host logs "any any" to receive them through eventd.',
+        anchor,
+        'Security logs are in event mode: event mode keeps security logs on the device (stream hosts apply in stream mode), and no system syslog host is configured to receive them.',
         'warning'
       );
     }

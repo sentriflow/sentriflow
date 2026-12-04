@@ -80,6 +80,8 @@ const RID = {
     pass: 'Router-id is configured.',
     group: 'Configuration group content is not judged.',
 };
+const LOCAL_AS_ADVICE =
+    "Juniper's local-as reference advises also setting routing-options autonomous-system, because some BGP features use that number even when the sessions take their AS from local-as.";
 const ASN = {
     missing: 'BGP configured but autonomous-system not defined in routing-options.',
     viaInstances: (names: string) =>
@@ -92,6 +94,14 @@ const ASN = {
     instanceNoBgp: (name: string) => `Routing instance ${name} runs no BGP.`,
     elsewhere: 'BGP runs only in routing instances with routing-options of their own, which are judged there.',
     group: 'Configuration group content is not judged.',
+    localOwn: `BGP takes its AS from local-as, and autonomous-system is not defined in routing-options. ${LOCAL_AS_ADVICE}`,
+    localVia: (names: string) =>
+        `BGP runs in routing instance ${names} without routing-options of its own and takes its AS from local-as, and autonomous-system is not defined in routing-options. ${LOCAL_AS_ADVICE}`,
+    localInstance: (name: string, outer: string) =>
+        `BGP in routing instance ${name} takes its AS from local-as, and autonomous-system is set neither in its routing-options nor in ${outer}. ${LOCAL_AS_ADVICE}`,
+    localTenant: (name: string) =>
+        `BGP in routing instance ${name} takes its AS from local-as, and its routing-options has no autonomous-system. ${LOCAL_AS_ADVICE}`,
+    tenant: (name: string) => `BGP runs in routing instance ${name} but its routing-options has no autonomous-system.`,
 };
 const TOP = 'the top-level routing-options';
 const SNMP = {
@@ -114,7 +124,11 @@ const LOG = {
     none: 'No security log stanza: no security log stream to a log host is configured.',
     disabled: 'Security logging is disabled for the device ("log disable").',
     event:
-        'Security logs are in event mode: event mode keeps security logs on the device (stream hosts apply in stream mode), and no system syslog host logs "any any" to receive them through eventd.',
+        'Security logs are in event mode: event mode keeps security logs on the device (stream hosts apply in stream mode), and no system syslog host is configured to receive them.',
+    eventLs:
+        "Security logs are in event mode: event mode keeps security logs on the device (stream hosts apply in stream mode). The device's system syslog hosts are not read for a logical system.",
+    eventFilter: (hosts: string) =>
+        `Security logs are in event mode. Juniper also sends them to external system log destinations, so they reach system syslog host ${hosts} only if its filter includes them.`,
     noHost: 'No security log stream sends to a host, so no security log stream to a log host is configured.',
     stream: (s: string, h: string) => `Security logs are streamed to a host (stream ${s}, host ${h}).`,
     streamNoMode: (s: string, h: string) =>
@@ -282,6 +296,16 @@ describe('JUN-VPN-002: only DES and 3DES are weak', () => {
             bad('warning', 5, VPN.standard('POL')),
         ]);
     });
+    test('quoted names with spaces are read', () => {
+        expect(run(proposal('"my p"', '3des-cbc'))).toEqual([bad('warning', 2, VPN.alg('my p', '3des-cbc', '3DES'))]);
+        expect(run(conf('security {', '    ipsec {', '        policy "my pol" {', '            proposal-set standard;', '        }', '    }', '}'))).toEqual([
+            bad('warning', 3, VPN.standard('my pol')),
+        ]);
+        expect(run(conf('set security ipsec proposal "my p" encryption-algorithm 3des-cbc', 'set security ipsec policy "my pol" proposal-set basic'))).toEqual([
+            bad('warning', 0, VPN.alg('my p', '3des-cbc', '3DES')),
+            bad('warning', 1, VPN.basic('my pol')),
+        ]);
+    });
     test('one-line statements are read in brace form', () => {
         expect(run(conf('security {', '    ipsec {', '        proposal P3 encryption-algorithm 3des-cbc;', '    }', '}'))).toEqual([
             bad('warning', 2, VPN.alg('P3', '3des-cbc', '3DES')),
@@ -361,6 +385,11 @@ describe('JUN-BGP-007: origin validation needs a cache session or static records
     test('protect: is read, inactive: is not', () => {
         expect(run(rpki(['protect: validation {', '    group RPKI {', '        session 192.0.2.80;', '    }', '}']))).toEqual([good(0, RPKI.session('RPKI', '192.0.2.80'))]);
         expect(run(rpki(['validation {', '    group RPKI {', '        inactive: session 192.0.2.80;', '    }', '}']))).toEqual([bad('info', 0, RPKI.empty)]);
+    });
+    test('a quoted group name with spaces is read', () => {
+        expect(run(rpki(['validation {', '    group "rpki servers" {', '        session 192.0.2.80;', '    }', '}']))).toEqual([good(0, RPKI.session('"rpki servers"', '192.0.2.80'))]);
+        const base = ['set routing-options autonomous-system 65000', 'set protocols bgp group TRANSIT type external', 'set protocols bgp group TRANSIT peer-as 4000000000', 'set protocols bgp group TRANSIT neighbor 198.51.100.1'];
+        expect(run(conf(...base, 'set routing-options validation group "rpki servers" session 192.0.2.80'))).toEqual([good(0, RPKI.session('"rpki servers"', '192.0.2.80'))]);
     });
     test('one-line statements in brace form', () =>
         expect(run(rpki(['validation group RPKI session 192.0.2.80;']))).toEqual([good(0, RPKI.session('RPKI', '192.0.2.80'))]));
@@ -447,6 +476,23 @@ describe('JUN-BGP-001: an instance needs a router-id only when it runs BGP or OS
             '}'
         );
         expect(run(config)).toEqual([bad('warning', 2, RID.missing), bad('warning', 5, RID.instance('CUST (logical system LS1)', 'BGP'))]);
+    });
+    test("a tenant system's routing instance is a routing instance; a dynamic profile's own routing-options is always judged", () => {
+        const tenant = conf(
+            'routing-options { router-id 192.0.2.1; }',
+            'tenants {',
+            '    T1 {',
+            '        routing-instances {',
+            '            CUST {',
+            '                routing-options { static { route 0.0.0.0/0 next-hop 192.0.2.1; } }',
+            '            }',
+            '        }',
+            '    }',
+            '}'
+        );
+        expect(run(tenant)).toEqual([good(0, RID.pass), good(5, RID.idle('CUST (tenant system T1)'))]);
+        const profile = conf('routing-options { router-id 192.0.2.1; }', 'dynamic-profiles {', '    PROF {', '        routing-options { access { route 0.0.0.0/0 next-hop 192.0.2.1; } }', '    }', '}');
+        expect(run(profile)).toEqual([good(0, RID.pass), bad('warning', 3, RID.missing)]);
     });
     test('a dynamic profile routing instance is a routing instance', () => {
         const config = conf(
@@ -578,6 +624,60 @@ describe('JUN-BGP-002: autonomous-system where BGP runs', () => {
         expect(run(conf(...lines))).toEqual([bad('error', 0, ASN.viaInstances('CUST'))]);
         expect(run(conf(...lines, 'deactivate routing-instances CUST protocols bgp'))).toEqual([good(0, ASN.noBgp)]);
     });
+    test('local-as on the bgp level, on every group or on every neighbour of a group is an info finding', () => {
+        const top = (bgp: string[]) => instance(['router-id 192.0.2.1;'], [], ['bgp {', ...bgp.map((r) => `    ${r}`), '}']);
+        expect(run(top(['local-as 65001;', 'group A { neighbor 192.0.2.3; }']))).toEqual([bad('info', 0, ASN.localOwn)]);
+        expect(run(top(['group A { local-as 65001; neighbor 192.0.2.3; }', 'group B { local-as 65001; neighbor 192.0.2.4; }']))).toEqual([bad('info', 0, ASN.localOwn)]);
+        expect(run(top(['group A { neighbor 192.0.2.3 { local-as 65001; } neighbor 192.0.2.4 { local-as 65002; } }']))).toEqual([bad('info', 0, ASN.localOwn)]);
+        expect(run(top(['group A { local-as 65001; neighbor 192.0.2.3; }', 'group B { neighbor 192.0.2.4; }']))).toEqual([bad('error', 0, ASN.missing)]);
+        expect(run(top(['group A { neighbor 192.0.2.3 { local-as 65001; } neighbor 192.0.2.4; }']))).toEqual([bad('error', 0, ASN.missing)]);
+        expect(run(top(['group A { allow 192.0.2.0/24; }', 'local-as 65001;']))).toEqual([bad('info', 0, ASN.localOwn)]);
+        // a group with no neighbour (dynamic peers) needs its own local-as
+        expect(run(top(['group A { local-as 65001; neighbor 192.0.2.3; }', 'group B { allow 192.0.2.0/24; }']))).toEqual([bad('error', 0, ASN.missing)]);
+        expect(run(top([]))).toEqual([bad('error', 0, ASN.missing)]);
+        expect(run(top(['group "my group" { local-as 65001; neighbor 192.0.2.3; }']))).toEqual([bad('info', 0, ASN.localOwn)]);
+        expect(run(top(['inactive: local-as 65001;', 'group A { neighbor 192.0.2.3; }']))).toEqual([bad('error', 0, ASN.missing)]);
+        expect(run(top(['protect: local-as 65001;', 'group A { neighbor 192.0.2.3; }']))).toEqual([bad('info', 0, ASN.localOwn)]);
+        const lines = ['set routing-options router-id 192.0.2.1', 'set protocols bgp group A neighbor 192.0.2.3', 'set protocols bgp group A local-as 65001'];
+        expect(run(conf(...lines))).toEqual([bad('info', 0, ASN.localOwn)]);
+        expect(run(conf(...lines, 'deactivate protocols bgp group A local-as'))).toEqual([bad('error', 0, ASN.missing)]);
+    });
+    test('local-as in a routing instance', () => {
+        const groupLocal = ['protocols {', '    bgp {', '        group X {', '            local-as 65009;', '            neighbor 192.0.2.9;', '        }', '    }', '}'];
+        expect(run(instance(['router-id 192.0.2.1;'], [...RO_STATIC, ...groupLocal]))).toEqual([good(0, ASN.elsewhere), bad('info', 6, ASN.localInstance('CUST', TOP))]);
+        expect(run(instance(['router-id 192.0.2.1;'], groupLocal))).toEqual([bad('info', 0, ASN.localVia('CUST'))]);
+        expect(run(instance(['autonomous-system 65000;'], [...RO_STATIC, ...groupLocal]))).toEqual([good(0, ASN.elsewhere), good(6, ASN.inherited('CUST', TOP))]);
+    });
+    test('the top-level one-line autonomous-system is the one an instance uses', () => {
+        const config = conf(
+            'routing-options autonomous-system 65000;',
+            'routing-instances {',
+            '    CUST {',
+            '        routing-options { static { route 0.0.0.0/0 next-hop 192.0.2.1; } }',
+            '        protocols { bgp { group X { neighbor 192.0.2.9; } } }',
+            '    }',
+            '}'
+        );
+        expect(run(config)).toEqual([good(0, ASN.elsewhere), good(3, ASN.inherited('CUST', TOP))]);
+    });
+    test("a tenant system's routing instance does not use the device's number", () => {
+        const tenant = (bgp: string) =>
+            conf(
+                'routing-options { autonomous-system 65000; }',
+                'tenants {',
+                '    T1 {',
+                '        routing-instances {',
+                '            CUST {',
+                '                routing-options { static { route 0.0.0.0/0 next-hop 192.0.2.1; } }',
+                `                protocols { bgp { group X { ${bgp}neighbor 192.0.2.9; } } }`,
+                '            }',
+                '        }',
+                '    }',
+                '}'
+            );
+        expect(run(tenant(''))).toEqual([good(0, ASN.noBgp), bad('error', 5, ASN.tenant('CUST (tenant system T1)'))]);
+        expect(run(tenant('local-as 65009; '))).toEqual([good(0, ASN.noBgp), bad('info', 5, ASN.localTenant('CUST (tenant system T1)'))]);
+    });
     test('configuration groups are not judged', () => {
         const config = conf('groups {', '    G {', '        routing-options { router-id 192.0.2.1; }', '        protocols { bgp { group X { neighbor 192.0.2.9; } } }', '    }', '}', 'apply-groups G;', 'routing-options { router-id 192.0.2.1; }');
         expect(run(config)).toEqual([good(2, ASN.group), good(7, ASN.noBgp)]);
@@ -603,6 +703,8 @@ describe('JUN-MGMT-005: one finding per community', () => {
     test('a community in a configuration group is reported', () => {
         const config = conf('groups {', '    G {', '        snmp {', '            community c0mm-one;', '        }', '    }', '}', 'apply-groups G;');
         expect(run(config)).toEqual([bad('warning', 3, SNMP.plain)]);
+        // SNMPv3 in the top-level snmp stanza counts for a group's community
+        expect(run(conf(config.trimEnd(), 'snmp {', '    v3 {', '        usm { local-engine { user nms; } }', '    }', '}'))).toEqual([bad('warning', 3, SNMP.withV3), good(8, SNMP.pass)]);
     });
     test('set form: one finding per community; deactivate hides one', () => {
         const lines = ['set snmp community c0mm-one authorization read-only', 'set snmp community c0mm-two authorization read-only'];
@@ -667,7 +769,20 @@ describe('JUN-LOG-002: security logs must reach a log host', () => {
     });
     test("event mode with a system syslog host for any any (Juniper's eventd setup) passes", () => {
         expect(run(seclog(['mode event;'], SYSLOG_ANY))).toEqual([good(0, LOG.eventd('192.0.2.60'))]);
-        expect(run(seclog(['mode event;'], SYSLOG_ANY.map((r) => r.replace('any any;', 'any error;'))))).toEqual([bad('warning', 2, LOG.event)]);
+        expect(run(seclog(['mode event;'], ['system syslog host 192.0.2.60 any any;']))).toEqual([good(0, LOG.eventd('192.0.2.60'))]);
+    });
+    test('event mode with a system syslog host that filters is an info finding naming the filter', () => {
+        const host = (rows: string[]) => ['system {', '    syslog {', '        host 192.0.2.60 {', ...rows.map((r) => `            ${r}`), '        }', '    }', '}'];
+        expect(run(seclog(['mode event;'], host(['any info;'])))).toEqual([bad('info', 2, LOG.eventFilter('192.0.2.60 (any info)'))]);
+        expect(run(seclog(['mode event;'], host(['user any;'])))).toEqual([bad('info', 2, LOG.eventFilter('192.0.2.60 (user any)'))]);
+        expect(run(seclog(['mode event;'], host(['user info;', 'match RT_FLOW_SESSION;', 'port 514;'])))).toEqual([
+            bad('info', 2, LOG.eventFilter('192.0.2.60 (user info, match RT_FLOW_SESSION)')),
+        ]);
+        expect(run(seclog(['mode event;'], host(['port 514;'])))).toEqual([bad('info', 2, LOG.eventFilter('192.0.2.60 (no facility and severity)'))]);
+        const two = ['system {', '    syslog {', '        host 192.0.2.60 { any error; }', '        host 192.0.2.61 { any any; }', '    }', '}'];
+        expect(run(seclog(['mode event;'], two))).toEqual([good(0, LOG.eventd('192.0.2.61'))]);
+        const twoFiltered = ['system {', '    syslog {', '        host 192.0.2.60 { any error; }', '        host 192.0.2.61 { user info; }', '    }', '}'];
+        expect(run(seclog(['mode event;'], twoFiltered))).toEqual([bad('info', 2, LOG.eventFilter('192.0.2.60 (any error); 192.0.2.61 (user info)'))]);
     });
     test('disable fails at its line', () => {
         expect(run(seclog(['disable;']))).toEqual([bad('warning', 2, LOG.disabled)]);
@@ -689,6 +804,12 @@ describe('JUN-LOG-002: security logs must reach a log host', () => {
         expect(run(conf(...base, 'set security log mode event', 'set security log mode stream'))).toEqual([good(0, LOG.stream('SIEM', '192.0.2.50'))]);
         expect(run(conf(...base, 'set security log mode stream', 'set security log mode event'))).toEqual([bad('warning', 3, LOG.event)]);
         expect(run(conf(...base, 'deactivate security log stream SIEM'))).toEqual([bad('warning', 1, LOG.noHost)]);
+    });
+    test('quoted stream names with spaces are read', () => {
+        expect(run(seclog(['mode stream;', 'stream "my siem" {', '    host {', '        192.0.2.50;', '    }', '}']))).toEqual([good(0, LOG.stream('"my siem"', '192.0.2.50'))]);
+        expect(run(conf('set security zones security-zone trust', 'set security log mode stream', 'set security log stream "my siem" host 192.0.2.50'))).toEqual([
+            good(0, LOG.stream('"my siem"', '192.0.2.50')),
+        ]);
     });
     test('a log statement in a configuration group is not read', () => {
         const config = conf(
@@ -719,9 +840,9 @@ describe('JUN-LOG-002: security logs must reach a log host', () => {
             '    }',
             '}'
         );
-        expect(run(config)).toEqual([bad('warning', 3, LOG.event)]);
+        expect(run(config)).toEqual([bad('warning', 3, LOG.eventLs)]);
         // the device's system syslog host is not read for a logical system's event mode
-        expect(run(conf(...SYSLOG_ANY, config.trimEnd()))).toEqual([bad('warning', 10, LOG.event)]);
+        expect(run(conf(...SYSLOG_ANY, config.trimEnd()))).toEqual([bad('warning', 10, LOG.eventLs)]);
     });
 });
 
@@ -729,7 +850,7 @@ describe('JUN-LOG-002: security logs must reach a log host', () => {
 
 describe('Junos rules: set form gives the brace findings', () => {
     const configs: Record<string, string[]> = {
-        'JUN-VPN-002': [VPN_AES128_CBC, VPN_AES128_GCM, VPN_3DES, proposal('P2', 'des-cbc'), policySet('basic'), policySet('compatible'), policySet('standard'), policySet('suiteb-gcm-128')],
+        'JUN-VPN-002': [proposal('"my p"', '3des-cbc'), VPN_AES128_CBC, VPN_AES128_GCM, VPN_3DES, proposal('P2', 'des-cbc'), policySet('basic'), policySet('compatible'), policySet('standard'), policySet('suiteb-gcm-128')],
         'JUN-BGP-007': [
             BGP7_NO_SESSION,
             rpki([]),
@@ -745,6 +866,8 @@ describe('Junos rules: set form gives the brace findings', () => {
             instance(['router-id 192.0.2.1;'], BGP),
             instance(['router-id 192.0.2.1;'], [...RO_AS, ...BGP]),
             instance(['router-id 192.0.2.1;'], [], TOP_BGP),
+            instance(['router-id 192.0.2.1;'], [], ['bgp {', '    group A { local-as 65001; neighbor 192.0.2.3; }', '    group B { neighbor 192.0.2.4 { local-as 65001; } }', '}']),
+            instance(['router-id 192.0.2.1;'], ['protocols {', '    bgp {', '        group X {', '            local-as 65009;', '            neighbor 192.0.2.9;', '        }', '    }', '}']),
         ],
         'JUN-MGMT-005': [COMMUNITY_PLUS_V3, conf('snmp {', '    community c0mm-one {', '        authorization read-only;', '    }', '    community c0mm-two;', '}')],
         'JUN-MGMT-003': [DENY_PASSWORD, ssh(['root-login allow;']), ssh(['root-login deny;']), ssh(['protocol-version v2;'])],
@@ -753,6 +876,8 @@ describe('Junos rules: set form gives the brace findings', () => {
             seclog(STREAM),
             seclog(['mode event;', ...STREAM]),
             seclog(['mode event;'], SYSLOG_ANY),
+            seclog(['mode event;'], ['system {', '    syslog {', '        host 192.0.2.60 {', '            user info;', '            match RT_FLOW_SESSION;', '        }', '    }', '}']),
+            seclog(['mode stream;', 'stream "my siem" {', '    host {', '        192.0.2.50;', '    }', '}']),
             seclog(['disable;']),
             seclog(['stream LOCAL {', '    file {', '        name security.log;', '    }', '}']),
         ],
