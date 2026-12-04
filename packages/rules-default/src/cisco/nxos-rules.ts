@@ -1175,23 +1175,53 @@ const isSnmpUserDefinition = (words: string[]): boolean => {
 };
 
 const SNMP_USER_PRIV_ABSENT = 'This SNMPv3 user has neither authentication nor privacy.';
+const SNMP_USER_AUTH_ONLY = 'This SNMPv3 user has authentication but no privacy: its messages are not encrypted.';
+const SNMP_AUTH_ALGORITHM = /^(?:md5|sha(?:-\d+)?)$/;
+
+/** The users defined by top-level `snmp-server user <name> ...` lines, by exact (case-sensitive) name, with their lines in order. */
+const snmpUsers = (index: NxosIndex): Map<string, NxosLine[]> => {
+  const users = new Map<string, NxosLine[]>();
+  for (const l of topMatching(index, /^snmp-server\s+user\s+\S/i)) {
+    const name = l.node.params[2];
+    if (name === undefined || !isSnmpUserDefinition(snmpUserWords(l.node))) continue;
+    const lines = users.get(name);
+    if (lines) lines.push(l);
+    else users.set(name, [l]);
+  }
+  return users;
+};
+
+/**
+ * What one user line gives: `auth <algorithm> <passphrase>` is the authentication
+ * (the algorithm word tells it from a group named `auth`), and `priv` counts only
+ * after that passphrase.
+ */
+const snmpLevel = (node: ConfigNode): 'none' | 'auth' | 'authpriv' => {
+  const words = snmpUserWords(node);
+  const authAt = words.findIndex((w, i) => w === 'auth' && SNMP_AUTH_ALGORITHM.test(words[i + 1] ?? '') && words.length >= i + 3);
+  if (authAt < 0) return 'none';
+  return words.slice(authAt + 3).includes('priv') ? 'authpriv' : 'auth';
+};
 
 /**
  * NXOS-SNMP-001: SNMPv3 users must use authentication and privacy
  *
  * `snmp-server user <name> [<group>] [auth {md5 | sha | sha-256} <passphrase>
  * [priv [aes-128] <passphrase>]]`. A user with `auth` and `priv` has the authPriv
- * security level, "authentication and encryption". Keywords are matched per word,
- * and `priv` only after the `auth` algorithm and passphrase, so a group or
- * passphrase named like a keyword proves nothing. `enforcePriv` and ACL lines of a
- * user are not definitions. Messages and node ids never carry a passphrase.
+ * security level, "authentication and encryption". A user can have several lines
+ * ("Assign SNMPv3 Users to Multiple Roles": `snmp-server user Admin superuser`
+ * next to its authPriv line), so the lines of one user are grouped by exact name:
+ * the user passes when any of its lines has `auth` and then `priv`, and is
+ * reported once, at its first line, otherwise. A role-only line makes the user
+ * exist but proves nothing. Keywords are matched per word, so a group or
+ * passphrase named like a keyword proves nothing. `enforcePriv` and ACL lines are
+ * options, not definitions. Messages and node ids never carry a passphrase.
  *
  * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-simple_network_management_protocol.html
  * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
  */
 export const NxosSnmpUserPriv: IRule = {
   id: 'NXOS-SNMP-001',
-  selector: 'snmp-server user',
   vendor: 'cisco-nxos',
   category: 'Protocol-Security',
   metadata: {
@@ -1204,18 +1234,23 @@ export const NxosSnmpUserPriv: IRule = {
     security: { cwe: ['CWE-319'] },
     tags: tags('snmp', 'encryption', 'management'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: judgedOnce((index) => {
     const id = 'NXOS-SNMP-001';
-    const words = snmpUserWords(node);
-    if (!isSnmpUserDefinition(words)) return [];
-    const authAt = words.indexOf('auth');
-    // `auth <algorithm> <passphrase>`: `priv` is read only after them
-    if (authAt < 0 || words.length < authAt + 3) return failAt(id, node, 'warning', SNMP_USER_PRIV_ABSENT);
-    if (!words.slice(authAt + 3).includes('priv')) {
-      return failAt(id, node, 'warning', 'This SNMPv3 user has authentication but no privacy: its messages are not encrypted.');
+    const results: RuleResult[] = [];
+    for (const lines of snmpUsers(index).values()) {
+      const first = lines[0];
+      if (!first) continue;
+      const levels = lines.map((l) => snmpLevel(l.node));
+      if (levels.includes('authpriv')) {
+        results.push(passAt(id, (lines[levels.indexOf('authpriv')] ?? first).node, 'This SNMPv3 user uses authentication and privacy.'));
+      } else if (levels.includes('auth')) {
+        results.push(failAt(id, first.node, 'warning', SNMP_USER_AUTH_ONLY));
+      } else {
+        results.push(failAt(id, first.node, 'warning', SNMP_USER_PRIV_ABSENT));
+      }
     }
-    return passAt(id, node, 'This SNMPv3 user uses authentication and privacy.');
-  },
+    return results;
+  }),
 };
 
 const SNMP_ENFORCE_FAIL =
@@ -1228,10 +1263,12 @@ const SNMP_ENFORCE_FAIL =
  * authentication and encryption." `snmp-server globalEnforcePriv` enforces
  * privacy for all users; `snmp-server user <name> enforcePriv` does it for one
  * user. Judged only when an `snmp-server user` or `snmp-server community` line
- * exists. A community alone is judged too: the local accounts are SNMPv3 users
- * of the agent whether or not a `snmp-server user` line is printed. Pass when
- * the global line exists, or when at least one user is named and every user
- * defined by a `snmp-server user` line also has an `enforcePriv` line.
+ * exists, and absence only on a whole configuration. The last `[no]
+ * snmp-server globalEnforcePriv` line wins. A community makes the global line
+ * the only pass: the local accounts are SNMPv3 users of the agent whether or not
+ * a `snmp-server user` line is printed, so per-user lines leave some unenforced.
+ * With users only, every user defined by a `snmp-server user` line needs an
+ * `enforcePriv` line (a lone `enforcePriv` line defines no user).
  *
  * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
  * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-simple_network_management_protocol.html
@@ -1249,28 +1286,32 @@ export const NxosSnmpEnforcePriv: IRule = {
     security: { cwe: ['CWE-319'] },
     tags: tags('snmp', 'encryption', 'management'),
   },
-  check: judgedOnce((index) => {
+  check: judgedOnce((index, anchor) => {
     const id = 'NXOS-SNMP-002';
-    const snmp = topMatching(index, /^snmp-server\s+(?:user|community)\s+\S/i);
-    const first = snmp[0];
+    const first = topMatching(index, /^snmp-server\s+(?:user|community)\s+\S/i)[0];
     if (!first) return [];
-    const global = topMatching(index, /^snmp-server\s+globalEnforcePriv\s*$/i)[0];
-    if (global) return [passAt(id, global.node, 'Privacy is enforced for every SNMPv3 message ("snmp-server globalEnforcePriv").')];
-    const defined = new Set<string>();
-    const enforced = new Map<string, NxosLine>();
-    for (const l of topMatching(index, /^snmp-server\s+user\s+\S/i)) {
-      const name = l.node.params[2];
-      const words = snmpUserWords(l.node);
-      if (name === undefined) continue;
-      if (words.length === 1 && words[0] === 'enforcepriv') {
-        if (!enforced.has(name)) enforced.set(name, l);
-      } else if (isSnmpUserDefinition(words)) {
-        defined.add(name);
+    // the last `[no] snmp-server globalEnforcePriv` line wins
+    const globals = topMatching(index, /^(?:no\s+)?snmp-server\s+globalEnforcePriv(?=\s|$)/i);
+    const last = globals[globals.length - 1];
+    if (last && !/^no\s/i.test(last.text)) {
+      return [passAt(id, last.node, 'Privacy is enforced for every SNMPv3 message ("snmp-server globalEnforcePriv").')];
+    }
+    // with a community, only the global line passes: per-user lines leave the default local users unenforced
+    const hasCommunity = topMatching(index, /^snmp-server\s+community\s+\S/i).length > 0;
+    if (!hasCommunity) {
+      const defined = [...snmpUsers(index).keys()];
+      const enforced = new Map<string, NxosLine>();
+      for (const l of topMatching(index, /^snmp-server\s+user\s+\S/i)) {
+        const words = snmpUserWords(l.node);
+        const name = l.node.params[2];
+        if (name !== undefined && words.length === 1 && words[0] === 'enforcepriv' && !enforced.has(name)) enforced.set(name, l);
+      }
+      const proof = defined.length > 0 ? enforced.get(defined[0] ?? '') : undefined;
+      if (proof && defined.every((name) => enforced.has(name))) {
+        return [passAt(id, proof.node, 'Privacy is enforced for every SNMPv3 user.')];
       }
     }
-    const covered = [...defined].every((name) => enforced.has(name));
-    const proof = [...enforced.values()][0];
-    if (covered && proof) return [passAt(id, proof.node, 'Privacy is enforced for every SNMPv3 user.')];
+    if (!index.whole) return [passAt(id, anchor, 'Not a whole configuration: SNMPv3 privacy enforcement is not judged.')];
     return [failAt(id, first.node, 'info', SNMP_ENFORCE_FAIL, true)];
   }),
 };
@@ -1319,7 +1360,7 @@ export const NxosSnmpCommunityAcl: IRule = {
     const id = 'NXOS-SNMP-003';
     const communities = new Map<string, { first: NxosLine; restricted: boolean }>();
     for (const l of topMatching(index, /^snmp-server\s+community\s+\S/i)) {
-      const name = (l.node.params[2] ?? '').replace(/^["']|["']$/g, '');
+      const name = l.node.params[2] ?? '';
       const seen = communities.get(name);
       const restricted = communityHasAcl(l.node);
       if (seen) seen.restricted ||= restricted;

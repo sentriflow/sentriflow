@@ -1347,6 +1347,72 @@ describe('Task 8: SNMP and control-plane policing', () => {
       expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'user bad'));
       secretFree(f, 'example-auth2');
     });
+    test('M02: auth with no passphrase is not authentication', () => {
+      expect(r1('snmp-server user monitor network-operator auth sha\n')?.message).toBe('This SNMPv3 user has neither authentication nor privacy.');
+    });
+    test('M07: a group named auth does not pass (auth is the keyword only before an algorithm)', () => {
+      expect(r1('snmp-server user m auth auth sha priv\n')?.message).toBe(
+        'This SNMPv3 user has authentication but no privacy: its messages are not encrypted.'
+      );
+      expect(r1('snmp-server user m auth\n')?.message).toBe('This SNMPv3 user has neither authentication nor privacy.');
+    });
+    test('lines the device prints: localizedkey, localizedV2key, engineID with no group, auth-only', () => {
+      const ok = (line: string, nodeId: string) =>
+        expect(r1(`${line}\n`)).toEqual({ passed: true, level: 'info', absent: undefined, nodeId, message: 'This SNMPv3 user uses authentication and privacy.' });
+      ok('snmp-server user admin network-admin auth md5 0x0123456789abcdef0123456789abcdef priv 0x0123456789abcdef0123456789abcdef localizedkey',
+         'snmp-server user admin network-admin auth md5 ****');
+      ok('snmp-server user admin network-admin auth sha 0x0123456789abcdef0123456789abcdef priv aes-128 0x0123456789abcdef0123456789abcdef localizedV2key',
+         'snmp-server user admin network-admin auth sha ****');
+      ok('snmp-server user ops auth sha 0x0123456789abcdef0123456789abcdef priv aes-128 0x0123456789abcdef0123456789abcdef localizedkey engineID 128:1:2:3:4:5',
+         'snmp-server user ops auth sha ****');
+      expect(r1('snmp-server user monitor network-operator auth sha 0x0123456789abcdef0123456789abcdef localizedkey\n')).toEqual({
+        passed: false, level: 'warning', absent: undefined, nodeId: 'snmp-server user monitor network-operator auth sha ****',
+        message: 'This SNMPv3 user has authentication but no privacy: its messages are not encrypted.',
+      });
+    });
+    describe('a user with several lines is judged once, per user', () => {
+      const ROLE = 'snmp-server user monitor superuser\n';
+      test('a role line next to the authPriv line is no finding (indented and flat)', () => {
+        const indented = `${HOST}${AUTHPRIV}${ROLE}`;
+        const flat = `${HOST}interface Ethernet1/1\nno shutdown\n${AUTHPRIV}${ROLE}`;
+        for (const config of [indented, flat]) {
+          expect(failures(NxosSnmpUserPriv, config, CiscoNXOSSchema)).toEqual([]);
+          expect(shape(one(NxosSnmpUserPriv, config))).toEqual({
+            passed: true, level: 'info', absent: undefined,
+            nodeId: 'snmp-server user monitor network-operator auth sha ****',
+            message: 'This SNMPv3 user uses authentication and privacy.',
+          });
+        }
+      });
+      test('the role line may come first, and the device-printed form is the same', () => {
+        const config = `${HOST}snmp-server user admin network-operator\nsnmp-server user admin network-admin auth md5 0xabcdef0123456789 priv 0xabcdef0123456789 localizedkey\n`;
+        expect(failures(NxosSnmpUserPriv, config, CiscoNXOSSchema)).toEqual([]);
+      });
+      test('names are exact and case-sensitive: another user line does not help', () => {
+        const config = `${HOST}${ROLE}snmp-server user Monitor network-operator auth sha example-a priv aes-128 example-p\n`;
+        const f = failures(NxosSnmpUserPriv, config, CiscoNXOSSchema);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.message).toBe('This SNMPv3 user has neither authentication nor privacy.');
+        expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'user monitor'));
+      });
+      test('a user with only role lines is reported once, at its first line', () => {
+        const config = `${HOST}snmp-server user ops network-operator\nsnmp-server user ops superuser\n`;
+        const f = failures(NxosSnmpUserPriv, config, CiscoNXOSSchema);
+        expect(f.map(shape)).toEqual([{
+          passed: false, level: 'warning', absent: undefined, nodeId: 'snmp-server user ops network-operator',
+          message: 'This SNMPv3 user has neither authentication nor privacy.',
+        }]);
+        expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'user ops network-operator'));
+      });
+      test('auth on one line and no priv on any line: one auth-without-privacy warning at the first line', () => {
+        const config = `${HOST}snmp-server user ops network-operator\nsnmp-server user ops auth sha example-auth\n`;
+        const f = failures(NxosSnmpUserPriv, config, CiscoNXOSSchema);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.message).toBe('This SNMPv3 user has authentication but no privacy: its messages are not encrypted.');
+        expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'user ops network-operator'));
+        secretFree(f, 'example-auth');
+      });
+    });
     test('unindented text after a block', () => {
       const config = `${HOST}interface Ethernet1/1\ndescription uplink\nno shutdown\n${AUTH}`;
       const f = failures(NxosSnmpUserPriv, config, CiscoNXOSSchema);
@@ -1393,11 +1459,40 @@ describe('Task 8: SNMP and control-plane policing', () => {
     test('no user and no community: not judged', () => {
       expect(results(NxosSnmpEnforcePriv, `${HOST}snmp-server contact noc@example.net\n`)).toEqual([]);
     });
-    test('enforcePriv on a named user is the setting (no definition line needed)', () => {
+    test('a lone enforcePriv line defines no user: nothing is enforced', () => {
       expect(shape(one(NxosSnmpEnforcePriv, `${HOST}snmp-server user Admin enforcePriv\n`))).toEqual({
-        passed: true, level: 'info', absent: undefined, nodeId: 'snmp-server user Admin enforcePriv',
-        message: 'Privacy is enforced for every SNMPv3 user.',
+        passed: false, level: 'info', absent: true, nodeId: 'snmp-server user Admin enforcePriv',
+        message: 'SNMPv3 privacy is not enforced: the agent accepts messages without authentication and encryption.',
       });
+    });
+    test('a fragment is not judged: user-only and community-only give a pass, not an absence', () => {
+      for (const [config, nodeId] of [
+        [AUTHPRIV, 'snmp-server user monitor network-operator auth sha ****'],
+        ['snmp-server community example-ro group network-operator\n', 'snmp-server community ****'],
+      ] as const) {
+        expect(shape(one(NxosSnmpEnforcePriv, config))).toEqual({
+          passed: true, level: 'info', absent: undefined, nodeId,
+          message: 'Not a whole configuration: SNMPv3 privacy enforcement is not judged.',
+        });
+        expect(failures(NxosSnmpEnforcePriv, config, CiscoNXOSSchema)).toEqual([]);
+      }
+      // a fragment that carries the setting is still a pass
+      expect(shape(one(NxosSnmpEnforcePriv, `${AUTHPRIV}snmp-server globalEnforcePriv\n`))?.message).toContain('globalEnforcePriv');
+    });
+    test('the last globalEnforcePriv line wins: "no" after it cancels it', () => {
+      const off = `${FAIL}snmp-server globalEnforcePriv\nno snmp-server globalEnforcePriv\n`;
+      expect(failures(NxosSnmpEnforcePriv, off, CiscoNXOSSchema)).toHaveLength(1);
+      const on = `${FAIL}no snmp-server globalEnforcePriv\nsnmp-server globalEnforcePriv\n`;
+      expect(failures(NxosSnmpEnforcePriv, on, CiscoNXOSSchema)).toEqual([]);
+    });
+    test('a trailing word after globalEnforcePriv still counts; a longer keyword does not', () => {
+      expect(failures(NxosSnmpEnforcePriv, `${FAIL}snmp-server globalEnforcePriv extra\n`, CiscoNXOSSchema)).toEqual([]);
+      expect(failures(NxosSnmpEnforcePriv, `${FAIL}snmp-server globalEnforcePrivate\n`, CiscoNXOSSchema)).toHaveLength(1);
+    });
+    test('with a community only the global line passes; per-user lines do not', () => {
+      const config = `${FAIL}snmp-server community example-ro group network-operator\nsnmp-server user monitor enforcePriv\n`;
+      expect(failures(NxosSnmpEnforcePriv, config, CiscoNXOSSchema)).toHaveLength(1);
+      expect(failures(NxosSnmpEnforcePriv, `${config}snmp-server globalEnforcePriv\n`, CiscoNXOSSchema)).toEqual([]);
     });
     test('"no snmp-server globalEnforcePriv" is not the setting', () => {
       expect(failures(NxosSnmpEnforcePriv, `${FAIL}no snmp-server globalEnforcePriv\n`, CiscoNXOSSchema)).toHaveLength(1);
@@ -1456,6 +1551,16 @@ describe('Task 8: SNMP and control-plane policing', () => {
     test('a group or ACL named like the keyword is not the keyword', () => {
       expect(failures(NxosSnmpCommunityAcl, `${HOST}snmp-server community example-ro group use-acl\n`, CiscoNXOSSchema)).toHaveLength(1);
     });
+    test('M13: an ACL line before a plain line of the same community still restricts it', () => {
+      const config = `${HOST}snmp-server community example-ro use-ipv4acl SNMP-ACL\nsnmp-server community example-ro group network-operator\n`;
+      expect(failures(NxosSnmpCommunityAcl, config, CiscoNXOSSchema)).toEqual([]);
+    });
+    test('M16: community names are case-sensitive', () => {
+      const config = `${HOST}snmp-server community Example-ro ro\nsnmp-server community example-ro use-ipv4acl SNMP-ACL\n`;
+      const f = failures(NxosSnmpCommunityAcl, config, CiscoNXOSSchema);
+      expect(f).toHaveLength(1);
+      expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'Example-ro'));
+    });
     test('no communities: passes at the first statement', () => {
       expect(shape(one(NxosSnmpCommunityAcl, `${HOST}snmp-server contact noc@example.net\n`))).toEqual({
         passed: true, level: 'info', absent: undefined, nodeId: 'hostname leaf1',
@@ -1500,6 +1605,10 @@ describe('Task 8: SNMP and control-plane policing', () => {
       expect(failures(NxosCopp, flat, CiscoNXOSSchema)).toEqual([]);
       expect(shape(one(NxosCopp, flat))?.passed).toBe(true);
     });
+    test('M20: any control-plane block counts, not only the first', () => {
+      const config = `${HOST}control-plane\n  service-policy output COPP-POLICY\ncontrol-plane\n  service-policy input COPP-POLICY\n`;
+      expect(failures(NxosCopp, config, CiscoNXOSSchema)).toEqual([]);
+    });
     test('the real fixture passes', () => {
       const config = readFileSync(join(import.meta.dir, '../../core/test/fixtures/cisco-nxos/nxos-security.txt'), 'utf8');
       expect(failures(NxosCopp, config, CiscoNXOSSchema)).toEqual([]);
@@ -1525,8 +1634,9 @@ describe('Task 8: SNMP and control-plane policing', () => {
     test('NET-SNMP-004: the rw keyword on NX-OS', () => {
       const f = nx(SnmpNoRwAccess, 'snmp-server community example-rw rw\n');
       expect(f).toHaveLength(1);
-      expect(f[0]?.message).toBe('SNMP RW (write) access is configured. This is a security risk.');
-      expect(f[0]?.nodeId).not.toContain('example-rw');
+      expect(f.map((r) => [r.level, r.message, r.nodeId, r.loc?.startLine])).toEqual([
+        ['warning', 'SNMP RW (write) access is configured. This is a security risk.', 'snmp-server community ****', 0],
+      ]);
       expect(nx(SnmpNoRwAccess, 'snmp-server community example-rw RW\n')).toHaveLength(1);
       expect(nx(SnmpNoRwAccess, 'snmp-server community example-ro group network-operator\n')).toEqual([]);
       expect(nx(SnmpNoRwAccess, 'snmp-server community example-ro ro\n')).toEqual([]);
@@ -1541,6 +1651,20 @@ describe('Task 8: SNMP and control-plane policing', () => {
       expect(ios(SnmpNoRwAccess, 'snmp-server community example-ro RO rw\n')).toEqual([]);
       expect(nx(SnmpNoRwAccess, 'snmp-server community example-ro group rw\n')).toEqual([]);
     });
+    test('NET-SNMP-004: ACL values named rw are not the access keyword', () => {
+      for (const line of [
+        'snmp-server community example-ro use-acl rw', 'snmp-server community example-ro use-ipv4acl rw',
+        'snmp-server community example-ro use-ipv6acl rw',
+      ]) expect(nx(SnmpNoRwAccess, `${line}\n`)).toEqual([]);
+      expect(ios(SnmpNoRwAccess, 'snmp-server community example-ro ipv6 rw RO\n')).toEqual([]);
+      expect(ios(SnmpNoRwAccess, 'snmp-server community example-ro ipv6 V6 RW\n')).toHaveLength(1);
+    });
+    test('NET-SNMP-004: the pass message is true for every line it passes', () => {
+      for (const line of ['snmp-server community example-ro group network-operator', 'snmp-server community example-ro ro']) {
+        const r = new RuleEngine().run(parse(`${line}\n`), [SnmpNoRwAccess]).filter((x) => x.ruleId === 'NET-SNMP-004');
+        expect(r.map((x) => [x.passed, x.message, x.nodeId])).toEqual([[true, 'SNMP read-write access is not configured.', 'snmp-server community ****']]);
+      }
+    });
     test('NET-SNMP-004: IOS still reports a read-write community', () => {
       expect(ios(SnmpNoRwAccess, 'snmp-server community example-rw RW 10\n')).toHaveLength(1);
       expect(ios(SnmpNoRwAccess, 'snmp-server community example-rw view V1 rw\n')).toHaveLength(1);
@@ -1551,10 +1675,9 @@ describe('Task 8: SNMP and control-plane policing', () => {
     });
     test('CISCO-SNMP-001 on NX-OS: a well-known name is masked in message and nodeId', () => {
       const f = nx(CiscoSnmpNoDefaultCommunity, 'snmp-server community admin group network-operator\n');
-      expect(f).toHaveLength(1);
-      expect(f[0]?.level).toBe('error');
-      expect(f[0]?.message).toContain('****');
-      expect(f[0]?.nodeId).toContain('****');
+      expect(f.map((r) => [r.level, r.message, r.nodeId, r.loc?.startLine])).toEqual([
+        ['error', 'Default SNMP community string "****" detected. Use a complex string or migrate to SNMPv3.', 'snmp-server community ****', 0],
+      ]);
       secretFree(f, 'admin');
       expect(nx(CiscoSnmpNoDefaultCommunity, 'snmp-server community example-ro group network-operator\n')).toEqual([]);
     });
