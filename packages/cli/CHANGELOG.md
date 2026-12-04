@@ -59,7 +59,7 @@ See the root CHANGELOG for rule, parser and vendor-detection changes (540 rules;
 See the root CHANGELOG for rule and engine changes.
 
 ### Breaking
-- **CLI: a plugin that fails to load exits 2.** A module named in `SENTRIFLOW_PLUGINS`, or the default `@sentriflow/licensing/cli` plugin when it is installed but throws on load, used to print a warning and continue without it. An absent default plugin stays silent.
+- **CLI: a plugin that fails to load exits 2.** A module named in `SENTRIFLOW_PLUGINS` that throws on load used to print a warning and continue without it.
 - **CLI: `--rules` with an invalid entry exits 2** (it skipped the entry with a warning), like `--pack` and `--json-rules`. Config `rules` entries were already rejected.
 - **CLI API: `loadPlugins()` no longer takes a `warn` option**; plugin load failures throw `PluginLoadError` (exit 2).
 - **SARIF fingerprints change once** (they now include the finding message), so GitHub code scanning re-opens existing alerts as new ones after upgrading.
@@ -76,17 +76,14 @@ See the root CHANGELOG for rule and engine changes.
 - CLI: pack and plugin errors also reduce quoted paths with spaces, paths with non-ASCII directory names, paths right after `:` and plugin paths with spaces to the file name (URLs are left as written).
 - Suppressions: `sentriflow-enable RULE` also ends `sentriflow-disable RULE:word` ranges (they ran to the end of the file); `sentriflow-enable RULE:word` still ends only that word's range.
 - Human output (`-f human`) printed 0-based line numbers, one line before the finding; it now prints 1-based lines like SARIF and editors. A finding without a location still prints `0:1`.
-- The "unsupported pack format" error for encrypted packs (`.grx2`, `.grpx`) names the file without its absolute path, like other pack and plugin errors.
 
 ## [0.7.0] - 2026-12-01
 
 ### Breaking
 - **Rule sources you name explicitly now fail closed (exit 2).** A `--json-rules` file or `--pack` path that cannot be loaded (invalid JSON, schema error, a rule rejected at load time such as an unsafe expression, an unreadable pack) now prints the validation message and exits with code 2 before scanning, instead of warning and continuing with exit 0. The same applies to `rules`, `rulePacks` and `jsonRules` entries in a `--config` file and in a config auto-loaded from the working directory. `--strict-packs` is deprecated: it is still accepted but has no effect, since strict is now the default.
-- **Licensing options and commands removed** (decision 0004). `--license-key`, the `SENTRIFLOW_LICENSE_KEY` environment variable and `--show-machine-id` are gone, as are the `activate`, `update`, `offline` and `license` stub commands. A plugin can add them back.
-- **Encrypted packs need a plugin.** Without a plugin loader for them, a `.grx2` or `.grpx` file (by extension or magic bytes) passed to `--pack` stops the run with `unsupported pack format (encrypted packs need the SentriFlow licensing plugin)` and exit code 2.
 
 ### Added
-- **Plugin hook** - The CLI imports `@sentriflow/licensing/cli` if installed (silently skipped otherwise) and every module in `SENTRIFLOW_PLUGINS` (comma-separated package names or file paths; failures are reported). A plugin exports `registerCommands(program, context)`; `context.registerPackLoader({ name, canLoad, load, basePriority? })` adds a `--pack` loader. See `src/plugins.ts`.
+- **Plugin hook** - The CLI imports every module in `SENTRIFLOW_PLUGINS` (comma-separated package names or file paths; failures are reported). A plugin exports `registerCommands(program, context)`; `context.registerPackLoader({ name, canLoad, load, basePriority? })` adds a `--pack` loader. See `src/plugins.ts`.
 
 ### Changed
 - `--pack` load failures show the underlying error message (paths reduced to file names) instead of a generic "Pack load failed".
@@ -187,5 +184,5 @@ See the root CHANGELOG for rule and engine changes.
 - Multi-vendor configuration parsing (Cisco, Juniper, Arista, etc.)
 - JSON and SARIF output formats
 - Directory scanning with recursive support
-- Rule pack loading (JSON and encrypted)
+- Rule pack loading (JSON)
 - Configuration file support (`.sentriflowrc`)

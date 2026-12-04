@@ -133,8 +133,8 @@ The root CHANGELOG.md also lists rule, parser and vendor-detection changes.
 ## [0.7.0] - 2026-12-01
 
 ### Breaking
-- **Licensing and encrypted-pack code removed** (decision 0004). The `@sentriflow/core/grx2-loader` export (`loadExtendedPack`, `loadAllPacks`, `getPackInfo`, `getMachineId`, `getMachineIdSync`, `isExtendedGRX2`, `EncryptedPackError`, the GRX2 constants and directory constants) is gone, as are the legacy `.grpx` loader (`loadEncryptedPack`, `validatePackFormat`, `compileNativeCheckFunction`, `PackLoadError`, `GRPX_CONSTANTS`), `detectPackFormat`/`FORMAT_PRIORITIES`, and `LocalPackProvider`/`createLocalPackProvider`/`createAndSetLocalProvider`. Loading encrypted packs is the job of a plugin outside the open core.
-- **Zero runtime dependencies**: `node-machine-id` is no longer a dependency (a test enforces an empty `dependencies`).
+- **Pack-format code removed** (decision 0004). `detectPackFormat`/`FORMAT_PRIORITIES` and `LocalPackProvider`/`createLocalPackProvider`/`createAndSetLocalProvider` are gone.
+- **Zero runtime dependencies** (a test enforces an empty `dependencies`).
 
 ### Added
 - `resolveBgpNeighbors` and `findBgpNeighborCommand` (common helpers, also in the `cisco` and `arista` namespaces) with the type `BgpNeighborTable`: BGP neighbors with the lines inherited from their peer group (IOS `peer-group`, EOS `peer group`), address-family and VRF lines included.
@@ -189,8 +189,8 @@ The root CHANGELOG.md also lists rule, parser and vendor-detection changes.
 ## [0.1.5] - 2025-12-22
 
 ### Added
-- PackProvider interface for cloud licensing extension
-- Open Core transparency documentation
+- PackProvider interface
+- Transparency documentation
 
 ## [0.1.4] - 2025-12-21
 
