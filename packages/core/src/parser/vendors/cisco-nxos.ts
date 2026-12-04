@@ -129,8 +129,10 @@ export const CiscoNXOSSchema: VendorSchema = {
     { pattern: /^ipv6\s+access-list\s+\S+/i, depth: 0 },
     { pattern: /^mac\s+access-list\s+\S+/i, depth: 0 },
 
-    // Route-map and prefix-list (a prefix-list entry is one line)
-    { pattern: /^route-map\s+\S+/i, depth: 0 },
+    // Route-map and prefix-list (a prefix-list entry is one line). Only the
+    // global form `route-map <name> [permit|deny|pbr-statistics] [<seq>]` opens a block: the
+    // neighbour address-family line `route-map <name> in|out` is a command.
+    { pattern: /^route-map\s+\S+(?:\s*$|\s+(?:permit|deny|pbr-statistics)(?:\s|$)|\s+\d+\s*$)/i, depth: 0 },
     { pattern: /^ip\s+prefix-list\s+\S+/i, depth: 0, body: false },
     { pattern: /^ipv6\s+prefix-list\s+\S+/i, depth: 0, body: false },
 
@@ -172,7 +174,7 @@ export const CiscoNXOSSchema: VendorSchema = {
     // Uses negative lookahead (?!member\s) to avoid matching "vrf member X"
     // This removes the ordering dependency with the vrf member pattern above
     { pattern: /^vrf\s+(?!member\s)\S+/i, depth: 1 },
-    { pattern: /^template\s+peer\s+\S+/i, depth: 1 },
+    { pattern: /^template\s+peer(?:-session|-policy)?\s+\S+/i, depth: 1 },
     { pattern: /^neighbor\s+\S+/i, depth: 1 },
     { pattern: /^class\s+\S+/i, depth: 1 },
 
@@ -180,6 +182,11 @@ export const CiscoNXOSSchema: VendorSchema = {
 
     // address-family inside neighbor block
     { pattern: /^address-family\s+\S+/i, depth: 2 },
+
+    // ============ DEPTH 3: Inside a VRF neighbour ============
+
+    // address-family of a neighbour under `vrf <name>` (router bgp > vrf > neighbor)
+    { pattern: /^address-family\s+\S+/i, depth: 3 },
 
     // Inside policy-map class (QoS)
     { pattern: /^police\s+/i, depth: 2 },
