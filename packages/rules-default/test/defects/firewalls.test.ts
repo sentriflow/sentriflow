@@ -51,7 +51,7 @@ const HA = {
     off: 'High Availability is configured but disabled ("enabled no"). Consider HA for production deployments.',
     unset: 'High Availability is configured but "enabled yes" is not set, so HA is not confirmed on. Consider HA for production deployments.',
     peerless:
-        'High Availability is enabled but no peer is set ("peer-ip" under "group"), so there is no HA pair. Consider HA for production deployments.',
+        'High Availability is enabled but no peer is set ("peer-ip" under "group", or the peer HA IP address on Panorama), so there is no HA pair. Consider HA for production deployments.',
     pass: 'High Availability is enabled and a peer is configured.',
 };
 const open = (entry: string) =>
@@ -60,7 +60,9 @@ const SYS4_NONE = 'Management access is not restricted. Configure permitted-ip t
 const SYS4_PASS = 'Management access is restricted via permitted-ip.';
 const TEMPLATE = 'Panorama template content is not judged as the device configuration.';
 const downloadOnly = (labels: string) =>
-    `Content updates are downloaded but not installed ("action download-only") for: ${labels}. Use "download-and-install".`;
+    `Content updates are downloaded but not installed automatically ("action download-only") for: ${labels}. Use "download-and-install".`;
+const noAction = (labels: string) =>
+    `Content updates have no "action" set for: ${labels}. PAN-OS documents no default, so whether they are installed is not known. Set "download-and-install".`;
 const TP = 'Threat Prevention (Apps + Threats)';
 const AV = 'Antivirus';
 const WF = 'WildFire';
@@ -130,7 +132,7 @@ describe('PAN-HA-001: HA passes only when enabled with a peer', () => {
     test('group without peer-ip fails', () => expect(run(HA_NO_PEER)).toEqual([bad('info', 4, HA.peerless)]));
     test('no group (links only) fails', () => expect(run(HA_NO_GROUP)).toEqual([bad('info', 4, HA.peerless)]));
     test('enabled not set is not confirmed on', () => expect(run(HA_NO_ENABLED)).toEqual([bad('info', 4, HA.unset)]));
-    test('per-id groups (before PAN-OS 9.0): every group needs a peer', () => {
+    test('per-id groups (before PAN-OS 8.1): every group needs a peer', () => {
         expect(run(HA_OLD_OK)).toEqual([good(0, HA.pass)]);
         expect(run(HA_OLD_ONE_BAD)).toEqual([bad('info', 4, HA.peerless)]);
     });
@@ -271,5 +273,190 @@ describe('FGT-SYS-005: names the lockout threshold and strong crypto, not the pa
     test('both are one finding with two lines', () =>
         expect(run(GLOBAL('    set admin-lockout-threshold 10\n    set strong-crypto disable\n'))).toEqual([
             bad('error', 0, `${LOCK('10')}\n${CRYPTO}`),
+        ]));
+});
+
+// ---- Fix round 1 -----------------------------------------------------------
+
+describe('PAN-HA-001, PAN-HA-002 and PAN-HA-003 share one "HA is on" state', () => {
+    const run = (id: string, config: string) => outcomes(id, 'paloalto', config);
+    const OFF_NO = 'High Availability is disabled ("enabled no"); not judged.';
+    const OFF_UNSET = 'High Availability is not enabled ("enabled yes" is not set); not judged.';
+    const NONE = 'High Availability is not configured; not judged.';
+    const NO_GROUP = 'High Availability has no "group" block; not judged.';
+    const ha = (body: string) => haStanza(body);
+    const group = '        group {\n            group-id 1;\n            peer-ip 192.0.2.2;\n        }\n';
+
+    test('enabled yes is on for all three rules', () => {
+        expect(run('PAN-HA-001', ha(`        enabled yes;\n${group}`))).toEqual([good(0, HA.pass)]);
+        for (const id of ['PAN-HA-002', 'PAN-HA-003']) {
+            expect(run(id, ha(`        enabled yes;\n${group}`)).map((o) => o.ok)).toEqual([false]);
+        }
+    });
+    test('enabled no, enabled absent and no HA block are not on for any of them', () => {
+        for (const id of ['PAN-HA-002', 'PAN-HA-003']) {
+            expect(run(id, ha(`        enabled no;\n${group}`))).toEqual([good(0, OFF_NO)]);
+            expect(run(id, ha(group))).toEqual([good(0, OFF_UNSET)]);
+            expect(run(id, HA_NONE)).toEqual([good(0, NONE)]);
+        }
+        expect(run('PAN-HA-001', ha(group))).toEqual([bad('info', 4, HA.unset)]);
+    });
+    test('the last enabled statement wins, in brace text and in a set script', () => {
+        const yesNo = ha(`        enabled yes;\n        enabled no;\n${group}`);
+        const noYes = ha(`        enabled no;\n        enabled yes;\n${group}`);
+        expect(run('PAN-HA-001', yesNo)).toEqual([bad('info', 4, HA.off)]);
+        expect(run('PAN-HA-001', noYes)).toEqual([good(0, HA.pass)]);
+        for (const id of ['PAN-HA-002', 'PAN-HA-003']) {
+            expect(run(id, yesNo)).toEqual([good(0, OFF_NO)]);
+            expect(run(id, noYes).map((o) => o.ok)).toEqual([false]);
+        }
+        const set = (a: string, b: string) =>
+            `set deviceconfig high-availability enabled ${a}\nset deviceconfig high-availability enabled ${b}\nset deviceconfig high-availability group group-id 1\nset deviceconfig high-availability group peer-ip 192.0.2.2\n`;
+        expect(run('PAN-HA-001', set('yes', 'no')).map((o) => o.ok)).toEqual([false]);
+        expect(run('PAN-HA-001', set('no', 'yes'))).toEqual([good(0, HA.pass)]);
+    });
+    test('HA on without a group (Panorama) is not judged for links and monitoring', () => {
+        const panorama = ha('        enabled yes;\n        peer-ip 192.0.2.2;\n');
+        expect(run('PAN-HA-002', panorama)).toEqual([good(0, NO_GROUP)]);
+        expect(run('PAN-HA-003', panorama)).toEqual([good(0, NO_GROUP)]);
+    });
+});
+
+describe('PAN-HA-001: a Panorama HA pair has no group', () => {
+    const run = (config: string) => outcomes('PAN-HA-001', 'paloalto', config);
+    const ha = (body: string) => haStanza(body);
+    test('enabled yes with the peer HA IP address passes', () =>
+        expect(run(ha('        enabled yes;\n        peer-ip 192.0.2.2;\n'))).toEqual([good(0, HA.pass)]));
+    test('the peer-ip-address spelling, directly and under interface ha1', () => {
+        expect(run(ha('        enabled yes;\n        peer-ip-address 192.0.2.2;\n'))).toEqual([good(0, HA.pass)]);
+        expect(run(ha('        enabled yes;\n        interface {\n            ha1 {\n                peer-ip-address 192.0.2.2;\n            }\n        }\n'))).toEqual([good(0, HA.pass)]);
+    });
+    test('no peer address is reported', () => {
+        expect(run(ha('        enabled yes;\n        election-option {\n            priority primary;\n        }\n'))).toEqual([bad('info', 4, HA.peerless)]);
+        expect(run(ha('        enabled yes;\n        peer-ip "";\n'))).toEqual([bad('info', 4, HA.peerless)]);
+    });
+    test('with a group, a peer outside it does not count', () =>
+        expect(run(ha('        enabled yes;\n        peer-ip 192.0.2.2;\n        group {\n            group-id 1;\n        }\n'))).toEqual([
+            bad('info', 4, HA.peerless),
+        ]));
+    test('a group with no group-id, peer or group block is reported', () => {
+        expect(run(ha('        enabled yes;\n        group {\n            description x;\n        }\n'))).toEqual([bad('info', 4, HA.peerless)]);
+        expect(run(ha('        enabled yes;\n        group {\n            group-id 1;\n            peer-ip "";\n        }\n'))).toEqual([
+            bad('info', 4, HA.peerless),
+        ]);
+    });
+    test('XML and set display give the brace failed count', () => {
+        for (const c of [
+            ha('        enabled yes;\n        peer-ip 192.0.2.2;\n'),
+            ha('        enabled yes;\n        election-option {\n            priority primary;\n        }\n'),
+            ha('        enabled yes;\n        interface {\n            ha1 {\n                peer-ip-address 192.0.2.2;\n            }\n        }\n'),
+        ]) {
+            const n = failedCounts('PAN-HA-001', c);
+            expect(n.xml).toBe(n.brace);
+            expect(n.set).toBe(n.brace);
+        }
+    });
+});
+
+describe('PAN-SYS-004: any /0 prefix is every address', () => {
+    const run = (config: string) => outcomes('PAN-SYS-004', 'paloalto', config);
+    for (const entry of ['192.0.2.1/0', '2001:db8::/0', '0.0.0.0/00', '10.0.0.0/0']) {
+        test(entry, () => expect(run(permitted([entry]))).toEqual([bad('error', 4, open(entry))]));
+    }
+    test('a prefix that only looks open stays a restriction', () =>
+        expect(run(permitted(['0.0.0.0/10', '10.0.0.0/8', '2001:db8::/32']))).toEqual([good(0, SYS4_PASS)]));
+    test('a bracket list holding an open entry', () =>
+        expect(run('deviceconfig {\n    system {\n        hostname fw;\n        permitted-ip [ 192.0.2.0/24 0.0.0.0/0 ];\n    }\n}\n')).toEqual([
+            bad('error', 3, open('0.0.0.0/0')),
+        ]));
+    test('a bracket list of narrow entries passes', () =>
+        expect(run('deviceconfig {\n    system {\n        hostname fw;\n        permitted-ip [ 192.0.2.0/24 198.51.100.0/24 ];\n    }\n}\n')).toEqual([
+            good(0, SYS4_PASS),
+        ]));
+});
+
+describe('PAN-UPD-001: the action decides whether content is installed', () => {
+    const run = (config: string) => outcomes('PAN-UPD-001', 'paloalto', config);
+    test('the action is read case-insensitively', () =>
+        expect(run(schedule('every-30-mins { at 5; action DOWNLOAD-ONLY; }', INSTALL_A, 'real-time;'))).toEqual([bad('warning', 2, downloadOnly(TP))]));
+    test('the last action of a recurrence wins', () => {
+        expect(run(schedule('every-30-mins { at 5; action download-only; action download-and-install; }', INSTALL_A, 'real-time;'))).toEqual([
+            good(0, UPD_PASS),
+        ]);
+        expect(run(schedule('every-30-mins { at 5; action download-and-install; action download-only; }', INSTALL_A, 'real-time;'))).toEqual([
+            bad('warning', 2, downloadOnly(TP)),
+        ]);
+    });
+    test('a set script statement carries the action on the recurrence itself', () => {
+        const set = (type: string, action: string) =>
+            `set deviceconfig system update-schedule ${type} recurring weekly day-of-week wednesday at 01:02 action ${action}\n`;
+        const base = `${set('anti-virus', 'download-and-install')}set deviceconfig system update-schedule wildfire recurring real-time\n`;
+        expect(run(`${set('threats', 'download-only')}${base}`)).toEqual([bad('warning', 0, downloadOnly(TP))]);
+        expect(run(`${set('threats', 'download-and-install')}${base}`)).toEqual([good(0, UPD_PASS)]);
+    });
+    test('a recurrence written as one statement carries the action', () =>
+        expect(
+            run(
+                'deviceconfig {\n    system {\n        update-schedule {\n            threats { recurring weekly at 01:02 action download-only; }\n            anti-virus { recurring { hourly { at 10; action download-and-install; } } }\n            wildfire { recurring { real-time; } }\n        }\n    }\n}\n'
+            )
+        ).toEqual([bad('warning', 2, downloadOnly(TP))]));
+    test('recurring none with an action line is one missing schedule, not download-only', () =>
+        expect(run(schedule('none; action download-only;', INSTALL_A, 'real-time;'))).toEqual([
+            bad('warning', 2, `Content updates are not scheduled for: ${TP}.`),
+        ]));
+    test('a recurrence with no action line is reported, WildFire real-time is not', () => {
+        expect(run(schedule('every-30-mins { at 5; }', INSTALL_A, 'real-time;'))).toEqual([bad('warning', 2, noAction(TP))]);
+        expect(run(schedule(INSTALL_T, 'hourly { at 10; }', 'every-15-mins { }'))).toEqual([bad('warning', 2, noAction(`${AV}, ${WF}`))]);
+    });
+    test('missing, download-only and no action are one finding', () =>
+        expect(run(schedule('none;', DL_A, 'every-15-mins { }'))).toEqual([
+            bad('warning', 2, `Content updates are not scheduled for: ${TP}. ${downloadOnly(AV).replace('Content updates are downloaded', 'Content updates are downloaded')} ${noAction(WF)}`),
+        ]));
+    test('threshold and sync-to-peer siblings do not hide the action', () =>
+        expect(run(schedule('hourly { at 5; action download-only; } threshold 2;', INSTALL_A, 'real-time;'))).toEqual([bad('warning', 2, downloadOnly(TP))]));
+});
+
+describe('FGT-IF-001: interfaces after a table nested in config ipv6', () => {
+    const run = (config: string) => outcomes('FGT-IF-001', 'fortinet', config);
+    // The shape of oxidized FortiGate-501E_vdomHAdown output, with Telnet on the next interface.
+    const AFTER_TABLE =
+        'config system interface\n    edit "port1"\n        set vdom "root"\n        set allowaccess ping\n        config ipv6\n            set ip6-address 2001:db8:cafe::/64\n            config ip6-extra-addr\n                edit fe80::42/64\n                next\n            end\n        end\n    next\n    edit "port3"\n        set vdom "root"\n        set allowaccess ping telnet\n    next\nend\n';
+    test('Telnet on the interface that follows an ip6-extra-addr table', () =>
+        expect(run(AFTER_TABLE)).toEqual([bad('error', 12, fgtTelnet('port3', 'allowaccess'))]));
+    test('Telnet in the IPv6 list of the interface with the table, and on the next one', () =>
+        expect(
+            run(AFTER_TABLE.replace('set ip6-address 2001:db8:cafe::/64', 'set ip6-allowaccess ping telnet'))
+        ).toEqual([bad('error', 1, fgtTelnet('port1', 'ip6-allowaccess')), bad('error', 12, fgtTelnet('port3', 'allowaccess'))]));
+    test('ip6-prefix-list followed by a second table', () =>
+        expect(
+            run(
+                'config system interface\n    edit "internal"\n        set vdom "root"\n        config ipv6\n            config ip6-prefix-list\n                edit 2001:db8:1::/64\n                next\n            end\n            config ip6-extra-addr\n                edit 2001:db8:2::1/64\n                next\n            end\n        end\n    next\n    edit "wan1"\n        set allowaccess ping telnet\n    next\nend\n'
+            )
+        ).toEqual([bad('error', 14, fgtTelnet('wan1', 'allowaccess'))]));
+});
+
+describe('FGT-IF-001: list statements and the secondary address', () => {
+    const run = (config: string) => outcomes('FGT-IF-001', 'fortinet', config);
+    test('select replaces the list', () =>
+        expect(run(fgtIface('        set allowaccess ping\n        select allowaccess telnet\n'))).toEqual([bad('error', 1, fgtTelnet('port1', 'allowaccess'))]));
+    test('a comma list with telnet first', () =>
+        expect(run(fgtIface('        set allowaccess telnet, ping\n'))).toEqual([bad('error', 1, fgtTelnet('port1', 'allowaccess'))]));
+    test('the verb and key in capitals', () =>
+        expect(run(fgtIface('        SET ALLOWACCESS telnet\n'))).toEqual([bad('error', 1, fgtTelnet('port1', 'allowaccess'))]));
+    test('the second secondary address allows Telnet', () =>
+        expect(
+            run(fgtIface('        set allowaccess ping\n        config secondaryip\n            edit 1\n                set ip 192.0.2.9 255.255.255.0\n            next\n            edit 2\n                set ip 192.0.2.10 255.255.255.0\n                set allowaccess telnet\n            next\n        end\n'))
+        ).toEqual([bad('error', 1, fgtTelnet('port1', 'secondaryip allowaccess'))]));
+});
+
+describe('FGT-SYS-005: each value says whether it is set or the default', () => {
+    const run = (config: string) => outcomes('FGT-SYS-005', 'fortinet', config);
+    test('only the threshold set', () =>
+        expect(run(GLOBAL('    set admin-lockout-threshold 5\n'))).toEqual([
+            good(0, 'Admin lockout threshold is 5; strong crypto is enabled (FortiOS default).'),
+        ]));
+    test('only strong-crypto set', () =>
+        expect(run(GLOBAL('    set strong-crypto enable\n'))).toEqual([
+            good(0, 'Admin lockout threshold is 3 (FortiOS default); strong crypto is enabled.'),
         ]));
 });

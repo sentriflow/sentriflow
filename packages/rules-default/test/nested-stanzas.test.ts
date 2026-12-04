@@ -6,7 +6,7 @@
 // `template`. These tests pin, per rule, which of those it judges.
 
 import { describe, test, expect } from 'bun:test';
-import { JuniperJunOSSchema, PaloAltoPANOSSchema } from '@sentriflow/core';
+import { JuniperJunOSSchema, PaloAltoPANOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
 import type { IRule, RuleResult } from '@sentriflow/core';
 import {
   RootAuthRequired,
@@ -673,9 +673,7 @@ const PANORAMA_XML = `<?xml version="1.0"?>
         </system>
         <high-availability>
           <enabled>yes</enabled>
-          <group>
-            <peer-ip>192.0.2.2</peer-ip>
-          </group>
+          <peer-ip>192.0.2.2</peer-ip>
         </high-availability>
       </deviceconfig>
       <template>
@@ -750,6 +748,17 @@ describe('PAN-OS rules on device settings do not judge a Panorama template', () 
       expect(found[0]?.loc?.startLine).toBeGreaterThanOrEqual(TEMPLATE_BRACE.split('\n').length);
     });
   }
+
+  test('PAN-HA-001: Panorama HA has no group; its peer HA IP address is what makes the pair', () => {
+    const passes = new RuleEngine()
+      .run(new SchemaAwareParser({ vendor: PaloAltoPANOSSchema }).parse(PANORAMA_XML), [HARecommended])
+      .filter((r) => r.ruleId === 'PAN-HA-001');
+    expect(passes.filter((r) => !r.passed)).toEqual([]);
+    expect(passes.map((r) => r.message)).toContain('High Availability is enabled and a peer is configured.');
+    const withoutPeer = PANORAMA_XML.replace('          <peer-ip>192.0.2.2</peer-ip>\n', '');
+    expect(withoutPeer).not.toBe(PANORAMA_XML);
+    expect(panFailures(HARecommended, withoutPeer)).toHaveLength(1);
+  });
 
   test('PAN-MGMT-004: a statement a template writes is still reported', () => {
     const config = 'set template T1 config deviceconfig system service disable-telnet no';

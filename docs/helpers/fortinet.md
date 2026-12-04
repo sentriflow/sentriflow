@@ -595,6 +595,24 @@ function hasTelnetAccess(interfaceNode: ConfigNode): boolean
 
 ---
 
+### getTelnetAccessSettings
+
+Get the settings through which an interface allows Telnet: `allowaccess`, `ip6-allowaccess` (under `config ipv6`) and the `allowaccess` of a `config secondaryip` entry (reported as `secondaryip allowaccess`). Each list is read in statement order (`set`, `select`, `append`, `unselect`, `unset`).
+
+**Signature:**
+```typescript
+function getTelnetAccessSettings(interfaceNode: ConfigNode): string[]
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| interfaceNode | `ConfigNode` | The interface edit entry ConfigNode |
+
+**Returns:** `string[]` - The setting names that allow Telnet, without duplicates; empty when none does
+
+---
+
 ### getInterfaceRole
 
 Get interface role.

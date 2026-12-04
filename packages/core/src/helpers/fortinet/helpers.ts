@@ -467,7 +467,8 @@ const accessList = (node: ConfigNode, key: string): string[] => {
 /**
  * The settings of an interface edit entry through which Telnet is allowed:
  * `allowaccess`, `ip6-allowaccess` (under `config ipv6`) and the `allowaccess`
- * or `secip-allowaccess` of a `config secondaryip` entry. Empty when none
+ * of each `config secondaryip` entry (FortiOS 7.6.0 CLI reference, `config system
+ * interface`). Empty when none
  * allows it. A later `unset`, `unselect` or `set` without Telnet removes it.
  * @param interfaceNode The interface edit entry ConfigNode
  * @returns The setting names that allow Telnet, without duplicates
@@ -481,7 +482,7 @@ export const getTelnetAccessSettings = (interfaceNode: ConfigNode): string[] => 
     if (kind === 'config ipv6' && allowsTelnet(child, 'ip6-allowaccess')) found.add('ip6-allowaccess');
     if (kind === 'config secondaryip') {
       for (const entry of child.children ?? []) {
-        if (allowsTelnet(entry, 'allowaccess') || allowsTelnet(entry, 'secip-allowaccess')) {
+        if (allowsTelnet(entry, 'allowaccess')) {
           found.add('secondaryip allowaccess');
         }
       }

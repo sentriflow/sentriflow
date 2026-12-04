@@ -282,8 +282,13 @@ export const DnsRequired: IRule = {
   },
 };
 
-/** A permitted-ip entry that matches every address: 0.0.0.0/0, ::/0 or any. */
-const UNRESTRICTED_ENTRY = /^(?:0\.0\.0\.0\/0+|[0:]*:[0:]*\/0+|any)$/i;
+/**
+ * A permitted-ip entry that matches every address: a /0 prefix whatever its
+ * address bits (0.0.0.0/0, 192.0.2.1/0, ::/0, 2001:db8::/0) or `any`. Entries
+ * that only together cover every address (0.0.0.0/1 and 128.0.0.0/1) are not
+ * combined.
+ */
+const UNRESTRICTED_ENTRY = /^(?:\d{1,3}(?:\.\d{1,3}){3}\/0+|[0-9a-f:.]*:[0-9a-f:.]*\/0+|any)$/i;
 
 /**
  * The first entry of a permitted-ip list that allows every address (the list
@@ -348,8 +353,8 @@ export const ManagementAccessRestricted: IRule = {
       };
     }
 
-    const permittedIp = findStanza(system, 'permitted-ip');
-    if (!permittedIp || permittedIp.children.length === 0) {
+    const permittedIp = childNamed(system, 'permitted-ip');
+    if (!permittedIp || (permittedIp.children.length === 0 && valuesOf(permittedIp).length === 0)) {
       return {
         passed: false,
         message: 'Management access is not restricted. Configure permitted-ip to limit access to trusted networks.',
@@ -1023,26 +1028,77 @@ export const NatRuleDescription: IRule = {
 // ============================================================================
 
 /**
- * True when every HA group of `ha` names a peer. The group is one block with
- * `group-id` and `peer-ip` (PAN-OS 9.0 and later), or one block per group id
- * (earlier releases); a group without a `peer-ip` value makes it false.
+ * The state of `enabled` in an HA block: the value of its last `enabled`
+ * statement (a set script can repeat it, and the last one is what the device
+ * runs), lower-cased, or undefined when there is none. No Palo Alto page
+ * documents a default for `enabled`, and the setup steps say "Select Enable
+ * HA", so an absent `enabled` is not HA on.
  */
-const haGroupsHavePeer = (ha: ConfigNode): boolean => {
+const haEnabledValue = (ha: ConfigNode): string | undefined => {
+  const statements = ha.children.filter((c) => keywordOf(c) === 'enabled');
+  const last = statements.at(-1);
+  return last ? valuesOf(last)[0] : undefined;
+};
+
+/**
+ * The one definition of "HA is on" that PAN-HA-001, PAN-HA-002 and PAN-HA-003
+ * share: an `enabled yes` statement (the last one wins) in the
+ * `high-availability` block of the `deviceconfig`.
+ */
+const haIsOn = (deviceconfig: ConfigNode): ConfigNode | undefined => {
+  const ha = childNamed(deviceconfig, 'high-availability');
+  return ha && haEnabledValue(ha) === 'yes' ? ha : undefined;
+};
+
+/** Why `haIsOn` is false, in words, for the rules that skip an HA block that is not on. */
+const haOffReason = (deviceconfig: ConfigNode): string => {
+  const ha = childNamed(deviceconfig, 'high-availability');
+  if (!ha || ha.children.length === 0) return 'High Availability is not configured';
+  return haEnabledValue(ha) === 'no'
+    ? 'High Availability is disabled ("enabled no")'
+    : 'High Availability is not enabled ("enabled yes" is not set)';
+};
+
+/** A non-empty value of the statement `name` under `block`, in any of the spellings in `names`. */
+const hasValueFor = (block: ConfigNode | undefined, ...names: string[]): boolean =>
+  block !== undefined && names.some((name) => (valueOf(block, name) ?? '') !== '');
+
+/**
+ * True when the HA block names a peer.
+ *
+ * Firewall: every `group` names one with `peer-ip`: one `group` block with
+ * `group-id` and `peer-ip` (PAN-OS 8.1 and later; the pan-os-python `peer_ip`
+ * path is `group/peer-ip` from 8.1.0, `group/entry <id>/peer-ip` before) or
+ * one block per group id (earlier releases).
+ *
+ * Panorama has no group: its High Availability setup has the fields Enable HA
+ * and "Peer HA IP Address" (Panorama > High Availability, PAN-OS 11.2 web
+ * interface help). The pages I could read do not print Panorama's node name
+ * for that field, so a `peer-ip` directly under `high-availability` is accepted,
+ * with the `peer-ip-address` that the WildFire appliance (same PAN-OS
+ * `deviceconfig high-availability` tree, no group) uses directly or under
+ * `interface ha1`.
+ */
+const haHasPeer = (ha: ConfigNode): boolean => {
   const group = childNamed(ha, 'group');
-  if (!group) return false;
-  const hasPeer = (block: ConfigNode): boolean => (valueOf(block, 'peer-ip') ?? '') !== '';
-  const flat = group.children.some((c) => ['group-id', 'peer-ip', 'mode'].includes(keywordOf(c)));
-  if (flat) return hasPeer(group);
+  if (!group) {
+    return (
+      hasValueFor(ha, 'peer-ip', 'peer-ip-address') ||
+      hasValueFor(childNamed(childNamed(ha, 'interface'), 'ha1'), 'peer-ip-address')
+    );
+  }
+  const flat = group.children.some((c) => ['group-id', 'peer-ip'].includes(keywordOf(c)));
+  if (flat) return hasValueFor(group, 'peer-ip');
   const entries = group.children.filter((c) => c.children.length > 0);
-  return entries.length > 0 && entries.every(hasPeer);
+  return entries.length > 0 && entries.every((entry) => hasValueFor(entry, 'peer-ip'));
 };
 
 /**
  * PAN-HA-001: HA should be configured for production firewalls
  *
- * HA counts only when it is on ("enabled yes") and a group names its peer.
- * The Palo Alto steps for an HA pair are "Enable HA" and the "Peer HA1 IP
- * Address".
+ * HA counts only when it is on ("enabled yes", the last such statement) and a
+ * peer is named. The Palo Alto steps for an HA pair are "Enable HA" and the
+ * "Peer HA1 IP Address" (the peer HA IP address on Panorama).
  */
 export const HARecommended: IRule = {
   id: 'PAN-HA-001',
@@ -1072,15 +1128,15 @@ export const HARecommended: IRule = {
       return notHa('High Availability is not configured. Consider HA for production deployments.');
     }
 
-    const enabled = valueOf(ha, 'enabled');
+    const enabled = haEnabledValue(ha);
     if (enabled === 'no') {
       return notHa('High Availability is configured but disabled ("enabled no"). Consider HA for production deployments.');
     }
     if (enabled !== 'yes') {
       return notHa('High Availability is configured but "enabled yes" is not set, so HA is not confirmed on. Consider HA for production deployments.');
     }
-    if (!haGroupsHavePeer(ha)) {
-      return notHa('High Availability is enabled but no peer is set ("peer-ip" under "group"), so there is no HA pair. Consider HA for production deployments.');
+    if (!haHasPeer(ha)) {
+      return notHa('High Availability is enabled but no peer is set ("peer-ip" under "group", or the peer HA IP address on Panorama), so there is no HA pair. Consider HA for production deployments.');
     }
 
     return passResult('PAN-HA-001', node, 'High Availability is enabled and a peer is configured.');
@@ -1811,17 +1867,20 @@ export const UserIdUntrustZone: IRule = {
 // ============================================================================
 
 /**
- * `deviceconfig high-availability` when HA is configured and on: it has a
- * group, and `enabled` (default yes) is not set to no.
+ * `deviceconfig high-availability` when HA is on (`haIsOn`, as for PAN-HA-001)
+ * and has a group, the block these rules read links and monitoring from.
  */
 const enabledHa = (deviceconfig: ConfigNode): ConfigNode | undefined => {
-  const ha = childNamed(deviceconfig, 'high-availability');
-  if (!ha || valueOf(ha, 'enabled') === 'no') return undefined;
-  return childNamed(ha, 'group') ? ha : undefined;
+  const ha = haIsOn(deviceconfig);
+  return ha && childNamed(ha, 'group') ? ha : undefined;
 };
 
+/** The message of PAN-HA-002 and PAN-HA-003 when they have nothing to judge. */
+const haNotJudged = (deviceconfig: ConfigNode): string =>
+  haIsOn(deviceconfig) ? 'High Availability has no "group" block; not judged.' : `${haOffReason(deviceconfig)}; not judged.`;
+
 /**
- * A block of the HA group: `group { NAME {...} }` on PAN-OS 9.0 and later,
+ * A block of the HA group: `group { NAME {...} }` on PAN-OS 8.1 and later,
  * `group { <id> { NAME {...} } }` before.
  */
 const haGroupBlock = (ha: ConfigNode, name: string): ConfigNode | undefined => {
@@ -1850,7 +1909,7 @@ export const HABackupLinks: IRule = {
   check: (node: ConfigNode): RuleResult => {
     const ha = enabledHa(node);
     if (!ha) {
-      return passResult('PAN-HA-002', node, 'High Availability is not enabled.');
+      return passResult('PAN-HA-002', node, haNotJudged(node));
     }
 
     const ha1Backup = childNamed(childNamed(ha, 'interface'), 'ha1-backup');
@@ -1898,7 +1957,7 @@ export const HAMonitoring: IRule = {
   check: (node: ConfigNode): RuleResult => {
     const ha = enabledHa(node);
     if (!ha) {
-      return passResult('PAN-HA-003', node, 'High Availability is not enabled.');
+      return passResult('PAN-HA-003', node, haNotJudged(node));
     }
 
     const monitoring = haGroupBlock(ha, 'monitoring');
@@ -1997,28 +2056,30 @@ const scheduleOf = (updateSchedule: ConfigNode | undefined, contentType: string)
 };
 
 /**
- * True when the schedule of a content type downloads updates but does not
- * install them (`action download-only`). The action is a statement of the
- * recurrence block (brace and XML display) or a word of the statement itself
- * (set display). Palo Alto: "Download Only" downloads the scheduled update and
- * the update must then be installed manually.
+ * The `action` of the schedule of a content type (`download-and-install` or
+ * `download-only`), lower-cased: the last `action` of the recurrence, as a
+ * statement of its block (brace and XML display) or a word of the statement
+ * itself (set display). Undefined when the recurrence has none.
+ * Palo Alto: "Download Only" downloads the scheduled update, which then must be
+ * installed manually; "Download and Install" installs it.
  */
-const downloadsOnly = (updateSchedule: ConfigNode | undefined, contentType: string): boolean => {
+const actionOf = (updateSchedule: ConfigNode | undefined, contentType: string): string | undefined => {
   const recurring = childNamed(childNamed(updateSchedule, contentType), 'recurring');
-  if (!recurring) return false;
+  if (!recurring) return undefined;
   const tokens = descendantsOf([recurring])
-    .concat(recurring)
     .flatMap((n) => n.params.join(' ').replace(/[[\]]/g, ' ').split(/\s+/))
     .map((t) => t.toLowerCase());
   const at = tokens.lastIndexOf('action');
-  return at >= 0 && tokens[at + 1] === 'download-only';
+  return at >= 0 ? tokens[at + 1] : undefined;
 };
 
 /**
  * PAN-UPD-001: Dynamic content updates should be scheduled
  *
  * A schedule with `action download-only` for threats, anti-virus or WildFire
- * is reported like a missing one: the content is fetched and never installed.
+ * is reported like a missing one: the content is downloaded and must be
+ * installed manually. A recurrence with no `action` is reported too (PAN-OS
+ * documents no default); WildFire `real-time` has no action.
  */
 export const ContentUpdatesScheduled: IRule = {
   id: 'PAN-UPD-001',
@@ -2053,16 +2114,25 @@ export const ContentUpdatesScheduled: IRule = {
       .filter(([type]) => scheduleOf(updateSchedule, type) === undefined)
       .map(([, label]) => label);
 
-    const downloadOnly = contentTypes
-      .filter(([type]) => scheduleOf(updateSchedule, type) !== undefined && downloadsOnly(updateSchedule, type))
+    const scheduled = contentTypes.filter(([type]) => scheduleOf(updateSchedule, type) !== undefined);
+    const downloadOnly = scheduled
+      .filter(([type]) => actionOf(updateSchedule, type) === 'download-only')
+      .map(([, label]) => label);
+    const noAction = scheduled
+      .filter(([type]) => scheduleOf(updateSchedule, type) !== 'real-time' && actionOf(updateSchedule, type) === undefined)
       .map(([, label]) => label);
 
-    if (missing.length > 0 || downloadOnly.length > 0) {
+    if (missing.length > 0 || downloadOnly.length > 0 || noAction.length > 0) {
       const parts: string[] = [];
       if (missing.length > 0) parts.push(`Content updates are not scheduled for: ${missing.join(', ')}.`);
       if (downloadOnly.length > 0) {
         parts.push(
-          `Content updates are downloaded but not installed ("action download-only") for: ${downloadOnly.join(', ')}. Use "download-and-install".`
+          `Content updates are downloaded but not installed automatically ("action download-only") for: ${downloadOnly.join(', ')}. Use "download-and-install".`
+        );
+      }
+      if (noAction.length > 0) {
+        parts.push(
+          `Content updates have no "action" set for: ${noAction.join(', ')}. PAN-OS documents no default, so whether they are installed is not known. Set "download-and-install".`
         );
       }
       return {
