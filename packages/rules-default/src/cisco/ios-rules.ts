@@ -2178,10 +2178,13 @@ export const CiscoWanUrpf: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     // uRPF is an interface command of Layer 3 interfaces: an NX-OS switchport (a trunk to an "edge" switch) has none.
+    // Layer 2 by a switchport line, or by "system default switchport" with no "no switchport" line.
+    const ast = context?.getAst?.();
     const nxosSwitchport =
       isNxosConfiguration(context) &&
-      node.children.some((c) => /^switchport(?:\s|$)/i.test(c.id.trim())) &&
-      !hasChildCommand(node, 'no switchport');
+      !hasChildCommand(node, 'no switchport') &&
+      (node.children.some((c) => /^switchport(?:\s|$)/i.test(c.id.trim())) ||
+        (ast !== undefined && globalStatementsOf(ast).statements.has('system default switchport')));
     if (isAdminDown(node, context) || isLoopbackInterface(node.id) || isTunnelInterface(node.id) || nxosSwitchport) {
       return passResult('CISCO-DATA-001', node, 'Not applicable.');
     }

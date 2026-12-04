@@ -1468,13 +1468,24 @@ const isLayer2Port = (node: ConfigNode, index: NxosIndex | undefined): boolean =
 const isEdgePort = (node: ConfigNode, index: NxosIndex | undefined): boolean => {
   if (!/^(?:ethernet|port-channel)\d/i.test(interfaceName(node))) return false;
   if (!isNxosInterfaceEnabled(node) || !isLayer2Port(node, index)) return false;
-  if (hasChildMatching(node, /^spanning-tree\s+port\s+type\s+edge(?:\s+trunk)?\s*$/i)) return true;
-  return (
-    topIsOn(index, EDGE_DEFAULT) &&
-    !hasChildMatching(node, /^switchport\s+mode\s+trunk(?:\s|$)/i) &&
-    !hasChildMatching(node, /^spanning-tree\s+port\s+type\s+(?:normal|network)(?:\s|$)/i)
-  );
+  // The STP guide: "edge" alone enables edge behavior on the access port, "edge trunk" on a trunk,
+  // and the global default applies to "all access ports connected to Layer 2 hosts".
+  const accessMode = !hasChildMatching(node, /^switchport\s+mode\s+(?!access\s*$|private-vlan\s+host\s*$)/i);
+  if (hasChildMatching(node, /^spanning-tree\s+port\s+type\s+edge\s+trunk\s*$/i)) return true;
+  if (hasChildMatching(node, /^spanning-tree\s+port\s+type\s+edge\s*$/i)) return accessMode;
+  return topIsOn(index, EDGE_DEFAULT) && accessMode && !hasChildMatching(node, /^spanning-tree\s+port\s+type\s+(?:normal|network)(?:\s|$)/i);
 };
+
+/**
+ * A Fabric Extender host interface, `Ethernet<100-199>/<slot>/<port>`: "All Fabric
+ * Extender host interfaces run as spanning tree edge ports with BPDU Guard enabled"
+ * and "You cannot disable BPDU Guard on the host interfaces of the Fabric Extender"
+ * (Cisco Nexus 2000 Series FEX configuration guide for Nexus 9000, 10.6(x), overview).
+ */
+const isFexHostInterface = (node: ConfigNode): boolean => /^ethernet1\d\d\/\d+\/\d+$/i.test(interfaceName(node));
+
+/** `ip local-proxy-arp [reachable | no-hw-flooding | hw-flooding]`, optionally negated. */
+const LOCAL_PROXY_ARP = /^(?:no\s+)?ip\s+local-proxy-arp(?:\s+(?:reachable|no-hw-flooding|hw-flooding))*\s*$/i;
 
 /**
  * NXOS-L2-001: Spanning-tree edge ports must have BPDU Guard
@@ -1508,6 +1519,9 @@ export const NxosBpduGuard: IRule = {
     const index = nxosIndexOf(context);
     if (!isEdgePort(node, index)) {
       return passAt(id, node, 'This interface is not an enabled Layer 2 edge port: BPDU Guard is not judged.');
+    }
+    if (isFexHostInterface(node)) {
+      return passAt(id, node, 'Fabric Extender host interfaces always run BPDU Guard, which cannot be disabled.');
     }
     const setting = childrenMatching(node, /^spanning-tree\s+bpduguard\s+(?:enable|disable)\s*$/i).pop();
     if (setting) {
@@ -1552,8 +1566,16 @@ export const NxosStormControl: IRule = {
     if (!isEdgePort(node, nxosIndexOf(context))) {
       return passAt(id, node, 'This interface is not an enabled Layer 2 edge port: storm control is not judged.');
     }
-    const level = childrenMatching(node, /^storm-control\s+(?:broadcast|multicast|unicast)\s+level\b/i)[0];
-    if (level) return passAt(id, level, 'This edge port has a storm-control level.');
+    const levels = childrenMatching(node, /^storm-control\s+(?:broadcast|multicast|unicast)\s+level\b/i);
+    // "100 percent means no traffic storm control" ([STORM]); a non-numeric first value (pps, bps) is a limit.
+    const unlimited = (c: ConfigNode): boolean => Number(c.id.trim().split(/\s+/)[3]) >= 100;
+    const limit = levels.find((c) => !unlimited(c));
+    if (limit) return passAt(id, limit, 'This edge port has a storm-control level.');
+    if (levels.length > 0) {
+      return levels.map((c) =>
+        failAt(id, c, 'info', 'This storm-control level is 100 percent, which means no traffic storm control: set a lower level.')
+      );
+    }
     return failAt(id, node, 'info', 'This edge port has no storm-control level: broadcast, multicast and unicast traffic is not rate limited.');
   },
 };
@@ -1673,7 +1695,7 @@ export const NxosIcmpRedirects: IRule = {
       !isNxosInterfaceEnabled(node) ||
       !isLayer3(node) ||
       /^(?:loopback|mgmt)/i.test(interfaceName(node)) ||
-      hasChildMatching(node, /^ip\s+local-proxy-arp\s*$/i)
+      childrenMatching(node, LOCAL_PROXY_ARP).some((c) => !NO_FORM.test(c.id.trim()))
     ) {
       return passAt(
         id,
@@ -1716,7 +1738,7 @@ export const NxosProxyArp: IRule = {
   check: (node: ConfigNode): RuleCheckResult => {
     const id = 'NXOS-DATA-003';
     if (!isNxosInterfaceEnabled(node)) return passAt(id, node, 'This interface is not enabled: proxy ARP is not judged.');
-    const enabled = [/^(?:no\s+)?ip\s+proxy-arp\s*$/i, /^(?:no\s+)?ip\s+local-proxy-arp\s*$/i]
+    const enabled = [/^(?:no\s+)?ip\s+proxy-arp\s*$/i, LOCAL_PROXY_ARP]
       .map((pattern) => childrenMatching(node, pattern).pop())
       .filter((c): c is ConfigNode => c !== undefined && !NO_FORM.test(c.id.trim()))
       .sort((a, b) => node.children.indexOf(a) - node.children.indexOf(b));

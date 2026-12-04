@@ -2,7 +2,7 @@ title: "WAN interfaces should have Unicast Reverse Path Forwarding enabled"
 checks: |
   Reads each `interface` on Cisco IOS and Cisco NX-OS that is not shut down, a Loopback or a Tunnel. On NX-OS an Ethernet or Vlan interface is in service only with `no shutdown`, because those ports are down by default; other interfaces are in service unless they are `shutdown`. Only WAN interfaces are judged, recognised by a whole word of their `description`: `wan`, `internet`, `isp`, `external`, `outside`, `border` or `edge`. A WAN interface without `ip verify unicast source reachable-via` (strict `rx` or loose `any`) is a `warning`. Either mode passes.
 
-  Interfaces without such a description are not judged, and neither is an NX-OS interface with a `switchport` line (Layer 2). The rule reads only the IPv4 command, not `ipv6 verify unicast`.
+  Interfaces without such a description are not judged, and neither is an NX-OS Layer 2 interface: one with a `switchport` line, or any interface without `no switchport` under a top-level `system default switchport`. The rule reads only the IPv4 command, not `ipv6 verify unicast`.
 why: |
   Unicast Reverse Path Forwarding (uRPF) looks up a packet's source address in the forwarding table. In strict mode the packet passes only if it arrived on the interface the router would use to reach that source; RFC 3704 (BCP 84) calls this a simple way to implement an ingress filter, the filtering that denies traffic with spoofed source addresses. In loose mode the packet passes if any route to the source exists, so only packets from unrouted addresses, such as Martian addresses, are dropped; the RFC says this makes loose mode useless as an ingress filter in most cases.
 

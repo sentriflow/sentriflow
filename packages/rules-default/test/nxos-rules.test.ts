@@ -1833,6 +1833,36 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
       const vrf = 'interface Ethernet1/5\n  vrf member v1\n  spanning-tree port type edge\n  no shutdown\n';
       bothForms(`system default switchport\n${vrf}`, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
     });
+    test('Fabric Extender host ports (Ethernet1xx/1/n) always have BPDU Guard: not reported, also with "disable" or the global edge default', () => {
+      const fex = (extra: string) => `interface Ethernet101/1/1\n  switchport\n  spanning-tree port type edge\n${extra}  no shutdown\n`;
+      bothForms(fex(''), (c) => {
+        expect(fails(NxosBpduGuard, c)).toEqual([]);
+        expect(shape(NxosBpduGuard, c).map((r) => [r.passed, r.message])).toEqual([[true, 'Fabric Extender host interfaces always run BPDU Guard, which cannot be disabled.']]);
+      });
+      bothForms(fex('  spanning-tree bpduguard disable\n'), (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+      bothForms(`${EDGE_DEFAULT}interface Ethernet199/1/48\n  switchport\n  no shutdown\n`, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+      for (const name of ['Ethernet1/49/1', 'Ethernet200/1/1', 'Ethernet101/1', 'Ethernet1011/1/1']) {
+        bothForms(fex('').replace('Ethernet101/1/1', name), (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
+      }
+    });
+    test('an access-only default: dot1q-tunnel, fex-fabric and other modes are not edge ports under the global edge default', () => {
+      for (const mode of ['dot1q-tunnel', 'fex-fabric', 'trunk', 'private-vlan trunk secondary']) {
+        const port = `interface Ethernet1/6\n  switchport\n  switchport mode ${mode}\n  no shutdown\n`;
+        bothForms(`${EDGE_DEFAULT}${port}`, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+      }
+      for (const mode of ['access', 'private-vlan host']) {
+        const port = `interface Ethernet1/6\n  switchport\n  switchport mode ${mode}\n  no shutdown\n`;
+        bothForms(`${EDGE_DEFAULT}${port}`, (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
+      }
+    });
+    test('"spanning-tree port type edge" without "trunk" does not make a non-access port an edge port; "edge trunk" does', () => {
+      for (const mode of ['trunk', 'dot1q-tunnel', 'fex-fabric']) {
+        const plain = `interface Ethernet1/6\n  switchport\n  switchport mode ${mode}\n  spanning-tree port type edge\n  no shutdown\n`;
+        bothForms(plain, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+      }
+      const accessMode = 'interface Ethernet1/6\n  switchport\n  switchport mode access\n  spanning-tree port type edge\n  no shutdown\n';
+      bothForms(accessMode, (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
+    });
     test('one unguarded edge port among guarded ones is reported, once, at its own line', () => {
       const config = `${EDGE_GUARDED}${EDGE_PORT.replace('Ethernet1/5', 'Ethernet1/7')}${EDGE_GUARDED.replace('Ethernet1/5', 'Ethernet1/8')}`;
       bothForms(config, (c) => {
@@ -1906,6 +1936,26 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
       for (const line of ['storm-control action shutdown', 'storm-control broadcast levels 1.00', 'storm-control anycast level 1.00', 'no storm-control broadcast level']) {
         bothForms(EDGE_GUARDED.replace('  no shutdown\n', `  ${line}\n  no shutdown\n`), (c) => expect(fails(NxosStormControl, c)).toHaveLength(1));
       }
+    });
+    test('a level of 100 percent means no storm control: reported at that line, 100.00 too, 99.99 passes', () => {
+      const MSG = 'This storm-control level is 100 percent, which means no traffic storm control: set a lower level.';
+      for (const level of ['100', '100.00']) {
+        const config = EDGE_GUARDED.replace('  no shutdown\n', `  storm-control broadcast level ${level}\n  no shutdown\n`);
+        bothForms(config, (c) => {
+          expect(shape(NxosStormControl, c)).toEqual([
+            { passed: false, level: 'info', message: MSG, nodeId: `storm-control broadcast level ${level}`, line: 5, absent: undefined },
+          ]);
+        });
+      }
+      const both = EDGE_GUARDED.replace('  no shutdown\n', '  storm-control broadcast level 100\n  storm-control multicast level 100.00\n  no shutdown\n');
+      bothForms(both, (c) => expect(fails(NxosStormControl, c).map((r) => r.loc?.startLine)).toEqual([5, 6]));
+      const mixed = EDGE_GUARDED.replace('  no shutdown\n', '  storm-control broadcast level 100\n  storm-control multicast level 1.00\n  no shutdown\n');
+      bothForms(mixed, (c) => expect(fails(NxosStormControl, c)).toEqual([]));
+      bothForms(EDGE_GUARDED.replace('  no shutdown\n', '  storm-control unicast level 99.99\n  no shutdown\n'), (c) => expect(fails(NxosStormControl, c)).toEqual([]));
+      bothForms(EDGE_GUARDED.replace('  no shutdown\n', '  storm-control unicast level 1000\n  no shutdown\n'), (c) => expect(fails(NxosStormControl, c)).toHaveLength(1));
+    });
+    test('a Fabric Extender host port is still judged for storm control', () => {
+      bothForms('interface Ethernet101/1/1\n  switchport\n  spanning-tree port type edge\n  no shutdown\n', (c) => expect(fails(NxosStormControl, c)).toHaveLength(1));
     });
     test('the global edge default makes an access port an edge port; a trunk is not', () => {
       bothForms(`${EDGE_DEFAULT}${ACCESS_PORT}`, (c) => expect(fails(NxosStormControl, c).map((r) => r.nodeId)).toEqual(['interface Ethernet1/6']));
@@ -2111,6 +2161,18 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
       bothForms(svi, (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
       bothForms(svi.replace('ip local-proxy-arp', 'no ip local-proxy-arp'), (c) => expect(fails(NxosIcmpRedirects, c)).toHaveLength(1));
     });
+    test('"ip local-proxy-arp" with its documented keywords also turns redirects off; the "no" form does not', () => {
+      const svi = (line: string) => `interface Vlan10\n  ip address 198.51.100.1/24\n  ${line}\n  no shutdown\n`;
+      for (const line of ['ip local-proxy-arp reachable', 'ip local-proxy-arp no-hw-flooding', 'ip local-proxy-arp hw-flooding']) {
+        bothForms(svi(line), (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
+      }
+      for (const line of ['no ip local-proxy-arp reachable', 'ip local-proxy-arp bogus', 'ip local-proxy-arpx reachable']) {
+        bothForms(svi(line), (c) => expect(fails(NxosIcmpRedirects, c)).toHaveLength(1));
+      }
+    });
+    test('an address line without a value does not make an interface Layer 3', () => {
+      bothForms('interface Vlan10\n  ip address\n  no shutdown\n', (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
+    });
     test('a Layer 2 port, an interface with no address and a Layer 2 SVI are not judged', () => {
       bothForms('interface Ethernet1/1\n  switchport\n  no shutdown\n', (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
       bothForms('interface Vlan10\n  no shutdown\n', (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
@@ -2208,6 +2270,20 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
         expect(fails(NxosProxyArp, c).map((r) => [r.nodeId, r.loc?.startLine])).toEqual([['ip proxy-arp', 2], ['ip local-proxy-arp', 3]]);
       });
     });
+    test('"ip local-proxy-arp" with a documented keyword is reported at its line; "no" with a keyword is not', () => {
+      for (const kw of ['reachable', 'no-hw-flooding', 'hw-flooding']) {
+        bothForms(SVI.replace('ip proxy-arp', `ip local-proxy-arp ${kw}`), (c) => {
+          expect(fails(NxosProxyArp, c).map((r) => [r.nodeId, r.loc?.startLine])).toEqual([[`ip local-proxy-arp ${kw}`, 2]]);
+        });
+        bothForms(SVI.replace('ip proxy-arp', `no ip local-proxy-arp ${kw}`), (c) => expect(fails(NxosProxyArp, c)).toEqual([]));
+      }
+      bothForms(SVI.replace('ip proxy-arp', 'ip local-proxy-arp bogus'), (c) => expect(fails(NxosProxyArp, c)).toEqual([]));
+    });
+    test('findings are in line order, whichever command comes first', () => {
+      bothForms(SVI.replace('  ip proxy-arp\n', '  ip local-proxy-arp\n  ip proxy-arp\n'), (c) => {
+        expect(fails(NxosProxyArp, c).map((r) => [r.nodeId, r.loc?.startLine])).toEqual([['ip local-proxy-arp', 2], ['ip proxy-arp', 3]]);
+      });
+    });
     test('the same interface without "no shutdown" is not judged', () => {
       bothForms(SVI.replace('  no shutdown\n', ''), (c) => expect(fails(NxosProxyArp, c)).toEqual([]));
       bothForms(SVI.replace('  no shutdown\n', '  shutdown\n'), (c) => expect(fails(NxosProxyArp, c)).toEqual([]));
@@ -2267,6 +2343,11 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
       const l2 = 'feature ospf\ninterface Ethernet1/1\n  description edge-sw1 trunk\n  switchport\n  switchport mode trunk\n  no shutdown\n';
       bothForms(l2, (c) => expect(nx(CiscoWanUrpf, c)).toEqual([]));
       bothForms(l2.replace('  switchport\n', '  no switchport\n  ip address 203.0.113.1/30\n'), (c) => expect(nx(CiscoWanUrpf, c)).toHaveLength(1));
+    });
+    test('a Layer 2 port made so by "system default switchport" (no switchport line) is not judged; a routed one is', () => {
+      const bare = 'feature ospf\nsystem default switchport\ninterface Ethernet1/1\n  description WAN uplink\n  no shutdown\n';
+      bothForms(bare, (c) => expect(nx(CiscoWanUrpf, c)).toEqual([]));
+      bothForms(bare.replace('  no shutdown\n', '  no switchport\n  ip address 203.0.113.1/30\n  no shutdown\n'), (c) => expect(nx(CiscoWanUrpf, c)).toHaveLength(1));
     });
     test('an interface that is not a WAN interface, or a loopback, is not judged', () => {
       bothForms(URPF_WAN.replace('WAN uplink', 'servers'), (c) => expect(nx(CiscoWanUrpf, c)).toEqual([]));
