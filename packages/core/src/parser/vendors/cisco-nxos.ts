@@ -59,12 +59,15 @@ const ROLE_POLICY_BODY = /^(?:no\s+)?permit\s+(?:interface|vrf)\b/i;
  * - `ip domain-name`, `ip name-server`, `ip route` and other `ip` commands
  *   (`vrf context`), `system qos` and `system vlan`, `cdp enable`, `lldp`,
  *   `spanning-tree`, `vpc`, `service-policy` (interface or other sub-modes).
+ *   Only `ip source-route`, `system default switchport` and the
+ *   `spanning-tree port type {edge|network|normal} [bpduguard|bpdufilter]
+ *   default` forms are global-only and listed.
  * - `hostname dynamic` (`router isis`) and `version 9` (`flow exporter`):
  *   `hostname dynamic` alone is not a host name, and `version` takes a
  *   release number such as `9.3(8)`.
  */
 const TOP_LEVEL_STATEMENTS =
-  /^(?:no\s+)?(?:hostname\s+(?!dynamic\s*$)\S|switchname\s|version\s+\d+\.\d|feature\s|logging\s+(?:server|timestamp|source-interface|level|logfile|console|monitor|origin-id|module|message|rfc-strict)\b|ntp\s+(?:server|peer|authenticate|authentication-key|trusted-key|access-group|source|source-interface|logging|master|distribute|commit)\b|clock\s+(?:timezone|summer-time|protocol)\b|snmp-server\s|aaa\s+(?:authentication|authorization|accounting|user)\b|(?:tacacs|radius)-server\s|username\s|userpassphrase\s|password\s+(?:strength-check|secure-mode|prompt)\b|ssh\s|(?:system\s+)?login\s+(?:block-for|on-failure|on-success)\b|nxapi\s|copp\s+profile\b|boot\s+(?:nxos|kickstart|system|poap)\b)/i;
+  /^(?:no\s+)?(?:hostname\s+(?!dynamic\s*$)\S|switchname\s|version\s+\d+\.\d|feature\s|logging\s+(?:server|timestamp|source-interface|level|logfile|console|monitor|origin-id|module|message|rfc-strict)\b|ntp\s+(?:server|peer|authenticate|authentication-key|trusted-key|access-group|source|source-interface|logging|master|distribute|commit)\b|clock\s+(?:timezone|summer-time|protocol)\b|snmp-server\s|aaa\s+(?:authentication|authorization|accounting|user)\b|(?:tacacs|radius)-server\s|username\s|userpassphrase\s|password\s+(?:strength-check|secure-mode|prompt)\b|ssh\s|(?:system\s+)?login\s+(?:block-for|on-failure|on-success)\b|nxapi\s|copp\s+profile\b|boot\s+(?:nxos|kickstart|system|poap)\b|ip\s+source-route\s*$|system\s+default\s+switchport\b|spanning-tree\s+port\s+type\s+(?:edge|network|normal)\s+(?:bpduguard\s+|bpdufilter\s+)?default\b)/i;
 
 /**
  * Cisco NX-OS configuration schema.
@@ -162,7 +165,9 @@ export const CiscoNXOSSchema: VendorSchema = {
     // ============ DEPTH 1: Inside routing protocols ============
 
     { pattern: /^address-family\s+\S+/i, depth: 1 },
-    { pattern: /^vrf\s+member\s+\S+/i, depth: 1 },
+    // `vrf member <vrf>` is one line of an interface; the lines after it in
+    // unindented text are the interface's, not its body.
+    { pattern: /^vrf\s+member\s+\S+/i, depth: 1, body: false },
     // VRF sub-context inside router bgp (e.g., "vrf TENANT-A")
     // Uses negative lookahead (?!member\s) to avoid matching "vrf member X"
     // This removes the ordering dependency with the vrf member pattern above

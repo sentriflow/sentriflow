@@ -170,6 +170,17 @@ const GLOBALS = [
   'copp profile strict',
   'boot nxos bootflash:/nxos.9.3.8.bin',
   'no feature telnet',
+  'ip source-route',
+  'no ip source-route',
+  'system default switchport',
+  'system default switchport shutdown',
+  'no system default switchport',
+  'spanning-tree port type edge default',
+  'spanning-tree port type edge bpduguard default',
+  'spanning-tree port type edge bpdufilter default',
+  'spanning-tree port type network default',
+  'spanning-tree port type normal default',
+  'no spanning-tree port type edge bpduguard default',
 ];
 
 const flat = (...lines: string[]): string => `${lines.join('\n')}\n`;
@@ -208,7 +219,8 @@ describe('NX-OS global-only statements after a block in flattened text', () => {
       { id: 'interface Ethernet1/1', children: [{ id: 'no shutdown' }] },
       {
         id: 'interface mgmt0',
-        children: [{ id: 'vrf member management', children: [{ id: 'ip address 192.0.2.5/24' }, { id: 'line console' }] }],
+        // `vrf member` is one line of the interface; `line console` is not a block starter and stays in the interface
+        children: [{ id: 'vrf member management' }, { id: 'ip address 192.0.2.5/24' }, { id: 'line console' }],
       },
       { id: 'router ospf 1', children: [{ id: 'router-id 192.0.2.1' }] },
       { id: 'logging server 192.0.2.20 6 use-vrf management' },
@@ -281,6 +293,49 @@ describe('NX-OS global-only statements after a block in flattened text', () => {
 
 describe('NX-OS block-mode commands that look global stay in their block', () => {
   const cases: { name: string; lines: string[]; shape: Shape[] }[] = [
+    {
+      name: 'interface: vrf member is one line, the lines after it stay in the interface',
+      lines: ['interface Ethernet1/1', 'no switchport', 'vrf member v1', 'ip address 192.0.2.1/30', 'no ip redirects', 'no shutdown'],
+      shape: [
+        {
+          id: 'interface Ethernet1/1',
+          children: [
+            { id: 'no switchport' },
+            { id: 'vrf member v1' },
+            { id: 'ip address 192.0.2.1/30' },
+            { id: 'no ip redirects' },
+            { id: 'no shutdown' },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'interface: per-port spanning-tree and ip commands that are not global-only',
+      lines: [
+        'interface Ethernet1/2',
+        'switchport',
+        'spanning-tree port type edge',
+        'spanning-tree port type edge trunk',
+        'spanning-tree bpduguard enable',
+        'spanning-tree port type normal',
+        'ip proxy-arp',
+        'ip source-route-foo',
+      ],
+      shape: [
+        {
+          id: 'interface Ethernet1/2',
+          children: [
+            { id: 'switchport' },
+            { id: 'spanning-tree port type edge' },
+            { id: 'spanning-tree port type edge trunk' },
+            { id: 'spanning-tree bpduguard enable' },
+            { id: 'spanning-tree port type normal' },
+            { id: 'ip proxy-arp' },
+            { id: 'ip source-route-foo' },
+          ],
+        },
+      ],
+    },
     {
       name: 'interface: logging event, ip, snmp trap and NTP interface forms',
       lines: [
