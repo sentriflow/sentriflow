@@ -710,6 +710,46 @@ policy-options {
     }
 }`,
     },
+    // Any routing-options outside a configuration group is judged, BGP or not.
+    'JUN-BGP-001': {
+        vendor: 'junos',
+        fail: `routing-options {
+    autonomous-system 64512;
+}`,
+        pass: `routing-options {
+    router-id 192.0.2.1;
+    autonomous-system 64512;
+}`,
+    },
+    // Judged once BGP runs anywhere in the configuration.
+    'JUN-BGP-002': {
+        vendor: 'junos',
+        fail: `routing-options {
+    router-id 192.0.2.1;
+}
+protocols {
+    bgp {
+        group PEERS {
+            type external;
+            peer-as 64513;
+            neighbor 198.51.100.1;
+        }
+    }
+}`,
+        pass: `routing-options {
+    router-id 192.0.2.1;
+    autonomous-system 64512;
+}
+protocols {
+    bgp {
+        group PEERS {
+            type external;
+            peer-as 64513;
+            neighbor 198.51.100.1;
+        }
+    }
+}`,
+    },
     'JUN-BGP-003': {
         vendor: 'junos',
         fail: `protocols {
