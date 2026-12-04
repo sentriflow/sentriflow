@@ -190,7 +190,7 @@ export const RULE_EXAMPLES: Readonly<Record<string, RuleExample>> = {
         area 0.0.0.0 {
             interface ge-0/0/0.0 {
                 authentication {
-                    md5 1 key "secret";
+                    md5 1 key "$8$aes256-gcm$hmac-sha2-256$100$abc$def$ghi$jkl"; ## SECRET-DATA
                 }
             }
         }
@@ -202,6 +202,7 @@ policy-options {
             from {
                 area 0.0.0.0;
             }
+            then accept;
         }
     }
 }`,
@@ -312,7 +313,7 @@ policy-options {
         area 0.0.0.0 {
             interface ge-0/0/0.0 {
                 authentication {
-                    md5 1 key "ospfkey";
+                    md5 1 key "$8$aes256-gcm$hmac-sha2-256$100$abc$def$ghi$jkl"; ## SECRET-DATA
                 }
             }
             interface ge-0/0/1.0;
@@ -325,12 +326,12 @@ policy-options {
         area 0.0.0.0 {
             interface ge-0/0/0.0 {
                 authentication {
-                    md5 1 key "ospfkey";
+                    md5 1 key "$8$aes256-gcm$hmac-sha2-256$100$abc$def$ghi$jkl"; ## SECRET-DATA
                 }
             }
             interface ge-0/0/1.0 {
                 authentication {
-                    md5 1 key "ospfkey";
+                    md5 1 key "$8$aes256-gcm$hmac-sha2-256$100$abc$def$ghi$jkl"; ## SECRET-DATA
                 }
             }
             interface lo0.0 {
@@ -1177,6 +1178,7 @@ routing-options {
 }
 routing-options {
     nonstop-routing;
+    router-id 192.0.2.1;
     autonomous-system 65000;
 }`,
     },

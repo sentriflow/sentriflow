@@ -6,7 +6,7 @@ checks: |
 why: |
   On a security device, Junos OS generates two kinds of log. Control plane logs, also called system logs, record events that occur on the device and are configured with `syslog` under `[edit system]`. Data plane logs, also called security logs, record security events that the device handles in the data plane, and are configured with the `log` statement at the `[edit security]` hierarchy level.
 
-  Security logs can be saved on the device (event mode), sent to an external server (stream mode), or both. Juniper notes that the device might drop logs in event mode. In stream mode you can set up at most eight security log streams, each sending to a file or a host, over UDP (User Datagram Protocol), TCP (Transmission Control Protocol) or Transport Layer Security (TLS).
+  Security logs can be saved on the device (event mode), sent to an external server (stream mode), or both. Juniper notes that the device might drop logs in event mode. In stream mode you can set up at most eight security log streams, each sending to a file or a host, over User Datagram Protocol (UDP), Transmission Control Protocol (TCP) or Transport Layer Security (TLS).
 sources:
   - title: "Juniper Junos OS: Configure System Logging for Security Devices"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/system-logging-for-a-security-device.html

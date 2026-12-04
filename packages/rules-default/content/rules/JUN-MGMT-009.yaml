@@ -4,7 +4,7 @@ checks: |
 
   A finding means only that the rule found no `lockout-period` statement. The rule's message says Junos locks no account without it. Juniper's reference for the `lockout-period` statement agrees, giving its default as Off, and the login settings guide presents locking an account as something you configure. Juniper's `retry-options` reference, however, lists a default of 5 minutes for the same option, so Juniper's pages do not agree on whether an account is locked when the statement is absent.
 
-  `login` is read only as a block: `login retry-options lockout-period 10;` directly under `system` is reported in brace form, and passes in `set` form. What `apply-groups` adds is not worked out, and a `system` stanza in a configuration group or a logical system is not judged.
+  `login` is read only as a block: `login retry-options lockout-period 10;` directly under `system` is reported in brace form, and passes in `set` form. A `system login { ... }` written as one line at the top level is treated the same way. A `login` or `retry-options` displayed with `protect:` is not read in brace form, so it is reported, and a `system` displayed as `protect: system { ... }` gets no result in brace form. A `lockout-period` marked `inactive:` is not counted. What `apply-groups` adds is not worked out, and a `system` stanza in a configuration group or a logical system is not judged.
 why: |
   Juniper presents a limit on login attempts and a lock on the user account as protection against people who try to get into the device by guessing the password of a legitimate account. By default, the device allows three unsuccessful login attempts before it closes the connection, which `tries-before-disconnect` changes.
 

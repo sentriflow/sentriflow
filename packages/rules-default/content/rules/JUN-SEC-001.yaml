@@ -1,4 +1,4 @@
 title: "LLDP on external interfaces is not judged: this rule always passes"
 checks: |
-  Runs on every `protocols` stanza on Juniper Junos, at any level, including those in configuration groups and routing instances. Every branch of the check passes, so the rule reports no finding for any configuration. With `interface all` under `lldp`, the pass result only notes that LLDP runs on all interfaces and suggests disabling it on external-facing ones; that note is not a finding. Which interfaces face outside, and whether LLDP is disabled on them, is not checked.
+  Runs on every `protocols` stanza on Juniper Junos, at any level, including those in configuration groups and routing instances. Every branch of the check passes, so the rule reports no finding for any configuration. With `interface all` under `lldp`, the pass result only notes that Link Layer Discovery Protocol (LLDP) runs on all interfaces and suggests disabling it on external-facing ones; that note is not a finding. Which interfaces face outside, and whether LLDP is disabled on them, is not checked.
 knownIssue: "This rule currently never reports a finding: it always passes. A fix is planned."
