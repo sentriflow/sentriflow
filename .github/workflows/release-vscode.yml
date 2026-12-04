@@ -46,7 +46,17 @@ jobs:
         working-directory: packages/vscode
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: vsce publish --no-dependencies
+        run: vsce publish --no-dependencies --packagePath sentriflow-vscode-${{ steps.version.outputs.version }}.vsix
+
+      - name: Publish to Open VSX
+        working-directory: packages/vscode
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          VSIX=sentriflow-vscode-${{ steps.version.outputs.version }}.vsix
+          # The namespace has to exist once; creating it again fails, so a failure here is not fatal.
+          npx --yes ovsx@1.4.0 create-namespace sentriflow -p "$OVSX_PAT" || echo "namespace sentriflow already exists"
+          npx --yes ovsx@1.4.0 publish "$VSIX" -p "$OVSX_PAT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
