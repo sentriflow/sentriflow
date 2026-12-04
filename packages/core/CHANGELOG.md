@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-04
+
 ### Breaking
 
 - Exports and the `IPackProvider` and `PackLoadResult` members listed under Removed are gone; code that uses them no longer compiles.
