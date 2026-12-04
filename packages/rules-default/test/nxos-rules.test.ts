@@ -2480,7 +2480,7 @@ describe('Task 10: routing protocol authentication', () => {
           {
             passed: true,
             level: 'info',
-            message: 'Area 0.0.0.0 authenticates the OSPF adjacencies of this interface under "router ospf 1".',
+            message: 'Area 0.0.0.0 sets OSPF authentication for this interface under "router ospf 1" (keys are not checked).',
             nodeId: 'area 0.0.0.0 authentication message-digest',
             line: lineOf(c, 'area 0.0.0.0 authentication'),
             absent: undefined,
@@ -2520,7 +2520,7 @@ describe('Task 10: routing protocol authentication', () => {
             {
               passed: true,
               level: 'info',
-              message: 'This interface sets its own OSPF authentication.',
+              message: 'This interface sets its own OSPF authentication mode (keys are not checked).',
               nodeId: line,
               line: lineOf(c, line),
               absent: undefined,
@@ -2580,7 +2580,7 @@ describe('Task 10: routing protocol authentication', () => {
       bothForms(`${vrfAuth}${ospfPort(ind('vrf member BLUE'))}`, (c) => {
         expect(fails(NxosOspfAuthentication, c)).toEqual([]);
         expect(shape(NxosOspfAuthentication, c)[0]?.message).toBe(
-          'Area 0.0.0.0 authenticates the OSPF adjacencies of this interface under "vrf BLUE" of "router ospf 1".'
+          'Area 0.0.0.0 sets OSPF authentication for this interface under "vrf BLUE" of "router ospf 1" (keys are not checked).'
         );
       });
       bothForms(`${OSPF_HEAD}${AREA_MD}  vrf BLUE\n    router-id 192.0.2.9\n${ospfPort(ind('vrf member BLUE'))}`, (c) => {
@@ -2874,7 +2874,7 @@ describe('Task 10: routing protocol authentication', () => {
           {
             passed: true,
             level: 'info',
-            message: 'EIGRP instance 1 sets MD5 authentication ("authentication mode md5") for this interface, under "router eigrp 1".',
+            message: 'EIGRP instance 1 sets MD5 authentication mode ("authentication mode md5") for this interface, under "router eigrp 1" (the key chain is not checked).',
             nodeId: 'authentication mode md5',
             line: lineOf(c, 'authentication mode md5'),
             absent: undefined,
@@ -2885,7 +2885,7 @@ describe('Task 10: routing protocol authentication', () => {
     test('interface-level "ip authentication mode eigrp <tag> md5" passes; another tag or a lookalike does not', () => {
       bothForms(`${EIGRP_HEAD}${eigrpPort(ind('ip authentication mode eigrp 1 md5'))}`, (c) => {
         expect(fails(NxosEigrpAuthentication, c)).toEqual([]);
-        expect(shape(NxosEigrpAuthentication, c)[0]?.message).toBe('This interface sets MD5 authentication for EIGRP instance 1 ("ip authentication mode eigrp 1 md5").');
+        expect(shape(NxosEigrpAuthentication, c)[0]?.message).toBe('This interface sets MD5 authentication mode for EIGRP instance 1 ("ip authentication mode eigrp 1 md5"; the key chain is not checked).');
       });
       bothForms(`${EIGRP_HEAD}${eigrpPort(ind('ip authentication mode eigrp 2 md5'))}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toHaveLength(1));
       bothForms(`${EIGRP_HEAD}${eigrpPort(ind('ip authentication key-chain eigrp 1 EIGRP-KEYS'))}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toHaveLength(1));
@@ -2901,7 +2901,7 @@ describe('Task 10: routing protocol authentication', () => {
       bothForms(`${EIGRP_HEAD}  address-family ipv4 unicast\n    authentication mode md5\n${eigrpPort()}`, (c) => {
         expect(fails(NxosEigrpAuthentication, c)).toEqual([]);
         expect(shape(NxosEigrpAuthentication, c)[0]?.message).toBe(
-          'EIGRP instance 1 sets MD5 authentication ("authentication mode md5") for this interface, under "router eigrp 1" address-family ipv4 unicast.'
+          'EIGRP instance 1 sets MD5 authentication mode ("authentication mode md5") for this interface, under "router eigrp 1" address-family ipv4 unicast (the key chain is not checked).'
         );
       });
       bothForms(`${EIGRP_HEAD}  authentication mode md5\n  no authentication mode md5\n${eigrpPort()}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toHaveLength(1));
@@ -2916,7 +2916,7 @@ describe('Task 10: routing protocol authentication', () => {
       bothForms(`${vrf}${eigrpPort(ind('vrf member BLUE'))}`, (c) => {
         expect(fails(NxosEigrpAuthentication, c)).toEqual([]);
         expect(shape(NxosEigrpAuthentication, c)[0]?.message).toBe(
-          'EIGRP instance 1 sets MD5 authentication ("authentication mode md5") for this interface, under "vrf BLUE" of "router eigrp 1".'
+          'EIGRP instance 1 sets MD5 authentication mode ("authentication mode md5") for this interface, under "vrf BLUE" of "router eigrp 1" (the key chain is not checked).'
         );
       });
       bothForms(`${EIGRP_HEAD}  vrf BLUE\n    address-family ipv4 unicast\n      authentication mode md5\n${eigrpPort(ind('vrf member BLUE'))}`, (c) =>
@@ -2989,7 +2989,7 @@ describe('Task 10: routing protocol authentication', () => {
       expect(NxosHsrpMd5.category).toBe('High-Availability');
       expect(NxosHsrpMd5.metadata.security?.cwe).toEqual(['CWE-306']);
       expect(NxosHsrpMd5.metadata.remediation).toBe(
-        'Configure "authentication md5 key-chain <name>" (or "authentication md5 key-string <key>") in each "hsrp <group>", with the same key on every group member.'
+        'Configure "authentication md5 key-chain <name>" (or "authentication md5 key-string <key>") in each "hsrp <group>", with the same key on every group member. MD5 authentication needs HSRP version 2 ("hsrp version 2" on the interface); changing the version reinitializes the groups, so plan the change.'
       );
     });
     test('a group without authentication is a warning on the group line (the default is the text "cisco")', () => {
@@ -3003,7 +3003,7 @@ describe('Task 10: routing protocol authentication', () => {
       bothForms(`feature hsrp\nkey chain HSRP-KEYS\n  key 1\n    key-string 7 example-key\n${SVI('  hsrp 10\n    authentication md5 key-chain HSRP-KEYS\n    ip 198.51.100.1\n').replace('feature hsrp\n', '')}`, (c) => {
         expect(fails(NxosHsrpMd5, c)).toEqual([]);
         expect(shape(NxosHsrpMd5, c)).toEqual([
-          { passed: true, level: 'info', message: 'HSRP "hsrp 10" uses MD5 authentication.', nodeId: 'authentication md5 key-chain HSRP-KEYS', line: lineOf(c, 'authentication md5'), absent: undefined },
+          { passed: true, level: 'info', message: 'HSRP "hsrp 10" has MD5 authentication configured (the key is not checked).', nodeId: 'authentication md5 key-chain HSRP-KEYS', line: lineOf(c, 'authentication md5'), absent: undefined },
         ]);
       });
     });
@@ -3253,6 +3253,110 @@ describe('Task 10: routing protocol authentication', () => {
       for (const rule of [CiscoBgpTtlSecurity, CiscoBgpMaxPrefix]) {
         expect(fails(rule, 'router bgp 65001\n  router-id 192.0.2.1\n')).toEqual([]);
       }
+    });
+  });
+
+  describe('fix round 1', () => {
+    const BGP_VRF = `router bgp 65001
+  log-neighbor-changes
+  template peer-policy PP
+    maximum-prefix 20
+  vrf A
+    neighbor 203.0.113.6
+      remote-as 65004
+      address-family ipv4 unicast
+        maximum-prefix 10
+    neighbor 203.0.113.10
+      remote-as 65009
+      address-family ipv4 unicast
+        inherit peer-policy PP 10
+    neighbor 203.0.113.14
+      remote-as 65010
+      address-family ipv4 unicast
+`;
+    test('CISCO-BGP-004: a VRF neighbour with maximum-prefix, own or by peer-policy, in its address family passes; only the one without is reported', () => {
+      bothForms(BGP_VRF, (c) => {
+        expect(fails(CiscoBgpMaxPrefix, c).map((r) => r.nodeId)).toEqual(['neighbor 203.0.113.14']);
+        expect(failLines(CiscoBgpMaxPrefix, c)).toEqual([lineOf(c, 'neighbor 203.0.113.14')]);
+      });
+    });
+    test('CISCO-BGP-003: later neighbours of the VRF are all judged (they stay in the VRF)', () => {
+      bothForms(BGP_VRF, (c) => expect(fails(CiscoBgpTtlSecurity, c).map((r) => r.nodeId)).toEqual(['neighbor 203.0.113.6', 'neighbor 203.0.113.10', 'neighbor 203.0.113.14']));
+    });
+    test('CISCO-BGP-004: unindented peer-policy and peer-session templates are read like indented ones', () => {
+      const cfg = `router bgp 65001
+  template peer-session SESS
+    remote-as 65002
+  template peer-policy PP
+    maximum-prefix 1000
+  neighbor 198.51.100.2
+    inherit peer-session SESS
+    address-family ipv4 unicast
+      inherit peer-policy PP 10
+  neighbor 198.51.100.6
+    remote-as 65003
+`;
+      bothForms(cfg, (c) => expect(fails(CiscoBgpMaxPrefix, c).map((r) => r.nodeId)).toEqual(['neighbor 198.51.100.6']));
+    });
+    test('CISCO-BGP-004: a neighbour address-family "route-map <name> in" line neither hides maximum-prefix nor swallows the next neighbour', () => {
+      const cfg = `router bgp 65001
+  neighbor 198.51.100.2
+    remote-as 65002
+    address-family ipv4 unicast
+      route-map IN in
+      route-map OUT out
+      maximum-prefix 100
+  neighbor 198.51.100.6
+    remote-as 65003
+`;
+      bothForms(cfg, (c) => expect(fails(CiscoBgpMaxPrefix, c).map((r) => r.nodeId)).toEqual(['neighbor 198.51.100.6']));
+    });
+
+    test('NXOS-FHRP-001: an HSRP group stops at a following VRRP group, in unindented text (both orders)', () => {
+      const hsrpThenVrrp = 'interface Vlan10\n  ip address 198.51.100.2/24\n  hsrp 1\n    authentication md5 key-chain HK\n  vrrp 2\n    authentication text example-v\n  no shutdown\n';
+      bothForms(hsrpThenVrrp, (c) => {
+        expect(fails(NxosHsrpMd5, c)).toEqual([]);
+        expect(results(NxosHsrpMd5, c)).toHaveLength(1);
+      });
+      for (const header of ['vrrp 2', 'vrrpv3 2']) {
+        const vrrpAuth = `interface Vlan10\n  ip address 198.51.100.2/24\n  hsrp 1\n    ip 198.51.100.1\n  ${header}\n    authentication md5 key-chain VK\n  no shutdown\n`;
+        bothForms(vrrpAuth, (c) => expect(fails(NxosHsrpMd5, c).map((r) => r.nodeId)).toEqual(['hsrp 1']));
+      }
+    });
+    test('NXOS-FHRP-001: the remediation says MD5 needs HSRP version 2', () => {
+      expect(NxosHsrpMd5.metadata.remediation).toContain('"hsrp version 2"');
+      expect(NxosHsrpMd5.metadata.remediation).toContain('reinitializes');
+    });
+
+    test('NXOS-OSPF-001: the last "vrf member" line decides the interface VRF', () => {
+      const cfg = `${OSPF_HEAD}  vrf RED\n    area 0.0.0.0 authentication message-digest\n`;
+      bothForms(`${cfg}${ospfPort(ind('vrf member BLUE', 'vrf member RED'))}`, (c) => expect(fails(NxosOspfAuthentication, c)).toEqual([]));
+      bothForms(`${cfg}${ospfPort(ind('vrf member RED', 'vrf member BLUE'))}`, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+    });
+    test('NXOS-OSPF-001: key-chain after null clears null; removing the key chain then leaves the area authentication in force', () => {
+      const f = (lines: string[]) => fails(NxosOspfAuthentication, `${OSPF_HEAD}${AREA_MD}${ospfPort(ind(...lines))}`).length;
+      expect(f(['ip ospf authentication null', 'ip ospf authentication key-chain K', 'no ip ospf authentication key-chain K'])).toBe(0);
+      expect(f(['ip ospf authentication null'])).toBe(1);
+    });
+    test('NXOS-OSPF-001: "default ip ospf passive-interface" is not passive', () => {
+      bothForms(`${OSPF_HEAD}${ospfPort(ind('ip ospf passive-interface', 'default ip ospf passive-interface'))}`, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+    });
+    test('NXOS-OSPF-001: "ip router ospfv3" is not an OSPFv2 instance', () => {
+      const cfg = ospfPort().replace('ip router ospf 1 area 0.0.0.0', 'ip router ospfv3 1 area 0.0.0.0');
+      bothForms(`${OSPF_HEAD}${cfg}`, (c) => {
+        expect(fails(NxosOspfAuthentication, c)).toEqual([]);
+        expect(shape(NxosOspfAuthentication, c)[0]?.message).toContain('not in an OSPFv2 instance');
+      });
+    });
+
+    test('CISCO-BGP-003: ebgp-multihop exempts an individual neighbour even with "remote-as route-map" (only prefix peers lose the exemption)', () => {
+      const cfg = 'router bgp 65001\n  neighbor 198.51.100.2\n    remote-as route-map PEERS\n    ebgp-multihop 5\n';
+      expect(fails(CiscoBgpTtlSecurity, cfg)).toEqual([]);
+    });
+    test('CISCO-BGP-005: a "template peer" section marks the text as NX-OS; "log-neighbor-changes disable" under the router is not the setting', () => {
+      const tpl = 'router bgp 65001\n  template peer P\n    remote-as 65002\n';
+      expect(fails(CiscoBgpLogNeighborChanges, tpl).map((r) => r.message)).toEqual(['BGP neighbor-change logging is not configured. Configure "log-neighbor-changes" under "router bgp".']);
+      expect(fails(CiscoBgpLogNeighborChanges, 'router bgp 65001\n  log-neighbor-changes disable\n')).toHaveLength(1);
     });
   });
 });

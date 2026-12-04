@@ -1498,7 +1498,6 @@ const LOCAL_PROXY_ARP = /^(?:no\s+)?ip\s+local-proxy-arp(?:\s+(?:reachable|no-hw
  * `spanning-tree port type edge bpduguard default`; `spanning-tree bpduguard
  * disable` on the port is reported at that line (the last of the two lines wins).
  *
- * Gap row: B1
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/layer-2-switching/cisco-nexus-9000-series-nx-os-layer-2-switching-configuration-guide-105x/m-configuring-stp-extensions.html
  */
 export const NxosBpduGuard: IRule = {
@@ -1545,7 +1544,6 @@ export const NxosBpduGuard: IRule = {
  * limits that kind of traffic; no level is published for a safe value, so a
  * missing level is an info.
  *
- * Gap row: B2
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m_configuring_traffic_storm_control.html
  */
 export const NxosStormControl: IRule = {
@@ -1589,7 +1587,6 @@ export const NxosStormControl: IRule = {
  * [vrf <vrf>]` under `vpc domain <id>` configures it. Judged where a domain is
  * declared.
  *
- * Gap row: B3
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/interfaces/cisco-nexus-9000-series-nx-os-interfaces-configuration-guide-release-105x/m_configuring_vpcs_9x.html
  */
 export const NxosVpcPeerKeepalive: IRule = {
@@ -1628,7 +1625,6 @@ export const NxosVpcPeerKeepalive: IRule = {
  * last `ip source-route` or `no ip source-route` line wins; with neither line
  * source routing is on, judged on a whole configuration.
  *
- * Gap row: D1
  * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_i_cmds.html
  */
@@ -1672,7 +1668,6 @@ export const NxosSourceRoute: IRule = {
  * (NXOS-DATA-003 reports that line). The last `ip redirects` or `no ip
  * redirects` line wins.
  *
- * Gap row: D2
  * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m-n9k-configuring-ipv4-93x.html
  */
@@ -1718,7 +1713,6 @@ export const NxosIcmpRedirects: IRule = {
  * command at its line; the last of `ip proxy-arp` and `no ip proxy-arp` (and of
  * the local form) wins.
  *
- * Gap row: D3
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m-n9k-configuring-ipv4-93x.html
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_i_cmds.html
  */
@@ -1910,7 +1904,6 @@ const isOspfPassive = (node: ConfigNode, scope: ConfigNode | undefined, router: 
  * adjacency and is not judged. Without the router block in the text, area
  * authentication is not judged unless the text is a whole configuration.
  *
- * Gap row: R5
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
  */
 export const NxosOspfAuthentication: IRule = {
@@ -1952,10 +1945,10 @@ export const NxosOspfAuthentication: IRule = {
           `"ip ospf authentication null" switches OSPF authentication off on this interface (instance ${tag}, area ${areaText}), overriding any area authentication.`
         );
       }
-      if (own.line) return passAt(id, own.line, 'This interface sets its own OSPF authentication.');
+      if (own.line) return passAt(id, own.line, 'This interface sets its own OSPF authentication mode (keys are not checked).');
       if (fragment) return passAt(id, node, `"router ospf ${tag}" is not in this text, so area authentication is not judged.`);
       const set = scope ? areaAuthOf(scope).get(ospfArea(areaText) ?? areaText) : undefined;
-      if (set?.on) return passAt(id, set.line, `Area ${areaText} authenticates the OSPF adjacencies of this interface under ${where}.`);
+      if (set?.on) return passAt(id, set.line, `Area ${areaText} sets OSPF authentication for this interface under ${where} (keys are not checked).`);
       return failAt(
         id,
         node,
@@ -1976,7 +1969,6 @@ export const NxosOspfAuthentication: IRule = {
  * `message-digest` under `router ospf <tag>` or its `vrf` sections. Messages
  * never repeat an `ip ospf authentication-key` value.
  *
- * Gap row: R6
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
  */
 export const NxosOspfCleartext: IRule = {
@@ -2028,7 +2020,6 @@ export const NxosOspfCleartext: IRule = {
  * Judged for each top-level `router ospf <tag>` block (never `router
  * ospfv3`); the last of the line and its `no` form wins.
  *
- * Gap row: R7
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
  */
 export const NxosOspfLogAdjacency: IRule = {
@@ -2083,7 +2074,6 @@ const lastForTag = (node: ConfigNode, pattern: RegExp, tag: string): { line: Con
  * judged. Without the router block in the text, process authentication is not
  * judged unless the text is a whole configuration.
  *
- * Gap row: R8
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m-n9k-configuring-eigrp-93x.html
  */
 export const NxosEigrpAuthentication: IRule = {
@@ -2115,7 +2105,7 @@ export const NxosEigrpAuthentication: IRule = {
         return passAt(id, node, `This interface is passive for EIGRP instance ${tag}, so no neighbour forms: authentication is not judged.`);
       }
       const own = lastForTag(node, EIGRP_IF_AUTH, tag);
-      if (own?.on) return passAt(id, own.line, `This interface sets MD5 authentication for EIGRP instance ${tag} ("ip authentication mode eigrp ${tag} md5").`);
+      if (own?.on) return passAt(id, own.line, `This interface sets MD5 authentication mode for EIGRP instance ${tag} ("ip authentication mode eigrp ${tag} md5"; the key chain is not checked).`);
       const { scope, where, fragment } = processScope(context, 'eigrp', tag, vrf);
       if (fragment) return passAt(id, node, `"router eigrp ${tag}" is not in this text, so process authentication is not judged.`);
       // the address family decides when it has a line, else the section itself
@@ -2127,7 +2117,7 @@ export const NxosEigrpAuthentication: IRule = {
         const setting = section ? childrenMatching(section, EIGRP_MODE).pop() : undefined;
         if (!setting) continue;
         if (NO_FORM.test(setting.id.trim())) break;
-        return passAt(id, setting, `EIGRP instance ${tag} sets MD5 authentication ("authentication mode md5") for this interface, under ${place}.`);
+        return passAt(id, setting, `EIGRP instance ${tag} sets MD5 authentication mode ("authentication mode md5") for this interface, under ${place} (the key chain is not checked).`);
       }
       return failAt(
         id,
@@ -2144,6 +2134,7 @@ export const NxosEigrpAuthentication: IRule = {
 // ---------------------------------------------------------------------------
 
 const HSRP_GROUP = /^hsrp\s+\d+(?:\s|$)/i;
+const FHRP_GROUP = /^(?:hsrp\s+\d|vrrp\s|vrrpv3\s)/i;
 const HSRP_AUTH = /^authentication\s+(text|md5)(?:\s|$)/i;
 const HSRP_NO_AUTH = /^no\s+authentication(?:\s|$)/i;
 
@@ -2158,7 +2149,6 @@ const HSRP_NO_AUTH = /^no\s+authentication(?:\s|$)/i;
  * with the indentation lost, the lines up to the next group are the group's.
  * One finding per group; no key is repeated.
  *
- * Gap row: R10
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_hsrp.html
  */
 export const NxosHsrpMd5: IRule = {
@@ -2172,7 +2162,7 @@ export const NxosHsrpMd5: IRule = {
     owner: 'SecOps',
     description: 'HSRP groups must use MD5 authentication (NX-OS)',
     remediation:
-      'Configure "authentication md5 key-chain <name>" (or "authentication md5 key-string <key>") in each "hsrp <group>", with the same key on every group member.',
+      'Configure "authentication md5 key-chain <name>" (or "authentication md5 key-string <key>") in each "hsrp <group>", with the same key on every group member. MD5 authentication needs HSRP version 2 ("hsrp version 2" on the interface); changing the version reinitializes the groups, so plan the change.',
     security: { cwe: ['CWE-306'] },
     tags: tags('hsrp', 'authentication', 'first-hop-redundancy'),
   },
@@ -2181,10 +2171,11 @@ export const NxosHsrpMd5: IRule = {
     if (!isNxosInterfaceEnabled(node)) return passAt(id, node, 'This interface is not enabled: its HSRP groups are not judged.');
     const groups = node.children.filter((c) => HSRP_GROUP.test(c.id.trim()));
     if (groups.length === 0) return passAt(id, node, 'This interface has no HSRP group.');
-    return groups.map((group, i): RuleResult => {
-      const next = groups[i + 1];
+    return groups.map((group): RuleResult => {
       const from = node.children.indexOf(group) + 1;
-      const to = next ? node.children.indexOf(next) : node.children.length;
+      // in text without indentation the group's lines run to the next group of any first-hop protocol
+      const stop = node.children.findIndex((c, j) => j >= from && FHRP_GROUP.test(c.id.trim()));
+      const to = stop < 0 ? node.children.length : stop;
       let setting: { kind: string; line: ConfigNode } | undefined;
       for (const line of [...group.children, ...node.children.slice(from, to)]) {
         const text = line.id.trim();
@@ -2193,7 +2184,7 @@ export const NxosHsrpMd5: IRule = {
         else if (HSRP_NO_AUTH.test(text)) setting = undefined;
       }
       const name = group.id.trim();
-      if (setting?.kind === 'md5') return passAt(id, setting.line, `HSRP "${name}" uses MD5 authentication.`);
+      if (setting?.kind === 'md5') return passAt(id, setting.line, `HSRP "${name}" has MD5 authentication configured (the key is not checked).`);
       if (setting) return failAt(id, setting.line, 'warning', `HSRP "${name}" uses clear-text authentication: configure "authentication md5 key-chain <name>".`);
       return failAt(
         id,
