@@ -19,6 +19,82 @@ export interface ExampleFinding {
   message: string;
 }
 
+/**
+ * One related control of a rule, from the framework mapping files
+ * (packages/rules-default/content/frameworks/, scripts/site-data/frameworks.ts).
+ * One per (rule, control).
+ */
+export interface FrameworkRef {
+  /** Framework slug, also the page path: `nist-csf`, `pci-dss`, `cis`. */
+  framework: string;
+  frameworkName: string;
+  /** Display form, printed after the name: "2.0", "v4.0.1"; for CIS the benchmark's version, e.g. "v2.2.2". */
+  version: string;
+  controlId: string;
+  controlTitle: string;
+  /** One sentence, our words: how the checked setting relates to the control. */
+  note: string;
+  /** The framework source, or for CIS the benchmark listing the control was checked against. */
+  checkedAgainst: Source;
+  /** YYYY-MM-DD. */
+  date: string;
+  /** CIS only: the benchmark name, e.g. "CIS Cisco IOS XE 17.x Benchmark". */
+  benchmark?: string;
+  /** CIS only: the level of the listing the control was checked against. */
+  level?: 1 | 2;
+}
+
+/** A rule entry under a control: the note and the check, with the source resolved. */
+export interface SiteFrameworkRule {
+  id: string;
+  note: string;
+  checked: { against: Source; date: string };
+}
+
+export interface SiteFrameworkControl {
+  id: string;
+  title: string;
+  /** CIS only: the id of a benchmark in `benchmarks`. */
+  benchmark?: string;
+  /** Rules the engine root has, in file order; never empty. */
+  rules: SiteFrameworkRule[];
+}
+
+/** A CIS benchmark: its public recommendation listings, one per level, and the site vendor ids it applies to. */
+export interface SiteBenchmark {
+  id: string;
+  name: string;
+  /** Display form, e.g. "v2.2.2". */
+  version: string;
+  listings: Array<Source & { level: 1 | 2 }>;
+  vendors: string[];
+}
+
+/**
+ * One framework mapping file, restricted to the rules the engine root has
+ * (preflight A5, A6). Controls in file order.
+ */
+export interface SiteFramework {
+  /** `nist-csf`, `pci-dss`, `cis`: also the page path /frameworks/<slug>/. */
+  slug: string;
+  name: string;
+  /** Absent for CIS, where each benchmark has its own. */
+  version?: string;
+  /** Absent for CIS, where each benchmark lists its own sources. */
+  source?: Source;
+  /** CIS only. */
+  benchmarks?: SiteBenchmark[];
+  controls: SiteFrameworkControl[];
+  /** Distinct rules across the controls. */
+  ruleCount: number;
+  /**
+   * FRAMEWORKS_PUBLISHED is on and the framework has at least five related rules
+   * (preflight A7). Rule pages show a framework's controls, and link to its page,
+   * only when this is true.
+   */
+  published: boolean;
+}
+
 export interface SiteRule {
   id: string;
   title?: string;
@@ -58,8 +134,8 @@ export interface SiteRule {
   sameCheck: string[];
   /** Up to 6 rules of the same category sharing a vendor, by id. */
   sameCategory: string[];
-  /** Filled by plan 1C. */
-  frameworks: [];
+  /** Related controls, one per (rule, control), in framework then file order; [] when none. */
+  frameworks: FrameworkRef[];
 }
 
 export interface RemovedRule {
@@ -143,6 +219,8 @@ export interface SiteData {
   prerelease: PrereleaseRule[];
   home: HomeDemo;
   playground: { samples: PlaygroundSample[]; defaultSample: 'cisco-ios-edge' };
+  /** The framework mapping files, in page order: NIST CSF, PCI DSS, CIS. */
+  frameworks: SiteFramework[];
 }
 
 /**

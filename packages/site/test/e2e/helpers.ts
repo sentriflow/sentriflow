@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
@@ -20,6 +20,15 @@ interface SiteDataSlice {
   vendors: { id: string; name: string; tier: 'tier1' | 'experimental'; corpus?: { deviceFiles: number } }[];
   playground: { samples: Sample[] };
 }
+
+/**
+ * Where the framework pages are served: dist/ itself once it has them
+ * (FRAMEWORKS_PUBLISHED on), else the flag-on fixture build that
+ * playwright.config.ts then serves on the next port (test/e2e/serve-frameworks.ts).
+ */
+export const frameworksBase = existsSync(new URL('../../dist/frameworks/index.html', import.meta.url))
+  ? ''
+  : `http://localhost:${Number(process.env['PORT'] ?? 4321) + 1}`;
 
 /** The data file the build wrote (`bun run build`); read from disk so the specs and the page agree. */
 export const siteData = JSON.parse(readFileSync(new URL('../../src/data/site-data.json', import.meta.url), 'utf8')) as SiteDataSlice;

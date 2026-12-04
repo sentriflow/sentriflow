@@ -1,0 +1,54 @@
+---
+/**
+ * The table of a framework page (site design 3.6, plan 1C Task 12): one row
+ * group per control, in file order, with the control id (CIS: and the level of
+ * the listing it was checked against) and its title, then one row per related
+ * rule: the rule id linked to its page, its platforms, and the note. Every
+ * control has at least one rule (the loader rejects an empty one). No counts
+ * and no badges.
+ */
+import { getRule, getSiteData, ruleHref } from '../lib/data';
+import { frameworkColumn, frameworkControlLevel, platformsPhrase } from '../lib/text';
+import type { SiteBenchmark, SiteFramework, SiteFrameworkControl, SiteRule } from '../lib/types';
+
+interface Props {
+  framework: SiteFramework;
+  controls: SiteFrameworkControl[];
+  benchmark?: SiteBenchmark | undefined;
+  /** Names the scrollable region and the caption; unique on the page. */
+  label: string;
+}
+const { framework, controls, benchmark, label } = Astro.props;
+const { vendors } = getSiteData();
+const ruleOf = (id: string): SiteRule => {
+  const rule = getRule(id);
+  if (!rule) throw new Error(`${framework.slug}: rule ${id} is not in the site data`);
+  return rule;
+};
+---
+<div class="table-scroll fw-table" tabindex="0" role="region" aria-label={label}>
+  <table>
+    <caption class="sr">{label}</caption>
+    <thead><tr><th scope="col">{frameworkColumn(framework)}</th><th scope="col">Title</th><th scope="col">Related rule</th><th scope="col">How the rule relates</th></tr></thead>
+    {controls.map((c) => {
+      const level = frameworkControlLevel(c, benchmark);
+      const span = c.rules.length > 1 ? c.rules.length : undefined;
+      return (
+        <tbody data-control={c.id} data-benchmark={benchmark?.id}>
+          {c.rules.map((m, i) => (
+            <tr data-rule={m.id}>
+              {i === 0 && (
+                <Fragment>
+                  <th scope="rowgroup" rowspan={span}><span class="control-id">{c.id}</span>{level !== undefined && <span class="level"> Level {level}</span>}</th>
+                  <td rowspan={span}>{c.title}</td>
+                </Fragment>
+              )}
+              <td class="fw-rule"><a class="mono" href={ruleHref(m.id)}>{m.id}</a> <span class="muted">({platformsPhrase(ruleOf(m.id), vendors, 'shortName')})</span></td>
+              <td>{m.note}</td>
+            </tr>
+          ))}
+        </tbody>
+      );
+    })}
+  </table>
+</div>

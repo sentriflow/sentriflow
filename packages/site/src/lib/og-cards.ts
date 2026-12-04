@@ -7,7 +7,7 @@
  * `/` is "index", `/rules/CISCO-SEC-001/` is "rules/CISCO-SEC-001".
  */
 import { getSiteData } from './data';
-import { platformsPhrase, prereleaseHeading, ruleHeading, tierWord } from './text';
+import { FRAMEWORKS_INDEX_TITLE, frameworkHeading, platformsPhrase, prereleaseHeading, ruleHeading, tierWord } from './text';
 
 /** The address printed on every card (site design 6.5). */
 export const CARD_DOMAIN = 'sentriflow.com.au';
@@ -73,6 +73,10 @@ export function allCards(): Map<string, Card> {
   for (const vendor of data.vendors) {
     cards.set(`vendors/${vendor.id}`, { eyebrow: 'Platform', title: vendor.name, footer: `${tierWord(vendor)} · ${vendor.ruleCount} rules` });
   }
+  // Framework pages exist only for published frameworks (0022 §5); no counts on their cards.
+  const frameworks = data.frameworks.filter((f) => f.published);
+  if (frameworks.length > 0) cards.set('frameworks', { eyebrow: 'Frameworks', title: FRAMEWORKS_INDEX_TITLE });
+  for (const f of frameworks) cards.set(`frameworks/${f.slug}`, { eyebrow: 'Framework', title: frameworkHeading(f) });
   return cards;
 }
 
