@@ -438,11 +438,11 @@ describe('NXOS-AAA-002', () => {
 });
 
 describe('statements after a feature line', () => {
-  // The NX-OS schema opens a block at every "feature" line, so unindented statements that follow it
-  // are parsed as its children: whole-configuration rules must still see them as top-level.
+  // In unindented text a "feature" line takes no children: the statements after it are top-level,
+  // and whole-configuration rules see them.
   const config = 'hostname leaf1\nfeature ssh\nfeature nxapi\nssh login-attempts 5\nnxapi http port 80\nno password strength-check\n';
 
-  test('whole-configuration rules judge statements nested under a feature line', () => {
+  test('whole-configuration rules judge the statements after a feature line', () => {
     const attempts = failures(NxosSshLoginAttempts, config, CiscoNXOSSchema);
     expect(attempts).toHaveLength(1);
     expect(attempts[0]?.loc?.startLine).toBe(lineOf(config, 'ssh login-attempts'));

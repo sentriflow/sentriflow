@@ -40,8 +40,6 @@ const nxosIndexCache = new WeakMap<ConfigNode[], NxosIndex>();
 
 const WHOLE_MARKER = /^(?:hostname|switchname|version)\s+\S/i;
 
-const FEATURE_LINE = /^(?:feature\s|install\s+feature-set\s)/i;
-
 const buildNxosIndex = (ast: ConfigNode[]): NxosIndex => {
   const top: NxosLine[] = [];
   for (const node of ast) {
@@ -53,13 +51,6 @@ const buildNxosIndex = (ast: ConfigNode[]): NxosIndex => {
       continue;
     }
     top.push({ node, text: node.id.trim() });
-    // The schema opens a block at every `feature` line, which has no children of its own in NX-OS:
-    // the unindented statements that follow it are top-level statements.
-    if (node.type === 'section' && FEATURE_LINE.test(node.id)) {
-      for (const child of node.children) {
-        if (child.type !== 'comment') top.push({ node: child, text: child.id.trim() });
-      }
-    }
   }
   const anchor = top[0]?.node;
   const whole = anchor !== undefined && anchor.source !== 'snippet' && top.some((l) => WHOLE_MARKER.test(l.text));
