@@ -217,7 +217,7 @@ policy-options {
 }`,
         pass: `system {
     syslog {
-        host 10.0.0.9 {
+        host 192.0.2.9 {
             any notice;
         }
     }
@@ -257,6 +257,29 @@ policy-options {
         ssh;
         netconf {
             ssh;
+        }
+    }
+}`,
+    },
+    // Messages to logged-in users are not a destination: the rule looks for
+    // `file` or `host` under syslog. JSON-JUNOS-005 still reports the pass
+    // example (no remote host).
+    'JUN-SYS-003': {
+        vendor: 'junos',
+        fail: `system {
+    syslog {
+        user * {
+            any emergency;
+        }
+    }
+}`,
+        pass: `system {
+    syslog {
+        user * {
+            any emergency;
+        }
+        file messages {
+            any notice;
         }
     }
 }`,
