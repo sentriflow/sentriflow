@@ -1,1 +1,16 @@
-title: "SSH must be version 2"
+title: "SSH must not be set to version 1"
+checks: |
+  Reads the `ip ssh version` line on Cisco IOS. `ip ssh version 1` is an `error`, at that line. `ip ssh version 2` passes.
+
+  A configuration with no `ip ssh version` line is not judged, so a device that still accepts SSH version 1 because the command is missing is not found. Which transports the VTY lines accept is checked by NET-MGMT-001.
+why: |
+  Cisco's IOS hardening guide says SSH version 1 (SSHv1) is insecure and not standardised, and is not recommended if SSH version 2 (SSHv2) is an option. If `ip ssh version 2` is not configured explicitly, Cisco IOS enables SSH version 1.99, which allows both SSHv1 and SSHv2 connections.
+
+  The guide recommends that, when SSH is enabled, you disable SSHv1 with `ip ssh version 2`.
+sources:
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  date: 2026-12-04
+topic: ssh-version

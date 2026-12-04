@@ -98,10 +98,12 @@ export const RULE_EXAMPLES: Readonly<Record<string, RuleExample>> = {
  switchport mode access
  switchport access vlan 10
 `,
+        // BPDU guard too, so NET-ACCESS-004 passes this config as well.
         pass: `interface GigabitEthernet1/0/2
  switchport mode access
  switchport access vlan 10
  spanning-tree portfast
+ spanning-tree bpduguard enable
 `,
     },
     'JSON-CISCO-004': {
@@ -1028,11 +1030,23 @@ routing-options {
     'NET-ROUTE-001': {
         vendor: 'cisco',
         fail: `router ospf 1
- network 10.0.0.0 0.0.0.255 area 0
+ network 192.0.2.0 0.0.0.255 area 0
 `,
         pass: `router ospf 1
- router-id 10.255.0.1
- network 10.0.0.0 0.0.0.255 area 0
+ router-id 192.0.2.1
+ network 192.0.2.0 0.0.0.255 area 0
+`,
+    },
+    'NET-ROUTE-005': {
+        vendor: 'cisco',
+        fail: `router bgp 64512
+ neighbor 192.0.2.2 remote-as 64513
+ neighbor 192.0.2.2 shutdown
+`,
+        pass: `router bgp 64512
+ neighbor 192.0.2.2 remote-as 64513
+ neighbor 192.0.2.2 shutdown
+ neighbor 198.51.100.2 remote-as 64514
 `,
     },
     'NET-ROUTE-006': {
@@ -1082,6 +1096,13 @@ snmp-server community private RW
         pass: `snmp-server community EXAMPLE-RO-STRING RO
 `,
     },
+    'NET-SNMP-004': {
+        vendor: 'cisco',
+        fail: `snmp-server community EXAMPLE-STRING RW
+`,
+        pass: `snmp-server community EXAMPLE-STRING RO
+`,
+    },
     'NET-MGMT-001': {
         vendor: 'cisco',
         fail: `line vty 0 4
@@ -1101,6 +1122,20 @@ snmp-server community private RW
         pass: `line vty 0 4
  exec-timeout 10 0
  transport input ssh
+`,
+    },
+    'NET-MGMT-005': {
+        vendor: 'cisco',
+        // One finding per server line.
+        fail: `ip http server
+ip http secure-server
+`,
+        failCount: 2,
+        // The rule reads "ip http" lines; "no ip http ..." is not one, so the
+        // client line gives the rule a line to pass.
+        pass: `no ip http server
+no ip http secure-server
+ip http client source-interface Loopback0
 `,
     },
     'NET-SVC-005': {
@@ -1166,6 +1201,95 @@ interface GigabitEthernet1/0/5
  ip address 192.0.2.1 255.255.255.0
 `,
     },
+    // ---- TS: Cisco IOS Layer 2 switching (physical ports, not shut down) ---
+    'NET-TRUNK-001': {
+        vendor: 'cisco',
+        // The rule judges only trunks whose description names a non-Cisco
+        // device ("Server:" is one of the words it looks for).
+        fail: `interface GigabitEthernet1/0/1
+ description Server: srv-01
+ switchport mode trunk
+`,
+        pass: `interface GigabitEthernet1/0/1
+ description Server: srv-01
+ switchport mode trunk
+ switchport nonegotiate
+`,
+    },
+    'NET-TRUNK-002': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet1/0/2
+ switchport mode trunk
+`,
+        pass: `interface GigabitEthernet1/0/2
+ switchport mode trunk
+ switchport trunk native vlan 999
+`,
+    },
+    'NET-TRUNK-003': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet1/0/3
+ switchport mode trunk
+`,
+        pass: `interface GigabitEthernet1/0/3
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20
+`,
+    },
+    'NET-ACCESS-001': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet1/0/5
+ switchport access vlan 10
+`,
+        pass: `interface GigabitEthernet1/0/5
+ switchport mode access
+ switchport access vlan 10
+`,
+    },
+    'NET-ACCESS-002': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet1/0/6
+ switchport mode access
+`,
+        pass: `interface GigabitEthernet1/0/6
+ switchport mode access
+ switchport access vlan 10
+`,
+    },
+    'NET-ACCESS-004': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet1/0/7
+ switchport mode access
+ switchport access vlan 10
+ spanning-tree portfast
+`,
+        pass: `interface GigabitEthernet1/0/7
+ switchport mode access
+ switchport access vlan 10
+ spanning-tree portfast
+ spanning-tree bpduguard enable
+`,
+    },
+    'NET-VLAN-004': {
+        vendor: 'cisco',
+        // The rule reports only "vtp version 1"; the domain is not judged.
+        fail: `vtp version 1
+`,
+        pass: `vtp domain EXAMPLE
+vtp version 3
+`,
+    },
+    'NET-VLAN-001': {
+        vendor: 'cisco',
+        // The rule reports a "name" line with no value; a VLAN with no
+        // "name" line passes.
+        fail: `vlan 10
+ name
+`,
+        pass: `vlan 10
+ name USERS
+`,
+    },
     // ---- TS: Cisco IOS, ported rules ---
     'CISCO-MGMT-004': {
         vendor: 'cisco',
@@ -1207,32 +1331,55 @@ Authorized access only. All previous and various sessions are logged.
         pass: `service timestamps log datetime msec
 `,
     },
+    // MD5 authentication, so CISCO-CTRL-003 passes this config as well.
+    'NET-FHRP-002': {
+        vendor: 'cisco',
+        fail: `interface Vlan10
+ ip address 192.0.2.2 255.255.255.0
+ standby 1 ip 192.0.2.1
+`,
+        pass: `interface Vlan10
+ ip address 192.0.2.2 255.255.255.0
+ standby 1 ip 192.0.2.1
+ standby 1 authentication md5 key-string Example-Key-1
+`,
+    },
+    // A host address that is the subnet's broadcast address.
+    'NET-IP-001': {
+        vendor: 'cisco',
+        fail: `interface GigabitEthernet0/1
+ ip address 192.0.2.255 255.255.255.0
+`,
+        pass: `interface GigabitEthernet0/1
+ ip address 192.0.2.1 255.255.255.0
+`,
+    },
     'CISCO-CTRL-003': {
         vendor: 'cisco',
         fail: `interface Vlan10
- ip address 10.0.10.2 255.255.255.0
- standby 1 ip 10.0.10.1
+ ip address 192.0.2.2 255.255.255.0
+ standby 1 ip 192.0.2.1
  standby 1 authentication text hsrpkey
 `,
         pass: `interface Vlan10
- ip address 10.0.10.2 255.255.255.0
- standby 1 ip 10.0.10.1
+ ip address 192.0.2.2 255.255.255.0
+ standby 1 ip 192.0.2.1
  standby 1 authentication md5 key-string hsrpkey
 `,
     },
     'CISCO-CTRL-002': {
         vendor: 'cisco',
         fail: `interface GigabitEthernet0/1
- ip address 10.0.0.1 255.255.255.252
+ ip address 192.0.2.1 255.255.255.252
  ip ospf network point-to-point
 `,
         pass: `interface GigabitEthernet0/1
- ip address 10.0.0.1 255.255.255.252
+ ip address 192.0.2.1 255.255.255.252
  ip ospf network point-to-point
  ip ospf authentication message-digest
  ip ospf message-digest-key 1 md5 OspfKey1
 interface Loopback0
- ip address 10.255.0.1 255.255.255.255
+ ip address 198.51.100.1 255.255.255.255
  ip ospf network point-to-point
 `,
     },
@@ -1243,7 +1390,7 @@ interface Loopback0
 router ospf 1
  network 192.0.2.1 0.0.0.0 area 0
  network 192.0.2.2 0.0.0.0 area 0
- network 10.0.0.0 0.0.0.7 area 1
+ network 198.51.100.0 0.0.0.7 area 1
 `,
         failCount: 2,
         pass: `interface Loopback0
@@ -1372,11 +1519,11 @@ router ospf 1
     'CISCO-DATA-005': {
         vendor: 'cisco',
         fail: `interface GigabitEthernet0/1
- ip address 10.1.1.1 255.255.255.0
+ ip address 192.0.2.1 255.255.255.0
  ip directed-broadcast
 `,
         pass: `interface GigabitEthernet0/1
- ip address 10.1.1.1 255.255.255.0
+ ip address 192.0.2.1 255.255.255.0
  no ip directed-broadcast
 `,
     },
@@ -1409,7 +1556,7 @@ route-map RM permit 10
         failCount: 2,
         pass: `access-list 99 permit 192.0.2.10
 ip access-list standard PRESENT
- permit 10.0.0.0 0.255.255.255
+ permit 198.51.100.0 0.0.0.255
 snmp-server community s3cret RO 99
 route-map RM permit 10
  match ip address PRESENT
@@ -1451,7 +1598,7 @@ router bgp 65000
         vendor: 'cisco',
         fail: `ip access-list extended OLD-FILTER
  permit ip any any
-ip prefix-list STALE seq 5 permit 10.0.0.0/8
+ip prefix-list STALE seq 5 permit 198.51.100.0/24
 route-map ORPHAN permit 10
  match ip address prefix-list STALE
 `,
@@ -6990,7 +7137,7 @@ configure mlag peer "P1" ipaddress 10.0.0.2 vr VR-Default
     'CISCO-SEC-001': {
         vendor: 'cisco',
         fail: `tacacs-server key 7 0822455D0A16
-crypto isakmp key cisco123 address 10.1.1.1
+crypto isakmp key cisco123 address 192.0.2.2
 router bgp 65000
  neighbor 192.0.2.1 password bgpplain
 `,
@@ -6998,7 +7145,7 @@ router bgp 65000
         pass: `key config-key password-encrypt
 password encryption aes
 tacacs-server key 6 FLgBaJHXdYY_AUHbDQfmgYAeBWAEE
-crypto isakmp key 6 FLgBaJHXdYY_Vcd address 10.1.1.1
+crypto isakmp key 6 FLgBaJHXdYY_Vcd address 192.0.2.2
 username admin privilege 15 algorithm-type scrypt secret 9 $9$abc$def
 `,
     },

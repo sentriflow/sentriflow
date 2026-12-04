@@ -1,1 +1,6 @@
-title: "VLAN must have a valid name"
+title: "A VLAN's name line must not be empty"
+checks: |
+  Reads each `vlan` section, such as `vlan 10`, on Cisco IOS and NX-OS. The first line under it that starts with `name` is read: a `name` with no value is an `error`, at that line. A name with a value passes.
+
+  A VLAN with no `name` line passes, including a bare `vlan 10`, so the rule does not ask for VLANs to be named. Other `vlan` commands, such as `vlan internal allocation policy ascending`, pass.
+topic: empty-vlan-name

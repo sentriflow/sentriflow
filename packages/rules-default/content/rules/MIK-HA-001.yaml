@@ -1,3 +1,4 @@
 # Needs a title, a "why it matters" paragraph, its source and a checked record.
 
 title: "VRRPv2 instances should use authentication"
+topic: fhrp-authentication

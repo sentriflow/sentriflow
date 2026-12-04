@@ -1,1 +1,18 @@
-title: "Trunk ports should have explicit allowed VLAN list"
+title: "Trunk ports should have a switchport trunk allowed vlan line"
+checks: |
+  Reads each interface on Cisco IOS that has a `switchport mode trunk` line. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line. A trunk with no line starting `switchport trunk allowed vlan` is a `warning`, at the interface line. Any such line passes, including `switchport trunk allowed vlan all`.
+
+  NET-TRUNK-003 duplicates this check on Cisco IOS and NX-OS, so a trunk with no allowed list gets a finding from both rules. NET-TRUNK-003 also reports `switchport trunk allowed vlan all`.
+why: |
+  Cisco's VLAN configuration guide says a trunk port sends and receives traffic for all VLANs by default: every VLAN ID from 1 to 4094 is allowed on each trunk. Removing VLANs from the allowed list stops their traffic from passing over the trunk.
+
+  Cisco's campus design guide recommends manually pruning all VLANs except those needed from each trunk, so that unused VLANs do not carry broadcasts across it.
+sources:
+  - title: "Cisco: VLAN Configuration Guide (Catalyst 9000)"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
+  - title: "Cisco: Campus Network for High Availability Design Guide"
+    url: https://www.cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
+  date: 2026-12-04
+topic: trunk-allowed-vlans

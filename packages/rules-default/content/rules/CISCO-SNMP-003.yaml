@@ -1,1 +1,18 @@
-title: "SNMPv3 users must use authentication and privacy (auth-priv)"
+title: "SNMPv3 users should use authentication and privacy (auth-priv)"
+checks: |
+  Reads every `snmp-server user` line on Cisco IOS. A `v3` user line that does not have both the `auth` and the `priv` keyword is a `warning`, at that line, and the message names the user. A `v3` line with both passes, and `v1` and `v2c` user lines pass without being judged. Only whole words count: a group named `authors` is not `auth`. The group name is read too, so a `v3 auth` user in a group named `priv` passes, a known false negative.
+
+  The security level set on `snmp-server group` (`noauth`, `auth`, `priv`) is not read, and neither are the algorithms after `auth` and `priv`. Community lines are checked by NET-SNMP-002, CISCO-SNMP-001 and NET-SNMP-004.
+why: |
+  Cisco's IOS hardening guide describes three SNMPv3 modes: no auth, with no authentication or encryption of SNMP packets; auth, which authenticates each packet without encrypting it; and priv, which requires both authentication and encryption (privacy) of each packet.
+
+  Cisco's SNMP guide says to avoid the noAuthNoPriv and authNoPriv levels for secure production deployments, and to use authPriv. Authentication verifies that a message comes from a valid SNMPv3 user, and privacy encrypts the payload so that management data is not sent in clear text.
+sources:
+  - title: "Cisco: Secure Simple Network Management Protocol"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html
+  - title: "Cisco Guide to Harden Cisco IOS Devices"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html
+  date: 2026-12-04
+topic: snmpv3

@@ -1,1 +1,18 @@
-title: "DTP must be disabled on trunk ports connected to non-Cisco devices"
+title: "Trunks whose description names a non-Cisco device should turn off DTP"
+checks: |
+  Reads each interface on Cisco IOS that has a `switchport mode trunk` line. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line.
+
+  A trunk is judged only when its `description` contains one of these words anywhere, as part of a longer word too, in any letter case: `server:`, `storage:`, `esx`, `vmware`, `hyperv`, `hyper-v`, `linux`, `appliance`, `firewall`, `loadbalancer`, `lb:`, `nas:` or `san:`. Such a trunk without a `switchport nonegotiate` line is a `warning`, at the interface line. A trunk with any other description, or none, passes: the rule relies on the description to know what is at the other end.
+
+  This check is a subset of JSON-CISCO-004, which reports every trunk without `switchport nonegotiate` as an `error`, whatever its description. On a trunk to a device named in the list, both rules report. A port in `switchport mode dynamic auto` or `dynamic desirable` is not a trunk to either rule.
+why: |
+  Dynamic Trunking Protocol (DTP) is the Cisco proprietary protocol that switch ports use to negotiate whether a link becomes a trunk. Cisco's VLAN configuration guide says DTP does not work with non-Cisco switches, and that some internetworking devices might forward DTP frames improperly, which could cause misconfigurations. To avoid them, the guide says to turn off DTP on interfaces connected to devices that do not support it.
+
+  `switchport nonegotiate` stops the port from sending DTP frames while it keeps trunking, and you configure the other end as a trunk by hand. The guide says you often use it for manually configured trunks, especially to non-Cisco devices.
+sources:
+  - title: "Cisco: VLAN Configuration Guide (Catalyst 9000)"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
+  date: 2026-12-04
+topic: dtp-negotiation
