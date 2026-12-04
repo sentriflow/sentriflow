@@ -33,12 +33,13 @@ export const CI_PAGE = true;
 
 /**
  * True once the Marketplace extension whose findings link each rule id to its
- * page is published (plan 1b Task 8, step 6: the owner flips it). Until then
- * the home page's VS Code card keeps the plain sentence and claim 2 does not
- * say the extension links to the rule pages.
+ * page is published (plan 1b Task 8, step 6). Turned on with extension 0.6.0
+ * (0.6.1 is also published). Off, the home page's VS Code card would keep the
+ * plain sentence and claim 2 would not say the extension links to the rule
+ * pages.
  * @type {boolean}
  */
-export const VSCODE_RULE_LINKS = false;
+export const VSCODE_RULE_LINKS = true;
 
 /**
  * True once a release carries the config sanitiser and the share-config
