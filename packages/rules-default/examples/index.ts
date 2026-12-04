@@ -2777,7 +2777,7 @@ set enabled=no
     'MIK-SEC-009': {
         vendor: 'mikrotik',
         fail: `/ip neighbor discovery-settings
-set discover-interface-list=all
+set discover-interface-list=WAN
 `,
         pass: `/ip neighbor discovery-settings
 set discover-interface-list=LAN
@@ -2786,10 +2786,10 @@ set discover-interface-list=LAN
     'MIK-SEC-010': {
         vendor: 'mikrotik',
         fail: `/ip cloud
-set ddns-enabled=yes
+set ddns-enabled=auto back-to-home-vpn=enabled
 `,
         pass: `/ip cloud
-set ddns-enabled=no update-time=no
+set ddns-enabled=auto
 `,
     },
     'MIK-SEC-011': {
@@ -3771,23 +3771,20 @@ end
         vendor: 'vyos',
         fail: `firewall {
     name WAN_IN {
+        default-action accept
+    }
+    name LAN_IN {
+        default-action drop
+    }
+}`,
+        pass: `firewall {
+    name WAN_IN {
         default-action drop
     }
     name LAN_IN {
         rule 10 {
             action accept
         }
-    }
-    name DMZ_IN {
-        rule 10 {
-            action accept
-        }
-    }
-}`,
-        failCount: 2,
-        pass: `firewall {
-    name WAN_IN {
-        default-action drop
     }
 }`,
     },
@@ -4423,26 +4420,15 @@ header login information "Authorized access only"
     },
     'NOKIA-MGMT-002': {
         vendor: 'nokia',
+        // No ssh block: the default cipher list applies (a warning); a weak
+        // cipher in a configured list is an error.
         fail: `configure {
     system {
         security {
-            ssh {
-                server-cipher-list-v2 {
-                    cipher 190 {
-                        name aes256-ctr
-                    }
-                    cipher 205 {
-                        name 3des-cbc
-                    }
-                    cipher 210 {
-                        name blowfish-cbc
-                    }
-                }
-            }
+            telnet-server false
         }
     }
 }`,
-        failCount: 2,
         pass: `configure {
     system {
         security {
@@ -4454,6 +4440,31 @@ header login information "Authorized access only"
                     cipher 192 {
                         name aes192-ctr
                     }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-SYS-003': {
+        vendor: 'nokia',
+        // NTP is configured, but without admin-state enable it is off.
+        fail: `configure {
+    system {
+        time {
+            ntp {
+                server 192.0.2.1 router-instance "Base" {
+                }
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    system {
+        time {
+            ntp {
+                admin-state enable
+                server 192.0.2.1 router-instance "Base" {
                 }
             }
         }

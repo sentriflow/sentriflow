@@ -784,10 +784,16 @@ export const MikrotikMacPingDisabled: IRule = {
 /** Interface lists that cover every configured interface. */
 const UNRESTRICTED_DISCOVERY_LISTS: ReadonlySet<string> = new Set(['static', '!dynamic', 'all']);
 
+/** Whether a `discover-interface-list` value names the `WAN` list (the Internet-facing list of the default configuration). */
+const namesWanList = (list: string): boolean =>
+  list.split(',').some((part) => part.trim().toLowerCase() === 'wan');
+
 /**
  * MIK-SEC-009: Neighbor discovery should be restricted
  * discover-interface-list defaults to `static` (every configured interface);
- * `static`, `!dynamic` and `all` are no restriction.
+ * `static`, `!dynamic` and `all` are no restriction, and a list named `WAN`
+ * (the Internet-facing list of the default configuration) exposes discovery
+ * to the Internet side. `none` or a list such as `LAN` restricts it.
  */
 export const MikrotikNeighborDiscoveryRestricted: IRule = {
   id: 'MIK-SEC-009',
@@ -797,8 +803,8 @@ export const MikrotikNeighborDiscoveryRestricted: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    description: 'Neighbor discovery (MNDP/CDP/LLDP) should run only on management interfaces.',
-    remediation: 'Restrict neighbor discovery to management interfaces: /ip neighbor discovery-settings set discover-interface-list=MGMT',
+    description: 'Neighbor discovery (MNDP/CDP/LLDP) should not run on every interface or on the WAN list.',
+    remediation: 'Restrict neighbor discovery to a trusted interface list, or turn it off: /ip neighbor discovery-settings set discover-interface-list=LAN (or none)',
     security: {
       cwe: ['CWE-200'],
       cvssScore: 4.3,
@@ -810,14 +816,29 @@ export const MikrotikNeighborDiscoveryRestricted: IRule = {
   },
   check: judgedByDefaults('/ip neighbor discovery-settings', (node, cmds) => {
     const list = lastSet(cmds, 'discover-interface-list');
+    if (list !== undefined && list !== '' && namesWanList(list)) {
+      return result(
+        'MIK-SEC-009',
+        node,
+        false,
+        `Neighbor discovery runs on the "${list}" interface list (discover-interface-list=${list}), which names the Internet-facing WAN list. Restrict it to a trusted list or set none.`,
+        'warning'
+      );
+    }
     if (list !== undefined && list !== '' && !UNRESTRICTED_DISCOVERY_LISTS.has(list.toLowerCase())) {
-      return result('MIK-SEC-009', node, true, `Neighbor discovery restricted to: ${list}`, 'info');
+      return result(
+        'MIK-SEC-009',
+        node,
+        true,
+        is(list, 'none') ? 'Neighbor discovery is turned off (discover-interface-list=none).' : `Neighbor discovery is restricted to the ${list} interface list.`,
+        'info'
+      );
     }
     return result(
       'MIK-SEC-009',
       node,
       false,
-      `Neighbor discovery runs on every configured interface (discover-interface-list=${list || 'static'}${list ? '' : ', the RouterOS default'}). Restrict to management interfaces only.`,
+      `Neighbor discovery runs on every configured interface (discover-interface-list=${list || 'static'}${list ? '' : ', the RouterOS default'}). Restrict it to a trusted interface list or set none.`,
       'warning'
     );
   }),
@@ -840,6 +861,10 @@ const enabledServiceRule = (
 
 /**
  * MIK-SEC-010: IP Cloud DDNS should be disabled
+ *
+ * `ddns-enabled=yes` publishes the address. `auto` (the default from RouterOS
+ * 7.17; earlier releases defaulted to `no`) enables DDNS only while Back To
+ * Home is enabled, which `back-to-home-vpn=enabled` in `/ip cloud` does.
  */
 export const MikrotikCloudDdnsDisabled: IRule = {
   id: 'MIK-SEC-010',
@@ -856,14 +881,43 @@ export const MikrotikCloudDdnsDisabled: IRule = {
       cwe: ['CWE-200'],
     },
   },
-  check: enabledServiceRule(
-    'MIK-SEC-010',
-    '/ip cloud',
-    'ddns-enabled',
-    'IP Cloud DDNS is enabled. This exposes router information externally.',
-    'IP Cloud DDNS is disabled.',
-    'warning'
-  ),
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const cmds = scopedCommands(node, context, '/ip cloud');
+    if (!cmds) return notApplicable('MIK-SEC-010', node);
+    const ddns = lastSet(cmds, 'ddns-enabled');
+    const backToHome = is(lastSet(cmds, 'back-to-home-vpn'), 'enabled');
+    if (is(ddns, 'yes')) {
+      return result('MIK-SEC-010', node, false, 'IP Cloud DDNS is enabled. This exposes router information externally.', 'warning');
+    }
+    if (is(ddns, 'auto')) {
+      if (backToHome) {
+        return result(
+          'MIK-SEC-010',
+          node,
+          false,
+          'IP Cloud DDNS is enabled: ddns-enabled=auto enables DDNS while Back To Home is enabled (back-to-home-vpn=enabled). This exposes router information externally.',
+          'warning'
+        );
+      }
+      return result(
+        'MIK-SEC-010',
+        node,
+        true,
+        'ddns-enabled=auto enables IP Cloud DDNS only while Back To Home is enabled, and back-to-home-vpn=enabled is not set in /ip cloud.',
+        'info'
+      );
+    }
+    if (ddns === undefined && backToHome) {
+      return result(
+        'MIK-SEC-010',
+        node,
+        true,
+        'ddns-enabled is not set while Back To Home is enabled: RouterOS 7.17 and later default to auto, which enables IP Cloud DDNS with Back To Home (earlier releases defaulted to no).',
+        'info'
+      );
+    }
+    return result('MIK-SEC-010', node, true, 'IP Cloud DDNS is disabled.', 'info');
+  },
 };
 
 /**

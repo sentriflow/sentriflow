@@ -46,6 +46,12 @@ export interface JudgeOnceOptions {
    * makes the input whole.
    */
   searchNested?: boolean;
+  /**
+   * With `searchNested`: the marker counts only as a direct child of a
+   * statement whose text matches this. SR OS has a `name` leaf in policies and
+   * cipher lists, so only `system` > `name` marks a whole configuration.
+   */
+  markerParent?: RegExp;
 }
 
 const DEFAULT_WHOLE_MARKER = /^(?:hostname|sysname|switchname|version)\s+\S/i;
@@ -71,19 +77,20 @@ const indexOf = (ast: ConfigNode[]): WholeConfigIndex => {
 };
 
 /** Whether the statements are a whole configuration rather than a fragment or an editor snippet. */
-const hasMarker = (nodes: readonly ConfigNode[], marker: RegExp, nested: boolean): boolean => {
-  const stack = [...nodes];
+const hasMarker = (nodes: readonly ConfigNode[], marker: RegExp, nested: boolean, parent?: RegExp): boolean => {
+  const stack: { node: ConfigNode; up: ConfigNode | undefined }[] = nodes.map((node) => ({ node, up: undefined }));
   while (stack.length > 0) {
-    const node = stack.pop();
-    if (!node) continue;
-    if (marker.test(node.id.trim())) return true;
-    if (nested) stack.push(...node.children);
+    const item = stack.pop();
+    if (!item) continue;
+    const { node, up } = item;
+    if (marker.test(node.id.trim()) && (parent === undefined || (up !== undefined && parent.test(up.id.trim())))) return true;
+    if (nested) for (const child of node.children) stack.push({ node: child, up: node });
   }
   return false;
 };
 
-const isWhole = (index: WholeConfigIndex, marker: RegExp, nested: boolean): boolean =>
-  index.anchor !== undefined && index.anchor.source !== 'snippet' && hasMarker(index.statements, marker, nested);
+const isWhole = (index: WholeConfigIndex, marker: RegExp, nested: boolean, parent?: RegExp): boolean =>
+  index.anchor !== undefined && index.anchor.source !== 'snippet' && hasMarker(index.statements, marker, nested, parent);
 
 const FRAGMENT_MESSAGE =
   'Not judged: this is not a whole configuration (a fragment or an editor selection), so a setting it does not contain is not reported as missing.';
@@ -104,7 +111,7 @@ export const judgeOnce =
     const anchor = index.anchor;
     if (anchor === undefined || anchor !== node) return [];
     const judged = judge(index.statements, anchor, context);
-    if (isWhole(index, options.wholeMarker ?? DEFAULT_WHOLE_MARKER, options.searchNested === true)) return judged;
+    if (isWhole(index, options.wholeMarker ?? DEFAULT_WHOLE_MARKER, options.searchNested === true, options.markerParent)) return judged;
     const results = Array.isArray(judged) ? judged : [judged];
     const kept = results.filter((r) => r.absent !== true);
     if (kept.length > 0 || results.length === 0) return kept;

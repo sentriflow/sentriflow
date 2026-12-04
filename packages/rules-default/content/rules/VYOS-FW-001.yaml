@@ -1,1 +1,1 @@
-title: "Firewall rulesets should have a default action"
+title: "Firewall rulesets should not use default-action accept"

@@ -1,3 +1,3 @@
 # Needs a title, a "why it matters" paragraph, its source and a checked record.
 
-title: "SNMP communities should avoid default names and require privacy"
+title: "SNMP communities should not be used without SNMPv3 privacy"

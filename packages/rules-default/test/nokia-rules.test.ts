@@ -196,7 +196,7 @@ describe('Nokia System Rules', () => {
       expect(failures.length).toBe(0);
     });
 
-    test('should process NTP disabled configuration', () => {
+    test('should fail when NTP is administratively disabled', () => {
       const config = `configure {
     system {
         time {
@@ -207,8 +207,8 @@ describe('Nokia System Rules', () => {
     }
 }`;
       const results = runRule(NtpRequired, config);
-      // Rule runs - check it executes without error
-      expect(results).toBeDefined();
+      // NTP administratively disabled is not time synchronisation
+      expect(results.filter((r) => !r.passed).map((r) => r.level)).toEqual(['warning']);
     });
   });
 });

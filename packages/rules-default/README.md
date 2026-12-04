@@ -498,7 +498,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `MIK-SEC-006` | mikrotik-routeros | error | Protocol-Security | SNMP communities should require SNMPv3 authentication and encryption and avoid default names. |
 | `MIK-SEC-007` | mikrotik-routeros | warning | Service-Hardening | MAC-Winbox (layer-2 Winbox access) should be disabled or limited to an interface list. |
 | `MIK-SEC-008` | mikrotik-routeros | info | Service-Hardening | MAC-Ping lets layer-2 neighbours discover the router; disable it when not needed. |
-| `MIK-SEC-009` | mikrotik-routeros | warning | Service-Hardening | Neighbor discovery (MNDP/CDP/LLDP) should run only on management interfaces. |
+| `MIK-SEC-009` | mikrotik-routeros | warning | Service-Hardening | Neighbor discovery (MNDP/CDP/LLDP) should not run on every interface or on the WAN list. |
 | `MIK-SEC-010` | mikrotik-routeros | warning | Service-Hardening | IP Cloud DDNS publishes the router address under a MikroTik hostname; disable it unless needed. |
 | `MIK-SEC-011` | mikrotik-routeros | warning | Service-Hardening | The web proxy should be disabled unless it is required and access-controlled. |
 | `MIK-SEC-012` | mikrotik-routeros | warning | Service-Hardening | The SOCKS proxy should be disabled unless it is required and access-controlled. |

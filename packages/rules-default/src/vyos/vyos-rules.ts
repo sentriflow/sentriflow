@@ -12,7 +12,6 @@ import {
   isPhysicalVyosPort,
   isLoopback,
   getEthernetInterfaces,
-  getFirewallDefaultAction,
   getFirewallRules,
   getFirewallRuleAction,
   hasNtpConfig,
@@ -646,7 +645,39 @@ export const VyosInterfaceAddress: IRule = {
 // ============================================================================
 
 /**
- * VYOS-FW-001: Firewall rulesets should have a default action
+ * The custom rulesets of a `firewall` block: `name <x>` and `ipv6-name <x>`
+ * (VyOS 1.3) and `ipv4`/`ipv6` > `name <x>` (VyOS 1.4 and later). The base
+ * chains of 1.4 (`forward`, `input`, `output` > `filter`) are not rulesets
+ * of this kind: their default action is accept when unset.
+ */
+const customRulesets = (firewall: ConfigNode): ConfigNode[] => {
+  const isRuleset = (n: ConfigNode, pattern: RegExp): boolean => pattern.test(n.id.trim());
+  const found: ConfigNode[] = [];
+  for (const child of firewall.children) {
+    if (isRuleset(child, /^(?:name|ipv6-name)\s+\S+$/i)) found.push(child);
+    else if (isRuleset(child, /^ipv[46]$/i)) {
+      for (const inner of child.children) if (isRuleset(inner, /^name\s+\S+$/i)) found.push(inner);
+    }
+  }
+  return found;
+};
+
+/** The ruleset's last `default-action` line and its value without quotes, lower-cased (a later line overrides an earlier one). */
+const lastDefaultAction = (ruleset: ConfigNode): { node: ConfigNode; action: string } | undefined => {
+  let last: { node: ConfigNode; action: string } | undefined;
+  for (const child of ruleset.children) {
+    const m = /^default-action\s+['"]?([^'"\s]+)['"]?$/i.exec(child.id.trim());
+    if (m?.[1]) last = { node: child, action: m[1].toLowerCase() };
+  }
+  return last;
+};
+
+/**
+ * VYOS-FW-001: Firewall rulesets should not default to accept
+ *
+ * `default-action accept` in a custom ruleset lets every packet that matches
+ * no rule through. A ruleset without `default-action` is not reported: the
+ * VyOS documentation says a custom rule set drops then.
  */
 export const VyosFirewallDefaultAction: IRule = {
   id: 'VYOS-FW-001',
@@ -657,12 +688,11 @@ export const VyosFirewallDefaultAction: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Set "default-action drop" or "default-action reject" for each firewall ruleset.',
+    remediation: 'Set "default-action drop" or "default-action reject" for each firewall ruleset, or remove the "default-action accept" line.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (!isTopLevel(node, context)) return [];
-    // Find all named rulesets: "name <ruleset-name>"
-    const rulesets = findStanzasByPrefix(node, 'name');
+    const rulesets = customRulesets(node);
     if (rulesets.length === 0) {
       return {
         passed: true,
@@ -675,12 +705,18 @@ export const VyosFirewallDefaultAction: IRule = {
     }
 
     const findings: RuleResult[] = [];
-
     for (const ruleset of rulesets) {
-      const defaultAction = getFirewallDefaultAction(ruleset);
-      if (!defaultAction) {
+      const last = lastDefaultAction(ruleset);
+      if (last?.action === 'accept') {
         const rulesetName = ruleset.id.split(/\s+/)[1] || ruleset.id;
-        findings.push(offenderResult('VYOS-FW-001', ruleset, `Firewall ruleset "${rulesetName}" has no default-action configured.`, 'warning'));
+        findings.push(
+          offenderResult(
+            'VYOS-FW-001',
+            last.node,
+            `Firewall ruleset "${rulesetName}" has default-action accept: traffic that matches no rule is allowed. Use default-action drop or reject.`,
+            'warning'
+          )
+        );
       }
     }
 
@@ -688,7 +724,7 @@ export const VyosFirewallDefaultAction: IRule = {
 
     return {
       passed: true,
-      message: 'All firewall rulesets have default actions configured.',
+      message: 'No firewall ruleset has default-action accept.',
       ruleId: 'VYOS-FW-001',
       nodeId: node.id,
       level: 'info',

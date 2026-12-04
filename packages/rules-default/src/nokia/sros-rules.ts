@@ -33,6 +33,7 @@ import {
   getServiceId,
   hasCustomer,
 } from '@sentriflow/core/helpers/nokia';
+import { absentFinding, judgeOnce } from '../common/whole-config';
 import {
   ANY_WORD,
   isPlaceholderSecret,
@@ -264,46 +265,59 @@ export const SnmpConfigured: IRule = {
 };
 
 /**
- * NOKIA-SYS-003: NTP should be configured for time synchronization
+ * NOKIA-SYS-003: NTP should be enabled with a server for time synchronization
+ *
+ * Judges the `system time ntp` block: NTP runs only with `admin-state enable`
+ * (MD-CLI default: disable; classic `no shutdown`) and needs a `server` as its
+ * time source. A whole configuration with no `time ntp` block at all gets one
+ * absent warning at its first statement. Whole means a `system` block that
+ * names the node (`name "PE1"`), which every export of a configured node
+ * carries; an editor selection does not, and is not reported as missing NTP.
  */
 export const NtpRequired: IRule = {
   id: 'NOKIA-SYS-003',
-  selector: 'time',
   vendor: 'nokia-sros',
   category: 'Time-Synchronization',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure NTP server for accurate time synchronization: time > ntp > server <ip-address>',
+    remediation:
+      'Enable NTP with a time source: time > ntp > admin-state enable (classic: no shutdown) and server <ip-address>',
   },
-  check: (node: ConfigNode): RuleResult => {
-    // Check for NTP configuration
-    const hasNtp = node.children.some((child) => {
-      const rawText = child.rawText.trim();
-      return rawText === 'ntp' || startsWithIgnoreCase(rawText, 'ntp');
-    });
-
-    if (!hasNtp) {
-      return {
-        passed: false,
-        message: 'NTP is not configured. Time synchronization is critical for logging and security.',
-        ruleId: 'NOKIA-SYS-003',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'NTP is configured.',
-      ruleId: 'NOKIA-SYS-003',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: judgeOnce(
+    (_statements, anchor, context) => {
+      const tree = treeOf(context, anchor);
+      const ntpBlocks = tree.lines.filter(
+        (n) => keyOf(n).toLowerCase() === 'ntp' && parentWord(tree, n) === 'time' && grandparentWord(tree, tree.parent.get(n)) === 'system'
+      );
+      const first = ntpBlocks[0];
+      if (!first) {
+        return absentFinding(
+          'NOKIA-SYS-003',
+          anchor,
+          'warning',
+          'NTP is not configured ("system time ntp" is missing). Time synchronization is critical for logging and security.'
+        );
+      }
+      // The last administrative state line decides, else the MD-CLI default (disable)
+      let enabled = false;
+      for (const block of ntpBlocks) enabled = lastAdminState(tree, block) ?? enabled;
+      if (!enabled) {
+        return nfail(
+          'NOKIA-SYS-003',
+          first,
+          'warning',
+          'NTP is configured but not enabled: "admin-state enable" (classic CLI: "no shutdown") is not set under "time ntp", so the node does not synchronise its clock.'
+        );
+      }
+      if (!ntpBlocks.some((block) => kidsOf(tree, block).some((c) => wordOf(c) === 'server'))) {
+        return nfail('NOKIA-SYS-003', first, 'warning', 'NTP is enabled but no "server" is configured under "time ntp", so it has no time source.');
+      }
+      return npass('NOKIA-SYS-003', first, 'NTP is enabled and a server is configured.');
+    },
+    { wholeMarker: /^name\s+\S/i, markerParent: /^system$/i, searchNested: true }
+  ),
 };
 
 // ============================================================================
@@ -1478,6 +1492,9 @@ const parentWord = (tree: IndentTree, node: ConfigNode): string => {
   return up ? wordOf(up) : '';
 };
 
+/** First word of the parent of `node` (`undefined` node: empty). */
+const grandparentWord = (tree: IndentTree, node: ConfigNode | undefined): string => (node ? parentWord(tree, node) : '');
+
 const childWithWord = (tree: IndentTree, node: ConfigNode, word: string): ConfigNode | undefined =>
   kidsOf(tree, node).find((c) => wordOf(c) === word);
 
@@ -1498,6 +1515,17 @@ const adminEnabled = (tree: IndentTree, node: ConfigNode, defaultEnabled: boolea
     if (text === 'admin-state disable' || text === 'admin-state down' || text === 'shutdown') return false;
   }
   return defaultEnabled;
+};
+
+/** The last administrative state line among the children (`admin-state enable|disable`, `[no] shutdown`), if any. */
+const lastAdminState = (tree: IndentTree, node: ConfigNode): boolean | undefined => {
+  let state: boolean | undefined;
+  for (const child of kidsOf(tree, node)) {
+    const text = keyOf(child).toLowerCase();
+    if (text === 'admin-state enable' || text === 'admin-state up' || text === 'no shutdown') state = true;
+    else if (text === 'admin-state disable' || text === 'admin-state down' || text === 'shutdown') state = false;
+  }
+  return state;
 };
 
 /** A boolean leaf that is present and not `false` (`passive`, `passive true`). */
@@ -1589,16 +1617,47 @@ export const AaaWithTacacsRequired: IRule = {
 
 const WEAK_SSH_CIPHERS = new Set(['3des-cbc', 'blowfish-cbc', 'cast128-cbc', 'arcfour', 'rijndael-cbc']);
 
+const systemSecurityCache = new WeakMap<IndentTree, ConfigNode[]>();
+
+/** Every `system security` block of the configuration, in order, found once per tree. */
+const systemSecurityBlocks = (tree: IndentTree): ConfigNode[] => {
+  const cached = systemSecurityCache.get(tree);
+  if (cached) return cached;
+  const blocks = tree.lines.filter((n) => isSystemSecurity(tree, n));
+  systemSecurityCache.set(tree, blocks);
+  return blocks;
+};
+
+/**
+ * Whether an `ssh` block turns the SSH server off: the last of `server-admin-state
+ * enable|disable` (MD-CLI, default enable) and `[no] server-shutdown` (classic,
+ * default no server-shutdown) decides (docs/vendor-defaults.md).
+ */
+const sshServerDisabled = (tree: IndentTree, ssh: ConfigNode): boolean => {
+  let disabled = false;
+  for (const child of kidsOf(tree, ssh)) {
+    const text = keyOf(child).toLowerCase().replace(/\s+/g, ' ');
+    if (text === 'server-admin-state disable' || text === 'server-shutdown') disabled = true;
+    else if (text === 'server-admin-state enable' || text === 'no server-shutdown') disabled = false;
+  }
+  return disabled;
+};
+
+const SSH_DEFAULT_LIST =
+  'the SR OS default list includes 3des-cbc and CBC ciphers. Configure server-cipher-list with aes*-ctr ciphers only.';
+
 /**
  * NOKIA-MGMT-002: SSH should run version 2 with strong ciphers
  *
  * Reports an explicit `version 1` / `version 1-2` and each weak cipher in the
- * server cipher list. Without a server cipher list SR OS uses its default
- * list, which includes 3des-cbc.
+ * server cipher list. Without a server cipher list, or without an `ssh` block
+ * in `system security`, SR OS uses its default list, which includes 3des-cbc;
+ * that is a warning unless the SSH server is disabled. The `system security`
+ * blocks of the configuration are judged together, at the first of them.
  */
 export const SshV2Required: IRule = {
   id: 'NOKIA-MGMT-002',
-  selector: 'ssh',
+  selector: 'security',
   vendor: 'nokia-sros',
   category: 'Protocol-Security',
   metadata: {
@@ -1617,32 +1676,54 @@ export const SshV2Required: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const tree = treeOf(context, node);
-    if (keyOf(node).toLowerCase() !== 'ssh' || parentWord(tree, node) !== 'security') return [];
+    if (!isSystemSecurity(tree, node)) return [];
+    const blocks = systemSecurityBlocks(tree);
+    const first = blocks[0] ?? node;
+    if (first !== node) return mergedPass('NOKIA-MGMT-002', node, first);
+    const sshBlocks = blocks.flatMap((block) => kidsOf(tree, block).filter((c) => keyOf(c).toLowerCase() === 'ssh'));
+    const serverOff = sshBlocks.some((ssh) => sshServerDisabled(tree, ssh));
     const findings: RuleResult[] = [];
-    const version = childWithWord(tree, node, 'version');
-    if (version && /^version\s+1(-2)?$/i.test(keyOf(version))) {
-      findings.push(nfail('NOKIA-MGMT-002', version, 'error', 'SSH version 1 is enabled. SSHv1 is insecure and must be disabled.'));
-    }
-    const list = kidsOf(tree, node).find((c) => /^server-cipher-list(-v2)?$/.test(wordOf(c)));
-    if (!list) {
+    if (sshBlocks.length === 0) {
       findings.push(
         nfail(
           'NOKIA-MGMT-002',
           node,
           'warning',
-          'No SSH server cipher list is configured; the SR OS default list includes 3des-cbc and CBC ciphers. Configure server-cipher-list with aes*-ctr ciphers only.',
+          `No SSH server cipher list is configured ("system security" has no "ssh" block); ${SSH_DEFAULT_LIST}`,
           true
         )
       );
-    } else {
-      for (const cipher of kidsOf(tree, list).filter((c) => wordOf(c) === 'cipher')) {
-        const name = (/\bname\s+(\S+)/i.exec(keyOf(cipher))?.[1] ?? childValue(tree, cipher, 'name'))?.toLowerCase();
-        if (name !== undefined && WEAK_SSH_CIPHERS.has(name)) {
-          findings.push(nfail('NOKIA-MGMT-002', cipher, 'error', `Weak SSH cipher ${name} is in the server cipher list. Remove it.`));
+    }
+    for (const ssh of sshBlocks) {
+      const version = childWithWord(tree, ssh, 'version');
+      if (version && /^version\s+1(-2)?$/i.test(keyOf(version))) {
+        findings.push(nfail('NOKIA-MGMT-002', version, 'error', 'SSH version 1 is enabled. SSHv1 is insecure and must be disabled.'));
+      }
+      const list = kidsOf(tree, ssh).find((c) => /^server-cipher-list(-v2)?$/.test(wordOf(c)));
+      if (!list) {
+        findings.push(
+          nfail('NOKIA-MGMT-002', ssh, 'warning', `No SSH server cipher list is configured; ${SSH_DEFAULT_LIST}`, true)
+        );
+      } else {
+        for (const cipher of kidsOf(tree, list).filter((c) => wordOf(c) === 'cipher')) {
+          const name = (/\bname\s+(\S+)/i.exec(keyOf(cipher))?.[1] ?? childValue(tree, cipher, 'name'))?.toLowerCase();
+          if (name !== undefined && WEAK_SSH_CIPHERS.has(name)) {
+            findings.push(nfail('NOKIA-MGMT-002', cipher, 'error', `Weak SSH cipher ${name} is in the server cipher list. Remove it.`));
+          }
         }
       }
     }
-    return findings.length > 0 ? findings : npass('NOKIA-MGMT-002', node, 'SSH v2 is configured with appropriate ciphers.');
+    // A disabled SSH server does not use a default list: only its explicit settings are reported
+    const kept = serverOff ? findings.filter((f) => f.absent !== true) : findings;
+    if (kept.length > 0) return kept;
+    if (serverOff) {
+      return npass(
+        'NOKIA-MGMT-002',
+        node,
+        'The SSH server is disabled ("server-admin-state disable" or "server-shutdown"), so no cipher list is in use.'
+      );
+    }
+    return npass('NOKIA-MGMT-002', node, 'SSH v2 is configured with appropriate ciphers.');
   },
 };
 
@@ -1671,11 +1752,22 @@ const snmpStateOf = (tree: IndentTree): SnmpState => {
 };
 
 /**
- * NOKIA-MGMT-003: SNMP communities should not be default and v1/v2c should
- * not be used without SNMPv3 privacy
+ * Whether an SNMP community line stores its string hashed: `community "<hash>"
+ * hash2 ...` (also `hash`, or `custom`). SR OS saves community strings in this
+ * form, so only a community without the keyword can be read as a name.
+ */
+const isHashedCommunity = (node: ConfigNode): boolean => {
+  const rest = keyOf(node).replace(/^community\s+(?:"[^"]*"|\S+)/i, '');
+  return /(?:^|\s)(?:hash2?|custom)(?:\s|$)/i.test(rest);
+};
+
+/**
+ * NOKIA-MGMT-003: SNMP communities should not be used without SNMPv3 privacy
  *
  * Judges each SNMP community (a `community` under an `snmp` block, not a
- * BGP policy community).
+ * BGP policy community). SR OS saves a community string hashed (`hash`,
+ * `hash2`, `custom`), so the default-name check (`public`, `private`) applies
+ * only to a community saved without one of them.
  */
 export const SnmpV3Required: IRule = {
   id: 'NOKIA-MGMT-003',
@@ -1702,7 +1794,7 @@ export const SnmpV3Required: IRule = {
     const { snmpDisabled, privacy } = snmpStateOf(tree);
     if (snmpDisabled) return npass('NOKIA-MGMT-003', node, 'SNMP agent is disabled.');
     const name = nameOf(node);
-    if (/^(public|private)$/i.test(name)) {
+    if (!isHashedCommunity(node) && /^(public|private)$/i.test(name)) {
       return nfail('NOKIA-MGMT-003', node, 'error', `Default SNMP community string "${name}" is configured. Remove it and use SNMPv3.`);
     }
     if (!privacy) {
