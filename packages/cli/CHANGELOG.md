@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-04
+
+See the root CHANGELOG for the new NX-OS rules, the rules that now also run on NX-OS, and the parser and vendor-detection changes. They can raise new findings on NX-OS configurations (see Breaking there).
+
 ## [0.12.0] - 2026-12-04
 
 ### Breaking
