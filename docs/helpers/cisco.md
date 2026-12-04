@@ -1,6 +1,6 @@
 # Cisco Helper Functions Reference
 
-Cisco helpers provide specialized functions for validating Cisco IOS and IOS-XE router and switch configurations. These helpers understand Cisco-specific syntax, command structures, and security best practices.
+Cisco helpers provide specialized functions for validating Cisco IOS, IOS-XE and NX-OS router and switch configurations. These helpers understand Cisco-specific syntax, command structures, and security best practices.
 
 ## Import Statement
 
@@ -94,6 +94,44 @@ import { isShutdown } from '@sentriflow/core/helpers/cisco';
 
 if (isShutdown(interfaceNode)) {
   return { passed: true, message: 'Interface is shutdown - skipping' };
+}
+```
+
+---
+
+#### isNxosInterfaceEnabled
+
+Check whether an NX-OS interface is administratively enabled, for rules that must not judge ports that are not in service.
+
+**Signature:**
+```typescript
+function isNxosInterfaceEnabled(node: ConfigNode): boolean
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| node | `ConfigNode` | The NX-OS interface node to check |
+
+**Returns:** `boolean` - `false` when the interface has `shutdown`. An `interface Ethernet...` (subinterfaces included) or `interface Vlan...` is `true` only when it has `no shutdown`, because these interfaces are shut by default on Nexus 9000 switches and `show running-config` lists every port, most with neither line. Any other interface (loopback, mgmt, port-channel, nve, tunnel) is `true` unless it has `shutdown`.
+
+Unlike `isShutdown`, which reads "no `shutdown` line" as up (the IOS behaviour), this reads it as down for Ethernet and Vlan interfaces. Whether a bare Ethernet port is really down also depends on the platform and on `system default switchport shutdown`, so use the helper to skip ports, not to report them. The defaults and their sources are in [`docs/vendor-defaults.md`](../vendor-defaults.md).
+
+**Example:**
+```typescript
+import { isNxosInterfaceEnabled } from '@sentriflow/core/helpers/cisco';
+
+if (!isNxosInterfaceEnabled(interfaceNode)) {
+  return { passed: true, message: 'Interface is not in service - skipping' };
+}
+```
+
+**JSON Rule Usage:**
+```json
+{
+  "type": "helper",
+  "helper": "cisco.isNxosInterfaceEnabled",
+  "args": [{ "$ref": "node" }]
 }
 ```
 

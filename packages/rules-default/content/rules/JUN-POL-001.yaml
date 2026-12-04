@@ -1,1 +1,20 @@
-title: "Policy statements should have explicit accept/reject actions"
+title: "Routing policy terms should have an accept, reject or next action"
+checks: |
+  Reads each `policy-options` stanza on Juniper Junos outside `groups`, logical systems' included. Each `term` of a `policy-statement` whose `then` has no `accept`, `reject` or `next` action, or that has no `then`, is a `warning` at the term's line. Any action starting with `next` counts, so `next-hop self` passes a term as `next term` and `next policy` do. Other actions, such as `community add`, `default-action accept` or `validation-state valid`, do not count, although Juniper lists `default-action accept` and `default-action reject` among the flow control actions (as nonterminating ones). A `policy-statement` without terms passes when it has any `then`, whatever it holds, and is a `warning` without one.
+
+  A final `then` after the terms, which Juniper calls a final action in an unnamed term, is not read, so the terms before it are still reported. Juniper's documentation has terms without accept or reject, for example terms that set `default-action`, and the rule reports them. A term written on one line, such as `term T1 then accept;`, is reported in brace form and passes in `set` form, and a `policy-options` displayed as `protect: policy-options { ... }` is not read in brace form.
+why: |
+  Junos evaluates a routing policy term by term. When a route matches a term whose action is `accept` or `reject`, that action is taken and evaluation ends. When the term has no flow control action, or no `then` at all, evaluation goes on to the next term, then the next policy, and finally the accept or reject action of the protocol's default policy: Juniper calls `next term` the default control action when a route matches and you specify none.
+
+  The default policies differ by protocol. For Border Gateway Protocol (BGP), except on PTX Series routers, whose default BGP policy differs, the default import policy accepts all routes received from configured neighbours, and the default export policy passes every active BGP route on to every BGP speaker, within the rules for internal BGP.
+sources:
+  - title: "Juniper Junos OS: How a Routing Policy Is Evaluated"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policy-routing-policies-evaluation-method.html
+  - title: "Juniper Junos OS: Actions in Routing Policy Terms"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policy-configuring-actions-in-routing-policy-terms.html
+  - title: "Juniper Junos OS: Default Routing Policies"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policy-routing-policies-actions-defaults.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policy-routing-policies-evaluation-method.html
+  date: 2026-12-04
+topic: routing-policy-action

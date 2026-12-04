@@ -8,6 +8,8 @@
  * - A rule that is not indexable yet is the "adopt this rule" variant: the
  *   fix first, what it reports, then whatever else exists, and a box saying
  *   what is missing. Served `noindex, follow`.
+ * - "Related controls" (between how often it fires and how to suppress it,
+ *   in both variants) lists the controls of published frameworks only.
  * - A rule with a known issue (content `knownIssue`) shows it in a warning
  *   box above the first section; the page is otherwise unchanged.
  * - A removed rule (removed-rules.yaml) gets a short notice page, `noindex,
@@ -29,6 +31,7 @@ import Prevalence from '../../../components/Prevalence.astro';
 import RuleSuppress from '../../../components/RuleSuppress.astro';
 import RuleText from '../../../components/RuleText.astro';
 import RelatedRules from '../../../components/RelatedRules.astro';
+import RelatedControls from '../../../components/RelatedControls.astro';
 import RuleActions from '../../../components/RuleActions.astro';
 import { getRule, getSiteData } from '../../../lib/data';
 import { VENDOR_PAGES } from '../../../lib/flags.mjs';
@@ -130,6 +133,7 @@ if (rule) {
           <RuleExample rule={rule} platform={platformName} comment={leader} engine={engineLabel(data.build)} />
           <RuleText rule={rule} part="fix" activeIds={activeIds} />
           <Prevalence rule={rule} vendors={vendors} minFilesForRate={data.corpus.minFilesForRate} corpusDate={data.corpus.date} />
+          <RelatedControls rule={rule} frameworks={data.frameworks} />
           <RuleSuppress rule={rule} leader={leader} platform={platformName} />
           <RelatedRules rule={rule} vendors={vendors} />
         </article>
@@ -142,6 +146,7 @@ if (rule) {
           <RuleText rule={rule} part="why" activeIds={activeIds} />
           <RuleExample rule={rule} platform={platformName} comment={leader} engine={engineLabel(data.build)} />
           <Prevalence rule={rule} vendors={vendors} minFilesForRate={data.corpus.minFilesForRate} corpusDate={data.corpus.date} />
+          <RelatedControls rule={rule} frameworks={data.frameworks} />
           <RuleSuppress rule={rule} leader={leader} platform={platformName} />
           <RelatedRules rule={rule} vendors={vendors} />
         </article>

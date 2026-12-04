@@ -9,7 +9,7 @@ import { Callout, Steps, Tabs } from 'nextra/components';
 
 Cisco IOS powers the majority of enterprise network infrastructure worldwide. Yet most production configurations contain preventable security misconfigurations — from plaintext passwords to unprotected management interfaces.
 
-This checklist covers the most critical Cisco IOS and IOS-XE hardening items based on CIS Benchmarks, NIST 800-53 controls, and real-world audit findings. Each item includes the vulnerable configuration, the hardened fix, and the [SentriFlow rule](https://www.sentriflow.com.au/rules/) that detects it automatically.
+This checklist covers common Cisco IOS and IOS-XE hardening items. It draws on Cisco's own hardening guidance, chiefly the [Cisco Guide to Harden Cisco IOS Devices](https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html), and on Cisco's [Catalyst 9000 VLAN configuration guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf) for trunk and access ports. Each item includes the vulnerable configuration, the hardened fix, and the [SentriFlow rule](https://www.sentriflow.com.au/rules/) that detects it automatically. Some items, such as the password hashing type, the log buffer size and parking unused ports in a shut-down VLAN, follow common operational practice rather than those two guides.
 
 <Callout type='info'>
   **Automate this checklist.** Every item below can be validated automatically

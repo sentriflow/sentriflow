@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The root CHANGELOG.md lists every rule change in this release, starting with the Arista EOS rules that now report missing NTP, logging, banner, console timeout, login authentication and control-plane ACL settings, and the Arista EOS OSPF, IS-IS, BGP, Telnet, port security and SNMP rules that now read every interface, peer and VRF, and the Huawei VRP Telnet, logging, NTP, idle timeout, IS-IS and SNMP rules that now report the unsafe state, and the PAN-OS HA, management access and content update rules and the FortiOS Telnet rule that now reject the off values, and the SR OS SSH, SNMP and NTP, RouterOS cloud and neighbour discovery, and VyOS default-action rules that now judge the real default.
 
+## [0.13.0] - 2026-12-04
+
+From the next release the rules include 39 NX-OS rules. The root CHANGELOG.md lists every rule change: the 39 NX-OS rules by area, the seven Cisco IOS rules that now also run on NX-OS, the fixes to NET-SEC-001, CISCO-SEC-002 and NET-SNMP-004, the new findings that can fail CI, and the known issues.
+
+### Added
+
+- `content/frameworks/nist-csf.yaml`: the NIST CSF 2.0 subcategories related to settings the rules check, with the rules for each and a note, every mapping checked against NIST CSWP 29. The website lists them as related controls. Rules carry no framework tags.
+- `content/frameworks/pci-dss.yaml`: the PCI DSS v4.0.1 requirements related to settings the rules check, with the rules for each and a note, every mapping checked against PCI DSS v4.0.1. The requirement titles are SentriFlow's own short labels, not quotes from PCI DSS. The website lists them as related controls. Rules carry no framework tags.
+
+### Changed
+
+- CISCO-REF-002: the message for an SNMP, NTP or HTTP server ACL that does not exist now reads "Cisco's ACL guide says all packets pass when an access list referenced by name does not exist. It does not say so for this command or for numbered ACLs, so assume this filter admits every host." The level stays `warning`.
+- Rule pages: rule explanations for 7 rules (CISCO-MGMT-009, PAN-MGMT-004, ARU-SEC-001, ARU-NTP-001, AOSSW-TIME-001, ARU-AAA-001, AOSSW-SEC-003) were rewritten from vendor documentation and RFCs; the explanations of NET-FHRP-002, CISCO-REF-002 and NET-ACCESS-001 and the check description of NET-ROUTE-001 were corrected; ARU-LOG-001 no longer has an explanation.
+
 ## [0.11.0] - 2026-12-04
 
 From this release `@sentriflow/rules-default` is not published to npm (it is marked private); the rules are bundled in `@sentriflow/cli` and the VS Code extension. The root CHANGELOG.md lists every rule change in 0.11.0: the 11 ported rules and five new rules, rules that now report settings they never reported, findings that move to another line or get a new message (SARIF fingerprints), the Junos, PAN-OS and VyOS rules that no longer judge nested stanzas of the same name, and the known issues.

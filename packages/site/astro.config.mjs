@@ -4,13 +4,13 @@ import sitemap from '@astrojs/sitemap';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ABOUT_PLACEHOLDER, SHARE_CONFIG } from './src/lib/flags.mjs';
-import { pageCommitDates } from './src/lib/page-dates.mjs';
+import { fileCommitDate, pageCommitDates } from './src/lib/page-dates.mjs';
 
 // Rule pages that are not indexable (§10.1 indexing rule), the pages of
 // removed rules and the placeholders of prerelease-only ids are noindex and
 // stay out of the sitemap. The build script writes the data file before Astro runs.
 // SENTRIFLOW_SITE_DATA names another data file (src/lib/data.ts reads it too; test/prerelease-build.test.ts uses it).
-/** @type {{ build: { releaseDate: string }; rules: Array<{ id: string; indexable: boolean; lastModified: string }>; removed: Array<{ id: string }>; prerelease: Array<{ id: string }> }} */
+/** @type {{ build: { releaseDate: string }; rules: Array<{ id: string; indexable: boolean; lastModified: string }>; removed: Array<{ id: string }>; prerelease: Array<{ id: string }>; frameworks: Array<{ slug: string; published: boolean }> }} */
 const siteData = JSON.parse(readFileSync(process.env['SENTRIFLOW_SITE_DATA'] || new URL('./src/data/site-data.json', import.meta.url), 'utf8'));
 const noindexRules = new Set([
   ...siteData.rules.filter((r) => !r.indexable).map((r) => `/rules/${r.id}/`),
@@ -42,10 +42,21 @@ const STATIC_PAGES = /** @type {Record<string, string>} */ ({
 });
 // Empty in a shallow clone or without git: static pages then carry the release date.
 const commitDates = pageCommitDates(fileURLToPath(new URL('./', import.meta.url)));
+
+// Framework pages (preflight D5) carry the git date of their mapping file, else the
+// release date; the index the newest of them. Only published frameworks have pages.
+const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
+const frameworkDates = new Map(
+  siteData.frameworks
+    .filter((f) => f.published)
+    .map((f) => [`/frameworks/${f.slug}/`, fileCommitDate(repoRoot, `packages/rules-default/content/frameworks/${f.slug}.yaml`) ?? releaseDate]),
+);
+if (frameworkDates.size > 0) frameworkDates.set('/frameworks/', [...frameworkDates.values()].sort().reverse()[0] ?? releaseDate);
+
 /** @param {string} path */
 const lastmodOf = (path) => {
-  const rule = ruleDates.get(path);
-  if (rule) return iso(rule);
+  const dated = ruleDates.get(path) ?? frameworkDates.get(path);
+  if (dated) return iso(dated);
   const source = STATIC_PAGES[path];
   return iso((source ? commitDates.get(source) : undefined) ?? releaseDate);
 };

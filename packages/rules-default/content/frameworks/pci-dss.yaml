@@ -1,0 +1,128 @@
+# Related PCI DSS v4.0.1 requirements for SentriFlow rules (decision 0022). Format and checks:
+# scripts/site-data/frameworks.ts. A requirement is listed only with at least one rule, and each
+# rule entry records the source it was checked against and the date of that check.
+#
+# Requirement numbers and titles belong to their owner, the PCI Security Standards Council
+# (PCI SSC). Titles here are SentriFlow's own short labels of each requirement, not quotes
+# from PCI DSS. Notes are SentriFlow's own words.
+framework: pci-dss
+name: PCI DSS
+version: "v4.0.1"
+source:
+  title: "PCI DSS v4.0.1 (June 2024), PCI SSC Document Library"
+  url: "https://www.pcisecuritystandards.org/document_library/"
+controls:
+  - id: "2.2.2"
+    title: "Vendor default accounts and passwords are changed or disabled"
+    rules:
+      - id: VYOS-SNMP-001
+        note: "Default SNMP community names such as public and private are the first ones an attacker tries."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: FGT-HARD-004
+        note: "FortiOS up to 7.2.3 has a built-in maintainer account for password recovery, a vendor default account; the rule reports it unless it is disabled. FortiOS 7.2.4 removed the account; on later releases the rule's result is only a hint, because the setting is no longer in the configuration."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: FGT-MGMT-009
+        note: "Default SNMP community names such as public and private are the first ones an attacker tries."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: MIK-SEC-006
+        note: "Default SNMP community names such as public and private are the first ones an attacker tries. The rule also reports SNMPv1/v2c communities and SNMPv3 without encryption, which this requirement does not address."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+  - id: "2.2.4"
+    title: "Unneeded services, protocols and features are turned off"
+    rules:
+      - id: CISCO-DATA-005
+        note: "Turning off a service or protocol feature the device does not need removes something an attacker could use."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: ARU-HARD-001
+        note: "A USB port, or automatic install from USB, is a way onto the device that most deployments never need."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: MIK-SEC-008
+        note: "Turning off a service or protocol feature the device does not need removes something an attacker could use."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: MIK-SEC-011
+        note: "Turning off a service or protocol feature the device does not need removes something an attacker could use."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: MIK-SEC-012
+        note: "Turning off a service or protocol feature the device does not need removes something an attacker could use."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: MIK-SEC-013
+        note: "Turning off a service or protocol feature the device does not need removes something an attacker could use."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: MIK-TOOL-001
+        note: "Turning off a service or protocol feature the device does not need removes something an attacker could use."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+  - id: "2.2.7"
+    title: "Management access over the network is strongly encrypted"
+    rules:
+      - id: CISCO-MGMT-009
+        note: "Telnet sends management sessions, passwords included, unencrypted. The rule reports the NX-OS Telnet server feature when it is turned on; other cleartext services are not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: ARU-HTTP-001
+        note: "Plain HTTP sends web management sessions, passwords included, unencrypted. The rule reports the AOS-Switch HTTP web agent unless it is turned off; Telnet is not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: PAN-MGMT-003
+        note: "Telnet and plain HTTP send management sessions, passwords included, unencrypted. The rule reports interface management profiles that allow either; the services of the dedicated management port are not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: FGT-SYS-005
+        note: "FortiOS strong-crypto limits HTTPS and SSH administration to stronger ciphers and digests. The rule also checks the admin lockout threshold, which does not relate to this requirement."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: EXOS-SEC-002
+        note: "Telnet sends management sessions, passwords included, unencrypted. The rule reports the Telnet server unless it is turned off; plain HTTP and other services are not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: VOSS-MGMT-001
+        note: "Telnet sends management sessions, passwords included, unencrypted. The rule reports the Telnet server when it is turned on; other cleartext services are not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: VOSS-MGMT-004
+        note: "Plain HTTP sends web management sessions, passwords included, unencrypted. The rule reports a web server that accepts HTTP alongside HTTPS; Telnet is not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: MIK-SEC-001
+        note: "Telnet, FTP, plain HTTP and the unencrypted API send management sessions, passwords included, unencrypted. The rule reports each of these four services unless it is turned off; MAC Telnet is not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: MIK-SEC-005
+        note: "RouterOS strong-crypto turns off weaker SSH ciphers, MACs and key exchange for management sessions. The rule checks that strong-crypto is on."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: NOKIA-SEC-002
+        note: "Telnet sends management sessions, passwords included, unencrypted. The rule reports the IPv4 and IPv6 Telnet servers when turned on; other cleartext services are not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+  - id: "8.2.8"
+    title: "Idle sessions require a fresh login"
+    rules:
+      - id: VOSS-MGMT-003
+        note: "An idle timeout ends an unattended management session, so a new login is needed to use it again. The rule reports a CLI idle timeout longer than 600 seconds, and an unset one, whose default is 900 seconds."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+  - id: "8.3.2"
+    title: "Passwords and other authenticators are unreadable in transit and storage"
+    rules:
+      - id: ARISTA-MGMT-001
+        note: "A local password saved as a SHA-512 crypt hash cannot be read back out of the configuration. The rule reports username passwords kept in clear text, type 7 or MD5 form; other secrets are not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: ARISTA-MGMT-002
+        note: "An enable password saved as a SHA-512 crypt hash cannot be read back out of the configuration. The rule reports one kept in clear text, type 7 or MD5 form."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: FGT-HARD-006
+        note: "Unless private-data-encryption is on, FortiOS encrypts stored secrets with a key built into the firmware, so they can be recovered from the configuration file. The rule reports the setting when it is off."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+  - id: "10.2.1.2"
+    title: "Administrator actions are recorded in the audit log"
+    rules:
+      - id: VOSS-LOG-003
+        note: "Command and session accounting, or CLI command logging, records what each administrator did on the device."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+  - id: "10.3.3"
+    title: "Audit logs are copied promptly to a central log server"
+    rules:
+      - id: FGT-LOG-001
+        note: "Sending logs to a central syslog server or collector keeps a copy off the device, out of reach of anyone who alters the device."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+  - id: "10.6.1"
+    title: "Device clocks are kept in sync by a time protocol"
+    rules:
+      - id: VYOS-SYS-002
+        note: "An NTP or SNTP client keeps the device clock in step with the rest of the network, so log times line up."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: FGT-SYS-002
+        note: "An NTP or SNTP client keeps the device clock in step with the rest of the network, so log times line up."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: VOSS-SYS-002
+        note: "An NTP or SNTP client keeps the device clock in step with the rest of the network, so log times line up."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }

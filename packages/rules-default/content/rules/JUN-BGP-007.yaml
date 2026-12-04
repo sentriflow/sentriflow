@@ -1,1 +1,20 @@
-title: "RPKI validation should be configured"
+title: "RPKI origin validation should be configured when an eBGP peer is in a public AS"
+checks: |
+  Reads the top-level `routing-options` stanza on Juniper Junos, and judges it only when a `bgp` stanza anywhere in the configuration (configuration groups, routing instances and logical systems included) has a peer in a group with `type external` and a `peer-as` that is a public autonomous system (AS) number. A peer is a `neighbor`, or a group with `allow` and no neighbours, and its `peer-as` is taken from the neighbour, then the group, then `bgp`. Private, documentation and reserved numbers (64496 to 131071, and 4200000000 and above) and AS 23456 are not public, so a router whose external Border Gateway Protocol (eBGP) peers all use them passes without being judged. Groups without `type external` are not read, and a peer written on one line, such as `neighbor 198.51.100.1 peer-as 4000000000;`, is not judged in brace form, and is in `set` form.
+
+  When it is judged, the stanza needs a `validation` statement; without one it is an `info` finding. Any `validation` statement passes, whatever it holds: the rule does not check for a Resource Public Key Infrastructure (RPKI) cache server session, and does not read whether an import policy matches `validation-database` or acts on the validation state. A `validation` statement in a routing instance, a logical system or a configuration group does not count, and their `routing-options` stanzas are not judged. What `apply-groups` adds is not worked out, so a `validation` that a group supplies is reported as missing, although a peer in a group is counted. Without a top-level `routing-options` stanza the rule reports nothing. A `validation` marked `inactive:` is not counted, so the stanza is reported, and a `validation` displayed as `protect: validation { ... }` is not recognised in brace form.
+why: |
+  Origin validation checks that the autonomous system (AS) that originates a route has the prefix holder's authorisation to originate it. Junos queries a database of validated prefix-to-AS mappings, downloaded from Resource Public Key Infrastructure (RPKI) cache servers, and marks each prefix received from an external Border Gateway Protocol (eBGP) peer as valid, invalid, unknown or unverified. Juniper's use case is an AS that mistakenly advertises all or part of another network's addresses: BGP has no built-in way to recognise the error, most routers select the mistaken route when it is more specific, and the affected prefix can lose service for anything from many minutes to several hours.
+
+  The validation state acts through routing policy. Juniper marks a route as unverified when origin validation is enabled but the BGP import policy does not call for it, and RFC 6811 leaves it to local policy whether to reject invalid routes or lower their preference. Both say origin validation gives limited protection against a determined attacker, who can forge the origin AS; RFC 6811 calls it a protection against misconfiguration more than security in the strong sense.
+sources:
+  - title: "Juniper Junos OS: BGP Origin Validation"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/bgp_origin_validation.html
+  - title: "RFC 6811: BGP Prefix Origin Validation"
+    url: https://www.rfc-editor.org/rfc/rfc6811
+  - title: "Juniper Junos OS CLI reference: validation (Origin Validation for BGP)"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/validation-edit-routing-options.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/bgp_origin_validation.html
+  date: 2026-12-04
+topic: rpki-origin-validation

@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isShallowRepository, pageCommitDates } from '../src/lib/page-dates.mjs';
+import { fileCommitDate, isShallowRepository, pageCommitDates } from '../src/lib/page-dates.mjs';
 
 let dir: string;
 let full: string;
@@ -64,5 +64,20 @@ describe('page commit dates', () => {
     mkdirSync(plain);
     expect(isShallowRepository(plain)).toBe(false);
     expect(pageCommitDates(plain).size).toBe(0);
+  });
+});
+
+describe('file commit date (framework mapping files, preflight D5)', () => {
+  test('a full clone gives the file its last-commit date; an unknown file none', () => {
+    expect(fileCommitDate(full, 'packages/site/src/pages/index.astro')).toBe('2026-02-07');
+    expect(fileCommitDate(full, 'packages/site/src/pages/legal/index.astro')).toBe('2026-01-05');
+    expect(fileCommitDate(full, 'no/such/file.yaml')).toBeUndefined();
+  });
+
+  test('a shallow clone or a directory outside git gives none', () => {
+    expect(fileCommitDate(shallow, 'packages/site/src/pages/index.astro')).toBeUndefined();
+    const plain = join(dir, 'plain-2');
+    mkdirSync(plain);
+    expect(fileCommitDate(plain, 'x')).toBeUndefined();
   });
 });

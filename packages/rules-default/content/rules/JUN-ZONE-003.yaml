@@ -1,2 +1,22 @@
-title: "Security screens should be enabled on untrust zones (SRX)"
+title: "SRX zones whose names contain untrust, external or internet should have a screen"
+checks: |
+  Reads each `security-zone` under `security zones` on Juniper Junos, including the zones of a logical system and of a tenant system; zones in a configuration group are not judged. A zone counts as facing an untrusted network when its name contains `untrust`, `external` or `internet`, in any case, such as `untrust`, `UNTRUST-WAN` or `Internet-1`. Each such zone without a statement starting with `screen` is a `warning` on its `security-zone` line, one finding per zone. Zones with other names, such as `trust` or `dmz`, are not judged whatever network they face, and `functional-zone management` is not read. Unlike JUN-ZONE-001, this rule does not first check that the stanza is an SRX Series Firewall's.
+
+  Any `screen` statement passes. The rule does not check that the named `ids-option` exists or what it enables, so a zone whose `ids-option` holds only `alarm-without-drop`, which Juniper describes as generating an alarm without blocking the attack, passes. A zone written on one line, such as `security-zone untrust screen untrust-screen;`, is reported in brace form, with the rest of the line in the zone name, and passes in `set` form; Juniper's own `show security zones` output prints the zone as a block. A `zones` statement written on one line, such as `zones security-zone untrust;` or `security zones security-zone untrust;`, is not read in brace form, so its zone is not judged, and it is judged in `set` form. A `security` displayed as `protect: security { ... }` gets no result in brace form, and a `zones` displayed as `protect: zones { ... }` is not read. A `screen` marked `inactive:` is not counted. JUN-ZONE-004 uses the same zone names to choose its level.
+why: |
+  Screen options on an SRX Series Firewall work at the zone level: each connection attempt that has to cross an interface bound to the zone is inspected, then allowed or denied. Each security zone can have a set of predefined screen options turned on, which detect and block traffic that the device judges potentially harmful. They include statistics-based screens, such as protection against Internet Control Message Protocol (ICMP) and User Datagram Protocol (UDP) floods, Transmission Control Protocol (TCP) SYN (synchronise) floods and port scans, and signature-based screens, such as TCP SYN fragment protection.
+
+  You define screens as an `ids-option` under `security screen` and attach it to a zone with the zone's `screen` statement; one `ids-option` can serve several zones, and each zone can be linked with one `ids-option`. Juniper's SRX210 factory configuration attaches an `ids-option` named `untrust-screen` to its `untrust` zone.
+sources:
+  - title: "Juniper Junos OS: Screens Options for Attack Detection and Prevention"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/denial-of-service/topics/topic-map/security-introduction-to-adp.html
+  - title: "Juniper Junos OS CLI reference: ids-option"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/security-edit-ids-option.html
+  - title: "Juniper Junos OS: Security Zones"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/topics/topic-map/security-zone-configuration.html
+  - title: "Juniper Junos OS: SRX210 Factory Default Setting, a sample (Junos OS 12.1X47)"
+    url: https://networkingdocs.hpe.com/documentation/en_US/junos12.1x47/topics/reference/general/security-branch-device-configuration-factory-default.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/denial-of-service/topics/topic-map/security-introduction-to-adp.html
+  date: 2026-12-04
 topic: zone-protection

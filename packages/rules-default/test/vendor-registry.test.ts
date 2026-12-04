@@ -32,7 +32,6 @@ describe('Cisco NX-OS rule set (decision 0002 point 5)', () => {
         'NET-MGMT-005',
         'NET-OSPF-001',
         'NET-ROUTE-005',
-        'NET-SNMP-004',
         'NET-SVC-002',
         'NET-TRUNK-001',
     ];
@@ -50,6 +49,7 @@ describe('Cisco NX-OS rule set (decision 0002 point 5)', () => {
         'NET-SEC-001',
         'NET-SEC-004',
         'NET-SNMP-002',
+        'NET-SNMP-004',
         'NET-SVC-005',
         'NET-SVC-006',
         'NET-TRUNK-002',
@@ -58,6 +58,11 @@ describe('Cisco NX-OS rule set (decision 0002 point 5)', () => {
         'NET-VLAN-004',
     ])('%s runs on NX-OS', (id) => {
         expect(nxosIds.has(id)).toBe(true);
+    });
+
+    test('CISCO-SNMP-001 runs on NX-OS and IOS', () => {
+        expect(nxosIds.has('CISCO-SNMP-001')).toBe(true);
+        expect(getRulesByVendor('cisco-ios').some((r) => r.id === 'CISCO-SNMP-001')).toBe(true);
     });
 
     test('a hardened NX-OS config raises no Cisco rule findings', () => {

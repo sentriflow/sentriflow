@@ -1,1 +1,20 @@
-title: "IS-IS hello authentication should be configured"
+title: "IS-IS interfaces should authenticate hellos, per interface or through a level key"
+checks: |
+  Reads the `isis` stanza under each `protocols` stanza that holds routing protocols on Juniper Junos: the top-level one, a logical system's, a tenant system's and a routing instance's. Every interface passes when a `level` under `isis` has `authentication-key` (or `authentication-key-chain`) and no `no-hello-authentication`, whichever level it is. Otherwise each interface with no `hello-authentication` statement (key, key chain or type), at the interface or in one of its `level` blocks, is a `warning` at its line. Interfaces whose name starts with `lo`, interfaces with `passive` directly under them and disabled interfaces are skipped (a `passive` inside a `level` block does not count), and `interface all` is judged like a named interface.
+
+  `authentication-type` is not read, so a level key without a type passes, although Juniper says Intermediate System to Intermediate System (IS-IS) authentication needs both a key and a type, and simple (plain-text) authentication passes like Message Digest 5 (MD5). An `authentication-key` directly under `isis`, outside a `level`, is not read, so every interface is then reported. A key for one level, under `isis` or on the interface, passes, although Juniper notes that on a point-to-point link where both levels run, hellos are sent without any password when no authentication is configured for Level 1, whatever Level 2 has. So a `point-to-point` interface with only a Level 2 hello key and no level disabled passes, although by that note its hellos go without a password while both levels run on the link. `no-authentication-check` is not read. An interface written on one line with its hello key, or with `passive`, is reported in brace form and passes in `set` form. A `protocols` stanza inside `groups` is not judged, and what `apply-groups` adds is not worked out, so interfaces are reported when a group supplies the level key. An `isis` displayed as `protect: isis { ... }` is not read in brace form.
+why: |
+  Junos can authenticate all exchanges of the Intermediate System to Intermediate System (IS-IS) routing protocol, so that only trusted routing devices take part in routing, and has IS-IS authentication disabled by default. No interface has hello authentication configured by default either, but when IS-IS authentication is configured, hello packets are authenticated with the IS-IS authentication type and key. `no-hello-authentication` suppresses that, which Juniper describes as a way to interoperate with other vendors' routing software.
+
+  Juniper recommends that you do not use simple authentication, because its text password can be sniffed, and also offers HMAC-MD5, a hashed message authentication code (HMAC) built on Message Digest 5 (MD5). The base IS-IS specification defines only cleartext passwords; RFC 5304 adds HMAC-MD5.
+sources:
+  - title: "Juniper Junos OS: Configuring IS-IS Authentication"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/is-is/topics/concept/routing-configuring-is-is-authentication.html
+  - title: "Juniper Junos OS CLI reference: level (IS-IS Interfaces)"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/level-edit-protocols-isis-interface.html
+  - title: "RFC 5304: IS-IS Cryptographic Authentication"
+    url: https://www.rfc-editor.org/rfc/rfc5304
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/is-is/topics/concept/routing-configuring-is-is-authentication.html
+  date: 2026-12-04
+topic: isis-authentication

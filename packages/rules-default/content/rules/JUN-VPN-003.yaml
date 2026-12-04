@@ -1,1 +1,20 @@
-title: "IKE gateways should have DPD enabled"
+title: "Each IKE gateway should have a dead-peer-detection statement"
+checks: |
+  Reads the `ike` block directly under each `security` stanza on Juniper Junos, including a logical system's and a tenant system's; a `security` stanza in a configuration group is not judged. Each Internet Key Exchange (IKE) `gateway` with no statement starting with `dead-peer-detection` is `info` on its `gateway` line: "IKE gateway "<name>" has no dead-peer-detection configured." Any `dead-peer-detection` statement passes, an empty `dead-peer-detection;` or a one-line `dead-peer-detection interval 10;` included, and its mode, interval and threshold are not read. Virtual private network (VPN) tunnel monitoring (`vpn-monitor`) is not read and does not count instead.
+
+  A gateway written on one line, such as `gateway GW-A ike-policy IKE-POL;`, is reported in both forms, and in brace form the message prints the rest of the line as part of the gateway's name. A `security` displayed as `protect: security { ... }` gets no result in brace form, and an `ike` block displayed as `protect: ike { ... }` is not read. A `dead-peer-detection` marked `inactive:` is not counted.
+why: |
+  Dead peer detection (DPD) checks that the Internet Key Exchange (IKE) peer of an IP Security (IPsec) connection is still there. When no traffic arrives from the peer within the DPD interval, the device sends an encrypted R-U-THERE message and waits for an acknowledgement. When the peer leaves a set number of these messages unanswered (the threshold), the device considers it down and removes the Phase 1 security association (SA) and all Phase 2 SAs for that peer. Juniper's defaults are an interval of 10 seconds and a threshold of five messages.
+
+  RFC 3706 describes the method. When connectivity between two IKE and IPsec peers goes down unexpectedly, IKE and IPsec often have no means of noticing, so the SAs can remain until their lifetimes expire, a "black hole" in which packets are tunnelled to oblivion. RFC 3706 says a device needs DPD, as it would any keepalive mechanism, to decide when to fail over to another peer and to reclaim lost resources. Juniper lists DPD as the check on the liveness of the IKE peer, and virtual private network (VPN) tunnel monitoring as the check on the liveness of the IPsec SA.
+sources:
+  - title: "Juniper Junos OS: VPN Monitoring Methods"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/vpn-ipsec/topics/topic-map/security-vpn-monitoring-methods.html
+  - title: "Juniper Junos OS CLI reference: dead-peer-detection"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/security-edit-dead-peer-detection.html
+  - title: "RFC 3706: A Traffic-Based Method of Detecting Dead Internet Key Exchange (IKE) Peers"
+    url: https://www.rfc-editor.org/rfc/rfc3706
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/vpn-ipsec/topics/topic-map/security-vpn-monitoring-methods.html
+  date: 2026-12-04
+topic: ike-dpd

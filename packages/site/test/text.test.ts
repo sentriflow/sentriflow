@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import {
   asSentence, crumbsForPrerelease, crumbsForRemoved, crumbsForRule, linkRuleIds, platformLabel, platformsPhrase, renderMessage, renderParagraphs, renderRemediation,
+  FRAMEWORK_BANNED, RELATED_CONTROLS_INTRO, frameworkDisclaimer, frameworkRefLabel, relatedControls, relatedControlsDisclaimer,
+  FRAMEWORKS_INDEX_DESCRIPTION, FRAMEWORKS_INDEX_TITLE, frameworkChecks, frameworkColumn, frameworkDescription, frameworkGroups, frameworkHeading, frameworkLabel,
+  frameworkSummary, frameworkTitleNote, frameworkControlLevel, frameworksDisclaimer, howMappingsWereChosen, frameworkNotSettings, frameworkRowsHeading,
   buildLabel, catalogueDescription, engineLabel, experimentalReason, linkCommits, mostCommonFindings, prevalenceRows, TIER1_BAR, TIER1_MEANS, prereleaseDescription, prereleaseHeading, prereleaseNotice, prereleaseSourceUrl, removedDescription, renderInline, ruleDescription, ruleHeading, rulesByCategory, vendorDescription, vendorTitle,
 } from '../src/lib/text';
 import { rulesJson } from '../src/lib/rules-json';
-import type { PrereleaseRule, RemovedRule, SiteRule, SiteVendor } from '../src/lib/types';
+import type { FrameworkRef, PrereleaseRule, RemovedRule, SiteBenchmark, SiteFramework, SiteFrameworkControl, SiteRule, SiteVendor } from '../src/lib/types';
 
 const vendor = (id: string, name: string): SiteVendor => ({
   id, name, shortName: name, tier: 'tier1', ruleCount: 1, commentLeader: '!', exportCommands: [], knownGaps: [], guides: [],
@@ -385,3 +388,171 @@ describe('linkCommits (review Minor 8)', () => {
     expect(linkCommits('<p><code>e65e3a7</code> <a href="/x/e65e3a7/">x</a></p>')).toBe('<p><code>e65e3a7</code> <a href="/x/e65e3a7/">x</a></p>');
   });
 });
+
+describe('related controls (plan 1C Task 11)', () => {
+  // NIST CSF 2.0 is the published framework. The other two are fictitious fixtures under
+  // the pci-dss and cis slugs, whose shapes the code handles (version per framework, and
+  // a benchmark with a level); they imply no published mapping.
+  const NIST = { title: 'NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0', url: 'https://doi.org/10.6028/NIST.CSWP.29' };
+  const REQ = { title: 'Example Requirements v9.9.9, example.org', url: 'https://example.org/example-requirements' };
+  const BL2 = { title: 'Example Benchmark A v1.0.0 L2', url: 'https://example.org/example-benchmark-a-l2' };
+  const ref = (over: Partial<FrameworkRef>): FrameworkRef => ({
+    framework: 'nist-csf', frameworkName: 'NIST Cybersecurity Framework', version: '2.0', controlId: 'PR.DS-02', controlTitle: 'Data in transit is protected',
+    note: 'A note.', checkedAgainst: NIST, date: '2026-12-04', ...over,
+  });
+  const nist = ref({});
+  const nist2 = ref({ controlId: 'PR.PS-01', controlTitle: 'Configuration management practices are established and applied' });
+  const req = ref({ framework: 'pci-dss', frameworkName: 'Example Requirements', version: 'v9.9.9', controlId: '9.9.9', controlTitle: 'Example requirement label', checkedAgainst: REQ });
+  const bref = ref({ framework: 'cis', frameworkName: 'Example Benchmarks', version: 'v1.0.0', controlId: '1.1.1', controlTitle: 'Example recommendation', checkedAgainst: BL2, benchmark: 'Example Benchmark A', level: 2, date: '2026-12-05' });
+  const fw = (slug: string, published: boolean, name = slug, version?: string): SiteFramework => ({ slug, name, ...(version === undefined ? {} : { version }), controls: [], ruleCount: 5, published });
+
+  test('a ref is labelled with its framework and version; a benchmark ref with the benchmark name, version and level', () => {
+    expect(frameworkRefLabel(nist)).toBe('NIST Cybersecurity Framework 2.0');
+    expect(frameworkRefLabel(req)).toBe('Example Requirements v9.9.9');
+    expect(frameworkRefLabel(bref)).toBe('Example Benchmark A v1.0.0, Level 2');
+  });
+
+  test('only refs of published frameworks are shown; one "checked against" per source and date, in order; the disclaimer names carry the version', () => {
+    const r = rule({ frameworks: [nist, req, nist2, bref] });
+    const frameworks = [fw('nist-csf', true, 'NIST Cybersecurity Framework', '2.0'), fw('pci-dss', false, 'Example Requirements', 'v9.9.9'), fw('cis', true, 'Example Benchmarks')];
+    const shown = relatedControls(r, frameworks);
+    expect(shown.refs).toEqual([nist, nist2, bref]);
+    expect(shown.checks).toEqual([{ source: NIST, date: '2026-12-04' }, { source: BL2, date: '2026-12-05' }]);
+    // The framework label, as on the framework page: "NIST Cybersecurity Framework 2.0", not the bare name.
+    expect(shown.names).toEqual(['NIST Cybersecurity Framework 2.0', 'Example Benchmarks']);
+    expect(relatedControls(r, [fw('nist-csf', false), fw('pci-dss', false), fw('cis', false)]).refs).toEqual([]);
+    expect(relatedControls(rule({ frameworks: [] }), [fw('nist-csf', true)]).refs).toEqual([]);
+  });
+
+  test('the framework disclaimer is the verbatim text (0022 §5), naming the framework\'s own units', () => {
+    const nistFw = { slug: 'nist-csf', name: 'NIST Cybersecurity Framework', version: '2.0' };
+    expect(frameworkDisclaimer(nistFw)).toBe(
+      'SentriFlow does not assess or certify compliance with NIST Cybersecurity Framework 2.0. The rules below check device settings that relate to the listed subcategories. Passing them is not evidence of compliance, and failing one does not by itself mean non-compliance. Your assessor decides what applies to your environment.',
+    );
+    expect(frameworkDisclaimer(nistFw)).not.toMatch(/requirement/i);
+    expect(frameworkDisclaimer({ slug: 'pci-dss', name: 'Example Requirements', version: 'v9.9.9' })).toContain('relate to the listed requirements.');
+    expect(frameworkDisclaimer({ slug: 'cis', name: 'Example Benchmarks' })).toContain('relate to the listed recommendations.');
+  });
+
+  test('the rule page intro and one-line disclaimer use the banned words only in their negations', () => {
+    expect(RELATED_CONTROLS_INTRO).toBe('This rule checks a setting related to these controls. Passing it is not evidence of compliance.');
+    const line = relatedControlsDisclaimer(['NIST Cybersecurity Framework 2.0', 'Example Requirements v9.9.9', 'Example Benchmarks']);
+    expect(line).toBe(
+      'SentriFlow does not assess or certify compliance with NIST Cybersecurity Framework 2.0, Example Requirements v9.9.9 or Example Benchmarks. Failing this rule does not by itself mean non-compliance. Your assessor decides what applies to your environment.',
+    );
+    expect(relatedControlsDisclaimer(['NIST Cybersecurity Framework 2.0'])).toStartWith('SentriFlow does not assess or certify compliance with NIST Cybersecurity Framework 2.0. ');
+    const words = (t: string): string[] => [...t.matchAll(new RegExp(FRAMEWORK_BANNED.source, 'gi'))].map((m) => m[0].toLowerCase());
+    expect(words(RELATED_CONTROLS_INTRO)).toEqual(['compliance']);
+    expect(words(line)).toEqual(['compliance', 'compliance']);
+    expect(line).not.toMatch(/\b(certified|coverage|covers|satisfies|audit-ready|compliant)\b/i);
+  });
+});
+
+describe('framework pages (plan 1C Task 12)', () => {
+  // NIST CSF 2.0 as published; fictitious fixtures under the pci-dss and cis slugs (see above).
+  const NIST = { title: 'NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0', url: 'https://doi.org/10.6028/NIST.CSWP.29' };
+  const REQ = { title: 'Example Requirements v9.9.9, example.org', url: 'https://example.org/example-requirements' };
+  const L1 = { title: 'Example Benchmark A v1.0.0 L1', url: 'https://example.org/example-benchmark-a-l1' };
+  const L2 = { title: 'Example Benchmark A v1.0.0 L2', url: 'https://example.org/example-benchmark-a-l2' };
+  const CL1 = { title: 'Example Benchmark C v3.0.0 L1', url: 'https://example.org/example-benchmark-c-l1' };
+  const control = (id: string, against: { title: string; url: string }, ruleIds: string[], benchmark?: string, date = '2026-12-04'): SiteFrameworkControl => ({
+    id,
+    title: `Title of ${id}`,
+    rules: ruleIds.map((r) => ({ id: r, note: `Note for ${r}.`, checked: { against, date } })),
+    ...(benchmark === undefined ? {} : { benchmark }),
+  });
+  const bench = (id: string, name: string, version: string, listings: Array<{ title: string; url: string; level: 1 | 2 }>, vendorIds: string[]): SiteBenchmark => ({ id, name, version, listings, vendors: vendorIds });
+  const nist: SiteFramework = {
+    slug: 'nist-csf', name: 'NIST Cybersecurity Framework', version: '2.0', source: NIST, ruleCount: 3, published: true,
+    controls: [control('PR.AA-01', NIST, ['A-001', 'B-001']), control('PR.DS-02', NIST, ['C-001'], undefined, '2026-12-05')],
+  };
+  const req: SiteFramework = { slug: 'pci-dss', name: 'Example Requirements', version: 'v9.9.9', source: REQ, ruleCount: 1, published: true, controls: [control('9.9.9', REQ, ['A-001'])] };
+  const bfw: SiteFramework = {
+    slug: 'cis', name: 'Example Benchmarks', ruleCount: 3, published: true,
+    benchmarks: [
+      bench('a', 'Example Benchmark A', 'v1.0.0', [{ ...L1, level: 1 }, { ...L2, level: 2 }], ['cisco-ios']),
+      bench('b', 'Example Benchmark B', 'v2.0.0', [], ['cisco-nxos']),
+      bench('c', 'Example Benchmark C', 'v3.0.0', [{ ...CL1, level: 1 }], ['juniper-junos']),
+    ],
+    controls: [control('1.1.1', L1, ['A-001'], 'a'), control('1.2.2', L2, ['B-001'], 'a'), control('2.1', CL1, ['C-001'], 'c')],
+  };
+
+  test('label, H1 and title: name and version, related SentriFlow rules; a benchmark framework names no single version', () => {
+    expect(frameworkLabel(nist)).toBe('NIST Cybersecurity Framework 2.0');
+    expect(frameworkLabel(req)).toBe('Example Requirements v9.9.9');
+    expect(frameworkLabel(bfw)).toBe('Example Benchmarks');
+    expect(frameworkHeading(nist)).toBe('NIST Cybersecurity Framework 2.0: related SentriFlow rules');
+    expect(frameworkHeading(req)).toBe('Example Requirements v9.9.9: related SentriFlow rules');
+    expect(frameworkHeading(bfw)).toBe('Example Benchmarks: related SentriFlow rules');
+  });
+
+  test('descriptions follow site design 6.1 with "with notes", 110 to 155 characters, and negate compliance only', () => {
+    expect(frameworkDescription(req)).toBe('Rules that check device settings related to Example Requirements v9.9.9 requirements, with notes. SentriFlow does not assess or certify compliance.');
+    expect(frameworkDescription(nist)).toBe('Rules that check device settings related to NIST Cybersecurity Framework 2.0 subcategories, with notes. SentriFlow does not assess or certify compliance.');
+    expect(frameworkDescription(bfw)).toBe('Rules that check device settings related to Example Benchmark recommendations, with notes. SentriFlow does not assess or certify compliance.');
+    for (const d of [frameworkDescription(nist), frameworkDescription(req), frameworkDescription(bfw), FRAMEWORKS_INDEX_DESCRIPTION]) {
+      expect({ d, ok: d.length >= 110 && d.length <= 155 }).toEqual({ d, ok: true });
+      expect(d.replace('does not assess or certify compliance', '')).not.toMatch(FRAMEWORK_BANNED);
+    }
+    expect(FRAMEWORKS_INDEX_TITLE).toBe('Frameworks: related SentriFlow rules');
+  });
+
+  test('the first table column, the rows heading and the limits item name the framework\'s own kind of control', () => {
+    expect([nist, req, bfw].map(frameworkColumn)).toEqual(['Subcategory', 'Requirement', 'Recommendation']);
+    expect([nist, req, bfw].map(frameworkRowsHeading)).toEqual(['Related rules by subcategory', 'Related rules by requirement', 'Related rules by recommendation']);
+    expect(frameworkNotSettings(nist)).toBe('Anything about subcategories that are not device settings.');
+    expect(frameworkNotSettings(req)).toBe('Anything about requirements that are not device settings.');
+  });
+
+  test('"How these were chosen" names the source, the separate check and the selection rule, in the framework\'s own units; no reviewer', () => {
+    expect(howMappingsWereChosen(nist)).toBe(
+      'Each mapping was drafted from NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0 and checked against it by a separate automated pass; an independent automated review then checked a sample. A rule is listed only where the setting it checks is directly named by, or is a common way to meet, the subcategory. Subcategories that are only about process, people or documentation have no rules and are not listed.',
+    );
+    expect(howMappingsWereChosen(nist)).not.toMatch(/requirement/i);
+    expect(howMappingsWereChosen(req)).toBe(
+      'Each mapping was drafted from Example Requirements v9.9.9, example.org and checked against it by a separate automated pass; an independent automated review then checked a sample. A rule is listed only where the setting it checks is directly named by, or is a common way to meet, the requirement. Requirements that are only about process, people or documentation have no rules and are not listed.',
+    );
+    expect(howMappingsWereChosen(bfw)).toStartWith('Each mapping was drafted from the public recommendation listing of its benchmark and checked against it by a separate automated pass; an independent automated review then checked a sample.');
+    for (const f of [nist, req, bfw]) expect(howMappingsWereChosen(f)).not.toMatch(/reviewed by|\bperson\b/i);
+  });
+
+  test('one "checked against" per source and date, in order of first appearance', () => {
+    expect(frameworkChecks(nist.controls)).toEqual([{ source: NIST, date: '2026-12-04' }, { source: NIST, date: '2026-12-05' }]);
+    expect(frameworkChecks(bfw.controls.slice(0, 2))).toEqual([{ source: L1, date: '2026-12-04' }, { source: L2, date: '2026-12-04' }]);
+  });
+
+  test('benchmark controls are grouped by benchmark in declaration order, without empty groups; others form one group', () => {
+    const groups = frameworkGroups(bfw);
+    expect(groups.map((g) => [g.benchmark?.id, g.controls.map((c) => c.id)])).toEqual([['a', ['1.1.1', '1.2.2']], ['c', ['2.1']]]);
+    expect(frameworkGroups(nist)).toEqual([{ controls: nist.controls }]);
+  });
+
+  test('a benchmark control has the level of the listing it was checked against', () => {
+    const a = bfw.benchmarks?.[0];
+    expect(bfw.controls.map((c) => frameworkControlLevel(c, a))).toEqual([1, 2, undefined]);
+    expect(frameworkControlLevel(nist.controls[0] as SiteFrameworkControl, undefined)).toBeUndefined();
+  });
+
+  test('pci-dss slug titles are marked as our own labels (ruling C5); other frameworks need no note', () => {
+    // The note is the code's fixed text for the pci-dss slug.
+    expect(frameworkTitleNote(req)).toBe("The requirement titles are SentriFlow's own short labels, not quotes from PCI DSS.");
+    expect(frameworkTitleNote(nist)).toBeUndefined();
+    expect(frameworkTitleNote(bfw)).toBeUndefined();
+  });
+
+  test('the index: one sentence per framework, no counts; the disclaimer names every published framework and their units', () => {
+    const all = [vendor('cisco-ios', 'Cisco IOS'), vendor('cisco-nxos', 'NX-OS'), vendor('juniper-junos', 'Junos')];
+    expect(frameworkSummary(nist, all)).toBe('Subcategories that a device setting relates to, each with the SentriFlow rules that check that setting.');
+    expect(frameworkSummary(bfw, all)).toBe('Recommendations of the benchmarks for Cisco IOS and Junos that a device setting relates to, each with the SentriFlow rules that check that setting.');
+    expect(frameworksDisclaimer([nist])).toBe(
+      'SentriFlow does not assess or certify compliance with NIST Cybersecurity Framework 2.0. The rules on these pages check device settings that relate to the subcategories listed there. Passing them is not evidence of compliance, and failing one does not by itself mean non-compliance. Your assessor decides what applies to your environment.',
+    );
+    // Frameworks with different units: "controls".
+    expect(frameworksDisclaimer([nist, req, bfw])).toBe(
+      'SentriFlow does not assess or certify compliance with NIST Cybersecurity Framework 2.0, Example Requirements v9.9.9 or Example Benchmarks. The rules on these pages check device settings that relate to the controls listed there. Passing them is not evidence of compliance, and failing one does not by itself mean non-compliance. Your assessor decides what applies to your environment.',
+    );
+    expect(frameworksDisclaimer([req])).toContain('relate to the requirements listed there.');
+    for (const f of [nist, req, bfw]) expect(frameworkSummary(f, all)).not.toMatch(/\d/);
+  });
+});
+

@@ -50,11 +50,11 @@ line vty 0 4                           ← No access-class (unrestricted access)
 
 **Use cases:**
 - Pre-deployment validation in CI/CD pipelines
-- Security audits and compliance checks
+- Security hardening checks
 - Configuration drift detection
 - Enforcing organizational standards
 
-> **Note**: SentriFlow is a configuration validation tool that assesses alignment with security standards and policies. It provides technical control assessments but does not certify compliance with regulatory frameworks. Final compliance certification is the responsibility of qualified auditors.
+> **Note**: SentriFlow is a linter. It checks configuration settings; it does not assess or certify compliance with any standard.
 
 ---
 
@@ -130,7 +130,7 @@ Cisco ASA and Cisco IOS-XR are not yet supported. Vendor auto-detection reports 
 |---------|-------------|
 | [@sentriflow/core](packages/core) | Parsing engine and rule runtime. Zero dependencies. |
 | [@sentriflow/cli](packages/cli) | Command-line interface with JSON/SARIF output. |
-| [@sentriflow/rules-default](packages/rules-default) | <!-- rule-count:total -->569<!-- /rule-count --> built-in rules for every supported vendor. Bundled in the CLI and the extension; not published to npm. |
+| [@sentriflow/rules-default](packages/rules-default) | <!-- rule-count:total -->608<!-- /rule-count --> built-in rules for every supported vendor. Bundled in the CLI and the extension; not published to npm. |
 | [sentriflow-vscode](packages/vscode) | VS Code extension for real-time validation. |
 
 ---
@@ -224,7 +224,7 @@ See the **[Rule Authoring Guide](docs/RULE_AUTHORING_GUIDE.md)** for complete do
 
 SentriFlow is open source under the Apache License 2.0. The engine, CLI, VS Code extension and every built-in rule are in this repository; each check ships with its severity, description, remediation text and security metadata in `@sentriflow/rules-default`.
 
-Rules do not carry framework control mappings (which rule maps to which NIST CSF, PCI DSS or CIS control); the project does not ship them. See [LICENSING.md](LICENSING.md).
+The website lists the [related NIST CSF 2.0 controls](https://www.sentriflow.com.au/frameworks/nist-csf/) and the [related PCI DSS v4.0.1 controls](https://www.sentriflow.com.au/frameworks/pci-dss/): which rules check a setting that relates to a NIST CSF 2.0 subcategory or a PCI DSS v4.0.1 requirement, each mapping checked against its source (NIST CSWP 29, PCI DSS v4.0.1). The PCI DSS requirement titles are SentriFlow's own short labels. The data is in [`packages/rules-default/content/frameworks/`](packages/rules-default/content/frameworks/). They are related controls only: SentriFlow does not assess or certify a network against a framework, and the rules themselves carry no framework tags. See [LICENSING.md](LICENSING.md).
 
 ---
 

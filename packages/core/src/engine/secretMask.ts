@@ -276,8 +276,8 @@ const STORAGE_WORDS: ReadonlySet<string> = new Set([
   ...PRIV_ALGORITHMS,
 ]);
 
-/** Words after `key` that name something other than a secret (`key chain K`, `crypto key generate`). */
-const KEY_NOT_SECRET: ReadonlySet<string> = new Set(['chain', 'generate', 'zeroize', 'import', 'export', 'storage', 'pubkey', 'rsa', 'ec']);
+/** Words after `key` that name something other than a secret (`key chain K`, `crypto key generate`, NX-OS `ssh key dsa` / `ssh key ecdsa 256`). */
+const KEY_NOT_SECRET: ReadonlySet<string> = new Set(['chain', 'generate', 'zeroize', 'import', 'export', 'storage', 'pubkey', 'rsa', 'dsa', 'ec', 'ecdsa']);
 
 /** Options of `snmp-server host` before the community (`vrf X`, `traps`, `version 2c`). */
 const SNMP_HOST_FLAGS: ReadonlySet<string> = new Set(['informs', 'inform', 'traps', 'trap', 'auth', 'noauth', 'priv', 'community']);
@@ -351,6 +351,17 @@ const SKIP_TEXT: ReadonlySet<string> = new Set([...SKIP_ALWAYS, 'text']);
 const SKIP_NONE: ReadonlySet<string> = new Set();
 
 /**
+ * NX-OS password policy commands, the whole line after `password` (itself
+ * first, or after `no`): `password strength-check`, `password secure-mode`,
+ * `password prompt username`. Any other word after them may be a password.
+ */
+const PASSWORD_POLICIES: readonly string[] = ['strength-check', 'secure-mode', 'prompt username'];
+const isPasswordPolicy = (tokens: readonly Token[], i: number): boolean => {
+  const rest = tokens.slice(i + 1).map((t) => t.word).join(' ');
+  return PASSWORD_POLICIES.includes(rest);
+};
+
+/**
  * Index of the token where the secret value starts, after the keyword at
  * `i` and its storage words; -1 when `tokens[i]` does not start a secret.
  */
@@ -364,6 +375,7 @@ const valueAfter = (scan: LineScan, i: number): number => {
   let from: number;
   let skip: ReadonlySet<string> = SKIP_ALWAYS;
   let storage = true;
+  if (word === 'password' && (i === 0 || (i === 1 && first === 'no')) && isPasswordPolicy(tokens, i)) return -1;
   if (word === 'password' && i === 0) {
     from = i + 1;
     skip = SKIP_AOS_PASSWORD;

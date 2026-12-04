@@ -1,1 +1,18 @@
 title: "Secrets must not be in plain text, and $9$ secrets need a master password"
+checks: |
+  Reads the whole configuration once on Juniper Junos, configuration groups included, and reports each secret at its line. The secrets read are the values of `secret`, `shared-secret`, `authentication-key`, `hello-authentication-key`, `simple-password`, `authentication-password`, `privacy-password`, `privacy-key` and `cak` statements, Challenge Handshake Authentication Protocol (CHAP) and Password Authentication Protocol (PAP) secrets and passwords, the `value` of a Network Time Protocol (NTP) `authentication-key`, the key of Open Shortest Path First (OSPF) `md5 <n> key`, and `ascii-text` or `hexadecimal` after `pre-shared-key` or `key`. Hashed login passwords (`encrypted-password`) are not read, statements marked `inactive:` are not read, and a placeholder such as `<removed>` is not judged.
+
+  A value in neither `$9$` nor `$8$` form is a plain-text secret: an `error` for each one. Secrets in `$9$` form get one `warning` for the whole file, at the first of them, when the configuration has no `master-password` statement and no `$8$` value; the message names up to three of them. A master password that the device displays as protected, `protect: master-password { ... }`, is not recognised in brace form, so `$9$` secrets beside it still get the warning, which then wrongly says no master password is configured; in `set` form it is recognised. That warning is not given when only part of a configuration is checked, such as an editor selection or snippet. `$8$` values pass.
+
+  Each message prints the statement's path with the value masked as `****`. With no finding, the rule passes once, at the first line.
+why: |
+  Junos OS stores shared secrets in `$9$` form, which Juniper describes as an obfuscation algorithm that does not give configuration secrets very strong encryption: the `request system decrypt password` command turns a `$9$` value back into plain text. With a master password configured, Junos derives a key from it with the Password-Based Key Derivation Function 2 (PBKDF2) and encrypts secrets such as the Remote Authentication Dial-In User Service (RADIUS) password and Internet Key Exchange (IKE) pre-shared keys with the Advanced Encryption Standard (AES), using a 256-bit key in Galois/Counter Mode (AES256-GCM), as `$8$` strings. The master password itself is not stored in the configuration, and `$8$` secrets can only be shared between devices that use the same master password.
+sources:
+  - title: "Juniper Junos OS: Master Password for Configuration Encryption"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/topic-map/master-password-configuration-encryption.html
+  - title: "Juniper Junos OS CLI reference: master-password"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/master-password-edit-system.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/topic-map/master-password-configuration-encryption.html
+  date: 2026-12-04
+topic: plaintext-passwords
