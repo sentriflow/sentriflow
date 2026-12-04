@@ -70,7 +70,7 @@ export const FRAMEWORKS_PUBLISHED = envFlag('SITE_FRAMEWORKS_PUBLISHED', true);
 
 /**
  * The framework slugs whose mappings passed the independent review (decisions
- * 0022 §3 and 0025): NIST CSF 2.0 on a sample, PCI DSS v4.0.1 on every pair. A
+ * 0022 §3 and 0025): NIST CSF 2.0 and PCI DSS v4.0.1, each on a sample. A
  * slug is added here only after that review has passed and its verdict is
  * recorded. A framework is published only when it is
  * listed here, FRAMEWORKS_PUBLISHED is on and it has at least five related rules
