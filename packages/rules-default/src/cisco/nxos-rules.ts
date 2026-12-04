@@ -607,6 +607,279 @@ export const NxosPasswordMinLength: IRule = {
   }),
 };
 
+// ============================================================================
+// AAA servers, accounting and login logging
+// ============================================================================
+
+const LOGIN_GROUP = /^aaa\s+authentication\s+login\s+default\s+group\s+(\S+)/i;
+
+/** The first `aaa authentication login default group <g> ...` line and its first group name. */
+const loginGroup = (index: NxosIndex): { line: NxosLine; group: string } | undefined => {
+  for (const line of index.top) {
+    const group = line.text.match(LOGIN_GROUP)?.[1];
+    if (group) return { line, group };
+  }
+  return undefined;
+};
+
+/**
+ * NXOS-AAA-003: Login must use a TACACS+ or RADIUS server group
+ *
+ * The default login authentication method is local. `aaa authentication login
+ * default group <group>` sends logins to a TACACS+ or RADIUS server group; the
+ * local accounts remain the fallback when no server answers.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
+ */
+export const NxosRemoteAaaLogin: IRule = {
+  id: 'NXOS-AAA-003',
+  vendor: 'cisco-nxos',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Login must use a TACACS+ or RADIUS server group (NX-OS)',
+    remediation:
+      'Define a TACACS+ or RADIUS server group ("aaa group server tacacs+ <group>") and use it for login ("aaa authentication login default group <group>"); local accounts remain the fallback when no server answers.',
+    security: { cwe: ['CWE-1390'] },
+    tags: tags('aaa', 'tacacs', 'radius'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-AAA-003';
+    const login = loginGroup(index);
+    if (login) return [passAt(id, login.line.node, `Login authenticates against the "${login.group}" server group.`)];
+    if (index.whole) {
+      return [
+        failAt(
+          id,
+          anchor,
+          'warning',
+          'No "aaa authentication login default group" is configured: login uses only local accounts.',
+          true
+        ),
+      ];
+    }
+    return [passAt(id, anchor, 'Not a whole configuration: the login method is not judged.')];
+  }),
+};
+
+/**
+ * NXOS-AAA-004: Login authentication must not fall back to no authentication
+ *
+ * With `none` in the method list, "no authentication is performed if you are
+ * unable to authenticate using AAA group g1". Without it the switch falls
+ * back to local accounts.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+ */
+export const NxosAaaNoneMethod: IRule = {
+  id: 'NXOS-AAA-004',
+  vendor: 'cisco-nxos',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Login authentication must not fall back to no authentication (NX-OS)',
+    remediation:
+      'Remove "none" from "aaa authentication login default|console ..."; without it the switch falls back to local accounts when no AAA server answers.',
+    security: { cwe: ['CWE-287'] },
+    tags: tags('aaa', 'login'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-AAA-004';
+    const offenders = topMatching(index, /^aaa\s+authentication\s+login\s+(?:default|console)\b/i).filter((l) =>
+      l.text.toLowerCase().split(/\s+/).slice(4).includes('none')
+    );
+    if (offenders.length === 0) return [passAt(id, anchor, 'No login method list ends in "none".')];
+    return offenders.map((l) =>
+      failAt(id, l.node, 'error', `"${l.text}" lets anyone log in without authentication when the servers do not answer: remove "none".`)
+    );
+  }),
+};
+
+/**
+ * NXOS-AAA-005: AAA accounting must be sent to a server group
+ *
+ * `aaa accounting default group <group>` sends information about each EXEC and
+ * configuration command to the TACACS+ and RADIUS servers; the default
+ * accounting method is local. Judged only when login uses a server group
+ * (NXOS-AAA-003 covers the rest).
+ *
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+ */
+export const NxosAaaAccounting: IRule = {
+  id: 'NXOS-AAA-005',
+  vendor: 'cisco-nxos',
+  category: 'Logging',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'AAA accounting must be sent to a server group (NX-OS)',
+    remediation:
+      'Configure "aaa accounting default group <group>" so every command entered is recorded on the AAA servers.',
+    tags: tags('aaa', 'accounting'),
+  },
+  check: judgedOnce((index) => {
+    const id = 'NXOS-AAA-005';
+    const login = loginGroup(index);
+    if (!login) return [];
+    const accounting = topMatching(index, /^aaa\s+accounting\s+default\s+group\s+\S+/i)[0];
+    if (accounting) return [passAt(id, accounting.node, 'AAA accounting is sent to a server group.')];
+    return [
+      failAt(
+        id,
+        login.line.node,
+        'warning',
+        `Login uses the "${login.group}" server group but no "aaa accounting default group" is configured: commands entered are not recorded on the AAA servers.`,
+        true
+      ),
+    ];
+  }),
+};
+
+/**
+ * NXOS-AAA-006: Commands must be authorised by TACACS+ when TACACS+ handles login
+ *
+ * Command authorization sends each EXEC and configuration command to the
+ * TACACS+ server, which permits or denies it: `aaa authorization commands
+ * default group <group> [local]` and `aaa authorization config-commands default
+ * group <group> [local]`. RADIUS has no command authorization, so only a
+ * TACACS+ login group is judged.
+ *
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
+ */
+export const NxosAaaCommandAuthorization: IRule = {
+  id: 'NXOS-AAA-006',
+  vendor: 'cisco-nxos',
+  category: 'Authentication',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Commands must be authorised by TACACS+ when TACACS+ handles login (NX-OS)',
+    remediation:
+      'Configure "aaa authorization commands default group <group> local" and "aaa authorization config-commands default group <group> local".',
+    security: { cwe: ['CWE-862'] },
+    tags: tags('aaa', 'tacacs', 'authorization'),
+  },
+  check: judgedOnce((index) => {
+    const id = 'NXOS-AAA-006';
+    const login = loginGroup(index);
+    if (!login) return [];
+    const tacacs =
+      login.group.toLowerCase() === 'tacacs+' ||
+      index.top.some((l) => l.text.match(/^aaa\s+group\s+server\s+tacacs\+\s+(\S+)/i)?.[1] === login.group);
+    if (!tacacs) return [];
+    const authz = topMatching(index, /^aaa\s+authorization\s+(?:config-)?commands\s+default\s+group\s+\S+/i)[0];
+    if (authz) return [passAt(id, authz.node, 'Commands are authorised by a server group.')];
+    return [
+      failAt(
+        id,
+        login.line.node,
+        'info',
+        `Login uses the TACACS+ group "${login.group}" but no "aaa authorization commands default group" is configured: the TACACS+ server does not authorise each command.`,
+        true
+      ),
+    ];
+  }),
+};
+
+/**
+ * NXOS-AAA-007: TACACS+ and RADIUS servers must have a shared key
+ *
+ * "You must configure the TACACS+ secret key to authenticate the switch to the
+ * TACACS+ server", and RADIUS likewise: a global `tacacs-server key` or
+ * `radius-server key`, or `key <key>` on the `host` line. `key radsec` (RadSec
+ * servers) counts as a key. Messages never echo configuration values.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-radius.html
+ */
+export const NxosAaaServerKey: IRule = {
+  id: 'NXOS-AAA-007',
+  vendor: 'cisco-nxos',
+  category: 'Authentication',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'TACACS+ and RADIUS servers must have a shared key (NX-OS)',
+    remediation:
+      'Configure a key for every server: a global "tacacs-server key <key>" or "radius-server key <key>", or "key <key>" on each "tacacs-server host" or "radius-server host" line.',
+    security: { cwe: ['CWE-319'] },
+    tags: tags('aaa', 'tacacs', 'radius'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-AAA-007';
+    const results: RuleResult[] = [];
+    for (const protocol of ['tacacs', 'radius']) {
+      const hasGlobalKey = index.top.some((l) => new RegExp(`^${protocol}-server\\s+key\\s+\\S`, 'i').test(l.text));
+      if (hasGlobalKey) continue;
+      for (const l of index.top) {
+        const words = l.text.toLowerCase().split(/\s+/);
+        if (words[0] !== `${protocol}-server` || words[1] !== 'host' || !words[2] || words.includes('key')) continue;
+        results.push(
+          failAt(
+            id,
+            l.node,
+            'error',
+            `The ${protocol === 'tacacs' ? 'TACACS+' : 'RADIUS'} server ${l.text.split(/\s+/)[2] ?? ''} has no key and no global "${protocol}-server key" is set: the switch cannot authenticate to it.`
+          )
+        );
+      }
+    }
+    if (results.length > 0) return results;
+    return [passAt(id, anchor, 'Every TACACS+ and RADIUS server has a key.')];
+  }),
+};
+
+/**
+ * NXOS-AAA-008: Failed login attempts must be logged
+ *
+ * `login on-failure log` "logs all failed authentication messages to the
+ * configured syslog server only if the logging level is set to 6", so it needs
+ * `logging level authpriv 6` as well.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+ */
+export const NxosLoginFailureLog: IRule = {
+  id: 'NXOS-AAA-008',
+  vendor: 'cisco-nxos',
+  category: 'Logging',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Failed login attempts must be logged (NX-OS)',
+    remediation:
+      'Configure "login on-failure log" and "logging level authpriv 6" so failed logins reach the syslog server.',
+    tags: tags('aaa', 'logging', 'login'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-AAA-008';
+    const line = topMatching(index, /^login\s+on-failure\s+log\s*$/i)[0];
+    if (line) return [passAt(id, line.node, 'Failed logins are logged.')];
+    if (index.whole) {
+      return [
+        failAt(
+          id,
+          anchor,
+          'info',
+          'No "login on-failure log" is configured: failed logins are not logged (it needs "logging level authpriv 6" too).',
+          true
+        ),
+      ];
+    }
+    return [passAt(id, anchor, 'Not a whole configuration: failed-login logging is not judged.')];
+  }),
+};
+
 export const allNxosRules: IRule[] = [
   NxosSshKeyStrength,
   NxosSshAlgorithms,
@@ -620,4 +893,10 @@ export const allNxosRules: IRule[] = [
   NxosNxapiTls,
   NxosPasswordStrengthCheck,
   NxosPasswordMinLength,
+  NxosRemoteAaaLogin,
+  NxosAaaNoneMethod,
+  NxosAaaAccounting,
+  NxosAaaCommandAuthorization,
+  NxosAaaServerKey,
+  NxosLoginFailureLog,
 ];

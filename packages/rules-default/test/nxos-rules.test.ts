@@ -3,7 +3,13 @@ import { CiscoNXOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core
 import type { ConfigNode, IRule } from '@sentriflow/core';
 import { CiscoNoPlaintextPasswords, NxosSecretStorage } from '../src/cisco/ios-rules';
 import {
+  NxosAaaAccounting,
+  NxosAaaCommandAuthorization,
+  NxosAaaNoneMethod,
+  NxosAaaServerKey,
   NxosConsoleExecTimeout,
+  NxosLoginFailureLog,
+  NxosRemoteAaaLogin,
   NxosBannerDisclosure,
   NxosBannerRequired,
   NxosLoginBlockFor,
@@ -450,5 +456,244 @@ describe('statements after a feature line', () => {
     expect(http).toHaveLength(1);
     expect(http[0]?.loc?.startLine).toBe(lineOf(config, 'nxapi http'));
     expect(failures(NxosPasswordStrengthCheck, config, CiscoNXOSSchema)).toHaveLength(1);
+  });
+});
+
+describe('NXOS-AAA-003', () => {
+  const warn = 'No "aaa authentication login default group" is configured: login uses only local accounts.';
+
+  test('a whole configuration with local login only is an absent warning at the first line', () => {
+    const f = failures(NxosRemoteAaaLogin, 'hostname leaf1\nfeature ssh\n', CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('warning');
+    expect(f[0]?.absent).toBe(true);
+    expect(f[0]?.nodeId).toBe('hostname leaf1');
+    expect(f[0]?.message).toBe(warn);
+    expect(f[0]?.loc?.startLine).toBe(0);
+  });
+
+  test('an explicit local method is the same finding; a fragment gets none', () => {
+    const f = failures(NxosRemoteAaaLogin, 'hostname leaf1\naaa authentication login default local\n', CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.message).toBe(warn);
+    expect(failures(NxosRemoteAaaLogin, 'aaa authentication login default local\n', CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosRemoteAaaLogin, 'feature ssh\n', CiscoNXOSSchema)).toEqual([]);
+  });
+
+  test('a server group passes at the login line', () => {
+    const config =
+      'hostname leaf1\nfeature tacacs+\ntacacs-server host 192.0.2.10 key 7 "example-key"\naaa group server tacacs+ TACACS\n  server 192.0.2.10\n  use-vrf management\naaa authentication login default group TACACS\n';
+    expect(failures(NxosRemoteAaaLogin, config, CiscoNXOSSchema)).toEqual([]);
+    const r = results(NxosRemoteAaaLogin, config);
+    expect(r).toHaveLength(1);
+    expect(r[0]?.passed).toBe(true);
+    expect(r[0]?.message).toBe('Login authenticates against the "TACACS" server group.');
+    expect(r[0]?.nodeId).toBe('aaa authentication login default group TACACS');
+    expect(r[0]?.loc?.startLine).toBe(lineOf(config, 'aaa authentication login'));
+  });
+
+  test('the built-in group names pass', () => {
+    expect(failures(NxosRemoteAaaLogin, 'hostname leaf1\naaa authentication login default group radius\n', CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosRemoteAaaLogin, 'hostname leaf1\naaa authentication login default group tacacs+\n', CiscoNXOSSchema)).toEqual([]);
+  });
+});
+
+describe('NXOS-AAA-004', () => {
+  test('none in the default method list is an error on its line', () => {
+    const config = 'hostname leaf1\naaa authentication login default group TACACS none\n';
+    const f = failures(NxosAaaNoneMethod, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('error');
+    expect(f[0]?.nodeId).toBe('aaa authentication login default group TACACS none');
+    expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'aaa authentication'));
+    expect(f[0]?.message).toBe(
+      '"aaa authentication login default group TACACS none" lets anyone log in without authentication when the servers do not answer: remove "none".'
+    );
+  });
+
+  test('the console method list counts, one finding per line', () => {
+    const config = 'hostname leaf1\naaa authentication login console none\naaa authentication login default group RAD none\n';
+    const f = failures(NxosAaaNoneMethod, config, CiscoNXOSSchema);
+    expect(f.map((r) => r.loc?.startLine)).toEqual([lineOf(config, 'login console'), lineOf(config, 'login default')]);
+  });
+
+  test('a group named none-servers, fallback lines and a clean list pass', () => {
+    expect(failures(NxosAaaNoneMethod, 'hostname leaf1\naaa authentication login default group none-servers\n', CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosAaaNoneMethod, 'hostname leaf1\naaa authentication login default group TACACS\n', CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosAaaNoneMethod, 'hostname leaf1\naaa authentication login error-enable\n', CiscoNXOSSchema)).toEqual([]);
+    const r = results(NxosAaaNoneMethod, 'hostname leaf1\naaa authentication login default group TACACS\n');
+    expect(r[0]?.passed).toBe(true);
+    expect(r[0]?.nodeId).toBe('hostname leaf1');
+  });
+});
+
+describe('NXOS-AAA-005', () => {
+  const login = 'hostname leaf1\naaa authentication login default group TACACS\n';
+
+  test('server-group login without accounting is a warning on the login line', () => {
+    const f = failures(NxosAaaAccounting, login, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('warning');
+    expect(f[0]?.absent).toBe(true);
+    expect(f[0]?.nodeId).toBe('aaa authentication login default group TACACS');
+    expect(f[0]?.loc?.startLine).toBe(lineOf(login, 'aaa authentication'));
+    expect(f[0]?.message).toBe(
+      'Login uses the "TACACS" server group but no "aaa accounting default group" is configured: commands entered are not recorded on the AAA servers.'
+    );
+  });
+
+  test('accounting to a group passes at its line', () => {
+    const config = `${login}aaa accounting default group TACACS\n`;
+    expect(failures(NxosAaaAccounting, config, CiscoNXOSSchema)).toEqual([]);
+    const r = results(NxosAaaAccounting, config);
+    expect(r).toHaveLength(1);
+    expect(r[0]?.passed).toBe(true);
+    expect(r[0]?.loc?.startLine).toBe(lineOf(config, 'aaa accounting'));
+  });
+
+  test('local accounting, local login and fragments are not judged', () => {
+    expect(results(NxosAaaAccounting, `${login}aaa accounting default local\n`).filter((r) => !r.passed)).toHaveLength(1);
+    expect(results(NxosAaaAccounting, 'hostname leaf1\naaa authentication login default local\n')).toEqual([]);
+    expect(results(NxosAaaAccounting, 'hostname leaf1\n')).toEqual([]);
+  });
+});
+
+describe('NXOS-AAA-006', () => {
+  const tacacs = 'hostname leaf1\naaa group server tacacs+ TACACS\n  server 192.0.2.10\naaa authentication login default group TACACS\n';
+
+  test('TACACS+ login without command authorization is an info on the login line', () => {
+    const f = failures(NxosAaaCommandAuthorization, tacacs, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('info');
+    expect(f[0]?.absent).toBe(true);
+    expect(f[0]?.nodeId).toBe('aaa authentication login default group TACACS');
+    expect(f[0]?.loc?.startLine).toBe(lineOf(tacacs, 'aaa authentication'));
+    expect(f[0]?.message).toBe(
+      'Login uses the TACACS+ group "TACACS" but no "aaa authorization commands default group" is configured: the TACACS+ server does not authorise each command.'
+    );
+  });
+
+  test('either authorization form passes', () => {
+    for (const line of ['aaa authorization commands default group TACACS local', 'aaa authorization config-commands default group TACACS local']) {
+      const config = `${tacacs}${line}\n`;
+      expect(failures(NxosAaaCommandAuthorization, config, CiscoNXOSSchema)).toEqual([]);
+      const r = results(NxosAaaCommandAuthorization, config);
+      expect(r).toHaveLength(1);
+      expect(r[0]?.nodeId).toBe(line);
+    }
+  });
+
+  test('the built-in tacacs+ group is judged', () => {
+    expect(failures(NxosAaaCommandAuthorization, 'hostname leaf1\naaa authentication login default group tacacs+\n', CiscoNXOSSchema)).toHaveLength(1);
+  });
+
+  test('a RADIUS group, local login and fragments give no result', () => {
+    const radius = 'hostname leaf1\naaa group server radius RAD\n  server 192.0.2.11\naaa authentication login default group RAD\n';
+    expect(results(NxosAaaCommandAuthorization, radius)).toEqual([]);
+    expect(results(NxosAaaCommandAuthorization, 'hostname leaf1\naaa authentication login default group radius\n')).toEqual([]);
+    expect(results(NxosAaaCommandAuthorization, 'hostname leaf1\n')).toEqual([]);
+  });
+});
+
+describe('NXOS-AAA-007', () => {
+  test('a TACACS+ host without a key is an error on its line', () => {
+    const config = 'hostname leaf1\nfeature tacacs+\ntacacs-server host 192.0.2.10\n';
+    const f = failures(NxosAaaServerKey, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('error');
+    expect(f[0]?.nodeId).toBe('tacacs-server host 192.0.2.10');
+    expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'tacacs-server host'));
+    expect(f[0]?.message).toBe(
+      'The TACACS+ server 192.0.2.10 has no key and no global "tacacs-server key" is set: the switch cannot authenticate to it.'
+    );
+    expect(f[0]?.message).not.toContain('****');
+  });
+
+  test('a RADIUS host without a key, and options other than key, are findings', () => {
+    const r = failures(NxosAaaServerKey, 'hostname leaf1\nradius-server host 192.0.2.11 authentication accounting\n', CiscoNXOSSchema);
+    expect(r).toHaveLength(1);
+    expect(r[0]?.nodeId).toBe('radius-server host 192.0.2.11 authentication accounting');
+    expect(r[0]?.message).toBe(
+      'The RADIUS server 192.0.2.11 has no key and no global "radius-server key" is set: the switch cannot authenticate to it.'
+    );
+    const t = failures(NxosAaaServerKey, 'hostname leaf1\ntacacs-server host 192.0.2.10 port 49 timeout 5\n', CiscoNXOSSchema);
+    expect(t).toHaveLength(1);
+    expect(t[0]?.nodeId).toBe('tacacs-server host 192.0.2.10 port 49 timeout 5');
+  });
+
+  test('a key on the host line passes and its value is in no message or nodeId', () => {
+    const config = 'hostname leaf1\ntacacs-server host 192.0.2.10 key 7 "example-key"\n';
+    expect(failures(NxosAaaServerKey, config, CiscoNXOSSchema)).toEqual([]);
+    const r = results(NxosAaaServerKey, config);
+    expect(r).toHaveLength(1);
+    expect(r[0]?.passed).toBe(true);
+    expect(JSON.stringify(r)).not.toContain('example-key');
+  });
+
+  test('a global key covers the hosts of its protocol only', () => {
+    const config = 'hostname leaf1\ntacacs-server key 7 "example-key"\ntacacs-server host 192.0.2.10\nradius-server host 192.0.2.11\n';
+    const f = failures(NxosAaaServerKey, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.nodeId).toBe('radius-server host 192.0.2.11');
+    expect(JSON.stringify(results(NxosAaaServerKey, config))).not.toContain('example-key');
+    const ok = 'hostname leaf1\nfeature tacacs+\ntacacs-server key 7 "example-key"\ntacacs-server host 192.0.2.10\n';
+    expect(failures(NxosAaaServerKey, ok, CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosAaaServerKey, 'radius-server key 0 example-key\nradius-server host 192.0.2.11\n', CiscoNXOSSchema)).toEqual([]);
+  });
+
+  test('key radsec counts as a key wherever it is on the line', () => {
+    const a = 'hostname leaf1\nradius-server host 192.0.2.11 key radsec auth-port 2083 acct-port 2083 authentication accounting\n';
+    const b = 'hostname leaf1\nradius-server host 192.0.2.11 authentication accounting key radsec auth-port 2083 acct-port 2083\n';
+    expect(failures(NxosAaaServerKey, a, CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosAaaServerKey, b, CiscoNXOSSchema)).toEqual([]);
+  });
+
+  test('a keyless host line that carries a secret is reported with the secret masked', () => {
+    const config = 'hostname leaf1\nradius-server host 192.0.2.11 test username user1 password example-pw idle-time 3\n';
+    const f = failures(NxosAaaServerKey, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.nodeId).toBe('radius-server host 192.0.2.11 test username user1 password ****');
+    expect(JSON.stringify(f)).not.toContain('example-pw');
+  });
+
+  test('no server and a fragment pass or stay silent', () => {
+    expect(failures(NxosAaaServerKey, 'hostname leaf1\n', CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosAaaServerKey, 'tacacs-server host 192.0.2.10\n', CiscoNXOSSchema)).toHaveLength(1);
+    expect(failures(NxosAaaServerKey, 'tacacs-server timeout 5\n', CiscoNXOSSchema)).toEqual([]);
+  });
+});
+
+describe('NXOS-AAA-008', () => {
+  test('a whole configuration without it is an absent info at the first line', () => {
+    const f = failures(NxosLoginFailureLog, 'hostname leaf1\nfeature ssh\n', CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('info');
+    expect(f[0]?.absent).toBe(true);
+    expect(f[0]?.nodeId).toBe('hostname leaf1');
+    expect(f[0]?.message).toBe(
+      'No "login on-failure log" is configured: failed logins are not logged (it needs "logging level authpriv 6" too).'
+    );
+  });
+
+  test('the line passes at its own position; a negated line and a fragment do not fail wrongly', () => {
+    const config = 'hostname leaf1\nlogin on-failure log\nlogging level authpriv 6\n';
+    expect(failures(NxosLoginFailureLog, config, CiscoNXOSSchema)).toEqual([]);
+    const r = results(NxosLoginFailureLog, config);
+    expect(r[0]?.passed).toBe(true);
+    expect(r[0]?.loc?.startLine).toBe(lineOf(config, 'login on-failure'));
+    expect(failures(NxosLoginFailureLog, 'hostname leaf1\nno login on-failure log\n', CiscoNXOSSchema)).toHaveLength(1);
+    expect(failures(NxosLoginFailureLog, 'feature ssh\n', CiscoNXOSSchema)).toEqual([]);
+  });
+});
+
+describe('AAA rules on unindented text', () => {
+  // body-less NX-OS one-liners must not hide later statements (parser, Task 5b)
+  const config =
+    'hostname leaf1\nfeature tacacs+\ntacacs-server host 192.0.2.10\naaa authentication login default group TACACS none\nno cdp enable\n';
+
+  test('statements after feature and host lines are judged', () => {
+    expect(failures(NxosAaaNoneMethod, config, CiscoNXOSSchema)).toHaveLength(1);
+    expect(failures(NxosAaaServerKey, config, CiscoNXOSSchema)).toHaveLength(1);
+    expect(failures(NxosRemoteAaaLogin, config, CiscoNXOSSchema)).toEqual([]);
   });
 });

@@ -7290,6 +7290,75 @@ userpassphrase min-length 6 max-length 80
 userpassphrase min-length 12 max-length 80
 `,
     },
+    'NXOS-AAA-003': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature ssh
+`,
+        pass: `hostname leaf1
+feature tacacs+
+tacacs-server host 192.0.2.10 key 7 "example-key"
+aaa group server tacacs+ TACACS
+  server 192.0.2.10
+  use-vrf management
+aaa authentication login default group TACACS
+`,
+    },
+    'NXOS-AAA-004': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+aaa authentication login default group TACACS none
+`,
+        pass: `hostname leaf1
+aaa authentication login default group TACACS
+`,
+    },
+    'NXOS-AAA-005': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+aaa authentication login default group TACACS
+`,
+        pass: `hostname leaf1
+aaa authentication login default group TACACS
+aaa accounting default group TACACS
+`,
+    },
+    'NXOS-AAA-006': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+aaa group server tacacs+ TACACS
+  server 192.0.2.10
+aaa authentication login default group TACACS
+`,
+        pass: `hostname leaf1
+aaa group server tacacs+ TACACS
+  server 192.0.2.10
+aaa authentication login default group TACACS
+aaa authorization commands default group TACACS local
+`,
+    },
+    'NXOS-AAA-007': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature tacacs+
+tacacs-server host 192.0.2.10
+`,
+        pass: `hostname leaf1
+feature tacacs+
+tacacs-server key 7 "example-key"
+tacacs-server host 192.0.2.10
+`,
+    },
+    'NXOS-AAA-008': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature ssh
+`,
+        pass: `hostname leaf1
+login on-failure log
+logging level authpriv 6
+`,
+    },
     'JUN-SEC-002': {
         vendor: 'junos',
         fail: `system {

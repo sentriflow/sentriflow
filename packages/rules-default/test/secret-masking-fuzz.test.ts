@@ -262,6 +262,8 @@ const EXTRA: Readonly<Record<string, readonly string[]>> = {
         'snmp-server host 10.1.1.1 use-vrf management\nsnmp-server host 10.1.1.1 traps version 2c {V}',
         'interface Vlan10\n  hsrp 1\n    authentication md5 key-string {V}\n  vrrp 2\n    authentication text {V}',
         'set-key ascii 0 {V}',
+        'tacacs-server host 10.1.1.1 key 7 "{V}"',
+        'radius-server host 10.1.1.2 key 0 {V} authentication accounting',
     ],
     'arista-eos': [
         'snmp-server host 10.1.1.1 version 2c {V}',
