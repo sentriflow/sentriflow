@@ -51,6 +51,8 @@ const MSG = {
         'No "aaa authentication login default" line: EOS then authenticates logins against local accounts only. Configure centralized authentication (TACACS+/RADIUS).',
     aaaLocal: 'AAA uses local-only authentication. Configure centralized authentication (TACACS+/RADIUS).',
     aaaPass: 'The default login authentication list is not local-only.',
+    aaaNone:
+        'The default login list is "none", which EOS counts as success for every access attempt: any user gets in without credentials being checked. Name a real method first, for example "group tacacs+ local".',
     cpAbsent:
         'No custom control-plane ACL: EOS applies default-control-plane-acl, which permits SSH, Telnet, HTTP(S), SNMP and BGP from any source. Apply an ACL that limits them to trusted sources.',
     cpVrfOnly: (vrfs: string) =>
@@ -192,6 +194,56 @@ const task1: DefectCase[] = [
         vendor: 'arista',
         name: 'only a console list',
         config: 'hostname sw1\naaa authentication login console group tacacs+ local\n',
+        expect: absent('warning', MSG.aaaAbsent),
+    },
+    // ARISTA-MGMT-007: a default login list of none
+    {
+        rule: 'ARISTA-MGMT-007',
+        vendor: 'arista',
+        name: 'none alone',
+        config: 'hostname sw1\naaa authentication login default none\n',
+        expect: { fail: 1, level: 'error', absent: false, message: exact(MSG.aaaNone), lines: [1], results: 1 },
+    },
+    {
+        rule: 'ARISTA-MGMT-007',
+        vendor: 'arista',
+        name: 'none first',
+        config: 'hostname sw1\naaa authentication login default none group tacacs+ local\n',
+        expect: { fail: 1, level: 'error', absent: false, message: exact(MSG.aaaNone), lines: [1], results: 1 },
+    },
+    {
+        rule: 'ARISTA-MGMT-007',
+        vendor: 'arista',
+        name: 'local none (none as a fallback)',
+        config: 'hostname sw1\naaa authentication login default local none\n',
+        expect: present(1, MSG.aaaLocal),
+    },
+    {
+        rule: 'ARISTA-MGMT-007',
+        vendor: 'arista',
+        name: 'tacacs then none (none as a fallback)',
+        config: 'hostname sw1\naaa authentication login default group tacacs+ none\n',
+        expect: passes(MSG.aaaPass),
+    },
+    {
+        rule: 'ARISTA-MGMT-007',
+        vendor: 'arista',
+        name: 'last wins: none replaced by tacacs',
+        config: 'hostname sw1\naaa authentication login default none\naaa authentication login default group tacacs+ local\n',
+        expect: passes(MSG.aaaPass),
+    },
+    {
+        rule: 'ARISTA-MGMT-007',
+        vendor: 'arista',
+        name: 'last wins: tacacs replaced by none',
+        config: 'hostname sw1\naaa authentication login default group tacacs+ local\naaa authentication login default none\n',
+        expect: { fail: 1, level: 'error', absent: false, message: exact(MSG.aaaNone), lines: [2], results: 1 },
+    },
+    {
+        rule: 'ARISTA-MGMT-007',
+        vendor: 'arista',
+        name: 'none on the console list only',
+        config: 'hostname sw1\naaa authentication login console none\n',
         expect: absent('warning', MSG.aaaAbsent),
     },
     // ARISTA-CTRL-001: control-plane ACL

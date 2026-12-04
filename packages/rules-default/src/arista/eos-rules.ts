@@ -1368,8 +1368,11 @@ export const EosTelnetDisabled: IRule = {
  * When the default login list is not configured, EOS sets it to local
  * (https://www.arista.com/assets/data/docs/Manuals/EOS-4.20.1F-Manual.pdf):
  * a configuration without an "aaa authentication login default" line
- * authenticates locally only, like an explicit local-only list. Judged once
- * for the whole configuration.
+ * authenticates locally only, like an explicit local-only list. The manual
+ * says of the method "none" that all access attempts succeed, so a default
+ * list that starts with "none" (or is only "none") lets every login in. A
+ * later default list replaces an earlier one, so the last line is judged.
+ * Judged once for the whole configuration.
  */
 export const EosAaaCentralAuthentication: IRule = {
   id: 'ARISTA-MGMT-007',
@@ -1390,8 +1393,8 @@ export const EosAaaCentralAuthentication: IRule = {
   check: judgeOnce((statements, anchor) => {
     const id = 'ARISTA-MGMT-007';
     const lists = statementsMatching(statements, /^aaa\s+authentication\s+login\s+default\s/i);
-    const first = lists[0];
-    if (!first) {
+    const list = lists[lists.length - 1];
+    if (!list) {
       return absentFinding(
         id,
         anchor,
@@ -1399,22 +1402,25 @@ export const EosAaaCentralAuthentication: IRule = {
         'No "aaa authentication login default" line: EOS then authenticates logins against local accounts only. Configure centralized authentication (TACACS+/RADIUS).'
       );
     }
-    const localOnly = lists.filter((list) => {
-      const words = list.params.slice(4).map((p) => p.toLowerCase());
-      const central = words.some((w) => w === 'tacacs+' || w === 'radius' || w === 'group');
-      return words.includes('local') && !central;
-    });
-    if (localOnly.length > 0) {
-      return localOnly.map((list) =>
-        failResult(
-          id,
-          list,
-          'AAA uses local-only authentication. Configure centralized authentication (TACACS+/RADIUS).',
-          'warning'
-        )
+    const words = list.params.slice(4).map((p) => p.toLowerCase());
+    if (words[0] === 'none') {
+      return failResult(
+        id,
+        list,
+        'The default login list is "none", which EOS counts as success for every access attempt: any user gets in without credentials being checked. Name a real method first, for example "group tacacs+ local".',
+        'error'
       );
     }
-    return passResult(id, first, 'The default login authentication list is not local-only.');
+    const central = words.some((w) => w === 'tacacs+' || w === 'radius' || w === 'group');
+    if (words.includes('local') && !central) {
+      return failResult(
+        id,
+        list,
+        'AAA uses local-only authentication. Configure centralized authentication (TACACS+/RADIUS).',
+        'warning'
+      );
+    }
+    return passResult(id, list, 'The default login authentication list is not local-only.');
   }),
 };
 
