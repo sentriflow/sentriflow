@@ -119,7 +119,7 @@ describe('site-data.ts --engine-root', () => {
     afterAll(() => {
         Bun.spawnSync(['git', '-C', ROOT, 'worktree', 'remove', '--force', copy]);
         rmSync(dir, { recursive: true, force: true });
-    });
+    }, 60_000);
 
     it('gives the same data as the default run, apart from build', () => {
         expect(withoutBuild(viaRoot)).toEqual(withoutBuild(viaDefault));
