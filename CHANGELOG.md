@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `CISCO-REF-002` has a new message for an SNMP, NTP or HTTP server ACL that does not exist: "Cisco's ACL guide says all packets pass when an access list referenced by name does not exist. It does not say so for this command or for numbered ACLs, so assume this filter admits every host." It said before that IOS does not document what a missing ACL does there. The level stays `warning`. SARIF fingerprints for these findings change (see `docs/vendor-defaults.md`).
-- **Rule pages:** rule explanations for 7 rules were rewritten from vendor documentation and RFCs.
+- `CISCO-REF-002` has a new message for an SNMP, NTP or HTTP server ACL that does not exist: "Cisco's ACL guide says all packets pass when an access list referenced by name does not exist. It does not say so for this command or for numbered ACLs, so assume this filter admits every host." (see `docs/vendor-defaults.md`). It said before that IOS does not document what a missing ACL does there. The level stays `warning`. SARIF fingerprints for these findings change.
+- **Rule pages:** rule explanations for 7 rules were rewritten from vendor documentation and RFCs. The explanations of four Cisco rules (NET-FHRP-002, NET-ROUTE-001, CISCO-REF-002 and NET-ACCESS-001) were corrected, and ARU-LOG-001 no longer has an explanation.
 
 ## [0.12.0] - 2026-12-04
 
