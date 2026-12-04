@@ -1981,10 +1981,11 @@ describe('home page, full (plan 1b Task 8)', () => {
     expect(versionAtLeast('0.11.0-rc', '0.11.0-rc.1')).toBe(false);
   });
 
-  test('the VS Code card keeps the plain sentence until the rule links ship', () => {
+  test('the VS Code card follows the rule-links flag', () => {
     const way = between(html(), /<h3>In VS Code<\/h3>/, '</article>');
     const linked = 'Findings appear as you type. The rule id in each one links to its page, so the explanation is one click from the squiggle.';
     expect(decode(way).includes(linked)).toBe(VSCODE_RULE_LINKS);
+    expect(decode(way).includes('in the Problems panel and as squiggles')).toBe(!VSCODE_RULE_LINKS);
     expect(decode(way)).toContain(VSCODE_RULE_LINKS ? linked : 'Findings appear as you type, with the rule id and the line');
   });
 

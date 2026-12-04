@@ -49,8 +49,8 @@ export function ruleLinksShipped(version: string): boolean {
 
 /**
  * Claim 2 of "Check it yourself" (site design 4.5). Its last sentence is only
- * said when it is true: the CLI links from 0.11.0 on, the extension once the
- * owner flips VSCODE_RULE_LINKS.
+ * said when it is true: the CLI links from 0.11.0 on, the extension when
+ * VSCODE_RULE_LINKS is on.
  */
 export function claim2(version: string, vscodeLinks: boolean): string {
   const base =
