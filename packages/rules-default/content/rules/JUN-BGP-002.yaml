@@ -1,6 +1,6 @@
 title: "Each routing-options stanza should set autonomous-system once BGP is configured"
 checks: |
-  Reads every `routing-options` stanza on Juniper Junos outside `groups`, once a `bgp` statement appears under a `protocols` stanza anywhere in the configuration, configuration groups, routing instances and logical systems included. Each `routing-options` without an `autonomous-system` statement is then an `error` at its line. That includes a routing instance's or a logical system's stanza that runs no BGP itself, and the top-level stanza when BGP runs only in a routing instance that sets its own number. Without BGP it passes.
+  Reads every `routing-options` stanza on Juniper Junos outside `groups`, once a `bgp` statement appears under a `protocols` stanza anywhere in the configuration, configuration groups, routing instances and logical systems included. Each `routing-options` without an `autonomous-system` statement is then an `error` at its line. That includes a routing instance's or a logical system's stanza that runs no BGP itself, and the top-level stanza when BGP runs only in a routing instance that sets its own number. Without BGP it passes. A finding on a routing instance's or a logical system's stanza means only that the stanza has no `autonomous-system` statement: the cited reference lists those hierarchy levels but does not say whether an instance without one uses the top-level number.
 
   `protocols { bgp; }` with no groups counts as BGP, and a `bgp` marked `inactive:` does not. In brace form, `bgp` listed under a security zone's `host-inbound-traffic protocols` also counts as BGP, so a device that only accepts BGP traffic on a zone gets the error. `routing-options` is read only as a block: a one-line `routing-options autonomous-system 64512;` is reported in brace form and passes in `set` form, and a stanza displayed as `protect: routing-options { ... }` is not read in brace form.
 why: |
@@ -8,4 +8,7 @@ why: |
 sources:
   - title: "Juniper Junos OS CLI reference: autonomous-system"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/autonomous-system-edit-routing-options.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/autonomous-system-edit-routing-options.html
+  date: 2026-12-04
 topic: bgp-local-as

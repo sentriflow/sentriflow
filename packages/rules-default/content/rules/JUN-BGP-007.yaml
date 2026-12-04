@@ -4,7 +4,7 @@ checks: |
 
   When it is judged, the stanza needs a `validation` statement; without one it is an `info` finding. Any `validation` statement passes, whatever it holds: the rule does not check for an RPKI cache server session, and does not read whether an import policy matches `validation-database` or acts on the validation state. A `validation` statement in a routing instance or a logical system does not count, and their `routing-options` stanzas are not judged. Without a top-level `routing-options` stanza the rule gives no result. A `validation` displayed as `protect: validation { ... }` is not recognised in brace form.
 why: |
-  Origin validation checks that the autonomous system (AS) that originates a route is authorised by the prefix holder to do so. Junos queries a database of validated prefix-to-AS mappings, downloaded from one or more Resource Public Key Infrastructure (RPKI) cache servers, and marks each prefix received from an external Border Gateway Protocol (eBGP) peer as valid, invalid, unknown or unverified. Juniper's use case is an AS that mistakenly advertises all or part of another network's addresses: BGP has no built-in way to recognise the error, most routers select the more specific route, and service for the affected prefix can be interrupted for many minutes up to several hours.
+  Origin validation checks that the autonomous system (AS) that originates a route is authorised by the prefix holder to do so. Junos queries a database of validated prefix-to-AS mappings, downloaded from one or more Resource Public Key Infrastructure (RPKI) cache servers, and marks each prefix received from an external Border Gateway Protocol (eBGP) peer as valid, invalid, unknown or unverified. Juniper's use case is an AS that mistakenly advertises all or part of another network's addresses: BGP has no built-in way to recognise the error, most routers select the mistaken route when it is more specific, and service for the affected prefix can be interrupted for many minutes up to several hours.
 
   The validation state acts through routing policy. Juniper marks a route as unverified when origin validation is enabled but the BGP import policy does not call for it, and RFC 6811 leaves it to local policy whether to reject invalid routes or lower their preference. Both say origin validation gives limited protection against a determined attacker, who can forge the origin AS; RFC 6811 calls it a protection against misconfiguration more than security in the strong sense.
 sources:
@@ -14,4 +14,7 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc6811
   - title: "Juniper Junos OS CLI reference: validation (Origin Validation for BGP)"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/validation-edit-routing-options.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/bgp_origin_validation.html
+  date: 2026-12-04
 topic: rpki-origin-validation

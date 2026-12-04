@@ -12,4 +12,7 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/high-availability/topics/task/nsr-configuring.html
   - title: "Juniper Junos OS CLI reference: nonstop-routing"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/nonstop-routing-edit-routing-options.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/high-availability/topics/task/nsr-configuring.html
+  date: 2026-12-04
 topic: nonstop-routing
