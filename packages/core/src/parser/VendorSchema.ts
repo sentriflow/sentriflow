@@ -118,6 +118,20 @@ export interface VendorSchema {
   nestByIndentation?: boolean;
 
   /**
+   * Statements that exist only at the top level (global configuration
+   * mode), each optionally negated with `no` (indentation-based vendors).
+   * In text that is not laid out by indentation (flattened text, see
+   * leavesSection in SchemaAwareParser) nothing else tells where a block
+   * ends, so an unindented line matching this pattern ends every open block
+   * that has no indented body and is top-level (NX-OS `logging server ...`
+   * or `ntp server ...` after an `interface` or `router bgp` block). A
+   * command that also exists inside some block (NX-OS `ip route` in
+   * `vrf context`, `logging event port ...` in an interface) must not match.
+   * Indented lines and blocks with an indented body are not affected.
+   */
+  topLevelStatements?: RegExp;
+
+  /**
    * For an indentation-based vendor whose configuration can also be
    * displayed with braces (Nokia SR OS MD-CLI `info` and
    * `admin show configuration`): when the first non-comment line matches, or

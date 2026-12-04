@@ -874,9 +874,13 @@ export class SchemaAwareParser {
     // when a blank or comment line separates it from the command (IOS
     // `interface Vlan10`, `!`, `ip default-gateway ...`). A section whose
     // kind lists the commands of its body ends at any other command, also in
-    // flattened text (NX-OS `vlan 10`, see BlockStarterDef.body). Otherwise
-    // the flattened-text rule applies (see leavesSection).
+    // flattened text (NX-OS `vlan 10`, see BlockStarterDef.body), and any
+    // section ends at an unindented statement that exists only at the top
+    // level (VendorSchema.topLevelStatements). Otherwise the flattened-text
+    // rule applies (see leavesSection).
+    const topLevel = this.vendor.topLevelStatements;
     const isOneLiner = (section: ConfigNode, line: ParsedLine): boolean => {
+      if (topLevel && line.indent === 0 && topLevel.test(line.sanitized)) return true;
       const body = this.blockBody(section.id);
       if (body instanceof RegExp && !body.test(line.sanitized)) return true;
       return (
@@ -1345,7 +1349,8 @@ function enclosingSection(parentStack: readonly ConfigNode[], indent: number): C
  * `ntp server ...` followed by another top-level line), or any block that a
  * blank or comment line separates from the command; in any text, a block
  * whose kind lists the commands of its body and the command is not one of
- * them (BlockStarterDef.body).
+ * them (BlockStarterDef.body), or a command that exists only at the top
+ * level (VendorSchema.topLevelStatements).
  */
 function leavesSection(
   section: ConfigNode,
