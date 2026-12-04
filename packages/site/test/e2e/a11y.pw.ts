@@ -37,7 +37,7 @@ for (const scheme of SCHEMES) {
     });
 
     // The flag-on markup (plan 1C Task 12): dist/ once FRAMEWORKS_PUBLISHED is on, else the fixture build.
-    for (const path of ['/frameworks/', '/frameworks/nist-csf/', '/rules/NET-MGMT-001/']) {
+    for (const path of ['/frameworks/', '/frameworks/nist-csf/', '/frameworks/pci-dss/', '/rules/NET-MGMT-001/', '/rules/FGT-HARD-006/']) {
       test(`${path} with the framework pages published has no axe violations`, async ({ page }) => {
         await page.goto(`${frameworksBase}${path}`);
         // Not vacuous: the page is a flag-on page (the footer links the index; a rule page has its section).

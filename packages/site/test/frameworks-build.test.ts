@@ -6,11 +6,11 @@
  * (test/frameworks-fixture.ts, into a temporary directory), then checks the
  * flag-on build and the flag-off build, whichever of the two each one is.
  *
- * NIST CSF 2.0 is the one mapping file in the repository. The flag is on in
- * flags.mjs, so dist/ is the flag-on build (NIST CSF published) and the fixture
- * is the flag-off build. Built with SITE_FRAMEWORKS_PUBLISHED=0, dist/ is the
- * flag-off build and the flag-on fixture publishes NIST CSF and adds a fixture
- * framework under five rules, so that case is exercised too.
+ * NIST CSF 2.0 and PCI DSS v4.0.1 are the mapping files in the repository. The
+ * flag is on in flags.mjs, so dist/ is the flag-on build (both published) and
+ * the fixture is the flag-off build. Built with SITE_FRAMEWORKS_PUBLISHED=0,
+ * dist/ is the flag-off build and the flag-on fixture publishes both and adds a
+ * fixture framework under five rules, so that case is exercised too.
  *
  * Needs src/data/site-data.json and the playground assets: run `bun run build` first (CI does).
  */
@@ -68,9 +68,9 @@ const find = (data: SiteData, pred: (r: SiteRule) => boolean, what: string): Sit
 };
 
 describe('the flag-on build: framework pages', () => {
-  test('which frameworks are published: NIST CSF only (in the fixture, not the fixture framework under five rules)', () => {
+  test('which frameworks are published: NIST CSF and PCI DSS only (in the fixture, not the fixture framework under five rules)', () => {
     const b = on();
-    expect(published(b.data)).toEqual(['nist-csf']);
+    expect(published(b.data)).toEqual(['nist-csf', 'pci-dss']);
     if (b.fixture) {
       expect(b.data.frameworks.find((f) => f.slug === SMALL)?.ruleCount).toBe(SMALL_RULES);
     } else {
@@ -128,6 +128,25 @@ describe('the flag-on build: framework pages', () => {
     expect(text).not.toContain('own short labels');
     expect(html).not.toContain('<h3 id=');
   });
+
+  test('the PCI DSS page lists FGT-HARD-006 under 8.3.2, checked against PCI DSS v4.0.1, with the note that the titles are SentriFlow\'s own labels', () => {
+    const b = on();
+    expect(existsSync(join(b.dist, 'frameworks', 'pci-dss', 'index.html'))).toBe(true);
+    const html = page(b, '/frameworks/pci-dss/');
+    const text = decode(html).replace(/\s+/g, ' ');
+    expect(text).toContain('PCI DSS v4.0.1: related SentriFlow rules');
+    const body = /<tbody data-control="8\.3\.2">([\s\S]*?)<\/tbody>/.exec(html)?.[1] ?? '';
+    expect(body).toContain('<a class="mono" href="/rules/FGT-HARD-006/">FGT-HARD-006</a>');
+    expect(text).toContain('Checked against PCI DSS v4.0.1 (June 2024), PCI SSC Document Library on');
+    expect(html).toContain('href="https://www.pcisecuritystandards.org/document_library/"');
+    // The requirement titles are SentriFlow's labels, not PCI DSS text, and the page says so.
+    expect(text).toContain("The requirement titles are SentriFlow's own short labels, not quotes from PCI DSS.");
+    // Left out (Telnet passes behind the Junos `protect:` prefix): no JSON-JUNOS-002 row under 2.2.7.
+    const telnet = /<tbody data-control="2\.2\.7">([\s\S]*?)<\/tbody>/.exec(html)?.[1] ?? '';
+    expect(telnet).toContain('href="/rules/NOKIA-SEC-002/"');
+    expect(telnet).not.toContain('JSON-JUNOS-002');
+    expect(html).not.toContain('<h3 id=');
+  });
 });
 
 describe('the flag-on build: related controls on rule pages', () => {
@@ -168,6 +187,18 @@ describe('the flag-on build: related controls on rule pages', () => {
     expect(text).toContain('PR.DS-02');
     expect(sec).toContain('href="/frameworks/nist-csf/"');
     // A NIST ref names no benchmark and no level.
+    expect(text).not.toContain('Level');
+  });
+
+  test('FGT-HARD-006 lists PCI DSS v4.0.1 8.3.2 under the intro, linked to the PCI DSS page', () => {
+    const b = on();
+    const sec = section(page(b, '/rules/FGT-HARD-006/'), 'controls');
+    const text = decode(sec).replace(/\s+/g, ' ');
+    expect(text).toContain(RELATED_CONTROLS_INTRO);
+    expect(text).toContain('PCI DSS v4.0.1');
+    expect(text).toContain('8.3.2');
+    expect(sec).toContain('href="/frameworks/pci-dss/"');
+    expect(text).toContain('Checked against PCI DSS v4.0.1 (June 2024), PCI SSC Document Library on');
     expect(text).not.toContain('Level');
   });
 
@@ -217,6 +248,6 @@ describe('the flag-off build', () => {
 
 describe('the framework labels the pages use (preflight C4)', () => {
   test('are the exact names and versions of the H1s and titles', () => {
-    expect(REAL.frameworks.map(frameworkLabel)).toEqual(['NIST Cybersecurity Framework 2.0']);
+    expect(REAL.frameworks.map(frameworkLabel)).toEqual(['NIST Cybersecurity Framework 2.0', 'PCI DSS v4.0.1']);
   });
 });
