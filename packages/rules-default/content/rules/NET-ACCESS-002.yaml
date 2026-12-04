@@ -1,1 +1,15 @@
-title: "Access ports must have VLAN assignment, not VLAN 1"
+title: "Access ports must be assigned a VLAN other than VLAN 1"
+checks: |
+  Reads each interface that has a `switchport mode access` line, on Cisco IOS and NX-OS. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line.
+
+  An access port with no `switchport access vlan` line is an `error`, with the message that it uses the default VLAN 1, and so is `switchport access vlan 1`. Any other VLAN passes.
+
+  A port with an access VLAN but no `switchport mode` line is not an access port to this rule. NET-ACCESS-001 reports it.
+why: |
+  Cisco's VLAN configuration guide says VLAN 1 is the factory-default VLAN on Cisco switches, and all switch ports are initially members of it. So an access port without `switchport access vlan` is in VLAN 1.
+
+  VLAN 1 cannot be removed, and it typically carries control plane traffic such as Cisco Discovery Protocol (CDP), Spanning Tree Protocol (STP) and VLAN Trunking Protocol (VTP). The guide says to avoid using it for user data or management traffic, to minimise security risks such as VLAN hopping attacks.
+sources:
+  - title: "Cisco: VLAN Configuration Guide (Catalyst 9000)"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
+topic: default-vlan

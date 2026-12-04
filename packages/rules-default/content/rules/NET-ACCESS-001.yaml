@@ -1,1 +1,17 @@
-title: "Access ports must be explicitly configured as mode access"
+title: "A port with an access VLAN should set its switchport mode"
+checks: |
+  Reads each interface on Cisco IOS. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line. An interface with a `switchport access vlan` line and no `switchport mode` line is a `warning`, at the interface line.
+
+  Any `switchport mode` line counts, so `switchport mode trunk` or `switchport mode dynamic auto` next to an access VLAN passes. An interface without an access VLAN passes. The VLAN of a port in `switchport mode access` is checked by NET-ACCESS-002.
+why: |
+  Cisco's VLAN configuration guide gives `dynamic auto` as the default switchport mode for all Ethernet interfaces. A port in that mode becomes a trunk if the port at the other end is set to trunk or desirable, so a port with only a `switchport access vlan` line can still become a trunk.
+
+  The guide lists this as a security risk of Dynamic Trunking Protocol (DTP). By default, many Cisco switch ports are in a DTP mode that attempts to form a trunk, and an attacker who connects a device to such a port can force it into trunking mode by sending DTP frames. That grants access to multiple VLANs.
+
+  `switchport mode access` makes the port a permanent non-trunking port that does not send DTP frames and does not form a trunk, whatever mode the other end is in. Cisco's campus design guide also says to disable trunking on any port connected to a host.
+sources:
+  - title: "Cisco: VLAN Configuration Guide (Catalyst 9000)"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
+  - title: "Cisco: Campus Network for High Availability Design Guide"
+    url: https://www.cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html
+topic: access-port-mode

@@ -1,1 +1,19 @@
-title: "Native VLAN must not be VLAN 1"
+title: "Trunks must set a native VLAN other than VLAN 1"
+checks: |
+  Reads each interface that has a `switchport mode trunk` line, on Cisco IOS and NX-OS. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line.
+
+  A trunk with no `switchport trunk native vlan` line is an `error`, with the message that it uses the default native VLAN 1. `switchport trunk native vlan 1` is an `error` too. Any other native VLAN passes. Only the first `switchport trunk native vlan` line is read, and a word in place of the number, as in `switchport trunk native vlan tag`, passes.
+
+  Whether native VLAN traffic is tagged, and whether the native VLAN matches at the other end of the link, is not checked.
+why: |
+  On an IEEE 802.1Q trunk, traffic in the native VLAN is sent untagged. Cisco's VLAN configuration guide says the native VLAN is VLAN 1 by default. VLAN 1 is the factory-default VLAN and typically carries control plane traffic such as Cisco Discovery Protocol (CDP), Spanning Tree Protocol (STP) and VLAN Trunking Protocol (VTP). The guide says to avoid using it for user data or management traffic, to minimise security risks such as VLAN hopping attacks.
+
+  Cisco's campus design guide describes the double-tagging attack. An attacker who knows the native VLAN crafts a frame with two 802.1Q tags. The first switch removes the outer tag as it switches the frame onto the untagged native VLAN, and the next switch sends it on to the VLAN in the inner tag. The traffic flows in one direction only, and the attack cannot work unless the attacker knows the native VLAN ID.
+
+  The design guide says to change the native VLAN from 1 to an ID that no real traffic uses, which makes it difficult to tag a packet correctly, and to disable trunking on ports connected to hosts. Tagging all native VLAN traffic removes the possibility altogether. When you change the native VLAN, change it at both ends: the VLAN configuration guide says a mismatch can lead to connectivity issues and security vulnerabilities.
+sources:
+  - title: "Cisco: VLAN Configuration Guide (Catalyst 9000)"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
+  - title: "Cisco: Campus Network for High Availability Design Guide"
+    url: https://www.cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html
+topic: native-vlan

@@ -1,1 +1,19 @@
-title: "PortFast ports must have BPDU Guard"
+title: "PortFast interfaces should have BPDU guard enabled"
+checks: |
+  Reads each interface on Cisco IOS. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line. An interface with a line starting `spanning-tree portfast` and no line starting `spanning-tree bpduguard` is a `warning`, at the interface line. The port mode does not matter, so a trunk with `spanning-tree portfast trunk` is read too. An interface without PortFast passes.
+
+  Lines are matched by how they start, so `spanning-tree portfast disable` counts as PortFast and `spanning-tree bpduguard disable` counts as BPDU guard. The global commands are not read: a port that gets PortFast from `spanning-tree portfast default` is not seen as a PortFast port, and a PortFast port that relies on `spanning-tree portfast bpduguard default` is still reported.
+
+  JSON-CISCO-002 checks the opposite side: it reports an access port without PortFast and passes PortFast without BPDU guard, which this rule reports.
+why: |
+  PortFast moves a port straight from blocking to forwarding, bypassing the spanning tree listening and learning states. Cisco's Catalyst 9300 Layer 2 configuration guide says to use it only on ports connected to a single end station. Enabled on a port connected to a switch or hub, it could prevent spanning tree from detecting and disabling loops, which could cause broadcast storms and address-learning problems.
+
+  In a valid configuration, PortFast ports do not receive bridge protocol data units (BPDUs). The guide says receiving one means an invalid configuration, such as the connection of an unauthorised device. BPDU guard then puts the port in the error-disabled state, and you must put it back in service by hand.
+
+  Cisco's campus design guide recommends BPDU guard to keep unauthorised bridging devices, such as a switch or a PC running bridging software, out of the network. It adds that you should use BPDU guard only if you can intervene and re-enable error-disabled ports.
+sources:
+  - title: "Cisco: Configuring Optional Spanning-Tree Features, Layer 2 Configuration Guide, IOS XE 17.12 (Catalyst 9300)"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/lyr2/b_1712_lyr2_9300_cg/configuring_optional_spanning_tree_features.html
+  - title: "Cisco: Campus Network for High Availability Design Guide"
+    url: https://www.cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html
+topic: bpdu-guard
