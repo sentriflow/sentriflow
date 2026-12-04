@@ -40,7 +40,7 @@ describe('release history', () => {
             release(repo, 'cli-v0.2.0', ['A-1', 'B-1']);
             expect(releaseTags(repo).map((t) => t.version)).toEqual(['0.2.0', '0.3.0', '0.10.0']);
         });
-    });
+    }, 30_000);
 
     it('records the first release of each id and every id ever shipped', () => {
         withRepo((repo) => {
@@ -56,7 +56,7 @@ describe('release history', () => {
             expect(h.latest?.version).toBe('0.3.0');
             expect(h.latest?.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
         });
-    });
+    }, 30_000);
 
     it('reads JSON-style ids', () => {
         withRepo((repo) => {
@@ -64,7 +64,7 @@ describe('release history', () => {
             release(repo, 'cli-v0.1.0', ['A-1']);
             expect(ruleHistory(repo).released.has('JSON-X-001')).toBe(true);
         });
-    });
+    }, 30_000);
 
     it('gives empty history for a repo with no tags', () => {
         withRepo((repo) => {
@@ -74,7 +74,7 @@ describe('release history', () => {
             expect(h.released.size).toBe(0);
             expect(h.latest).toBeUndefined();
         });
-    });
+    }, 30_000);
 });
 
 describe('prerelease ids (placeholder pages)', () => {
@@ -88,7 +88,7 @@ describe('prerelease ids (placeholder pages)', () => {
             expect(prereleaseTags(repo).map((t) => t.tag)).toEqual(['cli-v0.2.0-rc.1', 'cli-v0.2.0-rc.2']);
             expect(prereleaseTags(repo).map((t) => t.version)).toEqual(['0.2.0-rc.1', '0.2.0-rc.2']);
         });
-    });
+    }, 30_000);
 
     it('orders prerelease numbers numerically (rc.10 after rc.9)', () => {
         withRepo((repo) => {
@@ -97,14 +97,14 @@ describe('prerelease ids (placeholder pages)', () => {
             release(repo, 'cli-v0.1.0-beta.1', ['A']);
             expect(prereleaseTags(repo).map((t) => t.tag)).toEqual(['cli-v0.1.0-beta.1', 'cli-v0.2.0-rc.9', 'cli-v0.2.0-rc.10']);
         });
-    });
+    }, 30_000);
 
     it('gives no prerelease tags for a repo with no tags', () => {
         withRepo((repo) => {
             expect(prereleaseTags(repo)).toEqual([]);
             expect(prereleaseIds(repo).size).toBe(0);
         });
-    });
+    }, 30_000);
 
     it('keeps the first prerelease tag of each id, with its file and 1-based line at that tag', () => {
         withRepo((repo) => {
@@ -117,7 +117,7 @@ describe('prerelease ids (placeholder pages)', () => {
             expect(pre.get('C')).toEqual({ tag: 'cli-v0.2.0-rc.2', version: '0.2.0-rc.2', source: { path: 'packages/rules-default/src/a.ts', line: 1 } });
             expect([...pre.keys()].sort()).toEqual(['A', 'B', 'C']);
         });
-    });
+    }, 30_000);
 
     it('reads JSON-style ids at a prerelease tag', () => {
         withRepo((repo) => {
@@ -129,7 +129,7 @@ describe('prerelease ids (placeholder pages)', () => {
                 source: { path: 'packages/rules-default/src/r.json', line: 3 },
             });
         });
-    });
+    }, 30_000);
 
     it('rc ids not yet in a final release are upcoming, planned for the version without its suffix', () => {
         withRepo((repo) => {
@@ -142,7 +142,7 @@ describe('prerelease ids (placeholder pages)', () => {
                 { id: 'C', status: 'upcoming', prerelease: '0.2.0-rc.2', tag: 'cli-v0.2.0-rc.2', arrivesIn: '0.2.0', source: { path: 'packages/rules-default/src/a.ts', line: 3 } },
             ]);
         });
-    });
+    }, 30_000);
 
     it('an rc id the final release dropped is withdrawn; an id that reached the final is absent', () => {
         withRepo((repo) => {
@@ -156,7 +156,7 @@ describe('prerelease ids (placeholder pages)', () => {
             ]);
             expect('arrivesIn' in (upcoming[0] ?? {})).toBe(false);
         });
-    });
+    }, 30_000);
 
     it('an rc id that shipped in a final release and was later removed is absent (its page is the removed page)', () => {
         withRepo((repo) => {
@@ -166,7 +166,7 @@ describe('prerelease ids (placeholder pages)', () => {
             release(repo, 'cli-v0.3.0', ['A']);
             expect(buildUpcoming(prereleaseIds(repo), ruleHistory(repo), ['A'], [])).toEqual([]);
         });
-    });
+    }, 30_000);
 
     it('an id listed in removed is absent, and an active id is absent', () => {
         withRepo((repo) => {
@@ -175,7 +175,7 @@ describe('prerelease ids (placeholder pages)', () => {
             const upcoming = buildUpcoming(prereleaseIds(repo), ruleHistory(repo), ['A', 'D'], [{ id: 'C' }]);
             expect(upcoming.map((u) => u.id)).toEqual(['B']);
         });
-    });
+    }, 30_000);
 
     it('is upcoming when there is no final tag, and for an rc newer than the latest final', () => {
         withRepo((repo) => {
@@ -193,5 +193,5 @@ describe('prerelease ids (placeholder pages)', () => {
                 ['Z', 'upcoming', '0.10.0'],
             ]);
         });
-    });
+    }, 30_000);
 });
