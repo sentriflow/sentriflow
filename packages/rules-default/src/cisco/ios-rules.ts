@@ -19,6 +19,7 @@ import {
   includesIgnoreCase,
   startsWithIgnoreCase,
   locOf,
+  NXOS_STATEMENT_MARKERS,
 } from '@sentriflow/core';
 import {
   hasChildCommand,
@@ -946,7 +947,9 @@ export const SnmpNoRwAccess: IRule = {
  * Global CDP/LLDP state, read from the top-level statements (looking through
  * the synthetic virtual_root wrapper). IOS and NX-OS spell it differently, and
  * the rules cover both, so the platform is inferred from NX-OS-only top-level
- * statements (`feature <name>`, `vrf context`, `vdc`). Sources:
+ * statements (`feature <name>`, `vrf context`, `vdc`, and the markers shared
+ * with vendor detection: `switchname`, `copp profile`, `nxapi`, `userpassphrase`,
+ * `password strength-check`, a `version n.n(n)` line). Sources:
  * docs/vendor-defaults.md.
  */
 interface GlobalStatements {
@@ -968,7 +971,7 @@ const globalStatementsOf = (ast: ConfigNode[]): GlobalStatements => {
       if (n.type === 'comment') continue;
       const id = n.id.trim().toLowerCase();
       statements.add(id);
-      if (/^(feature\s|vrf context\s|vdc\s)/.test(id)) nxos = true;
+      if (/^(feature\s|vrf context\s|vdc\s)/.test(id) || NXOS_STATEMENT_MARKERS.some((m) => m.test(id))) nxos = true;
     }
   };
   walk(ast);

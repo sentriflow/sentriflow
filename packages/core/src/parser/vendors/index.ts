@@ -820,6 +820,21 @@ function wholeLines(text: string, from: number, length: number): string {
 }
 
 /**
+ * Top-level statements that identify Cisco NX-OS: a `version n.n(n)` line and
+ * statements that exist only on NX-OS among the supported vendors. Anchored at
+ * line start (multiline), so they match a whole configuration or one statement.
+ * Shared with the NX-OS inference in the rules.
+ */
+export const NXOS_STATEMENT_MARKERS: readonly RegExp[] = [
+  /^version\s+\d+\.\d+\(\d+[^)\s]*\)/m,
+  /^switchname\s+\S+/m,
+  /^copp\s+profile\s+\S+/m,
+  /^nxapi\s+(?:http|https|ssl)\b/m,
+  /^userpassphrase\s+\S+/m,
+  /^(?:no\s+)?password\s+strength-check\b/m,
+];
+
+/**
  * Auto-detect vendor from configuration text.
  * Uses heuristics based on syntax patterns unique to each vendor.
  *
@@ -1337,9 +1352,11 @@ function matchVendorPatterns(
     return CiscoNXOSSchema;
   }
 
-  // NX-OS version statement (`version 10.4(5) Bios:version 01.11`); IOS
-  // writes `version 15.2`, which must not catch NX-OS 10.x
-  if (/^version\s+\d+\.\d+\(\d+[^)\s]*\)/m.test(sampleText)) {
+  // NX-OS version statement (`version 10.4(5) Bios:version 01.11`; IOS writes
+  // `version 15.2`, which must not catch NX-OS 10.x) and statements that exist
+  // only on NX-OS among the supported vendors, so short configurations without
+  // `feature` or `vrf context` are still recognised.
+  if (NXOS_STATEMENT_MARKERS.some((marker) => marker.test(sampleText))) {
     return CiscoNXOSSchema;
   }
 

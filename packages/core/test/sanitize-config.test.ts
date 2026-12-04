@@ -253,10 +253,14 @@ describe('sanitizeConfig: the brief', () => {
     expect(r.report.vendor).toBeNull();
     expect(r.report.notices).toContain('vendor-unknown');
     expect(r.text).toBe('device-label core9\npassword sfsecret-1\naddress 192.0.2.8\n');
-    // every platform's rows apply: an NX-OS, a Junos and a VOSS statement in one fragment
-    const mixed = sanitizeConfig('device-label core9\nswitchname nx-core-1\nhost-name jn-core-1\nsys-name vs-core-1\n# note for Jane\n');
+    // every platform's rows apply: a Junos and a VOSS statement in one fragment
+    const mixed = sanitizeConfig('device-label core9\nhost-name jn-core-1\nsys-name vs-core-1\n# note for Jane\n');
     expect(mixed.report.notices).toEqual(['vendor-unknown']);
-    expect(mixed.text).toBe('device-label core9\nswitchname sfhost-1\nhost-name sfhost-2\nsys-name sfhost-3\n# sftext-1\n');
+    expect(mixed.text).toBe('device-label core9\nhost-name sfhost-1\nsys-name sfhost-2\n# sftext-1\n');
+    // `switchname` exists only on NX-OS, so a fragment holding it is detected, and still sanitised
+    const nx = sanitizeConfig('device-label core9\nswitchname nx-core-1\n');
+    expect(nx.report.vendor?.id).toBe('cisco-nxos');
+    expect(nx.text).toBe('device-label core9\nswitchname sfhost-1\n');
     // 'auto' is the same as leaving the vendor out
     expect(sanitizeConfig(fragment, { vendorId: 'auto' }).text).toBe(r.text);
   });
@@ -813,11 +817,11 @@ describe('sanitizeConfig: review round 1', () => {
 describe('sanitizeConfig: review round 2', () => {
   test('an uncertain detection applies every platform\'s table', () => {
     // generic IOS-like commands only: low confidence, so statements of other platforms are still read
-    const low = 'hostname frag-host-1\ninterface Vlan1\n shutdown\nhost-name jn-core-9\nswitchname nx-core-9\nusername "fraguser1" password "FragPw777"\nuser-name "aosuser1"\n';
+    const low = 'hostname frag-host-1\ninterface Vlan1\n shutdown\nhost-name jn-core-9\nusername "fraguser1" password "FragPw777"\nuser-name "aosuser1"\n';
     const detected = detectVendorWithConfidence(low);
     expect({ id: detected.vendor?.id, confidence: detected.confidence }).toEqual({ id: 'cisco-ios', confidence: 'low' });
     const r = sanitizeConfig(low);
-    expect(r.text).toBe('hostname sfhost-1\ninterface Vlan1\n shutdown\nhost-name sfhost-2\nswitchname sfhost-3\nusername "sfuser-1" password "sfsecret-1"\nuser-name "sfuser-2"\n');
+    expect(r.text).toBe('hostname sfhost-1\ninterface Vlan1\n shutdown\nhost-name sfhost-2\nusername "sfuser-1" password "sfsecret-1"\nuser-name "sfuser-2"\n');
     // the report still names what was detected, and there is no new notice
     expect(r.report.vendor).toEqual({ id: 'cisco-ios', name: 'Cisco IOS/IOS-XE' });
     expect(r.report.notices).toEqual([]);
@@ -826,7 +830,7 @@ describe('sanitizeConfig: review round 2', () => {
     // an explicit vendor is taken at its word, except for the host-name and `username` statements
     // of the other platforms, which are read everywhere (Task 5: one changed line in the corpus)
     expect(sanitizeConfig(low, { vendorId: 'cisco-ios' }).text).toBe(
-      'hostname sfhost-1\ninterface Vlan1\n shutdown\nhost-name sfhost-2\nswitchname sfhost-3\nusername "sfuser-1" password "sfsecret-1"\nuser-name "aosuser1"\n'
+      'hostname sfhost-1\ninterface Vlan1\n shutdown\nhost-name sfhost-2\nusername "sfuser-1" password "sfsecret-1"\nuser-name "aosuser1"\n'
     );
     // the review's fragment holds `sysname`, which detection reads as Huawei VRP with HIGH confidence:
     // the Cisco `hostname` and `username` lines in it are still read
