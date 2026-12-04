@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Related controls:** `JSON-JUNOS-001` is no longer listed under NIST CSF 2.0 PR.DS-02. In brace form the rule does not read a statement prefixed with `protect:`, so a protected `ssh { protocol-version v1; }` passes; the mapping is left out until the parser reads that prefix.
+
 ### Added
 
 - **The website lists related NIST CSF 2.0 controls** at `/frameworks/nist-csf/`: for each CSF 2.0 subcategory that a device setting relates to, the built-in rules that check that setting, each with a note. Each rule page shows its own under "Related controls". Each mapping was drafted from NIST CSWP 29 and checked against it by a separate automated pass; an independent automated review then checked a sample. The data is in `packages/rules-default/content/frameworks/nist-csf.yaml`. These are related controls only: SentriFlow does not assess or certify a network against a framework, and the rules carry no framework tags.
