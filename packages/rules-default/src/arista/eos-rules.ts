@@ -62,6 +62,7 @@ import {
   walkStatements,
   type SecretFinding,
 } from '../common/secret-storage';
+import { absentFinding, judgeOnce, statementsMatching } from '../common/whole-config';
 
 /**
  * `compute` of a whole configuration, once per AST: rules that recomputed it
@@ -75,67 +76,6 @@ const perConfig = <T extends object>(compute: (ast: ConfigNode[]) => T): ((ast: 
     const value = compute(ast);
     cache.set(ast, value);
     return value;
-  };
-};
-
-interface GlobalSetting {
-  /** Top-level lines with the rule's prefix, in configuration order. */
-  lines: Set<ConfigNode>;
-  /** One of them sets the value. */
-  present: boolean;
-}
-
-const globalSettingCache = new WeakMap<ConfigNode[], Map<string, GlobalSetting>>();
-
-/**
- * A rule's top-level lines, found once per configuration and rule: searching
- * for each matched line made ARI-SYS-002 and ARI-SYS-003 quadratic.
- */
-const globalSettingOf = (ast: ConfigNode[], opts: { ruleId: string; prefix: RegExp; present: RegExp }): GlobalSetting => {
-  let byRule = globalSettingCache.get(ast);
-  if (!byRule) {
-    byRule = new Map();
-    globalSettingCache.set(ast, byRule);
-  }
-  let setting = byRule.get(opts.ruleId);
-  if (!setting) {
-    const lines = new Set(ast.filter((n) => opts.prefix.test(n.id)));
-    setting = { lines, present: [...lines].some((n) => opts.present.test(n.id)) };
-    byRule.set(opts.ruleId, setting);
-  }
-  return setting;
-};
-
-/**
- * For a rule about one global setting whose selector also matches unrelated
- * lines (e.g. "ntp local-interface" for an NTP-server rule): only top-level
- * lines are considered, and a missing setting is reported once per
- * configuration, on the first such line.
- */
-const checkGlobalSetting = (
-  node: ConfigNode,
-  context: Context,
-  opts: { ruleId: string; prefix: RegExp; present: RegExp; ok: string; missing: string; level: RuleResult['level'] }
-): RuleResult => {
-  const pass = (message: string): RuleResult => ({
-    passed: true,
-    message,
-    ruleId: opts.ruleId,
-    nodeId: maskSecretLine(node),
-    level: 'info',
-    loc: node.loc,
-  });
-  const { lines, present } = globalSettingOf(context.getAst?.() ?? [node], opts);
-  if (!lines.has(node)) return pass('Not a global command.');
-  if (present) return pass(opts.ok);
-  if (lines.values().next().value !== node) return pass('Already reported for this configuration.');
-  return {
-    passed: false,
-    message: opts.missing,
-    ruleId: opts.ruleId,
-    nodeId: maskSecretLine(node),
-    level: opts.level,
-    loc: node.loc,
   };
 };
 
@@ -186,10 +126,13 @@ export const HostnameRequired: IRule = {
 
 /**
  * ARI-SYS-002: NTP must be configured for time synchronization
+ * EOS synchronizes its clock only when running-config holds at least one NTP
+ * server (https://www.arista.com/assets/data/docs/Manuals/EOS-4.20.1F-Manual.pdf):
+ * a configuration without an "ntp server" line, in any VRF form, has no time
+ * source. Judged once for the whole configuration.
  */
 export const NtpRequired: IRule = {
   id: 'ARI-SYS-002',
-  selector: 'ntp',
   vendor: 'arista-eos',
   category: 'Time-Synchronization',
   metadata: {
@@ -198,23 +141,28 @@ export const NtpRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure NTP server: ntp server <ip-address>',
   },
-  check: (node: ConfigNode, context: Context): RuleResult =>
-    checkGlobalSetting(node, context, {
-      ruleId: 'ARI-SYS-002',
-      prefix: /^ntp\s/i,
-      present: /^ntp\s+server\s/i,
-      ok: 'NTP server is configured.',
-      missing: 'NTP server is not configured. Time synchronization is critical for logging and certificates.',
-      level: 'warning',
-    }),
+  check: judgeOnce((statements, anchor) => {
+    // "ntp server <host>" or "ntp server vrf <name> <host>"
+    const first = statementsMatching(statements, /^ntp\s+server\s/i)[0];
+    if (!first) {
+      return absentFinding(
+        'ARI-SYS-002',
+        anchor,
+        'warning',
+        'No NTP server is configured: EOS synchronizes its clock only when the configuration has an "ntp server" line. Time synchronization is critical for logging and certificates.'
+      );
+    }
+    return passResult('ARI-SYS-002', first, 'NTP server is configured.');
+  }),
 };
 
 /**
  * ARI-SYS-003: Logging server should be configured
+ * Without a "logging host" line (or "logging vrf <name> host") EOS sends its
+ * syslog messages to no remote host. Judged once for the whole configuration.
  */
 export const LoggingRequired: IRule = {
   id: 'ARI-SYS-003',
-  selector: 'logging',
   vendor: 'arista-eos',
   category: 'Logging',
   metadata: {
@@ -223,24 +171,28 @@ export const LoggingRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure logging host: logging host <ip-address>',
   },
-  check: (node: ConfigNode, context: Context): RuleResult =>
-    checkGlobalSetting(node, context, {
-      ruleId: 'ARI-SYS-003',
-      prefix: /^logging\s/i,
-      // "logging host <ip>" or "logging vrf <name> host <ip>"
-      present: /^logging\s+(vrf\s+\S+\s+)?host\s/i,
-      ok: 'Logging host is configured.',
-      missing: 'Remote logging host is not configured. Centralized logging is recommended.',
-      level: 'warning',
-    }),
+  check: judgeOnce((statements, anchor) => {
+    // "logging host <ip>" or "logging vrf <name> host <ip>"
+    const first = statementsMatching(statements, /^logging\s+(vrf\s+\S+\s+)?host\s/i)[0];
+    if (!first) {
+      return absentFinding(
+        'ARI-SYS-003',
+        anchor,
+        'warning',
+        'No remote logging host is configured ("logging host" or "logging vrf <name> host"): EOS sends its syslog messages to no remote host. Centralized logging is recommended.'
+      );
+    }
+    return passResult('ARI-SYS-003', first, 'Logging host is configured.');
+  }),
 };
 
 /**
  * ARI-SYS-004: Login banner should be configured
+ * EOS shows a login or MOTD banner only when one is configured. Judged once
+ * for the whole configuration.
  */
 export const BannerRequired: IRule = {
   id: 'ARI-SYS-004',
-  selector: 'banner',
   vendor: 'arista-eos',
   category: 'Documentation',
   metadata: {
@@ -249,27 +201,18 @@ export const BannerRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure login banner: banner login / banner motd',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (/^banner\s+(login|motd)/i.test(node.id)) {
-      return {
-        passed: true,
-        message: 'Banner is configured.',
-        ruleId: 'ARI-SYS-004',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+  check: judgeOnce((statements, anchor) => {
+    const first = statementsMatching(statements, /^banner\s+(login|motd)\b/i)[0];
+    if (!first) {
+      return absentFinding(
+        'ARI-SYS-004',
+        anchor,
+        'info',
+        'No login or MOTD banner is configured: EOS shows none unless "banner login" or "banner motd" is set. Consider adding a legal warning banner.'
+      );
     }
-
-    return {
-      passed: false,
-      message: 'Login/MOTD banner is not configured. Consider adding a legal warning banner.',
-      ruleId: 'ARI-SYS-004',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+    return passResult('ARI-SYS-004', first, 'Banner is configured.');
+  }),
 };
 
 // ============================================================================
@@ -1396,10 +1339,14 @@ export const EosTelnetDisabled: IRule = {
 
 /**
  * ARISTA-MGMT-007: Login authentication should not be local-only
+ * When the default login list is not configured, EOS sets it to local
+ * (https://www.arista.com/assets/data/docs/Manuals/EOS-4.20.1F-Manual.pdf):
+ * a configuration without an "aaa authentication login default" line
+ * authenticates locally only, like an explicit local-only list. Judged once
+ * for the whole configuration.
  */
 export const EosAaaCentralAuthentication: IRule = {
   id: 'ARISTA-MGMT-007',
-  selector: 'aaa authentication',
   vendor: 'arista-eos',
   category: 'Authentication',
   metadata: {
@@ -1414,21 +1361,35 @@ export const EosAaaCentralAuthentication: IRule = {
     },
     tags: generalTags('authentication', 'aaa'),
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (/^aaa\s+authentication\s+login\s+default\s/i.test(node.id)) {
-      const words = node.params.slice(4).map((p) => p.toLowerCase());
+  check: judgeOnce((statements, anchor) => {
+    const id = 'ARISTA-MGMT-007';
+    const lists = statementsMatching(statements, /^aaa\s+authentication\s+login\s+default\s/i);
+    const first = lists[0];
+    if (!first) {
+      return absentFinding(
+        id,
+        anchor,
+        'warning',
+        'No "aaa authentication login default" line: EOS then authenticates logins against local accounts only. Configure centralized authentication (TACACS+/RADIUS).'
+      );
+    }
+    const localOnly = lists.filter((list) => {
+      const words = list.params.slice(4).map((p) => p.toLowerCase());
       const central = words.some((w) => w === 'tacacs+' || w === 'radius' || w === 'group');
-      if (words.includes('local') && !central) {
-        return failResult(
-          'ARISTA-MGMT-007',
-          node,
+      return words.includes('local') && !central;
+    });
+    if (localOnly.length > 0) {
+      return localOnly.map((list) =>
+        failResult(
+          id,
+          list,
           'AAA uses local-only authentication. Configure centralized authentication (TACACS+/RADIUS).',
           'warning'
-        );
-      }
+        )
+      );
     }
-    return passResult('ARISTA-MGMT-007', node, 'AAA authentication configuration checked.');
-  },
+    return passResult(id, first, 'The default login authentication list is not local-only.');
+  }),
 };
 
 /** Top-level "aaa" lines: server-based login or exec AAA, and command or exec accounting. */
@@ -1652,10 +1613,13 @@ export const EosBannerNoInfoDisclosure: IRule = {
 
 /**
  * ARISTA-MGMT-013: Console idle timeout must be configured
+ * The console idle timeout defaults to zero, which disables it
+ * (https://www.arista.com/assets/data/docs/Manuals/EOS-4.20.1F-Manual.pdf):
+ * a configuration without a "management console" section never closes an
+ * idle console session. Judged once for the whole configuration.
  */
 export const EosConsoleIdleTimeout: IRule = {
   id: 'ARISTA-MGMT-013',
-  selector: 'management console',
   vendor: 'arista-eos',
   category: 'Session-Management',
   metadata: {
@@ -1670,45 +1634,59 @@ export const EosConsoleIdleTimeout: IRule = {
     },
     tags: generalTags('session-management'),
   },
-  check: (node: ConfigNode): RuleResult => {
-    const timeouts = node.children
-      .map((child) => child.id.match(/^idle-timeout\s+(\d+)/i)?.[1])
-      .filter((v): v is string => v !== undefined)
-      .map((v) => parseInteger(v));
-    if (timeouts.length === 0) {
-      return failResult(
-        'ARISTA-MGMT-013',
-        node,
-        'Console idle timeout is not configured. Set appropriate timeout (e.g., 5 minutes).',
-        'warning'
+  check: judgeOnce((statements, anchor) => {
+    const id = 'ARISTA-MGMT-013';
+    const sections = statements.filter((s) => /^management\s+console$/i.test(s.id.trim()));
+    if (sections.length === 0) {
+      return absentFinding(
+        id,
+        anchor,
+        'warning',
+        'No "management console" section: the console idle timeout keeps its default of 0, which never closes an idle session. Set a timeout (e.g., 5 minutes).'
       );
     }
-    for (const timeout of timeouts) {
-      if (timeout === 0) {
-        return failResult('ARISTA-MGMT-013', node, 'Console idle timeout is disabled (0). Set a timeout.', 'warning');
-      }
-      if (timeout !== null && timeout > 15) {
+    return sections.map((node) => {
+      const timeouts = node.children
+        .map((child) => child.id.match(/^idle-timeout\s+(\d+)/i)?.[1])
+        .filter((v): v is string => v !== undefined)
+        .map((v) => parseInteger(v));
+      if (timeouts.length === 0) {
         return failResult(
-          'ARISTA-MGMT-013',
+          id,
           node,
-          `Console idle timeout of ${timeout} minutes is too long. Recommend 5-10 minutes.`,
+          'Console idle timeout is not configured: it keeps its default of 0, which never closes an idle session. Set a timeout (e.g., 5 minutes).',
           'warning'
         );
       }
-    }
-    return passResult('ARISTA-MGMT-013', node, 'Console idle timeout is configured.');
-  },
+      for (const timeout of timeouts) {
+        if (timeout === 0) {
+          return failResult(id, node, 'Console idle timeout is disabled (0). Set a timeout.', 'warning');
+        }
+        if (timeout !== null && timeout > 15) {
+          return failResult(
+            id,
+            node,
+            `Console idle timeout of ${timeout} minutes is too long. Recommend 5-10 minutes.`,
+            'warning'
+          );
+        }
+      }
+      return passResult(id, node, 'Console idle timeout is configured.');
+    });
+  }),
 };
 
 /**
  * ARISTA-CTRL-001: Control-plane ACL should be configured
  * Without an `ip access-group ... in` line EOS applies the read-only
  * default-control-plane-acl, which permits SSH, Telnet, HTTP(S), SNMP and BGP
- * from any source; a custom ACL limits them to management networks.
+ * from any source; a custom ACL limits them to management networks. The ACL
+ * sits in a "system control-plane" section, or a "control-plane" section on
+ * older releases (https://www.arista.com/assets/data/docs/Manuals/EOS-4.20.1F-Manual.pdf).
+ * Judged once for the whole configuration.
  */
 export const EosControlPlaneAcl: IRule = {
   id: 'ARISTA-CTRL-001',
-  selector: 'system control-plane',
   vendor: 'arista-eos',
   category: 'Service-Hardening',
   metadata: {
@@ -1723,21 +1701,20 @@ export const EosControlPlaneAcl: IRule = {
     },
     tags: generalTags('access-control', 'control-plane'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: judgeOnce((statements, anchor) => {
+    const id = 'ARISTA-CTRL-001';
+    const sections = statements.filter((s) => /^(system\s+)?control-plane$/i.test(s.id.trim()));
     // "ip access-group <acl> in" or, per VRF, "ip access-group <acl> vrf <vrf> in".
-    const hasAcl = node.children.some((child) =>
-      /^(ip|ipv6)\s+access-group\s+\S+(\s+vrf\s+\S+)?\s+in\b/i.test(child.id)
+    const withAcl = sections.find((section) =>
+      section.children.some((child) => /^(ip|ipv6)\s+access-group\s+\S+(\s+vrf\s+\S+)?\s+in\b/i.test(child.id))
     );
-    if (!hasAcl) {
-      return failResult(
-        'ARISTA-CTRL-001',
-        node,
-        'No custom control-plane ACL: EOS applies default-control-plane-acl, which permits SSH, Telnet, HTTP(S), SNMP and BGP from any source. Apply an ACL that limits them to trusted sources.',
-        'warning'
-      );
-    }
-    return passResult('ARISTA-CTRL-001', node, 'Control-plane ACL is configured.');
-  },
+    if (withAcl) return passResult(id, withAcl, 'Control-plane ACL is configured.');
+    const message =
+      'No custom control-plane ACL: EOS applies default-control-plane-acl, which permits SSH, Telnet, HTTP(S), SNMP and BGP from any source. Apply an ACL that limits them to trusted sources.';
+    const section = sections[0];
+    if (section) return failResult(id, section, message, 'warning');
+    return absentFinding(id, anchor, 'warning', message);
+  }),
 };
 
 /**

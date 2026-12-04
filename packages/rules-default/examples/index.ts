@@ -1624,6 +1624,38 @@ interface Ethernet1
    spanning-tree bpduguard enable
 `,
     },
+    // A whole configuration (it has a hostname line) without an NTP server.
+    'ARI-SYS-002': {
+        vendor: 'arista',
+        fail: `hostname sw1
+logging host 192.0.2.10
+`,
+        pass: `hostname sw1
+ntp server vrf MGMT 192.0.2.1
+`,
+    },
+    // A whole configuration without a remote log host.
+    'ARI-SYS-003': {
+        vendor: 'arista',
+        fail: `hostname sw1
+ntp server 192.0.2.1
+`,
+        pass: `hostname sw1
+logging vrf MGMT host 192.0.2.10
+`,
+    },
+    // A whole configuration without a login or MOTD banner.
+    'ARI-SYS-004': {
+        vendor: 'arista',
+        fail: `hostname sw1
+ntp server 192.0.2.1
+`,
+        pass: `hostname sw1
+banner login
+Authorized access only
+EOF
+`,
+    },
     // ---- TS: Arista EOS, ported rules --
     // ---- TS: Arista, more ported rules -----
     'ARI-API-001': {

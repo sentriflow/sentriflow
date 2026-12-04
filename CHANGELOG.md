@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **Arista EOS rules report settings that are missing from the configuration.** They were silent when the line or section was not there. Each reports once per configuration, at its first statement, marked absent (SARIF leaves the anchor line's text out of the fingerprint, and a `sentriflow-disable` comment at the top of the file suppresses it). A file without a top-level `hostname` line is treated as a fragment and gets no such finding. In the real-world corpus they report between 252 (`ARI-SYS-002`) and 344 (`ARISTA-MGMT-007`, `ARISTA-MGMT-013`, `ARISTA-CTRL-001`) of the 347 EOS files, so review them before upgrading a pipeline that uses `--fail-on warning` or `--fail-on info`:
+  - `ARI-SYS-002` (`warning`): no `ntp server` line in any VRF form; EOS synchronizes its clock only when the configuration has one. A configuration with other `ntp` lines but no server was reported at its first `ntp` line; it is now reported at the first statement with a new message.
+  - `ARI-SYS-003` (`warning`): no `logging host` or `logging vrf <name> host` line. A configuration with other `logging` lines but no host was reported at its first `logging` line; it is now reported at the first statement with a new message.
+  - `ARI-SYS-004` (`info`): neither `banner login` nor `banner motd`. A `banner exec` line beside a login banner is no longer reported.
+  - `ARISTA-MGMT-013` (`warning`): no `management console` section, so the console idle timeout keeps its default of 0 (never times out). A section without `idle-timeout` is still reported at the section, with a new message that names that default; `idle-timeout 0` and timeouts over 15 minutes are reported as before.
+  - `ARISTA-MGMT-007` (`warning`): no `aaa authentication login default` line, so EOS authenticates logins against local accounts only, like an explicit `aaa authentication login default local`, which is still reported at its line. An `aaa authentication login console` list does not count.
+  - `ARISTA-CTRL-001` (`warning`): no control-plane section with an `ip access-group <acl> in` line, so EOS applies `default-control-plane-acl`. The older `control-plane` section (EOS 4.20) is now read as well as `system control-plane`; either one without an ACL is reported at the section, as before.
+
 ## [0.12.0] - 2026-12-04
 
 ### Breaking

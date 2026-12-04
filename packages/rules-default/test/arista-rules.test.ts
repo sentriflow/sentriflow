@@ -411,11 +411,21 @@ describe('Arista Rules Export', () => {
     expect(uniqueIds.size).toBe(ids.length);
   });
 
+  const WHOLE_CONFIG_RULES = new Set([
+    'ARISTA-SEC-001',
+    'ARI-SYS-002',
+    'ARI-SYS-003',
+    'ARI-SYS-004',
+    'ARISTA-MGMT-007',
+    'ARISTA-MGMT-013',
+    'ARISTA-CTRL-001',
+  ]);
+
   test('all rules should have required metadata', () => {
     for (const rule of allAristaRules) {
       expect(rule.id).toBeDefined();
-      // ARISTA-SEC-001 judges the whole configuration and has no selector
-      if (rule.id !== 'ARISTA-SEC-001') expect(rule.selector).toBeDefined();
+      // These judge the whole configuration and have no selector
+      if (!WHOLE_CONFIG_RULES.has(rule.id)) expect(rule.selector).toBeDefined();
       expect(rule.metadata).toBeDefined();
       expect(rule.metadata.level).toBeDefined();
       expect(rule.metadata.obu).toBeDefined();

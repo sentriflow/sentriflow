@@ -1,0 +1,134 @@
+// packages/rules-default/src/common/whole-config.ts
+// Checks that judge a setting for the whole configuration.
+// Not rules: nothing here is an IRule.
+//
+// The engine runs a rule on the nodes its selector matches, so a rule with a
+// selector says nothing when no line matches: a configuration that lacks the
+// setting entirely passes. A check built with `judgeOnce` has no selector: the
+// engine runs it on every node, and it judges the configuration once, at its
+// first statement, so an absent setting is reported once per configuration.
+//
+// A fragment (one stanza linted in the editor, a snippet, a file with no
+// hostname line) is not evidence that a setting is missing from the device:
+// `judgeOnce` turns its absent findings into a single pass, and keeps findings
+// about lines that are there.
+//
+// The Aruba (`configWide` in aruba/ported-shared.ts), EXOS and VOSS
+// (`judgedOnce`) rules carry their own copies of this idea.
+
+import type { ConfigNode, Context, RuleCheckResult, RuleResult } from '@sentriflow/core';
+import { locOf } from '@sentriflow/core';
+import { maskSecretLine } from './secret-storage';
+
+/**
+ * Judges the whole configuration. `statements` are its top-level statements
+ * in order, with the parser's virtual_root groups flattened and comments left
+ * out (sections keep their children); `anchor` is the first of them.
+ */
+export type WholeConfigJudge = (
+  statements: readonly ConfigNode[],
+  anchor: ConfigNode,
+  context: Context
+) => RuleCheckResult;
+
+export interface JudgeOnceOptions {
+  /**
+   * A top-level statement that only a whole configuration has. Default: a
+   * `hostname`, `sysname`, `switchname` or `version` line.
+   */
+  wholeMarker?: RegExp;
+}
+
+const DEFAULT_WHOLE_MARKER = /^(?:hostname|sysname|switchname|version)\s+\S/i;
+
+interface WholeConfigIndex {
+  statements: ConfigNode[];
+  anchor: ConfigNode | undefined;
+}
+
+const indexCache = new WeakMap<ConfigNode[], WholeConfigIndex>();
+
+const indexOf = (ast: ConfigNode[]): WholeConfigIndex => {
+  const cached = indexCache.get(ast);
+  if (cached) return cached;
+  const statements: ConfigNode[] = [];
+  for (const node of ast) {
+    if (node.type === 'comment') continue;
+    if (node.type === 'virtual_root') {
+      for (const child of node.children) {
+        if (child.type !== 'comment') statements.push(child);
+      }
+      continue;
+    }
+    statements.push(node);
+  }
+  const index = { statements, anchor: statements[0] };
+  indexCache.set(ast, index);
+  return index;
+};
+
+/** Whether the statements are a whole configuration rather than a fragment or an editor snippet. */
+const isWhole = (index: WholeConfigIndex, marker: RegExp): boolean =>
+  index.anchor !== undefined &&
+  index.anchor.source !== 'snippet' &&
+  index.statements.some((s) => marker.test(s.id.trim()));
+
+const FRAGMENT_MESSAGE =
+  'Not judged: this is a fragment of a configuration (it has no hostname line), so a setting it does not contain is not reported as missing.';
+
+/**
+ * Check of a rule that judges the whole configuration. The rule has no
+ * selector; the check returns [] for every node except the first statement of
+ * the configuration, where it returns `judge`'s results. Without an AST in the
+ * context it returns []. For a fragment, absent findings are dropped, and a
+ * pass at the anchor stands in for them when nothing else is left.
+ */
+export const judgeOnce =
+  (judge: WholeConfigJudge, options: JudgeOnceOptions = {}) =>
+  (node: ConfigNode, context: Context): RuleCheckResult => {
+    const ast = context?.getAst?.();
+    if (!ast) return [];
+    const index = indexOf(ast);
+    const anchor = index.anchor;
+    if (anchor === undefined || anchor !== node) return [];
+    const judged = judge(index.statements, anchor, context);
+    if (isWhole(index, options.wholeMarker ?? DEFAULT_WHOLE_MARKER)) return judged;
+    const results = Array.isArray(judged) ? judged : [judged];
+    const kept = results.filter((r) => r.absent !== true);
+    if (kept.length > 0 || results.length === 0) return kept;
+    const first = results[0];
+    return [
+      {
+        passed: true,
+        message: FRAGMENT_MESSAGE,
+        ruleId: first?.ruleId ?? '',
+        nodeId: maskSecretLine(anchor),
+        level: 'info',
+        loc: locOf(anchor),
+      },
+    ];
+  };
+
+/**
+ * A failed result for a setting that is absent: anchored on `anchor` (the
+ * first statement), marked absent. The anchor can be a credential line, so its
+ * nodeId is masked.
+ */
+export const absentFinding = (
+  ruleId: string,
+  anchor: ConfigNode,
+  level: 'error' | 'warning' | 'info',
+  message: string
+): RuleResult => ({
+  passed: false,
+  message,
+  ruleId,
+  nodeId: maskSecretLine(anchor),
+  level,
+  loc: locOf(anchor),
+  absent: true,
+});
+
+/** Top-level statements whose text matches `pattern`. */
+export const statementsMatching = (statements: readonly ConfigNode[], pattern: RegExp): ConfigNode[] =>
+  statements.filter((s) => pattern.test(s.id.trim()));
