@@ -1,6 +1,6 @@
 // packages/core/test/secret-spans.test.ts
 //
-// Secret spans (gecko#60, config contributions Task 1): where the secrets of
+// Secret spans: where the secrets of
 // a line are, by the same tables the engine masks with, so a sanitiser can
 // replace each one by a placeholder and keep everything else.
 

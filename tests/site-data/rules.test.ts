@@ -1,5 +1,5 @@
 /**
- * Site data rule records (gecko#60): `buildRules` joins the engine's rules,
+ * Site data rule records: `buildRules` joins the engine's rules,
  * the content files, the corpus summary and the release history.
  */
 import { describe, it, expect, beforeAll } from 'bun:test';

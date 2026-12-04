@@ -1,5 +1,5 @@
 /**
- * Vendor records in the site data file (gecko#60).
+ * Vendor records in the site data file.
  */
 import { describe, it, expect, beforeAll } from 'bun:test';
 import { readFileSync } from 'node:fs';

@@ -1,6 +1,6 @@
 // packages/cli/test/changed-files.test.ts
 //
-// --changed-only [<git-ref>] (gecko#52): changed-file selection in temporary
+// --changed-only [<git-ref>]: changed-file selection in temporary
 // git repositories, and the CLI behaviour around it.
 
 import { afterAll, describe, expect, test } from 'bun:test';

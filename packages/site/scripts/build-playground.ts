@@ -1,12 +1,12 @@
 /**
- * Builds the playground's scripts before `astro build` (plan 1b Task 3, gecko#60):
+ * Builds the playground's scripts before `astro build` (plan 1b Task 3):
  *
  *   public/play/engine.<hash8>.js   the engine worker: src/play/worker.ts with the
  *                                   engine root's scripts/browser-entry.ts (ESM)
  *   public/play/play.<hash8>.js     the page script: src/play/ui.ts
  *   public/play/share.<hash8>.js    the "Sanitise to share" panel: src/play/share.ts,
  *                                   which the page script imports on the first click
- *                                   (gecko#60). Site code, so it is built from every
+ *. Site code, so it is built from every
  *                                   engine root; without a sanitiser it is never loaded.
  *   public/play/sanitize.<hash8>.js the config sanitiser: the engine root's
  *                                   scripts/browser-sanitize-entry.ts (ESM), which

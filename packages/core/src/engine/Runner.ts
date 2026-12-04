@@ -151,7 +151,7 @@ export class RuleEngine {
   /**
    * Run rules against nodes using the index for fast lookup.
    *
-   * Every result leaves the engine with its secrets masked (gecko#85): the
+   * Every result leaves the engine with its secrets masked: the
    * nodeId as a configuration line (`maskSecretText`), and the nodeId,
    * message and remediation by the secret values of the lines the result
    * reports on (the checked node, the nodes on the result's line, its
@@ -209,7 +209,7 @@ export class RuleEngine {
             }
           } else {
             // Direct execution without timeout protection. A check may
-            // return one result or one per finding (gecko#62).
+            // return one result or one per finding.
             try {
               for (const result of toRuleResults(rule.check(node, ruleContext))) {
                 results.push(result);

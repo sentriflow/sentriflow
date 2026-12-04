@@ -1,6 +1,6 @@
 // packages/cli/src/parallel/capture.ts
 //
-// Output that rules and packs print while a file is scanned (gecko#52). Scan
+// Output that rules and packs print while a file is scanned. Scan
 // workers send it back with the file's result and the main thread prints it
 // in input order, so output does not depend on --jobs. Serial scans capture
 // and print it the same way, so it is also formatted the same way: console.*

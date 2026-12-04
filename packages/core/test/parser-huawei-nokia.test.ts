@@ -1,6 +1,6 @@
 // packages/core/test/parser-huawei-nokia.test.ts
 //
-// Hierarchy of Huawei VRP and Nokia SR OS configurations (gecko#60): VRP `#`
+// Hierarchy of Huawei VRP and Nokia SR OS configurations: VRP `#`
 // section delimiters and BGP `group` commands; SR OS MD-CLI braces, classic
 // CLI indentation and `exit` lines.
 

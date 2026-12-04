@@ -40,7 +40,7 @@ import {
 
 /**
  * A failed result for one offending entry, anchored on its header line.
- * Aggregate rules return one of these per offender (gecko#62).
+ * Aggregate rules return one of these per offender.
  */
 const offenderResult = (
   ruleId: string,
@@ -2034,7 +2034,7 @@ export const VpnStrongDhGroup: IRule = {
       return fgtResult('FGT-VPN-004', node, true, 'No IPsec tunnels configured.', 'info');
     }
 
-    // One finding per tunnel (gecko#62): weak groups are errors. An unset
+    // One finding per tunnel: weak groups are errors. An unset
     // dhgrp is the FortiOS default, group 14.
     const findings: RuleResult[] = [];
     const defaulted: string[] = [];

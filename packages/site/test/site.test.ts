@@ -120,7 +120,7 @@ describe('site source', () => {
 /** Nothing a visitor pastes leaves the page (plan 1b Global Constraints): no network or storage APIs in the playground scripts. */
 const PLAY_NETWORK = /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|importScripts|localStorage|sessionStorage|indexedDB|serviceWorker/;
 const PLAY_UI_GZIP_BUDGET = 8192;
-/** The "Sanitise to share" panel's module, loaded on the first click (gecko#60 Task 8). */
+/** The "Sanitise to share" panel's module, loaded on the first click. */
 const PLAY_SHARE_GZIP_BUDGET = 4096;
 /** The sanitiser module the engine worker imports on the first sanitise request (ruling A14; tests/browser-bundle.test.ts has the same). */
 const SANITIZE_GZIP_BUDGET = 56_000;
@@ -477,7 +477,7 @@ describe('playground page (plan 1b Task 4)', () => {
     expect(page.split(sanitize).length - 1).toBe(1);
   });
 
-  // gecko#60 Task 8: the "Sanitise to share" panel.
+  // the "Sanitise to share" panel.
   const ISSUE_FORM = 'https://github.com/sentriflow/sentriflow/issues/new?template=share-config.yml';
 
   test('the hidden "Sanitise to share" button next to Check, and the empty hidden share panel after the editor', () => {

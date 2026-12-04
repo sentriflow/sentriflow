@@ -1,5 +1,5 @@
 /**
- * Browser entry of the config sanitiser for the website playground (gecko#60).
+ * Browser entry of the config sanitiser for the website playground.
  *
  * Exported API:
  *

@@ -1,4 +1,4 @@
-// Pass 1 of the config sanitiser (gecko#60, design D3 rules 1 to 4): what each line holds. It reads
+// Pass 1 of the config sanitiser: what each line holds. It reads
 // every line once, in order, and records the ranges the block, secret, identity and free-text rules
 // claim, the category each value has everywhere in the file, and the words that stand as
 // configuration. Nothing is replaced here, and no pattern is built from the input.

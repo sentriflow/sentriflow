@@ -1,6 +1,6 @@
 // packages/cli/test/parallel.e2e.test.ts
 //
-// --jobs (gecko#52): a scan in worker threads prints exactly what a serial
+// --jobs: a scan in worker threads prints exactly what a serial
 // scan prints (stdout, stderr and exit code) in every output format,
 // including suppressions, vendor warnings, per-file errors and plugins.
 
@@ -102,7 +102,7 @@ describe('--jobs 4 output is byte-identical to --jobs 1', () => {
     expect(r.stderr).toContain('2 findings suppressed (1 by inline comments, 1 by suppression file)');
     expect(r.stderr).toContain('has no matching sentriflow-disable');
     expect(r.stdout.length).toBeGreaterThan(1000);
-    // Workers mask secrets like the main thread (gecko#85)
+    // Workers mask secrets like the main thread
     expect(r.stdout).not.toContain('Xy7-monitoring');
   });
 

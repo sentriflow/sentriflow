@@ -1,6 +1,6 @@
 // packages/cli/src/suppressions.ts
 //
-// CLI glue for inline and file-based suppressions (gecko#41). The matching
+// CLI glue for inline and file-based suppressions. The matching
 // logic lives in @sentriflow/core so the CLI and the VS Code extension agree;
 // this module only finds/reads the suppression file and maps paths.
 

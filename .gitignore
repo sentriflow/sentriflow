@@ -44,11 +44,11 @@ specs/
 **/static/chunks/**
 packages/docs/tsconfig.tsbuildinfo
 
-# Real-world config corpus (scripts/corpus, gecko#43)
+# Real-world config corpus (scripts/corpus)
 .corpus-cache/
 corpus-results/
 
-# Generated site data (scripts/site-data.ts, gecko#60)
+# Generated site data (scripts/site-data.ts)
 packages/site/src/data/
-# Generated playground scripts (packages/site/scripts/build-playground.ts, gecko#60)
+# Generated playground scripts (packages/site/scripts/build-playground.ts)
 packages/site/public/play/

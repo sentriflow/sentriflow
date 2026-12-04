@@ -1,4 +1,4 @@
-// The public surface of the config sanitiser (gecko#60). The parts it is built from (placeholders,
+// The public surface of the config sanitiser. The parts it is built from (placeholders,
 // address mapping, identity statements) are internal and are not exported from the package.
 
 export { sanitizeConfig } from './sanitizeConfig';

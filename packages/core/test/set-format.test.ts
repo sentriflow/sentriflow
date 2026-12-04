@@ -243,7 +243,7 @@ describe('Set-format warnings (never silently unstructured)', () => {
     expect(warnings[0]?.lines).toEqual([3]);
   });
 
-  describe('`set` as a block keyword is not a set command (gecko#80)', () => {
+  describe('`set` as a block keyword is not a set command', () => {
     const VYOS_ROUTE_MAP = [
       'policy {',
       '    route-map EXPORT {',
@@ -369,7 +369,7 @@ describe('tokenizeSetCommand', () => {
   });
 });
 
-describe('Set-format delete / deactivate / activate (gecko#64)', () => {
+describe('Set-format delete / deactivate / activate', () => {
   const junos = (...lines: string[]): { ast: ConfigNode[]; parser: SchemaAwareParser } => {
     const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
     return { ast: parser.parse(lines.join('\n')), parser };
@@ -517,7 +517,7 @@ describe('Set-format delete / deactivate / activate (gecko#64)', () => {
   });
 });
 
-describe('CLI context and prompt lines captured with the configuration (gecko#43)', () => {
+describe('CLI context and prompt lines captured with the configuration', () => {
   const JUNOS_SET = ['set version 17.4R1.16', 'set system host-name d1', 'set system services ssh'];
 
   // Junos prints the routing-engine or cluster-node state on the line before
@@ -604,7 +604,7 @@ describe('CLI context and prompt lines captured with the configuration (gecko#43
   });
 });
 
-describe('Set-format values quoted over several lines (gecko#43)', () => {
+describe('Set-format values quoted over several lines', () => {
   // netutils panos_basic_set_sent.txt: PAN-OS shows a multi-line banner verbatim
   const BANNER = [
     '****************************************',

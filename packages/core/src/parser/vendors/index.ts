@@ -691,7 +691,7 @@ const DETECTION_SAMPLE = 2000;
  * JunOS also writes `set system`, `set interfaces`, `set protocols` and
  * `set firewall` (`family`, `filter`, `policer`), so no marker is a bare
  * top-level word. An alphabetical EdgeOS `show configuration commands` export
- * starts with the firewall globals and groups (gecko#60). PAN-OS service
+ * starts with the firewall globals and groups. PAN-OS service
  * objects (`set service <name> protocol ...`) are excluded and also matched
  * earlier. Each pattern is anchored and has no nested quantifier (SEC-002).
  */
@@ -719,7 +719,7 @@ const JUNOS_SET_MARKER =
 /**
  * Top-level set statements JunOS and VyOS share (with the JunOS-only words
  * that used to be read the same way). Text with these and no marker for
- * either vendor is JunOS, as before gecko#60.
+ * either vendor is JunOS, as before.
  */
 const SHARED_SET_STATEMENT =
   /^set\s+(system|chassis|interfaces|protocols|policy-options|routing-options|routing-instances|security|firewall)/m;
@@ -736,7 +736,7 @@ const SET_FORM_LINE = 256;
  * lines starting with `set` are tested, and only their first SET_FORM_LINE
  * characters, so the work is linear in SET_FORM_SCAN (SEC-002). Used when the
  * detection sample has no marker: an alphabetical EdgeOS export can open
- * with a `set firewall` block longer than the sample (gecko#60).
+ * with a `set firewall` block longer than the sample.
  */
 function setFormVendor(configText: string): VendorSchema | null {
   const text = configText.length > SET_FORM_SCAN ? configText.slice(0, SET_FORM_SCAN) : configText;
@@ -805,7 +805,7 @@ const MAX_PARTIAL_LINE = 256;
  * `length` characters of `text` from `from`, without a last line the cut
  * would leave partial. Half a line is not what the device wrote: `interface
  * Ethernet1/0` cut to `interface Ethernet1` reads as another platform, so the
- * answer would depend on where the cut falls (gecko#60). Only a short tail is
+ * answer would depend on where the cut falls. Only a short tail is
  * left out: when the line the cut falls in started more than
  * MAX_PARTIAL_LINE characters before it (minified XML, a long `config` or
  * `comment=` line), the sample is cut as before, so the platform's markers
@@ -1123,7 +1123,7 @@ function matchVendorPatterns(
 
   // VyOS set commands with distinctive paths
   // VyOS uses 'set interfaces ethernet' (not 'set interfaces ge-'); EdgeOS
-  // exports start with the firewall globals and groups (gecko#60)
+  // exports start with the firewall globals and groups
   if (VYOS_SET_MARKERS.some((re) => re.test(sampleText))) {
     return VyOSSchema;
   }
@@ -1194,7 +1194,7 @@ function matchVendorPatterns(
   // VyOS and EdgeOS also write `set system`, `set interfaces` and
   // `set firewall`. With only those in the sample, a marker further on
   // decides; with no marker for either vendor, JunOS, which
-  // detectVendorWithConfidence reports as a low-confidence guess (gecko#60).
+  // detectVendorWithConfidence reports as a low-confidence guess.
   if (SHARED_SET_STATEMENT.test(sampleText)) {
     const marked = setFormVendor(configText);
     if (!marked && notes) notes.sharedSetOnly = true;

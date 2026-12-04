@@ -1,4 +1,4 @@
-// Values of an XML line that holds several elements (gecko#60, design D8, PAN-OS): a one-line
+// Values of an XML line that holds several elements: a one-line
 // document, or a line such as `<users><entry name="a">...</entry><entry name="b">`. One walk over the
 // tags of the line, with the enclosing elements kept on a stack; nothing here builds a RegExp.
 

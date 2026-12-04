@@ -110,7 +110,7 @@ export function cmdScanSelection(): void {
     const detection = vendorOption === 'auto' ? detectVendorWithConfidence(text) : null;
     const vendor = vendorOption === 'auto' ? detection?.vendor : vendorOption;
     if (!vendor) {
-      // Do not guess Cisco IOS for a selection we cannot identify (gecko#65)
+      // Do not guess Cisco IOS for a selection we cannot identify
       updateStatusBar('ready');
       vscode.window.showWarningMessage(
         `SENTRIFLOW: Couldn't detect the vendor of the selection (${detection?.reason ?? 'unknown'}). Choose one with "SENTRIFLOW: Select Vendor" or the sentriflow.defaultVendor setting.`
@@ -301,7 +301,7 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkScanFileResult> {
   const detection = vendorOption === 'auto' ? detectVendorWithConfidence(text) : null;
   const vendor = vendorOption === 'auto' ? detection?.vendor : vendorOption;
   if (!vendor) {
-    // Do not guess Cisco IOS: show a hint instead of running rules (gecko#65)
+    // Do not guess Cisco IOS: show a hint instead of running rules
     const reason = detection?.reason ?? 'unknown';
     log(`Vendor not detected, skipped: ${uri.fsPath} (${reason})`);
     const notice = vendorNotice({ kind: 'undetected', reason });
@@ -327,7 +327,7 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkScanFileResult> {
   }
 
   // Run rules, then drop findings suppressed by inline sentriflow-disable
-  // comments or .sentriflow-suppressions.json (gecko#41)
+  // comments or .sentriflow-suppressions.json
   const { kept: results } = state.suppressionManager.applyToResults(
     uri,
     text,

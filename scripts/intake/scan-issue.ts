@@ -1,4 +1,4 @@
-// The share-config intake scan (gecko#60 Task 10), run by .github/workflows/share-config-intake.yml
+// The share-config intake scan, run by .github/workflows/share-config-intake.yml
 // on an issue event. The first scanner is the engine itself: the pasted config goes through
 // `sanitizeConfig`, and whatever it would still replace is reported. gitleaks is the second layer,
 // for what the engine does not know (cloud keys, tokens, private keys).

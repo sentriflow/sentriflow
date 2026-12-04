@@ -24,7 +24,7 @@ test('the examples module does not import bun:test', () => {
     expect(source).not.toMatch(/bun:test/);
 });
 
-// Example addresses and AS numbers (gecko#60 review Minor 4). The rule pages
+// Example addresses and AS numbers. The rule pages
 // print the examples, so they must not name real networks: IPv4 from RFC 1918
 // or RFC 5737, IPv6 from RFC 3849, private AS numbers (RFC 6996). Netmasks,
 // wildcard masks, 0.0.0.0/8 (OSPF areas, router ids of 0.x), loopback,

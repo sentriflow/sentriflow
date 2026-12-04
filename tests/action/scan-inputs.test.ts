@@ -1,5 +1,5 @@
 /**
- * GitHub Action `jobs` and `changed-only` inputs (gecko#52): runs the
+ * GitHub Action `jobs` and `changed-only` inputs: runs the
  * action's "Run SentriFlow" bash step with a stub `npx` and checks the CLI
  * arguments. With the defaults neither flag is passed, so older CLI versions
  * (pinned with the `version` input) keep working.

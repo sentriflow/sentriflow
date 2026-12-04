@@ -1,5 +1,5 @@
 /**
- * Shared Suppression File Store (gecko#41)
+ * Shared Suppression File Store
  *
  * Reads and writes `.sentriflow-suppressions.json`, the suppression file the
  * CLI honours in CI, and applies it together with inline

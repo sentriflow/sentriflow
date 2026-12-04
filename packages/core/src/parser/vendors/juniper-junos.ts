@@ -41,7 +41,7 @@ export const JuniperJunOSSchema: VendorSchema = {
     /^#/,
     /^\/\*.*\*\/$/,
     /^inactive:/,
-    // CLI context captured with `show configuration` output (gecko#43): the
+    // CLI context captured with `show configuration` output: the
     // routing-engine, Virtual Chassis member or cluster-node state printed
     // above the prompt (`{master:0}`, `{backup}`, `{primary:node0}`,
     // `{master:member0-re0}`), optionally followed by the configuration-mode

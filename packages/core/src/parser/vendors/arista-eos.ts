@@ -53,7 +53,7 @@ export const AristaEOSSchema: VendorSchema = {
     // Only at the top level: indented under a section the same words are
     // sub-commands (`spanning-tree portfast`, `lldp receive`, `ip pim
     // sparse-mode`, `mpls ip` under an interface; `bfd default` under a
-    // router; `interface disabled default` under mpls ldp) (gecko#83)
+    // router; `interface disabled default` under mpls ldp)
 
     // Interface blocks (all interface types)
     { pattern: /^interface\s+\S+/i, depth: 0, parents: [] },
@@ -63,7 +63,7 @@ export const AristaEOSSchema: VendorSchema = {
 
     // VLAN configuration. Under router bgp, "vlan N" opens a MAC-VRF and
     // "vlan-aware-bundle" a bundle of them; inside a bundle "vlan 10-20"
-    // only lists its VLANs (gecko#83)
+    // only lists its VLANs
     { pattern: /^vlan\s+\d+/i, depth: 0, parents: [] },
     { pattern: /^vlan\s+\d+$/i, depth: 1, parents: [/^router\s+bgp\b/i] },
     { pattern: /^vlan-aware-bundle\s+\S+/i, depth: 1, parents: [/^router\s+bgp\b/i] },
@@ -189,7 +189,7 @@ export const AristaEOSSchema: VendorSchema = {
 
     // ============ DEPTH 1: Inside routing protocols ============
     // EOS has no neighbor, network or redistribute sub-mode: those lines are
-    // commands at every level, so they must not close a section (gecko#83)
+    // commands at every level, so they must not close a section
 
     { pattern: /^address-family\s+\S+/i, depth: 1 },
     // A vrf sub-mode exists under router bgp (and other routers) and the

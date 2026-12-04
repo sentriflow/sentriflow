@@ -1,7 +1,7 @@
 /**
  * Owns the engine Web Worker: one request at a time per `check` or `sanitize`,
  * a time limit that kills a runaway scan or sanitise and starts a fresh worker
- * (plan 1b Task 5; sanitise requests since gecko#60 Task 7).
+ * (plan 1b Task 5).
  */
 import type { SanitizeOutcome, ScanOutcome, WorkerMessage, WorkerRequest } from '../lib/types';
 import { SANITIZE_LOAD_LIMIT_MS, TIME_LIMIT_MS } from './logic';

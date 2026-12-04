@@ -2,7 +2,7 @@
 //
 // The per-file scan pipeline of directory and multi-file scans: read, detect
 // the vendor, parse, run rules, apply suppressions, extract the IP summary.
-// The serial loop and the parallel scan workers (gecko#52) both call
+// The serial loop and the parallel scan workers both call
 // scanOneFile, so a file produces the same result and the same stderr lines
 // whichever runs it. Messages go to console.error; a worker captures them and
 // the main thread replays them in input order.

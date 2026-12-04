@@ -1,4 +1,4 @@
-// The maintainer's accept step (gecko#60 Task 11): scripts/intake/accept.ts writes an accepted
+// The maintainer's accept step: scripts/intake/accept.ts writes an accepted
 // share-config submission as tests/fixtures/community/<vendor>/<issue>.cfg and its index entry, or
 // refuses and writes nothing. Every test runs in a temporary root.
 

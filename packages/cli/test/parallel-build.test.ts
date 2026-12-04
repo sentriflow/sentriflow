@@ -1,6 +1,6 @@
 // packages/cli/test/parallel-build.test.ts
 //
-// --jobs in the shipped builds (gecko#52): the esbuild bundle run by Node
+// --jobs in the shipped builds: the esbuild bundle run by Node
 // (npm package) and the binary `bun build --compile` makes from it (release
 // binaries, Docker image). Both start their workers from the entry file
 // itself. Skipped when no bundle exists (run `bun run build` in packages/cli).

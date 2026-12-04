@@ -1,5 +1,5 @@
 /**
- * The "Sanitise to share" panel's text and HTML (gecko#60 Task 8), pure so it is
+ * The "Sanitise to share" panel's text and HTML, pure so it is
  * tested without a browser. src/play/share.ts puts it in the page.
  *
  * Config text reaches the page only through `previewHtml`, escaped: no element is

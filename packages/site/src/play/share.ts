@@ -1,5 +1,5 @@
 /**
- * The "Sanitise to share" panel (gecko#60 Task 8), bundled by scripts/build-playground.ts
+ * The "Sanitise to share" panel, bundled by scripts/build-playground.ts
  * into public/play/share.<hash8>.js. The page script (src/play/ui.ts) imports it on the
  * first click of "Sanitise to share" and calls `openShare` on every click.
  *

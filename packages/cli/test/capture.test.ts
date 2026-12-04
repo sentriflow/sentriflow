@@ -1,6 +1,6 @@
 // packages/cli/test/capture.test.ts
 //
-// Output captured while a file is scanned (gecko#52, 0.10.0 review M2).
+// Output captured while a file is scanned.
 
 import { describe, expect, test } from 'bun:test';
 import { captureOutput } from '../src/parallel/capture';

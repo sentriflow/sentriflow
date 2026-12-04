@@ -45,7 +45,7 @@ describe('Over-long lines are still evaluated', () => {
   });
 });
 
-describe('Set-format delete / deactivate are applied (gecko#64)', () => {
+describe('Set-format delete / deactivate are applied', () => {
   const telnet = (findings: string[]): string[] =>
     findings.filter((f) => f.startsWith('JSON-JUNOS-002 '));
   const base = ['set system host-name R1', 'set system services ssh', 'set system services telnet'];

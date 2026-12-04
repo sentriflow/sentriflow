@@ -1,6 +1,6 @@
 // packages/cli/src/parallel/pool.ts
 //
-// Worker pool for --jobs (gecko#52). Files are handed out from a queue (a few
+// Worker pool for --jobs. Files are handed out from a queue (a few
 // per worker in flight) and outcomes are delivered strictly in input order,
 // whichever worker finishes first, so the caller's output does not depend on
 // the job count.

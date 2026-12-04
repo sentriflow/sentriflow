@@ -1,7 +1,7 @@
 // packages/core/test/brace-statements.test.ts
 //
 // Brace-hierarchy parsing of lines that hold several blocks or statements,
-// and of quoted values and comments that contain braces (gecko#46).
+// and of quoted values and comments that contain braces.
 
 import { describe, expect, test } from 'bun:test';
 import { IncrementalParser } from '../src/parser/IncrementalParser';

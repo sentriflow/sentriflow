@@ -1,12 +1,12 @@
 // packages/rules-default/src/common/secret-storage.ts
-// Shared plumbing for the secret storage rules (gecko#60).
+// Shared plumbing for the secret storage rules.
 //
 // Each vendor's secret storage rule judges the whole configuration once, at
 // its first statement, and reports one finding per offending line. A finding
 // never repeats the secret: its message and nodeId carry the command with
 // everything from the value to the end of the line replaced by one mask
 // (`maskSecretParams` from @sentriflow/core, CWE-532). The engine masks every
-// result of every rule again on the way out (gecko#85), so this is the first
+// result of every rule again on the way out, so this is the first
 // of two layers, not the only one.
 
 import type { ConfigNode, Context, RuleCheckResult, RuleResult } from '@sentriflow/core';

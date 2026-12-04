@@ -1,5 +1,5 @@
 /**
- * GitHub Action `suppressions` input (gecko#41): runs the action's "Run
+ * GitHub Action `suppressions` input: runs the action's "Run
  * SentriFlow" bash step with a stub `npx` and checks the CLI arguments and the
  * job summary.
  */

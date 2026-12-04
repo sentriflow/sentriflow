@@ -1910,7 +1910,7 @@ describe('Nokia MD-CLI flat format', () => {
 // Lines up to MAX_LINE_LENGTH reach the rules. A regex that backtracks over a
 // whitespace run (`/\s*\{\s*$/` in the line-key helper) made NOKIA-MGMT-004,
 // NOKIA-CPM-002, NOKIA-DATA-001 and NOKIA-URPF-001 quadratic in that run:
-// about 4 s each for the 40 padded lines below (gecko#60).
+// about 4 s each for the 40 padded lines below.
 describe('Nokia rules on lines of MAX_LINE_LENGTH', () => {
   // `<indent><words><spaces>b`, MAX_LINE_LENGTH long
   const pad = (indent: string, words = 'a'): string =>
@@ -1957,7 +1957,7 @@ describe('Nokia rules on lines of MAX_LINE_LENGTH', () => {
 
 // The indentation tree the ported rules read copied a parent's child list for
 // every child it added: quadratic in the number of siblings, about 1.8 s for
-// 40,000 lines under one section and minutes for a 10 MB file (gecko#60).
+// 40,000 lines under one section and minutes for a 10 MB file.
 describe('Nokia rules on a section with many lines', () => {
   test('the indentation tree is built in linear time', () => {
     const routes = Array.from(
@@ -1974,7 +1974,7 @@ describe('Nokia rules on a section with many lines', () => {
   });
 
   // NOKIA-MGMT-003 scanned every line twice for each SNMP community: 48 s for
-  // 10,000 communities (gecko#60).
+  // 10,000 communities.
   test('NOKIA-MGMT-003 is linear in the number of SNMP communities', () => {
     const communities = Array.from({ length: 10_000 }, (_, i) => `                community "c${i}" r version both`);
     const config = ['configure', '    system', '        security', '            snmp', ...communities, '            exit', '        exit', '    exit', 'exit'].join('\n');
@@ -1987,7 +1987,7 @@ describe('Nokia rules on a section with many lines', () => {
   });
 
   // NOKIA-SEC-001 collected every security block of the system context again
-  // for each of them: 3 s for 10,000 blocks (gecko#60).
+  // for each of them: 3 s for 10,000 blocks.
   test('NOKIA-SEC-001 is linear in the number of security blocks', () => {
     const blocks = Array.from({ length: 10_000 }, (_, i) => `        security\n            ftp-server ${i % 2 === 0 ? 'true' : 'false'}\n        exit`);
     for (const [ssh, failed] of [['', 0], ['        security\n            ssh\n                server-shutdown\n            exit\n        exit', 1]] as const) {

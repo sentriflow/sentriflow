@@ -1,6 +1,6 @@
 // Built-in rules link to https://www.sentriflow.com.au/rules/<RULE-ID>/;
 // custom rule ids get no link even when they are shaped like a built-in id
-// (gecko#60).
+//.
 
 import { describe, expect, test } from 'bun:test';
 import { ruleDocsUrl } from '@sentriflow/core';

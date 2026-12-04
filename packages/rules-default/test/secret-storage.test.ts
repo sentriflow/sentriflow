@@ -1,4 +1,4 @@
-// Secret storage rules (gecko#60): one rule per vendor reports secrets kept
+// Secret storage rules: one rule per vendor reports secrets kept
 // in plain text (error) or in a reversible encoding where a stronger form
 // exists (warning), one finding per line, without echoing the secret.
 
@@ -199,7 +199,7 @@ ppp chap password 7 0822455D0A16
     });
 });
 
-describe('CISCO-SEC-001: corpus forms (gecko#60)', () => {
+describe('CISCO-SEC-001: corpus forms', () => {
     test('RADIUS dynamic-author keys are judged like other AAA keys', () => {
         const config = `aaa server radius dynamic-author
  client 10.10.10.10 server-key coaplain
@@ -667,7 +667,7 @@ describe('secret storage rules: vendor coverage', () => {
     });
 });
 
-describe('secret masking fails closed (gecko#60 review B1)', () => {
+describe('secret masking fails closed', () => {
     const nodeIds = (rule: IRule, config: string, vendor?: VendorSchema) => failures(rule, config, vendor).map((f) => f.nodeId);
 
     test('a quoted value split by an escaped quote is masked to the end of the statement', () => {
@@ -716,7 +716,7 @@ radius-server host 10.1.1.2 key 7 "CANARY6" authentication accounting
     });
 });
 
-describe('secret keywords used as names or free text (gecko#60 review M1, M2)', () => {
+describe('secret keywords used as names or free text', () => {
     test('Junos objects named like a secret keyword are not secrets', () => {
         const config = `set system login user secret class super-user
 set protocols bgp group "secret" type internal
@@ -754,7 +754,7 @@ bgp 100
         expect(failures(HuaweiSecretStorage, config, HuaweiVRPSchema)).toEqual([{ line: 4, level: 'error', nodeId: 'peer 10.1.1.1 password simple ****' }]);
     });
 
-    test('VRP: a secret that is the word "description", "remark" or "alias" is still judged (gecko#60 review M4)', () => {
+    test('VRP: a secret that is the word "description", "remark" or "alias" is still judged', () => {
         const config = `bgp 100
  peer 10.1.1.1 password simple alias
  peer 10.1.1.2 password simple description
@@ -773,7 +773,7 @@ snmp-agent community read remark
     });
 });
 
-describe('EOS TCP-AO (gecko#60 review I1)', () => {
+describe('EOS TCP-AO', () => {
     test('EOS: a neighbor using a shared-secret profile is not a password; the profile secrets are judged', () => {
         const config = `router bgp 65000
    neighbor 10.0.0.2 remote-as 65001
@@ -790,7 +790,7 @@ management security
         ]);
     });
 
-    test('EOS: a neighbor password that is the word "shared-secret" is still judged (gecko#60 review M4)', () => {
+    test('EOS: a neighbor password that is the word "shared-secret" is still judged', () => {
         const config = `router bgp 65000
    neighbor 10.0.0.2 remote-as 65001
    neighbor 10.0.0.2 password shared-secret
@@ -803,7 +803,7 @@ management security
     });
 });
 
-describe('SR OS MACsec (gecko#60 review I2)', () => {
+describe('SR OS MACsec', () => {
     test('SR OS: the MACsec pre-shared-key index is not a secret; its cak is', () => {
         const classic = `configure
     macsec
@@ -861,7 +861,7 @@ exit
     });
 });
 
-describe('secret storage false negatives (gecko#60 review M6)', () => {
+describe('secret storage false negatives', () => {
     test('SR OS MD-CLI: a clear-text value of several words ending in "hash" is clear text', () => {
         const config = 'configure {\n    system {\n        security {\n            aaa {\n                remote-servers {\n                    tacplus {\n                        server 1 {\n                            secret "my pass hash"\n                        }\n                    }\n                }\n            }\n        }\n    }\n}\n';
         expect(failures(NokiaSecretStorage, config, NokiaSROSSchema)).toEqual([
@@ -883,7 +883,7 @@ describe('secret storage false negatives (gecko#60 review M6)', () => {
     });
 });
 
-describe('older rules mask secrets in their node ids (gecko#60 review M3)', () => {
+describe('older rules mask secrets in their node ids', () => {
     const ids = (config: string, vendor: VendorSchema, ruleIds: string[]) =>
         new RuleEngine()
             .run(new SchemaAwareParser({ vendor }).parse(config), getRulesByVendor(vendor.id))

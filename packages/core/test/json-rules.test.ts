@@ -1017,7 +1017,7 @@ interface GigabitEthernet2
     });
 });
 
-describe('JSON Rules - locate (gecko#63)', () => {
+describe('JSON Rules - locate', () => {
     const junos = new SchemaAwareParser({ vendor: JuniperJunOSSchema });
     const base = {
         metadata: { level: 'warning' as const, obu: 'Net', owner: 'Me' },
@@ -1222,7 +1222,7 @@ describe('JSON Rules - locate (gecko#63)', () => {
     });
 });
 
-describe('JSON Rules - schema.json locate (gecko#63)', () => {
+describe('JSON Rules - schema.json locate', () => {
     const validate = new Ajv({ strict: false, allErrors: true }).compile(ruleSchema);
     const file = (extra: Record<string, unknown>) => ({
         version: '1.0',
@@ -1243,7 +1243,7 @@ describe('JSON Rules - schema.json locate (gecko#63)', () => {
     });
 });
 
-describe('JSON Rules - topLevelOnly and notUnder (gecko#60)', () => {
+describe('JSON Rules - topLevelOnly and notUnder', () => {
     const junos = new SchemaAwareParser({ vendor: JuniperJunOSSchema });
     const base = {
         metadata: { level: 'warning' as const, obu: 'Net', owner: 'Me' },

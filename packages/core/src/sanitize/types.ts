@@ -1,4 +1,4 @@
-// Shared types of the config sanitiser (gecko#60). See the sanitiser design D1-D10.
+// Shared types of the config sanitiser. See the sanitiser design D1-D10.
 
 export type SanitizeCategory =
   | 'secret'

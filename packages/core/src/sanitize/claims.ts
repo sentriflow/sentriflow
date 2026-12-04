@@ -1,4 +1,4 @@
-// What the config sanitiser replaces in one line (gecko#60, design D2 and D3): ranges that never
+// What the config sanitiser replaces in one line: ranges that never
 // overlap, each with the way its replacement is made. The first rule that claims a range wins.
 
 import type { SanitizeCategory } from './types';

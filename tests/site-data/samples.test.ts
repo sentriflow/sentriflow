@@ -1,5 +1,5 @@
 /**
- * Playground samples (gecko#60): one per Tier 1 platform, detected with high
+ * Playground samples: one per Tier 1 platform, detected with high
  * confidence, each with an error finding, in documentation address space, and
  * the site data carries the same findings the CLI prints.
  */

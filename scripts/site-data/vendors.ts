@@ -1,4 +1,4 @@
-// Vendor records for the website (gecko#60): the content file's platforms in
+// Vendor records for the website: the content file's platforms in
 // its order, joined with the engine's comment syntax, the rule count and the
 // corpus numbers.
 

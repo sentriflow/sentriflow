@@ -1,4 +1,4 @@
-// Small readers of a line's text for the config sanitiser (gecko#60): the word before a value, a
+// Small readers of a line's text for the config sanitiser: the word before a value, a
 // storage word, XML element names, a token without its quotes. Each walks the text by character;
 // nothing here builds a RegExp.
 

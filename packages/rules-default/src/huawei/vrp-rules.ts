@@ -155,7 +155,7 @@ export const SnmpCommunityNotDefault: IRule = {
       /\bcommunity\s+(?:read|write)\s+(?:cipher\s+)?(\S+)/i.exec(text)?.[1];
     const communityCommands = [node, ...node.children].filter((cmd) => communityName(cmd.rawText) !== undefined);
 
-    // One finding per community command (gecko#62).
+    // One finding per community command.
     const findings: RuleResult[] = [];
     for (const cmd of communityCommands) {
       const name = communityName(cmd.rawText)?.toLowerCase();
@@ -845,7 +845,7 @@ export const BgpPeerDescriptionRequired: IRule = {
       includesIgnoreCase(child.rawText, 'as-number')
     );
 
-    // One finding per peer (gecko#62).
+    // One finding per peer.
     const findings: RuleResult[] = [];
     for (const peer of peers) {
       // Check if there's a corresponding description command
@@ -2253,7 +2253,7 @@ export const SnmpV3StrongAuth: IRule = {
 };
 
 // ============================================================================
-// Secret storage (gecko#60)
+// Secret storage
 // ============================================================================
 
 /** Keywords after which "simple <value>" stores a plain-text secret. */

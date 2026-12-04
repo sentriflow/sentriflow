@@ -99,7 +99,7 @@ describe('Huawei System Rules', () => {
     });
 
     // Each ntp-service line scanned the whole configuration: 4.4 s for
-    // 10,000 lines (gecko#60).
+    // 10,000 lines.
     test('is linear in the number of ntp-service lines', () => {
       const lines = Array.from({ length: 10_000 }, (_, i) => `ntp-service unicast-peer 10.${(i >> 8) & 255}.${i & 255}.1`);
       for (const [last, failed] of [['ntp-service unicast-server 10.0.0.10', 0], ['ntp-service source-interface LoopBack0', 1]] as const) {
@@ -120,7 +120,7 @@ describe('Huawei System Rules', () => {
       const results = runRule(SnmpCommunityNotDefault, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
-      // The engine masks the community itself (gecko#85)
+      // The engine masks the community itself
       expect(failures[0]?.message).toContain('default community string "****"');
     });
 
@@ -437,7 +437,7 @@ describe('Huawei AAA Rules', () => {
       const failures = runRule(LocalUserEncryptedPassword, config).filter((r) => !r.passed);
       expect(failures.map((f) => [f.nodeId, f.level])).toEqual([
         ['local-user nopw privilege level 3', 'warning'],
-        // The nodeId never repeats the password (gecko#60)
+        // The nodeId never repeats the password
         ['local-user plain password simple ****', 'error'],
       ]);
     });
@@ -870,7 +870,7 @@ describe('Huawei Rules Export', () => {
 });
 
 // Rules that searched the whole configuration again for each matched line
-// were quadratic: 1.3 s to 55 s for 10,000 lines (gecko#60).
+// were quadratic: 1.3 s to 55 s for 10,000 lines.
 describe('Huawei rules on many matching lines', () => {
   const many = (line: (i: number) => string): string[] => Array.from({ length: 10_000 }, (_, i) => line(i));
   const cases: [string, typeof NtpRequired, string[], string, number, number][] = [

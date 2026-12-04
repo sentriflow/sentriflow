@@ -116,7 +116,7 @@ describe('SARIF Code Scanning readiness', () => {
     expect(run.results[1].ruleIndex).toBe(1);
   });
 
-  test('fingerprints hash the line with its secret masked (gecko#85)', () => {
+  test('fingerprints hash the line with its secret masked', () => {
     // The fingerprint never depends on (or confirms) the secret: rotating it keeps the alert
     const hash = (text: string) =>
       JSON.parse(generateSarif([failA(2)], 'cfg.txt', [ruleA], { sourceText: text })).runs[0].results[0]
@@ -126,7 +126,7 @@ describe('SARIF Code Scanning readiness', () => {
     expect(one).not.toBe(hash('hostname r1\ninterface Gi1\nusername other password Hunter2x\n'));
   });
 
-  test('lines that differ only outside their secret keep apart fingerprints (gecko#85)', () => {
+  test('lines that differ only outside their secret keep apart fingerprints', () => {
     // Only the secret words are masked: "RO" and "RW" still tell the two findings apart
     const finding = (line: number, nodeId: string): RuleResult => ({ ...failA(line), message: 'Weak community', nodeId });
     const run = (text: string, nodeIds: string[]) =>
@@ -213,7 +213,7 @@ describe('SARIF Code Scanning readiness', () => {
     expect(run.tool.driver.rules[1].relationships).toBeUndefined();
   });
 
-  test('suppressed findings carry SARIF suppressions and validate (gecko#41)', () => {
+  test('suppressed findings carry SARIF suppressions and validate', () => {
     const suppressed = [
       {
         result: failA(0),
@@ -286,7 +286,7 @@ describe('SARIF Code Scanning readiness', () => {
     expect(after).toEqual(before);
   });
 
-  // gecko#62: one check, several findings (one per offending entry).
+  // one check, several findings (one per offending entry).
   test('a rule reporting several findings from one node gets one SARIF result each', () => {
     const perNeighbor: IRule = {
       id: 'NET-B',

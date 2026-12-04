@@ -95,7 +95,7 @@ describe('without a plugin', () => {
     const pack = writePack('no-plugin.fakepack', 'ntp server');
     const r = run([cfg, '--allow-external', '-q', '-f', 'json', '--pack', pack]);
     expect(r.stdout).not.toContain('FAKE-001');
-    // Imported as a JS module, which fails: explicit sources fail closed (gecko#82)
+    // Imported as a JS module, which fails: explicit sources fail closed
     expect(r.code).toBe(2);
     expect(r.stderr).not.toContain('unsupported pack format');
   });

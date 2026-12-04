@@ -128,7 +128,7 @@ describe('Over-long lines (brace and set formats)', () => {
   });
 });
 
-describe('Line length limit fits real configurations (gecko#43)', () => {
+describe('Line length limit fits real configurations', () => {
   test('a Junos interface-range member list from a validated design is not shortened', () => {
     // Juniper Validated Design leaf configs list 400 VLAN members on one line (2,583 characters)
     const members = Array.from({ length: 400 }, (_, i) => `vn${400 + i}`).join(' ');

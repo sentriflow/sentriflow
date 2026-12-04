@@ -32,7 +32,7 @@ export class SentriFlowCodeActionProvider implements vscode.CodeActionProvider {
     const actions: vscode.CodeAction[] = [];
 
     for (const diagnostic of context.diagnostics) {
-      // Vendor-detection notice: offer to choose the vendor for this file (gecko#65)
+      // Vendor-detection notice: offer to choose the vendor for this file
       if (diagnostic.source === VENDOR_NOTICE_SOURCE) {
         const chooseVendor = new vscode.CodeAction(
           'Choose vendor for this file...',

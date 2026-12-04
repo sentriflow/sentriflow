@@ -1,7 +1,7 @@
 // packages/cli/test/sanitize.e2e.test.ts
 //
 // `sentriflow sanitize` prints the sanitised config on stdout, byte for byte what the core function
-// returns, and a report by category on stderr (gecko#60). The report holds counts and notices only.
+// returns, and a report by category on stderr. The report holds counts and notices only.
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';

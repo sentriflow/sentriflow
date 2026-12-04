@@ -1,5 +1,5 @@
 /**
- * Plain types for the site data file (gecko#60, ruling M12). The site imports
+ * Plain types for the site data file. The site imports
  * no engine types, so its type-check never pulls the engine in. The build
  * script (scripts/site-data/types.ts) imports these same declarations, so the
  * data the script writes and the data the pages read cannot drift apart.

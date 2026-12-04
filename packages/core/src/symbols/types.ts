@@ -1,7 +1,7 @@
 // packages/core/src/symbols/types.ts
 //
 // Symbol table: the named objects a configuration defines (ACLs, prefix-lists,
-// route-maps, ...) and the places that refer to them by name (gecko#59).
+// route-maps, ...) and the places that refer to them by name.
 //
 // EXPERIMENTAL. Only Cisco IOS / IOS XE has a resolver so far; the shape of
 // these types may still change in a minor release.

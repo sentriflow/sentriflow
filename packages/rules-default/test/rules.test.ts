@@ -259,7 +259,7 @@ router ospf 1
         const results = engine.run(nodes, ospfRules);
 
         const failures = results.filter(r => !r.passed);
-        // One finding per network statement, at its line (gecko#62)
+        // One finding per network statement, at its line
         expect(failures).toHaveLength(2);
         expect(failures[0]?.message).toContain('2.2.2.2');
         expect(failures[0]?.loc?.startLine).toBe(4);

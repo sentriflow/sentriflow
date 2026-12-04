@@ -1,7 +1,7 @@
 // packages/core/test/suppressions.test.ts
 //
 // Inline (config comment) and file-based (.sentriflow-suppressions.json)
-// suppressions shared by the CLI and the VS Code extension (gecko#41).
+// suppressions shared by the CLI and the VS Code extension.
 
 import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'fs';
@@ -727,7 +727,7 @@ describe('suppression file dates (review)', () => {
   });
 });
 
-// gecko#62: a rule can report several findings from one node; each one is
+// a rule can report several findings from one node; each one is
 // suppressed (or kept) on its own line.
 describe('suppressions with several results from one rule check', () => {
   const cisco = getVendor('cisco-ios');

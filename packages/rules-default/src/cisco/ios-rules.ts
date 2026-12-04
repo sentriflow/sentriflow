@@ -62,7 +62,7 @@ import {
 
 /**
  * A failed result for one offending entry, anchored on its header line.
- * Aggregate rules return one of these per offender (gecko#62).
+ * Aggregate rules return one of these per offender.
  */
 const offenderResult = (
   ruleId: string,
@@ -1937,7 +1937,7 @@ export const CiscoOspfInterfaceAuthentication: IRule = {
 
 /**
  * CISCO-BGP-002: BGP sessions must be authenticated (TCP-AO or TCP MD5).
- * eBGP neighbors without it are warnings, iBGP neighbors info hints (gecko#43).
+ * eBGP neighbors without it are warnings, iBGP neighbors info hints.
  * NX-OS neighbor sections ("neighbor <ip>" with its settings below it) are told
  * to configure "password <key>" there or in a "template peer" / "template peer-session".
  */
@@ -2431,7 +2431,7 @@ export const CiscoHsrpMd5Authentication: IRule = {
 
 // ============================================================================
 // Reference rules: objects referred to but not defined, or defined but unused
-// (gecko#59, EXPERIMENTAL). They read the symbol table from
+//. They read the symbol table from
 // context.getSymbols(), judge the whole configuration once at its first
 // statement, and report one result per offender at the offender's own line.
 // IOS behaviour for each case is recorded in docs/vendor-defaults.md.
@@ -2768,7 +2768,7 @@ export const CiscoUnusedObject: IRule = {
 };
 
 // ============================================================================
-// Secret storage (gecko#60): secrets kept in plain text, or as reversible
+// Secret storage: secrets kept in plain text, or as reversible
 // type 7, where the platform can store them as type 6 (AES). The research
 // behind the commands and levels is in docs/vendor-defaults.md.
 // ============================================================================
@@ -3160,16 +3160,16 @@ export const allCiscoRules: IRule[] = [
   CiscoWanNoIpUnreachables,
   CiscoWanNoProxyArp,
   CiscoNoDirectedBroadcast,
-  // Paid-only rules opened (gecko#60)
+  // Paid-only rules opened
   CiscoSnmpNoDefaultCommunity,
   CiscoHsrpMd5Authentication,
-  // Reference rules on the symbol table (gecko#59, experimental)
+  // Reference rules on the symbol table
   CiscoUndefinedFilterAcl,
   CiscoUndefinedAclReference,
   CiscoUndefinedRouteMap,
   CiscoUndefinedPrefixList,
   CiscoUnusedObject,
-  // Secret storage (gecko#60)
+  // Secret storage
   CiscoSecretStorage,
   NxosSecretStorage,
 ];

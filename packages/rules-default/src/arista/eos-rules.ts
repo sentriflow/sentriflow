@@ -65,7 +65,7 @@ import {
 
 /**
  * `compute` of a whole configuration, once per AST: rules that recomputed it
- * for each matched line were quadratic in those lines (gecko#60).
+ * for each matched line were quadratic in those lines.
  */
 const perConfig = <T extends object>(compute: (ast: ConfigNode[]) => T): ((ast: ConfigNode[]) => T) => {
   const cache = new WeakMap<ConfigNode[], T>();
@@ -790,7 +790,7 @@ export const SpanningTreeMode: IRule = {
     });
 
     // Only global (top-level) spanning-tree lines describe the STP configuration;
-    // interface-level lines such as "spanning-tree portfast" do not (gecko#79).
+    // interface-level lines such as "spanning-tree portfast" do not.
     const { globalStp, first, mode } = spanningTreeOf(context.getAst?.() ?? [node]);
     if (!globalStp.has(node)) {
       return pass('Interface-level spanning-tree command.');
@@ -998,7 +998,7 @@ const failResult = (
 /**
  * A failed result for one BGP neighbor or peer group, at its own first line
  * (not a line inherited from its peer group). Rules about many neighbors
- * return one of these per offender (gecko#62).
+ * return one of these per offender.
  */
 const neighborResult = (
   ruleId: string,
@@ -1150,7 +1150,7 @@ const bgpAuthFinding = (
  * last "address-family" header above it. An unindented line ends the section.
  */
 const activatedNeighbors = (family: RegExp): ((node: ConfigNode, context: Context) => ReadonlySet<string>) => {
-  // The whole configuration is read, once per configuration (gecko#60)
+  // The whole configuration is read, once per configuration
   const activated = perConfig((ast) => {
     const all: ConfigNode[] = [];
     const collect = (n: ConfigNode): void => {
@@ -1949,7 +1949,7 @@ export const EosPortSecurity: IRule = {
 
 /**
  * ARISTA-BGP-001: BGP sessions must be authenticated (TCP MD5 or TCP-AO).
- * eBGP neighbors without it are warnings, iBGP neighbors info hints (gecko#43).
+ * eBGP neighbors without it are warnings, iBGP neighbors info hints.
  */
 export const EosBgpNeighborAuthentication: IRule = {
   id: 'ARISTA-BGP-001',
@@ -2471,7 +2471,7 @@ export const EosVirtualRouterMac: IRule = {
 };
 
 // ============================================================================
-// Secret storage (gecko#60)
+// Secret storage
 // ============================================================================
 
 /** EOS secret types: 0 (clear text), 7 (reversible), 8a (AES with the common key). */
@@ -2587,7 +2587,7 @@ export const EosSecretStorage: IRule = {
 };
 
 // ============================================================================
-// Paid-only rules opened from the former commercial set (gecko#60)
+// Paid-only rules opened from the former commercial set
 // ============================================================================
 
 /**
@@ -2689,6 +2689,6 @@ export const allAristaRules: IRule[] = [
   EosVrrpAuthentication,
   EosVirtualRouterMac,
   EosSecretStorage,
-  // Paid-only rules opened (gecko#60)
+  // Paid-only rules opened
   EosEapiHttpWithHttps,
 ];

@@ -1,4 +1,4 @@
-// The share-config issue-form extractor (gecko#60 Task 10, review focus 5): it returns the whole
+// The share-config issue-form extractor: it returns the whole
 // pasted config or says why it cannot, and never a truncated config.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';

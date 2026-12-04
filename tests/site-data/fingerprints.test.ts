@@ -1,5 +1,5 @@
 /**
- * Content fingerprints (gecko#60 review I6): a rule page's `checks` and `why`
+ * Content fingerprints: a rule page's `checks` and `why`
  * describe the rule's code. packages/rules-default/content/fingerprints.json
  * records a hash of that code's source text (the rule object, its same-file
  * helpers and the helpers it imports from other files, CRLF read as LF) and of

@@ -45,7 +45,7 @@ describe('JSON Rules - Compilation', () => {
         expect(commonJsonRules).toHaveLength(0);
     });
 
-    test('JSON rules do not duplicate TS rule concerns (gecko#78)', () => {
+    test('JSON rules do not duplicate TS rule concerns', () => {
         const ids = allJsonRules.map(r => r.id);
         expect(ids).not.toContain('JSON-CISCO-003');
         expect(ids).not.toContain('JSON-COMMON-001');
@@ -192,7 +192,7 @@ describe('JSON Rules - JunOS nested matching', () => {
     });
 });
 
-describe('JSON Rules - JunOS findings point at the offending child (gecko#63)', () => {
+describe('JSON Rules - JunOS findings point at the offending child', () => {
     const failures = (ruleId: string, config: string) => {
         const rule = juniperJsonRules.find((r) => r.id === ruleId);
         if (!rule) throw new Error(`missing rule ${ruleId}`);

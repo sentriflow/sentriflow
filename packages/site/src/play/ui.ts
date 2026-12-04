@@ -9,7 +9,7 @@
  *
  * Nothing is stored anywhere: no localStorage, no cookies. The only requests it
  * can make are `import()` of /play/examples/<RULE-ID>.js for `?rule=` and of the
- * "Sanitise to share" panel (/play/share.<hash8>.js, gecko#60) on that button's
+ * "Sanitise to share" panel (/play/share.<hash8>.js) on that button's
  * first click, which the page's script-src allows; connect-src is 'none'. (The
  * worker, not this script, imports the same-origin sanitiser module on a sanitise
  * request.) The button shows only when the engine has the sanitiser.
@@ -354,7 +354,7 @@ vendorSel.addEventListener('change', () => {
   if (ta.value.trim() !== '') request('select');
 });
 
-// "Sanitise to share" (gecko#60): the panel module is imported once, on the first click.
+// "Sanitise to share": the panel module is imported once, on the first click.
 let shareModule: Promise<{ default: typeof openShare }> | undefined;
 sanitiseBtn.addEventListener('click', () => {
   const text = ta.value;

@@ -140,7 +140,7 @@ interface FileScanContext {
 
 /**
  * Scans files for a directory or multi-file run, serially or in worker
- * threads (gecko#52). Outcomes are recorded, and the output printed while each
+ * threads. Outcomes are recorded, and the output printed while each
  * file was scanned is printed (see src/parallel/capture.ts), in input order
  * either way, so output does not depend on --jobs.
  */
@@ -548,7 +548,7 @@ program
         return;
       }
 
-      // gecko#41: inline + file-based suppressions (shared with VS Code)
+      // inline + file-based suppressions (shared with VS Code)
       // ADR 0008: the default file is only looked up in the working directory.
       const suppressionOption: string | boolean | undefined = options.ast
         ? false
@@ -568,7 +568,7 @@ program
       if (suppressionNotice) console.error(suppressionNotice);
       for (const w of suppressionWarnings) console.error(`Warning: ${w}`);
 
-      // gecko#52: worker count for directory and multi-file scans
+      // worker count for directory and multi-file scans
       const jobs = resolveJobs(options.jobs as JobsOption);
       const fileScanContext = (mode: ScanSettings['mode']): FileScanContext => {
         const settings: ScanSettings = {
@@ -604,7 +604,7 @@ program
         };
       };
 
-      // gecko#52: --changed-only selects files of a directory scan
+      // --changed-only selects files of a directory scan
       if (options.changedOnly !== undefined && !options.directory) {
         console.error(
           'Error: --changed-only works with --directory (-D); for single files, pass the changed files instead'
@@ -705,7 +705,7 @@ program
           process.exit(2);
         }
 
-        // gecko#52: keep only the files changed relative to the git ref
+        // keep only the files changed relative to the git ref
         if (options.changedOnly !== undefined) {
           let changed: ReturnType<typeof getChangedFiles>;
           try {
@@ -818,7 +818,7 @@ program
           return;
         }
 
-        // Process each file and collect results (gecko#52: in --jobs workers)
+        // Process each file and collect results
         const totals = await scanFiles(scanResult.files, fileScanContext('directory'));
         const allFileResults = totals.fileResults;
         const totalFailures = totals.failures;
@@ -1315,7 +1315,7 @@ program
  * encrypted pack formats. The plugin contract is documented in src/plugins.ts.
  */
 if (!isMainThread && parentPort && isScanWorkerInit(workerData)) {
-  // gecko#52: this module was started as a --jobs scan worker (src/parallel/pool.ts)
+  // this module was started as a --jobs scan worker (src/parallel/pool.ts)
   void runScanWorker(workerData, parentPort);
 } else {
   registerSanitizeCommand(program);

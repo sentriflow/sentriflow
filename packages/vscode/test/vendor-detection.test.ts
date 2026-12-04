@@ -1,6 +1,6 @@
 // packages/vscode/test/vendor-detection.test.ts
 //
-// Unit tests for vendor detection decisions and notices (gecko#65).
+// Unit tests for vendor detection decisions and notices.
 
 import { describe, expect, test } from 'bun:test';
 import { IncrementalParser, JuniperJunOSSchema } from '@sentriflow/core';

@@ -1,5 +1,5 @@
 /**
- * Website content files (gecko#60): the per-rule YAML, vendors.yaml and
+ * Website content files: the per-rule YAML, vendors.yaml and
  * removed-rules.yaml are read by `scripts/site-data/content.ts`, which rejects
  * malformed files and names each one in its error.
  */
@@ -85,7 +85,7 @@ describe('content files in the repository', () => {
         expect(runOn).toEqual([]);
     });
 
-    it('describes the merged CDP, LLDP and console-line behaviour (gecko#60 review C1)', () => {
+    it('describes the merged CDP, LLDP and console-line behaviour', () => {
         const checks = (id: string): string => content.rules.get(id)?.checks ?? '';
         // Global switches now clear every interface.
         expect(checks('NET-SVC-005')).toContain('`no cdp run`');

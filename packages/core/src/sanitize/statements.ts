@@ -1,5 +1,5 @@
-// Identity statements, free text and kept comments of the config sanitiser (gecko#60, design D3
-// rules 2-4, D8 and D9). Lines are split with the masking tokenizer; values are found by comparing
+// Identity statements, free text and kept comments of the config sanitiser.
+// Lines are split with the masking tokenizer; values are found by comparing
 // words and by string scanning. No pattern here is built from config text, every scan is linear in
 // the line length, and nothing thrown or returned holds an input value except as offsets.
 

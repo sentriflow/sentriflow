@@ -1,4 +1,4 @@
-// Cisco IOS reference rules on the symbol table (gecko#59).
+// Cisco IOS reference rules on the symbol table.
 
 import { describe, expect, test } from 'bun:test';
 import { SchemaAwareParser, RuleEngine, CiscoIOSSchema } from '@sentriflow/core';

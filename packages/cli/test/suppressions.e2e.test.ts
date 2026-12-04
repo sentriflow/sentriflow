@@ -1,6 +1,6 @@
 // packages/cli/test/suppressions.e2e.test.ts
 //
-// Inline + file-based suppressions honoured by the CLI (gecko#41).
+// Inline + file-based suppressions honoured by the CLI.
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'fs';
@@ -258,7 +258,7 @@ describe('invalid and expired entries', () => {
 
 describe('--fail-on and set-format input', () => {
   // JunOS set-format: JUN-FW-001 (warning: the last term accepts everything)
-  // is reported on the original "set firewall ... filter" line (gecko#29);
+  // is reported on the original "set firewall ... filter" line;
   // the other findings sit on line 1.
   const SET = [
     '# sentriflow-disable-file JUN-SYS-001, JUN-SYS-003, JUN-SYS-004, JUN-MGMT-003, JUN-MGMT-004, JUN-MGMT-008, JUN-MGMT-009, JUN-DATA-003, JSON-JUNOS-001, JSON-JUNOS-003, JSON-JUNOS-005, JUN-CTRL-004 -- lab',
@@ -346,7 +346,7 @@ describe('suppression summary on stderr (review)', () => {
   });
 });
 
-// gecko#62: PAN-SEC-002 reports each allow rule without profiles separately,
+// PAN-SEC-002 reports each allow rule without profiles separately,
 // so suppressing one leaves the other finding in place.
 describe('several findings of one rule (PAN-OS)', () => {
   const policy = (name: string, prefix = '') => `${prefix}            ${name} {

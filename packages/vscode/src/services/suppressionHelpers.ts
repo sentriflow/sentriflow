@@ -51,7 +51,7 @@ export function truncateForPreview(text: string, maxLength: number = MAX_PREVIEW
 }
 
 // ============================================================================
-// Shared suppression file helpers (gecko#41)
+// Shared suppression file helpers
 // ============================================================================
 
 /**

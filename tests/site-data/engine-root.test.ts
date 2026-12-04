@@ -1,5 +1,5 @@
 /**
- * The deployed site is built from the latest release tag (gecko#60, Task 15):
+ * The deployed site is built from the latest release tag:
  * the site data script reads the engine from an explicit root, and the deploy
  * job picks that root with scripts/site-engine-root.sh (ruling M6: a tag that
  * predates the examples module falls back to the checkout, with a warning).

@@ -225,7 +225,7 @@ const result = (ruleId: string, node: ConfigNode, passed: boolean, message: stri
 
 /**
  * A failed result anchored on one command's line. Rules that inspect many
- * commands return one of these per offending command (gecko#62).
+ * commands return one of these per offending command.
  */
 const failAt = (ruleId: string, cmd: RosCommand, message: string, level: Level): RuleResult => ({
   passed: false,

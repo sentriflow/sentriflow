@@ -2,7 +2,7 @@
 //
 // Free-text blocks (IOS/NX-OS delimited banners, Arista EOF banners, PKI
 // certificate hex dumps) are kept as one node and never parsed as
-// configuration (gecko#47).
+// configuration.
 
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -232,7 +232,7 @@ describe('Other vendors', () => {
   });
 });
 
-describe('Aruba banners (gecko#43)', () => {
+describe('Aruba banners', () => {
   test('AOS-CX banner ends at a line holding only its delimiter', () => {
     const parser = new SchemaAwareParser({ vendor: ArubaAOSCXSchema });
     const ast = parser.parse(

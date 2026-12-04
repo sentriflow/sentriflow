@@ -1,6 +1,6 @@
 // packages/cli/src/changedFiles.ts
 //
-// --changed-only [<git-ref>] (gecko#52): the files a change touched, so PR
+// --changed-only [<git-ref>]: the files a change touched, so PR
 // pipelines scan only those.
 //
 // Base commit: `git merge-base <ref> HEAD`, the point the branch left <ref>

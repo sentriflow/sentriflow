@@ -1,5 +1,5 @@
 /**
- * Compact, committed summary of a corpus run for the website (gecko#60).
+ * Compact, committed summary of a corpus run for the website.
  * Device files of supported vendors only; no third-party content.
  */
 

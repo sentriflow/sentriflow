@@ -1,5 +1,5 @@
 // packages/core/test/symbols-cisco-ios.test.ts
-// Cisco IOS symbol table: definitions and references of named objects (gecko#59).
+// Cisco IOS symbol table: definitions and references of named objects.
 
 import { describe, expect, test } from 'bun:test';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
@@ -605,7 +605,7 @@ snmp-server community broken RO 20
 `);
         const results = new RuleEngine().run(ast, [SnmpAclDefined]);
         expect(results.map((r) => `${r.passed} ${r.nodeId}`)).toEqual([
-            // The engine masks the community (gecko#85)
+            // The engine masks the community
             'true snmp-server community ****',
             'false snmp-server community ****',
         ]);

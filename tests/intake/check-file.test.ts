@@ -1,4 +1,4 @@
-// The maintainer's gitleaks check on an accepted file (gecko#60 Task 11): scripts/intake/check-file.ts
+// The maintainer's gitleaks check on an accepted file: scripts/intake/check-file.ts
 // scans the file laid out as the intake workflow lays out a submission (header line, config,
 // separator line, canary), with the workflow's gitleaks flags, and fails when the canary is not
 // reported. These tests use a fake gitleaks on PATH; the real binary is not needed.

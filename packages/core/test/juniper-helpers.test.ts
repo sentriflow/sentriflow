@@ -154,7 +154,7 @@ describe('JunOS routing helpers', () => {
     });
 });
 
-describe('isSshV2Only (gecko#63)', () => {
+describe('isSshV2Only', () => {
     const services = (config: string) => at(config, 'system', 'services');
 
     test('SSH without protocol-version accepts only v2 (the default since Junos OS 11.4)', () => {

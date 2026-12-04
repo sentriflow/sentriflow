@@ -406,7 +406,7 @@ describe('VyOS Interface Rules', () => {
       expect(failures.length).toBe(0);
     });
 
-    describe('member ports (gecko#60)', () => {
+    describe('member ports', () => {
       const ifaces = (cfg: string) =>
         failuresOf(VyosInterfaceAddress, cfg, VyOSSchema).map((r) => r.message);
 
@@ -972,7 +972,7 @@ describe('VyOS Rules Export', () => {
   });
 });
 
-describe('VYOS-SEC-001 plaintext password (gecko#77)', () => {
+describe('VYOS-SEC-001 plaintext password', () => {
   const failures = (config: string) =>
     runRule(VyosNoPlaintextPassword, config).filter((r) => !r.passed);
   const user = (line: string) => `system {
@@ -1076,7 +1076,7 @@ describe('VYOS-SNMP-001: well-known SNMP community', () => {
 });
 
 // ============================================================================
-// Top-level stanzas only (gecko#60)
+// Top-level stanzas only
 // ============================================================================
 
 describe('VyOS rules judge only the top-level stanza their selector names', () => {

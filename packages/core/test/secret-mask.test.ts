@@ -1,6 +1,6 @@
 // packages/core/test/secret-mask.test.ts
 //
-// Engine-wide secret masking (gecko#85): every result of every rule has its
+// Engine-wide secret masking: every result of every rule has its
 // message and nodeId masked before it leaves the engine, fail closed.
 
 import { describe, expect, test } from 'bun:test';
@@ -78,7 +78,7 @@ describe('maskSecretText: keyword lines', () => {
     ['tacacs-server host 10.1.1.1 key remote timeout 5', `tacacs-server host 10.1.1.1 key ${M}`],
     ['snmp-agent community read cipher Hunter2x', `snmp-agent community read cipher ${M}`],
     ['pre-shared-key local Hunter2x', `pre-shared-key local ${M}`],
-    // More keywords (gecko#85 review M1)
+    // More keywords
     ['standby 1 authentication text Hunter2x', `standby 1 authentication text ${M}`],
     ['standby 1 authentication md5 key-string 7 Hunter2x', `standby 1 authentication md5 key-string 7 ${M}`],
     ['vrrp 1 authentication Hunter2x', `vrrp 1 authentication ${M}`],
@@ -330,7 +330,7 @@ const templated = (id: string, selector: string, text: (node: ConfigNode) => str
   check: (node) => ({ passed: false, message: text(node), remediation: text(node), ruleId: id, nodeId: node.id, level: 'warning', loc: node.loc }),
 });
 
-describe('messages are masked by the secrets of their own lines only (gecko#85 review I1)', () => {
+describe('messages are masked by the secrets of their own lines only', () => {
   const clean = 'hostname r1\nrouter bgp 65000\n neighbor 10.1.1.1 remote-as 65001\nline vty 0 4\n transport input ssh telnet\nusername ops privilege 15 secret 9 $9$abcdefgh\n';
   const weak = `${clean}username admin password admin\nusername ops2 password 0 router\nline vty 5 15\n password telnet\nip ssh key ssh\n`;
   const rules = [
@@ -386,7 +386,7 @@ describe('messages are masked by the secrets of their own lines only (gecko#85 r
   });
 });
 
-describe('masking stays fast on long lines (gecko#85 review M3)', () => {
+describe('masking stays fast on long lines', () => {
   const long = (unit: string): string => unit.repeat(Math.ceil(16_384 / unit.length)).slice(0, 16_000);
   const cases: Array<[string, string]> = [
     ['long keyword-like words', `${'a'.repeat(15_990)}-key x`],

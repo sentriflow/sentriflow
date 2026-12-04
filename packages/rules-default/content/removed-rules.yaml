@@ -1,4 +1,4 @@
-# Rule ids that shipped in a release and are no longer in the engine (gecko#60).
+# Rule ids that shipped in a release and are no longer in the engine.
 # tests/site-data/removed-rules.test.ts checks this list against the git tags.
 # removedIn is the first release without the rule; vendor `common` means all platforms.
 - id: JSON-COMMON-002

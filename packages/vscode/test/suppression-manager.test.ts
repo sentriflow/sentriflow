@@ -187,7 +187,7 @@ describe('truncateForPreview', () => {
 });
 
 // =============================================================================
-// Shared suppression file helpers (gecko#41)
+// Shared suppression file helpers
 // =============================================================================
 
 describe('relativeToSuppressionFile', () => {

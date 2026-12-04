@@ -736,7 +736,7 @@ protocols {
     expect(fails(JunosProtectRe, 'set interfaces lo0 unit 0 family inet filter output COUNT')).toHaveLength(1);
   });
 
-  test('JUN-RE-001: per-interface top-level stanzas are judged once, together (gecko#43)', () => {
+  test('JUN-RE-001: per-interface top-level stanzas are judged once, together', () => {
     const geStanzas = `interfaces ge-0/0/0 {
     unit 0 {
         family {
@@ -788,7 +788,7 @@ security {
     expect(fails(JunosProtectRe, splitFamily)).toEqual([]);
   });
 
-  test('JUN-RE-001: the filter must be an input filter on lo0 unit 0 family inet (gecko#43)', () => {
+  test('JUN-RE-001: the filter must be an input filter on lo0 unit 0 family inet', () => {
     const wrapped = (body: string) => `interfaces ge-0/0/0 {
     unit 0;
 }

@@ -1,6 +1,6 @@
 // packages/rules-default/test/voss-open-rules.test.ts
 // The original open Extreme VOSS rules read `show running-config` output,
-// which is not indented: blocks end at `exit` (gecko#60). VOSS-SYS-001..003,
+// which is not indented: blocks end at `exit`. VOSS-SYS-001..003,
 // VOSS-SEC-001, VOSS-SPBM-001, VOSS-ISIS-001/002 and VOSS-DVR-001 judge the
 // whole configuration once with the VOSS 9.1 defaults recorded in
 // docs/vendor-defaults.md; they used to select the very command they require,

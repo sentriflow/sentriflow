@@ -33,13 +33,13 @@ See the root CHANGELOG for rule, parser and vendor-detection changes.
 
 ### Added
 
-- `--jobs <n|auto>`: parallel scanning in worker threads for directory and multi-file scans, with output identical to `--jobs 1`. Works in the npm package, the Docker image and the standalone binaries. Default 1. A worker that cannot start falls back to a serial scan with a note; a worker that fails mid-scan exits 2 (gecko#52).
-- `--changed-only [git-ref]` (with `-D`): scan only changed files (default ref `origin/HEAD`, else `HEAD`). Exits 2 outside a git repository, for an unknown ref, or when a shallow clone lacks the history; exits 0 with an empty report when no configuration changed (gecko#52).
+- `--jobs <n|auto>`: parallel scanning in worker threads for directory and multi-file scans, with output identical to `--jobs 1`. Works in the npm package, the Docker image and the standalone binaries. Default 1. A worker that cannot start falls back to a serial scan with a note; a worker that fails mid-scan exits 2.
+- `--changed-only [git-ref]` (with `-D`): scan only changed files (default ref `origin/HEAD`, else `HEAD`). Exits 2 outside a git repository, for an unknown ref, or when a shallow clone lacks the history; exits 0 with an empty report when no configuration changed.
 
 ### Changed
 
 - `xml` is not a default `-D` extension; use `--extensions xml,...` for PAN-OS XML exports (see README).
-- SARIF fingerprints hash the reported line with its secret words masked and the words around them kept (gecko#85).
+- SARIF fingerprints hash the reported line with its secret words masked and the words around them kept.
 
 ### Fixed
 

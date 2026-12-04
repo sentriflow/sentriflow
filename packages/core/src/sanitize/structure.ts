@@ -1,4 +1,4 @@
-// What the parsed tree tells the config sanitiser about each line (gecko#60, design D3): where a
+// What the parsed tree tells the config sanitiser about each line: where a
 // statement stands, whether it sits in an SNMP section or below a bare secret keyword, and which
 // lines are the body of a free-text block of the parser (a banner, a certificate hex dump).
 

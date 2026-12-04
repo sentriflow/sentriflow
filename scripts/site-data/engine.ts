@@ -1,4 +1,4 @@
-// Loads the rule engine from an explicit repo root (gecko#60). Nothing is
+// Loads the rule engine from an explicit repo root. Nothing is
 // resolved ambiently: the rule list, the examples and core all come from
 // `<root>`, so a run from another directory cannot see a different rule set.
 

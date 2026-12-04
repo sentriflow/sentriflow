@@ -1,4 +1,4 @@
-// The share-config intake is held until the owner turns it on (gecko#60, final review): while the
+// The share-config intake is held until the owner turns it on: while the
 // site's SHARE_CONFIG flag is off, nothing public may lead to the issue form, and once it is on,
 // every entry point must be there. docs/config-intake.md, "Turning intake on", is the checklist
 // that flips them together; this test fails while they disagree.

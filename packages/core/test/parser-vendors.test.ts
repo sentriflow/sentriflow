@@ -1914,7 +1914,7 @@ describe('Block starters scoped to their parent section', () => {
   });
 });
 
-// ============ Nokia SR OS MD-CLI flat lines (gecko#81) ============
+// ============ Nokia SR OS MD-CLI flat lines ============
 
 describe('Nokia SR OS MD-CLI flat format', () => {
   const fixture = (name: string): string =>
@@ -2056,7 +2056,7 @@ describe('Nokia SR OS MD-CLI flat format', () => {
     expect(lines.at(-1)?.trim()).toBe(`command ${tokens.slice(MAX_NESTING_DEPTH - 2).join(' ')}`);
   });
 
-  test('long full-path lines are rebuilt in bounded time and memory (gecko#48)', () => {
+  test('long full-path lines are rebuilt in bounded time and memory', () => {
     // 4,800 lines of 1,000 one-letter tokens (9.7 MB): every token used to
     // become a trie node, 4.8 million of them (3 GB, 8 s)
     const tail = Array.from({ length: 1000 }, (_, i) => String.fromCharCode(97 + (i % 26))).join(' ');
@@ -2081,7 +2081,7 @@ describe('Nokia SR OS MD-CLI flat format', () => {
   });
 });
 
-describe('Arista EOS: indented lines stay in the block above them (gecko#83)', () => {
+describe('Arista EOS: indented lines stay in the block above them', () => {
   const parseFixture = (name: string): ConfigNode[] =>
     new SchemaAwareParser({ vendor: AristaEOSSchema }).parse(
       readFileSync(join(__dirname, 'fixtures/arista-eos', name), 'utf-8')
@@ -2333,7 +2333,7 @@ describe('A top-level line without indented children ends at the next unindented
   });
 });
 
-// ============ Unsupported formats (gecko#60) ============
+// ============ Unsupported formats ============
 
 describe('Cumulus Linux NVUE startup.yaml is an unsupported format', () => {
   const MESSAGE =

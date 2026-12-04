@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// gitleaks on one config file, as the share-config intake workflow runs it (gecko#60 Task 11):
+// gitleaks on one config file, as the share-config intake workflow runs it:
 //
 //   bun scripts/intake/check-file.ts tests/fixtures/community/<vendor>/<n>.cfg
 //

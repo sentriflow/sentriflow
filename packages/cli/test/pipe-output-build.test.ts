@@ -1,6 +1,6 @@
 // packages/cli/test/pipe-output-build.test.ts
 //
-// Large reports through a pipe (gecko#60). Node writes to a pipe
+// Large reports through a pipe. Node writes to a pipe
 // asynchronously, and the CLI used to call process.exit() right after
 // printing the report, so a report piped to another program was cut at
 // 64 KiB whenever the exit code was 1 or 2. Checked with the esbuild bundle

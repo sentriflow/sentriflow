@@ -2,7 +2,7 @@
 // Extreme VOSS / Fabric Engine `show running-config` does not indent: global
 // commands and the lines of a configuration mode (interface, router, mgmt,
 // i-sid, route-map, ...) all start in column 0, and a mode ends at `exit`
-// (gecko#60). Only the mode entries listed in the VOSS 9.1 User Guide
+//. Only the mode entries listed in the VOSS 9.1 User Guide
 // ("CLI command modes") open a section; `router isis enable`, `ssh`,
 // `boot config flags ...`, `ip vrrp ...` and the like are commands.
 

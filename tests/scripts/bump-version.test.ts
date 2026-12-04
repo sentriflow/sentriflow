@@ -1,5 +1,5 @@
 /**
- * scripts/bump-version.mjs (gecko#66, ADR 0009): sets package versions without
+ * scripts/bump-version.mjs: sets package versions without
  * touching anything else in the file, and pins the action's CLI version at
  * final releases only.
  */
