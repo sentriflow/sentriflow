@@ -697,3 +697,89 @@ describe('AAA rules on unindented text', () => {
     expect(failures(NxosRemoteAaaLogin, config, CiscoNXOSSchema)).toEqual([]);
   });
 });
+
+describe('AAA rules after an aaa group server block in unindented text', () => {
+  // show running-config prints the aaa lines right after the groups; the group must not swallow them
+  const config =
+    'hostname leaf1\nfeature tacacs+\ntacacs-server host 192.0.2.10\nradius-server host 192.0.2.11\n' +
+    'aaa group server tacacs+ T\nserver 192.0.2.10\nuse-vrf management\n' +
+    'aaa authentication login default group T none\nno cdp enable\n';
+
+  test('NXOS-AAA-004 reports the none method after a group', () => {
+    const f = failures(NxosAaaNoneMethod, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.nodeId).toBe('aaa authentication login default group T none');
+    expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'aaa authentication'));
+  });
+
+  test('NXOS-AAA-007 reports both keyless hosts', () => {
+    const f = failures(NxosAaaServerKey, config, CiscoNXOSSchema);
+    expect(f.map((r) => r.nodeId)).toEqual(['tacacs-server host 192.0.2.10', 'radius-server host 192.0.2.11']);
+  });
+
+  test('NXOS-AAA-003 and NXOS-AAA-008 judge the lines after a group', () => {
+    expect(failures(NxosRemoteAaaLogin, config, CiscoNXOSSchema)).toEqual([]);
+    const f = failures(NxosLoginFailureLog, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.absent).toBe(true);
+    const logged = `${config}login on-failure log\n`;
+    expect(failures(NxosLoginFailureLog, logged, CiscoNXOSSchema)).toEqual([]);
+  });
+
+  test('NXOS-AAA-005 and NXOS-AAA-006 see accounting and authorization after groups (flattened nxos_aaa)', () => {
+    const flat =
+      'hostname nxos_aaa\nfeature tacacs+\naaa group server tacacs+ aaa_server_group1\ndeadtime 0\nserver 192.0.2.1\nserver 192.0.2.2\n' +
+      'source-interface Vlan4\nuse-vrf management\naaa group server tacacs+ aaa_server_group2\nno source-interface\n' +
+      'aaa accounting default group aaa_server_group1 aaa_server_group2 local\n' +
+      'aaa authentication login default group aaa_server_group1 local\naaa authentication login error-enable\n' +
+      'aaa authorization commands default group aaa_server_group1 local\n' +
+      'aaa authorization config-commands default group aaa_server_group1 local\n' +
+      'aaa group server radius aaa_server_radius1\ndeadtime 1440\nserver 192.0.2.1\nsource-interface Vlan4\nuse-vrf management\n';
+    for (const rule of [NxosRemoteAaaLogin, NxosAaaAccounting, NxosAaaCommandAuthorization]) {
+      const r = results(rule, flat);
+      expect(r).toHaveLength(1);
+      expect(r[0]?.passed).toBe(true);
+    }
+    expect(results(NxosAaaAccounting, flat)[0]?.nodeId).toBe('aaa accounting default group aaa_server_group1 aaa_server_group2 local');
+    expect(results(NxosAaaCommandAuthorization, flat)[0]?.nodeId).toBe('aaa authorization commands default group aaa_server_group1 local');
+    expect(failures(NxosAaaNoneMethod, flat, CiscoNXOSSchema)).toEqual([]);
+  });
+});
+
+describe('NXOS-AAA-007 judges a host, not a line', () => {
+  test('the RadSec procedure: key on one line, tls options on others', () => {
+    const config =
+      'hostname leaf1\nradius-server host 192.0.2.11 key radsec auth-port 2083 acct-port 2083 authentication accounting\n' +
+      'radius-server host 192.0.2.11 tls client-trustpoint rad1\nradius-server host 192.0.2.11 tls idle-timeout 80\n';
+    expect(failures(NxosAaaServerKey, config, CiscoNXOSSchema)).toEqual([]);
+    expect(results(NxosAaaServerKey, config).every((r) => r.passed)).toBe(true);
+  });
+
+  test('port and timeout lines of a keyed host, in either order, are not findings', () => {
+    const keyed = 'tacacs-server host 192.0.2.10 key 7 "example-key"';
+    for (const order of [[keyed, 'tacacs-server host 192.0.2.10 port 2', 'tacacs-server host 192.0.2.10 timeout 10'],
+      ['tacacs-server host 192.0.2.10 timeout 10', 'tacacs-server host 192.0.2.10 port 2', keyed]]) {
+      const config = `hostname leaf1\n${order.join('\n')}\n`;
+      expect(failures(NxosAaaServerKey, config, CiscoNXOSSchema)).toEqual([]);
+      expect(JSON.stringify(results(NxosAaaServerKey, config))).not.toContain('example-key');
+    }
+  });
+
+  test('a keyless host with several option lines is reported once, at its first line', () => {
+    const config =
+      'hostname leaf1\ntacacs-server host 192.0.2.10 port 2\ntacacs-server host 192.0.2.10 timeout 10\ntacacs-server host 192.0.2.12 key 0 example-key\n';
+    const f = failures(NxosAaaServerKey, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.nodeId).toBe('tacacs-server host 192.0.2.10 port 2');
+    expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'port 2'));
+    expect(f[0]?.message).toBe(
+      'The TACACS+ server 192.0.2.10 has no key and no global "tacacs-server key" is set: the switch cannot authenticate to it.'
+    );
+  });
+
+  test('a key on another host does not cover this one; names are compared as written', () => {
+    const config = 'hostname leaf1\nradius-server host 192.0.2.11 key 0 example-key\nradius-server host 192.0.2.13 timeout 10\n';
+    const f = failures(NxosAaaServerKey, config, CiscoNXOSSchema);
+    expect(f.map((r) => r.nodeId)).toEqual(['radius-server host 192.0.2.13 timeout 10']);
+  });
+});

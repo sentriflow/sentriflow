@@ -819,17 +819,27 @@ export const NxosAaaServerKey: IRule = {
     const id = 'NXOS-AAA-007';
     const results: RuleResult[] = [];
     for (const protocol of ['tacacs', 'radius']) {
-      const hasGlobalKey = index.top.some((l) => new RegExp(`^${protocol}-server\\s+key\\s+\\S`, 'i').test(l.text));
-      if (hasGlobalKey) continue;
+      if (index.top.some((l) => new RegExp(`^${protocol}-server\\s+key\\s+\\S`, 'i').test(l.text))) continue;
+      // A host can have one line per option (RadSec: key, tls client-trustpoint, tls idle-timeout):
+      // judge each host once, keyed when any of its lines has a key, reported at its first line.
+      const hosts = new Map<string, { first: NxosLine; keyed: boolean }>();
       for (const l of index.top) {
-        const words = l.text.toLowerCase().split(/\s+/);
-        if (words[0] !== `${protocol}-server` || words[1] !== 'host' || !words[2] || words.includes('key')) continue;
+        const words = l.text.split(/\s+/);
+        const host = words[2];
+        if (words[0]?.toLowerCase() !== `${protocol}-server` || words[1]?.toLowerCase() !== 'host' || !host) continue;
+        const keyed = words.some((w) => w.toLowerCase() === 'key');
+        const seen = hosts.get(host);
+        if (seen) seen.keyed ||= keyed;
+        else hosts.set(host, { first: l, keyed });
+      }
+      for (const [host, { first, keyed }] of hosts) {
+        if (keyed) continue;
         results.push(
           failAt(
             id,
-            l.node,
+            first.node,
             'error',
-            `The ${protocol === 'tacacs' ? 'TACACS+' : 'RADIUS'} server ${l.text.split(/\s+/)[2] ?? ''} has no key and no global "${protocol}-server key" is set: the switch cannot authenticate to it.`
+            `The ${protocol === 'tacacs' ? 'TACACS+' : 'RADIUS'} server ${host} has no key and no global "${protocol}-server key" is set: the switch cannot authenticate to it.`
           )
         );
       }
