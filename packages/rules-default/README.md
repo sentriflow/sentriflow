@@ -89,9 +89,9 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CISCO-SVC-002` | cisco-ios | error | Service-Hardening | - |
 | `CISCO-CTRL-002` | cisco-ios | warning | Routing | - |
 | `CISCO-BGP-002` | cisco-ios, cisco-nxos | warning | Routing | - |
-| `CISCO-BGP-003` | cisco-ios | warning | Routing | - |
-| `CISCO-BGP-004` | cisco-ios | warning | Routing | - |
-| `CISCO-BGP-005` | cisco-ios | info | Routing | - |
+| `CISCO-BGP-003` | cisco-ios, cisco-nxos | warning | Routing | - |
+| `CISCO-BGP-004` | cisco-ios, cisco-nxos | warning | Routing | - |
+| `CISCO-BGP-005` | cisco-ios, cisco-nxos | info | Routing | - |
 | `CISCO-DATA-001` | cisco-ios, cisco-nxos | warning | Protocol-Security | - |
 | `CISCO-DATA-002` | cisco-ios | warning | Service-Hardening | - |
 | `CISCO-DATA-003` | cisco-ios | warning | Service-Hardening | - |

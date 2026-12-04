@@ -4,6 +4,9 @@ import { describe, expect, test } from 'bun:test';
 import { CiscoNXOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
 import type { ConfigNode, IRule } from '@sentriflow/core';
 import {
+  CiscoBgpLogNeighborChanges,
+  CiscoBgpMaxPrefix,
+  CiscoBgpTtlSecurity,
   CiscoNoDirectedBroadcast,
   CiscoNoPlaintextPasswords,
   CiscoSnmpNoDefaultCommunity,
@@ -3089,6 +3092,167 @@ describe('Task 10: routing protocol authentication', () => {
       expect(results(NxosHsrpMd5, fragment).every((r) => r.absent === undefined)).toBe(true);
       expect(fails(NxosHsrpMd5, fragment)).toHaveLength(1);
       expect(fails(NxosHsrpMd5, `hostname leaf1\n${fragment}`)).toHaveLength(1);
+    });
+  });
+
+  describe('CISCO-BGP-003, -004 and -005 on NX-OS', () => {
+    const BGP = `router bgp 65001
+  log-neighbor-changes
+  template peer-session EBGP
+    password 3 example-hash
+  neighbor 198.51.100.2
+    remote-as 65002
+    address-family ipv4 unicast
+      maximum-prefix 1000
+  neighbor 198.51.100.6
+    inherit peer-session EBGP
+    remote-as 65003
+    ttl-security hops 1
+  vrf TENANT
+    neighbor 203.0.113.2
+      remote-as 65004
+`;
+    const TTL = (ip: string) => `eBGP peer ${ip} has no TTL security (GTSM). Configure "ttl-security hops 1" under "neighbor ${ip}" or its "template peer".`;
+    const MAXP = (ip: string) => `BGP peer ${ip} has no maximum-prefix limit. Configure "maximum-prefix <limit>" under the neighbor's address family or its "template peer-policy".`;
+    const NX_LOG = 'BGP neighbor-change logging is not configured. Configure "log-neighbor-changes" under "router bgp".';
+    test('the three rules run on IOS and NX-OS', () => {
+      for (const rule of [CiscoBgpTtlSecurity, CiscoBgpMaxPrefix, CiscoBgpLogNeighborChanges]) expect(rule.vendor).toEqual(['cisco-ios', 'cisco-nxos']);
+    });
+    test('remediation names the NX-OS form', () => {
+      expect(CiscoBgpTtlSecurity.metadata.remediation).toBe(
+        'Configure "neighbor <ip> ttl-security hops <1-254>" for eBGP peers. On NX-OS, configure "ttl-security hops <1-254>" under "neighbor <ip>" or its "template peer".'
+      );
+      expect(CiscoBgpMaxPrefix.metadata.remediation).toBe(
+        'Configure "neighbor <ip> maximum-prefix <limit> <threshold> restart <minutes>" to prevent route table exhaustion. On NX-OS, configure "maximum-prefix <limit>" under the neighbor\'s address family or its "template peer-policy".'
+      );
+      expect(CiscoBgpLogNeighborChanges.metadata.remediation).toBe(
+        'Configure "bgp log-neighbor-changes" under BGP process. On NX-OS, configure "log-neighbor-changes" under "router bgp".'
+      );
+    });
+    test('CISCO-BGP-003: the neighbours without ttl-security (own or by template) are the two warnings, at their neighbour lines', () => {
+      expect(shape(CiscoBgpTtlSecurity, BGP).filter((r) => !r.passed)).toEqual([
+        { passed: false, level: 'warning', message: TTL('198.51.100.2'), nodeId: 'neighbor 198.51.100.2', line: lineOf(BGP, 'neighbor 198.51.100.2'), absent: undefined },
+        { passed: false, level: 'warning', message: TTL('203.0.113.2'), nodeId: 'neighbor 203.0.113.2', line: lineOf(BGP, 'neighbor 203.0.113.2'), absent: undefined },
+      ]);
+    });
+    test('CISCO-BGP-004: the neighbours without maximum-prefix are the two warnings with the NX-OS wording', () => {
+      expect(shape(CiscoBgpMaxPrefix, BGP).filter((r) => !r.passed)).toEqual([
+        { passed: false, level: 'warning', message: MAXP('198.51.100.6'), nodeId: 'neighbor 198.51.100.6', line: lineOf(BGP, 'neighbor 198.51.100.6'), absent: undefined },
+        { passed: false, level: 'warning', message: MAXP('203.0.113.2'), nodeId: 'neighbor 203.0.113.2', line: lineOf(BGP, 'neighbor 203.0.113.2'), absent: undefined },
+      ]);
+    });
+    test('IOS wording is unchanged for neighbours written on one line', () => {
+      const ios = 'router bgp 65001\n neighbor 198.51.100.2 remote-as 65002\n';
+      const ttl = failures(CiscoBgpTtlSecurity, ios);
+      expect(ttl.map((r) => r.message)).toEqual(['eBGP peer 198.51.100.2 has no TTL security (GTSM). Configure "neighbor 198.51.100.2 ttl-security hops 1".']);
+      const max = failures(CiscoBgpMaxPrefix, ios);
+      expect(max.map((r) => r.message)).toEqual(['BGP peer 198.51.100.2 has no maximum-prefix limit. Configure one to prevent route table exhaustion.']);
+    });
+    test('CISCO-BGP-005: "log-neighbor-changes" under router bgp passes; without it one info with the NX-OS message', () => {
+      expect(fails(CiscoBgpLogNeighborChanges, BGP)).toEqual([]);
+      const pass = shape(CiscoBgpLogNeighborChanges, BGP);
+      expect(pass).toEqual([{ passed: true, level: 'info', message: 'BGP log-neighbor-changes is enabled.', nodeId: 'log-neighbor-changes', line: 1, absent: undefined }]);
+      const without = BGP.replace('  log-neighbor-changes\n', '');
+      expect(shape(CiscoBgpLogNeighborChanges, without)).toEqual([
+        { passed: false, level: 'info', message: NX_LOG, nodeId: 'router bgp 65001', line: 0, absent: undefined },
+      ]);
+    });
+    test('CISCO-BGP-005: the NX-OS form is recognised from "feature bgp", a neighbour section or a vrf section, and the last of "[no] log-neighbor-changes" wins', () => {
+      for (const config of ['feature bgp\nrouter bgp 65001\n  router-id 192.0.2.1\n', 'router bgp 65001\n  neighbor 198.51.100.2\n    remote-as 65002\n']) {
+        expect(fails(CiscoBgpLogNeighborChanges, config).map((r) => r.message)).toEqual([NX_LOG]);
+      }
+      expect(fails(CiscoBgpLogNeighborChanges, 'router bgp 65001\n  log-neighbor-changes\n  no log-neighbor-changes\n')).toHaveLength(1);
+      expect(fails(CiscoBgpLogNeighborChanges, 'router bgp 65001\n  no log-neighbor-changes\n  log-neighbor-changes\n')).toEqual([]);
+      // the per-neighbour "disable" form and the per-address-family line are not the router setting
+      expect(fails(CiscoBgpLogNeighborChanges, 'router bgp 65001\n  neighbor 198.51.100.2\n    remote-as 65002\n    address-family ipv4 unicast\n      log-neighbor-changes disable\n')).toHaveLength(1);
+      expect(fails(CiscoBgpLogNeighborChanges, 'router bgp 65001\n  vrf TENANT\n    log-neighbor-changes\n')).toHaveLength(1);
+    });
+    test('flat text: the same findings', () => {
+      const flat = flatten(BGP);
+      expect(fails(CiscoBgpTtlSecurity, flat).map((r) => r.message)).toEqual([TTL('198.51.100.2'), TTL('203.0.113.2')]);
+      expect(fails(CiscoBgpMaxPrefix, flat).map((r) => r.message)).toEqual([MAXP('198.51.100.6'), MAXP('203.0.113.2')]);
+      expect(fails(CiscoBgpLogNeighborChanges, flat)).toEqual([]);
+      expect(fails(CiscoBgpLogNeighborChanges, flat.replace('log-neighbor-changes\n', ''))).toHaveLength(1);
+    });
+    test('prefix peers (dynamic neighbours) are judged like any neighbour, by their own or inherited settings', () => {
+      const cfg = (peer: string) => `router bgp 65001\n  log-neighbor-changes\n${peer}`;
+      const prefix = cfg('  neighbor 192.0.2.0/24\n    remote-as 65010\n');
+      expect(shape(CiscoBgpTtlSecurity, prefix).filter((r) => !r.passed).map((r) => [r.message, r.nodeId, r.line])).toEqual([[TTL('192.0.2.0/24'), 'neighbor 192.0.2.0/24', 2]]);
+      expect(shape(CiscoBgpMaxPrefix, prefix).filter((r) => !r.passed).map((r) => [r.message, r.nodeId, r.line])).toEqual([[MAXP('192.0.2.0/24'), 'neighbor 192.0.2.0/24', 2]]);
+      // an IPv6 prefix and a dynamic AS list (route-map) are neighbours too
+      expect(fails(CiscoBgpTtlSecurity, cfg('  neighbor 2001:db8::/32\n    remote-as 65010\n')).map((r) => r.nodeId)).toEqual(['neighbor 2001:db8::/32']);
+      expect(fails(CiscoBgpMaxPrefix, cfg('  neighbor 192.0.2.0/24 remote-as route-map PEERS\n')).map((r) => r.nodeId)).toEqual(['neighbor 192.0.2.0/24 remote-as route-map PEERS']);
+      expect(fails(CiscoBgpTtlSecurity, cfg('  neighbor 192.0.2.0/24\n    remote-as route-map PEERS\n')).map((r) => r.nodeId)).toEqual(['neighbor 192.0.2.0/24']);
+      // the settings of a prefix peer pass it
+      const ok = cfg('  neighbor 192.0.2.0/24\n    remote-as 65010\n    ttl-security hops 1\n    address-family ipv4 unicast\n      maximum-prefix 100\n');
+      expect(fails(CiscoBgpTtlSecurity, ok)).toEqual([]);
+      expect(fails(CiscoBgpMaxPrefix, ok)).toEqual([]);
+      // a prefix peer in the same AS is iBGP: not asked for GTSM, but for a limit
+      const ibgp = cfg('  neighbor 192.0.2.0/24\n    remote-as 65001\n');
+      expect(fails(CiscoBgpTtlSecurity, ibgp)).toEqual([]);
+      expect(fails(CiscoBgpMaxPrefix, ibgp)).toHaveLength(1);
+      // a prefix peer with a dynamic AS list ignores ebgp-multihop (BGP configuration guide), so it is still asked for GTSM
+      const multihop = cfg('  neighbor 192.0.2.0/24\n    remote-as route-map PEERS\n    ebgp-multihop 5\n');
+      expect(fails(CiscoBgpTtlSecurity, multihop)).toHaveLength(1);
+      // an individual eBGP neighbour with ebgp-multihop is not asked for GTSM
+      expect(fails(CiscoBgpTtlSecurity, cfg('  neighbor 198.51.100.2\n    remote-as 65002\n    ebgp-multihop 5\n'))).toEqual([]);
+      expect(fails(CiscoBgpTtlSecurity, cfg('  neighbor 192.0.2.0/24\n    remote-as 65010\n    ebgp-multihop 5\n'))).toEqual([]);
+    });
+    test('templates: "template peer" ttl-security, "template peer-policy" maximum-prefix and nested "inherit" are read; an unused or missing template gives nothing', () => {
+      const cfg = `router bgp 65001
+  log-neighbor-changes
+  template peer EDGE
+    ttl-security hops 1
+    remote-as 65002
+  template peer-policy LIMITS
+    maximum-prefix 500
+  template peer-policy OUTER
+    inherit peer-policy LIMITS 10
+  neighbor 198.51.100.2
+    inherit peer EDGE
+    address-family ipv4 unicast
+      inherit peer-policy OUTER 10
+  neighbor 198.51.100.6
+    remote-as 65003
+    inherit peer-session NO-SUCH
+`;
+      expect(fails(CiscoBgpTtlSecurity, cfg).map((r) => r.nodeId)).toEqual(['neighbor 198.51.100.6']);
+      expect(fails(CiscoBgpMaxPrefix, cfg).map((r) => r.nodeId)).toEqual(['neighbor 198.51.100.6']);
+      // a template that is not inherited is not a neighbour: nothing is reported for it
+      const unused = 'router bgp 65001\n  log-neighbor-changes\n  template peer EDGE\n    remote-as 65002\n';
+      expect(fails(CiscoBgpTtlSecurity, unused)).toEqual([]);
+      expect(fails(CiscoBgpMaxPrefix, unused)).toEqual([]);
+      // names are exact: a template with another name does not serve the neighbour
+      expect(fails(CiscoBgpMaxPrefix, cfg.replace('inherit peer-policy OUTER 10', 'inherit peer-policy OTHER 10')).map((r) => r.nodeId)).toEqual([
+        'neighbor 198.51.100.2',
+        'neighbor 198.51.100.6',
+      ]);
+    });
+    test('one neighbour among good ones, in a VRF, is reported alone at its line', () => {
+      const cfg = `router bgp 65001
+  log-neighbor-changes
+  neighbor 198.51.100.2
+    remote-as 65002
+    ttl-security hops 1
+  vrf TENANT
+    neighbor 203.0.113.2
+      remote-as 65004
+    neighbor 203.0.113.6
+      remote-as 65005
+      ttl-security hops 1
+`;
+      expect(failLines(CiscoBgpTtlSecurity, cfg)).toEqual([lineOf(cfg, 'neighbor 203.0.113.2')]);
+    });
+    test('no message or node id carries a BGP password', () => {
+      const cfg = 'router bgp 65001\n  neighbor 198.51.100.2\n    remote-as 65002\n    password 3 example-hash\n    address-family ipv4 unicast\n';
+      for (const rule of [CiscoBgpTtlSecurity, CiscoBgpMaxPrefix, CiscoBgpLogNeighborChanges]) {
+        bothForms(cfg, (c) => expect(JSON.stringify(results(rule, c))).not.toContain('example-hash'));
+      }
+    });
+    test('a configuration without neighbours gets only passes (nothing is reported as absent)', () => {
+      for (const rule of [CiscoBgpTtlSecurity, CiscoBgpMaxPrefix]) {
+        expect(fails(rule, 'router bgp 65001\n  router-id 192.0.2.1\n')).toEqual([]);
+      }
     });
   });
 });

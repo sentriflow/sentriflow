@@ -265,6 +265,7 @@ const EXTRA: Readonly<Record<string, readonly string[]>> = {
         'interface Vlan10\n  hsrp 1\n    authentication md5 key-string {V}\n  vrrp 2\n    authentication text {V}',
         'interface Ethernet1/1\n  ip ospf authentication-key 0 {V}',
         'interface Ethernet1/1\n  ip ospf message-digest-key 1 md5 0 {V}',
+        'router bgp 65001\n  neighbor 198.51.100.2\n    remote-as 65002\n    password 3 {V}',
         'interface Ethernet1/1\n  ip router ospf 1 area 0.0.0.0\n  ip ospf authentication\n  ip ospf authentication-key 0 {V}\n  ip ospf message-digest-key 1 md5 0 {V}\n  no shutdown',
         'interface Vlan10\n  hsrp 1\n    authentication text {V}\n  hsrp 2\n    authentication md5 key-string {V}\n  no shutdown',
         'set-key ascii 0 {V}',
