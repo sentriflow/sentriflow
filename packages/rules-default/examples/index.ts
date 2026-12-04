@@ -180,9 +180,7 @@ export const RULE_EXAMPLES: Readonly<Record<string, RuleExample>> = {
         fail: `protocols {
     ospf {
         area 0.0.0.0 {
-            interface ge-0/0/0.0 {
-                passive;
-            }
+            interface ge-0/0/0.0;
         }
     }
 }`,
@@ -642,6 +640,10 @@ policy-options {
     isis {
         interface ge-0/0/0.0 {
             point-to-point;
+            level 1 {
+                hello-authentication-key "$9$abc";
+                hello-authentication-type md5;
+            }
             level 2 {
                 hello-authentication-key "$9$abc";
                 hello-authentication-type md5;

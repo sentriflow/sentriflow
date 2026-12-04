@@ -1,6 +1,6 @@
-title: "Ethernet, aggregated and management interfaces should have a description"
+title: "Interfaces named ge-, xe-, et-, ae, em or fxp should have a description"
 checks: |
-  Reads the top-level `interfaces` stanza on Juniper Junos. Each interface whose name starts with `ge-`, `xe-`, `et-`, `ae`, `em` or `fxp` and that is not disabled is a `warning` at its line when it has no `description` statement of its own; a description on a `unit` does not count. Other interfaces, such as `mge-`, `irb`, `lo0`, `reth` and `st0`, are not judged. The `interfaces` stanzas of logical systems and configuration groups are not judged, and interface names listed in security zones or protocols are not read.
+  Reads the top-level `interfaces` stanza on Juniper Junos. Each interface whose name starts with `ge-`, `xe-`, `et-`, `ae`, `em` or `fxp` and that is not disabled is a `warning` at its line when it has no `description` statement of its own; a description on a `unit` does not count. Other interfaces, such as `fe-`, `mge-`, `irb`, `lo0`, `reth` and `st0`, are not judged. The `interfaces` stanzas of logical systems and configuration groups are not judged, and interface names listed in security zones or protocols are not read.
 
-  An interface written on one line, such as `ge-0/0/0 description "Uplink";`, is reported in brace form and passes in `set` form. An interface marked `inactive:` is not judged, nor is one displayed as `protect: ge-0/0/0 { ... }` in brace form.
+  An interface written on one line with its description, such as `ge-0/0/0 description "Uplink";`, is reported in brace form and passes in `set` form, and a one-line `ge-0/0/1 disable;` is reported in brace form and skipped in `set` form. An interface marked `inactive:` is not judged, nor is one displayed as `protect: ge-0/0/0 { ... }` in brace form.
 topic: interface-description

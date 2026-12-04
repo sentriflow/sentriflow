@@ -2,5 +2,5 @@ title: "Each OSPF area should have at least one interface statement"
 checks: |
   Reads the `ospf` stanza under each `protocols` stanza that holds routing protocols on Juniper Junos: the top-level one, a logical system's, a tenant system's and a routing instance's. Each `area` without an `interface` statement is a `warning` at the area's line, and an `ospf` stanza with no `area` at all is one `warning` at the `protocols` line. A `passive` or disabled interface still counts, and so does `interface all`; an area with only a `virtual-link` is reported.
 
-  OSPF version 3 (`ospf3`) is not read, and a `protocols` stanza inside `groups` is not judged. `area` is read only as a block: a one-line `area 0.0.0.0 interface ge-0/0/0.0;` is reported in brace form and passes in `set` form, and an `ospf` displayed as `protect: ospf { ... }` is not read in brace form.
+  Open Shortest Path First (OSPF) version 3 (`ospf3`) is not read, and a `protocols` stanza inside `groups` is not judged. `area` is read only as a block: a one-line `area 0.0.0.0 interface ge-0/0/0.0;` is reported in brace form and passes in `set` form, and an `ospf` displayed as `protect: ospf { ... }` is not read in brace form.
 topic: ospf-area-interfaces
