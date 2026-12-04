@@ -2592,7 +2592,7 @@ export const CiscoUndefinedFilterAcl: IRule = {
 
 const ACL_USAGE_EFFECTS: Partial<Record<SymbolReference['usage'], string>> = {
   'management-filter':
-    'IOS does not document what a missing ACL does here; it may admit every host or none.',
+    "Cisco's ACL guide says all packets pass when an access list referenced by name does not exist. It does not say so for this command or for numbered ACLs, so assume this filter admits every host.",
   'route-map-match': 'The route-map entry does not match what was intended.',
   'class-map-match': 'The class does not classify the intended traffic.',
   'crypto-match': 'The crypto map (or GETVPN group) protects no traffic, or not the intended traffic.',
@@ -2606,8 +2606,11 @@ const ACL_USAGE_EFFECTS: Partial<Record<SymbolReference['usage'], string>> = {
  *
  * SNMP, NTP and HTTP server ACLs, route-map and class-map matches, crypto map
  * `match address`, NAT `list`, and routing distribute-lists that name an ACL
- * that does not exist. What IOS does then varies by feature and is often not
- * documented, so the rule reports a warning.
+ * that does not exist. Cisco's ACL guide says all packets pass when an access
+ * list referenced by name does not exist; it says nothing specific about SNMP,
+ * NTP or HTTP server filters or numbered ACLs, so the message applies that
+ * general rule and assumes the filter admits every host. Elsewhere the command
+ * does not filter or match as intended. The rule reports a warning.
  */
 export const CiscoUndefinedAclReference: IRule = {
   id: 'CISCO-REF-002',

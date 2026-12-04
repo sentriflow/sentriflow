@@ -6,12 +6,12 @@ checks: |
 
   On AOS-Switch, `no ip ssh` is reported by AOSSW-SEC-003. ArubaOS (WLC) runs SSH by default, so the rule does not apply to it.
 why: |
-  Telnet transmits all data, including usernames and passwords, in plaintext, which exposes management sessions to eavesdropping, credential sniffing, man-in-the-middle attacks and session hijacking. The CIS benchmark for HPE Aruba Networking CX switches recommends SSH instead.
+  SSH gives remote management of a switch an encrypted channel. RFC 4251, which sets out the architecture of the SSH protocol, says its transport layer authenticates the server and protects the session with encryption and integrity checks, and that it keeps passwords and other secret login data confidential. The RFC adds that even when the server's host key is not checked on first contact, SSH is far more secure than older remote login protocols such as Telnet.
 sources:
-  - title: "CIS HPE Aruba Networking CX Switch v1.0.1 L1, 1.1.9 Verifying Telnet Server is Disabled (Tenable)"
-    url: https://www.tenable.com/audits/items/CIS_HPE_Aruba_Networking_CX_Switch_v1.0.1_L1.audit:ca841a87192146b347da80b8063fd0d7
+  - title: "RFC 4251: The Secure Shell (SSH) Protocol Architecture"
+    url: https://www.rfc-editor.org/rfc/rfc4251
   - title: "AOS-CX CLI Bank (6200): ssh server vrf"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/AOSCX-CLI-Bank/cli_6200/Content/Chp_SSH_serv/SSH_serv_cmds/ssh-ser-vrf65.htm
 checked:
-  against: https://www.tenable.com/audits/items/CIS_HPE_Aruba_Networking_CX_Switch_v1.0.1_L1.audit:ca841a87192146b347da80b8063fd0d7
-  date: 2026-12-03
+  against: https://www.rfc-editor.org/rfc/rfc4251
+  date: 2026-12-04

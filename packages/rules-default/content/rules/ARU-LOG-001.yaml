@@ -3,13 +3,6 @@ checks: |
   Reads a recognised AOS-CX, AOS-Switch or ArubaOS (WLC) configuration for a `logging <address>` line, where the address is an IPv4 or IPv6 address or a host name with a dot: `logging 192.0.2.10`, `logging 2001:db8::1` and `logging syslog.example.com vrf mgmt` all count. Keyword forms such as `logging facility local5` or `logging severity warning` are not servers. With no server, the rule reports one `warning` at the first line, marked absent. A fragment without platform statements gets no result.
 
   A server written as a host name without a dot is not recognised.
-why: |
-  ArubaOS-Switch keeps event and security logs on the switch and can use the syslog protocol to forward events to a remote server for auditing purposes. The ArubaOS-Switch hardening guide prefers TLS for that connection, as it provides an encrypted connection to the syslog receiver.
 sources:
-  - title: "ArubaOS-Switch 16.x Hardening Guide v1.0.0: Auditing and logging - server (Tenable)"
-    url: https://www.tenable.com/audits/items/ArubaOS-Switch-16.x-Hardening-Guide-v1.0.0.audit:de4345c173f71e785f3a95062177e210
   - title: "AOS-CX CLI Bank (9300): logging"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/AOSCX-CLI-Bank/cli_9300/Content/Chp_RSyslog/RSyslog_cmds/log-10.htm
-checked:
-  against: https://www.tenable.com/audits/items/ArubaOS-Switch-16.x-Hardening-Guide-v1.0.0.audit:de4345c173f71e785f3a95062177e210
-  date: 2026-12-03

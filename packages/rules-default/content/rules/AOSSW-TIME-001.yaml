@@ -4,10 +4,16 @@ checks: |
 
   Whether configured SNTP servers are used (`timesync sntp` and `sntp unicast`) is judged by ARU-NTP-002. On AOS-CX and ArubaOS (WLC), NTP servers are judged by ARU-NTP-001.
 why: |
-  Network time services synchronize clocks across a network. The CIS benchmark for HPE Aruba Networking CX switches warns that inaccurate timekeeping between network devices leads to an inability to correlate events between devices, which makes debugging difficult, and to failures of network authentication services, as many of them require time synchronization to operate.
+  Aruba's Central help for AOS-Switches says time synchronization keeps one uniform time across all the devices that work together, and offers the Network Time Protocol (NTP) and Simple NTP (SNTP), a less complex form of NTP, to set it up. RFC 5905, which specifies NTP version 4, describes it as keeping the system clocks of time servers and their clients in step, and SNTP version 4 as a subset of it.
+
+  The syslog standard, RFC 5424, lets a device say in its messages whether it is synchronized to a reliable external time source such as NTP, to show how far the message's timestamp can be trusted.
 sources:
-  - title: "CIS HPE Aruba Networking CX Switch v1.0.1 L1, 1.3.2 Configuring Time Services (Tenable)"
-    url: https://www.tenable.com/audits/items/CIS_HPE_Aruba_Networking_CX_Switch_v1.0.1_L1.audit:b88a4fbeefb1696fa4f4f759178b8473
+  - title: "Aruba Central (on-premises) 2.5.3 Online Help: Configuring Time Synchronization on AOS-Switches"
+    url: https://help.centralon-prem.arubanetworks.com/2.5.3/documentation/online_help/content/nms-on-prem/switches/cfg/conf-time-sync-method.htm
+  - title: "RFC 5905: Network Time Protocol Version 4: Protocol and Algorithms Specification"
+    url: https://www.rfc-editor.org/rfc/rfc5905
+  - title: "RFC 5424: The Syslog Protocol"
+    url: https://www.rfc-editor.org/rfc/rfc5424
 checked:
-  against: https://www.tenable.com/audits/items/CIS_HPE_Aruba_Networking_CX_Switch_v1.0.1_L1.audit:b88a4fbeefb1696fa4f4f759178b8473
-  date: 2026-12-03
+  against: https://help.centralon-prem.arubanetworks.com/2.5.3/documentation/online_help/content/nms-on-prem/switches/cfg/conf-time-sync-method.htm
+  date: 2026-12-04

@@ -8,7 +8,7 @@ why: |
 
   The guide lists this as a security risk of Dynamic Trunking Protocol (DTP). By default, many Cisco switch ports are in a DTP mode that attempts to form a trunk, and an attacker who connects a device to such a port can force it into trunking mode by sending DTP frames. That grants access to multiple VLANs.
 
-  `switchport mode access` makes the port a permanent non-trunking port that does not send DTP frames and does not form a trunk, whatever mode the other end is in. Cisco's campus design guide also says to disable trunking on any port connected to a host.
+  `switchport mode access` puts the port into permanent non-trunking mode: it does not form a trunk, whatever mode the other end is in. Cisco's campus design guide also says to disable trunking on any port connected to a host.
 sources:
   - title: "Cisco: VLAN Configuration Guide (Catalyst 9000)"
     url: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
