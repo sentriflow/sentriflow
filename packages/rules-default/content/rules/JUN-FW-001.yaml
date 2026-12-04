@@ -1,1 +1,20 @@
-title: "Firewall filters should have a default deny term"
+title: "Firewall filters should end with a discard or reject term, not an accept-all term"
+checks: |
+  Reads each `filter` in a `firewall` stanza on Juniper Junos, directly under `firewall` or under a `family` such as `inet`, `inet6` or `ethernet-switching`, including a logical system's `firewall`. A `firewall` stanza in a configuration group is not judged, `service-filter` and `simple-filter` are not read, and a filter with no terms is skipped. Only the last term of each filter is judged, with at most one finding per filter, on its `filter` line.
+
+  The last term passes when its action is `discard` or `reject`, written as `then discard;` or inside a `then` block, with or without `count` or `syslog` beside it. It is a `warning` when it has no `from` match conditions and no other terminating action, so that it accepts every packet that reaches it: `then accept`, a `then` with only nonterminating actions such as `count`, or no `then` at all. Any other last term is `info`, with a message that unmatched packets hit the implicit discard: for example a term with `from` conditions and `then accept`, a `routing-instance` action, a call to another filter, or `reject` with a message type such as `reject tcp-reset`.
+
+  Juniper says every firewall filter ends with an implicit discard, so an `info` finding is about seeing what the filter drops, not about what it lets through. Juniper also recommends a final `then accept` term when you want a filter to accept any traffic it does not specifically discard, so a `warning` means only that the filter ends that way, which may be intended. A term marked `inactive:` is not counted, so the term before it is judged. In brace form a term written on one line, such as `term DENY then discard;` or `term LAST from protocol tcp;`, is read as a term with neither match conditions nor actions, so it is reported as accepting everything (`warning`); in `set` form the first passes and the second is `info`. A filter written as `family inet filter F1 { ... }` on one line is not read in brace form, and is judged in `set` form. A `firewall` displayed as `protect: firewall { ... }` gets no result in brace form, and a filter displayed as `protect: filter ...` is not read.
+why: |
+  Junos evaluates a packet against the terms of a firewall filter in order, beginning with the first. A term without match conditions matches every packet. A packet that matches a term that specifies no action is accepted, and every nonterminating action, such as `count`, includes an implicit accept unless the term has another terminating action. A packet that matches no term is discarded: Juniper describes this implicit discard as equivalent to a final term with `then discard`.
+
+  Juniper recommends making the end of a filter explicit. To reject any traffic the filter does not specifically accept, configure a final term with the `reject` action; to accept any traffic it does not specifically discard, configure a final term with the `accept` action. Juniper says following either practice can simplify troubleshooting of the filter.
+sources:
+  - title: "Juniper Junos OS: How Standard Firewall Filters Evaluate Packets"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/firewall-filter-stateless-evaluate-packets.html
+  - title: "Juniper Junos OS: Guidelines for Configuring Firewall Filters"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/firewall-filter-stateless-guidelines-for-configuring.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/firewall-filter-stateless-evaluate-packets.html
+  date: 2026-12-04
+topic: firewall-filter-final-term

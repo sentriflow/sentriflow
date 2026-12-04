@@ -1,1 +1,18 @@
-title: "NSR should be enabled on routers with redundant Routing Engines"
+title: "Routers with graceful Routing Engine switchover should enable nonstop-routing"
+checks: |
+  Reads the top-level `routing-options` stanza on Juniper Junos, and judges it only when the top-level `chassis` stanza has `redundancy { graceful-switchover; }`. Without `nonstop-routing` directly under `routing-options`, it is an `info` finding. Without graceful Routing Engine switchover the rule passes, and without a top-level `routing-options` stanza it gives no result, even when switchover is configured.
+
+  `redundancy` is read only as a block: `redundancy graceful-switchover;` on one line is not seen in brace form, so the router passes, and is judged in `set` form. Switchover set in `groups` is not read, a `chassis` displayed as `protect: chassis { ... }` is not read in brace form, and a `nonstop-routing` marked `inactive:` is not counted. A logical system's `routing-options` is not judged. JUN-BGP-008 also accepts `nonstop-routing`, as an alternative to graceful restart for Border Gateway Protocol (BGP).
+why: |
+  Nonstop active routing (NSR) lets a router with two Routing Engines switch over to the backup Routing Engine without restarting the supported routing protocols. Both Routing Engines take a full part in the protocol sessions, so either one can replace the other, and neighbours do not notice the switchover. NSR is disabled by default, and it requires graceful Routing Engine switchover (GRES), which you enable with `graceful-switchover` under `chassis redundancy`.
+
+  Juniper's reference for `nonstop-routing` notes that the statement is also accepted at the logical-systems hierarchy level but is not supported there.
+sources:
+  - title: "Juniper Junos OS: Configuring Nonstop Active Routing"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/high-availability/topics/task/nsr-configuring.html
+  - title: "Juniper Junos OS CLI reference: nonstop-routing"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/nonstop-routing-edit-routing-options.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/high-availability/topics/task/nsr-configuring.html
+  date: 2026-12-04
+topic: nonstop-routing

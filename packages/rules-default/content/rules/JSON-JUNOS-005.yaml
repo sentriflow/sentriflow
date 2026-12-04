@@ -1,1 +1,22 @@
-title: "Remote syslog server should be configured"
+title: "Syslog should send messages to a remote host"
+checks: |
+  Reads the top-level `system` stanza on Juniper Junos. Without a `host` statement in its `syslog` block, it is a `warning` on the `system` line: "Remote syslog server is not configured". A `system` stanza with no `syslog` at all is reported too, on the same line as JUN-SYS-003's finding. Any `host` passes, including `host other-routing-engine`, which sends messages to the device's other Routing Engine rather than to a remote machine, and the facilities, severities, port and transport under it are not read. In brace form, a `host` marked `inactive:` is not counted; in `set` form, a `deactivate system syslog host <address>` line leaves the host counted.
+
+  A `system` stanza in a configuration group or a logical system gets no result, and what `apply-groups` adds is not worked out, so a host set only in a group is reported. `syslog` is read only as a block: a one-line `syslog host 192.0.2.10 any notice;` directly under `system` is reported in brace form and passes in `set` form, and so is a `system syslog { ... }` written as one line at the top level. A `syslog` displayed as `protect: syslog { ... }` is not read in brace form, so it is reported, and a `system` displayed as `protect: system { ... }` gets no result in brace form. A host without a local file is JUN-LOG-001's finding; this rule's pass example keeps a local file as well, so JUN-LOG-001 passes it too.
+why: |
+  A `host` statement sends system log messages to a remote machine, which must run the standard syslogd utility; Juniper does not recommend directing them to another Juniper Networks device. Juniper's examples send messages from routers at two sites to one central logger, where they can be sorted by facility into separate files. A local `file` has limits: by default Junos writes it as a sequence of files of a set size and keeps up to 10 archive files, after which the last archive file in the sequence is written over.
+
+  RFC 5424, The Syslog Protocol, says the protocol has no mechanism to provide confidentiality for messages in transit, and that an attacker positioned between sender and receiver may intercept and modify messages to hide unauthorised activities. It advises operators to use a secure transport mapping. Junos can send system log messages to a remote server over Transport Layer Security (TLS), which authenticates and encrypts the communication with certificates.
+sources:
+  - title: "Juniper Junos OS: Direct System Log Messages to a Remote Destination"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/directing-system-log-messages-to-a-remote-destination.html
+  - title: "Juniper Junos OS: System Logging on a Single-Chassis System"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/system-logging-on-a-single-chassis-system.html
+  - title: "Juniper Junos OS: Configure Syslog over TLS"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/syslog-over-tls.html
+  - title: "RFC 5424: The Syslog Protocol"
+    url: https://www.rfc-editor.org/rfc/rfc5424
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/directing-system-log-messages-to-a-remote-destination.html
+  date: 2026-12-04
+topic: remote-syslog

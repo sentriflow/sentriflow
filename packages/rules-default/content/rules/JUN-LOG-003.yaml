@@ -1,1 +1,6 @@
-title: "J-Flow/NetFlow should be configured for traffic analysis"
+title: "A top-level forwarding-options stanza should configure traffic sampling"
+checks: |
+  Reads the top-level `forwarding-options` stanza on Juniper Junos. Without a statement starting with `sampling` under it, it is `info` on the `forwarding-options` line: "J-Flow/NetFlow sampling not configured. Consider enabling for traffic analysis." Any `sampling` statement passes, including `sampling { disable; }` and a sampling instance with no output, and the rule does not look for a firewall filter with the `sample` action or for sampling on an interface.
+
+  A configuration without a top-level `forwarding-options` stanza gets no finding, so the rule says nothing about a device that has no such stanza: it gets no result at all when no `forwarding-options` exists anywhere, and a pass ("Not the top-level forwarding-options stanza.") when one exists only in a logical system, a routing instance, under `security` or in a configuration group. Those other stanzas are not judged, and what `apply-groups` adds is not worked out, so sampling set only in a group is reported when the top-level stanza exists without it. A `sampling` marked `inactive:` is not counted. In brace form, a top-level `forwarding-options` written on one line, such as `forwarding-options sampling input rate 1000;`, is not judged, and one displayed as `protect: forwarding-options { ... }` gets no result. Statements outside `forwarding-options` are not read.
+topic: flow-sampling

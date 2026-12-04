@@ -1,1 +1,24 @@
-title: "IKE proposals should use strong DH groups"
+title: "IKE should not use DH group 1, 2 or 5, nor a basic, compatible or standard proposal set"
+checks: |
+  Reads the `ike` block directly under each `security` stanza on Juniper Junos, wherever the stanza is: at the top level, in a logical system, in a tenant system or in a configuration group. Each Internet Key Exchange (IKE) `proposal` whose `dh-group` names Diffie-Hellman (DH) group 1, 2 or 5 (`group1`, `group2` or `group5`) is a `warning` on its `proposal` line: "IKE proposal "<name>" uses weak DH group." Each IKE `policy` with `proposal-set basic`, `proposal-set compatible` or `proposal-set standard` is a `warning` on that line, with a message that says the set uses "DH group 1 or 2". Every other DH group passes, including `group24`, which RFC 8247 (the algorithm requirements for IKE version 2) lists at SHOULD NOT, and so does a proposal without `dh-group`.
+
+  On the three sets: Juniper's Junos OS 12.1X47 reference for `proposal-set` (Security IKE) lists DH group 1 in both `basic` proposals, DH group 2 in both `standard` proposals and in three of the four `compatible` proposals, and gives the group of the first `compatible` proposal as "Gnutella2 (G2)". So a finding on a proposal set means that the policy uses a set whose proposals, by that reference, use DH group 1 or 2. The current IKE `policy` reference does not list what the sets contain, and says support for all three is deprecated from Junos OS 25.2R1.
+
+  A policy that names its proposals with `proposals` is not followed to the proposals it names, and a name that no `proposal` defines is not reported. Perfect forward secrecy groups in IP Security (IPsec) policies are not read. A proposal written on one line, such as `proposal P2 dh-group group2;`, passes in brace form and is reported in `set` form, and so do a one-line `ike proposal ...` directly under `security` and a policy written on one line, such as `policy POL proposal-set standard;`. A `security` displayed as `protect: security { ... }` gets no result in brace form, and an `ike` block displayed as `protect: ike { ... }` is not read. A `dh-group` marked `inactive:` is not counted.
+why: |
+  Internet Key Exchange (IKE) negotiates the parameters of IP Security (IPsec) security associations, such as which algorithms to use, and its Diffie-Hellman (DH) exchange provides the keys for the session. RFC 8247, which sets the algorithm requirements for IKE version 2 (IKEv2), warns that an attacker who retrieves one side's private value and the complementary public value can compute the keys and decrypt the exchange, and that this can be done off-line on a recorded communication, years after it happened.
+
+  RFC 8247 sets group 1 (the 768-bit Modular Exponential, MODP, group) to MUST NOT, saying cheap, readily available hardware can break it in a matter of hours. It sets group 2 (1024-bit MODP) and group 5 (1536-bit MODP) to SHOULD NOT, because their security margin is considered too narrow. Group 14 (2048-bit MODP) is MUST and group 19 (256-bit random elliptic curve) is SHOULD. Juniper deprecates `group1`, `group2` and `group5` in the IKE `dh-group` statement, and the `basic`, `compatible` and `standard` IKE proposal sets, from Junos OS 25.2R1.
+sources:
+  - title: "RFC 8247: Algorithm Implementation Requirements and Usage Guidance for the Internet Key Exchange Protocol Version 2 (IKEv2)"
+    url: https://www.rfc-editor.org/rfc/rfc8247
+  - title: "Juniper Junos OS CLI reference: proposal (Security IKE)"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/security-edit-proposal.html
+  - title: "Juniper Junos OS CLI reference: policy (Security IKE)"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/security-edit-policy-ike.html
+  - title: "Juniper Junos OS CLI reference: proposal-set (Security IKE), Junos OS 12.1X47"
+    url: https://networkingdocs.hpe.com/documentation/en_US/junos12.1x47/topics/reference/configuration-statement/security-edit-proposal-set-ike.html
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc8247
+  date: 2026-12-04
+topic: ike-dh-group

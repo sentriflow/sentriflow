@@ -180,9 +180,7 @@ export const RULE_EXAMPLES: Readonly<Record<string, RuleExample>> = {
         fail: `protocols {
     ospf {
         area 0.0.0.0 {
-            interface ge-0/0/0.0 {
-                passive;
-            }
+            interface ge-0/0/0.0;
         }
     }
 }`,
@@ -192,7 +190,7 @@ export const RULE_EXAMPLES: Readonly<Record<string, RuleExample>> = {
         area 0.0.0.0 {
             interface ge-0/0/0.0 {
                 authentication {
-                    md5 1 key "secret";
+                    md5 1 key "$8$aes256-gcm$hmac-sha2-256$100$abc$def$ghi$jkl"; ## SECRET-DATA
                 }
             }
         }
@@ -204,6 +202,7 @@ policy-options {
             from {
                 area 0.0.0.0;
             }
+            then accept;
         }
     }
 }`,
@@ -219,9 +218,87 @@ policy-options {
 }`,
         pass: `system {
     syslog {
-        host 10.0.0.9 {
+        host 192.0.2.9 {
             any notice;
         }
+        file messages {
+            any notice;
+        }
+    }
+}`,
+    },
+    // ---- TS: JunOS system -------------------------------------------------
+    'JUN-SYS-001': {
+        vendor: 'junos',
+        fail: `system {
+    host-name r1;
+    services {
+        ssh;
+    }
+}`,
+        pass: `system {
+    host-name r1;
+    root-authentication {
+        encrypted-password "$6$EXAMPLE$EXAMPLE"; ## SECRET-DATA
+    }
+    services {
+        ssh;
+    }
+}`,
+    },
+    // NETCONF over SSH alone does not count: the rule looks for `ssh` under services.
+    'JUN-SYS-002': {
+        vendor: 'junos',
+        fail: `system {
+    services {
+        netconf {
+            ssh;
+        }
+    }
+}`,
+        pass: `system {
+    services {
+        ssh;
+        netconf {
+            ssh;
+        }
+    }
+}`,
+    },
+    // Messages to logged-in users are not a destination: the rule looks for
+    // `file` or `host` under syslog. JSON-JUNOS-005 still reports the pass
+    // example (no remote host).
+    'JUN-SYS-003': {
+        vendor: 'junos',
+        fail: `system {
+    syslog {
+        user * {
+            any emergency;
+        }
+    }
+}`,
+        pass: `system {
+    syslog {
+        user * {
+            any emergency;
+        }
+        file messages {
+            any notice;
+        }
+    }
+}`,
+    },
+    // A boot server is not a server: the rule looks for `server` under ntp.
+    'JUN-SYS-004': {
+        vendor: 'junos',
+        fail: `system {
+    ntp {
+        boot-server 192.0.2.123;
+    }
+}`,
+        pass: `system {
+    ntp {
+        server 192.0.2.123;
     }
 }`,
     },
@@ -236,7 +313,7 @@ policy-options {
         area 0.0.0.0 {
             interface ge-0/0/0.0 {
                 authentication {
-                    md5 1 key "ospfkey";
+                    md5 1 key "$8$aes256-gcm$hmac-sha2-256$100$abc$def$ghi$jkl"; ## SECRET-DATA
                 }
             }
             interface ge-0/0/1.0;
@@ -249,12 +326,12 @@ policy-options {
         area 0.0.0.0 {
             interface ge-0/0/0.0 {
                 authentication {
-                    md5 1 key "ospfkey";
+                    md5 1 key "$8$aes256-gcm$hmac-sha2-256$100$abc$def$ghi$jkl"; ## SECRET-DATA
                 }
             }
             interface ge-0/0/1.0 {
                 authentication {
-                    md5 1 key "ospfkey";
+                    md5 1 key "$8$aes256-gcm$hmac-sha2-256$100$abc$def$ghi$jkl"; ## SECRET-DATA
                 }
             }
             interface lo0.0 {
@@ -311,10 +388,12 @@ policy-options {
         vendor: 'junos',
         fail: `security {
     policies {
-        from-zone trust to-zone untrust {
-            policy allow-web {
+        from-zone trust to-zone dmz {
+            policy trust-to-dmz {
                 match {
                     source-address any;
+                    destination-address any;
+                    application any;
                 }
                 then {
                     permit;
@@ -326,12 +405,15 @@ policy-options {
         pass: `security {
     zones {
         security-zone trust;
+        security-zone dmz;
     }
     policies {
-        from-zone trust to-zone untrust {
-            policy allow-web {
+        from-zone trust to-zone dmz {
+            policy trust-to-dmz {
                 match {
                     source-address any;
+                    destination-address any;
+                    application any;
                 }
                 then {
                     permit;
@@ -365,6 +447,8 @@ policy-options {
             policy allow-all {
                 match {
                     source-address any;
+                    destination-address any;
+                    application any;
                 }
                 then {
                     permit;
@@ -407,6 +491,11 @@ policy-options {
     policies {
         from-zone trust to-zone trust {
             policy allow-all {
+                match {
+                    source-address any;
+                    destination-address any;
+                    application any;
+                }
                 then {
                     permit;
                 }
@@ -417,6 +506,7 @@ policy-options {
         pass: `security {
     log {
         mode stream;
+        source-address 192.0.2.1;
         stream SIEM {
             host {
                 192.0.2.50;
@@ -590,6 +680,10 @@ policy-options {
     isis {
         interface ge-0/0/0.0 {
             point-to-point;
+            level 1 {
+                hello-authentication-key "$9$abc";
+                hello-authentication-type md5;
+            }
             level 2 {
                 hello-authentication-key "$9$abc";
                 hello-authentication-type md5;
@@ -655,6 +749,46 @@ policy-options {
     internet-options {
         no-source-quench;
         tcp-drop-synfin-set;
+    }
+}`,
+    },
+    // Any routing-options outside a configuration group is judged, BGP or not.
+    'JUN-BGP-001': {
+        vendor: 'junos',
+        fail: `routing-options {
+    autonomous-system 64512;
+}`,
+        pass: `routing-options {
+    router-id 192.0.2.1;
+    autonomous-system 64512;
+}`,
+    },
+    // Judged once BGP runs anywhere in the configuration.
+    'JUN-BGP-002': {
+        vendor: 'junos',
+        fail: `routing-options {
+    router-id 192.0.2.1;
+}
+protocols {
+    bgp {
+        group PEERS {
+            type external;
+            peer-as 64513;
+            neighbor 198.51.100.1;
+        }
+    }
+}`,
+        pass: `routing-options {
+    router-id 192.0.2.1;
+    autonomous-system 64512;
+}
+protocols {
+    bgp {
+        group PEERS {
+            type external;
+            peer-as 64513;
+            neighbor 198.51.100.1;
+        }
     }
 }`,
     },
@@ -858,6 +992,27 @@ protocols {
 }`,
         failCount: 2,
         pass: `security {
+    screen {
+        ids-option untrust-screen {
+            icmp {
+                ping-death;
+            }
+            ip {
+                source-route-option;
+                tear-drop;
+            }
+            tcp {
+                syn-flood {
+                    alarm-threshold 1024;
+                    attack-threshold 200;
+                    source-threshold 1024;
+                    destination-threshold 2048;
+                    timeout 20;
+                }
+                land;
+            }
+        }
+    }
     zones {
         security-zone untrust {
             screen untrust-screen;
@@ -1023,6 +1178,7 @@ routing-options {
 }
 routing-options {
     nonstop-routing;
+    router-id 192.0.2.1;
     autonomous-system 65000;
 }`,
     },
@@ -3528,7 +3684,13 @@ end
     family inet {
         filter PROTECT-RE {
             term SSH {
-                from protocol tcp;
+                from {
+                    source-address {
+                        192.0.2.0/24;
+                    }
+                    protocol tcp;
+                    destination-port 22;
+                }
                 then accept;
             }
             term DENY {
@@ -7648,12 +7810,12 @@ interface Vlan10
         vendor: 'junos',
         fail: `system {
     radius-server {
-        10.0.0.1 {
+        192.0.2.11 {
             secret "$9$abcdefgh"; ## SECRET-DATA
         }
     }
     tacplus-server {
-        10.0.0.2 {
+        192.0.2.12 {
             secret "tacplain";
         }
     }
@@ -7664,7 +7826,7 @@ interface Vlan10
         pseudorandom-function hmac-sha2-256;
     }
     radius-server {
-        10.0.0.1 {
+        192.0.2.11 {
             secret "$8$aes256-gcm$hmac-sha2-256$100$abc$def$ghi$jkl"; ## SECRET-DATA
         }
     }

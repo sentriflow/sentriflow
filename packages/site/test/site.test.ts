@@ -1191,8 +1191,8 @@ describe('known issues (review I7)', () => {
   const known = DATA.rules.filter((r) => r.knownIssue !== undefined);
   const catalogue = read('rules/index.html');
 
-  test('the data marks the never-failing rules, and they keep their pages and rows', () => {
-    expect(known.map((r) => r.id).sort()).toEqual(['CUM-CMD-001', 'CUM-CMD-002']);
+  test('the data marks the never-failing rules and the JUN-MGMT-008 false positive, and they keep their pages and rows', () => {
+    expect(known.map((r) => r.id).sort()).toEqual(['CUM-CMD-001', 'CUM-CMD-002', 'JUN-MGMT-008', 'JUN-SEC-001']);
     for (const r of known) expect(existsSync(join(DIST, pageFile(`/rules/${r.id}/`)))).toBe(true);
   });
 

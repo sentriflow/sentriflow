@@ -1,1 +1,16 @@
-title: "Security zones should be configured (SRX)"
+title: "An SRX security stanza should define security zones"
+checks: |
+  Judges a `security` stanza on Juniper Junos only when it holds a statement that the rule takes as a sign of an SRX Series Firewall: `zones`, `policies`, `screen`, `nat`, `flow`, `address-book`, `utm`, `alg`, `idp`, `application-firewall` or `log` directly under it. Only the top-level `security` stanza and a logical system's are judged. A stanza with only other statements, such as `ike` or `ipsec` on a router, passes as "Not an SRX security stanza.", and so do a tenant system's `security` stanza and one in a configuration group. When a judged stanza has no statement starting with `zones`, it is a `warning` on the `security` line: "Security zones not configured. Configure zones for traffic segmentation." So a `security` stanza with only `screen`, `nat` or `policies` is reported.
+
+  Any `zones` statement passes, even one that holds only `functional-zone management` and no security zone, and the zones' interfaces are not read. A `zones` marked `inactive:` is not counted. What `apply-groups` adds is not worked out, so zones set only in a configuration group are reported as missing. A `security` displayed as `protect: security { ... }` gets no result in brace form, and in brace form a `zones` displayed as `protect: zones { ... }` is not read and a `security` written on one line, such as `security zones security-zone untrust;`, is not taken as an SRX stanza. JUN-ZONE-002 and JUN-LOG-002 use the same test for an SRX stanza.
+why: |
+  A security zone groups one or more network segments, and policies regulate the traffic that enters and leaves it; interfaces are bound to zones. Juniper says interfaces are in the null zone by default and do not pass traffic until they are assigned to a zone, and that you need at least two security zones, so that one part of the network is protected from the other.
+
+  Security policies apply to traffic that enters one zone and leaves by another, and Juniper calls zones the building blocks for policies. Screen options and address books are also properties of a zone.
+sources:
+  - title: "Juniper Junos OS: Security Zones"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/topics/topic-map/security-zone-configuration.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/topics/topic-map/security-zone-configuration.html
+  date: 2026-12-04
+topic: security-zones
