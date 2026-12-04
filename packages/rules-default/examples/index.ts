@@ -7024,6 +7024,65 @@ feature ssh
 feature ssh
 `,
     },
+    'NXOS-MGMT-001': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+ssh key rsa 1024
+`,
+        pass: `hostname leaf1
+ssh key rsa 2048
+`,
+    },
+    'NXOS-MGMT-002': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+ssh ciphers all
+ssh kexalgos all
+`,
+        failCount: 2,
+        pass: `hostname leaf1
+ssh ciphers aes256-ctr
+`,
+    },
+    'NXOS-MGMT-003': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+ssh login-attempts 5
+`,
+        pass: `hostname leaf1
+ssh login-attempts 3
+`,
+    },
+    'NXOS-MGMT-004': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+ssh login-attempts 3
+`,
+        pass: `hostname leaf1
+system login block-for 120 attempts 3 within 60
+`,
+    },
+    'NXOS-MGMT-005': {
+        vendor: 'nxos',
+        fail: `line console
+  exec-timeout 0
+`,
+        pass: `line console
+  exec-timeout 10
+`,
+    },
+    'NXOS-MGMT-006': {
+        vendor: 'nxos',
+        fail: `line vty
+  exec-timeout 10
+`,
+        pass: `ip access-list VTY-ACL
+  10 permit tcp 192.0.2.0/24 any eq 22
+line vty
+  exec-timeout 10
+  ip access-class VTY-ACL in
+`,
+    },
     'JUN-SEC-002': {
         vendor: 'junos',
         fail: `system {

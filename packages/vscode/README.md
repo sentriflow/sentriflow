@@ -24,7 +24,7 @@ A diagnostic reads like this, with the rule id linked to its page in the rule ca
 ## Features
 
 - **Checks as you type**: files are rescanned shortly after each edit and immediately on save.
-- **Built-in rules**: <!-- rule-count:total -->569<!-- /rule-count --> rules across 16 platforms, each documented in the [rule catalogue](https://www.sentriflow.com.au/rules/).
+- **Built-in rules**: <!-- rule-count:total -->575<!-- /rule-count --> rules across 16 platforms, each documented in the [rule catalogue](https://www.sentriflow.com.au/rules/).
 - **Vendor detection**: the vendor is detected from the file's content. When it cannot be detected, SentriFlow shows a hint at line 1 with a "Choose vendor for this file..." quick fix instead of guessing. A vendor you choose is remembered for that file.
 - **Detailed hovers**: rule id, category, tags, description and remediation, with links to suppress the finding.
 - **Rule management**: enable or disable a whole pack, a vendor within a pack, or a single rule from the SentriFlow side bar or the Command Palette.
@@ -77,7 +77,7 @@ Rules are listed by pack, then by vendor (or by category; see `sentriflow.treeGr
 
 <!-- rule-sample:start -->
 ```
-├── sf-default (569 rules)
+├── sf-default (575 rules)
 │   ├── arista-eos (52 rules)
 │   │   ├── ARI-API-001
 │   │   ├── ARI-MLAG-001  (disabled)

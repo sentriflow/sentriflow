@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->569<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->575<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -106,6 +106,12 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CISCO-REF-005` | cisco-ios | info | Documentation | ACLs, prefix-lists and route-maps should be referenced somewhere; an unused one is dead configuration or a filter that was never applied. |
 | `CISCO-SEC-001` | cisco-ios | error | Authentication | Secrets (AAA, routing, key chain, NTP and IKE keys) must not be stored in plain text or as type 7 |
 | `CISCO-SEC-002` | cisco-nxos | error | Authentication | RADIUS and TACACS+ keys must not be stored in plain text or as type 7 (NX-OS) |
+| `NXOS-MGMT-001` | cisco-nxos | warning | Protocol-Security | SSH server key must be RSA of at least 2048 bits or ECDSA (NX-OS) |
+| `NXOS-MGMT-002` | cisco-nxos | warning | Protocol-Security | SSH must not enable all or weak algorithms (NX-OS) |
+| `NXOS-MGMT-003` | cisco-nxos | warning | Authentication | SSH must allow at most 3 login attempts (NX-OS) |
+| `NXOS-MGMT-004` | cisco-nxos | warning | Authentication | Repeated failed logins must start a quiet period (NX-OS) |
+| `NXOS-MGMT-005` | cisco-nxos | warning | Session-Management | Console sessions must time out within 15 minutes (NX-OS) |
+| `NXOS-MGMT-006` | cisco-nxos | warning | Session-Management | VTY lines must restrict sources with an inbound access class (NX-OS) |
 | `JUN-SYS-001` | juniper-junos | error | Authentication | - |
 | `JUN-SYS-002` | juniper-junos | warning | Session-Management | - |
 | `JUN-SYS-003` | juniper-junos | warning | Logging | - |
