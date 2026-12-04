@@ -8,8 +8,8 @@
 // engine runs it on every node, and it judges the configuration once, at its
 // first statement, so an absent setting is reported once per configuration.
 //
-// A fragment (one stanza linted in the editor, a snippet, a file with no
-// hostname line) is not evidence that a setting is missing from the device:
+// A fragment (one stanza linted in the editor, an editor selection, a file
+// with no hostname line) is not evidence that a setting is missing from the device:
 // `judgeOnce` turns its absent findings into a single pass, and keeps findings
 // about lines that are there.
 //
@@ -22,8 +22,9 @@ import { maskSecretLine } from './secret-storage';
 
 /**
  * Judges the whole configuration. `statements` are its top-level statements
- * in order, with the parser's virtual_root groups flattened and comments left
- * out (sections keep their children); `anchor` is the first of them.
+ * in order, with the parser's virtual_root groups flattened (sections keep
+ * their children; the parsers keep no comment lines); `anchor` is the first
+ * of them.
  */
 export type WholeConfigJudge = (
   statements: readonly ConfigNode[],
@@ -53,14 +54,8 @@ const indexOf = (ast: ConfigNode[]): WholeConfigIndex => {
   if (cached) return cached;
   const statements: ConfigNode[] = [];
   for (const node of ast) {
-    if (node.type === 'comment') continue;
-    if (node.type === 'virtual_root') {
-      for (const child of node.children) {
-        if (child.type !== 'comment') statements.push(child);
-      }
-      continue;
-    }
-    statements.push(node);
+    if (node.type === 'virtual_root') statements.push(...node.children);
+    else statements.push(node);
   }
   const index = { statements, anchor: statements[0] };
   indexCache.set(ast, index);
@@ -74,7 +69,7 @@ const isWhole = (index: WholeConfigIndex, marker: RegExp): boolean =>
   index.statements.some((s) => marker.test(s.id.trim()));
 
 const FRAGMENT_MESSAGE =
-  'Not judged: this is a fragment of a configuration (it has no hostname line), so a setting it does not contain is not reported as missing.';
+  'Not judged: this is not a whole configuration (a fragment or an editor selection), so a setting it does not contain is not reported as missing.';
 
 /**
  * Check of a rule that judges the whole configuration. The rule has no

@@ -1798,7 +1798,9 @@ EOF
         fail: `system control-plane
    tcp mss ceiling ipv4 1344
 `,
+        // The vrf form covers only that VRF: the default VRF needs its own line.
         pass: `system control-plane
+   ip access-group CPP-ACL in
    ip access-group CPP-ACL vrf MGMT in
 `,
     },

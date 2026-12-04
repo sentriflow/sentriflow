@@ -10,12 +10,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking
 
 - **Arista EOS rules report settings that are missing from the configuration.** They were silent when the line or section was not there. Each reports once per configuration, at its first statement, marked absent (SARIF leaves the anchor line's text out of the fingerprint, and a `sentriflow-disable` comment at the top of the file suppresses it). A file without a top-level `hostname` line is treated as a fragment and gets no such finding. In the real-world corpus they report between 252 (`ARI-SYS-002`) and 344 (`ARISTA-MGMT-007`, `ARISTA-MGMT-013`, `ARISTA-CTRL-001`) of the 347 EOS files, so review them before upgrading a pipeline that uses `--fail-on warning` or `--fail-on info`:
-  - `ARI-SYS-002` (`warning`): no `ntp server` line in any VRF form; EOS synchronizes its clock only when the configuration has one. A configuration with other `ntp` lines but no server was reported at its first `ntp` line; it is now reported at the first statement with a new message.
-  - `ARI-SYS-003` (`warning`): no `logging host` or `logging vrf <name> host` line. A configuration with other `logging` lines but no host was reported at its first `logging` line; it is now reported at the first statement with a new message.
-  - `ARI-SYS-004` (`info`): neither `banner login` nor `banner motd`. A `banner exec` line beside a login banner is no longer reported.
-  - `ARISTA-MGMT-013` (`warning`): no `management console` section, so the console idle timeout keeps its default of 0 (never times out). A section without `idle-timeout` is still reported at the section, with a new message that names that default; `idle-timeout 0` and timeouts over 15 minutes are reported as before.
+  - `ARI-SYS-002` (`warning`): no `ntp server` line in any VRF form; EOS synchronizes its clock only when the configuration has one.
+  - `ARI-SYS-003` (`warning`): no `logging host` or `logging vrf <name> host` line.
+  - `ARI-SYS-004` (`info`): neither `banner login` nor `banner motd`; a `banner exec` alone does not count.
+  - `ARISTA-MGMT-013` (`warning`): no `management console` section, so the console idle timeout keeps its default of 0 (never times out).
   - `ARISTA-MGMT-007` (`warning`): no `aaa authentication login default` line, so EOS authenticates logins against local accounts only, like an explicit `aaa authentication login default local`, which is still reported at its line. An `aaa authentication login console` list does not count.
-  - `ARISTA-CTRL-001` (`warning`): no control-plane section with an `ip access-group <acl> in` line, so EOS applies `default-control-plane-acl`. The older `control-plane` section (EOS 4.20) is now read as well as `system control-plane`; either one without an ACL is reported at the section, as before.
+  - `ARISTA-CTRL-001` (`warning`): no control-plane section with an `ip access-group <acl> in` line, so EOS applies `default-control-plane-acl`.
+- **`ARISTA-CTRL-001` judges the default VRF's IPv4 control-plane ACL.** A control-plane section passes only with an `ip access-group <acl> in` line without `vrf` that names an ACL other than `default-control-plane-acl`. A section whose only ACL is for a user-defined VRF (`ip access-group <acl> vrf <name> in`) or for IPv6 (`ipv6 access-group <acl> in`) is now reported at the section, and an explicit `ip access-group default-control-plane-acl in` at its line: in each case the default VRF's IPv4 control plane uses `default-control-plane-acl`. These configurations passed before.
+
+### Changed
+
+- **SARIF fingerprints change** (the fingerprint hashes the normalised message): `ARI-SYS-002` and `ARI-SYS-003` reported a configuration with other `ntp` or `logging` lines but no server or host at its first `ntp` or `logging` line; they now report it at the first statement, with a new message. `ARISTA-MGMT-013` reports a `management console` section without `idle-timeout` with a new message that names the default of 0 (still at the section; `idle-timeout 0` and timeouts over 15 minutes are reported as before).
+
+### Fixed
+
+- `ARI-SYS-004` no longer reports a `banner exec` line in a configuration that has a login or MOTD banner.
+- `ARISTA-CTRL-001` reads the `control-plane` section of EOS 4.20 as well as `system control-plane`; it gave no result for such a configuration.
 
 ## [0.12.0] - 2026-12-04
 

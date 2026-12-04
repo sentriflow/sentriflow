@@ -1676,13 +1676,18 @@ export const EosConsoleIdleTimeout: IRule = {
   }),
 };
 
+/** The read-only ACL EOS applies to a control plane that has no ACL assigned. */
+const DEFAULT_CP_ACL = 'default-control-plane-acl';
+
 /**
  * ARISTA-CTRL-001: Control-plane ACL should be configured
- * Without an `ip access-group ... in` line EOS applies the read-only
- * default-control-plane-acl, which permits SSH, Telnet, HTTP(S), SNMP and BGP
- * from any source; a custom ACL limits them to management networks. The ACL
- * sits in a "system control-plane" section, or a "control-plane" section on
- * older releases (https://www.arista.com/assets/data/docs/Manuals/EOS-4.20.1F-Manual.pdf).
+ * Without an `ip access-group <acl> in` line (no "vrf", which sets a
+ * user-defined VRF's ACL; "ipv6 access-group" sets the IPv6 one) the default
+ * VRF's IPv4 control plane uses the read-only default-control-plane-acl,
+ * which permits SSH, Telnet, HTTP(S), SNMP and BGP from any source; a custom
+ * ACL limits them to management networks. The ACL sits in a
+ * "system control-plane" section, or a "control-plane" section on older
+ * releases (https://www.arista.com/assets/data/docs/Manuals/EOS-4.20.1F-Manual.pdf).
  * Judged once for the whole configuration.
  */
 export const EosControlPlaneAcl: IRule = {
@@ -1703,14 +1708,55 @@ export const EosControlPlaneAcl: IRule = {
   },
   check: judgeOnce((statements, anchor) => {
     const id = 'ARISTA-CTRL-001';
-    const sections = statements.filter((s) => /^(system\s+)?control-plane$/i.test(s.id.trim()));
-    // "ip access-group <acl> in" or, per VRF, "ip access-group <acl> vrf <vrf> in".
-    const withAcl = sections.find((section) =>
-      section.children.some((child) => /^(ip|ipv6)\s+access-group\s+\S+(\s+vrf\s+\S+)?\s+in\b/i.test(child.id))
+    // The section can nest under a preceding empty section ("system
+    // control-plane" is not a parser block starter), so look at any depth.
+    const sections: ConfigNode[] = [];
+    walkStatements(statements, (node) => {
+      if (/^(system\s+)?control-plane$/i.test(node.id.trim())) sections.push(node);
+    });
+    const lines = sections.flatMap((section) =>
+      section.children.map((line) => ({ section, line, text: line.id.trim().replace(/\s+/g, ' ') }))
     );
-    if (withAcl) return passResult(id, withAcl, 'Control-plane ACL is configured.');
-    const message =
-      'No custom control-plane ACL: EOS applies default-control-plane-acl, which permits SSH, Telnet, HTTP(S), SNMP and BGP from any source. Apply an ACL that limits them to trusted sources.';
+    // "ip access-group <acl> in" without "vrf" sets the default VRF's IPv4
+    // control-plane ACL; the "vrf <name>" form sets a user-defined VRF's, and
+    // "ipv6 access-group" the IPv6 one.
+    const defaultVrf = lines.filter((l) => /^ip access-group \S+ in$/i.test(l.text));
+    const named = (l: { text: string }) => l.text.split(' ')[2]?.toLowerCase();
+    const custom = defaultVrf.find((l) => named(l) !== DEFAULT_CP_ACL);
+    if (custom) {
+      return passResult(id, custom.line, 'A custom IPv4 control-plane ACL is applied in the default VRF.');
+    }
+    const risk = 'which permits SSH, Telnet, HTTP(S), SNMP and BGP from any source. Apply an ACL that limits them to trusted sources.';
+    const explicitDefault = defaultVrf[0];
+    if (explicitDefault) {
+      return failResult(
+        id,
+        explicitDefault.line,
+        `"${explicitDefault.text}" applies the default ACL: the default VRF's IPv4 control plane uses default-control-plane-acl, ${risk}`,
+        'warning'
+      );
+    }
+    const vrfOnly = lines.filter((l) => /^ip access-group \S+ vrf \S+ in$/i.test(l.text));
+    const firstVrf = vrfOnly[0];
+    if (firstVrf) {
+      const vrfs = [...new Set(vrfOnly.map((l) => l.text.split(' ')[4] ?? ''))].join(', ');
+      return failResult(
+        id,
+        firstVrf.section,
+        `The IPv4 control-plane ACL is applied only in VRF ${vrfs}: the default VRF's IPv4 control plane uses default-control-plane-acl, ${risk}`,
+        'warning'
+      );
+    }
+    const ipv6 = lines.find((l) => /^ipv6 access-group \S+ (vrf \S+ )?in$/i.test(l.text));
+    if (ipv6) {
+      return failResult(
+        id,
+        ipv6.section,
+        `Only an IPv6 control-plane ACL is applied: the default VRF's IPv4 control plane uses default-control-plane-acl, ${risk}`,
+        'warning'
+      );
+    }
+    const message = `No custom control-plane ACL: EOS applies default-control-plane-acl, ${risk}`;
     const section = sections[0];
     if (section) return failResult(id, section, message, 'warning');
     return absentFinding(id, anchor, 'warning', message);

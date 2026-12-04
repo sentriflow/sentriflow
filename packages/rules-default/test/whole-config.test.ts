@@ -6,6 +6,9 @@ import { describe, expect, test } from 'bun:test';
 import { RuleEngine } from '@sentriflow/core';
 import type { ConfigNode, Context, IRule, RuleResult } from '@sentriflow/core';
 import { absentFinding, judgeOnce, type WholeConfigJudge } from '../src/common/whole-config';
+
+const FRAGMENT_MESSAGE =
+    'Not judged: this is not a whole configuration (a fragment or an editor selection), so a setting it does not contain is not reported as missing.';
 import { parseExample } from '../examples';
 
 const THREE = 'hostname sw1\nntp server 192.0.2.1\nlogging host 192.0.2.10\n';
@@ -39,15 +42,15 @@ describe('judgeOnce', () => {
         expect(results[0]).toMatchObject({ passed: false, absent: true, loc: { startLine: 0 } });
     });
 
-    test('gives the judge the statements without comments or virtual_root, and the first as anchor', () => {
+    test('gives the judge the top-level statements with virtual_root flattened, and the first as anchor', () => {
         let seen: string[] = [];
         let anchorId = '';
         run((statements, anchor) => {
             seen = statements.map((s) => s.id);
             anchorId = anchor.id;
             return [];
-        }, `! comment\n${THREE}`);
-        expect(seen).toEqual(['hostname sw1', 'ntp server 192.0.2.1', 'logging host 192.0.2.10']);
+        }, `${THREE}interface Ethernet1\n   description x\n`);
+        expect(seen).toEqual(['hostname sw1', 'ntp server 192.0.2.1', 'logging host 192.0.2.10', 'interface Ethernet1']);
         expect(anchorId).toBe('hostname sw1');
     });
 
@@ -72,9 +75,29 @@ describe('judgeOnce', () => {
     test('a fragment (no hostname line) gets a pass instead of an absent finding', () => {
         const fragment = 'interface Ethernet1\n   description access\n';
         const results = run((_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing'), fragment);
-        expect(results.length).toBe(1);
-        expect(results[0]).toMatchObject({ passed: true, level: 'info', loc: { startLine: 0 } });
-        expect(results[0]?.absent).toBeUndefined();
+        expect(results).toEqual([
+            {
+                passed: true,
+                message: FRAGMENT_MESSAGE,
+                ruleId: 'TEST-WHOLE-001',
+                nodeId: 'interface Ethernet1',
+                level: 'info',
+                loc: { startLine: 0, endLine: 0 },
+            },
+        ]);
+    });
+
+    test('a marker line needs a value: a bare "hostname" does not make a whole configuration', () => {
+        const results = run((_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing'), 'hostname\ninterface Ethernet1\n');
+        expect(results.map((r) => [r.passed, r.message])).toEqual([[true, FRAGMENT_MESSAGE]]);
+    });
+
+    test('the marker can be set per rule', () => {
+        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing');
+        const rule: IRule = { ...ruleWith(judge), check: judgeOnce(judge, { wholeMarker: /^sysname\s+\S/i }) };
+        const engine = new RuleEngine();
+        expect(engine.run(parseExample('arista', 'sysname sw1\n'), [rule]).map((r) => r.passed)).toEqual([false]);
+        expect(engine.run(parseExample('arista', 'hostname sw1\n'), [rule]).map((r) => r.passed)).toEqual([true]);
     });
 
     test('a fragment keeps findings that are not about an absent setting', () => {
