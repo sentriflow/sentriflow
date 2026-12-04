@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->575<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->581<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -112,6 +112,12 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NXOS-MGMT-004` | cisco-nxos | warning | Authentication | Repeated failed logins must start a quiet period (NX-OS) |
 | `NXOS-MGMT-005` | cisco-nxos | warning | Session-Management | Console sessions must time out within 15 minutes (NX-OS) |
 | `NXOS-MGMT-006` | cisco-nxos | warning | Session-Management | VTY lines must restrict sources with an inbound access class (NX-OS) |
+| `NXOS-MGMT-007` | cisco-nxos | info | Documentation | A login banner (MOTD) must be configured (NX-OS) |
+| `NXOS-MGMT-008` | cisco-nxos | warning | Service-Hardening | The MOTD banner must not name the platform or software version (NX-OS) |
+| `NXOS-MGMT-009` | cisco-nxos | error | Protocol-Security | NX-API must not listen on HTTP (NX-OS) |
+| `NXOS-MGMT-010` | cisco-nxos | warning | Protocol-Security | NX-API must not enable weak TLS ciphers or versions (NX-OS) |
+| `NXOS-AAA-001` | cisco-nxos | warning | Authentication | Password strength checking must not be disabled (NX-OS) |
+| `NXOS-AAA-002` | cisco-nxos | warning | Authentication | Minimum password length must be at least 8 characters (NX-OS) |
 | `JUN-SYS-001` | juniper-junos | error | Authentication | - |
 | `JUN-SYS-002` | juniper-junos | warning | Session-Management | - |
 | `JUN-SYS-003` | juniper-junos | warning | Logging | - |

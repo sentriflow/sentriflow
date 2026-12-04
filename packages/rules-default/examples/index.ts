@@ -7083,6 +7083,66 @@ line vty
   ip access-class VTY-ACL in
 `,
     },
+    'NXOS-MGMT-007': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature ssh
+`,
+        pass: `hostname leaf1
+banner motd #Authorised access only. Activity may be monitored.#
+`,
+    },
+    'NXOS-MGMT-008': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+banner motd #Nexus 9000 switch, NX-OS version 10.3(9)#
+`,
+        pass: `hostname leaf1
+banner motd #Authorised access only. Activity may be monitored.#
+`,
+    },
+    'NXOS-MGMT-009': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature nxapi
+nxapi http port 80
+`,
+        pass: `hostname leaf1
+feature nxapi
+nxapi https port 443
+`,
+    },
+    'NXOS-MGMT-010': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature nxapi
+nxapi ssl ciphers weak
+nxapi ssl protocols TLSv1.0 TLSv1.1 TLSv1.2
+`,
+        failCount: 2,
+        pass: `hostname leaf1
+feature nxapi
+nxapi ssl protocols TLSv1.2 TLSv1.3
+`,
+    },
+    'NXOS-AAA-001': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+no password strength-check
+`,
+        pass: `hostname leaf1
+password strength-check
+`,
+    },
+    'NXOS-AAA-002': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+userpassphrase min-length 6 max-length 80
+`,
+        pass: `hostname leaf1
+userpassphrase min-length 12 max-length 80
+`,
+    },
     'JUN-SEC-002': {
         vendor: 'junos',
         fail: `system {

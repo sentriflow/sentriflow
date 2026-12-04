@@ -40,6 +40,8 @@ const nxosIndexCache = new WeakMap<ConfigNode[], NxosIndex>();
 
 const WHOLE_MARKER = /^(?:hostname|switchname|version)\s+\S/i;
 
+const FEATURE_LINE = /^(?:feature\s|install\s+feature-set\s)/i;
+
 const buildNxosIndex = (ast: ConfigNode[]): NxosIndex => {
   const top: NxosLine[] = [];
   for (const node of ast) {
@@ -51,6 +53,13 @@ const buildNxosIndex = (ast: ConfigNode[]): NxosIndex => {
       continue;
     }
     top.push({ node, text: node.id.trim() });
+    // The schema opens a block at every `feature` line, which has no children of its own in NX-OS:
+    // the unindented statements that follow it are top-level statements.
+    if (node.type === 'section' && FEATURE_LINE.test(node.id)) {
+      for (const child of node.children) {
+        if (child.type !== 'comment') top.push({ node: child, text: child.id.trim() });
+      }
+    }
   }
   const anchor = top[0]?.node;
   const whole = anchor !== undefined && anchor.source !== 'snippet' && top.some((l) => WHOLE_MARKER.test(l.text));
@@ -371,6 +380,242 @@ export const NxosVtyAccessClass: IRule = {
   },
 };
 
+// ============================================================================
+// Management plane: banners and NX-API
+// ============================================================================
+
+/**
+ * NXOS-MGMT-007: A login banner (MOTD) must be configured
+ *
+ * `banner motd <delimiter><message><delimiter>` sets the message shown at
+ * login; the default text is "User Access Verification".
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/fundamentals/cisco-nexus-9000-series-nx-os-fundamentals-configuration-guide-release-105x/m-basic-device-management.html
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ */
+export const NxosBannerRequired: IRule = {
+  id: 'NXOS-MGMT-007',
+  vendor: 'cisco-nxos',
+  category: 'Documentation',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'A login banner (MOTD) must be configured (NX-OS)',
+    remediation:
+      'Configure a warning banner with "banner motd #<text>#" that says the system is for authorised use only; agree the wording with legal counsel.',
+    tags: tags('banner', 'legal', 'management'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-MGMT-007';
+    const banner = topMatching(index, /^banner\s+motd\b/i)[0];
+    if (banner) return [passAt(id, banner.node, 'A MOTD banner is configured.')];
+    if (index.whole) {
+      return [
+        failAt(
+          id,
+          anchor,
+          'info',
+          'No "banner motd" is configured: logins show the default "User Access Verification" text.',
+          true
+        ),
+      ];
+    }
+    return [passAt(id, anchor, 'Not a whole configuration: the MOTD banner is not judged.')];
+  }),
+};
+
+/**
+ * NXOS-MGMT-008: The MOTD banner must not name the platform or software version
+ *
+ * A login banner should not carry the router name, model, software or
+ * ownership, which a malicious user can abuse.
+ *
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ */
+export const NxosBannerDisclosure: IRule = {
+  id: 'NXOS-MGMT-008',
+  selector: 'banner motd',
+  vendor: 'cisco-nxos',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'The MOTD banner must not name the platform or software version (NX-OS)',
+    remediation:
+      'Remove vendor, model, software and host details from "banner motd"; keep a generic legal warning.',
+    security: { cwe: ['CWE-200'] },
+    tags: tags('banner', 'information-disclosure'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const id = 'NXOS-MGMT-008';
+    if (!/^banner\s+motd\b/i.test(node.id.trim())) return [];
+    if (/\b(?:cisco|nexus|nx-os|nxos)\b|\bversion\s+\d+\.\d+/i.test(node.rawText)) {
+      return failAt(
+        id,
+        node,
+        'warning',
+        'The MOTD banner names the platform or software version: keep it a generic legal warning.'
+      );
+    }
+    return passAt(id, node, 'The MOTD banner does not name the platform or software version.');
+  },
+};
+
+/**
+ * NXOS-MGMT-009: NX-API must not listen on HTTP
+ *
+ * NX-API listens on HTTPS port 443 by default and HTTP port 80 is disabled;
+ * `nxapi http port <port>` enables the clear-text listener, and NX-API uses
+ * HTTP basic authentication.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/programmability/cisco-nexus-9000-series-nx-os-programmability-guide-106x/m-nx-api-cli.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_n_cmds.html
+ */
+export const NxosNxapiHttp: IRule = {
+  id: 'NXOS-MGMT-009',
+  vendor: 'cisco-nxos',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'NX-API must not listen on HTTP (NX-OS)',
+    remediation:
+      'Remove the HTTP listener ("no nxapi http") and use NX-API over HTTPS only ("nxapi https port 443"); NX-API sends the username and password with every request.',
+    security: { cwe: ['CWE-319'] },
+    tags: tags('nxapi', 'cleartext', 'management'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-MGMT-009';
+    const http = topMatching(index, /^nxapi\s+http\s+port\s+\d+/i);
+    if (http.length === 0) return [passAt(id, anchor, 'NX-API does not listen on HTTP.')];
+    return http.map((l) =>
+      failAt(id, l.node, 'error', 'NX-API listens on HTTP: the username and password cross the network in clear text.')
+    );
+  }),
+};
+
+/** TLS versions that are no longer acceptable (compared whole, so TLSv1.2 never matches TLSv1). */
+const OLD_TLS: ReadonlySet<string> = new Set(['tlsv1', 'tlsv1.0', 'tlsv1.1']);
+
+/**
+ * NXOS-MGMT-010: NX-API must not enable weak TLS ciphers or versions
+ *
+ * Weak ciphers are disabled by default and only TLSv1.2 is enabled by default;
+ * `nxapi ssl ciphers weak` and a `nxapi ssl protocols` list with TLSv1.0 or
+ * TLSv1.1 change that. Some releases print the commands with a hyphen
+ * (`nxapi ssl-ciphers weak`).
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/programmability/cisco-nexus-9000-series-nx-os-programmability-guide-106x/m-nx-api-cli.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_n_cmds.html
+ */
+export const NxosNxapiTls: IRule = {
+  id: 'NXOS-MGMT-010',
+  vendor: 'cisco-nxos',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'NX-API must not enable weak TLS ciphers or versions (NX-OS)',
+    remediation:
+      'Remove "nxapi ssl ciphers weak" and set "nxapi ssl protocols TLSv1.2 TLSv1.3" (TLSv1.2 alone is the default).',
+    security: { cwe: ['CWE-327'] },
+    tags: tags('nxapi', 'tls', 'encryption'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-MGMT-010';
+    const results: RuleResult[] = [];
+    for (const l of index.top) {
+      if (/^nxapi\s+ssl[\s-]ciphers\s+weak\s*$/i.test(l.text)) {
+        results.push(failAt(id, l.node, 'warning', 'NX-API allows weak TLS ciphers: remove "nxapi ssl ciphers weak".'));
+        continue;
+      }
+      const list = l.text.match(/^nxapi\s+ssl[\s-]protocols\s+(.+)$/i)?.[1];
+      if (list && list.split(/\s+/).some((t) => OLD_TLS.has(t.toLowerCase()))) {
+        results.push(failAt(id, l.node, 'warning', 'NX-API enables TLS 1.0 or 1.1: allow TLSv1.2 and TLSv1.3 only.'));
+      }
+    }
+    if (results.length > 0) return results;
+    return [passAt(id, anchor, 'NX-API allows no weak TLS ciphers or versions.')];
+  }),
+};
+
+// ============================================================================
+// Local passwords
+// ============================================================================
+
+/**
+ * NXOS-AAA-001: Password strength checking must not be disabled
+ *
+ * Password-strength checking is enabled by default; `no password
+ * strength-check` disables it, and existing passwords are not re-checked when
+ * it is enabled again.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-user-accounts-and-rbac.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_p_cmds.html
+ */
+export const NxosPasswordStrengthCheck: IRule = {
+  id: 'NXOS-AAA-001',
+  vendor: 'cisco-nxos',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Password strength checking must not be disabled (NX-OS)',
+    remediation:
+      'Enable password strength checking ("password strength-check"; it is on by default), then reset local passwords set while it was off: existing passwords are not re-checked.',
+    security: { cwe: ['CWE-521'] },
+    tags: tags('password', 'local-accounts'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-AAA-001';
+    const line = topMatching(index, /^(?:no\s+)?password\s+strength-check\s*$/i).pop();
+    if (line && /^no\s/i.test(line.text)) {
+      return [failAt(id, line.node, 'warning', 'Password strength checking is disabled: weak local passwords are accepted.')];
+    }
+    return [passAt(id, line ? line.node : anchor, 'Password strength checking is enabled.')];
+  }),
+};
+
+/**
+ * NXOS-AAA-002: Minimum password length must be at least 8 characters
+ *
+ * `userpassphrase min-length <min-len> max-length <max-len>` sets the length
+ * limits of local user passwords; the hardening guide counts a password with
+ * fewer than eight characters as weak.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_u_cmds.html
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ */
+export const NxosPasswordMinLength: IRule = {
+  id: 'NXOS-AAA-002',
+  vendor: 'cisco-nxos',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Minimum password length must be at least 8 characters (NX-OS)',
+    remediation: 'Set "userpassphrase min-length 8" or more (with "max-length" as needed).',
+    security: { cwe: ['CWE-521'] },
+    tags: tags('password', 'local-accounts'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-AAA-002';
+    const line = topMatching(index, /^userpassphrase\b.*\bmin-length\s+\d+/i).pop();
+    if (!line) return [passAt(id, anchor, 'No minimum password length below 8 is configured.')];
+    const length = parseInteger(line.text.match(/\bmin-length\s+(\d+)/i)?.[1] ?? '');
+    if (length !== null && length < 8) {
+      return [failAt(id, line.node, 'warning', `The minimum password length is ${length}: set 8 or more.`)];
+    }
+    return [passAt(id, line.node, 'The minimum password length is 8 or more.')];
+  }),
+};
+
 export const allNxosRules: IRule[] = [
   NxosSshKeyStrength,
   NxosSshAlgorithms,
@@ -378,4 +623,10 @@ export const allNxosRules: IRule[] = [
   NxosLoginBlockFor,
   NxosConsoleExecTimeout,
   NxosVtyAccessClass,
+  NxosBannerRequired,
+  NxosBannerDisclosure,
+  NxosNxapiHttp,
+  NxosNxapiTls,
+  NxosPasswordStrengthCheck,
+  NxosPasswordMinLength,
 ];

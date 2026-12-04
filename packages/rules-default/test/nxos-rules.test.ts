@@ -4,7 +4,13 @@ import type { ConfigNode, IRule } from '@sentriflow/core';
 import { CiscoNoPlaintextPasswords, NxosSecretStorage } from '../src/cisco/ios-rules';
 import {
   NxosConsoleExecTimeout,
+  NxosBannerDisclosure,
+  NxosBannerRequired,
   NxosLoginBlockFor,
+  NxosNxapiHttp,
+  NxosNxapiTls,
+  NxosPasswordMinLength,
+  NxosPasswordStrengthCheck,
   NxosSshAlgorithms,
   NxosSshKeyStrength,
   NxosSshLoginAttempts,
@@ -281,5 +287,150 @@ describe('NXOS-MGMT-006', () => {
     const f = failures(NxosVtyAccessClass, 'line vty\n  ipv6 access-class V6-ACL in\n', CiscoNXOSSchema);
     expect(f).toHaveLength(1);
     expect(f[0]?.message).toContain('IPv4');
+  });
+});
+
+describe('NXOS-MGMT-007', () => {
+  test('no banner on a whole configuration is an absent info at the first statement', () => {
+    const f = failures(NxosBannerRequired, 'hostname leaf1\nfeature ssh\n', CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('info');
+    expect(f[0]?.absent).toBe(true);
+    expect(f[0]?.nodeId).toBe('hostname leaf1');
+    expect(f[0]?.message).toBe('No "banner motd" is configured: logins show the default "User Access Verification" text.');
+  });
+
+  test('a multi-line and a one-line banner pass at the banner', () => {
+    const multi = 'hostname leaf1\nbanner motd #\nAuthorised access only. Activity may be monitored.\n#\n';
+    const r = results(NxosBannerRequired, multi);
+    expect(r).toHaveLength(1);
+    expect(r[0]?.passed).toBe(true);
+    expect(r[0]?.nodeId).toBe('banner motd #');
+    expect(failures(NxosBannerRequired, 'hostname leaf1\nbanner motd @Authorised access only@\n', CiscoNXOSSchema)).toEqual([]);
+  });
+
+  test('a fragment is not reported as not configured', () => {
+    expect(failures(NxosBannerRequired, 'feature ssh\n', CiscoNXOSSchema)).toEqual([]);
+    expect(new RuleEngine().run(snippet('hostname leaf1\nfeature ssh\n'), [NxosBannerRequired]).filter((r) => !r.passed)).toEqual([]);
+  });
+});
+
+describe('NXOS-MGMT-008', () => {
+  test('a banner that names the platform and version is a warning on the banner line', () => {
+    const config = 'banner motd #\nNexus 9000 switch, NX-OS version 10.3(9)\n#\n';
+    const f = failures(NxosBannerDisclosure, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('warning');
+    expect(f[0]?.nodeId).toBe('banner motd #');
+    expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'banner motd'));
+    expect(f[0]?.message).toBe('The MOTD banner names the platform or software version: keep it a generic legal warning.');
+  });
+
+  test('a one-line banner naming the platform fails; a generic one passes', () => {
+    expect(failures(NxosBannerDisclosure, 'banner motd #Cisco Nexus switch#\n', CiscoNXOSSchema)).toHaveLength(1);
+    const ok = 'banner motd #\nAuthorised access only. Activity may be monitored.\n#\n';
+    expect(failures(NxosBannerDisclosure, ok, CiscoNXOSSchema)).toEqual([]);
+    expect(results(NxosBannerDisclosure, ok)).toHaveLength(1);
+  });
+
+  test('words that only contain a platform name or "version" are not disclosure', () => {
+    expect(failures(NxosBannerDisclosure, 'banner motd #previous and various notices#\n', CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosBannerDisclosure, 'banner motd #policy version 2#\n', CiscoNXOSSchema)).toEqual([]);
+  });
+});
+
+describe('NXOS-MGMT-009', () => {
+  test('nxapi http port is an error on its line, with any port', () => {
+    const config = 'hostname leaf1\nfeature nxapi\nnxapi http port 8080\n';
+    const f = failures(NxosNxapiHttp, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('error');
+    expect(f[0]?.nodeId).toBe('nxapi http port 8080');
+    expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'nxapi http'));
+    expect(f[0]?.message).toBe('NX-API listens on HTTP: the username and password cross the network in clear text.');
+  });
+
+  test('no nxapi http and HTTPS only pass', () => {
+    expect(failures(NxosNxapiHttp, 'hostname leaf1\nno nxapi http\n', CiscoNXOSSchema)).toEqual([]);
+    const r = results(NxosNxapiHttp, 'hostname leaf1\nfeature nxapi\nnxapi https port 443\n');
+    expect(r).toHaveLength(1);
+    expect(r[0]?.passed).toBe(true);
+  });
+});
+
+describe('NXOS-MGMT-010', () => {
+  test('weak ciphers and old protocols are one warning each, on their lines', () => {
+    const config = 'hostname leaf1\nnxapi ssl ciphers weak\nnxapi ssl protocols TLSv1.0 TLSv1.1 TLSv1.2\n';
+    const f = failures(NxosNxapiTls, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(2);
+    expect(f[0]?.nodeId).toBe('nxapi ssl ciphers weak');
+    expect(f[0]?.message).toBe('NX-API allows weak TLS ciphers: remove "nxapi ssl ciphers weak".');
+    expect(f[1]?.nodeId).toBe('nxapi ssl protocols TLSv1.0 TLSv1.1 TLSv1.2');
+    expect(f[1]?.message).toBe('NX-API enables TLS 1.0 or 1.1: allow TLSv1.2 and TLSv1.3 only.');
+    expect(f[1]?.loc?.startLine).toBe(lineOf(config, 'nxapi ssl protocols'));
+  });
+
+  test('the hyphenated form is accepted; TLSv1.2 is not TLSv1', () => {
+    expect(failures(NxosNxapiTls, 'nxapi ssl-ciphers weak\n', CiscoNXOSSchema)).toHaveLength(1);
+    expect(failures(NxosNxapiTls, 'nxapi ssl-protocols TLSv1\n', CiscoNXOSSchema)).toHaveLength(1);
+    expect(failures(NxosNxapiTls, 'nxapi ssl protocols TLSv1.2\n', CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosNxapiTls, 'nxapi ssl protocols TLSv1.2 TLSv1.3\n', CiscoNXOSSchema)).toEqual([]);
+    expect(results(NxosNxapiTls, 'hostname leaf1\nnxapi ssl protocols TLSv1.3\n')[0]?.passed).toBe(true);
+  });
+});
+
+describe('NXOS-AAA-001', () => {
+  test('no password strength-check is a warning on its line', () => {
+    const config = 'hostname leaf1\nno password strength-check\n';
+    const f = failures(NxosPasswordStrengthCheck, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('warning');
+    expect(f[0]?.nodeId).toBe('no password strength-check');
+    expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'no password'));
+    expect(f[0]?.message).toBe('Password strength checking is disabled: weak local passwords are accepted.');
+  });
+
+  test('the last line decides, and enabled or absent passes', () => {
+    expect(failures(NxosPasswordStrengthCheck, 'no password strength-check\npassword strength-check\n', CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosPasswordStrengthCheck, 'password strength-check\nno password strength-check\n', CiscoNXOSSchema)).toHaveLength(1);
+    expect(failures(NxosPasswordStrengthCheck, 'hostname leaf1\nfeature ssh\n', CiscoNXOSSchema)).toEqual([]);
+    expect(results(NxosPasswordStrengthCheck, 'hostname leaf1\npassword strength-check\n')[0]?.passed).toBe(true);
+  });
+});
+
+describe('NXOS-AAA-002', () => {
+  test('a minimum under 8 is a warning on its line', () => {
+    const config = 'hostname leaf1\nuserpassphrase min-length 6 max-length 80\n';
+    const f = failures(NxosPasswordMinLength, config, CiscoNXOSSchema);
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('warning');
+    expect(f[0]?.nodeId).toBe('userpassphrase min-length 6 max-length 80');
+    expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'userpassphrase'));
+    expect(f[0]?.message).toBe('The minimum password length is 6: set 8 or more.');
+  });
+
+  test('8 or more, max-length alone and no line pass; the last line decides', () => {
+    expect(failures(NxosPasswordMinLength, 'userpassphrase min-length 8\n', CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosPasswordMinLength, 'userpassphrase min-length 12 max-length 80\n', CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosPasswordMinLength, 'userpassphrase max-length 80\n', CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosPasswordMinLength, 'hostname leaf1\n', CiscoNXOSSchema)).toEqual([]);
+    expect(failures(NxosPasswordMinLength, 'userpassphrase min-length 6\nuserpassphrase min-length 10\n', CiscoNXOSSchema)).toEqual([]);
+    expect(results(NxosPasswordMinLength, 'hostname leaf1\nuserpassphrase min-length 12 max-length 80\n')[0]?.passed).toBe(true);
+  });
+});
+
+describe('statements after a feature line', () => {
+  // The NX-OS schema opens a block at every "feature" line, so unindented statements that follow it
+  // are parsed as its children: whole-configuration rules must still see them as top-level.
+  const config = 'hostname leaf1\nfeature ssh\nfeature nxapi\nssh login-attempts 5\nnxapi http port 80\nno password strength-check\n';
+
+  test('whole-configuration rules judge statements nested under a feature line', () => {
+    const attempts = failures(NxosSshLoginAttempts, config, CiscoNXOSSchema);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]?.loc?.startLine).toBe(lineOf(config, 'ssh login-attempts'));
+    const http = failures(NxosNxapiHttp, config, CiscoNXOSSchema);
+    expect(http).toHaveLength(1);
+    expect(http[0]?.loc?.startLine).toBe(lineOf(config, 'nxapi http'));
+    expect(failures(NxosPasswordStrengthCheck, config, CiscoNXOSSchema)).toHaveLength(1);
   });
 });
