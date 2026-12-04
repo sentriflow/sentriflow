@@ -32,7 +32,7 @@ Suppressions are data, not code, so they stay on by default: a `.sentriflow-supp
 Exit codes: `0` ok, `1` findings at or above `--fail-on`, `2` error (see [Exit Codes](/cli/commands#exit-codes)).
 
 <Callout type="info">
-  The container runs as UID 10001. Mounted files only need to be readable. Pin a tag such as `ghcr.io/sentriflow/cli:0.10.0` in CI for reproducible builds.
+  The container runs as UID 10001. Mounted files only need to be readable. Pin a tag such as `ghcr.io/sentriflow/cli:0.11.0` in CI for reproducible builds.
 </Callout>
 
 Use it as a job image in GitLab CI:
@@ -54,7 +54,7 @@ Add the hook to `.pre-commit-config.yaml`:
 ```yaml filename=".pre-commit-config.yaml"
 repos:
   - repo: https://github.com/sentriflow/sentriflow
-    rev: cli-v0.10.0  # use the latest release tag
+    rev: cli-v0.11.0  # use the latest release tag
     hooks:
       - id: sentriflow
 ```
