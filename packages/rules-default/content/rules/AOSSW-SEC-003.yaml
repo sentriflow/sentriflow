@@ -8,3 +8,6 @@ why: |
 sources:
   - title: "RFC 4251: The Secure Shell (SSH) Protocol Architecture"
     url: https://www.rfc-editor.org/rfc/rfc4251
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc4251
+  date: 2026-12-04

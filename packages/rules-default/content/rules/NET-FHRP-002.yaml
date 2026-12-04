@@ -4,7 +4,7 @@ checks: |
 
   Only HSRP (`standby`) lines are read: VRRP (`vrrp`) and GLBP (`glbp`) groups are not judged. One authentication line passes the whole interface, so a second group without authentication is not reported. A group written as `standby 1 ip` without an address is not seen, and neither is an IPv6 group such as `standby 1 ipv6 autoconfig`. Shut-down interfaces are read too.
 why: |
-  First hop redundancy protocols (FHRPs), such as the Hot Standby Router Protocol (HSRP), provide redundancy for the devices that act as default gateways, often a pair of Layer 3 devices serving a network segment. Cisco's IOS hardening guide says these protocols communicate without authentication by default. That can allow an attacker to pose as an FHRP device and take over the default gateway role, then perform a man-in-the-middle attack and intercept all user traffic that exits the network. For HSRP, Cisco's IOS XE HSRP guide gives text as the default authentication type and `cisco` as the default string, a published value that protects nothing.
+  First hop redundancy protocols (FHRPs), such as the Hot Standby Router Protocol (HSRP), provide redundancy for the devices that act as default gateways, often a pair of Layer 3 devices serving a network segment. Cisco's IOS hardening guide says these protocols communicate without authentication by default. That can allow an attacker to pose as an FHRP device and take over the default gateway role, then perform a man-in-the-middle attack and intercept all user traffic that exits the network. For HSRP, Cisco's IOS XE HSRP guide gives text as the default authentication type and `cisco` as the default string.
 
   Cisco's IOS XE HSRP guide adds that HSRP authentication protects against false hello packets causing a denial of service. If a host sends spoofed HSRP hello packets with a higher priority than the active device, the active device stops being active. With authentication, the device ignores the spoofed packets and stays active.
 sources:
@@ -12,4 +12,7 @@ sources:
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
   - title: "Cisco: HSRP MD5 Authentication, Network Services Configuration Guide, Cisco IOS XE 17.x"
     url: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ntw-servs/b-network-services/m_fhp-hsrp-md5.html
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  date: 2026-12-04
 topic: fhrp-authentication

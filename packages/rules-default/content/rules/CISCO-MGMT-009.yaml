@@ -1,8 +1,8 @@
 title: "The Telnet server must be disabled (NX-OS)"
 checks: |
-  Reads every top-level `feature` statement on Cisco NX-OS. `feature telnet` is an `error`, reported at that line. Any other `feature` statement, such as `feature ssh` or `feature bgp`, passes. `no feature telnet` is not reported.
+  Reads every `feature` statement on Cisco NX-OS, at any level. `feature telnet` is an `error`, reported at that line. Any other `feature` statement, such as `feature ssh` or `feature bgp`, passes. `no feature telnet` is not reported.
 
-  The rule judges only the statement. A configuration without `feature telnet` passes, so a device that has Telnet enabled by some other means is not found. NX-OS does not use IOS's `transport input` on `line vty`, so NET-MGMT-001, which reads that line on Cisco IOS, does not cover NX-OS.
+  The rule judges only the statement. A configuration without `feature telnet` passes, so a device that has Telnet enabled by some other means is not found. NX-OS does not use IOS's `transport input` on `line vty`, so NET-MGMT-001, which reads that line on Cisco IOS, does not apply to NX-OS.
 why: |
   Cisco's NX-OS hardening guide recommends SSHv2 in place of Telnet, so that both the login data and the management information of a session are encrypted. It warns that when management traffic crosses the network in clear text, an attacker can learn sensitive information about the device and the network. A vty line accepts any remote protocol that is turned on, so the guide's way to keep Telnet sessions off the vty lines is to turn Telnet off globally with `no feature telnet`.
 
@@ -12,4 +12,7 @@ sources:
     url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
   - title: "STIG Viewer: Cisco NX OS Switch NDM STIG, V-220486"
     url: https://stigviewer.com/stigs/cisco_nx_os_switch_ndm/2025-05-19/finding/V-220486
+checked:
+  against: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  date: 2026-12-04
 topic: telnet

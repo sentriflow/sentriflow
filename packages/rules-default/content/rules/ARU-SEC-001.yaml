@@ -12,3 +12,6 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc4251
   - title: "AOS-CX CLI Bank (6200): ssh server vrf"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/AOSCX-CLI-Bank/cli_6200/Content/Chp_SSH_serv/SSH_serv_cmds/ssh-ser-vrf65.htm
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc4251
+  date: 2026-12-04

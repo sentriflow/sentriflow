@@ -4,12 +4,15 @@ checks: |
 
   Accounting is judged by ARU-AAA-003, and server keys by ARU-RAD-001 and ARU-TAC-001.
 why: |
-  RADIUS and TACACS+ move the decision on a login from each device to a shared server. RFC 2865, which specifies RADIUS, explains that access for a large number of users needs careful attention to security, authorization and accounting, and that this is best done by keeping one database of users. The device acts as a RADIUS client: it passes the user's details to the server and acts on the answer.
+  RADIUS and TACACS+ move the decision on a login from each device to a shared server. In RFC 2865, which specifies RADIUS, the device is a RADIUS client: it passes the user's details to the server, which authenticates the user, and acts on the answer.
 
-  RFC 8907 describes TACACS+ as used today mainly for device administration: authenticating access to network devices, authorizing operations from a central point, and auditing those operations.
+  RFC 8907 describes TACACS+ as used today mainly for device administration: authenticating access to network devices, authorizing operations from a central point, and tracking those operations.
 sources:
   - title: "RFC 2865: Remote Authentication Dial In User Service (RADIUS)"
     url: https://www.rfc-editor.org/rfc/rfc2865
   - title: "RFC 8907: The Terminal Access Controller Access-Control System Plus (TACACS+) Protocol"
     url: https://www.rfc-editor.org/rfc/rfc8907
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc8907
+  date: 2026-12-04
 topic: remote-aaa

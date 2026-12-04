@@ -6,9 +6,12 @@ checks: |
 why: |
   The Network Time Protocol (NTP), specified in RFC 5905, keeps the system clocks of time servers and their clients in step, over private networks and the public Internet.
 
-  Log timestamps come from that clock. The syslog standard, RFC 5424, lets a device state in its messages whether it is synchronized to a reliable external time source such as NTP. A device that says it is not marks its time as unreliable, and RFC 5424 suggests that a collector may then use its own time in place of the message's timestamp when it correlates messages from several devices.
+  The syslog standard, RFC 5424, lets a device say in its messages whether it is synchronized to a reliable external time source such as NTP, to show how far the message's timestamp can be trusted.
 sources:
   - title: "RFC 5905: Network Time Protocol Version 4: Protocol and Algorithms Specification"
     url: https://www.rfc-editor.org/rfc/rfc5905
   - title: "RFC 5424: The Syslog Protocol"
     url: https://www.rfc-editor.org/rfc/rfc5424
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc5905
+  date: 2026-12-04

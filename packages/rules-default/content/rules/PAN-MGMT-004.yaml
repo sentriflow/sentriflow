@@ -14,4 +14,7 @@ sources:
     url: https://docs.paloaltonetworks.com/ngfw/help/10-2/device/device-setup-interfaces
   - title: "Palo Alto Networks: How to View the Management Interface Service Settings from the CLI"
     url: https://knowledgebase.paloaltonetworks.com/kcsArticleDetail?id=kA10g000000Cltr
+checked:
+  against: https://docs.paloaltonetworks.com/pan-os/9-1/pan-os-admin/getting-started/best-practices-for-securing-administrative-access
+  date: 2026-12-04
 topic: cleartext-management
