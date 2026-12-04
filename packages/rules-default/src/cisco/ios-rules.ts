@@ -25,6 +25,7 @@ import {
   hasChildCommand,
   getChildCommand,
   isShutdown,
+  isNxosInterfaceEnabled,
   isPhysicalPort,
   isTrunkPort,
   isAccessPort,
@@ -1009,6 +1010,22 @@ const globalStatementsOf = (ast: ConfigNode[]): GlobalStatements => {
   const result = { statements, nxos };
   globalStatementsCache.set(ast, result);
   return result;
+};
+
+/**
+ * Whether an interface is administratively down, for rules that judge only
+ * interfaces in service. IOS: a `shutdown` line. NX-OS (read from the
+ * configuration, see globalStatementsOf): an Ethernet or Vlan interface is down
+ * unless it has `no shutdown` (isNxosInterfaceEnabled). Without a syntax tree
+ * it is the IOS reading.
+ */
+const isAdminDown = (node: ConfigNode, context: Context | undefined): boolean =>
+  isNxosConfiguration(context) ? !isNxosInterfaceEnabled(node) : isShutdown(node);
+
+/** Whether the configuration is NX-OS (see globalStatementsOf); without a syntax tree it is not. */
+const isNxosConfiguration = (context: Context | undefined): boolean => {
+  const ast = context?.getAst?.();
+  return ast !== undefined && globalStatementsOf(ast).nxos;
 };
 
 /** IOS: top-level "no cdp run". NX-OS: top-level "no cdp enable". */
@@ -2143,7 +2160,7 @@ export const CiscoBgpLogNeighborChanges: IRule = {
 export const CiscoWanUrpf: IRule = {
   id: 'CISCO-DATA-001',
   selector: 'interface',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Protocol-Security',
   metadata: {
     level: 'warning',
@@ -2159,8 +2176,13 @@ export const CiscoWanUrpf: IRule = {
       { type: 'general', label: 'urpf' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (isShutdown(node) || isLoopbackInterface(node.id) || isTunnelInterface(node.id)) {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    // uRPF is an interface command of Layer 3 interfaces: an NX-OS switchport (a trunk to an "edge" switch) has none.
+    const nxosSwitchport =
+      isNxosConfiguration(context) &&
+      node.children.some((c) => /^switchport(?:\s|$)/i.test(c.id.trim())) &&
+      !hasChildCommand(node, 'no switchport');
+    if (isAdminDown(node, context) || isLoopbackInterface(node.id) || isTunnelInterface(node.id) || nxosSwitchport) {
       return passResult('CISCO-DATA-001', node, 'Not applicable.');
     }
     if (!isWanInterface(node)) {
@@ -2306,7 +2328,7 @@ export const CiscoWanNoProxyArp: IRule = {
 export const CiscoNoDirectedBroadcast: IRule = {
   id: 'CISCO-DATA-005',
   selector: 'interface',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Service-Hardening',
   metadata: {
     level: 'error',
@@ -2322,8 +2344,8 @@ export const CiscoNoDirectedBroadcast: IRule = {
       { type: 'general', label: 'smurf-attack' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (isShutdown(node) || isLoopbackInterface(node.id)) {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (isAdminDown(node, context) || isLoopbackInterface(node.id)) {
       return passResult('CISCO-DATA-005', node, 'Not applicable.');
     }
     // Disabled by default since IOS 12.0; only an explicit "ip directed-broadcast" enables it.

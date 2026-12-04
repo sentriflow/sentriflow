@@ -92,11 +92,11 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CISCO-BGP-003` | cisco-ios | warning | Routing | - |
 | `CISCO-BGP-004` | cisco-ios | warning | Routing | - |
 | `CISCO-BGP-005` | cisco-ios | info | Routing | - |
-| `CISCO-DATA-001` | cisco-ios | warning | Protocol-Security | - |
+| `CISCO-DATA-001` | cisco-ios, cisco-nxos | warning | Protocol-Security | - |
 | `CISCO-DATA-002` | cisco-ios | warning | Service-Hardening | - |
 | `CISCO-DATA-003` | cisco-ios | warning | Service-Hardening | - |
 | `CISCO-DATA-004` | cisco-ios | warning | Service-Hardening | - |
-| `CISCO-DATA-005` | cisco-ios | error | Service-Hardening | - |
+| `CISCO-DATA-005` | cisco-ios, cisco-nxos | error | Service-Hardening | - |
 | `CISCO-SNMP-001` | cisco-ios, cisco-nxos | error | Protocol-Security | - |
 | `CISCO-CTRL-003` | cisco-ios | warning | High-Availability | - |
 | `CISCO-REF-001` | cisco-ios | error | Network-Segmentation | An interface or line filter (ip access-group, ipv6 traffic-filter, access-class) must name an ACL that is defined; IOS passes all traffic through a missing ACL. |

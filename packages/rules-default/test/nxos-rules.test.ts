@@ -3,7 +3,14 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { CiscoNXOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
 import type { ConfigNode, IRule } from '@sentriflow/core';
-import { CiscoNoPlaintextPasswords, CiscoSnmpNoDefaultCommunity, NxosSecretStorage, SnmpNoRwAccess } from '../src/cisco/ios-rules';
+import {
+  CiscoNoDirectedBroadcast,
+  CiscoNoPlaintextPasswords,
+  CiscoSnmpNoDefaultCommunity,
+  CiscoWanUrpf,
+  NxosSecretStorage,
+  SnmpNoRwAccess,
+} from '../src/cisco/ios-rules';
 import {
   NxosAaaAccounting,
   NxosAaaCommandAuthorization,
@@ -1715,6 +1722,7 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
       absent: r.absent,
     }));
   const fails = (rule: IRule, config: string) => failures(rule, config, CiscoNXOSSchema);
+  const nx = fails;
 
   const EDGE_PORT = 'interface Ethernet1/5\n  switchport\n  switchport access vlan 10\n  spanning-tree port type edge\n  no shutdown\n';
   const EDGE_GUARDED =
@@ -2221,6 +2229,101 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
     });
     test('a configuration with no interface has no result', () => {
       expect(results(NxosProxyArp, `${HOST}feature ssh\n`)).toEqual([]);
+    });
+  });
+
+  describe('CISCO-DATA-001 on NX-OS', () => {
+    const URPF_WAN = 'feature ospf\ninterface Ethernet1/1\n  description WAN uplink\n  no switchport\n  ip address 203.0.113.1/30\n  no shutdown\n';
+    test('now runs on NX-OS and IOS', () => {
+      expect(CiscoWanUrpf.vendor).toEqual(['cisco-ios', 'cisco-nxos']);
+    });
+    test('a WAN interface without uRPF is a warning on the interface line', () => {
+      bothForms(URPF_WAN, (c) => {
+        const f = nx(CiscoWanUrpf, c);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.level).toBe('warning');
+        expect(f[0]?.nodeId).toBe('interface Ethernet1/1');
+        expect(f[0]?.loc?.startLine).toBe(lineOf(c, 'interface Ethernet1/1'));
+        expect(f[0]?.message).toBe('WAN interface "Ethernet1/1" should have uRPF enabled for anti-spoofing protection.');
+      });
+    });
+    test('uRPF passes, strict and loose', () => {
+      for (const mode of ['rx', 'any']) {
+        bothForms(URPF_WAN.replace('  no shutdown\n', `  ip verify unicast source reachable-via ${mode}\n  no shutdown\n`), (c) =>
+          expect(nx(CiscoWanUrpf, c)).toEqual([])
+        );
+      }
+    });
+    test('without "no shutdown" the interface is not in service and not judged', () => {
+      bothForms(URPF_WAN.replace('  no shutdown\n', ''), (c) => expect(nx(CiscoWanUrpf, c)).toEqual([]));
+      bothForms(URPF_WAN.replace('  no shutdown\n', '  shutdown\n'), (c) => expect(nx(CiscoWanUrpf, c)).toEqual([]));
+    });
+    test('a vrf member WAN interface is judged on the lines after "vrf member"', () => {
+      const vrf = URPF_WAN.replace('  ip address', '  vrf member INET\n  ip address');
+      bothForms(vrf, (c) => expect(nx(CiscoWanUrpf, c)).toHaveLength(1));
+      bothForms(vrf.replace('  no shutdown\n', '  ip verify unicast source reachable-via rx\n  no shutdown\n'), (c) => expect(nx(CiscoWanUrpf, c)).toEqual([]));
+    });
+    test('an NX-OS Layer 2 port (a trunk to an "edge" switch) is not judged: uRPF is a Layer 3 command', () => {
+      const l2 = 'feature ospf\ninterface Ethernet1/1\n  description edge-sw1 trunk\n  switchport\n  switchport mode trunk\n  no shutdown\n';
+      bothForms(l2, (c) => expect(nx(CiscoWanUrpf, c)).toEqual([]));
+      bothForms(l2.replace('  switchport\n', '  no switchport\n  ip address 203.0.113.1/30\n'), (c) => expect(nx(CiscoWanUrpf, c)).toHaveLength(1));
+    });
+    test('an interface that is not a WAN interface, or a loopback, is not judged', () => {
+      bothForms(URPF_WAN.replace('WAN uplink', 'servers'), (c) => expect(nx(CiscoWanUrpf, c)).toEqual([]));
+      bothForms('feature ospf\ninterface loopback0\n  description WAN\n  ip address 192.0.2.1/32\n', (c) => expect(nx(CiscoWanUrpf, c)).toEqual([]));
+    });
+    test('a port-channel WAN interface is judged unless shut', () => {
+      const pc = 'feature ospf\ninterface port-channel10\n  description WAN uplink\n  no switchport\n  ip address 203.0.113.1/30\n';
+      bothForms(pc, (c) => expect(nx(CiscoWanUrpf, c)).toHaveLength(1));
+      bothForms(`${pc}  shutdown\n`, (c) => expect(nx(CiscoWanUrpf, c)).toEqual([]));
+    });
+    test('IOS is unchanged: an interface without "shutdown" is judged', () => {
+      const ios = 'interface GigabitEthernet0/0\n description WAN uplink\n ip address 203.0.113.1 255.255.255.252\n';
+      expect(failures(CiscoWanUrpf, ios)).toHaveLength(1);
+      expect(failures(CiscoWanUrpf, `${ios} shutdown\n`)).toEqual([]);
+    });
+  });
+
+  describe('CISCO-DATA-005 on NX-OS', () => {
+    const VLAN = 'feature interface-vlan\ninterface Vlan10\n  ip address 198.51.100.1/24\n  ip directed-broadcast\n  no shutdown\n';
+    test('now runs on NX-OS and IOS', () => {
+      expect(CiscoNoDirectedBroadcast.vendor).toEqual(['cisco-ios', 'cisco-nxos']);
+    });
+    test('"ip directed-broadcast" is an error on the interface line', () => {
+      bothForms(VLAN, (c) => {
+        const f = nx(CiscoNoDirectedBroadcast, c);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.level).toBe('error');
+        expect(f[0]?.nodeId).toBe('interface Vlan10');
+        expect(f[0]?.loc?.startLine).toBe(lineOf(c, 'interface Vlan10'));
+        expect(f[0]?.message).toBe('Interface "Vlan10" has ip directed-broadcast enabled. Disable with "no ip directed-broadcast".');
+      });
+    });
+    test('without the line (disabled by default) there is no finding', () => {
+      bothForms(VLAN.replace('  ip directed-broadcast\n', ''), (c) => expect(nx(CiscoNoDirectedBroadcast, c)).toEqual([]));
+    });
+    test('without "no shutdown" the interface is not judged', () => {
+      bothForms(VLAN.replace('  no shutdown\n', ''), (c) => expect(nx(CiscoNoDirectedBroadcast, c)).toEqual([]));
+      bothForms(VLAN.replace('  no shutdown\n', '  shutdown\n'), (c) => expect(nx(CiscoNoDirectedBroadcast, c)).toEqual([]));
+    });
+    test('an access-list form is the setting, a "no" form is not', () => {
+      bothForms(VLAN.replace('ip directed-broadcast', 'ip directed-broadcast 101'), (c) => expect(nx(CiscoNoDirectedBroadcast, c)).toHaveLength(1));
+      bothForms(VLAN.replace('  ip directed-broadcast\n', '  no ip directed-broadcast\n'), (c) => expect(nx(CiscoNoDirectedBroadcast, c)).toEqual([]));
+    });
+    test('one interface among good ones is reported once; routed, vrf member and port-channel interfaces are judged', () => {
+      const ok = (n: string) => `interface Vlan${n}\n  ip address 198.51.100.${n}/24\n  no shutdown\n`;
+      bothForms(`feature interface-vlan\n${ok('11')}${VLAN.replace('feature interface-vlan\n', '')}${ok('12')}`, (c) => expect(nx(CiscoNoDirectedBroadcast, c).map((r) => r.nodeId)).toEqual(['interface Vlan10']));
+      bothForms('feature ospf\ninterface Ethernet1/1\n  no switchport\n  vrf member T\n  ip address 203.0.113.1/30\n  ip directed-broadcast\n  no shutdown\n', (c) =>
+        expect(nx(CiscoNoDirectedBroadcast, c)).toHaveLength(1)
+      );
+      bothForms('feature ospf\ninterface port-channel10\n  no switchport\n  ip address 203.0.113.1/30\n  ip directed-broadcast\n', (c) =>
+        expect(nx(CiscoNoDirectedBroadcast, c)).toHaveLength(1)
+      );
+    });
+    test('IOS is unchanged: an interface without "shutdown" is judged', () => {
+      const ios = 'interface Vlan10\n ip address 198.51.100.1 255.255.255.0\n ip directed-broadcast\n';
+      expect(failures(CiscoNoDirectedBroadcast, ios)).toHaveLength(1);
+      expect(failures(CiscoNoDirectedBroadcast, `${ios} shutdown\n`)).toEqual([]);
     });
   });
 });
