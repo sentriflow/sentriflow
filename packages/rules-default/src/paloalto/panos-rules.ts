@@ -1073,19 +1073,24 @@ const hasValueFor = (block: ConfigNode | undefined, ...names: string[]): boolean
  *
  * Panorama has no group: its High Availability setup has the fields Enable HA
  * and "Peer HA IP Address" (Panorama > High Availability, PAN-OS 11.2 web
- * interface help). The pages I could read do not print Panorama's node name
- * for that field, so a `peer-ip` directly under `high-availability` is accepted,
- * with the `peer-ip-address` that the WildFire appliance (same PAN-OS
- * `deviceconfig high-availability` tree, no group) uses directly or under
- * `interface ha1`.
+ * interface help). No Palo Alto reference that I could read prints the node
+ * for that field. The one source is a community Panorama export, nihole/PAY
+ * `device/example1/device.txt`, which sets `deviceconfig high-availability
+ * peer ip-address <ip>` together with `peer encryption enabled yes` (the
+ * help's "Enable Encryption"), `enabled yes` and `election-option priority`.
+ * So without a group only `peer` > `ip-address` counts (brace `peer {
+ * ip-address X; }`, XML `<peer><ip-address>`, set `peer ip-address X`).
  */
 const haHasPeer = (ha: ConfigNode): boolean => {
   const group = childNamed(ha, 'group');
   if (!group) {
-    return (
-      hasValueFor(ha, 'peer-ip', 'peer-ip-address') ||
-      hasValueFor(childNamed(childNamed(ha, 'interface'), 'ha1'), 'peer-ip-address')
-    );
+    const peer = childNamed(ha, 'peer');
+    // `peer ip-address X` as one statement (set display) or a block
+    const inline = peer && peer.params[1]?.toLowerCase() === 'ip-address' && (peer.params[2] ?? '') !== '';
+    if (inline) return true;
+    // a block statement `ip-address X;`, or the set display's `ip-address` section holding the address
+    const address = childNamed(peer, 'ip-address');
+    return address !== undefined && (valuesOf(address).length > 0 || address.children.some((c) => c.params.join('') !== ''));
   }
   const flat = group.children.some((c) => ['group-id', 'peer-ip'].includes(keywordOf(c)));
   if (flat) return hasValueFor(group, 'peer-ip');
@@ -1136,7 +1141,7 @@ export const HARecommended: IRule = {
       return notHa('High Availability is configured but "enabled yes" is not set, so HA is not confirmed on. Consider HA for production deployments.');
     }
     if (!haHasPeer(ha)) {
-      return notHa('High Availability is enabled but no peer is set ("peer-ip" under "group", or the peer HA IP address on Panorama), so there is no HA pair. Consider HA for production deployments.');
+      return notHa('High Availability is enabled but no peer is set ("peer-ip" under "group", or "peer" > "ip-address" on Panorama), so there is no HA pair. Consider HA for production deployments.');
     }
 
     return passResult('PAN-HA-001', node, 'High Availability is enabled and a peer is configured.');

@@ -673,7 +673,9 @@ const PANORAMA_XML = `<?xml version="1.0"?>
         </system>
         <high-availability>
           <enabled>yes</enabled>
-          <peer-ip>192.0.2.2</peer-ip>
+          <peer>
+            <ip-address>192.0.2.2</ip-address>
+          </peer>
         </high-availability>
       </deviceconfig>
       <template>
@@ -755,7 +757,7 @@ describe('PAN-OS rules on device settings do not judge a Panorama template', () 
       .filter((r) => r.ruleId === 'PAN-HA-001');
     expect(passes.filter((r) => !r.passed)).toEqual([]);
     expect(passes.map((r) => r.message)).toContain('High Availability is enabled and a peer is configured.');
-    const withoutPeer = PANORAMA_XML.replace('          <peer-ip>192.0.2.2</peer-ip>\n', '');
+    const withoutPeer = PANORAMA_XML.replace('          <peer>\n            <ip-address>192.0.2.2</ip-address>\n          </peer>\n', '');
     expect(withoutPeer).not.toBe(PANORAMA_XML);
     expect(panFailures(HARecommended, withoutPeer)).toHaveLength(1);
   });

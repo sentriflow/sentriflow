@@ -51,7 +51,7 @@ const HA = {
     off: 'High Availability is configured but disabled ("enabled no"). Consider HA for production deployments.',
     unset: 'High Availability is configured but "enabled yes" is not set, so HA is not confirmed on. Consider HA for production deployments.',
     peerless:
-        'High Availability is enabled but no peer is set ("peer-ip" under "group", or the peer HA IP address on Panorama), so there is no HA pair. Consider HA for production deployments.',
+        'High Availability is enabled but no peer is set ("peer-ip" under "group", or "peer" > "ip-address" on Panorama), so there is no HA pair. Consider HA for production deployments.',
     pass: 'High Availability is enabled and a peer is configured.',
 };
 const open = (entry: string) =>
@@ -316,7 +316,7 @@ describe('PAN-HA-001, PAN-HA-002 and PAN-HA-003 share one "HA is on" state', () 
         expect(run('PAN-HA-001', set('no', 'yes'))).toEqual([good(0, HA.pass)]);
     });
     test('HA on without a group (Panorama) is not judged for links and monitoring', () => {
-        const panorama = ha('        enabled yes;\n        peer-ip 192.0.2.2;\n');
+        const panorama = ha('        enabled yes;\n        peer {\n            ip-address 192.0.2.2;\n        }\n');
         expect(run('PAN-HA-002', panorama)).toEqual([good(0, NO_GROUP)]);
         expect(run('PAN-HA-003', panorama)).toEqual([good(0, NO_GROUP)]);
     });
@@ -325,18 +325,47 @@ describe('PAN-HA-001, PAN-HA-002 and PAN-HA-003 share one "HA is on" state', () 
 describe('PAN-HA-001: a Panorama HA pair has no group', () => {
     const run = (config: string) => outcomes('PAN-HA-001', 'paloalto', config);
     const ha = (body: string) => haStanza(body);
-    test('enabled yes with the peer HA IP address passes', () =>
-        expect(run(ha('        enabled yes;\n        peer-ip 192.0.2.2;\n'))).toEqual([good(0, HA.pass)]));
-    test('the peer-ip-address spelling, directly and under interface ha1', () => {
-        expect(run(ha('        enabled yes;\n        peer-ip-address 192.0.2.2;\n'))).toEqual([good(0, HA.pass)]);
-        expect(run(ha('        enabled yes;\n        interface {\n            ha1 {\n                peer-ip-address 192.0.2.2;\n            }\n        }\n'))).toEqual([good(0, HA.pass)]);
+    // The lines of a community Panorama export (nihole/PAY device/example1/device.txt), documentation addresses.
+    const PANORAMA_SET = [
+        'set deviceconfig system hostname panorama1',
+        'set deviceconfig high-availability peer ip-address 192.0.2.29',
+        'set deviceconfig high-availability peer encryption enabled yes',
+        'set deviceconfig high-availability enabled yes',
+        'set deviceconfig high-availability election-option priority primary',
+        '',
+    ].join('\n');
+    const PANORAMA_BRACE = ha(
+        '        peer {\n            ip-address 192.0.2.29;\n            encryption {\n                enabled yes;\n            }\n        }\n        enabled yes;\n        election-option {\n            priority primary;\n        }\n'
+    );
+    test('the Panorama export passes in set, brace and XML form', () => {
+        expect(run(PANORAMA_SET).map((o) => [o.ok, o.message])).toEqual([[true, HA.pass]]);
+        expect(run(PANORAMA_BRACE)).toEqual([good(0, HA.pass)]);
+        const xml = braceAstToXml(parseExample('paloalto', PANORAMA_BRACE));
+        expect(xml).toContain('<peer>');
+        expect(xml).toContain('<ip-address>192.0.2.29</ip-address>');
+        expect(run(xml ?? '').map((o) => [o.ok, o.message])).toEqual([[true, HA.pass]]);
     });
-    test('no peer address is reported', () => {
-        expect(run(ha('        enabled yes;\n        election-option {\n            priority primary;\n        }\n'))).toEqual([bad('info', 4, HA.peerless)]);
-        expect(run(ha('        enabled yes;\n        peer-ip "";\n'))).toEqual([bad('info', 4, HA.peerless)]);
+    test('the same export without the peer fails in all three forms', () => {
+        const set = PANORAMA_SET.replace('set deviceconfig high-availability peer ip-address 192.0.2.29\n', '');
+        const brace = ha('        peer {\n            encryption {\n                enabled yes;\n            }\n        }\n        enabled yes;\n');
+        expect(run(set).map((o) => o.ok)).toEqual([false]);
+        expect(run(brace)).toEqual([bad('info', 4, HA.peerless)]);
+        expect(failedCounts('PAN-HA-001', brace)).toEqual({ brace: 1, xml: 1, set: 1 });
+        expect(failedCounts('PAN-HA-001', PANORAMA_BRACE)).toEqual({ brace: 0, xml: 0, set: 0 });
     });
-    test('with a group, a peer outside it does not count', () =>
-        expect(run(ha('        enabled yes;\n        peer-ip 192.0.2.2;\n        group {\n            group-id 1;\n        }\n'))).toEqual([
+    test('an empty ip-address is no peer', () =>
+        expect(run(ha('        enabled yes;\n        peer {\n            ip-address "";\n        }\n'))).toEqual([bad('info', 4, HA.peerless)]));
+    test('peer forms no source shows do not count', () => {
+        expect(run(ha('        enabled yes;\n        peer-ip 192.0.2.2;\n'))).toEqual([bad('info', 4, HA.peerless)]);
+        expect(run(ha('        enabled yes;\n        peer-ip-address 192.0.2.2;\n'))).toEqual([bad('info', 4, HA.peerless)]);
+        expect(run(ha('        enabled yes;\n        interface {\n            ha1 {\n                peer-ip-address 192.0.2.2;\n            }\n        }\n'))).toEqual([
+            bad('info', 4, HA.peerless),
+        ]);
+    });
+    test('election options alone are no peer', () =>
+        expect(run(ha('        enabled yes;\n        election-option {\n            priority primary;\n        }\n'))).toEqual([bad('info', 4, HA.peerless)]));
+    test('with a group, a Panorama-style peer outside it does not count', () =>
+        expect(run(ha('        enabled yes;\n        peer {\n            ip-address 192.0.2.2;\n        }\n        group {\n            group-id 1;\n        }\n'))).toEqual([
             bad('info', 4, HA.peerless),
         ]));
     test('a group with no group-id, peer or group block is reported', () => {
@@ -344,17 +373,6 @@ describe('PAN-HA-001: a Panorama HA pair has no group', () => {
         expect(run(ha('        enabled yes;\n        group {\n            group-id 1;\n            peer-ip "";\n        }\n'))).toEqual([
             bad('info', 4, HA.peerless),
         ]);
-    });
-    test('XML and set display give the brace failed count', () => {
-        for (const c of [
-            ha('        enabled yes;\n        peer-ip 192.0.2.2;\n'),
-            ha('        enabled yes;\n        election-option {\n            priority primary;\n        }\n'),
-            ha('        enabled yes;\n        interface {\n            ha1 {\n                peer-ip-address 192.0.2.2;\n            }\n        }\n'),
-        ]) {
-            const n = failedCounts('PAN-HA-001', c);
-            expect(n.xml).toBe(n.brace);
-            expect(n.set).toBe(n.brace);
-        }
     });
 });
 

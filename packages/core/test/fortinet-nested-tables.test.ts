@@ -58,6 +58,8 @@ describe('FortiOS tables nested in config ipv6', () => {
     const extra = ipv6.children.find((c) => c.id === 'config ip6-extra-addr') as ConfigNode;
     expect(extra.children.map((c) => c.id).filter((id) => id.startsWith('edit'))).toEqual(['edit fe80::42/64']);
     expect(ipv6.children.map((c) => c.id)).toContain('set ip6-allowaccess ping');
+    // blockDepth is a public ConfigNode field: edit 1, config ipv6 2, the nested table 3, its entry 4
+    expect([port1.blockDepth, ipv6.blockDepth, extra.blockDepth, extra.children.find((c) => c.id.startsWith('edit'))?.blockDepth]).toEqual([1, 2, 3, 4]);
   });
 
   test('ip6-prefix-list and a second table in the same ipv6 block', () => {
@@ -106,6 +108,10 @@ end
 end
 `;
     const bgp = sectionNamed(parse(text), 'config router bgp') as ConfigNode;
+    const neighbor = bgp.children.find((c) => c.id === 'config neighbor') as ConfigNode;
+    const entry = neighbor.children.find((c) => c.id.startsWith('edit')) as ConfigNode;
+    const table = entry.children.find((c) => c.id === 'config conditional-advertise') as ConfigNode;
+    expect([neighbor.blockDepth, entry.blockDepth, table.blockDepth, table.children.find((c) => c.id.startsWith('edit'))?.blockDepth]).toEqual([2, 3, 4, 5]);
     expect(bgp.children.map((c) => c.id).filter((id) => id.startsWith('config'))).toEqual([
       'config neighbor',
       'config redistribute "connected"',
