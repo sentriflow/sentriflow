@@ -1,6 +1,19 @@
 name: Deploy Docs
 on:
+  # Deploy when the docs change on main, so docs.sentriflow.com.au never lags behind a release.
+  push:
+    branches: [main]
+    paths:
+      - 'packages/docs/**'
+      - 'packages/core/src/**'
+      - 'packages/rules-default/**'
+      - 'bun.lock'
+      - '.github/workflows/docs.yml'
   workflow_dispatch:
+
+concurrency:
+  group: docs-deploy
+  cancel-in-progress: false
 
 permissions:
   contents: write
