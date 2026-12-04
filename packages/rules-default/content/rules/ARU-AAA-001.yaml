@@ -4,13 +4,12 @@ checks: |
 
   Accounting is judged by ARU-AAA-003, and server keys by ARU-RAD-001 and ARU-TAC-001.
 why: |
-  Authenticating users through RADIUS provides a centralized way to manage access to the switch: the administrator can change the set of authorized users without making changes on every network device. The CIS benchmark for HPE Aruba Networking CX switches adds that a RADIUS server keeps access policies uniform across the network, while local AAA is limited to a single switch.
+  RADIUS and TACACS+ move the decision on a login from each device to a shared server. RFC 2865, which specifies RADIUS, explains that access for a large number of users needs careful attention to security, authorization and accounting, and that this is best done by keeping one database of users. The device acts as a RADIUS client: it passes the user's details to the server and acts on the answer.
+
+  RFC 8907 describes TACACS+ as used today mainly for device administration: authenticating access to network devices, authorizing operations from a central point, and auditing those operations.
 sources:
-  - title: "ArubaOS-Switch 16.x Hardening Guide v1.0.0: Centralized authentication - configuration (Tenable)"
-    url: https://www.tenable.com/audits/items/ArubaOS-Switch-16.x-Hardening-Guide-v1.0.0.audit:c2726f3589e26409fee9f00a8a498294
-  - title: "CIS HPE Aruba Networking CX Switch v1.0.1 L2, 1.5.1.1 Radius Server Configuration (Tenable)"
-    url: https://www.tenable.com/audits/items/CIS_HPE_Aruba_Networking_CX_Switch_v1.0.1_L2.audit:28cb6ec5ce3adb4ec4eeb96313c9af70
-checked:
-  against: https://www.tenable.com/audits/items/ArubaOS-Switch-16.x-Hardening-Guide-v1.0.0.audit:c2726f3589e26409fee9f00a8a498294
-  date: 2026-12-03
+  - title: "RFC 2865: Remote Authentication Dial In User Service (RADIUS)"
+    url: https://www.rfc-editor.org/rfc/rfc2865
+  - title: "RFC 8907: The Terminal Access Controller Access-Control System Plus (TACACS+) Protocol"
+    url: https://www.rfc-editor.org/rfc/rfc8907
 topic: remote-aaa
