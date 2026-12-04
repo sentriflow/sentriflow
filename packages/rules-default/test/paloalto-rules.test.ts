@@ -727,6 +727,10 @@ describe('Palo Alto HA Rules', () => {
             }
         }
         enabled yes;
+        group {
+            group-id 1;
+            peer-ip 192.0.2.2;
+        }
     }
 }`;
       const results = runRule(HARecommended, config);

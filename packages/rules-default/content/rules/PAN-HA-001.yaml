@@ -1,6 +1,6 @@
 title: "High availability should be configured"
 checks: |
-  Reads each `deviceconfig` stanza on Palo Alto PAN-OS. A stanza without a `high-availability` block, or with an empty one, is an `info` finding. Any setting inside the block passes, even `enabled no`. A `deviceconfig` stanza inside a Panorama `template` or `template-stack` is not judged: a template holds only the settings it pushes.
+  Reads each `deviceconfig` stanza on Palo Alto PAN-OS. HA counts only when the `high-availability` block sets `enabled yes` and every `group` in it has a `peer-ip`. A stanza without the block, or with an empty one, with `enabled no`, with `enabled` not set, or with a group that has no `peer-ip`, is an `info` finding. Each finding says which of these applies. A `deviceconfig` stanza inside a Panorama `template` or `template-stack` is not judged: a template holds only the settings it pushes.
 
   Backup HA links are checked by PAN-HA-002, and link and path monitoring by PAN-HA-003.
 why: |

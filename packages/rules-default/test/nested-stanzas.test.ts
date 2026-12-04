@@ -490,6 +490,7 @@ const COMPLETE_FIREWALL_SET = [
   'set deviceconfig system permitted-ip 192.0.2.0/24',
   'set deviceconfig system login-banner "Authorised use only"',
   'set deviceconfig high-availability enabled yes',
+  'set deviceconfig high-availability group peer-ip 192.0.2.2',
   'set shared log-settings system match-list all send-syslog siem',
 ].join('\n');
 
@@ -513,6 +514,9 @@ const COMPLETE_FIREWALL_BRACE = `deviceconfig {
     }
     high-availability {
         enabled yes;
+        group {
+            peer-ip 192.0.2.2;
+        }
     }
 }
 shared {
@@ -669,6 +673,9 @@ const PANORAMA_XML = `<?xml version="1.0"?>
         </system>
         <high-availability>
           <enabled>yes</enabled>
+          <group>
+            <peer-ip>192.0.2.2</peer-ip>
+          </group>
         </high-availability>
       </deviceconfig>
       <template>

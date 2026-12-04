@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `getIdleTimeoutParts(node)` (Huawei VRP helpers): the idle timeout of a `user-interface` as `{ minutes, seconds }` (`idle-timeout 0 30` is 0 minutes 30 seconds; the last `idle-timeout` line counts), or `undefined`. `getIdleTimeout` is unchanged: it still returns the minutes of the first `idle-timeout` line.
+- `getTelnetAccessSettings(interface)` (FortiGate helpers): the names of the settings that allow Telnet on an interface (`allowaccess`, `ip6-allowaccess`, `secondaryip allowaccess`), empty when none does.
+
+### Changed
+
+- `hasTelnetAccess(interface)` (FortiGate helpers) also reads `config ipv6` (`set ip6-allowaccess`) and the `allowaccess` of each `config secondaryip` entry, and reads each list in order (`set`, `select`, `append`, `unselect`, `unset`; a later `set` replaces the list). It used to read only the interface's own `set allowaccess` lines. Its only caller in this repository is `FGT-IF-001`.
 
 ## [0.12.0] - 2026-12-04
 

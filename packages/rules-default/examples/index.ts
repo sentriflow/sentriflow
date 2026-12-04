@@ -3218,7 +3218,10 @@ end
     next
     edit "port3"
         set alias "dmz"
-        set allowaccess telnet
+        set allowaccess ping https
+        config ipv6
+            set ip6-allowaccess ping telnet
+        end
     next
 end
 `,
@@ -5699,11 +5702,36 @@ profile-group {
     software { network { layer3 [ ethernet1/5 ]; } enable-user-identification yes; }
 }`,
     },
-    'PAN-HA-001': {
+    'PAN-SYS-004': {
         vendor: 'paloalto',
+        // an all-addresses entry restricts nothing
         fail: `deviceconfig {
     system {
         hostname fw-edge-01;
+        permitted-ip {
+            0.0.0.0/0;
+        }
+    }
+}`,
+        pass: `deviceconfig {
+    system {
+        hostname fw-edge-01;
+        permitted-ip {
+            192.0.2.0/24;
+            198.51.100.0/24;
+        }
+    }
+}`,
+    },
+    'PAN-HA-001': {
+        vendor: 'paloalto',
+        // a stanza that switches HA off is no HA
+        fail: `deviceconfig {
+    system {
+        hostname fw-edge-01;
+    }
+    high-availability {
+        enabled no;
     }
 }`,
         pass: `deviceconfig {
@@ -5809,11 +5837,13 @@ profile-group {
     },
     'PAN-UPD-001': {
         vendor: 'paloalto',
+        // threats and anti-virus are downloaded and never installed
         fail: `deviceconfig {
     system {
         update-schedule {
-            threats { recurring { daily { at 01:00; action download-and-install; } } }
-            anti-virus { recurring { none; } }
+            threats { recurring { every-30-mins { at 5; action download-only; } } }
+            anti-virus { recurring { hourly { at 10; action download-only; } } }
+            wildfire { recurring { real-time; } }
         }
     }
 }`,

@@ -282,6 +282,27 @@ export const DnsRequired: IRule = {
   },
 };
 
+/** A permitted-ip entry that matches every address: 0.0.0.0/0, ::/0 or any. */
+const UNRESTRICTED_ENTRY = /^(?:0\.0\.0\.0\/0+|[0:]*:[0:]*\/0+|any)$/i;
+
+/**
+ * The first entry of a permitted-ip list that allows every address (the list
+ * is then not a restriction), with the node that holds it. Entries are blocks
+ * (brace and XML display), a value list or the statement itself (set display).
+ * Entries are addresses, never object names, so nothing needs resolving.
+ */
+const openPermittedEntry = (list: ConfigNode | undefined): { entry: string; node: ConfigNode } | undefined => {
+  if (!list) return undefined;
+  const tokensOf = (n: ConfigNode): string[] => n.params.join(' ').replace(/[[\]]/g, ' ').split(/\s+/).filter(Boolean);
+  const holders = [list, ...list.children];
+  for (const holder of holders) {
+    const tokens = holder === list ? valuesOf(list) : tokensOf(holder);
+    const entry = tokens.find((t) => UNRESTRICTED_ENTRY.test(t));
+    if (entry) return { entry, node: holder };
+  }
+  return undefined;
+};
+
 /**
  * PAN-SYS-004: Management interface access should be restricted
  */
@@ -300,10 +321,22 @@ export const ManagementAccessRestricted: IRule = {
     },
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    if (inTemplate(node, context)) {
+    const template = inTemplate(node, context);
+    const system = findStanza(node, 'system');
+    const open = system ? openPermittedEntry(childNamed(system, 'permitted-ip')) : undefined;
+    if (open) {
+      return {
+        passed: false,
+        message: `permitted-ip allows every address ("${open.entry}"), so management access is not restricted. List only the addresses of firewall administrators.`,
+        ruleId: 'PAN-SYS-004',
+        nodeId: open.node.id,
+        level: 'error',
+        loc: locOf(open.node),
+      };
+    }
+    if (template) {
       return passResult('PAN-SYS-004', node, TEMPLATE_CONTENT);
     }
-    const system = findStanza(node, 'system');
     if (!system) {
       return {
         passed: true,
@@ -990,7 +1023,26 @@ export const NatRuleDescription: IRule = {
 // ============================================================================
 
 /**
+ * True when every HA group of `ha` names a peer. The group is one block with
+ * `group-id` and `peer-ip` (PAN-OS 9.0 and later), or one block per group id
+ * (earlier releases); a group without a `peer-ip` value makes it false.
+ */
+const haGroupsHavePeer = (ha: ConfigNode): boolean => {
+  const group = childNamed(ha, 'group');
+  if (!group) return false;
+  const hasPeer = (block: ConfigNode): boolean => (valueOf(block, 'peer-ip') ?? '') !== '';
+  const flat = group.children.some((c) => ['group-id', 'peer-ip', 'mode'].includes(keywordOf(c)));
+  if (flat) return hasPeer(group);
+  const entries = group.children.filter((c) => c.children.length > 0);
+  return entries.length > 0 && entries.every(hasPeer);
+};
+
+/**
  * PAN-HA-001: HA should be configured for production firewalls
+ *
+ * HA counts only when it is on ("enabled yes") and a group names its peer.
+ * The Palo Alto steps for an HA pair are "Enable HA" and the "Peer HA1 IP
+ * Address".
  */
 export const HARecommended: IRule = {
   id: 'PAN-HA-001',
@@ -1008,25 +1060,30 @@ export const HARecommended: IRule = {
       return passResult('PAN-HA-001', node, TEMPLATE_CONTENT);
     }
     const ha = findStanza(node, 'high-availability');
-    if (!ha || ha.children.length === 0) {
-      return {
-        passed: false,
-        message: 'High Availability is not configured. Consider HA for production deployments.',
-        ruleId: 'PAN-HA-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'High Availability is configured.',
+    const notHa = (message: string): RuleResult => ({
+      passed: false,
+      message,
       ruleId: 'PAN-HA-001',
       nodeId: node.id,
       level: 'info',
-      loc: node.loc,
-    };
+      loc: ha ? locOf(ha) : node.loc,
+    });
+    if (!ha || ha.children.length === 0) {
+      return notHa('High Availability is not configured. Consider HA for production deployments.');
+    }
+
+    const enabled = valueOf(ha, 'enabled');
+    if (enabled === 'no') {
+      return notHa('High Availability is configured but disabled ("enabled no"). Consider HA for production deployments.');
+    }
+    if (enabled !== 'yes') {
+      return notHa('High Availability is configured but "enabled yes" is not set, so HA is not confirmed on. Consider HA for production deployments.');
+    }
+    if (!haGroupsHavePeer(ha)) {
+      return notHa('High Availability is enabled but no peer is set ("peer-ip" under "group"), so there is no HA pair. Consider HA for production deployments.');
+    }
+
+    return passResult('PAN-HA-001', node, 'High Availability is enabled and a peer is configured.');
   },
 };
 
@@ -1940,7 +1997,28 @@ const scheduleOf = (updateSchedule: ConfigNode | undefined, contentType: string)
 };
 
 /**
+ * True when the schedule of a content type downloads updates but does not
+ * install them (`action download-only`). The action is a statement of the
+ * recurrence block (brace and XML display) or a word of the statement itself
+ * (set display). Palo Alto: "Download Only" downloads the scheduled update and
+ * the update must then be installed manually.
+ */
+const downloadsOnly = (updateSchedule: ConfigNode | undefined, contentType: string): boolean => {
+  const recurring = childNamed(childNamed(updateSchedule, contentType), 'recurring');
+  if (!recurring) return false;
+  const tokens = descendantsOf([recurring])
+    .concat(recurring)
+    .flatMap((n) => n.params.join(' ').replace(/[[\]]/g, ' ').split(/\s+/))
+    .map((t) => t.toLowerCase());
+  const at = tokens.lastIndexOf('action');
+  return at >= 0 && tokens[at + 1] === 'download-only';
+};
+
+/**
  * PAN-UPD-001: Dynamic content updates should be scheduled
+ *
+ * A schedule with `action download-only` for threats, anti-virus or WildFire
+ * is reported like a missing one: the content is fetched and never installed.
  */
 export const ContentUpdatesScheduled: IRule = {
   id: 'PAN-UPD-001',
@@ -1975,10 +2053,21 @@ export const ContentUpdatesScheduled: IRule = {
       .filter(([type]) => scheduleOf(updateSchedule, type) === undefined)
       .map(([, label]) => label);
 
-    if (missing.length > 0) {
+    const downloadOnly = contentTypes
+      .filter(([type]) => scheduleOf(updateSchedule, type) !== undefined && downloadsOnly(updateSchedule, type))
+      .map(([, label]) => label);
+
+    if (missing.length > 0 || downloadOnly.length > 0) {
+      const parts: string[] = [];
+      if (missing.length > 0) parts.push(`Content updates are not scheduled for: ${missing.join(', ')}.`);
+      if (downloadOnly.length > 0) {
+        parts.push(
+          `Content updates are downloaded but not installed ("action download-only") for: ${downloadOnly.join(', ')}. Use "download-and-install".`
+        );
+      }
       return {
         passed: false,
-        message: `Content updates are not scheduled for: ${missing.join(', ')}.`,
+        message: parts.join(' '),
         ruleId: 'PAN-UPD-001',
         nodeId: node.id,
         level: 'warning',

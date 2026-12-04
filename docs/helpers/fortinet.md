@@ -579,7 +579,7 @@ function hasSshAccess(interfaceNode: ConfigNode): boolean
 
 ### hasTelnetAccess
 
-Check if Telnet is allowed on an interface (insecure).
+Check if Telnet is allowed on an interface (insecure): in its `allowaccess`, its IPv6 `ip6-allowaccess` (`config ipv6`) or a `config secondaryip` entry. Each list is read in order (`set`, `append`, `unset`, `unselect`).
 
 **Signature:**
 ```typescript
