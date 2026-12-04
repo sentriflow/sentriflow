@@ -1662,7 +1662,7 @@ describe('Task 8: SNMP and control-plane policing', () => {
     test('NET-SNMP-004: the pass message is true for every line it passes', () => {
       for (const line of ['snmp-server community example-ro group network-operator', 'snmp-server community example-ro ro']) {
         const r = new RuleEngine().run(parse(`${line}\n`), [SnmpNoRwAccess]).filter((x) => x.ruleId === 'NET-SNMP-004');
-        expect(r.map((x) => [x.passed, x.message, x.nodeId])).toEqual([[true, 'SNMP read-write access is not configured.', 'snmp-server community ****']]);
+        expect(r.map((x) => [x.passed, x.message, x.nodeId])).toEqual([[true, 'This SNMP community line does not use the "rw" keyword.', 'snmp-server community ****']]);
       }
     });
     test('NET-SNMP-004: IOS still reports a read-write community', () => {

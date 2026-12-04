@@ -955,7 +955,7 @@ export const SnmpNoRwAccess: IRule = {
       };
     }
 
-    return { passed: true, message: 'SNMP read-write access is not configured.', ruleId: 'NET-SNMP-004', nodeId: node.id, level: 'info', loc: node.loc };
+    return { passed: true, message: 'This SNMP community line does not use the "rw" keyword.', ruleId: 'NET-SNMP-004', nodeId: node.id, level: 'info', loc: node.loc };
   },
 };
 
