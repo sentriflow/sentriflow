@@ -276,8 +276,8 @@ const STORAGE_WORDS: ReadonlySet<string> = new Set([
   ...PRIV_ALGORITHMS,
 ]);
 
-/** Words after `key` that name something other than a secret (`key chain K`, `crypto key generate`). */
-const KEY_NOT_SECRET: ReadonlySet<string> = new Set(['chain', 'generate', 'zeroize', 'import', 'export', 'storage', 'pubkey', 'rsa', 'ec']);
+/** Words after `key` that name something other than a secret (`key chain K`, `crypto key generate`, NX-OS `ssh key dsa` / `ssh key ecdsa 256`). */
+const KEY_NOT_SECRET: ReadonlySet<string> = new Set(['chain', 'generate', 'zeroize', 'import', 'export', 'storage', 'pubkey', 'rsa', 'dsa', 'ec', 'ecdsa']);
 
 /** Options of `snmp-server host` before the community (`vrf X`, `traps`, `version 2c`). */
 const SNMP_HOST_FLAGS: ReadonlySet<string> = new Set(['informs', 'inform', 'traps', 'trap', 'auth', 'noauth', 'priv', 'community']);

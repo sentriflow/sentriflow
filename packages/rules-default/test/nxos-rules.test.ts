@@ -116,6 +116,10 @@ describe('NXOS-MGMT-001', () => {
     const f = failures(NxosSshKeyStrength, config, CiscoNXOSSchema);
     expect(f).toHaveLength(1);
     expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'ssh key dsa'));
+    // The key type is not a secret: it is not masked in the message or the node id.
+    expect(f[0]?.message).toContain('The SSH server key is DSA');
+    expect(f[0]?.message).not.toContain('****');
+    expect(f[0]?.nodeId).toBe('ssh key dsa');
   });
 
   test('an RSA key without bits is a warning (1024 bits)', () => {
@@ -125,6 +129,15 @@ describe('NXOS-MGMT-001', () => {
   test('RSA 2048 and ECDSA pass', () => {
     expect(failures(NxosSshKeyStrength, 'hostname leaf1\nssh key rsa 2048\n', CiscoNXOSSchema)).toEqual([]);
     expect(failures(NxosSshKeyStrength, 'hostname leaf1\nssh key ecdsa 256\n', CiscoNXOSSchema)).toEqual([]);
+  });
+
+  test('the ECDSA pass names the key type and keeps its line unmasked', () => {
+    const r = results(NxosSshKeyStrength, 'hostname leaf1\nssh key ecdsa 256\n');
+    expect(r).toHaveLength(1);
+    expect(r[0]?.passed).toBe(true);
+    expect(r[0]?.message).toContain('ECDSA');
+    expect(r[0]?.message).not.toContain('****');
+    expect(r[0]?.nodeId).toBe('ssh key ecdsa 256');
   });
 
   test('no key line on a whole configuration is an absent info at the first statement', () => {
