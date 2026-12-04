@@ -387,10 +387,12 @@ policy-options {
         vendor: 'junos',
         fail: `security {
     policies {
-        from-zone trust to-zone untrust {
-            policy allow-web {
+        from-zone trust to-zone dmz {
+            policy trust-to-dmz {
                 match {
                     source-address any;
+                    destination-address any;
+                    application any;
                 }
                 then {
                     permit;
@@ -402,12 +404,15 @@ policy-options {
         pass: `security {
     zones {
         security-zone trust;
+        security-zone dmz;
     }
     policies {
-        from-zone trust to-zone untrust {
-            policy allow-web {
+        from-zone trust to-zone dmz {
+            policy trust-to-dmz {
                 match {
                     source-address any;
+                    destination-address any;
+                    application any;
                 }
                 then {
                     permit;
@@ -441,6 +446,8 @@ policy-options {
             policy allow-all {
                 match {
                     source-address any;
+                    destination-address any;
+                    application any;
                 }
                 then {
                     permit;
@@ -483,6 +490,11 @@ policy-options {
     policies {
         from-zone trust to-zone trust {
             policy allow-all {
+                match {
+                    source-address any;
+                    destination-address any;
+                    application any;
+                }
                 then {
                     permit;
                 }
@@ -979,6 +991,27 @@ protocols {
 }`,
         failCount: 2,
         pass: `security {
+    screen {
+        ids-option untrust-screen {
+            icmp {
+                ping-death;
+            }
+            ip {
+                source-route-option;
+                tear-drop;
+            }
+            tcp {
+                syn-flood {
+                    alarm-threshold 1024;
+                    attack-threshold 200;
+                    source-threshold 1024;
+                    destination-threshold 2048;
+                    timeout 20;
+                }
+                land;
+            }
+        }
+    }
     zones {
         security-zone untrust {
             screen untrust-screen;
