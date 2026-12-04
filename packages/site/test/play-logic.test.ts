@@ -10,6 +10,7 @@ import {
   skippedLines,
   testedOn,
   findingsByLine,
+  lineNote,
   markLabel,
   lineRange,
   looksPartial,
@@ -77,6 +78,15 @@ test('findingsByLine groups by line, worst level first, keeping ties in order; l
   expect(m.get(5)?.[0]?.level).toBe('warning');
   expect(m.has(0)).toBe(false);
   expect(findingsByLine([]).size).toBe(0);
+});
+
+test('lineNote counts a line\'s findings and says how many the severity filter hides', () => {
+  expect(lineNote(1, 1)).toBe('1 finding');
+  expect(lineNote(6, 6)).toBe('6 findings');
+  expect(lineNote(2, 1)).toBe('2 findings, 1 hidden by the severity filter');
+  expect(lineNote(6, 2)).toBe('6 findings, 4 hidden by the severity filter');
+  expect(lineNote(1, 0)).toBe('1 finding, hidden by the severity filter');
+  expect(lineNote(3, 0)).toBe('3 findings, all hidden by the severity filter');
 });
 
 test('markLabel names the line and its counts per level', () => {

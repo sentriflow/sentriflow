@@ -98,6 +98,8 @@ const command = 'npm install -g @sentriflow/cli';
     <div class="editor">
       <div class="gutter" aria-hidden="true" set:html={gutter}></div>
       <textarea id="cfg" rows={lineCount + 1} wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-labelledby="ed-h" aria-describedby="privacy" placeholder="Paste the output of show running-config, show configuration, or a config file.">{text}</textarea>
+      {/* A marked line's popup (src/play/ui.ts fills and places it): inside the editor, so it scrolls with its line. */}
+      <div class="gtip" id="gtip" role="tooltip" hidden></div>
     </div>
     <div class="status"><span id="play-status">Checked {lineCount} lines</span><span>Stays in this tab</span></div>
     <details class="play-warn" id="play-warn" hidden></details>
@@ -114,6 +116,8 @@ const command = 'npm install -g @sentriflow/cli';
             <label><input type="checkbox" name="show" value={l} checked><span class={`sev sev-${l}`}><svg class="i" aria-hidden="true" focusable="false"><use href={`#i-${l}`}/></svg>{l} ({counts[l]})</span></label>
           ))}
         </div>
+        {/* The line filter a gutter mark sets (src/play/ui.ts). */}
+        <p class="linef" id="linef" hidden><span id="linef-t"></span><button type="button" id="linef-all">Show all</button></p>
       </div>
       <p class="sr" id="play-live" role="status"></p>
       {/* Banners and state messages (site design 3.2, states): filled by the page script, before the list. */}

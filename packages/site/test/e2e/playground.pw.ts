@@ -166,9 +166,8 @@ test('tab order matches design 3.2', async ({ page }) => {
     stops.push(stop);
     if (stop === 'footer') break;
   }
-  // One tab stop per marked line in the gutter, none for the other line numbers.
-  const marked = new Set(defaultSample.findings.filter((f) => f.line > 0).map((f) => f.line));
-  expect(stops.filter((s) => s === 'gutter-mark')).toHaveLength(marked.size);
+  // The gutter's marks are one tab stop (a roving tabindex), and the line numbers none.
+  expect(stops.filter((s) => s === 'gutter-mark')).toHaveLength(1);
   // Collapse runs so the expectation reads like the spec sentence.
   const order = stops.filter((s, i) => s !== stops[i - 1]);
   expect(order).toEqual([
@@ -650,156 +649,322 @@ test.describe('Sanitise to share', () => {
   });
 });
 
-test.describe('gutter marks: a popup with the line\'s findings, and the findings in the list', () => {
+test.describe('gutter marks: a popup with the line\'s findings, and a line filter on the list', () => {
+  type F = (typeof defaultSample.findings)[number];
   const RANK: Record<string, number> = { error: 0, warning: 1, info: 2 };
-  /** The default sample's findings on a line, as the popup lists them: worst level first. */
-  const onLine = (line: number) => defaultSample.findings.filter((f) => f.line === line).sort((a, b) => (RANK[a.level] ?? 0) - (RANK[b.level] ?? 0));
-  const lines = [...new Set(defaultSample.findings.map((f) => f.line).filter((l) => l > 0))];
-  const pick = (what: string, ok: (fs: ReturnType<typeof onLine>) => boolean): number => {
+  const nxos = (() => {
+    const sample = siteData.playground.samples.find((x) => x.vendorId === 'cisco-nxos');
+    if (!sample) throw new Error('no NX-OS sample');
+    return sample;
+  })();
+  /** A sample's findings on a line, as the popup lists them: worst level first. */
+  const onLine = (line: number, sample = defaultSample): F[] =>
+    sample.findings.filter((f) => f.line === line).sort((a, b) => (RANK[a.level] ?? 0) - (RANK[b.level] ?? 0));
+  const lines = [...new Set(defaultSample.findings.map((f) => f.line).filter((l) => l > 0))].sort((a, b) => a - b);
+  const pick = (what: string, ok: (fs: F[]) => boolean): number => {
     const line = lines.find((l) => ok(onLine(l)));
     if (line === undefined) throw new Error(`the default sample has no line with ${what}`);
     return line;
   };
+  const counts = (fs: F[]): string => {
+    const n = (l: string) => fs.filter((f) => f.level === l).length;
+    const e = n('error');
+    const w = n('warning');
+    const i = n('info');
+    return [e && `${e} ${e === 1 ? 'error' : 'errors'}`, w && `${w} ${w === 1 ? 'warning' : 'warnings'}`, i && `${i} info`].filter(Boolean).join(', ');
+  };
   /** One finding whose message has a "<" (escaped, shown as text). */
   const single = pick('one finding with "<" in its message', (fs) => fs.length === 1 && (fs[0]?.message.includes('<') ?? false));
-  /** Two or more findings of different levels. */
-  const several = pick('findings of two levels', (fs) => new Set(fs.map((f) => f.level)).size > 1);
-  /** Exactly two findings: a popup short enough to fit beside its line at 320 px. */
-  const pair = pick('two findings', (fs) => fs.length === 2);
+  /** Exactly two findings of two levels. */
+  const pair = pick('two findings of two levels', (fs) => fs.length === 2 && fs[0]?.level !== fs[1]?.level);
+  /** The busiest line: more findings than a popup lists. */
+  const busy = pick('more than three findings', (fs) => fs.length > 3);
+  const NX_BUSY = 1;
+  if (onLine(NX_BUSY, nxos).length < 10) throw new Error('the NX-OS sample\'s line 1 should have 10 findings');
   const mark = (page: Page, line: number) => page.locator(`.gutter button[data-mark="${line}"]`);
   const tip = (page: Page) => page.getByRole('tooltip');
+  const shown = (page: Page) => page.locator('#findings > li:visible');
 
-  async function expectTipFor(page: Page, line: number): Promise<void> {
+  /** The popup lists the line's findings worst first, as many as it shows, each with no "hidden" note. */
+  async function expectTipFor(page: Page, fs: F[], all = true): Promise<void> {
     const items = tip(page).locator('li');
-    const fs = onLine(line);
-    await expect(items).toHaveCount(fs.length);
-    for (const [i, f] of fs.entries()) {
+    const n = await items.count();
+    if (all) expect(n).toBe(fs.length);
+    expect(n).toBeLessThanOrEqual(3);
+    for (const [i, f] of fs.slice(0, n).entries()) {
       await expect(items.nth(i).locator('.sev')).toHaveText(f.level);
       await expect(items.nth(i).locator('.gtip-id')).toHaveText(f.ruleId);
       await expect(items.nth(i).locator('p')).toHaveText(f.message);
     }
+    await expect(tip(page).locator('em')).toHaveCount(0);
   }
 
-  test('hovering a marked line shows its finding with the exact message; the mark is a named button described by the popup', async ({ page }) => {
+  /** The popup is beside its line, not over its mark, inside the viewport, and never a scroll region. */
+  async function expectPlaced(page: Page, line: number): Promise<void> {
+    const box = await tip(page).boundingBox();
+    const row = await mark(page, line).boundingBox();
+    const size = page.viewportSize();
+    if (!box || !row || !size) throw new Error('no box');
+    const apart = box.y >= row.y + row.height || box.y + box.height <= row.y || box.x >= row.x + row.width || box.x + box.width <= row.x;
+    expect(apart, `popup ${JSON.stringify(box)} over mark ${JSON.stringify(row)}`).toBe(true);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+    const scroll = await tip(page).evaluate((el) => [el.scrollHeight, el.clientHeight, el.scrollWidth, el.clientWidth]);
+    expect(scroll[0]).toBeLessThanOrEqual(scroll[1] ?? 0);
+    expect(scroll[2]).toBeLessThanOrEqual(scroll[3] ?? 0);
+  }
+
+  test('the marks are named buttons in a labelled group, the line numbers are hidden, and hovering shows the exact message', async ({ page }) => {
     await page.goto('/play/');
-    await expect(page.locator('.gutter')).not.toHaveAttribute('aria-hidden', 'true');
-    await expect(page.locator('.gutter > span[aria-hidden="true"]')).toHaveCount(defaultSample.text.replace(/\n$/, '').split('\n').length - lines.length);
+    // Exactly the marks' names: no line number reaches the accessibility tree.
+    const names = lines.map((l) => `  - 'button "Line ${l}: ${counts(onLine(l))}. Show findings"'`);
+    expect(await page.locator('.gutter').ariaSnapshot()).toBe(['- group "Lines with findings, use arrow keys":', ...names].join('\n'));
     const fs = onLine(single);
     const b = mark(page, single);
-    await expect(b).toHaveAccessibleName(`Line ${single}: 1 ${fs[0]?.level}. Show findings`);
     await expect(b).toHaveAttribute('aria-describedby', 'gtip');
     await expect(tip(page)).toBeHidden();
     await b.hover();
     await expect(tip(page)).toBeVisible();
-    await expectTipFor(page, single);
+    await expectTipFor(page, fs);
     await expect(tip(page).locator('li p')).toHaveText(fs[0]?.message ?? '');
     await expect(b).toHaveAccessibleDescription(new RegExp(fs[0]?.ruleId ?? '-'));
-    // The popup is hoverable; leaving both closes it.
-    await tip(page).hover();
-    await page.waitForTimeout(300);
+    await expectPlaced(page, single);
+  });
+
+  test('the pointer can cross from the mark to the popup; leaving both closes it', async ({ page }) => {
+    await page.goto('/play/');
+    const b = mark(page, pair);
+    await b.hover();
     await expect(tip(page)).toBeVisible();
+    await expectTipFor(page, onLine(pair));
+    const box = await tip(page).boundingBox();
+    if (!box) throw new Error('no popup');
+    // Through the gap between them, in steps: across the line's text, then down into the popup.
+    const row = await b.boundingBox();
+    if (!row) throw new Error('no mark');
+    await page.mouse.move(box.x + 20, row.y + row.height / 2, { steps: 4 });
+    await page.mouse.move(box.x + 20, box.y + box.height / 2, { steps: 4 });
+    await page.waitForTimeout(400);
+    await expect(tip(page)).toBeVisible();
+    // A press inside the popup keeps it, and does not drop the focus.
+    await b.focus();
+    await page.mouse.click(box.x + 20, box.y + box.height / 2);
+    await expect(b).toBeFocused();
+    await expect(tip(page)).toBeVisible();
+    await b.blur();
     await page.locator('h1').hover();
     await expect(tip(page)).toBeHidden();
   });
 
-  test('a line with several findings lists them all, worst first, and its name counts each level', async ({ page }) => {
+  test('keyboard: one tab stop; arrows, Home and End move between marks and open each popup; Escape closes; Tab away closes', async ({ page }) => {
     await page.goto('/play/');
     await engineReady(page);
-    const fs = onLine(several);
-    const count = (l: string) => fs.filter((f) => f.level === l).length;
-    const parts = [
-      count('error') && `${count('error')} ${count('error') === 1 ? 'error' : 'errors'}`,
-      count('warning') && `${count('warning')} ${count('warning') === 1 ? 'warning' : 'warnings'}`,
-      count('info') && `${count('info')} info`,
-    ].filter(Boolean);
-    await expect(mark(page, several)).toHaveAccessibleName(`Line ${several}: ${parts.join(', ')}. Show findings`);
-    await mark(page, several).hover();
-    await expectTipFor(page, several);
-  });
-
-  test('keyboard: focus opens the popup, Escape closes it, Enter goes to the first finding of the line', async ({ page }) => {
-    await page.goto('/play/');
-    await engineReady(page);
-    const b = mark(page, several);
-    await b.focus();
+    await expect(page.locator('.gutter button[tabindex="0"]')).toHaveCount(1);
+    await page.locator('#sanitise').focus();
+    await page.keyboard.press('Tab');
+    const first = lines[0] ?? 0;
+    const last = lines[lines.length - 1] ?? 0;
+    await expect(mark(page, first)).toBeFocused();
     await expect(tip(page)).toBeVisible();
-    await expectTipFor(page, several);
+    await expectTipFor(page, onLine(first));
+    await page.keyboard.press('ArrowUp');
+    await expect(mark(page, first)).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(mark(page, lines[1] ?? 0)).toBeFocused();
+    await expectTipFor(page, onLine(lines[1] ?? 0));
+    await page.keyboard.press('End');
+    await expect(mark(page, last)).toBeFocused();
+    await expectTipFor(page, onLine(last));
+    await page.keyboard.press('Home');
+    await expect(mark(page, first)).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(tip(page)).toBeHidden();
-    await expect(b).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(page.locator(`#findings > li[data-line="${several}"]`).first()).toBeFocused();
+    await expect(mark(page, first)).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(tip(page)).toBeVisible();
+    // Blur: Tab goes on to the editor and the popup closes.
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#cfg')).toBeFocused();
     await expect(tip(page)).toBeHidden();
+    // The gutter's tab stop is now the mark last used.
+    await page.keyboard.press('Shift+Tab');
+    await expect(mark(page, lines[1] ?? 0)).toBeFocused();
+    await expect(page.locator('.gutter button[tabindex="0"]')).toHaveCount(1);
   });
 
-  test('a click highlights every finding of the line in the list, focuses the first, and the highlight fades', async ({ page }) => {
+  test('Enter filters the list to the line, focuses its first finding, and "Show all" returns to the mark', async ({ page }) => {
     await page.goto('/play/');
     await engineReady(page);
-    const items = page.locator(`#findings > li[data-line="${several}"]`);
-    await expect(items).toHaveCount(onLine(several).length);
-    await mark(page, several).click();
-    await expect(items.first()).toBeFocused();
-    await expect(items.first()).toBeInViewport();
-    for (let i = 0; i < onLine(several).length; i++) await expect(items.nth(i)).toHaveClass(/\bhl\b/);
-    await expect(page.locator('#findings > li.hl')).toHaveCount(onLine(several).length);
-    await expect(page.locator('#findings > li.hl')).toHaveCount(0, { timeout: 4000 });
-    // The "line N" buttons still select the line in the editor.
-    await items.first().locator('[data-goto]').click();
+    const total = defaultSample.findings.length;
+    const fs = onLine(busy);
+    await mark(page, busy).focus();
+    await page.keyboard.press('Enter');
+    await expect(shown(page)).toHaveCount(fs.length);
+    for (const line of await shown(page).evaluateAll((els) => els.map((el) => el.getAttribute('data-line')))) expect(line).toBe(String(busy));
+    await expect(shown(page).first()).toBeFocused();
+    await expect(page.locator('#linef')).toBeVisible();
+    await expect(page.locator('#linef-t')).toHaveText(`Line ${busy} · ${fs.length} findings`);
+    await expect(page.locator('#play-live')).toHaveText(`Showing only line ${busy}: ${fs.length} findings`, { useInnerText: true });
+    await expect(page.locator('#res-h')).toBeInViewport();
+    await expect(tip(page)).toBeHidden();
+    await page.locator('#linef-all').click();
+    await expect(page.locator('#linef')).toBeHidden();
+    await expect(shown(page)).toHaveCount(total);
+    await expect(mark(page, busy)).toBeFocused();
+    await expect(page.locator('#play-live')).toHaveText(`Showing ${total} of ${total} findings`, { useInnerText: true });
+  });
+
+  test('a click on another mark replaces the line filter, and the same mark again is announced again', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await mark(page, busy).click();
+    await expect(page.locator('#linef-t')).toHaveText(`Line ${busy} · ${onLine(busy).length} findings`);
+    await mark(page, pair).click();
+    await expect(page.locator('#linef-t')).toHaveText(`Line ${pair} · 2 findings`);
+    await expect(shown(page)).toHaveCount(2);
+    await expect(shown(page).first()).toBeFocused();
+    const said = await page.locator('#play-live').textContent();
+    expect(said?.trim()).toBe(`Showing only line ${pair}: 2 findings`);
+    // The same text again would not be announced: it changes by a trailing no-break space.
+    await mark(page, pair).click();
+    await expect.poll(() => page.locator('#play-live').textContent()).not.toBe(said);
+    expect((await page.locator('#play-live').textContent())?.trim()).toBe(`Showing only line ${pair}: 2 findings`);
+    // "line N" still selects the line in the editor.
+    await shown(page).first().locator('[data-goto]').click();
     await expect(page.locator('#cfg')).toBeFocused();
   });
 
-  test('when the severity filter hides every finding of the line, the popup and the live region say so', async ({ page }) => {
+  test('the severity filters apply on top of the line filter, and the chip and popup say what they hide', async ({ page }) => {
     await page.goto('/play/');
     await engineReady(page);
+    const [worse, lesser] = onLine(pair);
+    await mark(page, pair).click();
+    await page.locator(`input[name="show"][value="${lesser?.level}"]`).uncheck();
+    await expect(shown(page)).toHaveCount(1);
+    await expect(page.locator('#linef-t')).toHaveText(`Line ${pair} · 2 findings, 1 hidden by the severity filter`);
+    await expect(page.locator('#play-live')).toHaveText(`Showing only line ${pair}: 2 findings, 1 hidden by the severity filter`);
+    // Every finding of a line hidden: the chip says so, focus stays on the mark, and the popup marks each one.
     const level = onLine(single)[0]?.level ?? 'error';
+    await page.locator(`input[name="show"][value="${worse?.level}"]`).check();
     await page.locator(`input[name="show"][value="${level}"]`).uncheck();
     const b = mark(page, single);
     await b.click();
-    await expect(page.locator('#play-live')).toHaveText(`Line ${single}: its finding is hidden by the severity filter`);
+    await expect(page.locator('#linef-t')).toHaveText(`Line ${single} · 1 finding, hidden by the severity filter`);
+    await expect(page.locator('#play-live')).toHaveText(`Showing only line ${single}: 1 finding, hidden by the severity filter`, { useInnerText: true });
+    await expect(shown(page)).toHaveCount(0);
+    await expect(b).toBeFocused();
     await expect(tip(page)).toBeVisible();
     await expect(tip(page).locator('em')).toHaveText('hidden by the severity filter');
-    await expect(b).toBeFocused();
-    await expect(page.locator('#findings > li.hl')).toHaveCount(0);
+    // Escape, then Enter: the popup opens again.
+    await page.keyboard.press('Escape');
+    await expect(tip(page)).toBeHidden();
+    await page.keyboard.press('Enter');
+    await expect(tip(page)).toBeVisible();
+    await expect(tip(page).locator('em')).toHaveCount(1);
   });
 
-  test('an edit removes the marks and closes the popup', async ({ page }) => {
+  test('an edit removes the marks, closes the popup and ends the line filter', async ({ page }) => {
     await page.goto('/play/');
     await engineReady(page);
+    await mark(page, busy).click();
+    await expect(page.locator('#linef')).toBeVisible();
     await mark(page, single).hover();
     await expect(tip(page)).toBeVisible();
     await page.locator('#cfg').press('End');
     await page.locator('#cfg').pressSequentially('x');
     await expect(page.locator('.gutter button')).toHaveCount(0);
     await expect(page.locator('.gutter .e, .gutter .w, .gutter .n')).toHaveCount(0);
+    await expect(page.locator('.gutter')).not.toHaveAttribute('role', 'group');
+    await expect(tip(page)).toBeHidden();
+    await expect(page.locator('#linef')).toBeHidden();
+    await expect(shown(page)).toHaveCount(defaultSample.findings.length);
+  });
+
+  for (const size of [{ width: 1280, height: 720 }, { width: 320, height: 568 }]) {
+    test(`at ${size.width}×${size.height} a busy line's popup lists at most what fits, never scrolls and never covers its mark`, async ({ page }) => {
+      await page.setViewportSize(size);
+      for (const [query, sample, line] of [[`?sample=${nxos.name}`, nxos, NX_BUSY], ['', defaultSample, busy]] as const) {
+        await page.goto(`/play/${query}`);
+        await engineReady(page);
+        await expect.poll(() => listedFindings(page)).toEqual(sample.findings.map(findingKey).sort());
+        await mark(page, line).focus();
+        await expect(tip(page)).toBeVisible();
+        const fs = onLine(line, sample);
+        await expectTipFor(page, fs, false);
+        const listed = await tip(page).locator('li').count();
+        await expect(tip(page).locator('.gtip-note')).toHaveText(
+          listed ? `and ${fs.length - listed} more on this line — press Enter or tap again to see all in the list` : `${fs.length} findings on this line — press Enter or tap again to see all in the list`,
+        );
+        await expectPlaced(page, line);
+        await page.mouse.move(0, 0);
+        await mark(page, line).hover();
+        await expectPlaced(page, line);
+      }
+    });
+  }
+
+  test('with room for more, the popup still lists no more than three findings', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1600 });
+    await page.goto('/play/');
+    await mark(page, busy).hover();
+    await expect(tip(page).locator('li')).toHaveCount(3);
+    await expect(tip(page).locator('.gtip-note')).toHaveText(`and ${onLine(busy).length - 3} more on this line — press Enter or tap again to see all in the list`);
+    await expectPlaced(page, busy);
+  });
+
+  test('the mark last used stays the tab stop when the config is checked again', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await mark(page, pair).click();
+    await page.locator('#check').click();
+    await expect(page.locator('#linef')).toBeHidden();
+    await expect(page.locator('.gutter button[tabindex="0"]')).toHaveAttribute('data-mark', String(pair));
+  });
+
+  test('the popup moves with its line as the page scrolls and closes when the line leaves the view', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.goto('/play/');
+    await engineReady(page);
+    const line = lines[0] ?? 0;
+    await mark(page, line).focus();
+    await expect(tip(page)).toBeVisible();
+    const gap = async () => {
+      const [t, r] = await Promise.all([tip(page).boundingBox(), mark(page, line).boundingBox()]);
+      return (t?.y ?? 0) - (r?.y ?? 0);
+    };
+    const before = await gap();
+    await page.evaluate(() => window.scrollBy({ top: 40, behavior: 'instant' }));
+    await expect.poll(gap).toBeCloseTo(before, 0);
+    await expect(tip(page)).toBeVisible();
+    await page.evaluate(() => window.scrollTo({ top: 900, behavior: 'instant' }));
     await expect(tip(page)).toBeHidden();
   });
 
-  test('at 320 px the popup stays inside the viewport and does not cover its line when it fits above or below', async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 640 });
+  test('the popup closes when its line scrolls out of a narrow editor', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
     await page.goto('/play/');
     await engineReady(page);
-    for (const line of [single, pair, several]) {
-      const b = mark(page, line);
-      await b.scrollIntoViewIfNeeded();
-      await b.hover();
-      await expect(tip(page)).toBeVisible();
-      await expectTipFor(page, line);
-      const box = await tip(page).boundingBox();
-      const row = await b.locator('..').boundingBox();
-      if (!box || !row) throw new Error('no box');
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(320);
-      expect(box.y).toBeGreaterThanOrEqual(0);
-      expect(box.y + box.height).toBeLessThanOrEqual(640);
-      // The longest popup may be taller than the room on either side of its line.
-      if (line !== several) expect(box.y >= row.y + row.height || box.y + box.height <= row.y).toBe(true);
-      await page.locator('h1').hover();
-      await expect(tip(page)).toBeHidden();
-    }
+    await mark(page, lines[0] ?? 0).focus();
+    await expect(tip(page)).toBeVisible();
+    await page.locator('.editor').evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+    await expect(tip(page)).toBeHidden();
   });
 
-  test('a 2,000-line config with three findings adds exactly three tab stops to the gutter', async ({ page }) => {
-    const vyos = siteData.playground.samples.find((s) => s.vendorId === 'vyos');
+  test('on resize the popup is placed again, inside the editor and off its mark', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/play/');
+    await engineReady(page);
+    await mark(page, pair).focus();
+    await expect(tip(page)).toBeVisible();
+    await page.setViewportSize({ width: 400, height: 900 });
+    await expect(tip(page)).toBeVisible();
+    const [box, ed] = await Promise.all([tip(page).boundingBox(), page.locator('.editor').boundingBox()]);
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual((ed?.x ?? 0) + (ed?.width ?? 0));
+    await expectPlaced(page, pair);
+  });
+
+  test('a 2,000-line config adds exactly one tab stop for its marks', async ({ page }) => {
+    const vyos = siteData.playground.samples.find((x) => x.vendorId === 'vyos');
     if (!vyos) throw new Error('no VyOS sample');
     const text = vyos.text.replace(/\n$/, '');
     const padded = text + '\n'.repeat(2000 - text.split('\n').length);
@@ -812,31 +977,54 @@ test.describe('gutter marks: a popup with the line\'s findings, and the findings
     }, padded);
     await page.locator('#check').click();
     await expect.poll(() => listedFindings(page)).toEqual(vyos.findings.map(findingKey).sort());
-    const marked = new Set(vyos.findings.map((f) => f.line)).size;
     await expect(page.locator('.gutter > span')).toHaveCount(2000);
-    await expect(page.locator('.gutter button')).toHaveCount(marked);
-    const focusable = await page.locator('.gutter').evaluate((g) => g.querySelectorAll('a[href], button, input, select, textarea, [tabindex]').length);
-    expect(focusable).toBe(marked);
+    await expect(page.locator('.gutter button')).toHaveCount(new Set(vyos.findings.map((f) => f.line)).size);
+    const stops = await page.locator('.gutter').evaluate((g) => [...g.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')].filter((el) => el.getAttribute('tabindex') !== '-1').length);
+    expect(stops).toBe(1);
   });
 
   test.describe('on a touch screen', () => {
     test.use({ hasTouch: true });
 
-    test('a tap opens the popup, a second tap goes to the list, a tap elsewhere closes it', async ({ page }) => {
+    test('a tap opens the popup, a second tap filters the list, a tap elsewhere closes it', async ({ page }) => {
       await page.goto('/play/');
       await engineReady(page);
-      const b = mark(page, several);
+      const b = mark(page, pair);
       await b.tap();
       await expect(tip(page)).toBeVisible();
-      await expectTipFor(page, several);
+      await expectTipFor(page, onLine(pair));
       await expect(tip(page).locator('.gtip-note')).toHaveText('Tap again to show in the list.');
-      await page.locator('#res-h').tap();
+      await b.tap();
       await expect(tip(page)).toBeHidden();
+      await expect(page.locator('#linef-t')).toHaveText(`Line ${pair} · 2 findings`);
+      await expect(shown(page).first()).toBeFocused();
+    });
+
+    test('a tap outside closes a popup whose mark has no focus (as in Safari, where a tapped button takes none)', async ({ page }) => {
+      await page.goto('/play/');
+      await engineReady(page);
+      // The events of a Safari tap: no focus.
+      await mark(page, pair).evaluate((b) => {
+        b.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
+        b.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }));
+      });
+      await expect(tip(page)).toBeVisible();
+      await expect(mark(page, pair)).not.toBeFocused();
+      await page.locator('.play-head p').tap();
+      await expect(tip(page)).toBeHidden();
+    });
+
+    test('at 320 px the second tap reaches the mark: the popup never covers it', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 568 });
+      await page.goto('/play/');
+      await engineReady(page);
+      const b = mark(page, busy);
       await b.tap();
       await expect(tip(page)).toBeVisible();
+      await expectPlaced(page, busy);
       await b.tap();
-      await expect(tip(page)).toBeHidden();
-      await expect(page.locator(`#findings > li[data-line="${several}"]`).first()).toBeFocused();
+      await expect(page.locator('#linef-t')).toHaveText(`Line ${busy} · ${onLine(busy).length} findings`);
+      await expect(shown(page).first()).toBeFocused();
     });
   });
 });

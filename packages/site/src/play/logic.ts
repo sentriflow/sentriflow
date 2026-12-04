@@ -77,6 +77,17 @@ export function findingsByLine(f: readonly UiFinding[]): Map<number, UiFinding[]
   return m;
 }
 
+/**
+ * The line filter's note on how many of a line's findings the list shows: "6 findings",
+ * "2 findings, 1 hidden by the severity filter", "2 findings, all hidden by the severity filter".
+ */
+export function lineNote(total: number, shown: number): string {
+  const n = `${total} ${total === 1 ? 'finding' : 'findings'}`;
+  if (shown >= total) return n;
+  if (shown > 0) return `${n}, ${total - shown} hidden by the severity filter`;
+  return `${n}, ${total === 1 ? '' : 'all '}hidden by the severity filter`;
+}
+
 /** A gutter mark's accessible name: "Line 12: 1 error, 1 warning. Show findings". */
 export function markLabel(line: number, f: readonly UiFinding[]): string {
   return `Line ${line}: ${counts(f)}. Show findings`;

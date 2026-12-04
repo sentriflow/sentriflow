@@ -483,6 +483,7 @@ meter::-moz-meter-bar { background: var(--text); border-radius: 999px; }
 .editor .gutter button::before { content: ""; position: absolute; inset: 0; }
 .editor .gutter button:focus-visible { outline: none; }
 .editor .gutter > :has(> button:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+@supports not selector(:has(*)) { .editor .gutter button:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; } }
 .editor textarea { display: block; width: 100%; border: 0; margin: 0; resize: vertical; background: transparent; color: var(--text); font: inherit; padding: var(--s3) var(--s4); white-space: pre; overflow-x: auto; tab-size: 2; }
 .editor textarea:focus-visible { outline-offset: -2px; }
 .status { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); align-items: center; justify-content: space-between; padding: var(--s2) var(--s4); border-top: 1px solid var(--border); font-size: 0.8125rem; color: var(--muted); background: var(--bg-subtle); }
@@ -497,23 +498,23 @@ meter::-moz-meter-bar { background: var(--text); border-radius: 999px; }
 /* "line N" is a button on the playground (it selects the line in the editor). */
 button.f-line { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
 button.f-line:hover { color: var(--text); text-decoration-thickness: 2px; }
-/* The gutter popup (role="tooltip"): every finding on the line, beside the gutter, placed by src/play/ui.ts. */
-.gtip { position: fixed; z-index: 20; width: max-content; max-width: min(28rem, calc(100vw - 1rem)); max-height: calc(100vh - 1rem); overflow-y: auto; padding: var(--s2) var(--s3); background: var(--bg); color: var(--text); border: 1px solid var(--ctl); border-radius: var(--radius); box-shadow: 0 6px 20px rgb(0 0 0 / 0.2); font-size: 0.875rem; line-height: 1.45; }
+/* The gutter popup (role="tooltip"): a line's findings, placed in the editor by src/play/ui.ts beside the gutter,
+   below or above the line; it lists only what fits, so it never scrolls. */
+.editor { position: relative; min-height: 14rem; }
+.gtip { position: absolute; z-index: 2; width: max-content; padding: var(--s2) var(--s3); background: var(--bg); color: var(--text); border: 1px solid var(--ctl); border-radius: var(--radius); box-shadow: 0 6px 20px rgb(0 0 0 / 0.2); font: 400 0.875rem/1.45 var(--font-sans); white-space: normal; }
 .gtip[hidden] { display: none; }
 .gtip ul { list-style: none; padding: 0; }
 .gtip li + li { margin-top: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--border-soft); }
 .gtip-id { font: 600 0.8125rem var(--font-mono); margin-left: var(--s1); }
 .gtip em, .gtip-note { color: var(--muted); font-size: 0.8125rem; }
 .gtip p { margin-top: 0.15rem; overflow-wrap: anywhere; }
-.gtip-note { margin-top: var(--s2); }
-/* A gutter mark's findings in the list: a highlight in their severity colours that fades out. */
-#findings .f { scroll-margin-block: var(--s4); }
+.gtip ul + .gtip-note { margin-top: var(--s2); }
+/* The line filter a gutter mark sets: "Line 8 · 6 findings · Show all". */
+.linef { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); align-items: center; font-size: 0.9375rem; }
+.linef[hidden] { display: none; }
+.results { scroll-margin-top: var(--s4); }
+.linef button { font: 600 0.9375rem var(--font-sans); color: var(--accent); background: none; border: 0; padding: 0; min-height: 1.5rem; text-decoration: underline; text-underline-offset: 0.18em; cursor: pointer; }
 #findings .f:focus-visible { outline-offset: -2px; }
-#findings .f.hl { background: var(--cb); box-shadow: inset 3px 0 0 var(--c); }
-#findings .f[data-level="error"] { --c: var(--err); --cb: var(--err-bg); }
-#findings .f[data-level="warning"] { --c: var(--warn); --cb: var(--warn-bg); }
-#findings .f[data-level="info"] { --c: var(--info); --cb: var(--info-bg); }
-@media (prefers-reduced-motion: no-preference) { #findings .f { transition: background-color 0.8s, box-shadow 0.8s; } }
 .next { margin-top: var(--s4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--s4); }
 .next p { font-size: 0.9375rem; color: var(--muted); }
 .next strong { color: var(--text); }

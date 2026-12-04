@@ -7,9 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
+### Added
 
-- **The website playground shows a line's findings from the gutter:** after a check, hovering or focusing the severity icon beside a line number opens a popup with every finding on that line (severity, rule id and the exact message), and clicking it, or pressing Enter or Space, scrolls the findings list to that line's findings, highlights them and moves focus to the first. On a touch screen a tap opens the popup and a second tap goes to the list. Each marked line's icon is a button named by its counts ("Line 12: 1 error, 1 warning"); the other line numbers stay hidden from screen readers. When the severity filter hides a line's findings, the popup and the status message say so.
+- **The website playground shows a line's findings from the gutter:** after a check, hovering over or focusing the severity icon beside a line number opens a popup beside that line with its findings, worst first (severity, rule id and the exact message): up to three, as many as fit without covering the line, then how many more there are. Clicking the icon, or pressing Enter or Space, narrows the findings list to that line ("Line 8 · 6 findings", with "Show all" to go back) and moves focus to its first finding; the severity filters still apply, and the list says how many of the line's findings they hide. On a touch screen a tap opens the popup and a second tap narrows the list. The icons are one tab stop: the arrow keys, Home and End move between the lines with findings. Each icon is a button named by its counts, such as "Line 8: 5 warnings, 1 info. Show findings"; the line numbers stay hidden from screen readers.
 
 ## [0.13.0] - 2026-12-04
 
