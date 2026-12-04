@@ -1,8 +1,8 @@
 title: "SNMP communities should not give read-write access"
 checks: |
-  Reads every `snmp-server community` line on Cisco IOS. A line that contains a space followed by `RW`, in any letter case, is a `warning`, one finding per line. Other lines pass, such as `snmp-server community EXAMPLE RO` or `... RO 99`.
+  Reads every `snmp-server community` line on Cisco IOS and NX-OS. A line is read-write, a `warning` with one finding per line, when the access keyword after the community name is `rw`, in any letter case. Other lines pass, such as `snmp-server community EXAMPLE RO`, `... RO 99` or, on NX-OS, `snmp-server community example-ro group network-operator`.
 
-  The match is on the line's text, not on the access keyword. A community, view or ACL name that starts with `rw`, as in `snmp-server community rwexample RO`, is reported too, a known false positive. Well-known community names are checked by NET-SNMP-002 and CISCO-SNMP-001, and SNMPv3 users by CISCO-SNMP-003.
+  The match is on whole words. The access keyword is the first `ro` or `rw` word after the name; the values of `view`, `group`, `ipv6` and the NX-OS `use-acl`, `use-ipv4acl` and `use-ipv6acl` keywords are names, so a community, view or ACL named `rwexample` or `rw` is not read as the access. NX-OS `group network-admin` is not judged: the pages checked do not say it is read-write. Well-known community names are checked by NET-SNMP-002 and CISCO-SNMP-001, and SNMPv3 users by CISCO-SNMP-003 on IOS and NXOS-SNMP-001 on NX-OS.
 why: |
   SNMPv1 and SNMPv2c communities are sent in clear text. Cisco's SNMP guide says that if a community string is reused, exposed in configuration files or captured from the network, an unauthorised user can poll device information, or with a read-write community, change the device settings.
 
@@ -10,7 +10,9 @@ why: |
 sources:
   - title: "Cisco: Secure Simple Network Management Protocol"
     url: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html
+  - title: "Cisco Nexus 9000 NX-OS command reference: snmp-server community"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_s_cmds.html
 checked:
-  against: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html
+  against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_s_cmds.html
   date: 2026-12-04
 topic: snmp-write-access

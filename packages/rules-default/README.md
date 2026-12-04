@@ -73,7 +73,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NET-ROUTE-005` | cisco-ios | warning | Routing | - |
 | `NET-OSPF-001` | cisco-ios | warning | Routing | - |
 | `NET-SNMP-002` | cisco-ios, cisco-nxos | error | Protocol-Security | - |
-| `NET-SNMP-004` | cisco-ios | warning | Protocol-Security | - |
+| `NET-SNMP-004` | cisco-ios, cisco-nxos | warning | Protocol-Security | - |
 | `NET-SVC-005` | cisco-ios, cisco-nxos | warning | Protocol-Security | - |
 | `NET-SVC-006` | cisco-ios, cisco-nxos | warning | Protocol-Security | - |
 | `NET-FHRP-002` | cisco-ios | warning | High-Availability | - |
@@ -97,7 +97,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CISCO-DATA-003` | cisco-ios | warning | Service-Hardening | - |
 | `CISCO-DATA-004` | cisco-ios | warning | Service-Hardening | - |
 | `CISCO-DATA-005` | cisco-ios | error | Service-Hardening | - |
-| `CISCO-SNMP-001` | cisco-ios | error | Protocol-Security | - |
+| `CISCO-SNMP-001` | cisco-ios, cisco-nxos | error | Protocol-Security | - |
 | `CISCO-CTRL-003` | cisco-ios | warning | High-Availability | - |
 | `CISCO-REF-001` | cisco-ios | error | Network-Segmentation | An interface or line filter (ip access-group, ipv6 traffic-filter, access-class) must name an ACL that is defined; IOS passes all traffic through a missing ACL. |
 | `CISCO-REF-002` | cisco-ios | warning | Network-Segmentation | Commands that name an ACL (SNMP, NTP, route-map and class-map matches, crypto maps, NAT, distribute-lists) must name an ACL that is defined. |

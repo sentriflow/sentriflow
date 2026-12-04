@@ -1,8 +1,8 @@
 title: "SNMP communities must not use well-known names such as cisco or admin"
 checks: |
-  Reads every `snmp-server community` line on Cisco IOS. A community named `community`, `snmp`, `admin`, `cisco`, `secret`, `test` or `default`, in any letter case, is an `error`, one finding per line. Any other name passes.
+  Reads every `snmp-server community` line on Cisco IOS and NX-OS, which share the syntax `snmp-server community <name> ...`. A community named `community`, `snmp`, `admin`, `cisco`, `secret`, `test` or `default`, in any letter case, is an `error`, one finding per line. Any other name passes.
 
-  `public` and `private` pass here because NET-SNMP-002 reports them on the same line. Read-write access is NET-SNMP-004's finding, and SNMPv3 users without authentication and privacy are CISCO-SNMP-003's.
+  `public` and `private` pass here because NET-SNMP-002 reports them on the same line. Read-write access is NET-SNMP-004's finding, and SNMPv3 users without authentication and privacy are CISCO-SNMP-003's on IOS and NXOS-SNMP-001's on NX-OS. The engine masks the name in the finding.
 why: |
   SNMPv1 and SNMPv2c communities work like shared passwords, and are sent in clear text. Cisco's SNMP guide says that if a community string is reused, exposed in configuration files or captured from the network, an unauthorised user can poll device information, or with a read-write community, change the device settings.
 
@@ -10,7 +10,9 @@ why: |
 sources:
   - title: "Cisco: Secure Simple Network Management Protocol"
     url: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html
+  - title: "Cisco Nexus 9000 NX-OS command reference: snmp-server community"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_s_cmds.html
 checked:
-  against: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html
+  against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_s_cmds.html
   date: 2026-12-04
 topic: snmp-community

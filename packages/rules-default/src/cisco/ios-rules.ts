@@ -900,18 +900,40 @@ export const SnmpNoDefaultCommunity: IRule = {
 };
 
 /**
+ * True when an `snmp-server community <name> ...` line is read-write. The access keyword is the first `ro` or `rw` word; the values of
+ * `view`, `group`, `ipv6` and the NX-OS ACL keywords are names (a view or ACL
+ * called `rw` is not the access), and the community name is skipped. A
+ * community named `rwsnmpcom` is no longer reported, as the earlier substring
+ * test did.
+ */
+const isSnmpReadWrite = (node: ConfigNode): boolean => {
+  const words = node.params.slice(3).map((w) => w.toLowerCase());
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w === 'rw') return true;
+    if (w === 'ro') return false;
+    if (w === 'view' || w === 'group' || w === 'ipv6' || w === 'use-acl' || w === 'use-ipv4acl' || w === 'use-ipv6acl') i++;
+  }
+  return false;
+};
+
+/**
  * NET-SNMP-004: SNMP RW access should be avoided
+ *
+ * Read-write means the word `rw` after the community name (IOS and NX-OS
+ * `snmp-server community <name> [ro | rw]`); NX-OS `group network-admin` is not judged.
  */
 export const SnmpNoRwAccess: IRule = {
   id: 'NET-SNMP-004',
   selector: 'snmp-server community',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Protocol-Security',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Remove SNMP RW access unless specifically required. Use RO for monitoring.',
+    remediation:
+      'Remove SNMP RW access unless specifically required. Use RO for monitoring. On NX-OS, use "ro" or "group network-operator".',
     security: {
       cwe: ['CWE-284'],
       cvssScore: 7.5,
@@ -922,9 +944,7 @@ export const SnmpNoRwAccess: IRule = {
     ],
   },
   check: (node: ConfigNode): RuleResult => {
-    const rawText = node.rawText.toUpperCase();
-
-    if (rawText.includes(' RW')) {
+    if (isSnmpReadWrite(node)) {
       return {
         passed: false,
         message: 'SNMP RW (write) access is configured. This is a security risk.',
@@ -2331,7 +2351,7 @@ export const CiscoNoDirectedBroadcast: IRule = {
 export const CiscoSnmpNoDefaultCommunity: IRule = {
   id: 'CISCO-SNMP-001',
   selector: 'snmp-server community',
-  vendor: 'cisco-ios',
+  vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Protocol-Security',
   metadata: {
     level: 'error',

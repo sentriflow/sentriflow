@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { CiscoNXOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
 import type { ConfigNode, IRule } from '@sentriflow/core';
-import { CiscoNoPlaintextPasswords, NxosSecretStorage } from '../src/cisco/ios-rules';
+import { CiscoNoPlaintextPasswords, CiscoSnmpNoDefaultCommunity, NxosSecretStorage, SnmpNoRwAccess } from '../src/cisco/ios-rules';
 import {
   NxosAaaAccounting,
   NxosAaaCommandAuthorization,
@@ -1516,6 +1516,50 @@ describe('Task 8: SNMP and control-plane policing', () => {
         message: 'Not a whole configuration: control-plane policing is not judged.',
       });
       expect(failures(NxosCopp, 'feature ssh\n', CiscoNXOSSchema)).toEqual([]);
+    });
+  });
+
+  describe('NET-SNMP-004 and CISCO-SNMP-001 on NX-OS and IOS', () => {
+    const nx = (rule: IRule, config: string) => failures(rule, config, CiscoNXOSSchema);
+    const ios = (rule: IRule, config: string) => failures(rule, config);
+    test('NET-SNMP-004: the rw keyword on NX-OS', () => {
+      const f = nx(SnmpNoRwAccess, 'snmp-server community example-rw rw\n');
+      expect(f).toHaveLength(1);
+      expect(f[0]?.message).toBe('SNMP RW (write) access is configured. This is a security risk.');
+      expect(f[0]?.nodeId).not.toContain('example-rw');
+      expect(nx(SnmpNoRwAccess, 'snmp-server community example-rw RW\n')).toHaveLength(1);
+      expect(nx(SnmpNoRwAccess, 'snmp-server community example-ro group network-operator\n')).toEqual([]);
+      expect(nx(SnmpNoRwAccess, 'snmp-server community example-ro ro\n')).toEqual([]);
+      expect(nx(SnmpNoRwAccess, 'snmp-server community example-ro group network-admin\n')).toEqual([]);
+    });
+    test('NET-SNMP-004: words that merely contain or equal rw elsewhere are not the keyword', () => {
+      expect(ios(SnmpNoRwAccess, 'snmp-server community rwsnmpcom\n')).toEqual([]);
+      expect(nx(SnmpNoRwAccess, 'snmp-server community rwsnmpcom ro\n')).toEqual([]);
+      expect(ios(SnmpNoRwAccess, 'snmp-server community example-ro RO rwacl\n')).toEqual([]);
+      expect(ios(SnmpNoRwAccess, 'snmp-server community RW RO\n')).toEqual([]);
+      expect(ios(SnmpNoRwAccess, 'snmp-server community example-ro view RW RO\n')).toEqual([]);
+      expect(ios(SnmpNoRwAccess, 'snmp-server community example-ro RO rw\n')).toEqual([]);
+      expect(nx(SnmpNoRwAccess, 'snmp-server community example-ro group rw\n')).toEqual([]);
+    });
+    test('NET-SNMP-004: IOS still reports a read-write community', () => {
+      expect(ios(SnmpNoRwAccess, 'snmp-server community example-rw RW 10\n')).toHaveLength(1);
+      expect(ios(SnmpNoRwAccess, 'snmp-server community example-rw view V1 rw\n')).toHaveLength(1);
+    });
+    test('NET-SNMP-004: flat NX-OS text after a block', () => {
+      const config = `${HOST}interface Ethernet1/1\nno shutdown\nsnmp-server community example-rw rw\n`;
+      expect(nx(SnmpNoRwAccess, config)).toHaveLength(1);
+    });
+    test('CISCO-SNMP-001 on NX-OS: a well-known name is masked in message and nodeId', () => {
+      const f = nx(CiscoSnmpNoDefaultCommunity, 'snmp-server community admin group network-operator\n');
+      expect(f).toHaveLength(1);
+      expect(f[0]?.level).toBe('error');
+      expect(f[0]?.message).toContain('****');
+      expect(f[0]?.nodeId).toContain('****');
+      secretFree(f, 'admin');
+      expect(nx(CiscoSnmpNoDefaultCommunity, 'snmp-server community example-ro group network-operator\n')).toEqual([]);
+    });
+    test('CISCO-SNMP-001 compares a whole word (a name that merely starts like a default passes)', () => {
+      expect(nx(CiscoSnmpNoDefaultCommunity, 'snmp-server community administrator group network-operator\n')).toEqual([]);
     });
   });
 });
