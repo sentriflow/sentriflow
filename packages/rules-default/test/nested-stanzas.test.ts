@@ -3,7 +3,7 @@
 // A rule's selector matches at any depth, so a rule on a top-level stanza
 // also runs on stanzas of the same name inside Junos `groups`,
 // `logical-systems` and `routing-instances`, and inside a Panorama
-// `template`. These tests pin, per rule, which of those it judges (gecko#60).
+// `template`. These tests pin, per rule, which of those it judges.
 
 import { describe, test, expect } from 'bun:test';
 import { JuniperJunOSSchema, PaloAltoPANOSSchema } from '@sentriflow/core';

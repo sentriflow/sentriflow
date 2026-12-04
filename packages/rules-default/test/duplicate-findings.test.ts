@@ -1,5 +1,5 @@
 // Each concern is owned by exactly one shipped rule: a single undocumented
-// interface must not be reported by several rules (gecko#78).
+// interface must not be reported by several rules.
 
 import { describe, expect, test } from 'bun:test';
 import { AristaEOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';

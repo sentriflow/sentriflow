@@ -1,4 +1,4 @@
-// The share-config intake scan (gecko#60 Task 10): the engine's sanitiser and a gitleaks report over
+// The share-config intake scan: the engine's sanitiser and a gitleaks report over
 // the pasted config. The result holds category names, counts, rule ids and line numbers only.
 import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

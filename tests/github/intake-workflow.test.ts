@@ -1,4 +1,4 @@
-// The share-config intake workflow (gecko#60 Task 10). Issue bodies are untrusted input from
+// The share-config intake workflow. Issue bodies are untrusted input from
 // strangers: the workflow reads them only from the event file, holds the least token it can, and
 // gives the token to its last step alone.
 import { describe, expect, test } from 'bun:test';

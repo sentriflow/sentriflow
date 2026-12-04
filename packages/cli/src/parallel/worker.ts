@@ -1,6 +1,6 @@
 // packages/cli/src/parallel/worker.ts
 //
-// Scan worker (gecko#52). The CLI entry starts itself as a worker_threads
+// Scan worker. The CLI entry starts itself as a worker_threads
 // worker (see index.ts), so the npm bundle, the compiled binaries and source
 // runs need no separate worker file. A worker loads plugins, rules and
 // suppressions from the main thread's resolved inputs, checks that it got the

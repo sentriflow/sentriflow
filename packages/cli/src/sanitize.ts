@@ -1,5 +1,5 @@
 // `sentriflow sanitize <file>`: prints a config with secrets and identity replaced by stable
-// placeholders (gecko#60). The text goes to stdout byte for byte as `sanitizeConfig` returns it; the
+// placeholders. The text goes to stdout byte for byte as `sanitizeConfig` returns it; the
 // report goes to stderr. Neither the report nor any error holds a value from the input.
 
 import type { Command } from 'commander';

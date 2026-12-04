@@ -1,6 +1,6 @@
 // packages/cli/src/parallel/jobs.ts
 //
-// Worker-count policy for --jobs (gecko#52, decisions 0013 and 0016).
+// Worker-count policy for --jobs.
 
 import { availableParallelism } from 'os';
 

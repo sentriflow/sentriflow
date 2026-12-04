@@ -1,5 +1,5 @@
-// Values the config sanitiser finds by their shape in what the statement rules left (gecko#60, design
-// D3 rules 5 to 7): URL user-info and query strings, e-mail addresses, MAC, IPv6 and IPv4 addresses,
+// Values the config sanitiser finds by their shape in what the statement rules left:
+// URL user-info and query strings, e-mail addresses, MAC, IPv6 and IPv4 addresses,
 // host and domain names, propagated values and unknown long tokens. Every scan walks the line once by
 // character; nothing here builds a RegExp, from input or otherwise.
 

@@ -291,7 +291,7 @@ describe('Arista Spanning Tree Rules', () => {
       expect(failures.length).toBe(0);
     });
 
-    // gecko#79: every spanning-tree line other than "spanning-tree mode" used to
+    // every spanning-tree line other than "spanning-tree mode" used to
     // fail, including interface-level lines, even when the mode was configured.
     test('should pass when the mode is set, whatever other spanning-tree lines exist', () => {
       const config = `spanning-tree mode mstp
@@ -414,7 +414,7 @@ describe('Arista Rules Export', () => {
   test('all rules should have required metadata', () => {
     for (const rule of allAristaRules) {
       expect(rule.id).toBeDefined();
-      // ARISTA-SEC-001 judges the whole configuration and has no selector (gecko#60)
+      // ARISTA-SEC-001 judges the whole configuration and has no selector
       if (rule.id !== 'ARISTA-SEC-001') expect(rule.selector).toBeDefined();
       expect(rule.metadata).toBeDefined();
       expect(rule.metadata.level).toBeDefined();
@@ -471,7 +471,7 @@ describe('Arista EOS rules: verified EOS defaults', () => {
 
 // Rules that searched the whole configuration again for each matched line
 // were quadratic: 2 s to 28 s for 10,000 lines, and minutes for 10,000
-// "router bgp" blocks (gecko#60).
+// "router bgp" blocks.
 describe('Arista rules on many matching lines', () => {
   const many = (line: (i: number) => string): string => Array.from({ length: 10_000 }, (_, i) => line(i)).join('\n');
   const cases: [string, string, string, number, number][] = [

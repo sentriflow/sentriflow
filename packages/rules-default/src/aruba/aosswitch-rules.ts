@@ -543,7 +543,7 @@ export const HttpDisabled: IRule = {
 };
 
 // =============================================================================
-// Secret storage (gecko#60)
+// Secret storage
 // =============================================================================
 
 /** Keywords that take one argument: their argument is a name or a number, never a secret keyword. */
@@ -671,6 +671,6 @@ export const allAosSwitchRules: IRule[] = [
   AosSwitchTimesync,
   // Ported from the former commercial set (decision 0001 S3b)
   HttpDisabled,
-  // Secret storage (gecko#60)
+  // Secret storage
   AosSwitchSecretStorage,
 ];

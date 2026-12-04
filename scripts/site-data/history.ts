@@ -1,4 +1,4 @@
-// Release history for the website's rule pages (gecko#60): which release first
+// Release history for the website's rule pages: which release first
 // shipped each rule id and which ids have ever shipped, read from the
 // `cli-vX.Y.Z` git tags. A repo without tags gives an empty history.
 // Prerelease tags (`cli-vX.Y.Z-rc.N`) give the ids a prerelease printed a link

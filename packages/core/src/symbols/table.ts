@@ -1,7 +1,7 @@
 // packages/core/src/symbols/table.ts
 //
 // Vendor-neutral SymbolTable built from a resolver's definitions, references
-// and word mentions (gecko#59).
+// and word mentions.
 
 import type {
   SymbolDefinition,
@@ -42,7 +42,7 @@ const freezeBuckets = <K, T>(map: Map<K, T[]>): Map<K, readonly T[]> => {
 /**
  * Builds the immutable table that `context.getSymbols()` returns. Definitions
  * and references are indexed once, by kind and by kind and name, so lookups
- * return the stored (frozen) lists without copying them (gecko#59).
+ * return the stored (frozen) lists without copying them.
  */
 export const createSymbolTable = (vendor: SymbolTableVendor, scan: SymbolScan): SymbolTable => {
   const definitions = Object.freeze([...scan.definitions]);

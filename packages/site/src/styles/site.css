@@ -500,7 +500,7 @@ button.f-line:hover { color: var(--text); text-decoration-thickness: 2px; }
 .btn.slow::before { content: ""; width: 0.9em; height: 0.9em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; }
 @media (prefers-reduced-motion: no-preference) { .btn.slow::before { animation: spin 0.8s linear infinite; } }
 @keyframes spin { to { transform: rotate(1turn); } }
-/* "Sanitise to share" (gecko#60): the panel under the editor, filled by src/play/share.ts. Each replaced
+/* "Sanitise to share": the panel under the editor, filled by src/play/share.ts. Each replaced
    value is marked with the neutral accent tint and a dotted underline; the summary names the categories in words. */
 @media (min-width: 40rem) { .toolbar .btn + .btn { margin-left: 0; } }
 .share { display: grid; gap: var(--s3); padding: var(--s3) var(--s4); border-top: 1px solid var(--border); font-size: 0.9375rem; }

@@ -1,6 +1,6 @@
 // packages/cli/test/output.test.ts
 //
-// OutputWriter (gecko#60): reports are written with backpressure, and the CLI
+// OutputWriter: reports are written with backpressure, and the CLI
 // exits only after the last write has been flushed.
 
 import { describe, expect, test } from 'bun:test';

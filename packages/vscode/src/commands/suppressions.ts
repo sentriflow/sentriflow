@@ -288,7 +288,7 @@ export async function cmdClearAllSuppressions(): Promise<void> {
 }
 
 // ============================================================================
-// Legacy migration (gecko#41)
+// Legacy migration
 // ============================================================================
 
 /**

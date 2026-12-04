@@ -12,7 +12,7 @@
  *
  * 16 KB: real configurations exceed the former 2,048, such as the 2,583-character
  * `members [ ... ]` line of 400 VLANs in Juniper Validated Design leaf configs
- * (gecko#43). With every rule run over lines of this length, the time per byte
+ *. With every rule run over lines of this length, the time per byte
  * stays what it is at 2,048 (rule regexes are linear), and the brace tokenizer
  * is linear in the line length.
  */

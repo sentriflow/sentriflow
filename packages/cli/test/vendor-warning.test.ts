@@ -1,7 +1,7 @@
 // packages/cli/test/vendor-warning.test.ts
 //
 // Set-form text that holds only statements VyOS and JunOS both write is still
-// read as JunOS, but the CLI warns that the vendor is a guess (gecko#60).
+// read as JunOS, but the CLI warns that the vendor is a guess.
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { detectVendorForFile } from '../src/scanFile';

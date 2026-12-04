@@ -55,7 +55,7 @@ describe('vendor detection over fixtures', () => {
   }
 });
 
-describe('the detection sample ends on a whole line (gecko#60)', () => {
+describe('the detection sample ends on a whole line', () => {
   // 2000 characters end right after `interface Ethernet1` of `interface Ethernet1/0`; the half line
   // matched the Arista pattern for `interface Ethernet<n>`, so the answer depended on the length of
   // the lines before it (the corpus file that showed it flipped when its descriptions were replaced)
@@ -79,7 +79,7 @@ describe('the detection sample ends on a whole line (gecko#60)', () => {
   });
 });
 
-describe('a long last line of the detection sample is still read (gecko#60)', () => {
+describe('a long last line of the detection sample is still read', () => {
   const high = (text: string, id: string): void => {
     const r = detectVendorWithConfidence(text);
     expect({ id: r.vendor?.id, confidence: r.confidence }).toEqual({ id, confidence: 'high' });
@@ -126,7 +126,7 @@ describe('detectVendorWithConfidence', () => {
     expect(r.confidence).toBe('none');
   });
 
-  test('IOS-XR route-target blocks are none, not IOS (gecko#43)', () => {
+  test('IOS-XR route-target blocks are none, not IOS', () => {
     const r = detectVendorWithConfidence(
       'hostname xr1\nvrf blue\n!\nrouter bgp 65001\n vrf blue\n  address-family ipv4 unicast\n   import route-target\n    65000:100\n   !\n   export route-target\n    65000:100\n   !\n'
     );
@@ -157,7 +157,7 @@ describe('detectVendorWithConfidence', () => {
     expect(r.vendor?.id).toBe('cisco-ios');
     expect(r.confidence).toBe('high');
   });
-  test('IOS-XR-only syntax is none, not IOS (gecko#81)', () => {
+  test('IOS-XR-only syntax is none, not IOS', () => {
     for (const snippet of [
       '!RANCID-CONTENT-TYPE: cisco-xr\nhostname r1\n',
       'RP/0/RP0/CPU0:r1#show running-config\nhostname r1\n',
@@ -189,7 +189,7 @@ describe('detectVendorWithConfidence', () => {
     ).toBe('cisco-ios');
   });
 
-  test('Nokia SR OS MD-CLI flat `/configure` lines are SR OS (gecko#81)', () => {
+  test('Nokia SR OS MD-CLI flat `/configure` lines are SR OS', () => {
     const r = detectVendorWithConfidence(
       '/configure system name "pe1"\n/configure port 1/1/c1 admin-state enable\n'
     );
@@ -205,7 +205,7 @@ describe('detectVendorWithConfidence', () => {
     );
   });
 });
-describe('captures that start with a `<...>` prompt or wrapper are not XML (gecko#48)', () => {
+describe('captures that start with a `<...>` prompt or wrapper are not XML', () => {
   const fixture = (dir: string, file: string): string => readFileSync(join(FIXTURES, dir, file), 'utf-8');
 
   test('a Huawei VRP capture starting with the user-view prompt is VRP', () => {
@@ -231,7 +231,7 @@ describe('captures that start with a `<...>` prompt or wrapper are not XML (geck
   });
 });
 
-describe('VyOS versus JunOS when the file starts with a firewall block (gecko#43)', () => {
+describe('VyOS versus JunOS when the file starts with a firewall block', () => {
   const pad = (n: number): string =>
     Array.from({ length: n }, (_, i) => `            address 192.0.2.${i + 1}`).join('\n');
 
@@ -307,7 +307,7 @@ describe('Nokia SR OS MD-CLI without the TiMOS header is not JunOS', () => {
   });
 });
 
-describe('a long comment preamble does not hide the configuration (gecko#43)', () => {
+describe('a long comment preamble does not hide the configuration', () => {
   // Oxidized backups put `show version` and inventory output, as comments,
   // before the configuration.
   const preamble = (leader: string, chars: number): string => {
@@ -355,7 +355,7 @@ describe('a long comment preamble does not hide the configuration (gecko#43)', (
   });
 });
 
-describe('ArubaOS controller service aliases (gecko#43)', () => {
+describe('ArubaOS controller service aliases', () => {
   test('a configuration that opens with `netservice` lines is Aruba WLC', () => {
     const services = Array.from({ length: 60 }, (_, i) => `netservice svc-app${i} tcp ${5000 + i} `).join('\n');
     const r = detectVendorWithConfidence(`!\nip nat pool localip 0.0.0.0 0.0.0.0 \naaa tacacs-accounting \n!\n${services}\n`);
@@ -364,7 +364,7 @@ describe('ArubaOS controller service aliases (gecko#43)', () => {
   });
 });
 
-describe('the NX-OS version statement is NX-OS, not IOS (gecko#43)', () => {
+describe('the NX-OS version statement is NX-OS, not IOS', () => {
   test('`version 10.4(5)` is NX-OS', () => {
     const r = detectVendorWithConfidence('version 10.4(5) Bios:version 01.11\nhostname n1\nclock timezone CST 1 0\n');
     expect(r.vendor?.id).toBe('cisco-nxos');
@@ -376,7 +376,7 @@ describe('the NX-OS version statement is NX-OS, not IOS (gecko#43)', () => {
   });
 });
 
-describe('Cumulus Linux NVUE startup.yaml (gecko#60)', () => {
+describe('Cumulus Linux NVUE startup.yaml', () => {
   const REASON =
     'Looks like Cumulus Linux NVUE startup.yaml (export it with "nv config show -o commands"), which is not yet supported';
   const yaml = readFileSync(join(FIXTURES, 'cumulus-nvue-yaml', 'startup-yaml.txt'), 'utf-8');
@@ -419,7 +419,7 @@ describe('Cumulus Linux NVUE startup.yaml (gecko#60)', () => {
   });
 });
 
-describe('EdgeOS set exports that start with a long `set firewall` block (gecko#60)', () => {
+describe('EdgeOS set exports that start with a long `set firewall` block', () => {
   const fixture = (dir: string, file: string): string => readFileSync(join(FIXTURES, dir, file), 'utf-8');
   /** `set` lines both CLIs accept, with no VyOS or JunOS marker. */
   const shared = (n: number): string =>

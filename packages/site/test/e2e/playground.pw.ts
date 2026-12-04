@@ -389,7 +389,7 @@ test('a mistyped inline directive shows a warning with its line', async ({ page 
   await expect(box).toContainText('unknown directive "sentriflow-disable-nextline"');
 });
 
-test.describe('Sanitise to share (gecko#60 Task 8)', () => {
+test.describe('Sanitise to share', () => {
   const ISSUE_FORM = 'https://github.com/sentriflow/sentriflow/issues/new?template=share-config.yml';
   /** The default sample's description line, which the sanitiser replaces unless "Keep descriptions and comments" is on. */
   const description = (() => {

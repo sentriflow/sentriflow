@@ -1,4 +1,4 @@
-// Content fingerprints (gecko#60): guard the hand-written `checks` and `why`
+// Content fingerprints: guard the hand-written `checks` and `why`
 // of a rule page against the engine moving under them.
 //
 //   bun scripts/site-data/fingerprints.ts           # check; exits 1 when stale

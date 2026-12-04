@@ -1,6 +1,6 @@
 // packages/core/src/engine/secretMask.ts
 //
-// Engine-wide secret masking (gecko#85). Every result of every rule leaves
+// Engine-wide secret masking. Every result of every rule leaves
 // the engine with its message and nodeId masked, so a rule that is not
 // secret aware cannot print a key, password or SNMP community (CWE-532).
 //

@@ -1,4 +1,4 @@
-// Line shapes the config sanitiser reads without the parser (gecko#60, design D3 rules 1 and 4):
+// Line shapes the config sanitiser reads without the parser:
 // PEM armour, hex dumps, banner statements and values quoted over several lines. Every test walks
 // the line once; the two patterns are static and anchored.
 

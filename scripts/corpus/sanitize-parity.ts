@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Sanitiser parity over the corpus (gecko#60, sanitiser design D10): sanitising a configuration
+ * Sanitiser parity over the corpus: sanitising a configuration
  * must not change what the engine says about it.
  *
  *   bun scripts/corpus/fetch.ts      # first

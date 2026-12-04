@@ -1,4 +1,4 @@
-// Reads a share-config issue-form body (gecko#60 Task 10). The body is untrusted text from anyone
+// Reads a share-config issue-form body. The body is untrusted text from anyone
 // with a GitHub account. The extractor returns the whole pasted config or says why it cannot; it
 // never returns a part of it (review focus 5). Nothing here builds a pattern from the body.
 //

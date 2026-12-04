@@ -1,4 +1,4 @@
-// Site data record types (gecko#60). The record types are declared once, in
+// Site data record types. The record types are declared once, in
 // the site (packages/site/src/lib/types.ts, no engine imports) and re-exported
 // here, so the script and the pages share one definition. Engine types stay here.
 

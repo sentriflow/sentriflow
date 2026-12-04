@@ -1,7 +1,7 @@
 /**
  * Suppression Manager Service
  *
- * Suppressions are shared with the CLI (gecko#41):
+ * Suppressions are shared with the CLI:
  * - inline `sentriflow-disable*` comments in the configuration, and
  * - `.sentriflow-suppressions.json` at the workspace folder root (the file
  *   the CLI uses when run from there), which new suppressions are written to

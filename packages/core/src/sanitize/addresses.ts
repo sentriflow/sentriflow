@@ -1,4 +1,4 @@
-// Stable IPv4, IPv6 and MAC mapping of the config sanitiser (gecko#60, design D5-D7).
+// Stable IPv4, IPv6 and MAC mapping of the config sanitiser.
 // Addresses are parsed by string scanning; nothing here builds a RegExp from input.
 
 import { classifyIPv4, classifyIPv6 } from '../ip/classifier';

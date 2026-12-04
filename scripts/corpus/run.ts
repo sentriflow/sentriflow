@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Run the engine over the fetched corpus (gecko#43).
+ * Run the engine over the fetched corpus.
  *
  *   bun scripts/corpus/fetch.ts      # first
  *   bun scripts/corpus/run.ts [--cache .corpus-cache] [--out .corpus-cache/results] [--only id1,id2]

@@ -1,4 +1,4 @@
-// The config sanitiser (gecko#60, design D1-D10): replaces secrets and identity in a device
+// The config sanitiser: replaces secrets and identity in a device
 // configuration with stable placeholders, line by line. The CLI and the playground share this one
 // function. It keeps every line and its ending, maps one value to one placeholder, changes nothing on
 // a second run, and replaces when in doubt. Values are matched by string scanning and Map or Set

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Picks the engine the deployed website is built from (gecko#60, ruling M6).
+# Picks the engine the deployed website is built from.
 #
 #   scripts/site-engine-root.sh <tag> <release-dir> <checkout-dir>
 #

@@ -1,7 +1,7 @@
 // packages/vscode/test/rules-schema.test.ts
 //
 // The bundled JSON rules schema must match the core schema, so the editor
-// validates rule files the same way the CLI does (gecko#63).
+// validates rule files the same way the CLI does.
 
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';

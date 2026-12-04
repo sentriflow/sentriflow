@@ -22,7 +22,7 @@ import {
 
 /**
  * A failed result for one offending entry, anchored on its header line.
- * Aggregate rules return one of these per offender (gecko#62).
+ * Aggregate rules return one of these per offender.
  */
 const offenderResult = (
   ruleId: string,

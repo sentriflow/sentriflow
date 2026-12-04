@@ -1,9 +1,9 @@
 /**
  * Corpus manifest (scripts/corpus/corpus.json): public git repositories pinned
  * to a commit, and the path globs inside each one that hold configurations of
- * a known vendor. See gecko#43. A source may instead be a folder of this
+ * a known vendor. A source may instead be a folder of this
  * repository (`path`, repo-relative): the community configs accepted from the
- * share-config issue form (gecko#60), which are never fetched.
+ * share-config issue form, which are never fetched.
  */
 
 import { Glob } from 'bun';

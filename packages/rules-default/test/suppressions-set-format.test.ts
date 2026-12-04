@@ -1,6 +1,6 @@
 // packages/rules-default/test/suppressions-set-format.test.ts
 //
-// Inline suppressions in set-format configurations (gecko#41 + gecko#29):
+// Inline suppressions in set-format configurations:
 // directives refer to ORIGINAL line numbers of the set-format input, which is
 // where set-format findings are reported.
 

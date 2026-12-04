@@ -1,4 +1,4 @@
-// Recall of the config sanitiser (gecko#60, design D10): one planted configuration per platform holds
+// Recall of the config sanitiser: one planted configuration per platform holds
 // a value for every cell of that platform's D8 row and for every D3 rule; none of them may be left
 // in the output. Every planted value is invented. A value is never removed from `planted.json` to
 // make this test pass: the sanitiser is fixed instead.

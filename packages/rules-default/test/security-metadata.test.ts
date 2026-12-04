@@ -1,4 +1,4 @@
-// Security metadata contract for the open rules (decision 0003, gecko#50).
+// Security metadata contract for the open rules (decision 0003).
 //
 // - Every rule in a security category carries at least one CWE id, so SARIF
 //   consumers (GitHub Code Scanning) can classify and rank its findings.

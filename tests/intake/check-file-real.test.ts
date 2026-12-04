@@ -1,4 +1,4 @@
-// scripts/intake/check-file.ts with the real gitleaks (gecko#60, final review): every planted recall
+// scripts/intake/check-file.ts with the real gitleaks: every planted recall
 // fixture, once sanitised, must come out of the maintainer's gitleaks check with no finding, or a
 // correctly sanitised config would be labelled needs-sanitising. The other intake tests use a fake
 // gitleaks; this one needs the real binary on PATH (the workflow pins 8.30.1) and is skipped without

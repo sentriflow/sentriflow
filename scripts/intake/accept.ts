@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// The maintainer's accept step for a share-config submission (gecko#60 Task 11, decision 0024).
+// The maintainer's accept step for a share-config submission.
 //
 //   gh issue view <n> --json body -q .body | bun scripts/intake/accept.ts --issue <n> --vendor <id>
 //

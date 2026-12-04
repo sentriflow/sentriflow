@@ -1,6 +1,6 @@
 // packages/cli/test/directory-scanner.test.ts
 //
-// DirectoryScanner lists files in code-unit order of their path (gecko#60),
+// DirectoryScanner lists files in code-unit order of their path,
 // whatever order the filesystem returns directory entries in, so directory
 // scans give the same output under Node and Bun and on every filesystem.
 
@@ -75,7 +75,7 @@ describe('scanDirectory order', () => {
   });
 });
 
-// PAN-OS XML is opt-in (gecko#60): with `xml` in the defaults, any unrelated
+// PAN-OS XML is opt-in: with `xml` in the defaults, any unrelated
 // XML file in a scanned tree (pom.xml, IDE settings) would be skipped as an
 // undetectable vendor, and that makes the whole run exit 2.
 describe('XML files in directory scans', () => {

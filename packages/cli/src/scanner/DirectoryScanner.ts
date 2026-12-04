@@ -241,7 +241,7 @@ export async function scanDirectory(
 
         let entries: string[];
         try {
-            // readdir order depends on the filesystem and the runtime (gecko#60)
+            // readdir order depends on the filesystem and the runtime
             entries = (await readdir(currentDir)).sort(compareCodeUnits);
         } catch (error) {
             result.errors.push({

@@ -170,7 +170,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
     }
 
     // Vendor could not be detected: do not guess Cisco IOS. Show one hint and
-    // let the user choose a vendor (gecko#65).
+    // let the user choose a vendor.
     if (resolution.kind === 'undetected') {
       state.incrementalParser.invalidate(uri);
       markVendorUndetected(uri, resolution.reason);
@@ -237,7 +237,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
     }
 
     // Run with pre-indexed rules, then drop findings suppressed by inline
-    // sentriflow-disable comments or .sentriflow-suppressions.json (gecko#41)
+    // sentriflow-disable comments or .sentriflow-suppressions.json
     const { kept: results } = state.suppressionManager.applyToResults(
       document.uri,
       text,

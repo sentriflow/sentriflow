@@ -1,4 +1,4 @@
-// Values found in a config line by the sanitiser (gecko#60, design D8): offsets, category and kind.
+// Values found in a config line by the sanitiser: offsets, category and kind.
 
 import type { SanitizeCategory } from './types';
 

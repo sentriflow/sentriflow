@@ -1,6 +1,6 @@
 // packages/core/test/xml-format.test.ts
 //
-// PAN-OS XML configuration support (gecko#48). The XML export is converted
+// PAN-OS XML configuration support. The XML export is converted
 // into the hierarchy the brace display (`show config running`) produces, so
 // rules see the same nodes whichever format a configuration is exported in.
 

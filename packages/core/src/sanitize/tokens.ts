@@ -1,4 +1,4 @@
-// Unknown secret tokens of the config sanitiser (gecko#60, design D3 rule 7): a long random-looking
+// Unknown secret tokens of the config sanitiser: a long random-looking
 // token that no keyword names. Linear in the token length; nothing here builds a RegExp from input.
 
 import { isHexCode } from './chars';

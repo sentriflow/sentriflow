@@ -1,4 +1,4 @@
-// Names the config sanitiser keeps, and the shape of a domain name (gecko#60, design D9).
+// Names the config sanitiser keeps, and the shape of a domain name.
 // Values are matched by string scanning only; nothing here builds a RegExp from input.
 
 import { isHexCode } from './chars';

@@ -20,7 +20,7 @@ const flagged = (vendor: VendorSchema, config: string): string[] =>
     .filter((r) => !r.passed)
     .map((r) => r.nodeId);
 
-describe('NET-DOC-001 judges interface definitions only (gecko#43)', () => {
+describe('NET-DOC-001 judges interface definitions only', () => {
   test('VyOS: interface references in VRRP and OSPF are not definitions', () => {
     const config = `interfaces {
     ethernet eth0 {

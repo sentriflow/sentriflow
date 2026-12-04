@@ -475,7 +475,7 @@ describe('MikroTik rules: quoted values are not properties', () => {
 
   test('MIK-SEC-006: security=private inside a comment is not SNMPv3', () => {
     const config = '/snmp\nset enabled=yes\n/snmp community\nset [ find default=yes ] disabled=yes\nadd name=monitoring comment="security=private planned" addresses=10.0.0.0/8\n';
-    expect(failuresOf(MikrotikSnmpV3Required, config)[0]?.message).toContain('"****" uses insecure SNMPv1/v2c'); // the community, masked by the engine (gecko#85)
+    expect(failuresOf(MikrotikSnmpV3Required, config)[0]?.message).toContain('"****" uses insecure SNMPv1/v2c'); // the community, masked by the engine
   });
 
   test('MIK-HA-002: "passive" inside a comment does not make a template passive', () => {

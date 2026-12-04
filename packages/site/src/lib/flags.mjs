@@ -42,7 +42,7 @@ export const VSCODE_RULE_LINKS = false;
 
 /**
  * True once a release carries the config sanitiser and the share-config
- * intake is turned on (gecko#60: the owner flips it, with the other steps of
+ * intake is turned on (the owner flips it, with the other steps of
  * "Turning intake on" in docs/config-intake.md; tests/github/intake-hold.test.ts
  * keeps the flag, the place of the issue form and the links to it together).
  * It turns on every link to the issue form: the "Open the issue form" button

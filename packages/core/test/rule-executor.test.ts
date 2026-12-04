@@ -101,7 +101,7 @@ describe('RuleExecutor', () => {
       expect(result?.message).not.toContain('Intentional crash');
     });
 
-    test('should return every result of a rule that reports several findings (gecko#62)', () => {
+    test('should return every result of a rule that reports several findings', () => {
       const rule: IRule = {
         id: 'TEST-MULTI',
         selector: 'interface',

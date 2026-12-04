@@ -104,7 +104,7 @@ runs:
         else
           target=("$SF_PATH")
         fi
-        # gecko#52: only passed when set, so older CLI versions keep working
+        only passed when set, so older CLI versions keep working
         scan=()
         if [ -n "$SF_JOBS" ] && [ "$SF_JOBS" != "1" ]; then
           scan+=(--jobs "$SF_JOBS")

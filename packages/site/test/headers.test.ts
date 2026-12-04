@@ -57,7 +57,7 @@ describe('_headers matcher', () => {
     for (const path of ['/play/', '/play/examples/NET-AAA-003.js']) expect(headersFor(blocks, path)['cache-control']).toBeUndefined();
   });
 
-  test('/play/share.* (the share panel module, gecko#60 Task 8) is cached for good under the playground policy', () => {
+  test('/play/share.* (the share panel module Task 8) is cached for good under the playground policy', () => {
     const blocks = parseHeaders(readFileSync(join(import.meta.dir, '..', 'public', '_headers'), 'utf8'));
     const h = headersFor(blocks, '/play/share.89abcdef.js');
     expect(h['cache-control']).toBe('public, max-age=31536000, immutable');

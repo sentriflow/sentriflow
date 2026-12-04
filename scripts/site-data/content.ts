@@ -1,4 +1,4 @@
-// Loader for the website content files (gecko#60): per-rule YAML under
+// Loader for the website content files: per-rule YAML under
 // `content/rules/`, `vendors.yaml` and `removed-rules.yaml`. Hand-written type
 // guards, no schema dependency. Every problem names the file it came from.
 

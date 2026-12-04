@@ -1,6 +1,6 @@
 name: Share-config intake
 
-# Scans a config shared through the share-config issue form (gecko#60, decision 0024) and posts one
+# Scans a config shared through the share-config issue form and posts one
 # comment and one label: scan-clean, needs-sanitising or manual-scan. A maintainer still reads every
 # submission before accepting it.
 #

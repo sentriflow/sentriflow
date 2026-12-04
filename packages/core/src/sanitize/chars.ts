@@ -1,4 +1,4 @@
-// Character tests shared by the config sanitiser modules (gecko#60).
+// Character tests shared by the config sanitiser modules.
 
 /** True for the UTF-16 code of `0`-`9`, `A`-`F` or `a`-`f`. */
 export const isHexCode = (code: number): boolean =>

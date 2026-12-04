@@ -1,6 +1,6 @@
 // packages/cli/test/secret-masking.e2e.test.ts
 //
-// Secret values never reach the CLI output (gecko#60, gecko#85):
+// Secret values never reach the CLI output:
 // configurations whose secrets hold spaces, escaped quotes, a trailing option,
 // a second secret keyword and unicode are scanned in every output format,
 // passed results included, and no piece of a secret may appear. Some lines

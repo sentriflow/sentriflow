@@ -1,6 +1,6 @@
 // packages/cli/test/json-stream.test.ts
 //
-// Streamed JSON output (gecko#60). JSON.stringify of a very large report
+// Streamed JSON output. JSON.stringify of a very large report
 // exceeds V8's maximum string length under Node ("Invalid string length"),
 // so reports are serialised in pieces. The text must be byte-identical to
 // JSON.stringify(value, null, 2).

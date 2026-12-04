@@ -1,5 +1,5 @@
 /**
- * removed-rules.yaml (gecko#60) must list exactly the rule ids that shipped in a
+ * removed-rules.yaml must list exactly the rule ids that shipped in a
  * release and are no longer in the engine, each with a valid release and
  * replacement.
  */

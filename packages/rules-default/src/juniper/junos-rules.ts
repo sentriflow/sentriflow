@@ -110,7 +110,7 @@ const GROUP_CONTENT = 'Configuration group content is not judged.';
 
 /**
  * A failed result for one offending entry, anchored on its header line.
- * Aggregate rules return one of these per offender (gecko#62).
+ * Aggregate rules return one of these per offender.
  */
 const offenderResult = (
   ruleId: string,
@@ -940,7 +940,7 @@ const activeBgpPeers = (bgp: ConfigNode): JunosBgpPeer[] =>
   getBgpPeers(bgp).filter((p) => p.neighborNode || hasChildCommand(p.groupNode, 'allow'));
 
 /**
- * Findings for peers that fail a check (gecko#62): one at the group when none
+ * Findings for peers that fail a check: one at the group when none
  * of its peers comply, otherwise one at each neighbor that does not.
  */
 const groupPeerFindings = (
@@ -1994,7 +1994,7 @@ export const JunosIpsecEncryption: IRule = {
     if (!ipsec) {
       return passResult('JUN-VPN-002', node, 'IPsec not configured.');
     }
-    // One finding per offending proposal or proposal-set, at its own line (gecko#62).
+    // One finding per offending proposal or proposal-set, at its own line.
     const findings: RuleResult[] = [];
     const advice = 'Use AES-256-CBC or AES-256-GCM.';
     for (const proposal of findStanzas(ipsec, /^proposal\s/i)) {
@@ -2044,7 +2044,7 @@ export const JunosIkeDpd: IRule = {
     if (!ike) {
       return passResult('JUN-VPN-003', node, 'IKE not configured.');
     }
-    // One finding per gateway, at its own line (gecko#62).
+    // One finding per gateway, at its own line.
     const findings = findStanzas(ike, /^gateway\s/i)
       .filter((gateway) => !hasDpdEnabled(gateway))
       .map((gateway) =>
@@ -2126,7 +2126,7 @@ export const JunosNonstopRouting: IRule = {
 };
 
 // ============================================================================
-// Secret storage (gecko#60)
+// Secret storage
 // ============================================================================
 
 /** Leaves whose single value is a secret. */
@@ -2323,7 +2323,7 @@ export const JunosSecretStorage: IRule = {
 };
 
 // ============================================================================
-// Paid-only rules opened from the former commercial set (gecko#60)
+// Paid-only rules opened from the former commercial set
 // ============================================================================
 
 /**
@@ -2718,7 +2718,7 @@ export const allJuniperRules: IRule[] = [
   JunosFlowMonitoring,
   JunosNonstopRouting,
   JunosSecretStorage,
-  // Paid-only rules opened (gecko#60)
+  // Paid-only rules opened
   JunosOspfInterfaceAuth,
   JunosIcmpRateLimit,
   JunosBgpTtlSecurity,

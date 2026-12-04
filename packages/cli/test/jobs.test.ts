@@ -1,6 +1,6 @@
 // packages/cli/test/jobs.test.ts
 //
-// --jobs parsing and worker-count policy (gecko#52).
+// --jobs parsing and worker-count policy.
 
 import { describe, expect, test } from 'bun:test';
 import os from 'os';

@@ -1,4 +1,4 @@
-// PAN-OS rule helpers read `any` inside a member list (gecko#60).
+// PAN-OS rule helpers read `any` inside a member list.
 
 import { describe, expect, test } from 'bun:test';
 import { PaloAltoPANOSSchema, SchemaAwareParser } from '../src';

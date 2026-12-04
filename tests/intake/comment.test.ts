@@ -1,4 +1,4 @@
-// The share-config intake comment and labels (gecko#60 Task 10): fixed sentences, category names,
+// The share-config intake comment and labels: fixed sentences, category names,
 // rule ids and integers; never a value from the config or from the gitleaks report.
 import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

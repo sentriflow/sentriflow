@@ -1,6 +1,6 @@
 // packages/cli/src/parallel/protocol.ts
 //
-// Data exchanged between the CLI and its scan workers (gecko#52). Everything
+// Data exchanged between the CLI and its scan workers. Everything
 // here is plain data: workers rebuild rules, plugins and suppressions from the
 // same resolved inputs as the main thread instead of receiving functions.
 

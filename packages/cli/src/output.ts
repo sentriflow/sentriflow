@@ -1,6 +1,6 @@
 // packages/cli/src/output.ts
 //
-// Report output on stdout (gecko#60).
+// Report output on stdout.
 //
 // Under Node, writes to a pipe are asynchronous: calling process.exit() right
 // after a large console.log drops whatever the pipe has not taken yet, so a
@@ -136,7 +136,7 @@ function remainingBudget(v: object, budget: number): number {
 /**
  * Serialises `value` exactly like `JSON.stringify(value, null, 2)`, yielding
  * the text in pieces of roughly `chunkSize` characters, so a report is never
- * held as one string (gecko#60). Like JSON.stringify, it throws a TypeError
+ * held as one string. Like JSON.stringify, it throws a TypeError
  * for a circular structure or a BigInt, and yields nothing for a value that
  * does not serialise (undefined, a function or a symbol).
  */

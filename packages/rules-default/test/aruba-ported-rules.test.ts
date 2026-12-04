@@ -338,7 +338,7 @@ describe('Open rules: false-positive fixes folded in from the former commercial 
     });
 });
 
-describe('Common: ARU-RAD-001 / ARU-TAC-001 server keys (gecko#43)', () => {
+describe('Common: ARU-RAD-001 / ARU-TAC-001 server keys', () => {
     const SW = 'hostname "SW1"\nmodule 1 type j9729a\n';
 
     test('AOS-CX: an inline ciphertext key on the host line is a key', () => {

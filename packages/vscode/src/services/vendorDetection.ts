@@ -1,5 +1,5 @@
 /**
- * Vendor detection and parser-warning notices (gecko#65)
+ * Vendor detection and parser-warning notices
  *
  * Decides which vendor a document is scanned with and builds the diagnostics
  * that tell the user when detection failed or the parser had to guess. Free

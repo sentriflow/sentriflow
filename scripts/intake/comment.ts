@@ -1,4 +1,4 @@
-// The comment and labels of the share-config intake scan (gecko#60 Task 10). The comment is built
+// The comment and labels of the share-config intake scan. The comment is built
 // from fixed sentences, category names, field names, gitleaks rule ids that match RULE_ID, and integers: no value
 // from the config or from the gitleaks report can reach it. The result is validated again here, so a
 // result.json that is missing or not the expected shape reads as `manual` (ruling B14).

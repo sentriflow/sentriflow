@@ -1,4 +1,4 @@
-// Placeholder generators of the config sanitiser (gecko#60, design D1 and D4).
+// Placeholder generators of the config sanitiser.
 // Values are only ever matched by string scanning or Map/Set lookup; nothing
 // here builds a RegExp from input, and no message holds an input value.
 

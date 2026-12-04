@@ -1,6 +1,6 @@
 // packages/rules-default/test/xml-format-findings.test.ts
 //
-// Findings-level check for PAN-OS XML configurations (gecko#48): the XML
+// Findings-level check for PAN-OS XML configurations: the XML
 // export and the brace display of one configuration must produce the same
 // rule findings, and the findings must point at lines of the XML.
 

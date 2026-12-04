@@ -1,4 +1,4 @@
-// Writes the site data file (gecko#60): everything the website knows about the
+// Writes the site data file: everything the website knows about the
 // engine, in one JSON file. The site reads that file and never the engine.
 //
 //   bun scripts/site-data.ts [--engine-root <dir>] [--out <file>]

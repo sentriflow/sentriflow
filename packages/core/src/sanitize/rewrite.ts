@@ -1,4 +1,4 @@
-// Pass 2 of the config sanitiser (gecko#60, design D3 rules 5 to 7, D4 to D9): the rewrite. Each
+// Pass 2 of the config sanitiser: the rewrite. Each
 // line gets the claims of pass 1 plus what the pattern rules find in the rest, and the claimed
 // values are replaced left to right, so placeholders are numbered in order of first appearance.
 // A replacement equal to its value is no replacement: it is not a span and is not counted.

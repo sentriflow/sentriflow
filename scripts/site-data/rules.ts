@@ -1,4 +1,4 @@
-// Rule records for the website (gecko#60): one SiteRule per engine rule,
+// Rule records for the website: one SiteRule per engine rule,
 // joining the rule's own metadata, the hand-written content, a run of its
 // failing example, corpus prevalence and release history. The active rule list
 // is `engine.rules` and nothing else; content for an unknown id is ignored.

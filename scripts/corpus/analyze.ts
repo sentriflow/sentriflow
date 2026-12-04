@@ -1,5 +1,5 @@
 /**
- * Per-file corpus analysis, aggregation and the markdown report (gecko#43).
+ * Per-file corpus analysis, aggregation and the markdown report.
  * Pure apart from timing; the CLI wrapper is run.ts.
  */
 

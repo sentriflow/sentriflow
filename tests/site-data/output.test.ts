@@ -1,5 +1,5 @@
 /**
- * The site data file (gecko#60): scripts/site-data.ts writes one JSON file and
+ * The site data file: scripts/site-data.ts writes one JSON file and
  * the website reads nothing else.
  */
 import { describe, it, expect, beforeAll } from 'bun:test';

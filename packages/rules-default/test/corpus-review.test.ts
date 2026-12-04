@@ -1,5 +1,5 @@
 // Regression tests for false positives found by hand-reviewing the rules that
-// decision 0002 point 4 flagged on the real-world corpus (gecko#43): newly
+// decision 0002 point 4 flagged on the real-world corpus: newly
 // exported rules firing on more than 20% of their vendor's device files.
 // Each case is reduced from a corpus file.
 
@@ -72,7 +72,7 @@ describe('Arista EOS', () => {
         expect(failures(LoggingRequired, missing, AristaEOSSchema)).toHaveLength(1);
     });
 
-    // Each matching line scanned every top-level line: 2.1 s for 10,000 lines (gecko#60).
+    // Each matching line scanned every top-level line: 2.1 s for 10,000 lines.
     test('ARI-SYS-002, ARI-SYS-003: linear in the number of ntp and logging lines', () => {
         const cases: [IRule, string, string, string][] = [
             [AristaNtpRequired, 'ntp trusted-key', 'ntp server 10.0.0.1', 'ntp authenticate'],

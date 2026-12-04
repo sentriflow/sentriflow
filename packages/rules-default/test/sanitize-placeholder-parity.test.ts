@@ -1,6 +1,6 @@
 // The sanitiser's placeholders must not be placeholders to the rules (a rule skips such a value), and
 // the rules' isPlaceholderSecret must be the one list the sanitiser keeps (core's isPlaceholderValue).
-// The sanitiser lives in core and is not exported until the sanitizeConfig task (gecko#60).
+// The sanitiser lives in core and is not exported until the sanitizeConfig task.
 
 import { expect, test } from 'bun:test';
 import { isPlaceholderValue } from '@sentriflow/core';

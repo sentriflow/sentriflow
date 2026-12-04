@@ -1,5 +1,5 @@
 /**
- * The site's only source of engine facts (gecko#60): the JSON file written by
+ * The site's only source of engine facts: the JSON file written by
  * scripts/site-data.ts before every build, dev run and type-check. Nothing
  * under src/ imports the engine.
  */

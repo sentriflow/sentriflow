@@ -2628,7 +2628,7 @@ export const LagLacpRequired: IRule = {
 };
 
 // ============================================================================
-// Secret storage (gecko#60)
+// Secret storage
 // ============================================================================
 
 /** Leaves whose value is a secret saved with a hash/hash2/custom suffix. */

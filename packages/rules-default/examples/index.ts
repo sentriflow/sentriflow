@@ -47,7 +47,7 @@ export interface RuleExample {
     fail: string;
     /**
      * Number of failed results `fail` must produce. Set it for rules that
-     * report one finding per offending entry (gecko#62).
+     * report one finding per offending entry.
      */
     failCount?: number;
     /** Config the rule must evaluate and accept. */
@@ -224,7 +224,7 @@ policy-options {
 }`,
     },
     // ---- TS: JunOS (ported from the former commercial set) ----------------
-    // ---- TS: Juniper, opened from the former commercial set (gecko#60) -----
+    // ---- TS: Juniper, opened from the former commercial set -----
     // Partial port: an interface without authentication in an area where other
     // interfaces have it. An area with none stays with JSON-JUNOS-004.
     'JUN-CTRL-001': {
@@ -1064,7 +1064,7 @@ routing-options {
         pass: `username admin privilege 15 algorithm-type scrypt secret cisco123
 `,
     },
-    // ---- TS: Cisco rules in the website's home demonstration (gecko#60) ----
+    // ---- TS: Cisco rules in the website's home demonstration ----
     'NET-AAA-003': {
         vendor: 'cisco',
         fail: `enable password EXAMPLE-ONLY
@@ -1380,7 +1380,7 @@ router ospf 1
  no ip directed-broadcast
 `,
     },
-    // gecko#59: reference rules on the Cisco IOS symbol table.
+    // reference rules on the Cisco IOS symbol table.
     'CISCO-REF-001': {
         vendor: 'cisco',
         fail: `ip access-list extended Web
@@ -1463,7 +1463,7 @@ interface GigabitEthernet0/1
 `,
     },
     // ---- TS: Arista --------------------------------------------------------
-    // gecko#79: interface-level spanning-tree lines must not count as a missing mode.
+    // interface-level spanning-tree lines must not count as a missing mode.
     'ARI-STP-001': {
         vendor: 'arista',
         fail: `spanning-tree mst 0 priority 4096
@@ -1478,7 +1478,7 @@ interface Ethernet1
 `,
     },
     // ---- TS: Arista EOS, ported from the former commercial set (0001 S3a) --
-    // ---- TS: Arista, opened from the former commercial set (gecko#60) -----
+    // ---- TS: Arista, opened from the former commercial set -----
     'ARI-API-001': {
         vendor: 'arista',
         fail: `management api http-commands
@@ -2940,7 +2940,7 @@ set 0 memory-lines=5000
 set 3 remote=192.0.2.50
 `,
     },
-    // ---- FortiGate (one finding per offending entry, gecko#62) ------------
+    // ---- FortiGate (one finding per offending entry) ------------
     'FGT-ADMIN-001': {
         vendor: 'fortinet',
         fail: `config system admin
@@ -3269,7 +3269,7 @@ end
 end
 `,
     },
-    // ---- JunOS (one finding per offending entry, gecko#62) ----------------
+    // ---- JunOS (one finding per offending entry) ----------------
     'JUN-IF-001': {
         vendor: 'junos',
         fail: `interfaces {
@@ -3447,7 +3447,7 @@ end
     }
 }`,
     },
-    // ---- VyOS (one finding per offending entry, gecko#62) -----------------
+    // ---- VyOS (one finding per offending entry) -----------------
     'VYOS-SYS-004': {
         vendor: 'vyos',
         fail: `system {
@@ -3784,7 +3784,7 @@ end
     }
 }`,
     },
-    // ---- Huawei VRP (one finding per offending entry, gecko#62) -----------
+    // ---- Huawei VRP (one finding per offending entry) -----------
     'HUAWEI-SYS-003': {
         vendor: 'huawei',
         fail: `snmp-agent
@@ -4865,7 +4865,7 @@ exit`,
     }
 }`,
     },
-    // ---- PAN-OS (one finding per offending entry, gecko#62) ---------------
+    // ---- PAN-OS (one finding per offending entry) ---------------
     'PAN-SEC-001': {
         vendor: 'paloalto',
         fail: `rulebase {
@@ -6751,7 +6751,7 @@ eapol status auto
 exit
 `,
     },
-    // ---- Extreme VOSS original open rules, unindented running-config (gecko#60)
+    // ---- Extreme VOSS original open rules, unindented running-config
     'VOSS-SYS-001': {
         vendor: 'voss',
         fail: `ssh
@@ -6900,7 +6900,7 @@ router isis enable
 dvr leaf 1
 `,
     },
-    // ---- Extreme EXOS original open rules, judged once per configuration (gecko#60)
+    // ---- Extreme EXOS original open rules, judged once per configuration
     'EXOS-SYS-001': {
         vendor: 'exos',
         fail: `enable ssh2
@@ -6986,7 +6986,7 @@ create mlag peer P2
 configure mlag peer "P1" ipaddress 10.0.0.2 vr VR-Default
 `,
     },
-    // ---- Secret storage (gecko#60) ----------------------------------------
+    // ---- Secret storage ----------------------------------------
     'CISCO-SEC-001': {
         vendor: 'cisco',
         fail: `tacacs-server key 7 0822455D0A16
@@ -7132,7 +7132,7 @@ router bgp 65000
    neighbor 192.0.2.1 password 8a ghijklGHIJKL==
 `,
     },
-    // ---- Aruba: whole-configuration SSH, time, syslog and AAA checks (gecko#60)
+    // ---- Aruba: whole-configuration SSH, time, syslog and AAA checks
     'ARU-SEC-001': {
         vendor: 'aoscx',
         fail: `hostname core-sw-01

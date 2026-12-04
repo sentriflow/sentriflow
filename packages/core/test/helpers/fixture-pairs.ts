@@ -303,7 +303,7 @@ export const PALOALTO_PANOS_FIXTURE_PAIRS: TestFixturePair[] = [
 
 /**
  * A PAN-OS configuration as a brace-format fixture and as an XML export
- * (gecko#48). The XML fixtures use the PAN-OS XML layout (`config` /
+ *. The XML fixtures use the PAN-OS XML layout (`config` /
  * `devices` / `localhost.localdomain` / `vsys1` wrappers, `<entry name>`
  * entries, `<member>` lists), so their hierarchy is not identical to the brace
  * fixtures (which start below the wrappers and repeat statements where PAN-OS
@@ -338,7 +338,7 @@ export const PALOALTO_PANOS_XML_FIXTURE_PAIRS: XmlFixturePair[] = [
 /**
  * Registry of brace-format pairs written two ways: one statement or block per
  * line ("indented"), and several blocks and statements per line ("flat").
- * Both must produce the same AST (gecko#46).
+ * Both must produce the same AST.
  */
 export const BRACE_COMPACT_FIXTURE_PAIRS: TestFixturePair[] = [
   {

@@ -1,7 +1,7 @@
 // packages/rules-default/test/exos-open-rules.test.ts
 // The original open Extreme EXOS rules (EXOS-SYS-001..004, EXOS-SEC-001..003,
 // EXOS-EAPS-001, EXOS-STACK-001, EXOS-MLAG-001) judge the whole configuration
-// once, like the ported rules (gecko#60). They used to select the very command
+// once, like the ported rules. They used to select the very command
 // they require, so a missing setting was never reported, and EAPS-001,
 // STACK-001 and MLAG-001 never failed. Basic fail/pass fixtures live in
 // fixture-coverage.test.ts; this file covers defaults and the corrections.

@@ -139,7 +139,7 @@ describe('Fixture coverage: PAN-OS set format', () => {
 
 describe('Fixture coverage: PAN-OS XML format', () => {
     // The XML export of each PAN-OS fixture must give the same findings as
-    // the brace display (gecko#48).
+    // the brace display.
     const rulesPromise = collectAllExportedRules();
     const summarize = (results: RuleResult[]) =>
         results.map((r) => `${r.passed ? 'PASS' : 'FAIL'} ${r.level} [${r.nodeId}] ${r.message}`).sort();
@@ -162,7 +162,7 @@ describe('Fixture coverage: PAN-OS XML format', () => {
     }
 });
 
-// Duplicate guard for rules opened from the former commercial set (gecko#60).
+// Duplicate guard for rules opened from the former commercial set.
 // Each id's `fail` fixture, run through every rule of that vendor, must not
 // produce a second finding on the same line with an equivalent message. To
 // guard a new port, add its id here (it must also have a FIXTURES entry).
@@ -219,7 +219,7 @@ describe('Fixture coverage: ported rules do not duplicate open rules', () => {
     }
 });
 
-describe('Fixture coverage: partial ports keep to their boundary (gecko#60)', () => {
+describe('Fixture coverage: partial ports keep to their boundary', () => {
     const rulesPromise = collectAllExportedRules();
     const run = async (id: string, config: string) => {
         const rule = (await rulesPromise).find((r) => r.id === id);
@@ -260,7 +260,7 @@ describe('Fixture coverage: partial ports keep to their boundary (gecko#60)', ()
     });
 });
 
-describe('Fixture coverage: Juniper and Arista partial ports keep to their boundary (gecko#60)', () => {
+describe('Fixture coverage: Juniper and Arista partial ports keep to their boundary', () => {
     const rulesPromise = collectAllExportedRules();
     const run = async (id: string, vendor: FixtureVendor, config: string) => {
         const rule = (await rulesPromise).find((r) => r.id === id);
@@ -626,7 +626,7 @@ security {
     }
 });
 
-describe('Fixture coverage: JUN-LOG-002 says what the missing stanza means (gecko#60)', () => {
+describe('Fixture coverage: JUN-LOG-002 says what the missing stanza means', () => {
     const rulesPromise = collectAllExportedRules();
 
     test('JUN-LOG-002 says no log stream is configured, without claiming logs never leave the device', async () => {
@@ -645,7 +645,7 @@ describe('Fixture coverage: JUN-LOG-002 says what the missing stanza means (geck
     });
 });
 
-describe('Fixture coverage: SRX rules evaluate logical systems (gecko#60)', () => {
+describe('Fixture coverage: SRX rules evaluate logical systems', () => {
     const rulesPromise = collectAllExportedRules();
     const run = async (id: string, config: string) => {
         const rule = (await rulesPromise).find((r) => r.id === id);
@@ -780,7 +780,7 @@ logical-systems {
     }
 });
 
-describe('Fixture coverage: CISCO-CTRL-003 checks each HSRP group (gecko#60)', () => {
+describe('Fixture coverage: CISCO-CTRL-003 checks each HSRP group', () => {
     const rulesPromise = collectAllExportedRules();
     const run = async (config: string) => {
         const rule = (await rulesPromise).find((r) => r.id === 'CISCO-CTRL-003');

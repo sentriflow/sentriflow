@@ -10,7 +10,7 @@ const failuresFor = (addressLine: string) => {
   return engine.run(nodes, [NoMulticastBroadcastIp]).filter((r) => !r.passed);
 };
 
-describe('NET-IP-001 address forms (gecko#76)', () => {
+describe('NET-IP-001 address forms', () => {
   test.each([
     ['IOS mask form host', 'ip address 10.0.0.1 255.255.255.0'],
     ['IOS /31 mask, low address', 'ip address 10.0.0.0 255.255.255.254'],
@@ -62,7 +62,7 @@ describe('NET-IP-001 address forms (gecko#76)', () => {
   });
 });
 
-describe('NET-IP-001 keyword forms (gecko#43)', () => {
+describe('NET-IP-001 keyword forms', () => {
   const globalFailures = (config: string) =>
     engine.run(parser.parse(config), [NoMulticastBroadcastIp]).filter((r) => !r.passed);
 

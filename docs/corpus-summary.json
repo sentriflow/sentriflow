@@ -1,8 +1,8 @@
 {
  "schemaVersion": 1,
  "run": {
-  "date": "2026-12-03",
-  "engineCommit": "43f910b56e49"
+  "date": "2026-12-04",
+  "engineCommit": "f66477e21c8d"
  },
  "totals": {
   "deviceFiles": 947,

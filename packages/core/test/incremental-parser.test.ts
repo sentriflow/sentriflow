@@ -376,7 +376,7 @@ interface GigabitEthernet0/0
   });
 });
 
-describe('IncrementalParser warnings (gecko#65)', () => {
+describe('IncrementalParser warnings', () => {
   const junos = 'system {\n    host-name r1;\n    services {\n        ssh;\n';
 
   test('getWarnings reports parser warnings of the cached document', () => {
@@ -415,7 +415,7 @@ describe('IncrementalParser warnings (gecko#65)', () => {
   });
 });
 
-describe('IncrementalParser matches a full parse after edits inside blocks (gecko#60)', () => {
+describe('IncrementalParser matches a full parse after edits inside blocks', () => {
   /** Lines `count` copies of `block(i)` long, to keep an edit under the full-reparse threshold. */
   const repeat = (count: number, block: (i: number) => string): string =>
     Array.from({ length: count }, (_, i) => block(i)).join('');

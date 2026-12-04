@@ -1,4 +1,4 @@
-// BGP session authentication by session type (gecko#43): eBGP peers without
+// BGP session authentication by session type: eBGP peers without
 // TCP-AO or TCP MD5 are warnings (BCP 194 / RFC 7454 section 5.1); iBGP peers
 // without it are info hints. TCP-AO counts as authentication.
 
@@ -317,7 +317,7 @@ describe('ARISTA-BGP-001: BGP session authentication by session type', () => {
 
 // NX-OS configures a neighbor as a section ("neighbor <ip>" with "remote-as" and
 // "password" under it) and shares settings through "template peer" and
-// "template peer-session" (gecko#60, Gap 3).
+// "template peer-session".
 describe('CISCO-BGP-002 on NX-OS', () => {
     const nxos = (config: string) => failures(CiscoBgpNeighborAuthentication, config, CiscoNXOSSchema);
 

@@ -1,4 +1,4 @@
-// Secret masking, fail closed (gecko#60, gecko#85): secret lines with
+// Secret masking, fail closed: secret lines with
 // canary values that hold spaces, quotes, escaped quotes, ";", "{", "#", a
 // trailing option or a second secret keyword, unicode or a very long run are
 // fed to every rule of every vendor (shipped or not). No result, failed or
@@ -86,7 +86,7 @@ export const CASES: readonly SecretCase[] = [
         vendor: CiscoIOSSchema,
         rules: ['CISCO-SEC-001', 'NET-AAA-003', 'NET-SEC-001', 'NET-SEC-004', 'CISCO-REF-002'],
         templates: [
-            // CISCO-REF-002 quotes the line of an undefined ACL (gecko#60 review I1)
+            // CISCO-REF-002 quotes the line of an undefined ACL
             'snmp-server community {V} RO 99',
             'snmp-server user U G v3 auth sha {V} priv aes 128 {V} access NOACL',
             'tacacs-server key {V}',
@@ -564,7 +564,7 @@ describe('secret masking fails closed (fuzz)', () => {
         });
     }
 
-    describe('no over-masking: weak secrets elsewhere leave other results as they were (gecko#85 review M5)', () => {
+    describe('no over-masking: weak secrets elsewhere leave other results as they were', () => {
         const fixtures = join(import.meta.dir, '..', '..', 'core', 'test', 'fixtures');
 
         test('huawei-vrp: "port trunk allow-pass vlan" is not a secret (HUAWEI-IF-003 keeps its message)', async () => {

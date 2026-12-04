@@ -1,4 +1,4 @@
-// The community corpus (gecko#60 Task 11): configs shared through the share-config issue form and
+// The community corpus: configs shared through the share-config issue form and
 // accepted by a maintainer with scripts/intake/accept.ts. They live in this repository under
 // tests/fixtures/community/<vendor-id>/<issue>.cfg, listed in index.json, under CC0 1.0, and the
 // corpus manifest reads them as the `community` source. A failure names files, never their text.

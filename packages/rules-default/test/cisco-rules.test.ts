@@ -869,7 +869,7 @@ snmp-server community public RO
 
             expect(failures).toHaveLength(1);
             expect(failures[0]?.ruleId).toBe('NET-SNMP-002');
-            expect(failures[0]?.message).toContain('Default SNMP community string "****"'); // masked by the engine (gecko#85)
+            expect(failures[0]?.message).toContain('Default SNMP community string "****"'); // masked by the engine
         });
 
         test('should fail when using "private" community', () => {
@@ -1042,7 +1042,7 @@ interface GigabitEthernet0/1
     });
 });
 
-// Global CDP/LLDP state (gecko#60). Sources and quotes: docs/vendor-defaults.md.
+// Global CDP/LLDP state. Sources and quotes: docs/vendor-defaults.md.
 describe('CDP/LLDP rules: global state', () => {
     const ios = new SchemaAwareParser();
     const nxos = new SchemaAwareParser({ vendor: CiscoNXOSSchema });
@@ -1249,10 +1249,10 @@ describe('Cisco Rules Integration', () => {
 
     test('allCiscoRules array should contain all expected rules', () => {
         // 24 open rules + 14 ported from the former commercial set (decision 0001 S3a)
-        // + 5 reference rules on the symbol table (gecko#59)
-        // + 2 secret storage rules (gecko#60)
-        // + 2 paid-only rules opened (gecko#60)
-        // + CISCO-MGMT-009 (gecko#60)
+        // + 5 reference rules on the symbol table
+        // + 2 secret storage rules
+        // + 2 paid-only rules opened
+        // + CISCO-MGMT-009
         expect(allCiscoRules.length).toBe(48);
     });
 
@@ -1431,7 +1431,7 @@ password encryption aes
 `)).toHaveLength(0);
         });
 
-        // NX-OS stores BGP neighbour keys as type 3 or 7, with no stronger form (gecko#60).
+        // NX-OS stores BGP neighbour keys as type 3 or 7, with no stronger form.
         test('NX-OS: a type 3 key in a BGP neighbour section is not judged', () => {
             expect(failures(CiscoNoPlaintextPasswords, fixture('nxos/telnet-bgp.cfg'), CiscoNXOSSchema)).toEqual([]);
         });
@@ -1552,7 +1552,7 @@ describe('CISCO-BGP-005: BGP neighbour-change logging', () => {
 });
 
 // ============================================================================
-// CISCO-MGMT-009: NX-OS "feature telnet" (gecko#60)
+// CISCO-MGMT-009: NX-OS "feature telnet"
 // ============================================================================
 
 describe('CISCO-MGMT-009: NX-OS Telnet feature', () => {

@@ -1,6 +1,6 @@
 // packages/core/src/symbols/cisco-ios.ts
 //
-// Cisco IOS / IOS XE symbol resolver (gecko#59, EXPERIMENTAL): finds the
+// Cisco IOS / IOS XE symbol resolver: finds the
 // named objects a configuration defines and the commands that refer to them.
 //
 // Names are kept exactly as written: IOS object names are case-sensitive.

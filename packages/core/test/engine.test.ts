@@ -155,7 +155,7 @@ interface GigabitEthernet1
     });
 });
 
-// gecko#62: a check may return one result per finding.
+// a check may return one result per finding.
 describe('RuleEngine: rules returning several results', () => {
     const parser = new SchemaAwareParser();
     const config = `

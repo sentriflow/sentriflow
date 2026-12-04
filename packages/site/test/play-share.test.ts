@@ -1,5 +1,5 @@
 /**
- * The "Sanitise to share" panel's pure parts (gecko#60 Task 8): the escaped preview,
+ * The "Sanitise to share" panel's pure parts: the escaped preview,
  * the summary line, the notices and the panel HTML with and without the contribute link.
  */
 import { describe, expect, test } from 'bun:test';

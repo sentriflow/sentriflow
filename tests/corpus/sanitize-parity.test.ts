@@ -1,4 +1,4 @@
-// Sanitiser parity (gecko#60, sanitiser design D10): sanitising a configuration changes neither
+// Sanitiser parity: sanitising a configuration changes neither
 // vendor detection nor the findings. Part (a) runs always, over the repository's own fixtures;
 // the community configs kept in tests/fixtures/community run always too; part (b) runs over the
 // fetched corpus when its cache is present:

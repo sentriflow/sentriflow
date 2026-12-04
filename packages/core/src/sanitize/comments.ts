@@ -1,4 +1,4 @@
-// Comment lines of the config sanitiser (gecko#60, design D3 rule 4 and D8): kept machine-written
+// Comment lines of the config sanitiser: kept machine-written
 // headers and their identity fields, inline directives, and free-text comments. Static patterns only,
 // all anchored and linear; nothing here builds a RegExp from config text.
 

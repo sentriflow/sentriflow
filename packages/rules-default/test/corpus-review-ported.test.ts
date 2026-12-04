@@ -1,4 +1,4 @@
-// Regression tests for the corpus review (decision 0002 point 4, gecko#43) of the
+// Regression tests for the corpus review (decision 0002 point 4) of the
 // Cisco IOS and Arista EOS rules ported from the former commercial set
 // (decision 0001 S3a). Each case is reduced from a corpus file whose finding was
 // noise before the fix.

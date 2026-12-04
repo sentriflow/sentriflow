@@ -1,5 +1,5 @@
 /**
- * Release history from git tags (gecko#60): which release first shipped each
+ * Release history from git tags: which release first shipped each
  * rule id, and which ids have ever shipped.
  */
 import { describe, it, expect } from 'bun:test';
