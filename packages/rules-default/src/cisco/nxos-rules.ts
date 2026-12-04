@@ -1160,6 +1160,230 @@ export const NxosNtpServerKeys: IRule = {
   }),
 };
 
+// ============================================================================
+// SNMP and control-plane policing
+// ============================================================================
+
+/** Words after `snmp-server user <name>`, lower-cased: the group, `auth ...`, `priv ...`, `enforcePriv`, ACLs. */
+const snmpUserWords = (node: ConfigNode): string[] => node.params.slice(3).map((w) => w.toLowerCase());
+
+/** `snmp-server user <name> enforcePriv` and `... use-ipv4acl|use-ipv6acl <acl>` are options of a user, not a definition. */
+const isSnmpUserDefinition = (words: string[]): boolean => {
+  const first = words[0];
+  if (words.length === 1 && first === 'enforcepriv') return false;
+  return first !== 'use-ipv4acl' && first !== 'use-ipv6acl';
+};
+
+const SNMP_USER_PRIV_ABSENT = 'This SNMPv3 user has neither authentication nor privacy.';
+
+/**
+ * NXOS-SNMP-001: SNMPv3 users must use authentication and privacy
+ *
+ * `snmp-server user <name> [<group>] [auth {md5 | sha | sha-256} <passphrase>
+ * [priv [aes-128] <passphrase>]]`. A user with `auth` and `priv` has the authPriv
+ * security level, "authentication and encryption". Keywords are matched per word,
+ * and `priv` only after the `auth` algorithm and passphrase, so a group or
+ * passphrase named like a keyword proves nothing. `enforcePriv` and ACL lines of a
+ * user are not definitions. Messages and node ids never carry a passphrase.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-simple_network_management_protocol.html
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ */
+export const NxosSnmpUserPriv: IRule = {
+  id: 'NXOS-SNMP-001',
+  selector: 'snmp-server user',
+  vendor: 'cisco-nxos',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'SNMPv3 users must use authentication and privacy (NX-OS)',
+    remediation:
+      'Configure each SNMPv3 user with authentication and privacy: "snmp-server user <name> <group> auth sha <auth-passphrase> priv aes-128 <priv-passphrase>".',
+    security: { cwe: ['CWE-319'] },
+    tags: tags('snmp', 'encryption', 'management'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const id = 'NXOS-SNMP-001';
+    const words = snmpUserWords(node);
+    if (!isSnmpUserDefinition(words)) return [];
+    const authAt = words.indexOf('auth');
+    // `auth <algorithm> <passphrase>`: `priv` is read only after them
+    if (authAt < 0 || words.length < authAt + 3) return failAt(id, node, 'warning', SNMP_USER_PRIV_ABSENT);
+    if (!words.slice(authAt + 3).includes('priv')) {
+      return failAt(id, node, 'warning', 'This SNMPv3 user has authentication but no privacy: its messages are not encrypted.');
+    }
+    return passAt(id, node, 'This SNMPv3 user uses authentication and privacy.');
+  },
+};
+
+const SNMP_ENFORCE_FAIL =
+  'SNMPv3 privacy is not enforced: the agent accepts messages without authentication and encryption.';
+
+/**
+ * NXOS-SNMP-002: SNMP must require privacy for every SNMPv3 message
+ *
+ * "By default, the SNMP agent in Cisco NX-OS accepts SNMPv3 messages without
+ * authentication and encryption." `snmp-server globalEnforcePriv` enforces
+ * privacy for all users; `snmp-server user <name> enforcePriv` does it for one
+ * user. Judged only when an `snmp-server user` or `snmp-server community` line
+ * exists. A community alone is judged too: the local accounts are SNMPv3 users
+ * of the agent whether or not a `snmp-server user` line is printed. Pass when
+ * the global line exists, or when at least one user is named and every user
+ * defined by a `snmp-server user` line also has an `enforcePriv` line.
+ *
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-simple_network_management_protocol.html
+ */
+export const NxosSnmpEnforcePriv: IRule = {
+  id: 'NXOS-SNMP-002',
+  vendor: 'cisco-nxos',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'SNMP must require privacy for every SNMPv3 message (NX-OS)',
+    remediation: 'Configure "snmp-server globalEnforcePriv" (or "snmp-server user <name> enforcePriv" for each user).',
+    security: { cwe: ['CWE-319'] },
+    tags: tags('snmp', 'encryption', 'management'),
+  },
+  check: judgedOnce((index) => {
+    const id = 'NXOS-SNMP-002';
+    const snmp = topMatching(index, /^snmp-server\s+(?:user|community)\s+\S/i);
+    const first = snmp[0];
+    if (!first) return [];
+    const global = topMatching(index, /^snmp-server\s+globalEnforcePriv\s*$/i)[0];
+    if (global) return [passAt(id, global.node, 'Privacy is enforced for every SNMPv3 message ("snmp-server globalEnforcePriv").')];
+    const defined = new Set<string>();
+    const enforced = new Map<string, NxosLine>();
+    for (const l of topMatching(index, /^snmp-server\s+user\s+\S/i)) {
+      const name = l.node.params[2];
+      const words = snmpUserWords(l.node);
+      if (name === undefined) continue;
+      if (words.length === 1 && words[0] === 'enforcepriv') {
+        if (!enforced.has(name)) enforced.set(name, l);
+      } else if (isSnmpUserDefinition(words)) {
+        defined.add(name);
+      }
+    }
+    const covered = [...defined].every((name) => enforced.has(name));
+    const proof = [...enforced.values()][0];
+    if (covered && proof) return [passAt(id, proof.node, 'Privacy is enforced for every SNMPv3 user.')];
+    return [failAt(id, first.node, 'info', SNMP_ENFORCE_FAIL, true)];
+  }),
+};
+
+const SNMP_ACL_WORDS: ReadonlySet<string> = new Set(['use-acl', 'use-ipv4acl', 'use-ipv6acl']);
+
+/** True when the words after a community name carry an ACL keyword; the value after `group` is a role name, not a keyword. */
+const communityHasAcl = (node: ConfigNode): boolean => {
+  const words = node.params.slice(3).map((w) => w.toLowerCase());
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w === 'group') i++;
+    else if (w !== undefined && SNMP_ACL_WORDS.has(w)) return true;
+  }
+  return false;
+};
+
+/**
+ * NXOS-SNMP-003: SNMP communities must be restricted by an ACL
+ *
+ * "an ACL should be applied that further restricts SNMP access". The ACL is
+ * applied with `snmp-server community <name> use-ipv4acl <acl>` (`use-acl` on
+ * older releases, `use-ipv6acl` for IPv6), and `show running-config` prints it as
+ * a line of its own, so the lines of one community are grouped by its exact name
+ * and the community is judged once, at its first line.
+ *
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-simple_network_management_protocol.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_s_cmds.html
+ */
+export const NxosSnmpCommunityAcl: IRule = {
+  id: 'NXOS-SNMP-003',
+  vendor: 'cisco-nxos',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'SNMP communities must be restricted by an ACL (NX-OS)',
+    remediation:
+      'Restrict each community to its management hosts with "snmp-server community <name> use-ipv4acl <acl>" ("use-acl" on older releases), or move to SNMPv3.',
+    security: { cwe: ['CWE-284'] },
+    tags: tags('snmp', 'access-control', 'management'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-SNMP-003';
+    const communities = new Map<string, { first: NxosLine; restricted: boolean }>();
+    for (const l of topMatching(index, /^snmp-server\s+community\s+\S/i)) {
+      const name = (l.node.params[2] ?? '').replace(/^["']|["']$/g, '');
+      const seen = communities.get(name);
+      const restricted = communityHasAcl(l.node);
+      if (seen) seen.restricted ||= restricted;
+      else communities.set(name, { first: l, restricted });
+    }
+    const results: RuleResult[] = [];
+    for (const { first, restricted } of communities.values()) {
+      if (!restricted) {
+        results.push(
+          failAt(id, first.node, 'warning', 'This SNMP community is not restricted by an ACL: any host that knows the community string can use it.')
+        );
+      }
+    }
+    if (results.length > 0) return results;
+    return [
+      passAt(id, anchor, communities.size === 0 ? 'No SNMP community is configured.' : 'Every SNMP community is restricted by an ACL.'),
+    ];
+  }),
+};
+
+const COPP_PROFILE = /^copp\s+profile\s+(?:strict|moderate|lenient|dense)(?=\s|$)/i;
+const CONTROL_PLANE_POLICY = /^service-policy\s+input\s+\S+/i;
+
+/**
+ * NXOS-CTRL-001: Control-plane policing must be applied
+ *
+ * "Strict policing is not applied by default when using POAP", and "If you
+ * select the skip option and do not configure CoPP protection, your Cisco NX-OS
+ * device can be vulnerable to DoS attacks". A policy is applied by `copp profile
+ * {strict | moderate | lenient | dense}`, or by `service-policy input <policy>`
+ * under `control-plane`. Absence is judged only on a whole configuration.
+ *
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-copp.html
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ */
+export const NxosCopp: IRule = {
+  id: 'NXOS-CTRL-001',
+  vendor: 'cisco-nxos',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Control-plane policing must be applied (NX-OS)',
+    remediation:
+      'Apply a CoPP policy: "copp profile strict" (or moderate, lenient, dense), or a "policy-map type control-plane" applied with "service-policy input <policy>" under "control-plane".',
+    security: { cwe: ['CWE-400'] },
+    tags: tags('copp', 'control-plane', 'dos'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-CTRL-001';
+    const profile = topMatching(index, COPP_PROFILE)[0];
+    if (profile) return [passAt(id, profile.node, 'A CoPP policy is applied.')];
+    const plane = topMatching(index, /^control-plane\s*$/i).find((l) =>
+      l.node.children.some((c) => CONTROL_PLANE_POLICY.test(c.id.trim()))
+    );
+    if (plane) return [passAt(id, plane.node, 'A CoPP policy is applied.')];
+    if (!index.whole) return [passAt(id, anchor, 'Not a whole configuration: control-plane policing is not judged.')];
+    return [
+      failAt(id, anchor, 'warning', 'No CoPP policy is applied: the control plane can be vulnerable to denial-of-service attacks.', true),
+    ];
+  }),
+};
+
 export const allNxosRules: IRule[] = [
   NxosSshKeyStrength,
   NxosSshAlgorithms,
@@ -1185,4 +1409,8 @@ export const allNxosRules: IRule[] = [
   NxosNtpServers,
   NxosNtpAuthenticate,
   NxosNtpServerKeys,
+  NxosSnmpUserPriv,
+  NxosSnmpEnforcePriv,
+  NxosSnmpCommunityAcl,
+  NxosCopp,
 ];

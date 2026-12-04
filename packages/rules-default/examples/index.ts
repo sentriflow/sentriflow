@@ -7428,6 +7428,48 @@ ntp server 192.0.2.30 key 42 use-vrf management
 ntp server 192.0.2.31 key 42 use-vrf management
 `,
     },
+    'NXOS-SNMP-001': {
+        vendor: 'nxos',
+        fail: `snmp-server user monitor network-operator auth sha example-auth
+`,
+        failCount: 1,
+        pass: `snmp-server user monitor network-operator auth sha example-auth priv aes-128 example-priv
+`,
+    },
+    'NXOS-SNMP-002': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+snmp-server user monitor network-operator auth sha example-auth priv aes-128 example-priv
+`,
+        failCount: 1,
+        pass: `hostname leaf1
+snmp-server user monitor network-operator auth sha example-auth priv aes-128 example-priv
+snmp-server globalEnforcePriv
+`,
+    },
+    'NXOS-SNMP-003': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+snmp-server community example-ro group network-operator
+`,
+        failCount: 1,
+        pass: `hostname leaf1
+ip access-list SNMP-ACL
+  10 permit udp 192.0.2.0/24 any eq snmp
+snmp-server community example-ro group network-operator
+snmp-server community example-ro use-ipv4acl SNMP-ACL
+`,
+    },
+    'NXOS-CTRL-001': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature ssh
+`,
+        failCount: 1,
+        pass: `hostname leaf1
+copp profile strict
+`,
+    },
     'JUN-SEC-002': {
         vendor: 'junos',
         fail: `system {

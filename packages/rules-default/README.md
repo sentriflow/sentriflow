@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->593<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->597<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -130,6 +130,10 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NXOS-NTP-001` | cisco-nxos | warning | Time-Synchronization | At least two NTP servers must be configured (NX-OS) |
 | `NXOS-NTP-002` | cisco-nxos | warning | Protocol-Security | NTP authentication must be enabled (NX-OS) |
 | `NXOS-NTP-003` | cisco-nxos | warning | Protocol-Security | Each NTP server must use a trusted authentication key (NX-OS) |
+| `NXOS-SNMP-001` | cisco-nxos | warning | Protocol-Security | SNMPv3 users must use authentication and privacy (NX-OS) |
+| `NXOS-SNMP-002` | cisco-nxos | info | Protocol-Security | SNMP must require privacy for every SNMPv3 message (NX-OS) |
+| `NXOS-SNMP-003` | cisco-nxos | warning | Protocol-Security | SNMP communities must be restricted by an ACL (NX-OS) |
+| `NXOS-CTRL-001` | cisco-nxos | warning | Service-Hardening | Control-plane policing must be applied (NX-OS) |
 | `JUN-SYS-001` | juniper-junos | error | Authentication | - |
 | `JUN-SYS-002` | juniper-junos | warning | Session-Management | - |
 | `JUN-SYS-003` | juniper-junos | warning | Logging | - |
