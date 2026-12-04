@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `getIdleTimeoutParts(node)` (Huawei VRP helpers): the idle timeout of a `user-interface` as `{ minutes, seconds }` (`idle-timeout 0 30` is 0 minutes 30 seconds; the last `idle-timeout` line counts), or `undefined`. `getIdleTimeout` is unchanged: it still returns the minutes of the first `idle-timeout` line.
+
 ## [0.12.0] - 2026-12-04
 
 ### Breaking

@@ -100,6 +100,20 @@ describe('judgeOnce', () => {
         expect(engine.run(parseExample('arista', 'hostname sw1\n'), [rule]).map((r) => r.passed)).toEqual([true]);
     });
 
+    test('searchNested finds a marker that the parser nested under the line before', () => {
+        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing');
+        const nested: IRule = {
+            ...ruleWith(judge),
+            check: judgeOnce(judge, { wholeMarker: /^sysname\s+\S/i, searchNested: true }),
+        };
+        const top: IRule = { ...ruleWith(judge), check: judgeOnce(judge, { wholeMarker: /^sysname\s+\S/i }) };
+        const text = '[V200R003C00]\n#\n sysname R1\n';
+        const engine = new RuleEngine();
+        expect(engine.run(parseExample('huawei', text), [top]).map((r) => r.passed)).toEqual([true]);
+        expect(engine.run(parseExample('huawei', text), [nested]).map((r) => r.passed)).toEqual([false]);
+        expect(engine.run(parseExample('huawei', 'interface Vlanif1\n ip address 192.0.2.1 255.255.255.0\n'), [nested]).map((r) => r.passed)).toEqual([true]);
+    });
+
     test('a fragment keeps findings that are not about an absent setting', () => {
         const fragment = 'interface Ethernet1\n   description access\n';
         const results = run(

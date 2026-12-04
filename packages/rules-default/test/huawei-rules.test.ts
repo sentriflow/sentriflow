@@ -83,7 +83,8 @@ describe('Huawei System Rules', () => {
     });
 
     test('should fail when NTP has no server', () => {
-      const config = `ntp-service
+      const config = `sysname R1
+ntp-service
  enable`;
       const results = runRule(NtpRequired, config);
       const failures = results.filter((r) => !r.passed);
@@ -93,15 +94,15 @@ describe('Huawei System Rules', () => {
     test('judges one-line ntp-service commands once, by any unicast-server line', () => {
       const withServer = ['ntp-service server disable', 'ntp-service unicast-server 10.0.0.10', 'ntp-service source-interface LoopBack0'].join('\n');
       expect(runRule(NtpRequired, withServer).filter((r) => !r.passed)).toEqual([]);
-      const without = ['ntp-service server disable', 'ntp-service source-interface LoopBack0'].join('\n');
+      const without = ['sysname R1', 'ntp-service server disable', 'ntp-service source-interface LoopBack0'].join('\n');
       const failures = runRule(NtpRequired, without).filter((r) => !r.passed);
-      expect(failures.map((f) => f.nodeId)).toEqual(['ntp-service server disable']);
+      expect(failures.map((f) => [f.nodeId, f.absent])).toEqual([['sysname R1', true]]);
     });
 
     // Each ntp-service line scanned the whole configuration: 4.4 s for
     // 10,000 lines.
     test('is linear in the number of ntp-service lines', () => {
-      const lines = Array.from({ length: 10_000 }, (_, i) => `ntp-service unicast-peer 10.${(i >> 8) & 255}.${i & 255}.1`);
+      const lines = ['sysname R1', ...Array.from({ length: 10_000 }, (_, i) => `ntp-service unicast-peer 10.${(i >> 8) & 255}.${i & 255}.1`)];
       for (const [last, failed] of [['ntp-service unicast-server 10.0.0.10', 0], ['ntp-service source-interface LoopBack0', 1]] as const) {
         const ast = parseHuawei([...lines, last].join('\n'));
         const start = performance.now();
@@ -344,13 +345,20 @@ describe('Huawei VTY Rules', () => {
   });
 
   describe('HUAWEI-VTY-003: VTY Idle Timeout Required', () => {
-    test('should fail when no idle timeout is configured', () => {
+    test('should pass when no idle timeout is configured (the default applies)', () => {
       const config = `user-interface vty 0 4
  authentication-mode aaa`;
       const results = runRule(VtyIdleTimeoutRequired, config);
-      const failures = results.filter((r) => !r.passed);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+      expect(results.map((r) => r.message)).toEqual(["No idle-timeout is configured: VRP's default timeout applies."]);
+    });
+
+    test('should fail when the idle timeout is switched off', () => {
+      const config = `user-interface vty 0 4
+ idle-timeout 0 0`;
+      const failures = runRule(VtyIdleTimeoutRequired, config).filter((r) => !r.passed);
       expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('idle timeout');
+      expect(failures[0]?.message).toContain('disables the timeout');
     });
 
     test('should pass when idle timeout is configured', () => {

@@ -38,6 +38,13 @@ export interface JudgeOnceOptions {
    * `hostname`, `sysname`, `switchname` or `version` line.
    */
   wholeMarker?: RegExp;
+  /**
+   * Look for the marker in nested statements too. A platform that prints its
+   * global lines indented (Huawei VRP after a `[V200R003C00]` banner) gets
+   * them nested under the line before, so `sysname` is not a top-level
+   * statement there.
+   */
+  searchNested?: boolean;
 }
 
 const DEFAULT_WHOLE_MARKER = /^(?:hostname|sysname|switchname|version)\s+\S/i;
@@ -63,10 +70,19 @@ const indexOf = (ast: ConfigNode[]): WholeConfigIndex => {
 };
 
 /** Whether the statements are a whole configuration rather than a fragment or an editor snippet. */
-const isWhole = (index: WholeConfigIndex, marker: RegExp): boolean =>
-  index.anchor !== undefined &&
-  index.anchor.source !== 'snippet' &&
-  index.statements.some((s) => marker.test(s.id.trim()));
+const hasMarker = (nodes: readonly ConfigNode[], marker: RegExp, nested: boolean): boolean => {
+  const stack = [...nodes];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (!node) continue;
+    if (marker.test(node.id.trim())) return true;
+    if (nested) stack.push(...node.children);
+  }
+  return false;
+};
+
+const isWhole = (index: WholeConfigIndex, marker: RegExp, nested: boolean): boolean =>
+  index.anchor !== undefined && index.anchor.source !== 'snippet' && hasMarker(index.statements, marker, nested);
 
 const FRAGMENT_MESSAGE =
   'Not judged: this is not a whole configuration (a fragment or an editor selection), so a setting it does not contain is not reported as missing.';
@@ -87,7 +103,7 @@ export const judgeOnce =
     const anchor = index.anchor;
     if (anchor === undefined || anchor !== node) return [];
     const judged = judge(index.statements, anchor, context);
-    if (isWhole(index, options.wholeMarker ?? DEFAULT_WHOLE_MARKER)) return judged;
+    if (isWhole(index, options.wholeMarker ?? DEFAULT_WHOLE_MARKER, options.searchNested === true)) return judged;
     const results = Array.isArray(judged) ? judged : [judged];
     const kept = results.filter((r) => r.absent !== true);
     if (kept.length > 0 || results.length === 0) return kept;

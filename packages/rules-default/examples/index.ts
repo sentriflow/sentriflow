@@ -4160,6 +4160,7 @@ ospf 1 router-id 10.255.0.1
         vendor: 'huawei',
         fail: `isis 1
  network-entity 49.0001.0100.0000.0001.00
+ area-authentication-mode md5 cipher %^%#key%^%# all-send-only
 `,
         pass: `isis 1
  is-level level-1
@@ -4171,11 +4172,72 @@ ospf 1 router-id 10.255.0.1
         vendor: 'huawei',
         fail: `isis 1
  network-entity 49.0001.0100.0000.0001.00
- domain-authentication-mode simple cipher %^%#key%^%#
+ domain-authentication-mode md5 cipher %^%#key%^%# all-send-only
 `,
         pass: `isis 1
  network-entity 49.0001.0100.0000.0001.00
  domain-authentication-mode hmac-sha256 key-id 1 cipher %^%#key%^%#
+`,
+    },
+    'HUAWEI-SSH-002': {
+        vendor: 'huawei',
+        fail: `sysname R1
+telnet server enable
+`,
+        pass: `sysname R1
+telnet server enable
+undo telnet server enable
+`,
+    },
+    'HUAWEI-LOG-001': {
+        vendor: 'huawei',
+        fail: `sysname R1
+undo info-center enable
+`,
+        pass: `sysname R1
+undo info-center enable
+info-center enable
+`,
+    },
+    'HUAWEI-LOG-002': {
+        vendor: 'huawei',
+        fail: `sysname R1
+info-center enable
+`,
+        pass: `sysname R1
+info-center loghost 192.0.2.10
+`,
+    },
+    'HUAWEI-SYS-002': {
+        vendor: 'huawei',
+        fail: `sysname R1
+ntp-service enable
+`,
+        pass: `sysname R1
+ntp-service unicast-server 192.0.2.1
+`,
+    },
+    'HUAWEI-SYS-004': {
+        vendor: 'huawei',
+        fail: `snmp-agent
+snmp-agent community read cipher %^%#key1%^%#
+snmp-agent community write cipher %^%#key2%^%#
+`,
+        failCount: 2,
+        pass: `snmp-agent
+snmp-agent sys-info version v3
+snmp-agent usm-user v3 admin
+`,
+    },
+    'HUAWEI-VTY-003': {
+        vendor: 'huawei',
+        fail: `user-interface vty 0 4
+ authentication-mode aaa
+ idle-timeout 0 0
+`,
+        pass: `user-interface vty 0 4
+ authentication-mode aaa
+ idle-timeout 10 0
 `,
     },
     'HUAWEI-VRRP-001': {

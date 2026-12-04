@@ -465,7 +465,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `HUAWEI-LOG-001` | huawei-vrp | warning | Logging | - |
 | `HUAWEI-LOG-002` | huawei-vrp | warning | Logging | - |
 | `HUAWEI-SSH-001` | huawei-vrp | info | Service-Hardening | - |
-| `HUAWEI-SSH-002` | huawei-vrp | info | Service-Hardening | - |
+| `HUAWEI-SSH-002` | huawei-vrp | warning | Service-Hardening | - |
 | `HUAWEI-BGP-003` | huawei-vrp | error | Routing | - |
 | `HUAWEI-BGP-004` | huawei-vrp | warning | Routing | - |
 | `HUAWEI-BGP-005` | huawei-vrp | warning | Routing | - |
