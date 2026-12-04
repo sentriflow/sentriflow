@@ -225,6 +225,58 @@ policy-options {
     }
 }`,
     },
+    // ---- TS: JunOS system -------------------------------------------------
+    'JUN-SYS-001': {
+        vendor: 'junos',
+        fail: `system {
+    host-name r1;
+    services {
+        ssh;
+    }
+}`,
+        pass: `system {
+    host-name r1;
+    root-authentication {
+        encrypted-password "$6$EXAMPLE$EXAMPLE"; ## SECRET-DATA
+    }
+    services {
+        ssh;
+    }
+}`,
+    },
+    // NETCONF over SSH alone does not count: the rule looks for `ssh` under services.
+    'JUN-SYS-002': {
+        vendor: 'junos',
+        fail: `system {
+    services {
+        netconf {
+            ssh;
+        }
+    }
+}`,
+        pass: `system {
+    services {
+        ssh;
+        netconf {
+            ssh;
+        }
+    }
+}`,
+    },
+    // A boot server is not a server: the rule looks for `server` under ntp.
+    'JUN-SYS-004': {
+        vendor: 'junos',
+        fail: `system {
+    ntp {
+        boot-server 192.0.2.123;
+    }
+}`,
+        pass: `system {
+    ntp {
+        server 192.0.2.123;
+    }
+}`,
+    },
     // ---- TS: JunOS (ported rules) ----------------
     // ---- TS: Juniper, more ported rules -----
     // Partial port: an interface without authentication in an area where other
@@ -7175,12 +7227,12 @@ feature ssh
         vendor: 'junos',
         fail: `system {
     radius-server {
-        10.0.0.1 {
+        192.0.2.11 {
             secret "$9$abcdefgh"; ## SECRET-DATA
         }
     }
     tacplus-server {
-        10.0.0.2 {
+        192.0.2.12 {
             secret "tacplain";
         }
     }
@@ -7191,7 +7243,7 @@ feature ssh
         pseudorandom-function hmac-sha2-256;
     }
     radius-server {
-        10.0.0.1 {
+        192.0.2.11 {
             secret "$8$aes256-gcm$hmac-sha2-256$100$abc$def$ghi$jkl"; ## SECRET-DATA
         }
     }
