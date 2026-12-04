@@ -53,7 +53,7 @@ Do not report security vulnerabilities in a public issue. Use **Report a vulnera
 
 ## Sharing a Config
 
-A real device config helps the parser and the rules more than any test we write. To prepare one, sanitise it first (in the playground, or with `sentriflow sanitize <file>`; both run on your machine) and read the result yourself. [Share a config](https://www.sentriflow.com.au/community/share-config/) on the website explains each step and says when the form for sharing opens. A shared config is public and is released under CC0 1.0. A maintainer reads every submission before accepting it into `tests/fixtures/community/`; [docs/config-intake.md](docs/config-intake.md) is that procedure.
+A real device config helps the parser and the rules more than any test we write. To prepare one, sanitise it first (in the playground, or with `sentriflow sanitize <file>`; both run on your machine) and read the result yourself. [Share a config](https://www.sentriflow.com.au/community/share-config/) on the website explains each step; then [open the share-config issue form](https://github.com/sentriflow/sentriflow/issues/new?template=share-config.yml) and paste the sanitised config. A shared config is public and is released under CC0 1.0. A maintainer reads every submission before accepting it into `tests/fixtures/community/`; [docs/config-intake.md](docs/config-intake.md) is that procedure.
 
 ## Development Setup
 

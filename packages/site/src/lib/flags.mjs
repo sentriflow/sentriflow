@@ -52,4 +52,4 @@ export const VSCODE_RULE_LINKS = false;
  * preview and the copy still work, but the site offers no way to contribute.
  * @type {boolean}
  */
-export const SHARE_CONFIG = false;
+export const SHARE_CONFIG = true;

@@ -570,6 +570,18 @@ test.describe('Sanitise to share', () => {
   });
 
   test('without SHARE_CONFIG the panel has no contribute link; with an issue-form URL its href is that fixed address', async ({ page }) => {
+    // Serve /play/ as a build with the given SHARE_CONFIG state, whatever the flag is in this build.
+    const withShareConfigUrl = async (url: string): Promise<void> => {
+      await page.unrouteAll({ behavior: 'wait' });
+      await page.route('**/play/', async (route) => {
+        const res = await route.fetch();
+        const body = (await res.text()).replace(/"shareConfigUrl":"[^"]*"/, `"shareConfigUrl":${JSON.stringify(url)}`);
+        await route.fulfill({ response: res, body });
+      });
+    };
+
+    // A build with SHARE_CONFIG off: #play-data carries no address.
+    await withShareConfigUrl('');
     await page.goto('/play/');
     const data = JSON.parse((await page.locator('#play-data').textContent()) ?? '{}') as { shareConfigUrl: string };
     expect(data.shareConfigUrl).toBe('');
@@ -579,11 +591,7 @@ test.describe('Sanitise to share', () => {
     await expect(page.getByRole('button', { name: 'Copy sanitised config' })).toBeVisible();
 
     // The same page as a build with SHARE_CONFIG on: #play-data carries the address.
-    await page.route('**/play/', async (route) => {
-      const res = await route.fetch();
-      const body = (await res.text()).replace('"shareConfigUrl":""', `"shareConfigUrl":${JSON.stringify(ISSUE_FORM)}`);
-      await route.fulfill({ response: res, body });
-    });
+    await withShareConfigUrl(ISSUE_FORM);
     await page.goto('/play/');
     await openPanel(page);
     const link = page.getByRole('link', { name: 'Contribute this config' });

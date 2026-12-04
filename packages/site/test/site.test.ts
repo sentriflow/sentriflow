@@ -495,7 +495,7 @@ describe('playground page (plan 1b Task 4)', () => {
     const d = playData();
     expect(d.shareUrl).toBe(assets().share);
     expect(page.split(assets().share).length - 1).toBe(1);
-    expect(SHARE_CONFIG).toBe(false); // the owner flips it once a release carries the sanitiser
+    expect(SHARE_CONFIG).toBe(true); // turned on once 0.12.0 carried the sanitiser
     expect(siteLinks.shareConfig).toBe(ISSUE_FORM);
     expect(d.shareConfigUrl).toBe(SHARE_CONFIG ? ISSUE_FORM : '');
   });
