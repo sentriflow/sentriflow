@@ -220,6 +220,9 @@ policy-options {
         host 192.0.2.9 {
             any notice;
         }
+        file messages {
+            any notice;
+        }
     }
 }`,
     },
@@ -490,6 +493,7 @@ policy-options {
         pass: `security {
     log {
         mode stream;
+        source-address 192.0.2.1;
         stream SIEM {
             host {
                 192.0.2.50;
@@ -3645,7 +3649,13 @@ end
     family inet {
         filter PROTECT-RE {
             term SSH {
-                from protocol tcp;
+                from {
+                    source-address {
+                        192.0.2.0/24;
+                    }
+                    protocol tcp;
+                    destination-port 22;
+                }
                 then accept;
             }
             term DENY {

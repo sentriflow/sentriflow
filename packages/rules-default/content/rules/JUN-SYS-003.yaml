@@ -20,4 +20,7 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/directing-system-log-messages-to-a-remote-destination.html
   - title: "Juniper Junos OS CLI reference: syslog (System)"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/syslog-edit-system.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/system-logging-on-a-single-chassis-system.html
+  date: 2026-12-04
 topic: syslog-destination

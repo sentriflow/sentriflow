@@ -2,12 +2,5 @@ title: "A top-level forwarding-options stanza should configure traffic sampling"
 checks: |
   Reads the top-level `forwarding-options` stanza on Juniper Junos. Without a statement starting with `sampling` under it, it is `info` on the `forwarding-options` line: "J-Flow/NetFlow sampling not configured. Consider enabling for traffic analysis." Any `sampling` statement passes, including `sampling { disable; }` and a sampling instance with no output, and the rule does not look for a firewall filter with the `sample` action or for sampling on an interface.
 
-  A configuration without a top-level `forwarding-options` stanza is not evaluated: it gets no result, so the rule says nothing about a device that has no such stanza. A `forwarding-options` stanza in a logical system or a configuration group is not judged, and what `apply-groups` adds is not worked out, so sampling set only in a group is reported. Statements outside `forwarding-options` are not read.
-why: |
-  On MX, M and T Series routers, traffic sampling copies traffic to a Physical Interface Card (PIC) that performs flow accounting while the router forwards the packet to its original destination. Sampling needs more than the `sampling` statement: a firewall filter term with the `sample` action modifier and `accept`, applied to the interfaces whose traffic you want to sample, and a `family` statement under `forwarding-options sampling` (or a sampling instance) for each address family the filter samples. Without that `family` statement the commit fails.
-sources:
-  - title: "Juniper Junos OS: Configuring Traffic Sampling on MX, M and T Series Routers"
-    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/flow-monitoring/topics/concept/services-configuring-traffic-sampling.html
-  - title: "Juniper Junos OS CLI reference: sampling (Forwarding Options)"
-    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/sampling-edit-forwarding-options.html
+  A configuration without a top-level `forwarding-options` stanza is not evaluated: it gets no result, so the rule says nothing about a device that has no such stanza. A `forwarding-options` stanza in a logical system or a configuration group is not judged, and what `apply-groups` adds is not worked out, so sampling set only in a group is reported. A `sampling` marked `inactive:` is not counted. In brace form, a top-level `forwarding-options` written on one line, such as `forwarding-options sampling input rate 1000;`, is not judged, and one displayed as `protect: forwarding-options { ... }` gets no result. Statements outside `forwarding-options` are not read.
 topic: flow-sampling
