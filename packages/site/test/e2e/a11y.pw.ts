@@ -2,7 +2,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { checkOtherSample, engineReady, indexableRuleId } from './helpers';
+import { checkOtherSample, engineReady, frameworksBase, indexableRuleId } from './helpers';
 
 const SCHEMES = ['light', 'dark'] as const;
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
@@ -35,6 +35,17 @@ for (const scheme of SCHEMES) {
       await page.goto('/ci/');
       expect(await violations(page)).toEqual([]);
     });
+
+    // The flag-on markup (plan 1C Task 12): dist/ once FRAMEWORKS_PUBLISHED is on, else the fixture build.
+    for (const path of ['/frameworks/', '/frameworks/nist-csf/', '/rules/NET-MGMT-001/']) {
+      test(`${path} with the framework pages published has no axe violations`, async ({ page }) => {
+        await page.goto(`${frameworksBase}${path}`);
+        // Not vacuous: the page is a flag-on page (the footer links the index; a rule page has its section).
+        await expect(page.locator('footer a[href="/frameworks/"]')).toBeAttached();
+        if (path.startsWith('/rules/')) await expect(page.locator('#controls')).toBeAttached();
+        expect(await violations(page)).toEqual([]);
+      });
+    }
 
     test('/play/ as prerendered has no axe violations', async ({ page }) => {
       await page.goto('/play/');

@@ -1,0 +1,42 @@
+---
+/**
+ * "Related controls" (site design 3.4, 6.2; plan 1C Task 11): the framework
+ * controls whose setting this rule checks, from the checked mapping files.
+ * Only frameworks the site data marks `published` are shown (FRAMEWORKS_PUBLISHED
+ * on, at least five related rules: preflight A7, C12), each linked to its
+ * /frameworks/<slug>/ page. Rendered only when there is a row to show. No
+ * counts and no badges: the intro and the disclaimer say what a row means.
+ */
+import { frameworkRefLabel, RELATED_CONTROLS_INTRO, relatedControls, relatedControlsDisclaimer } from '../lib/text';
+import type { SiteFramework, SiteRule } from '../lib/types';
+
+interface Props {
+  rule: SiteRule;
+  frameworks: SiteFramework[];
+}
+const { rule, frameworks } = Astro.props;
+const { refs, checks, names } = relatedControls(rule, frameworks);
+---
+{refs.length > 0 && (
+  <section aria-labelledby="controls">
+    <h2 id="controls">Related controls</h2>
+    <p>{RELATED_CONTROLS_INTRO}</p>
+    <div class="table-scroll controls" tabindex="0" role="region" aria-label={`Controls related to ${rule.id}`}>
+      <table>
+        <caption class="sr">Controls related to {rule.id}</caption>
+        <thead><tr><th scope="col">Framework</th><th scope="col">Control</th><th scope="col">How the rule relates</th></tr></thead>
+        <tbody>
+          {refs.map((ref) => (
+            <tr data-framework={ref.framework}>
+              <td><a href={`/frameworks/${ref.framework}/`}>{frameworkRefLabel(ref)}</a></td>
+              <td><span class="control-id">{ref.controlId}</span> {ref.controlTitle}</td>
+              <td>{ref.note}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    {checks.map((c) => <p class="small sources">Checked against <a class="ext" href={c.source.url}>{c.source.title}</a> on {c.date}.</p>)}
+    <p class="small muted">{relatedControlsDisclaimer(names)}</p>
+  </section>
+)}

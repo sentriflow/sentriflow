@@ -1,0 +1,76 @@
+---
+/**
+ * One page per published framework (site design 3.6, plan 1C Task 12,
+ * decision 0022 §5), at /frameworks/<slug>/. A framework is published when
+ * FRAMEWORKS_PUBLISHED was on as the site data was written and it has at least
+ * five related rules (site data `published`, preflight A7); no other framework
+ * gets a page. The disclaimer comes first after the H1 and again in one line
+ * under the table. Controls in file order; CIS grouped by benchmark. No counts,
+ * no coverage figures, no badges, no downloads, and no "Run only these rules"
+ * (the CLI cannot select rules by framework).
+ */
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import Callout from '../../../components/Callout.astro';
+import FrameworkTable from '../../../components/FrameworkTable.astro';
+import { getSiteData } from '../../../lib/data';
+import { frameworkFileUrl } from '../../../lib/site';
+import {
+  frameworkChecks, frameworkDescription, frameworkDisclaimer, frameworkGroups, frameworkHeading, frameworkLabel, frameworkNotSettings, frameworkRowsHeading, frameworkTitleNote,
+  howMappingsWereChosen,
+} from '../../../lib/text';
+
+export function getStaticPaths() {
+  return getSiteData().frameworks.filter((f) => f.published).map((f) => ({ params: { slug: f.slug } }));
+}
+
+const { slug } = Astro.params;
+const framework = getSiteData().frameworks.find((f) => f.slug === slug && f.published);
+if (!framework) throw new Error(`No published framework ${slug}`);
+const label = frameworkLabel(framework);
+const heading = frameworkHeading(framework);
+const disclaimer = frameworkDisclaimer(framework);
+const groups = frameworkGroups(framework);
+const titleNote = frameworkTitleNote(framework);
+const crumbs = [{ label: 'Frameworks', href: '/frameworks/' }, { label }];
+---
+<BaseLayout title={heading} description={frameworkDescription(framework)} path={`/frameworks/${framework.slug}/`} breadcrumbs={crumbs}>
+<div class="wrap page framework">
+  <h1>{heading}</h1>
+  <Callout kind="note"><p>{disclaimer}</p></Callout>
+
+  <section aria-labelledby="chosen">
+    <h2 id="chosen">How these were chosen</h2>
+    <p>{howMappingsWereChosen(framework)}</p>
+    {framework.source !== undefined && frameworkChecks(framework.controls).map((c) => (
+      <p class="sources">Checked against <a class="ext" href={c.source.url}>{c.source.title}</a> on {c.date}.</p>
+    ))}
+    <p><a class="ext" href={frameworkFileUrl(framework.slug)}>The mapping data file</a></p>
+  </section>
+
+  <section aria-labelledby="by-requirement">
+    <h2 id="by-requirement">{frameworkRowsHeading(framework)}</h2>
+    {titleNote !== undefined && <p>{titleNote}</p>}
+    {groups.map((g) => g.benchmark === undefined ? (
+      <FrameworkTable framework={framework} controls={g.controls} label={heading} />
+    ) : (
+      <Fragment>
+        <h3 id={g.benchmark.id}>{g.benchmark.name} {g.benchmark.version}</h3>
+        {frameworkChecks(g.controls).map((c) => (
+          <p class="sources">Checked against <a class="ext" href={c.source.url}>{c.source.title}</a> on {c.date}.</p>
+        ))}
+        <FrameworkTable framework={framework} controls={g.controls} benchmark={g.benchmark} label={`${g.benchmark.name} ${g.benchmark.version}: related SentriFlow rules`} />
+      </Fragment>
+    ))}
+    <p class="small muted">{disclaimer}</p>
+  </section>
+
+  <section aria-labelledby="limits">
+    <h2 id="limits">What this page cannot tell you</h2>
+    <ul>
+      <li>Whether a device is in scope.</li>
+      <li>Whether a compensating control exists.</li>
+      <li>{frameworkNotSettings(framework)}</li>
+    </ul>
+  </section>
+</div>
+</BaseLayout>

@@ -36,7 +36,7 @@ See [LICENSE](LICENSE) for the full text.
 
 ## Scope
 
-All rule logic is open source and everything in this repository is Apache-2.0, except the shared device configs described below. Rules do not carry framework control mappings (NIST CSF, PCI DSS, CIS); the project does not ship them.
+All rule logic is open source and everything in this repository is Apache-2.0, except the shared device configs described below. Rules carry no framework tags; the related NIST CSF 2.0 controls are published in `packages/rules-default/content/frameworks/nist-csf.yaml`. That file quotes NIST CSF 2.0 subcategory ids and statements from NIST CSWP 29, a NIST publication.
 
 ## Shared Device Configs
 

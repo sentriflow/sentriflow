@@ -8,13 +8,16 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve, sep } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { ABOUT_PLACEHOLDER, CI_PAGE, PLAYGROUND, SHARE_CONFIG, VENDOR_PAGES, VSCODE_RULE_LINKS } from '../src/lib/flags.mjs';
+import { ABOUT_PLACEHOLDER, CI_PAGE, FRAMEWORKS_PUBLISHED, PLAYGROUND, REVIEWED_FRAMEWORKS, SHARE_CONFIG, VENDOR_PAGES, VSCODE_RULE_LINKS } from '../src/lib/flags.mjs';
 import { claim2, ruleLinksShipped, versionAtLeast } from '../src/lib/home';
 import { readSnippet, type SnippetName } from '../src/lib/snippets';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
 import { PRERELEASE_404, prereleaseProblems } from './prerelease-pages';
+import { expectedH2s as expectedRuleH2s, relatedControlsProblems } from './related-controls';
+import { bannedWordHits, brokenLinks, sitemapEntries, type SitemapEntry } from './dist-checks';
+import { frameworkPagesProblems } from './framework-pages';
 import { EXPERIMENTAL_MEANS, buildLabel, catalogueDescription, categorySlug, engineLabel, experimentalReason, renderMessage } from '../src/lib/text';
 import { buildPlayground } from '../scripts/build-playground';
 import { links as siteLinks } from '../src/lib/site';
@@ -646,7 +649,12 @@ describe('other pages', () => {
       for (const n of sub.matchAll(/<loc>([^<]+)<\/loc>/g)) locs.push(n[1] ?? '');
     }
     // Exactly the indexable pages (the catalogue included): no noindex rule page (unfinished or removed) is listed.
-    expect(locs.sort()).toEqual([...INDEXED, '/rules/', '/vendors/', ...DATA.vendors.map((v) => `/vendors/${v.id}/`), ...INDEXABLE_RULES].map((p) => `${ORIGIN}${p}`).sort());
+    // Framework pages only for published frameworks, with their index (plan 1C Task 12).
+    const published = DATA.frameworks.filter((f) => f.published).map((f) => `/frameworks/${f.slug}/`);
+    const frameworks = published.length > 0 ? ['/frameworks/', ...published] : [];
+    expect(locs.sort()).toEqual(
+      [...INDEXED, '/rules/', '/vendors/', ...DATA.vendors.map((v) => `/vendors/${v.id}/`), ...INDEXABLE_RULES, ...frameworks].map((p) => `${ORIGIN}${p}`).sort(),
+    );
     expect(INDEXABLE_RULES.length).toBeGreaterThan(0);
   });
 
@@ -725,28 +733,7 @@ describe('every page', () => {
   // Ruling C6: the words are banned in site prose. Config text and engine output
   // in <pre>/<code> (`$9$` secrets, for example) are not prose, so they are left out.
   test('has no banned words (prices, accounts, compliance claims, CVSS, "<level> severity")', () => {
-    const banned = [
-      /\bprice\b/i,
-      /[$€£]\s?\d[\d,]*(?:\.\d+)?(?![\w$])/, // a price; `$9$abc` (a Junos secret) is not one
-      /\b\d+(?:\.\d+)?\s?(?:USD|AUD|EUR)\b/,
-      /\bSign In\b/i,
-      /\bsubscription\b/i,
-      /\bcompliant\b/i,
-      /\bcvss\b/i,
-      /\b(?:critical|high|medium|low)[- ]severity\b/i,
-    ];
-    for (const file of files()) {
-      const prose = readFileSync(file, 'utf8')
-        .replace(/<pre\b[\s\S]*?<\/pre>/g, ' ')
-        .replace(/<code\b[\s\S]*?<\/code>/g, ' ');
-      for (const word of banned) {
-        expect({ file: relative(DIST, file), word: String(word), hit: word.test(prose) }).toEqual({
-          file: relative(DIST, file),
-          word: String(word),
-          hit: false,
-        });
-      }
-    }
+    expect(bannedWordHits(DIST)).toEqual([]);
   });
 
   test('the banned-word patterns catch prices and severity words but not config secrets', () => {
@@ -803,49 +790,7 @@ describe('every page', () => {
   });
 
   test('every internal link resolves to a built file, an anchor, or a redirect', () => {
-    const redirects = read('_redirects')
-      .split(/\r?\n/)
-      .map((l) => l.trim().split(/\s+/)[0] ?? '')
-      .filter((src) => src.startsWith('/'));
-    const ids = new Map<string, Set<string>>();
-    const idsOf = (file: string): Set<string> => {
-      let set = ids.get(file);
-      if (!set) {
-        set = new Set([...readFileSync(file, 'utf8').matchAll(/\sid="([^"]+)"/g)].map((m) => m[1] ?? ''));
-        ids.set(file, set);
-      }
-      return set;
-    };
-    const broken: string[] = [];
-    for (const file of files()) {
-      const html = readFileSync(file, 'utf8');
-      for (const m of html.matchAll(/\s(?:href|src)="([^"]+)"/g)) {
-        const raw = m[1] ?? '';
-        if (/^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith('//')) continue; // external, mailto
-        const [pathPart = '', hash] = raw.split('#');
-        let target = file;
-        if (pathPart) {
-          if (!pathPart.startsWith('/')) {
-            broken.push(`${relative(DIST, file)}: relative link ${raw}`);
-            continue;
-          }
-          const path = pathPart.split('?')[0] ?? '';
-          const isRedirect = redirects.some((src) =>
-            src.endsWith('*') ? path.startsWith(src.slice(0, -1)) : path === src,
-          );
-          if (isRedirect && !hash) continue;
-          target = join(DIST, ...pageFile(path).split('/'));
-          if (!target.startsWith(DIST + sep) || !existsSync(target)) {
-            broken.push(`${relative(DIST, file)}: ${raw}`);
-            continue;
-          }
-        }
-        if (hash && target.endsWith('.html') && !idsOf(target).has(hash)) {
-          broken.push(`${relative(DIST, file)}: missing anchor ${raw}`);
-        }
-      }
-    }
-    expect(broken).toEqual([]);
+    expect(brokenLinks(DIST)).toEqual([]);
   });
 });
 
@@ -856,17 +801,6 @@ const CAVEAT = 'The corpus is public lab and example configurations, not product
 const ALLOWED = new Set(
   'html head meta title link script body svg symbol path circle use a header nav main footer section article aside div span p h1 h2 h3 ol ul li dl dt dd pre code figure figcaption details summary table caption thead tbody tr th td meter strong em br button'.split(' '),
 );
-const H2_ORDER = [
-  'What it checks',
-  'Why it matters',
-  'A config that fails',
-  'A config that passes',
-  'How to fix it',
-  'What it reports',
-  'How often it fires',
-  'How to suppress it',
-  'Related rules',
-];
 
 function rulePage(id: string): string {
   return read(`rules/${id}/index.html`);
@@ -896,22 +830,9 @@ function h2s(html: string): string[] {
   return [...body.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => decode(m[1] ?? '').trim());
 }
 
-/** An unfinished page leads with the fix, then what it reports, then whatever else it has (site design 3.4). */
-const ADOPT_ORDER = ['How to fix it', 'What it reports', 'What it checks', 'Why it matters', 'A config that fails', 'A config that passes', 'How often it fires', 'How to suppress it', 'Related rules'];
-
+/** Section order (site design 3.4) for this build's data: shared with frameworks-build.test.ts. */
 function expectedH2s(r: SiteRule): string[] {
-  const present: Record<string, boolean> = {
-    'What it checks': r.checks !== undefined,
-    'Why it matters': r.why !== undefined,
-    'A config that fails': r.examples !== undefined,
-    'A config that passes': r.examples !== undefined,
-    'How to fix it': true,
-    'What it reports': !r.indexable && r.messages.length > 0,
-    'How often it fires': true,
-    'How to suppress it': true,
-    'Related rules': r.sameCheck.length > 0 || r.sameCategory.length > 0,
-  };
-  return (r.indexable ? H2_ORDER : ADOPT_ORDER).filter((h) => present[h]);
+  return expectedRuleH2s(r, DATA.frameworks);
 }
 
 function jsonLdBlocks(html: string): string[] {
@@ -921,6 +842,57 @@ function jsonLdBlocks(html: string): string[] {
 // An indexable rule for Cisco IOS only: the title test below expects "(Cisco IOS)".
 const r = DATA.rules.find((x) => x.indexable && x.vendors.length === 1 && x.vendors[0] === 'cisco-ios');
 if (!r) throw new Error('no indexable Cisco IOS rule in the site data (Task 5 guarantees one)');
+
+describe('related controls (plan 1C Task 11)', () => {
+  test('a framework is published only with FRAMEWORKS_PUBLISHED on and at least five related rules (preflight A7)', () => {
+    expect(DATA.frameworks.map((f) => f.slug)).toEqual(['nist-csf']);
+    for (const f of DATA.frameworks) {
+      expect({ slug: f.slug, published: f.published }).toEqual({ slug: f.slug, published: FRAMEWORKS_PUBLISHED && REVIEWED_FRAMEWORKS.includes(f.slug) && f.ruleCount >= 5 });
+    }
+  });
+
+  test('rule pages show the related controls of published frameworks only, and link only published framework pages', () => {
+    // The data carries the refs either way; the pages show them once the sample of mappings has been reviewed (0022 §5).
+    expect(DATA.rules.filter((x) => x.frameworks.length > 0).length).toBeGreaterThan(0);
+    expect(relatedControlsProblems(DIST, DATA)).toEqual([]);
+  });
+
+  test('pages say "Related controls" and link /frameworks/ exactly when FRAMEWORKS_PUBLISHED is on (the other state: frameworks-build.test.ts)', () => {
+    const hits = htmlFiles().filter((f) => {
+      const html = readFileSync(f, 'utf8');
+      return html.includes('Related controls') || html.includes('href="/frameworks/');
+    });
+    if (FRAMEWORKS_PUBLISHED) expect(hits.length).toBeGreaterThan(0);
+    else expect(hits.map((f) => relative(DIST, f))).toEqual([]);
+  });
+});
+
+describe('framework pages (plan 1C Task 12)', () => {
+  test('dist/ has the framework pages, the footer link and the sitemap entries exactly when FRAMEWORKS_PUBLISHED is on', () => {
+    // Every framework has at least five rules, so the flag alone decides (preflight A7).
+    expect(DATA.frameworks.every((f) => f.ruleCount >= 5)).toBe(true);
+    expect(existsSync(join(DIST, 'frameworks', 'index.html'))).toBe(FRAMEWORKS_PUBLISHED);
+    for (const f of DATA.frameworks) expect({ slug: f.slug, page: existsSync(join(DIST, 'frameworks', f.slug, 'index.html')) }).toEqual({ slug: f.slug, page: FRAMEWORKS_PUBLISHED });
+    expect(read('index.html').includes('<a href="/frameworks/">Frameworks</a>')).toBe(FRAMEWORKS_PUBLISHED);
+    expect(sitemapEntries(DIST).some((e) => e.loc.startsWith(`${ORIGIN}/frameworks/`))).toBe(FRAMEWORKS_PUBLISHED);
+  });
+
+  test('what dist/ has of them is right for its data: pages, index, disclaimer, rows, wording, footer, sitemap', () => {
+    expect(frameworkPagesProblems(DIST, DATA, REPO)).toEqual([]);
+  });
+
+  test('the SITE_FRAMEWORKS_PUBLISHED override works both ways, and anything else leaves the default (preflight B12)', () => {
+    const flag = (value: string | undefined): string => {
+      const env: Record<string, string | undefined> = { ...process.env, SITE_FRAMEWORKS_PUBLISHED: value };
+      if (value === undefined) delete env['SITE_FRAMEWORKS_PUBLISHED'];
+      const r = Bun.spawnSync([process.execPath, '-e', "import { FRAMEWORKS_PUBLISHED } from './src/lib/flags.mjs'; console.log(FRAMEWORKS_PUBLISHED)"], { cwd: SITE, env, stdout: 'pipe', stderr: 'pipe' });
+      return r.stdout.toString().trim();
+    };
+    const fallback = flag(undefined);
+    expect(['true', 'false']).toContain(fallback);
+    expect([flag('1'), flag('0'), flag('yes'), flag('')]).toEqual(['true', 'false', fallback, fallback]);
+  });
+});
 
 describe('rule pages', () => {
   test('every active rule id has a page', () => {
@@ -1828,21 +1800,6 @@ function navHrefs(html: string): string[] {
   return [...nav.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1] ?? '');
 }
 
-interface SitemapEntry {
-  loc: string;
-  lastmod: string | undefined;
-}
-
-function sitemapEntries(): SitemapEntry[] {
-  const out: SitemapEntry[] = [];
-  for (const m of read('sitemap-index.xml').matchAll(/<loc>([^<]+)<\/loc>/g)) {
-    const sub = read((m[1] ?? '').slice(ORIGIN.length));
-    for (const u of sub.matchAll(/<url>([\s\S]*?)<\/url>/g)) {
-      out.push({ loc: u[1]?.match(/<loc>([^<]+)<\/loc>/)?.[1] ?? '', lastmod: u[1]?.match(/<lastmod>([^<]+)<\/lastmod>/)?.[1] });
-    }
-  }
-  return out;
-}
 
 describe('navigation and rule links (Task 13)', () => {
   test('the header has Playground, Rules, Vendors, CI and Community, internal and in that order; About is not in it', () => {
@@ -2109,7 +2066,7 @@ describe('titles and descriptions of every indexable page (rulings C2, C3)', () 
 });
 
 describe('sitemap lastmod (ruling C5, Task 13)', () => {
-  const entries = sitemapEntries();
+  const entries = sitemapEntries(DIST);
   const byPath = (path: string): SitemapEntry | undefined => entries.find((e) => e.loc === `${ORIGIN}${path}`);
 
   test('every <url> has a <lastmod> in ISO form', () => {

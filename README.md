@@ -50,11 +50,11 @@ line vty 0 4                           ← No access-class (unrestricted access)
 
 **Use cases:**
 - Pre-deployment validation in CI/CD pipelines
-- Security audits and compliance checks
+- Security hardening checks
 - Configuration drift detection
 - Enforcing organizational standards
 
-> **Note**: SentriFlow is a configuration validation tool that assesses alignment with security standards and policies. It provides technical control assessments but does not certify compliance with regulatory frameworks. Final compliance certification is the responsibility of qualified auditors.
+> **Note**: SentriFlow is a linter. It checks configuration settings; it does not assess or certify compliance with any standard.
 
 ---
 
@@ -224,7 +224,7 @@ See the **[Rule Authoring Guide](docs/RULE_AUTHORING_GUIDE.md)** for complete do
 
 SentriFlow is open source under the Apache License 2.0. The engine, CLI, VS Code extension and every built-in rule are in this repository; each check ships with its severity, description, remediation text and security metadata in `@sentriflow/rules-default`.
 
-Rules do not carry framework control mappings (which rule maps to which NIST CSF, PCI DSS or CIS control); the project does not ship them. See [LICENSING.md](LICENSING.md).
+The website lists the [related NIST CSF 2.0 controls](https://www.sentriflow.com.au/frameworks/nist-csf/): which rules check a setting that relates to a NIST CSF 2.0 subcategory, each mapping checked against NIST CSWP 29. The data is in [`packages/rules-default/content/frameworks/`](packages/rules-default/content/frameworks/). They are related controls only: SentriFlow does not assess or certify a network against a framework, and the rules themselves carry no framework tags. See [LICENSING.md](LICENSING.md).
 
 ---
 

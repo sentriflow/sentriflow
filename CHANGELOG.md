@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Related controls:** `JSON-JUNOS-001` is no longer listed under NIST CSF 2.0 PR.DS-02. In brace form the rule does not read a statement prefixed with `protect:`, so a protected `ssh { protocol-version v1; }` passes; the mapping is left out until the parser reads that prefix.
+
+### Added
+
+- **The website lists related NIST CSF 2.0 controls** at `/frameworks/nist-csf/`: for each CSF 2.0 subcategory that a device setting relates to, the built-in rules that check that setting, each with a note. Each rule page shows its own under "Related controls". Each mapping was drafted from NIST CSWP 29 and checked against it by a separate automated pass; an independent automated review then checked a sample. The data is in `packages/rules-default/content/frameworks/nist-csf.yaml`. These are related controls only: SentriFlow does not assess or certify a network against a framework, and the rules carry no framework tags.
+
+### Changed
+
 - `CISCO-REF-002` has a new message for an SNMP, NTP or HTTP server ACL that does not exist: "Cisco's ACL guide says all packets pass when an access list referenced by name does not exist. It does not say so for this command or for numbered ACLs, so assume this filter admits every host." (see `docs/vendor-defaults.md`). It said before that IOS does not document what a missing ACL does there. The level stays `warning`. SARIF fingerprints for these findings change.
 - **Rule pages:** rule explanations for 7 rules were rewritten from vendor documentation and RFCs. The explanations of three Cisco rules (NET-FHRP-002, CISCO-REF-002 and NET-ACCESS-001) and the check description of NET-ROUTE-001 were corrected, and ARU-LOG-001 no longer has an explanation.
 - **Rule pages:** 33 Juniper Junos rules gained a description of what they check, and 29 of them an explanation checked against Juniper documentation and RFCs and written in SentriFlow's own words. The JUN-MGMT-008 page warns of a known issue: a device prints a console that has only `log-out-on-disconnect` set on one line, `ports { console log-out-on-disconnect; }`, and the rule reports that form as missing.

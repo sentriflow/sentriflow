@@ -1,0 +1,169 @@
+# Related NIST CSF 2.0 controls for SentriFlow rules (decision 0022). Format and checks:
+# scripts/site-data/frameworks.ts. A control is listed only with at least one rule, and each
+# rule entry records the source it was checked against and the date of that check.
+#
+# Control numbers and titles belong to their owner, NIST: they are the subcategory ids and
+# statements of NIST CSWP 29, a NIST publication, quoted. Notes are SentriFlow's own words.
+framework: nist-csf
+name: NIST Cybersecurity Framework
+version: "2.0"
+source:
+  title: "NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0"
+  url: "https://doi.org/10.6028/NIST.CSWP.29"
+controls:
+  - id: PR.AA-01
+    title: "Identities and credentials for authorized users, services, and hardware are managed by the organization"
+    rules:
+      - id: EXOS-SEC-003
+        note: "Authenticating logins against a central TACACS+ or RADIUS server lets the organization issue and revoke administrator credentials in one place instead of per device."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+  - id: PR.AA-03
+    title: "Users, services, and hardware are authenticated"
+    rules:
+      - id: ARU-HARD-002
+        note: "A password complexity policy sets the minimum strength of administrator passwords."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: ARU-RTG-001
+        note: "Authenticating routing, redundancy and signalling peers with a shared key means the device accepts protocol messages only from peers that hold the key."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: ARUWLC-AAA-002
+        note: "The RADIUS shared secret lets the device check that each reply comes from a server that holds the same secret. The rule reports a RADIUS server configured without one."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: ARISTA-VXLAN-002
+        note: "Authenticating routing, redundancy and signalling peers with a shared key means the device accepts protocol messages only from peers that hold the key."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: EXOS-BGP-001
+        note: "Authenticating routing, redundancy and signalling peers with a shared key means the device accepts protocol messages only from peers that hold the key."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: EXOS-OSPF-001
+        note: "Authenticating routing, redundancy and signalling peers with a shared key means the device accepts protocol messages only from peers that hold the key."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: HUAWEI-VRRP-001
+        note: "Authenticating routing, redundancy and signalling peers with a shared key means the device accepts protocol messages only from peers that hold the key."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: NOKIA-CTRL-004
+        note: "Authenticating routing, redundancy and signalling peers with a shared key means the device accepts protocol messages only from peers that hold the key."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: NOKIA-HA-001
+        note: "Authenticating routing, redundancy and signalling peers with a shared key means the device accepts protocol messages only from peers that hold the key."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+  - id: PR.DS-01
+    title: "The confidentiality, integrity, and availability of data-at-rest are protected"
+    rules:
+      - id: ARU-HARD-001
+        note: "Disabling the switch's USB port restricts removable media on the device."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: ARISTA-MGMT-001
+        note: "Storing passwords and keys hashed or encrypted, not in clear text or a reversible encoding, protects the credentials kept in the configuration at rest."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: ARISTA-MGMT-002
+        note: "Storing passwords and keys hashed or encrypted, not in clear text or a reversible encoding, protects the credentials kept in the configuration at rest."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+  - id: PR.DS-02
+    title: "The confidentiality, integrity, and availability of data-in-transit are protected"
+    rules:
+      - id: NET-MGMT-001
+        note: "Telnet, plain HTTP and similar services send management sessions, passwords included, unencrypted; turning them off leaves only encrypted management protocols."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: ARU-HTTP-001
+        note: "Telnet, plain HTTP and similar services send management sessions, passwords included, unencrypted; turning them off leaves only encrypted management protocols."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: ARU-WLC-001
+        note: "Control Plane Security protects the control messages between a controller and its access points with IPsec. The rule reports CPsec turned off."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: FGT-SYS-005
+        note: "FortiOS strong-crypto limits administrative HTTPS and SSH to strong ciphers and digests. The rule reports strong-crypto turned off; it does not read the allowed TLS versions."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: FGT-HA-002
+        note: "Encrypting HA heartbeat messages keeps the heartbeat traffic between cluster members confidential. The rule reports an HA cluster with heartbeat encryption off."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: FGT-MGMT-009B
+        note: "SNMPv3 without privacy sends management data unencrypted; with authentication and privacy it is encrypted. The rule reports SNMPv3 users below auth-priv; it does not read SNMPv1 or v2c communities."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: EXOS-SEC-002
+        note: "Telnet, plain HTTP and similar services send management sessions, passwords included, unencrypted; turning them off leaves only encrypted management protocols."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: VOSS-MGMT-001
+        note: "Telnet, plain HTTP and similar services send management sessions, passwords included, unencrypted; turning them off leaves only encrypted management protocols."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: VOSS-MGMT-004
+        note: "Telnet, plain HTTP and similar services send management sessions, passwords included, unencrypted; turning them off leaves only encrypted management protocols."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: MIK-SEC-001
+        note: "Telnet, plain HTTP and similar services send management sessions, passwords included, unencrypted; turning them off leaves only encrypted management protocols."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: MIK-SEC-005
+        note: "RouterOS strong-crypto turns off weaker SSH ciphers, MACs and key exchange for management sessions. The rule checks that strong-crypto is on."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: MIK-SEC-006
+        note: "SNMPv1 and v2c, and SNMPv3 without privacy, send management data unencrypted; SNMPv3 with authentication and privacy encrypts it."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: NOKIA-SEC-002
+        note: "Telnet, plain HTTP and similar services send management sessions, passwords included, unencrypted; turning them off leaves only encrypted management protocols."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+  - id: PR.PS-01
+    title: "Configuration management practices are established and applied"
+    rules:
+      - id: HUAWEI-IF-006
+        note: "Turning off a feature the device does not need (small servers, source routing, redirects, proxy ARP, neighbour discovery on edge ports and similar) removes something an attacker could use."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: MIK-SEC-008
+        note: "Turning off a feature the device does not need (small servers, source routing, redirects, proxy ARP, neighbour discovery on edge ports and similar) removes something an attacker could use."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: MIK-SEC-011
+        note: "Turning off a feature the device does not need (small servers, source routing, redirects, proxy ARP, neighbour discovery on edge ports and similar) removes something an attacker could use."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: MIK-SEC-012
+        note: "Turning off a feature the device does not need (small servers, source routing, redirects, proxy ARP, neighbour discovery on edge ports and similar) removes something an attacker could use."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: MIK-SEC-013
+        note: "Turning off a feature the device does not need (small servers, source routing, redirects, proxy ARP, neighbour discovery on edge ports and similar) removes something an attacker could use."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: MIK-TOOL-001
+        note: "Turning off a feature the device does not need (small servers, source routing, redirects, proxy ARP, neighbour discovery on edge ports and similar) removes something an attacker could use."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+  - id: PR.PS-04
+    title: "Log records are generated and made available for continuous monitoring"
+    rules:
+      - id: CISCO-BGP-005
+        note: "Generating log records for these events gives monitoring a record to work from. The rule checks that the device generates the records, not that it sends them to a log server."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: FGT-LOG-001
+        note: "Generating log records and sending them to a log server makes the device's events available for monitoring."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: EXOS-SYS-004
+        note: "Generating log records and sending them to a log server makes the device's events available for monitoring."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: VOSS-LOG-003
+        note: "Generating log records for these events gives monitoring a record to work from. The rule checks that the device generates the records, not that it sends them to a log server."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: VOSS-LOG-004
+        note: "Generating log records for these events gives monitoring a record to work from. The rule checks that the device generates the records, not that it sends them to a log server."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: MIK-FW-008
+        note: "Generating log records for these events gives monitoring a record to work from. The rule checks that the device generates the records, not that it sends them to a log server."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+  - id: PR.IR-01
+    title: "Networks and environments are protected from unauthorized logical access and usage"
+    rules:
+      - id: AOSCX-L2-002
+        note: "Assigning each access port to a VLAN other than the default VLAN 1 keeps its traffic in its intended segment. The rule reports access ports on VLAN 1 or with no VLAN."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: ARISTA-MGMT-011
+        note: "Placing management in its own VRF separates management traffic from the data plane."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: MIK-SEC-003
+        note: "Limiting the addresses Winbox accepts clients from keeps other hosts from using this management service. The rule reads only the Winbox service."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: MIK-VLAN-001
+        note: "Without vlan-filtering a RouterOS bridge forwards frames without regard to its VLAN table, so the VLANs on it are not kept apart."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+  - id: PR.IR-03
+    title: "Mechanisms are implemented to achieve resilience requirements in normal and adverse situations"
+    rules:
+      - id: FGT-HA-001
+        note: "High availability, backup links, redundant servers and gateways, load sharing and path monitoring avoid single points of failure."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: VOSS-HA-001
+        note: "High availability, backup links, redundant servers and gateways, load sharing and path monitoring avoid single points of failure."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }

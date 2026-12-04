@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `content/frameworks/nist-csf.yaml`: the NIST CSF 2.0 subcategories related to settings the rules check, with the rules for each and a note, every mapping checked against NIST CSWP 29. The website lists them as related controls. Rules carry no framework tags.
+
 ### Changed
 
 - CISCO-REF-002: the message for an SNMP, NTP or HTTP server ACL that does not exist now reads "Cisco's ACL guide says all packets pass when an access list referenced by name does not exist. It does not say so for this command or for numbered ACLs, so assume this filter admits every host." The level stays `warning`.
