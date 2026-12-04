@@ -7551,6 +7551,97 @@ no ip source-route
   no shutdown
 `,
     },
+    'NXOS-OSPF-001': {
+        vendor: 'nxos',
+        fail: `feature ospf
+router ospf 1
+  router-id 192.0.2.1
+interface Ethernet1/1
+  no switchport
+  ip address 203.0.113.1/30
+  ip router ospf 1 area 0.0.0.0
+  no shutdown
+`,
+        pass: `feature ospf
+router ospf 1
+  router-id 192.0.2.1
+  area 0.0.0.0 authentication message-digest
+interface Ethernet1/1
+  no switchport
+  ip address 203.0.113.1/30
+  ip ospf message-digest-key 1 md5 3 example-hash
+  ip router ospf 1 area 0.0.0.0
+  no shutdown
+`,
+    },
+    'NXOS-OSPF-002': {
+        vendor: 'nxos',
+        fail: `router ospf 1
+  router-id 192.0.2.1
+  area 0.0.0.0 authentication
+`,
+        pass: `router ospf 1
+  router-id 192.0.2.1
+  area 0.0.0.0 authentication message-digest
+`,
+    },
+    'NXOS-OSPF-003': {
+        vendor: 'nxos',
+        fail: `router ospf 1
+  router-id 192.0.2.1
+`,
+        pass: `router ospf 1
+  router-id 192.0.2.1
+  log-adjacency-changes
+`,
+    },
+    'NXOS-EIGRP-001': {
+        vendor: 'nxos',
+        fail: `feature eigrp
+router eigrp 1
+  router-id 192.0.2.1
+interface Ethernet1/2
+  no switchport
+  ip address 203.0.113.5/30
+  ip router eigrp 1
+  no shutdown
+`,
+        pass: `feature eigrp
+key chain EIGRP-KEYS
+  key 1
+    key-string 7 example-key
+router eigrp 1
+  router-id 192.0.2.1
+  authentication mode md5
+  authentication key-chain EIGRP-KEYS
+interface Ethernet1/2
+  no switchport
+  ip address 203.0.113.5/30
+  ip router eigrp 1
+  no shutdown
+`,
+    },
+    'NXOS-FHRP-001': {
+        vendor: 'nxos',
+        fail: `feature hsrp
+interface Vlan10
+  ip address 198.51.100.2/24
+  hsrp 10
+    ip 198.51.100.1
+  no shutdown
+`,
+        pass: `feature hsrp
+key chain HSRP-KEYS
+  key 1
+    key-string 7 example-key
+interface Vlan10
+  ip address 198.51.100.2/24
+  hsrp 10
+    authentication md5 key-chain HSRP-KEYS
+    ip 198.51.100.1
+  no shutdown
+`,
+    },
     'JUN-SEC-002': {
         vendor: 'junos',
         fail: `system {

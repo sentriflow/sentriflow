@@ -18,6 +18,11 @@ import {
   NxosAaaServerKey,
   NxosConsoleExecTimeout,
   NxosCopp,
+  NxosEigrpAuthentication,
+  NxosHsrpMd5,
+  NxosOspfAuthentication,
+  NxosOspfCleartext,
+  NxosOspfLogAdjacency,
   NxosLogSourceInterface,
   NxosLogTimestamps,
   NxosLoginFailureLog,
@@ -2405,6 +2410,685 @@ describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
       const ios = 'interface Vlan10\n ip address 198.51.100.1 255.255.255.0\n ip directed-broadcast\n';
       expect(failures(CiscoNoDirectedBroadcast, ios)).toHaveLength(1);
       expect(failures(CiscoNoDirectedBroadcast, `${ios} shutdown\n`)).toEqual([]);
+    });
+  });
+});
+
+describe('Task 10: routing protocol authentication', () => {
+  /** The same text with nothing indented: what a paste that lost its indentation looks like. */
+  const flatten = (config: string): string =>
+    config
+      .split('\n')
+      .map((l) => l.trim())
+      .join('\n');
+  const bothForms = (config: string, check: (config: string, form: string) => void): void => {
+    check(config, 'indented');
+    check(flatten(config), 'flat');
+  };
+  const shape = (rule: IRule, config: string) =>
+    results(rule, config).map((r) => ({
+      passed: r.passed,
+      level: r.level,
+      message: r.message,
+      nodeId: r.nodeId,
+      line: r.loc?.startLine,
+      absent: r.absent,
+    }));
+  const fails = (rule: IRule, config: string) => failures(rule, config, CiscoNXOSSchema);
+  const failLines = (rule: IRule, config: string): Array<number | undefined> => fails(rule, config).map((r) => r.loc?.startLine);
+  const ind = (...lines: string[]): string => lines.map((l) => `  ${l}\n`).join('');
+
+  const OSPF_HEAD = 'feature ospf\nrouter ospf 1\n  router-id 192.0.2.1\n';
+  const AREA_MD = '  area 0.0.0.0 authentication message-digest\n';
+  /** An enabled routed port in OSPF instance `tag`; `body` is indented lines placed before "ip router ospf". */
+  const ospfPort = (body = '', area = '0.0.0.0', name = 'Ethernet1/1', tag = '1'): string =>
+    `interface ${name}\n  no switchport\n  ip address 203.0.113.1/30\n${body}  ip router ospf ${tag} area ${area}\n  no shutdown\n`;
+
+  describe('NXOS-OSPF-001', () => {
+    const FAIL_MSG =
+      'OSPF adjacencies of instance 1, area 0.0.0.0 on this interface are not authenticated: configure "ip ospf authentication message-digest" here or "area 0.0.0.0 authentication message-digest" under "router ospf 1".';
+    const BRIEF_FAIL = `${OSPF_HEAD}${ospfPort()}`;
+    const BRIEF_PASS = `${OSPF_HEAD}${AREA_MD}${ospfPort(ind('ip ospf message-digest-key 1 md5 3 example-hash'))}`;
+    test('metadata', () => {
+      expect(NxosOspfAuthentication.id).toBe('NXOS-OSPF-001');
+      expect(NxosOspfAuthentication.vendor).toBe('cisco-nxos');
+      expect(NxosOspfAuthentication.selector).toBe('interface');
+      expect(NxosOspfAuthentication.metadata.level).toBe('warning');
+      expect(NxosOspfAuthentication.metadata.description).toBe('OSPF interfaces must authenticate their adjacencies (NX-OS)');
+      expect(NxosOspfAuthentication.category).toBe('Routing');
+      expect(NxosOspfAuthentication.metadata.security?.cwe).toEqual(['CWE-306']);
+      expect(NxosOspfAuthentication.metadata.obu).toBe('Security');
+      expect(NxosOspfAuthentication.metadata.owner).toBe('SecOps');
+      expect(NxosOspfAuthentication.metadata.remediation).toBe(
+        'Authenticate OSPF with "area <area-id> authentication message-digest" under "router ospf <tag>" and "ip ospf message-digest-key <id> md5 <key>" on each interface, or with "ip ospf authentication message-digest" (or "ip ospf authentication key-chain <name>") on the interface.'
+      );
+    });
+    test('no authentication anywhere is a warning on the interface line (setting absent at an unsafe default)', () => {
+      bothForms(BRIEF_FAIL, (c) => {
+        expect(shape(NxosOspfAuthentication, c)).toEqual([
+          { passed: false, level: 'warning', message: FAIL_MSG, nodeId: 'interface Ethernet1/1', line: lineOf(c, 'interface Ethernet1/1'), absent: undefined },
+        ]);
+      });
+    });
+    test('area authentication passes, at the area line, and the printed type-3 key line is no problem', () => {
+      bothForms(BRIEF_PASS, (c) => {
+        expect(fails(NxosOspfAuthentication, c)).toEqual([]);
+        expect(shape(NxosOspfAuthentication, c)).toEqual([
+          {
+            passed: true,
+            level: 'info',
+            message: 'Area 0.0.0.0 authenticates the OSPF adjacencies of this interface under "router ospf 1".',
+            nodeId: 'area 0.0.0.0 authentication message-digest',
+            line: lineOf(c, 'area 0.0.0.0 authentication'),
+            absent: undefined,
+          },
+        ]);
+      });
+    });
+    test('decimal and dotted area ids match, both ways', () => {
+      for (const [router, port] of [
+        ['0', '0.0.0.0'],
+        ['0.0.0.0', '0'],
+        ['16777216', '1.0.0.0'],
+        ['1.0.0.0', '16777216'],
+        ['4294967295', '255.255.255.255'],
+        ['0.0.0.10', '10'],
+      ] as const) {
+        const config = `${OSPF_HEAD}  area ${router} authentication message-digest\n${ospfPort('', port)}`;
+        bothForms(config, (c) => expect(fails(NxosOspfAuthentication, c)).toEqual([]));
+      }
+    });
+    test('another area, another tag and an unparsable id do not match', () => {
+      bothForms(`${OSPF_HEAD}  area 0.0.0.1 authentication message-digest\n${ospfPort()}`, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+      bothForms(`${OSPF_HEAD}  area 4294967296 authentication message-digest\n${ospfPort('', '0.0.0.0')}`, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+      const other = `feature ospf\nrouter ospf 2\n  area 0.0.0.0 authentication message-digest\nrouter ospf 1\n  router-id 192.0.2.1\n${ospfPort()}`;
+      bothForms(other, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+    });
+    test('"router ospfv3" is not the router block', () => {
+      const config = `feature ospfv3\nrouter ospfv3 1\n  area 0.0.0.0 authentication message-digest\nfeature ospf\nrouter ospf 1\n  router-id 192.0.2.1\n${ospfPort()}`;
+      bothForms(config, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+      expect(fails(NxosOspfAuthentication, `feature ospfv3\nrouter ospfv3 1\n${ospfPort().replace('ip router ospf 1 area 0.0.0.0', 'ipv6 router ospfv3 1 area 0.0.0.0')}`)).toEqual([]);
+    });
+    test('an interface-level "ip ospf authentication message-digest", "key-chain" or bare line passes, at that line', () => {
+      for (const line of ['ip ospf authentication message-digest', 'ip ospf authentication key-chain OSPF-KEYS', 'ip ospf authentication']) {
+        bothForms(`${OSPF_HEAD}${ospfPort(ind(line))}`, (c) => {
+          expect(fails(NxosOspfAuthentication, c)).toEqual([]);
+          expect(shape(NxosOspfAuthentication, c)).toEqual([
+            {
+              passed: true,
+              level: 'info',
+              message: 'This interface sets its own OSPF authentication.',
+              nodeId: line,
+              line: lineOf(c, line),
+              absent: undefined,
+            },
+          ]);
+        });
+      }
+    });
+    test('key lines alone are not authentication: "authentication-key" and "message-digest-key" need "ip ospf authentication" or an authenticated area', () => {
+      for (const line of ['ip ospf authentication-key 3 example-hash', 'ip ospf message-digest-key 1 md5 3 example-hash', 'ip ospf authentication-key 0 example-pass']) {
+        bothForms(`${OSPF_HEAD}${ospfPort(ind(line))}`, (c) => {
+          const f = fails(NxosOspfAuthentication, c);
+          expect(f).toHaveLength(1);
+          expect(JSON.stringify(results(NxosOspfAuthentication, c))).not.toMatch(/example-(hash|pass)/);
+        });
+      }
+      bothForms(`${OSPF_HEAD}${ospfPort(ind('ip ospf authentication message-digest', 'ip ospf message-digest-key 1 md5 3 example-hash'))}`, (c) =>
+        expect(fails(NxosOspfAuthentication, c)).toEqual([])
+      );
+    });
+    test('"ip ospf authentication null" switches authentication off, also where the area authenticates', () => {
+      const config = `${OSPF_HEAD}${AREA_MD}${ospfPort(ind('ip ospf authentication null'))}`;
+      bothForms(config, (c) => {
+        expect(shape(NxosOspfAuthentication, c)).toEqual([
+          {
+            passed: false,
+            level: 'warning',
+            message:
+              '"ip ospf authentication null" switches OSPF authentication off on this interface (instance 1, area 0.0.0.0), overriding any area authentication.',
+            nodeId: 'interface Ethernet1/1',
+            line: lineOf(c, 'interface Ethernet1/1'),
+            absent: undefined,
+          },
+        ]);
+      });
+      bothForms(`${OSPF_HEAD}${ospfPort(ind('ip ospf authentication null'))}`, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+    });
+    test('the last interface authentication line wins, "no" forms included', () => {
+      const f = (lines: string[], router = '') => fails(NxosOspfAuthentication, `${OSPF_HEAD}${router}${ospfPort(ind(...lines))}`).length;
+      expect(f(['ip ospf authentication null', 'ip ospf authentication message-digest'])).toBe(0);
+      expect(f(['ip ospf authentication message-digest', 'ip ospf authentication null'])).toBe(1);
+      expect(f(['ip ospf authentication null', 'ip ospf authentication key-chain OSPF-KEYS'])).toBe(0);
+      expect(f(['ip ospf authentication key-chain OSPF-KEYS', 'ip ospf authentication null'])).toBe(1);
+      expect(f(['ip ospf authentication message-digest', 'no ip ospf authentication'])).toBe(1);
+      expect(f(['ip ospf authentication message-digest', 'no ip ospf authentication'], AREA_MD)).toBe(0);
+      expect(f(['ip ospf authentication null', 'no ip ospf authentication'], AREA_MD)).toBe(0);
+      expect(f(['ip ospf authentication key-chain OSPF-KEYS', 'no ip ospf authentication key-chain OSPF-KEYS'])).toBe(1);
+    });
+    test('the last "area <id> authentication" line wins, "no" forms included', () => {
+      const area = (lines: string[]) => fails(NxosOspfAuthentication, `${OSPF_HEAD}${ind(...lines)}${ospfPort()}`).length;
+      expect(area(['area 0.0.0.0 authentication message-digest', 'no area 0.0.0.0 authentication'])).toBe(1);
+      expect(area(['no area 0.0.0.0 authentication', 'area 0.0.0.0 authentication message-digest'])).toBe(0);
+      expect(area(['area 0.0.0.0 authentication-key', 'area 0.0.0.0 stub'])).toBe(1);
+    });
+    test('VRF: the area authentication under "vrf BLUE" serves an interface in BLUE, the top of the router block does not', () => {
+      const vrfAuth = `${OSPF_HEAD}  vrf BLUE\n    area 0.0.0.0 authentication message-digest\n`;
+      bothForms(`${vrfAuth}${ospfPort(ind('vrf member BLUE'))}`, (c) => {
+        expect(fails(NxosOspfAuthentication, c)).toEqual([]);
+        expect(shape(NxosOspfAuthentication, c)[0]?.message).toBe(
+          'Area 0.0.0.0 authenticates the OSPF adjacencies of this interface under "vrf BLUE" of "router ospf 1".'
+        );
+      });
+      bothForms(`${OSPF_HEAD}${AREA_MD}  vrf BLUE\n    router-id 192.0.2.9\n${ospfPort(ind('vrf member BLUE'))}`, (c) => {
+        const f = fails(NxosOspfAuthentication, c);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.message).toBe(
+          'OSPF adjacencies of instance 1, area 0.0.0.0 on this interface are not authenticated: configure "ip ospf authentication message-digest" here or "area 0.0.0.0 authentication message-digest" under "vrf BLUE" of "router ospf 1".'
+        );
+      });
+      // the top of the router block (no "vrf" section at all) does not serve a VRF interface
+      bothForms(`${OSPF_HEAD}${AREA_MD}${ospfPort(ind('vrf member BLUE'))}`, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+      // a VRF section does not serve the default VRF or another VRF
+      bothForms(`${vrfAuth}${ospfPort()}`, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+      bothForms(`${vrfAuth}${ospfPort(ind('vrf member RED'))}`, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+    });
+    test('the lines after "vrf member" stay in the interface', () => {
+      bothForms(`${OSPF_HEAD}${ospfPort(ind('vrf member BLUE', 'ip ospf authentication message-digest'))}`, (c) => expect(fails(NxosOspfAuthentication, c)).toEqual([]));
+    });
+    test('passive interfaces form no adjacency and are not judged', () => {
+      const pass = 'This interface is passive for OSPF instance 1, so no adjacency forms: authentication is not judged.';
+      bothForms(`${OSPF_HEAD}${ospfPort(ind('ip ospf passive-interface'))}`, (c) => {
+        expect(fails(NxosOspfAuthentication, c)).toEqual([]);
+        expect(shape(NxosOspfAuthentication, c).map((r) => r.message)).toEqual([pass]);
+      });
+      bothForms(`${OSPF_HEAD}  passive-interface default\n${ospfPort()}`, (c) => {
+        expect(fails(NxosOspfAuthentication, c)).toEqual([]);
+        expect(shape(NxosOspfAuthentication, c).map((r) => r.message)).toEqual([pass]);
+      });
+    });
+    test('an interface can override "passive-interface default" with "no ip ospf passive-interface" (last line wins)', () => {
+      bothForms(`${OSPF_HEAD}  passive-interface default\n${ospfPort(ind('no ip ospf passive-interface'))}`, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+      bothForms(`${OSPF_HEAD}${ospfPort(ind('ip ospf passive-interface', 'no ip ospf passive-interface'))}`, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+      bothForms(`${OSPF_HEAD}${ospfPort(ind('no ip ospf passive-interface', 'ip ospf passive-interface'))}`, (c) => expect(fails(NxosOspfAuthentication, c)).toEqual([]));
+      // "default ip ospf passive-interface" removes the interface line: the router setting decides again
+      bothForms(`${OSPF_HEAD}  passive-interface default\n${ospfPort(ind('no ip ospf passive-interface', 'default ip ospf passive-interface'))}`, (c) =>
+        expect(fails(NxosOspfAuthentication, c)).toEqual([])
+      );
+      bothForms(`${OSPF_HEAD}  no passive-interface default\n${ospfPort()}`, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+      bothForms(`${OSPF_HEAD}  passive-interface default\n  no passive-interface default\n${ospfPort()}`, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+    });
+    test('VRF passive-interface default: the VRF section overrides the router block for its interfaces', () => {
+      const vrf = (line: string) => `${OSPF_HEAD}  vrf BLUE\n    ${line}\n${ospfPort(ind('vrf member BLUE'))}`;
+      bothForms(vrf('passive-interface default'), (c) => expect(fails(NxosOspfAuthentication, c)).toEqual([]));
+      bothForms(vrf('no passive-interface default'), (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+      bothForms(`${OSPF_HEAD}  passive-interface default\n  vrf BLUE\n    no passive-interface default\n${ospfPort(ind('vrf member BLUE'))}`, (c) =>
+        expect(fails(NxosOspfAuthentication, c)).toHaveLength(1)
+      );
+      // a VRF section that is silent leaves the router setting in force; one for another VRF does not matter
+      bothForms(`${OSPF_HEAD}  passive-interface default\n  vrf BLUE\n    router-id 192.0.2.9\n${ospfPort(ind('vrf member BLUE'))}`, (c) => expect(fails(NxosOspfAuthentication, c)).toEqual([]));
+      bothForms(`${OSPF_HEAD}  vrf RED\n    passive-interface default\n${ospfPort(ind('vrf member BLUE'))}`, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+    });
+    test('only enabled, non-loopback interfaces in an OSPF instance are judged', () => {
+      const not = (config: string, message: string) =>
+        bothForms(config, (c) => {
+          expect(fails(NxosOspfAuthentication, c)).toEqual([]);
+          expect(shape(NxosOspfAuthentication, c).map((r) => r.message)).toEqual([message]);
+        });
+      const NOT_ENABLED = 'This interface is not enabled, or is a loopback: its OSPF authentication is not judged.';
+      not(`${OSPF_HEAD}${ospfPort().replace('  no shutdown\n', '')}`, NOT_ENABLED);
+      not(`${OSPF_HEAD}${ospfPort().replace('  no shutdown\n', '  shutdown\n')}`, NOT_ENABLED);
+      not(`${OSPF_HEAD}${ospfPort('', '0.0.0.0', 'loopback0').replace('no switchport', 'description rid')}`, NOT_ENABLED);
+      not(`${OSPF_HEAD}interface Ethernet1/9\n  no switchport\n  ip address 203.0.113.9/30\n  no shutdown\n`, 'This interface is not in an OSPFv2 instance ("ip router ospf <tag> area <area>"): OSPF authentication is not judged.');
+      // bare stanzas of "show running-config" (neither shutdown nor no shutdown) are not judged
+      not(`${OSPF_HEAD}interface Ethernet1/2\n  ip router ospf 1 area 0.0.0.0\n`, NOT_ENABLED);
+    });
+    test('Vlan, port-channel and routed subinterfaces are judged when enabled', () => {
+      for (const name of ['Vlan10', 'port-channel10', 'Ethernet1/1.100']) {
+        const config = `${OSPF_HEAD}${ospfPort('', '0.0.0.0', name)}`;
+        bothForms(config, (c) => expect(fails(NxosOspfAuthentication, c)).toHaveLength(1));
+      }
+    });
+    test('one bad interface among good ones is reported once, at its own line', () => {
+      const good = (n: string) => ospfPort(ind('ip ospf authentication message-digest'), '0.0.0.0', `Ethernet1/${n}`);
+      const config = `${OSPF_HEAD}${good('1')}${ospfPort('', '0.0.0.0', 'Ethernet1/2')}${good('3')}`;
+      bothForms(config, (c) => {
+        expect(failLines(NxosOspfAuthentication, c)).toEqual([lineOf(c, 'interface Ethernet1/2')]);
+        expect(fails(NxosOspfAuthentication, c)[0]?.nodeId).toBe('interface Ethernet1/2');
+      });
+    });
+    test('an interface in two OSPF instances is judged for each', () => {
+      const config = `${OSPF_HEAD}${AREA_MD}router ospf 2\n  router-id 192.0.2.2\n${ospfPort().replace('  no shutdown\n', '  ip router ospf 2 area 0.0.0.5\n  no shutdown\n')}`;
+      bothForms(config, (c) => {
+        const f = fails(NxosOspfAuthentication, c);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.message).toContain('instance 2, area 0.0.0.5');
+      });
+    });
+    test('a fragment without the router block is not judged for area authentication, a whole configuration is', () => {
+      const fragment = ospfPort();
+      expect(fails(NxosOspfAuthentication, fragment)).toEqual([]);
+      expect(shape(NxosOspfAuthentication, fragment)[0]?.message).toBe('"router ospf 1" is not in this text, so area authentication is not judged.');
+      expect(fails(NxosOspfAuthentication, `hostname leaf1\n${fragment}`)).toHaveLength(1);
+      // the interface's own authentication is judged in a fragment
+      expect(fails(NxosOspfAuthentication, ospfPort(ind('ip ospf authentication null')))).toHaveLength(1);
+      expect(fails(NxosOspfAuthentication, ospfPort(ind('ip ospf authentication message-digest')))).toEqual([]);
+      // never an absent finding
+      for (const c of [fragment, `hostname leaf1\n${fragment}`, BRIEF_FAIL]) expect(results(NxosOspfAuthentication, c).every((r) => r.absent === undefined)).toBe(true);
+    });
+    test('an editor selection of an interface is a fragment even with a hostname line', () => {
+      const ast = snippet(`hostname leaf1\n${ospfPort()}`);
+      expect(new RuleEngine().run(ast, [NxosOspfAuthentication]).filter((r) => !r.passed)).toEqual([]);
+    });
+    test('messages and node ids carry no key', () => {
+      const config = `${OSPF_HEAD}${ospfPort(ind('ip ospf authentication-key 0 example-pass', 'ip ospf message-digest-key 1 md5 0 example-md5'))}`;
+      bothForms(config, (c) => expect(JSON.stringify(results(NxosOspfAuthentication, c))).not.toMatch(/example-(pass|md5)/));
+    });
+  });
+
+  describe('NXOS-OSPF-002', () => {
+    const FAIL_MSG = 'Area 0.0.0.0 uses clear-text OSPF authentication: configure "area 0.0.0.0 authentication message-digest".';
+    const IF_MSG =
+      'This interface uses clear-text OSPF authentication ("ip ospf authentication" without "message-digest" or "key-chain"): use "ip ospf authentication message-digest" or "ip ospf authentication key-chain <name>".';
+    test('metadata', () => {
+      expect(NxosOspfCleartext.id).toBe('NXOS-OSPF-002');
+      expect(NxosOspfCleartext.vendor).toBe('cisco-nxos');
+      expect(NxosOspfCleartext.selectors).toEqual(['interface', 'router ospf']);
+      expect(NxosOspfCleartext.metadata.level).toBe('warning');
+      expect(NxosOspfCleartext.metadata.description).toBe('OSPF must not use clear-text authentication (NX-OS)');
+      expect(NxosOspfCleartext.category).toBe('Routing');
+      expect(NxosOspfCleartext.metadata.security?.cwe).toEqual(['CWE-319']);
+      expect(NxosOspfCleartext.metadata.remediation).toBe(
+        'Use message-digest or key-chain authentication ("area <area-id> authentication message-digest", "ip ospf authentication message-digest" or "ip ospf authentication key-chain <name>") and remove "ip ospf authentication-key".'
+      );
+    });
+    test('"area <id> authentication" without message-digest is a warning on that line', () => {
+      const config = 'router ospf 1\n  router-id 192.0.2.1\n  area 0.0.0.0 authentication\n';
+      bothForms(config, (c) => {
+        expect(shape(NxosOspfCleartext, c)).toEqual([
+          { passed: false, level: 'warning', message: FAIL_MSG, nodeId: 'area 0.0.0.0 authentication', line: lineOf(c, 'area 0.0.0.0'), absent: undefined },
+        ]);
+      });
+    });
+    test('message-digest passes with a pass that claims only the area lines', () => {
+      bothForms('router ospf 1\n  router-id 192.0.2.1\n  area 0.0.0.0 authentication message-digest\n', (c) => {
+        expect(fails(NxosOspfCleartext, c)).toEqual([]);
+        expect(shape(NxosOspfCleartext, c)).toEqual([
+          { passed: true, level: 'info', message: 'No area of this OSPF instance uses clear-text authentication.', nodeId: 'router ospf 1', line: 0, absent: undefined },
+        ]);
+      });
+    });
+    test('an interface with bare "ip ospf authentication" is a warning on that line', () => {
+      const config = 'interface Ethernet1/1\n  no switchport\n  ip router ospf 1 area 0.0.0.0\n  ip ospf authentication\n  ip ospf authentication-key 0 example-pass\n  no shutdown\n';
+      bothForms(config, (c) => {
+        expect(shape(NxosOspfCleartext, c)).toEqual([
+          { passed: false, level: 'warning', message: IF_MSG, nodeId: 'ip ospf authentication', line: c.split('\n').findIndex((l) => l.trim() === 'ip ospf authentication'), absent: undefined },
+        ]);
+        expect(JSON.stringify(results(NxosOspfCleartext, c))).not.toContain('example-pass');
+      });
+    });
+    test('key-chain and message-digest on the interface (either order, either sibling) are not clear text', () => {
+      const f = (lines: string[]) => fails(NxosOspfCleartext, `interface Ethernet1/1\n${ind(...lines)}`).length;
+      expect(f(['ip ospf authentication key-chain OSPF-KEYS'])).toBe(0);
+      expect(f(['ip ospf authentication', 'ip ospf authentication key-chain OSPF-KEYS'])).toBe(0);
+      expect(f(['ip ospf authentication key-chain OSPF-KEYS', 'ip ospf authentication'])).toBe(0);
+      expect(f(['ip ospf authentication message-digest'])).toBe(0);
+      expect(f(['ip ospf authentication', 'ip ospf authentication message-digest'])).toBe(0);
+      expect(f(['ip ospf authentication message-digest', 'ip ospf authentication'])).toBe(1);
+      expect(f(['ip ospf authentication null'])).toBe(0);
+      expect(f(['ip ospf authentication', 'ip ospf authentication null'])).toBe(0);
+      expect(f(['ip ospf authentication', 'no ip ospf authentication'])).toBe(0);
+      expect(f(['ip ospf authentication-key 0 example-pass'])).toBe(0);
+      expect(f(['ip ospf authentication-key 3 example-hash', 'ip ospf message-digest-key 1 md5 3 example-hash'])).toBe(0);
+    });
+    test('a shut or bare interface with the setting is still reported: the line is explicit, not a default', () => {
+      bothForms('interface Ethernet1/1\n  ip ospf authentication\n', (c) => expect(fails(NxosOspfCleartext, c)).toHaveLength(1));
+      bothForms('interface Ethernet1/1\n  ip ospf authentication\n  shutdown\n', (c) => expect(fails(NxosOspfCleartext, c)).toHaveLength(1));
+    });
+    test('VRF section: "area 0.0.0.1 authentication" under "vrf BLUE" is reported at its line, and both the router and VRF lines are found', () => {
+      const config = 'router ospf 1\n  area 0.0.0.0 authentication\n  vrf BLUE\n    area 0.0.0.1 authentication\n    area 0.0.0.2 authentication message-digest\n';
+      bothForms(config, (c) => {
+        expect(failLines(NxosOspfCleartext, c)).toEqual([lineOf(c, 'area 0.0.0.0'), lineOf(c, 'area 0.0.0.1')]);
+        expect(fails(NxosOspfCleartext, c).map((r) => r.message)).toEqual([
+          FAIL_MSG,
+          'Area 0.0.0.1 uses clear-text OSPF authentication: configure "area 0.0.0.1 authentication message-digest".',
+        ]);
+      });
+      const only = 'router ospf 1\n  vrf BLUE\n    area 0.0.0.1 authentication\n';
+      bothForms(only, (c) => expect(failLines(NxosOspfCleartext, c)).toEqual([lineOf(c, 'area 0.0.0.1')]));
+    });
+    test('the last line for an area wins and a lookalike keyword is not the setting', () => {
+      const f = (lines: string[]) => fails(NxosOspfCleartext, `router ospf 1\n${ind(...lines)}`).length;
+      expect(f(['area 0.0.0.0 authentication', 'no area 0.0.0.0 authentication'])).toBe(0);
+      expect(f(['no area 0.0.0.0 authentication', 'area 0.0.0.0 authentication'])).toBe(1);
+      expect(f(['area 0.0.0.0 authentication', 'area 0.0.0.0 authentication message-digest'])).toBe(0);
+      expect(f(['area 0.0.0.0 authentication-key'])).toBe(0);
+      expect(f(['area 0.0.0.0 authentication message-digest-foo'])).toBe(0);
+    });
+    test('"router ospfv3" gives no result at all', () => {
+      bothForms('router ospfv3 1\n  area 0.0.0.0 authentication\n', (c) => expect(results(NxosOspfCleartext, c)).toEqual([]));
+    });
+    test('one clear-text area among good ones, and a fragment, are judged as declared (never absent)', () => {
+      bothForms('router ospf 1\n  area 0.0.0.0 authentication message-digest\n  area 0.0.0.1 authentication\n  area 0.0.0.2 authentication message-digest\n', (c) =>
+        expect(failLines(NxosOspfCleartext, c)).toEqual([lineOf(c, 'area 0.0.0.1')])
+      );
+      expect(results(NxosOspfCleartext, 'router ospf 1\n  area 0.0.0.0 authentication\n').every((r) => r.absent === undefined)).toBe(true);
+    });
+    test('two clear-text interfaces and one router line are three findings in order', () => {
+      const config = `router ospf 1\n  area 0.0.0.0 authentication\n${['1', '2']
+        .map((n) => `interface Ethernet1/${n}\n  ip router ospf 1 area 0.0.0.0\n  ip ospf authentication\n  no shutdown\n`)
+        .join('')}`;
+      bothForms(config, (c) => expect(fails(NxosOspfCleartext, c).map((r) => r.nodeId)).toEqual(['area 0.0.0.0 authentication', 'ip ospf authentication', 'ip ospf authentication']));
+    });
+  });
+
+  describe('NXOS-OSPF-003', () => {
+    const FAIL_MSG = 'OSPF adjacency changes are not logged: configure "log-adjacency-changes" under "router ospf 1".';
+    test('metadata', () => {
+      expect(NxosOspfLogAdjacency.id).toBe('NXOS-OSPF-003');
+      expect(NxosOspfLogAdjacency.vendor).toBe('cisco-nxos');
+      expect(NxosOspfLogAdjacency.selector).toBe('router ospf');
+      expect(NxosOspfLogAdjacency.metadata.level).toBe('info');
+      expect(NxosOspfLogAdjacency.metadata.description).toBe('OSPF must log adjacency changes (NX-OS)');
+      expect(NxosOspfLogAdjacency.category).toBe('Logging');
+      expect(NxosOspfLogAdjacency.metadata.obu).toBe('Network Engineering');
+      expect(NxosOspfLogAdjacency.metadata.owner).toBe('NetOps');
+      expect(NxosOspfLogAdjacency.metadata.remediation).toBe('Configure "log-adjacency-changes" under "router ospf <tag>".');
+    });
+    test('a router block without the line is an info on the router line (fragments too: the router block is the declared object)', () => {
+      for (const config of ['router ospf 1\n  router-id 192.0.2.1\n', 'hostname leaf1\nrouter ospf 1\n  router-id 192.0.2.1\n']) {
+        bothForms(config, (c) => {
+          expect(shape(NxosOspfLogAdjacency, c)).toEqual([
+            { passed: false, level: 'info', message: FAIL_MSG, nodeId: 'router ospf 1', line: lineOf(c, 'router ospf 1'), absent: undefined },
+          ]);
+        });
+      }
+    });
+    test('"log-adjacency-changes" and "log-adjacency-changes detail" pass, at that line', () => {
+      for (const line of ['log-adjacency-changes', 'log-adjacency-changes detail']) {
+        bothForms(`router ospf 1\n  router-id 192.0.2.1\n  ${line}\n`, (c) => {
+          expect(shape(NxosOspfLogAdjacency, c)).toEqual([
+            { passed: true, level: 'info', message: 'OSPF adjacency changes are logged.', nodeId: line, line: lineOf(c, 'log-adjacency'), absent: undefined },
+          ]);
+        });
+      }
+    });
+    test('the last of the line and its "no" form wins; a lookalike keyword does not count', () => {
+      const f = (lines: string[]) => fails(NxosOspfLogAdjacency, `router ospf 1\n${ind(...lines)}`).length;
+      expect(f(['log-adjacency-changes', 'no log-adjacency-changes'])).toBe(1);
+      expect(f(['no log-adjacency-changes', 'log-adjacency-changes'])).toBe(0);
+      expect(f(['log-adjacency-changes-foo'])).toBe(1);
+      expect(f(['no log-adjacency-changes'])).toBe(1);
+    });
+    test('the line under "vrf" does not serve the router block (the setting is per instance)', () => {
+      bothForms('router ospf 1\n  vrf BLUE\n    log-adjacency-changes\n', (c) => expect(fails(NxosOspfLogAdjacency, c)).toHaveLength(1));
+    });
+    test('"router ospfv3" gives no result; one router among several is reported alone', () => {
+      bothForms('router ospfv3 1\n  router-id 192.0.2.1\n', (c) => expect(results(NxosOspfLogAdjacency, c)).toEqual([]));
+      const config = 'router ospf 1\n  log-adjacency-changes\nrouter ospf 2\n  router-id 192.0.2.2\nrouter ospf 3\n  log-adjacency-changes detail\n';
+      bothForms(config, (c) => expect(failLines(NxosOspfLogAdjacency, c)).toEqual([lineOf(c, 'router ospf 2')]));
+    });
+    test('a "router ospf" node that is not a top-level node of the configuration is not judged', () => {
+      const ast = parse('router ospf 1\n  router-id 192.0.2.1\n');
+      const first = ast[0];
+      expect(first).toBeDefined();
+      const nested: ConfigNode = { ...first!, id: 'router ospf 2', children: [] };
+      expect(NxosOspfLogAdjacency.check(nested, { getAst: () => ast } as never)).toEqual([]);
+    });
+  });
+
+  const EIGRP_HEAD = 'feature eigrp\nrouter eigrp 1\n  router-id 192.0.2.1\n';
+  const eigrpPort = (body = '', name = 'Ethernet1/2', tag = '1'): string =>
+    `interface ${name}\n  no switchport\n  ip address 203.0.113.5/30\n${body}  ip router eigrp ${tag}\n  no shutdown\n`;
+
+  describe('NXOS-EIGRP-001', () => {
+    const FAIL_MSG =
+      'EIGRP neighbours of instance 1 on this interface are not authenticated: configure "authentication mode md5" under "router eigrp 1", or "ip authentication mode eigrp 1 md5" here.';
+    test('metadata', () => {
+      expect(NxosEigrpAuthentication.id).toBe('NXOS-EIGRP-001');
+      expect(NxosEigrpAuthentication.vendor).toBe('cisco-nxos');
+      expect(NxosEigrpAuthentication.selector).toBe('interface');
+      expect(NxosEigrpAuthentication.metadata.level).toBe('warning');
+      expect(NxosEigrpAuthentication.metadata.description).toBe('EIGRP interfaces must authenticate their neighbours (NX-OS)');
+      expect(NxosEigrpAuthentication.category).toBe('Routing');
+      expect(NxosEigrpAuthentication.metadata.security?.cwe).toEqual(['CWE-306']);
+      expect(NxosEigrpAuthentication.metadata.remediation).toBe(
+        'Configure EIGRP MD5 authentication: "authentication mode md5" and "authentication key-chain <name>" under "router eigrp <tag>" (or its address family or VRF), or "ip authentication mode eigrp <tag> md5" and "ip authentication key-chain eigrp <tag> <name>" on the interface.'
+      );
+    });
+    test('no authentication is a warning on the interface line (the setting is absent at an unsafe default)', () => {
+      bothForms(`${EIGRP_HEAD}${eigrpPort()}`, (c) => {
+        expect(shape(NxosEigrpAuthentication, c)).toEqual([
+          { passed: false, level: 'warning', message: FAIL_MSG, nodeId: 'interface Ethernet1/2', line: lineOf(c, 'interface Ethernet1/2'), absent: undefined },
+        ]);
+      });
+    });
+    test('router-level "authentication mode md5" passes, at that line', () => {
+      const config = `feature eigrp\nkey chain EIGRP-KEYS\n  key 1\n    key-string 7 example-key\nrouter eigrp 1\n  router-id 192.0.2.1\n  authentication mode md5\n  authentication key-chain EIGRP-KEYS\n${eigrpPort()}`;
+      bothForms(config, (c) => {
+        expect(fails(NxosEigrpAuthentication, c)).toEqual([]);
+        expect(shape(NxosEigrpAuthentication, c)).toEqual([
+          {
+            passed: true,
+            level: 'info',
+            message: 'EIGRP instance 1 sets MD5 authentication ("authentication mode md5") for this interface, under "router eigrp 1".',
+            nodeId: 'authentication mode md5',
+            line: lineOf(c, 'authentication mode md5'),
+            absent: undefined,
+          },
+        ]);
+      });
+    });
+    test('interface-level "ip authentication mode eigrp <tag> md5" passes; another tag or a lookalike does not', () => {
+      bothForms(`${EIGRP_HEAD}${eigrpPort(ind('ip authentication mode eigrp 1 md5'))}`, (c) => {
+        expect(fails(NxosEigrpAuthentication, c)).toEqual([]);
+        expect(shape(NxosEigrpAuthentication, c)[0]?.message).toBe('This interface sets MD5 authentication for EIGRP instance 1 ("ip authentication mode eigrp 1 md5").');
+      });
+      bothForms(`${EIGRP_HEAD}${eigrpPort(ind('ip authentication mode eigrp 2 md5'))}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toHaveLength(1));
+      bothForms(`${EIGRP_HEAD}${eigrpPort(ind('ip authentication key-chain eigrp 1 EIGRP-KEYS'))}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toHaveLength(1));
+      bothForms(`${EIGRP_HEAD}${eigrpPort(ind('ip authentication mode eigrp 1 md5x'))}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toHaveLength(1));
+    });
+    test('the last interface line wins: "no ip authentication mode eigrp" falls back to the router setting', () => {
+      const line = 'ip authentication mode eigrp 1 md5';
+      bothForms(`${EIGRP_HEAD}${eigrpPort(ind(line, `no ${line}`))}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toHaveLength(1));
+      bothForms(`${EIGRP_HEAD}${eigrpPort(ind(`no ${line}`, line))}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toEqual([]));
+      bothForms(`${EIGRP_HEAD}  authentication mode md5\n${eigrpPort(ind(line, `no ${line}`))}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toEqual([]));
+    });
+    test('the router "address-family ipv4 unicast" setting passes, the last line wins and an address-family line overrides the router', () => {
+      bothForms(`${EIGRP_HEAD}  address-family ipv4 unicast\n    authentication mode md5\n${eigrpPort()}`, (c) => {
+        expect(fails(NxosEigrpAuthentication, c)).toEqual([]);
+        expect(shape(NxosEigrpAuthentication, c)[0]?.message).toBe(
+          'EIGRP instance 1 sets MD5 authentication ("authentication mode md5") for this interface, under "router eigrp 1" address-family ipv4 unicast.'
+        );
+      });
+      bothForms(`${EIGRP_HEAD}  authentication mode md5\n  no authentication mode md5\n${eigrpPort()}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toHaveLength(1));
+      bothForms(`${EIGRP_HEAD}  authentication mode md5\n  address-family ipv4 unicast\n    no authentication mode md5\n${eigrpPort()}`, (c) =>
+        expect(fails(NxosEigrpAuthentication, c)).toHaveLength(1)
+      );
+      // an IPv6 address family does not serve an IPv4 interface
+      bothForms(`${EIGRP_HEAD}  address-family ipv6 unicast\n    authentication mode md5\n${eigrpPort()}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toHaveLength(1));
+    });
+    test('VRF: the setting under "vrf BLUE" (or its address family) serves an interface in BLUE, the top of the router does not', () => {
+      const vrf = `${EIGRP_HEAD}  vrf BLUE\n    authentication mode md5\n`;
+      bothForms(`${vrf}${eigrpPort(ind('vrf member BLUE'))}`, (c) => {
+        expect(fails(NxosEigrpAuthentication, c)).toEqual([]);
+        expect(shape(NxosEigrpAuthentication, c)[0]?.message).toBe(
+          'EIGRP instance 1 sets MD5 authentication ("authentication mode md5") for this interface, under "vrf BLUE" of "router eigrp 1".'
+        );
+      });
+      bothForms(`${EIGRP_HEAD}  vrf BLUE\n    address-family ipv4 unicast\n      authentication mode md5\n${eigrpPort(ind('vrf member BLUE'))}`, (c) =>
+        expect(fails(NxosEigrpAuthentication, c)).toEqual([])
+      );
+      bothForms(`${EIGRP_HEAD}  authentication mode md5\n${eigrpPort(ind('vrf member BLUE'))}`, (c) => {
+        const f = fails(NxosEigrpAuthentication, c);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.message).toBe(
+          'EIGRP neighbours of instance 1 on this interface are not authenticated: configure "authentication mode md5" under "vrf BLUE" of "router eigrp 1", or "ip authentication mode eigrp 1 md5" here.'
+        );
+      });
+      bothForms(`${vrf}${eigrpPort()}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toHaveLength(1));
+      bothForms(`${vrf}${eigrpPort(ind('vrf member RED'))}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toHaveLength(1));
+    });
+    test('passive interfaces are not judged; "no ip passive-interface eigrp" and the last line decide; another tag does not matter', () => {
+      const pass = 'This interface is passive for EIGRP instance 1, so no neighbour forms: authentication is not judged.';
+      bothForms(`${EIGRP_HEAD}${eigrpPort(ind('ip passive-interface eigrp 1'))}`, (c) => {
+        expect(fails(NxosEigrpAuthentication, c)).toEqual([]);
+        expect(shape(NxosEigrpAuthentication, c).map((r) => r.message)).toEqual([pass]);
+      });
+      bothForms(`${EIGRP_HEAD}${eigrpPort(ind('ip passive-interface eigrp 1', 'no ip passive-interface eigrp 1'))}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toHaveLength(1));
+      bothForms(`${EIGRP_HEAD}${eigrpPort(ind('no ip passive-interface eigrp 1', 'ip passive-interface eigrp 1'))}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toEqual([]));
+      bothForms(`${EIGRP_HEAD}${eigrpPort(ind('ip passive-interface eigrp 2'))}`, (c) => expect(fails(NxosEigrpAuthentication, c)).toHaveLength(1));
+    });
+    test('the tag must match: "router eigrp 2" authenticated does not serve "ip router eigrp 1"', () => {
+      const config = `feature eigrp\nrouter eigrp 2\n  authentication mode md5\nrouter eigrp 1\n  router-id 192.0.2.1\n${eigrpPort()}`;
+      bothForms(config, (c) => expect(fails(NxosEigrpAuthentication, c)).toHaveLength(1));
+    });
+    test('only enabled, non-loopback interfaces in an EIGRP instance are judged; IPv6 EIGRP is not', () => {
+      const not = (config: string, message: string) =>
+        bothForms(config, (c) => {
+          expect(fails(NxosEigrpAuthentication, c)).toEqual([]);
+          expect(shape(NxosEigrpAuthentication, c).map((r) => r.message)).toEqual([message]);
+        });
+      const NOT_ENABLED = 'This interface is not enabled, or is a loopback: its EIGRP authentication is not judged.';
+      not(`${EIGRP_HEAD}${eigrpPort().replace('  no shutdown\n', '')}`, NOT_ENABLED);
+      not(`${EIGRP_HEAD}${eigrpPort().replace('  no shutdown\n', '  shutdown\n')}`, NOT_ENABLED);
+      not(`${EIGRP_HEAD}${eigrpPort('', 'loopback0')}`, NOT_ENABLED);
+      not(`${EIGRP_HEAD}${eigrpPort().replace('ip router eigrp 1', 'ipv6 router eigrp 1')}`, 'This interface is not in an EIGRP instance ("ip router eigrp <tag>"): EIGRP authentication is not judged.');
+      not(`${EIGRP_HEAD}interface Ethernet1/3\n  ip router eigrp 1\n`, NOT_ENABLED);
+    });
+    test('one bad interface among good ones is reported alone', () => {
+      const config = `${EIGRP_HEAD}  authentication mode md5\n${eigrpPort('', 'Ethernet1/1')}router eigrp 2\n${eigrpPort('', 'Ethernet1/2', '2')}${eigrpPort(ind('ip authentication mode eigrp 2 md5'), 'Ethernet1/3', '2')}`;
+      bothForms(config, (c) => expect(fails(NxosEigrpAuthentication, c).map((r) => r.nodeId)).toEqual(['interface Ethernet1/2']));
+    });
+    test('a fragment without the router block is not judged for process authentication, a whole configuration is', () => {
+      const fragment = eigrpPort();
+      expect(fails(NxosEigrpAuthentication, fragment)).toEqual([]);
+      expect(shape(NxosEigrpAuthentication, fragment)[0]?.message).toBe('"router eigrp 1" is not in this text, so process authentication is not judged.');
+      expect(fails(NxosEigrpAuthentication, `hostname leaf1\n${fragment}`)).toHaveLength(1);
+      expect(fails(NxosEigrpAuthentication, eigrpPort(ind('ip authentication mode eigrp 1 md5')))).toEqual([]);
+      for (const c of [fragment, `hostname leaf1\n${fragment}`]) expect(results(NxosEigrpAuthentication, c).every((r) => r.absent === undefined)).toBe(true);
+    });
+    test('messages and node ids carry no key chain secret', () => {
+      const config = `${EIGRP_HEAD}key chain EIGRP-KEYS\n  key 1\n    key-string 7 example-key\n${eigrpPort()}`;
+      bothForms(config, (c) => expect(JSON.stringify(results(NxosEigrpAuthentication, c))).not.toContain('example-key'));
+    });
+  });
+
+  describe('NXOS-FHRP-001', () => {
+    const SVI = (body: string): string => `feature hsrp\ninterface Vlan10\n  ip address 198.51.100.2/24\n${body}  no shutdown\n`;
+    const NONE_MSG = 'HSRP "hsrp 10" has no authentication, so it uses the default clear-text string "cisco": configure "authentication md5 key-chain <name>".';
+    test('metadata', () => {
+      expect(NxosHsrpMd5.id).toBe('NXOS-FHRP-001');
+      expect(NxosHsrpMd5.vendor).toBe('cisco-nxos');
+      expect(NxosHsrpMd5.selector).toBe('interface');
+      expect(NxosHsrpMd5.metadata.level).toBe('warning');
+      expect(NxosHsrpMd5.metadata.description).toBe('HSRP groups must use MD5 authentication (NX-OS)');
+      expect(NxosHsrpMd5.category).toBe('High-Availability');
+      expect(NxosHsrpMd5.metadata.security?.cwe).toEqual(['CWE-306']);
+      expect(NxosHsrpMd5.metadata.remediation).toBe(
+        'Configure "authentication md5 key-chain <name>" (or "authentication md5 key-string <key>") in each "hsrp <group>", with the same key on every group member.'
+      );
+    });
+    test('a group without authentication is a warning on the group line (the default is the text "cisco")', () => {
+      bothForms(SVI('  hsrp 10\n    ip 198.51.100.1\n'), (c) => {
+        expect(shape(NxosHsrpMd5, c)).toEqual([
+          { passed: false, level: 'warning', message: NONE_MSG, nodeId: 'hsrp 10', line: lineOf(c, 'hsrp 10'), absent: undefined },
+        ]);
+      });
+    });
+    test('"authentication md5 key-chain" passes, at the authentication line', () => {
+      bothForms(`feature hsrp\nkey chain HSRP-KEYS\n  key 1\n    key-string 7 example-key\n${SVI('  hsrp 10\n    authentication md5 key-chain HSRP-KEYS\n    ip 198.51.100.1\n').replace('feature hsrp\n', '')}`, (c) => {
+        expect(fails(NxosHsrpMd5, c)).toEqual([]);
+        expect(shape(NxosHsrpMd5, c)).toEqual([
+          { passed: true, level: 'info', message: 'HSRP "hsrp 10" uses MD5 authentication.', nodeId: 'authentication md5 key-chain HSRP-KEYS', line: lineOf(c, 'authentication md5'), absent: undefined },
+        ]);
+      });
+    });
+    test('"authentication md5 key-string" passes and its key never reaches a result', () => {
+      for (const form of ['authentication md5 key-string example-key', 'authentication md5 key-string 7 example-key timeout 30', 'authentication md5 key-string 0 example-key compatibility']) {
+        bothForms(SVI(`  hsrp 10\n    ${form}\n    ip 198.51.100.1\n`), (c) => {
+          expect(fails(NxosHsrpMd5, c)).toEqual([]);
+          expect(results(NxosHsrpMd5, c)).toHaveLength(1);
+          expect(JSON.stringify(results(NxosHsrpMd5, c))).not.toContain('example-key');
+        });
+      }
+    });
+    test('"authentication text" is a warning on that line and the string never reaches a result', () => {
+      bothForms(SVI('  hsrp 10\n    authentication text example-pass\n    ip 198.51.100.1\n'), (c) => {
+        expect(shape(NxosHsrpMd5, c)).toEqual([
+          {
+            passed: false,
+            level: 'warning',
+            message: 'HSRP "hsrp 10" uses clear-text authentication: configure "authentication md5 key-chain <name>".',
+            nodeId: expect.not.stringContaining('example-pass') as unknown as string,
+            line: lineOf(c, 'authentication text'),
+            absent: undefined,
+          },
+        ]);
+        expect(JSON.stringify(results(NxosHsrpMd5, c))).not.toContain('example-pass');
+      });
+    });
+    test('"hsrp version 2" is not a group; a group with an address family is one', () => {
+      bothForms(SVI('  hsrp version 2\n  hsrp 10\n    authentication md5 key-chain HSRP-KEYS\n    ip 198.51.100.1\n'), (c) => {
+        expect(fails(NxosHsrpMd5, c)).toEqual([]);
+        expect(results(NxosHsrpMd5, c)).toHaveLength(1);
+      });
+      bothForms(SVI('  hsrp version 2\n  hsrp bfd\n'), (c) => {
+        expect(fails(NxosHsrpMd5, c)).toEqual([]);
+        expect(shape(NxosHsrpMd5, c).map((r) => r.message)).toEqual(['This interface has no HSRP group.']);
+      });
+      bothForms(SVI('  hsrp 10 ipv6\n    ip 2001:db8::1\n'), (c) => {
+        const f = fails(NxosHsrpMd5, c);
+        expect(f.map((r) => r.nodeId)).toEqual(['hsrp 10 ipv6']);
+        expect(f[0]?.message).toBe('HSRP "hsrp 10 ipv6" has no authentication, so it uses the default clear-text string "cisco": configure "authentication md5 key-chain <name>".');
+      });
+    });
+    test('one finding per group: two unauthenticated groups are two, one bad group among good ones is one', () => {
+      bothForms(SVI('  hsrp 10\n    ip 198.51.100.1\n  hsrp 20\n    ip 198.51.100.3\n'), (c) => {
+        expect(failLines(NxosHsrpMd5, c)).toEqual([lineOf(c, 'hsrp 10'), lineOf(c, 'hsrp 20')]);
+      });
+      bothForms(SVI('  hsrp 10\n    authentication md5 key-chain K\n    ip 198.51.100.1\n  hsrp 20\n    ip 198.51.100.3\n  hsrp 30\n    authentication md5 key-chain K\n    ip 198.51.100.4\n'), (c) =>
+        expect(failLines(NxosHsrpMd5, c)).toEqual([lineOf(c, 'hsrp 20')])
+      );
+      // the authentication of one group does not serve the next, in either order
+      bothForms(SVI('  hsrp 10\n    ip 198.51.100.1\n  hsrp 20\n    authentication md5 key-chain K\n    ip 198.51.100.3\n'), (c) =>
+        expect(failLines(NxosHsrpMd5, c)).toEqual([lineOf(c, 'hsrp 10')])
+      );
+    });
+    test('the last authentication line of a group wins, "no" forms included', () => {
+      const f = (lines: string[]) => fails(NxosHsrpMd5, SVI(`  hsrp 10\n${lines.map((l) => `    ${l}\n`).join('')}`));
+      expect(f(['authentication text example-pass', 'authentication md5 key-chain K'])).toEqual([]);
+      expect(f(['authentication md5 key-chain K', 'authentication text example-pass'])).toHaveLength(1);
+      expect(f(['authentication md5 key-chain K', 'no authentication md5 key-chain K'])).toHaveLength(1);
+      expect(f(['no authentication md5 key-chain K', 'authentication md5 key-chain K'])).toEqual([]);
+      expect(f(['authentication md5-foo K'])).toHaveLength(1);
+    });
+    test('only enabled interfaces are judged; a bare Vlan or Ethernet stanza is not', () => {
+      const body = '  hsrp 10\n    ip 198.51.100.1\n';
+      bothForms(SVI(body).replace('  no shutdown\n', ''), (c) => {
+        expect(fails(NxosHsrpMd5, c)).toEqual([]);
+        expect(shape(NxosHsrpMd5, c).map((r) => r.message)).toEqual(['This interface is not enabled: its HSRP groups are not judged.']);
+      });
+      bothForms(SVI(body).replace('  no shutdown\n', '  shutdown\n'), (c) => expect(fails(NxosHsrpMd5, c)).toEqual([]));
+      bothForms(`feature hsrp\ninterface Ethernet1/5\n  no switchport\n  ip address 198.51.100.2/24\n${body}`, (c) => expect(fails(NxosHsrpMd5, c)).toEqual([]));
+      bothForms(`feature hsrp\ninterface Ethernet1/5\n  no switchport\n  ip address 198.51.100.2/24\n${body}  no shutdown\n`, (c) => expect(fails(NxosHsrpMd5, c)).toHaveLength(1));
+    });
+    test('an interface with no group gets only a pass; the authentication of another interface is not borrowed', () => {
+      bothForms('feature hsrp\ninterface Vlan11\n  ip address 198.51.100.9/24\n  no shutdown\n', (c) => {
+        expect(fails(NxosHsrpMd5, c)).toEqual([]);
+        expect(shape(NxosHsrpMd5, c).map((r) => r.message)).toEqual(['This interface has no HSRP group.']);
+      });
+      const config = `${SVI('  hsrp 10\n    authentication md5 key-chain K\n    ip 198.51.100.1\n')}interface Vlan20\n  ip address 192.0.2.2/24\n  hsrp 10\n    ip 192.0.2.1\n  no shutdown\n`;
+      bothForms(config, (c) => {
+        const second = c.split('\n').map((l) => l.trim()).lastIndexOf('hsrp 10');
+        expect(failLines(NxosHsrpMd5, c)).toEqual([second]);
+      });
+    });
+    test('never an absent finding: groups are judged as declared, in a fragment too', () => {
+      const fragment = 'interface Vlan10\n  ip address 198.51.100.2/24\n  hsrp 10\n    ip 198.51.100.1\n  no shutdown\n';
+      expect(results(NxosHsrpMd5, fragment).every((r) => r.absent === undefined)).toBe(true);
+      expect(fails(NxosHsrpMd5, fragment)).toHaveLength(1);
+      expect(fails(NxosHsrpMd5, `hostname leaf1\n${fragment}`)).toHaveLength(1);
     });
   });
 });

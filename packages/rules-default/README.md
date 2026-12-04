@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->603<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->608<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -140,6 +140,11 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NXOS-DATA-001` | cisco-nxos | warning | Service-Hardening | IP source routing must be disabled (NX-OS) |
 | `NXOS-DATA-002` | cisco-nxos | warning | Service-Hardening | Layer 3 interfaces must not send ICMP redirects (NX-OS) |
 | `NXOS-DATA-003` | cisco-nxos | warning | Service-Hardening | Proxy ARP must not be enabled on interfaces (NX-OS) |
+| `NXOS-OSPF-001` | cisco-nxos | warning | Routing | OSPF interfaces must authenticate their adjacencies (NX-OS) |
+| `NXOS-OSPF-002` | cisco-nxos | warning | Routing | OSPF must not use clear-text authentication (NX-OS) |
+| `NXOS-OSPF-003` | cisco-nxos | info | Logging | OSPF must log adjacency changes (NX-OS) |
+| `NXOS-EIGRP-001` | cisco-nxos | warning | Routing | EIGRP interfaces must authenticate their neighbours (NX-OS) |
+| `NXOS-FHRP-001` | cisco-nxos | warning | High-Availability | HSRP groups must use MD5 authentication (NX-OS) |
 | `JUN-SYS-001` | juniper-junos | error | Authentication | - |
 | `JUN-SYS-002` | juniper-junos | warning | Session-Management | - |
 | `JUN-SYS-003` | juniper-junos | warning | Logging | - |

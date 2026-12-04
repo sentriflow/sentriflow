@@ -3,8 +3,9 @@
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context, Tag } from '@sentriflow/core';
 import { locOf, parseInteger } from '@sentriflow/core';
-import { isNxosInterfaceEnabled } from '@sentriflow/core/helpers/cisco';
+import { isLoopbackInterface, isNxosInterfaceEnabled } from '@sentriflow/core/helpers/cisco';
 import { maskSecretLine } from '../common/secret-storage';
+import { isTopLevel } from '../common/top-level';
 
 // ============================================================================
 // Whole-configuration checks
@@ -1749,6 +1750,461 @@ export const NxosProxyArp: IRule = {
   },
 };
 
+// ============================================================================
+// Routing protocol authentication (OSPF, EIGRP, HSRP)
+// ============================================================================
+
+/** An OSPF area id as a dotted quad: an integer 0..4294967295 or a dotted quad (itself); `undefined` for anything else. */
+const ospfArea = (text: string): string | undefined => {
+  if (/^\d{1,10}$/.test(text)) {
+    const n = Number(text);
+    return n > 0xffffffff ? undefined : [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+  }
+  const quad = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text);
+  return quad && quad.slice(1).every((octet) => Number(octet) <= 255) ? text : undefined;
+};
+
+const ROUTER_BLOCK = /^router\s+(ospf|eigrp)\s+(\S+)\s*$/i;
+const ROUTER_OSPF = /^router\s+ospf\s+\S+\s*$/i;
+const VRF_SECTION = /^vrf\s+(\S+)\s*$/i;
+
+/**
+ * The top-level `router <kind> <tag>` section (`router ospfv3` never matches); with `vrf`,
+ * its child section `vrf <vrf>` instead. Tags and VRF names are case-sensitive.
+ */
+const routerBlock = (ast: ConfigNode[], kind: 'ospf' | 'eigrp', tag: string, vrf: string | undefined): ConfigNode | undefined => {
+  const block = ast
+    .flatMap((n) => (n.type === 'virtual_root' ? n.children : [n]))
+    .find((n) => {
+      const m = ROUTER_BLOCK.exec(n.id.trim());
+      return m?.[1]?.toLowerCase() === kind && m[2] === tag;
+    });
+  if (!block || vrf === undefined) return block;
+  return block.children.find((c) => VRF_SECTION.exec(c.id.trim())?.[1] === vrf);
+};
+
+/** The VRF of an interface: its last `vrf member <vrf>` child. */
+const interfaceVrf = (node: ConfigNode): string | undefined =>
+  node.children.map((c) => /^vrf\s+member\s+(\S+)/i.exec(c.id.trim())?.[1]).filter((v): v is string => v !== undefined).pop();
+
+/** The children of `node` that match `pattern`, with the match (the pattern's first group must take part). */
+const matchingChildren = (node: ConfigNode, pattern: RegExp): Array<{ line: ConfigNode; m: RegExpExecArray }> =>
+  node.children.flatMap((line) => {
+    const m = pattern.exec(line.id.trim());
+    return m ? [{ line, m }] : [];
+  });
+
+/**
+ * Where the settings of routing process `kind` <tag> for an interface in `vrf` live: the router block
+ * (`router`) and the section the interface uses (`scope`: the router block, or its `vrf` section), with
+ * the words naming it in messages. A text that lacks the router block is a fragment unless it is a
+ * whole configuration: what a router block would say is then unknown, not absent.
+ */
+const processScope = (context: Context | undefined, kind: 'ospf' | 'eigrp', tag: string, vrf: string | undefined) => {
+  const ast = context?.getAst?.() ?? [];
+  const router = routerBlock(ast, kind, tag, undefined);
+  return {
+    router,
+    scope: vrf === undefined ? router : routerBlock(ast, kind, tag, vrf),
+    where: vrf === undefined ? `"router ${kind} ${tag}"` : `"vrf ${vrf}" of "router ${kind} ${tag}"`,
+    fragment: router === undefined && !nxosIndexOf(context)?.whole,
+  };
+};
+
+const NOT_JUDGED_DOWN = (what: string): string => `This interface is not enabled, or is a loopback: its ${what} is not judged.`;
+
+// ---------------------------------------------------------------------------
+// OSPF
+// ---------------------------------------------------------------------------
+
+const OSPF_MEMBERSHIP = /^ip\s+router\s+ospf\s+(\S+)\s+area\s+(\S+)/i;
+const OSPF_IF_AUTH = /^(no\s+)?ip\s+ospf\s+authentication(?:\s+(\S+).*)?$/i;
+const OSPF_IF_PASSIVE = /^(no\s+|default\s+)?ip\s+ospf\s+passive-interface\s*$/i;
+const PASSIVE_DEFAULT = /^(?:no\s+)?passive-interface\s+default\s*$/i;
+const AREA_AUTH = /^(no\s+)?area\s+(\S+)\s+authentication(?:\s+(\S+))?\s*$/i;
+
+interface OspfInterfaceAuth {
+  state: 'none' | 'clear' | 'strong' | 'null';
+  /** The line that decides the state. */
+  line: ConfigNode | undefined;
+}
+
+/**
+ * The OSPF authentication an interface sets for itself, from its `ip ospf authentication [message-digest |
+ * key-chain <name> | null]` lines, in order: the last mode line wins (`no` clears it), a key chain
+ * makes the mode message-digest (a bare line next to it is not clear text), `null` switches
+ * authentication off and a key chain after it switches it on again. `ip ospf authentication-key` and
+ * `ip ospf message-digest-key` are keys, not settings of the mode.
+ */
+const ospfInterfaceAuth = (node: ConfigNode): OspfInterfaceAuth => {
+  let mode: 'clear' | 'md' | 'null' | undefined;
+  let modeLine: ConfigNode | undefined;
+  let chain: ConfigNode | undefined;
+  for (const { line, m } of matchingChildren(node, OSPF_IF_AUTH)) {
+    const negated = m[1] !== undefined;
+    const word = m[2]?.toLowerCase();
+    if (word === 'key-chain') {
+      chain = negated ? undefined : line;
+      if (!negated && mode === 'null') [mode, modeLine] = [undefined, undefined];
+    } else if (negated) {
+      [mode, modeLine] = [undefined, undefined];
+    } else {
+      mode = word === undefined ? 'clear' : word === 'null' ? 'null' : 'md';
+      modeLine = line;
+      if (mode === 'null') chain = undefined;
+    }
+  }
+  if (chain) return { state: 'strong', line: chain };
+  if (mode === 'md') return { state: 'strong', line: modeLine };
+  return mode === undefined ? { state: 'none', line: undefined } : { state: mode, line: modeLine };
+};
+
+interface AreaAuth {
+  /** The area id as written. */
+  area: string;
+  line: ConfigNode;
+  on: boolean;
+  /** `area <id> authentication` without `message-digest`: clear text. */
+  bare: boolean;
+}
+
+/** The `area <id> authentication` setting of each area in a router or VRF section, the last line of an area winning. */
+const areaAuthOf = (section: ConfigNode): Map<string, AreaAuth> => {
+  const out = new Map<string, AreaAuth>();
+  for (const { line, m } of matchingChildren(section, AREA_AUTH)) {
+    const area = m[2] ?? '';
+    const on = m[1] === undefined;
+    out.set(ospfArea(area) ?? area, { area, line, on, bare: on && m[3] === undefined });
+  }
+  return out;
+};
+
+/**
+ * Whether the interface is passive for OSPF: its last `ip ospf passive-interface` / `no ip ospf passive-interface`
+ * line decides (`default ...` removes the line), else the last `[no] passive-interface default` of the VRF
+ * section, else of the router block ("overridden by the VRF or interface command mode configuration").
+ */
+const isOspfPassive = (node: ConfigNode, scope: ConfigNode | undefined, router: ConfigNode | undefined): boolean => {
+  let state: boolean | undefined;
+  for (const { m } of matchingChildren(node, OSPF_IF_PASSIVE)) {
+    const prefix = m[1]?.trim().toLowerCase();
+    state = prefix === undefined ? true : prefix === 'no' ? false : undefined;
+  }
+  if (state !== undefined) return state;
+  for (const section of [scope, router]) {
+    const last = section ? childrenMatching(section, PASSIVE_DEFAULT).pop() : undefined;
+    if (last) return !NO_FORM.test(last.id.trim());
+  }
+  return false;
+};
+
+/**
+ * NXOS-OSPF-001: OSPF interfaces must authenticate their adjacencies
+ *
+ * An enabled, non-loopback interface with `ip router ospf <tag> area <area>` is
+ * judged once per instance. It is authenticated by its own `ip ospf
+ * authentication` setting (an interface setting overrides the area's, and
+ * `null` switches it off), else by `area <area> authentication` under `router
+ * ospf <tag>` (or its `vrf` section for an interface in a VRF), area ids
+ * compared as numbers (`0` is `0.0.0.0`). A passive interface forms no
+ * adjacency and is not judged. Without the router block in the text, area
+ * authentication is not judged unless the text is a whole configuration.
+ *
+ * Gap row: R5
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
+ */
+export const NxosOspfAuthentication: IRule = {
+  id: 'NXOS-OSPF-001',
+  selector: 'interface',
+  vendor: 'cisco-nxos',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'OSPF interfaces must authenticate their adjacencies (NX-OS)',
+    remediation:
+      'Authenticate OSPF with "area <area-id> authentication message-digest" under "router ospf <tag>" and "ip ospf message-digest-key <id> md5 <key>" on each interface, or with "ip ospf authentication message-digest" (or "ip ospf authentication key-chain <name>") on the interface.',
+    security: { cwe: ['CWE-306'] },
+    tags: tags('ospf', 'authentication', 'routing'),
+  },
+  check: (node: ConfigNode, context?: Context): RuleCheckResult => {
+    const id = 'NXOS-OSPF-001';
+    if (!isNxosInterfaceEnabled(node) || isLoopbackInterface(node.id)) return passAt(id, node, NOT_JUDGED_DOWN('OSPF authentication'));
+    const instances = matchingChildren(node, OSPF_MEMBERSHIP);
+    if (instances.length === 0) {
+      return passAt(id, node, 'This interface is not in an OSPFv2 instance ("ip router ospf <tag> area <area>"): OSPF authentication is not judged.');
+    }
+    const vrf = interfaceVrf(node);
+    const own = ospfInterfaceAuth(node);
+    return instances.map(({ m }): RuleResult => {
+      const tag = m[1] ?? '';
+      const areaText = m[2] ?? '';
+      const { router, scope, where, fragment } = processScope(context, 'ospf', tag, vrf);
+      if (isOspfPassive(node, scope, router)) {
+        return passAt(id, node, `This interface is passive for OSPF instance ${tag}, so no adjacency forms: authentication is not judged.`);
+      }
+      if (own.state === 'null') {
+        return failAt(
+          id,
+          node,
+          'warning',
+          `"ip ospf authentication null" switches OSPF authentication off on this interface (instance ${tag}, area ${areaText}), overriding any area authentication.`
+        );
+      }
+      if (own.line) return passAt(id, own.line, 'This interface sets its own OSPF authentication.');
+      if (fragment) return passAt(id, node, `"router ospf ${tag}" is not in this text, so area authentication is not judged.`);
+      const set = scope ? areaAuthOf(scope).get(ospfArea(areaText) ?? areaText) : undefined;
+      if (set?.on) return passAt(id, set.line, `Area ${areaText} authenticates the OSPF adjacencies of this interface under ${where}.`);
+      return failAt(
+        id,
+        node,
+        'warning',
+        `OSPF adjacencies of instance ${tag}, area ${areaText} on this interface are not authenticated: configure "ip ospf authentication message-digest" here or "area ${areaText} authentication message-digest" under ${where}.`
+      );
+    });
+  },
+};
+
+/**
+ * NXOS-OSPF-002: OSPF must not use clear-text authentication
+ *
+ * "Simple password authentication uses a simple clear-text password that is
+ * sent as part of the OSPFv2 message". An interface whose effective setting is
+ * a bare `ip ospf authentication` (no `message-digest` or `key-chain`) is
+ * reported at that line; so is each `area <id> authentication` line without
+ * `message-digest` under `router ospf <tag>` or its `vrf` sections. Messages
+ * never repeat an `ip ospf authentication-key` value.
+ *
+ * Gap row: R6
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
+ */
+export const NxosOspfCleartext: IRule = {
+  id: 'NXOS-OSPF-002',
+  selectors: ['interface', 'router ospf'],
+  vendor: 'cisco-nxos',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'OSPF must not use clear-text authentication (NX-OS)',
+    remediation:
+      'Use message-digest or key-chain authentication ("area <area-id> authentication message-digest", "ip ospf authentication message-digest" or "ip ospf authentication key-chain <name>") and remove "ip ospf authentication-key".',
+    security: { cwe: ['CWE-319'] },
+    tags: tags('ospf', 'clear-text', 'authentication'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const id = 'NXOS-OSPF-002';
+    const text = node.id.trim();
+    if (/^interface\s+\S/i.test(text)) {
+      const { state, line } = ospfInterfaceAuth(node);
+      if (state === 'clear' && line) {
+        return failAt(
+          id,
+          line,
+          'warning',
+          'This interface uses clear-text OSPF authentication ("ip ospf authentication" without "message-digest" or "key-chain"): use "ip ospf authentication message-digest" or "ip ospf authentication key-chain <name>".'
+        );
+      }
+      return passAt(id, node, 'This interface has no clear-text "ip ospf authentication" line.');
+    }
+    if (!ROUTER_OSPF.test(text)) return [];
+    const clear = [node, ...node.children.filter((c) => VRF_SECTION.test(c.id.trim()))]
+      .flatMap((section) => [...areaAuthOf(section).values()])
+      .filter((a) => a.bare);
+    if (clear.length === 0) return passAt(id, node, 'No area of this OSPF instance uses clear-text authentication.');
+    return clear.map((a) =>
+      failAt(id, a.line, 'warning', `Area ${a.area} uses clear-text OSPF authentication: configure "area ${a.area} authentication message-digest".`)
+    );
+  },
+};
+
+/**
+ * NXOS-OSPF-003: OSPF must log adjacency changes
+ *
+ * `log-adjacency-changes [detail]` under `router ospf <tag>` "generates a
+ * system message whenever a neighbor changes state"; it is not a default.
+ * Judged for each top-level `router ospf <tag>` block (never `router
+ * ospfv3`); the last of the line and its `no` form wins.
+ *
+ * Gap row: R7
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
+ */
+export const NxosOspfLogAdjacency: IRule = {
+  id: 'NXOS-OSPF-003',
+  selector: 'router ospf',
+  vendor: 'cisco-nxos',
+  category: 'Logging',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    description: 'OSPF must log adjacency changes (NX-OS)',
+    remediation: 'Configure "log-adjacency-changes" under "router ospf <tag>".',
+    tags: tags('ospf', 'logging', 'adjacency'),
+  },
+  check: (node: ConfigNode, context?: Context): RuleCheckResult => {
+    const id = 'NXOS-OSPF-003';
+    if (!ROUTER_OSPF.test(node.id.trim()) || !isTopLevel(node, context)) return [];
+    const setting = childrenMatching(node, /^(?:no\s+)?log-adjacency-changes(?:\s|$)/i).pop();
+    if (setting && !NO_FORM.test(setting.id.trim())) return passAt(id, setting, 'OSPF adjacency changes are logged.');
+    return failAt(id, node, 'info', `OSPF adjacency changes are not logged: configure "log-adjacency-changes" under "${node.id.trim()}".`);
+  },
+};
+
+// ---------------------------------------------------------------------------
+// EIGRP
+// ---------------------------------------------------------------------------
+
+const EIGRP_MEMBERSHIP = /^ip\s+router\s+eigrp\s+(\S+)/i;
+const EIGRP_IF_AUTH = /^(no\s+)?ip\s+authentication\s+mode\s+eigrp\s+(\S+)\s+md5\s*$/i;
+const EIGRP_IF_PASSIVE = /^(no\s+)?ip\s+passive-interface\s+eigrp\s+(\S+)\s*$/i;
+const EIGRP_MODE = /^(?:no\s+)?authentication\s+mode\s+md5\s*$/i;
+const EIGRP_IPV4_AF = /^address-family\s+ipv4\s+unicast\s*$/i;
+
+/** The last line of `node` matching `pattern` (tag in group 2) for `tag`, and whether it is not a `no` form. */
+const lastForTag = (node: ConfigNode, pattern: RegExp, tag: string): { line: ConfigNode; on: boolean } | undefined => {
+  const last = matchingChildren(node, pattern).filter(({ m }) => m[2] === tag).pop();
+  return last && { line: last.line, on: last.m[1] === undefined };
+};
+
+/**
+ * NXOS-EIGRP-001: EIGRP interfaces must authenticate their neighbours
+ *
+ * An enabled, non-loopback interface with `ip router eigrp <tag>` is judged
+ * once per instance (IPv6 EIGRP is not). It is authenticated by `ip
+ * authentication mode eigrp <tag> md5` on the interface (the last line of
+ * that tag wins; "interface EIGRP authentication configuration overrides the
+ * EIGRP process-level authentication"), else by `authentication mode md5`
+ * under `router eigrp <tag>` (its `vrf` section for an interface in a VRF),
+ * in the `address-family ipv4 unicast` section when that has a line, else in
+ * the section itself. A passive interface forms no neighbour and is not
+ * judged. Without the router block in the text, process authentication is not
+ * judged unless the text is a whole configuration.
+ *
+ * Gap row: R8
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m-n9k-configuring-eigrp-93x.html
+ */
+export const NxosEigrpAuthentication: IRule = {
+  id: 'NXOS-EIGRP-001',
+  selector: 'interface',
+  vendor: 'cisco-nxos',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'EIGRP interfaces must authenticate their neighbours (NX-OS)',
+    remediation:
+      'Configure EIGRP MD5 authentication: "authentication mode md5" and "authentication key-chain <name>" under "router eigrp <tag>" (or its address family or VRF), or "ip authentication mode eigrp <tag> md5" and "ip authentication key-chain eigrp <tag> <name>" on the interface.',
+    security: { cwe: ['CWE-306'] },
+    tags: tags('eigrp', 'authentication', 'routing'),
+  },
+  check: (node: ConfigNode, context?: Context): RuleCheckResult => {
+    const id = 'NXOS-EIGRP-001';
+    if (!isNxosInterfaceEnabled(node) || isLoopbackInterface(node.id)) return passAt(id, node, NOT_JUDGED_DOWN('EIGRP authentication'));
+    const instances = matchingChildren(node, EIGRP_MEMBERSHIP);
+    if (instances.length === 0) {
+      return passAt(id, node, 'This interface is not in an EIGRP instance ("ip router eigrp <tag>"): EIGRP authentication is not judged.');
+    }
+    const vrf = interfaceVrf(node);
+    return instances.map(({ m }): RuleResult => {
+      const tag = m[1] ?? '';
+      if (lastForTag(node, EIGRP_IF_PASSIVE, tag)?.on) {
+        return passAt(id, node, `This interface is passive for EIGRP instance ${tag}, so no neighbour forms: authentication is not judged.`);
+      }
+      const own = lastForTag(node, EIGRP_IF_AUTH, tag);
+      if (own?.on) return passAt(id, own.line, `This interface sets MD5 authentication for EIGRP instance ${tag} ("ip authentication mode eigrp ${tag} md5").`);
+      const { scope, where, fragment } = processScope(context, 'eigrp', tag, vrf);
+      if (fragment) return passAt(id, node, `"router eigrp ${tag}" is not in this text, so process authentication is not judged.`);
+      // the address family decides when it has a line, else the section itself
+      const af = scope?.children.find((c) => EIGRP_IPV4_AF.test(c.id.trim()));
+      for (const [section, place] of [
+        [af, `${where} address-family ipv4 unicast`],
+        [scope, where],
+      ] as const) {
+        const setting = section ? childrenMatching(section, EIGRP_MODE).pop() : undefined;
+        if (!setting) continue;
+        if (NO_FORM.test(setting.id.trim())) break;
+        return passAt(id, setting, `EIGRP instance ${tag} sets MD5 authentication ("authentication mode md5") for this interface, under ${place}.`);
+      }
+      return failAt(
+        id,
+        node,
+        'warning',
+        `EIGRP neighbours of instance ${tag} on this interface are not authenticated: configure "authentication mode md5" under ${where}, or "ip authentication mode eigrp ${tag} md5" here.`
+      );
+    });
+  },
+};
+
+// ---------------------------------------------------------------------------
+// HSRP
+// ---------------------------------------------------------------------------
+
+const HSRP_GROUP = /^hsrp\s+\d+(?:\s|$)/i;
+const HSRP_AUTH = /^authentication\s+(text|md5)(?:\s|$)/i;
+const HSRP_NO_AUTH = /^no\s+authentication(?:\s|$)/i;
+
+/**
+ * NXOS-FHRP-001: HSRP groups must use MD5 authentication
+ *
+ * "If you have not configured authentication", the group uses the clear-text
+ * string "cisco" (RFC 2281). A group is a `hsrp <number> [ipv4 | ipv6]` line
+ * (`hsrp version 2` is not one). Its authentication is the last `authentication
+ * {text | md5} ...` line of the group (`no authentication ...` clears it): `md5`
+ * passes, `text` is reported at that line, none at the group line. In text
+ * with the indentation lost, the lines up to the next group are the group's.
+ * One finding per group; no key is repeated.
+ *
+ * Gap row: R10
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_hsrp.html
+ */
+export const NxosHsrpMd5: IRule = {
+  id: 'NXOS-FHRP-001',
+  selector: 'interface',
+  vendor: 'cisco-nxos',
+  category: 'High-Availability',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'HSRP groups must use MD5 authentication (NX-OS)',
+    remediation:
+      'Configure "authentication md5 key-chain <name>" (or "authentication md5 key-string <key>") in each "hsrp <group>", with the same key on every group member.',
+    security: { cwe: ['CWE-306'] },
+    tags: tags('hsrp', 'authentication', 'first-hop-redundancy'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const id = 'NXOS-FHRP-001';
+    if (!isNxosInterfaceEnabled(node)) return passAt(id, node, 'This interface is not enabled: its HSRP groups are not judged.');
+    const groups = node.children.filter((c) => HSRP_GROUP.test(c.id.trim()));
+    if (groups.length === 0) return passAt(id, node, 'This interface has no HSRP group.');
+    return groups.map((group, i): RuleResult => {
+      const next = groups[i + 1];
+      const from = node.children.indexOf(group) + 1;
+      const to = next ? node.children.indexOf(next) : node.children.length;
+      let setting: { kind: string; line: ConfigNode } | undefined;
+      for (const line of [...group.children, ...node.children.slice(from, to)]) {
+        const text = line.id.trim();
+        const m = HSRP_AUTH.exec(text);
+        if (m?.[1]) setting = { kind: m[1].toLowerCase(), line };
+        else if (HSRP_NO_AUTH.test(text)) setting = undefined;
+      }
+      const name = group.id.trim();
+      if (setting?.kind === 'md5') return passAt(id, setting.line, `HSRP "${name}" uses MD5 authentication.`);
+      if (setting) return failAt(id, setting.line, 'warning', `HSRP "${name}" uses clear-text authentication: configure "authentication md5 key-chain <name>".`);
+      return failAt(
+        id,
+        group,
+        'warning',
+        `HSRP "${name}" has no authentication, so it uses the default clear-text string "cisco": configure "authentication md5 key-chain <name>".`
+      );
+    });
+  },
+};
+
 export const allNxosRules: IRule[] = [
   NxosSshKeyStrength,
   NxosSshAlgorithms,
@@ -1784,4 +2240,9 @@ export const allNxosRules: IRule[] = [
   NxosSourceRoute,
   NxosIcmpRedirects,
   NxosProxyArp,
+  NxosOspfAuthentication,
+  NxosOspfCleartext,
+  NxosOspfLogAdjacency,
+  NxosEigrpAuthentication,
+  NxosHsrpMd5,
 ];
