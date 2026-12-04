@@ -3,6 +3,7 @@
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context, Tag } from '@sentriflow/core';
 import { locOf, parseInteger } from '@sentriflow/core';
+import { isNxosInterfaceEnabled } from '@sentriflow/core/helpers/cisco';
 import { maskSecretLine } from '../common/secret-storage';
 
 // ============================================================================
@@ -1425,6 +1426,307 @@ export const NxosCopp: IRule = {
   }),
 };
 
+// ============================================================================
+// Layer 2, data plane and anti-spoofing
+// ============================================================================
+
+const interfaceName = (node: ConfigNode): string => node.id.trim().replace(/^interface\s+/i, '');
+const childrenMatching = (node: ConfigNode, pattern: RegExp): ConfigNode[] => node.children.filter((c) => pattern.test(c.id.trim()));
+const hasChildMatching = (node: ConfigNode, pattern: RegExp): boolean => node.children.some((c) => pattern.test(c.id.trim()));
+const NO_FORM = /^no\s/i;
+
+/** The last top-level statement matching `pattern` (which allows a leading `no`) is not a `no` form. */
+const topIsOn = (index: NxosIndex | undefined, pattern: RegExp): boolean => {
+  const last = index ? topMatching(index, pattern).pop() : undefined;
+  return last !== undefined && !NO_FORM.test(last.text);
+};
+
+const SYSTEM_DEFAULT_SWITCHPORT = /^(?:no\s+)?system\s+default\s+switchport\s*$/i;
+const EDGE_DEFAULT = /^(?:no\s+)?spanning-tree\s+port\s+type\s+edge\s+default\s*$/i;
+const EDGE_BPDUGUARD_DEFAULT = /^(?:no\s+)?spanning-tree\s+port\s+type\s+edge\s+bpduguard\s+default\s*$/i;
+
+/** A child `ip address <address>`: a Layer 3 interface. */
+const isLayer3 = (node: ConfigNode): boolean => hasChildMatching(node, /^ip\s+address\s+\S+/i);
+
+/**
+ * A Layer 2 port: a `switchport` line, or no `no switchport` line and
+ * `system default switchport`, for a port that is not routed (no subinterface,
+ * address or `vrf member`).
+ */
+const isLayer2Port = (node: ConfigNode, index: NxosIndex | undefined): boolean => {
+  if (hasChildMatching(node, /^no\s+switchport\s*$/i) || /\.\d+$/.test(interfaceName(node))) return false;
+  if (hasChildMatching(node, /^switchport(?:\s|$)/i)) return true;
+  return topIsOn(index, SYSTEM_DEFAULT_SWITCHPORT) && !isLayer3(node) && !hasChildMatching(node, /^vrf\s+member\s+\S/i);
+};
+
+/**
+ * An enabled Layer 2 `interface Ethernet...` or `interface port-channel...`
+ * that is a spanning-tree edge port: it has `spanning-tree port type edge
+ * [trunk]`, or the global `spanning-tree port type edge default` makes it one
+ * (it is not a trunk and not `normal` or `network`).
+ */
+const isEdgePort = (node: ConfigNode, index: NxosIndex | undefined): boolean => {
+  if (!/^(?:ethernet|port-channel)\d/i.test(interfaceName(node))) return false;
+  if (!isNxosInterfaceEnabled(node) || !isLayer2Port(node, index)) return false;
+  if (hasChildMatching(node, /^spanning-tree\s+port\s+type\s+edge(?:\s+trunk)?\s*$/i)) return true;
+  return (
+    topIsOn(index, EDGE_DEFAULT) &&
+    !hasChildMatching(node, /^switchport\s+mode\s+trunk(?:\s|$)/i) &&
+    !hasChildMatching(node, /^spanning-tree\s+port\s+type\s+(?:normal|network)(?:\s|$)/i)
+  );
+};
+
+/**
+ * NXOS-L2-001: Spanning-tree edge ports must have BPDU Guard
+ *
+ * BPDU Guard is disabled by default, globally and per interface. An edge port
+ * is an enabled Layer 2 Ethernet or port-channel interface with `spanning-tree
+ * port type edge [trunk]`, or an access port under `spanning-tree port type edge
+ * default`. It passes with `spanning-tree bpduguard enable` or the global
+ * `spanning-tree port type edge bpduguard default`; `spanning-tree bpduguard
+ * disable` on the port is reported at that line (the last of the two lines wins).
+ *
+ * Gap row: B1
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/layer-2-switching/cisco-nexus-9000-series-nx-os-layer-2-switching-configuration-guide-105x/m-configuring-stp-extensions.html
+ */
+export const NxosBpduGuard: IRule = {
+  id: 'NXOS-L2-001',
+  selector: 'interface',
+  vendor: 'cisco-nxos',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    description: 'Spanning-tree edge ports must have BPDU Guard (NX-OS)',
+    remediation:
+      'Enable BPDU Guard on edge ports: "spanning-tree port type edge bpduguard default" for all edge ports, or "spanning-tree bpduguard enable" on the interface.',
+    tags: tags('spanning-tree', 'bpdu-guard', 'layer2'),
+  },
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const id = 'NXOS-L2-001';
+    const index = nxosIndexOf(context);
+    if (!isEdgePort(node, index)) {
+      return passAt(id, node, 'This interface is not an enabled Layer 2 edge port: BPDU Guard is not judged.');
+    }
+    const setting = childrenMatching(node, /^spanning-tree\s+bpduguard\s+(?:enable|disable)\s*$/i).pop();
+    if (setting) {
+      return /disable$/i.test(setting.id.trim())
+        ? failAt(id, setting, 'warning', 'BPDU Guard is disabled on this edge port: remove "spanning-tree bpduguard disable" or use "spanning-tree bpduguard enable".')
+        : passAt(id, setting, 'BPDU Guard is enabled on this edge port.');
+    }
+    if (topIsOn(index, EDGE_BPDUGUARD_DEFAULT)) {
+      return passAt(id, node, 'BPDU Guard is enabled on edge ports by "spanning-tree port type edge bpduguard default".');
+    }
+    return failAt(id, node, 'warning', 'This edge port has no BPDU Guard, per interface or by default.');
+  },
+};
+
+/**
+ * NXOS-L2-002: Spanning-tree edge ports should limit broadcast storms
+ *
+ * Traffic storm control is disabled by default. `storm-control {broadcast |
+ * multicast | unicast} level <percent>` on an edge port (see NXOS-L2-001)
+ * limits that kind of traffic; no level is published for a safe value, so a
+ * missing level is an info.
+ *
+ * Gap row: B2
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m_configuring_traffic_storm_control.html
+ */
+export const NxosStormControl: IRule = {
+  id: 'NXOS-L2-002',
+  selector: 'interface',
+  vendor: 'cisco-nxos',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    description: 'Spanning-tree edge ports should limit broadcast storms (NX-OS)',
+    remediation:
+      'Configure traffic storm control on edge ports, for example "storm-control broadcast level 1.00" and "storm-control multicast level 1.00", with levels chosen from measured traffic.',
+    tags: tags('storm-control', 'broadcast', 'layer2'),
+  },
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const id = 'NXOS-L2-002';
+    if (!isEdgePort(node, nxosIndexOf(context))) {
+      return passAt(id, node, 'This interface is not an enabled Layer 2 edge port: storm control is not judged.');
+    }
+    const level = childrenMatching(node, /^storm-control\s+(?:broadcast|multicast|unicast)\s+level\b/i)[0];
+    if (level) return passAt(id, level, 'This edge port has a storm-control level.');
+    return failAt(id, node, 'info', 'This edge port has no storm-control level: broadcast, multicast and unicast traffic is not rate limited.');
+  },
+};
+
+/**
+ * NXOS-L2-003: A vPC domain must have a peer-keepalive link
+ *
+ * "The system cannot bring up the vPC Peer-Link unless the peer-keepalive link
+ * is already up and running." `peer-keepalive destination <ip> [source <ip>]
+ * [vrf <vrf>]` under `vpc domain <id>` configures it. Judged where a domain is
+ * declared.
+ *
+ * Gap row: B3
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/interfaces/cisco-nexus-9000-series-nx-os-interfaces-configuration-guide-release-105x/m_configuring_vpcs_9x.html
+ */
+export const NxosVpcPeerKeepalive: IRule = {
+  id: 'NXOS-L2-003',
+  selector: 'vpc domain',
+  vendor: 'cisco-nxos',
+  category: 'High-Availability',
+  metadata: {
+    level: 'warning',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    description: 'A vPC domain must have a peer-keepalive link (NX-OS)',
+    remediation:
+      'Configure "peer-keepalive destination <peer-ip> source <local-ip> vrf <vrf>" under "vpc domain <id>", preferably in a VRF of its own.',
+    tags: tags('vpc', 'peer-keepalive', 'high-availability'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const id = 'NXOS-L2-003';
+    if (!/^vpc\s+domain\s+\d+/i.test(node.id.trim())) return [];
+    const keepalive = childrenMatching(node, /^peer-keepalive\s+destination\s+\S+/i)[0];
+    if (keepalive) return passAt(id, keepalive, 'This vPC domain has a peer-keepalive destination.');
+    return failAt(
+      id,
+      node,
+      'warning',
+      'This vPC domain has no peer-keepalive destination: the vPC peer-link cannot come up without the peer-keepalive link.'
+    );
+  },
+};
+
+/**
+ * NXOS-DATA-001: IP source routing must be disabled
+ *
+ * "IP source routing, which is enabled by default in all Cisco NX-OS releases,
+ * is disabled through the no ip source-route global configuration command." The
+ * last `ip source-route` or `no ip source-route` line wins; with neither line
+ * source routing is on, judged on a whole configuration.
+ *
+ * Gap row: D1
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_i_cmds.html
+ */
+export const NxosSourceRoute: IRule = {
+  id: 'NXOS-DATA-001',
+  vendor: 'cisco-nxos',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'IP source routing must be disabled (NX-OS)',
+    remediation: 'Configure "no ip source-route" (IP source routing is enabled by default on NX-OS).',
+    security: { cwe: ['CWE-284'] },
+    tags: tags('source-routing', 'hardening'),
+  },
+  check: judgedOnce((index, anchor) => {
+    const id = 'NXOS-DATA-001';
+    const line = topMatching(index, /^(?:no\s+)?ip\s+source-route\s*$/i).pop();
+    if (line) {
+      return [
+        NO_FORM.test(line.text)
+          ? passAt(id, line.node, 'IP source routing is disabled ("no ip source-route").')
+          : failAt(id, line.node, 'warning', 'IP source routing is enabled: configure "no ip source-route".'),
+      ];
+    }
+    if (index.whole) {
+      return [failAt(id, anchor, 'warning', 'No "no ip source-route" is configured: IP source routing is enabled by default.', true)];
+    }
+    return [passAt(id, anchor, 'Not a whole configuration: IP source routing is not judged.')];
+  }),
+};
+
+/**
+ * NXOS-DATA-002: Layer 3 interfaces must not send ICMP redirects
+ *
+ * "By default, Cisco NX-OS sends a redirect message", and `show running-config`
+ * prints `no ip redirects` but not the default. Judged on enabled Layer 3
+ * interfaces (a child `ip address`) other than loopback and mgmt0, and other
+ * than those with `ip local-proxy-arp`, where redirects are disabled
+ * (NXOS-DATA-003 reports that line). The last `ip redirects` or `no ip
+ * redirects` line wins.
+ *
+ * Gap row: D2
+ * Source: https://www.cisco.com/c/en/us/about/security-center/securing-nx-os.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m-n9k-configuring-ipv4-93x.html
+ */
+export const NxosIcmpRedirects: IRule = {
+  id: 'NXOS-DATA-002',
+  selector: 'interface',
+  vendor: 'cisco-nxos',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Layer 3 interfaces must not send ICMP redirects (NX-OS)',
+    remediation: 'Configure "no ip redirects" on every Layer 3 interface (NX-OS sends ICMP redirects by default).',
+    security: { cwe: ['CWE-284'] },
+    tags: tags('icmp', 'redirects', 'hardening'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const id = 'NXOS-DATA-002';
+    if (
+      !isNxosInterfaceEnabled(node) ||
+      !isLayer3(node) ||
+      /^(?:loopback|mgmt)/i.test(interfaceName(node)) ||
+      hasChildMatching(node, /^ip\s+local-proxy-arp\s*$/i)
+    ) {
+      return passAt(
+        id,
+        node,
+        'This is not an enabled Layer 3 interface (loopback, management and local-proxy-ARP interfaces excluded): ICMP redirects are not judged.'
+      );
+    }
+    const setting = childrenMatching(node, /^(?:no\s+)?ip\s+redirects\s*$/i).pop();
+    if (setting && NO_FORM.test(setting.id.trim())) return passAt(id, setting, 'ICMP redirects are disabled on this interface.');
+    return failAt(id, setting ?? node, 'warning', 'This Layer 3 interface sends ICMP redirects: configure "no ip redirects".');
+  },
+};
+
+/**
+ * NXOS-DATA-003: Proxy ARP must not be enabled on interfaces
+ *
+ * Proxy ARP is disabled by default; `ip proxy-arp` and `ip local-proxy-arp` on
+ * an interface enable it. Judged on enabled interfaces, one finding per
+ * command at its line; the last of `ip proxy-arp` and `no ip proxy-arp` (and of
+ * the local form) wins.
+ *
+ * Gap row: D3
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m-n9k-configuring-ipv4-93x.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_i_cmds.html
+ */
+export const NxosProxyArp: IRule = {
+  id: 'NXOS-DATA-003',
+  selector: 'interface',
+  vendor: 'cisco-nxos',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Proxy ARP must not be enabled on interfaces (NX-OS)',
+    remediation: 'Remove "ip proxy-arp" and "ip local-proxy-arp" from the interface; proxy ARP is disabled by default on NX-OS.',
+    security: { cwe: ['CWE-290'] },
+    tags: tags('proxy-arp', 'arp', 'hardening'),
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    const id = 'NXOS-DATA-003';
+    if (!isNxosInterfaceEnabled(node)) return passAt(id, node, 'This interface is not enabled: proxy ARP is not judged.');
+    const enabled = [/^(?:no\s+)?ip\s+proxy-arp\s*$/i, /^(?:no\s+)?ip\s+local-proxy-arp\s*$/i]
+      .map((pattern) => childrenMatching(node, pattern).pop())
+      .filter((c): c is ConfigNode => c !== undefined && !NO_FORM.test(c.id.trim()))
+      .sort((a, b) => node.children.indexOf(a) - node.children.indexOf(b));
+    if (enabled.length === 0) return passAt(id, node, 'Proxy ARP is not enabled on this interface.');
+    return enabled.map((c) =>
+      failAt(id, c, 'warning', `"${c.id.trim()}" enables proxy ARP on this interface: remove it (proxy ARP is disabled by default).`)
+    );
+  },
+};
+
 export const allNxosRules: IRule[] = [
   NxosSshKeyStrength,
   NxosSshAlgorithms,
@@ -1454,4 +1756,10 @@ export const allNxosRules: IRule[] = [
   NxosSnmpEnforcePriv,
   NxosSnmpCommunityAcl,
   NxosCopp,
+  NxosBpduGuard,
+  NxosStormControl,
+  NxosVpcPeerKeepalive,
+  NxosSourceRoute,
+  NxosIcmpRedirects,
+  NxosProxyArp,
 ];

@@ -24,11 +24,17 @@ import {
   NxosRemoteAaaLogin,
   NxosBannerDisclosure,
   NxosBannerRequired,
+  NxosBpduGuard,
+  NxosIcmpRedirects,
   NxosLoginBlockFor,
   NxosNxapiHttp,
   NxosNxapiTls,
   NxosPasswordMinLength,
   NxosPasswordStrengthCheck,
+  NxosProxyArp,
+  NxosSourceRoute,
+  NxosStormControl,
+  NxosVpcPeerKeepalive,
   NxosSshAlgorithms,
   NxosSshKeyStrength,
   NxosSshLoginAttempts,
@@ -1683,6 +1689,538 @@ describe('Task 8: SNMP and control-plane policing', () => {
     });
     test('CISCO-SNMP-001 compares a whole word (a name that merely starts like a default passes)', () => {
       expect(nx(CiscoSnmpNoDefaultCommunity, 'snmp-server community administrator group network-operator\n')).toEqual([]);
+    });
+  });
+});
+
+describe('Task 9: Layer 2, data plane and anti-spoofing', () => {
+  /** The same text with nothing indented: what a paste that lost its indentation looks like. */
+  const flatten = (config: string): string =>
+    config
+      .split('\n')
+      .map((l) => l.trim())
+      .join('\n');
+  /** Run `check` on the text as written and with the indentation stripped. */
+  const bothForms = (config: string, check: (config: string, form: string) => void): void => {
+    check(config, 'indented');
+    check(flatten(config), 'flat');
+  };
+  const shape = (rule: IRule, config: string) =>
+    results(rule, config).map((r) => ({
+      passed: r.passed,
+      level: r.level,
+      message: r.message,
+      nodeId: r.nodeId,
+      line: r.loc?.startLine,
+      absent: r.absent,
+    }));
+  const fails = (rule: IRule, config: string) => failures(rule, config, CiscoNXOSSchema);
+
+  const EDGE_PORT = 'interface Ethernet1/5\n  switchport\n  switchport access vlan 10\n  spanning-tree port type edge\n  no shutdown\n';
+  const EDGE_GUARDED =
+    'interface Ethernet1/5\n  switchport\n  switchport access vlan 10\n  spanning-tree port type edge\n  spanning-tree bpduguard enable\n  no shutdown\n';
+  const GLOBAL_GUARD = 'spanning-tree port type edge bpduguard default\n';
+  const EDGE_DEFAULT = 'spanning-tree port type edge default\n';
+  const ACCESS_PORT = 'interface Ethernet1/6\n  switchport\n  switchport access vlan 20\n  no shutdown\n';
+
+  describe('NXOS-L2-001', () => {
+    const FAIL_MSG = 'This edge port has no BPDU Guard, per interface or by default.';
+    test('metadata', () => {
+      expect(NxosBpduGuard.id).toBe('NXOS-L2-001');
+      expect(NxosBpduGuard.vendor).toBe('cisco-nxos');
+      expect(NxosBpduGuard.metadata.level).toBe('warning');
+      expect(NxosBpduGuard.metadata.description).toBe('Spanning-tree edge ports must have BPDU Guard (NX-OS)');
+      expect(NxosBpduGuard.category).toBe('Network-Segmentation');
+      expect(NxosBpduGuard.metadata.obu).toBe('Network Engineering');
+      expect(NxosBpduGuard.metadata.owner).toBe('NetOps');
+      expect(NxosBpduGuard.metadata.remediation).toBe(
+        'Enable BPDU Guard on edge ports: "spanning-tree port type edge bpduguard default" for all edge ports, or "spanning-tree bpduguard enable" on the interface.'
+      );
+    });
+    test('an edge port without BPDU Guard is a warning on its interface line', () => {
+      bothForms(EDGE_PORT, (config) => {
+        expect(shape(NxosBpduGuard, config)).toEqual([
+          { passed: false, level: 'warning', message: FAIL_MSG, nodeId: 'interface Ethernet1/5', line: 0, absent: undefined },
+        ]);
+      });
+    });
+    test('the interface "spanning-tree bpduguard enable" passes, at that line', () => {
+      bothForms(EDGE_GUARDED, (config) => {
+        expect(shape(NxosBpduGuard, config)).toEqual([
+          { passed: true, level: 'info', message: 'BPDU Guard is enabled on this edge port.', nodeId: 'spanning-tree bpduguard enable', line: 4, absent: undefined },
+        ]);
+      });
+    });
+    test('the global default passes every edge port (also when it follows the interface in flat text)', () => {
+      for (const config of [`${GLOBAL_GUARD}${EDGE_PORT}`, `${EDGE_PORT}${GLOBAL_GUARD}`]) {
+        bothForms(config, (c) => {
+          expect(fails(NxosBpduGuard, c)).toEqual([]);
+          const r = shape(NxosBpduGuard, c);
+          expect(r).toHaveLength(1);
+          expect(r[0]?.message).toBe('BPDU Guard is enabled on edge ports by "spanning-tree port type edge bpduguard default".');
+          expect(r[0]?.nodeId).toBe('interface Ethernet1/5');
+        });
+      }
+    });
+    test('"spanning-tree bpduguard disable" on the port is a warning on that line, also under the global default', () => {
+      const config = `${GLOBAL_GUARD}${EDGE_PORT.replace('  no shutdown\n', '  spanning-tree bpduguard disable\n  no shutdown\n')}`;
+      bothForms(config, (c) => {
+        const f = fails(NxosBpduGuard, c);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.level).toBe('warning');
+        expect(f[0]?.nodeId).toBe('spanning-tree bpduguard disable');
+        expect(f[0]?.loc?.startLine).toBe(lineOf(c, 'bpduguard disable'));
+        expect(f[0]?.message).toBe(
+          'BPDU Guard is disabled on this edge port: remove "spanning-tree bpduguard disable" or use "spanning-tree bpduguard enable".'
+        );
+      });
+    });
+    test('the last of "enable" and "disable" on a port wins', () => {
+      const base = EDGE_PORT.replace('  no shutdown\n', '');
+      expect(fails(NxosBpduGuard, `${base}  spanning-tree bpduguard disable\n  spanning-tree bpduguard enable\n  no shutdown\n`)).toEqual([]);
+      expect(fails(NxosBpduGuard, `${base}  spanning-tree bpduguard enable\n  spanning-tree bpduguard disable\n  no shutdown\n`)).toHaveLength(1);
+    });
+    test('a negated or lookalike global is not the default', () => {
+      expect(fails(NxosBpduGuard, `no ${GLOBAL_GUARD}${EDGE_PORT}`)).toHaveLength(1);
+      expect(fails(NxosBpduGuard, `spanning-tree port type edge bpduguard default extra\n${EDGE_PORT}`)).toHaveLength(1);
+      expect(fails(NxosBpduGuard, `spanning-tree port type network bpduguard default\n${EDGE_PORT}`)).toHaveLength(1);
+      expect(fails(NxosBpduGuard, `${GLOBAL_GUARD}no ${GLOBAL_GUARD}${EDGE_PORT}`)).toHaveLength(1);
+    });
+    test('the global edge default makes an access port without a port-type line an edge port', () => {
+      bothForms(`${EDGE_DEFAULT}${ACCESS_PORT}`, (c) => {
+        const f = fails(NxosBpduGuard, c);
+        expect(f).toHaveLength(1);
+        expect(f[0]?.nodeId).toBe('interface Ethernet1/6');
+        expect(f[0]?.loc?.startLine).toBe(lineOf(c, 'interface Ethernet1/6'));
+      });
+      bothForms(`${EDGE_DEFAULT}${GLOBAL_GUARD}${ACCESS_PORT}`, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+    });
+    test('under the global edge default a trunk or a normal or network port is not an edge port', () => {
+      const trunk = 'interface Ethernet1/6\n  switchport\n  switchport mode trunk\n  no shutdown\n';
+      const normal = 'interface Ethernet1/6\n  switchport\n  spanning-tree port type normal\n  no shutdown\n';
+      const network = 'interface Ethernet1/6\n  switchport\n  spanning-tree port type network\n  no shutdown\n';
+      for (const port of [trunk, normal, network]) bothForms(`${EDGE_DEFAULT}${port}`, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+    });
+    test('an explicit "spanning-tree port type edge trunk" is an edge port even on a trunk', () => {
+      const port = 'interface Ethernet1/6\n  switchport\n  switchport mode trunk\n  spanning-tree port type edge trunk\n  no shutdown\n';
+      bothForms(port, (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
+    });
+    test('without the global edge default a port with no port-type line is not an edge port', () => {
+      bothForms(ACCESS_PORT, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+    });
+    test('"no switchport" (Layer 3) is not an edge port, nor a port that is not enabled', () => {
+      bothForms(EDGE_PORT.replace('  switchport\n', '  no switchport\n'), (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+      bothForms(EDGE_PORT.replace('  no shutdown\n', ''), (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+      bothForms(EDGE_PORT.replace('  no shutdown\n', '  shutdown\n'), (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+    });
+    test('"system default switchport" makes a port without a switchport line Layer 2, but not a routed port or subinterface', () => {
+      const bare = 'interface Ethernet1/5\n  spanning-tree port type edge\n  no shutdown\n';
+      bothForms(`system default switchport\n${bare}`, (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
+      bothForms(bare, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+      bothForms(`no system default switchport\n${bare}`, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+      const routed = 'interface Ethernet1/5\n  ip address 203.0.113.1/30\n  spanning-tree port type edge\n  no shutdown\n';
+      bothForms(`system default switchport\n${routed}`, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+      const sub = 'interface Ethernet1/5.10\n  encapsulation dot1q 10\n  spanning-tree port type edge\n  no shutdown\n';
+      bothForms(`system default switchport\n${sub}`, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+      const vrf = 'interface Ethernet1/5\n  vrf member v1\n  spanning-tree port type edge\n  no shutdown\n';
+      bothForms(`system default switchport\n${vrf}`, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+    });
+    test('one unguarded edge port among guarded ones is reported, once, at its own line', () => {
+      const config = `${EDGE_GUARDED}${EDGE_PORT.replace('Ethernet1/5', 'Ethernet1/7')}${EDGE_GUARDED.replace('Ethernet1/5', 'Ethernet1/8')}`;
+      bothForms(config, (c) => {
+        const f = fails(NxosBpduGuard, c);
+        expect(f.map((r) => [r.nodeId, r.loc?.startLine])).toEqual([['interface Ethernet1/7', lineOf(c, 'interface Ethernet1/7')]]);
+      });
+    });
+    test('a port-channel is an edge port when it says so, and is enabled unless shut', () => {
+      const pc = 'interface port-channel10\n  switchport\n  spanning-tree port type edge trunk\n';
+      bothForms(pc, (c) => expect(fails(NxosBpduGuard, c).map((r) => r.nodeId)).toEqual(['interface port-channel10']));
+      bothForms(`${pc}  spanning-tree bpduguard enable\n`, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+      bothForms(`${pc}  shutdown\n`, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+    });
+    test('a member port is judged on its own lines, as the device prints them', () => {
+      const member = 'interface Ethernet1/5\n  switchport\n  spanning-tree port type edge\n  channel-group 10 mode active\n  no shutdown\n';
+      bothForms(member, (c) => expect(fails(NxosBpduGuard, c)).toHaveLength(1));
+    });
+    test('Vlan, loopback, mgmt0 and tunnel interfaces are never edge ports', () => {
+      for (const name of ['Vlan10', 'loopback0', 'mgmt0', 'Tunnel1']) {
+        const config = `${EDGE_DEFAULT}interface ${name}\n  switchport\n  spanning-tree port type edge\n  no shutdown\n`;
+        bothForms(config, (c) => expect(fails(NxosBpduGuard, c)).toEqual([]));
+      }
+    });
+    test('a configuration with no interface has no result, a fragment is judged as declared', () => {
+      expect(results(NxosBpduGuard, `${HOST}${EDGE_DEFAULT}`)).toEqual([]);
+      expect(fails(NxosBpduGuard, EDGE_PORT)).toHaveLength(1);
+    });
+    test('port-type and bpduguard keywords are matched per word', () => {
+      const base = (line: string) => `interface Ethernet1/5\n  switchport\n  ${line}\n  no shutdown\n`;
+      expect(fails(NxosBpduGuard, base('spanning-tree port type edge-foo'))).toEqual([]);
+      expect(fails(NxosBpduGuard, base('spanning-tree port type edge trunkx'))).toEqual([]);
+      expect(fails(NxosBpduGuard, `${base('spanning-tree port type edge')}`.replace('  no shutdown\n', '  spanning-tree bpduguard enablex\n  no shutdown\n'))).toHaveLength(1);
+    });
+    test('a bare port stanza, as show running-config lists most ports, has no result that fails', () => {
+      expect(fails(NxosBpduGuard, `${EDGE_DEFAULT}interface Ethernet1/9\n  switchport\n  spanning-tree port type edge\n`)).toEqual([]);
+    });
+  });
+
+  describe('NXOS-L2-002', () => {
+    const FAIL_MSG = 'This edge port has no storm-control level: broadcast, multicast and unicast traffic is not rate limited.';
+    test('metadata', () => {
+      expect(NxosStormControl.id).toBe('NXOS-L2-002');
+      expect(NxosStormControl.vendor).toBe('cisco-nxos');
+      expect(NxosStormControl.metadata.level).toBe('info');
+      expect(NxosStormControl.metadata.description).toBe('Spanning-tree edge ports should limit broadcast storms (NX-OS)');
+      expect(NxosStormControl.category).toBe('Network-Segmentation');
+      expect(NxosStormControl.metadata.obu).toBe('Network Engineering');
+      expect(NxosStormControl.metadata.owner).toBe('NetOps');
+      expect(NxosStormControl.metadata.remediation).toBe(
+        'Configure traffic storm control on edge ports, for example "storm-control broadcast level 1.00" and "storm-control multicast level 1.00", with levels chosen from measured traffic.'
+      );
+    });
+    test('an edge port without a storm-control level is an info on its interface line', () => {
+      bothForms(EDGE_GUARDED, (c) => {
+        expect(shape(NxosStormControl, c)).toEqual([
+          { passed: false, level: 'info', message: FAIL_MSG, nodeId: 'interface Ethernet1/5', line: 0, absent: undefined },
+        ]);
+      });
+    });
+    test('a broadcast, multicast or unicast level passes, at that line', () => {
+      for (const kind of ['broadcast', 'multicast', 'unicast']) {
+        const config = EDGE_GUARDED.replace('  no shutdown\n', `  storm-control ${kind} level 1.00\n  no shutdown\n`);
+        bothForms(config, (c) => {
+          expect(shape(NxosStormControl, c)).toEqual([
+            { passed: true, level: 'info', message: 'This edge port has a storm-control level.', nodeId: `storm-control ${kind} level 1.00`, line: 5, absent: undefined },
+          ]);
+        });
+      }
+    });
+    test('"storm-control action" alone, or a lookalike word, is not a level', () => {
+      for (const line of ['storm-control action shutdown', 'storm-control broadcast levels 1.00', 'storm-control anycast level 1.00', 'no storm-control broadcast level']) {
+        bothForms(EDGE_GUARDED.replace('  no shutdown\n', `  ${line}\n  no shutdown\n`), (c) => expect(fails(NxosStormControl, c)).toHaveLength(1));
+      }
+    });
+    test('the global edge default makes an access port an edge port; a trunk is not', () => {
+      bothForms(`${EDGE_DEFAULT}${ACCESS_PORT}`, (c) => expect(fails(NxosStormControl, c).map((r) => r.nodeId)).toEqual(['interface Ethernet1/6']));
+      const trunk = 'interface Ethernet1/6\n  switchport\n  switchport mode trunk\n  no shutdown\n';
+      bothForms(`${EDGE_DEFAULT}${trunk}`, (c) => expect(fails(NxosStormControl, c)).toEqual([]));
+    });
+    test('a port that is not an edge port, is routed or is not enabled is not judged', () => {
+      bothForms(ACCESS_PORT, (c) => expect(fails(NxosStormControl, c)).toEqual([]));
+      bothForms(EDGE_PORT.replace('  switchport\n', '  no switchport\n'), (c) => expect(fails(NxosStormControl, c)).toEqual([]));
+      bothForms(EDGE_PORT.replace('  no shutdown\n', ''), (c) => expect(fails(NxosStormControl, c)).toEqual([]));
+    });
+    test('one edge port without a level among good ones is reported once', () => {
+      const good = (n: string) => EDGE_PORT.replace('Ethernet1/5', n).replace('  no shutdown\n', '  storm-control broadcast level 1.00\n  no shutdown\n');
+      const config = `${good('Ethernet1/5')}${EDGE_PORT.replace('Ethernet1/5', 'Ethernet1/6')}${good('Ethernet1/7')}`;
+      bothForms(config, (c) => expect(fails(NxosStormControl, c).map((r) => r.nodeId)).toEqual(['interface Ethernet1/6']));
+    });
+    test('a port-channel edge port is judged', () => {
+      bothForms('interface port-channel10\n  switchport\n  spanning-tree port type edge trunk\n', (c) =>
+        expect(fails(NxosStormControl, c).map((r) => r.nodeId)).toEqual(['interface port-channel10'])
+      );
+    });
+  });
+
+  describe('NXOS-L2-003', () => {
+    const FAIL = 'feature vpc\nvpc domain 10\n  peer-gateway\n';
+    const PASS = 'feature vpc\nvpc domain 10\n  peer-keepalive destination 192.0.2.2 source 192.0.2.1 vrf management\n';
+    test('metadata', () => {
+      expect(NxosVpcPeerKeepalive.id).toBe('NXOS-L2-003');
+      expect(NxosVpcPeerKeepalive.vendor).toBe('cisco-nxos');
+      expect(NxosVpcPeerKeepalive.metadata.level).toBe('warning');
+      expect(NxosVpcPeerKeepalive.metadata.description).toBe('A vPC domain must have a peer-keepalive link (NX-OS)');
+      expect(NxosVpcPeerKeepalive.category).toBe('High-Availability');
+      expect(NxosVpcPeerKeepalive.metadata.obu).toBe('Network Engineering');
+      expect(NxosVpcPeerKeepalive.metadata.owner).toBe('NetOps');
+      expect(NxosVpcPeerKeepalive.metadata.remediation).toBe(
+        'Configure "peer-keepalive destination <peer-ip> source <local-ip> vrf <vrf>" under "vpc domain <id>", preferably in a VRF of its own.'
+      );
+    });
+    test('a vPC domain with no peer-keepalive is a warning on the domain line', () => {
+      bothForms(FAIL, (c) => {
+        expect(shape(NxosVpcPeerKeepalive, c)).toEqual([
+          {
+            passed: false,
+            level: 'warning',
+            message: 'This vPC domain has no peer-keepalive destination: the vPC peer-link cannot come up without the peer-keepalive link.',
+            nodeId: 'vpc domain 10',
+            line: 1,
+            absent: undefined,
+          },
+        ]);
+      });
+    });
+    test('a peer-keepalive destination passes, at that line', () => {
+      bothForms(PASS, (c) => {
+        expect(shape(NxosVpcPeerKeepalive, c)).toEqual([
+          {
+            passed: true,
+            level: 'info',
+            message: 'This vPC domain has a peer-keepalive destination.',
+            nodeId: 'peer-keepalive destination 192.0.2.2 source 192.0.2.1 vrf management',
+            line: 2,
+            absent: undefined,
+          },
+        ]);
+      });
+    });
+    test('a destination without a value, or another peer- command, is not a keepalive', () => {
+      for (const line of ['peer-keepalive destination', 'peer-keepalivex destination 192.0.2.2', 'peer-switch', 'no peer-keepalive destination 192.0.2.2']) {
+        bothForms(`feature vpc\nvpc domain 10\n  ${line}\n`, (c) => expect(fails(NxosVpcPeerKeepalive, c)).toHaveLength(1));
+      }
+    });
+    test('the keepalive can follow other statements of the domain, and the domain can be followed by interfaces', () => {
+      const config = 'feature vpc\nvpc domain 10\n  peer-switch\n  peer-gateway\n  peer-keepalive destination 192.0.2.2 source 192.0.2.1 vrf management\ninterface port-channel1\n  vpc peer-link\n';
+      bothForms(config, (c) => expect(fails(NxosVpcPeerKeepalive, c)).toEqual([]));
+    });
+    test('the keepalive of another block is not the domain\'s', () => {
+      const config = 'feature vpc\nvpc domain 10\n  peer-gateway\ninterface Vlan10\n  peer-keepalive destination 192.0.2.2\n';
+      bothForms(config, (c) => expect(fails(NxosVpcPeerKeepalive, c)).toHaveLength(1));
+    });
+    test('feature vpc with no domain, or a fragment without a domain, has no result', () => {
+      expect(results(NxosVpcPeerKeepalive, `${HOST}feature vpc\n`)).toEqual([]);
+      expect(results(NxosVpcPeerKeepalive, `${HOST}vpc peer-link\n`)).toEqual([]);
+    });
+    test('a domain in a fragment is judged as declared', () => {
+      expect(fails(NxosVpcPeerKeepalive, 'vpc domain 10\n  peer-gateway\n')).toHaveLength(1);
+    });
+  });
+
+  describe('NXOS-DATA-001', () => {
+    test('metadata', () => {
+      expect(NxosSourceRoute.id).toBe('NXOS-DATA-001');
+      expect(NxosSourceRoute.vendor).toBe('cisco-nxos');
+      expect(NxosSourceRoute.metadata.level).toBe('warning');
+      expect(NxosSourceRoute.metadata.description).toBe('IP source routing must be disabled (NX-OS)');
+      expect(NxosSourceRoute.category).toBe('Service-Hardening');
+      expect(NxosSourceRoute.metadata.security?.cwe).toEqual(['CWE-284']);
+      expect(NxosSourceRoute.metadata.remediation).toBe('Configure "no ip source-route" (IP source routing is enabled by default on NX-OS).');
+    });
+    test('absent on a whole configuration: warning, absent, at the first statement', () => {
+      expect(shape(NxosSourceRoute, `${HOST}feature ssh\n`)).toEqual([
+        {
+          passed: false,
+          level: 'warning',
+          absent: true,
+          nodeId: 'hostname leaf1',
+          line: 0,
+          message: 'No "no ip source-route" is configured: IP source routing is enabled by default.',
+        },
+      ]);
+    });
+    test('"no ip source-route" passes, at its line', () => {
+      expect(shape(NxosSourceRoute, `${HOST}no ip source-route\n`)).toEqual([
+        { passed: true, level: 'info', absent: undefined, nodeId: 'no ip source-route', line: 1, message: 'IP source routing is disabled ("no ip source-route").' },
+      ]);
+    });
+    test('"ip source-route" is a warning on its line', () => {
+      expect(shape(NxosSourceRoute, `${HOST}ip source-route\n`)).toEqual([
+        { passed: false, level: 'warning', absent: undefined, nodeId: 'ip source-route', line: 1, message: 'IP source routing is enabled: configure "no ip source-route".' },
+      ]);
+      expect(shape(NxosSourceRoute, 'ip source-route\n')).toHaveLength(1);
+    });
+    test('the last of the two lines wins', () => {
+      expect(fails(NxosSourceRoute, `${HOST}no ip source-route\nip source-route\n`).map((r) => r.loc?.startLine)).toEqual([2]);
+      expect(fails(NxosSourceRoute, `${HOST}ip source-route\nno ip source-route\n`)).toEqual([]);
+    });
+    test('a fragment or an editor selection gets no absent finding', () => {
+      expect(fails(NxosSourceRoute, 'feature ssh\n')).toEqual([]);
+      expect(fails(NxosSourceRoute, 'interface Ethernet1/1\n  no switchport\n')).toEqual([]);
+      const ast = snippet(`${HOST}feature ssh\n`);
+      expect(new RuleEngine().run(ast, [NxosSourceRoute]).filter((r) => !r.passed)).toEqual([]);
+    });
+    test('case and keywords: a lookalike line is not the setting', () => {
+      expect(fails(NxosSourceRoute, `${HOST}NO IP SOURCE-ROUTE\n`)).toEqual([]);
+      expect(fails(NxosSourceRoute, `${HOST}no ip source-route-foo\n`)).toHaveLength(1);
+      expect(fails(NxosSourceRoute, `${HOST}no ip source-routing\n`)).toHaveLength(1);
+      expect(fails(NxosSourceRoute, `${HOST}no ip source-route extra\n`)).toHaveLength(1);
+    });
+    test('the line after interface, vpc and vrf blocks in flat text is top-level', () => {
+      for (const block of ['interface Ethernet1/1\nno shutdown\n', 'vpc domain 10\npeer-gateway\n', 'vrf context management\nip route 0.0.0.0/0 192.0.2.254\n']) {
+        expect(fails(NxosSourceRoute, `${HOST}${block}no ip source-route\n`)).toEqual([]);
+        expect(shape(NxosSourceRoute, `${HOST}${block}no ip source-route\n`)[0]?.nodeId).toBe('no ip source-route');
+        expect(fails(NxosSourceRoute, `${HOST}${block}ip source-route\n`)).toHaveLength(1);
+      }
+    });
+    test('the line of an interface body is not the global setting', () => {
+      const config = `${HOST}interface Ethernet1/1\n  no switchport\n  no ip source-route\n`;
+      expect(fails(NxosSourceRoute, config).map((r) => r.absent)).toEqual([true]);
+    });
+  });
+
+  describe('NXOS-DATA-002', () => {
+    const L3 = 'interface Ethernet1/1\n  no switchport\n  ip address 203.0.113.1/30\n  no shutdown\n';
+    const L3_OK = 'interface Ethernet1/1\n  no switchport\n  ip address 203.0.113.1/30\n  no ip redirects\n  no shutdown\n';
+    const FAIL_MSG = 'This Layer 3 interface sends ICMP redirects: configure "no ip redirects".';
+    test('metadata', () => {
+      expect(NxosIcmpRedirects.id).toBe('NXOS-DATA-002');
+      expect(NxosIcmpRedirects.vendor).toBe('cisco-nxos');
+      expect(NxosIcmpRedirects.metadata.level).toBe('warning');
+      expect(NxosIcmpRedirects.metadata.description).toBe('Layer 3 interfaces must not send ICMP redirects (NX-OS)');
+      expect(NxosIcmpRedirects.category).toBe('Service-Hardening');
+      expect(NxosIcmpRedirects.metadata.security?.cwe).toEqual(['CWE-284']);
+      expect(NxosIcmpRedirects.metadata.remediation).toBe(
+        'Configure "no ip redirects" on every Layer 3 interface (NX-OS sends ICMP redirects by default).'
+      );
+    });
+    test('an enabled Layer 3 interface without "no ip redirects" is a warning on its interface line (the default is not printed)', () => {
+      bothForms(L3, (c) => {
+        expect(shape(NxosIcmpRedirects, c)).toEqual([
+          { passed: false, level: 'warning', message: FAIL_MSG, nodeId: 'interface Ethernet1/1', line: 0, absent: undefined },
+        ]);
+      });
+    });
+    test('"no ip redirects", the form the device prints, passes at its line', () => {
+      bothForms(L3_OK, (c) => {
+        expect(shape(NxosIcmpRedirects, c)).toEqual([
+          { passed: true, level: 'info', message: 'ICMP redirects are disabled on this interface.', nodeId: 'no ip redirects', line: 3, absent: undefined },
+        ]);
+      });
+    });
+    test('the last of "ip redirects" and "no ip redirects" wins; the warning is on the "ip redirects" line', () => {
+      const base = L3.replace('  no shutdown\n', '');
+      bothForms(`${base}  no ip redirects\n  ip redirects\n  no shutdown\n`, (c) => {
+        const f = fails(NxosIcmpRedirects, c);
+        expect(f.map((r) => [r.nodeId, r.message, r.loc?.startLine])).toEqual([['ip redirects', FAIL_MSG, 4]]);
+      });
+      bothForms(`${base}  ip redirects\n  no ip redirects\n  no shutdown\n`, (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
+    });
+    test('the same interface without "no shutdown" is not judged', () => {
+      bothForms(L3.replace('  no shutdown\n', ''), (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
+      bothForms(L3.replace('  no shutdown\n', '  shutdown\n'), (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
+    });
+    test('loopback and mgmt0 interfaces with an address are not judged', () => {
+      bothForms('interface loopback0\n  ip address 192.0.2.1/32\n', (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
+      bothForms('interface mgmt0\n  vrf member management\n  ip address 192.0.2.5/24\n', (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
+    });
+    test('a Vlan SVI with an address and "no shutdown" is judged; without "no shutdown" it is not', () => {
+      const svi = 'interface Vlan10\n  ip address 198.51.100.1/24\n  no shutdown\n';
+      bothForms(svi, (c) => expect(fails(NxosIcmpRedirects, c).map((r) => r.nodeId)).toEqual(['interface Vlan10']));
+      bothForms(svi.replace('  no shutdown\n', ''), (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
+    });
+    test('"ip local-proxy-arp" turns redirects off (NXOS-DATA-003 reports that), so the interface is not judged', () => {
+      const svi = 'interface Vlan10\n  ip address 198.51.100.1/24\n  ip local-proxy-arp\n  no shutdown\n';
+      bothForms(svi, (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
+      bothForms(svi.replace('ip local-proxy-arp', 'no ip local-proxy-arp'), (c) => expect(fails(NxosIcmpRedirects, c)).toHaveLength(1));
+    });
+    test('a Layer 2 port, an interface with no address and a Layer 2 SVI are not judged', () => {
+      bothForms('interface Ethernet1/1\n  switchport\n  no shutdown\n', (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
+      bothForms('interface Vlan10\n  no shutdown\n', (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
+    });
+    test('one interface without "no ip redirects" among good ones is reported once, at its own line', () => {
+      const config = `${L3_OK}${L3.replace('Ethernet1/1', 'Ethernet1/2').replace('203.0.113.1', '203.0.113.5')}${L3_OK.replace('Ethernet1/1', 'Ethernet1/3').replace('203.0.113.1', '203.0.113.9')}`;
+      bothForms(config, (c) => {
+        const f = fails(NxosIcmpRedirects, c);
+        expect(f.map((r) => [r.nodeId, r.loc?.startLine])).toEqual([['interface Ethernet1/2', lineOf(c, 'interface Ethernet1/2')]]);
+      });
+    });
+    test('a vrf member interface is judged on the lines after "vrf member"', () => {
+      const vrf = 'interface Ethernet1/1\n  no switchport\n  vrf member TENANT-A\n  ip address 203.0.113.1/30\n  no shutdown\n';
+      bothForms(vrf, (c) => expect(fails(NxosIcmpRedirects, c).map((r) => r.nodeId)).toEqual(['interface Ethernet1/1']));
+      bothForms(vrf.replace('  no shutdown\n', '  no ip redirects\n  no shutdown\n'), (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
+    });
+    test('a routed subinterface and a Layer 3 port-channel are judged', () => {
+      const sub = 'interface Ethernet1/1.10\n  encapsulation dot1q 10\n  ip address 203.0.113.1/30\n  no shutdown\n';
+      bothForms(sub, (c) => expect(fails(NxosIcmpRedirects, c).map((r) => r.nodeId)).toEqual(['interface Ethernet1/1.10']));
+      bothForms(sub.replace('  no shutdown\n', '  no ip redirects\n  no shutdown\n'), (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
+      const pc = 'interface port-channel10\n  no switchport\n  ip address 203.0.113.1/30\n';
+      bothForms(pc, (c) => expect(fails(NxosIcmpRedirects, c).map((r) => r.nodeId)).toEqual(['interface port-channel10']));
+      bothForms(`${pc}  no ip redirects\n`, (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
+    });
+    test('the line must be exactly "no ip redirects"', () => {
+      for (const line of ['no ip redirectsx', 'no ip redirects extra', 'ip redirects']) {
+        bothForms(L3.replace('  no shutdown\n', `  ${line}\n  no shutdown\n`), (c) => expect(fails(NxosIcmpRedirects, c)).toHaveLength(1));
+      }
+      bothForms(L3.replace('  no shutdown\n', '  NO IP REDIRECTS\n  no shutdown\n'), (c) => expect(fails(NxosIcmpRedirects, c)).toEqual([]));
+    });
+    test('an interface that is not judged passes with a message that says so', () => {
+      expect(shape(NxosIcmpRedirects, 'interface loopback0\n  ip address 192.0.2.1/32\n')).toEqual([
+        {
+          passed: true,
+          level: 'info',
+          message: 'This is not an enabled Layer 3 interface (loopback, management and local-proxy-ARP interfaces excluded): ICMP redirects are not judged.',
+          nodeId: 'interface loopback0',
+          line: 0,
+          absent: undefined,
+        },
+      ]);
+    });
+  });
+
+  describe('NXOS-DATA-003', () => {
+    const SVI = 'interface Vlan10\n  ip address 198.51.100.1/24\n  ip proxy-arp\n  no shutdown\n';
+    test('metadata', () => {
+      expect(NxosProxyArp.id).toBe('NXOS-DATA-003');
+      expect(NxosProxyArp.vendor).toBe('cisco-nxos');
+      expect(NxosProxyArp.metadata.level).toBe('warning');
+      expect(NxosProxyArp.metadata.description).toBe('Proxy ARP must not be enabled on interfaces (NX-OS)');
+      expect(NxosProxyArp.category).toBe('Service-Hardening');
+      expect(NxosProxyArp.metadata.security?.cwe).toEqual(['CWE-290']);
+      expect(NxosProxyArp.metadata.remediation).toBe(
+        'Remove "ip proxy-arp" and "ip local-proxy-arp" from the interface; proxy ARP is disabled by default on NX-OS.'
+      );
+    });
+    test('"ip proxy-arp" is a warning on that line', () => {
+      bothForms(SVI, (c) => {
+        expect(shape(NxosProxyArp, c)).toEqual([
+          {
+            passed: false,
+            level: 'warning',
+            message: '"ip proxy-arp" enables proxy ARP on this interface: remove it (proxy ARP is disabled by default).',
+            nodeId: 'ip proxy-arp',
+            line: 2,
+            absent: undefined,
+          },
+        ]);
+      });
+    });
+    test('"ip local-proxy-arp" is a warning on that line', () => {
+      bothForms(SVI.replace('ip proxy-arp', 'ip local-proxy-arp'), (c) => {
+        const f = fails(NxosProxyArp, c);
+        expect(f.map((r) => [r.nodeId, r.loc?.startLine, r.level])).toEqual([['ip local-proxy-arp', 2, 'warning']]);
+      });
+    });
+    test('an interface without either (proxy ARP is off by default, so the line is not printed) passes', () => {
+      const pass = 'interface Vlan10\n  ip address 198.51.100.1/24\n  no ip redirects\n  no shutdown\n';
+      bothForms(pass, (c) => {
+        expect(shape(NxosProxyArp, c)).toEqual([
+          { passed: true, level: 'info', message: 'Proxy ARP is not enabled on this interface.', nodeId: 'interface Vlan10', line: 0, absent: undefined },
+        ]);
+      });
+    });
+    test('"no ip proxy-arp" and "no ip local-proxy-arp" are no finding', () => {
+      bothForms(SVI.replace('  ip proxy-arp\n', '  no ip proxy-arp\n  no ip local-proxy-arp\n'), (c) => expect(fails(NxosProxyArp, c)).toEqual([]));
+    });
+    test('the last of "ip proxy-arp" and "no ip proxy-arp" wins', () => {
+      bothForms(SVI.replace('  ip proxy-arp\n', '  ip proxy-arp\n  no ip proxy-arp\n'), (c) => expect(fails(NxosProxyArp, c)).toEqual([]));
+      bothForms(SVI.replace('  ip proxy-arp\n', '  no ip proxy-arp\n  ip proxy-arp\n'), (c) => expect(fails(NxosProxyArp, c).map((r) => r.loc?.startLine)).toEqual([3]));
+    });
+    test('both commands on one interface are reported, each at its own line', () => {
+      bothForms(SVI.replace('  ip proxy-arp\n', '  ip proxy-arp\n  ip local-proxy-arp\n'), (c) => {
+        expect(fails(NxosProxyArp, c).map((r) => [r.nodeId, r.loc?.startLine])).toEqual([['ip proxy-arp', 2], ['ip local-proxy-arp', 3]]);
+      });
+    });
+    test('the same interface without "no shutdown" is not judged', () => {
+      bothForms(SVI.replace('  no shutdown\n', ''), (c) => expect(fails(NxosProxyArp, c)).toEqual([]));
+      bothForms(SVI.replace('  no shutdown\n', '  shutdown\n'), (c) => expect(fails(NxosProxyArp, c)).toEqual([]));
+    });
+    test('every enabled interface kind is judged: routed port, port-channel, loopback, mgmt0, vrf member', () => {
+      for (const head of ['interface Ethernet1/1\n  no switchport\n  ip address 203.0.113.1/30\n  no shutdown', 'interface port-channel10\n  no switchport\n  ip address 203.0.113.1/30', 'interface loopback0\n  ip address 192.0.2.1/32', 'interface mgmt0\n  ip address 192.0.2.5/24', 'interface Ethernet1/1\n  no switchport\n  vrf member TENANT-A\n  ip address 203.0.113.1/30\n  no shutdown']) {
+        bothForms(`${head}\n  ip proxy-arp\n`, (c) => expect(fails(NxosProxyArp, c)).toHaveLength(1));
+      }
+    });
+    test('one interface with proxy ARP among good ones is reported once', () => {
+      const good = (n: string) => `interface Vlan${n}\n  ip address 198.51.100.${n}/24\n  no shutdown\n`;
+      bothForms(`${good('11')}${SVI}${good('12')}`, (c) => expect(fails(NxosProxyArp, c).map((r) => r.loc?.startLine)).toEqual([5]));
+    });
+    test('the commands are matched per word, in any case', () => {
+      for (const line of ['ip proxy-arpx', 'ip proxy-arp-foo', 'ip proxy-arp extra', 'ip local-proxy-arpx', 'ip proxyarp']) {
+        bothForms(SVI.replace('ip proxy-arp', line), (c) => expect(fails(NxosProxyArp, c)).toEqual([]));
+      }
+      bothForms(SVI.replace('ip proxy-arp', 'IP PROXY-ARP'), (c) => expect(fails(NxosProxyArp, c)).toHaveLength(1));
+    });
+    test('a configuration with no interface has no result', () => {
+      expect(results(NxosProxyArp, `${HOST}feature ssh\n`)).toEqual([]);
     });
   });
 });

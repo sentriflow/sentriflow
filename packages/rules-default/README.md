@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->597<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->603<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -134,6 +134,12 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NXOS-SNMP-002` | cisco-nxos | info | Protocol-Security | SNMP must require privacy for every SNMPv3 message (NX-OS) |
 | `NXOS-SNMP-003` | cisco-nxos | warning | Protocol-Security | SNMP communities must be restricted by an ACL (NX-OS) |
 | `NXOS-CTRL-001` | cisco-nxos | warning | Service-Hardening | Control-plane policing must be applied (NX-OS) |
+| `NXOS-L2-001` | cisco-nxos | warning | Network-Segmentation | Spanning-tree edge ports must have BPDU Guard (NX-OS) |
+| `NXOS-L2-002` | cisco-nxos | info | Network-Segmentation | Spanning-tree edge ports should limit broadcast storms (NX-OS) |
+| `NXOS-L2-003` | cisco-nxos | warning | High-Availability | A vPC domain must have a peer-keepalive link (NX-OS) |
+| `NXOS-DATA-001` | cisco-nxos | warning | Service-Hardening | IP source routing must be disabled (NX-OS) |
+| `NXOS-DATA-002` | cisco-nxos | warning | Service-Hardening | Layer 3 interfaces must not send ICMP redirects (NX-OS) |
+| `NXOS-DATA-003` | cisco-nxos | warning | Service-Hardening | Proxy ARP must not be enabled on interfaces (NX-OS) |
 | `JUN-SYS-001` | juniper-junos | error | Authentication | - |
 | `JUN-SYS-002` | juniper-junos | warning | Session-Management | - |
 | `JUN-SYS-003` | juniper-junos | warning | Logging | - |

@@ -7470,6 +7470,87 @@ feature ssh
 copp profile strict
 `,
     },
+    'NXOS-L2-001': {
+        vendor: 'nxos',
+        fail: `interface Ethernet1/5
+  switchport
+  switchport access vlan 10
+  spanning-tree port type edge
+  no shutdown
+`,
+        pass: `interface Ethernet1/5
+  switchport
+  switchport access vlan 10
+  spanning-tree port type edge
+  spanning-tree bpduguard enable
+  no shutdown
+`,
+    },
+    'NXOS-L2-002': {
+        vendor: 'nxos',
+        fail: `interface Ethernet1/5
+  switchport
+  switchport access vlan 10
+  spanning-tree port type edge
+  spanning-tree bpduguard enable
+  no shutdown
+`,
+        pass: `interface Ethernet1/5
+  switchport
+  switchport access vlan 10
+  spanning-tree port type edge
+  spanning-tree bpduguard enable
+  storm-control broadcast level 1.00
+  no shutdown
+`,
+    },
+    'NXOS-L2-003': {
+        vendor: 'nxos',
+        fail: `feature vpc
+vpc domain 10
+  peer-gateway
+`,
+        pass: `feature vpc
+vpc domain 10
+  peer-keepalive destination 192.0.2.2 source 192.0.2.1 vrf management
+`,
+    },
+    'NXOS-DATA-001': {
+        vendor: 'nxos',
+        fail: `hostname leaf1
+feature ssh
+`,
+        pass: `hostname leaf1
+no ip source-route
+`,
+    },
+    'NXOS-DATA-002': {
+        vendor: 'nxos',
+        fail: `interface Ethernet1/1
+  no switchport
+  ip address 203.0.113.1/30
+  no shutdown
+`,
+        pass: `interface Ethernet1/1
+  no switchport
+  ip address 203.0.113.1/30
+  no ip redirects
+  no shutdown
+`,
+    },
+    'NXOS-DATA-003': {
+        vendor: 'nxos',
+        fail: `interface Vlan10
+  ip address 198.51.100.1/24
+  ip proxy-arp
+  no shutdown
+`,
+        pass: `interface Vlan10
+  ip address 198.51.100.1/24
+  no ip redirects
+  no shutdown
+`,
+    },
     'JUN-SEC-002': {
         vendor: 'junos',
         fail: `system {
