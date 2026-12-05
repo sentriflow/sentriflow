@@ -8,7 +8,7 @@ checks: |
 why: |
   PortFast moves a port straight from blocking to forwarding, bypassing the spanning tree listening and learning states. Cisco's Catalyst 9300 Layer 2 configuration guide says to use it only on ports connected to a single end station. On a port that leads to a switch or hub, it can stop spanning tree from finding and blocking loops, and those loops can cause broadcast storms and problems with address learning.
 
-  In a valid configuration, PortFast ports do not receive bridge protocol data units (BPDUs). The guide reads the arrival of one as a sign of a configuration fault, for example an unauthorised device plugged into the port. BPDU guard then error-disables the port, and you must put it back in service by hand.
+  A PortFast port that is set up correctly receives no bridge protocol data units (BPDUs). The guide reads the arrival of one as a sign of a configuration fault, for example an unauthorised device plugged into the port. BPDU guard then error-disables the port, and you must put it back in service by hand.
 
   Cisco's campus design guide recommends BPDU guard to stop unauthorised devices that bridge traffic, for example a switch or a computer running bridging software, from joining the network. It advises against BPDU guard unless someone can step in and bring error-disabled ports back into service.
 sources:
