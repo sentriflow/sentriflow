@@ -1,0 +1,214 @@
+/**
+ * A fake `vscode` module for tests that drive the extension's glue (the
+ * Rules view, its commands and the rule selection of a scan) without VS Code.
+ *
+ * Settings live in two scopes, user and workspace, merged the way VS Code
+ * merges them: objects are deep-merged, arrays and other values are replaced
+ * by the higher scope. Messages shown to the user are recorded.
+ *
+ * Import this module before any module that imports `vscode`, and load those
+ * with a dynamic `await import(...)`, so the mock is in place first.
+ */
+import { mock } from 'bun:test';
+
+type Scope = Record<string, unknown>;
+
+/** Settings by key without the `sentriflow.` prefix, per scope. */
+export const scopes: { user: Scope; workspace: Scope } = { user: {}, workspace: {} };
+/** Every message shown, in order. */
+export const messages: { kind: 'info' | 'warning' | 'error'; text: string }[] = [];
+/** Whether a folder is open (workspace settings can only be written then). */
+export const env = { folderOpen: true };
+
+const DEFAULTS: Record<string, unknown> = {
+  disabledRules: [],
+  'customRules.disabledRules': [],
+  packOverrides: {},
+  blockedPacks: [],
+  enableDefaultRules: true,
+  'customRules.enabled': true,
+  treeGrouping: 'vendor',
+  showTagsSection: true,
+  tagTypeFilter: 'all',
+  debug: false,
+};
+
+/** Reset settings, messages and the folder to a fresh window with a folder open. */
+export function resetFake(): void {
+  scopes.user = {};
+  scopes.workspace = {};
+  messages.length = 0;
+  env.folderOpen = true;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function clone<T>(v: T): T {
+  return v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T);
+}
+
+function deepMerge(a: unknown, b: unknown): unknown {
+  if (isObject(a) && isObject(b)) {
+    const out: Record<string, unknown> = { ...clone(a) };
+    for (const [k, v] of Object.entries(b)) out[k] = k in out ? deepMerge(out[k], v) : clone(v);
+    return out;
+  }
+  return clone(b);
+}
+
+/** The effective value of a setting, as `getConfiguration().get` returns it. */
+export function effective(key: string): unknown {
+  let value: unknown = clone(DEFAULTS[key]);
+  for (const scope of [scopes.user, scopes.workspace]) {
+    if (key in scope) value = deepMerge(value, scope[key]);
+  }
+  return value;
+}
+
+const ConfigurationTarget = { Global: 1, Workspace: 2, WorkspaceFolder: 3 };
+
+function getConfiguration(section?: string) {
+  const full = (key: string): string => (section ? `${section}.${key}` : key).replace(/^sentriflow\./, '');
+  return {
+    get<T>(key: string, fallback?: T): T | undefined {
+      const value = effective(full(key));
+      return (value === undefined ? fallback : value) as T | undefined;
+    },
+    has: (key: string): boolean => effective(full(key)) !== undefined,
+    inspect: (key: string) => ({
+      key,
+      defaultValue: DEFAULTS[full(key)],
+      globalValue: scopes.user[full(key)],
+      workspaceValue: scopes.workspace[full(key)],
+    }),
+    async update(key: string, value: unknown, target: number): Promise<void> {
+      const k = full(key);
+      if (target === ConfigurationTarget.Workspace && !env.folderOpen) {
+        throw new Error('Unable to write to Workspace Settings because no workspace is opened.');
+      }
+      const scope = target === ConfigurationTarget.Global ? scopes.user : scopes.workspace;
+      if (value === undefined) delete scope[k];
+      else scope[k] = clone(value);
+    },
+  };
+}
+
+/** A value usable as a class, a function and an object, for APIs these tests do not use. */
+type Stub = { (...args: unknown[]): Stub; new (...args: unknown[]): Stub; readonly [key: string]: Stub };
+function stub(name: string): Stub {
+  const target = function () {} as unknown as Stub;
+  return new Proxy(target, {
+    get(_t, p): unknown {
+      if (p === 'then') return undefined;
+      if (p === Symbol.toPrimitive) return () => name;
+      return stub(`${name}.${String(p)}`);
+    },
+    apply(): Stub {
+      return stub(`${name}()`);
+    },
+    construct(): Stub {
+      return stub(`new ${name}`);
+    },
+  });
+}
+
+class EventEmitter<T> {
+  private listeners: ((e: T) => void)[] = [];
+  event = (listener: (e: T) => void): { dispose(): void } => {
+    this.listeners.push(listener);
+    return { dispose() {} };
+  };
+  fire(e: T): void {
+    for (const listener of this.listeners) listener(e);
+  }
+  dispose(): void {}
+}
+
+class TreeItem {
+  contextValue?: string;
+  iconPath?: unknown;
+  description?: string;
+  tooltip?: unknown;
+  constructor(
+    public label: unknown,
+    public collapsibleState?: unknown,
+  ) {}
+}
+
+class ThemeColor {
+  constructor(public id: string) {}
+}
+
+class ThemeIcon {
+  constructor(
+    public id: string,
+    public color?: ThemeColor,
+  ) {}
+}
+
+class MarkdownString {
+  value = '';
+  appendMarkdown(text: string): MarkdownString {
+    this.value += text;
+    return this;
+  }
+}
+
+const say =
+  (kind: 'info' | 'warning' | 'error') =>
+  async (text: string): Promise<undefined> => {
+    messages.push({ kind, text });
+    return undefined;
+  };
+
+export const fake = {
+  ConfigurationTarget,
+  TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
+  EventEmitter,
+  TreeItem,
+  ThemeColor,
+  ThemeIcon,
+  MarkdownString,
+  DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
+  StatusBarAlignment: { Left: 1, Right: 2 },
+  ProgressLocation: { Notification: 15, Window: 10, SourceControl: 1 },
+  QuickPickItemKind: { Separator: -1, Default: 0 },
+  FileType: { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 },
+  CompletionItemKind: stub('CompletionItemKind'),
+  TextEditorRevealType: stub('TextEditorRevealType'),
+  CodeActionKind: stub('CodeActionKind'),
+  CodeAction: stub('CodeAction'),
+  CompletionItem: stub('CompletionItem'),
+  CompletionList: stub('CompletionList'),
+  Diagnostic: stub('Diagnostic'),
+  Disposable: stub('Disposable'),
+  Hover: stub('Hover'),
+  Position: stub('Position'),
+  Range: stub('Range'),
+  RelativePattern: stub('RelativePattern'),
+  Selection: stub('Selection'),
+  SnippetString: stub('SnippetString'),
+  Uri: stub('Uri'),
+  commands: stub('commands'),
+  languages: stub('languages'),
+  env: stub('env'),
+  window: {
+    showInformationMessage: say('info'),
+    showWarningMessage: say('warning'),
+    showErrorMessage: say('error'),
+    createOutputChannel: () => ({ appendLine() {}, show() {}, clear() {}, dispose() {} }),
+  },
+  workspace: {
+    getConfiguration,
+    get workspaceFolders(): { uri: Stub; name: string; index: number }[] | undefined {
+      return env.folderOpen ? [{ uri: stub('uri'), name: 'w', index: 0 }] : undefined;
+    },
+    textDocuments: [],
+    onDidChangeConfiguration: () => ({ dispose() {} }),
+  },
+};
+
+// Build-time define read by extension.ts
+(globalThis as Record<string, unknown>)['__VERSION__'] = '0.0.0-test';
+mock.module('vscode', () => fake);

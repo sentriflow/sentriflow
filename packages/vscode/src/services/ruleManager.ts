@@ -15,7 +15,10 @@ import {
   CUSTOM_RULES_PACK,
   applyPackOverrideChange,
   enableGroupPlan,
+  listForScope,
   normalizePackOverrides,
+  packOverridesForScope,
+  planComeBack,
   selectActiveRules,
   updateDisabledRules,
 } from './ruleState';
@@ -88,30 +91,69 @@ export function readDisableSources(): DisableSources {
     for (const vendor of pack.disables.vendors ?? []) requestedVendors.add(vendor);
   }
 
+  // The built-in rules each requested vendor's scans run (some run no common rules)
+  const vendorRuleIds = new Map<string, ReadonlySet<string>>();
+  for (const vendor of requestedVendors) {
+    vendorRuleIds.set(vendor, new Set(getRulesByVendor(vendor).map((rule) => rule.id)));
+  }
+
   return {
     disabledRules,
     packOverrides: normalizePackOverrides(config.get<unknown>('packOverrides', {})),
     packsOff,
-    defaultRequests: { all, rules: requestedRules, vendors: requestedVendors },
+    defaultRequests: { all, rules: requestedRules, vendors: requestedVendors, vendorRuleIds },
   };
+}
+
+/**
+ * The value of `key` in the settings scopes below `target`: user settings
+ * under workspace settings. Nothing lies below user settings but defaults,
+ * which are empty for the settings written here.
+ */
+function lowerScopeValue(key: string, target: vscode.ConfigurationTarget): unknown {
+  if (target !== vscode.ConfigurationTarget.Workspace) return undefined;
+  return vscode.workspace.getConfiguration('sentriflow').inspect<unknown>(key)?.globalValue;
+}
+
+/**
+ * Write a list setting so that its effective value becomes `next`, whichever
+ * scope the current value comes from: the full list goes to the target scope
+ * (workspace with a folder open), and an empty list is written as `[]` while
+ * user settings still hold entries, because VS Code does not merge arrays
+ * across scopes. Returns whether the effective value changed.
+ */
+export async function writeListSetting(key: string, next: readonly string[]): Promise<boolean> {
+  const config = vscode.workspace.getConfiguration('sentriflow');
+  const current = updateDisabledRules(config.get<string[]>(key, []), [], true);
+  if (current.join('\n') === next.join('\n')) return false;
+  const target = settingsTarget();
+  await config.update(key, listForScope(next, lowerScopeValue(key, target)), target);
+  return true;
 }
 
 /**
  * Change one pack's entry in `sentriflow.packOverrides`, keeping its other
  * switches and every other pack. Every writer of the setting goes through
- * this, so a vendor change never drops the pack's category switches.
+ * this, so a vendor change never drops the pack's category switches. The new
+ * value is computed from the effective (merged) value and written to the
+ * target scope, masking switches that user settings still hold. Returns
+ * whether the effective value changed.
  */
 export async function updatePackOverride(
   pack: string,
   change: PackOverrideChange
-): Promise<void> {
+): Promise<boolean> {
   const config = vscode.workspace.getConfiguration('sentriflow');
   const current = normalizePackOverrides(config.get<unknown>('packOverrides', {}));
+  const next = applyPackOverrideChange(current, pack, change);
+  if (JSON.stringify(normalizePackOverrides(next)) === JSON.stringify(current)) return false;
+  const target = settingsTarget();
   await config.update(
     'packOverrides',
-    applyPackOverrideChange(current, pack, change),
-    settingsTarget()
+    packOverridesForScope(next, lowerScopeValue('packOverrides', target)),
+    target
   );
+  return true;
 }
 
 /**
@@ -119,58 +161,90 @@ export async function updatePackOverride(
  * `customRules.disabledRules` for the Custom Rules pack and to
  * `disabledRules` otherwise; ids in `change.enable` are removed from both
  * lists and from the extension API's list, so an enabled rule really runs.
- * Each setting is written at most once.
+ * Each setting is written at most once. Returns whether anything changed.
  */
 export async function updateRuleIds(
   pack: string | undefined,
   change: { readonly enable?: readonly string[]; readonly disable?: readonly string[] }
-): Promise<void> {
+): Promise<boolean> {
   const enable = change.enable ?? [];
   const disable = change.disable ?? [];
-  if (enable.length === 0 && disable.length === 0) return;
+  if (enable.length === 0 && disable.length === 0) return false;
 
   const config = vscode.workspace.getConfiguration('sentriflow');
   const own = pack === CUSTOM_RULES_PACK ? 'customRules.disabledRules' : 'disabledRules';
+  let changed = false;
   for (const key of ['disabledRules', 'customRules.disabledRules']) {
-    const current = config.get<string[]>(key, []);
-    let next = updateDisabledRules(current, enable, false);
+    let next = updateDisabledRules(config.get<string[]>(key, []), enable, false);
     if (key === own) next = updateDisabledRules(next, disable, true);
-    if (next.join('\n') === current.join('\n')) continue;
-    await config.update(key, next.length > 0 ? next : undefined, settingsTarget());
+    changed = (await writeListSetting(key, next)) || changed;
   }
 
   const state = getState();
-  let changed = false;
-  for (const id of enable) changed = state.disabledRuleIds.delete(id) || changed;
-  if (changed) state.rulesVersion++;
+  let apiChanged = false;
+  for (const id of enable) apiChanged = state.disabledRuleIds.delete(id) || apiChanged;
+  if (apiChanged) state.rulesVersion++;
+  return changed || apiChanged;
+}
+
+/** Ids that packs other than `packName` provide (built-in, registered, custom). */
+function idsOfOtherPacks(packName: string): Set<string> {
+  const state = getState();
+  const ids = new Set<string>();
+  if (packName !== state.defaultPack.name) {
+    for (const rule of allRules) ids.add(rule.id);
+  }
+  for (const [name, pack] of state.registeredPacks) {
+    if (name === packName) continue;
+    for (const rule of pack.rules) ids.add(rule.id);
+  }
+  if (packName !== CUSTOM_RULES_PACK && state.customRulesLoader) {
+    for (const rule of state.customRulesLoader.getRulesForDisplay()) ids.add(rule.id);
+  }
+  return ids;
+}
+
+/** What enabling a group did: the plan written, and the other rules that came back with it. */
+export interface EnableResult {
+  readonly plan: EnableRulePlan;
+  /** Other rules of the pack whose state went up (partly disabled ones come fully back). */
+  readonly comeBack: readonly string[];
+  /** Whether any setting changed. */
+  readonly changed: boolean;
 }
 
 /**
- * Turn `rules` of `packName` fully on (a rule, or the rules of a vendor or
- * category node): the plan from `enableGroupPlan`, written as one
- * `packOverrides` update and one update per disabled-rules setting.
+ * Turn `rules` of `packName` fully on (a pack, a rule, or the rules of a
+ * vendor or category node): the plan from `enableGroupPlan`, written as one
+ * `packOverrides` update and one update per disabled-rules setting. Pass
+ * `vendorId` for a vendor node, whose rules are turned on for that vendor's
+ * files. Ids that another pack also provides are never added to the
+ * disabled list (it is global by id).
  */
 export async function enableRulesInPack(
   packName: string,
   rules: readonly IRule[],
-  packRules: readonly IRule[]
-): Promise<EnableRulePlan> {
+  packRules: readonly IRule[],
+  vendorId?: string
+): Promise<EnableResult> {
   const state = getState();
-  const plan = enableGroupPlan(
-    rules,
-    packName,
-    state.defaultPack.name,
-    packRules,
-    readDisableSources()
-  );
+  const sources = readDisableSources();
+  const plan = enableGroupPlan(rules, packName, state.defaultPack.name, packRules, sources, {
+    vendorId,
+    otherPackIds: idsOfOtherPacks(packName),
+  });
+  const comeBack = planComeBack(plan, rules, packName, state.defaultPack.name, packRules, sources);
+  let changed = false;
   if (plan.enableVendors.length > 0 || plan.enableCategories.length > 0) {
-    await updatePackOverride(packName, {
+    changed = await updatePackOverride(packName, {
       enableVendors: plan.enableVendors,
       enableCategories: plan.enableCategories,
     });
   }
-  await updateRuleIds(packName, { enable: plan.enableRules, disable: plan.disableRules });
-  return plan;
+  changed =
+    (await updateRuleIds(packName, { enable: plan.enableRules, disable: plan.disableRules })) ||
+    changed;
+  return { plan, comeBack, changed };
 }
 
 // ============================================================================

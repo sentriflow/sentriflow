@@ -1,12 +1,15 @@
 import * as vscode from 'vscode';
 import type { IRule, RulePack, TagType, JsonRule } from '@sentriflow/core';
 import {
+  COMMON_VENDOR,
   CUSTOM_RULES_PACK,
   groupStateOf,
   groupStateOfEntries,
+  namesNoVendor,
   ruleCategories,
   ruleState,
   ruleVendors,
+  vendorGroupStateOf,
 } from '../services/ruleState';
 import type { DisableSources, PackedRule, RuleState } from '../services/ruleState';
 
@@ -115,7 +118,9 @@ export class RuleTreeItem extends vscode.TreeItem {
 
       case 'vendor':
         this.iconPath = new vscode.ThemeIcon('server', color);
-        this.tooltip = `Vendor: ${this.vendorId} (${words})\n\nThe switch applies to ${this.vendorId} files, for the rules of this pack.`;
+        this.tooltip = this.vendorId === COMMON_VENDOR
+          ? `Vendor: ${COMMON_VENDOR} (${words})\n\nRules that apply to every vendor. The switch turns them off for this pack.`
+          : `Vendor: ${this.vendorId} (${words} for ${this.vendorId} files)\n\nThe switch applies to ${this.vendorId} files, for the rules of this pack. Rules shared with other vendors keep running for those vendors.`;
         break;
 
       case 'category':
@@ -136,6 +141,11 @@ export class RuleTreeItem extends vscode.TreeItem {
         this.description = this.state === 'enabled' ? undefined : `(${words})`;
         this.tooltip = new vscode.MarkdownString();
         this.tooltip.appendMarkdown(`**${this.rule.id}** [${this.rule.metadata.level}]\n\n`);
+        if (namesNoVendor(this.rule)) {
+          this.tooltip.appendMarkdown(
+            'This rule names no vendor (`"vendor": []`), so it never runs. Name its vendors in the custom rules file, or remove the empty list.\n\n'
+          );
+        }
         if (this.rule.metadata.description) {
           this.tooltip.appendMarkdown(`${this.rule.metadata.description}\n\n`);
         }
@@ -405,54 +415,23 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
    * Get the root pack nodes
    */
   private getPackNodes(): RuleTreeItem[] {
-    const items: RuleTreeItem[] = [];
-    const { packsOff } = this.currentSources();
+    const sources = this.currentSources();
+    const packNames = [this._getDefaultPack().name, ...this._getRegisteredPacks().keys()];
+    // Custom rules pack (show if custom rules exist, even if disabled)
+    if (this._getCustomRules().length > 0) packNames.push(RulesTreeProvider.CUSTOM_RULES_PACK);
 
-    // Default pack
-    const defaultPack = this._getDefaultPack();
-    const defaultRules = this._getAllRules();
-    items.push(new RuleTreeItem(
-      `${defaultPack.name} (${defaultRules.length} rules)`,
-      vscode.TreeItemCollapsibleState.Collapsed,
-      'pack',
-      defaultPack.name,
-      undefined,
-      undefined,
-      undefined,
-      !packsOff.has(defaultPack.name),
-    ));
-
-    // External packs
-    const registeredPacks = this._getRegisteredPacks();
-    for (const [name, pack] of registeredPacks) {
-      items.push(new RuleTreeItem(
-        `${name} (${pack.rules.length} rules)`,
+    return packNames.map((name) => {
+      const rules = this.getPackRules(name);
+      const item = new RuleTreeItem(
+        `${name} (${rules.length} rules)`,
         vscode.TreeItemCollapsibleState.Collapsed,
         'pack',
         name,
-        undefined,
-        undefined,
-        undefined,
-        !packsOff.has(name),
-      ));
-    }
-
-    // Custom rules pack (show if custom rules exist, even if disabled)
-    const customRules = this._getCustomRules();
-    if (customRules.length > 0) {
-      items.push(new RuleTreeItem(
-        `${RulesTreeProvider.CUSTOM_RULES_PACK} (${customRules.length} rules)`,
-        vscode.TreeItemCollapsibleState.Collapsed,
-        'pack',
-        RulesTreeProvider.CUSTOM_RULES_PACK,
-        undefined,
-        undefined,
-        undefined,
-        !packsOff.has(RulesTreeProvider.CUSTOM_RULES_PACK), // Reflect actual enabled state
-      ));
-    }
-
-    return items;
+      );
+      // The pack switch, then the effective state of the pack's rules
+      item.applyGroupState(sources.packsOff.has(name) ? 'disabled' : this.stateOf(rules, name, sources));
+      return item;
+    });
   }
 
   /** Group rules by vendor (`common` for rules that name none). */
@@ -495,7 +474,9 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
         vendor,
         categoryId, // Store parent category (category-vendor mode)
       );
-      item.applyGroupState(this.stateOf(vendorRuleList, packName, sources));
+      // The state for this vendor's files: off when its switch is off, even
+      // while rules shared with other vendors still run for those vendors
+      item.applyGroupState(vendorGroupStateOf(vendorRuleList, packName, this.defaultPackName(), sources, vendor));
       return item;
     });
   }

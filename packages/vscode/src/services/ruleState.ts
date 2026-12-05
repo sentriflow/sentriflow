@@ -45,6 +45,13 @@ export interface DisableSources {
     readonly all: boolean;
     readonly rules: ReadonlySet<string>;
     readonly vendors: ReadonlySet<string>;
+    /**
+     * For each vendor in `vendors`, the ids of the built-in rules a scan of
+     * that vendor's files runs (getRulesByVendor). Some vendors' scans run no
+     * common rules (Aruba), so a request for them does not touch common rules.
+     * Without it, every common rule counts as run by every requested vendor.
+     */
+    readonly vendorRuleIds?: ReadonlyMap<string, ReadonlySet<string>>;
   };
 }
 
@@ -55,6 +62,15 @@ export type RuleState = 'enabled' | 'disabled' | 'partial';
 export function ruleVendors(rule: Pick<IRule, 'vendor'>): string[] {
   const vendors = Array.isArray(rule.vendor) ? rule.vendor : rule.vendor ? [rule.vendor] : [];
   return vendors.length > 0 ? [...new Set<string>(vendors)] : [COMMON_VENDOR];
+}
+
+/**
+ * True for a rule with an empty vendor list (`"vendor": []`, possible in a
+ * custom rule file). Such a rule applies to no vendor (`ruleAppliesToVendor`),
+ * so it never runs; it is listed under `common` and shows as disabled.
+ */
+export function namesNoVendor(rule: Pick<IRule, 'vendor'>): boolean {
+  return Array.isArray(rule.vendor) && rule.vendor.length === 0;
 }
 
 /** The categories a rule names, `['Uncategorized']` when it names none. */
@@ -81,6 +97,7 @@ function vendorSwitchOff(vendors: readonly string[], disabled: readonly string[]
 }
 
 function activeOn(rule: IRule, pack: string, defaultPack: string, sources: DisableSources, target: Target): boolean {
+  if (namesNoVendor(rule)) return false;
   if (sources.packsOff.has(pack)) return false;
   if (sources.disabledRules.has(rule.id)) return false;
 
@@ -132,7 +149,8 @@ function combine(states: Iterable<RuleState>): RuleState {
  * How `rule` from `pack` shows: evaluated for each vendor it runs on. A rule
  * that runs on every vendor (`common`) is evaluated for a vendor it does not
  * name and, in the built-in pack, for each vendor a registered pack asks to
- * turn off (those requests stop common rules on that vendor's files).
+ * turn off whose scans run that rule (those requests stop common rules on
+ * that vendor's files).
  */
 export function ruleState(rule: IRule, pack: string, defaultPack: string, sources: DisableSources): RuleState {
   const vendors = ruleVendors(rule);
@@ -141,11 +159,34 @@ export function ruleState(rule: IRule, pack: string, defaultPack: string, source
     targets.push(vendor === COMMON_VENDOR ? { other: true } : { vendorId: vendor });
   }
   if (pack === defaultPack && vendors.includes(COMMON_VENDOR)) {
-    for (const vendorId of sources.defaultRequests.vendors) {
-      if (!vendors.includes(vendorId)) targets.push({ vendorId });
+    const { vendors: requested, vendorRuleIds } = sources.defaultRequests;
+    for (const vendorId of requested) {
+      if (vendors.includes(vendorId)) continue;
+      const scanned = vendorRuleIds?.get(vendorId);
+      if (vendorRuleIds && !scanned?.has(rule.id)) continue;
+      targets.push({ vendorId });
     }
   }
   return combine(targets.map((t) => (activeOn(rule, pack, defaultPack, sources, t) ? 'enabled' : 'disabled')));
+}
+
+/**
+ * A vendor node's state: the state of its rules for that vendor's files.
+ * With the `cisco-ios` switch off, the `cisco-ios` node shows disabled even
+ * when some of its rules still run for other vendors. The `common` node holds
+ * rules that run on every vendor, so it uses `groupStateOf`.
+ */
+export function vendorGroupStateOf(
+  rules: readonly IRule[],
+  pack: string,
+  defaultPack: string,
+  sources: DisableSources,
+  vendorId: string,
+): RuleState {
+  if (vendorId === COMMON_VENDOR) return groupStateOf(rules, pack, defaultPack, sources);
+  return combine(
+    rules.map((rule) => (activeOn(rule, pack, defaultPack, sources, { vendorId }) ? 'enabled' : 'disabled')),
+  );
 }
 
 /** A group's state: enabled when every rule is, disabled when every rule is, partly disabled otherwise. */
@@ -298,13 +339,29 @@ export function applyPackOverrideChange(
   return Object.keys(next).length > 0 ? next : undefined;
 }
 
+/** Options of `enableGroupPlan`. */
+export interface EnableGroupOptions {
+  /**
+   * A vendor node's vendor: its rules are turned on for that vendor's files
+   * only, so the switches of their other vendors are left alone.
+   */
+  readonly vendorId?: string;
+  /**
+   * Ids that another pack also provides. `disabledRules` is global by id, so
+   * adding one would also stop the other pack's rule; such ids are never
+   * added to keep rules off (they come back with the group instead).
+   */
+  readonly otherPackIds?: ReadonlySet<string>;
+}
+
 /**
- * The merged plan that turns every rule of a group on (vendor, category, and
- * later framework and control nodes): the vendor and category switches those
- * rules need back on, their ids off the disabled list, and the other rules of
- * `packRules` that were fully off only through those switches added to the
- * disabled list, so they stay off. Rules that were partly disabled are left
- * as they are.
+ * The merged plan that turns every rule of a group on (pack, vendor, category,
+ * and later framework and control nodes): the vendor and category switches
+ * those rules need back on, their ids off the disabled list, and the other
+ * rules of `packRules` that were fully off and would come on through those
+ * switches added to the disabled list, so they stay off. Other rules that were
+ * partly disabled (off on some vendors' files only) come fully back on, since
+ * the disabled list is global by id; `planComeBack` names them.
  */
 export function enableGroupPlan(
   rules: readonly IRule[],
@@ -312,8 +369,10 @@ export function enableGroupPlan(
   defaultPack: string,
   packRules: readonly IRule[],
   sources: DisableSources,
+  options: EnableGroupOptions = {},
 ): EnableRulePlan {
   const override = sources.packOverrides[pack] ?? {};
+  const scope = options.vendorId !== undefined && options.vendorId !== COMMON_VENDOR ? options.vendorId : undefined;
   const enableVendors: string[] = [];
   const enableCategories: string[] = [];
   const enableRules: string[] = [];
@@ -322,8 +381,13 @@ export function enableGroupPlan(
   };
 
   for (const rule of rules) {
-    if (ruleState(rule, pack, defaultPack, sources) === 'enabled') continue;
+    const on =
+      scope !== undefined
+        ? activeOn(rule, pack, defaultPack, sources, { vendorId: scope })
+        : ruleState(rule, pack, defaultPack, sources) === 'enabled';
+    if (on) continue;
     for (const vendor of ruleVendors(rule)) {
+      if (scope !== undefined && vendor !== scope && vendor !== COMMON_VENDOR) continue;
       if (override.disabledVendors?.includes(vendor)) add(enableVendors, vendor);
     }
     for (const category of ruleCategories(rule)) {
@@ -335,12 +399,10 @@ export function enableGroupPlan(
   const groupIds = new Set(rules.map((r) => r.id));
   const disableRules: string[] = [];
   if (enableVendors.length > 0 || enableCategories.length > 0) {
-    const after: DisableSources = {
-      ...sources,
-      packOverrides: applyPackOverrideChange(sources.packOverrides, pack, { enableVendors, enableCategories }) ?? {},
-    };
+    const after = sourcesAfterPlan(sources, pack, { enableVendors, enableCategories, enableRules: [], disableRules: [] });
     for (const other of packRules) {
       if (groupIds.has(other.id) || disableRules.includes(other.id)) continue;
+      if (options.otherPackIds?.has(other.id)) continue;
       if (
         ruleState(other, pack, defaultPack, sources) === 'disabled' &&
         ruleState(other, pack, defaultPack, after) !== 'disabled'
@@ -351,6 +413,48 @@ export function enableGroupPlan(
   }
 
   return { enableVendors, enableCategories, enableRules, disableRules };
+}
+
+/** `sources` as they are once `plan` for `pack` is written. */
+export function sourcesAfterPlan(sources: DisableSources, pack: string, plan: EnableRulePlan): DisableSources {
+  const disabled = new Set(sources.disabledRules);
+  for (const id of plan.enableRules) disabled.delete(id);
+  for (const id of plan.disableRules) disabled.add(id);
+  return {
+    ...sources,
+    disabledRules: disabled,
+    packOverrides:
+      applyPackOverrideChange(sources.packOverrides, pack, {
+        enableVendors: plan.enableVendors,
+        enableCategories: plan.enableCategories,
+      }) ?? {},
+  };
+}
+
+/**
+ * The other rules of `packRules` (outside the group) whose state goes up once
+ * `plan` is written: rules that were partly disabled and come fully back, or
+ * rules another pack also provides that are not kept off.
+ */
+export function planComeBack(
+  plan: EnableRulePlan,
+  rules: readonly IRule[],
+  pack: string,
+  defaultPack: string,
+  packRules: readonly IRule[],
+  sources: DisableSources,
+): string[] {
+  const groupIds = new Set(rules.map((r) => r.id));
+  const after = sourcesAfterPlan(sources, pack, plan);
+  const rank: Record<RuleState, number> = { disabled: 0, partial: 1, enabled: 2 };
+  const ids: string[] = [];
+  for (const other of packRules) {
+    if (groupIds.has(other.id) || ids.includes(other.id)) continue;
+    if (rank[ruleState(other, pack, defaultPack, after)] > rank[ruleState(other, pack, defaultPack, sources)]) {
+      ids.push(other.id);
+    }
+  }
+  return ids;
 }
 
 /**
@@ -366,6 +470,44 @@ export function enableRulePlan(
   sources: DisableSources,
 ): EnableRulePlan {
   return enableGroupPlan([rule], pack, defaultPack, packRules, sources);
+}
+
+/**
+ * The value to write to one settings scope so that the effective (merged)
+ * value becomes `desired`. VS Code replaces arrays across scopes, so an empty
+ * list is written as `[]` while `lower` (the value of the scopes below the
+ * target, such as user settings under workspace settings) still holds
+ * entries. `undefined` (remove the setting) only when nothing below would
+ * show through.
+ */
+export function listForScope(desired: readonly string[], lower: unknown): string[] | undefined {
+  if (desired.length > 0) return [...desired];
+  return Array.isArray(lower) && lower.length > 0 ? [] : undefined;
+}
+
+/**
+ * The `packOverrides` value to write to one settings scope so that the
+ * effective value becomes `desired`. VS Code deep-merges objects across
+ * scopes and replaces arrays, so a pack switch that `lower` still holds is
+ * masked with an explicit empty list.
+ */
+export function packOverridesForScope(
+  desired: Readonly<Record<string, PackOverride>> | undefined,
+  lower: unknown,
+): Record<string, PackOverride> | undefined {
+  const below = normalizePackOverrides(lower);
+  const wanted = desired ?? {};
+  const result: Record<string, PackOverride> = {};
+  for (const pack of new Set([...Object.keys(wanted), ...Object.keys(below)])) {
+    const disabledVendors = listForScope(wanted[pack]?.disabledVendors ?? [], below[pack]?.disabledVendors);
+    const disabledCategories = listForScope(wanted[pack]?.disabledCategories ?? [], below[pack]?.disabledCategories);
+    if (disabledVendors === undefined && disabledCategories === undefined) continue;
+    result[pack] = {
+      ...(disabledVendors !== undefined ? { disabledVendors } : {}),
+      ...(disabledCategories !== undefined ? { disabledCategories } : {}),
+    };
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
 }
 
 /**

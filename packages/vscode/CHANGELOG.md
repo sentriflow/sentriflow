@@ -10,10 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - `sentriflow.packVendorOverrides` is renamed `sentriflow.packOverrides`, and each pack entry now also holds `disabledCategories`. The old setting is not read; turn the vendors off again in the Rules view.
 - A vendor switch now applies per file vendor, also in packs from other extensions: turning off `cisco-ios` stops a rule shared by IOS and NX-OS on IOS files only (such a rule was skipped only when all its vendors were off).
+- `sentriflow.disabledRules` now also turns off custom rules, and `sentriflow.customRules.disabledRules` turns off a rule of any pack: both lists are one set of disabled rule ids.
+- The By Tag section now lists the rules of a pack that is turned off, shown as disabled, instead of leaving them out.
+- Pack nodes in the Rules view show the state of their rules (enabled, partly disabled or disabled), not only the pack switch, and **Enable** on a pack turns all its rules back on.
 
 ### Fixed
 - Turning off a vendor in the built-in `sf-default` pack now stops its rules in scans; it was saved but ignored.
 - Turning off a category in the Rules view now works: its rules stop running and show as disabled under every grouping, and vendors and tags holding them show *partly disabled*.
+- Enabling a vendor that is turned off in user settings now works while a folder is open: the Rules view writes the full value to the workspace settings instead of removing the workspace value.
+- A custom rule with an empty vendor list (`"vendor": []`) shows as disabled, with the reason in its tooltip; it never runs.
 
 ## [0.6.1] - 2026-12-04
 

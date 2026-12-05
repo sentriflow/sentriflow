@@ -17,12 +17,18 @@ import {
   groupStateOf,
   groupStateOfEntries,
   isRuleActive,
+  listForScope,
+  namesNoVendor,
   normalizePackOverrides,
+  packOverridesForScope,
+  planComeBack,
   ruleCategories,
   ruleState,
   ruleVendors,
   selectActiveRules,
+  sourcesAfterPlan,
   updateDisabledRules,
+  vendorGroupStateOf,
   type DisableSources,
   type PackOverride,
 } from '../src/services/ruleState';
@@ -89,12 +95,16 @@ describe('cross-view state', () => {
     expect(ruleState(RC, P, DEFAULT, s)).toBe('enabled');
     // category A node
     expect(groupStateOf([R1, R3], P, DEFAULT, s)).toBe('partial');
-    // vendor cisco-ios node
+    // a group holding a shared rule (a tag or a control with R1 and R2)
     expect(groupStateOf([R1, R2], P, DEFAULT, s)).toBe('partial');
+    // vendor cisco-ios node: its state for IOS files, where neither runs
+    expect(vendorGroupStateOf([R1, R2], P, DEFAULT, s, 'cisco-ios')).toBe('disabled');
+    // vendor cisco-nxos node: R2 runs on NX-OS files
+    expect(vendorGroupStateOf([R2], P, DEFAULT, s, 'cisco-nxos')).toBe('enabled');
     // a control holding R1
     expect(groupStateOf([R1], P, DEFAULT, s)).toBe('disabled');
     // vendor common node
-    expect(groupStateOf([R3, RC], P, DEFAULT, s)).toBe('enabled');
+    expect(vendorGroupStateOf([R3, RC], P, DEFAULT, s, 'common')).toBe('enabled');
     // the scan agrees: R1 never runs on IOS files, R3 and RC still do
     for (const r of [R3, RC]) expect(isRuleActive(r, P, DEFAULT, s, 'cisco-ios')).toBe(true);
     expect(isRuleActive(R1, P, DEFAULT, s, 'cisco-ios')).toBe(false);
@@ -118,22 +128,43 @@ describe('cross-view state', () => {
     expect(ruleState(R3, P, DEFAULT, s)).toBe('disabled');
     expect(ruleState(R2, P, DEFAULT, s)).toBe('enabled');
     // vendor common node
-    expect(groupStateOf([R3], P, DEFAULT, s)).toBe('disabled');
+    expect(vendorGroupStateOf([R3, RC], P, DEFAULT, s, 'common')).toBe('disabled');
     // vendor cisco-ios node
-    expect(groupStateOf([R1, R2], P, DEFAULT, s)).toBe('partial');
+    expect(vendorGroupStateOf([R1, R2], P, DEFAULT, s, 'cisco-ios')).toBe('partial');
+    // category A node, category B node
+    expect(groupStateOf([R1, R3, RC], P, DEFAULT, s)).toBe('disabled');
+    expect(groupStateOf([R2, R4], P, DEFAULT, s)).toBe('enabled');
     // the switch is pack-wide: other packs keep the category
     expect(ruleState(R1, 'Q', DEFAULT, s)).toBe('enabled');
   });
 
   it('a rule off by id shows the same in every view', () => {
     const s = sources({ disabledRules: ['R2'] });
-    // vendor cisco-nxos node
-    expect(groupStateOf([R2], P, DEFAULT, s)).toBe('disabled');
-    // category B node
-    expect(groupStateOf([R2], P, DEFAULT, s)).toBe('disabled');
     expect(ruleState(R2, P, DEFAULT, s)).toBe('disabled');
-    // vendor cisco-ios node
-    expect(groupStateOf([R1, R2], P, DEFAULT, s)).toBe('partial');
+    // vendor cisco-nxos node [R2]
+    expect(vendorGroupStateOf([R2], P, DEFAULT, s, 'cisco-nxos')).toBe('disabled');
+    // vendor cisco-ios node [R1, R2, R4]
+    expect(vendorGroupStateOf([R1, R2, R4], P, DEFAULT, s, 'cisco-ios')).toBe('partial');
+    // category B node [R2, R4]
+    expect(groupStateOf([R2, R4], P, DEFAULT, s)).toBe('partial');
+    // a control holding only R2
+    expect(groupStateOf([R2], P, DEFAULT, s)).toBe('disabled');
+    // the scan agrees for both vendors
+    expect(isRuleActive(R2, P, DEFAULT, s, 'cisco-ios')).toBe(false);
+    expect(isRuleActive(R2, P, DEFAULT, s, 'cisco-nxos')).toBe(false);
+  });
+
+  it('a rule with an empty vendor list never runs and shows disabled', () => {
+    const E = rule('E', [], 'A');
+    expect(namesNoVendor(E)).toBe(true);
+    expect(namesNoVendor(R3)).toBe(false);
+    expect(ruleVendors(E)).toEqual(['common']);
+    expect(ruleState(E, CUSTOM_RULES_PACK, DEFAULT, sources())).toBe('disabled');
+    for (const vendorId of ['cisco-ios', 'juniper-junos', undefined]) {
+      expect(
+        selectActiveRules({ defaultPack: DEFAULT, defaultRules: [], packs: [], customRules: [E], sources: sources(), vendorId }),
+      ).toEqual([]);
+    }
   });
 
   it('a pack turned off shows every rule disabled', () => {
@@ -153,6 +184,26 @@ describe('cross-view state', () => {
     expect(groupStateOf([R1, R2, R3], DEFAULT, DEFAULT, all)).toBe('disabled');
     const byId = sources({ defaultRequests: { rules: ['R3'] } });
     expect(ruleState(R3, DEFAULT, DEFAULT, byId)).toBe('disabled');
+  });
+
+  it("a request for a vendor whose scans run no common rules leaves common rules enabled", () => {
+    const base = sources({ defaultRequests: { vendors: ['aruba-aoscx', 'cisco-ios'] } });
+    const withScans: DisableSources = {
+      ...base,
+      defaultRequests: {
+        ...base.defaultRequests,
+        vendorRuleIds: new Map([
+          ['aruba-aoscx', new Set(['R-ARUBA'])],
+          ['cisco-ios', new Set(['R1', 'R3'])],
+        ]),
+      },
+    };
+    expect(ruleState(R3, DEFAULT, DEFAULT, withScans)).toBe('partial');
+    const arubaOnly: DisableSources = {
+      ...withScans,
+      defaultRequests: { ...withScans.defaultRequests, vendors: new Set(['aruba-aoscx']) },
+    };
+    expect(ruleState(R3, DEFAULT, DEFAULT, arubaOnly)).toBe('enabled');
   });
 
   it('By Tag state is computed over (rule, pack) pairs', () => {
@@ -319,7 +370,7 @@ describe('enable plans', () => {
     expect(groupStateOf([R1, R2, R4], P, DEFAULT, s)).toBe('partial');
     const plan = enableGroupPlan([R1, R2, R4], P, DEFAULT, packRules, s);
     expect(plan).toEqual({ enableVendors: ['cisco-ios'], enableCategories: [], enableRules: ['R1'], disableRules: [] });
-    expect(groupStateOf([R1, R2, R4], P, DEFAULT, applyPlan(s, P, plan))).toBe('enabled');
+    expect(groupStateOf([R1, R2, R4], P, DEFAULT, sourcesAfterPlan(s, P, plan))).toBe('enabled');
   });
 
   it('enabling a category node clears the vendor switches its rules need', () => {
@@ -327,9 +378,36 @@ describe('enable plans', () => {
     const s = sources({ packOverrides: { [P]: { disabledVendors: ['cisco-ios'] } } });
     const plan = enableGroupPlan([R2, R4], P, DEFAULT, packRules, s);
     expect(plan).toEqual({ enableVendors: ['cisco-ios'], enableCategories: [], enableRules: [], disableRules: ['R1'] });
-    const after = applyPlan(s, P, plan);
+    const after = sourcesAfterPlan(s, P, plan);
     expect(groupStateOf([R2, R4], P, DEFAULT, after)).toBe('enabled');
     expect(ruleState(R1, P, DEFAULT, after)).toBe('disabled');
+  });
+
+  it('a vendor node is enabled for its own files, other vendor switches stay', () => {
+    // vendor cisco-ios node [R1, R2, R4] with both Cisco switches off
+    const s = sources({ packOverrides: { [P]: { disabledVendors: ['cisco-ios', 'cisco-nxos'] } } });
+    expect(vendorGroupStateOf([R1, R2, R4], P, DEFAULT, s, 'cisco-ios')).toBe('disabled');
+    const plan = enableGroupPlan([R1, R2, R4], P, DEFAULT, packRules, s, { vendorId: 'cisco-ios' });
+    expect(plan).toEqual({ enableVendors: ['cisco-ios'], enableCategories: [], enableRules: [], disableRules: [] });
+    const after = sourcesAfterPlan(s, P, plan);
+    expect(vendorGroupStateOf([R1, R2, R4], P, DEFAULT, after, 'cisco-ios')).toBe('enabled');
+    expect(isRuleActive(R2, P, DEFAULT, after, 'cisco-nxos')).toBe(false);
+  });
+
+  it('enabling one rule under a disabled vendor brings shared rules back and keeps the others off', () => {
+    const s = sources({ packOverrides: { [P]: { disabledVendors: ['cisco-ios'] } } });
+    const plan = enableRulePlan(R1, P, DEFAULT, packRules, s);
+    expect(plan.disableRules).toEqual(['R4']);
+    // R2 was off on IOS files only; the switch is back on and R2 runs everywhere
+    expect(planComeBack(plan, [R1], P, DEFAULT, packRules, s)).toEqual(['R2']);
+    expect(ruleState(R2, P, DEFAULT, sourcesAfterPlan(s, P, plan))).toBe('enabled');
+  });
+
+  it('an id another pack also provides is never kept off by an enable plan', () => {
+    const s = sources({ packOverrides: { [P]: { disabledVendors: ['cisco-ios'] } } });
+    const plan = enableGroupPlan([R1], P, DEFAULT, packRules, s, { otherPackIds: new Set(['R4']) });
+    expect(plan.disableRules).toEqual([]);
+    expect(planComeBack(plan, [R1], P, DEFAULT, packRules, s)).toEqual(['R2', 'R4']);
   });
 
   it('enabling a group whose rules are all enabled changes nothing', () => {
@@ -341,20 +419,6 @@ describe('enable plans', () => {
     });
   });
 });
-
-/** Apply a plan the way the commands do, for checking the result. */
-function applyPlan(s: DisableSources, pack: string, plan: ReturnType<typeof enableRulePlan>): DisableSources {
-  const disabled = updateDisabledRules(updateDisabledRules([...s.disabledRules], plan.enableRules, false), plan.disableRules, true);
-  return {
-    ...s,
-    disabledRules: new Set(disabled),
-    packOverrides:
-      applyPackOverrideChange(s.packOverrides, pack, {
-        enableVendors: plan.enableVendors,
-        enableCategories: plan.enableCategories,
-      }) ?? {},
-  };
-}
 
 describe('setting writers', () => {
   it('updateDisabledRules', () => {
@@ -383,6 +447,23 @@ describe('setting writers', () => {
     expect(applyPackOverrideChange({}, P, { disableCategories: ['A', 'A'] })).toEqual({ [P]: { disabledCategories: ['A'] } });
     // the input is not changed
     expect(current[P].disabledVendors).toEqual(['cisco-ios']);
+  });
+
+  it('listForScope masks a lower scope with an empty list', () => {
+    expect(listForScope(['R1'], ['R2'])).toEqual(['R1']);
+    expect(listForScope([], ['R2'])).toEqual([]);
+    expect(listForScope([], [])).toBeUndefined();
+    expect(listForScope([], undefined)).toBeUndefined();
+  });
+
+  it('packOverridesForScope masks lower-scope switches so the merge gives the wanted value', () => {
+    const lower = { [P]: { disabledVendors: ['cisco-ios'], disabledCategories: ['A'] }, Q: { disabledVendors: ['vyos'] } };
+    expect(packOverridesForScope({ [P]: { disabledCategories: ['A'] } }, lower)).toEqual({
+      [P]: { disabledVendors: [], disabledCategories: ['A'] },
+      Q: { disabledVendors: [] },
+    });
+    expect(packOverridesForScope(undefined, undefined)).toBeUndefined();
+    expect(packOverridesForScope({ R: { disabledVendors: ['x'] } }, {})).toEqual({ R: { disabledVendors: ['x'] } });
   });
 
   it('normalizePackOverrides keeps string lists only', () => {
