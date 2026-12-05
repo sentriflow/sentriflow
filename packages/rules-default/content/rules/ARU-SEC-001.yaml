@@ -1,17 +1,27 @@
 title: "SSH must be enabled"
 checks: |
-  Reads a recognised AOS-CX configuration (one with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line) for `ssh server vrf <vrf>`, which runs the SSH server on that VRF. With no such line, the rule reports one `warning` at the first line, marked absent: the SSH server is not enabled on any VRF. `no ssh server vrf <vrf>` does not count. A fragment without AOS-CX statements gets no result.
+  Reads a recognised AOS-CX configuration (one with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line) for `ssh server vrf <vrf>`, which runs the SSH server on that virtual routing and forwarding instance (VRF). With no such line, the rule reports one `warning` at the first line, marked absent: the SSH server is not enabled on any VRF. `no ssh server vrf <vrf>` does not count. A fragment without AOS-CX statements gets no result.
 
-  HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 series says SSH is off by default and starts working only once the admin password has been set, an empty password included; the rule does not read the admin password. The same entry says that, when no VRF is named, the SSH server is enabled by default on the default VRF or on the mgmt VRF, and that the switch model decides which. The guide does not reconcile the two statements. Whether a factory-default configuration writes `ssh server vrf mgmt` is still unconfirmed: on a release where SSH runs on a VRF by default without that line in the running configuration, the rule can report a switch whose SSH works.
+  HPE's AOS-CX 10.13 guides give two different SSH defaults. The Security Guide for the 6200, 6300 and 6400 series says SSH has run on the mgmt VRF by default since release 10.02 (p. 59). Its `ssh server vrf` entry (pp. 76-77), like the same entry in the Command-Line Interface Guide for the 9300 (p. 2008), says SSH is off by default and starts working only once the admin password has been set, an empty password included; the rule does not read the admin password. That entry also says that, when no VRF is named, the switch turns SSH on by default for the default VRF or for the mgmt VRF, and that the switch model decides which. The guides do not reconcile these statements.
 
-  On AOS-Switch, `no ip ssh` is reported by AOSSW-SEC-003. ArubaOS (WLC) runs SSH by default, so the rule does not apply to it.
+  An example in the Security Guide shows a switch on release 10.06 "in its default configuration state", and its running configuration lists `ssh server vrf default` and `ssh server vrf mgmt` (p. 396); the rule passes that configuration. No guide page says that every model and release writes the line: where SSH runs on a VRF by default without it, the rule reports a switch whose SSH works.
+
+  On AOS-Switch, `no ip ssh` is reported by AOSSW-SEC-003. The AOS-8 User Guide says SSH is on by default on ArubaOS (WLC) (p. 1023), and the rule does not run there.
 why: |
   SSH gives remote management of a switch an encrypted channel. RFC 4251, which sets out the architecture of the SSH protocol, says its transport layer authenticates the server and protects the session with encryption and integrity checks, and that it keeps passwords and other secret login data confidential. The RFC adds that even when the server's host key is not checked on first contact, SSH is far more secure than older remote login protocols such as Telnet.
 sources:
   - title: "RFC 4251: The Secure Shell (SSH) Protocol Architecture"
     url: https://www.rfc-editor.org/rfc/rfc4251
-  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): ssh server vrf, pages 76-77"
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): SSH server, p. 59"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): ssh server vrf, pp. 76-77"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): example using EST for certificate enrollment, p. 396"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): ssh server vrf, p. 2008"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-8 User Guide: Secure Shell, pp. 1022-1023"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
 checked:
   against: https://www.rfc-editor.org/rfc/rfc4251
   date: 2026-12-04
