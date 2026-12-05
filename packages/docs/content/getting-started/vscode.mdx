@@ -29,9 +29,11 @@ code --install-extension sentriflow.sentriflow-vscode
 
 Or install directly from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=sentriflow.sentriflow-vscode), or from [Open VSX](https://open-vsx.org/extension/sentriflow/sentriflow-vscode) for VSCodium, Cursor and other editors that use it.
 
+The first time the extension starts, it opens the **Get Started with SentriFlow** walkthrough: six short steps from opening a configuration to custom rules, each with buttons that run the commands it describes. Open it again at any time with **SentriFlow: Get Started** in the Command Palette, or **Get Started** in the `...` menu of the Rules panel.
+
 ### Open a Configuration File
 
-Open any network device configuration file. SentriFlow automatically activates for these file types:
+Open any network device configuration file. To check text copied from a device, paste it into a new file and save it as `.cfg` or `.conf`: SentriFlow scans files on disk, not unsaved tabs. SentriFlow automatically activates for these file types:
 
 | Extension | Description |
 |-----------|-------------|
@@ -185,6 +187,7 @@ Open the Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`) and type "SentriFlow"
 
 | Command | Description |
 |---------|-------------|
+| **Get Started** | Open the Get Started walkthrough |
 | **Scan Configuration** | Scan the file now and say how many findings it has |
 | **Scan Selected Text** | Validate only selected text |
 | **Select Vendor** | Override automatic vendor detection |

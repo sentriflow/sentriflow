@@ -10,10 +10,13 @@ It does not check command syntax and does not connect to devices. Everything run
 
 ## Getting started
 
-1. Install the extension: search for "SentriFlow" in the Extensions view (`Ctrl+Shift+X`), or run `code --install-extension sentriflow.sentriflow-vscode`. It is also published on [Open VSX](https://open-vsx.org/extension/sentriflow/sentriflow-vscode) for VSCodium and other compatible editors.
-2. Open a configuration file, for example `router1.cfg` or a saved `running-config`.
+1. Install the extension: search for "SentriFlow" in the Extensions view (`Ctrl+Shift+X`), or run `code --install-extension sentriflow.sentriflow-vscode`. It is also published on [Open VSX](https://open-vsx.org/extension/sentriflow/sentriflow-vscode) for VSCodium and other compatible editors. The **Get Started with SentriFlow** walkthrough opens the first time the extension starts.
+2. Open a configuration file, for example `router1.cfg` or a saved `running-config`. To check text you copied from a device, paste it into a new file and save it as `.cfg` or `.conf`: SentriFlow scans files on disk, not unsaved tabs.
 3. SentriFlow detects the vendor and scans the file as you open, edit and save it. Findings appear as underlines in the editor and in the Problems panel (`Ctrl+Shift+M`); the status bar shows the error and warning counts and the detected vendor. Those scans stay quiet. When you start a scan yourself (right-click in the editor and choose **Scan Configuration**, use the Command Palette, click the status bar item, or **Scan with SentriFlow** in the Explorer), a notification says how many findings there are, for example "SentriFlow: 9 findings in edge.cfg", and the Problems panel opens when there are any. Turn that off with `sentriflow.revealResultsOnScan`; the notification and its **Show** button stay.
 4. Hover a finding for the rule's description and remediation, or open the quick fix menu (`Ctrl+.`) to suppress it with a reason.
+5. Turn rules on and off in the **Rules** view of the SentriFlow side bar.
+
+Run **SentriFlow: Get Started** from the Command Palette, or choose **Get Started** in the `...` menu of the Rules view, for a short walkthrough of these steps.
 
 A diagnostic reads like this, with the rule id linked to its page in the rule catalogue:
 
@@ -200,6 +203,12 @@ All commands are in the Command Palette under the **SentriFlow** category. When 
 | SentriFlow: Clear All Suppressions | Remove every suppression in the workspace |
 | SentriFlow: Migrate Suppressions to Shared File | Move suppressions stored by versions before 0.6.0 into `.sentriflow-suppressions.json` |
 
+### Help
+
+| Command | What it does |
+|---|---|
+| SentriFlow: Get Started | Open the Get Started walkthrough, which also opens by itself the first time the extension starts. It walks through opening a configuration, the vendor, scanning, findings, rules, custom rules and settings |
+
 ### In menus and views
 
 These run from the editor, Explorer and side bar rather than the Command Palette.
@@ -212,6 +221,7 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 | View Details, Copy Rule ID, Copy Rule to Custom Rules | Rules view context menu |
 | Edit Custom Rule, Delete Custom Rule | Rules view context menu, on custom rules |
 | Refresh Rules, Create Custom Rules File, Filter by Framework... | Rules view title bar |
+| Get Started | Rules view `...` menu |
 | Copy, Copy All in Category | IP Addresses view entries and groups |
 | Refresh IP Addresses, Copy All IP Addresses | IP Addresses view title bar |
 | Remove Suppression, Clear All Suppressions in This File | Suppressions view entries |

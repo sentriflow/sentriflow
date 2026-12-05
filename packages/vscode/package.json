@@ -209,6 +209,12 @@
         "icon": "$(list-tree)"
       },
       {
+        "command": "sentriflow.getStarted",
+        "title": "Get Started",
+        "category": "SentriFlow",
+        "icon": "$(book)"
+      },
+      {
         "command": "sentriflow.disableTreeItem",
         "title": "Disable",
         "category": "SentriFlow",
@@ -459,6 +465,11 @@
           "command": "sentriflow.filterByFramework",
           "when": "view == sentriflowRules",
           "group": "navigation@3"
+        },
+        {
+          "command": "sentriflow.getStarted",
+          "when": "view == sentriflowRules",
+          "group": "9_help@1"
         },
         {
           "command": "sentriflow.refreshIPTree",
@@ -773,58 +784,69 @@
       {
         "id": "sentriflow.welcome",
         "title": "Get Started with SentriFlow",
-        "description": "Learn how to check network configurations for security and operational issues",
+        "description": "Check network device configurations for security and operational issues, step by step.",
         "steps": [
           {
-            "id": "openFile",
-            "title": "Open a Configuration File",
-            "description": "Open a network configuration file (.conf, .cfg, .ios, or .junos) to get started.\n\n[Open File](command:workbench.action.files.openFile)",
+            "id": "openConfig",
+            "title": "Open or paste a configuration",
+            "description": "Open a router, switch or firewall configuration, or paste one into a new file and save it as `.cfg` or `.conf`: SentriFlow scans saved files.\n[Open File](command:workbench.action.files.openFile)\n[New File](command:workbench.action.files.newUntitledFile)\nFor a file with another extension, set its language to Network Config.\n[Set as Network Config](command:sentriflow.setLanguage)",
             "media": {
-              "markdown": "Open any network device configuration file. SentriFlow will automatically detect the vendor and start scanning."
+              "markdown": "walkthrough/open-config.md"
             },
             "completionEvents": [
-              "onLanguage:network-config"
+              "onContext:resourceLangId == network-config"
             ]
           },
           {
-            "id": "scan",
-            "title": "Scan for Issues",
-            "description": "SentriFlow automatically scans your configuration. You can also manually trigger a scan.\n\n[Scan Now](command:sentriflow.scan)",
+            "id": "vendor",
+            "title": "Check the detected vendor",
+            "description": "SentriFlow detects the vendor from the file's content and shows it in the status bar. When it is wrong or undetected, choose one.\n[Select Vendor](command:sentriflow.selectVendor)\n[Default Vendor Setting](command:workbench.action.openSettings?%5B%22sentriflow.defaultVendor%22%5D)",
             "media": {
-              "markdown": "Issues are shown as inline diagnostics in the editor and in the Problems panel."
-            },
-            "completionEvents": [
-              "onCommand:sentriflow.scan"
-            ]
-          },
-          {
-            "id": "selectVendor",
-            "title": "Select Your Vendor",
-            "description": "SentriFlow auto-detects vendors, but you can override the selection if needed.\n\n[Select Vendor](command:sentriflow.selectVendor)",
-            "media": {
-              "markdown": "Choose from Cisco IOS/NX-OS, Juniper JunOS, Aruba, Arista, and more."
+              "markdown": "walkthrough/vendor.md"
             },
             "completionEvents": [
               "onCommand:sentriflow.selectVendor"
             ]
           },
           {
-            "id": "manageRules",
-            "title": "Manage Rules",
-            "description": "Browse and toggle rules in the SentriFlow sidebar. Enable or disable rules, vendors, or entire packs.\n\n[Open Rules Panel](command:sentriflow.focusRulesView)",
+            "id": "scan",
+            "title": "Scan and find the results",
+            "description": "SentriFlow scans as you open and edit a file. Findings appear as underlines, in the Problems panel and in the status bar; a scan you start also opens the Problems panel.\n[Scan Now](command:sentriflow.scan)",
             "media": {
-              "markdown": "The Rules TreeView shows all available rules organized by Pack > Vendor > Rule. Click the toggle icon to enable or disable."
+              "markdown": "walkthrough/scan.md"
+            },
+            "completionEvents": [
+              "onCommand:sentriflow.scan"
+            ]
+          },
+          {
+            "id": "readFinding",
+            "title": "Read and handle a finding",
+            "description": "Hover over a finding to see what it means and how to fix it. Press `Ctrl+.` to suppress a finding you accept, with a reason.\n[Show Suppressions](command:sentriflow.focusSuppressionsView)",
+            "media": {
+              "markdown": "walkthrough/read-finding.md"
+            },
+            "completionEvents": [
+              "onView:sentriflowSuppressions"
+            ]
+          },
+          {
+            "id": "rules",
+            "title": "Turn rules on and off",
+            "description": "The Rules panel turns packs, vendors, categories, frameworks, controls and single rules on and off. Group it by vendor, category or framework, or filter it to one framework.\n[Open Rules Panel](command:sentriflow.focusRulesView)\n[Change Grouping](command:workbench.action.openSettings?%5B%22sentriflow.treeGrouping%22%5D)\n[Filter by Framework](command:sentriflow.filterByFramework)",
+            "media": {
+              "markdown": "walkthrough/rules.md"
             },
             "completionEvents": [
               "onView:sentriflowRules"
             ]
           },
           {
-            "id": "customizeSettings",
-            "title": "Customize Settings",
-            "description": "Configure SentriFlow to match your environment using the Settings panel.\n\n[Open Settings](command:sentriflowSettings.focus)",
+            "id": "customise",
+            "title": "Custom rules and settings",
+            "description": "Write your own checks in a JSON rules file, and adjust SentriFlow in its Settings panel.\n[Create Custom Rules File](command:sentriflow.createCustomRulesFile)\n[Open Settings Panel](command:sentriflowSettings.focus)",
             "media": {
-              "markdown": "The Settings panel provides a visual interface for all configuration options."
+              "markdown": "walkthrough/customise.md"
             },
             "completionEvents": [
               "onView:sentriflowSettings"

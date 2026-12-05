@@ -69,6 +69,7 @@ import { getDisabledRulesSet, getAllRules, getRuleById, readDisableSources } fro
 import { addRegisteredPack } from './services/packManager';
 import { SuppressionManager } from './services/suppressionManager';
 import { rememberEditor } from './services/recentEditor';
+import { WALKTHROUGH_SHOWN_KEY, shouldOpenWalkthrough, walkthroughRef } from './services/firstRun';
 
 // Import handlers
 import { onDocumentChange, onDocumentClose, onActiveEditorChange, onConfigurationChange } from './handlers/events';
@@ -198,6 +199,18 @@ interface RegisteredPackState {
 // Note: parseCommaSeparated() is now imported from './utils/helpers'
 // Note: getDisabledRulesSet, getAllRules, getRuleById, rescanActiveEditor moved to services/ruleManager.ts and services/scanner.ts
 
+
+/**
+ * Open the Get Started walkthrough on the first activation only. The flag is
+ * set before the walkthrough opens, so a failure to open it is not retried.
+ */
+async function openWalkthroughOnce(): Promise<void> {
+  if (!shouldOpenWalkthrough(extensionContext.globalState.get<boolean>(WALKTHROUGH_SHOWN_KEY))) {
+    return;
+  }
+  await extensionContext.globalState.update(WALKTHROUGH_SHOWN_KEY, true);
+  await vscode.commands.executeCommand('sentriflow.getStarted');
+}
 
 /**
  * Prompt user about default rules preference on first activation.
@@ -671,6 +684,13 @@ export function activate(context: vscode.ExtensionContext) {
       ),
       vscode.commands.registerCommand('sentriflow.focusRulesView', () =>
         vscode.commands.executeCommand('sentriflowRules.focus')
+      ),
+      vscode.commands.registerCommand('sentriflow.getStarted', () =>
+        vscode.commands.executeCommand(
+          'workbench.action.openWalkthrough',
+          walkthroughRef(context.extension.id),
+          false
+        )
       )
     );
 
@@ -805,8 +825,10 @@ export function activate(context: vscode.ExtensionContext) {
       scheduleScan(vscode.window.activeTextEditor.document, 0);
     }
 
-    // Prompt user about default rules (once per installation)
-    promptDefaultRulesOnce();
+    // First activation: open the walkthrough, then ask about the default rules (each once)
+    void openWalkthroughOnce()
+      .catch((error: unknown) => logInfo(`Could not open the walkthrough: ${String(error)}`))
+      .finally(() => promptDefaultRulesOnce());
 
     logInfo('SENTRIFLOW extension activated');
     logInfo(`Available vendors: ${getAvailableVendors().join(', ')}`);
