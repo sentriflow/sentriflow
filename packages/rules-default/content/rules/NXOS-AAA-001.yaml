@@ -16,4 +16,7 @@ sources:
     url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
   - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): P Commands, password strength-check"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_p_cmds.html
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-user-accounts-and-rbac.html
+  date: 2026-12-05
 topic: password-complexity

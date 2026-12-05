@@ -4,7 +4,7 @@ checks: |
 
   `nxapi https port` lines are not read, and neither is `feature nxapi`, so `nxapi http port 80` is reported even after `no feature nxapi`. Every line is read, so a pasted fragment is judged too.
 
-  Cisco's NX-OS 10.6(x) Programmability Guide contradicts itself on NX-API's default. Its Transport section says that from NX-OS 9.2(1) the feature is "enabled by default on HTTPS port 443", with HTTP port 80 off. Its Security section says "NX-API is disabled by default" and that `feature nxapi` turns it on. The rule takes neither statement into account: it judges only the HTTP port line.
+  Cisco's NX-OS 10.6(x) Programmability Guide contradicts itself on NX-API's default. Its Transport section says that from NX-OS 9.2(1) the feature is "enabled by default on HTTPS port 443", with HTTP port 80 off. Its Security section says "NX-API is disabled by default" and that you turn it on with the feature command, which the guide's table of management commands gives as `feature nxapi`. The rule takes neither statement into account: it judges only the HTTP port line.
 why: |
   Cisco's NX-OS 10.6(x) Programmability Guide says NX-API, the switch's interface for running command-line interface (CLI) commands over HTTP or HTTPS, uses HTTP basic authentication: each request has to include the account name and password as an HTTP header. The guide suggests HTTPS to protect those credentials, and says HTTPS encrypts all traffic to the switch. RFC 2617 says Basic authentication sends the password over the network in what is in effect clear text, and that it should not be relied on alone to protect sensitive information. On an HTTP port, the credentials of an account that can run commands on the switch therefore cross the network unencrypted.
 sources:
@@ -20,4 +20,7 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_n_cmds.html
   - title: "RFC 2617: HTTP Authentication: Basic and Digest Access Authentication"
     url: https://www.rfc-editor.org/rfc/rfc2617
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/programmability/cisco-nexus-9000-series-nx-os-programmability-guide-106x/m-nx-api-cli.html
+  date: 2026-12-05
 topic: http-management

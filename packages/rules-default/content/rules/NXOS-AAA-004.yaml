@@ -16,4 +16,7 @@ sources:
     url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
   - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): A Commands, aaa authentication login default fallback error local"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_a_cmds.html
+checked:
+  against: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  date: 2026-12-05
 topic: aaa-fallback

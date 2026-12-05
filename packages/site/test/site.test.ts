@@ -1193,7 +1193,7 @@ describe('known issues (review I7)', () => {
   const catalogue = read('rules/index.html');
 
   test('the data marks the never-failing rules and the JUN-MGMT-008 false positive, and they keep their pages and rows', () => {
-    expect(known.map((r) => r.id).sort()).toEqual(['CUM-CMD-001', 'CUM-CMD-002', 'JUN-MGMT-008']);
+    expect(known.map((r) => r.id).sort()).toEqual(['CUM-CMD-001', 'CUM-CMD-002', 'JUN-MGMT-008', 'NXOS-AAA-003', 'NXOS-AAA-005', 'NXOS-AAA-006']);
     for (const r of known) expect(existsSync(join(DIST, pageFile(`/rules/${r.id}/`)))).toBe(true);
   });
 
