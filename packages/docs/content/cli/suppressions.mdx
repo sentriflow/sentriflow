@@ -162,9 +162,25 @@ one of `*`, `?`, `[`, `]`, `{`, `}` or `\`, put a backslash before that
 character: `"file": "lab\\?/**"` in the JSON is the pattern `lab\?/**`, which
 matches every file under the folder `lab?` and nothing under `lab1`. Any
 other backslash is a path separator, as in a hand-written Windows path
-(`configs\\r1.cfg`), so entries written before keep their meaning. Use `/`
-between folders. The VS Code extension writes these escapes for you. The
-CLI reads them from 0.15.0; earlier versions read `lab\?` as `lab/?`.
+(`configs\\r1.cfg`). A backslash used as a separator right before one of
+those seven characters is an escape instead, so it changes what the entry
+names: write `configs/*.cfg`, not `configs\\*.cfg`, and `site/[old]/r1.cfg`,
+not `site\\[old]\\r1.cfg`. Use `/` between folders. On Linux and macOS a
+backslash in a file name is part of the name: `a/**` does not apply to a file
+named `a\b.cfg`. The VS Code extension writes these escapes for you. The CLI
+reads them from 0.15.0.
+
+<Callout type="warning">
+Older readers read these entries more broadly. The CLI 0.14.0 and earlier,
+and the VS Code extension 0.7.6 and earlier, take every backslash for a
+folder separator and keep `*` and `?` as wildcards. An entry for one rule
+written as `lab\?/**` then reads as `lab/?/**`, which applies to every
+one-character folder inside `lab`, and `lab/r\*.cfg` reads as `lab/r/*.cfg`.
+Those readers can hide that rule's findings in folders the entry was not
+written for. Upgrade the CLI to 0.15.0 or later before relying on entries
+for names that contain `*`, `?`, `[`, `]`, `{`, `}` or a backslash. (An
+entry with `"ruleId": "*"` is ignored by those versions altogether.)
+</Callout>
 
 The JSON schema ships with `@sentriflow/core` (`@sentriflow/core/suppressions/schema.json`)
 and the VS Code extension, which validates the file as you edit it.

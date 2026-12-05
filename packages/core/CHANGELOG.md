@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Escapes in suppression-file `file` values: a backslash makes the next `*`, `?`, `[`, `]`, `{`, `}` or `\` literal, so `lab\?/**` matches the folder `lab?` only. Any other backslash is still a path separator, so entries without escapes match as before. New `escapeSuppressionPath(path)` writes such a value. `matchSuppressionGlob` and `normalizeSuppressionPath` now take the path to match with `/` separators and keep a backslash in it as part of a name.
+- Escapes in suppression-file `file` values: a backslash makes the next `*`, `?`, `[`, `]`, `{`, `}` or `\` literal, so `lab\?/**` matches the folder `lab?` only. Any other backslash is still a path separator, so entries match as before unless a `\` separator stands right before one of those characters (`configs\*.cfg` or `site\[old]\r1.cfg`; write `configs/*.cfg` and `site/[old]/r1.cfg`). New `escapeSuppressionPath(path)` writes such a value. `matchSuppressionGlob` and `normalizeSuppressionPath` now take the path to match with `/` separators and keep a backslash in it as part of a name.
 - A suppression-file entry with `"ruleId": "*"` matches every rule in `applySuppressions`. `file`, `line`, `match` and `message` narrow it as for any entry, a `reason` is still required, inline directives are still checked first, and the first matching entry is still the one reported. The `ruleId` description in `suppressions/schema.json` says so.
 
 ## [0.14.0] - 2026-12-05

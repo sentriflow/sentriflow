@@ -5,7 +5,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'fs';
 import { tmpdir } from 'os';
-import { join, resolve } from 'path';
+import { join, resolve, sep } from 'path';
 
 const entry = resolve(import.meta.dir, '../index.ts');
 const root = mkdtempSync(join(tmpdir(), 'suppress-'));
@@ -484,7 +484,7 @@ describe('names with glob characters (escaped entries)', () => {
     const out = JSON.parse(r.stdout) as { files: { file: string; results: { passed: boolean }[] }[] };
     const counts: Record<string, number> = {};
     for (const f of out.files) {
-      counts[f.file.slice(dir.length + 1).split('\\').join('/')] = f.results.filter((x) => !x.passed).length;
+      counts[f.file.slice(dir.length + 1).split(sep).join('/')] = f.results.filter((x) => !x.passed).length;
     }
     return counts;
   }
@@ -524,6 +524,26 @@ describe('names with glob characters (escaped entries)', () => {
     expect(counts['a?/y.cfg']).toBe(0);
     expect(counts['ab/y.cfg']).toBe(0);
     expect((counts['abc/y.cfg'] ?? 0) > 1).toBe(true);
+  });
+
+  test('on POSIX a backslash in a file name is part of the name', () => {
+    const files = { 'a\\b.cfg': MANY, 'a/x.cfg': MANY };
+    // a folder entry for a/ does not reach the root file named a\b.cfg
+    const folder = makeProject('backslash-folder', {
+      '.sentriflow-suppressions.json': suppressionFile([{ ruleId: '*', file: 'a/**', reason: 'lab' }]),
+      ...files,
+    });
+    const byFolder = failedByFile(folder);
+    expect(byFolder['a/x.cfg']).toBe(0);
+    expect((byFolder['a\\b.cfg'] ?? 0) > 1).toBe(true);
+    // the escaped name reaches it, and only it
+    const named = makeProject('backslash-name', {
+      '.sentriflow-suppressions.json': suppressionFile([{ ruleId: '*', file: 'a\\\\b.cfg', reason: 'lab' }]),
+      ...files,
+    });
+    const byName = failedByFile(named);
+    expect(byName['a\\b.cfg']).toBe(0);
+    expect((byName['a/x.cfg'] ?? 0) > 1).toBe(true);
   });
 
   test('a folder whose name starts with two dots is inside the suppression file directory', () => {
