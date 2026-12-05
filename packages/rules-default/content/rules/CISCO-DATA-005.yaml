@@ -1,6 +1,6 @@
 title: "Interfaces must not enable IP directed broadcast"
 checks: |
-  Reads each `interface` on Cisco IOS and Cisco NX-OS. An interface with an `ip directed-broadcast` line and no `no ip directed-broadcast` line is an `error`, at the `interface` line. The form with an access list, `ip directed-broadcast 100`, is reported too. An interface without the line passes.
+  Reads each `interface` on Cisco IOS and Cisco NX-OS. An interface with an `ip directed-broadcast` line and no `no ip directed-broadcast` line is reported, at the `interface` line. The bare form, which forwards every directed broadcast, is an `error`. The form with an access list, `ip directed-broadcast 110` on IOS or `ip directed-broadcast <acl-name>` on NX-OS, forwards only what the list permits, so it is an `info` finding that names the list. An interface without the line passes.
 
   Interfaces that are `shutdown`, and Loopback interfaces, are not judged; on NX-OS an Ethernet or Vlan interface without `no shutdown` is not judged either, because those ports are down by default on Nexus 9000 switches. On platforms whose Ethernet ports are enabled by default, such as the Nexus 5000 family, a port in service without `no shutdown` is therefore not judged. Other interfaces, including VLAN and tunnel interfaces, are.
 why: |

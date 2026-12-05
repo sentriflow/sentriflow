@@ -14,6 +14,7 @@ import type {
 } from '@sentriflow/core';
 import {
   parseIp,
+  numToIp,
   parseInteger,
   isDefaultVlan,
   includesIgnoreCase,
@@ -34,7 +35,6 @@ import {
   isTrunkToNonCisco,
   isLineConfigPassword,
   isDangerousService,
-  hasOspfAuthentication,
   hasBgpLogNeighborChanges,
   isLoopbackInterface,
   isTunnelInterface,
@@ -827,31 +827,178 @@ export const NoHttpServer: IRule = {
 // Routing Protocol Rules
 // ============================================================================
 
+// ---- OSPF readers -----------------------------------------------------------
+//
+// Cisco's OSPF command reference: a `network <address> <wildcard> area <id>`
+// statement enables OSPF on an interface whose primary address it covers (the
+// wildcard bits are ignored); a statement that covers only a secondary address
+// does not. An interface type set with `ip ospf authentication ...` overrides
+// the area's `area <id> authentication [message-digest]`; without one, the
+// area's type applies, and the area default is no authentication.
+
+/** An interface's IPv4 addresses: the primary (the last `ip address` line without `secondary`) and the secondaries. */
+interface InterfaceAddresses {
+  primary: number | null;
+  secondaries: number[];
+}
+
+const interfaceAddresses = (iface: ConfigNode): InterfaceAddresses => {
+  let primary: number | null = null;
+  const secondaries: number[] = [];
+  for (const child of iface.children) {
+    const words = wordsOf(child);
+    if (words[0] !== 'ip' || words[1] !== 'address') continue;
+    const text = child.params[2];
+    const ip = text ? parseIp(text) : null;
+    if (ip === null) continue;
+    if (words.includes('secondary')) secondaries.push(ip);
+    else primary = ip;
+  }
+  return { primary, secondaries };
+};
+
+/** Whether `network <address> <wildcard>` covers `ip`: equal in every bit the wildcard does not set. */
+const networkCovers = (address: number, wildcard: number, ip: number): boolean =>
+  ((ip | wildcard) >>> 0) === ((address | wildcard) >>> 0);
+
+/** An OSPF area id in dotted form: `0` and `0.0.0.0` are the same area. */
+const ospfAreaId = (text: string): string => {
+  if (!/^\d+$/.test(text)) return text.toLowerCase();
+  return numToIp(Number(text) >>> 0);
+};
+
+/** How an area authenticates (`area <id> authentication [message-digest]`). */
+type OspfAreaAuth = 'plain' | 'message-digest';
+
+/**
+ * One `router ospf <process>` section: its `network` statements, area
+ * authentication and passive interfaces (`passive-interface <name>`, or
+ * `passive-interface default` with `no passive-interface <name>` for the
+ * interfaces that form adjacencies). Interface names are lower case.
+ */
+interface OspfProcess {
+  process: string;
+  networks: { address: number; wildcard: number; area: string }[];
+  areaAuth: Map<string, OspfAreaAuth>;
+  passiveDefault: boolean;
+  passive: Set<string>;
+  notPassive: Set<string>;
+}
+
+/** Whether `iface` is passive in `process`: OSPF sends no hellos on it, so it forms no adjacency. */
+const isOspfPassive = (process: OspfProcess, iface: ConfigNode): boolean => {
+  const name = interfaceLabel(iface).toLowerCase();
+  return process.passiveDefault ? !process.notPassive.has(name) : process.passive.has(name);
+};
+
+const ospfProcessCache = new WeakMap<ConfigNode[], OspfProcess[]>();
+
+/** The top-level `router ospf` (OSPFv2) sections of a configuration, in order. */
+const ospfProcessesOf = (ast: ConfigNode[]): OspfProcess[] => {
+  const cached = ospfProcessCache.get(ast);
+  if (cached) return cached;
+  const top: ConfigNode[] = [];
+  for (const node of ast) {
+    if (node.type === 'virtual_root') top.push(...node.children);
+    else top.push(node);
+  }
+  const processes: OspfProcess[] = [];
+  for (const section of top) {
+    const header = wordsOf(section);
+    const process = header[2];
+    if (header[0] !== 'router' || header[1] !== 'ospf' || !process) continue;
+    const entry: OspfProcess = { process, networks: [], areaAuth: new Map(), passiveDefault: false, passive: new Set(), notPassive: new Set() };
+    for (const child of section.children) {
+      const words = wordsOf(child);
+      if (words[0] === 'network' && words[3] === 'area' && words[4]) {
+        const address = parseIp(child.params[1] ?? '');
+        const wildcard = parseIp(child.params[2] ?? '');
+        if (address !== null && wildcard !== null) {
+          entry.networks.push({ address, wildcard, area: ospfAreaId(words[4]) });
+        }
+      } else if (words[0] === 'area' && words[1] && words[2] === 'authentication') {
+        entry.areaAuth.set(ospfAreaId(words[1]), words[3] === 'message-digest' ? 'message-digest' : 'plain');
+      } else if (words[0] === 'passive-interface' && words[1]) {
+        if (words[1] === 'default') entry.passiveDefault = true;
+        else entry.passive.add(words.slice(1).join(' '));
+      } else if (words[0] === 'no' && words[1] === 'passive-interface' && words[2]) {
+        entry.notPassive.add(words.slice(2).join(' '));
+      }
+    }
+    processes.push(entry);
+  }
+  ospfProcessCache.set(ast, processes);
+  return processes;
+};
+
+/**
+ * The OSPF process and area an interface is in: `ip ospf <process> area <id>`
+ * on the interface (which takes precedence), else the most specific `network`
+ * statement that covers its primary address (the first one on a tie).
+ * Undefined when it is in neither.
+ */
+const ospfMembership = (
+  iface: ConfigNode,
+  processes: readonly OspfProcess[]
+): { process: string; area: string } | undefined => {
+  for (const child of iface.children) {
+    const words = wordsOf(child);
+    if (words[0] === 'ip' && words[1] === 'ospf' && words[2] && /^\d+$/.test(words[2]) && words[3] === 'area' && words[4]) {
+      return { process: words[2], area: ospfAreaId(words[4]) };
+    }
+  }
+  const { primary } = interfaceAddresses(iface);
+  if (primary === null) return undefined;
+  let best: { process: string; area: string; hostBits: number } | undefined;
+  for (const p of processes) {
+    for (const n of p.networks) {
+      if (!networkCovers(n.address, n.wildcard, primary)) continue;
+      const hostBits = n.wildcard.toString(2).replace(/0/g, '').length;
+      if (!best || hostBits < best.hostBits) best = { process: p.process, area: n.area, hostBits };
+    }
+  }
+  return best && { process: best.process, area: best.area };
+};
+
 /**
  * NET-ROUTE-001: OSPF must have router-id configured
+ *
+ * Judges `router ospf`, `router ospfv3` and `ipv6 router ospf` sections. On
+ * NX-OS, each `vrf <name>` section inside a process sets its routing
+ * parameters on its own, so it is judged for its own `router-id`.
  */
 export const OspfRouterId: IRule = {
   id: 'NET-ROUTE-001',
   selector: 'router ospf',
+  selectors: ['ipv6 router ospf'],
   vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Routing',
   metadata: {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure "router-id <ip-address>" under OSPF process.',
+    remediation: 'Configure "router-id <ip-address>" under the OSPF process, and under each of its NX-OS "vrf" sections.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
+    const header = wordsOf(node);
+    const ipv6 = header[0] === 'ipv6';
+    // The `ipv6 router ospf` selector also meets the NX-OS interface command
+    // `ipv6 router ospfv3 <tag> area <id>`, which is not a process.
+    if (ipv6 && (header[1] !== 'router' || header[2] !== 'ospf')) return [];
+    const process = `${ipv6 ? 'IPv6 ' : ''}OSPF process "${node.params.slice(ipv6 ? 3 : 2).join(' ')}"`;
+    const findings: RuleResult[] = [];
     if (!hasChildCommand(node, 'router-id')) {
-      return {
-        passed: false,
-        message: `OSPF process "${node.params.slice(2).join(' ')}" missing explicit router-id.`,
-        ruleId: 'NET-ROUTE-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+      findings.push(offenderResult('NET-ROUTE-001', node, `${process} missing explicit router-id.`, 'warning'));
     }
+    for (const child of node.children) {
+      const words = wordsOf(child);
+      const vrf = child.params[1];
+      if (words[0] !== 'vrf' || !vrf) continue;
+      if (!hasChildCommand(child, 'router-id')) {
+        findings.push(offenderResult('NET-ROUTE-001', child, `${process} VRF "${vrf}" missing explicit router-id.`, 'warning'));
+      }
+    }
+    if (findings.length > 0) return findings;
 
     return { passed: true, message: 'OSPF router-id is configured.', ruleId: 'NET-ROUTE-001', nodeId: node.id, level: 'info', loc: node.loc };
   },
@@ -903,36 +1050,23 @@ export const BgpAllNeighborsShutdown: IRule = {
     remediation: 'Enable at least one BGP neighbor or remove unused BGP configuration.',
   },
   check: (node: ConfigNode): RuleResult => {
-    const neighborCmds = node.children.filter(
-      (child) =>
-        startsWithIgnoreCase(child.id, 'neighbor') &&
-        includesIgnoreCase(child.id, 'remote-as')
-    );
-
-    if (neighborCmds.length === 0) {
-      return { passed: true, message: 'No BGP neighbors configured.', ruleId: 'NET-ROUTE-005', nodeId: node.id, level: 'info', loc: node.loc };
-    }
-
+    // Statements by their words: `neighbor <x> remote-as <as>` and
+    // `neighbor <x> shutdown`. `neighbor <x> shutdown graceful <seconds> ...`
+    // keeps the session up while it drains; IOS XE writes the plain
+    // `neighbor <x> shutdown` when the timer expires, so only that counts.
     const neighborIps = new Set<string>();
     const shutdownNeighbors = new Set<string>();
 
     for (const child of node.children) {
-      const cmd = child.id;
-      if (startsWithIgnoreCase(cmd, 'neighbor')) {
-        const parts = child.params;
-        if (parts.length >= 2) {
-          const neighborIp = parts[1];
-          if (!neighborIp) {
-            continue;
-          }
-          if (includesIgnoreCase(cmd, 'remote-as')) {
-            neighborIps.add(neighborIp);
-          }
-          if (includesIgnoreCase(cmd, 'shutdown')) {
-            shutdownNeighbors.add(neighborIp);
-          }
-        }
-      }
+      const words = wordsOf(child);
+      const neighborIp = child.params[1];
+      if (words[0] !== 'neighbor' || !neighborIp) continue;
+      if (words[2] === 'remote-as') neighborIps.add(neighborIp);
+      if (words[2] === 'shutdown' && words[3] !== 'graceful') shutdownNeighbors.add(neighborIp);
+    }
+
+    if (neighborIps.size === 0) {
+      return { passed: true, message: 'No BGP neighbors configured.', ruleId: 'NET-ROUTE-005', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
     let allShutdown = true;
@@ -974,22 +1108,16 @@ export const OspfNetworkBestPractice: IRule = {
       'Remove or correct network statements that match no interface address. A 0.0.0.0 wildcard on the interface IP (e.g., "network 10.0.0.1 0.0.0.0 area 0") makes the intent explicit.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    // Only a primary address enables OSPF on an interface; secondaries are
+    // kept to name them in the message.
     const interfaceIps = new Set<number>();
+    const secondaryIps = new Set<number>();
     const collectInterfaceIps = (nodes: ConfigNode[]) => {
       for (const n of nodes) {
         if (startsWithIgnoreCase(n.id, 'interface')) {
-          for (const child of n.children) {
-            const childId = child.id.trim();
-            if (startsWithIgnoreCase(childId, 'ip address')) {
-              const ipStr = child.params[2];
-              if (ipStr) {
-                const ip = parseIp(ipStr);
-                if (ip !== null) {
-                  interfaceIps.add(ip);
-                }
-              }
-            }
-          }
+          const { primary, secondaries } = interfaceAddresses(n);
+          if (primary !== null) interfaceIps.add(primary);
+          for (const ip of secondaries) secondaryIps.add(ip);
         }
         if (n.children.length > 0) {
           collectInterfaceIps(n.children);
@@ -1043,28 +1171,17 @@ export const OspfNetworkBestPractice: IRule = {
       }
 
       // A wildcard wider than 0.0.0.0 is a normal design choice and is not
-      // reported; only statements that match no interface are.
-      if (wildcard === 0 && interfaceIps.size > 0) {
-        if (!interfaceIps.has(networkIp)) {
-          findings.push(offenderResult('NET-OSPF-001', netStmt, `Network IP "${networkIpStr}" does not match any configured interface IP address.`, 'warning'));
-        }
-      }
-
-      if (wildcard !== 0 && interfaceIps.size > 0) {
-        const invertedWildcard = ~wildcard >>> 0;
-        const networkBase = (networkIp & invertedWildcard) >>> 0;
-
-        let matchesAnyInterface = false;
-        for (const ifaceIp of interfaceIps) {
-          if (((ifaceIp & invertedWildcard) >>> 0) === networkBase) {
-            matchesAnyInterface = true;
-            break;
-          }
-        }
-
-        if (!matchesAnyInterface) {
-          findings.push(offenderResult('NET-OSPF-001', netStmt, `Network "${networkIpStr} ${wildcardStr}" does not match any configured interface subnet.`, 'warning'));
-        }
+      // reported; only statements that match no primary address are.
+      if (interfaceIps.size + secondaryIps.size === 0) continue;
+      const matchesPrimary = [...interfaceIps].some((ip) => networkCovers(networkIp, wildcard, ip));
+      if (matchesPrimary) continue;
+      const secondary = [...secondaryIps].find((ip) => networkCovers(networkIp, wildcard, ip));
+      if (secondary !== undefined) {
+        findings.push(offenderResult('NET-OSPF-001', netStmt, `Network "${networkIpStr} ${wildcardStr}" covers only the secondary address ${numToIp(secondary)}, which does not enable OSPF on its interface.`, 'warning'));
+      } else if (wildcard === 0) {
+        findings.push(offenderResult('NET-OSPF-001', netStmt, `Network IP "${networkIpStr}" does not match any configured interface IP address.`, 'warning'));
+      } else {
+        findings.push(offenderResult('NET-OSPF-001', netStmt, `Network "${networkIpStr} ${wildcardStr}" does not match any configured interface subnet.`, 'warning'));
       }
     }
 
@@ -1465,8 +1582,18 @@ export const LldpDisabledOnExternal: IRule = {
 // FHRP Rules
 // ============================================================================
 
+/** `standby` keywords that set the interface, not a group (`standby version 2`, `standby use-bia`, ...). */
+const HSRP_INTERFACE_WORDS = new Set(['version', 'use-bia', 'delay', 'redirect', 'redirects', 'bfd', 'mac-refresh']);
+
 /**
  * NET-FHRP-002: HSRP/VRRP must have authentication configured
+ *
+ * Judges each HSRP group on an interface for its own authentication line.
+ * A group is `standby [<n>] <keyword> ...` (no number is group 0); it is
+ * active once it has a `standby [<n>] ip [<address>]` or `standby [<n>] ipv6`
+ * line. Each active group without a `standby [<n>] authentication` line is a
+ * finding at the group's first line. Whether the authentication is MD5 is
+ * CISCO-CTRL-003's finding.
  */
 export const FhrpAuthentication: IRule = {
   id: 'NET-FHRP-002',
@@ -1486,33 +1613,37 @@ export const FhrpAuthentication: IRule = {
       { type: 'general', label: 'authentication' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    const hasHsrp = node.children.some(
-      (child) =>
-        child.id.toLowerCase().startsWith('standby') &&
-        child.id.toLowerCase().includes(' ip ')
-    );
+  check: (node: ConfigNode): RuleCheckResult => {
+    const groups = new Map<number, { first: ConfigNode; active: boolean; authenticated: boolean }>();
+    for (const child of node.children) {
+      const words = wordsOf(child);
+      if (words[0] !== 'standby' || !words[1]) continue;
+      const numbered = /^\d+$/.test(words[1]);
+      const keyword = numbered ? words[2] : words[1];
+      if (!keyword || HSRP_INTERFACE_WORDS.has(keyword)) continue;
+      const number = numbered ? Number(words[1]) : 0;
+      const group = groups.get(number) ?? { first: child, active: false, authenticated: false };
+      if (keyword === 'ip' || keyword === 'ipv6') group.active = true;
+      if (keyword === 'authentication') group.authenticated = true;
+      groups.set(number, group);
+    }
 
-    if (!hasHsrp) {
+    const active = [...groups].filter(([, g]) => g.active);
+    if (active.length === 0) {
       return { passed: true, message: 'No HSRP configured.', ruleId: 'NET-FHRP-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const hasAuth = node.children.some(
-      (child) =>
-        child.id.toLowerCase().startsWith('standby') &&
-        child.id.toLowerCase().includes('authentication')
-    );
-
-    if (!hasAuth) {
-      return {
-        passed: false,
-        message: `Interface "${node.params.slice(1).join(' ')}" has HSRP without authentication.`,
-        ruleId: 'NET-FHRP-002',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    const findings = active
+      .filter(([, g]) => !g.authenticated)
+      .map(([number, g]) =>
+        offenderResult(
+          'NET-FHRP-002',
+          g.first,
+          `HSRP group ${number} on interface "${interfaceLabel(node)}" has no authentication line, so it uses the default text string. Configure "standby ${number} authentication md5 key-string <key>".`,
+          'warning'
+        )
+      );
+    if (findings.length > 0) return findings;
 
     return { passed: true, message: 'HSRP has authentication configured.', ruleId: 'NET-FHRP-002', nodeId: node.id, level: 'info', loc: node.loc };
   },
@@ -2433,8 +2564,48 @@ export const CiscoNoDangerousServices: IRule = {
   },
 };
 
+/** How an interface's OSPF packets are authenticated, from its own `ip ospf authentication` line. */
+type OspfInterfaceAuth = 'null' | 'plain' | 'message-digest' | 'key-chain' | 'no-key-chain';
+
+/** The interface's own authentication type (the last `ip ospf authentication ...` line), if any. */
+const ospfInterfaceAuth = (iface: ConfigNode): OspfInterfaceAuth | undefined => {
+  let auth: OspfInterfaceAuth | undefined;
+  for (const child of iface.children) {
+    const words = wordsOf(child);
+    if (words[0] !== 'ip' || words[1] !== 'ospf' || words[2] !== 'authentication') continue;
+    const kind = words[3];
+    if (kind === undefined) auth = 'plain';
+    else if (kind === 'null') auth = 'null';
+    else if (kind === 'message-digest') auth = 'message-digest';
+    else if (kind === 'key-chain') auth = words[4] ? 'key-chain' : 'no-key-chain';
+  }
+  return auth;
+};
+
+/** Whether the interface has an `ip ospf message-digest-key` line. */
+const hasOspfMessageDigestKey = (iface: ConfigNode): boolean =>
+  iface.children.some((child) => {
+    const words = wordsOf(child);
+    return words[0] === 'ip' && words[1] === 'ospf' && words[2] === 'message-digest-key';
+  });
+
+/** Whether the interface has an OSPF authentication line (`ip ospf authentication...` or `ip ospf message-digest-key`). */
+const hasOspfAuthLine = (iface: ConfigNode): boolean =>
+  iface.children.some((child) => {
+    const words = wordsOf(child);
+    return words[0] === 'ip' && words[1] === 'ospf' && (words[2]?.startsWith('authentication') === true || words[2] === 'message-digest-key');
+  });
+
 /**
  * CISCO-CTRL-002: OSPF interfaces must have authentication
+ *
+ * An interface is in OSPF by `ip ospf <process> area <id>` or by a `network`
+ * statement that covers its primary address. When the configuration has no
+ * `router ospf` section (one interface linted on its own), an interface with
+ * its own OSPF authentication lines is judged on them. The interface's
+ * `ip ospf authentication` type overrides its area's; message-digest needs an
+ * `ip ospf message-digest-key`, and key-chain authentication passes. Null,
+ * plain text and no authentication are findings.
  */
 export const CiscoOspfInterfaceAuthentication: IRule = {
   id: 'CISCO-CTRL-002',
@@ -2446,7 +2617,7 @@ export const CiscoOspfInterfaceAuthentication: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation:
-      'Configure OSPF MD5 authentication: "ip ospf message-digest-key <id> md5 <key>" and "ip ospf authentication message-digest".',
+      'Configure OSPF cryptographic authentication: "ip ospf authentication message-digest" with "ip ospf message-digest-key <id> md5 <key>", or "ip ospf authentication key-chain <name>" (IOS XE), on the interface or with "area <id> authentication message-digest" for its area.',
     security: {
       cwe: ['CWE-306'],
     },
@@ -2455,25 +2626,55 @@ export const CiscoOspfInterfaceAuthentication: IRule = {
       { type: 'general', label: 'authentication' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (!hasChildCommand(node, 'ip ospf')) {
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const processes = ospfProcessesOf(context?.getAst?.() ?? []);
+    const membership = ospfMembership(node, processes);
+    if (!membership && !(processes.length === 0 && hasOspfAuthLine(node))) {
       return passResult('CISCO-CTRL-002', node, 'OSPF not configured on interface.');
     }
     // A loopback never forms an adjacency, so there is nothing to authenticate.
     if (isLoopbackInterface(node.id)) {
       return passResult('CISCO-CTRL-002', node, 'Loopback interface forms no OSPF adjacency.');
     }
-    if (!hasOspfAuthentication(node)) {
-      return {
-        passed: false,
-        message: `Interface "${interfaceLabel(node)}" has OSPF enabled but no authentication. Configure MD5 authentication.`,
-        ruleId: 'CISCO-CTRL-002',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+    // Nor does a passive interface: OSPF sends no hellos on it.
+    const process = membership ? processes.find((p) => p.process === membership.process) : undefined;
+    if (process && isOspfPassive(process, node)) {
+      return passResult('CISCO-CTRL-002', node, 'Passive OSPF interface forms no adjacency.');
     }
-    return passResult('CISCO-CTRL-002', node, 'OSPF authentication is configured.');
+
+    const label = interfaceLabel(node);
+    const own = ospfInterfaceAuth(node);
+    const areaAuth = membership ? process?.areaAuth.get(membership.area) : undefined;
+    const from = own ? 'the interface' : `area ${membership?.area ?? ''}`;
+    const fail = (message: string): RuleResult => ({
+      passed: false,
+      message,
+      ruleId: 'CISCO-CTRL-002',
+      nodeId: node.id,
+      level: 'warning',
+      loc: node.loc,
+    });
+
+    switch (own ?? areaAuth) {
+      case 'key-chain':
+        return passResult('CISCO-CTRL-002', node, 'OSPF authentication is configured (key chain).');
+      case 'message-digest':
+        if (hasOspfMessageDigestKey(node)) {
+          return passResult('CISCO-CTRL-002', node, 'OSPF authentication is configured (message digest).');
+        }
+        return fail(`Interface "${label}" has OSPF message-digest authentication (set on ${from}) but no message-digest-key. Configure "ip ospf message-digest-key <id> md5 <key>".`);
+      case 'null':
+        return fail(`Interface "${label}" turns OSPF authentication off with "ip ospf authentication null". Configure message-digest or key-chain authentication.`);
+      case 'plain':
+        return fail(`Interface "${label}" uses plain-text OSPF authentication (set on ${from}), which sends the key in clear text. Configure message-digest or key-chain authentication.`);
+      case 'no-key-chain':
+        return fail(`Interface "${label}" has "ip ospf authentication key-chain" without a key chain name. Name the key chain.`);
+      default:
+        if (hasOspfMessageDigestKey(node)) {
+          return fail(`Interface "${label}" has an OSPF message-digest-key but no message-digest authentication on the interface or its area. Configure "ip ospf authentication message-digest".`);
+        }
+        return fail(`Interface "${label}" has OSPF enabled but no authentication. Configure message-digest or key-chain authentication.`);
+    }
   },
 };
 
@@ -2920,7 +3121,25 @@ export const CiscoNoDirectedBroadcast: IRule = {
       return passResult('CISCO-DATA-005', node, 'Not applicable.');
     }
     // Disabled by default since IOS 12.0; only an explicit "ip directed-broadcast" enables it.
-    if (hasChildCommand(node, 'ip directed-broadcast') && !hasNoDirectedBroadcast(node)) {
+    const line = node.children.find((child) => {
+      const words = wordsOf(child);
+      return words[0] === 'ip' && words[1] === 'directed-broadcast';
+    });
+    if (line && !hasNoDirectedBroadcast(node)) {
+      // The form with an access list (IOS `ip directed-broadcast 110`, NX-OS
+      // `ip directed-broadcast <acl-name>`) forwards only what the list
+      // permits: the controlled use Cisco's hardening guide describes.
+      const acl = line.params[2];
+      if (acl && acl.toLowerCase() !== 'hw-assist') {
+        return {
+          passed: false,
+          message: `Interface "${interfaceLabel(node)}" forwards directed broadcasts that access list ${acl} permits. Keep it only where the network needs directed broadcasts.`,
+          ruleId: 'CISCO-DATA-005',
+          nodeId: node.id,
+          level: 'info',
+          loc: node.loc,
+        };
+      }
       return {
         passed: false,
         message: `Interface "${interfaceLabel(node)}" has ip directed-broadcast enabled. Disable with "no ip directed-broadcast".`,

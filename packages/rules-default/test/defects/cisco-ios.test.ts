@@ -493,3 +493,157 @@ const switchingCases: DefectCase[] = [
 ];
 
 defectSuite('Cisco IOS switching rules (register)', switchingCases);
+
+// ---- Cisco IOS routing and interfaces (Task 12) ------------------------------
+// OSPF interface authentication, HSRP groups, the OSPF router ID, BGP neighbour
+// shutdown, OSPF network statements and directed broadcast. The register's
+// reproductions are kept verbatim; the other cases pin the fixed behaviour
+// around them, including mixed case and tabs inside the statements.
+
+const OSPF_NULL = `interface GigabitEthernet0/0
+ ip ospf authentication null
+ ip ospf cost 10
+`;
+const OSPF_PLAINTEXT = `interface GigabitEthernet0/0
+ ip ospf authentication
+ ip ospf authentication-key 7 0822455D0A16
+`;
+const OSPF_MDKEY_ONLY = `interface GigabitEthernet0/0
+ ip ospf message-digest-key 1 md5 7 0822455D0A16
+`;
+const OSPF_NETWORK_ONLY = `interface GigabitEthernet0/0
+ ip address 10.0.0.1 255.255.255.0
+router ospf 1
+ network 10.0.0.0 0.0.0.255 area 0
+`;
+const HSRP_SECOND_GROUP = `interface Vlan10
+ ip address 10.0.0.2 255.255.255.0
+ standby 1 ip 10.0.0.1
+ standby 1 authentication md5 key-string 7 abc
+ standby 2 ip 10.0.0.254
+`;
+const HSRP_IPV6_GROUP = `interface Vlan10
+ standby version 2
+ standby 1 ipv6 autoconfig
+`;
+const HSRP_BARE_IP = `interface Vlan10
+ ip address 10.0.0.2 255.255.255.0
+ standby 1 ip
+`;
+const IPV6_ROUTER_OSPF = `ipv6 router ospf 1
+ log-adjacency-changes
+`;
+const VRF_NO_RID = `router ospf 1
+  router-id 10.0.0.1
+  vrf RED
+    area 0 range 10.1.0.0/16
+`;
+const DESC_SHUTDOWN = `router bgp 65001
+ neighbor 192.0.2.1 remote-as 65002
+ neighbor 192.0.2.1 description shutdown-test
+`;
+const OSPF_SECONDARY = `interface GigabitEthernet0/0
+ ip address 10.0.0.1 255.255.255.0
+ ip address 10.9.9.1 255.255.255.0 secondary
+router ospf 1
+ network 10.9.9.0 0.0.0.255 area 0
+`;
+const DIRECTED_BROADCAST_ACL = `interface GigabitEthernet0/0
+ ip address 192.0.2.1 255.255.255.0
+ ip directed-broadcast 110
+`;
+
+/** An interface at 192.0.2.1/24 in OSPF process 1 by a network statement, with `lines` added to it and `area` lines to the process. */
+const ospfByNetwork = (lines: string, area = ''): string =>
+    `interface GigabitEthernet0/1\n ip address 192.0.2.1 255.255.255.0\n${lines}router ospf 1\n network 192.0.2.0 0.0.0.255 area 0\n${area}`;
+
+const routingCases: DefectCase[] = [
+    // ---- CISCO-CTRL-002: OSPF interface authentication -----------------------
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'null', config: OSPF_NULL, expect: { fail: 1, level: 'warning' } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'plaintext', config: OSPF_PLAINTEXT, expect: { fail: 1, level: 'warning' } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'mdkey-only', config: OSPF_MDKEY_ONLY, expect: { fail: 1, level: 'warning' } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'network-only', config: OSPF_NETWORK_ONLY, expect: { fail: 1, level: 'warning', message: /GigabitEthernet0\/0/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'message-digest with a key', config: 'interface GigabitEthernet0/0\n ip ospf authentication message-digest\n ip ospf message-digest-key 1 md5 7 0822455D0A16\n', expect: 'pass' },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'message-digest with a key on an interface in an area passes as authenticated', config: 'interface GigabitEthernet0/1\n ip ospf 1 area 0\n ip ospf authentication message-digest\n ip ospf message-digest-key 1 md5 example-key\n', expect: { pass: true, message: /authentication is configured/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'null names the setting', config: OSPF_NULL, expect: { fail: 1, level: 'warning', message: /null/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'plaintext names plain text', config: OSPF_PLAINTEXT, expect: { fail: 1, level: 'warning', message: /plain-text/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'message-digest without a key fails', config: 'interface GigabitEthernet0/1\n ip ospf 1 area 0\n ip ospf authentication message-digest\n', expect: { fail: 1, level: 'warning', message: /no message-digest-key/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'ip ospf area without authentication fails', config: 'interface GigabitEthernet0/1\n ip ospf 1 area 0\n', expect: { fail: 1, level: 'warning', lines: [0] } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'ip ospf cost alone is not an OSPF interface', config: 'interface GigabitEthernet0/1\n ip ospf cost 10\n', expect: 'no-failure' },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'ip ospf network alone is not an OSPF interface', config: 'interface GigabitEthernet0/1\n ip address 192.0.2.1 255.255.255.252\n ip ospf network point-to-point\n', expect: 'no-failure' },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'key chain passes', config: 'interface GigabitEthernet0/1\n ip ospf 1 area 0\n ip ospf authentication key-chain example-chain\n', expect: 'pass' },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'key-chain without a name fails', config: 'interface GigabitEthernet0/1\n ip ospf 1 area 0\n ip ospf authentication key-chain\n', expect: { fail: 1, level: 'warning' } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'area message-digest with the interface key passes', config: ospfByNetwork(' ip ospf message-digest-key 1 md5 example-key\n', ' area 0 authentication message-digest\n'), expect: 'pass' },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'area message-digest without an interface key fails', config: ospfByNetwork('', ' area 0 authentication message-digest\n'), expect: { fail: 1, level: 'warning', message: /no message-digest-key/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'area plain-text authentication fails', config: ospfByNetwork(' ip ospf authentication-key example\n', ' area 0 authentication\n'), expect: { fail: 1, level: 'warning', message: /plain-text/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'interface null overrides area message-digest', config: ospfByNetwork(' ip ospf authentication null\n ip ospf message-digest-key 1 md5 example-key\n', ' area 0 authentication message-digest\n'), expect: { fail: 1, level: 'warning', message: /null/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'interface plain text overrides area message-digest', config: ospfByNetwork(' ip ospf authentication\n ip ospf message-digest-key 1 md5 example-key\n', ' area 0 authentication message-digest\n'), expect: { fail: 1, level: 'warning', message: /plain-text/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'interface message-digest overrides area plain text', config: ospfByNetwork(' ip ospf authentication message-digest\n ip ospf message-digest-key 1 md5 example-key\n', ' area 0 authentication\n'), expect: 'pass' },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'area 0.0.0.0 in the network statement is area 0', config: 'interface GigabitEthernet0/1\n ip address 192.0.2.1 255.255.255.0\n ip ospf message-digest-key 1 md5 example-key\nrouter ospf 1\n network 192.0.2.1 0.0.0.0 area 0.0.0.0\n area 0 authentication message-digest\n', expect: 'pass' },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'ip ospf area wins over a network statement for the area', config: 'interface GigabitEthernet0/1\n ip address 192.0.2.1 255.255.255.0\n ip ospf 1 area 1\n ip ospf message-digest-key 1 md5 example-key\nrouter ospf 1\n network 192.0.2.0 0.0.0.255 area 0\n area 0 authentication message-digest\n', expect: { fail: 1, level: 'warning' } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'area authentication of another process does not apply', config: 'interface GigabitEthernet0/1\n ip ospf 2 area 0\n ip ospf message-digest-key 1 md5 example-key\nrouter ospf 1\n area 0 authentication message-digest\nrouter ospf 2\n', expect: { fail: 1, level: 'warning' } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'a network statement covering only a secondary address does not enable OSPF', config: 'interface GigabitEthernet0/1\n ip address 192.0.2.1 255.255.255.0\n ip address 198.51.100.1 255.255.255.0 secondary\nrouter ospf 1\n network 198.51.100.0 0.0.0.255 area 0\n', expect: 'no-failure' },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'a network statement that covers no interface judges none', config: 'interface GigabitEthernet0/1\n ip address 192.0.2.1 255.255.255.0\nrouter ospf 1\n network 198.51.100.0 0.0.0.255 area 0\n', expect: 'no-failure' },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'two covered interfaces, one without authentication', config: 'interface GigabitEthernet0/1\n ip address 192.0.2.1 255.255.255.0\n ip ospf authentication message-digest\n ip ospf message-digest-key 1 md5 example-key\ninterface GigabitEthernet0/2\n ip address 198.51.100.1 255.255.255.0\nrouter ospf 1\n network 192.0.2.0 0.0.255.255 area 0\n network 198.51.100.0 0.0.0.255 area 0\n', expect: { fail: 1, level: 'warning', message: /GigabitEthernet0\/2/, lines: [4] } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'a passive interface forms no adjacency', config: ospfByNetwork('', ' passive-interface GigabitEthernet0/1\n'), expect: { pass: true, message: /Passive/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'passive-interface default makes every interface passive', config: ospfByNetwork('', ' passive-interface default\n'), expect: { pass: true, message: /Passive/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'no passive-interface after the default is judged', config: ospfByNetwork('', ' passive-interface default\n no passive-interface GigabitEthernet0/1\n'), expect: { fail: 1, level: 'warning' } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'a passive interface of another process is judged', config: 'interface GigabitEthernet0/1\n ip ospf 2 area 0\nrouter ospf 1\n passive-interface GigabitEthernet0/1\nrouter ospf 2\n', expect: { fail: 1, level: 'warning' } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'a loopback in OSPF passes', config: 'interface Loopback0\n ip address 192.0.2.1 255.255.255.255\n ip ospf 1 area 0\n', expect: 'no-failure' },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'mixed case and tabs: message-digest with a key passes', config: 'interface GigabitEthernet0/1\n IP OSPF 1 Area 0\n Ip  Ospf  Authentication\tMessage-Digest\n IP OSPF Message-Digest-Key 1 MD5 example-key\n', expect: 'pass' },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'mixed case and double spaces: null fails', config: 'interface GigabitEthernet0/1\n ip ospf 1 area 0\n Ip  Ospf  Authentication  NULL\n', expect: { fail: 1, level: 'warning', message: /null/ } },
+
+    // ---- NET-FHRP-002: HSRP authentication per group --------------------------
+    { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'second-group', config: HSRP_SECOND_GROUP, expect: { fail: 1, message: /group 2/ } },
+    { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'ipv6-group', config: HSRP_IPV6_GROUP, expect: { fail: 1 } },
+    { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'bare-ip', config: HSRP_BARE_IP, expect: { fail: 1 } },
+    { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'second-group with a third group: one finding per group at its own line', config: `${HSRP_SECOND_GROUP} standby 3 ip 10.0.0.253\n`, expect: { fail: 2, lines: [4, 5] } },
+    { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'two groups, each authenticated', config: `${HSRP_SECOND_GROUP} standby 2 authentication md5 key-string example-key\n`, expect: 'pass' },
+    { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'a group is found at its first line, not its ip line', config: 'interface Vlan10\n standby 2 priority 110\n standby 2 ip 192.0.2.1\n', expect: { fail: 1, level: 'warning', message: /group 2/, lines: [1] } },
+    { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'a line without a group number is group 0', config: 'interface Vlan10\n standby ip 192.0.2.1\n', expect: { fail: 1, level: 'warning', message: /group 0/ } },
+    { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'group 0 with its authentication passes', config: 'interface Vlan10\n standby ip 192.0.2.1\n standby authentication md5 key-string example-key\n', expect: 'pass' },
+    { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'group 1 authentication does not cover group 10', config: 'interface Vlan10\n standby 1 ip 192.0.2.1\n standby 1 authentication md5 key-string example-key\n standby 10 ip 192.0.2.10\n', expect: { fail: 1, level: 'warning', message: /group 10/, lines: [3] } },
+    { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'text authentication is present (CISCO-CTRL-003 judges its type)', config: 'interface Vlan10\n standby 1 ip 192.0.2.1\n standby 1 authentication text example-text\n', expect: 'pass' },
+    { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'standby version alone is not a group', config: 'interface Vlan10\n standby version 2\n', expect: { pass: true, message: /No HSRP/ } },
+    { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'a group with no ip or ipv6 line is not active', config: 'interface Vlan10\n standby 1 priority 110\n standby 1 preempt\n', expect: 'no-failure' },
+    { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'mixed case and tabs', config: 'interface Vlan10\n Standby  2\tIP 192.0.2.1\n STANDBY 1 IP 192.0.2.2\n Standby 1 Authentication MD5 key-string example-key\n', expect: { fail: 1, level: 'warning', message: /group 2/, lines: [1] } },
+
+    // ---- NET-ROUTE-001: OSPF router ID ----------------------------------------
+    { rule: 'NET-ROUTE-001', vendor: 'cisco', name: 'ipv6-router-ospf', config: IPV6_ROUTER_OSPF, expect: { fail: 1, level: 'warning' } },
+    { rule: 'NET-ROUTE-001', vendor: 'nxos', name: 'vrf-no-rid', config: VRF_NO_RID, expect: { fail: 1, message: /RED/ } },
+    { rule: 'NET-ROUTE-001', vendor: 'nxos', name: 'the VRF finding is at the vrf line', config: VRF_NO_RID, expect: { fail: 1, level: 'warning', lines: [2] } },
+    { rule: 'NET-ROUTE-001', vendor: 'cisco', name: 'ipv6 router ospf with a router-id passes', config: 'ipv6 router ospf 1\n router-id 192.0.2.1\n', expect: 'pass' },
+    { rule: 'NET-ROUTE-001', vendor: 'nxos', name: 'a VRF with its own router-id passes', config: 'router ospf 1\n  router-id 192.0.2.1\n  vrf EXAMPLE\n    router-id 192.0.2.2\n', expect: 'pass' },
+    { rule: 'NET-ROUTE-001', vendor: 'nxos', name: 'process and VRF both without router-id', config: 'router ospf 1\n  log-adjacency-changes\n  vrf EXAMPLE\n    log-adjacency-changes\n', expect: { fail: 2, level: 'warning', lines: [0, 2] } },
+    { rule: 'NET-ROUTE-001', vendor: 'nxos', name: "a VRF's router-id does not cover the process", config: 'router ospf 1\n  vrf EXAMPLE\n    router-id 192.0.2.2\n', expect: { fail: 1, level: 'warning', lines: [0] } },
+    { rule: 'NET-ROUTE-001', vendor: 'nxos', name: 'the NX-OS interface command ipv6 router ospfv3 is not a process', config: 'feature ospfv3\ninterface Ethernet1/1\n  no switchport\n  ipv6 router ospfv3 1 area 0.0.0.0\n', expect: 'silent' },
+    { rule: 'NET-ROUTE-001', vendor: 'cisco', name: 'router ospfv3 without a router-id fails', config: 'router ospfv3 1\n log-adjacency-changes\n', expect: { fail: 1, level: 'warning' } },
+    { rule: 'NET-ROUTE-001', vendor: 'cisco', name: 'IOS process in a VRF without a router-id fails', config: 'router ospf 2 vrf EXAMPLE\n network 192.0.2.0 0.0.0.255 area 0\n', expect: { fail: 1, level: 'warning', message: /2 vrf EXAMPLE/ } },
+
+    // ---- NET-ROUTE-005: every BGP neighbour shut down -------------------------
+    { rule: 'NET-ROUTE-005', vendor: 'cisco', name: 'desc-shutdown', config: DESC_SHUTDOWN, expect: 'pass' },
+    { rule: 'NET-ROUTE-005', vendor: 'cisco', name: 'desc-shutdown with shutdown graceful', config: `${DESC_SHUTDOWN} neighbor 192.0.2.1 shutdown graceful 600\n`, expect: 'pass' },
+    { rule: 'NET-ROUTE-005', vendor: 'cisco', name: 'neighbor shutdown fails', config: `${DESC_SHUTDOWN} neighbor 192.0.2.1 shutdown\n`, expect: { fail: 1, level: 'warning', lines: [0] } },
+    { rule: 'NET-ROUTE-005', vendor: 'cisco', name: 'mixed case and tabs in neighbor shutdown', config: 'router bgp 65001\n neighbor 192.0.2.1 remote-as 65002\n Neighbor\t192.0.2.1  Shutdown\n', expect: { fail: 1, level: 'warning' } },
+    { rule: 'NET-ROUTE-005', vendor: 'cisco', name: 'graceful, then the shutdown written when the timer expires', config: 'router bgp 65001\n neighbor 192.0.2.1 remote-as 65002\n neighbor 192.0.2.1 shutdown graceful 600 community 65001:0\n neighbor 192.0.2.1 shutdown\n', expect: { fail: 1, level: 'warning' } },
+    { rule: 'NET-ROUTE-005', vendor: 'cisco', name: 'a shut-down peer group with its own remote-as', config: 'router bgp 65001\n neighbor EXAMPLE peer-group\n neighbor EXAMPLE remote-as 65002\n neighbor EXAMPLE shutdown\n', expect: { fail: 1, level: 'warning' } },
+    { rule: 'NET-ROUTE-005', vendor: 'cisco', name: 'one of two neighbours shut down', config: 'router bgp 65001\n neighbor 192.0.2.1 remote-as 65002\n neighbor 192.0.2.1 shutdown\n neighbor 198.51.100.1 remote-as 65003\n', expect: 'pass' },
+
+    // ---- NET-OSPF-001: network statements against primary addresses ----------
+    { rule: 'NET-OSPF-001', vendor: 'cisco', name: 'secondary', config: OSPF_SECONDARY, expect: { fail: 1, level: 'warning' } },
+    { rule: 'NET-OSPF-001', vendor: 'cisco', name: 'secondary names the secondary address', config: OSPF_SECONDARY, expect: { fail: 1, level: 'warning', message: /secondary/, lines: [4] } },
+    { rule: 'NET-OSPF-001', vendor: 'cisco', name: 'a statement covering the primary address passes', config: 'interface GigabitEthernet0/0\n ip address 192.0.2.1 255.255.255.0\n ip address 198.51.100.1 255.255.255.0 secondary\nrouter ospf 1\n network 192.0.2.0 0.0.0.255 area 0\n', expect: 'pass' },
+    { rule: 'NET-OSPF-001', vendor: 'cisco', name: 'a host statement on a secondary address fails', config: 'interface GigabitEthernet0/0\n ip address 192.0.2.1 255.255.255.0\n ip address 198.51.100.1 255.255.255.0 secondary\nrouter ospf 1\n network 198.51.100.1 0.0.0.0 area 0\n', expect: { fail: 1, level: 'warning', message: /secondary/ } },
+    { rule: 'NET-OSPF-001', vendor: 'cisco', name: 'a statement covering a primary and a secondary passes', config: 'interface GigabitEthernet0/0\n ip address 192.0.2.1 255.255.255.0\n ip address 198.51.100.1 255.255.255.0 secondary\nrouter ospf 1\n network 0.0.0.0 255.255.255.255 area 0\n', expect: 'pass' },
+    { rule: 'NET-OSPF-001', vendor: 'cisco', name: 'SECONDARY in capitals is a secondary address', config: 'interface GigabitEthernet0/0\n ip address 192.0.2.1 255.255.255.0\n IP Address 198.51.100.1 255.255.255.0\tSECONDARY\nrouter ospf 1\n network 198.51.100.0 0.0.0.255 area 0\n', expect: { fail: 1, level: 'warning' } },
+
+    // ---- CISCO-DATA-005: directed broadcast ----------------------------------
+    { rule: 'CISCO-DATA-005', vendor: 'cisco', name: 'acl-form', config: DIRECTED_BROADCAST_ACL, expect: { fail: 1, level: 'info', message: /110/ } },
+    { rule: 'CISCO-DATA-005', vendor: 'cisco', name: 'the bare form stays an error', config: 'interface GigabitEthernet0/0\n ip address 192.0.2.1 255.255.255.0\n ip directed-broadcast\n', expect: { fail: 1, level: 'error' } },
+    { rule: 'CISCO-DATA-005', vendor: 'cisco', name: 'mixed case and tabs in the ACL form', config: 'interface GigabitEthernet0/0\n IP  Directed-Broadcast\t110\n', expect: { fail: 1, level: 'info', message: /110/ } },
+    { rule: 'CISCO-DATA-005', vendor: 'nxos', name: 'NX-OS ACL name', config: 'interface Vlan10\n  no shutdown\n  ip directed-broadcast EXAMPLE-ACL\n', expect: { fail: 1, level: 'info', message: /EXAMPLE-ACL/ } },
+    { rule: 'CISCO-DATA-005', vendor: 'nxos', name: 'NX-OS hw-assist is not an ACL', config: 'interface Vlan10\n  no shutdown\n  ip directed-broadcast hw-assist\n', expect: { fail: 1, level: 'error' } },
+    { rule: 'CISCO-DATA-005', vendor: 'cisco', name: 'no ip directed-broadcast passes', config: 'interface GigabitEthernet0/0\n no ip directed-broadcast\n', expect: 'pass' },
+];
+
+defectSuite('Cisco IOS routing and interface rules (register)', routingCases);

@@ -1188,14 +1188,20 @@ routing-options {
 }`,
     },
     // ---- TS: Cisco routing ------------------------------------------------
+    // An IPv6 process is judged like an IPv4 one.
     'NET-ROUTE-001': {
         vendor: 'cisco',
         fail: `router ospf 1
  network 192.0.2.0 0.0.0.255 area 0
+ipv6 router ospf 1
+ log-adjacency-changes
 `,
+        failCount: 2,
         pass: `router ospf 1
  router-id 192.0.2.1
  network 192.0.2.0 0.0.0.255 area 0
+ipv6 router ospf 1
+ router-id 192.0.2.1
 `,
     },
     'NET-ROUTE-005': {
@@ -1204,10 +1210,13 @@ routing-options {
  neighbor 192.0.2.2 remote-as 64513
  neighbor 192.0.2.2 shutdown
 `,
+        // A description that contains the word, and a graceful shutdown that
+        // is still draining, do not shut a neighbour down.
         pass: `router bgp 64512
  neighbor 192.0.2.2 remote-as 64513
- neighbor 192.0.2.2 shutdown
+ neighbor 192.0.2.2 description shutdown-test
  neighbor 198.51.100.2 remote-as 64514
+ neighbor 198.51.100.2 shutdown graceful 600 community 64512:0
 `,
     },
     'NET-ROUTE-006': {
@@ -1522,16 +1531,26 @@ snmp-server user monitor OPS v3 auth sha example-auth priv aes 256 example-priv
 `,
     },
     // MD5 authentication, so CISCO-CTRL-003 passes this config as well.
+    // Each group needs its own authentication line: group 1's does not cover
+    // groups 2 and 3.
     'NET-FHRP-002': {
         vendor: 'cisco',
         fail: `interface Vlan10
  ip address 192.0.2.2 255.255.255.0
- standby 1 ip 192.0.2.1
-`,
-        pass: `interface Vlan10
- ip address 192.0.2.2 255.255.255.0
+ standby version 2
  standby 1 ip 192.0.2.1
  standby 1 authentication md5 key-string Example-Key-1
+ standby 2 ip 192.0.2.254
+ standby 3 ipv6 autoconfig
+`,
+        failCount: 2,
+        pass: `interface Vlan10
+ ip address 192.0.2.2 255.255.255.0
+ standby version 2
+ standby 1 ip 192.0.2.1
+ standby 1 authentication md5 key-string Example-Key-1
+ standby 2 ip 192.0.2.254
+ standby 2 authentication md5 key-string Example-Key-2
 `,
     },
     // A host address that is the subnet's network address.
@@ -1571,32 +1590,51 @@ snmp-server user monitor OPS v3 auth sha example-auth priv aes 256 example-priv
  standby 1 authentication md5 key-string hsrpkey
 `,
     },
+    // Plain-text authentication, and an interface in OSPF only by a network
+    // statement; the pass config authenticates one interface itself and the
+    // other through its area.
     'CISCO-CTRL-002': {
         vendor: 'cisco',
         fail: `interface GigabitEthernet0/1
  ip address 192.0.2.1 255.255.255.252
- ip ospf network point-to-point
+ ip ospf authentication
+ ip ospf authentication-key example
+interface GigabitEthernet0/2
+ ip address 198.51.100.1 255.255.255.252
+router ospf 1
+ network 192.0.2.0 0.0.0.3 area 0
+ network 198.51.100.0 0.0.0.3 area 0
 `,
+        failCount: 2,
         pass: `interface GigabitEthernet0/1
  ip address 192.0.2.1 255.255.255.252
- ip ospf network point-to-point
  ip ospf authentication message-digest
- ip ospf message-digest-key 1 md5 OspfKey1
+ ip ospf message-digest-key 1 md5 example-key
+interface GigabitEthernet0/2
+ ip address 198.51.100.1 255.255.255.252
+ ip ospf message-digest-key 1 md5 example-key
 interface Loopback0
- ip address 198.51.100.1 255.255.255.255
- ip ospf network point-to-point
+ ip address 203.0.113.1 255.255.255.255
+router ospf 1
+ network 192.0.2.0 0.0.0.3 area 0
+ network 198.51.100.0 0.0.0.3 area 1
+ network 203.0.113.1 0.0.0.0 area 0
+ area 1 authentication message-digest
 `,
     },
     'NET-OSPF-001': {
         vendor: 'cisco',
+        // The last statement covers only a secondary address.
         fail: `interface Loopback0
  ip address 192.0.2.1 255.255.255.255
+ ip address 203.0.113.1 255.255.255.255 secondary
 router ospf 1
  network 192.0.2.1 0.0.0.0 area 0
  network 192.0.2.2 0.0.0.0 area 0
  network 198.51.100.0 0.0.0.7 area 1
+ network 203.0.113.1 0.0.0.0 area 0
 `,
-        failCount: 2,
+        failCount: 3,
         pass: `interface Loopback0
  ip address 192.0.2.1 255.255.255.255
 router ospf 1

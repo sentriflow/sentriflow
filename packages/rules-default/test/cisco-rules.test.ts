@@ -1043,7 +1043,7 @@ interface Vlan100
 
         expect(failures).toHaveLength(1);
         expect(failures[0]?.ruleId).toBe('NET-FHRP-002');
-        expect(failures[0]?.message).toContain('HSRP without authentication');
+        expect(failures[0]?.message).toContain('HSRP group 100 on interface "Vlan100" has no authentication line');
     });
 
     test('should pass when HSRP has authentication', () => {

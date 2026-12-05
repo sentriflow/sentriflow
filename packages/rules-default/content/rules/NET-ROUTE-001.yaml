@@ -1,6 +1,6 @@
 title: "OSPF processes should have an explicit router-id"
 checks: |
-  Reads each `router ospf` section on Cisco IOS and NX-OS. A process with no line starting `router-id` is a `warning`, at the `router ospf` line; the message names the process, such as `1` or `1 vrf EXAMPLE`. Each process is judged on its own, so a configuration with two processes and one `router-id` gets one finding. `router ospfv3` sections are read too, because their first line starts the same way; `ipv6 router ospf` sections are not. On NX-OS, a `vrf` section inside a process is not judged.
+  Reads each `router ospf` and `ipv6 router ospf` section on Cisco IOS and NX-OS; `router ospfv3` sections are read too, because their first line starts the same way. A process with no line starting `router-id` directly under it is a `warning`, at its first line; the message names the process, such as `1` or `1 vrf EXAMPLE`, and says IPv6 for an `ipv6 router ospf` process. On NX-OS, a `vrf <name>` section inside a process sets its routing parameters apart from the process, so a `vrf` section with no `router-id` line of its own is a `warning` too, at the `vrf` line, and the message names the VRF. Each process and VRF is judged on its own, so a configuration with two processes and one `router-id` gets one finding. The `address-family` sections of a `router ospfv3` process are not judged on their own.
 
   The value of the router ID is not checked, and neither is whether two routers use the same one.
 why: |
