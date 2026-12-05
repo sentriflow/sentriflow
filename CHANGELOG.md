@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Rule pages:** explanations of 43 rules reworded in SentriFlow's own words.
 - **Rule pages:** the check description of ARU-SEC-001 now gives the AOS-CX SSH defaults as HPE's AOS-CX 10.13 Security Guide states them, and ARU-SEC-001 and ARU-LOG-001 cite the current HPE AOS-CX 10.13 guides.
-- **Rule pages:** 32 Aruba rules (AOS-CX, AOS-Switch, AOS 8) described from the AOS-CX 10.13, AOS-S 16.11 and AOS 8 guides, 20 with a checked explanation; 3 rules marked with a known issue.
+- **Rule pages:** 65 Aruba rules (AOS-CX, AOS-Switch, AOS 8) described from the AOS-CX 10.13, AOS-S 16.11 and AOS 8 guides, 33 with a checked explanation; 12 rules marked with a known issue.
 
 ## [0.15.0] - 2026-12-05
 
