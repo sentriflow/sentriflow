@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
-New findings that can fail a CI run with `--fail-on`. A setting that is missing is reported once per configuration, at its first statement, marked absent; a fragment (no `hostname` or the platform's equivalent) is not reported for it.
+New findings that can fail a CI run with `--fail-on`. A setting that is missing is reported once per configuration, marked absent, usually at its first statement; a fragment (no `hostname` or the platform's equivalent) is not reported for it.
 
 - `ARI-SYS-002` (`warning`): a configuration with no `ntp server` line is reported, at the first statement rather than the first `ntp` line.
 - `ARI-SYS-003` (`warning`): a configuration with no `logging host` line is reported, at the first statement rather than the first `logging` line.
@@ -98,7 +98,7 @@ New findings that can fail a CI run with `--fail-on`. A setting that is missing 
 - `NET-VLAN-004` no longer reports `vtp version 1` in transparent or off mode.
 - `NET-ROUTE-005` no longer counts a neighbour as shut down for a description containing `shutdown` or for `shutdown graceful`.
 - `CISCO-DATA-005` reports `ip directed-broadcast <acl>` as `info` rather than `error`; the bare form stays an `error`.
-- `CISCO-CTRL-002` no longer judges an interface by the `network` statement of a process in another VRF, nor an interface whose only OSPF lines are `ip ospf network` or timers.
+- `CISCO-CTRL-002` no longer judges an interface whose only OSPF lines are `ip ospf network` or timers.
 - `NXOS-NTP-003` judges a sanitised configuration as it judges the original: `sentriflow sanitize` keeps NTP key numbers of up to ten digits.
 
 ### Removed
