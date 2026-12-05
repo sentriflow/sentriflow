@@ -4594,26 +4594,26 @@ ntp-service unicast-server 10.0.0.1 authentication-keyid 1
     'HUAWEI-AAA-003': {
         vendor: 'huawei',
         fail: `hwtacacs-server template TAC
- hwtacacs-server authentication 10.1.1.1
- hwtacacs-server authentication 10.1.1.2 secondary shared-key cipher %^%#key%^%#
- hwtacacs-server authorization 10.1.1.1
+ hwtacacs-server authentication 192.0.2.1
+ hwtacacs-server authentication 192.0.2.2 secondary shared-key cipher %^%#key%^%#
+ hwtacacs-server authorization 192.0.2.1
 `,
         failCount: 2,
         pass: `hwtacacs-server template TAC
- hwtacacs-server authentication 10.1.1.1
- hwtacacs-server authentication 10.1.1.2 secondary
+ hwtacacs-server authentication 192.0.2.1
+ hwtacacs-server authentication 192.0.2.2 secondary
  hwtacacs-server shared-key cipher %^%#key%^%#
 `,
     },
     'HUAWEI-AAA-004': {
         vendor: 'huawei',
         fail: `hwtacacs-server template TAC
- hwtacacs-server authentication 10.1.1.1
+ hwtacacs-server authentication 192.0.2.1
  hwtacacs-server shared-key cipher %^%#key%^%#
 `,
         pass: `hwtacacs-server template TAC
- hwtacacs-server authentication 10.1.1.1
- hwtacacs-server authentication 10.1.1.2 secondary
+ hwtacacs-server authentication 192.0.2.1
+ hwtacacs-server authentication 192.0.2.2 secondary
  hwtacacs-server shared-key cipher %^%#key%^%#
 `,
     },
@@ -4632,6 +4632,57 @@ header login information "Authorized access only"
 `,
         // "sha2-256" is not SHA-1.
         pass: `snmp-agent usm-user v3 monitor authentication-mode sha2-256 cipher %^%#key%^%# privacy-mode aes256 cipher %^%#key%^%#
+`,
+    },
+    // ---- Huawei VRP: rule pages
+    'HUAWEI-VTY-001': {
+        vendor: 'huawei',
+        fail: `user-interface vty 0 4
+ acl 2001 inbound
+ authentication-mode password
+`,
+        // "protocol inbound ssh" keeps HUAWEI-VTY-002 quiet on the pass.
+        pass: `user-interface vty 0 4
+ acl 2001 inbound
+ authentication-mode aaa
+ protocol inbound ssh
+`,
+    },
+    'HUAWEI-VTY-002': {
+        vendor: 'huawei',
+        fail: `user-interface vty 0 4
+ acl 2001 inbound
+ authentication-mode aaa
+ protocol inbound all
+`,
+        pass: `user-interface vty 0 4
+ acl 2001 inbound
+ authentication-mode aaa
+ protocol inbound ssh
+`,
+    },
+    'HUAWEI-VTY-004': {
+        vendor: 'huawei',
+        fail: `user-interface vty 0 4
+ authentication-mode aaa
+ protocol inbound ssh
+`,
+        pass: `user-interface vty 0 4
+ acl 2001 inbound
+ authentication-mode aaa
+ protocol inbound ssh
+`,
+    },
+    'HUAWEI-AAA-001': {
+        vendor: 'huawei',
+        fail: `aaa
+ local-user admin1 privilege level 15
+ local-user admin1 service-type ssh
+`,
+        pass: `aaa
+ local-user admin1 password irreversible-cipher ********
+ local-user admin1 privilege level 15
+ local-user admin1 service-type ssh
 `,
     },
     // ---- Nokia SR OS: ported rules
@@ -8113,13 +8164,13 @@ interface Vlan10
     },
     'HUAWEI-SEC-001': {
         vendor: 'huawei',
-        fail: `bgp 100
- peer 10.1.1.1 password simple bgpplain
+        fail: `bgp 64512
+ peer 192.0.2.1 password simple bgpplain
 snmp-agent community read public-ro
 `,
         failCount: 2,
-        pass: `bgp 100
- peer 10.1.1.1 password cipher %^%#abcdef%^%#
+        pass: `bgp 64512
+ peer 192.0.2.1 password cipher %^%#abcdef%^%#
 snmp-agent community read cipher %^%#ghijkl%^%#
 `,
     },
