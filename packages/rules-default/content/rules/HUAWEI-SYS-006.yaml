@@ -4,7 +4,7 @@ checks: |
 
   The Security Hardening Guide sets a user's two algorithms on separate lines, `snmp-agent usm-user v3 v3user authentication-mode sha` and `snmp-agent usm-user v3 v3user privacy-mode aes256` (p. 22). The rule judges them one by one: the first is a `warning` and the second passes. Lines for the same user are not put together, so an earlier weak line still warns after a later strong one. When the algorithm is the last word of its line, as in those two lines, the message shows it as `****`, for example "weak authentication algorithm ****"; followed by `cipher <password>`, it is shown in capitals.
 
-  The messages call `md5` and `sha` weak. That guide uses `sha`, which it describes as HMAC-SHA-96 (a hash-based message authentication code, HMAC), in its own example, and advises `sha2-256` for higher security without calling `sha` weak (p. 22). The configuration guide's security conventions name MD5 (Message Digest 5) a security risk in digital signatures and in password encryption, and SHA1 (Secure Hash Algorithm 1) one in digital signatures (Basic Configuration, p. iv). None of the pages cited here speaks of MD5 for SNMPv3 authentication, or lists `des56`, `des`, `3des` or `3des168` as `privacy-mode` values. The messages' suggestions `sha2-512` and `aes128` appear on none of them either.
+  The messages call `md5` and `sha` weak. That guide uses `sha`, which it describes as HMAC-SHA-96 (a hash-based message authentication code, HMAC), in its own example, and advises `sha2-256` for higher security without calling `sha` weak (p. 22). The configuration guide's security conventions name MD5 (Message Digest 5) a security risk in digital signatures and in password encryption, and SHA1 (Secure Hash Algorithm 1) one in digital signatures (Basic Configuration, p. iv). None of the Huawei pages cited here speaks of MD5 for SNMPv3 authentication, or lists `des56`, `des`, `3des` or `3des168` as `privacy-mode` values. The messages' suggestions `sha2-512` and `aes128` appear on none of them either.
 why: |
   The user-based security model (USM) of SNMPv3, specified in RFC 3414, checks that each message has not been altered on its way and that it comes from the user it names, and, when needed, keeps its contents from being disclosed (Section 1.2). RFC 3414 itself defines two hash-based message authentication codes (HMAC), HMAC-MD5-96 and HMAC-SHA-96, for authentication, and CBC-DES, the Data Encryption Standard (DES) in cipher block chaining mode, for privacy. It allows other protocols to replace them or to be used alongside them (Section 1).
 
@@ -16,4 +16,7 @@ sources:
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
   - title: "RFC 3414: User-based Security Model (USM) for version 3 of the Simple Network Management Protocol (SNMPv3)"
     url: https://www.rfc-editor.org/rfc/rfc3414
+checked:
+  against: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  date: 2026-12-05
 topic: snmpv3

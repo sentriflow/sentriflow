@@ -2,11 +2,11 @@ title: "The information center should not be turned off with `undo info-center e
 checks: |
   Reads each `undo info-center enable` line on Huawei VRP (Versatile Routing Platform), which the rule takes as turning off the information center, the switch's logging function. Of the `info-center enable` and `undo info-center enable` lines outside interface blocks, the last one decides. When it is an `undo` line, that line is a `warning` and earlier `undo` lines get no result. When it is `info-center enable`, each earlier `undo` line passes. A configuration without an `undo info-center enable` line gets no result, whether or not it has `info-center enable`.
 
-  An `undo info-center enable` line inside an interface block is not counted when the rule looks for the last line, but is itself judged against that line: it gets a `warning` when there is none, passes when that line is `info-center enable`, even an earlier one, and gets no result when that line is an `undo` line.
+  An `undo info-center enable` line inside an interface block is not counted when the rule looks for the last line, but is itself judged against that line: it gets a `warning` when there is none, passes when that line is `info-center enable`, even an earlier one, and gets no result when that line is an `undo` line. When it passes after an earlier `info-center enable` line, its message still says that a later `info-center enable` line overrides it.
 
   No CLI (command-line interface) volume in the uploaded set of Huawei guides documents `info-center enable` or whether the information center is on by default; that includes the command in the rule's fix text. The web-based guide turns the information center on with its "Enable system log" switch (Web-based Configuration Guide, pp. 510-511). The IP Service guide says that you need the information center enabled to view one kind of log, and sends you to a Device Management guide that is not among the uploaded volumes (IP Service, p. 160).
 why: |
-  In the web-based guide, logs serve three purposes: a record of what users have done, a way to watch over system security, and material for diagnosing and maintaining the switch. Its log settings turn on the information center with the "Enable system log" switch before you add a log host (Web-based Configuration Guide, pp. 510-511).
+  In the web-based guide, the switch's log function keeps a record of what users have done, helps you watch over system security, and gives you material for diagnosing and maintaining the switch. Its log settings turn on the information center with the "Enable system log" switch before you add a log host (Web-based Configuration Guide, pp. 510-511).
 
   The IP Service guide notes that the logs a DHCP (Dynamic Host Configuration Protocol) server keeps of the IP addresses it allocates can be viewed only with the information center enabled (IP Service, p. 160).
 sources:
@@ -14,4 +14,7 @@ sources:
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100457606
   - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10): logging the IP addresses a DHCP server allocates, p. 160"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100514528
+checked:
+  against: https://support.huawei.com/enterprise/en/doc/EDOC1100457606
+  date: 2026-12-05
 topic: logging-enabled

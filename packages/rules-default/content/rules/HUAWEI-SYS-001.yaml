@@ -11,4 +11,4 @@ sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): filtering command output, p. 17"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
 topic: system-name
-knownIssue: "This rule reports only a sysname line with no name, which VRP does not write; a configuration without sysname, or with the default name HUAWEI (Basic Configuration, p. 2), passes."
+knownIssue: "A configuration without a sysname line gives no result, and only a sysname line with an empty name fails, so the default name HUAWEI (Basic Configuration, p. 2) is never reported."

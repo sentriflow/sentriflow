@@ -8,4 +8,7 @@ why: |
 sources:
   - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): information center security, pp. 41-42"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+checked:
+  against: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  date: 2026-12-05
 topic: remote-syslog

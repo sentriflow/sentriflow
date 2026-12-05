@@ -4,7 +4,7 @@ checks: |
 
   Of the `ntp-service disable` and `undo ntp-service disable` lines, the last one decides. When it is `ntp-service disable`, that line gets a `warning` in place of the server check, also in a text without a `sysname` line. A server line or an `ntp-service disable` line inside an interface block is not read.
 
-  None of the Huawei guides read for these pages documents the NTP client commands, `ntp-service disable` or whether NTP runs by default. That includes the command in the rule's fix text. The web-based guide's system time page only has you add the address of a remote NTP server (Web-based Configuration Guide, p. 526).
+  None of the Huawei guides read for these pages documents `ntp-service unicast-server`, the command in the rule's fix text, or `ntp-service unicast-peer`, `ntp-service disable` or whether NTP runs by default. For automatic synchronisation, the web-based guide's system time page asks only for the address of a remote NTP server (Web-based Configuration Guide, p. 526).
 why: |
   RFC 5905 specifies version 4 of the Network Time Protocol (NTP), which carries time from primary servers to other servers and their clients, across private networks and the Internet, and keeps their system clocks in step (Section 1).
 
@@ -16,4 +16,7 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc5905
   - title: "RFC 5424: The Syslog Protocol"
     url: https://www.rfc-editor.org/rfc/rfc5424
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc5905
+  date: 2026-12-05
 topic: ntp-server

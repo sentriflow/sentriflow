@@ -8,5 +8,5 @@ sources:
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
   - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): STelnet login failure, p. 235"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
-topic: control-plane-protection
+topic: cpu-attack-defence
 knownIssue: "A CPU defence policy without auto-defend enable gets an info finding, but attack source tracing is enabled by default in V200R009 and later (Security Hardening Guide, p. 26)."

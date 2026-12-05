@@ -8,7 +8,7 @@ checks: |
 why: |
   For networks with high security needs, the Security Hardening Guide advises turning on authentication for the Network Time Protocol (NTP), so that attackers cannot alter the time data in clock packets, and so that clients take their time only from switches that pass authentication. Its example enables authentication, sets a key in cipher text for HMAC-SHA256 authentication (HMAC: hash-based message authentication code), and marks the key as trusted. The guide lists this among its level-2 hardening policies, which it marks optional (p. 67).
 
-  RFC 5905, which specifies version 4 of NTP, says that the protocol's own defences do not reliably identify a server to its clients. A client can call its time authentic only when every server between it and the primary servers is authenticated (Section 15).
+  RFC 5905, which specifies version 4 of NTP, says that the protocol's own defences do not securely identify a server to its clients. A client can call its time authentic only when every server between it and the primary servers is authenticated (Section 15).
 sources:
   - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): NTP security, p. 67"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
@@ -16,4 +16,7 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc5905
   - title: "RFC 8573: Message Authentication Code for the Network Time Protocol"
     url: https://www.rfc-editor.org/rfc/rfc8573
+checked:
+  against: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  date: 2026-12-05
 topic: ntp-authentication
