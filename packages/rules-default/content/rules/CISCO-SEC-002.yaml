@@ -1,3 +1,35 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
+title: "RADIUS and TACACS+ keys must not be stored in plain text or as type 7 (NX-OS)"
+checks: |
+  Reads every line of a Cisco NX-OS configuration that sets a RADIUS (Remote Authentication Dial-In User Service) or TACACS+ (Terminal Access Controller Access-Control System Plus) key, at any level: `radius-server key` and `tacacs-server key`, and `key` on a `radius-server host` or `tacacs-server host` line. A key with no type, or type `0`, is plain text: an `error`. Type `7` is a `warning`. Type `6` passes. Each finding is reported at its own line, and its message masks the key's value and the rest of the line. A placeholder such as `<removed>` in place of a plain-text key is not judged, and `no` forms are not read. Every line is read, so a pasted fragment is judged too; with no finding, the rule passes once, at the first line.
 
-title: "RADIUS and TACACS+ keys must not be stored in plain text or as type 7"
+  When the configuration has no `feature password encryption aes` line, each message ends with a sentence saying so. Only an editor selection is spared that sentence; a pasted fragment gets it. The primary key is not part of the configuration and is not asked for, although Cisco's NX-OS 10.6(x) Security Configuration Guide says nothing is encrypted until a primary key exists. The message's fix is to re-enter the key; the guide also gives `encryption re-encrypt obfuscated`, which it requires for TACACS+ keys.
+
+  A key that is exactly the word `radsec`, as in the guide's RadSec procedure (RADIUS over TLS, Transport Layer Security), `radius-server host <host> key radsec auth-port 2083 acct-port 2083 authentication accounting`, is not reported when the configuration also has `radius-server secure tls`; without that line it is an `error`. An encrypted form of that word is judged like any other key. `key radius/dtls`, from the guide's RADIUS over DTLS (Datagram Transport Layer Security) procedure, has no such exemption: it is an `error` with or without `radius-server secure dtls`.
+
+  The guide says a key you type in clear text is encrypted by the switch before it goes into the running configuration, and the NX-OS Hardening Guide calls type 7 the default for these keys. So `show running-config` prints such a key encrypted, which is a type 7 `warning` unless type 6 encryption is on, and the `error` comes from configuration text written by hand or generated elsewhere. The `warning` calls type 7 a reversible encoding; the cited Cisco sections name it "Type-7 (Vigenere) Encryption" and say nothing of its strength.
+
+  Not read: the `client <host> server-key ...` and `server-key ...` lines under `aaa server radius dynamic-author` (RADIUS change of authorisation), so a plain-text key there gets no finding. The guide offers only types `0` and `7` for those two commands. Cisco IOS keys are judged by CISCO-SEC-001.
+why: |
+  Cisco's NX-OS 10.6(x) Security Configuration Guide calls the key shared with a RADIUS (Remote Authentication Dial-In User Service) or TACACS+ (Terminal Access Controller Access-Control System Plus) server sensitive information, to be kept out of view. Its AES (Advanced Encryption Standard) password encryption, also called type 6, encrypts such keys with 128-bit AES under a primary key you configure on the switch. Once the feature is on and a primary key is set, RADIUS and TACACS+ keys can be kept as type 6.
+
+  The NX-OS Hardening Guide names type 7 as the default for RADIUS and TACACS+ keys and highly recommends type 6 instead. It notes that type 6 needs a master key, which the 10.6(x) guide calls the primary key.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring AAA, Configure the shared secret for RADIUS or TACACS+"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring Password Encryption, AES password encryption and primary encryption keys"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-password-encryption.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring Password Encryption, Guidelines and limitations for password encryption"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-password-encryption.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring TACACS+, Configure global TACACS+ keys"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring RADIUS, Configure a key for a specific RADIUS server"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-radius.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring RADIUS, Configure RadSec"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-radius.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring RADIUS, Configure RADIUS with DTLS"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-radius.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring RADIUS, Configure RADIUS change of authorization"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-radius.html
+  - title: "Cisco NX-OS Software Hardening Guide: Authentication Using TACACS+, RADIUS and LDAP"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+topic: plaintext-passwords
