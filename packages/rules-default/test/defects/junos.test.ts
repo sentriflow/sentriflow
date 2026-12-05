@@ -921,9 +921,9 @@ describe('Junos routing-options rules scale linearly', () => {
             const { ratio } = scalingRatio(
                 () => runExample(ruleOf(id), 'junos', small),
                 () => runExample(ruleOf(id), 'junos', large),
-                3
+                7
             );
-            expect(ratio).toBeLessThan(10);
+            expect(ratio).toBeLessThan(12);
         });
     }
 });

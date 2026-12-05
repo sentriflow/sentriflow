@@ -470,13 +470,20 @@ meter::-moz-meter-bar { background: var(--text); border-radius: 999px; }
 .editor { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr); background: var(--bg-code); font: 400 0.8125rem/1.6 var(--font-mono); }
 @media (max-width: 61.99rem) { .editor { max-height: 50vh; overflow-y: auto; } }
 .editor .gutter { padding-block: var(--s3); color: var(--faint); text-align: right; user-select: none; border-right: 1px solid var(--border-soft); }
-.editor .gutter span { display: block; position: relative; padding-right: 1.25rem; }
+.editor .gutter > span { display: block; position: relative; height: 1.6em; padding-right: 1.25rem; }
 .editor .gutter .e, .editor .gutter .w, .editor .gutter .n { box-shadow: inset 3px 0 0 var(--c); background: var(--cb); }
 .editor .gutter .e { --c: var(--err); --cb: var(--err-bg); } .editor .gutter .w { --c: var(--warn); --cb: var(--warn-bg); } .editor .gutter .n { --c: var(--info); --cb: var(--info-bg); }
-.editor .gutter .e::after, .editor .gutter .w::after, .editor .gutter .n::after { content: ""; position: absolute; right: 0.25rem; top: 0.33em; width: 0.8125rem; height: 0.8125rem; background: var(--c); -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
+.editor .gutter .e::after, .editor .gutter .w::after, .editor .gutter .n::after { content: ""; position: absolute; right: 0.25rem; top: 0.33em; width: 0.8125rem; height: 0.8125rem; pointer-events: none; background: var(--c); -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
 .editor .gutter .e::after { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.2 1.5h5.6l3.7 3.7v5.6l-3.7 3.7H5.2l-3.7-3.7V5.2zM5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2'/%3E%3C/svg%3E"); }
 .editor .gutter .w::after { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.2l6.6 11.6H1.4zM8 6.6v3.2M8 11.9v.1'/%3E%3C/svg%3E"); }
 .editor .gutter .n::after { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6.4'/%3E%3Cpath d='M8 7.4v3.8M8 4.9v.1'/%3E%3C/svg%3E"); }
+/* With the page script, a marked line's icon is a button (src/play/ui.ts) that sits in the line like text, over the icon,
+   adding no width; its ::before covers the row, so the whole row takes the pointer. The line itself shows the focus. */
+.editor .gutter button { display: inline-block; vertical-align: middle; width: 0.8125rem; height: 0.8125rem; margin: 0 -1rem 0 0.1875rem; padding: 0; border: 0; background: none; cursor: pointer; }
+.editor .gutter button::before { content: ""; position: absolute; inset: 0; }
+.editor .gutter button:focus-visible { outline: none; }
+.editor .gutter > :has(> button:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+@supports not selector(:has(*)) { .editor .gutter button:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; } }
 .editor textarea { display: block; width: 100%; border: 0; margin: 0; resize: vertical; background: transparent; color: var(--text); font: inherit; padding: var(--s3) var(--s4); white-space: pre; overflow-x: auto; tab-size: 2; }
 .editor textarea:focus-visible { outline-offset: -2px; }
 .status { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); align-items: center; justify-content: space-between; padding: var(--s2) var(--s4); border-top: 1px solid var(--border); font-size: 0.8125rem; color: var(--muted); background: var(--bg-subtle); }
@@ -491,6 +498,31 @@ meter::-moz-meter-bar { background: var(--text); border-radius: 999px; }
 /* "line N" is a button on the playground (it selects the line in the editor). */
 button.f-line { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
 button.f-line:hover { color: var(--text); text-decoration-thickness: 2px; }
+/* The gutter popup (role="tooltip"): a line's findings, placed by src/play/ui.ts right of the gutter, below or above
+   the line, outside the editor so nothing clips it; it lists only what fits, so it never scrolls. Long messages are clamped
+   (the list has them in full). */
+.play { position: relative; }
+.gtip { position: absolute; z-index: 5; width: max-content; padding: var(--s2) var(--s3); background: var(--bg); color: var(--text); border: 1px solid var(--ctl); border-radius: var(--radius); box-shadow: 0 6px 20px rgb(0 0 0 / 0.2); font: 400 0.875rem/1.45 var(--font-sans); white-space: normal; }
+.gtip[hidden] { display: none; }
+.gtip ul { list-style: none; padding: 0; }
+.gtip li + li { margin-top: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--border-soft); }
+.gtip-id { font: 600 0.8125rem var(--font-mono); margin-left: var(--s1); }
+.gtip li { position: relative; }
+/* Over the end of the finding's last line (what a clamp cuts off), or on a line of its own when that line is full. */
+.gtip-more { position: absolute; right: 0; bottom: 0; padding-left: 0.4em; background: var(--bg); color: var(--muted); font-size: 0.75rem; line-height: 1.45rem; white-space: nowrap; }
+.gtip-more.own { position: static; display: block; text-align: right; line-height: inherit; }
+.gtip em, .gtip-note { color: var(--muted); font-size: 0.8125rem; }
+.gtip p { margin-top: 0.15rem; overflow-wrap: anywhere; }
+.gtip li p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--clamp, 5); line-clamp: var(--clamp, 5); overflow: hidden; }
+/* Opened by hovering only: clicks go through to what is under it. */
+.gtip.hover { pointer-events: none; }
+.gtip ul + .gtip-note { margin-top: var(--s2); }
+/* The line filter a gutter mark sets: "Line 8 · 6 findings · Show all". */
+.linef { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); align-items: center; font-size: 0.9375rem; }
+.linef[hidden] { display: none; }
+.results { scroll-margin-top: var(--s4); }
+.linef button { font: 600 0.9375rem var(--font-sans); color: var(--accent); background: none; border: 0; padding: 0; min-height: 1.5rem; text-decoration: underline; text-underline-offset: 0.18em; cursor: pointer; }
+#findings .f:focus-visible { outline-offset: -2px; }
 .next { margin-top: var(--s4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--s4); }
 .next p { font-size: 0.9375rem; color: var(--muted); }
 .next strong { color: var(--text); }

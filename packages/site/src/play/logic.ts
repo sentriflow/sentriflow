@@ -25,8 +25,8 @@ export function toUiFindings(outcome: ScanOutcome): UiFinding[] {
     .sort((a, b) => RANK[a.level] - RANK[b.level] || a.line - b.line);
 }
 
-export function summary(f: UiFinding[]): string {
-  if (f.length === 0) return 'No findings.';
+/** "2 errors, 1 warning, 1 info": the levels present, worst first. */
+function counts(f: readonly UiFinding[]): string {
   const n = (l: Level) => f.filter((x) => x.level === l).length;
   const parts: string[] = [];
   const e = n('error');
@@ -35,7 +35,12 @@ export function summary(f: UiFinding[]): string {
   if (e) parts.push(`${e} ${e === 1 ? 'error' : 'errors'}`);
   if (w) parts.push(`${w} ${w === 1 ? 'warning' : 'warnings'}`);
   if (i) parts.push(`${i} info`);
-  return `${f.length} ${f.length === 1 ? 'finding' : 'findings'}: ${parts.join(', ')}`;
+  return parts.join(', ');
+}
+
+export function summary(f: UiFinding[]): string {
+  if (f.length === 0) return 'No findings.';
+  return `${f.length} ${f.length === 1 ? 'finding' : 'findings'}: ${counts(f)}`;
 }
 
 /**
@@ -57,15 +62,40 @@ export function lineRange(text: string, line: number): [number, number] {
   return [text.length, text.length];
 }
 
-/** The worst level per 1-based line; line 0 (no location) is left out. */
-export function gutterMarks(f: UiFinding[]): Map<number, Level> {
-  const m = new Map<number, Level>();
-  for (const x of f) {
+/**
+ * The findings of each 1-based line, worst level first (ties keep their order), for the
+ * gutter marks and their popups: a line's first finding gives its mark. Line 0 (no location) is left out.
+ */
+export function findingsByLine(f: readonly UiFinding[]): Map<number, UiFinding[]> {
+  const m = new Map<number, UiFinding[]>();
+  for (const x of [...f].sort((a, b) => RANK[a.level] - RANK[b.level])) {
     if (x.line < 1) continue;
-    const cur = m.get(x.line);
-    if (cur === undefined || RANK[x.level] < RANK[cur]) m.set(x.line, x.level);
+    const on = m.get(x.line);
+    if (on) on.push(x);
+    else m.set(x.line, [x]);
   }
   return m;
+}
+
+/**
+ * The line filter's note on how many of a line's findings the list shows: "6 findings",
+ * "2 findings, 1 hidden by the severity filter", "2 findings, all hidden by the severity filter".
+ */
+export function lineNote(total: number, shown: number): string {
+  const n = `${total} ${total === 1 ? 'finding' : 'findings'}`;
+  if (shown >= total) return n;
+  if (shown > 0) return `${n}, ${total - shown} hidden by the severity filter`;
+  return `${n}, ${total === 1 ? '' : 'all '}hidden by the severity filter`;
+}
+
+/** A gutter mark's description, its line's findings in full: "error NET-SEC-004: Plaintext password … warning …". */
+export function lineDescription(f: readonly UiFinding[]): string {
+  return f.map((x) => `${x.level} ${x.ruleId}: ${x.message}`).join(' ');
+}
+
+/** A gutter mark's accessible name: "Line 12: 1 error, 1 warning. Show findings". */
+export function markLabel(line: number, f: readonly UiFinding[]): string {
+  return `Line ${line}: ${counts(f)}. Show findings`;
 }
 
 const HOSTNAME = /^\s*(?:set\s+(?:[\w-]+\s+)*?)?(?:hostname|host-name|system name)(?![\w-])/im;

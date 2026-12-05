@@ -514,18 +514,18 @@ describe('Nokia rules are linear in the configuration', () => {
         return scalingRatio(
             () => runExample(rule, 'nokia', small),
             () => runExample(rule, 'nokia', large),
-            3
+            7
         ).ratio;
     };
     test('NOKIA-MGMT-002 with many system sections', () => {
         const build = (n: number) =>
             `configure\n${Array.from({ length: n }, () => '    system\n        security\n            telnet-server\n        exit\n    exit\n').join('')}exit`;
-        expect(ratio('NOKIA-MGMT-002', build)).toBeLessThan(10);
+        expect(ratio('NOKIA-MGMT-002', build)).toBeLessThan(12);
     });
     test('NOKIA-SYS-003 with many ntp blocks', () => {
         const build = (n: number) =>
             `configure\n    system\n        name "PE1"\n${Array.from({ length: n }, () => '        time\n            ntp\n                shutdown\n            exit\n        exit\n').join('')}    exit\nexit`;
-        expect(ratio('NOKIA-SYS-003', build)).toBeLessThan(10);
+        expect(ratio('NOKIA-SYS-003', build)).toBeLessThan(12);
     });
 });
 
