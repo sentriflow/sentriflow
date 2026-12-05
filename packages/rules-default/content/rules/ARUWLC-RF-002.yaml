@@ -1,16 +1,24 @@
 title: "Radio profiles without an arm-profile line get an info finding"
 checks: |
-  Reads each AOS 8 radio profile, that is each block whose first line starts with `rf dot11` and contains `radio-profile` (`rf dot11a-radio-profile`, `rf dot11g-radio-profile`, `rf dot11a-secondary-radio-profile`, `rf dot11-6GHz-radio-profile` and `rf dot11-60GHz-radio-profile`), and reports an `info` finding on the profile when no line in it starts with `arm-profile`. Any name passes, including `default`, and the named profile is not read.
+  Reads each AOS 8 radio profile, that is each block whose first line starts with `rf dot11` and contains `radio-profile` (`rf dot11a-radio-profile`, `rf dot11g-radio-profile`, `rf dot11a-secondary-radio-profile`, `rf dot11-6ghz-radio-profile` and `rf dot11-60GHz-radio-profile`), and reports an `info` finding on the profile when no line in it starts with `arm-profile`. Any name passes, including `default`, and the named profile is not read.
 
-  In HPE's AOS 8 CLI reference, the `arm-profile` entry of the 5 GHz and 2.4 GHz radio profiles, which names their Adaptive Radio Management (ARM) profile, ends with the value `default`, which by the layout of the reference's tables is the default (pp. 1152-1153, 1182). Read that way, a 5 GHz or 2.4 GHz radio profile without the line uses the ARM profile named `default`, yet the rule reports it as having none. For the 60 GHz radio profile the reference lists only `channel`, `clone` and `no` (p. 1180), so the reference offers no `arm-profile` line for it, and the rule reports every 60 GHz profile.
+  HPE's AOS 8 guides give these radio profiles a default Adaptive Radio Management (ARM) profile, but not the same name for it. In the CLI reference, the `arm-profile` entry of the 5 GHz, secondary 5 GHz and 2.4 GHz radio profiles ends with the value `default`, which by the layout of the reference's tables is the default (pp. 1152-1153, 1167, 1182). The user guide names `Default-g` as the default ARM profile of a 2.4 GHz radio and `Default-a` as that of a 5 GHz radio (p. 608). Read either way, such a profile without the line still has an ARM profile, yet the rule reports it as having none. The two 5 GHz entries describe the radio profile as holding the ARM profile for standalone controllers (pp. 1152, 1166), while the 2.4 GHz entry does not (p. 1182); the rule does not consider what kind of controller the configuration is from.
+
+  The 6 GHz entry gives no default value for `arm-profile` (p. 1138). For the 60 GHz radio profile the reference lists only `channel`, `clone` and `no` (p. 1180), so it offers no `arm-profile` line there, and the rule reports every 60 GHz profile.
 sources:
   - title: "AOS-8 CLI Reference Guide: rf dot11a-radio-profile arm-profile, pp. 1151-1153"
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "AOS-8 CLI Reference Guide: rf dot11a-secondary-radio-profile arm-profile, pp. 1165-1167"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
   - title: "AOS-8 CLI Reference Guide: rf dot11g-radio-profile arm-profile, pp. 1181-1182"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "AOS-8 CLI Reference Guide: rf dot11-6ghz-radio-profile arm-profile, pp. 1136-1138"
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
   - title: "AOS-8 CLI Reference Guide: rf dot11-60GHz-radio-profile, p. 1180"
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
   - title: "AOS-8 CLI Reference Guide: rf arm-profile, pp. 1110-1111"
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "AOS-8 User Guide: Configuring ARM Profiles, default profiles, p. 608"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
 topic: radio-arm-profile
-knownIssue: "A 5 GHz or 2.4 GHz radio profile without an arm-profile line is reported as having no ARM profile, although HPE's AOS 8 CLI reference lists default as the default ARM profile of both (pp. 1152-1153, 1182)."
+knownIssue: "A 5 GHz, secondary 5 GHz or 2.4 GHz radio profile without an arm-profile line is reported as having no ARM profile, although the arm-profile entry in HPE's AOS 8 CLI reference ends with the value default (pp. 1152-1153, 1167, 1182) and the user guide names Default-a and Default-g as default ARM profiles (p. 608); every 60 GHz radio profile is reported too, though the reference offers it no arm-profile line (p. 1180)."
