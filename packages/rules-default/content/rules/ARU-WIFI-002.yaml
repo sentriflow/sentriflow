@@ -1,1 +1,15 @@
-title: "A WPA3-SAE SSID must have a passphrase"
+title: "A WPA3-SAE SSID profile should have a wpa-passphrase line"
+checks: |
+  Reads each AOS 8 service set identifier (SSID) profile (`wlan ssid-profile`) whose first `opmode` line has a value that starts with `wpa3` and contains `sae`, such as `wpa3-sae-aes`, alone or listed with other modes. It reports a `warning` on the profile when no `wpa-passphrase` line with a value follows. Profiles without such a mode get no result. The rule does not read the passphrase itself, so its length and strength are not judged, and no finding shows it.
+
+  A profile that sets its key with `wpa-hexkey` instead is reported, although HPE's AOS 8 user guide accepts either a WPA hexkey or a WPA passphrase as the pre-shared key of the `wpa3-sae-aes` mode (pp. 309-310).
+why: |
+  Simultaneous Authentication of Equals (SAE), the password-based method that comes with Wi-Fi Protected Access 3 (WPA3), starts from a pre-shared key (PSK). In HPE's AOS 8 user guide, the pairwise master key that SAE ends up with is worked out from the PSK in a finite-group exchange with the other side, rather than being the PSK itself (p. 308). The guide states that the `wpa3-sae-aes` mode needs a PSK, set as a WPA passphrase or as a WPA hexkey (pp. 309-310).
+sources:
+  - title: "AOS-8 User Guide: Support for WPA3, pp. 308-309"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
+  - title: "AOS-8 User Guide: Configuring WPA3, p. 310"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
+  - title: "AOS-8 CLI Reference Guide: wlan ssid-profile wpa-hexkey and wpa-passphrase, p. 3944"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+topic: sae-passphrase
