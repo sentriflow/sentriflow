@@ -7590,6 +7590,7 @@ crypto isakmp key 6 FLgBaJHXdYY_Vcd address 192.0.2.2
 username admin privilege 15 algorithm-type scrypt secret 9 $9$abc$def
 `,
     },
+    // ---- TS: Cisco NX-OS (CISCO-SEC-002, CISCO-MGMT-009, NXOS-*) ----
     'CISCO-SEC-002': {
         vendor: 'nxos',
         fail: `tacacs-server key 7 "0822455D0A16"
