@@ -1,1 +1,15 @@
-title: "The MOTD banner must not name the platform or software version (NX-OS)"
+title: "The MOTD banner must not name Cisco, Nexus, NX-OS or a software version (NX-OS)"
+checks: |
+  Reads each `banner motd` statement of a Cisco NX-OS configuration with its whole text, continuation lines included. A text that contains the word `cisco`, `nexus`, `nx-os` or `nxos`, in any letter case, or the word `version` followed by a number with a dot, such as `version 10.3`, is a `warning`, at the `banner motd` line. Only whole words count: `Nexus9000` does not, and neither does a release such as `10.6(1)` without the word `version` before it.
+
+  The host name, the model and the owner are not looked for, though the Hardening Guide names them too. A legal notice that names Cisco, for example as the maker of the equipment, is reported. `banner exec` is not read, and a configuration with no `banner motd` gets no result. NXOS-MGMT-007 checks that a message of the day (MOTD) banner exists.
+why: |
+  The NX-OS Hardening Guide says that, for security rather than legal reasons, a login banner should give away nothing specific about the device, such as its name, model, software or owner, since malicious users can put those details to use.
+sources:
+  - title: "Cisco NX-OS Software Hardening Guide: Displaying Warning Banners"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "Cisco Nexus 9000 NX-OS Fundamentals Configuration Guide, 10.6(x): Basic Device Management, Configuring the MOTD Banner"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/fundamentals/cisco-nexus-9000-series-nx-os-fundamentals-configuration-guide-release-106x/m-basic-device-management.html
+  - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): B Commands, banner motd"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_b_cmds.html
+topic: banner-disclosure

@@ -1,1 +1,19 @@
-title: "SSH must not enable all or weak algorithms (NX-OS)"
+title: "SSH must not enable every algorithm or the weak cipher mode (NX-OS)"
+checks: |
+  Reads four top-level Secure Shell (SSH) commands of a Cisco NX-OS configuration: `ssh ciphers`, `ssh kexalgos`, `ssh macs` and `ssh cipher-mode`. Each command is a setting of its own, and its last line, `no` form included, decides. When that line is `ssh ciphers all`, `ssh kexalgos all`, `ssh macs all` or `ssh cipher-mode weak`, it is a `warning`, at that line, so there is at most one finding per command. A later `no` line, or a later line that names one algorithm, clears it: `ssh ciphers all` followed by `no ssh ciphers all` passes.
+
+  A line that names a single algorithm passes whatever it names, for example `ssh ciphers aes128-cbc`, `ssh macs hmac-sha1` or `ssh kexalgos diffie-hellman-group14-sha1`, each of them on Cisco's supported lists. `ssh keytypes` is not read, so `ssh keytypes all`, which turns on every supported key type, also passes.
+
+  `ssh cipher-mode weak` is among the commands Cisco deprecates from NX-OS 10.6(1)F; the rule reports it on any release. Every line is read, so a pasted fragment is judged too.
+why: |
+  Cisco's NX-OS 10.6(x) Security Configuration Guide says a Nexus 9000 switch offers only strong algorithms to incoming SSH connections by default, as Cisco's Product Security Baseline defines them. The `all` keyword of `ssh kexalgos`, `ssh macs` and `ssh ciphers` instead turns on every algorithm the switch supports, and the supported key exchange list includes `diffie-hellman-group14-sha1`.
+
+  RFC 9142 says the Secure Hash Algorithm 1 (SHA-1) gives about 80 bits of security strength, which falls short of what SSH now needs. It still allows `diffie-hellman-group14-sha1`, placed last among the key exchanges to negotiate, so that implementations have time to move to a newer method.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring SSH and Telnet, Configure legacy SSH algorithm Support"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-ssh-and-telnet.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring SSH and Telnet, Unsupported commands"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-ssh-and-telnet.html
+  - title: "RFC 9142: Key Exchange (KEX) Method Updates and Recommendations for Secure Shell (SSH)"
+    url: https://www.rfc-editor.org/rfc/rfc9142
+topic: ssh-algorithms

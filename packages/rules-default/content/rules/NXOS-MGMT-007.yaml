@@ -1,1 +1,21 @@
 title: "A login banner (MOTD) must be configured (NX-OS)"
+checks: |
+  Reads the top-level `banner motd` lines of a Cisco NX-OS configuration; the last `banner motd` or `no banner motd` line decides. On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a configuration left with no message of the day (MOTD) banner gets one `info`, marked absent, at its first line. A pasted fragment is not reported. The banner's text is not read here; NXOS-MGMT-008 reads it.
+
+  `banner exec` does not count: the NX-OS 10.6(3) command reference lists it as a separate command from `banner motd`. The Hardening Guide's section on warning banners names `banner login`, which that command reference does not list.
+why: |
+  The NX-OS Hardening Guide explains that in some jurisdictions you can prosecute or lawfully monitor people who misuse a system only after they have been told they may not use it, and that a login banner is one way to tell them. It leaves the wording to legal counsel, since what the law asks for changes from one place and case to another.
+
+  Cisco's NX-OS 10.6(x) Fundamentals Configuration Guide says a Nexus 9000 switch displays its message of the day (MOTD) banner ahead of the login prompt, and gives "User Access Verification" as the default banner text.
+sources:
+  - title: "Cisco NX-OS Software Hardening Guide: Displaying Warning Banners"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "Cisco Nexus 9000 NX-OS Fundamentals Configuration Guide, 10.6(x): Basic Device Management, Message-of-the-Day Banner"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/fundamentals/cisco-nexus-9000-series-nx-os-fundamentals-configuration-guide-release-106x/m-basic-device-management.html
+  - title: "Cisco Nexus 9000 NX-OS Fundamentals Configuration Guide, 10.6(x): Basic Device Management, Default Settings for Basic Device Parameters"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/fundamentals/cisco-nexus-9000-series-nx-os-fundamentals-configuration-guide-release-106x/m-basic-device-management.html
+  - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): B Commands, banner motd"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_b_cmds.html
+  - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): B Commands, banner exec"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_b_cmds.html
+topic: login-banner
