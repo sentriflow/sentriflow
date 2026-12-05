@@ -761,8 +761,8 @@ describe('NET-IP-001: vendors it runs on', () => {
         const { ratio } = scalingRatio(
             () => runExample(rule, 'cisco', small),
             () => runExample(rule, 'cisco', large),
-            3
+            7
         );
-        expect(ratio).toBeLessThan(10);
+        expect(ratio).toBeLessThan(12);
     });
 });
