@@ -6,14 +6,24 @@
  */
 
 import * as vscode from 'vscode';
-import {
-  ruleAppliesToVendor,
-  compileJsonRule,
-} from '@sentriflow/core';
-import type { IRule, RuleVendor } from '@sentriflow/core';
+import { compileJsonRule } from '@sentriflow/core';
+import type { IRule } from '@sentriflow/core';
 import { allRules, getRulesByVendor } from '@sentriflow/rules-default';
 import { getState } from '../state/context';
 import { parseCommaSeparated } from '../utils/helpers';
+import {
+  CUSTOM_RULES_PACK,
+  applyPackOverrideChange,
+  enableGroupPlan,
+  normalizePackOverrides,
+  selectActiveRules,
+  updateDisabledRules,
+} from './ruleState';
+import type {
+  DisableSources,
+  EnableRulePlan,
+  PackOverrideChange,
+} from './ruleState';
 
 // ============================================================================
 // Disabled Rules Management
@@ -36,55 +46,131 @@ export function getDisabledRulesSet(): Set<string> {
 }
 
 /**
- * Check if a rule should be disabled based on settings and pack disable configs.
- * @param ruleId The rule ID to check
- * @param vendorId Optional vendor ID for vendor-specific disable checks
- * @param checkPackDisables Whether to check pack disable configs (for default rules only)
+ * Where settings written from the Rules view, the pack commands and the
+ * Settings panel go: the workspace when a folder is open, otherwise the user
+ * settings (a workspace write fails with no folder open).
  */
-export function isRuleDisabled(
-  ruleId: string,
-  vendorId: string | undefined,
-  checkPackDisables: boolean = true
-): boolean {
+export function settingsTarget(): vscode.ConfigurationTarget {
+  return vscode.workspace.workspaceFolders?.length
+    ? vscode.ConfigurationTarget.Workspace
+    : vscode.ConfigurationTarget.Global;
+}
+
+/**
+ * Read every disable source from settings and extension state. The scan
+ * (getAllRules) and the Rules view (RulesTreeProvider.currentSources) both
+ * use this, so they always agree.
+ */
+export function readDisableSources(): DisableSources {
   const state = getState();
+  const config = vscode.workspace.getConfiguration('sentriflow');
 
-  // Check user's disabledRules setting (applies to ALL rules)
-  const disabledRulesSet = getDisabledRulesSet();
-  if (disabledRulesSet.has(ruleId)) {
-    if (state.debugMode) {
-      state.outputChannel.appendLine(`[DEBUG] Rule ${ruleId} disabled via settings`);
-    }
-    return true;
+  const disabledRules = new Set([
+    ...getDisabledRulesSet(),
+    ...state.disabledRuleIds,
+  ]);
+
+  const packsOff = new Set(config.get<string[]>('blockedPacks', []));
+  if (!config.get<boolean>('enableDefaultRules', true)) {
+    packsOff.add(state.defaultPack.name);
+  }
+  if (!config.get<boolean>('customRules.enabled', true)) {
+    packsOff.add(CUSTOM_RULES_PACK);
   }
 
-  // Check legacy disabled set (programmatic API)
-  if (state.disabledRuleIds.has(ruleId)) {
-    return true;
+  let all = false;
+  const requestedRules = new Set<string>();
+  const requestedVendors = new Set<string>();
+  for (const pack of state.registeredPacks.values()) {
+    if (!pack.disables) continue;
+    if (pack.disables.all) all = true;
+    for (const id of pack.disables.rules ?? []) requestedRules.add(id);
+    for (const vendor of pack.disables.vendors ?? []) requestedVendors.add(vendor);
   }
 
-  // Check pack disable configs (only for default rules)
-  if (checkPackDisables) {
-    for (const pack of state.registeredPacks.values()) {
-      if (!pack.disables) continue;
+  return {
+    disabledRules,
+    packOverrides: normalizePackOverrides(config.get<unknown>('packOverrides', {})),
+    packsOff,
+    defaultRequests: { all, rules: requestedRules, vendors: requestedVendors },
+  };
+}
 
-      // Check if all defaults are disabled
-      if (pack.disables.all) {
-        return true;
-      }
+/**
+ * Change one pack's entry in `sentriflow.packOverrides`, keeping its other
+ * switches and every other pack. Every writer of the setting goes through
+ * this, so a vendor change never drops the pack's category switches.
+ */
+export async function updatePackOverride(
+  pack: string,
+  change: PackOverrideChange
+): Promise<void> {
+  const config = vscode.workspace.getConfiguration('sentriflow');
+  const current = normalizePackOverrides(config.get<unknown>('packOverrides', {}));
+  await config.update(
+    'packOverrides',
+    applyPackOverrideChange(current, pack, change),
+    settingsTarget()
+  );
+}
 
-      // Check if this specific rule is disabled
-      if (pack.disables.rules?.includes(ruleId)) {
-        return true;
-      }
+/**
+ * Change the disabled-rules settings: ids in `change.disable` are added to
+ * `customRules.disabledRules` for the Custom Rules pack and to
+ * `disabledRules` otherwise; ids in `change.enable` are removed from both
+ * lists and from the extension API's list, so an enabled rule really runs.
+ * Each setting is written at most once.
+ */
+export async function updateRuleIds(
+  pack: string | undefined,
+  change: { readonly enable?: readonly string[]; readonly disable?: readonly string[] }
+): Promise<void> {
+  const enable = change.enable ?? [];
+  const disable = change.disable ?? [];
+  if (enable.length === 0 && disable.length === 0) return;
 
-      // Check if vendor is disabled (only if we know the vendor)
-      if (vendorId && pack.disables.vendors?.includes(vendorId as RuleVendor)) {
-        return true;
-      }
-    }
+  const config = vscode.workspace.getConfiguration('sentriflow');
+  const own = pack === CUSTOM_RULES_PACK ? 'customRules.disabledRules' : 'disabledRules';
+  for (const key of ['disabledRules', 'customRules.disabledRules']) {
+    const current = config.get<string[]>(key, []);
+    let next = updateDisabledRules(current, enable, false);
+    if (key === own) next = updateDisabledRules(next, disable, true);
+    if (next.join('\n') === current.join('\n')) continue;
+    await config.update(key, next.length > 0 ? next : undefined, settingsTarget());
   }
 
-  return false;
+  const state = getState();
+  let changed = false;
+  for (const id of enable) changed = state.disabledRuleIds.delete(id) || changed;
+  if (changed) state.rulesVersion++;
+}
+
+/**
+ * Turn `rules` of `packName` fully on (a rule, or the rules of a vendor or
+ * category node): the plan from `enableGroupPlan`, written as one
+ * `packOverrides` update and one update per disabled-rules setting.
+ */
+export async function enableRulesInPack(
+  packName: string,
+  rules: readonly IRule[],
+  packRules: readonly IRule[]
+): Promise<EnableRulePlan> {
+  const state = getState();
+  const plan = enableGroupPlan(
+    rules,
+    packName,
+    state.defaultPack.name,
+    packRules,
+    readDisableSources()
+  );
+  if (plan.enableVendors.length > 0 || plan.enableCategories.length > 0) {
+    await updatePackOverride(packName, {
+      enableVendors: plan.enableVendors,
+      enableCategories: plan.enableCategories,
+    });
+  }
+  await updateRuleIds(packName, { enable: plan.enableRules, disable: plan.disableRules });
+  return plan;
 }
 
 // ============================================================================
@@ -104,126 +190,28 @@ export function isRuleDisabled(
 export function getAllRules(vendorId?: string): IRule[] {
   const state = getState();
 
-  // Track rules by ID with their source priority
-  const ruleMap = new Map<string, { rule: IRule; priority: number }>();
-
-  // Check if default rules are enabled
-  const config = vscode.workspace.getConfiguration('sentriflow');
-  const enableDefaultRules = config.get<boolean>('enableDefaultRules', true);
-
-  // 1. Add default pack rules (priority 0) - only if enabled
-  if (enableDefaultRules) {
-    const defaultRules = vendorId ? getRulesByVendor(vendorId) : allRules;
-    for (const rule of defaultRules) {
-      // Check if this default rule is disabled (check pack disables for default rules)
-      if (isRuleDisabled(rule.id, vendorId, true)) {
-        continue;
-      }
-      ruleMap.set(rule.id, { rule, priority: 0 });
-    }
-  }
-
-  // 2. Get all registered packs sorted by priority (ascending, so higher priority processes last and wins)
-  const sortedPacks = Array.from(state.registeredPacks.values()).sort(
-    (a, b) => a.priority - b.priority
-  );
-
-  // Get per-pack vendor overrides and blocked packs
-  const packVendorOverrides = config.get<
-    Record<string, { disabledVendors?: string[] }>
-  >('packVendorOverrides', {});
-  const blockedPacks = new Set(config.get<string[]>('blockedPacks', []));
-
-  // 3. Process each pack's rules
-  for (const pack of sortedPacks) {
-    // Skip blocked packs entirely
-    if (blockedPacks.has(pack.name)) {
-      continue;
-    }
-
-    // Get disabled vendors for this pack
-    const packOverride = packVendorOverrides[pack.name];
-    const disabledVendors = new Set(packOverride?.disabledVendors ?? []);
-
-    for (const rule of pack.rules) {
-      // Check if rule is globally disabled via settings (don't check pack disables for non-default packs)
-      if (isRuleDisabled(rule.id, vendorId, false)) {
-        continue;
-      }
-
-      // Filter by vendor if specified
-      if (vendorId && !ruleAppliesToVendor(rule, vendorId)) {
-        continue;
-      }
-
-      // Check if rule's vendor is disabled for this pack
-      if (disabledVendors.size > 0) {
-        // Rules without vendor or with vendor='common' are treated as 'common'
-        const ruleVendors = rule.vendor
-          ? Array.isArray(rule.vendor)
-            ? rule.vendor
-            : [rule.vendor]
-          : ['common'];
-        // Check if all of the rule's vendors are disabled
-        const allVendorsDisabled = ruleVendors.every((v) =>
-          disabledVendors.has(v)
-        );
-        if (allVendorsDisabled) {
-          continue;
-        }
-      }
-
-      // Check if this rule ID already exists
-      const existing = ruleMap.get(rule.id);
-      if (existing) {
-        // Only override if this pack has higher or equal priority
-        if (pack.priority >= existing.priority) {
-          ruleMap.set(rule.id, { rule, priority: pack.priority });
-        }
-      } else {
-        ruleMap.set(rule.id, { rule, priority: pack.priority });
-      }
-    }
-  }
-
-  // 4. Add custom rules with highest priority (1000)
-  const CUSTOM_RULES_PRIORITY = 1000;
-  const customRulesEnabled = config.get<boolean>('customRules.enabled', true);
-  if (customRulesEnabled && state.customRulesLoader) {
-    try {
-      const jsonRules = state.customRulesLoader.getRules();
-      if (jsonRules.length > 0) {
-        // Compile rule by rule, so one invalid rule does not drop the others
-        const compiledRules: IRule[] = [];
-        for (const jsonRule of jsonRules) {
-          try {
-            compiledRules.push(compileJsonRule(jsonRule));
-          } catch (error) {
-            state.outputChannel.appendLine(
-              `[Custom Rules] Skipped rule: ${error instanceof Error ? error.message : String(error)}`
-            );
-          }
-        }
-        for (const rule of compiledRules) {
-          // Filter by vendor if specified
-          if (vendorId && !ruleAppliesToVendor(rule, vendorId)) {
-            continue;
-          }
-          // Custom rules always override with highest priority
-          ruleMap.set(rule.id, { rule, priority: CUSTOM_RULES_PRIORITY });
-        }
-      }
-    } catch (error) {
-      // Log but don't fail - custom rules compilation errors shouldn't break scanning
-      if (state.debugMode) {
+  // Custom rules are compiled rule by rule, so one invalid rule does not drop the others
+  const customRules: IRule[] = [];
+  if (state.customRulesLoader) {
+    for (const jsonRule of state.customRulesLoader.getRules(true)) {
+      try {
+        customRules.push(compileJsonRule(jsonRule));
+      } catch (error) {
         state.outputChannel.appendLine(
-          `[DEBUG] Custom rules compilation error: ${error instanceof Error ? error.message : String(error)}`
+          `[Custom Rules] Skipped rule: ${error instanceof Error ? error.message : String(error)}`
         );
       }
     }
   }
 
-  const rules = Array.from(ruleMap.values()).map((entry) => entry.rule);
+  const rules = selectActiveRules({
+    defaultPack: state.defaultPack.name,
+    defaultRules: vendorId ? getRulesByVendor(vendorId) : allRules,
+    packs: Array.from(state.registeredPacks.values()),
+    customRules,
+    sources: readDisableSources(),
+    vendorId,
+  });
 
   // Update state's rule map for O(1) lookup in diagnostics
   state.currentRuleMap = new Map(rules.map((r) => [r.id, r]));
@@ -244,29 +232,15 @@ export function getRuleById(ruleId: string): IRule | undefined {
 // ============================================================================
 
 /**
- * Toggle a rule's enabled/disabled state.
+ * Toggle a rule's enabled/disabled state by id.
  */
 export async function toggleRule(
   ruleId: string,
   currentlyDisabled: boolean,
   isCustomRule: boolean = false
 ): Promise<void> {
-  const config = vscode.workspace.getConfiguration('sentriflow');
-  const settingKey = isCustomRule ? 'customRules.disabledRules' : 'disabledRules';
-  const currentDisabled = config.get<string[]>(settingKey, []);
-  const disabledSet = new Set(parseCommaSeparated(currentDisabled));
-
-  if (currentlyDisabled) {
-    // Enable the rule
-    disabledSet.delete(ruleId);
-  } else {
-    // Disable the rule
-    disabledSet.add(ruleId);
-  }
-
-  await config.update(
-    settingKey,
-    Array.from(disabledSet),
-    vscode.ConfigurationTarget.Workspace
+  await updateRuleIds(
+    isCustomRule ? CUSTOM_RULES_PACK : undefined,
+    currentlyDisabled ? { enable: [ruleId] } : { disable: [ruleId] }
   );
 }

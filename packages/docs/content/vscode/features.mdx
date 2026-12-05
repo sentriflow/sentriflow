@@ -60,7 +60,10 @@ The **Suppressions** view lists the entries, including expired ones, and removes
 
 Click the SentriFlow icon in the Activity Bar to open four views:
 
-- **Rules** - every rule, grouped by pack and vendor or category (`sentriflow.treeGrouping`), plus a "By Tag" section. Toggle a pack, vendor or rule with one click; right-click to copy a rule ID, view details or copy a rule to your custom rules file.
+- **Rules** - every rule, grouped by pack and vendor or category (`sentriflow.treeGrouping`), plus a "By Tag" section. Toggle a pack, vendor, category or rule with one click; right-click to copy a rule ID, view details or copy a rule to your custom rules file.
+  - A vendor switch applies to files of that vendor within the pack; a category switch applies to the whole pack, also under a vendor. Both are stored in `sentriflow.packOverrides`.
+  - Every node shows the effective state of its rules, whatever turned them off: enabled, disabled or *partly disabled*. A partly disabled node offers both Enable and Disable, and the same rule shows the same state under every grouping and in By Tag.
+  - Enable turns every rule under the node fully on. Enabling one rule under a disabled vendor or category turns the vendor or category back on and adds its other disabled rules to `sentriflow.disabledRules`, so only that rule comes back.
 - **IP Addresses** - IP addresses and subnets in the current file. Click one to copy it, or copy a whole category.
 - **Suppressions** - the suppressions described above.
 - **Settings** - a form for the extension settings.

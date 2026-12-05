@@ -56,7 +56,7 @@ export const CONFIG_EXTENSIONS = new Set([
  * @param items Array of strings that may contain comma-separated values
  * @returns Flattened array of individual items
  */
-export function parseCommaSeparated(items: string[]): string[] {
+export function parseCommaSeparated(items: readonly string[]): string[] {
   const result: string[] = [];
   for (const item of items) {
     const parts = item

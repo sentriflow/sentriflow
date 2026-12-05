@@ -64,7 +64,7 @@ import { initState, getState, disposeState } from './state/context';
 
 // Import services - these replace local implementations
 import { scheduleScan, runScan, rescanActiveEditor } from './services/scanner';
-import { getDisabledRulesSet, getAllRules, getRuleById } from './services/ruleManager';
+import { getDisabledRulesSet, getAllRules, getRuleById, readDisableSources } from './services/ruleManager';
 import { handlePackDisables } from './services/packManager';
 import { SuppressionManager } from './services/suppressionManager';
 
@@ -411,7 +411,7 @@ export function activate(context: vscode.ExtensionContext) {
       () => defaultPack,
       () => registeredPacks,
       () => allRules,
-      getDisabledRulesSet,
+      readDisableSources,
       () => customRulesLoader?.getRulesForDisplay() ?? [] // ignores enabled setting for tree display
     );
     const rulesTreeView = vscode.window.createTreeView('sentriflowRules', {
@@ -1096,6 +1096,7 @@ export function activate(context: vscode.ExtensionContext) {
         if (count > 0) {
           log(`Disabled ${count} rule(s) via legacy API`);
           rescanActiveEditor();
+          rulesTreeProvider.refresh();
         }
 
         return count;
@@ -1128,6 +1129,7 @@ export function activate(context: vscode.ExtensionContext) {
         if (count > 0) {
           log(`Enabled ${count} rule(s)`);
           rescanActiveEditor();
+          rulesTreeProvider.refresh();
         }
 
         return count;

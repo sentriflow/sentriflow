@@ -1,5 +1,14 @@
 import * as vscode from 'vscode';
-import type { IRule, RulePack, RuleVendor, Tag, TagType, JsonRule } from '@sentriflow/core';
+import type { IRule, RulePack, TagType, JsonRule } from '@sentriflow/core';
+import {
+  CUSTOM_RULES_PACK,
+  groupStateOf,
+  groupStateOfEntries,
+  ruleCategories,
+  ruleState,
+  ruleVendors,
+} from '../services/ruleState';
+import type { DisableSources, PackedRule, RuleState } from '../services/ruleState';
 
 // ============================================================================
 // Utility Functions (DRY)
@@ -38,12 +47,28 @@ export interface TagMeta {
   score?: number;
 }
 
+/** Words for a node's state in tooltips and descriptions. */
+const STATE_WORDS: Record<RuleState, string> = {
+  enabled: 'enabled',
+  disabled: 'disabled',
+  partial: 'partly disabled',
+};
+
+/** Icon colour for a node's state. */
+const STATE_COLORS: Record<RuleState, string> = {
+  enabled: 'testing.iconPassed',
+  disabled: 'testing.iconSkipped',
+  partial: 'testing.iconQueued',
+};
+
 /**
  * Extended tree item with metadata for the rules tree
  */
 export class RuleTreeItem extends vscode.TreeItem {
   public tagId?: string;  // For 'tag' type items - stores the tag name for children lookup
   public tagMeta?: TagMeta;  // For 'tag' type items - stores type and score for tooltip
+  /** Enabled, disabled or partly disabled, from every disable source (see ruleState.ts). */
+  public state: RuleState;
 
   constructor(
     public override readonly label: string,
@@ -53,56 +78,62 @@ export class RuleTreeItem extends vscode.TreeItem {
     public readonly vendorId?: string,
     public readonly categoryId?: string,
     public readonly rule?: IRule,
-    public readonly isEnabled: boolean = true,
+    enabled: boolean = true,
   ) {
     super(label, collapsibleState);
-    // Encode enabled state and custom status in contextValue for conditional menus
-    const customMarker = packName === 'Custom Rules' ? '-custom' : '';
-    this.contextValue = `${itemType}${customMarker}-${isEnabled ? 'enabled' : 'disabled'}`;
+    this.state = enabled ? 'enabled' : 'disabled';
+    this.applyGroupState(this.state);
+  }
+
+  /** True only when every rule under the item runs. */
+  get isEnabled(): boolean {
+    return this.state === 'enabled';
+  }
+
+  /**
+   * Show `state`: `contextValue` `<type>[-custom]-<state>` (the enable and
+   * disable menus match it, and a partly disabled node offers both), the icon
+   * colour, and for a rule a `(disabled)` or `(partly disabled)` description.
+   */
+  applyGroupState(state: RuleState): void {
+    this.state = state;
+    // Encode state and custom status in contextValue for conditional menus
+    const customMarker = this.packName === CUSTOM_RULES_PACK ? '-custom' : '';
+    this.contextValue = `${this.itemType}${customMarker}-${state}`;
     this.updateAppearance();
   }
 
   private updateAppearance(): void {
+    const color = new vscode.ThemeColor(STATE_COLORS[this.state]);
+    const words = STATE_WORDS[this.state];
     switch (this.itemType) {
       case 'pack': {
-        this.iconPath = this.isEnabled
-          ? new vscode.ThemeIcon('package', new vscode.ThemeColor('testing.iconPassed'))
-          : new vscode.ThemeIcon('package', new vscode.ThemeColor('testing.iconSkipped'));
-        this.tooltip = this.isEnabled
-          ? `Pack: ${this.packName} (enabled)`
-          : `Pack: ${this.packName} (disabled)`;
+        this.iconPath = new vscode.ThemeIcon('package', color);
+        this.tooltip = `Pack: ${this.packName} (${words})`;
         break;
       }
 
       case 'vendor':
-        this.iconPath = this.isEnabled
-          ? new vscode.ThemeIcon('server', new vscode.ThemeColor('testing.iconPassed'))
-          : new vscode.ThemeIcon('server', new vscode.ThemeColor('testing.iconSkipped'));
-        this.tooltip = this.isEnabled
-          ? `Vendor: ${this.vendorId} (enabled)`
-          : `Vendor: ${this.vendorId} (disabled)`;
+        this.iconPath = new vscode.ThemeIcon('server', color);
+        this.tooltip = `Vendor: ${this.vendorId} (${words})\n\nThe switch applies to ${this.vendorId} files, for the rules of this pack.`;
         break;
 
       case 'category':
-        this.iconPath = this.isEnabled
-          ? new vscode.ThemeIcon('shield', new vscode.ThemeColor('testing.iconPassed'))
-          : new vscode.ThemeIcon('shield', new vscode.ThemeColor('testing.iconSkipped'));
-        this.tooltip = this.isEnabled
-          ? `Category: ${this.categoryId} (enabled)`
-          : `Category: ${this.categoryId} (disabled)`;
+        this.iconPath = new vscode.ThemeIcon('shield', color);
+        this.tooltip = `Category: ${this.categoryId} (${words})\n\nThe switch applies to the whole pack, under every vendor.`;
         break;
 
       case 'rule': {
         if (!this.rule) break;
-        // Use severity icon with appropriate color
-        // State (enabled/disabled) is shown via toggle button on the right
+        // Severity icon in its severity colour while the rule runs anywhere;
+        // state is also shown by the description and the inline toggle buttons
         const levelIcon = this.getLevelIcon(this.rule.metadata.level);
         const levelColor = this.getLevelColor(this.rule.metadata.level);
         this.iconPath = new vscode.ThemeIcon(
           levelIcon,
-          new vscode.ThemeColor(this.isEnabled ? levelColor : 'testing.iconSkipped')
+          new vscode.ThemeColor(this.state === 'disabled' ? STATE_COLORS.disabled : levelColor)
         );
-        this.description = this.isEnabled ? undefined : '(disabled)';
+        this.description = this.state === 'enabled' ? undefined : `(${words})`;
         this.tooltip = new vscode.MarkdownString();
         this.tooltip.appendMarkdown(`**${this.rule.id}** [${this.rule.metadata.level}]\n\n`);
         if (this.rule.metadata.description) {
@@ -120,16 +151,16 @@ export class RuleTreeItem extends vscode.TreeItem {
         break;
 
       case 'tag':
-        this.iconPath = new vscode.ThemeIcon('tag', new vscode.ThemeColor('charts.orange'));
+        this.iconPath = new vscode.ThemeIcon('tag', color);
         if (this.tagMeta) {
           const tooltip = new vscode.MarkdownString();
-          tooltip.appendMarkdown(`**${this.tagMeta.label}** [${this.tagMeta.type}]\n\n`);
+          tooltip.appendMarkdown(`**${this.tagMeta.label}** [${this.tagMeta.type}] (${words})\n\n`);
           if (this.tagMeta.score !== undefined) {
             tooltip.appendMarkdown(`Score: ${this.tagMeta.score}/10`);
           }
           this.tooltip = tooltip;
         } else {
-          this.tooltip = `Tag: ${this.tagId ?? this.label}`;
+          this.tooltip = `Tag: ${this.tagId ?? this.label} (${words})`;
         }
         break;
     }
@@ -166,14 +197,19 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   private _getDefaultPack: () => RulePack = () => ({ name: 'sf-default', version: '0.0.0', publisher: '', description: '', license: '', priority: 0, rules: [] });
   private _getRegisteredPacks: () => Map<string, RulePack> = () => new Map();
   private _getAllRules: () => IRule[] = () => [];
-  private _getDisabledRulesSet: () => Set<string> = () => new Set();
+  private _getDisableSources: () => DisableSources = () => ({
+    disabledRules: new Set(),
+    packOverrides: {},
+    packsOff: new Set(),
+    defaultRequests: { all: false, rules: new Set(), vendors: new Set() },
+  });
   private _getCustomRules: () => JsonRule[] = () => [];
 
   /** Pack name used for custom rules */
-  private static readonly CUSTOM_RULES_PACK = 'Custom Rules';
+  private static readonly CUSTOM_RULES_PACK = CUSTOM_RULES_PACK;
 
   /** PERF-001: Cache for getAllTags() results to avoid recalculation */
-  private _tagsCache: Map<string, { rules: IRule[]; tagMeta: TagMeta }> | null = null;
+  private _tagsCache: Map<string, { entries: PackedRule[]; tagMeta: TagMeta }> | null = null;
 
   constructor() {}
 
@@ -184,13 +220,13 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
     getDefaultPack: () => RulePack,
     getRegisteredPacks: () => Map<string, RulePack>,
     getAllRules: () => IRule[],
-    getDisabledRulesSet: () => Set<string>,
+    getDisableSources: () => DisableSources,
     getCustomRules?: () => JsonRule[],
   ): void {
     this._getDefaultPack = getDefaultPack;
     this._getRegisteredPacks = getRegisteredPacks;
     this._getAllRules = getAllRules;
-    this._getDisabledRulesSet = getDisabledRulesSet;
+    this._getDisableSources = getDisableSources;
     this._getCustomRules = getCustomRules ?? (() => []);
   }
 
@@ -209,6 +245,36 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   private getGroupingMode(): TreeGrouping {
     const config = vscode.workspace.getConfiguration('sentriflow');
     return config.get<TreeGrouping>('treeGrouping', 'vendor');
+  }
+
+  /**
+   * Every disable source, read the same way the scan reads them
+   * (ruleManager.readDisableSources), so the tree shows what the scan does.
+   */
+  currentSources(): DisableSources {
+    return this._getDisableSources();
+  }
+
+  /** Name of the built-in pack. */
+  private defaultPackName(): string {
+    return this._getDefaultPack().name;
+  }
+
+  /** State of a group of `packName`'s rules. */
+  private stateOf(rules: readonly IRule[], packName: string, sources: DisableSources): RuleState {
+    return groupStateOf(rules, packName, this.defaultPackName(), sources);
+  }
+
+  /**
+   * The rules a node holds, so a command can act on exactly them: the rules
+   * of `packName`, narrowed to `vendorId` and `categoryId` when given.
+   */
+  getNodeRules(packName: string, vendorId?: string, categoryId?: string): IRule[] {
+    return this.getPackRules(packName).filter(
+      (rule) =>
+        (vendorId === undefined || ruleVendors(rule).includes(vendorId)) &&
+        (categoryId === undefined || ruleCategories(rule).includes(categoryId))
+    );
   }
 
   getTreeItem(element: RuleTreeItem): vscode.TreeItem {
@@ -321,7 +387,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   /**
    * Get rules for this pack
    */
-  private getPackRules(packName: string): IRule[] {
+  getPackRules(packName: string): IRule[] {
     // Handle custom rules pack
     if (packName === RulesTreeProvider.CUSTOM_RULES_PACK) {
       // Cast JsonRule[] to IRule[] for display purposes
@@ -340,9 +406,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
    */
   private getPackNodes(): RuleTreeItem[] {
     const items: RuleTreeItem[] = [];
-    const config = vscode.workspace.getConfiguration('sentriflow');
-    const enableDefaultRules = config.get<boolean>('enableDefaultRules', true);
-    const blockedPacks = new Set(config.get<string[]>('blockedPacks', []));
+    const { packsOff } = this.currentSources();
 
     // Default pack
     const defaultPack = this._getDefaultPack();
@@ -355,13 +419,12 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
       undefined,
       undefined,
       undefined,
-      enableDefaultRules,
+      !packsOff.has(defaultPack.name),
     ));
 
     // External packs
     const registeredPacks = this._getRegisteredPacks();
     for (const [name, pack] of registeredPacks) {
-      const isEnabled = !blockedPacks.has(name);
       items.push(new RuleTreeItem(
         `${name} (${pack.rules.length} rules)`,
         vscode.TreeItemCollapsibleState.Collapsed,
@@ -370,12 +433,11 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
         undefined,
         undefined,
         undefined,
-        isEnabled,
+        !packsOff.has(name),
       ));
     }
 
     // Custom rules pack (show if custom rules exist, even if disabled)
-    const customRulesEnabled = config.get<boolean>('customRules.enabled', true);
     const customRules = this._getCustomRules();
     if (customRules.length > 0) {
       items.push(new RuleTreeItem(
@@ -386,203 +448,103 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
         undefined,
         undefined,
         undefined,
-        customRulesEnabled, // Reflect actual enabled state
+        !packsOff.has(RulesTreeProvider.CUSTOM_RULES_PACK), // Reflect actual enabled state
       ));
     }
 
     return items;
+  }
+
+  /** Group rules by vendor (`common` for rules that name none). */
+  private groupByVendor(rules: readonly IRule[]): Map<string, IRule[]> {
+    const vendorRules = new Map<string, IRule[]>();
+    for (const rule of rules) {
+      for (const vendor of ruleVendors(rule)) {
+        const list = vendorRules.get(vendor);
+        if (list) list.push(rule);
+        else vendorRules.set(vendor, [rule]);
+      }
+    }
+    return vendorRules;
+  }
+
+  /** Group rules by category (`Uncategorized` for rules that name none). */
+  private groupByCategory(rules: readonly IRule[]): Map<string, IRule[]> {
+    const categoryRules = new Map<string, IRule[]>();
+    for (const rule of rules) {
+      for (const category of ruleCategories(rule)) {
+        const list = categoryRules.get(category);
+        if (list) list.push(rule);
+        else categoryRules.set(category, [rule]);
+      }
+    }
+    return categoryRules;
+  }
+
+  /** Vendor nodes for `rules` of a pack; `categoryId` is the parent category in `category-vendor`. */
+  private vendorNodes(packName: string, rules: readonly IRule[], categoryId: string | undefined): RuleTreeItem[] {
+    const sources = this.currentSources();
+    const vendorRules = this.groupByVendor(rules);
+    return Array.from(vendorRules.keys()).sort().map((vendor) => {
+      const vendorRuleList = vendorRules.get(vendor) ?? [];
+      const item = new RuleTreeItem(
+        `${vendor} (${vendorRuleList.length} rules)`,
+        vscode.TreeItemCollapsibleState.Collapsed,
+        'vendor',
+        packName,
+        vendor,
+        categoryId, // Store parent category (category-vendor mode)
+      );
+      item.applyGroupState(this.stateOf(vendorRuleList, packName, sources));
+      return item;
+    });
+  }
+
+  /** Category nodes for `rules` of a pack; `vendorId` is the parent vendor in `vendor-category`. */
+  private categoryNodes(packName: string, rules: readonly IRule[], vendorId: string | undefined): RuleTreeItem[] {
+    const sources = this.currentSources();
+    const categoryRules = this.groupByCategory(rules);
+    return Array.from(categoryRules.keys()).sort().map((category) => {
+      const categoryRuleList = categoryRules.get(category) ?? [];
+      const item = new RuleTreeItem(
+        `${category} (${categoryRuleList.length} rules)`,
+        vscode.TreeItemCollapsibleState.Collapsed,
+        'category',
+        packName,
+        vendorId, // Store parent vendor (vendor-category mode)
+        category,
+      );
+      item.applyGroupState(this.stateOf(categoryRuleList, packName, sources));
+      return item;
+    });
   }
 
   /**
    * Get vendor nodes for a pack
    */
   private getVendorNodes(packName: string): RuleTreeItem[] {
-    const items: RuleTreeItem[] = [];
-    const config = vscode.workspace.getConfiguration('sentriflow');
-
-    // Use inspect() to get fresh config values
-    const overridesInspect = config.inspect<Record<string, { disabledVendors?: string[] }>>('packVendorOverrides');
-    const packVendorOverrides = overridesInspect?.workspaceValue
-      ?? overridesInspect?.globalValue
-      ?? overridesInspect?.defaultValue
-      ?? {};
-    const disabledVendors = new Set(packVendorOverrides[packName]?.disabledVendors ?? []);
-
-    const rules = this.getPackRules(packName);
-
-    // Group rules by vendor
-    const vendorRules = new Map<string, IRule[]>();
-    for (const rule of rules) {
-      const vendors = rule.vendor
-        ? (Array.isArray(rule.vendor) ? rule.vendor : [rule.vendor])
-        : ['common'];
-      for (const vendor of vendors) {
-        if (!vendorRules.has(vendor)) {
-          vendorRules.set(vendor, []);
-        }
-        vendorRules.get(vendor)!.push(rule);
-      }
-    }
-
-    // Create vendor nodes
-    const sortedVendors = Array.from(vendorRules.keys()).sort();
-    for (const vendor of sortedVendors) {
-      const vendorRuleList = vendorRules.get(vendor)!;
-      const isEnabled = !disabledVendors.has(vendor);
-      items.push(new RuleTreeItem(
-        `${vendor} (${vendorRuleList.length} rules)`,
-        vscode.TreeItemCollapsibleState.Collapsed,
-        'vendor',
-        packName,
-        vendor,
-        undefined,
-        undefined,
-        isEnabled,
-      ));
-    }
-
-    return items;
+    return this.vendorNodes(packName, this.getPackRules(packName), undefined);
   }
 
   /**
    * Get category nodes for a pack
    */
   private getCategoryNodes(packName: string): RuleTreeItem[] {
-    const items: RuleTreeItem[] = [];
-    const rules = this.getPackRules(packName);
-
-    // Group rules by category
-    const categoryRules = new Map<string, IRule[]>();
-    for (const rule of rules) {
-      const categories = this.getRuleCategories(rule);
-      for (const category of categories) {
-        if (!categoryRules.has(category)) {
-          categoryRules.set(category, []);
-        }
-        categoryRules.get(category)!.push(rule);
-      }
-    }
-
-    // Create category nodes
-    const sortedCategories = Array.from(categoryRules.keys()).sort();
-    for (const category of sortedCategories) {
-      const categoryRuleList = categoryRules.get(category)!;
-      items.push(new RuleTreeItem(
-        `${category} (${categoryRuleList.length} rules)`,
-        vscode.TreeItemCollapsibleState.Collapsed,
-        'category',
-        packName,
-        undefined,
-        category,
-        undefined,
-        true, // Categories don't have enable/disable state yet
-      ));
-    }
-
-    return items;
+    return this.categoryNodes(packName, this.getPackRules(packName), undefined);
   }
 
   /**
    * Get category nodes for a specific vendor within a pack (for vendor-category mode)
    */
   private getCategoryNodesForVendor(packName: string, vendorId: string): RuleTreeItem[] {
-    const items: RuleTreeItem[] = [];
-    const rules = this.getPackRules(packName);
-
-    // Filter rules for this vendor first
-    const vendorRules = rules.filter(rule => {
-      if (!rule.vendor) return vendorId === 'common';
-      if (Array.isArray(rule.vendor)) {
-        return rule.vendor.includes(vendorId as RuleVendor);
-      }
-      return rule.vendor === vendorId;
-    });
-
-    // Group by category
-    const categoryRules = new Map<string, IRule[]>();
-    for (const rule of vendorRules) {
-      const categories = this.getRuleCategories(rule);
-      for (const category of categories) {
-        if (!categoryRules.has(category)) {
-          categoryRules.set(category, []);
-        }
-        categoryRules.get(category)!.push(rule);
-      }
-    }
-
-    // Create category nodes (with vendor context stored for rule filtering)
-    const sortedCategories = Array.from(categoryRules.keys()).sort();
-    for (const category of sortedCategories) {
-      const categoryRuleList = categoryRules.get(category)!;
-      items.push(new RuleTreeItem(
-        `${category} (${categoryRuleList.length} rules)`,
-        vscode.TreeItemCollapsibleState.Collapsed,
-        'category',
-        packName,
-        vendorId, // Store parent vendor
-        category,
-        undefined,
-        true,
-      ));
-    }
-
-    return items;
+    return this.categoryNodes(packName, this.getNodeRules(packName, vendorId), vendorId);
   }
 
   /**
    * Get vendor nodes for a specific category within a pack (for category-vendor mode)
    */
   private getVendorNodesForCategory(packName: string, categoryId: string): RuleTreeItem[] {
-    const items: RuleTreeItem[] = [];
-    const config = vscode.workspace.getConfiguration('sentriflow');
-
-    const overridesInspect = config.inspect<Record<string, { disabledVendors?: string[] }>>('packVendorOverrides');
-    const packVendorOverrides = overridesInspect?.workspaceValue
-      ?? overridesInspect?.globalValue
-      ?? overridesInspect?.defaultValue
-      ?? {};
-    const disabledVendors = new Set(packVendorOverrides[packName]?.disabledVendors ?? []);
-
-    const rules = this.getPackRules(packName);
-
-    // Filter rules for this category first
-    const categoryRules = rules.filter(rule => {
-      const categories = this.getRuleCategories(rule);
-      return categories.includes(categoryId);
-    });
-
-    // Group by vendor
-    const vendorRules = new Map<string, IRule[]>();
-    for (const rule of categoryRules) {
-      const vendors = rule.vendor
-        ? (Array.isArray(rule.vendor) ? rule.vendor : [rule.vendor])
-        : ['common'];
-      for (const vendor of vendors) {
-        if (!vendorRules.has(vendor)) {
-          vendorRules.set(vendor, []);
-        }
-        vendorRules.get(vendor)!.push(rule);
-      }
-    }
-
-    // Create vendor nodes (with category context stored for rule filtering)
-    const sortedVendors = Array.from(vendorRules.keys()).sort();
-    for (const vendor of sortedVendors) {
-      const vendorRuleList = vendorRules.get(vendor)!;
-      const isEnabled = !disabledVendors.has(vendor);
-      items.push(new RuleTreeItem(
-        `${vendor} (${vendorRuleList.length} rules)`,
-        vscode.TreeItemCollapsibleState.Collapsed,
-        'vendor',
-        packName,
-        vendor,
-        categoryId, // Store parent category
-        undefined,
-        isEnabled,
-      ));
-    }
-
-    return items;
+    return this.vendorNodes(packName, this.getNodeRules(packName, undefined, categoryId), categoryId);
   }
 
   /**
@@ -593,37 +555,14 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
     vendorId: string | undefined,
     categoryId: string | undefined
   ): RuleTreeItem[] {
-    const items: RuleTreeItem[] = [];
-    const disabledRules = this._getDisabledRulesSet();
-    const rules = this.getPackRules(packName);
-
-    // Filter rules
-    let filteredRules = rules;
-
-    if (vendorId) {
-      filteredRules = filteredRules.filter(rule => {
-        if (!rule.vendor) return vendorId === 'common';
-        if (Array.isArray(rule.vendor)) {
-          return rule.vendor.includes(vendorId as RuleVendor);
-        }
-        return rule.vendor === vendorId;
-      });
-    }
-
-    if (categoryId) {
-      filteredRules = filteredRules.filter(rule => {
-        const categories = this.getRuleCategories(rule);
-        return categories.includes(categoryId);
-      });
-    }
+    const sources = this.currentSources();
+    const defaultPackName = this.defaultPackName();
 
     // Sort by level (errors first), then by ID
-    filteredRules.sort(compareRulesByLevel);
+    const filteredRules = this.getNodeRules(packName, vendorId, categoryId).sort(compareRulesByLevel);
 
-    // Create rule nodes
-    for (const rule of filteredRules) {
-      const isEnabled = !disabledRules.has(rule.id);
-      items.push(new RuleTreeItem(
+    return filteredRules.map((rule) => {
+      const item = new RuleTreeItem(
         rule.id,
         vscode.TreeItemCollapsibleState.None,
         'rule',
@@ -631,21 +570,10 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
         vendorId,
         categoryId,
         rule,
-        isEnabled,
-      ));
-    }
-
-    return items;
-  }
-
-  /**
-   * Get categories for a rule (no longer falls back to security tags - they are separate)
-   */
-  private getRuleCategories(rule: IRule): string[] {
-    if (rule.category) {
-      return Array.isArray(rule.category) ? rule.category : [rule.category];
-    }
-    return ['Uncategorized'];
+      );
+      item.applyGroupState(ruleState(rule, packName, defaultPackName, sources));
+      return item;
+    });
   }
 
   // ============================================================================
@@ -669,50 +597,41 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   }
 
   /**
-   * Get all tags across all rules, mapped to the rules that have them
-   * Rules with multiple tags will appear under each tag they have
+   * Get all tags across all rules, mapped to the rules that have them, each
+   * with the pack it comes from (a rule that a registered pack overrides
+   * appears once per pack). Takes the built-in pack and registered packs;
+   * rules of a pack that is turned off show as disabled.
    * Returns both the rules and the first Tag object found for metadata display
-   * Only includes rules from enabled packs (respects enableDefaultRules and blockedPacks)
    * PERF-001: Results are cached and invalidated on refresh()
    */
-  private getAllTags(): Map<string, { rules: IRule[]; tagMeta: TagMeta }> {
+  private getAllTags(): Map<string, { entries: PackedRule[]; tagMeta: TagMeta }> {
     // Return cached result if available
     if (this._tagsCache) {
       return this._tagsCache;
     }
 
-    const tagMap = new Map<string, { rules: IRule[]; tagMeta: TagMeta }>();
-    const config = vscode.workspace.getConfiguration('sentriflow');
-    const enableDefaultRules = config.get<boolean>('enableDefaultRules', true);
-    const blockedPacks = new Set(config.get<string[]>('blockedPacks', []));
+    const tagMap = new Map<string, { entries: PackedRule[]; tagMeta: TagMeta }>();
 
-    // Collect rules from enabled packs only
-    const rulesToProcess: IRule[] = [];
-
-    // Include default pack rules only if enabled
-    if (enableDefaultRules) {
-      rulesToProcess.push(...this._getAllRules());
+    const packedRules: PackedRule[] = this._getAllRules().map((rule) => ({
+      rule,
+      pack: this.defaultPackName(),
+    }));
+    for (const [packName, pack] of this._getRegisteredPacks()) {
+      for (const rule of pack.rules) packedRules.push({ rule, pack: packName });
     }
 
-    // Include rules from enabled external packs
-    const registeredPacks = this._getRegisteredPacks();
-    for (const [packName, pack] of registeredPacks) {
-      if (!blockedPacks.has(packName)) {
-        rulesToProcess.push(...pack.rules);
-      }
-    }
-
-    // Build tag map from filtered rules
-    for (const rule of rulesToProcess) {
-      const tags = rule.metadata.tags ?? [];
-      for (const tag of tags) {
-        if (!tagMap.has(tag.label)) {
+    // Build tag map
+    for (const entry of packedRules) {
+      for (const tag of entry.rule.metadata.tags ?? []) {
+        const existing = tagMap.get(tag.label);
+        if (existing) {
+          existing.entries.push(entry);
+        } else {
           tagMap.set(tag.label, {
-            rules: [],
-            tagMeta: { type: tag.type, label: tag.label, score: tag.score }
+            entries: [entry],
+            tagMeta: { type: tag.type, label: tag.label, score: tag.score },
           });
         }
-        tagMap.get(tag.label)!.rules.push(rule);
       }
     }
 
@@ -739,55 +658,60 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
    */
   private getTagItems(): RuleTreeItem[] {
     const tagMap = this.getAllTags();
-    const disabledRules = this._getDisabledRulesSet();
+    const sources = this.currentSources();
+    const defaultPackName = this.defaultPackName();
     const typeFilter = this.getTagTypeFilter();
 
     return Array.from(tagMap.entries())
       .filter(([, { tagMeta }]) => typeFilter === 'all' || tagMeta.type === typeFilter)
       .sort((a, b) => a[0].localeCompare(b[0]))  // Sort alphabetically
-      .map(([tagLabel, { rules, tagMeta }]) => {
-        // Count enabled rules for this tag
-        const enabledCount = rules.filter(r => !disabledRules.has(r.id)).length;
+      .map(([tagLabel, { entries, tagMeta }]) => {
         const item = new RuleTreeItem(
-          `${tagLabel} (${rules.length} rules)`,
+          `${tagLabel} (${entries.length} rules)`,
           vscode.TreeItemCollapsibleState.Collapsed,
           'tag',
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          enabledCount > 0  // Mark as enabled if at least one rule is enabled
         );
         item.tagId = tagLabel;
         item.tagMeta = tagMeta;
+        item.applyGroupState(groupStateOfEntries(entries, defaultPackName, sources));
         return item;
       });
   }
 
   /**
-   * Get rule items for a specific tag
+   * Get rule items for a specific tag; each carries its pack, so its state
+   * and its enable and disable actions are the pack's.
    */
   private getRulesForTag(tagId: string): RuleTreeItem[] {
-    const tagMap = this.getAllTags();
-    const entry = tagMap.get(tagId);
-    const rules = entry?.rules ?? [];
-    const disabledRules = this._getDisabledRulesSet();
+    const entries = this.getAllTags().get(tagId)?.entries ?? [];
+    const sources = this.currentSources();
+    const defaultPackName = this.defaultPackName();
 
-    // Sort by level (errors first), then by ID
-    const sortedRules = [...rules].sort(compareRulesByLevel);
+    // Sort by level (errors first), then by ID, then by pack
+    const sorted = [...entries].sort(
+      (a, b) => compareRulesByLevel(a.rule, b.rule) || a.pack.localeCompare(b.pack)
+    );
+    const packCounts = new Map<string, number>();
+    for (const entry of entries) {
+      packCounts.set(entry.rule.id, (packCounts.get(entry.rule.id) ?? 0) + 1);
+    }
 
-    return sortedRules.map(rule => {
-      const isEnabled = !disabledRules.has(rule.id);
-      return new RuleTreeItem(
+    return sorted.map(({ rule, pack }) => {
+      const item = new RuleTreeItem(
         rule.id,
         vscode.TreeItemCollapsibleState.None,
         'rule',
-        undefined,  // No pack context for tag-based view
+        pack,
         undefined,
         undefined,
         rule,
-        isEnabled
       );
+      item.applyGroupState(ruleState(rule, pack, defaultPackName, sources));
+      // Name the pack when the same id comes from several packs
+      if ((packCounts.get(rule.id) ?? 0) > 1) {
+        item.description = [pack, item.description].filter(Boolean).join(' ');
+      }
+      return item;
     });
   }
 }

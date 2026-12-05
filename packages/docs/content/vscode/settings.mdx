@@ -96,14 +96,30 @@ Names of rule packs, registered by other extensions, that should not be loaded.
 }
 ```
 
-### sentriflow.packVendorOverrides
+### sentriflow.packOverrides
 
-Per-pack vendor settings. Manage them with **SentriFlow: Show Rule Packs** or the toggles in the Rules tree.
+Vendors and categories turned off per rule pack, keyed by pack name (`sf-default` is the built-in pack, `Custom Rules` your custom rules). Manage them with the toggles in the Rules tree, the vendor chips in the Settings view or **SentriFlow: Show Rule Packs**.
 
 | Property | Value |
 |----------|-------|
 | Type | `object` |
 | Default | `{}` |
+
+Each pack entry has two lists:
+
+- `disabledVendors`: the pack's rules for these vendors do not run on files of that vendor. A rule shared by several vendors keeps running for the others; `common` turns off the rules that apply to every vendor.
+- `disabledCategories`: the pack's rules in these categories do not run, for any vendor. `Uncategorized` stands for rules without a category.
+
+```json
+{
+  "sentriflow.packOverrides": {
+    "sf-default": {
+      "disabledVendors": ["cisco-nxos"],
+      "disabledCategories": ["Logging"]
+    }
+  }
+}
+```
 
 ## Custom Rules
 

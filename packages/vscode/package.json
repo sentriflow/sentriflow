@@ -468,12 +468,12 @@
       "view/item/context": [
         {
           "command": "sentriflow.disableTreeItem",
-          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-enabled$/",
+          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-(enabled|partial)$/",
           "group": "inline@1"
         },
         {
           "command": "sentriflow.enableTreeItem",
-          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-disabled$/",
+          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-(disabled|partial)$/",
           "group": "inline@1"
         },
         {
@@ -483,12 +483,12 @@
         },
         {
           "command": "sentriflow.disableTreeItem",
-          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-enabled$/",
+          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-(enabled|partial)$/",
           "group": "1_toggle@1"
         },
         {
           "command": "sentriflow.enableTreeItem",
-          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-disabled$/",
+          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-(disabled|partial)$/",
           "group": "1_toggle@1"
         },
         {
@@ -627,10 +627,10 @@
           "default": [],
           "description": "List of rule pack names to block from loading (e.g., [\"acme-security\"])"
         },
-        "sentriflow.packVendorOverrides": {
+        "sentriflow.packOverrides": {
           "type": "object",
           "default": {},
-          "description": "Per-pack vendor settings. Use the 'SentriFlow: Show Rule Packs' command to manage.",
+          "description": "Vendors and categories turned off per rule pack, keyed by pack name. A vendor applies to files of that vendor; a category applies to the whole pack. Managed from the Rules view and the 'SentriFlow: Show Rule Packs' command.",
           "additionalProperties": {
             "type": "object",
             "properties": {
@@ -638,9 +638,18 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "description": "Vendor ids whose rules in this pack do not run on files of that vendor ('common' for rules that name no vendor)."
+              },
+              "disabledCategories": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Categories whose rules in this pack do not run ('Uncategorized' for rules that name none)."
               }
-            }
+            },
+            "additionalProperties": false
           }
         },
         "sentriflow.disabledRules": {

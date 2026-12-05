@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `sentriflow.packVendorOverrides` is renamed `sentriflow.packOverrides`, and each pack entry now also holds `disabledCategories`. The old setting is not read; turn the vendors off again in the Rules view.
+- A vendor switch now applies per file vendor, also in packs from other extensions: turning off `cisco-ios` stops a rule shared by IOS and NX-OS on IOS files only (such a rule was skipped only when all its vendors were off).
+
+### Fixed
+- Turning off a vendor in the built-in `sf-default` pack now stops its rules in scans; it was saved but ignored.
+- Turning off a category in the Rules view now works: its rules stop running and show as disabled under every grouping, and vendors and tags holding them show *partly disabled*.
+
 ## [0.6.1] - 2026-12-04
 
 ### Changed

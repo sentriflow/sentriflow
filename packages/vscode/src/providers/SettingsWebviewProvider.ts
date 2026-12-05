@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as crypto from 'crypto';
 import type { IRule, RulePack, RuleVendor } from '@sentriflow/core';
+import { readDisableSources, updatePackOverride, updateRuleIds } from '../services/ruleManager';
 
 /**
  * Provides a webview-based settings panel for SentriFlow configuration
@@ -60,6 +61,9 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
         case 'enableRule':
           await this._enableRule(message.ruleId);
           break;
+        case 'setPackVendor':
+          await this._setPackVendor(message.pack, message.vendor, message.disabled);
+          break;
       }
     });
 
@@ -89,10 +93,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       ipFilterSpecialRanges: config.get<boolean>('ipAddresses.filterSpecialRanges', false),
       enableDefaultRules: config.get<boolean>('enableDefaultRules', true),
       blockedPacks: config.get<string[]>('blockedPacks', []),
-      packVendorOverrides: config.get<Record<string, { disabledVendors?: string[] }>>(
-        'packVendorOverrides',
-        {}
-      ),
+      packOverrides: readDisableSources().packOverrides,
       disabledRules: Array.from(this._getDisabledRulesSet()),
     };
 
@@ -105,7 +106,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       ruleCount: this._getAllRules().length,
       isEnabled: settings.enableDefaultRules,
       vendors: this._getVendorsForPack(defaultPack.name),
-      disabledVendors: settings.packVendorOverrides[defaultPack.name]?.disabledVendors ?? [],
+      disabledVendors: settings.packOverrides[defaultPack.name]?.disabledVendors ?? [],
     });
 
     for (const [name, pack] of this._getRegisteredPacks()) {
@@ -115,7 +116,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
         ruleCount: pack.rules.length,
         isEnabled: !settings.blockedPacks.includes(name),
         vendors: this._getVendorsForPack(name),
-        disabledVendors: settings.packVendorOverrides[name]?.disabledVendors ?? [],
+        disabledVendors: settings.packOverrides[name]?.disabledVendors ?? [],
       });
     }
 
@@ -191,25 +192,23 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     await this._sendSettings();
   }
 
-  private async _toggleRule(ruleId: string): Promise<void> {
-    const config = vscode.workspace.getConfiguration('sentriflow');
-    const disabledRules = config.get<string[]>('disabledRules', []);
-    const isDisabled = disabledRules.includes(ruleId);
-
-    const newDisabledRules = isDisabled
-      ? disabledRules.filter((id) => id !== ruleId)
-      : [...disabledRules, ruleId];
-
-    await config.update('disabledRules', newDisabledRules, this._getConfigTarget());
+  private async _toggleRule(ruleId: unknown): Promise<void> {
+    if (typeof ruleId !== 'string' || ruleId.length === 0) return;
+    const isDisabled = this._getDisabledRulesSet().has(ruleId);
+    await updateRuleIds(undefined, isDisabled ? { enable: [ruleId] } : { disable: [ruleId] });
     await this._sendSettings();
   }
 
-  private async _enableRule(ruleId: string): Promise<void> {
-    const config = vscode.workspace.getConfiguration('sentriflow');
-    const disabledRules = config.get<string[]>('disabledRules', []);
-    const newDisabledRules = disabledRules.filter((id) => id !== ruleId);
+  private async _enableRule(ruleId: unknown): Promise<void> {
+    if (typeof ruleId !== 'string' || ruleId.length === 0) return;
+    await updateRuleIds(undefined, { enable: [ruleId] });
+    await this._sendSettings();
+  }
 
-    await config.update('disabledRules', newDisabledRules, this._getConfigTarget());
+  /** A vendor chip: turn the vendor off or on for the pack, keeping its other switches. */
+  private async _setPackVendor(pack: unknown, vendor: unknown, disabled: unknown): Promise<void> {
+    if (typeof pack !== 'string' || typeof vendor !== 'string' || typeof disabled !== 'boolean') return;
+    await updatePackOverride(pack, disabled ? { disableVendors: [vendor] } : { enableVendors: [vendor] });
     await this._sendSettings();
   }
 
@@ -626,27 +625,13 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
             const chip = document.createElement('span');
             chip.className = 'vendor-chip' + (pack.disabledVendors.includes(v) ? ' disabled' : '');
             chip.textContent = v;
+            chip.title = 'Turn ' + v + ' off or on for this pack (applies to ' + v + ' files)';
             chip.addEventListener('click', () => {
-              const isDisabled = pack.disabledVendors.includes(v);
-              const overrides = currentSettings.packVendorOverrides || {};
-              const packOverride = overrides[pack.name] || { disabledVendors: [] };
-              const disabledVendors = packOverride.disabledVendors || [];
-
-              const newDisabledVendors = isDisabled
-                ? disabledVendors.filter(vendor => vendor !== v)
-                : [...disabledVendors, v];
-
-              const newOverrides = { ...overrides };
-              if (newDisabledVendors.length > 0) {
-                newOverrides[pack.name] = { disabledVendors: newDisabledVendors };
-              } else {
-                delete newOverrides[pack.name];
-              }
-
               vscode.postMessage({
-                command: 'updateSetting',
-                key: 'packVendorOverrides',
-                value: Object.keys(newOverrides).length > 0 ? newOverrides : undefined,
+                command: 'setPackVendor',
+                pack: pack.name,
+                vendor: v,
+                disabled: !pack.disabledVendors.includes(v),
               });
             });
             chipsContainer.appendChild(chip);

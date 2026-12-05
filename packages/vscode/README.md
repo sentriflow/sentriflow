@@ -88,7 +88,9 @@ Rules are listed by pack, then by vendor (or by category; see `sentriflow.treeGr
 ```
 <!-- rule-sample:end -->
 
-- Use the inline toggle to enable or disable a pack, a vendor within a pack, a category or a single rule.
+- Use the inline toggle to enable or disable a pack, a vendor within a pack, a category within a pack or a single rule. A vendor switch applies to files of that vendor: turning off `cisco-ios` stops a rule shared by IOS and NX-OS on IOS files only. A category switch applies to the whole pack, also when you use it under a vendor.
+- Every node shows the effective state of its rules, whichever way they were turned off (by rule, vendor, category or pack): *enabled*, *disabled* or *partly disabled*. A partly disabled node offers both **Enable** and **Disable**, and a rule that runs for some of its vendors only is marked `(partly disabled)`.
+- **Enable** turns every rule under the node fully on. Enabling one rule under a disabled vendor or category turns that vendor or category back on and adds its other disabled rules to `sentriflow.disabledRules`, so only the rule you chose comes back.
 - Right-click a rule to copy its id, copy it to your custom rules or view its details.
 - The **By Tag** section groups rules by tag; a rule with several tags appears under each. Hide it with `sentriflow.showTagsSection` or narrow it with **SentriFlow: Filter Tags by Type...**.
 
@@ -212,7 +214,7 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 | `sentriflow.enableDefaultRules` | Run the built-in rules; set to `false` to use only custom rules and packs from other extensions | `true` |
 | `sentriflow.disabledRules` | Rule ids to disable everywhere | `[]` |
 | `sentriflow.blockedPacks` | Rule pack names that are not loaded | `[]` |
-| `sentriflow.packVendorOverrides` | Vendors disabled per pack; managed from the Rules view and **SentriFlow: Show Rule Packs** | `{}` |
+| `sentriflow.packOverrides` | Vendors (`disabledVendors`) and categories (`disabledCategories`) turned off per pack; managed from the Rules view, the Settings view and **SentriFlow: Show Rule Packs** | `{}` |
 | `sentriflow.treeGrouping` | Rules view grouping under each pack: `vendor`, `category`, `category-vendor` or `vendor-category` | `vendor` |
 | `sentriflow.showTagsSection` | Show the By Tag section in the Rules view | `true` |
 | `sentriflow.tagTypeFilter` | Tag type shown in the By Tag section: `all`, `security`, `operational`, `compliance` or `general` | `all` |

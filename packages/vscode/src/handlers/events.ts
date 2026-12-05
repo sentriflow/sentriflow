@@ -171,8 +171,11 @@ export function onConfigurationChange(
     }
   }
 
-  if (event.affectsConfiguration('sentriflow.enableDefaultRules')) {
-    log('Default rules setting changed');
+  if (
+    event.affectsConfiguration('sentriflow.enableDefaultRules') ||
+    event.affectsConfiguration('sentriflow.customRules.enabled')
+  ) {
+    log('Default or custom rules setting changed');
     // Update tree view, settings webview, and re-scan
     state.rulesTreeProvider.refresh();
     state.settingsWebviewProvider.refresh();
@@ -188,15 +191,19 @@ export function onConfigurationChange(
     rescanActiveEditor();
   }
 
-  if (event.affectsConfiguration('sentriflow.packVendorOverrides')) {
-    log('Pack vendor overrides changed');
-    // Update tree view, settings webview, and re-scan
+  if (event.affectsConfiguration('sentriflow.packOverrides')) {
+    log('Pack overrides changed');
+    // Vendor and category switches are applied when rules are assembled: rebuild the index
+    state.rulesVersion++;
     state.rulesTreeProvider.refresh();
     state.settingsWebviewProvider.refresh();
     rescanActiveEditor();
   }
 
-  if (event.affectsConfiguration('sentriflow.disabledRules')) {
+  if (
+    event.affectsConfiguration('sentriflow.disabledRules') ||
+    event.affectsConfiguration('sentriflow.customRules.disabledRules')
+  ) {
     const config = vscode.workspace.getConfiguration('sentriflow');
     const disabledRules = config.get<string[]>('disabledRules', []);
     log(`Disabled rules setting changed: ${JSON.stringify(disabledRules)}`);
