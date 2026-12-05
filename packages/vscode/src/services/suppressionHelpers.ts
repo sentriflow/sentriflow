@@ -155,7 +155,7 @@ function relativeInside(root: string, absPath: string, p: PathApi = nodePath): s
  * The `file` value of an entry for a target under `root`: the relative path
  * of a file, `<folder>/**` for a folder, `**` for the root folder itself;
  * undefined outside the root. Separators become `/` first; then `*`, `?`,
- * `[`, `]`, `{`, `}` and `\` in the names are escaped, so the entry covers
+ * `[`, `]`, `{`, `}` and `\` in the names are escaped, so the entry matches
  * exactly that path. The `/**` suffix stays a glob.
  */
 export function suppressionPattern(
