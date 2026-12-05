@@ -109,6 +109,24 @@ describe('source text', () => {
         expect(sourceFileName('https://www.rfc-editor.org/rfc/rfc8221')).toBe('www.rfc-editor.org_rfc_rfc8221');
         expect(sourceFileName('https://example.com/docs/a b/page.html')).toBe('example.com_docs_a_b_page.html');
     });
+
+    it('shortens a long name to a stable one of 200 characters or fewer, distinct per URL', () => {
+        const prefix = `https://example.com/${'guide/'.repeat(40)}`;
+        const a = `${prefix}chapter_0101.html`;
+        const b = `${prefix}chapter_0102.html`;
+        const nameA = sourceFileName(a);
+        expect(nameA.length).toBeLessThanOrEqual(200);
+        expect(nameA).toMatch(/^example\.com_guide_guide_.*_[0-9a-f]{16}$/);
+        expect(nameA.slice(0, 150)).toBe(`example.com_${'guide_'.repeat(40)}`.slice(0, 150));
+        expect(sourceFileName(a)).toBe(nameA);
+        expect(sourceFileName(b)).not.toBe(nameA);
+        expect(sourceFileName(b).length).toBeLessThanOrEqual(200);
+    });
+
+    it('keeps a name of 200 characters unchanged', () => {
+        const url = `https://${'a'.repeat(200)}`;
+        expect(sourceFileName(url)).toBe('a'.repeat(200));
+    });
 });
 
 describe('source-runs command', () => {
