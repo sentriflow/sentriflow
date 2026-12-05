@@ -6899,6 +6899,73 @@ no web-management plaintext
 `,
     },
     // ---- Aruba WLC (ArubaOS): ported rules
+    'ARUWLC-WLAN-001': {
+        vendor: 'arubawlc',
+        fail: `wlan ssid-profile "guest"
+   essid "Guest"
+   opmode opensystem
+!
+`,
+        pass: `wlan ssid-profile "guest"
+   essid "Guest"
+   opmode wpa2-aes
+!
+`,
+    },
+    'ARUWLC-WLAN-003': {
+        vendor: 'arubawlc',
+        fail: `wlan ssid-profile "corp"
+   opmode wpa2-aes
+!
+`,
+        pass: `wlan ssid-profile "corp"
+   essid "Corp"
+   opmode wpa2-aes
+!
+`,
+    },
+    'ARUWLC-VAP-001': {
+        vendor: 'arubawlc',
+        fail: `wlan virtual-ap "corp"
+   ssid-profile "corp"
+   vlan 10
+!
+`,
+        pass: `wlan virtual-ap "corp"
+   aaa-profile "corp-aaa"
+   ssid-profile "corp"
+   vlan 10
+!
+`,
+    },
+    'ARUWLC-VAP-002': {
+        vendor: 'arubawlc',
+        fail: `wlan virtual-ap "corp"
+   aaa-profile "corp-aaa"
+   vlan 10
+!
+`,
+        pass: `wlan virtual-ap "corp"
+   aaa-profile "corp-aaa"
+   ssid-profile "corp"
+   vlan 10
+!
+`,
+    },
+    'ARUWLC-VAP-003': {
+        vendor: 'arubawlc',
+        fail: `wlan virtual-ap "corp"
+   aaa-profile "corp-aaa"
+   ssid-profile "corp"
+!
+`,
+        pass: `wlan virtual-ap "corp"
+   aaa-profile "corp-aaa"
+   ssid-profile "corp"
+   vlan 10
+!
+`,
+    },
     'ARU-WLC-001': {
         vendor: 'arubawlc',
         fail: `control-plane-security
