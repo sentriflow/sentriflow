@@ -4518,18 +4518,18 @@ interface GigabitEthernet0/0/1
     'HUAWEI-IF-006': {
         vendor: 'huawei',
         fail: `interface Vlanif10
- ip address 10.1.10.1 255.255.255.0
+ ip address 192.0.2.1 255.255.255.0
  ip directed-broadcast enable
 `,
         pass: `interface Vlanif10
- ip address 10.1.10.1 255.255.255.0
+ ip address 192.0.2.1 255.255.255.0
  undo ip directed-broadcast enable
 `,
     },
     'HUAWEI-IF-007': {
         vendor: 'huawei',
         fail: `interface Vlanif10
- ip address 10.1.10.1 255.255.255.0
+ ip address 192.0.2.1 255.255.255.0
  arp-proxy enable
 `,
         // A Layer 2 port has no ARP proxy.
@@ -4537,7 +4537,7 @@ interface GigabitEthernet0/0/1
  port link-type access
 #
 interface Vlanif10
- ip address 10.1.10.1 255.255.255.0
+ ip address 192.0.2.1 255.255.255.0
  undo arp proxy enable
 `,
     },
@@ -4683,6 +4683,61 @@ header login information "Authorized access only"
  local-user admin1 password irreversible-cipher ********
  local-user admin1 privilege level 15
  local-user admin1 service-type ssh
+`,
+    },
+    'HUAWEI-IF-001': {
+        vendor: 'huawei',
+        fail: `interface GigabitEthernet0/0/1
+ undo shutdown
+ port link-type access
+ port default vlan 10
+`,
+        pass: `interface GigabitEthernet0/0/1
+ description to-floor-2
+ undo shutdown
+ port link-type access
+ port default vlan 10
+`,
+    },
+    'HUAWEI-IF-002': {
+        vendor: 'huawei',
+        fail: `interface GigabitEthernet0/0/1
+ undo shutdown
+ port link-type access
+ port default vlan 10
+`,
+        pass: `interface GigabitEthernet0/0/1
+ undo shutdown
+ port link-type access
+ port default vlan 10
+ stp edged-port enable
+`,
+    },
+    'HUAWEI-IF-003': {
+        vendor: 'huawei',
+        fail: `interface GigabitEthernet0/0/24
+ undo shutdown
+ port link-type trunk
+ port trunk allow-pass vlan all
+`,
+        pass: `interface GigabitEthernet0/0/24
+ undo shutdown
+ port link-type trunk
+ port trunk allow-pass vlan 10 20
+`,
+    },
+    'HUAWEI-IF-004': {
+        vendor: 'huawei',
+        fail: `interface GigabitEthernet0/0/1
+ undo shutdown
+ port link-type access
+ port default vlan 10
+`,
+        pass: `interface GigabitEthernet0/0/1
+ undo shutdown
+ port link-type access
+ port default vlan 10
+ port-security enable
 `,
     },
     // ---- Nokia SR OS: ported rules
