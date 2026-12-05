@@ -1,6 +1,6 @@
 title: "Spanning tree check that never reports a finding"
 checks: |
-  Reads each Aruba AOS-Switch line that starts with `spanning-tree`, at any depth and in any case, and passes it as spanning tree being configured. The rule is written to report a line that contains `no spanning-tree`, but such a line starts with `no`, so the rule never reads it: a configuration with `no spanning-tree` gets no result, as does one with no `spanning-tree` line at all. The rule therefore never reports a finding.
+  Reads each Aruba AOS-Switch line that starts with `spanning-tree`, at any depth and in any case, and passes it as spanning tree being configured. The rule is written to report a line that contains `no spanning-tree`, but such a line starts with `no`, so the rule never reads it: a configuration with `no spanning-tree` gets no result, as does one with no `spanning-tree` line at all. The only line it reports is a `spanning-tree` line that has the text `no spanning-tree` further along, for example inside a quoted value, so in practice it never reports a finding.
 
   Any line that starts with `spanning-tree` passes, including a per-trunk setting. HPE's AOS-S 16.11 Management and Configuration Guide for the 2930M/F says that a trunk of the non-protocol `trunk` type gets the line `spanning-tree Trk<n> priority 4` in the running configuration even while spanning tree is off (p. 131), and the rule passes that line too.
 

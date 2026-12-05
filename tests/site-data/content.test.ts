@@ -106,7 +106,7 @@ describe('content files in the repository', () => {
         // JUN-MGMT-008 reports the console form a device prints on one line.
         expect(content.rules.get('JUN-MGMT-008')?.knownIssue).toContain('ports { console log-out-on-disconnect; }');
         const marked = [...content.rules.entries()].filter(([, r]) => r.knownIssue !== undefined).map(([id]) => id);
-        expect(marked.sort()).toEqual([...ids, 'JUN-MGMT-008', 'AOSCX-L2-003'].sort());
+        expect(marked.sort()).toEqual([...ids, 'JUN-MGMT-008', 'AOSCX-L2-003', 'AOSSW-L2-002'].sort());
     });
 
     it('lists every vendor, Tier 1 first', () => {
