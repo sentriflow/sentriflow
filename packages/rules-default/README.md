@@ -64,7 +64,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NET-ACCESS-001` | cisco-ios | warning | Network-Segmentation | - |
 | `NET-ACCESS-002` | cisco-ios, cisco-nxos | error | Network-Segmentation | - |
 | `NET-ACCESS-004` | cisco-ios | warning | Network-Segmentation | - |
-| `JSON-CISCO-002` | cisco-ios | info | Network-Segmentation | Access ports should have spanning-tree portfast enabled |
+| `NET-ACCESS-005` | cisco-ios | info | Network-Segmentation | Access ports should have spanning-tree portfast enabled |
 | `NET-VLAN-004` | cisco-ios, cisco-nxos | warning | Network-Segmentation | - |
 | `NET-MGMT-001` | cisco-ios | error | Session-Management | - |
 | `NET-MGMT-003` | cisco-ios, cisco-nxos | warning | Session-Management | - |

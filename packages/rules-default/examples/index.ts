@@ -92,7 +92,7 @@ export const RULE_EXAMPLES: Readonly<Record<string, RuleExample>> = {
  switchport trunk allowed vlan 10,20
 `,
     },
-    'JSON-CISCO-002': {
+    'NET-ACCESS-005': {
         vendor: 'cisco',
         // "spanning-tree portfast disable" is not PortFast.
         fail: `interface GigabitEthernet1/0/2

@@ -90,3 +90,9 @@
   vendor: cisco-ios
   removedIn: 0.14.0
   reason: Removed in 0.14.0 because it reported only a name line with no value under a VLAN on Cisco IOS and NX-OS, which IOS rejects as an incomplete command, so it could not fail on a configuration a switch writes.
+- id: JSON-CISCO-002
+  title: Access ports should have spanning-tree portfast enabled
+  vendor: cisco-ios
+  removedIn: 0.14.0
+  reason: Renamed in 0.14.0 to NET-ACCESS-005 when it became a TypeScript rule, which reads the global spanning-tree portfast default as well as the interface.
+  replacedBy: NET-ACCESS-005

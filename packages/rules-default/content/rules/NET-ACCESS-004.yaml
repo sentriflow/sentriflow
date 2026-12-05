@@ -4,7 +4,7 @@ checks: |
 
   A PortFast port passes with `spanning-tree bpduguard enable`, or with the global `spanning-tree portfast bpduguard default` (or its `edge` form) and no `spanning-tree bpduguard disable` line. Otherwise it is a `warning`, at the interface line: `spanning-tree bpduguard disable` turns BPDU guard off even when the global line is there. Statements are read word by word, in any letter case and with any spacing. When a port has more than one line of a kind, the last one counts. A port with no `switchport mode` line, or in a dynamic mode, is not counted as getting PortFast from the global line, although that line covers every port that is not trunking.
 
-  JSON-CISCO-002 checks the opposite side: it reports an access port without PortFast and passes PortFast without BPDU guard, which this rule reports.
+  NET-ACCESS-005 checks the opposite side: it reports an access port without PortFast and passes PortFast without BPDU guard, which this rule reports.
 why: |
   PortFast moves a port straight from blocking to forwarding, bypassing the spanning tree listening and learning states. Cisco's Catalyst 9300 Layer 2 configuration guide says to use it only on ports connected to a single end station. Enabled on a port connected to a switch or hub, it could prevent spanning tree from detecting and disabling loops, which could cause broadcast storms and address-learning problems.
 

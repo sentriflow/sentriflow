@@ -507,20 +507,21 @@ export const AccessBpduGuard: IRule = {
 };
 
 /**
- * JSON-CISCO-002: Access ports should have spanning-tree portfast enabled
+ * NET-ACCESS-005: Access ports should have spanning-tree portfast enabled
  *
  * Judges ports whose last `switchport mode` line is `access`. PortFast is read
  * as NET-ACCESS-004 reads it (portfastSourceOf): an interface line that turns
  * it on, or the global `spanning-tree portfast [edge] default`.
  * `spanning-tree portfast disable` and `network` leave it off.
  *
- * This rule was a JSON rule. A JSON rule's check reads only the interface, so
- * it could not see the global default; it keeps its id, so suppressions and
- * per-rule settings keep working.
+ * Until 0.14.0 this was the JSON rule JSON-CISCO-002. A JSON rule's check
+ * reads only the interface, so it could not see the global default; as a
+ * TypeScript rule it was renamed (content/removed-rules.yaml records the old
+ * id with this one as its replacement).
  * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/lyr2/b_1712_lyr2_9300_cg/configuring_optional_spanning_tree_features.html
  */
 export const AccessPortfast: IRule = {
-  id: 'JSON-CISCO-002',
+  id: 'NET-ACCESS-005',
   selector: 'interface',
   vendor: 'cisco-ios',
   category: 'Network-Segmentation',
@@ -533,25 +534,25 @@ export const AccessPortfast: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     if (!isPhysicalPort(node.id) || isShutdown(node)) {
-      return { passed: true, message: 'Not applicable.', ruleId: 'JSON-CISCO-002', nodeId: node.id, level: 'info', loc: node.loc };
+      return { passed: true, message: 'Not applicable.', ruleId: 'NET-ACCESS-005', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
     if (switchportModeOf(node)?.[0] !== 'access') {
-      return { passed: true, message: 'Not set to access mode.', ruleId: 'JSON-CISCO-002', nodeId: node.id, level: 'info', loc: node.loc };
+      return { passed: true, message: 'Not set to access mode.', ruleId: 'NET-ACCESS-005', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
     const portfast = portfastSourceOf(node, context);
     if (portfast === 'interface') {
-      return { passed: true, message: 'PortFast is enabled on the interface.', ruleId: 'JSON-CISCO-002', nodeId: node.id, level: 'info', loc: node.loc };
+      return { passed: true, message: 'PortFast is enabled on the interface.', ruleId: 'NET-ACCESS-005', nodeId: node.id, level: 'info', loc: node.loc };
     }
     if (portfast === 'global') {
-      return { passed: true, message: 'PortFast applies from the global "spanning-tree portfast default".', ruleId: 'JSON-CISCO-002', nodeId: node.id, level: 'info', loc: node.loc };
+      return { passed: true, message: 'PortFast applies from the global "spanning-tree portfast default".', ruleId: 'NET-ACCESS-005', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
     return {
       passed: false,
       message: `Access port ${node.id} should have spanning-tree portfast enabled`,
-      ruleId: 'JSON-CISCO-002',
+      ruleId: 'NET-ACCESS-005',
       nodeId: node.id,
       level: 'info',
       loc: node.loc,

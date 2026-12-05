@@ -35,3 +35,16 @@ describe('rules that could not fail are removed', () => {
         });
     }
 });
+
+describe('renamed rules', () => {
+    const removed = loadContent(join(import.meta.dir, '../../content')).removed;
+    const active = new Set([...allRules, ...allJsonRules].map((r) => r.id));
+
+    test('JSON-CISCO-002 is renamed NET-ACCESS-005 in 0.14.0', () => {
+        expect(active.has('JSON-CISCO-002')).toBe(false);
+        expect(active.has('NET-ACCESS-005')).toBe(true);
+        const entry = removed.find((r) => r.id === 'JSON-CISCO-002');
+        expect(entry?.removedIn).toBe('0.14.0');
+        expect(entry?.replacedBy).toBe('NET-ACCESS-005');
+    });
+});
