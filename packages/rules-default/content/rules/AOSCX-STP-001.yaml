@@ -4,7 +4,7 @@ checks: |
 
   Because only the start of the line is compared, `spanning-tree bpdu-guard timeout <seconds>` also counts as bridge protocol data unit (BPDU) guard, although HPE's AOS-CX 10.13 CLI guide for the 9300 lists it as a separate command that sets a re-enable timer (pp. 1128-1129). AOSCX-STP-002 asks for `admin-edge` on access ports; once a port has it, this rule asks for BPDU guard on the same port.
 why: |
-  BPDU guard disables a port that receives spanning tree bridge protocol data units (BPDUs). HPE's AOS-CX 10.13 CLI guide for the 9300 presents it as a way to keep spoofed BPDUs out of the active Multiple Spanning Tree Protocol (MSTP) topology, typically applied to edge ports that lead to end-user devices which do not run MSTP. If such a port receives an MSTP BPDU, the switch disables the port and alerts the network manager with a Simple Network Management Protocol (SNMP) trap.
+  Bridge protocol data unit (BPDU) guard disables a port that receives spanning tree BPDUs. HPE's AOS-CX 10.13 CLI guide for the 9300 presents it as a way to keep spoofed BPDUs out of the active Multiple Spanning Tree Protocol (MSTP) topology, typically applied to edge ports that lead to end-user devices which do not run MSTP. An MSTP BPDU arriving on a protected port takes that port out of service, and a Simple Network Management Protocol (SNMP) trap tells whoever runs the network.
 
   An `admin-edge` port goes straight to the forwarding state when spanning tree is being set up, without first watching for BPDUs as an `admin-network` port does (p. 1144). A port that BPDU guard disables stays down until someone enables it again, unless you set `spanning-tree bpdu-guard timeout` (p. 1128).
 sources:

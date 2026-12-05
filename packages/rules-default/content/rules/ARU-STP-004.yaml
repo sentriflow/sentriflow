@@ -6,7 +6,7 @@ checks: |
 why: |
   Loop protection looks for loops by sending its own packets out of a port, at an interval of 5 seconds unless you change it. HPE's AOS-CX 10.13 CLI guide for the 9300 says that, by default, when a loop is detected the switch disables the port that sent the packet (`tx-disable`); the other actions disable both ports, or only report the loop with a Simple Network Management Protocol (SNMP) trap and a log message. `loop-protect re-enable-timer` sets a time after which a port disabled this way is enabled again, and that timer is off by default.
 
-  By default, the packets go out only on a port's access and native VLANs; other VLANs a trunk allows must be added with `loop-protect vlan`. Loop protection works only on layer 2 interfaces, and a port changed to layer 3 loses its loop protection settings.
+  By default, the packets go out only on a port's access and native VLANs; other VLANs a trunk allows must be added with `loop-protect vlan`. It needs a layer 2 interface: turning a port into a layer 3 interface wipes its loop protection settings.
 sources:
   - title: "AOS-CX 10.13 CLI Guide (9300): loop-protect, p. 980"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf

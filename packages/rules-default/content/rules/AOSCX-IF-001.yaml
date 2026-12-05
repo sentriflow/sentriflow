@@ -2,13 +2,15 @@ title: "Ports and LAG interfaces that are not shut down should have a descriptio
 checks: |
   Reads each AOS-CX `interface` block named as a physical port (`interface 1/1/1`) or a link aggregation group (LAG) interface (`interface lag 1`), and reports a `warning` on the `interface` line when the block has no line starting with `description`. Whatever follows the keyword counts. `interface lag <N> multi-chassis`, VLAN interfaces, loopbacks and `interface mgmt` are not judged.
 
-  Only a `shutdown` (or `disable`) line makes the rule skip a port. HPE's AOS-CX 10.13 CLI guide for the 9300 says an interface is disabled when it is created and is enabled with `no shutdown` (p. 763), so a block with neither line is judged as a port in use, although the switch keeps it down.
+  Only a `shutdown` (or `disable`) line makes the rule skip a block. For a physical port, HPE's AOS-CX 10.13 CLI guide for the 9300 says an interface is disabled when it is created and is enabled with `no shutdown` (p. 763), so a port block with neither line is judged as a port in use, although by that page the port is down. For a LAG interface, the guide's LAG `shutdown` entry gives the default as up (pp. 919-920), which is how the rule treats it.
 why: |
   A description is text of 1 to 64 ASCII characters that you attach to an interface. HPE's AOS-CX 10.13 CLI guide for the 9300 says its job is to help administrators and operators see what an interface is for, or which role it plays.
 sources:
   - title: "AOS-CX 10.13 CLI Guide (9300): description (interface), p. 712"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
   - title: "AOS-CX 10.13 CLI Guide (9300): shutdown, pp. 762-763"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): shutdown (LAG), pp. 919-920"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
 checked:
   against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
