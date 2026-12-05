@@ -7,7 +7,7 @@ import { Callout, Steps, Tabs } from 'nextra/components'
 
 # VS Code Setup
 
-Get real-time network configuration validation directly in your editor. The SentriFlow VS Code extension highlights compliance issues as you type, with detailed tooltips and one-click rule management.
+Get real-time network configuration validation directly in your editor. The SentriFlow VS Code extension highlights security and configuration issues as you type, with detailed tooltips (including the framework controls related to each rule) and one-click rule management.
 
 <Callout type="info">
   **Prerequisites**: Visual Studio Code 1.80 or later.
@@ -132,7 +132,7 @@ SENTRIFLOW RULES
 
 **Key actions:**
 - **Toggle rules**: Click the toggle icon to enable/disable any rule, category, vendor, framework, control or pack. A node whose rules are only partly disabled offers both actions
-- **Group by framework**: Set `sentriflow.treeGrouping` to `framework` (or pick it in the Settings panel) to list each pack's rules by framework and control. A rule related to several controls is one rule: disabling it under one control disables it everywhere, and its other controls show *partly disabled*
+- **Group by framework**: Set `sentriflow.treeGrouping` to `framework` (or pick it in the Settings panel) to list each pack's rules by framework and control. A rule related to several controls is one rule: disabling it under one control disables it everywhere, and its other controls show *partly disabled*, or *disabled* when it was their only enabled rule
 - **View details**: Right-click and select "View Details" for full rule information
 - **Copy Rule ID**: Right-click to copy the rule ID for documentation or settings
 

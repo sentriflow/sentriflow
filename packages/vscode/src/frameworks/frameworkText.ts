@@ -23,12 +23,17 @@ export const NO_RELATED_CONTROLS_LABEL = 'No related controls';
 /** The link under a framework or control node's tooltip. */
 const PAGE_LINK_TEXT = 'Related rules on the SentriFlow website';
 
-/** State words appended to a group node's description. */
-const STATE_DESCRIPTIONS: Record<RuleState, string | undefined> = {
-  enabled: undefined,
-  partial: 'partly disabled',
+/** A node's state in words, as every Rules view tooltip shows it. */
+export const STATE_WORDS: Record<RuleState, string> = {
+  enabled: 'enabled',
   disabled: 'disabled',
+  partial: 'partly disabled',
 };
+
+/** ` (partly disabled)` after a tooltip heading, or nothing without a state. */
+function stateSuffix(state: RuleState | undefined): string {
+  return state === undefined ? '' : ` (${STATE_WORDS[state]})`;
+}
 
 /**
  * The related controls of a rule, for its tooltip in the Rules view and its
@@ -56,26 +61,34 @@ function pageLink(framework: BundledFramework): string {
   return `[${PAGE_LINK_TEXT}](${framework.pageUrl})`;
 }
 
-/** A framework node's tooltip: its label, the website's disclaimer, the title note where there is one, and its page. */
-export function frameworkNodeTooltip(framework: BundledFramework): string {
+/**
+ * A framework node's tooltip: its label (with the node's state, as other
+ * nodes' tooltips show it), the website's disclaimer, the title note where
+ * there is one, and its page.
+ */
+export function frameworkNodeTooltip(framework: BundledFramework, state?: RuleState): string {
   const note = framework.titleNote !== undefined ? `${framework.titleNote}\n\n` : '';
-  return `**${framework.label}**\n\n${framework.disclaimer}\n\n${note}${pageLink(framework)}`;
+  return `**${framework.label}**${stateSuffix(state)}\n\n${framework.disclaimer}\n\n${note}${pageLink(framework)}`;
 }
 
-/** A control node's tooltip: its id and title, its framework, the title note where there is one, and the framework's page. */
-export function controlNodeTooltip(framework: BundledFramework, control: BundledControl): string {
+/**
+ * A control node's tooltip: its id and title (with the node's state), its
+ * framework, the title note where there is one, and the framework's page.
+ */
+export function controlNodeTooltip(framework: BundledFramework, control: BundledControl, state?: RuleState): string {
   const note = framework.titleNote !== undefined ? `${framework.titleNote}\n\n` : '';
-  return `**${control.id}** ${control.title}\n\n${framework.label}\n\n${note}${pageLink(framework)}`;
+  return `**${control.id}** ${control.title}${stateSuffix(state)}\n\n${framework.label}\n\n${note}${pageLink(framework)}`;
 }
 
 /**
  * A group node's description: `title` (a control's title, the PCI DSS title
- * note on its framework node) with the state after it when the node is not
- * fully enabled: `<title> · partly disabled`, or the state alone without a
- * title. `undefined` for an enabled node without a title.
+ * note on its framework node), with the state first when the node is not
+ * fully enabled, so a narrow side bar never cuts it off:
+ * `partly disabled · <title>`, or the state alone without a title.
+ * `undefined` for an enabled node without a title.
  */
 export function groupDescription(state: RuleState, title?: string): string | undefined {
-  const words = STATE_DESCRIPTIONS[state];
-  if (words === undefined) return title;
-  return title !== undefined ? `${title} · ${words}` : words;
+  if (state === 'enabled') return title;
+  const words = STATE_WORDS[state];
+  return title !== undefined ? `${words} · ${title}` : words;
 }

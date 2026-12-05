@@ -13,7 +13,7 @@ import {
   vendorGroupStateOf,
 } from '../services/ruleState';
 import type { DisableSources, PackedRule, RuleState } from '../services/ruleState';
-import { frameworkIndex } from '../frameworks/bundled';
+import { NO_FRAMEWORKS, frameworkIndex } from '../frameworks/bundled';
 import { FRAMEWORK_FILTER_ALL, groupByFramework } from '../frameworks/frameworkIndex';
 import type { BundledControl, BundledFramework, FrameworkIndex, RelatedControl } from '../frameworks/frameworkIndex';
 import {
@@ -59,7 +59,8 @@ export type TreeItemType =
   | 'tag'
   | 'framework'
   | 'control'
-  | 'unrelated';
+  | 'unrelated'
+  | 'note';
 
 /**
  * Metadata about a tag for tooltip display
@@ -134,10 +135,15 @@ export class RuleTreeItem extends vscode.TreeItem {
    */
   applyGroupState(state: RuleState): void {
     this.state = state;
-    // Encode state and custom status in contextValue for conditional menus;
-    // "No related controls" has no Enable or Disable (spec decision 5)
+    // Encode state and custom status in contextValue for conditional menus.
+    // "No related controls" has no Enable or Disable: it would write hundreds
+    // of ids, and the vendor and category groupings hold those rules. A note
+    // is text, not a group.
     const customMarker = this.packName === CUSTOM_RULES_PACK ? '-custom' : '';
-    this.contextValue = this.itemType === 'unrelated' ? 'unrelated' : `${this.itemType}${customMarker}-${state}`;
+    this.contextValue =
+      this.itemType === 'unrelated' || this.itemType === 'note'
+        ? this.itemType
+        : `${this.itemType}${customMarker}-${state}`;
     this.updateAppearance();
   }
 
@@ -200,21 +206,27 @@ export class RuleTreeItem extends vscode.TreeItem {
         this.iconPath = new vscode.ThemeIcon('library', color);
         // The PCI DSS title note stays visible with the titles under it
         this.description = groupDescription(this.state, this.framework?.titleNote);
-        if (this.framework) this.tooltip = new vscode.MarkdownString(frameworkNodeTooltip(this.framework));
+        if (this.framework) this.tooltip = new vscode.MarkdownString(frameworkNodeTooltip(this.framework, this.state));
         break;
 
       case 'control':
         this.iconPath = new vscode.ThemeIcon('list-unordered', color);
         this.description = groupDescription(this.state, this.control?.title);
         if (this.framework && this.control) {
-          this.tooltip = new vscode.MarkdownString(controlNodeTooltip(this.framework, this.control));
+          this.tooltip = new vscode.MarkdownString(controlNodeTooltip(this.framework, this.control, this.state));
         }
         break;
 
       case 'unrelated':
         this.iconPath = new vscode.ThemeIcon('circle-outline', color);
         this.description = groupDescription(this.state);
-        this.tooltip = `Rules of this pack with no related controls in the frameworks listed here (${words}). Enable and disable them one by one, or by vendor or category in the other groupings.`;
+        this.tooltip = `Rules of this pack with no related controls in the frameworks listed here (${words}). Only the built-in rules have related controls. Enable and disable these rules one by one, or by vendor or category in the other groupings.`;
+        break;
+
+      case 'note':
+        // The PCI DSS title note, first under its framework, where the titles show
+        this.iconPath = new vscode.ThemeIcon('info');
+        this.tooltip = String(this.label);
         break;
 
       case 'tags-section':
@@ -389,7 +401,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
         return this.getRulesForTag(element.tagId!);
       case 'framework':
         return element.packName !== undefined && element.frameworkSlug !== undefined
-          ? this.controlNodes(element.packName, element.frameworkSlug)
+          ? [...this.titleNoteNodes(element), ...this.controlNodes(element.packName, element.frameworkSlug)]
           : [];
       case 'control':
       case 'unrelated':
@@ -426,6 +438,27 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
     return [...new Set(rules.map((rule) => rule.id))];
   }
 
+  /**
+   * The frameworks `packName`'s rules are related to: the bundled ones for the
+   * built-in pack, none for any other. The mappings were checked for the
+   * built-in rules only, so a custom rule or another extension's rule that
+   * reuses a mapped id goes under "No related controls".
+   */
+  private frameworksFor(packName: string): FrameworkIndex {
+    return packName === this.defaultPackName() ? this._frameworks : NO_FRAMEWORKS;
+  }
+
+  /**
+   * A framework node's title note (PCI DSS), as its first child: a line the
+   * side bar shows in full above the titles it is about, even where the
+   * framework node's description is cut off.
+   */
+  private titleNoteNodes(framework: RuleTreeItem): RuleTreeItem[] {
+    const note = framework.framework?.titleNote;
+    if (note === undefined) return [];
+    return [new RuleTreeItem(note, vscode.TreeItemCollapsibleState.None, 'note', framework.packName)];
+  }
+
   /** The rules of `packName` whose id is in `ids`. */
   private packRulesById(packName: string, ids: readonly string[]): IRule[] {
     const wanted = new Set(ids);
@@ -441,7 +474,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   private frameworkNodes(packName: string): RuleTreeItem[] {
     const sources = this.currentSources();
     const rules = this.getPackRules(packName);
-    const { groups, unrelated } = groupByFramework(rules, { kind: FRAMEWORK_FILTER_ALL }, this._frameworks);
+    const { groups, unrelated } = groupByFramework(rules, { kind: FRAMEWORK_FILTER_ALL }, this.frameworksFor(packName));
     const items = groups.map(({ framework, controls }) => {
       const item = new RuleTreeItem(framework.label, vscode.TreeItemCollapsibleState.Collapsed, 'framework', packName);
       const groupRules = controls.flatMap((c) => c.rules);
@@ -462,10 +495,11 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
 
   /** Framework → Control: one node per control (file order) with rules of the pack. */
   private controlNodes(packName: string, slug: string): RuleTreeItem[] {
-    const framework = this._frameworks.get(slug);
+    const frameworks = this.frameworksFor(packName);
+    const framework = frameworks.get(slug);
     if (framework === undefined) return [];
     const sources = this.currentSources();
-    const { groups } = groupByFramework(this.getPackRules(packName), { kind: 'framework', framework }, this._frameworks);
+    const { groups } = groupByFramework(this.getPackRules(packName), { kind: 'framework', framework }, frameworks);
     return (groups[0]?.controls ?? []).map(({ control, rules }) => {
       const item = new RuleTreeItem(control.id, vscode.TreeItemCollapsibleState.Collapsed, 'control', packName);
       item.frameworkSlug = framework.slug;
@@ -486,7 +520,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
       .map((rule) => this.ruleItem(rule, packName, undefined, undefined, sources));
   }
 
-  /** A rule item of `packName`, with its state and its related controls. */
+  /** A rule item of `packName`, with its state and, for a built-in rule, its related controls. */
   private ruleItem(
     rule: IRule,
     packName: string,
@@ -503,7 +537,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
       categoryId,
       rule,
     );
-    item.relatedControls = this._frameworks.controlsForRule(rule.id);
+    item.relatedControls = this.frameworksFor(packName).controlsForRule(rule.id);
     item.applyGroupState(ruleState(rule, packName, this.defaultPackName(), sources));
     return item;
   }

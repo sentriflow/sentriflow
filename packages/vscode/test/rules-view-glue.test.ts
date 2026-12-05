@@ -23,7 +23,8 @@ const { allRules, getRulesByVendor } = await import('@sentriflow/rules-default')
 const { bundledFrameworks } = await import('../scripts/framework-data');
 const { buildFrameworkIndex } = await import('../src/frameworks/frameworkIndex');
 const { SentriFlowHoverProvider } = await import('../src/providers/HoverProvider');
-const { RuleEngine, SchemaAwareParser, getVendor } = await import('@sentriflow/core');
+const { RuleEngine, SchemaAwareParser, getVendor, compileJsonRule } = await import('@sentriflow/core');
+const { onConfigurationChange } = await import('../src/handlers/events');
 
 const DEFAULT = 'sf-default';
 const defaultPack: RulePack = { name: DEFAULT, version: '0', publisher: '', priority: 0, rules: [] };
@@ -794,6 +795,31 @@ describe('pack switches: one code path, and what their messages count', () => {
     await send({ command: 'updateSetting', key: 'treeGrouping', value: 'category' });
     expect(scopes.workspace).toEqual({ treeGrouping: 'category' });
   });
+
+  it('the Settings view shows each pack card in the state of its Rules view node', async () => {
+    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [rule('X-1', 'cisco-ios', 'A')] });
+    scopes.workspace['packOverrides'] = { X: { disabledVendors: ['cisco-ios'] } };
+    scopes.workspace['disabledRules'] = [R_IOS.id];
+    const { send, posted } = settingsView();
+    posted.length = 0;
+    await send({ command: 'getSettings' });
+    const last = posted[posted.length - 1] as { packs: { name: string; isEnabled: boolean; isPartial: boolean }[] };
+    const card = (name: string) => find(last.packs, (p) => p.name === name, name);
+    // X is not blocked, but every rule of it is off: its node is disabled
+    expect(card('X')).toMatchObject({ isEnabled: false, isPartial: false });
+    expect(card(DEFAULT)).toMatchObject({ isEnabled: true, isPartial: true });
+  });
+
+  it('a pack switch on a pack that shows disabled with its own switch on turns its rules on', async () => {
+    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [rule('X-1', 'cisco-ios', 'A')] });
+    scopes.workspace['packOverrides'] = { X: { disabledVendors: ['cisco-ios'] } };
+    expect(toggles.packNodeState('X')).toBe('disabled');
+    const { send } = settingsView();
+    await send({ command: 'togglePack', pack: 'X' });
+    expect(effective('blockedPacks')).toEqual([]);
+    expect(toggles.packNodeState('X')).toBe('enabled');
+    expect(scanIds('cisco-ios')).toContain('X-1');
+  });
 });
 
 describe('framework and control nodes', () => {
@@ -822,6 +848,15 @@ describe('framework and control nodes', () => {
     return find(tree.getChildren(packNode(pack)), (n) => n.itemType === 'unrelated', 'No related controls');
   }
   const ruleById = (id: string): IRule => find(allRules, (r) => r.id === id, id);
+
+  /** The hover on a finding of `rule`, with the bundled framework data. */
+  function hoverText(rule: IRule): string {
+    const range = { start: { line: 0 }, contains: () => true, union: () => range };
+    const diagnostics = { get: () => [{ range, code: rule.id, severity: 1 }] };
+    const hover = new SentriFlowHoverProvider(diagnostics as never, (id) => (id === rule.id ? rule : undefined), FRAMEWORKS);
+    const result = hover.provideHover({ uri: {} } as never, {} as never, {} as never) as { contents?: { value?: string } } | undefined;
+    return result?.contents?.value ?? '';
+  }
 
   /**
    * Every rule item of the built-in pack shows the same state under every
@@ -864,9 +899,13 @@ describe('framework and control nodes', () => {
     const nodes = tree.getChildren(packNode());
     expect(nodes.map((n) => n.label)).toEqual(['NIST Cybersecurity Framework 2.0', 'PCI DSS v4.0.1', 'No related controls']);
     expect(nodes.map((n) => n.contextValue)).toEqual(['framework-enabled', 'framework-enabled', 'unrelated']);
-    // the PCI title note is always visible on its framework node
+    // the PCI title note is always visible on its framework node, and first under it
     expect(frameworkNode(PCI).description).toBe(pciFramework.titleNote ?? 'missing');
     expect(frameworkNode(NIST).description).toBeUndefined();
+    const pciChildren = tree.getChildren(frameworkNode(PCI));
+    expect(pciChildren[0]).toMatchObject({ itemType: 'note', label: pciFramework.titleNote, contextValue: 'note' });
+    expect(pciChildren.slice(1).map((n) => n.controlId)).toEqual(pciFramework.controls.map((c) => c.id));
+    expect(tree.getChildren(frameworkNode(NIST)).some((n) => n.itemType === 'note')).toBe(false);
     const controls = tree.getChildren(frameworkNode(NIST));
     expect(controls.map((n) => n.label)).toEqual(nistFramework.controls.map((c) => c.id));
     expect(controls.map((n) => n.description)).toEqual(nistFramework.controls.map((c) => c.title));
@@ -882,11 +921,14 @@ describe('framework and control nodes', () => {
     expect(infos()).toEqual(['SENTRIFLOW: Rules related to PR.DS-02 disabled']);
     expect(effective('disabledRules')).toEqual(controlIds(NIST, 'PR.DS-02'));
     expect(controlNode(NIST, 'PR.DS-02').state).toBe('disabled');
-    expect(controlNode(NIST, 'PR.DS-02').description).toBe(`${find(nistFramework.controls, (c) => c.id === 'PR.DS-02', 'c').title} · disabled`);
+    expect(controlNode(NIST, 'PR.DS-02').description).toBe(`disabled · ${find(nistFramework.controls, (c) => c.id === 'PR.DS-02', 'c').title}`);
+    expect((controlNode(NIST, 'PR.DS-02').tooltip as { value?: string }).value).toStartWith('**PR.DS-02** ');
+    expect((controlNode(NIST, 'PR.DS-02').tooltip as { value?: string }).value).toContain(' (disabled)\n\n');
+    expect((frameworkNode(NIST).tooltip as { value?: string }).value).toStartWith('**NIST Cybersecurity Framework 2.0** (partly disabled)');
     expect(controlNode(PCI, '2.2.7').state).toBe('partial');
     expect(frameworkNode(NIST).state).toBe('partial');
     expect(frameworkNode(PCI).state).toBe('partial');
-    expect(frameworkNode(PCI).description).toBe(`${pciFramework.titleNote ?? ''} · partly disabled`);
+    expect(frameworkNode(PCI).description).toBe(`partly disabled · ${pciFramework.titleNote ?? ''}`);
     grouping('vendor');
     expect(vendorNode('cisco-ios').state).toBe('partial');
     expect(ruleNode(IOS_RULE, 'cisco-ios').state).toBe('disabled');
@@ -943,19 +985,78 @@ describe('framework and control nodes', () => {
     expect(infos()).toEqual(['SENTRIFLOW: Rules related to NIST Cybersecurity Framework 2.0 are already enabled']);
   });
 
-  it('a control of custom rules writes customRules.disabledRules', async () => {
+  it('a rule disabled under one control leaves another control disabled when it was that control\'s only rule', async () => {
+    // PR.PS-04 holds FGT-LOG-001 and VOSS-LOG-003; PCI 10.3.3 and 10.2.1.2 hold one of them each
+    expect(controlIds(PCI, '10.3.3')).toHaveLength(1);
+    await commands.cmdDisableTreeItem(controlNode(NIST, 'PR.PS-04'));
+    expect(controlNode(PCI, '10.3.3').state).toBe('disabled');
+    expect(controlNode(PCI, '10.2.1.2').state).toBe('disabled');
+    expect(frameworkNode(PCI).state).toBe('partial');
+  });
+
+  /** Tooltip text of a rule item. */
+  const tooltipOf = (item: Item): string => (item.tooltip as { value?: string } | undefined)?.value ?? '';
+
+  it('a custom rule that reuses a mapped id has no related controls and sits under No related controls', () => {
     customRules = [
-      { id: IOS_RULE, vendor: 'cisco-ios', category: 'A', metadata: { level: 'warning', obu: 't', owner: 't' }, check: { type: 'match', pattern: 'zz' } },
+      { id: IOS_RULE, vendor: 'cisco-ios', category: 'Mine', metadata: { level: 'warning', obu: 't', owner: 't', description: 'My own check' }, check: { type: 'match', pattern: 'banner' } },
     ] as JsonRule[];
-    const node = controlNode(NIST, 'PR.DS-02', 'Custom Rules');
-    expect(node.contextValue).toBe('control-custom-enabled');
-    expect(node.groupRuleIds).toEqual([IOS_RULE]);
-    await commands.cmdDisableTreeItem(node);
-    expect(effective('customRules.disabledRules')).toEqual([IOS_RULE]);
-    expect(effective('disabledRules')).toEqual([]);
-    expect(controlNode(NIST, 'PR.DS-02', 'Custom Rules').state).toBe('disabled');
-    await commands.cmdEnableTreeItem(controlNode(NIST, 'PR.DS-02', 'Custom Rules'));
-    expect(effective('customRules.disabledRules')).toEqual([]);
+    grouping('framework');
+    const nodes = tree.getChildren(packNode('Custom Rules'));
+    expect(nodes.map((n) => n.itemType)).toEqual(['unrelated']);
+    expect(tree.getChildren(find(nodes, () => true, 'unrelated')).map((n) => n.rule?.id)).toEqual([IOS_RULE]);
+    grouping('vendor');
+    expect(tooltipOf(ruleNode(IOS_RULE, 'cisco-ios', 'Custom Rules'))).not.toContain('Related controls');
+    // the built-in rule keeps its related controls
+    expect(tooltipOf(ruleNode(IOS_RULE, 'cisco-ios'))).toContain('**Related controls**');
+
+    // the hover on a finding of the custom rule, which the scan runs in place of the built-in one
+    const custom = find(scan('cisco-ios'), (r) => r.id === IOS_RULE, 'the custom rule in the scan');
+    expect(allRules.includes(custom)).toBe(false);
+    expect(hoverText(custom)).not.toContain('Related controls');
+    expect(hoverText(compileJsonRule(customRules[0] as JsonRule))).not.toContain('Related controls');
+  });
+
+  it('another extension\'s rule that reuses a mapped id has no related controls, in the tree and in By Tag', () => {
+    const tag = ruleById(IOS_RULE).metadata.tags?.[0]?.label ?? 'management';
+    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [rule(IOS_RULE, 'cisco-ios', 'X-Cat', tag), rule('X-OTHER', 'cisco-ios', 'X-Cat')] });
+    grouping('framework');
+    const nodes = tree.getChildren(packNode('X'));
+    expect(nodes.map((n) => n.itemType)).toEqual(['unrelated']);
+    const children = tree.getChildren(find(nodes, () => true, 'unrelated'));
+    expect(children.map((n) => n.rule?.id).sort()).toEqual([IOS_RULE, 'X-OTHER']);
+    expect(children.every((n) => n.packName === 'X' && registeredPacks.get('X')?.rules.includes(n.rule as IRule))).toBe(true);
+    expect(children.every((n) => !tooltipOf(n).includes('Related controls'))).toBe(true);
+    // the built-in pack's control still holds only the built-in rule
+    expect(tree.getChildren(controlNode(NIST, 'PR.DS-02')).filter((n) => n.rule?.id === IOS_RULE).map((n) => n.packName)).toEqual([DEFAULT]);
+
+    const section = find(tree.getChildren(undefined), (n) => n.itemType === 'tags-section', 'By Tag');
+    const items = tree.getChildren(find(tree.getChildren(section), (n) => n.tagId === tag, tag)).filter((n) => n.rule?.id === IOS_RULE);
+    expect(tooltipOf(find(items, (n) => n.packName === 'X', 'X item'))).not.toContain('Related controls');
+    expect(tooltipOf(find(items, (n) => n.packName === DEFAULT, 'built-in item'))).toContain('Related controls');
+    // the hover for X's version, which the scan runs
+    expect(hoverText(find(scan('cisco-ios'), (r) => r.id === IOS_RULE, 'X version'))).not.toContain('Related controls');
+  });
+
+  it('the Rules view redraws when the grouping or the tag settings change', () => {
+    const counts = { tree: 0, view: 0 };
+    const refresh = tree.refresh.bind(tree);
+    tree.refresh = () => {
+      counts.tree++;
+      refresh();
+    };
+    state.settingsWebviewProvider = { refresh: () => void counts.view++ };
+    try {
+      for (const key of ['sentriflow.treeGrouping', 'sentriflow.showTagsSection', 'sentriflow.tagTypeFilter']) {
+        counts.tree = 0;
+        counts.view = 0;
+        onConfigurationChange({ affectsConfiguration: (section: string) => section === key });
+        expect({ key, ...counts }).toEqual({ key, tree: 1, view: 1 });
+      }
+    } finally {
+      tree.refresh = refresh;
+      state.settingsWebviewProvider = { refresh() {} };
+    }
   });
 
   it('No related controls cannot be toggled', async () => {
@@ -991,11 +1092,7 @@ describe('framework and control nodes', () => {
 
   it('the hover lists related controls after the tags and before the description', () => {
     const rule = find(allRules, (r) => FRAMEWORKS.controlsForRule(r.id).length > 1 && (r.metadata.tags?.length ?? 0) > 0 && !!r.metadata.description, 'a tagged, described rule under two controls');
-    const range = { start: { line: 0 }, contains: () => true, union: () => range };
-    const diagnostics = { get: () => [{ range, code: rule.id, severity: 1 }] };
-    const hover = new SentriFlowHoverProvider(diagnostics as never, (id) => (id === rule.id ? rule : undefined), (id) => FRAMEWORKS.controlsForRule(id));
-    const result = hover.provideHover({ uri: {} } as never, {} as never, {} as never) as { contents?: { value?: string } } | undefined;
-    const text = result?.contents?.value ?? '';
+    const text = hoverText(rule);
     const tags = text.indexOf('**Tags:**');
     const related = text.indexOf('**Related controls**');
     const description = text.indexOf(rule.metadata.description ?? 'missing');

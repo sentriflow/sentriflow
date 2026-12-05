@@ -71,10 +71,21 @@ describe('framework text', () => {
     expect(frameworkNodeTooltip(NIST)).not.toContain('short labels');
   });
 
-  it('the PCI title note is always visible on its framework node, in every state', () => {
+  it('the PCI title note is always in its framework node description, after the state words', () => {
     const note = frameworkTitleNote({ slug: 'pci-dss' }) ?? 'missing';
-    for (const state of STATES) expect(groupDescription(state, PCI.titleNote)).toStartWith(note);
+    expect(groupDescription('enabled', PCI.titleNote)).toBe(note);
+    expect(groupDescription('partial', PCI.titleNote)).toBe(`partly disabled · ${note}`);
+    expect(groupDescription('disabled', PCI.titleNote)).toBe(`disabled · ${note}`);
     expect(groupDescription('enabled', NIST.titleNote)).toBeUndefined();
+  });
+
+  it('framework and control tooltips carry the state words other node tooltips use', () => {
+    const control = PCI.controls[0];
+    if (control === undefined) throw new Error('no PCI control');
+    expect(frameworkNodeTooltip(PCI, 'partial')).toStartWith(`**${PCI.label}** (partly disabled)\n\n`);
+    expect(frameworkNodeTooltip(NIST, 'enabled')).toStartWith(`**${NIST.label}** (enabled)\n\n`);
+    expect(controlNodeTooltip(PCI, control, 'disabled')).toStartWith(`**${control.id}** ${control.title} (disabled)\n\n`);
+    expect(controlNodeTooltip(PCI, control, 'disabled')).toContain(PCI.titleNote ?? 'missing');
   });
 
   it('framework and control tooltips link to the framework page', () => {
@@ -96,10 +107,14 @@ describe('framework text', () => {
     const strings: string[] = [NO_RELATED_CONTROLS_LABEL, RELATED_CONTROLS_INTRO, grouping?.description ?? '', ...(grouping?.enumDescriptions ?? [])];
     for (const fw of frameworks) {
       strings.push(frameworkNodeTooltip(fw));
-      for (const state of STATES) strings.push(groupDescription(state, fw.titleNote) ?? '');
+      for (const state of STATES) {
+        strings.push(groupDescription(state, fw.titleNote) ?? '', frameworkNodeTooltip(fw, state));
+      }
       for (const control of fw.controls) {
         strings.push(controlNodeTooltip(fw, control));
-        for (const state of STATES) strings.push(groupDescription(state, control.title) ?? '');
+        for (const state of STATES) {
+          strings.push(groupDescription(state, control.title) ?? '', controlNodeTooltip(fw, control, state));
+        }
       }
     }
     for (const id of new Set(frameworks.flatMap((fw) => fw.controls.flatMap((c) => c.ruleIds)))) {
@@ -120,8 +135,8 @@ describe('framework text', () => {
 
   it('groupDescription', () => {
     expect(groupDescription('enabled', 'T')).toBe('T');
-    expect(groupDescription('partial', 'T')).toBe('T · partly disabled');
-    expect(groupDescription('disabled', 'T')).toBe('T · disabled');
+    expect(groupDescription('partial', 'T')).toBe('partly disabled · T');
+    expect(groupDescription('disabled', 'T')).toBe('disabled · T');
     expect(groupDescription('disabled')).toBe('disabled');
     expect(groupDescription('partial')).toBe('partly disabled');
     expect(groupDescription('enabled')).toBeUndefined();

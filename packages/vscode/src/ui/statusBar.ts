@@ -64,7 +64,7 @@ export function updateStatusBar(
       const tooltip = new vscode.MarkdownString();
       tooltip.isTrusted = true;
       tooltip.supportThemeIcons = true;
-      tooltip.appendMarkdown('**SentriFlow Compliance Validator**\n\n');
+      tooltip.appendMarkdown('**SentriFlow**\n\n');
 
       if (errors > 0) {
         statusBarItem.text = `$(error) SENTRIFLOW: ${errors}`;

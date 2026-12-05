@@ -356,7 +356,7 @@ function updateStatusBarUndetected(state: ReturnType<typeof getState>, reason: s
   const tooltip = new vscode.MarkdownString();
   tooltip.isTrusted = true;
   tooltip.supportThemeIcons = true;
-  tooltip.appendMarkdown('**SentriFlow Compliance Validator**\n\n');
+  tooltip.appendMarkdown('**SentriFlow**\n\n');
   tooltip.appendMarkdown(`$(question) **Vendor not detected:** ${reason}\n\n`);
   tooltip.appendMarkdown('No rules were run on this file.\n\n');
   tooltip.appendMarkdown('[$(server) Choose Vendor](command:sentriflow.selectVendor)');
@@ -376,7 +376,7 @@ function updateStatusBarReady(
   const tooltip = new vscode.MarkdownString();
   tooltip.isTrusted = true;
   tooltip.supportThemeIcons = true;
-  tooltip.appendMarkdown('**SentriFlow Compliance Validator**\n\n');
+  tooltip.appendMarkdown('**SentriFlow**\n\n');
 
   if (errors > 0) {
     state.statusBarItem.text = `$(error) SENTRIFLOW: ${errors}`;
