@@ -46,6 +46,7 @@ body:
     id: version
     attributes:
       label: SentriFlow version
+      description: Run `sentriflow version` and paste its output.
     validations:
       required: true
   - type: textarea

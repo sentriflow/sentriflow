@@ -150,6 +150,12 @@ describe('sentriflow commands in docs use real flags', () => {
 
   for (const { where, cmd } of commands) {
     const tokens = cmd.split(/\s+/).slice(1);
+    if (tokens[0] === 'version') {
+      test(`${where}: ${cmd}`, () => {
+        expect(tokens.slice(1)).toEqual([]);
+      });
+      continue;
+    }
     if (tokens[0] === 'sanitize') {
       test(`${where}: ${cmd}`, () => {
         const flags = tokens.filter((t) => /^--?[A-Za-z]/.test(t)).map((t) => t.replace(/=.*$/, ''));

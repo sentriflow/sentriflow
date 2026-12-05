@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`sentriflow version`:** prints the CLI, core engine and Node.js versions and the number of built-in rules, so an issue report can say exactly what ran. `-v` or `--vendor` without a value keeps its error and exit code and now adds a hint that `-v` is short for `--vendor` and the version is printed by `-V`, `--version` or `sentriflow version`. `sentriflow --help` starts with the version. `-V` and `--version` are unchanged and still print the bare version number. A file named `version` in the current directory is scanned as `./version`, like `sanitize`.
+
 ## [0.13.0] - 2026-12-04
 
 ### Breaking

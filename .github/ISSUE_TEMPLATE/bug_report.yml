@@ -11,7 +11,7 @@ body:
     id: version
     attributes:
       label: SentriFlow version
-      placeholder: e.g. 0.5.1
+      description: Run `sentriflow version` and paste its output.
     validations:
       required: true
   - type: dropdown

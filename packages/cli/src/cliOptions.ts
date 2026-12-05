@@ -70,12 +70,18 @@ export function normalizeExtensions(value: string): string[] {
     .filter((e) => e.length > 0);
 }
 
+/** The core package's package.json, for source runs (the bundle gets __CORE_VERSION__ instead). */
+export const CORE_PACKAGE_JSON = new URL('../../core/package.json', import.meta.url);
+
 /** Use the build-injected version, else read it from package.json (source runs). */
-export function resolveVersion(injected: string | undefined): string {
+export function resolveVersion(
+  injected: string | undefined,
+  pkgUrl: URL = new URL('../package.json', import.meta.url)
+): string {
   if (injected !== undefined) return injected;
   try {
     const pkg: unknown = JSON.parse(
-      readFileSync(new URL('../package.json', import.meta.url), 'utf-8')
+      readFileSync(pkgUrl, 'utf-8')
     );
     if (pkg && typeof pkg === 'object' && 'version' in pkg && typeof pkg.version === 'string') {
       return pkg.version;

@@ -50,6 +50,9 @@ sentriflow --list-categories
 # Print a copy of a config that is safe to share
 sentriflow sanitize router.conf > router.sanitised.cfg
 
+# Print the CLI, core engine and Node.js versions and the rule count
+sentriflow version
+
 # Read from stdin
 cat router.conf | sentriflow -
 ```
@@ -57,9 +60,9 @@ cat router.conf | sentriflow -
 ## Usage
 
 ```
-Usage: sentriflow [options] [files...]
+Usage: sentriflow [options] [command] [files...]
 
-SentriFlow Network Configuration Validator
+SentriFlow Network Configuration Validator, version 0.13.0
 
 Arguments:
   files                           Path(s) to configuration file(s) (supports
@@ -67,10 +70,31 @@ Arguments:
 
 Options:
   -V, --version                   output the version number
-  -h, --help                      display help for command
+  ...
+
+Commands:
+  sanitize [options] <file>       Print a config with secrets and identity
+                                  replaced, and a report by category on stderr
+  version                         Print the CLI, core engine and Node.js
+                                  versions and the number of built-in rules
 ```
 
-Use `-` as the file to read from stdin.
+Run `sentriflow --help` for every option. Use `-` as the file to read from stdin.
+
+### Version
+
+`sentriflow -V` (or `--version`) prints the CLI version number and nothing else. `sentriflow version` adds the core engine and Node.js versions and the number of built-in rules, which is what to paste into a bug report:
+
+<!-- rule-sample:start -->
+```
+SentriFlow CLI    0.13.0
+@sentriflow/core  0.13.0
+Built-in rules    608
+Node.js           22.23.5
+```
+<!-- rule-sample:end -->
+
+Under Bun, the last line also names the Bun version, for example `Node.js           24.3.0 (Bun 1.3.4)`. `-v` is short for `--vendor`, not for the version: without a value the CLI prints a hint pointing to `-V`. A file named `version` in the current directory is scanned as `./version`.
 
 ### Output Options
 
