@@ -80,6 +80,7 @@ Hover over any underlined issue to see detailed information:
 - **Severity icon**: Visual indicator (red/yellow/blue)
 - **Rule ID and category**: Quick identification
 - **Tags**: Security, operational, or compliance tags with optional scores
+- **Related controls**: The controls in NIST Cybersecurity Framework 2.0 and PCI DSS v4.0.1 related to the rule, with a link to each framework's page. Passing a rule is not evidence of compliance
 - **Description**: Full explanation of the violation
 - **Remediation**: Specific guidance on how to fix the issue
 
@@ -130,7 +131,8 @@ SENTRIFLOW RULES
 {/* rule-sample:end */}
 
 **Key actions:**
-- **Toggle rules**: Click the toggle icon to enable/disable any rule, category, vendor, or pack. A node whose rules are only partly disabled offers both actions
+- **Toggle rules**: Click the toggle icon to enable/disable any rule, category, vendor, framework, control or pack. A node whose rules are only partly disabled offers both actions
+- **Group by framework**: Set `sentriflow.treeGrouping` to `framework` (or pick it in the Settings panel) to list each pack's rules by framework and control. A rule related to several controls is one rule: disabling it under one control disables it everywhere, and its other controls show *partly disabled*
 - **View details**: Right-click and select "View Details" for full rule information
 - **Copy Rule ID**: Right-click to copy the rule ID for documentation or settings
 

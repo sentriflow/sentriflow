@@ -468,12 +468,12 @@
       "view/item/context": [
         {
           "command": "sentriflow.disableTreeItem",
-          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-(enabled|partial)$/",
+          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|framework|control|rule)(-custom)?-(enabled|partial)$/",
           "group": "inline@1"
         },
         {
           "command": "sentriflow.enableTreeItem",
-          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-(disabled|partial)$/",
+          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|framework|control|rule)(-custom)?-(disabled|partial)$/",
           "group": "inline@1"
         },
         {
@@ -483,12 +483,12 @@
         },
         {
           "command": "sentriflow.disableTreeItem",
-          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-(enabled|partial)$/",
+          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|framework|control|rule)(-custom)?-(enabled|partial)$/",
           "group": "1_toggle@1"
         },
         {
           "command": "sentriflow.enableTreeItem",
-          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-(disabled|partial)$/",
+          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|framework|control|rule)(-custom)?-(disabled|partial)$/",
           "group": "1_toggle@1"
         },
         {
@@ -666,16 +666,18 @@
             "vendor",
             "category",
             "category-vendor",
-            "vendor-category"
+            "vendor-category",
+            "framework"
           ],
           "enumDescriptions": [
             "Pack → Vendor → Rules (default)",
             "Pack → Category → Rules",
             "Pack → Category → Vendor → Rules",
-            "Pack → Vendor → Category → Rules"
+            "Pack → Vendor → Category → Rules",
+            "Pack → Framework → Control → Rules (rules related to each control)"
           ],
           "default": "vendor",
-          "description": "How to group rules in the tree view. Category groups by compliance framework (NIST, PCI-DSS, etc.) if rules have category metadata."
+          "description": "How to group rules in the Rules view."
         },
         "sentriflow.showTagsSection": {
           "type": "boolean",

@@ -214,6 +214,17 @@ export function onConfigurationChange(
     rescanActiveEditor();
   }
 
+  if (
+    event.affectsConfiguration('sentriflow.treeGrouping') ||
+    event.affectsConfiguration('sentriflow.showTagsSection') ||
+    event.affectsConfiguration('sentriflow.tagTypeFilter')
+  ) {
+    log('Rules view layout changed');
+    // What the Rules view shows, not what is scanned: redraw it only
+    state.rulesTreeProvider.refresh();
+    state.settingsWebviewProvider.refresh();
+  }
+
   if (event.affectsConfiguration('sentriflow.ipAddresses.filterSpecialRanges')) {
     log('IP filter setting changed');
     // Re-extract IPs with new filter setting

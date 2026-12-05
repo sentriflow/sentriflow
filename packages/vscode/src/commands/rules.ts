@@ -51,7 +51,8 @@ const STATE_LABELS: Record<RuleState, string> = {
 };
 
 /**
- * Disable a tree item (pack, vendor, category or rule); see `disableNode`.
+ * Disable a tree item (pack, vendor, category, framework, control or rule);
+ * see `disableNode`.
  */
 export async function cmdDisableTreeItem(item: RuleTreeItem): Promise<void> {
   if (!item) return;
@@ -59,7 +60,8 @@ export async function cmdDisableTreeItem(item: RuleTreeItem): Promise<void> {
 }
 
 /**
- * Enable a tree item (pack, vendor, category or rule); see `enableNode`.
+ * Enable a tree item (pack, vendor, category, framework, control or rule);
+ * see `enableNode`.
  */
 export async function cmdEnableTreeItem(item: RuleTreeItem): Promise<void> {
   if (!item) return;

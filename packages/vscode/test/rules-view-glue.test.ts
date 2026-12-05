@@ -9,6 +9,7 @@ import { effective, env, messages, quickPick, resetFake, scopes } from './fake-v
 import type { IRule, JsonRule, RulePack } from '@sentriflow/core';
 import type { ExtensionState } from '../src/state/context';
 import type { RuleTreeItem as RuleTreeItemType } from '../src/providers/RulesTreeProvider';
+import type { RuleState } from '../src/services/ruleState';
 
 const { initState } = await import('../src/state/context');
 const ruleManager = await import('../src/services/ruleManager');
@@ -19,6 +20,10 @@ const packManager = await import('../src/services/packManager');
 const packsCommands = await import('../src/commands/packs');
 const { SettingsWebviewProvider } = await import('../src/providers/SettingsWebviewProvider');
 const { allRules, getRulesByVendor } = await import('@sentriflow/rules-default');
+const { bundledFrameworks } = await import('../scripts/framework-data');
+const { buildFrameworkIndex } = await import('../src/frameworks/frameworkIndex');
+const { SentriFlowHoverProvider } = await import('../src/providers/HoverProvider');
+const { RuleEngine, SchemaAwareParser, getVendor } = await import('@sentriflow/core');
 
 const DEFAULT = 'sf-default';
 const defaultPack: RulePack = { name: DEFAULT, version: '0', publisher: '', priority: 0, rules: [] };
@@ -30,6 +35,8 @@ const customRulesLoader = {
   getRulesForDisplay: (): JsonRule[] => customRules,
 };
 
+// The frameworks the built extension bundles (the build's define is absent in tests)
+const FRAMEWORKS = buildFrameworkIndex(bundledFrameworks({ published: true }));
 const tree = new RulesTreeProvider();
 tree.initialize(
   () => defaultPack,
@@ -37,6 +44,7 @@ tree.initialize(
   () => allRules,
   ruleManager.readDisableSources,
   () => customRules,
+  FRAMEWORKS,
 );
 const state = {
   defaultPack,
@@ -785,5 +793,233 @@ describe('pack switches: one code path, and what their messages count', () => {
     expect(scopes.workspace).toEqual({});
     await send({ command: 'updateSetting', key: 'treeGrouping', value: 'category' });
     expect(scopes.workspace).toEqual({ treeGrouping: 'category' });
+  });
+});
+
+describe('framework and control nodes', () => {
+  const NIST = 'nist-csf';
+  const PCI = 'pci-dss';
+  const nistFramework = FRAMEWORKS.get(NIST);
+  const pciFramework = FRAMEWORKS.get(PCI);
+  if (nistFramework === undefined || pciFramework === undefined) throw new Error('both frameworks are bundled');
+  const controlIds = (slug: string, id: string): string[] =>
+    find(FRAMEWORKS.get(slug)?.controls ?? [], (c) => c.id === id, `${slug} ${id}`).ruleIds.slice();
+  /** A rule under PR.DS-02 (NIST) and 2.2.7 (PCI). */
+  const SHARED = find(controlIds(NIST, 'PR.DS-02'), (id) => controlIds(PCI, '2.2.7').includes(id), 'a rule under both');
+  const sharedVendor = String(find(allRules, (r) => r.id === SHARED, SHARED).vendor);
+  /** The Cisco IOS rule under PR.DS-02 (VTY without Telnet). */
+  const IOS_RULE = 'NET-MGMT-001';
+
+  function frameworkNode(slug: string, pack = DEFAULT): Item {
+    grouping('framework');
+    return find(tree.getChildren(packNode(pack)), (n) => n.itemType === 'framework' && n.frameworkSlug === slug, `framework ${slug}`);
+  }
+  function controlNode(slug: string, id: string, pack = DEFAULT): Item {
+    return find(tree.getChildren(frameworkNode(slug, pack)), (n) => n.controlId === id, `control ${id}`);
+  }
+  function unrelatedNode(pack = DEFAULT): Item {
+    grouping('framework');
+    return find(tree.getChildren(packNode(pack)), (n) => n.itemType === 'unrelated', 'No related controls');
+  }
+  const ruleById = (id: string): IRule => find(allRules, (r) => r.id === id, id);
+
+  /**
+   * Every rule item of the built-in pack shows the same state under every
+   * grouping and in By Tag, and that is the state the scan agrees with.
+   */
+  function expectViewsAgree(): void {
+    const seen = new Map<string, RuleState>();
+    const record = (items: readonly Item[], where: string): void => {
+      for (const item of items) {
+        if (item.itemType !== 'rule' || item.packName !== DEFAULT || !item.rule) continue;
+        const previous = seen.get(item.rule.id);
+        expect({ id: item.rule.id, where, state: item.state }).toEqual({ id: item.rule.id, where, state: previous ?? item.state });
+        seen.set(item.rule.id, item.state);
+      }
+    };
+    const walk = (items: readonly Item[], where: string): void => {
+      for (const item of items) {
+        if (item.itemType === 'rule') record([item], where);
+        else walk(tree.getChildren(item), where);
+      }
+    };
+    for (const mode of ['vendor', 'category', 'vendor-category', 'category-vendor', 'framework']) {
+      grouping(mode);
+      walk(tree.getChildren(packNode()), mode);
+    }
+    const section = tree.getChildren(undefined).find((n) => n.itemType === 'tags-section');
+    if (section) walk(tree.getChildren(section), 'tags');
+    expect(seen.size).toBe(allRules.length);
+    for (const vendor of ['cisco-ios', 'cisco-nxos', 'mikrotik-routeros', 'extreme-exos', sharedVendor]) {
+      const ran = new Set(scanIds(vendor));
+      for (const r of getRulesByVendor(vendor)) {
+        if (seen.get(r.id) === 'enabled') expect({ id: r.id, vendor, ran: ran.has(r.id) }).toEqual({ id: r.id, vendor, ran: true });
+        if (seen.get(r.id) === 'disabled') expect({ id: r.id, vendor, ran: ran.has(r.id) }).toEqual({ id: r.id, vendor, ran: false });
+      }
+    }
+  }
+
+  it('grouping framework shows both frameworks, no counts, then No related controls', () => {
+    grouping('framework');
+    const nodes = tree.getChildren(packNode());
+    expect(nodes.map((n) => n.label)).toEqual(['NIST Cybersecurity Framework 2.0', 'PCI DSS v4.0.1', 'No related controls']);
+    expect(nodes.map((n) => n.contextValue)).toEqual(['framework-enabled', 'framework-enabled', 'unrelated']);
+    // the PCI title note is always visible on its framework node
+    expect(frameworkNode(PCI).description).toBe(pciFramework.titleNote ?? 'missing');
+    expect(frameworkNode(NIST).description).toBeUndefined();
+    const controls = tree.getChildren(frameworkNode(NIST));
+    expect(controls.map((n) => n.label)).toEqual(nistFramework.controls.map((c) => c.id));
+    expect(controls.map((n) => n.description)).toEqual(nistFramework.controls.map((c) => c.title));
+    const related = new Set([...FRAMEWORKS.relatedRuleIds(NIST), ...FRAMEWORKS.relatedRuleIds(PCI)]);
+    expect(tree.getChildren(unrelatedNode()).length).toBe(allRules.filter((r) => !related.has(r.id)).length);
+    const rules = tree.getChildren(controlNode(NIST, 'PR.DS-02'));
+    expect(rules.map((n) => n.rule?.id).sort()).toEqual(controlIds(NIST, 'PR.DS-02').sort());
+    expect(rules.every((n) => n.contextValue === 'rule-enabled')).toBe(true);
+  });
+
+  it('disabling a control disables its rules everywhere, and their other parents show partly disabled', async () => {
+    await commands.cmdDisableTreeItem(controlNode(NIST, 'PR.DS-02'));
+    expect(infos()).toEqual(['SENTRIFLOW: Rules related to PR.DS-02 disabled']);
+    expect(effective('disabledRules')).toEqual(controlIds(NIST, 'PR.DS-02'));
+    expect(controlNode(NIST, 'PR.DS-02').state).toBe('disabled');
+    expect(controlNode(NIST, 'PR.DS-02').description).toBe(`${find(nistFramework.controls, (c) => c.id === 'PR.DS-02', 'c').title} · disabled`);
+    expect(controlNode(PCI, '2.2.7').state).toBe('partial');
+    expect(frameworkNode(NIST).state).toBe('partial');
+    expect(frameworkNode(PCI).state).toBe('partial');
+    expect(frameworkNode(PCI).description).toBe(`${pciFramework.titleNote ?? ''} · partly disabled`);
+    grouping('vendor');
+    expect(vendorNode('cisco-ios').state).toBe('partial');
+    expect(ruleNode(IOS_RULE, 'cisco-ios').state).toBe('disabled');
+    expect(scanIds('cisco-ios')).not.toContain(IOS_RULE);
+    expect(scanIds(sharedVendor)).not.toContain(SHARED);
+    expectViewsAgree();
+
+    // enabling any parent re-enables the shared rule
+    messages.length = 0;
+    await commands.cmdEnableTreeItem(controlNode(PCI, '2.2.7'));
+    expect(infos()[0]).toStartWith('SENTRIFLOW: Rules related to 2.2.7 enabled');
+    expect(controlNode(PCI, '2.2.7').state).toBe('enabled');
+    expect(scanIds(sharedVendor)).toContain(SHARED);
+    expect(controlNode(NIST, 'PR.DS-02').state).toBe('partial');
+    await commands.cmdEnableTreeItem(frameworkNode(NIST));
+    expect(frameworkNode(NIST).state).toBe('enabled');
+    expect(effective('disabledRules')).toEqual([]);
+    expectViewsAgree();
+  });
+
+  it('Enable on a control applies the merged plan: switches back on, other rules kept off', async () => {
+    const otherIos = R_IOS.id === IOS_RULE ? R_IOS2.id : R_IOS.id;
+    scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledVendors: ['cisco-ios'] } };
+    expect(controlNode(NIST, 'PR.DS-02').state).toBe('partial');
+    await commands.cmdEnableTreeItem(controlNode(NIST, 'PR.DS-02'));
+    expect(infos()[0]).toStartWith("SENTRIFLOW: Rules related to PR.DS-02 enabled - vendor 'cisco-ios' enabled");
+    expect(effective('packOverrides')).toEqual({});
+    expect(controlNode(NIST, 'PR.DS-02').state).toBe('enabled');
+    expect(scanIds('cisco-ios')).toContain(IOS_RULE);
+    // the vendor's other rules that were fully off stay off
+    expect(scanIds('cisco-ios')).not.toContain(otherIos);
+    const kept = effective('disabledRules');
+    expect(Array.isArray(kept) && kept.includes(otherIos)).toBe(true);
+    expect(Array.isArray(kept) && kept.includes(IOS_RULE)).toBe(false);
+    expectViewsAgree();
+  });
+
+  it('Enable on a framework turns its categories back on', async () => {
+    const pciRule = ruleById(controlIds(PCI, '2.2.2')[0] ?? '');
+    const category = String(pciRule.category);
+    scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledCategories: [category] } };
+    expect(frameworkNode(PCI).state).not.toBe('enabled');
+    await commands.cmdEnableTreeItem(frameworkNode(PCI));
+    expect(frameworkNode(PCI).state).toBe('enabled');
+    expect(infos()[0]).toContain(`category '${category}' enabled`);
+    expectViewsAgree();
+  });
+
+  it('Enable on an enabled framework writes nothing', async () => {
+    const node = frameworkNode(NIST);
+    const before = JSON.stringify(scopes);
+    await commands.cmdEnableTreeItem(node);
+    expect(JSON.stringify(scopes)).toBe(before);
+    expect(infos()).toEqual(['SENTRIFLOW: Rules related to NIST Cybersecurity Framework 2.0 are already enabled']);
+  });
+
+  it('a control of custom rules writes customRules.disabledRules', async () => {
+    customRules = [
+      { id: IOS_RULE, vendor: 'cisco-ios', category: 'A', metadata: { level: 'warning', obu: 't', owner: 't' }, check: { type: 'match', pattern: 'zz' } },
+    ] as JsonRule[];
+    const node = controlNode(NIST, 'PR.DS-02', 'Custom Rules');
+    expect(node.contextValue).toBe('control-custom-enabled');
+    expect(node.groupRuleIds).toEqual([IOS_RULE]);
+    await commands.cmdDisableTreeItem(node);
+    expect(effective('customRules.disabledRules')).toEqual([IOS_RULE]);
+    expect(effective('disabledRules')).toEqual([]);
+    expect(controlNode(NIST, 'PR.DS-02', 'Custom Rules').state).toBe('disabled');
+    await commands.cmdEnableTreeItem(controlNode(NIST, 'PR.DS-02', 'Custom Rules'));
+    expect(effective('customRules.disabledRules')).toEqual([]);
+  });
+
+  it('No related controls cannot be toggled', async () => {
+    const node = unrelatedNode();
+    expect(node.contextValue).toBe('unrelated');
+    await commands.cmdDisableTreeItem(node);
+    await commands.cmdEnableTreeItem(node);
+    expect(scopes.workspace).toEqual({ treeGrouping: 'framework' });
+    expect(messages).toEqual([]);
+  });
+
+  it('with no folder open, a control writes user settings', async () => {
+    env.folderOpen = false;
+    scopes.user['treeGrouping'] = 'framework';
+    const node = find(
+      tree.getChildren(find(tree.getChildren(packNode()), (n) => n.frameworkSlug === NIST, 'NIST')),
+      (n) => n.controlId === 'PR.DS-02',
+      'PR.DS-02',
+    );
+    await commands.cmdDisableTreeItem(node);
+    expect(scopes.user['disabledRules']).toEqual(controlIds(NIST, 'PR.DS-02'));
+    expect(scopes.workspace).toEqual({});
+  });
+
+  it('a rule tooltip lists its related controls; a rule without any does not', () => {
+    const tooltip = (ruleNode(IOS_RULE, 'cisco-ios').tooltip as { value?: string } | undefined)?.value ?? '';
+    expect(tooltip).toContain('**Related controls**');
+    expect(tooltip).toContain('- [NIST Cybersecurity Framework 2.0](https://www.sentriflow.com.au/frameworks/nist-csf/): `PR.DS-02`');
+    const unrelated = find(iosOnly, (r) => FRAMEWORKS.controlsForRule(r.id).length === 0, 'an unrelated IOS rule');
+    const plain = (ruleNode(unrelated.id, 'cisco-ios').tooltip as { value?: string } | undefined)?.value ?? '';
+    expect(plain).not.toContain('Related controls');
+  });
+
+  it('the hover lists related controls after the tags and before the description', () => {
+    const rule = find(allRules, (r) => FRAMEWORKS.controlsForRule(r.id).length > 1 && (r.metadata.tags?.length ?? 0) > 0 && !!r.metadata.description, 'a tagged, described rule under two controls');
+    const range = { start: { line: 0 }, contains: () => true, union: () => range };
+    const diagnostics = { get: () => [{ range, code: rule.id, severity: 1 }] };
+    const hover = new SentriFlowHoverProvider(diagnostics as never, (id) => (id === rule.id ? rule : undefined), (id) => FRAMEWORKS.controlsForRule(id));
+    const result = hover.provideHover({ uri: {} } as never, {} as never, {} as never) as { contents?: { value?: string } } | undefined;
+    const text = result?.contents?.value ?? '';
+    const tags = text.indexOf('**Tags:**');
+    const related = text.indexOf('**Related controls**');
+    const description = text.indexOf(rule.metadata.description ?? 'missing');
+    expect(tags).toBeGreaterThanOrEqual(0);
+    expect(related).toBeGreaterThan(tags);
+    expect(description).toBeGreaterThan(related);
+    expect(text).toContain('*This rule checks a setting related to these controls. Passing it is not evidence of compliance.*');
+  });
+
+  it('disabling a control removes its rule\'s finding from a real Cisco configuration', async () => {
+    const config = ['hostname r1', 'line vty 0 4', ' transport input telnet', ''].join('\n');
+    const nodes = new SchemaAwareParser({ vendor: getVendor('cisco-ios') }).parse(config);
+    const failed = (): string[] => {
+      const engine = new RuleEngine();
+      engine.buildIndex(scan('cisco-ios'));
+      return engine.run(nodes).filter((r) => !r.passed).map((r) => r.ruleId);
+    };
+    expect(failed()).toContain(IOS_RULE);
+    await commands.cmdDisableTreeItem(controlNode(NIST, 'PR.DS-02'));
+    expect(scopes.workspace['disabledRules']).toEqual(controlIds(NIST, 'PR.DS-02'));
+    expect(failed()).not.toContain(IOS_RULE);
+    // enabling a sibling parent of the rule (its vendor) brings it back
+    grouping('vendor');
+    await commands.cmdEnableTreeItem(vendorNode('cisco-ios'));
+    expect(failed()).toContain(IOS_RULE);
   });
 });

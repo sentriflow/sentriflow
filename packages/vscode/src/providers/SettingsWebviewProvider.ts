@@ -447,6 +447,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       <option value="category">Category → Rules</option>
       <option value="category-vendor">Category → Vendor → Rules</option>
       <option value="vendor-category">Vendor → Category → Rules</option>
+      <option value="framework">Framework → Control → Rules</option>
     </select>
   </div>
   <div class="setting-row">

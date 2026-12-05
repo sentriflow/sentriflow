@@ -107,3 +107,49 @@ describe('Rules view menus', () => {
     expectEvery(enable, 'rule-enabled', false);
   });
 });
+
+describe('sentriflow.treeGrouping', () => {
+  const grouping = pkg.contributes.configuration.properties['sentriflow.treeGrouping'];
+  const values = (grouping?.enum ?? []).map(String);
+
+  test('treeGrouping offers framework, with a description for each value', () => {
+    expect(values).toContain('framework');
+    expect(grouping?.enumDescriptions?.length).toBe(values.length);
+  });
+
+  test('the Settings webview offers exactly the treeGrouping values', () => {
+    const source = readFileSync(join(PKG_DIR, 'src', 'providers', 'SettingsWebviewProvider.ts'), 'utf8');
+    const select = source.match(/<select id="treeGrouping">([\s\S]*?)<\/select>/)?.[1];
+    if (select === undefined) throw new Error('no <select id="treeGrouping"> in SettingsWebviewProvider.ts');
+    const options = Array.from(select.matchAll(/<option value="([^"]+)">/g), (m) => m[1]);
+    expect(options).toEqual(values);
+  });
+});
+
+describe('Rules view menus for framework and control nodes', () => {
+  function whenRegexes(command: string): RegExp[] {
+    const entries = (pkg.contributes.menus['view/item/context'] ?? []).filter((m) => m.command === command);
+    expect(entries.length).toBeGreaterThan(0);
+    return entries.map((entry) => {
+      const source = entry.when?.match(/viewItem =~ \/(.+)\/$/)?.[1];
+      if (!source) throw new Error(`no viewItem regex in: ${entry.when ?? '(none)'}`);
+      return new RegExp(source);
+    });
+  }
+
+  test('enable and disable menus match framework and control nodes', () => {
+    const disable = whenRegexes('sentriflow.disableTreeItem');
+    const enable = whenRegexes('sentriflow.enableTreeItem');
+    const check = (regexes: RegExp[], value: string, matches: boolean): void => {
+      for (const re of regexes) expect({ value, matches: re.test(value) }).toEqual({ value, matches });
+    };
+    for (const value of ['framework-enabled', 'control-partial', 'control-custom-enabled', 'pack-enabled', 'vendor-enabled', 'rule-custom-enabled']) {
+      check(disable, value, true);
+    }
+    for (const value of ['control-disabled', 'unrelated']) check(disable, value, false);
+    for (const value of ['framework-disabled', 'control-partial', 'vendor-disabled', 'rule-disabled']) {
+      check(enable, value, true);
+    }
+    for (const value of ['framework-enabled', 'unrelated']) check(enable, value, false);
+  });
+});

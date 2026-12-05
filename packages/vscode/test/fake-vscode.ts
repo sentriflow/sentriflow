@@ -167,10 +167,22 @@ class ThemeIcon {
 
 class MarkdownString {
   value = '';
+  isTrusted?: boolean;
+  supportThemeIcons?: boolean;
+  constructor(value = '') {
+    this.value = value;
+  }
   appendMarkdown(text: string): MarkdownString {
     this.value += text;
     return this;
   }
+}
+
+class Hover {
+  constructor(
+    public contents: unknown,
+    public range?: unknown,
+  ) {}
 }
 
 const say =
@@ -201,7 +213,7 @@ export const fake = {
   CompletionList: stub('CompletionList'),
   Diagnostic: stub('Diagnostic'),
   Disposable: stub('Disposable'),
-  Hover: stub('Hover'),
+  Hover,
   Position: stub('Position'),
   Range: stub('Range'),
   RelativePattern: stub('RelativePattern'),
@@ -227,6 +239,7 @@ export const fake = {
       return env.folderOpen ? [{ uri: stub('uri'), name: 'w', index: 0 }] : undefined;
     },
     textDocuments: [],
+    asRelativePath: (): string => 'config.cfg',
     onDidChangeConfiguration: () => ({ dispose() {} }),
   },
 };

@@ -1,0 +1,81 @@
+/**
+ * Framework Text
+ *
+ * Every string the extension shows about framework mappings: the related
+ * controls in a rule's tooltip and hover, the framework and control nodes'
+ * tooltips, and the description of a group node. The wording follows the
+ * website (decision 0022): "related controls", never an assessment. Labels,
+ * disclaimers and the PCI DSS title note come from the bundled data, which
+ * takes them from the site's own text functions.
+ *
+ * Pure module: no `vscode` import, so it is tested with `bun test`.
+ */
+
+import type { RuleState } from '../services/ruleState';
+import type { BundledControl, BundledFramework, RelatedControl } from './frameworkIndex';
+
+/** The first line of a rule page's "Related controls" section on the website, verbatim. */
+export const RELATED_CONTROLS_INTRO = 'This rule checks a setting related to these controls. Passing it is not evidence of compliance.';
+
+/** The Rules view node holding a pack's rules that no listed control names. */
+export const NO_RELATED_CONTROLS_LABEL = 'No related controls';
+
+/** The link under a framework or control node's tooltip. */
+const PAGE_LINK_TEXT = 'Related rules on the SentriFlow website';
+
+/** State words appended to a group node's description. */
+const STATE_DESCRIPTIONS: Record<RuleState, string | undefined> = {
+  enabled: undefined,
+  partial: 'partly disabled',
+  disabled: 'disabled',
+};
+
+/**
+ * The related controls of a rule, for its tooltip in the Rules view and its
+ * hover: one line per framework with a link to the framework's page and the
+ * control ids, then the website's intro sentence. Ids only, no titles, so the
+ * PCI DSS title note is not needed here. `undefined` when there are none.
+ */
+export function relatedControlsMarkdown(related: readonly RelatedControl[]): string | undefined {
+  if (related.length === 0) return undefined;
+  const byFramework = new Map<string, { framework: BundledFramework; ids: string[] }>();
+  for (const { framework, control } of related) {
+    const entry = byFramework.get(framework.slug);
+    if (entry === undefined) byFramework.set(framework.slug, { framework, ids: [control.id] });
+    else if (!entry.ids.includes(control.id)) entry.ids.push(control.id);
+  }
+  let text = '**Related controls**\n\n';
+  for (const { framework, ids } of byFramework.values()) {
+    text += `- [${framework.label}](${framework.pageUrl}): ${ids.map((id) => `\`${id}\``).join(', ')}\n`;
+  }
+  return `${text}\n*${RELATED_CONTROLS_INTRO}*\n`;
+}
+
+/** The link to the framework's page on the website. */
+function pageLink(framework: BundledFramework): string {
+  return `[${PAGE_LINK_TEXT}](${framework.pageUrl})`;
+}
+
+/** A framework node's tooltip: its label, the website's disclaimer, the title note where there is one, and its page. */
+export function frameworkNodeTooltip(framework: BundledFramework): string {
+  const note = framework.titleNote !== undefined ? `${framework.titleNote}\n\n` : '';
+  return `**${framework.label}**\n\n${framework.disclaimer}\n\n${note}${pageLink(framework)}`;
+}
+
+/** A control node's tooltip: its id and title, its framework, the title note where there is one, and the framework's page. */
+export function controlNodeTooltip(framework: BundledFramework, control: BundledControl): string {
+  const note = framework.titleNote !== undefined ? `${framework.titleNote}\n\n` : '';
+  return `**${control.id}** ${control.title}\n\n${framework.label}\n\n${note}${pageLink(framework)}`;
+}
+
+/**
+ * A group node's description: `title` (a control's title, the PCI DSS title
+ * note on its framework node) with the state after it when the node is not
+ * fully enabled: `<title> · partly disabled`, or the state alone without a
+ * title. `undefined` for an enabled node without a title.
+ */
+export function groupDescription(state: RuleState, title?: string): string | undefined {
+  const words = STATE_DESCRIPTIONS[state];
+  if (words === undefined) return title;
+  return title !== undefined ? `${title} · ${words}` : words;
+}

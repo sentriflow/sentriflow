@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Published as pre-releases for testing (0.7.0, 0.7.1); the stable release follows when the remaining work on this branch is done. 0.7.1 fixes turning a pack off and on again, which in 0.7.0 cleared the pack's own rule, vendor and category switches.
 
+### Added
+- Grouping by framework in the Rules view: `sentriflow.treeGrouping` `framework` (also in the Settings view) lists each pack's rules as Pack → Framework → Control → Rules for NIST Cybersecurity Framework 2.0 and PCI DSS v4.0.1, then a **No related controls** node with the pack's other rules. The PCI DSS node notes that its requirement titles are SentriFlow's own short labels.
+- **Enable** and **Disable** on framework and control nodes: Disable adds their rules to `sentriflow.disabledRules` (`sentriflow.customRules.disabledRules` for custom rules), Enable turns them fully on. A rule under several controls is one rule, so its other controls show *partly disabled*.
+- A rule's tooltip in the Rules view and the hover on its finding list its related controls, with a link to each framework's page on the website.
+
 ### Changed
 - `sentriflow.packVendorOverrides` is renamed `sentriflow.packOverrides`, and each pack entry now also holds `disabledCategories`. The old setting is not read; turn the vendors off again in the Rules view.
 - A vendor switch now applies per file vendor, also in packs from other extensions: turning off `cisco-ios` stops a rule shared by IOS and NX-OS on IOS files only (such a rule was skipped only when all its vendors were off).
@@ -29,6 +34,7 @@ Published as pre-releases for testing (0.7.0, 0.7.1); the stable release follows
 - **Enable** on the built-in or custom rules pack also takes its name off a hand-edited `sentriflow.blockedPacks`, and says so.
 - The warning about rules that another rule pack asks to disable no longer names a pack that is turned off.
 - After a pack is turned back on, its message counts rules still off for some of their vendors apart from rules that stay fully off.
+- The Rules view now redraws when `sentriflow.treeGrouping`, `sentriflow.showTagsSection` or `sentriflow.tagTypeFilter` changes; it kept the old layout until something else refreshed it.
 
 ## [0.6.1] - 2026-12-04
 

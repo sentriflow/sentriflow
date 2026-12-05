@@ -1,11 +1,11 @@
 /**
  * Rule Toggles
  *
- * Enable and Disable for a pack, vendor, category or rule: the Rules view
- * menus, the command palette's Toggle Pack and Toggle Vendor, Show Rule
- * Packs and the Settings view's pack switches and "Blocked packs" field all
- * go through `enableNode` and `disableNode`, so the same action writes the
- * same settings and says the same thing wherever it starts.
+ * Enable and Disable for a pack, vendor, category, framework, control or
+ * rule: the Rules view menus, the command palette's Toggle Pack and Toggle
+ * Vendor, Show Rule Packs and the Settings view's pack switches and "Blocked
+ * packs" field all go through `enableNode` and `disableNode`, so the same
+ * action writes the same settings and says the same thing wherever it starts.
  */
 
 import * as vscode from 'vscode';
@@ -40,7 +40,12 @@ export interface ToggleTarget {
   readonly vendorId?: string;
   readonly categoryId?: string;
   readonly rule?: IRule;
+  /** Framework and control nodes: the ids of the pack's rules under the node. */
+  readonly groupRuleIds?: readonly string[];
 }
+
+/** Framework and control nodes: groups of rules by id, which Enable and Disable act on by rule id. */
+const RULE_ID_GROUPS: ReadonlySet<string> = new Set(['framework', 'control']);
 
 const RANK: Record<RuleState, number> = { disabled: 0, partial: 1, enabled: 2 };
 
@@ -65,6 +70,9 @@ function describeTarget(target: ToggleTarget, packName: string): string {
       return `Rule '${target.rule?.id ?? target.label ?? ''}'`;
     case 'vendor':
       return `Vendor '${target.vendorId ?? target.label ?? ''}' in pack '${packName}'`;
+    case 'framework':
+    case 'control':
+      return `Rules related to ${target.label ?? ''}`;
     default: {
       const under = target.vendorId !== undefined ? ` under vendor '${target.vendorId}'` : '';
       return `Category '${target.categoryId ?? target.label ?? ''}'${under} in pack '${packName}'`;
@@ -187,7 +195,8 @@ export function packNodeState(packName: string): RuleState {
 }
 
 /**
- * Enable a pack, vendor, category or rule.
+ * Enable a pack, vendor, category, framework, control or rule. A framework
+ * or control node acts on the pack's rules with its `groupRuleIds`.
  *
  * - A pack whose own switch is off: only that switch comes back on, so the
  *   pack's vendor, category and rule switches are kept (Disable then Enable
@@ -203,19 +212,23 @@ export function packNodeState(packName: string): RuleState {
  */
 export async function enableNode(target: ToggleTarget): Promise<void> {
   const packName = target.packName;
-  if (!packName || !['pack', 'vendor', 'category', 'rule'].includes(target.itemType)) return;
+  if (!packName || !['pack', 'vendor', 'category', 'framework', 'control', 'rule'].includes(target.itemType)) return;
 
   const state = getState();
   const provider = state.rulesTreeProvider;
   const packRules = provider.getPackRules(packName);
+  const groupIds = RULE_ID_GROUPS.has(target.itemType) ? new Set(target.groupRuleIds ?? []) : undefined;
   const rules =
     target.itemType === 'pack'
       ? packRules
-      : target.rule
-        ? [target.rule]
-        : provider.getNodeRules(packName, target.vendorId, target.categoryId);
+      : groupIds !== undefined
+        ? packRules.filter((rule) => groupIds.has(rule.id))
+        : target.rule
+          ? [target.rule]
+          : provider.getNodeRules(packName, target.vendorId, target.categoryId);
   const scope = target.itemType === 'vendor' || target.itemType === 'category' ? target.vendorId : undefined;
   const what = describeTarget(target, packName);
+  const are = groupIds !== undefined ? 'are' : 'is';
 
   const sources = readDisableSources();
   const switchOff = target.itemType === 'pack' && sources.packsOff.has(packName);
@@ -232,7 +245,7 @@ export async function enableNode(target: ToggleTarget): Promise<void> {
     // Nothing would come on: write nothing and say why
     const allOn = rules.every((rule) => stateFor(rule, packName, sources, scope) === 'enabled');
     if (allOn) {
-      vscode.window.showInformationMessage(`SENTRIFLOW: ${what} is already enabled`);
+      vscode.window.showInformationMessage(`SENTRIFLOW: ${what} ${are} already enabled`);
     } else if (!explainStillOff(rules, packName, best, scope)) {
       vscode.window.showInformationMessage(`SENTRIFLOW: ${what}: nothing could be turned on`);
     }
@@ -290,10 +303,15 @@ export async function enableNode(target: ToggleTarget): Promise<void> {
 }
 
 /**
- * Disable a pack, vendor, category or rule. A pack turns off its own switch;
- * vendor and category switches are pack-wide (a vendor switch applies to that
- * vendor's files, a category switch to the whole pack, also under a vendor).
- * Nothing is written, and the message says so, when the switch is already off.
+ * Disable a pack, vendor, category, framework, control or rule. A pack turns
+ * off its own switch; vendor and category switches are pack-wide (a vendor
+ * switch applies to that vendor's files, a category switch to the whole
+ * pack, also under a vendor). A framework or control node adds its rules' ids
+ * to `sentriflow.disabledRules` (`customRules.disabledRules` for custom
+ * rules): a framework is a view across rules, not a property of one, and a
+ * rule under several controls has one entry, so it is off everywhere and its
+ * other parents show partly disabled. Nothing is written, and the message
+ * says so, when the switch is already off.
  */
 export async function disableNode(target: ToggleTarget): Promise<void> {
   const packName = target.packName;
@@ -334,6 +352,17 @@ export async function disableNode(target: ToggleTarget): Promise<void> {
         changed
           ? `SENTRIFLOW: Category '${categoryId}' in pack '${packName}' disabled (applies to the whole pack, for every vendor)`
           : `SENTRIFLOW: Category '${categoryId}' in pack '${packName}' is already disabled`
+      );
+      break;
+    }
+
+    case 'framework':
+    case 'control': {
+      const ids = target.groupRuleIds ?? [];
+      if (ids.length === 0) return;
+      const changed = await updateRuleIds(packName, { disable: ids });
+      vscode.window.showInformationMessage(
+        `SENTRIFLOW: ${describeTarget(target, packName)} ${changed ? 'disabled' : 'are already disabled'}`
       );
       break;
     }
