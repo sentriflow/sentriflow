@@ -276,9 +276,16 @@ describe('buildRules with a fake engine', () => {
     it('uses the release date and history when there is no content file', () => {
         const eng = { ...engine, rules: engine.rules.filter((r) => r.id === 'NET-DOC-001') };
         const h: RuleHistory = { firstRelease: new Map([['NET-DOC-001', '0.1.0']]), released: new Set(['NET-DOC-001']) };
-        const [built] = buildRules(eng, emptyContent(new Map()), corpus, h, RELEASE_DATE);
-        expect(built?.since).toBe('0.1.0');
-        expect(built?.lastModified).toBe(RELEASE_DATE);
+        // A directory with no git history, so the repository's own commit dates for the
+        // rule's content file cannot leak in: only the release date remains.
+        const noHistory = mkdtempSync(join(tmpdir(), 'sf-no-history-'));
+        try {
+            const [built] = buildRules(eng, emptyContent(new Map()), corpus, h, RELEASE_DATE, noHistory);
+            expect(built?.since).toBe('0.1.0');
+            expect(built?.lastModified).toBe(RELEASE_DATE);
+        } finally {
+            rmSync(noHistory, { recursive: true, force: true });
+        }
     });
 });
 
