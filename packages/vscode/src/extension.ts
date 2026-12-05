@@ -41,6 +41,7 @@ import {
   IPTreeItem,
 } from './providers/IPAddressesTreeProvider';
 import { SuppressionsTreeProvider } from './providers/SuppressionsTreeProvider';
+import { frameworkIndex } from './frameworks/bundled';
 import { SentriFlowCodeActionProvider } from './providers/CodeActionProvider';
 import { CustomRulesLoader } from './providers/CustomRulesLoader';
 import { CustomRulesCompletionProvider } from './providers/CustomRulesCompletionProvider';
@@ -796,6 +797,7 @@ export function activate(context: vscode.ExtensionContext) {
 
     logInfo('SENTRIFLOW extension activated');
     logInfo(`Available vendors: ${getAvailableVendors().join(', ')}`);
+    logInfo(`Framework mappings: ${frameworkIndex.frameworks.map((f) => f.label).join(', ') || 'none'}`);
 
     // Return API for other extensions to register rules and packs
     return {

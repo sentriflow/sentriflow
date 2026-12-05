@@ -30,7 +30,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { REVIEWED_FRAMEWORKS } from '../../packages/site/src/lib/flags.mjs';
+import { REVIEWED_FRAMEWORKS } from '../../packages/rules-default/src/reviewed-frameworks.mjs';
 import { FRAMEWORK_BANNED } from '../../packages/site/src/lib/text';
 import { DATE, isObj, isStr, parseYaml, type Obj } from './content';
 import type { FrameworkRef, Source } from './types';
@@ -119,7 +119,7 @@ const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const VERSION_FORM = { plain: /^\d+\.\d+$/, v: /^v\d+(\.\d+)+$/ } as const;
 
 /** Words a note must not use, on top of FRAMEWORK_BANNED (preflight C7). */
-const NOTE_BANNED = /\b(paid|commercial|tiers?|professional|subscriptions?|licen[cs](e|es|ed|ing)?)\b/i;
+export const NOTE_BANNED = /\b(paid|commercial|tiers?|professional|subscriptions?|licen[cs](e|es|ed|ing)?)\b/i;
 
 interface Spec {
     idOk: (id: string) => boolean;
@@ -462,7 +462,7 @@ function knownFrom(activeRuleIds: ReadonlySet<string>, vendorIds: ReadonlySet<st
  * directory means no frameworks. Rule ids must be in `activeRuleIds` (this repository's
  * rules); benchmark vendors must be in `vendorIds`, by default the ids in the content
  * directory's vendors.yaml (`dir/../vendors.yaml`). A file whose slug (file name) is
- * not in `reviewed`, by default REVIEWED_FRAMEWORKS (packages/site/src/lib/flags.mjs),
+ * not in `reviewed`, by default REVIEWED_FRAMEWORKS (packages/rules-default/src/reviewed-frameworks.mjs),
  * is a load error: a framework is added to that list only after its independent review
  * passes (decisions 0022, 0025). Throws FrameworkError listing every problem. Returns
  * frameworks in page order: NIST CSF, PCI DSS, CIS.

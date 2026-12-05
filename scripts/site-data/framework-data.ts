@@ -7,7 +7,7 @@
 // engine root has (preflight A5). A CIS mapping whose rule runs on none of the
 // benchmark's platforms is a mapping error and fails the build (preflight E4).
 
-import { REVIEWED_FRAMEWORKS } from '../../packages/site/src/lib/flags.mjs';
+import { REVIEWED_FRAMEWORKS } from '../../packages/rules-default/src/reviewed-frameworks.mjs';
 import { SiteDataError } from './engine';
 import { benchmarkVendorProblems, filterToRules, frameworkRefsByRule, listingSource, type Framework } from './frameworks';
 import type { SiteFramework, SiteRule } from './types';

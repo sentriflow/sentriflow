@@ -8,7 +8,8 @@
 // content, the corpus summary, the home sample and the playground samples always come from this repo.
 // Content directory: SENTRIFLOW_CONTENT_DIR, else packages/rules-default/content.
 // Framework mappings are shown on rule pages only while FRAMEWORKS_PUBLISHED is on
-// (packages/site/src/lib/flags.mjs; SITE_FRAMEWORKS_PUBLISHED=1 or =0 overrides it).
+// (packages/site/src/lib/flags.mjs; SITE_FRAMEWORKS_PUBLISHED=1 or =0 overrides it), and only
+// for the frameworks in REVIEWED_FRAMEWORKS (packages/rules-default/src/reviewed-frameworks.mjs).
 // --home-sample <file> exists for tests only.
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -26,7 +27,8 @@ import { buildRules } from './site-data/rules';
 import type { RuleHistory } from './site-data/history';
 import type { SiteData } from './site-data/types';
 import { buildVendors } from './site-data/vendors';
-import { FRAMEWORKS_PUBLISHED, REVIEWED_FRAMEWORKS } from '../packages/site/src/lib/flags.mjs';
+import { REVIEWED_FRAMEWORKS } from '../packages/rules-default/src/reviewed-frameworks.mjs';
+import { FRAMEWORKS_PUBLISHED } from '../packages/site/src/lib/flags.mjs';
 
 const REPO = resolve(import.meta.dir, '..');
 const HOME_SAMPLE = 'tests/fixtures/site/edge-rtr-01.cfg';

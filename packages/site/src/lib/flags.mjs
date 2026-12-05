@@ -68,18 +68,8 @@ export const SHARE_CONFIG = true;
  */
 export const FRAMEWORKS_PUBLISHED = envFlag('SITE_FRAMEWORKS_PUBLISHED', true);
 
-/**
- * The framework slugs whose mappings passed the independent review (decisions
- * 0022 §3 and 0025): NIST CSF 2.0 and PCI DSS v4.0.1, each on a sample. A
- * slug is added here only after that review has passed and its verdict is
- * recorded. A framework is published only when it is
- * listed here, FRAMEWORKS_PUBLISHED is on and it has at least five related rules
- * (scripts/site-data/framework-data.ts), and the site data script fails when
- * content/frameworks/ holds a file whose slug is not listed
- * (scripts/site-data/frameworks.ts, `loadFrameworks`).
- * @type {readonly string[]}
- */
-export const REVIEWED_FRAMEWORKS = ['nist-csf', 'pci-dss'];
+// The reviewed framework list lives in packages/rules-default/src/reviewed-frameworks.mjs.
+export { REVIEWED_FRAMEWORKS } from '../../../rules-default/src/reviewed-frameworks.mjs';
 
 /**
  * `1` or `0` in the environment variable `name`, else `fallback`.

@@ -4,6 +4,7 @@
  * to this repository's rules and names the file and entry in every problem.
  */
 import { describe, it, expect } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -218,6 +219,14 @@ describe('review gate (REVIEWED_FRAMEWORKS, decisions 0022 and 0025)', () => {
             return [];
         });
         expect(problems).toEqual(['frameworks/pci-dss.yaml: framework pci-dss has not passed review; add it to REVIEWED_FRAMEWORKS only after review']);
+    });
+
+    it('the site and rules-default share one reviewed list', async () => {
+        const shared = await import('../../packages/rules-default/src/reviewed-frameworks.mjs');
+        expect(REVIEWED_FRAMEWORKS).toBe(shared.REVIEWED_FRAMEWORKS); // same array object, re-exported by flags.mjs
+        // the regex text below does not match itself, so this test file is not reported
+        const defs = spawnSync('git', ['grep', '--untracked', '-lE', 'REVIEWED_FRAMEWORKS\\s*=\\s*\\['], { cwd: join(import.meta.dir, '..', '..'), encoding: 'utf8' }).stdout.trim().split('\n');
+        expect(defs).toEqual(['packages/rules-default/src/reviewed-frameworks.mjs']);
     });
 });
 

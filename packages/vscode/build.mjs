@@ -1,5 +1,6 @@
 import * as esbuild from 'esbuild';
 import { readFileSync } from 'fs';
+import { frameworkDefine } from './scripts/framework-data.ts';
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'));
 
@@ -15,6 +16,8 @@ const buildOptions = {
   platform: 'node',
   define: {
     __VERSION__: JSON.stringify(pkg.version),
+    // The published framework mappings (scripts/framework-data.ts; read by src/frameworks/bundled.ts).
+    ...frameworkDefine(),
   },
   alias: {
     // Core package sub-paths (more specific first)
