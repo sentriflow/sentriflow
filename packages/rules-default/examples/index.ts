@@ -4571,15 +4571,15 @@ interface GigabitEthernet0/0/2
         fail: `ntp-service authentication enable
 ntp-service authentication-keyid 1 authentication-mode hmac-sha256 cipher %^%#key%^%#
 ntp-service reliable authentication-keyid 1
-ntp-service unicast-server 10.0.0.1 authentication-keyid 1
-ntp-service unicast-server 10.0.0.2
-ntp-service unicast-server 10.0.0.3
+ntp-service unicast-server 192.0.2.1 authentication-keyid 1
+ntp-service unicast-server 192.0.2.2
+ntp-service unicast-server 192.0.2.3
 `,
         failCount: 2,
         pass: `ntp-service authentication enable
 ntp-service authentication-keyid 1 authentication-mode hmac-sha256 cipher %^%#key%^%#
 ntp-service reliable authentication-keyid 1
-ntp-service unicast-server 10.0.0.1 authentication-keyid 1
+ntp-service unicast-server 192.0.2.1 authentication-keyid 1
 `,
     },
     'HUAWEI-CTRL-001': {
