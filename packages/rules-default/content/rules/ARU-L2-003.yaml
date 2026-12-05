@@ -1,1 +1,25 @@
-title: "Access ports should have port security enabled"
+title: "Access ports should have a port security, 802.1X or MAC authentication line"
+checks: |
+  Reads each AOS-CX physical port (`interface 1/1/1`) that has a line starting with `vlan access`, no line starting with `vlan trunk` and no `shutdown` (or `disable`) line, and reports a `warning` on the `interface` line when no line starts with `port-access port-security`, `aaa authentication port-access dot1x` or `aaa authentication port-access mac-auth`. Link aggregation group (LAG) interfaces are not judged.
+
+  Only the start of each line is compared, and the `enable` or `disable` that turns the feature on or off is not read. `port-access port-security disable` and `aaa authentication port-access dot1x authenticator disable` both pass, and so does a `mac-auth` block that holds only `disable`, although HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 writes each of these commands with `{enable | disable}` (pp. 519-520, 538-539, 718-719). `port-access port-security client-limit <n>` passes on its own, and so does `aaa authentication port-access dot1x supplicant`, which is for a switch that authenticates itself to another one (p. 512). The guide's entries also turn each feature on or off for the whole switch from the `config` context; the rule does not read those global lines.
+
+  A port with no `no shutdown` line is judged, although HPE's AOS-CX 10.13 CLI guide for the 9300 says interfaces are disabled when created (p. 763). MAC authentication is accepted in place of port security, as the Security Guide says the two cannot both be used on one port (p. 513), and 802.1X is accepted as well. ARU-DOT1X-001 asks for 802.1X or MAC authentication alone, as an `info` finding.
+why: |
+  Port security controls which devices may send traffic into a switch port. HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 says you can give each port its own list of authorised MAC addresses, and the port then notices traffic from devices not on that list, stops it and records the attempt. Unless you tell the switch to shut the port when this happens, it blocks only the unauthorised traffic and the port stays up, so a hub or another switch behind the port keeps serving the devices that are allowed.
+
+  By default, port security on a port runs in dynamic mode, learning addresses from the traffic that arrives on it. The number of clients a port allows is 1 unless you change it with `client-limit`. Broadcast and multicast frames still reach an intruder on a secured port.
+sources:
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): Port security, pp. 716-718"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): port-access port-security and client-limit, pp. 718-720"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): Port access, pp. 511-513"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): aaa authentication port-access dot1x authenticator, pp. 519-520"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): aaa authentication port-access mac-auth, pp. 538-539"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): shutdown, pp. 762-763"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+topic: port-security

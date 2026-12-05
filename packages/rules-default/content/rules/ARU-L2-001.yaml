@@ -1,1 +1,13 @@
-title: "DHCP snooping must be enabled on VLANs"
+title: "DHCP snooping should be on globally and in each VLAN used by access ports"
+checks: |
+  Reads a recognised AOS-CX configuration (one with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line) and collects the VLANs that active access ports use. An active access port is a physical port (`interface 1/1/1`) or link aggregation group (LAG) interface (`interface lag 1`) with a `vlan access <id>` line, no line starting with `vlan trunk` and no `shutdown` (or `disable`) line; `interface lag <N> multi-chassis` is not counted. With no such VLAN, the rule passes.
+
+  Otherwise it looks for a top-level `dhcpv4-snooping` or `dhcp-snooping` line. Without one, it reports a single `warning` at the first line, marked absent. With one, it reports a `warning` for each of those VLANs whose `vlan <id>` block has no `dhcpv4-snooping` or `dhcp-snooping` line: on the `vlan` line, or on the first port in that VLAN when there is no `vlan <id>` block. A block for a list such as `vlan 10,20` is not read as either VLAN. Trusted ports and the other snooping settings are not read.
+
+  A physical port with neither `shutdown` nor `no shutdown` counts as active, although HPE's AOS-CX 10.13 CLI guide for the 9300 says interfaces are disabled when created (p. 763); for a LAG interface, the guide's own `shutdown` entry gives the default as up (p. 920). Neither that guide nor the AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 documents the DHCP snooping commands, so this page gives no default and no reason; the rule's message calls the feature off by default.
+sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): shutdown, pp. 762-763"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): shutdown (LAG), pp. 919-920"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+topic: dhcp-snooping
