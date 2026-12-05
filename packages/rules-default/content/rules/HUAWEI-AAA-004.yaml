@@ -1,1 +1,9 @@
-title: "HWTACACS should have a secondary server configured"
+title: "HWTACACS server templates should have a secondary server"
+checks: |
+  Reads each `hwtacacs-server template` block on Huawei VRP (Versatile Routing Platform), the settings of an HWTACACS (Huawei Terminal Access Controller Access Control System) server, and passes it when one of its `hwtacacs-server authentication`, `authorization` or `accounting` server lines carries the `secondary` keyword. Otherwise the template gets a `warning` at its first line, and so does a template with no server lines.
+
+  One secondary server of any of the three kinds is enough: a template whose only `secondary` is on an authorisation line passes, though it has no secondary authentication server. The rule does not check that the secondary server differs from the primary one.
+sources:
+  - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): HWTACACS user management security, p. 42"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+topic: aaa-server-redundancy

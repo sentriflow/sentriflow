@@ -1,2 +1,9 @@
-title: "Login banner should be configured"
+title: "A login banner should be configured with `header login`"
+checks: |
+  Judges a Huawei VRP (Versatile Routing Platform) configuration at its `sysname` line, and looks anywhere in it for a `header login` line with text after it, such as `header login information "<text>"`. Without one, the rule reports an `info` finding at `sysname`, marked absent. A `header shell` line does not count, and the banner's text is not read. A text without a `sysname` line gets no result.
+
+  The configuration guide shows a `header login information` message that appears before login authentication, and `undo header login` removing it (Basic Configuration, p. 8).
+sources:
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): using the undo command, p. 8"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
 topic: login-banner

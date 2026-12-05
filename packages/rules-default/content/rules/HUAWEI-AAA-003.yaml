@@ -1,1 +1,13 @@
-title: "HWTACACS server template should have an encrypted shared key"
+title: "HWTACACS server templates should have a shared key stored with `cipher`"
+checks: |
+  Reads each `hwtacacs-server template` block on Huawei VRP (Versatile Routing Platform), the settings of an HWTACACS (Huawei Terminal Access Controller Access Control System) server. Any line of the block where `shared-key` is followed by a word other than `cipher`, such as `hwtacacs-server authentication 192.0.2.10 shared-key Example-Key-1`, is an `error` at that line.
+
+  The template then needs a key stored with `cipher`: one for the whole template, `hwtacacs-server shared-key cipher <key>`, or one on each server line, `hwtacacs-server authentication|authorization|accounting <address> ... shared-key cipher <key>`. Without a template key, a template that has no server lines, or whose server lines all lack such a key, gets an `error` at its first line; when only some server lines have one, each of the others gets an `error`. A template whose only key is in plain text on a server line therefore gets two findings. The messages do not show the key. HUAWEI-SEC-001 leaves `hwtacacs-server` lines to this rule.
+why: |
+  HWTACACS (Huawei Terminal Access Controller Access Control System) is Huawei's enhancement of TACACS+ (Terminal Access Controller Access Control System Plus). It uses a client-server model for the authentication, authorisation and accounting (AAA) of users, login users among them. HWTACACS encrypts its packets with MD5 (Message Digest 5) under a shared key that you configure, and the Security Hardening Guide asks for the `cipher` keyword on that key, so that a display of the configuration shows the key encrypted (Security Hardening Guide, p. 42). The configuration guide's security conventions also say to configure passwords in cipher text (Basic Configuration, p. iii).
+sources:
+  - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): HWTACACS user management security, p. 42"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): About This Document, security conventions, p. iii"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+topic: plaintext-passwords

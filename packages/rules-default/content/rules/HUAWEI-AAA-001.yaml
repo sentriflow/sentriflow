@@ -1,2 +1,15 @@
-title: "Local users should use encrypted passwords"
+title: "Each local user should have a password that is not set with `password simple`"
+checks: |
+  Reads the `local-user` lines on Huawei VRP (Versatile Routing Platform), which give each attribute of a local user on a line of its own, such as `local-user admin1 password irreversible-cipher <password>` and `local-user admin1 privilege level 15`. A `password simple` line is an `error` at that line. A user none of whose lines sets a password gets one `warning`, at its first line: "Local user does not have a password configured." User names are compared with their case kept.
+
+  `password irreversible-cipher` and `password cipher` both pass, and the configuration guide's syntax for the command lists only these two forms (Basic Configuration, p. 197). The `cipher` form, rather than `irreversible-cipher`, passes here, and HUAWEI-SEC-001 gives it a `warning`. The rule does not judge the password itself, or whether the user is used for any login.
+why: |
+  A local user is the account that AAA (authentication, authorisation and accounting) checks when someone logs in through a user interface set to `authentication-mode aaa`, and the configuration guide creates it with `local-user <name> password { cipher | irreversible-cipher } <password>` (Basic Configuration, pp. 196-197). The guide's security conventions say to configure passwords in cipher text. For the administrator password they require an irreversible encryption algorithm, and recommend SHA2 (Secure Hash Algorithm 2) for it (pp. iii-iv). Huawei's examples set local user passwords with `irreversible-cipher` (p. 196; Security Hardening Guide, p. 16).
+sources:
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): About This Document, security conventions, pp. iii-iv"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): login through the console port and its commands, pp. 196-197"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+  - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): login through the console port, p. 16"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
 topic: plaintext-passwords

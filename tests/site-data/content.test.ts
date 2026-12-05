@@ -99,14 +99,16 @@ describe('content files in the repository', () => {
         expect(checks('NET-SEC-001')).not.toMatch(/elsewhere, including under `line con 0`/);
     });
 
-    it('marks the never-failing rules and the JUN-MGMT-008 false positive with a known issue', () => {
+    it('marks the rules with a known issue', () => {
         const ids = ['CUM-CMD-001', 'CUM-CMD-002'];
         const text = 'This rule currently never reports a finding: it always passes. A fix is planned.';
         for (const id of ids) expect({ id, knownIssue: content.rules.get(id)?.knownIssue }).toEqual({ id, knownIssue: text });
         // JUN-MGMT-008 reports the console form a device prints on one line.
         expect(content.rules.get('JUN-MGMT-008')?.knownIssue).toContain('ports { console log-out-on-disconnect; }');
+        // HUAWEI-VTY-002 reports a VTY block without `protocol inbound`, though SSH is the default.
+        expect(content.rules.get('HUAWEI-VTY-002')?.knownIssue).toContain('support SSH by default');
         const marked = [...content.rules.entries()].filter(([, r]) => r.knownIssue !== undefined).map(([id]) => id);
-        expect(marked.sort()).toEqual([...ids, 'JUN-MGMT-008'].sort());
+        expect(marked.sort()).toEqual([...ids, 'HUAWEI-VTY-002', 'JUN-MGMT-008'].sort());
     });
 
     it('lists every vendor, Tier 1 first', () => {
