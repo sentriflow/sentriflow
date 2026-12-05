@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - FortiOS parser: a `config` table inside an `edit` entry that sits in another table (`config ipv6` > `config ip6-extra-addr`, `config ip6-prefix-list`; BGP `config neighbor` > `edit` > `config conditional-advertise`) stays in its block. It used to become a top-level section, which pulled the interfaces and entries that follow out of their `config system interface` (or `config router bgp`) section, so rules did not see them. Six corpus FortiOS files change; no other vendor does.
 
+### Removed
+
+- `hasOspfAuthentication(node)` (Cisco helpers), and with it the JSON rule helper `cisco.hasOspfAuthentication`: no built-in rule uses it since `CISCO-CTRL-002` reads the OSPF authentication type itself. The Nokia helper of the same name is unchanged.
+
 ## [0.13.0] - 2026-12-04
 
 The root CHANGELOG.md also lists the NX-OS rule changes.

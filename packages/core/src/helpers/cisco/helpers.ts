@@ -353,14 +353,6 @@ export const hasNtpAuthentication = (node: ConfigNode): boolean => {
 // ============================================================================
 
 /**
- * Check if OSPF authentication is configured on interface
- */
-export const hasOspfAuthentication = (node: ConfigNode): boolean => {
-  return hasChildCommand(node, 'ip ospf authentication') ||
-         hasChildCommand(node, 'ip ospf message-digest-key');
-};
-
-/**
  * Check if EIGRP authentication is configured on interface
  */
 export const hasEigrpAuthentication = (node: ConfigNode): boolean => {

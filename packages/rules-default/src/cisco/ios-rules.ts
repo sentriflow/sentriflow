@@ -891,20 +891,39 @@ const isOspfPassive = (process: OspfProcess, iface: ConfigNode): boolean => {
   return process.passiveDefault ? !process.notPassive.has(name) : process.passive.has(name);
 };
 
-const ospfProcessCache = new WeakMap<ConfigNode[], OspfProcess[]>();
+/** What the OSPF readers need from a whole configuration. */
+interface OspfIndex {
+  /** The top-level `router ospf` (OSPFv2) sections, in order. */
+  processes: OspfProcess[];
+  /** Whether any top-level OSPF section exists: `router ospf`, `router ospfv3` or `ipv6 router ospf`. */
+  anyOspfSection: boolean;
+  /** Top-level interfaces by lower-case name, for `ip unnumbered <name>`. */
+  interfaces: Map<string, ConfigNode>;
+}
 
-/** The top-level `router ospf` (OSPFv2) sections of a configuration, in order. */
-const ospfProcessesOf = (ast: ConfigNode[]): OspfProcess[] => {
-  const cached = ospfProcessCache.get(ast);
+const ospfIndexCache = new WeakMap<ConfigNode[], OspfIndex>();
+
+const ospfIndexOf = (ast: ConfigNode[]): OspfIndex => {
+  const cached = ospfIndexCache.get(ast);
   if (cached) return cached;
   const top: ConfigNode[] = [];
   for (const node of ast) {
     if (node.type === 'virtual_root') top.push(...node.children);
     else top.push(node);
   }
-  const processes: OspfProcess[] = [];
+  const index: OspfIndex = { processes: [], anyOspfSection: false, interfaces: new Map() };
   for (const section of top) {
     const header = wordsOf(section);
+    if (header[0] === 'interface' && header[1]) {
+      index.interfaces.set(interfaceLabel(section).toLowerCase(), section);
+      continue;
+    }
+    if (
+      (header[0] === 'router' && (header[1] === 'ospf' || header[1] === 'ospfv3')) ||
+      (header[0] === 'ipv6' && header[1] === 'router' && header[2] === 'ospf')
+    ) {
+      index.anyOspfSection = true;
+    }
     const process = header[2];
     if (header[0] !== 'router' || header[1] !== 'ospf' || !process) continue;
     const entry: OspfProcess = { process, networks: [], areaAuth: new Map(), passiveDefault: false, passive: new Set(), notPassive: new Set() };
@@ -925,21 +944,45 @@ const ospfProcessesOf = (ast: ConfigNode[]): OspfProcess[] => {
         entry.notPassive.add(words.slice(2).join(' '));
       }
     }
-    processes.push(entry);
+    index.processes.push(entry);
   }
-  ospfProcessCache.set(ast, processes);
-  return processes;
+  ospfIndexCache.set(ast, index);
+  return index;
+};
+
+/**
+ * The address a `network` statement is matched against: the interface's
+ * primary address, or for `ip unnumbered <name>` the primary address of the
+ * named interface, which the unnumbered interface borrows (Cisco's OSPF
+ * database example 47860 runs OSPF over such a serial link).
+ */
+const ospfMatchAddress = (iface: ConfigNode, index: OspfIndex): number | null => {
+  const { primary } = interfaceAddresses(iface);
+  if (primary !== null) return primary;
+  for (const child of iface.children) {
+    const words = wordsOf(child);
+    if (words[0] !== 'ip' || words[1] !== 'unnumbered' || !words[2]) continue;
+    const lender = index.interfaces.get(child.params.slice(2).join(' ').toLowerCase());
+    return lender ? interfaceAddresses(lender).primary : null;
+  }
+  return null;
 };
 
 /**
  * The OSPF process and area an interface is in: `ip ospf <process> area <id>`
- * on the interface (which takes precedence), else the most specific `network`
- * statement that covers its primary address (the first one on a tie).
+ * on the interface (which supersedes `network` statements), else the
+ * `network` statement that covers its address (see ospfMatchAddress).
  * Undefined when it is in neither.
+ *
+ * Where statements overlap, Cisco's OSPF command reference says the first
+ * area in the `network` command list is adopted, and IOS keeps the list in
+ * its configuration sorted from the most specific statement to the least, so
+ * the first match is the narrowest wildcard. Taking the narrowest (the first
+ * one on a tie) gives the device's answer for text in any order.
  */
 const ospfMembership = (
   iface: ConfigNode,
-  processes: readonly OspfProcess[]
+  index: OspfIndex
 ): { process: string; area: string } | undefined => {
   for (const child of iface.children) {
     const words = wordsOf(child);
@@ -947,10 +990,10 @@ const ospfMembership = (
       return { process: words[2], area: ospfAreaId(words[4]) };
     }
   }
-  const { primary } = interfaceAddresses(iface);
+  const primary = ospfMatchAddress(iface, index);
   if (primary === null) return undefined;
   let best: { process: string; area: string; hostBits: number } | undefined;
-  for (const p of processes) {
+  for (const p of index.processes) {
     for (const n of p.networks) {
       if (!networkCovers(n.address, n.wildcard, primary)) continue;
       const hostBits = n.wildcard.toString(2).replace(/0/g, '').length;
@@ -2627,17 +2670,24 @@ export const CiscoOspfInterfaceAuthentication: IRule = {
     ],
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const processes = ospfProcessesOf(context?.getAst?.() ?? []);
-    const membership = ospfMembership(node, processes);
-    if (!membership && !(processes.length === 0 && hasOspfAuthLine(node))) {
+    const index = ospfIndexOf(context?.getAst?.() ?? []);
+    const membership = ospfMembership(node, index);
+    // A configuration with no OSPF section at all is a fragment (one interface
+    // linted on its own): judge the interface on its own authentication lines.
+    if (!membership && !(!index.anyOspfSection && hasOspfAuthLine(node))) {
       return passResult('CISCO-CTRL-002', node, 'OSPF not configured on interface.');
     }
     // A loopback never forms an adjacency, so there is nothing to authenticate.
     if (isLoopbackInterface(node.id)) {
       return passResult('CISCO-CTRL-002', node, 'Loopback interface forms no OSPF adjacency.');
     }
+    // `ip ospf shutdown`: OSPF neither advertises the interface nor forms
+    // adjacencies over it.
+    if (node.children.some((child) => wordsOf(child).join(' ') === 'ip ospf shutdown')) {
+      return passResult('CISCO-CTRL-002', node, 'OSPF is shut down on the interface.');
+    }
     // Nor does a passive interface: OSPF sends no hellos on it.
-    const process = membership ? processes.find((p) => p.process === membership.process) : undefined;
+    const process = membership ? index.processes.find((p) => p.process === membership.process) : undefined;
     if (process && isOspfPassive(process, node)) {
       return passResult('CISCO-CTRL-002', node, 'Passive OSPF interface forms no adjacency.');
     }

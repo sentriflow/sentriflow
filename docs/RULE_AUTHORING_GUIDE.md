@@ -865,7 +865,6 @@ import {
   isTrunkPort,
   isAccessPort,
   isTrunkToNonCisco,
-  hasOspfAuthentication,
   getBgpNeighbors,
 } from '@sentriflow/core/helpers/cisco';
 
@@ -1189,7 +1188,6 @@ export const NoMulticastBroadcastIp: IRule = {
 | `isTrunkToNonCisco(node)` | Trunk to non-Cisco device |
 | `isExternalFacing(node)` | WAN/external-facing interface (whole description words) |
 | `isEndpointPort(node)` | Connected to user device |
-| `hasOspfAuthentication(node)` | OSPF auth configured |
 | `hasBgpNeighborPassword(cmds)` | BGP neighbor has password |
 | `hasVtyAccessClass(node)` | VTY has access-class |
 | `getSshVersion(node)` | Returns SSH version (1 or 2) |

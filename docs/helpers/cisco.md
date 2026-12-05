@@ -9,7 +9,6 @@ import {
   isPhysicalPort,
   isTrunkPort,
   isAccessPort,
-  hasOspfAuthentication,
   getBgpNeighbors,
   // ... other helpers
 } from '@sentriflow/core/helpers/cisco';
@@ -756,45 +755,6 @@ const hasNtpAuth = ast.some(hasNtpAuthentication);
 ### 3. Control Plane / Routing Helpers
 
 Functions for validating routing protocol security.
-
----
-
-#### hasOspfAuthentication
-
-Check if OSPF authentication is configured on interface.
-
-**Signature:**
-```typescript
-function hasOspfAuthentication(node: ConfigNode): boolean
-```
-
-**Parameters:**
-| Name | Type | Description |
-|------|------|-------------|
-| node | `ConfigNode` | The interface node |
-
-**Returns:** `boolean` - `true` if OSPF authentication configured.
-
-**Checks for:** `ip ospf authentication` or `ip ospf message-digest-key`
-
-**Example:**
-```typescript
-import { hasOspfAuthentication } from '@sentriflow/core/helpers/cisco';
-
-if (!hasOspfAuthentication(interfaceNode)) {
-  return { passed: false, message: 'OSPF authentication not configured' };
-}
-```
-
-**JSON Rule Usage:**
-```json
-{
-  "type": "helper",
-  "helper": "cisco.hasOspfAuthentication",
-  "args": [{ "$ref": "node" }],
-  "negate": true
-}
-```
 
 ---
 
