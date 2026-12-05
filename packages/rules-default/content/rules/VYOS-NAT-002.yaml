@@ -4,7 +4,7 @@ checks: |
 
   The outbound interface of NAT rules is checked by VYOS-NAT-001.
 why: |
-  VyOS's NAT documentation says that each NAT rule defines a translation command, and that a packet's address information is replaced with the address given in the translation: the source address for source NAT, the destination address for destination NAT. For source NAT it can be `masquerade`, which uses the primary address of the outbound interface.
+  VyOS's NAT documentation says that each NAT rule comes with a translation command, and that a packet's address information is replaced with the address given in the translation: the source address for source NAT, the destination address for destination NAT. For source NAT it can be `masquerade`, which uses the primary address of the outbound interface.
 sources:
   - title: "VyOS documentation: NAT44"
     url: https://docs.vyos.io/en/rolling/configuration/nat/nat44.html

@@ -6,7 +6,7 @@ checks: |
 
   A `protocols` stanza inside `groups` is not judged, and statements that `apply-groups` adds to a peer are not read.
 why: |
-  RFC 7454 (BCP 194) recommends a limit on the number of routes accepted from a peer. For peers, the limit should sit below the size of the full Internet routing table, so that the session is shut down if a peer suddenly announces the whole table. From upstreams that send the full table, it should be higher, and still protects the routers' memory if the upstream sends too many routes.
+  RFC 7454 (BCP 194) recommends a limit on the number of routes accepted from a peer. From peers, the limit should sit below the size of the full Internet routing table, so that the session is shut down if a peer suddenly announces the whole table. From upstreams that send the full table, it should be higher, and still protects the routers' memory if the upstream sends too many routes.
 sources:
   - title: "RFC 7454: BGP Operations and Security (BCP 194), section 8"
     url: https://www.rfc-editor.org/rfc/rfc7454#section-8

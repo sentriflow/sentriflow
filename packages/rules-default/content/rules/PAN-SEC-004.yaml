@@ -4,7 +4,7 @@ checks: |
 
   The application is checked by PAN-SEC-003, and security profiles by PAN-SEC-002.
 why: |
-  Palo Alto Networks' Security policy best practices say to make each Security policy rule as specific as it can be, and to build rules so that they admit only people who have a business reason to need access.
+  Palo Alto Networks' Security policy best practices say to make each Security policy rule as specific as it can be, and to build rules so that they admit only people who need access for a business reason.
 sources:
   - title: "Palo Alto Networks: Security Policy Rule Best Practices"
     url: https://docs.paloaltonetworks.com/best-practices/security-policy-best-practices/security-policy-best-practices/deploy-security-policy-best-practices/security-policy-rule-best-practices

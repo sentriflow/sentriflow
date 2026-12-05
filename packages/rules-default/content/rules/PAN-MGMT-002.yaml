@@ -4,7 +4,7 @@ checks: |
 why: |
   With SNMPv2c the firewall uses a community string, and Palo Alto Networks' SNMP help says community strings travel in clear text inside SNMP messages. It also says not to use the default community string public.
 
-  With SNMPv3, user accounts give authentication, privacy and access control: the firewall hashes the password with SHA and uses AES to encrypt SNMP traps.
+  SNMPv3 works with user accounts, which bring authentication, privacy and access control: the firewall hashes the password with SHA and uses AES to encrypt SNMP traps.
 sources:
   - title: "Palo Alto Networks PAN-OS 11.2 help: Enable SNMP Monitoring"
     url: https://docs.paloaltonetworks.com/ngfw/help/11-2/device/device-setup-operations/enable-snmp-monitoring

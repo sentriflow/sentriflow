@@ -8,7 +8,7 @@ checks: |
 why: |
   The Generalized TTL Security Mechanism (GTSM, RFC 5082), also called TTL security, has BGP routers send their packets with a TTL of 255 and check the TTL of what they receive. A packet with TTL 255 cannot come from a host that is not directly connected, so this stops spoofing attacks from third parties outside the shared link. RFC 7454 (BCP 194) says operators should use TTL security on BGP sessions between directly connected routers.
 
-  Both routers of the session need TTL security configured. On IOS it is `neighbor <ip> ttl-security hops <hop-count>`.
+  TTL security must be set on each of the two routers in the session. On IOS it is `neighbor <ip> ttl-security hops <hop-count>`.
 sources:
   - title: "RFC 7454: BGP Operations and Security (BCP 194), section 5.2"
     url: https://www.rfc-editor.org/rfc/rfc7454#section-5.2

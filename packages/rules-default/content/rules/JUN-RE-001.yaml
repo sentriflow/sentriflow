@@ -2,7 +2,7 @@ title: "lo0 should have an input filter that protects the Routing Engine"
 checks: |
   Reads the top-level `interfaces` stanzas on Juniper Junos together. If `lo0 unit 0 family inet` has no `filter input` or `filter input-list`, the configuration gets one `warning` finding. The rule does not read what the filter does, and does not judge `family inet6`.
 why: |
-  The loopback interface is the Routing Engine's own interface, and it carries local packets only; the Routing Engine runs and monitors every control protocol. Juniper's documentation says firewall filters applied to it act on the packets to and from the Routing Engine, and that the appropriate filters protect it against attacks such as TCP and ICMP floods (denial of service) and traffic from untrusted sources.
+  The loopback interface, which carries local packets only, is the way in to the Routing Engine, where every control protocol is run and monitored. Juniper's documentation says firewall filters applied to it act on the packets to and from the Routing Engine, and that the appropriate filters protect it against attacks such as TCP and ICMP floods (denial of service) and traffic from untrusted sources.
 
   Juniper's example protect-RE filter lets only SSH and BGP packets from trusted sources through to the Routing Engine and discards everything else sent to it; it is applied to the input side of lo0.
 sources:

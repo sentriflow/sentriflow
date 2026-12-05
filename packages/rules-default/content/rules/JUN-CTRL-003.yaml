@@ -4,7 +4,7 @@ checks: |
 
   A `protocols` stanza inside `groups` is not judged, and a `bfd-liveness-detection` statement that `apply-groups` adds is not read. The `protocols` list of a security zone's `host-inbound-traffic` is not a routing stanza and is not judged.
 why: |
-  Routing protocols find a failed neighbour with their own hello messages. RFC 5880 notes that these take a second at best to detect a failure: much too slow for some applications, and long enough to lose a great deal of data at gigabit rates. Bidirectional Forwarding Detection (BFD) detects faults in the path between two forwarding engines with low overhead and potentially very low latency, independently of the routing protocol.
+  Routing protocols find a failed neighbour with their own hello messages. RFC 5880 notes that failure detection by these means takes a second at best, which some applications cannot tolerate and which, at gigabit rates, means a large amount of lost data. Bidirectional Forwarding Detection (BFD) detects faults in the path between two forwarding engines with low overhead and potentially very low latency, independently of the routing protocol.
 sources:
   - title: "RFC 5880: Bidirectional Forwarding Detection (BFD)"
     url: https://www.rfc-editor.org/rfc/rfc5880
