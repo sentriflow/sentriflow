@@ -660,6 +660,25 @@ describe('explicit scans: Select Vendor and Set as Network Config scan and say w
     ]);
   });
 
+  it('Select Vendor from the notification after its file was closed says so and changes no other file', async () => {
+    const notes = makeDoc('notes.cfg', NOT_A_CONFIG);
+    open(notes);
+    notification.answer = (_text, actions) => (actions.includes('Select Vendor') ? 'Select Vendor' : undefined);
+    await scanning.cmdScanFile();
+    await settle();
+    // notes.cfg is closed, and the user clicks into another file
+    closeTab(notes);
+    editors.documents = editors.documents.filter((d) => d !== notes);
+    const edge = makeDoc('edge-ios.cfg', EDGE_IOS);
+    open(edge);
+    messages.length = 0;
+    quickPick.answer = pickVendor('juniper-junos');
+    await cmdSelectVendor(...(executedArgs[0] ?? []));
+    expect(messages).toEqual([{ kind: 'warning', text: 'SentriFlow: notes.cfg is no longer open.' }]);
+    expect(quickPick.shown).toEqual([]);
+    expect(getState().documentVendorOverrides.has(edge.uri.toString())).toBe(false);
+  });
+
   it('Set as Network Config scans the file and says what it found', async () => {
     const md = makeDoc('edge-ios.md', EDGE_IOS, { languageId: 'markdown' });
     open(md);
@@ -862,6 +881,33 @@ describe('explicit scans: Explorer "Scan with SentriFlow"', () => {
     await scanning.cmdScanBulk(uriOf(a.uri.path) as never);
     await settle();
     expect(executed).toEqual(['workbench.action.problems.focus']);
+  });
+
+  it('a cancelled scan counts only the files it scanned and still logs the ones it did not', async () => {
+    const notes = makeDoc('notes.cfg', NOT_A_CONFIG);
+    const edge = makeDoc('edge-ios.cfg', EDGE_IOS);
+    explorer({ [notes.uri.path]: notes, [edge.uri.path]: edge });
+    // the user cancels once the first file has been opened
+    let opened = 0;
+    const open = fake.workspace as unknown as { openTextDocument: (uri: FakeUri) => Promise<FakeDoc> };
+    const openFile = open.openTextDocument;
+    open.openTextDocument = async (uri) => (opened++, openFile(uri));
+    Object.assign(fake.window, {
+      withProgress: async (
+        _options: unknown,
+        task: (progress: { report(): void }, token: { readonly isCancellationRequested: boolean }) => Promise<unknown>,
+      ) =>
+        task({ report() {} }, {
+          get isCancellationRequested() {
+            return opened >= 1;
+          },
+        }),
+    });
+    await scanning.cmdScanBulk(undefined, [uriOf(notes.uri.path), uriOf(edge.uri.path)] as never);
+    expect(messages).toEqual([{ kind: 'info', text: 'SentriFlow: Scan cancelled (0/2 files scanned)' }]);
+    expect(outputLines).toEqual([
+      'SentriFlow did not scan /work/notes.cfg: vendor not detected (No vendor-specific syntax recognised)',
+    ]);
   });
 
   it('with the setting off it only notifies', async () => {

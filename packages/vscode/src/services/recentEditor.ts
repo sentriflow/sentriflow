@@ -54,13 +54,13 @@ export function isUri(value: unknown): value is vscode.Uri {
 
 /**
  * The document a vendor command acts on: the open document named by `target`
- * when it is a URI, otherwise the document of `editorForCommand()`.
+ * when it is a URI (undefined once that document is closed, never another
+ * file), otherwise the document of `editorForCommand()`.
  */
 export function documentForCommand(target?: unknown): vscode.TextDocument | undefined {
   if (isUri(target)) {
     const uri = target.toString();
-    const named = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri && !d.isClosed);
-    if (named) return named;
+    return vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri && !d.isClosed);
   }
   return editorForCommand()?.document;
 }

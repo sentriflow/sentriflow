@@ -27,7 +27,7 @@ import { CUSTOM_RULES_PACK, packRuleVendors, ruleVendors } from '../services/rul
 import type { RuleState } from '../services/ruleState';
 import { disableNode, enableNode, packNodeState } from './ruleToggles';
 import { scheduleScan } from '../services/scanner';
-import { documentForCommand } from '../services/recentEditor';
+import { documentForCommand, isUri } from '../services/recentEditor';
 import { scanAndAnnounce } from './scanning';
 import { NO_EDITOR_TEXT } from '../services/scanFeedback';
 import { updateVendorStatusBar } from '../ui/statusBar';
@@ -661,7 +661,13 @@ export async function cmdFilterByCategory(): Promise<void> {
 export async function cmdSelectVendor(target?: unknown): Promise<void> {
   const document = documentForCommand(target);
   if (!document) {
-    vscode.window.showWarningMessage(NO_EDITOR_TEXT);
+    if (isUri(target)) {
+      // A notification or quick fix named a file that has been closed since:
+      // say so rather than act on another file
+      vscode.window.showWarningMessage(`SentriFlow: ${path.basename(target.fsPath)} is no longer open.`);
+    } else {
+      vscode.window.showWarningMessage(NO_EDITOR_TEXT);
+    }
     return;
   }
 

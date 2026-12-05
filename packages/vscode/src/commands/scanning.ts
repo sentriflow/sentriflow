@@ -543,8 +543,10 @@ export async function cmdScanBulk(
 
       for (const fileUri of files) {
         if (token.isCancellationRequested) {
+          // Count only the files scanned, and still log the ones that were not
+          for (const line of notScanned) getState().outputChannel.appendLine(line);
           vscode.window.showInformationMessage(
-            `SentriFlow: Scan cancelled (${opened}/${files.length} files scanned)`
+            `SentriFlow: Scan cancelled (${counts.scanned}/${files.length} files scanned)`
           );
           return;
         }
