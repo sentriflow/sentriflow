@@ -6966,6 +6966,78 @@ no web-management plaintext
 !
 `,
     },
+    'ARUWLC-AAA-001': {
+        vendor: 'arubawlc',
+        fail: `aaa authentication-server radius "rad1"
+   key ********
+!
+`,
+        pass: `aaa authentication-server radius "rad1"
+   host 192.0.2.20
+   key ********
+!
+`,
+    },
+    'ARUWLC-AAA-002': {
+        vendor: 'arubawlc',
+        fail: `aaa authentication-server radius "rad1"
+   host 192.0.2.20
+!
+`,
+        pass: `aaa authentication-server radius "rad1"
+   host 192.0.2.20
+   key ********
+!
+`,
+    },
+    'ARUWLC-AAA-003': {
+        vendor: 'arubawlc',
+        fail: `aaa server-group "corp-sg"
+   allow-fail-through
+!
+`,
+        pass: `aaa server-group "corp-sg"
+   auth-server rad1
+   allow-fail-through
+!
+`,
+    },
+    'ARUWLC-AP-001': {
+        vendor: 'arubawlc',
+        fail: `ap-group "campus"
+   regulatory-domain-profile "AU"
+!
+`,
+        pass: `ap-group "campus"
+   virtual-ap "corp"
+   regulatory-domain-profile "AU"
+!
+`,
+    },
+    'ARUWLC-AP-002': {
+        vendor: 'arubawlc',
+        fail: `ap-group "campus"
+   virtual-ap "corp"
+!
+`,
+        pass: `ap-group "campus"
+   virtual-ap "corp"
+   regulatory-domain-profile "AU"
+!
+`,
+    },
+    'ARUWLC-RF-002': {
+        vendor: 'arubawlc',
+        fail: `rf dot11a-radio-profile "a-radio"
+   beacon-period 100
+!
+`,
+        pass: `rf dot11a-radio-profile "a-radio"
+   arm-profile "arm-default"
+   beacon-period 100
+!
+`,
+    },
     'ARU-WLC-001': {
         vendor: 'arubawlc',
         fail: `control-plane-security
