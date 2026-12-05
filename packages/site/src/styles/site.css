@@ -507,6 +507,10 @@ button.f-line:hover { color: var(--text); text-decoration-thickness: 2px; }
 .gtip ul { list-style: none; padding: 0; }
 .gtip li + li { margin-top: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--border-soft); }
 .gtip-id { font: 600 0.8125rem var(--font-mono); margin-left: var(--s1); }
+.gtip li { position: relative; }
+/* Over the end of the finding's last line (what a clamp cuts off), or on a line of its own when that line is full. */
+.gtip-more { position: absolute; right: 0; bottom: 0; padding-left: 0.4em; background: var(--bg); color: var(--muted); font-size: 0.75rem; line-height: 1.45rem; white-space: nowrap; }
+.gtip-more.own { position: static; display: block; text-align: right; line-height: inherit; }
 .gtip em, .gtip-note { color: var(--muted); font-size: 0.8125rem; }
 .gtip p { margin-top: 0.15rem; overflow-wrap: anywhere; }
 .gtip li p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--clamp, 5); line-clamp: var(--clamp, 5); overflow: hidden; }

@@ -701,6 +701,18 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
       await expect(items.nth(i).locator('p')).toHaveText(f.message);
     }
     await expect(tip(page).locator('em')).toHaveCount(0);
+    await expectCutSaid(page);
+  }
+
+  /** A message cut short (clamped, at any line count) is always said to be in full in the list. */
+  async function expectCutSaid(page: Page): Promise<void> {
+    const cut = await tip(page).evaluate((t) =>
+      [...t.querySelectorAll('li')].map((li) => {
+        const p = li.querySelector('p');
+        return [p ? p.scrollHeight > p.clientHeight + 1 : false, li.querySelector('.gtip-more')?.textContent ?? ''] as const;
+      }),
+    );
+    for (const [i, [clamped, says]] of cut.entries()) if (clamped) expect(says, `finding ${i + 1} is cut short`).toMatch(/^… (Full text|\+\d+ more) in the list$/);
   }
 
   /**
@@ -1011,7 +1023,7 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
     expect(lines).toBeGreaterThanOrEqual(1);
     expect(lines).toBeLessThan(5);
     expect(clamped).toBe(true);
-    await expect(tip(page).locator('.gtip-note')).toHaveText('Full text in the list');
+    await expect(tip(page).locator('.gtip-more')).toHaveText('… Full text in the list');
   });
 
   test('with room, a long message is clamped at 5 lines only', async ({ page }) => {
@@ -1065,7 +1077,7 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
               await expect.poll(() => placement(page, line), what).toEqual([]);
               // Short of room, the long note goes before the message is clamped.
               const clamp = await tip(page).locator('li p').first().evaluate((p) => Number(getComputedStyle(p).webkitLineClamp));
-              if (clamp < 5) await expect(tip(page).locator('.gtip-note'), what).not.toContainText('on this line');
+              if (clamp < 5) await expect(tip(page).locator('.gtip-note'), what).toHaveCount(0);
             } else {
               await expect(mark(page, line), what).toHaveAccessibleDescription(new RegExp(onLine(line, sample)[0]?.ruleId ?? '-'));
             }
@@ -1576,24 +1588,34 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
     }
   });
 
-  test('a clamped or shortened popup says the rest is in the list', async ({ page }) => {
-    // 320×240, the line mid-screen: room for one finding with one line of message and the short note.
-    await page.setViewportSize({ width: 320, height: 240 });
-    await page.goto('/play/');
-    await engineReady(page);
-    for (const line of [single, busy]) {
-      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-      await mark(page, line).evaluate((b) => b.parentElement?.scrollIntoView({ block: 'center', behavior: 'instant' }));
-      await page.keyboard.press('Shift');
-      await mark(page, line).evaluate((b) => b.focus({ preventScroll: true }));
-      await expect(tip(page)).toBeVisible();
-      await expect.poll(() => placement(page, line)).toEqual([]);
-      const [clamp, clamped] = await tip(page).locator('li p').first().evaluate((p) => [Number(getComputedStyle(p).webkitLineClamp), p.scrollHeight > p.clientHeight]);
-      expect(clamp, `line ${line}`).toBe(1);
-      expect(clamped).toBe(true);
-      const left = onLine(line).length - 1;
-      await expect(tip(page).locator('.gtip-note')).toHaveText(left ? `+${left} more in the list` : 'Full text in the list');
+  test('a popup clamped to one line says, at the end of that line, what the list has', async ({ page }) => {
+    // The line mid-screen, at heights where only one finding with one line of message fits.
+    let ones = 0;
+    for (let height = 140; height <= 240; height += 10) {
+      await page.setViewportSize({ width: 320, height });
+      await page.goto('/play/');
+      await engineReady(page);
+      for (const line of [single, busy]) {
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        await mark(page, line).evaluate((b) => b.parentElement?.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await page.keyboard.press('Shift');
+        await mark(page, line).evaluate((b) => b.focus({ preventScroll: true }));
+        await page.waitForTimeout(100);
+        if (!(await page.locator('#gtip').isVisible())) continue;
+        await expect.poll(() => placement(page, line)).toEqual([]);
+        await expectCutSaid(page);
+        const clamp = await tip(page).locator('li p').first().evaluate((p) => Number(getComputedStyle(p).webkitLineClamp));
+        if (clamp !== 1) continue;
+        ones++;
+        const left = onLine(line).length - 1;
+        await expect(tip(page).locator('.gtip-note')).toHaveCount(0);
+        await expect(tip(page).locator('.gtip-more')).toHaveText(left ? `… +${left} more in the list` : '… Full text in the list');
+        // On the message's line, costing no line of its own.
+        const [m, p] = await Promise.all([tip(page).locator('.gtip-more').boundingBox(), tip(page).locator('li p').first().boundingBox()]);
+        expect(m && p && Math.abs(m.y + m.height - (p.y + p.height)) < 2).toBe(true);
+      }
     }
+    expect(ones).toBeGreaterThan(0);
   });
 
   test.describe('a tapped popup and the controls around it', () => {
@@ -1627,6 +1649,316 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
       await expect.poll(() => page.evaluate(() => (window as unknown as { runs: number }).runs)).toBe(1);
       // A tap on the popup's text elsewhere keeps it (M-3): covered by "a tap inside the popup keeps it open".
     });
+  });
+
+  // ---------- round 5 ----------
+
+  /** NX-OS line 1 mid-screen at 640×360, hovered, the pointer resting on its popup. */
+  async function hoverRest(page: Page): Promise<{ x: number; y: number }> {
+    await page.setViewportSize({ width: 640, height: 360 });
+    await page.goto(`/play/?sample=${nxos.name}`);
+    await expect.poll(() => listedFindings(page)).toEqual(nxos.findings.map(findingKey).sort());
+    await mark(page, NX_BUSY).evaluate((b) => b.parentElement?.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await mark(page, NX_BUSY).hover();
+    await expect(tip(page)).toBeVisible();
+    const t = await tip(page).boundingBox();
+    if (!t) throw new Error('no popup');
+    const at = { x: t.x + t.width - 12, y: t.y + t.height / 2 };
+    await page.mouse.move(at.x, at.y, { steps: 4 });
+    await page.waitForTimeout(250);
+    await expect(tip(page)).toBeVisible();
+    return at;
+  }
+  const passesThrough = (page: Page) => page.locator('#gtip').evaluate((t) => getComputedStyle(t).pointerEvents === 'none');
+
+  for (const key of ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Control']) {
+    test(`a hover popup stays a hover popup through a refit after ${key}: it lets clicks through and closes when the pointer leaves`, async ({ page }) => {
+      const at = await hoverRest(page);
+      const side = async () => {
+        const [t, r] = await Promise.all([tip(page).boundingBox(), mark(page, NX_BUSY).boundingBox()]);
+        return t && r ? (t.y > r.y ? 'below' : 'above') : 'none';
+      };
+      const first = await side();
+      // Keys until the popup has been fitted again on the other side (or closed with its line out of view).
+      let refitted = false;
+      for (let i = 0; i < 10 && !refitted; i++) {
+        await page.keyboard.press(key);
+        if (key === 'Control') await page.setViewportSize({ width: 640 - (i + 1) * 20, height: 360 - (i + 1) * 15 }); // a Ctrl+wheel zoom
+        await page.waitForTimeout(150);
+        if (!(await page.locator('#gtip').isVisible())) break;
+        expect(await passesThrough(page), `${key} ${i + 1}: still lets the pointer through`).toBe(true);
+        refitted = (await side()) !== first;
+      }
+      // The pointer leaves.
+      await page.mouse.move(at.x, 2, { steps: 3 });
+      await page.mouse.move(2, 2);
+      await expect(page.locator('#gtip')).toBeHidden({ timeout: 1000 });
+    });
+  }
+
+  for (const key of ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Control', 'Shift']) {
+    test(`a hover popup fitted again by a scroll after ${key} (the key's own scroll held back) stays a hover popup`, async ({ page }) => {
+      const at = await hoverRest(page);
+      await page.evaluate(() => addEventListener('keydown', (e) => e.preventDefault(), { capture: true, once: true }));
+      await page.keyboard.press(key);
+      // The line to near the bottom of the screen: no room below it any more, so the popup is fitted again above it.
+      await mark(page, NX_BUSY).evaluate((b) => {
+        const r = b.parentElement?.getBoundingClientRect();
+        if (r) window.scrollBy({ top: r.bottom - document.documentElement.clientHeight + 40, behavior: 'instant' });
+      });
+      await page.waitForTimeout(200);
+      await expect(tip(page)).toBeVisible();
+      const [t, r] = await Promise.all([tip(page).boundingBox(), mark(page, NX_BUSY).boundingBox()]);
+      expect(t && r && t.y < r.y, 'fitted again above its line').toBe(true);
+      expect(await passesThrough(page)).toBe(true);
+      // Its note still speaks of the mouse that opened it.
+      if (await tip(page).locator('.gtip-note').count()) await expect(tip(page).locator('.gtip-note')).toContainText('click the icon');
+      await page.mouse.move(at.x, 2, { steps: 3 });
+      await page.mouse.move(2, 2);
+      await expect(page.locator('#gtip')).toBeHidden({ timeout: 1000 });
+    });
+  }
+
+  test('a hover popup re-placed by an arrow-key scroll over "Check config" lets the click through to the button', async ({ page }) => {
+    const at = await hoverRest(page);
+    // The page scrolls up: no room below the line any more, so the popup moves above it, over the toolbar.
+    for (let i = 0; i < 6 && (await tip(page).isVisible()); i++) {
+      await page.keyboard.press('ArrowUp');
+      await page.waitForTimeout(150);
+      const [t, c] = await Promise.all([tip(page).boundingBox(), page.locator('#check').boundingBox()]);
+      if (t && c && t.y < c.y + c.height / 2 && t.y + t.height > c.y + c.height / 2) break;
+    }
+    const [t, c] = await Promise.all([tip(page).boundingBox(), page.locator('#check').boundingBox()]);
+    test.skip(!t || !c || !(t.y < c.y + c.height / 2 && t.y + t.height > c.y + c.height / 2), 'the popup did not come over the button');
+    if (!t || !c) return;
+    expect(await passesThrough(page)).toBe(true);
+    await page.evaluate(() => {
+      const w = window as unknown as { runs: number };
+      w.runs = 0;
+      document.getElementById('check')?.addEventListener('click', () => w.runs++);
+    });
+    const x = Math.max(c.x + 4, Math.min(c.x + c.width - 4, t.x + t.width / 2));
+    void at;
+    await page.mouse.move(x, c.y + c.height / 2, { steps: 3 });
+    await page.mouse.click(x, c.y + c.height / 2);
+    expect(await page.evaluate(() => (window as unknown as { runs: number }).runs)).toBe(1);
+  });
+
+  test('a hover popup stays a hover popup through a resize and a wheel scroll', async ({ page }) => {
+    const at = await hoverRest(page);
+    await page.setViewportSize({ width: 620, height: 360 });
+    await page.waitForTimeout(200);
+    if (await page.locator('#gtip').isVisible()) expect(await passesThrough(page)).toBe(true);
+    await page.mouse.move(at.x - 20, at.y);
+    await page.mouse.wheel(0, 30);
+    await page.waitForTimeout(200);
+    if (await page.locator('#gtip').isVisible()) expect(await passesThrough(page)).toBe(true);
+    await page.mouse.move(2, 2);
+    await expect(page.locator('#gtip')).toBeHidden({ timeout: 1000 });
+  });
+
+  for (const width of [320]) {
+    test(`at ${width}×568 a message clamped at 5 lines says the full text is in the list, by mouse, keyboard and touch`, async ({ page, browser }) => {
+      await page.setViewportSize({ width, height: 568 });
+      await page.goto('/play/');
+      await engineReady(page);
+      await mark(page, single).hover();
+      await expect(tip(page)).toBeVisible();
+      expect(await tip(page).locator('li p').evaluate((p) => [getComputedStyle(p).webkitLineClamp, p.scrollHeight > p.clientHeight + 1])).toEqual(['5', true]);
+      await expect(tip(page).locator('.gtip-more')).toHaveText('… Full text in the list');
+      await page.mouse.move(0, 0);
+      await page.keyboard.press('Shift');
+      await mark(page, single).focus();
+      await expect(tip(page)).toBeVisible();
+      await expect(tip(page).locator('.gtip-more')).toHaveText('… Full text in the list');
+      const touch = await browser.newContext({ viewport: { width, height: 568 }, hasTouch: true });
+      const phone = await touch.newPage();
+      await phone.goto('/play/');
+      await engineReady(phone);
+      await mark(phone, single).tap();
+      await expect(tip(phone)).toBeVisible();
+      await expect(tip(phone).locator('.gtip-more')).toHaveText('… Full text in the list');
+      await touch.close();
+    });
+  }
+
+  for (const width of [320, 640])
+  test(`ArrowUp onto lines half above the editor at ${width}×180 shows a popup for all of them (notes go before the clamp)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 180 });
+    let shown = 0;
+    let total = 0;
+    for (const sample of [defaultSample, nxos]) {
+      await page.goto(`/play/?sample=${sample.name}`);
+      await engineReady(page);
+      await expect.poll(() => listedFindings(page)).toEqual(sample.findings.map(findingKey).sort());
+      const marked = linesOf(sample);
+      await page.locator('#sanitise').focus();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('End');
+      for (let i = marked.length - 2; i >= 0; i--) {
+        // The line half above the editor's visible top edge, then ArrowUp onto it.
+        await mark(page, marked[i] ?? 0).evaluate((b) => {
+          const ed = document.querySelector<HTMLElement>('.editor');
+          const row = b.parentElement;
+          if (!ed || !row) return;
+          const top = Math.max(ed.getBoundingClientRect().top, 0);
+          const r = row.getBoundingClientRect();
+          if (ed.scrollHeight > ed.clientHeight) ed.scrollTop += r.top - (top - r.height / 2);
+          else window.scrollBy({ top: r.top - (top - r.height / 2), behavior: 'instant' });
+        });
+        await page.waitForTimeout(60);
+        await page.keyboard.press('ArrowUp');
+        await expect(mark(page, marked[i] ?? 0)).toBeFocused();
+        await page.waitForTimeout(120);
+        total++;
+        if (await page.locator('#gtip').isVisible()) {
+          shown++;
+          await expectCutSaid(page);
+          await expect.poll(() => placement(page, marked[i] ?? 0)).toEqual([]);
+        }
+      }
+    }
+    expect(shown, `${shown} of ${total}`).toBe(total);
+  });
+
+  test('without its long note, a popup that leaves findings out says how many, whether or not the message is cut', async ({ page }) => {
+    // NX-OS lines with several findings, by keyboard on short screens, the line mid-screen.
+    let seen = 0;
+    let own = 0;
+    let dropped = 0;
+    for (const height of [256, 220, 200, 180]) {
+    await page.setViewportSize({ width: 320, height });
+    await page.goto(`/play/?sample=${nxos.name}`);
+    await expect.poll(() => listedFindings(page)).toEqual(nxos.findings.map(findingKey).sort());
+    for (const line of linesOf(nxos).filter((l) => onLine(l, nxos).length > 1)) {
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await mark(page, line).evaluate((b) => b.parentElement?.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.keyboard.press('Shift');
+      await mark(page, line).evaluate((b) => b.focus({ preventScroll: true }));
+      await page.waitForTimeout(100);
+      if (!(await page.locator('#gtip').isVisible())) continue;
+      const n = await tip(page).locator('li').count();
+      const long = await tip(page).locator('.gtip-note').count();
+      // (Short of room, a "+N more" that would need a line of its own goes before the message is clamped.)
+      if (n < onLine(line, nxos).length && !long && !(await tip(page).locator('.gtip-more').count())) {
+        // The short note went (for want of room) before the message was clamped: it is not cut.
+        expect(await tip(page).locator('li p').first().evaluate((p) => p.scrollHeight > p.clientHeight + 1), `line ${line} at ${height}`).toBe(false);
+        dropped++;
+      }
+      if (n < onLine(line, nxos).length && !long && (await tip(page).locator('.gtip-more').count())) {
+        seen++;
+        if (await tip(page).locator('.gtip-more.own').count()) own++;
+        await expect(tip(page).locator('li').first().locator('.gtip-more')).toContainText(`+${onLine(line, nxos).length - n} more`);
+      }
+    }
+    }
+    expect(seen).toBeGreaterThan(0);
+    // Some on a line of their own (the uncut message's last line had no room), before any clamping.
+    expect(own).toBeGreaterThan(0);
+    expect(dropped).toBeGreaterThan(0);
+  });
+
+  test('a popup opened by focusing its mark takes the pointer, even when the last input was the mouse', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await mark(page, single).hover();
+    await expect(tip(page)).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(page.locator('#gtip')).toBeHidden();
+    await mark(page, pair).focus();
+    await expect(tip(page)).toBeVisible();
+    expect(await passesThrough(page)).toBe(false);
+  });
+
+  test('a hover popup closes 150 ms after the pointer leaves, however long the pointer keeps moving', async ({ page }) => {
+    await page.goto('/play/');
+    await mark(page, single).hover();
+    await expect(tip(page)).toBeVisible();
+    await page.mouse.move(2, 300);
+    let closedWhileMoving = false;
+    for (let i = 0; i < 10; i++) {
+      await page.mouse.move(2 + i * 3, 300 + i * 3);
+      await page.waitForTimeout(60);
+      if (!(await page.locator('#gtip').isVisible())) closedWhileMoving = true;
+    }
+    expect(closedWhileMoving).toBe(true);
+  });
+
+  test('a keyboard popup over "Check config" keeps open on a mouse click in it, with the focus back on its mark', async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 360 });
+    await page.goto(`/play/?sample=${nxos.name}`);
+    await expect.poll(() => listedFindings(page)).toEqual(nxos.findings.map(findingKey).sort());
+    await mark(page, NX_BUSY).evaluate((b) => {
+      const r = b.parentElement?.getBoundingClientRect();
+      if (r) window.scrollBy({ top: r.bottom - innerHeight + 30, behavior: 'instant' });
+    });
+    await page.keyboard.press('Shift');
+    await mark(page, NX_BUSY).focus();
+    await expect(tip(page)).toBeVisible();
+    const [t, c] = await Promise.all([tip(page).boundingBox(), page.locator('#check').boundingBox()]);
+    if (!t || !c) throw new Error('no box');
+    const x = c.x + c.width / 2;
+    const y = c.y + c.height / 2;
+    expect(x > t.x && x < t.x + t.width && y > t.y && y < t.y + t.height, 'the popup covers the button').toBe(true);
+    await page.mouse.click(x, y);
+    await expect(tip(page)).toBeVisible();
+    await expect(mark(page, NX_BUSY)).toBeFocused();
+  });
+
+  test('a popup pinned by a tap without focus (as in Safari) stays when a mouse then moves elsewhere', async ({ browser }) => {
+    const context = await browser.newContext({ hasTouch: true });
+    const page = await context.newPage();
+    await page.goto('/play/');
+    await engineReady(page);
+    await mark(page, pair).evaluate((b) => {
+      b.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
+      b.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }));
+    });
+    await expect(tip(page)).toBeVisible();
+    await page.mouse.move(600, 20, { steps: 3 });
+    await page.mouse.move(620, 30);
+    await page.waitForTimeout(400);
+    await expect(tip(page)).toBeVisible();
+    await context.close();
+  });
+
+  test('a keyboard popup re-fitted during a user scroll never scrolls back', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 256 });
+    await page.goto(`/play/?sample=${nxos.name}`);
+    await expect.poll(() => listedFindings(page)).toEqual(nxos.findings.map(findingKey).sort());
+    let tried = 0;
+    for (const line of linesOf(nxos).slice(1, 8)) {
+      // The line at the bottom of the editor, the editor at the bottom of the screen: the keyboard popup opens above it.
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await mark(page, line).evaluate((b) => {
+        const ed = document.querySelector<HTMLElement>('.editor');
+        if (!ed) return;
+        ed.scrollIntoView({ block: 'end', behavior: 'instant' });
+        const e = ed.getBoundingClientRect();
+        const r = b.parentElement?.getBoundingClientRect();
+        if (r) ed.scrollTop += r.bottom - Math.min(e.bottom, document.documentElement.clientHeight) + 1;
+      });
+      await page.keyboard.press('Shift');
+      await mark(page, line).evaluate((b) => b.focus({ preventScroll: true }));
+      if (!(await page.locator('#gtip').isVisible())) continue;
+      const above = await page.evaluate((l) => (document.querySelector('#gtip')?.getBoundingClientRect().top ?? 0) < (document.querySelector(`.gutter button[data-mark="${l}"]`)?.getBoundingClientRect().top ?? 0), line);
+      // The user scrolls the editor until the line is half out of its top edge: less room above.
+      const set = await mark(page, line).evaluate((b) => {
+        const ed = document.querySelector<HTMLElement>('.editor');
+        const r = b.parentElement?.getBoundingClientRect();
+        if (!ed || !r) return -1;
+        ed.scrollTop += r.top - Math.max(ed.getBoundingClientRect().top, 0) + r.height / 2;
+        return ed.scrollTop;
+      });
+      await page.waitForTimeout(200);
+      expect(await page.locator('.editor').evaluate((ed) => ed.scrollTop), `line ${line}`).toBe(set);
+      // Counted when the popup had to be fitted again on the other side (or closed).
+      const nowAbove = (await page.locator('#gtip').isVisible())
+        ? await page.evaluate((l) => (document.querySelector('#gtip')?.getBoundingClientRect().top ?? 0) < (document.querySelector(`.gutter button[data-mark="${l}"]`)?.getBoundingClientRect().top ?? 0), line)
+        : !above;
+      if (above && !nowAbove) tried++;
+    }
+    expect(tried).toBeGreaterThan(0);
   });
 
   test.describe('on a touch screen', () => {
@@ -1680,7 +2012,15 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
       await b.tap();
       await expect(tip(page)).toBeVisible();
       await expect(b).toBeFocused();
-      await tip(page).locator('li p').first().tap();
+      // On it, over the editor's textarea (which is not a control to reach).
+      const over = await tip(page).evaluate((t) => {
+        const r = t.getBoundingClientRect();
+        for (let y = r.top + 6; y < r.bottom - 6; y += 6)
+          for (let x = r.left + 6; x < r.right - 6; x += 6) if (document.elementsFromPoint(x, y).some((el) => el.matches('textarea'))) return { x, y };
+        return null;
+      });
+      if (!over) throw new Error('the popup is not over the textarea');
+      await page.touchscreen.tap(over.x, over.y);
       await expect(tip(page)).toBeVisible();
       await expect(b).toBeFocused();
       await page.waitForTimeout(300); // the tap's click, which ends the press, has come

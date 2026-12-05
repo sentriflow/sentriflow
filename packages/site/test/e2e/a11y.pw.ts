@@ -69,6 +69,17 @@ for (const scheme of SCHEMES) {
       await engineReady(page);
       await page.locator('.gutter button[data-mark="8"]').click();
       await expect(page.locator('#linef')).toBeVisible();
+      // The filter moves the focus to the list with a smooth scroll: wait until it has stopped, with the pointer off the gutter.
+      await page.mouse.move(0, 0);
+      let last = -1;
+      await expect
+        .poll(async () => {
+          const y = await page.evaluate(() => scrollY);
+          const still = y === last;
+          last = y;
+          return still;
+        }, { intervals: [100] })
+        .toBe(true);
       await page.locator('.gutter button[data-mark="16"]').focus();
       await expect(page.getByRole('tooltip')).toBeVisible();
       expect(await violations(page)).toEqual([]);

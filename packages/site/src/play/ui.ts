@@ -166,8 +166,9 @@ let onlyLine = 0;
 let tipFor: HTMLButtonElement | undefined;
 let under = true;
 let tipTimer: ReturnType<typeof setTimeout> | undefined;
-/** The input last used, for the popup's note: a key, a mouse or a touch. */
+/** The input last used, and the one that opened the popup (its note's words): a key, a mouse or a touch. */
 let how: 'key' | 'mouse' | 'touch' = 'key';
+let tipHow = how;
 /** Whether the press that opened the gesture landed on the mark whose popup was open: a tap opens, the next one goes to the list. */
 let wasOpen = false;
 /** A press inside the popup (to select its text): the focus it takes from the mark comes back on release. */
@@ -196,8 +197,8 @@ function tipHtml(all: readonly UiFinding[], k: number, note: boolean): string {
         `<li><span class="sev sev-${f.level}">${glyph(f.level)}${f.level}</span> <span class="gtip-id">${esc(f.ruleId)}</span>${on.has(f.level) ? '' : ' <em>hidden by the severity filter</em>'}<p>${esc(f.message)}</p></li>`,
     )
     .join('');
-  const act = how === 'touch' ? 'tap again' : how === 'mouse' ? 'click the icon' : 'press Enter';
-  const says = !note ? '' : more ? `and ${more} more on this line — ${act} to see all in the list` : how === 'touch' ? 'Tap again to show in the list.' : '';
+  const act = tipHow === 'touch' ? 'tap again' : tipHow === 'mouse' ? 'click the icon' : 'press Enter';
+  const says = !note ? '' : more ? `and ${more} more on this line — ${act} to see all in the list` : tipHow === 'touch' ? 'Tap again to show in the list.' : '';
   return `<ul>${items}</ul>${says ? `<p class="gtip-note">${says}</p>` : ''}`;
 }
 
@@ -213,7 +214,7 @@ function place(pick: boolean): boolean {
   const r = rowOf(tipFor).getBoundingClientRect();
   const ed = editor.getBoundingClientRect();
   const vh = document.documentElement.clientHeight;
-  const row = { top: Math.max(r.top, ed.top, 0), bottom: Math.min(r.bottom, ed.bottom, vh) };
+  const row = { top: Math.max(r.top, ed.top), bottom: Math.min(r.bottom, ed.bottom) };
   const h = tip.offsetHeight;
   const below = row.bottom + 4 + h <= vh - 8;
   const above = row.top - 4 - h >= 8;
@@ -239,19 +240,41 @@ function showTip(b: HTMLButtonElement, still = false): boolean {
   if (!still && how === 'key' && !inView(line, true)) line.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   const all = marked.get(Number(b.dataset['mark'])) ?? [];
   tip.style.maxWidth = `${Math.min(448, document.documentElement.clientWidth - gutter.getBoundingClientRect().right - 12)}px`;
-  // Opened by the pointer alone, it lets clicks through to what is under it (it stays while the pointer is over it).
-  tip.classList.toggle('hover', how === 'mouse' && document.activeElement !== b);
+  // Its input is set when it opens, not when it is fitted again: opened by the pointer alone, it lets clicks
+  // through to what is under it (and stays while the pointer is over it) until its mark is focused or tapped.
+  if (!still) {
+    tipHow = how;
+    tip.classList.toggle('hover', how === 'mouse' && document.activeElement !== b);
+  }
   tip.hidden = false;
-  const tries: [number, boolean, number][] = [];
-  for (let k = Math.min(3, all.length); k > 0; k--) tries.push([k, true, 5]);
-  for (let lines = 5; lines > 0; lines--) tries.push([1, false, lines]);
-  for (const [k, note, lines] of tries) {
+  // [findings, long note, clamp, a line of its own for the short note]: the notes go first, then the clamp.
+  const tries: [number, boolean, number, boolean][] = [];
+  for (let k = Math.min(3, all.length); k > 0; k--) tries.push([k, true, 5, true]);
+  tries.push([1, false, 5, true]);
+  for (let lines = 5; lines > 0; lines--) tries.push([1, false, lines, false]);
+  for (const [k, note, lines, own] of tries) {
     tip.style.setProperty('--clamp', String(lines));
     tip.innerHTML = tipHtml(all, k, note);
-    const p = tip.querySelector('li p');
-    const more = all.length - k;
-    if (!note && (more || (p && p.scrollHeight > p.clientHeight)))
-      tip.insertAdjacentHTML('beforeend', `<p class="gtip-note">${more ? `+${more} more in the list` : 'Full text in the list'}</p>`);
+    // What is left out is said at the end of the finding's last line, over the part a clamp cuts off
+    // ("… Full text in the list", "… +5 more in the list"): unlike the note, it costs no line. When an uncut
+    // last line has no room for "+5 more in the list", it takes a line of its own, and is the first to go.
+    const more = note ? 0 : all.length - k;
+    tip.querySelectorAll('li').forEach((li, i) => {
+      const p = li.querySelector('p');
+      if (!p) return;
+      const cut = p.scrollHeight > p.clientHeight + 1;
+      const says = i ? '' : more ? `+${more} more` : '';
+      if (!cut && !says) return;
+      p.insertAdjacentHTML('afterend', `<span class="gtip-more">${cut ? '… ' : ''}${says || 'Full text'} in the list</span>`);
+      const label = li.lastElementChild;
+      const range = document.createRange();
+      range.selectNodeContents(p);
+      const last = [...range.getClientRects()].pop();
+      if (label && !cut && last && last.right + 8 > label.getBoundingClientRect().left) {
+        if (own) label.classList.add('own');
+        else label.remove();
+      }
+    });
     if (place(true)) return true;
   }
   hideTip();
