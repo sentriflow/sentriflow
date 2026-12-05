@@ -2,7 +2,7 @@
   "name": "sentriflow-vscode",
   "displayName": "SentriFlow — Network Config Linter",
   "description": "Finds security and operational issues in network device configurations from Cisco, Juniper, Arista, Palo Alto, Fortinet and more.",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "license": "Apache-2.0",
   "icon": "images/icon.png",
   "galleryBanner": {
