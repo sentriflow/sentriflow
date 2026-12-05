@@ -10,10 +10,13 @@ It does not check command syntax and does not connect to devices. Everything run
 
 ## Getting started
 
-1. Install the extension: search for "SentriFlow" in the Extensions view (`Ctrl+Shift+X`), or run `code --install-extension sentriflow.sentriflow-vscode`. It is also published on [Open VSX](https://open-vsx.org/extension/sentriflow/sentriflow-vscode) for VSCodium and other compatible editors.
-2. Open a configuration file, for example `router1.cfg` or a saved `running-config`.
-3. SentriFlow detects the vendor and scans the file. Findings appear as underlines in the editor and in the Problems panel (`Ctrl+Shift+M`); the status bar shows the error and warning counts and the detected vendor.
-4. Hover a finding for the rule's description and remediation, or open the quick fix menu (`Ctrl+.`) to suppress it with a reason.
+1. Install the extension: search for "SentriFlow" in the Extensions view (`Ctrl+Shift+X`), or run `code --install-extension sentriflow.sentriflow-vscode`. It is also published on [Open VSX](https://open-vsx.org/extension/sentriflow/sentriflow-vscode) for VSCodium and other compatible editors. The **Get Started with SentriFlow** walkthrough opens the first time the extension starts.
+2. Open a configuration file, for example `router1.cfg` or a saved `running-config`. To check text you copied from a device, paste it into a new file and save it as `.cfg` or `.conf`: SentriFlow scans files on disk, not unsaved tabs.
+3. SentriFlow detects the vendor and scans the file as you open, edit and save it. Findings appear as underlines in the editor and in the Problems panel (`Ctrl+Shift+M`); the status bar shows the error and warning counts and the detected vendor. Those scans stay quiet. When you start a scan yourself (right-click in the editor and choose **Scan Configuration**, use the Command Palette, click the status bar item, or **Scan with SentriFlow** in the Explorer), a notification says how many findings there are, for example "SentriFlow: 9 findings in edge.cfg", and the Problems panel opens when there are any. Turn that off with `sentriflow.revealResultsOnScan`; the notification and its **Show** button stay.
+4. Hover a finding for the rule's description and remediation, or open the quick fix menu (`Ctrl+.`) to suppress it with a reason. To suppress findings for a whole file, folder or workspace, right-click it in the Explorer and choose **SentriFlow: Suppress...**.
+5. Turn rules on and off in the **Rules** view of the SentriFlow side bar.
+
+Run **SentriFlow: Get Started** from the Command Palette, or choose **Get Started** in the `...` menu of the Rules view, for a short walkthrough of these steps. Each step checks itself off when you do what it describes, for example when you start a scan or suppress a finding. VS Code notices each of these actions once per window, so a check mark you clear comes back only after the window is reloaded.
 
 A diagnostic reads like this, with the rule id linked to its page in the rule catalogue:
 
@@ -26,8 +29,8 @@ A diagnostic reads like this, with the rule id linked to its page in the rule ca
 - **Checks as you type**: files are rescanned shortly after each edit and immediately on save.
 - **Built-in rules**: <!-- rule-count:total -->598<!-- /rule-count --> rules across 16 platforms, each documented in the [rule catalogue](https://www.sentriflow.com.au/rules/).
 - **Vendor detection**: the vendor is detected from the file's content. When it cannot be detected, SentriFlow shows a hint at line 1 with a "Choose vendor for this file..." quick fix instead of guessing. A vendor you choose is remembered for that file.
-- **Detailed hovers**: rule id, category, tags, description and remediation, with links to suppress the finding.
-- **Rule management**: enable or disable a whole pack, a vendor within a pack, or a single rule from the SentriFlow side bar or the Command Palette.
+- **Detailed hovers**: rule id, category, tags, related controls, description and remediation, with links to suppress the finding.
+- **Rule management**: enable or disable a whole pack, a vendor or category within a pack, a framework or control, or a single rule from the SentriFlow side bar or the Command Palette.
 - **Suppressions shared with the CLI**: suppressions are written to `.sentriflow-suppressions.json`, which the [SentriFlow CLI](https://www.npmjs.com/package/@sentriflow/cli) also reads, so CI honours them.
 - **Custom rules in JSON**: write your own checks in `~/.sentriflow/rules/*.json` with schema validation and completion; no TypeScript needed.
 - **IP address inventory**: lists every IPv4 and IPv6 address and subnet in the current file, ready to copy.
@@ -61,7 +64,9 @@ Rule coverage differs by platform; the [rule catalogue](https://www.sentriflow.c
 
 - Files ending in `.conf`, `.cfg`, `.ios` or `.junos`, and files named `startup-config` or `running-config`, open as the **Network Config** language and are scanned.
 - Plain Text files are scanned too, which covers `.txt` exports and extensions VS Code does not recognise.
-- For a file open in any other language, run **SentriFlow: Set as Network Config**.
+- For a file open in any other language, run **SentriFlow: Set as Network Config**. **SentriFlow: Scan Configuration** scans a file in any language once.
+- An untitled document is not scanned as you type, and **Scan Configuration** asks you to save it as a file first, for example with a `.cfg` extension. **Scan Selected Text** works in an untitled document.
+- A document that is not a file on disk (the older side of a git diff, a virtual workspace) is not scanned.
 - **Scan with SentriFlow** in the Explorer scans folders recursively and accepts `.txt`, `.cfg`, `.conf`, `.config`, `.ios`, `.junos`, `.eos`, `.nxos`, `.routeros`, `.vyos`, `.panos`, `.sros`, `.vrp`, `.exos` and `.voss` files.
 - Files larger than 500,000 characters are not scanned while editing.
 
@@ -73,7 +78,7 @@ The SentriFlow icon in the Activity Bar opens four views: **Rules**, **IP Addres
 
 ### Rules
 
-Rules are listed by pack, then by vendor (or by category; see `sentriflow.treeGrouping`). The built-in pack is `sf-default`; packs contributed by other extensions and your custom rules appear beside it.
+Rules are listed by pack, then by vendor, by category or by framework (see `sentriflow.treeGrouping`). The built-in pack is `sf-default`; packs contributed by other extensions and your custom rules appear beside it.
 
 <!-- rule-sample:start -->
 ```
@@ -88,9 +93,19 @@ Rules are listed by pack, then by vendor (or by category; see `sentriflow.treeGr
 ```
 <!-- rule-sample:end -->
 
-- Use the inline toggle to enable or disable a pack, a vendor within a pack, a category or a single rule.
+- Use the inline toggle to enable or disable a pack, a vendor within a pack, a category within a pack or a single rule. A vendor switch applies to files of that vendor: turning off `cisco-ios` stops a rule shared by IOS and NX-OS on IOS files only. A category switch applies to the whole pack, also when you use it under a vendor.
+- Every pack, category and tag node shows the effective state of its rules, whichever way they were turned off (by rule, vendor, category or pack): *enabled*, *disabled* or *partly disabled*. A vendor node, and a category under a vendor node, shows the state for that vendor's files, so a vendor node shows *disabled* when its switch is off even while rules it shares with other vendors still run for them. A partly disabled node offers both **Enable** and **Disable**, and a rule that runs for some of its vendors only is marked `(partly disabled)`.
+- **Enable** turns every rule under the node fully on (on a vendor node, and on a category under a vendor node, for that vendor's files). Enabling one rule under a disabled vendor or category turns that vendor or category back on and adds the group's other fully disabled rules to `sentriflow.disabledRules`, so they stay off. Rules that were off only on that vendor's files, and rules whose id another pack also provides, come back on with it, because `sentriflow.disabledRules` applies to every vendor and every pack. Enabling a rule that is off for another of its vendors turns that vendor back on too. The message says what was turned on, how many rules come back and how many stay off.
+- **Disable** then **Enable** on a pack is a round trip: while a pack is turned off, Enable only turns it back on and keeps its vendor, category and rule switches. Enable on a pack that is on but partly disabled turns all its rules on, including rules disabled one by one. An Enable that cannot turn anything on (for example because another rule pack asks to disable those rules) changes nothing and says why.
+- With `sentriflow.treeGrouping` set to `framework`, the built-in pack lists the frameworks with related rules (NIST Cybersecurity Framework 2.0, PCI DSS v4.0.1), each framework its controls (id and title, after the node's state when it is not enabled), and each control its related rules; a last **No related controls** node holds the pack's other rules. Related controls belong to the built-in rules only, so other packs, and custom rules that reuse a built-in rule's id, list all their rules under **No related controls**. Framework and control nodes have the same **Enable** and **Disable** as other nodes and show the same *enabled*, *disabled* or *partly disabled* state. Disable adds their rules to `sentriflow.disabledRules` (`sentriflow.customRules.disabledRules` for custom rules); Enable turns their rules fully on, as on a vendor or category node. **No related controls** has no toggle; turn those rules on and off one by one or by vendor or category.
+- A rule related to several controls is one rule: disabling it under one control disables it everywhere, and its other controls show *partly disabled*, or *disabled* when it was their only enabled rule. Enabling it under any of them turns it back on.
 - Right-click a rule to copy its id, copy it to your custom rules or view its details.
 - The **By Tag** section groups rules by tag; a rule with several tags appears under each. Hide it with `sentriflow.showTagsSection` or narrow it with **SentriFlow: Filter Tags by Type...**.
+- **Filter by Framework...** in the Rules view title bar (the filter icon) shows only the rules related to one framework's controls, under every grouping and in the By Tag section; pick **All rules** to show every rule again. The choice is stored in `sentriflow.frameworkFilter`, and the view's description names the active filter (`Filter: PCI DSS v4.0.1`). The filter changes what the Rules view shows, never what is scanned: every enabled rule still runs. Only built-in rules have related controls, so other packs and custom rules are hidden while a framework is picked. Labels show no rule counts while the filter is on. Nodes keep the state of all their rules, so a node can read *partly disabled* while every rule it lists is enabled. **Enable** and **Disable** on a pack, vendor or category node still act on every rule it holds, including rules the filter hides, and its tooltip says so; a tag's tooltip says its state includes hidden rules. It works with the tag-type filter: By Tag lists the tags of the chosen type that have a related rule, and neither filter resets the other.
+
+### Related controls
+
+A built-in rule's tooltip in the Rules view, and the hover on its finding, list the controls related to the rule in each framework, with a link to the framework's page. The PCI DSS node in the Rules view shows the title note as its first line. To see only the rules related to one framework, use **Filter by Framework...** in the Rules view title bar; scanning still runs every enabled rule. SentriFlow does not assess or certify compliance with a framework; these are controls related to the settings a rule checks. The requirement titles are SentriFlow's own short labels, not quotes from PCI DSS. See [frameworks on the SentriFlow website](https://www.sentriflow.com.au/frameworks/).
 
 ### IP Addresses
 
@@ -98,19 +113,23 @@ Lists the addresses and subnets found in the active file, grouped as IPv4 Addres
 
 ### Suppressions
 
-Lists the suppressions that apply in the workspace and removes them individually, per file or all at once.
+Lists the suppressions that apply in the workspace and removes them individually, per file or all at once. An entry for every rule (`"ruleId": "*"`) reads **All rules — `<path>`**.
 
 ### Settings
 
-A form for the common settings: default vendor, tree grouping, tag options, the IP filter, blocked packs, per-pack vendors and the list of disabled rules.
+A form for the common settings: default vendor, opening Problems after a scan, tree grouping, tag options, the IP filter, blocked packs, per-pack vendors and the list of disabled rules. Its pack switches and the Blocked packs field turn packs off and on exactly as **Disable** and **Enable** on the pack in the Rules view do.
+
+The **About** section at the end of the Settings view shows the extension, engine and rule set versions and the number of built-in rules, with a contact address and buttons for the website, the documentation, the GitHub repository, email and **Get Started**.
 
 ## Suppressions
 
-Some findings are accepted risks. Hover a finding or open the quick fix menu (`Ctrl+.`) and choose **Suppress This Occurrence** or **Suppress Rule in This File**. The extension asks for a reason and writes the entry to `.sentriflow-suppressions.json` at the root of the workspace folder, the same file the CLI reads when run from that folder. Commit it so CI honours the suppression too.
+Some findings are accepted risks. Hover a finding or open the quick fix menu (`Ctrl+.`) and choose **Suppress This Occurrence** or **Suppress Rule in This File**. The extension asks for a reason and writes the entry to `.sentriflow-suppressions.json` at the root of the workspace folder, the same file the CLI reads when run from that folder. With a single file open and no folder, it asks you to open the folder that holds the file first (**File > Open Folder...**). Commit it so CI honours the suppression too.
+
+To suppress findings for whole files and folders, right-click configuration files, folders or a workspace folder in the Explorer (one or several) and choose **SentriFlow: Suppress...**. Pick the rules (the rules with findings there come first, with how many; then **All rules**; then the other built-in rules) and give a reason. Each rule gets one entry per path: the file's relative path, `<folder>/**` for a folder and `**` for a workspace folder itself. **All rules** writes a single `"ruleId": "*"` entry, which also hides the findings of rules added later; if the files should not be checked at all, leave them out of your scans instead. In a workspace with several folders, each path goes to its own folder's `.sentriflow-suppressions.json`. The findings disappear at once, and the CLI honours the same entries when run from that folder (`"ruleId": "*"` from CLI 0.15.0; earlier versions ignore it). A name that contains `*`, `?`, `[`, `]`, `{`, `}` or `\` is written with a backslash before that character (`lab\?/**`), so the entry applies to that path only. The CLI reads such entries from 0.15.0. CLI 0.14.0 and earlier, and this extension up to 0.7.6, read that backslash as a folder separator, so an entry for one rule does not apply to the path it names there and can apply to other folders instead (`lab\?/**` as `lab/?/**`): upgrade the CLI to 0.15.0 before relying on such entries.
 
 Inline comments work as in the CLI: `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable`/`sentriflow-enable` and `sentriflow-disable-file`, for example `! sentriflow-disable-next-line NET-SNMP-002 -- lab router`. When a rule reports several findings on one line, `RULE:word` suppresses only the one whose message contains that word.
 
-Versions before 0.6.0 stored suppressions only in VS Code. Run **SentriFlow: Migrate Suppressions to Shared File** to move them into `.sentriflow-suppressions.json`. See the [suppressions guide](https://docs.sentriflow.com.au/cli/suppressions).
+See the [suppressions guide](https://docs.sentriflow.com.au/cli/suppressions).
 
 ## Custom rules
 
@@ -152,16 +171,16 @@ Custom rules are JSON files in `~/.sentriflow/rules/` (`%USERPROFILE%\.sentriflo
 
 ## Commands
 
-All commands are in the Command Palette under the **SentriFlow** category.
+All commands are in the Command Palette under the **SentriFlow** category. When the active tab is not a text editor (the Get Started page, for example), the scan, vendor and language commands act on the file you used last.
 
 ### Scanning and vendor
 
 | Command | What it does |
 |---|---|
-| SentriFlow: Scan Configuration | Scan the active file now |
-| SentriFlow: Scan Selected Text | Scan only the selected text |
-| SentriFlow: Select Vendor | Choose the vendor for the active file, or return it to auto-detection |
-| SentriFlow: Set as Network Config | Switch the active file to the Network Config language |
+| SentriFlow: Scan Configuration | Scan the active file now, say how many findings it has and open the Problems panel when there are any |
+| SentriFlow: Scan Selected Text | Scan only the selected text, with the same notification; it uses the vendor chosen for the file |
+| SentriFlow: Select Vendor | Choose the vendor for the active file, or return it to auto-detection, then scan the file and say what it found |
+| SentriFlow: Set as Network Config | Switch the active file to the Network Config language, then scan it and say what it found |
 | SentriFlow: Filter Diagnostics by Category | Show findings from one rule category only |
 | SentriFlow: Toggle Debug Logging | Turn debug output in the SentriFlow output channel on or off |
 
@@ -177,6 +196,7 @@ All commands are in the Command Palette under the **SentriFlow** category.
 | SentriFlow: Show All Disabled Items | List disabled packs, vendors and rules |
 | SentriFlow: Show Rule Packs | List rule packs with their rule counts and manage one |
 | SentriFlow: Filter Tags by Type... | Show one tag type in the By Tag section |
+| SentriFlow: Filter by Framework... | Show only the rules related to one framework's controls in the Rules view; scanning is unchanged |
 | SentriFlow: Create Custom Rules File | Create a custom rules file with an example rule |
 
 ### Suppressions
@@ -185,7 +205,12 @@ All commands are in the Command Palette under the **SentriFlow** category.
 |---|---|
 | SentriFlow: Show Suppressions | Open the Suppressions view |
 | SentriFlow: Clear All Suppressions | Remove every suppression in the workspace |
-| SentriFlow: Migrate Suppressions to Shared File | Move suppressions stored by versions before 0.6.0 into `.sentriflow-suppressions.json` |
+
+### Help
+
+| Command | What it does |
+|---|---|
+| SentriFlow: Get Started | Open the Get Started walkthrough, which also opens by itself the first time the extension starts. It walks through opening a configuration, the vendor, scanning, findings, suppressing findings for files and folders, rules, custom rules and settings |
 
 ### In menus and views
 
@@ -193,12 +218,14 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 
 | Command | Where |
 |---|---|
-| Scan with SentriFlow | Explorer context menu, on folders and configuration files |
+| Scan with SentriFlow | Explorer context menu, on folders and configuration files; a notification gives the findings across the files it scanned and names the files it did not scan (vendor not detected, over 500,000 characters), and the Problems panel opens when there are findings |
 | Suppress This Occurrence, Suppress Rule in This File | Hover and quick fix menu on a finding |
+| SentriFlow: Suppress... | Explorer context menu, on configuration files, folders and workspace folders, one or several: suppress chosen rules, or all rules, for them |
 | Enable, Disable | Inline toggle and context menu in the Rules view |
 | View Details, Copy Rule ID, Copy Rule to Custom Rules | Rules view context menu |
 | Edit Custom Rule, Delete Custom Rule | Rules view context menu, on custom rules |
-| Refresh Rules, Create Custom Rules File | Rules view title bar |
+| Refresh Rules, Create Custom Rules File, Filter by Framework... | Rules view title bar |
+| Get Started | Rules view `...` menu |
 | Copy, Copy All in Category | IP Addresses view entries and groups |
 | Refresh IP Addresses, Copy All IP Addresses | IP Addresses view title bar |
 | Remove Suppression, Clear All Suppressions in This File | Suppressions view entries |
@@ -209,17 +236,21 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 |---|---|---|
 | `sentriflow.defaultVendor` | Vendor used to parse files: `auto` or a vendor id listed under Supported platforms | `auto` |
 | `sentriflow.showVendorInStatusBar` | Show the detected vendor in the status bar | `true` |
+| `sentriflow.revealResultsOnScan` | Open the Problems panel when a scan you start finds issues. Scans that run as you open, edit or save a file never open it | `true` |
 | `sentriflow.enableDefaultRules` | Run the built-in rules; set to `false` to use only custom rules and packs from other extensions | `true` |
 | `sentriflow.disabledRules` | Rule ids to disable everywhere | `[]` |
-| `sentriflow.blockedPacks` | Rule pack names that are not loaded | `[]` |
-| `sentriflow.packVendorOverrides` | Vendors disabled per pack; managed from the Rules view and **SentriFlow: Show Rule Packs** | `{}` |
-| `sentriflow.treeGrouping` | Rules view grouping under each pack: `vendor`, `category`, `category-vendor` or `vendor-category` | `vendor` |
+| `sentriflow.blockedPacks` | Rule packs turned off: their rules and their `disables` requests do not apply. A pack from another extension stays listed as disabled, and **Enable** turns it back on | `[]` |
+| `sentriflow.packOverrides` | Vendors (`disabledVendors`) and categories (`disabledCategories`) turned off per pack; managed from the Rules view, the Settings view and **SentriFlow: Show Rule Packs** | `{}` |
+| `sentriflow.treeGrouping` | Rules view grouping under each pack: `vendor`, `category`, `category-vendor`, `vendor-category` or `framework` (framework, control, then the related rules) | `vendor` |
 | `sentriflow.showTagsSection` | Show the By Tag section in the Rules view | `true` |
 | `sentriflow.tagTypeFilter` | Tag type shown in the By Tag section: `all`, `security`, `operational`, `compliance` or `general` | `all` |
+| `sentriflow.frameworkFilter` | Rules view only: `all`, or a framework (`nist-csf`, `pci-dss`) to show only the rules related to its controls. Scanning is not affected. A value that names no framework shows all rules, with a warning | `all` |
 | `sentriflow.ipAddresses.filterSpecialRanges` | Hide 0.0.0.0, loopback, multicast, reserved and broadcast addresses in the IP Addresses view | `false` |
 | `sentriflow.customRules.enabled` | Load custom rules from `~/.sentriflow/rules/*.json` | `true` |
 | `sentriflow.customRules.disabledRules` | Custom rule ids to disable | `[]` |
 | `sentriflow.debug` | Write debug output to the SentriFlow output channel | `false` |
+
+When a folder is open, enabling or disabling from the Rules view, the Settings view (pack switches, vendor chips, Blocked packs) or **SentriFlow: Show Rule Packs** writes to the workspace settings. VS Code replaces list settings across user and workspace settings, and the lists inside `sentriflow.packOverrides`, while it merges objects key by key. So a toggle writes the whole list (`disabledRules`, `customRules.disabledRules`, `blockedPacks`) to the workspace settings, including entries from your user settings, or `[]` when it empties a list your user settings still fill. For `packOverrides` it writes every pack's `disabledVendors` and `disabledCategories` in full, with an empty list where it turns on a vendor or category that your user settings still turn off. **Filter by Framework...** and **Filter Tags by Type...** write to the workspace settings when a folder is open, and to your user settings otherwise.
 
 `sentriflow.disabledRules` also accepts comma-separated ids in one entry:
 
@@ -233,7 +264,7 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 
 ## Status bar
 
-- **SENTRIFLOW** shows the scan state and the number of errors or warnings in the active file. Click it to rescan; hover it for a summary with links to common actions.
+- **SentriFlow** shows the scan state and the number of errors or warnings in the active file. Click it to rescan; hover it for a summary with links to common actions.
 - The **vendor** item shows the detected vendor, `(override)` when you chose one for the file, or "Vendor: undetected". Click it to choose a vendor.
 
 ## Rule packs from other extensions
@@ -253,7 +284,7 @@ api?.registerRulePack({
 });
 ```
 
-The API also provides `unregisterRulePack`, `getRegisteredPacks` and `getPackInfo`. Packs appear in the Rules view and can be blocked with `sentriflow.blockedPacks`.
+The API also provides `unregisterRulePack`, `getRegisteredPacks` and `getPackInfo`. Packs appear in the Rules view and can be turned off there or with `sentriflow.blockedPacks`; a turned-off pack stays listed as disabled, and its rules and `disables` requests stop applying at once. `registerRulePack` returns `true` when the pack is registered, also when `sentriflow.blockedPacks` holds it turned off; its rules do not run until it is enabled, and they count toward the limit of 2,000 rules from other extensions.
 
 ## Privacy
 

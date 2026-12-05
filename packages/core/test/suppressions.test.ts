@@ -16,6 +16,7 @@ import {
   loadSuppressionFile,
   applySuppressions,
   matchSuppressionGlob,
+  escapeSuppressionPath,
   SuppressionFileError,
   RuleEngine,
   locOf,
@@ -892,5 +893,198 @@ describe('targeting one of several results on a line', () => {
       sourceText: text,
     });
     expect(names(anywhere.kept)).toEqual(['telnet', 'api']);
+  });
+});
+
+describe('ruleId "*" in the suppression file', () => {
+  const text = ['hostname r1', 'interface Gi0/1', ' shutdown', 'interface Gi0/2'].join('\n');
+
+  test('ruleId * suppresses every rule for the matched file', () => {
+    const results = [fail('NET-1', 0), fail('NET-2', 2)];
+    const file = [{ ruleId: '*', file: 'configs/**', reason: 'x' }];
+    const inside = applySuppressions(results, { file, filePath: 'configs/a.cfg', sourceText: text });
+    expect(inside.kept).toEqual([]);
+    expect(inside.suppressed.map((s) => s.result.ruleId)).toEqual(['NET-1', 'NET-2']);
+    expect(inside.suppressed[0]?.suppression).toMatchObject({ kind: 'external', justification: 'x', source: 'file' });
+    const outside = applySuppressions(results, { file, filePath: 'other/a.cfg', sourceText: text });
+    expect(outside.kept.map((r) => r.ruleId)).toEqual(['NET-1', 'NET-2']);
+    expect(outside.suppressed).toEqual([]);
+  });
+
+  test('* with line or match narrows like any entry', () => {
+    const results = [fail('NET-1', 0), fail('NET-2', 2), fail('NET-3', 2), fail('NET-4', 3)];
+    const byLine = applySuppressions(results, {
+      file: [{ ruleId: '*', file: 'a.cfg', line: 3, reason: 'x' }],
+      filePath: 'a.cfg',
+      sourceText: text,
+    });
+    expect(byLine.suppressed.map((s) => `${s.result.ruleId}@${s.result.loc?.startLine}`)).toEqual(['NET-2@2', 'NET-3@2']);
+    expect(byLine.kept.map((r) => r.ruleId)).toEqual(['NET-1', 'NET-4']);
+    const byMatch = applySuppressions(results, {
+      file: [{ ruleId: '*', file: 'a.cfg', match: 'Gi0/2', reason: 'x' }],
+      filePath: 'a.cfg',
+      sourceText: text,
+    });
+    expect(byMatch.suppressed.map((s) => s.result.ruleId)).toEqual(['NET-4']);
+  });
+
+  test('folder and root globs', () => {
+    expect(matchSuppressionGlob('dir/**', 'dir/sub/x.cfg')).toBe(true);
+    expect(matchSuppressionGlob('dir/**', 'dir/x.cfg')).toBe(true);
+    expect(matchSuppressionGlob('dir/**', 'dirx/x.cfg')).toBe(false);
+    expect(matchSuppressionGlob('**', 'x.cfg')).toBe(true);
+    expect(matchSuppressionGlob('**', 'a/b/c.cfg')).toBe(true);
+  });
+
+  test('precedence is unchanged', () => {
+    const vendor = getVendor('cisco-ios');
+    const src = ['! sentriflow-disable-next-line NET-1 -- inline reason', 'hostname r1'].join('\n');
+    const inline = parseInlineDirectives(src, vendor);
+    const both = applySuppressions([fail('NET-1', 1)], {
+      inline,
+      file: [{ ruleId: '*', file: '**', reason: 'file reason' }],
+      filePath: 'a.cfg',
+      sourceText: src,
+    });
+    expect(both.suppressed[0]?.suppression.source).toBe('inline');
+    expect(both.suppressed[0]?.suppression.justification).toBe('inline reason');
+
+    const ordered = applySuppressions([fail('NET-1', 0)], {
+      file: [
+        { ruleId: 'NET-1', file: 'a.cfg', reason: 'specific' },
+        { ruleId: '*', file: '**', reason: 'everything' },
+      ],
+      filePath: 'a.cfg',
+      sourceText: text,
+    });
+    expect(ordered.suppressed[0]?.suppression.justification).toBe('specific');
+    const reversed = applySuppressions([fail('NET-1', 0)], {
+      file: [
+        { ruleId: '*', file: '**', reason: 'everything' },
+        { ruleId: 'NET-1', file: 'a.cfg', reason: 'specific' },
+      ],
+      filePath: 'a.cfg',
+      sourceText: text,
+    });
+    expect(reversed.suppressed[0]?.suppression.justification).toBe('everything');
+  });
+
+  test('only a lone * is a wildcard', () => {
+    const results = [fail('NET-1', 0)];
+    for (const ruleId of ['NET-*', '**', '*-1']) {
+      const out = applySuppressions(results, { file: [{ ruleId, file: 'a.cfg', reason: 'x' }], filePath: 'a.cfg', sourceText: text });
+      expect({ ruleId, kept: out.kept.length }).toEqual({ ruleId, kept: 1 });
+    }
+  });
+
+  test('a * entry still needs a reason', () => {
+    expect(() =>
+      loadSuppressionFile(JSON.stringify({ version: 1, suppressions: [{ ruleId: '*', file: '**', reason: '' }] }))
+    ).toThrow(SuppressionFileError);
+    const loaded = loadSuppressionFile(
+      JSON.stringify({ version: 1, suppressions: [{ ruleId: '*', file: '**', reason: 'lab' }] })
+    );
+    expect(loaded.entries).toHaveLength(1);
+  });
+
+  test('the schema accepts * and says so', () => {
+    const schema = JSON.parse(readFileSync(join(import.meta.dir, '..', 'src', 'suppressions', 'schema.json'), 'utf-8'));
+    expect(schema.definitions.suppression.properties.ruleId.description).toBe(
+      'Rule ID to suppress (case-insensitive), e.g. NET-DOC-001, or * for every rule'
+    );
+    const validate = new Ajv({ allErrors: true }).compile(schema);
+    expect(validate({ version: 1, suppressions: [{ ruleId: '*', file: '**', reason: 'lab' }] })).toBe(true);
+    expect(validate({ version: 1, suppressions: [{ ruleId: '*', file: '**' }] })).toBe(false);
+  });
+});
+
+describe('ruleId "*": expiry and message narrowing', () => {
+  const text = ['hostname r1', 'snmp-server community public RO'].join('\n');
+  test('an expired * entry is ignored', () => {
+    const loaded = loadSuppressionFile(
+      JSON.stringify({ version: 1, suppressions: [{ ruleId: '*', file: '**', reason: 'x', expires: '2020-01-01' }] }),
+      { now: new Date('2026-12-05T00:00:00Z') }
+    );
+    expect(loaded.entries).toEqual([]);
+    expect(loaded.expired.map((e) => e.ruleId)).toEqual(['*']);
+    expect(loaded.warnings[0]).toContain('expired');
+    const out = applySuppressions([fail('NET-1', 0), fail('NET-2', 1)], {
+      file: loaded.entries,
+      filePath: 'a.cfg',
+      sourceText: text,
+    });
+    expect(out.kept.map((r) => r.ruleId)).toEqual(['NET-1', 'NET-2']);
+  });
+
+  test('* with message narrows', () => {
+    const results: RuleResult[] = [
+      { ...fail('NET-1', 1), message: 'SNMP community is a default' },
+      { ...fail('NET-2', 1), message: 'Telnet is enabled' },
+    ];
+    const out = applySuppressions(results, {
+      file: [{ ruleId: '*', file: 'a.cfg', message: 'snmp', reason: 'x' }],
+      filePath: 'a.cfg',
+      sourceText: text,
+    });
+    expect(out.suppressed.map((s) => s.result.ruleId)).toEqual(['NET-1']);
+    expect(out.kept.map((r) => r.ruleId)).toEqual(['NET-2']);
+  });
+});
+
+describe('escaped glob characters in file names', () => {
+  test.each([
+    // [pattern, path, matches]
+    ['a\\?/**', 'a?/x.cfg', true],
+    ['a\\?/**', 'ab/x.cfg', false],
+    ['\\*/**', '*/x.cfg', true],
+    ['\\*/**', 'prod/x.cfg', false],
+    ['\\[x\\]/**', '[x]/y.cfg', true],
+    ['\\[x\\]/**', 'x/y.cfg', false],
+    ['\\{a,b\\}/**', '{a,b}/y.cfg', true],
+    ['r\\*.cfg', 'r*.cfg', true],
+    ['r\\*.cfg', 'r1.cfg', false],
+    ['a\\\\b.cfg', 'a\\b.cfg', true],
+    ['a\\\\b.cfg', 'a/b.cfg', false],
+    ['lab\\*/*.cfg', 'lab*/r1.cfg', true],
+    ['lab\\*/*.cfg', 'labx/r1.cfg', false],
+  ])('%s vs %s -> %p', (pattern, path, expected) => {
+    expect(matchSuppressionGlob(pattern, path)).toBe(expected);
+  });
+
+  test('hand-written entries without escapes behave as before', () => {
+    // a backslash before any other character is a separator (Windows-style paths)
+    expect(matchSuppressionGlob('configs\\r1.cfg', 'configs/r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('configs\\lab\\r1.cfg', 'configs/lab/r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('configs/*.cfg', 'configs/r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('configs/**/*.cfg', 'configs/a/b/r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('**/r?.cfg', 'x/r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('lab/**', 'lab/r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('[lab]/**', '[lab]/r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('./r1.cfg', 'r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('r1.cfg', 'r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('r1.cfg', 'r2.cfg')).toBe(false);
+  });
+
+  test('escapeSuppressionPath gives a pattern that matches the path and nothing beside it', () => {
+    const siblings = ['ab/x.cfg', 'prod/x.cfg', 'r1.cfg', 'x/y.cfg', 'a/b.cfg', 'lab/r1.cfg'];
+    for (const path of ['a?/x.cfg', '*/x.cfg', '[x]/y.cfg', 'r*.cfg', 'a\\b.cfg', '{a,b}/c.cfg', 'plain/r1.cfg']) {
+      const pattern = escapeSuppressionPath(path);
+      expect({ path, pattern, matches: matchSuppressionGlob(pattern, path) }).toEqual({ path, pattern, matches: true });
+      for (const other of siblings) {
+        if (other === path) continue;
+        expect({ pattern, other, matches: matchSuppressionGlob(pattern, other) }).toEqual({ pattern, other, matches: false });
+      }
+    }
+    expect(escapeSuppressionPath('a?/*/[x]{y}\\z')).toBe('a\\?/\\*/\\[x\\]\\{y\\}\\\\z');
+    // a folder pattern keeps its /** unescaped
+    expect(matchSuppressionGlob(`${escapeSuppressionPath('a?')}/**`, 'a?/deep/x.cfg')).toBe(true);
+    expect(matchSuppressionGlob(`${escapeSuppressionPath('a?')}/**`, 'ab/deep/x.cfg')).toBe(false);
+  });
+
+  test('a * entry for an escaped folder hides findings there only', () => {
+    const results = [fail('NET-1', 0), fail('NET-2', 0)];
+    const file = [{ ruleId: '*', file: 'a\\?/**', reason: 'x' }];
+    expect(applySuppressions(results, { file, filePath: 'a?/y.cfg', sourceText: 'hostname r1' }).kept).toEqual([]);
+    expect(applySuppressions(results, { file, filePath: 'ab/y.cfg', sourceText: 'hostname r1' }).kept).toHaveLength(2);
   });
 });

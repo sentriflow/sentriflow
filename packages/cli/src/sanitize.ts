@@ -17,6 +17,7 @@ import type { SanitizeNotice, SanitizeReport } from '@sentriflow/core';
 import { redactPaths } from './errorText';
 import { readStdin, validateStdinArgument } from './loaders/stdin';
 import { exitAfterOutput, stderr, stdout } from './output';
+import { VENDOR_HINT } from './versionInfo';
 import { validateInputFilePath } from './security/pathValidator';
 
 const NOTICE_TEXT: Record<SanitizeNotice, string> = {
@@ -70,7 +71,7 @@ async function fail(message: string): Promise<never> {
 async function runSanitize(file: string, flags: SanitizeFlags): Promise<void> {
   const vendor = flags.vendor ?? 'auto';
   if (vendor !== 'auto' && !isValidVendor(vendor)) {
-    await stderr().write(`Error: Unknown vendor '${vendor}'\nAvailable vendors: ${getAvailableVendors().join(', ')}, auto\n`);
+    await stderr().write(`Error: Unknown vendor '${vendor}'\nAvailable vendors: ${getAvailableVendors().join(', ')}, auto\n${VENDOR_HINT}\n`);
     return exitAfterOutput(2);
   }
 

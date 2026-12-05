@@ -43,6 +43,13 @@ describe('sample markers', () => {
         expect(replaceSamples(mdx, count)).toBe('{/* rule-sample:start */}\r\nTotal: 99 rules\r\n{/* rule-sample:end */}');
     });
 
+    test('rewrites the Built-in rules line of a version sample', () => {
+        const text = '<!-- rule-sample:start -->\n```\nBuilt-in rules    12\n```\n<!-- rule-sample:end -->';
+        expect(replaceSamples(text, () => 99)).toBe(
+            '<!-- rule-sample:start -->\n```\nBuilt-in rules    99\n```\n<!-- rule-sample:end -->'
+        );
+    });
+
     test('every sample file has a sample region', () => {
         for (const file of SAMPLE_FILES) {
             const text = readFileSync(join(ROOT, file), 'utf8');

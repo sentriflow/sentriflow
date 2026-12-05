@@ -6,6 +6,7 @@
  */
 
 import * as vscode from 'vscode';
+import * as path from 'path';
 import {
   SchemaAwareParser,
   detectVendorWithConfidence,
@@ -14,8 +15,11 @@ import {
 } from '@sentriflow/core';
 import type { VendorSchema } from '@sentriflow/core';
 import { getState } from '../state/context';
-import { runScan, scheduleScan, mapSeverity, noticeToDiagnostic, linkedDiagnosticCode } from '../services/scanner';
+import { runScan, mapSeverity, noticeToDiagnostic, linkedDiagnosticCode } from '../services/scanner';
 import { vendorNotice } from '../services/vendorDetection';
+import { NO_EDITOR_TEXT, bulkScanFeedback, scanFeedback } from '../services/scanFeedback';
+import type { BulkScanCounts, ScanFeedback, ScanOutcome } from '../services/scanFeedback';
+import { editorForCommand } from '../services/recentEditor';
 import { getAllRules, getRuleById } from '../services/ruleManager';
 import {
   formatCategory,
@@ -63,59 +67,147 @@ function getConfiguredVendor(): VendorSchema | 'auto' {
   return 'auto';
 }
 
+/**
+ * The vendor for a scan of part or all of a document outside the incremental
+ * scanner: the vendor chosen for this file (Select Vendor), then the setting.
+ * 'auto' means detect it from the text.
+ */
+function vendorForDocument(uri: vscode.Uri): VendorSchema | 'auto' {
+  const override = getState().documentVendorOverrides.get(uri.toString());
+  return override && isValidVendor(override) ? getVendor(override) : getConfiguredVendor();
+}
+
+// ============================================================================
+// Scan Feedback
+// ============================================================================
+
+/** The `sentriflow.revealResultsOnScan` setting: open Problems after a scan the user starts. */
+function autoReveal(): boolean {
+  return vscode.workspace.getConfiguration('sentriflow').get<boolean>('revealResultsOnScan', true) !== false;
+}
+
+/**
+ * Open the Problems view. `workbench.action.problems.focus` always opens it
+ * (the view's own toggle command would close it when it has focus). With
+ * `keepEditorFocus`, focus goes back to the editor so typing goes on there.
+ */
+async function revealProblems(keepEditorFocus: boolean): Promise<void> {
+  await vscode.commands.executeCommand('workbench.action.problems.focus');
+  if (keepEditorFocus) {
+    await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+  }
+}
+
+/**
+ * Tell the user what a scan they started did: open the Problems view when the
+ * feedback says so, then show the notification. Only the scan commands call
+ * this; scans on open, edit and save never do. The notification's button is
+ * handled when it is clicked, so the command does not wait for it.
+ */
+async function announceScanResult(
+  feedback: ScanFeedback,
+  keepEditorFocus: boolean,
+  document?: vscode.TextDocument
+): Promise<void> {
+  if (feedback.revealProblems) {
+    await revealProblems(keepEditorFocus);
+  }
+  const message = feedback.message;
+  if (!message) return;
+  const shown =
+    message.level === 'warning'
+      ? vscode.window.showWarningMessage(message.text, ...message.actions)
+      : vscode.window.showInformationMessage(message.text, ...message.actions);
+  void Promise.resolve(shown)
+    .then(async (action) => {
+      if (action === 'Show') {
+        await revealProblems(keepEditorFocus);
+      } else if (action === 'Select Vendor') {
+        // The scanned file, not whichever editor is active when the button is clicked
+        await vscode.commands.executeCommand('sentriflow.selectVendor', document?.uri);
+      } else if (action === 'Show Log') {
+        getState().outputChannel.show(true);
+      }
+    })
+    .catch((e: unknown) => log(`Scan notification action failed: ${e instanceof Error ? e.message : String(e)}`));
+}
+
 // ============================================================================
 // Single File Commands
 // ============================================================================
 
 /**
- * Command: Scan current file
+ * Scan a document the user asked about and say what the scan found: Scan
+ * Configuration, and the rescan after Select Vendor or Set as Network Config.
+ * Scans whatever the language.
  */
-export function cmdScanFile(): void {
-  const editor = vscode.window.activeTextEditor;
+export async function scanAndAnnounce(document: vscode.TextDocument): Promise<void> {
+  const outcome = runScan(document, true);
+  await announceScanResult(
+    scanFeedback('explicit', outcome, path.basename(document.fileName), autoReveal()),
+    true,
+    document
+  );
+}
+
+/**
+ * Command: Scan current file (editor context menu, Command Palette, status
+ * bar, walkthrough). Scans whatever the language, then says what it found.
+ */
+export async function cmdScanFile(): Promise<void> {
+  const editor = editorForCommand();
   if (!editor) {
-    vscode.window.showWarningMessage('SENTRIFLOW: No active editor');
+    vscode.window.showWarningMessage(NO_EDITOR_TEXT);
     return;
   }
-  // Force scan regardless of language
-  runScan(editor.document, true);
+  await scanAndAnnounce(editor.document);
 }
 
 /**
  * Command: Scan current selection
  */
-export function cmdScanSelection(): void {
-  const state = getState();
-  const editor = vscode.window.activeTextEditor;
+export async function cmdScanSelection(): Promise<void> {
+  const editor = editorForCommand();
 
   if (!editor) {
-    vscode.window.showWarningMessage('SENTRIFLOW: No active editor');
+    vscode.window.showWarningMessage(NO_EDITOR_TEXT);
     return;
   }
 
   const selection = editor.selection;
   if (selection.isEmpty) {
-    vscode.window.showWarningMessage('SENTRIFLOW: No text selected');
+    vscode.window.showWarningMessage('SentriFlow: No text selected');
     return;
   }
 
-  const text = editor.document.getText(selection);
+  const outcome = scanSelection(editor, selection);
+  await announceScanResult(scanFeedback('explicit', outcome, 'the selection', autoReveal()), true, editor.document);
+}
+
+/**
+ * Scan the selected text and merge its diagnostics with the rest of the
+ * document's. The vendor is chosen as for a file scan: the vendor chosen for
+ * this file, then the sentriflow.defaultVendor setting, then detection.
+ */
+function scanSelection(editor: vscode.TextEditor, selection: vscode.Selection): ScanOutcome {
+  const state = getState();
   const startLine = selection.start.line;
 
   // Parse and scan selection
   updateStatusBar('scanning');
 
   try {
-    // Determine vendor for selection parsing
-    const vendorOption = getConfiguredVendor();
+    const text = editor.document.getText(selection);
+
+    // Determine vendor for selection parsing: the vendor chosen for this file
+    // (Select Vendor), then the setting, then detection
+    const vendorOption = vendorForDocument(editor.document.uri);
     const detection = vendorOption === 'auto' ? detectVendorWithConfidence(text) : null;
     const vendor = vendorOption === 'auto' ? detection?.vendor : vendorOption;
     if (!vendor) {
       // Do not guess Cisco IOS for a selection we cannot identify
       updateStatusBar('ready');
-      vscode.window.showWarningMessage(
-        `SENTRIFLOW: Couldn't detect the vendor of the selection (${detection?.reason ?? 'unknown'}). Choose one with "SENTRIFLOW: Select Vendor" or the sentriflow.defaultVendor setting.`
-      );
-      return;
+      return { kind: 'undetected', reason: detection?.reason ?? 'unknown' };
     }
 
     // Use SchemaAwareParser for selections (snippets don't benefit from incremental caching)
@@ -146,8 +238,8 @@ export function cmdScanSelection(): void {
 
     for (const result of results) {
       if (!result.passed && result.loc) {
-        // Adjust line numbers relative to selection start
-        const absoluteLine = startLine + result.loc.startLine;
+        // The parser already counts lines from the selection start (its startLine option)
+        const absoluteLine = result.loc.startLine;
 
         if (absoluteLine < editor.document.lineCount) {
           const line = editor.document.lineAt(absoluteLine);
@@ -198,12 +290,11 @@ export function cmdScanSelection(): void {
 
     state.currentVendor = vendor;
     updateStatusBar('ready', errorCount, warningCount);
-    vscode.window.showInformationMessage(
-      `SENTRIFLOW: Selection scanned (${vendor.name}) - ${errorCount} errors, ${warningCount} warnings`
-    );
+    return { kind: 'scanned', findings: diagnostics.length };
   } catch (e) {
     updateStatusBar('error');
     log(`Selection scan error: ${e instanceof Error ? e.message : e}`);
+    return { kind: 'failed' };
   }
 }
 
@@ -267,17 +358,21 @@ async function collectFilesToScan(
   return files;
 }
 
-interface BulkScanFileResult {
-  errors: number;
-  warnings: number;
-}
+/** What an Explorer scan did with one file. */
+type BulkFileResult =
+  | { kind: 'scanned'; findings: number }
+  | { kind: 'undetected'; reason: string }
+  | { kind: 'tooLarge'; size: number };
 
 /**
  * Scan a single file by URI and add diagnostics.
  * Uses SchemaAwareParser (no incremental caching needed for batch).
- * Respects existing suppressions for the file.
+ * Respects existing suppressions for the file, and the vendor chosen for it.
+ * A scanned file reports its findings: rule diagnostics after suppression,
+ * every severity. A file whose vendor is not detected, or that is too large,
+ * is not scanned and says why.
  */
-async function scanFileByUri(uri: vscode.Uri): Promise<BulkScanFileResult> {
+async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
   const state = getState();
 
   // Open document to get TextDocument (needed for suppression checks)
@@ -287,27 +382,25 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkScanFileResult> {
   // Skip empty files
   if (text.trim().length === 0) {
     state.diagnosticCollection.set(uri, []);
-    return { errors: 0, warnings: 0 };
+    return { kind: 'scanned', findings: 0 };
   }
 
   // Skip oversized files
   if (text.length > MAX_FILE_SIZE) {
-    log(`Skipped oversized file: ${uri.fsPath} (${text.length} bytes)`);
-    return { errors: 0, warnings: 0 };
+    return { kind: 'tooLarge', size: text.length };
   }
 
-  // Get configured vendor option
-  const vendorOption = getConfiguredVendor();
+  // The vendor chosen for this file, then the setting, then detection
+  const vendorOption = vendorForDocument(uri);
   const detection = vendorOption === 'auto' ? detectVendorWithConfidence(text) : null;
   const vendor = vendorOption === 'auto' ? detection?.vendor : vendorOption;
   if (!vendor) {
     // Do not guess Cisco IOS: show a hint instead of running rules
     const reason = detection?.reason ?? 'unknown';
-    log(`Vendor not detected, skipped: ${uri.fsPath} (${reason})`);
     const notice = vendorNotice({ kind: 'undetected', reason });
     const hint = notice ? noticeToDiagnostic(document, notice) : null;
     state.diagnosticCollection.set(uri, hint ? [hint] : []);
-    return { errors: 0, warnings: 0 };
+    return { kind: 'undetected', reason };
   }
 
   // Parse using SchemaAwareParser (better for batch - no incremental caching needed)
@@ -373,71 +466,30 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkScanFileResult> {
     }
   }
 
-  // Filter out legacy (workspace-only) suppressions
-  const filteredDiagnostics = diagnostics.filter(
-    (d) => !state.suppressionManager.isSuppressed(document, d)
-  );
-
-  const suppressedCount = diagnostics.length - filteredDiagnostics.length;
-  if (suppressedCount > 0) {
-    log(`Filtered ${suppressedCount} suppressed diagnostic(s) from ${uri.fsPath}`);
-  }
-
   // Set diagnostics for this file
-  state.diagnosticCollection.set(uri, filteredDiagnostics);
+  state.diagnosticCollection.set(uri, diagnostics);
 
-  // Return counts based on filtered diagnostics (what user actually sees)
-  const filteredErrors = filteredDiagnostics.filter(
-    (d) => d.severity === vscode.DiagnosticSeverity.Error
-  ).length;
-  const filteredWarnings = filteredDiagnostics.filter(
-    (d) => d.severity === vscode.DiagnosticSeverity.Warning
-  ).length;
-
-  return { errors: filteredErrors, warnings: filteredWarnings };
+  // What the user sees: findings left after suppression
+  return { kind: 'scanned', findings: diagnostics.length };
 }
 
 /**
- * Show summary of bulk scan results.
+ * Show the summary of an Explorer scan. Files that were not scanned are
+ * always written to the output channel, by path and reason, so Show Log
+ * lists them.
  */
-function showBulkScanSummary(
-  filesScanned: number,
-  totalErrors: number,
-  totalWarnings: number,
-  fileErrors: Array<{ file: string; error: string }>
-): void {
-  const issueCount = totalErrors + totalWarnings;
-
-  let message = `SENTRIFLOW: Scanned ${filesScanned} file${filesScanned !== 1 ? 's' : ''}`;
-
-  if (issueCount === 0 && fileErrors.length === 0) {
-    message += ' - no issues found';
-    vscode.window.showInformationMessage(message);
-  } else {
-    if (issueCount > 0) {
-      message += ` - ${totalErrors} error${totalErrors !== 1 ? 's' : ''}, ${totalWarnings} warning${totalWarnings !== 1 ? 's' : ''}`;
-    }
-    if (fileErrors.length > 0) {
-      message += ` (${fileErrors.length} file${fileErrors.length !== 1 ? 's' : ''} had errors)`;
-    }
-
-    // Offer to show Problems panel
-    vscode.window.showWarningMessage(message, 'Show Problems').then((action) => {
-      if (action === 'Show Problems') {
-        vscode.commands.executeCommand('workbench.panel.markers.view.focus');
-      }
-    });
+async function showBulkScanSummary(counts: BulkScanCounts, notScanned: readonly string[]): Promise<void> {
+  const state = getState();
+  for (const line of notScanned) {
+    state.outputChannel.appendLine(line);
   }
-
-  // Log details
   log(
-    `Bulk scan complete: ${filesScanned} files, ${totalErrors} errors, ${totalWarnings} warnings`
+    `Bulk scan complete: ${counts.scanned} files scanned, ${counts.findings} findings, ` +
+      `${counts.undetected} undetected, ${counts.tooLarge} too large, ${counts.failed} failed`
   );
-  if (fileErrors.length > 0) {
-    for (const fe of fileErrors) {
-      log(`  File error: ${fe.file}: ${fe.error}`);
-    }
-  }
+
+  // Focus moves to the Problems view: the user started the scan from the Explorer
+  await announceScanResult(bulkScanFeedback(counts, MAX_FILE_SIZE, autoReveal()), false);
 }
 
 // ============================================================================
@@ -456,71 +508,84 @@ export async function cmdScanBulk(
   // Resolve URIs to scan
   const urisToProcess = selectedUris?.length ? selectedUris : uri ? [uri] : [];
   if (urisToProcess.length === 0) {
-    vscode.window.showWarningMessage('SENTRIFLOW: No files or folders selected');
+    vscode.window.showWarningMessage('SentriFlow: No files or folders selected');
     return;
   }
 
-  // Run with progress
-  await vscode.window.withProgress(
+  // Run with progress; the summary is shown once the progress notification is gone
+  const summary = await vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Notification,
       title: 'SentriFlow: Scanning...',
       cancellable: true,
     },
-    async (progress, token) => {
+    async (progress, token): Promise<{ counts: BulkScanCounts; notScanned: string[] } | undefined> => {
       // 1. Discover files
       progress.report({ message: 'Discovering files...' });
       const files = await collectFilesToScan(urisToProcess, token);
 
       if (token.isCancellationRequested) {
-        vscode.window.showInformationMessage('SENTRIFLOW: Scan cancelled');
+        vscode.window.showInformationMessage('SentriFlow: Scan cancelled');
         return;
       }
 
       if (files.length === 0) {
         vscode.window.showInformationMessage(
-          'SENTRIFLOW: No configuration files found'
+          'SentriFlow: No configuration files found'
         );
         return;
       }
 
       // 2. Scan each file
-      let scanned = 0;
-      let totalErrors = 0;
-      let totalWarnings = 0;
-      const fileErrors: Array<{ file: string; error: string }> = [];
+      let opened = 0;
+      const counts = { scanned: 0, findings: 0, undetected: 0, tooLarge: 0, failed: 0 };
+      const notScanned: string[] = [];
 
       for (const fileUri of files) {
         if (token.isCancellationRequested) {
+          // Count only the files scanned, and still log the ones that were not
+          for (const line of notScanned) getState().outputChannel.appendLine(line);
           vscode.window.showInformationMessage(
-            `SENTRIFLOW: Scan cancelled (${scanned}/${files.length} files scanned)`
+            `SentriFlow: Scan cancelled (${counts.scanned}/${files.length} files scanned)`
           );
           return;
         }
 
         progress.report({
-          message: `${scanned + 1}/${files.length}: ${vscode.workspace.asRelativePath(fileUri)}`,
+          message: `${opened + 1}/${files.length}: ${vscode.workspace.asRelativePath(fileUri)}`,
           increment: 100 / files.length,
         });
 
         try {
           const result = await scanFileByUri(fileUri);
-          totalErrors += result.errors;
-          totalWarnings += result.warnings;
+          if (result.kind === 'scanned') {
+            counts.scanned++;
+            counts.findings += result.findings;
+          } else if (result.kind === 'undetected') {
+            counts.undetected++;
+            notScanned.push(`SentriFlow did not scan ${fileUri.fsPath}: vendor not detected (${result.reason})`);
+          } else {
+            counts.tooLarge++;
+            notScanned.push(
+              `SentriFlow did not scan ${fileUri.fsPath}: ${result.size.toLocaleString('en-US')} characters, over the ${MAX_FILE_SIZE.toLocaleString('en-US')} limit`
+            );
+          }
         } catch (e) {
-          fileErrors.push({
-            file: fileUri.fsPath,
-            error: e instanceof Error ? e.message : String(e),
-          });
+          counts.failed++;
+          notScanned.push(`SentriFlow could not scan ${fileUri.fsPath}: ${e instanceof Error ? e.message : String(e)}`);
         }
 
-        scanned++;
+        opened++;
       }
 
-      // 3. Show summary
-      showBulkScanSummary(scanned, totalErrors, totalWarnings, fileErrors);
+      return { counts, notScanned };
     }
   );
+
+  // 3. Show summary
+  if (summary) {
+    await showBulkScanSummary(summary.counts, summary.notScanned);
+  }
 }
 
 // ============================================================================
@@ -528,20 +593,22 @@ export async function cmdScanBulk(
 // ============================================================================
 
 /**
- * Command: Set current file language to network-config
+ * Command: Set current file language to network-config, then scan the file
+ * and say what the scan found
  */
 export async function cmdSetLanguage(): Promise<void> {
-  const editor = vscode.window.activeTextEditor;
-  if (editor) {
-    await vscode.languages.setTextDocumentLanguage(
-      editor.document,
-      'network-config'
-    );
-    vscode.window.showInformationMessage(
-      'SENTRIFLOW: Language set to Network Config'
-    );
-    scheduleScan(editor.document, 0);
+  const editor = editorForCommand();
+  if (!editor) {
+    vscode.window.showWarningMessage(NO_EDITOR_TEXT);
+    return;
   }
+  const document = await vscode.languages.setTextDocumentLanguage(
+    editor.document,
+    'network-config'
+  );
+  // Say what the scan found (an untitled document: save it first), not only
+  // that the language changed
+  await scanAndAnnounce(document);
 }
 
 /**
@@ -556,7 +623,7 @@ export async function cmdToggleDebug(): Promise<void> {
   await config.update('debug', state.debugMode, vscode.ConfigurationTarget.Global);
 
   vscode.window.showInformationMessage(
-    `SENTRIFLOW: Debug logging ${state.debugMode ? 'enabled' : 'disabled'}`
+    `SentriFlow: Debug logging ${state.debugMode ? 'enabled' : 'disabled'}`
   );
 
   if (state.debugMode) {

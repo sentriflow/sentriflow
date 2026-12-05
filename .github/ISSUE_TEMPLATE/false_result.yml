@@ -42,10 +42,12 @@ body:
       placeholder: e.g. NET-IP-001
     validations:
       required: true
-  - type: input
+  - type: textarea
     id: version
     attributes:
       label: SentriFlow version
+      description: Run `sentriflow version` and paste its output (CLI 0.14.0 and earlier: `sentriflow --version`).
+      render: text
     validations:
       required: true
   - type: textarea

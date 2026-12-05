@@ -49,9 +49,17 @@ export interface CommentLeader {
 
 /** One entry of `.sentriflow-suppressions.json`. */
 export interface SuppressionFileEntry {
-  /** Rule ID to suppress (case-insensitive). */
+  /**
+   * Rule ID to suppress (case-insensitive), or `*` for every rule (also rules
+   * added later, so use it sparingly).
+   */
   ruleId: string;
-  /** Path or glob relative to the suppression file's directory (`/` separators). */
+  /**
+   * Path or glob relative to the suppression file's directory (`/` separators).
+   * A backslash before `*`, `?`, `[`, `]`, `{`, `}` or another backslash makes
+   * that character literal (see `escapeSuppressionPath`); any other backslash
+   * is a separator.
+   */
   file: string;
   /**
    * 1-based line number. With `match`, the entry applies to the one matching

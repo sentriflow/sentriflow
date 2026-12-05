@@ -10,9 +10,12 @@ import type { IRule, RulePack } from '@sentriflow/core';
 import { allRules } from '@sentriflow/rules-default';
 import { getState } from '../state/context';
 import {
-  getDisabledRulesSet,
-  toggleRule as toggleRuleService,
+  readDisableSources,
+  updatePackOverride,
 } from '../services/ruleManager';
+import { packRuleVendors, ruleState, ruleVendors } from '../services/ruleState';
+import type { RuleState } from '../services/ruleState';
+import { disableNode, enableNode, packNodeState } from './ruleToggles';
 import { rescanActiveEditor } from '../services/scanner';
 import {
   formatPackDetails,
@@ -25,6 +28,24 @@ import {
 // ============================================================================
 
 export const DEFAULT_PACK_NAME = 'sf-default';
+
+/** Quick pick icon and description suffix for a rule's state. */
+const STATUS_ICONS: Record<RuleState, string> = {
+  enabled: '$(check)',
+  disabled: '$(circle-slash)',
+  partial: '$(circle-large-outline)',
+};
+const STATUS_SUFFIX: Record<RuleState, string> = {
+  enabled: '',
+  disabled: ' (disabled)',
+  partial: ' (partly disabled)',
+};
+/** A pack's state in the Show Rule Packs list, as its Rules view node shows it. */
+const PACK_STATUS: Record<RuleState, string> = {
+  enabled: 'Enabled',
+  disabled: 'Disabled',
+  partial: 'Partly disabled',
+};
 
 // ============================================================================
 // Logging Helpers
@@ -73,10 +94,10 @@ export async function cmdShowRulePacks(): Promise<void> {
     action: 'selectPack',
   });
 
-  // Add default pack
+  // Add default pack; every pack shows its state, as its Rules view node does
   items.push({
     label: `$(package) ${DEFAULT_PACK_NAME}`,
-    description: `${allRules.length} rules | Priority: 0`,
+    description: `${allRules.length} rules | Priority: 0 | ${PACK_STATUS[packNodeState(DEFAULT_PACK_NAME)]}`,
     detail: `Built-in rules | Vendors: all`,
     packName: DEFAULT_PACK_NAME,
     action: 'selectPack',
@@ -92,7 +113,7 @@ export async function cmdShowRulePacks(): Promise<void> {
 
     items.push({
       label: `$(package) ${name}`,
-      description: `${pack.rules.length} rules | Priority: ${pack.priority}`,
+      description: `${pack.rules.length} rules | Priority: ${pack.priority} | ${PACK_STATUS[packNodeState(name)]}`,
       detail: `${pack.publisher} | v${pack.version} | Vendors: ${vendorSummary}${
         pack.disables?.all ? ' | Disables defaults' : ''
       }`,
@@ -114,7 +135,7 @@ export async function cmdShowRulePacks(): Promise<void> {
   // Show QuickPick
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Select a pack to manage',
-    title: 'SENTRIFLOW: Rule Packs',
+    title: 'SentriFlow: Rule Packs',
     matchOnDescription: true,
     matchOnDetail: true,
   });
@@ -125,7 +146,7 @@ export async function cmdShowRulePacks(): Promise<void> {
     state.outputChannel.show(true);
     state.outputChannel.appendLine(`\n${'#'.repeat(60)}`);
     state.outputChannel.appendLine(
-      `SENTRIFLOW Rule Packs - ${new Date().toISOString()}`
+      `SentriFlow Rule Packs - ${new Date().toISOString()}`
     );
     state.outputChannel.appendLine(`${'#'.repeat(60)}`);
     state.outputChannel.appendLine(
@@ -156,37 +177,10 @@ async function showPackActions(packName: string): Promise<void> {
   const pack = isDefault ? state.defaultPack : state.registeredPacks.get(packName);
   if (!pack) return;
 
-  // Check current disabled state
-  const config = vscode.workspace.getConfiguration('sentriflow');
-  const enableDefaultRules = config.get<boolean>('enableDefaultRules', true);
-  const packVendorOverrides = config.get<
-    Record<string, { disabledVendors?: string[] }>
-  >('packVendorOverrides', {});
-
-  // For non-default packs, check if all vendors are disabled
-  let isPackDisabled = false;
-  if (!isDefault) {
-    const packOverride = packVendorOverrides[packName];
-    const disabledVendors = new Set(packOverride?.disabledVendors ?? []);
-    if (disabledVendors.size > 0) {
-      // Get all vendors in this pack
-      const vendorSet = new Set<string>();
-      for (const rule of pack.rules) {
-        if (rule.vendor) {
-          const vendors = Array.isArray(rule.vendor)
-            ? rule.vendor
-            : [rule.vendor];
-          vendors.forEach((v) => vendorSet.add(v));
-        } else {
-          vendorSet.add('common');
-        }
-      }
-      // Check if all non-common vendors are disabled
-      isPackDisabled = Array.from(vendorSet).every(
-        (v) => v === 'common' || disabledVendors.has(v)
-      );
-    }
-  }
+  // The pack's state from every disable source, as its Rules view node shows it
+  const sources = readDisableSources();
+  const packRules = isDefault ? allRules : pack.rules;
+  const packState: RuleState = packNodeState(packName);
 
   interface ActionItem extends vscode.QuickPickItem {
     action: 'details' | 'vendors' | 'rules' | 'disable' | 'enable' | 'back';
@@ -198,53 +192,37 @@ async function showPackActions(packName: string): Promise<void> {
       description: 'Show pack metadata in output channel',
       action: 'details',
     },
-    {
-      label: '$(list-unordered) View All Rules',
-      description: `Browse ${
-        isDefault ? allRules.length : pack.rules.length
-      } rules with descriptions`,
-      action: 'rules',
-    },
   ];
 
-  // Add disable/enable option
-  if (isDefault) {
-    // For default pack, toggle sentriflow.enableDefaultRules
-    if (enableDefaultRules) {
-      actions.splice(1, 0, {
-        label: '$(circle-slash) Disable Pack',
-        description: 'Disable all default rules',
-        action: 'disable',
-      });
-    } else {
-      actions.splice(1, 0, {
-        label: '$(check) Enable Pack',
-        description: 'Enable default rules',
-        action: 'enable',
-      });
-    }
-  } else {
-    // For external packs, toggle all vendors
-    actions.splice(1, 0, {
+  // Enable and Disable do what the Rules view's pack node does
+  if (packState !== 'enabled') {
+    actions.push({
+      label: '$(check) Enable Pack',
+      description: sources.packsOff.has(packName)
+        ? 'Turn the pack back on (its vendor, category and rule switches are kept)'
+        : 'Turn every rule of the pack on',
+      action: 'enable',
+    });
+  }
+  if (packState !== 'disabled') {
+    actions.push({
+      label: '$(circle-slash) Disable Pack',
+      description: 'Turn the pack off (its vendor, category and rule switches are kept)',
+      action: 'disable',
+    });
+  }
+  if (!isDefault) {
+    actions.push({
       label: '$(settings-gear) Manage Vendors',
       description: 'Enable/disable vendors for this pack',
       action: 'vendors',
     });
-
-    if (isPackDisabled) {
-      actions.splice(2, 0, {
-        label: '$(check) Enable Pack',
-        description: 'Enable all vendors for this pack',
-        action: 'enable',
-      });
-    } else {
-      actions.splice(2, 0, {
-        label: '$(circle-slash) Disable Pack',
-        description: 'Disable all vendors for this pack',
-        action: 'disable',
-      });
-    }
   }
+  actions.push({
+    label: '$(list-unordered) View All Rules',
+    description: `Browse ${packRules.length} rules with descriptions`,
+    action: 'rules',
+  });
 
   actions.push({
     label: '$(arrow-left) Back',
@@ -254,7 +232,7 @@ async function showPackActions(packName: string): Promise<void> {
 
   const action = await vscode.window.showQuickPick(actions, {
     placeHolder: `${packName} - Select action`,
-    title: `SENTRIFLOW: ${packName}`,
+    title: `SentriFlow: ${packName}`,
   });
 
   if (!action) return;
@@ -273,106 +251,15 @@ async function showPackActions(packName: string): Promise<void> {
       await showPackRules(packName, pack, isDefault);
       break;
     case 'disable':
-      await disablePack(packName, pack, isDefault);
+      await disableNode({ itemType: 'pack', packName });
       break;
     case 'enable':
-      await enablePack(packName, pack, isDefault);
+      await enableNode({ itemType: 'pack', packName });
       break;
     case 'back':
       await cmdShowRulePacks();
       break;
   }
-}
-
-/**
- * Disable a pack entirely
- */
-async function disablePack(
-  packName: string,
-  pack: RulePack,
-  isDefault: boolean
-): Promise<void> {
-  const config = vscode.workspace.getConfiguration('sentriflow');
-
-  if (isDefault) {
-    // Disable default rules via configuration
-    await config.update(
-      'enableDefaultRules',
-      false,
-      vscode.ConfigurationTarget.Workspace
-    );
-    vscode.window.showInformationMessage('SENTRIFLOW: Default rules disabled');
-  } else {
-    // Disable all vendors for this pack
-    const vendorSet = new Set<string>();
-    for (const rule of pack.rules) {
-      if (rule.vendor) {
-        const vendors = Array.isArray(rule.vendor)
-          ? rule.vendor
-          : [rule.vendor];
-        vendors.forEach((v) => vendorSet.add(v));
-      }
-    }
-    const allVendors = Array.from(vendorSet).filter((v) => v !== 'common');
-
-    if (allVendors.length > 0) {
-      const overrides = config.get<
-        Record<string, { disabledVendors?: string[] }>
-      >('packVendorOverrides', {});
-      const newOverrides = { ...overrides };
-      newOverrides[packName] = { disabledVendors: allVendors };
-      await config.update(
-        'packVendorOverrides',
-        newOverrides,
-        vscode.ConfigurationTarget.Workspace
-      );
-    }
-
-    vscode.window.showInformationMessage(
-      `SENTRIFLOW: Pack '${packName}' disabled`
-    );
-  }
-
-  rescanActiveEditor();
-}
-
-/**
- * Enable a pack (re-enable all vendors or default rules)
- */
-async function enablePack(
-  packName: string,
-  _pack: RulePack,
-  isDefault: boolean
-): Promise<void> {
-  const config = vscode.workspace.getConfiguration('sentriflow');
-
-  if (isDefault) {
-    // Enable default rules via configuration
-    await config.update(
-      'enableDefaultRules',
-      true,
-      vscode.ConfigurationTarget.Workspace
-    );
-    vscode.window.showInformationMessage('SENTRIFLOW: Default rules enabled');
-  } else {
-    // Remove all vendor overrides for this pack
-    const overrides = config.get<
-      Record<string, { disabledVendors?: string[] }>
-    >('packVendorOverrides', {});
-    const newOverrides = { ...overrides };
-    delete newOverrides[packName];
-    await config.update(
-      'packVendorOverrides',
-      newOverrides,
-      vscode.ConfigurationTarget.Workspace
-    );
-
-    vscode.window.showInformationMessage(
-      `SENTRIFLOW: Pack '${packName}' enabled`
-    );
-  }
-
-  rescanActiveEditor();
 }
 
 /**
@@ -385,28 +272,19 @@ async function managePackVendors(
   // Get unique vendors in this pack
   const vendorSet = new Set<string>();
   for (const rule of pack.rules) {
-    if (rule.vendor) {
-      const vendors = Array.isArray(rule.vendor) ? rule.vendor : [rule.vendor];
-      vendors.forEach((v) => vendorSet.add(v));
-    } else {
-      vendorSet.add('common');
-    }
+    ruleVendors(rule).forEach((v) => vendorSet.add(v));
   }
   const vendors = Array.from(vendorSet).sort();
 
   if (vendors.length === 0) {
     vscode.window.showInformationMessage(
-      'This pack has no vendor-specific rules.'
+      'SentriFlow: This pack has no vendor-specific rules.'
     );
     return;
   }
 
   // Get current disabled vendors
-  const config = vscode.workspace.getConfiguration('sentriflow');
-  const overrides = config.get<Record<string, { disabledVendors?: string[] }>>(
-    'packVendorOverrides',
-    {}
-  );
+  const overrides = readDisableSources().packOverrides;
   const currentDisabled = new Set(overrides[packName]?.disabledVendors ?? []);
 
   // Count rules per vendor
@@ -435,7 +313,7 @@ async function managePackVendors(
   const selected = await vscode.window.showQuickPick(items, {
     canPickMany: true,
     placeHolder: 'Check vendors to enable, uncheck to disable',
-    title: `SENTRIFLOW: ${packName} - Vendor Settings`,
+    title: `SentriFlow: ${packName} - Vendor Settings`,
   });
 
   if (selected === undefined) return; // User cancelled
@@ -444,25 +322,17 @@ async function managePackVendors(
   const enabledVendors = new Set(selected.map((s) => s.vendorId));
   const disabledVendors = vendors.filter((v) => !enabledVendors.has(v));
 
-  // Update configuration
-  const newOverrides = { ...overrides };
-  if (disabledVendors.length > 0) {
-    newOverrides[packName] = { disabledVendors };
-  } else {
-    delete newOverrides[packName];
-  }
-
-  await config.update(
-    'packVendorOverrides',
-    newOverrides,
-    vscode.ConfigurationTarget.Workspace
-  );
+  // Update configuration (the pack's category switches are kept)
+  await updatePackOverride(packName, {
+    disableVendors: disabledVendors,
+    enableVendors: Array.from(enabledVendors),
+  });
 
   const msg =
     disabledVendors.length > 0
       ? `Disabled ${disabledVendors.length} vendor(s) for ${packName}`
       : `All vendors enabled for ${packName}`;
-  vscode.window.showInformationMessage(`SENTRIFLOW: ${msg}`);
+  vscode.window.showInformationMessage(`SentriFlow: ${msg}`);
 
   // Rescan to apply changes
   rescanActiveEditor();
@@ -478,31 +348,27 @@ async function showPackRules(
 ): Promise<void> {
   const rules = isDefault ? allRules : pack.rules;
 
-  // Get currently disabled rules from settings
-  const disabledRules = getDisabledRulesSet();
+  // Current state of each rule, from every disable source
+  const sources = readDisableSources();
 
   interface RuleItem extends vscode.QuickPickItem {
     ruleId: string;
   }
 
   const items: RuleItem[] = rules.map((rule) => {
-    const isDisabled = disabledRules.has(rule.id);
+    const state = ruleState(rule, packName, DEFAULT_PACK_NAME, sources);
     const levelIcon =
       rule.metadata.level === 'error'
         ? '$(error)'
         : rule.metadata.level === 'warning'
         ? '$(warning)'
         : '$(info)';
-    const statusIcon = isDisabled ? '$(circle-slash)' : '$(check)';
-    const vendor = rule.vendor
-      ? Array.isArray(rule.vendor)
-        ? rule.vendor.join(', ')
-        : rule.vendor
-      : 'common';
+    const statusIcon = STATUS_ICONS[state];
+    const vendor = packRuleVendors(rule, packName, DEFAULT_PACK_NAME, sources).join(', ');
 
     return {
       label: `${statusIcon} ${levelIcon} ${rule.id}`,
-      description: `${vendor}${isDisabled ? ' (disabled)' : ''}`,
+      description: `${vendor}${STATUS_SUFFIX[state]}`,
       detail:
         rule.metadata.remediation ??
         rule.metadata.description ??
@@ -520,7 +386,7 @@ async function showPackRules(
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: `${rules.length} rules - Select to view/toggle`,
-    title: `SENTRIFLOW: ${packName} - Rules`,
+    title: `SentriFlow: ${packName} - Rules`,
     matchOnDescription: true,
     matchOnDetail: true,
   });
@@ -550,9 +416,9 @@ async function showRuleActions(
   const rule = rules.find((r) => r.id === ruleId);
   if (!rule) return;
 
-  // Check if rule is disabled
-  const disabledRulesSet = getDisabledRulesSet();
-  const isDisabled = disabledRulesSet.has(ruleId);
+  // Check if rule is disabled (by id, vendor, category or its pack)
+  const ruleStatus = ruleState(rule, packName, DEFAULT_PACK_NAME, readDisableSources());
+  const isDisabled = ruleStatus !== 'enabled';
 
   interface ActionItem extends vscode.QuickPickItem {
     action: 'details' | 'toggle' | 'back';
@@ -569,7 +435,7 @@ async function showRuleActions(
         ? '$(check) Enable Rule'
         : '$(circle-slash) Disable Rule',
       description: isDisabled
-        ? 'Remove from disabled rules list'
+        ? 'Turn the rule on (and its vendor and category, if they are off)'
         : 'Add to disabled rules list',
       action: 'toggle',
     },
@@ -582,7 +448,7 @@ async function showRuleActions(
 
   const action = await vscode.window.showQuickPick(actions, {
     placeHolder: `${ruleId} - Select action`,
-    title: `SENTRIFLOW: ${ruleId}`,
+    title: `SentriFlow: ${ruleId}`,
   });
 
   if (!action) return;
@@ -594,7 +460,7 @@ async function showRuleActions(
       state.outputChannel.appendLine(`Rule: ${rule.id}`);
       state.outputChannel.appendLine(`${'='.repeat(60)}`);
       state.outputChannel.appendLine(
-        `Status:      ${isDisabled ? 'DISABLED' : 'Enabled'}`
+        `Status:      ${ruleStatus === 'enabled' ? 'Enabled' : ruleStatus === 'partial' ? 'Partly disabled' : 'DISABLED'}`
       );
       state.outputChannel.appendLine(`Level:       ${rule.metadata.level}`);
       state.outputChannel.appendLine(`Vendor:      ${rule.vendor ?? 'common'}`);
@@ -631,7 +497,11 @@ async function showRuleActions(
       break;
 
     case 'toggle':
-      await toggleRuleService(ruleId, isDisabled);
+      if (isDisabled) {
+        await enableNode({ itemType: 'rule', packName, rule });
+      } else {
+        await disableNode({ itemType: 'rule', packName, rule });
+      }
       // Return to rules list to see updated state
       await showPackRules(packName, pack, isDefault);
       break;

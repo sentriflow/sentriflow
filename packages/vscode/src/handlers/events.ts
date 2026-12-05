@@ -11,6 +11,8 @@ import { getState } from '../state/context';
 import { scheduleScan, rescanActiveEditor } from '../services/scanner';
 import { DEBOUNCE_MS } from '../utils/helpers';
 import { updateStatusBar, updateVendorStatusBar } from '../ui/statusBar';
+import { unknownFilterWarning } from '../frameworks/frameworkText';
+import { rememberEditor } from '../services/recentEditor';
 
 // ============================================================================
 // Logging Helpers
@@ -82,6 +84,9 @@ export function onActiveEditorChange(
   editor: vscode.TextEditor | undefined
 ): void {
   const state = getState();
+
+  // The editor that scan, vendor and language commands use while a non-text tab is active
+  rememberEditor(editor);
 
   // Update IP Addresses TreeView
   state.ipAddressesTreeProvider?.updateFromDocument(editor?.document);
@@ -171,8 +176,11 @@ export function onConfigurationChange(
     }
   }
 
-  if (event.affectsConfiguration('sentriflow.enableDefaultRules')) {
-    log('Default rules setting changed');
+  if (
+    event.affectsConfiguration('sentriflow.enableDefaultRules') ||
+    event.affectsConfiguration('sentriflow.customRules.enabled')
+  ) {
+    log('Default or custom rules setting changed');
     // Update tree view, settings webview, and re-scan
     state.rulesTreeProvider.refresh();
     state.settingsWebviewProvider.refresh();
@@ -188,15 +196,19 @@ export function onConfigurationChange(
     rescanActiveEditor();
   }
 
-  if (event.affectsConfiguration('sentriflow.packVendorOverrides')) {
-    log('Pack vendor overrides changed');
-    // Update tree view, settings webview, and re-scan
+  if (event.affectsConfiguration('sentriflow.packOverrides')) {
+    log('Pack overrides changed');
+    // Vendor and category switches are applied when rules are assembled: rebuild the index
+    state.rulesVersion++;
     state.rulesTreeProvider.refresh();
     state.settingsWebviewProvider.refresh();
     rescanActiveEditor();
   }
 
-  if (event.affectsConfiguration('sentriflow.disabledRules')) {
+  if (
+    event.affectsConfiguration('sentriflow.disabledRules') ||
+    event.affectsConfiguration('sentriflow.customRules.disabledRules')
+  ) {
     const config = vscode.workspace.getConfiguration('sentriflow');
     const disabledRules = config.get<string[]>('disabledRules', []);
     log(`Disabled rules setting changed: ${JSON.stringify(disabledRules)}`);
@@ -205,6 +217,33 @@ export function onConfigurationChange(
     state.rulesTreeProvider.refresh();
     state.settingsWebviewProvider.refresh();
     rescanActiveEditor();
+  }
+
+  if (
+    event.affectsConfiguration('sentriflow.treeGrouping') ||
+    event.affectsConfiguration('sentriflow.showTagsSection') ||
+    event.affectsConfiguration('sentriflow.tagTypeFilter')
+  ) {
+    log('Rules view layout changed');
+    // What the Rules view shows, not what is scanned: redraw it only
+    state.rulesTreeProvider.refresh();
+    state.settingsWebviewProvider.refresh();
+  }
+
+  if (event.affectsConfiguration('sentriflow.frameworkFilter')) {
+    log('Framework filter changed');
+    // The filter narrows what the Rules view shows; the scan is unchanged, so no rescan
+    state.rulesTreeProvider.refresh();
+    state.settingsWebviewProvider.refresh();
+    const filter = state.rulesTreeProvider.currentFilter();
+    if (filter.kind === 'unknown') {
+      vscode.window.showWarningMessage(unknownFilterWarning(filter.value));
+    }
+  }
+
+  if (event.affectsConfiguration('sentriflow.revealResultsOnScan')) {
+    // Read by the scan commands when they run: only the Settings view shows it
+    state.settingsWebviewProvider.refresh();
   }
 
   if (event.affectsConfiguration('sentriflow.ipAddresses.filterSpecialRanges')) {

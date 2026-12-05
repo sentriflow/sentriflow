@@ -121,6 +121,7 @@ jobs:
           VERSION=$(jq -r '.version' packages/cli/package.json)
           OUTPUT=$(node packages/cli/dist/index.js --version)
           test "$OUTPUT" = "$VERSION"
+          node packages/cli/dist/index.js version | grep -qx "@sentriflow/core  $(jq -r '.version' packages/core/package.json)"
           set +e
           node packages/cli/dist/index.js -D packages/core/test/fixtures -R --no-config -f sarif --jobs 1 > serial.sarif 2> serial.err
           serial=$?

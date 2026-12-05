@@ -8,8 +8,8 @@
  * tested.
  */
 
-import { existsSync, readFileSync, statSync, writeFileSync } from 'fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'path';
+import { existsSync, lstatSync, readFileSync, statSync, writeFileSync } from 'fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'path';
 import {
   applySuppressions,
   loadSuppressionFile,
@@ -17,6 +17,7 @@ import {
   updateSuppressionFileText,
   SuppressionFileError,
   SUPPRESSION_FILE_NAME,
+  escapeSuppressionPath,
 } from '@sentriflow/core';
 import type {
   ApplySuppressionsResult,
@@ -26,12 +27,10 @@ import type {
   VendorSchema,
 } from '@sentriflow/core';
 import {
-  legacyToFileEntry,
   matchLineEndings,
   relativeToSuppressionFile,
   sameSuppressionEntry,
 } from './suppressionHelpers';
-import type { LegacySuppression } from './suppressionHelpers';
 
 /** File access used by the store (node `fs` by default). */
 export interface SuppressionFs {
@@ -46,7 +45,13 @@ const nodeSuppressionFs: SuppressionFs = {
   exists: (p) => existsSync(p),
   size: (p) => statSync(p).size,
   read: (p) => readFileSync(p, 'utf-8'),
-  write: (p, text) => writeFileSync(p, text, 'utf-8'),
+  write: (p, text) => {
+    // Never write through a link: it could point outside the folder, or nowhere yet
+    if (lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new SuppressionFileError(`${p} is a symbolic link and is not written`);
+    }
+    writeFileSync(p, text, 'utf-8');
+  },
 };
 
 /** Suppression files larger than this are not read (same cap as the CLI). */
@@ -124,16 +129,22 @@ export class SuppressionFileStore {
   }
 
   /**
-   * Appends `entry` unless an equivalent one exists.
-   * @returns false for a duplicate.
+   * Appends `entry` unless an equivalent one exists. An equivalent entry that
+   * has expired no longer applies, so `entry` takes its place.
+   * @returns false for a duplicate that still applies.
    * @throws SuppressionFileError when the existing file is invalid (never overwritten)
    */
   add(path: string, entry: SuppressionFileEntry): boolean {
+    const state = this.load(path);
+    const active = new Set(state.active);
+    const expired = new Set(state.all.filter((e) => !active.has(e)).map(entryKey));
     let added = false;
     this.update(path, (entries) => {
-      if (entries.some((e) => sameSuppressionEntry(e, entry))) return entries;
+      const at = entries.findIndex((e) => sameSuppressionEntry(e, entry));
+      const existing = entries[at];
+      if (existing !== undefined && !expired.has(entryKey(existing))) return entries;
       added = true;
-      return [...entries, entry];
+      return existing === undefined ? [...entries, entry] : entries.map((e, i) => (i === at ? entry : e));
     });
     return added;
   }
@@ -194,54 +205,22 @@ export class SuppressionFileStore {
   }
 }
 
-/** Where a legacy suppression goes when migrated. */
-export interface MigrationTarget {
-  /** Suppression file to write to. */
-  suppressionFile: string;
-  /** Absolute path of the suppressed file. */
-  absPath: string;
+/** Identity of an entry's fields, to find the same entry in two parses of a file. */
+function entryKey(e: SuppressionFileEntry): string {
+  return JSON.stringify([e.ruleId, e.file, e.line, e.match, e.message, e.reason, e.expires, e.created, e.author]);
 }
 
-export interface MigrationPlan {
-  /** Suppression file → entries to add. */
-  entries: Map<string, SuppressionFileEntry[]>;
-  /** Legacy suppressions that will be represented in a suppression file. */
-  migrated: LegacySuppression[];
-  /** Legacy suppressions that cannot be migrated (no line text, or outside the file's directory). */
-  skipped: LegacySuppression[];
-}
-
-/** Converts legacy workspaceState suppressions into suppression-file entries. */
-export function planLegacyMigration(
-  legacy: readonly LegacySuppression[],
-  target: (s: LegacySuppression) => MigrationTarget | undefined,
-  reason: string
-): MigrationPlan {
-  const plan: MigrationPlan = { entries: new Map(), migrated: [], skipped: [] };
-  for (const s of legacy) {
-    const t = target(s);
-    const file = t ? relativeToSuppressionFile(t.suppressionFile, t.absPath) : undefined;
-    const entry = t && file !== undefined ? legacyToFileEntry(s, file, reason) : null;
-    if (!t || !entry) {
-      plan.skipped.push(s);
-      continue;
-    }
-    const list = plan.entries.get(t.suppressionFile) ?? [];
-    if (!list.some((e) => sameSuppressionEntry(e, entry))) list.push(entry);
-    plan.entries.set(t.suppressionFile, list);
-    plan.migrated.push(s);
-  }
-  return plan;
-}
-
-/** Display path of a suppression-file entry relative to a workspace folder. */
+/**
+ * Display path of a suppression-file entry relative to a workspace folder:
+ * its `file` value as written (escapes included), prefixed with the folder
+ * of the suppression file when that is below the workspace folder.
+ */
 export function entryDisplayPath(
   workspaceRoot: string,
   suppressionFile: string,
   entry: SuppressionFileEntry
 ): string {
-  const abs = join(dirname(suppressionFile), entry.file);
-  const rel = relative(resolve(workspaceRoot), abs);
-  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return entry.file;
-  return rel.replace(/\\/g, '/');
+  const dir = relative(resolve(workspaceRoot), dirname(suppressionFile));
+  if (dir === '' || /^\.\.(?:[\\/]|$)/.test(dir) || isAbsolute(dir)) return entry.file;
+  return `${escapeSuppressionPath(dir.split(sep).join('/'))}/${entry.file}`;
 }

@@ -41,6 +41,7 @@ export class SentriFlowCodeActionProvider implements vscode.CodeActionProvider {
         chooseVendor.command = {
           command: 'sentriflow.selectVendor',
           title: 'Select Vendor',
+          arguments: [document.uri],
         };
         chooseVendor.diagnostics = [diagnostic];
         chooseVendor.isPreferred = true;

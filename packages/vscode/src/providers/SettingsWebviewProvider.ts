@@ -1,6 +1,51 @@
+declare const __VERSION__: string;
+declare const __CORE_VERSION__: string;
+declare const __RULES_VERSION__: string;
+
 import * as vscode from 'vscode';
 import * as crypto from 'crypto';
 import type { IRule, RulePack, RuleVendor } from '@sentriflow/core';
+import { builtInRuleIds } from '@sentriflow/rules-default';
+import { readDisableSources, updatePackOverride, updateRuleIds } from '../services/ruleManager';
+import { packNodeState, setBlockedPacks, togglePack } from '../commands/ruleToggles';
+import { frameworkIndex } from '../frameworks/bundled';
+import type { FrameworkIndex } from '../frameworks/frameworkIndex';
+import { FILTER_SETTING_HINT, frameworkFilterOptions } from '../frameworks/frameworkText';
+import { ABOUT_BUTTONS, ABOUT_LINKS, SUPPORT_EMAIL, aboutRows, isAboutLinkId } from '../services/about';
+import type { AboutInfo } from '../services/about';
+
+/** Text for HTML: `&`, `<`, `>`, `"` and `'` escaped. */
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+/** This build's versions: build-time defines (build.mjs), or 'unknown' when run from source. */
+function buildInfo(): AboutInfo {
+  return {
+    extensionVersion: typeof __VERSION__ === 'undefined' ? 'unknown' : __VERSION__,
+    coreVersion: typeof __CORE_VERSION__ === 'undefined' ? 'unknown' : __CORE_VERSION__,
+    rulesVersion: typeof __RULES_VERSION__ === 'undefined' ? 'unknown' : __RULES_VERSION__,
+    builtInRules: builtInRuleIds.size,
+  };
+}
+
+/**
+ * Settings the form never writes directly: pack and rule switches go through
+ * the same code as the Rules view (ruleToggles, ruleManager).
+ */
+const SWITCH_SETTINGS = new Set([
+  'enableDefaultRules',
+  'blockedPacks',
+  'customRules.enabled',
+  'packOverrides',
+  'disabledRules',
+  'customRules.disabledRules',
+]);
 
 /**
  * Provides a webview-based settings panel for SentriFlow configuration
@@ -13,6 +58,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
   private _getRegisteredPacks: () => Map<string, RulePack> = () => new Map();
   private _getAllRules: () => IRule[] = () => [];
   private _getDisabledRulesSet: () => Set<string> = () => new Set();
+  private _frameworks: FrameworkIndex = frameworkIndex;
 
   constructor(private readonly _extensionUri: vscode.Uri) {}
 
@@ -24,11 +70,13 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     getRegisteredPacks: () => Map<string, RulePack>,
     getAllRules: () => IRule[],
     getDisabledRulesSet: () => Set<string>,
+    frameworks: FrameworkIndex = frameworkIndex,
   ): void {
     this._getDefaultPack = getDefaultPack;
     this._getRegisteredPacks = getRegisteredPacks;
     this._getAllRules = getAllRules;
     this._getDisabledRulesSet = getDisabledRulesSet;
+    this._frameworks = frameworks;
   }
 
   resolveWebviewView(
@@ -60,6 +108,21 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
         case 'enableRule':
           await this._enableRule(message.ruleId);
           break;
+        case 'setPackVendor':
+          await this._setPackVendor(message.pack, message.vendor, message.disabled);
+          break;
+        case 'togglePack':
+          await this._togglePack(message.pack);
+          break;
+        case 'setBlockedPacks':
+          await this._setBlockedPacks(message.packs);
+          break;
+        case 'openLink':
+          await this._openLink(message.id);
+          break;
+        case 'getStarted':
+          await vscode.commands.executeCommand('sentriflow.getStarted');
+          break;
       }
     });
 
@@ -83,39 +146,42 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     const settings = {
       defaultVendor: config.get<string>('defaultVendor', 'auto'),
       showVendorInStatusBar: config.get<boolean>('showVendorInStatusBar', true),
+      revealResultsOnScan: config.get<boolean>('revealResultsOnScan', true),
       treeGrouping: config.get<string>('treeGrouping', 'vendor'),
       showTagsSection: config.get<boolean>('showTagsSection', true),
       tagTypeFilter: config.get<string>('tagTypeFilter', 'all'),
+      frameworkFilter: config.get<string>('frameworkFilter', 'all'),
       ipFilterSpecialRanges: config.get<boolean>('ipAddresses.filterSpecialRanges', false),
       enableDefaultRules: config.get<boolean>('enableDefaultRules', true),
       blockedPacks: config.get<string[]>('blockedPacks', []),
-      packVendorOverrides: config.get<Record<string, { disabledVendors?: string[] }>>(
-        'packVendorOverrides',
-        {}
-      ),
+      packOverrides: readDisableSources().packOverrides,
       disabledRules: Array.from(this._getDisabledRulesSet()),
     };
 
-    // Build pack list
+    // Build pack list; each pack shows the state of its Rules view node
     const packs = [];
     const defaultPack = this._getDefaultPack();
+    const defaultState = packNodeState(defaultPack.name);
     packs.push({
       name: defaultPack.name,
       isDefault: true,
       ruleCount: this._getAllRules().length,
-      isEnabled: settings.enableDefaultRules,
+      isEnabled: defaultState !== 'disabled',
+      isPartial: defaultState === 'partial',
       vendors: this._getVendorsForPack(defaultPack.name),
-      disabledVendors: settings.packVendorOverrides[defaultPack.name]?.disabledVendors ?? [],
+      disabledVendors: settings.packOverrides[defaultPack.name]?.disabledVendors ?? [],
     });
 
     for (const [name, pack] of this._getRegisteredPacks()) {
+      const packState = packNodeState(name);
       packs.push({
         name,
         isDefault: false,
         ruleCount: pack.rules.length,
-        isEnabled: !settings.blockedPacks.includes(name),
+        isEnabled: packState !== 'disabled',
+        isPartial: packState === 'partial',
         vendors: this._getVendorsForPack(name),
-        disabledVendors: settings.packVendorOverrides[name]?.disabledVendors ?? [],
+        disabledVendors: settings.packOverrides[name]?.disabledVendors ?? [],
       });
     }
 
@@ -185,36 +251,70 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       : vscode.ConfigurationTarget.Global;
   }
 
-  private async _updateSetting(key: string, value: unknown): Promise<void> {
+  private async _updateSetting(key: unknown, value: unknown): Promise<void> {
+    if (typeof key !== 'string' || SWITCH_SETTINGS.has(key)) return;
     const config = vscode.workspace.getConfiguration('sentriflow');
     await config.update(key, value, this._getConfigTarget());
     await this._sendSettings();
   }
 
-  private async _toggleRule(ruleId: string): Promise<void> {
-    const config = vscode.workspace.getConfiguration('sentriflow');
-    const disabledRules = config.get<string[]>('disabledRules', []);
-    const isDisabled = disabledRules.includes(ruleId);
-
-    const newDisabledRules = isDisabled
-      ? disabledRules.filter((id) => id !== ruleId)
-      : [...disabledRules, ruleId];
-
-    await config.update('disabledRules', newDisabledRules, this._getConfigTarget());
+  private async _toggleRule(ruleId: unknown): Promise<void> {
+    if (typeof ruleId !== 'string' || ruleId.length === 0) return;
+    const isDisabled = this._getDisabledRulesSet().has(ruleId);
+    await updateRuleIds(undefined, isDisabled ? { enable: [ruleId] } : { disable: [ruleId] });
     await this._sendSettings();
   }
 
-  private async _enableRule(ruleId: string): Promise<void> {
-    const config = vscode.workspace.getConfiguration('sentriflow');
-    const disabledRules = config.get<string[]>('disabledRules', []);
-    const newDisabledRules = disabledRules.filter((id) => id !== ruleId);
-
-    await config.update('disabledRules', newDisabledRules, this._getConfigTarget());
+  private async _enableRule(ruleId: unknown): Promise<void> {
+    if (typeof ruleId !== 'string' || ruleId.length === 0) return;
+    await updateRuleIds(undefined, { enable: [ruleId] });
     await this._sendSettings();
+  }
+
+  /** A pack switch: Enable or Disable on the pack, as the Rules view does. */
+  private async _togglePack(pack: unknown): Promise<void> {
+    if (typeof pack !== 'string' || pack.length === 0) return;
+    await togglePack(pack);
+    await this._sendSettings();
+  }
+
+  /** The "Blocked packs" field: each added or removed pack goes through the pack switch. */
+  private async _setBlockedPacks(packs: unknown): Promise<void> {
+    if (!Array.isArray(packs)) return;
+    await setBlockedPacks(packs.filter((p): p is string => typeof p === 'string'));
+    await this._sendSettings();
+  }
+
+  /** A vendor chip: turn the vendor off or on for the pack, keeping its other switches. */
+  private async _setPackVendor(pack: unknown, vendor: unknown, disabled: unknown): Promise<void> {
+    if (typeof pack !== 'string' || typeof vendor !== 'string' || typeof disabled !== 'boolean') return;
+    await updatePackOverride(pack, disabled ? { disableVendors: [vendor] } : { enableVendors: [vendor] });
+    await this._sendSettings();
+  }
+
+  /** An About button: open the link with that id from the fixed list; anything else is ignored. */
+  private async _openLink(id: unknown): Promise<void> {
+    if (!isAboutLinkId(id)) return;
+    await vscode.env.openExternal(vscode.Uri.parse(ABOUT_LINKS[id]));
   }
 
   private _getHtmlContent(webview: vscode.Webview): string {
     const nonce = this._getNonce();
+    // The framework filter's choices: All rules, then each bundled framework
+    const frameworkOptions = frameworkFilterOptions(this._frameworks)
+      .map((option) => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`)
+      .join('\n      ');
+    // The About rows and the buttons that open a link (each by id; the host holds the URLs)
+    const aboutRowsHtml = aboutRows(buildInfo())
+      .map(
+        (row) =>
+          `<div class="setting-row">\n    <div class="about-label">${escapeHtml(row.label)}</div>\n    <div class="about-value">${escapeHtml(row.value)}</div>\n  </div>`,
+      )
+      .join('\n  ');
+    const aboutButtonsHtml = ABOUT_BUTTONS.map((button) => {
+      const target = button.id === 'email' ? SUPPORT_EMAIL : ABOUT_LINKS[button.id];
+      return `<button class="about-button" data-link="${escapeHtml(button.id)}" title="${escapeHtml(target)}">${escapeHtml(button.label)}</button>`;
+    }).join('\n    ');
 
     // Note: This HTML is static and safe. Dynamic content is handled via
     // postMessage and DOM APIs in the script, using textContent for text
@@ -373,6 +473,30 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     .remove-btn:hover {
       background: var(--vscode-inputValidation-errorBackground);
     }
+    .about-label { flex: 1; font-size: 12px; }
+    .about-value {
+      font-size: 12px;
+      color: var(--vscode-descriptionForeground);
+      text-align: right;
+      overflow-wrap: anywhere;
+    }
+    .about-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .about-button {
+      background: var(--vscode-button-secondaryBackground, var(--vscode-button-background));
+      color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground));
+      border: 1px solid var(--vscode-button-border, transparent);
+      padding: 4px 10px;
+      font-size: 12px;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+    .about-button:hover { background: var(--vscode-button-secondaryHoverBackground, var(--vscode-button-hoverBackground)); }
+    .about-button:focus { outline: 1px solid var(--vscode-focusBorder); }
     .empty-state {
       text-align: center;
       padding: 16px;
@@ -401,6 +525,13 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
   </div>
   <div class="setting-row">
     <div class="setting-label">
+      Open Problems After a Scan
+      <div class="setting-description">When a scan you start finds issues</div>
+    </div>
+    <div class="toggle" id="revealResultsOnScan"></div>
+  </div>
+  <div class="setting-row">
+    <div class="setting-label">
       Tree Grouping
       <div class="setting-description">How to organize rules in the tree view</div>
     </div>
@@ -409,6 +540,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       <option value="category">Category → Rules</option>
       <option value="category-vendor">Category → Vendor → Rules</option>
       <option value="vendor-category">Vendor → Category → Rules</option>
+      <option value="framework">Framework → Control → Rules</option>
     </select>
   </div>
   <div class="setting-row">
@@ -433,6 +565,15 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
   </div>
   <div class="setting-row">
     <div class="setting-label">
+      Framework Filter
+      <div class="setting-description">${escapeHtml(FILTER_SETTING_HINT)}</div>
+    </div>
+    <select id="frameworkFilter">
+      ${frameworkOptions}
+    </select>
+  </div>
+  <div class="setting-row">
+    <div class="setting-label">
       Filter Special IP Ranges
       <div class="setting-description">Hide 0.0.0.0, loopback, multicast, reserved IPs</div>
     </div>
@@ -443,7 +584,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
   <div class="setting-row">
     <div class="setting-label">
       Blocked Packs
-      <div class="setting-description">Comma-separated list of pack names to block</div>
+      <div class="setting-description">Comma-separated names of packs to turn off</div>
     </div>
     <input type="text" id="blockedPacksInput" class="setting-input" placeholder="pack-name-1, pack-name-2">
   </div>
@@ -456,15 +597,24 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     <div class="empty-state">No rules disabled</div>
   </div>
 
+  <h3>About</h3>
+  ${aboutRowsHtml}
+  <div class="about-buttons">
+    ${aboutButtonsHtml}
+    <button class="about-button" id="aboutGetStarted">Get Started</button>
+  </div>
+
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     let currentSettings = {};
 
     const defaultVendorSelect = document.getElementById('defaultVendor');
     const showVendorToggle = document.getElementById('showVendorInStatusBar');
+    const revealResultsToggle = document.getElementById('revealResultsOnScan');
     const treeGroupingSelect = document.getElementById('treeGrouping');
     const showTagsSectionToggle = document.getElementById('showTagsSection');
     const tagTypeFilterSelect = document.getElementById('tagTypeFilter');
+    const frameworkFilterSelect = document.getElementById('frameworkFilter');
     const ipFilterSpecialRangesToggle = document.getElementById('ipFilterSpecialRanges');
     const blockedPacksInput = document.getElementById('blockedPacksInput');
     const packsContainer = document.getElementById('packsContainer');
@@ -498,6 +648,15 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       });
     });
 
+    revealResultsToggle.addEventListener('click', () => {
+      const newValue = !revealResultsToggle.classList.contains('active');
+      vscode.postMessage({
+        command: 'updateSetting',
+        key: 'revealResultsOnScan',
+        value: newValue,
+      });
+    });
+
     treeGroupingSelect.addEventListener('change', () => {
       vscode.postMessage({
         command: 'updateSetting',
@@ -523,6 +682,14 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       });
     });
 
+    frameworkFilterSelect.addEventListener('change', () => {
+      vscode.postMessage({
+        command: 'updateSetting',
+        key: 'frameworkFilter',
+        value: frameworkFilterSelect.value,
+      });
+    });
+
     ipFilterSpecialRangesToggle.addEventListener('click', () => {
       const newValue = !ipFilterSpecialRangesToggle.classList.contains('active');
       vscode.postMessage({
@@ -532,6 +699,16 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       });
     });
 
+    // About: each button sends its link id (never a URL); the extension opens the page
+    document.querySelectorAll('[data-link]').forEach((button) => {
+      button.addEventListener('click', () => {
+        vscode.postMessage({ command: 'openLink', id: button.getAttribute('data-link') });
+      });
+    });
+    document.getElementById('aboutGetStarted').addEventListener('click', () => {
+      vscode.postMessage({ command: 'getStarted' });
+    });
+
     blockedPacksInput.addEventListener('change', () => {
       // Parse comma-separated list, trim whitespace, filter empty
       const packsArray = blockedPacksInput.value
@@ -539,9 +716,8 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
         .map(p => p.trim())
         .filter(p => p.length > 0);
       vscode.postMessage({
-        command: 'updateSetting',
-        key: 'blockedPacks',
-        value: packsArray,
+        command: 'setBlockedPacks',
+        packs: packsArray,
       });
     });
 
@@ -562,9 +738,11 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       defaultVendorSelect.value = currentValue;
 
       showVendorToggle.classList.toggle('active', data.settings.showVendorInStatusBar);
+      revealResultsToggle.classList.toggle('active', data.settings.revealResultsOnScan !== false);
       treeGroupingSelect.value = data.settings.treeGrouping || 'vendor';
       showTagsSectionToggle.classList.toggle('active', data.settings.showTagsSection !== false);
       tagTypeFilterSelect.value = data.settings.tagTypeFilter || 'all';
+      frameworkFilterSelect.value = data.settings.frameworkFilter || 'all';
       ipFilterSpecialRangesToggle.classList.toggle('active', data.settings.ipFilterSpecialRanges === true);
 
       // Update external packs settings
@@ -588,30 +766,18 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
         nameSpan.textContent = pack.name;
         const infoSpan = document.createElement('span');
         infoSpan.className = 'pack-info';
-        infoSpan.textContent = ' (' + pack.ruleCount + ' rules)';
+        infoSpan.textContent = ' (' + pack.ruleCount + ' rules' + (pack.isPartial ? ', partly disabled' : '') + ')';
         nameContainer.appendChild(nameSpan);
         nameContainer.appendChild(infoSpan);
 
         const toggle = document.createElement('div');
         toggle.className = 'toggle' + (pack.isEnabled ? ' active' : '');
+        toggle.title = pack.isEnabled ? 'Disable the pack' : 'Enable the pack';
         toggle.addEventListener('click', () => {
-          if (pack.isDefault) {
-            vscode.postMessage({
-              command: 'updateSetting',
-              key: 'enableDefaultRules',
-              value: !pack.isEnabled,
-            });
-          } else {
-            const blockedPacks = currentSettings.blockedPacks || [];
-            const newBlockedPacks = pack.isEnabled
-              ? [...blockedPacks, pack.name]
-              : blockedPacks.filter(p => p !== pack.name);
-            vscode.postMessage({
-              command: 'updateSetting',
-              key: 'blockedPacks',
-              value: newBlockedPacks,
-            });
-          }
+          vscode.postMessage({
+            command: 'togglePack',
+            pack: pack.name,
+          });
         });
 
         header.appendChild(nameContainer);
@@ -626,27 +792,13 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
             const chip = document.createElement('span');
             chip.className = 'vendor-chip' + (pack.disabledVendors.includes(v) ? ' disabled' : '');
             chip.textContent = v;
+            chip.title = 'Turn ' + v + ' off or on for this pack (applies to ' + v + ' files)';
             chip.addEventListener('click', () => {
-              const isDisabled = pack.disabledVendors.includes(v);
-              const overrides = currentSettings.packVendorOverrides || {};
-              const packOverride = overrides[pack.name] || { disabledVendors: [] };
-              const disabledVendors = packOverride.disabledVendors || [];
-
-              const newDisabledVendors = isDisabled
-                ? disabledVendors.filter(vendor => vendor !== v)
-                : [...disabledVendors, v];
-
-              const newOverrides = { ...overrides };
-              if (newDisabledVendors.length > 0) {
-                newOverrides[pack.name] = { disabledVendors: newDisabledVendors };
-              } else {
-                delete newOverrides[pack.name];
-              }
-
               vscode.postMessage({
-                command: 'updateSetting',
-                key: 'packVendorOverrides',
-                value: Object.keys(newOverrides).length > 0 ? newOverrides : undefined,
+                command: 'setPackVendor',
+                pack: pack.name,
+                vendor: v,
+                disabled: !pack.disabledVendors.includes(v),
               });
             });
             chipsContainer.appendChild(chip);

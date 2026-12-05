@@ -22,7 +22,7 @@
 // version, listings [{level, title, url}], vendors [site vendor ids]), and each control names
 // its benchmark (`benchmark: <id>`); `checked.against` is one of that benchmark's listings.
 //
-// Drafts (plan 1C Tasks 4, 6 and 8) add `rationale` to rule entries and a top-level
+// Drafts add `rationale` to rule entries and a top-level
 // `unmapped: [{id, reason}]`, and carry no `checked`. `checkDraft` is the format check:
 // it strips those keys, adds a placeholder `checked`, and runs the same validation.
 // From the repository root:
@@ -30,7 +30,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { REVIEWED_FRAMEWORKS } from '../../packages/site/src/lib/flags.mjs';
+import { REVIEWED_FRAMEWORKS } from '../../packages/rules-default/src/reviewed-frameworks.mjs';
 import { FRAMEWORK_BANNED } from '../../packages/site/src/lib/text';
 import { DATE, isObj, isStr, parseYaml, type Obj } from './content';
 import type { FrameworkRef, Source } from './types';
@@ -118,8 +118,8 @@ const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
  */
 const VERSION_FORM = { plain: /^\d+\.\d+$/, v: /^v\d+(\.\d+)+$/ } as const;
 
-/** Words a note must not use, on top of FRAMEWORK_BANNED (preflight C7). */
-const NOTE_BANNED = /\b(paid|commercial|tiers?|professional|subscriptions?|licen[cs](e|es|ed|ing)?)\b/i;
+/** Words a note must not use, on top of FRAMEWORK_BANNED. */
+export const NOTE_BANNED = /\b(paid|commercial|tiers?|professional|subscriptions?|licen[cs](e|es|ed|ing)?)\b/i;
 
 interface Spec {
     idOk: (id: string) => boolean;
@@ -462,7 +462,7 @@ function knownFrom(activeRuleIds: ReadonlySet<string>, vendorIds: ReadonlySet<st
  * directory means no frameworks. Rule ids must be in `activeRuleIds` (this repository's
  * rules); benchmark vendors must be in `vendorIds`, by default the ids in the content
  * directory's vendors.yaml (`dir/../vendors.yaml`). A file whose slug (file name) is
- * not in `reviewed`, by default REVIEWED_FRAMEWORKS (packages/site/src/lib/flags.mjs),
+ * not in `reviewed`, by default REVIEWED_FRAMEWORKS (packages/rules-default/src/reviewed-frameworks.mjs),
  * is a load error: a framework is added to that list only after its independent review
  * passes (decisions 0022, 0025). Throws FrameworkError listing every problem. Returns
  * frameworks in page order: NIST CSF, PCI DSS, CIS.
@@ -553,7 +553,7 @@ export function frameworkRefsByRule(frameworks: Framework[]): Map<string, Framew
 
 /**
  * The frameworks restricted to `ruleIds` (for site data: the rules the engine root
- * exposes, preflight A5). Drops rule entries outside the set, then controls left with
+ * exposes). Drops rule entries outside the set, then controls left with
  * no rules, then benchmarks left with no controls, so no empty row survives.
  */
 export function filterToRules(frameworks: Framework[], ruleIds: ReadonlySet<string>): Framework[] {
@@ -569,7 +569,7 @@ export function filterToRules(frameworks: Framework[], ruleIds: ReadonlySet<stri
 
 /**
  * Each rule mapped to a CIS control must apply to at least one of the benchmark's
- * vendors (preflight E4). `ruleVendors` maps rule id to its site vendor ids
+ * vendors. `ruleVendors` maps rule id to its site vendor ids
  * (SiteRule.vendors). Returns one problem per mismatch; site data decides to throw.
  */
 export function benchmarkVendorProblems(frameworks: Framework[], ruleVendors: ReadonlyMap<string, readonly string[]>): string[] {
@@ -647,7 +647,7 @@ export function stripDraft(raw: unknown, file: string, problems: string[]): { da
 }
 
 /**
- * Format check for a draft mapping file (plan 1C Tasks 4, 6, 8): `stripDraft`, then the
+ * Format check for a draft mapping file: `stripDraft`, then the
  * loader's validation of the public shape, then the `unmapped` list (known rule ids, no
  * duplicates, none also mapped). `vendorIds` defaults to this repository's vendors.yaml.
  * Throws FrameworkError listing every problem.

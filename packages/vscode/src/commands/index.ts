@@ -37,6 +37,7 @@ export {
   cmdEnableRuleById,
   cmdShowDisabled,
   cmdFilterTagType,
+  cmdFilterByFramework,
   cmdFilterByCategory,
   cmdSelectVendor,
 } from './rules';
@@ -59,10 +60,9 @@ export {
 export {
   cmdSuppressOccurrence,
   cmdSuppressRuleInFile,
+  cmdSuppressInExplorer,
   cmdRemoveSuppression,
   cmdClearFileSuppressions,
   cmdClearAllSuppressions,
   cmdFocusSuppressionsView,
-  cmdMigrateSuppressions,
-  offerSuppressionMigration,
 } from './suppressions';

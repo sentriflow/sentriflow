@@ -20,6 +20,7 @@ node_modules/**
 .gitignore
 bun.lockb
 build.mjs
+scripts/**
 
 # Build metadata (contains paths that confuse vsce)
 meta.json

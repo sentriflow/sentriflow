@@ -1,4 +1,5 @@
 declare const __VERSION__: string;
+declare const __CORE_VERSION__: string;
 
 import { Command } from 'commander';
 import {
@@ -37,6 +38,7 @@ import {
   parseFormat,
   parseListFormat,
   shouldFail,
+  CORE_PACKAGE_JSON,
   OUTPUT_FORMATS,
   LIST_FORMATS,
 } from './src/cliOptions';
@@ -56,6 +58,8 @@ import { loadCliSuppressions, printSuppressionSummary, suppressedToJson } from '
 import type { CliSuppressor } from './src/suppressions';
 import { loadPlugins, pluginRequestsFromEnv } from './src/plugins';
 import { registerSanitizeCommand } from './src/sanitize';
+import { VENDOR_HINT, registerVersionCommand, runtimeVersions, withVendorHint } from './src/versionInfo';
+import { builtInRuleIds } from '@sentriflow/rules-default';
 import type { PackLoaderPlugin } from './src/plugins';
 import { redactPaths } from './src/errorText';
 import {
@@ -207,6 +211,10 @@ async function exitIfVendorUndetected(): Promise<void> {
 const program = new Command();
 
 const cliVersion = resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined);
+const coreVersion = resolveVersion(
+  typeof __CORE_VERSION__ !== 'undefined' ? __CORE_VERSION__ : undefined,
+  CORE_PACKAGE_JSON
+);
 
 /** Pack loaders registered by plugins (filled in before the command line is parsed). */
 let pluginPackLoaders: PackLoaderPlugin[] = [];
@@ -216,8 +224,9 @@ const pluginRequests = pluginRequestsFromEnv(process.env);
 
 program
   .name('sentriflow')
-  .description('SentriFlow Network Configuration Validator')
+  .description(`SentriFlow Network Configuration Validator, version ${cliVersion}`)
   .version(cliVersion)
+  .configureOutput({ outputError: (str, write) => write(withVendorHint(str)) })
   .argument('[files...]', 'Path(s) to configuration file(s) (supports multiple files)')
   .option('--ast', 'Output the AST instead of rule results')
   .option(
@@ -885,6 +894,17 @@ program
 
       // File mode - Require at least one file for scanning (FR-014)
       if (files.length === 0) {
+        // `-v edge.cfg` makes the file name the vendor and leaves nothing to scan: say so, not just print help.
+        if (options.vendor !== 'auto') {
+          try {
+            getVendor(options.vendor);
+          } catch {
+            console.error(`Error: Unknown vendor '${options.vendor}'`);
+            console.error(`Available vendors: ${getAvailableVendors().join(', ')}, auto`);
+            console.error(VENDOR_HINT);
+            process.exit(2);
+          }
+        }
         program.help();
         return;
       }
@@ -943,6 +963,7 @@ program
           } catch {
             console.error(`Error: Unknown vendor '${options.vendor}'`);
             console.error(`Available vendors: ${getAvailableVendors().join(', ')}, auto`);
+            console.error(VENDOR_HINT);
             process.exit(2);
           }
         }
@@ -1183,6 +1204,7 @@ program
           console.error(
             `Available vendors: ${getAvailableVendors().join(', ')}, auto`
           );
+          console.error(VENDOR_HINT);
           process.exit(2);
         }
       }
@@ -1319,6 +1341,12 @@ if (!isMainThread && parentPort && isScanWorkerInit(workerData)) {
   void runScanWorker(workerData, parentPort);
 } else {
   registerSanitizeCommand(program);
+  registerVersionCommand(program, () => ({
+    cli: cliVersion,
+    core: coreVersion,
+    builtInRules: builtInRuleIds.size,
+    ...runtimeVersions(),
+  }));
   loadPlugins(program, {
     cliVersion,
     requestedModules: pluginRequests,

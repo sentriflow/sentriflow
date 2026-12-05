@@ -8,7 +8,8 @@
 // content, the corpus summary, the home sample and the playground samples always come from this repo.
 // Content directory: SENTRIFLOW_CONTENT_DIR, else packages/rules-default/content.
 // Framework mappings are shown on rule pages only while FRAMEWORKS_PUBLISHED is on
-// (packages/site/src/lib/flags.mjs; SITE_FRAMEWORKS_PUBLISHED=1 or =0 overrides it).
+// (packages/site/src/lib/flags.mjs; SITE_FRAMEWORKS_PUBLISHED=1 or =0 overrides it), and only
+// for the frameworks in REVIEWED_FRAMEWORKS (packages/rules-default/src/reviewed-frameworks.mjs).
 // --home-sample <file> exists for tests only.
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -26,7 +27,8 @@ import { buildRules } from './site-data/rules';
 import type { RuleHistory } from './site-data/history';
 import type { SiteData } from './site-data/types';
 import { buildVendors } from './site-data/vendors';
-import { FRAMEWORKS_PUBLISHED, REVIEWED_FRAMEWORKS } from '../packages/site/src/lib/flags.mjs';
+import { REVIEWED_FRAMEWORKS } from '../packages/rules-default/src/reviewed-frameworks.mjs';
+import { FRAMEWORKS_PUBLISHED } from '../packages/site/src/lib/flags.mjs';
 
 const REPO = resolve(import.meta.dir, '..');
 const HOME_SAMPLE = 'tests/fixtures/site/edge-rtr-01.cfg';
@@ -75,13 +77,13 @@ export async function buildSiteData(engineRoot: string, contentDir: string, home
     const releaseDate = history.latest?.date || date;
     const active = engine.rules.map((r) => r.id);
     const removed = checkRemoved(content.removed, history, active, engineRoot);
-    // Ids a prerelease printed a link for and this engine lacks get placeholder pages (spec Part B).
+    // Ids a prerelease printed a link for and this engine lacks get placeholder pages.
     const prerelease = buildUpcoming(prereleaseIds(engineRoot), history, active, removed);
 
     // Content dates come from the repo the content is read from, not the engine root.
     const rules = buildRules(engine, content, corpus, history, releaseDate, REPO);
     // Mappings are checked against this repository's rules and then restricted to the
-    // engine root's (preflight A5): a mapping to a rule added after the release is left out.
+    // engine root's: a mapping to a rule added after the release is left out.
     const repoRuleIds = resolve(engineRoot) === REPO ? active : (await loadEngine(REPO)).rules.map((r) => r.id);
     // A mapping file whose slug is not in REVIEWED_FRAMEWORKS fails the build; only listed frameworks are published.
     const mappings = loadFrameworks(join(contentDir, 'frameworks'), new Set(repoRuleIds), new Set(content.vendors.map((v) => v.id)), REVIEWED_FRAMEWORKS);

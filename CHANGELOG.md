@@ -7,9 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-05
+
 ### Added
 
+- **`sentriflow version`:** prints the CLI, core engine and Node.js versions and the number of built-in rules, so an issue report can say exactly what ran. `-v` or `--vendor` without a value keeps its error and exit code and now adds a hint (the same hint follows an unknown vendor given with `-v` when scanning one file or stdin, with `sanitize`, or with no file; directory and multi-file scans report the unknown vendor per file, without it) that `-v` is short for `--vendor` and the version is printed by `-V`, `--version` or `sentriflow version`. `sentriflow --help` starts with the version. `-V` and `--version` are unchanged and still print the bare version number. A file named `version` in the current directory is scanned as `./version`, like `sanitize`.
+- **`"ruleId": "*"` in `.sentriflow-suppressions.json`** suppresses every rule for the entry's files, for example `{ "ruleId": "*", "file": "archive/**", "reason": "retired sites" }`. `file`, `line`, `match` and `message` narrow it as for any entry, and a `reason` is still required. It also hides the findings of rules added later, so use it sparingly; to skip files entirely, leave them out of the scan. Both copies of the JSON schema say so. The VS Code extension writes such entries from **SentriFlow: Suppress...** in the Explorer. Needs CLI 0.15.0: CLI 0.14.0 and earlier, and VS Code extension 0.7.6 and earlier, ignore such an entry and still report those findings.
+- **Escaped names in `.sentriflow-suppressions.json`:** a backslash makes the next `*`, `?`, `[`, `]`, `{`, `}` or `\` literal in `file`, so `"file": "lab\\?/**"` applies to the folder `lab?` and not to `lab1`. Other backslashes are still path separators. On Linux and macOS a backslash in a file name is part of the name. The VS Code extension writes names this way. Needs CLI 0.15.0: CLI 0.14.0 and earlier, and VS Code extension 0.7.6 and earlier, read the escaping backslash as a folder separator, so such an entry for one rule no longer applies to the path it names and applies to other paths instead (`lab\?/**` reads as `lab/?/**`). For example, with `{ "ruleId": "NET-DOC-001", "file": "lab\\?/**" }` and the files `lab?/r1.cfg` and `lab/x/r1.cfg`, CLI 0.14.0 suppresses the finding in `lab/x/r1.cfg` and reports it in `lab?/r1.cfg`; 0.15.0 does the reverse.
 - **The website playground shows a line's findings from the gutter:** after a check, hovering over or focusing the severity icon beside a line number opens a popup beside that line with its findings, worst first (severity, rule id and the exact message): up to three, as many as fit without covering the line, then how many more there are. Clicking the icon, or pressing Enter or Space, narrows the findings list to that line ("Line 8 · 6 findings", with "Show all" to go back) and moves focus to its first finding; the severity filters still apply, and the list says how many of the line's findings they hide. On a touch screen a tap opens the popup and a second tap narrows the list. The icons are one tab stop: the arrow keys, Home and End move between the lines with findings. Each icon is a button named by its counts, such as "Line 8: 5 warnings, 1 info. Show findings"; the line numbers stay hidden from screen readers.
+
+### Changed
+
+- **A backslash in a suppression-file `file` value right before `*`, `?`, `[`, `]`, `{`, `}` or another backslash is now an escape, not a folder separator:** `configs\*.cfg` and `sub\**` no longer match `configs/r1.cfg` or `sub/deep/r1.cfg`; write `configs/*.cfg` and `sub/**`.
+- **`sentriflow -v <file>` or `-v <unknown>` with nothing else** now reports the unknown vendor with the hint and exits 2; it printed the help and exited 0.
 
 ## [0.14.0] - 2026-12-05
 

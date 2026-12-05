@@ -1,6 +1,6 @@
 ---
 title: "VS Code Extension Settings: All Configuration Options"
-description: "Complete reference for the SentriFlow VS Code extension settings: vendor selection, built-in and custom rules, rule packs, the rules tree, the IP Addresses view and debug logging."
+description: "Complete reference for the SentriFlow VS Code extension settings: vendor selection, scan results, built-in and custom rules, rule packs, the rules tree, the IP Addresses view and debug logging."
 ---
 
 import { Callout } from 'nextra/components'
@@ -55,6 +55,19 @@ Show the detected vendor in the status bar.
 | Type | `boolean` |
 | Default | `true` |
 
+## Scan Results
+
+### sentriflow.revealResultsOnScan
+
+Open the Problems panel when a scan you start finds issues. Scans that run as you open, edit or save a file never open it.
+
+| Property | Value |
+|----------|-------|
+| Type | `boolean` |
+| Default | `true` |
+
+A scan you start is **Scan Configuration** (editor context menu, Command Palette or the status bar item), **Scan Selected Text**, or **Scan with SentriFlow** in the Explorer. Each one shows a notification with the number of findings, for example "SentriFlow: 3 findings in edge.cfg", and a **Show** button that opens the Problems panel. With this setting on, the panel also opens by itself when there are findings; after an editor scan the cursor stays in the editor. Set it to `false` to keep only the notification. In the Settings panel it is **Open Problems After a Scan**.
+
 ## Rule Settings
 
 ### sentriflow.enableDefaultRules
@@ -83,7 +96,7 @@ Rule IDs to disable everywhere. You can also disable a rule from the Rules tree 
 
 ### sentriflow.blockedPacks
 
-Names of rule packs, registered by other extensions, that should not be loaded.
+Names of rule packs that are turned off. Their rules do not run and their `disables` requests stop applying, at once and without a reload. A pack from another extension stays listed in the Rules view and **SentriFlow: Show Rule Packs** as disabled, and **Enable** there takes it off this list. The Rules view's **Disable** on a pack from another extension adds it here, as does the Settings view's pack switch; names you type in the Settings view's Blocked packs field are turned off and on the same way.
 
 | Property | Value |
 |----------|-------|
@@ -96,14 +109,30 @@ Names of rule packs, registered by other extensions, that should not be loaded.
 }
 ```
 
-### sentriflow.packVendorOverrides
+### sentriflow.packOverrides
 
-Per-pack vendor settings. Manage them with **SentriFlow: Show Rule Packs** or the toggles in the Rules tree.
+Vendors and categories turned off per rule pack, keyed by pack name (`sf-default` is the built-in pack, `Custom Rules` your custom rules). Manage them with the toggles in the Rules tree, the vendor chips in the Settings view or **SentriFlow: Show Rule Packs**.
 
 | Property | Value |
 |----------|-------|
 | Type | `object` |
 | Default | `{}` |
+
+Each pack entry has two lists:
+
+- `disabledVendors`: the pack's rules for these vendors do not run on files of that vendor. A rule shared by several vendors keeps running for the others; `common` turns off the rules that apply to every vendor.
+- `disabledCategories`: the pack's rules in these categories do not run, for any vendor. `Uncategorized` stands for rules without a category.
+
+```json
+{
+  "sentriflow.packOverrides": {
+    "sf-default": {
+      "disabledVendors": ["cisco-nxos"],
+      "disabledCategories": ["Logging"]
+    }
+  }
+}
+```
 
 ## Custom Rules
 
@@ -148,6 +177,7 @@ How rules are grouped in the Rules tree.
 | `category` | Pack, Category, Rules |
 | `category-vendor` | Pack, Category, Vendor, Rules |
 | `vendor-category` | Pack, Vendor, Category, Rules |
+| `framework` | Pack, Framework, Control, Rules (the rules related to each control, then **No related controls**) |
 
 ### sentriflow.showTagsSection
 
@@ -166,6 +196,23 @@ Which tag types the "By Tag" section shows: `all`, `security`, `operational`, `c
 |----------|-------|
 | Type | `string` |
 | Default | `"all"` |
+
+### sentriflow.frameworkFilter
+
+Show only the rules related to one framework's controls in the Rules tree, under every grouping and in the "By Tag" section. **Filter by Framework...** in the Rules view title bar sets it. It changes what the Rules tree shows, not what is scanned: every enabled rule still runs. These are related controls, not an assessment.
+
+| Property | Value |
+|----------|-------|
+| Type | `string` |
+| Default | `"all"` |
+
+| Value | Rules tree shows |
+|-------|------------------|
+| `all` | Every rule |
+| `nist-csf` | The rules related to NIST Cybersecurity Framework 2.0 controls |
+| `pci-dss` | The rules related to PCI DSS v4.0.1 controls |
+
+Only built-in rules have related controls, so other packs and custom rules are hidden while a framework is chosen. Nodes keep the state of all their rules, and **Enable** and **Disable** on a pack, vendor or category node also act on the rules the filter hides; the node's tooltip says so. A value that names no framework shows every rule, and the extension warns about it. With `tagTypeFilter`, the "By Tag" section lists the tags of that type that have a related rule.
 
 ## IP Addresses View
 
@@ -206,7 +253,8 @@ Write debug logging to the SentriFlow output channel (**View > Output**). **Sent
 {
   "sentriflow.treeGrouping": "category-vendor",
   "sentriflow.showTagsSection": true,
-  "sentriflow.tagTypeFilter": "security"
+  "sentriflow.tagTypeFilter": "security",
+  "sentriflow.frameworkFilter": "pci-dss"
 }
 ```
 

@@ -8,22 +8,32 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { getAvailableVendorInfo, getVendor, detectVendorWithConfidence } from '@sentriflow/core';
-import type { RuleVendor } from '@sentriflow/core';
 import { allRules } from '@sentriflow/rules-default';
 import { RuleTreeItem } from '../providers/RulesTreeProvider';
 import { getState } from '../state/context';
 import {
   getDisabledRulesSet,
+  readDisableSources,
+  settingsTarget,
   toggleRule as toggleRuleService,
 } from '../services/ruleManager';
-import { rescanActiveEditor, scheduleScan, runScan } from '../services/scanner';
+import { FRAMEWORK_FILTER_ALL, resolveFrameworkFilter } from '../frameworks/frameworkIndex';
+import {
+  NO_FRAMEWORK_MAPPINGS_MESSAGE,
+  filterAppliedMessage,
+  frameworkFilterOptions,
+} from '../frameworks/frameworkText';
+import { CUSTOM_RULES_PACK, packRuleVendors, ruleVendors } from '../services/ruleState';
+import type { RuleState } from '../services/ruleState';
+import { disableNode, enableNode, packNodeState } from './ruleToggles';
+import { scheduleScan } from '../services/scanner';
+import { documentForCommand, isUri } from '../services/recentEditor';
+import { scanAndAnnounce } from './scanning';
+import { NO_EDITOR_TEXT } from '../services/scanFeedback';
 import { updateVendorStatusBar } from '../ui/statusBar';
 import { saveDocumentVendorOverrides } from '../extension';
 import { formatSelectors, getUniqueCategoriesFromRules } from '../utils/helpers';
 import { DEFAULT_PACK_NAME } from './packs';
-
-/** Pack name for custom rules (must match RulesTreeProvider.CUSTOM_RULES_PACK) */
-const CUSTOM_RULES_PACK = 'Custom Rules';
 
 // ============================================================================
 // Logging Helpers
@@ -43,242 +53,29 @@ function log(message: string): void {
 // TreeView Command Handlers
 // ============================================================================
 
+/** Words for a state in messages and in the details view. */
+const STATE_LABELS: Record<RuleState, string> = {
+  enabled: 'Enabled',
+  disabled: 'DISABLED',
+  partial: 'Partly disabled',
+};
+
 /**
- * Disable a tree item (pack, vendor, or rule)
+ * Disable a tree item (pack, vendor, category, framework, control or rule);
+ * see `disableNode`.
  */
 export async function cmdDisableTreeItem(item: RuleTreeItem): Promise<void> {
   if (!item) return;
-
-  const state = getState();
-  const config = vscode.workspace.getConfiguration('sentriflow');
-
-  switch (item.itemType) {
-    case 'pack': {
-      const packName = item.packName!;
-      if (packName === DEFAULT_PACK_NAME) {
-        await config.update(
-          'enableDefaultRules',
-          false,
-          vscode.ConfigurationTarget.Workspace
-        );
-        vscode.window.showInformationMessage(
-          `SENTRIFLOW: Default rules disabled`
-        );
-      } else if (packName === CUSTOM_RULES_PACK) {
-        await config.update(
-          'customRules.enabled',
-          false,
-          vscode.ConfigurationTarget.Workspace
-        );
-        vscode.window.showInformationMessage(
-          `SENTRIFLOW: Custom rules disabled`
-        );
-      } else {
-        const blockedPacks = config.get<string[]>('blockedPacks', []);
-        if (!blockedPacks.includes(packName)) {
-          await config.update(
-            'blockedPacks',
-            [...blockedPacks, packName],
-            vscode.ConfigurationTarget.Workspace
-          );
-        }
-        vscode.window.showInformationMessage(
-          `SENTRIFLOW: Pack '${packName}' disabled`
-        );
-      }
-      break;
-    }
-
-    case 'vendor': {
-      const packName = item.packName!;
-      const vendorId = item.vendorId!;
-      const overrides = config.get<
-        Record<string, { disabledVendors?: string[] }>
-      >('packVendorOverrides', {});
-      const packOverride = overrides[packName] ?? { disabledVendors: [] };
-      const disabledVendors = packOverride.disabledVendors ?? [];
-
-      if (!disabledVendors.includes(vendorId)) {
-        const newOverrides = {
-          ...overrides,
-          [packName]: { disabledVendors: [...disabledVendors, vendorId] },
-        };
-        await config.update(
-          'packVendorOverrides',
-          newOverrides,
-          vscode.ConfigurationTarget.Workspace
-        );
-      }
-      vscode.window.showInformationMessage(
-        `SENTRIFLOW: Vendor '${vendorId}' in pack '${packName}' disabled`
-      );
-      break;
-    }
-
-    case 'rule': {
-      const ruleId = item.rule!.id;
-      const isCustomRule = item.packName === 'Custom Rules';
-      await toggleRuleService(ruleId, false, isCustomRule);
-      break;
-    }
-  }
-
-  state.rulesTreeProvider.refresh();
-  rescanActiveEditor();
+  await disableNode(item);
 }
 
 /**
- * Enable a tree item (pack, vendor, or rule)
+ * Enable a tree item (pack, vendor, category, framework, control or rule);
+ * see `enableNode`.
  */
 export async function cmdEnableTreeItem(item: RuleTreeItem): Promise<void> {
   if (!item) return;
-
-  const state = getState();
-  const config = vscode.workspace.getConfiguration('sentriflow');
-
-  switch (item.itemType) {
-    case 'pack': {
-      const packName = item.packName!;
-      if (packName === DEFAULT_PACK_NAME) {
-        await config.update(
-          'enableDefaultRules',
-          true,
-          vscode.ConfigurationTarget.Workspace
-        );
-        vscode.window.showInformationMessage(
-          `SENTRIFLOW: Default rules enabled`
-        );
-      } else if (packName === CUSTOM_RULES_PACK) {
-        await config.update(
-          'customRules.enabled',
-          true,
-          vscode.ConfigurationTarget.Workspace
-        );
-        vscode.window.showInformationMessage(
-          `SENTRIFLOW: Custom rules enabled`
-        );
-      } else {
-        const blockedPacks = config.get<string[]>('blockedPacks', []);
-        const newBlockedPacks = blockedPacks.filter((p) => p !== packName);
-        await config.update(
-          'blockedPacks',
-          newBlockedPacks.length > 0 ? newBlockedPacks : undefined,
-          vscode.ConfigurationTarget.Workspace
-        );
-        vscode.window.showInformationMessage(
-          `SENTRIFLOW: Pack '${packName}' enabled`
-        );
-      }
-      break;
-    }
-
-    case 'vendor': {
-      const packName = item.packName!;
-      const vendorId = item.vendorId!;
-      const overrides = config.get<
-        Record<string, { disabledVendors?: string[] }>
-      >('packVendorOverrides', {});
-      const packOverride = overrides[packName] ?? { disabledVendors: [] };
-      const disabledVendors = packOverride.disabledVendors ?? [];
-
-      const newDisabledVendors = disabledVendors.filter((v) => v !== vendorId);
-      const newOverrides = { ...overrides };
-
-      if (newDisabledVendors.length === 0) {
-        delete newOverrides[packName];
-      } else {
-        newOverrides[packName] = { disabledVendors: newDisabledVendors };
-      }
-
-      await config.update(
-        'packVendorOverrides',
-        Object.keys(newOverrides).length > 0 ? newOverrides : undefined,
-        vscode.ConfigurationTarget.Workspace
-      );
-      vscode.window.showInformationMessage(
-        `SENTRIFLOW: Vendor '${vendorId}' in pack '${packName}' enabled`
-      );
-      break;
-    }
-
-    case 'rule': {
-      const ruleId = item.rule!.id;
-      const packName = item.packName!;
-      const vendorId = item.vendorId;
-      const isCustomRule = packName === 'Custom Rules';
-
-      // Custom rules don't have vendor hierarchy
-      if (isCustomRule) {
-        await toggleRuleService(ruleId, true, true);
-        break;
-      }
-
-      // Check if parent vendor is disabled
-      const overrides = config.get<
-        Record<string, { disabledVendors?: string[] }>
-      >('packVendorOverrides', {});
-      const packOverride = overrides[packName] ?? { disabledVendors: [] };
-      const disabledVendors = packOverride.disabledVendors ?? [];
-
-      if (vendorId && disabledVendors.includes(vendorId)) {
-        // Vendor is disabled - need to enable vendor but disable all other rules
-        const isDefault = packName === DEFAULT_PACK_NAME;
-        const packRules = isDefault
-          ? allRules
-          : state.registeredPacks.get(packName)?.rules ?? [];
-        const vendorRules = packRules.filter((r) => {
-          if (!r.vendor) return vendorId === 'common';
-          if (Array.isArray(r.vendor))
-            return r.vendor.includes(vendorId as RuleVendor);
-          return r.vendor === vendorId;
-        });
-
-        // Enable the vendor (remove from disabledVendors)
-        const newDisabledVendors = disabledVendors.filter(
-          (v) => v !== vendorId
-        );
-        const newOverrides = { ...overrides };
-        if (newDisabledVendors.length === 0) {
-          delete newOverrides[packName];
-        } else {
-          newOverrides[packName] = { disabledVendors: newDisabledVendors };
-        }
-        await config.update(
-          'packVendorOverrides',
-          Object.keys(newOverrides).length > 0 ? newOverrides : undefined,
-          vscode.ConfigurationTarget.Workspace
-        );
-
-        // Disable all OTHER rules in this vendor (except the one we're enabling)
-        const currentDisabled = config.get<string[]>('disabledRules', []);
-        const disabledSet = new Set(currentDisabled);
-        for (const rule of vendorRules) {
-          if (rule.id !== ruleId) {
-            disabledSet.add(rule.id);
-          }
-        }
-        disabledSet.delete(ruleId);
-        await config.update(
-          'disabledRules',
-          disabledSet.size > 0 ? Array.from(disabledSet) : undefined,
-          vscode.ConfigurationTarget.Workspace
-        );
-
-        vscode.window.showInformationMessage(
-          `SENTRIFLOW: Enabled rule '${ruleId}' - vendor '${vendorId}' enabled, ${
-            vendorRules.length - 1
-          } other rules disabled`
-        );
-      } else {
-        // Vendor is enabled, just toggle the rule
-        await toggleRuleService(ruleId, true, false);
-      }
-      break;
-    }
-  }
-
-  state.rulesTreeProvider.refresh();
-  rescanActiveEditor();
+  await enableNode(item);
 }
 
 /**
@@ -288,7 +85,7 @@ export async function cmdCopyRuleId(item: RuleTreeItem): Promise<void> {
   if (!item || !item.rule) return;
   await vscode.env.clipboard.writeText(item.rule.id);
   vscode.window.showInformationMessage(
-    `SENTRIFLOW: Copied '${item.rule.id}' to clipboard`
+    `SentriFlow: Copied '${item.rule.id}' to clipboard`
   );
 }
 
@@ -323,7 +120,7 @@ export async function cmdViewRuleDetails(item: RuleTreeItem): Promise<void> {
           }`
         );
         state.outputChannel.appendLine(
-          `Status:      ${item.isEnabled ? 'Enabled' : 'DISABLED'}`
+          `Status:      ${STATE_LABELS[item.state]}`
         );
       }
       break;
@@ -334,7 +131,17 @@ export async function cmdViewRuleDetails(item: RuleTreeItem): Promise<void> {
       state.outputChannel.appendLine(`${'='.repeat(60)}`);
       state.outputChannel.appendLine(`Pack:   ${item.packName}`);
       state.outputChannel.appendLine(
-        `Status: ${item.isEnabled ? 'Enabled' : 'DISABLED'}`
+        `Status: ${STATE_LABELS[item.state]}`
+      );
+      break;
+    }
+
+    case 'category': {
+      state.outputChannel.appendLine(`Category: ${item.categoryId}`);
+      state.outputChannel.appendLine(`${'='.repeat(60)}`);
+      state.outputChannel.appendLine(`Pack:     ${item.packName}`);
+      state.outputChannel.appendLine(
+        `Status:   ${STATE_LABELS[item.state]}`
       );
       break;
     }
@@ -347,7 +154,7 @@ export async function cmdViewRuleDetails(item: RuleTreeItem): Promise<void> {
       state.outputChannel.appendLine(`Vendor:      ${rule.vendor ?? 'common'}`);
       state.outputChannel.appendLine(`Selector:    ${formatSelectors(rule)}`);
       state.outputChannel.appendLine(
-        `Status:      ${item.isEnabled ? 'Enabled' : 'DISABLED'}`
+        `Status:      ${STATE_LABELS[item.state]}`
       );
       if (rule.metadata.description) {
         state.outputChannel.appendLine(`Description: ${rule.metadata.description}`);
@@ -394,62 +201,50 @@ export async function cmdTogglePack(): Promise<void> {
 
   interface PackPickItem extends vscode.QuickPickItem {
     packName: string;
-    isEnabled: boolean;
+    packState: RuleState;
   }
 
-  const config = vscode.workspace.getConfiguration('sentriflow');
-  const enableDefaultRules = config.get<boolean>('enableDefaultRules', true);
-  const blockedPacks = new Set(config.get<string[]>('blockedPacks', []));
+  const ICONS: Record<RuleState, string> = {
+    enabled: '$(check)',
+    partial: '$(circle-large-outline)',
+    disabled: '$(circle-slash)',
+  };
+  const DESCRIPTIONS: Record<RuleState, string> = {
+    enabled: 'Enabled',
+    partial: 'Partly disabled',
+    disabled: 'Disabled',
+  };
 
-  const items: PackPickItem[] = [];
-
-  // Default pack
-  items.push({
-    label: `${
-      enableDefaultRules ? '$(check)' : '$(circle-slash)'
-    } ${DEFAULT_PACK_NAME}`,
-    description: enableDefaultRules ? 'Enabled' : 'Disabled',
-    detail: `${allRules.length} rules`,
-    packName: DEFAULT_PACK_NAME,
-    isEnabled: enableDefaultRules,
-  });
-
-  // External packs
-  for (const [name, pack] of state.registeredPacks) {
-    const isEnabled = !blockedPacks.has(name);
-    items.push({
-      label: `${isEnabled ? '$(check)' : '$(circle-slash)'} ${name}`,
-      description: isEnabled ? 'Enabled' : 'Disabled',
-      detail: `${pack.rules.length} rules | ${pack.publisher}`,
+  // The same packs and states as the Rules view's pack nodes
+  const packNames = [DEFAULT_PACK_NAME, ...state.registeredPacks.keys()];
+  if (state.rulesTreeProvider.getPackRules(CUSTOM_RULES_PACK).length > 0) {
+    packNames.push(CUSTOM_RULES_PACK);
+  }
+  const items: PackPickItem[] = packNames.map((name) => {
+    const packState = packNodeState(name);
+    const pack = state.registeredPacks.get(name);
+    return {
+      label: `${ICONS[packState]} ${name}`,
+      description: DESCRIPTIONS[packState],
+      detail: `${state.rulesTreeProvider.getPackRules(name).length} rules${pack ? ` | ${pack.publisher}` : ''}`,
       packName: name,
-      isEnabled,
-    });
-  }
+      packState,
+    };
+  });
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Select a pack to toggle',
-    title: 'SENTRIFLOW: Toggle Pack',
+    title: 'SentriFlow: Toggle Pack',
   });
 
   if (!selected) return;
 
-  // Create a synthetic tree item to reuse toggle logic
-  const item = new RuleTreeItem(
-    selected.packName,
-    vscode.TreeItemCollapsibleState.None,
-    'pack',
-    selected.packName,
-    undefined,
-    undefined,
-    undefined,
-    selected.isEnabled
-  );
-
-  // Toggle: if enabled, disable it; if disabled, enable it
-  if (selected.isEnabled) {
-    await cmdDisableTreeItem(item);
+  // A disabled pack is enabled; an enabled or partly disabled pack is
+  // turned off (its own switch), so toggling twice is a round trip
+  if (selected.packState === 'disabled') {
+    await enableNode({ itemType: 'pack', packName: selected.packName });
   } else {
-    await cmdEnableTreeItem(item);
+    await disableNode({ itemType: 'pack', packName: selected.packName });
   }
 }
 
@@ -465,23 +260,15 @@ export async function cmdToggleVendor(): Promise<void> {
     isEnabled: boolean;
   }
 
-  const config = vscode.workspace.getConfiguration('sentriflow');
-  const overrides = config.get<Record<string, { disabledVendors?: string[] }>>(
-    'packVendorOverrides',
-    {}
-  );
+  const sources = readDisableSources();
+  const overrides = sources.packOverrides;
 
   const items: VendorPickItem[] = [];
 
-  // Collect vendors from default pack
+  // Collect vendors from default pack (those whose scans run its rules)
   const defaultVendors = new Set<string>();
   for (const rule of allRules) {
-    if (rule.vendor) {
-      const vendors = Array.isArray(rule.vendor) ? rule.vendor : [rule.vendor];
-      vendors.forEach((v) => defaultVendors.add(v));
-    } else {
-      defaultVendors.add('common');
-    }
+    packRuleVendors(rule, DEFAULT_PACK_NAME, DEFAULT_PACK_NAME, sources).forEach((v) => defaultVendors.add(v));
   }
 
   const defaultDisabled = new Set(
@@ -502,14 +289,7 @@ export async function cmdToggleVendor(): Promise<void> {
   for (const [packName, pack] of state.registeredPacks) {
     const packVendors = new Set<string>();
     for (const rule of pack.rules) {
-      if (rule.vendor) {
-        const vendors = Array.isArray(rule.vendor)
-          ? rule.vendor
-          : [rule.vendor];
-        vendors.forEach((v) => packVendors.add(v));
-      } else {
-        packVendors.add('common');
-      }
+      ruleVendors(rule).forEach((v) => packVendors.add(v));
     }
 
     const packDisabled = new Set(overrides[packName]?.disabledVendors ?? []);
@@ -527,7 +307,7 @@ export async function cmdToggleVendor(): Promise<void> {
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Select a vendor to toggle',
-    title: 'SENTRIFLOW: Toggle Vendor',
+    title: 'SentriFlow: Toggle Vendor',
     matchOnDescription: true,
   });
 
@@ -576,14 +356,14 @@ export async function cmdDisableRuleById(): Promise<void> {
 
   if (items.length === 0) {
     vscode.window.showInformationMessage(
-      'SENTRIFLOW: All rules are already disabled'
+      'SentriFlow: All rules are already disabled'
     );
     return;
   }
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Type to search rules to disable...',
-    title: 'SENTRIFLOW: Disable Rule',
+    title: 'SentriFlow: Disable Rule',
     matchOnDescription: true,
     matchOnDetail: true,
   });
@@ -600,7 +380,7 @@ export async function cmdEnableRuleById(): Promise<void> {
   const disabledRules = Array.from(getDisabledRulesSet());
 
   if (disabledRules.length === 0) {
-    vscode.window.showInformationMessage('SENTRIFLOW: No rules are disabled');
+    vscode.window.showInformationMessage('SentriFlow: No rules are disabled');
     return;
   }
 
@@ -627,7 +407,7 @@ export async function cmdEnableRuleById(): Promise<void> {
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Select a rule to enable',
-    title: 'SENTRIFLOW: Enable Disabled Rule',
+    title: 'SentriFlow: Enable Disabled Rule',
     matchOnDescription: true,
     matchOnDetail: true,
   });
@@ -645,15 +425,12 @@ export async function cmdShowDisabled(): Promise<void> {
   const config = vscode.workspace.getConfiguration('sentriflow');
   const enableDefaultRules = config.get<boolean>('enableDefaultRules', true);
   const blockedPacks = config.get<string[]>('blockedPacks', []);
-  const overrides = config.get<Record<string, { disabledVendors?: string[] }>>(
-    'packVendorOverrides',
-    {}
-  );
+  const overrides = readDisableSources().packOverrides;
   const disabledRules = Array.from(getDisabledRulesSet());
 
   state.outputChannel.show(true);
   state.outputChannel.appendLine(`\n${'='.repeat(60)}`);
-  state.outputChannel.appendLine('SENTRIFLOW: Disabled Items Summary');
+  state.outputChannel.appendLine('SentriFlow: Disabled Items Summary');
   state.outputChannel.appendLine(`${'='.repeat(60)}`);
 
   // Packs
@@ -688,6 +465,19 @@ export async function cmdShowDisabled(): Promise<void> {
     state.outputChannel.appendLine('  (none)');
   }
 
+  // Categories
+  state.outputChannel.appendLine('\n--- Disabled Categories ---');
+  let hasDisabledCategories = false;
+  for (const [packName, packOverride] of Object.entries(overrides)) {
+    for (const category of packOverride.disabledCategories ?? []) {
+      state.outputChannel.appendLine(`  - ${category} (in ${packName})`);
+      hasDisabledCategories = true;
+    }
+  }
+  if (!hasDisabledCategories) {
+    state.outputChannel.appendLine('  (none)');
+  }
+
   // Rules
   state.outputChannel.appendLine('\n--- Disabled Rules ---');
   if (disabledRules.length > 0) {
@@ -702,7 +492,8 @@ export async function cmdShowDisabled(): Promise<void> {
     (enableDefaultRules ? 0 : 1) +
     blockedPacks.length +
     Object.values(overrides).reduce(
-      (sum, o) => sum + (o.disabledVendors?.length ?? 0),
+      (sum, o) =>
+        sum + (o.disabledVendors?.length ?? 0) + (o.disabledCategories?.length ?? 0),
       0
     ) +
     disabledRules.length;
@@ -759,19 +550,55 @@ export async function cmdFilterTagType(): Promise<void> {
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Select tag type to filter',
-    title: 'Filter Tags by Type',
+    title: 'SentriFlow: Filter Tags by Type',
   });
 
   if (selected) {
-    await config.update(
-      'tagTypeFilter',
-      selected.value,
-      vscode.ConfigurationTarget.Workspace
-    );
+    // Workspace settings when a folder is open, user settings otherwise
+    await config.update('tagTypeFilter', selected.value, settingsTarget());
     vscode.window.showInformationMessage(
-      `SENTRIFLOW: Tag filter set to "${selected.value}"`
+      `SentriFlow: Tag filter set to "${selected.value}"`
     );
   }
+}
+
+/**
+ * Filter the Rules view by framework via quick pick: All rules, or one
+ * bundled framework. Stored in `sentriflow.frameworkFilter`; it changes what
+ * the Rules view shows, never what a scan runs.
+ */
+export async function cmdFilterByFramework(): Promise<void> {
+  const provider = getState().rulesTreeProvider;
+  const index = provider.frameworks;
+  if (index.frameworks.length === 0) {
+    vscode.window.showInformationMessage(NO_FRAMEWORK_MAPPINGS_MESSAGE);
+    return;
+  }
+
+  const current = provider.currentFilter();
+  // A value naming no bundled framework marks no choice
+  const currentValue =
+    current.kind === 'framework' ? current.framework.slug : current.kind === 'all' ? FRAMEWORK_FILTER_ALL : undefined;
+
+  interface FilterPickItem extends vscode.QuickPickItem {
+    value: string;
+  }
+  const items: FilterPickItem[] = frameworkFilterOptions(index).map((option) => ({
+    label: option.value === currentValue ? `$(check) ${option.label}` : option.label,
+    detail: option.detail,
+    value: option.value,
+  }));
+
+  const selected = await vscode.window.showQuickPick(items, {
+    title: 'SentriFlow: Filter Rules by Framework',
+    placeHolder: 'Show the rules related to one framework',
+  });
+  if (!selected) return;
+
+  const config = vscode.workspace.getConfiguration('sentriflow');
+  // Workspace settings when a folder is open, user settings otherwise
+  await config.update('frameworkFilter', selected.value, settingsTarget());
+  vscode.window.showInformationMessage(filterAppliedMessage(resolveFrameworkFilter(selected.value, index)));
 }
 
 /**
@@ -803,7 +630,7 @@ export async function cmdFilterByCategory(): Promise<void> {
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Select category to filter diagnostics',
-    title: 'Filter Diagnostics by Category',
+    title: 'SentriFlow: Filter Diagnostics by Category',
   });
 
   if (selected !== undefined) {
@@ -818,24 +645,34 @@ export async function cmdFilterByCategory(): Promise<void> {
       ? `"${state.categoryFilter}"`
       : 'all categories';
     vscode.window.showInformationMessage(
-      `SENTRIFLOW: Showing diagnostics from ${filterMsg}`
+      `SentriFlow: Showing diagnostics from ${filterMsg}`
     );
   }
 }
 
 /**
  * Select vendor for current document via command palette.
- * Sets a per-document override that persists for this file.
+ * Sets a per-document override that persists for this file, then scans the
+ * file and says what the scan found, like Scan Configuration.
+ *
+ * @param target - the file's URI when a notification or quick fix names it;
+ *   otherwise (palette, status bar, walkthrough) the file of the current editor
  */
-export async function cmdSelectVendor(): Promise<void> {
-  const editor = vscode.window.activeTextEditor;
-  if (!editor) {
-    vscode.window.showErrorMessage('No active editor');
+export async function cmdSelectVendor(target?: unknown): Promise<void> {
+  const document = documentForCommand(target);
+  if (!document) {
+    if (isUri(target)) {
+      // A notification or quick fix named a file that has been closed since:
+      // say so rather than act on another file
+      vscode.window.showWarningMessage(`SentriFlow: ${path.basename(target.fsPath)} is no longer open.`);
+    } else {
+      vscode.window.showWarningMessage(NO_EDITOR_TEXT);
+    }
     return;
   }
 
   const state = getState();
-  const uri = editor.document.uri.toString();
+  const uri = document.uri.toString();
 
   // Get current override for this document (if any)
   const currentOverride = state.documentVendorOverrides.get(uri);
@@ -864,10 +701,10 @@ export async function cmdSelectVendor(): Promise<void> {
   }
 
   // Show QuickPick
-  const fileName = path.basename(editor.document.fileName);
+  const fileName = path.basename(document.fileName);
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: `Select vendor for ${fileName}`,
-    title: 'SENTRIFLOW: Select Vendor for This File',
+    title: 'SentriFlow: Select Vendor for This File',
   });
 
   if (selected) {
@@ -889,7 +726,7 @@ export async function cmdSelectVendor(): Promise<void> {
 
     // Update current vendor immediately for status bar
     if (selected.vendorId === 'auto') {
-      const text = editor.document.getText();
+      const text = document.getText();
       state.currentVendor = detectVendorWithConfidence(text).vendor;
     } else {
       state.currentVendor = getVendor(selected.vendorId);
@@ -898,7 +735,7 @@ export async function cmdSelectVendor(): Promise<void> {
     // Update status bar immediately
     updateVendorStatusBar();
 
-    // Re-scan document with forced re-parse
-    runScan(editor.document, true);
+    // Re-scan document with forced re-parse, and say what it found
+    await scanAndAnnounce(document);
   }
 }

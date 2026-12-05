@@ -7,7 +7,7 @@ import { Callout, Steps, Tabs } from 'nextra/components'
 
 # VS Code Setup
 
-Get real-time network configuration validation directly in your editor. The SentriFlow VS Code extension highlights compliance issues as you type, with detailed tooltips and one-click rule management.
+Get real-time network configuration validation directly in your editor. The SentriFlow VS Code extension highlights security and configuration issues as you type, with detailed tooltips (including the framework controls related to each rule) and one-click rule management.
 
 <Callout type="info">
   **Prerequisites**: Visual Studio Code 1.80 or later.
@@ -29,9 +29,11 @@ code --install-extension sentriflow.sentriflow-vscode
 
 Or install directly from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=sentriflow.sentriflow-vscode), or from [Open VSX](https://open-vsx.org/extension/sentriflow/sentriflow-vscode) for VSCodium, Cursor and other editors that use it.
 
+The first time the extension starts, it opens the **Get Started with SentriFlow** walkthrough: seven short steps from opening a configuration to custom rules, each with buttons that run the commands it describes. Open it again at any time with **SentriFlow: Get Started** in the Command Palette, or **Get Started** in the `...` menu of the Rules panel.
+
 ### Open a Configuration File
 
-Open any network device configuration file. SentriFlow automatically activates for these file types:
+Open any network device configuration file. To check text copied from a device, paste it into a new file and save it as `.cfg` or `.conf`: SentriFlow scans files on disk, not unsaved tabs. SentriFlow automatically activates for these file types:
 
 | Extension | Description |
 |-----------|-------------|
@@ -50,7 +52,7 @@ If the vendor cannot be detected, the file is not scanned as Cisco IOS. The stat
 
 ### View Diagnostics
 
-After opening a configuration file, SentriFlow scans it automatically. Issues appear in two places:
+After opening a configuration file, SentriFlow scans it automatically, and again as you edit and save it. These scans stay quiet: they never open a panel or show a notification. Issues appear in two places:
 
 **1. Editor Squiggles**
 
@@ -73,6 +75,12 @@ Press `Ctrl+Shift+M` (or `Cmd+Shift+M` on macOS) to open the Problems panel. Eac
 - **Message**: Description of the issue
 - **Location**: File name, line number, and column
 
+**3. After a scan you start**
+
+Right-click in the editor and choose **Scan Configuration** (or run it from the Command Palette, or click **SentriFlow** in the status bar). A notification says what the scan found, for example `SentriFlow: 9 findings in router.conf` with a **Show** button, or `SentriFlow: No findings in router.conf`. When there are findings the Problems panel opens, and the cursor stays in the editor. **Scan with SentriFlow** in the Explorer does the same for the files and folders you select, and leaves the focus in the Problems panel.
+
+An untitled document is not scanned as you type, and **Scan Configuration** asks you to save it as a file first, for example with a `.cfg` extension. **Scan Selected Text** works in an untitled document. If the vendor cannot be detected, the notification offers **Select Vendor**; once you choose one, the file is scanned again and the notification says what it found. To keep the Problems panel closed and get only the notification, set `sentriflow.revealResultsOnScan` to `false`.
+
 ### Understand Hover Tooltips
 
 Hover over any underlined issue to see detailed information:
@@ -80,6 +88,7 @@ Hover over any underlined issue to see detailed information:
 - **Severity icon**: Visual indicator (red/yellow/blue)
 - **Rule ID and category**: Quick identification
 - **Tags**: Security, operational, or compliance tags with optional scores
+- **Related controls**: The controls in NIST Cybersecurity Framework 2.0 and PCI DSS v4.0.1 related to the rule, with a link to each framework's page. Passing a rule is not evidence of compliance
 - **Description**: Full explanation of the violation
 - **Remediation**: Specific guidance on how to fix the issue
 
@@ -93,7 +102,7 @@ The extension does not rewrite your configuration. To fix a finding:
 2. Follow the suggested fix in the tooltip
 3. Save the file to re-scan and verify the fix
 
-To accept a finding instead, use the quick fix menu (`Ctrl+.` / `Cmd+.`) or the hover links: **Suppress This Occurrence** or **Suppress Rule in This File**. The extension asks for a reason and writes the suppression to `.sentriflow-suppressions.json` at the root of the workspace folder, the same file the CLI reads in CI. Inline `sentriflow-disable` comments work too. See [Suppressions](/cli/suppressions).
+To accept a finding instead, use the quick fix menu (`Ctrl+.` / `Cmd+.`) or the hover links: **Suppress This Occurrence** or **Suppress Rule in This File**. The extension asks for a reason and writes the suppression to `.sentriflow-suppressions.json` at the root of the workspace folder, the same file the CLI reads in CI. With a single file open and no folder, it asks you to open the folder that holds the file first (**File > Open Folder...**). Inline `sentriflow-disable` comments work too. To suppress findings for whole files or folders, right-click them in the Explorer and choose **SentriFlow: Suppress...**. See [Suppressions](/cli/suppressions).
 
 ### Configure Basic Settings
 
@@ -130,7 +139,9 @@ SENTRIFLOW RULES
 {/* rule-sample:end */}
 
 **Key actions:**
-- **Toggle rules**: Click the toggle icon to enable/disable any rule, vendor, or pack
+- **Toggle rules**: Click the toggle icon to enable/disable any rule, category, vendor, framework, control or pack. A node whose rules are only partly disabled offers both actions
+- **Group by framework**: Set `sentriflow.treeGrouping` to `framework` (or pick it in the Settings panel) to list each pack's rules by framework and control. A rule related to several controls is one rule: disabling it under one control disables it everywhere, and its other controls show *partly disabled*, or *disabled* when it was their only enabled rule
+- **Filter by framework**: Click the filter icon in the Rules panel title bar (**Filter by Framework...**) and pick a framework to see only the rules related to its controls; pick **All rules** to see every rule. The panel's description names the active filter. Scanning is unchanged: every enabled rule still runs
 - **View details**: Right-click and select "View Details" for full rule information
 - **Copy Rule ID**: Right-click to copy the rule ID for documentation or settings
 
@@ -153,11 +164,13 @@ Click any address to copy it to your clipboard. Use the toolbar buttons to copy 
 
 ### Suppressions Panel
 
-Lists the suppressions in `.sentriflow-suppressions.json` (including expired ones) and lets you remove them. Suppressions created by earlier versions, stored only in VS Code, are shown as "workspace only"; run **SentriFlow: Migrate Suppressions to Shared File** to move them to the shared file.
+Lists the suppressions in `.sentriflow-suppressions.json` (including expired ones) and lets you remove them. An entry for every rule reads **All rules — `<path>`**.
 
 ### Settings Panel
 
 Visual interface for all configuration options without editing JSON files.
+
+The **About** section at the end shows the extension version, the engine (`@sentriflow/core`) version, the number of built-in rules and their rule set version, and a contact address (support@sentriflow.com.au). Its buttons open the website, the documentation, the GitHub repository and an email to support, and **Get Started** opens the walkthrough.
 
 ## Status Bar
 
@@ -165,7 +178,7 @@ The status bar shows two items (left side):
 
 | Item | Description | Click Action |
 |------|-------------|--------------|
-| **SENTRIFLOW** | Scan status with error/warning counts | Trigger manual scan |
+| **SentriFlow** | Scan status with error/warning counts | Trigger manual scan |
 | **Vendor** | Detected or configured vendor (e.g., "cisco-ios"), or "Vendor: undetected" | Change vendor |
 
 Hover over any status bar item for detailed information and quick action links.
@@ -176,12 +189,14 @@ Open the Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`) and type "SentriFlow"
 
 | Command | Description |
 |---------|-------------|
-| **Scan Configuration** | Manually trigger a validation scan |
+| **Get Started** | Open the Get Started walkthrough |
+| **Scan Configuration** | Scan the file now and say how many findings it has |
 | **Scan Selected Text** | Validate only selected text |
 | **Select Vendor** | Override automatic vendor detection |
 | **Disable Rule...** | Fuzzy search to disable any rule |
 | **Enable Disabled Rule...** | Re-enable a previously disabled rule |
 | **Show All Disabled Items** | View summary of disabled rules |
+| **Filter by Framework...** | Show only the rules related to one framework's controls in the Rules panel; scanning is unchanged |
 | **Toggle Debug Logging** | Enable verbose output for troubleshooting |
 
 ## Disabling Rules
@@ -225,7 +240,7 @@ When a rule does not apply to your environment, disable it using one of these me
 
 ### No Diagnostics Appearing
 
-1. Run **"SentriFlow: Scan Configuration"** to trigger a manual scan
+1. Run **"SentriFlow: Scan Configuration"** to trigger a manual scan. The notification says what happened: the number of findings, an empty file, an untitled document to save first, or a vendor that cannot be detected
 2. Enable **"SentriFlow: Toggle Debug Logging"** and check the Output panel
 3. Verify `sentriflow.enableDefaultRules` is `true` in settings
 

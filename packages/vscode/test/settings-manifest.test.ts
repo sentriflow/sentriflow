@@ -4,17 +4,38 @@
 // core accept: a vendor id core does not know silently falls back to auto.
 
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { getAvailableVendors } from '@sentriflow/core';
+import { bundledFrameworks } from '../scripts/framework-data';
+import { buildFrameworkIndex } from '../src/frameworks/frameworkIndex';
+import { frameworkFilterOptions } from '../src/frameworks/frameworkText';
 
 interface SettingSchema {
+  type?: string;
+  default?: unknown;
+  description?: string;
   enum?: unknown[];
   enumDescriptions?: unknown[];
+  items?: SettingSchema;
+  properties?: Record<string, SettingSchema | undefined>;
+  additionalProperties?: SettingSchema | boolean;
 }
 
-const pkg = JSON.parse(readFileSync(join(import.meta.dir, '..', 'package.json'), 'utf8')) as {
-  contributes: { configuration: { properties: Record<string, SettingSchema | undefined> } };
+interface MenuEntry {
+  command: string;
+  when?: string;
+  group?: string;
+}
+
+const PKG_DIR = join(import.meta.dir, '..');
+const pkgText = readFileSync(join(PKG_DIR, 'package.json'), 'utf8');
+const pkg = JSON.parse(pkgText) as {
+  contributes: {
+    commands: { command: string; title: string; category?: string; icon?: string }[];
+    configuration: { properties: Record<string, SettingSchema | undefined> };
+    menus: Record<string, MenuEntry[] | undefined>;
+  };
 };
 const defaultVendor = pkg.contributes.configuration.properties['sentriflow.defaultVendor'];
 
@@ -27,5 +48,209 @@ describe('sentriflow.defaultVendor', () => {
   test('auto comes first and every value has a description', () => {
     expect(defaultVendor?.enum?.[0]).toBe('auto');
     expect(defaultVendor?.enumDescriptions?.length).toBe(defaultVendor?.enum?.length);
+  });
+});
+
+/** Every .ts file under a directory, recursively. */
+function tsFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return tsFiles(path);
+    return name.endsWith('.ts') ? [path] : [];
+  });
+}
+
+describe('sentriflow.packOverrides', () => {
+  test('packOverrides replaces packVendorOverrides', () => {
+    const props = pkg.contributes.configuration.properties;
+    const entry = props['sentriflow.packOverrides']?.additionalProperties;
+    expect(typeof entry).toBe('object');
+    const fields = typeof entry === 'object' ? entry.properties ?? {} : {};
+    expect(fields['disabledVendors']?.type).toBe('array');
+    expect(fields['disabledVendors']?.items?.type).toBe('string');
+    expect(fields['disabledCategories']?.type).toBe('array');
+    expect(fields['disabledCategories']?.items?.type).toBe('string');
+
+    expect(pkgText).not.toContain('packVendorOverrides');
+    const readers = tsFiles(join(PKG_DIR, 'src')).filter((file) =>
+      readFileSync(file, 'utf8').includes('packVendorOverrides'),
+    );
+    expect(readers).toEqual([]);
+  });
+});
+
+describe('Rules view menus', () => {
+  /** The regex literal in each `when` of the given command's view/item/context entries. */
+  function menuRegexes(command: string): RegExp[] {
+    const entries = (pkg.contributes.menus['view/item/context'] ?? []).filter((m) => m.command === command);
+    expect(entries.length).toBeGreaterThan(0);
+    return entries.map((entry) => {
+      const literal = entry.when?.match(/viewItem =~ \/(.+)\/$/);
+      const source = literal?.[1];
+      if (!source) throw new Error(`no viewItem regex in: ${entry.when ?? '(none)'}`);
+      return new RegExp(source);
+    });
+  }
+
+  function expectEvery(regexes: RegExp[], value: string, matches: boolean): void {
+    for (const re of regexes) expect({ value, matches: re.test(value) }).toEqual({ value, matches });
+  }
+
+  test('enable and disable menus offer both actions on a partly disabled node', () => {
+    const disable = menuRegexes('sentriflow.disableTreeItem');
+    const enable = menuRegexes('sentriflow.enableTreeItem');
+    expect(disable.length).toBe(2);
+    expect(enable.length).toBe(2);
+
+    for (const value of ['vendor-enabled', 'category-partial', 'rule-custom-enabled', 'pack-enabled']) {
+      expectEvery(disable, value, true);
+    }
+    expectEvery(disable, 'vendor-disabled', false);
+
+    for (const value of ['category-disabled', 'vendor-partial', 'rule-disabled']) {
+      expectEvery(enable, value, true);
+    }
+    expectEvery(enable, 'rule-enabled', false);
+  });
+});
+
+describe('sentriflow.treeGrouping', () => {
+  const grouping = pkg.contributes.configuration.properties['sentriflow.treeGrouping'];
+  const values = (grouping?.enum ?? []).map(String);
+
+  test('treeGrouping offers framework, with a description for each value', () => {
+    expect(values).toContain('framework');
+    expect(grouping?.enumDescriptions?.length).toBe(values.length);
+  });
+
+  test('the Settings webview offers exactly the treeGrouping values', () => {
+    const source = readFileSync(join(PKG_DIR, 'src', 'providers', 'SettingsWebviewProvider.ts'), 'utf8');
+    const select = source.match(/<select id="treeGrouping">([\s\S]*?)<\/select>/)?.[1];
+    if (select === undefined) throw new Error('no <select id="treeGrouping"> in SettingsWebviewProvider.ts');
+    const options = Array.from(select.matchAll(/<option value="([^"]+)">/g), (m) => m[1]);
+    expect(options).toEqual(values);
+  });
+});
+
+describe('Rules view menus for framework and control nodes', () => {
+  function whenRegexes(command: string): RegExp[] {
+    const entries = (pkg.contributes.menus['view/item/context'] ?? []).filter((m) => m.command === command);
+    expect(entries.length).toBeGreaterThan(0);
+    return entries.map((entry) => {
+      const source = entry.when?.match(/viewItem =~ \/(.+)\/$/)?.[1];
+      if (!source) throw new Error(`no viewItem regex in: ${entry.when ?? '(none)'}`);
+      return new RegExp(source);
+    });
+  }
+
+  test('enable and disable menus match framework and control nodes', () => {
+    const disable = whenRegexes('sentriflow.disableTreeItem');
+    const enable = whenRegexes('sentriflow.enableTreeItem');
+    const check = (regexes: RegExp[], value: string, matches: boolean): void => {
+      for (const re of regexes) expect({ value, matches: re.test(value) }).toEqual({ value, matches });
+    };
+    for (const value of ['framework-enabled', 'control-partial', 'control-custom-enabled', 'pack-enabled', 'vendor-enabled', 'rule-custom-enabled']) {
+      check(disable, value, true);
+    }
+    for (const value of ['control-disabled', 'unrelated']) check(disable, value, false);
+    for (const value of ['framework-disabled', 'control-partial', 'vendor-disabled', 'rule-disabled']) {
+      check(enable, value, true);
+    }
+    for (const value of ['framework-enabled', 'unrelated']) check(enable, value, false);
+  });
+});
+
+describe('sentriflow.frameworkFilter', () => {
+  const setting = pkg.contributes.configuration.properties['sentriflow.frameworkFilter'];
+  const options = frameworkFilterOptions(buildFrameworkIndex(bundledFrameworks({ published: true })));
+
+  test('frameworkFilter lists all and the bundled frameworks', () => {
+    expect(setting?.type).toBe('string');
+    expect(setting?.enum).toEqual(options.map((o) => o.value));
+    expect(setting?.enumDescriptions).toEqual(options.map((o) => o.detail));
+    expect(setting?.default).toBe('all');
+    expect(setting?.enum).not.toContain('cis');
+    expect(JSON.stringify(setting)).not.toMatch(/\bCIS\b|cis-/);
+    expect(setting?.description).toBe(
+      "Rules view: show only the rules related to one framework's controls. Scanning is not affected; it runs every enabled rule. These are related controls, not an assessment.",
+    );
+  });
+
+  test('Filter by Framework is a command and a Rules view title action', () => {
+    const command = pkg.contributes.commands.find((c) => c.command === 'sentriflow.filterByFramework');
+    expect(command).toEqual({
+      command: 'sentriflow.filterByFramework',
+      title: 'Filter by Framework...',
+      category: 'SentriFlow',
+      icon: '$(filter)',
+    });
+    const title = (pkg.contributes.menus['view/title'] ?? []).filter((m) => m.command === 'sentriflow.filterByFramework');
+    expect(title).toEqual([{ command: 'sentriflow.filterByFramework', when: 'view == sentriflowRules', group: 'navigation@3' }]);
+    const hidden = (pkg.contributes.menus['commandPalette'] ?? []).filter((m) => m.command === 'sentriflow.filterByFramework');
+    expect(hidden).toEqual([]);
+  });
+
+  test('activation registers the command, attaches the Rules view and warns once about an unknown value', () => {
+    const source = readFileSync(join(PKG_DIR, 'src', 'extension.ts'), 'utf8');
+    expect(source).toContain("registerCommand('sentriflow.filterByFramework'");
+    const created = source.indexOf("createTreeView('sentriflowRules'");
+    const attached = source.indexOf('rulesTreeProvider.attachView(rulesTreeView)');
+    expect(created).toBeGreaterThan(0);
+    expect(attached).toBeGreaterThan(created);
+    // the exact statements, in order, right after attachView: a disabled condition fails this
+    const after = source.slice(attached, attached + 400).replace(/\r\n/g, '\n');
+    expect(after).toMatch(
+      /^rulesTreeProvider\.attachView\(rulesTreeView\);\n\s*const startFilter = rulesTreeProvider\.currentFilter\(\);\n\s*if \(startFilter\.kind === 'unknown'\) \{\n\s*vscode\.window\.showWarningMessage\(unknownFilterWarning\(startFilter\.value\)\);\n\s*\}/,
+    );
+  });
+});
+
+describe('sentriflow.revealResultsOnScan', () => {
+  test('revealResultsOnScan defaults to on', () => {
+    const setting = pkg.contributes.configuration.properties['sentriflow.revealResultsOnScan'];
+    expect(setting).toEqual({
+      type: 'boolean',
+      default: true,
+      description:
+        'Open the Problems view when a scan you start finds issues. Scans that run as you open, edit or save a file never open it.',
+    });
+  });
+});
+
+describe('SentriFlow: Suppress... in the Explorer', () => {
+  const CONFIG_EXTS = 'resourceExtname =~ /^\\.(conf|config|cfg|ios|junos|txt|eos|nxos|routeros|vyos|panos|sros|vrp|exos|voss)$/';
+
+  test('Suppress... is in the Explorer menu for config files and folders only', () => {
+    const command = pkg.contributes.commands.find((c) => c.command === 'sentriflow.suppressInExplorer');
+    expect(command).toEqual({ command: 'sentriflow.suppressInExplorer', title: 'SentriFlow: Suppress...' });
+    const entries = (pkg.contributes.menus['explorer/context'] ?? []).filter((m) => m.command === 'sentriflow.suppressInExplorer');
+    expect(entries).toEqual([
+      { command: 'sentriflow.suppressInExplorer', group: 'navigation@9', when: `explorerResourceIsFolder || ${CONFIG_EXTS}` },
+    ]);
+    // the same file extensions as "Scan with SentriFlow"
+    const scanWhens = (pkg.contributes.menus['explorer/context'] ?? [])
+      .filter((m) => m.command === 'sentriflow.scanBulk')
+      .map((m) => m.when);
+    expect(scanWhens).toContain(CONFIG_EXTS);
+    const palette = (pkg.contributes.menus['commandPalette'] ?? []).filter((m) => m.command === 'sentriflow.suppressInExplorer');
+    expect(palette).toEqual([{ command: 'sentriflow.suppressInExplorer', when: 'false' }]);
+  });
+
+  test('the menu shows for folders and config files, not for other files', () => {
+    const when = (pkg.contributes.menus['explorer/context'] ?? []).find((m) => m.command === 'sentriflow.suppressInExplorer')?.when ?? '';
+    const regex = new RegExp(when.match(/=~ \/(.+)\/$/)?.[1] ?? '^$');
+    for (const ext of ['.cfg', '.conf', '.txt', '.junos']) expect({ ext, shown: regex.test(ext) }).toEqual({ ext, shown: true });
+    for (const ext of ['.json', '.md', '.cfgx', '']) expect({ ext, shown: regex.test(ext) }).toEqual({ ext, shown: false });
+    expect(when.startsWith('explorerResourceIsFolder || ')).toBe(true);
+  });
+
+  test('the migrate command is gone', () => {
+    expect(pkgText).not.toContain('migrateSuppressions');
+    expect(pkgText).not.toContain('Migrate Suppressions');
+  });
+
+  test('activation registers the command', () => {
+    const source = readFileSync(join(PKG_DIR, 'src', 'extension.ts'), 'utf8');
+    expect(source).toMatch(/registerCommand\(\s*'sentriflow\.suppressInExplorer',\s*cmdSuppressInExplorer\s*\)/);
   });
 });

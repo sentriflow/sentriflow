@@ -130,7 +130,7 @@ Common helpers (`hasChildCommand`, `getChildCommand`, `parseIp`, `locOf`, `resol
 
 ### Suppressions
 
-`parseInlineDirectives(configText, vendor)`, `loadSuppressionFile(jsonText)` and `applySuppressions(results, options)` implement inline `sentriflow-disable` directives and `.sentriflow-suppressions.json` for any host; `applySuppressions` returns `{ kept, suppressed }`.
+`parseInlineDirectives(configText, vendor)`, `loadSuppressionFile(jsonText)` and `applySuppressions(results, options)` implement inline `sentriflow-disable` directives and `.sentriflow-suppressions.json` for any host; `applySuppressions` returns `{ kept, suppressed }`. A suppression-file entry with `"ruleId": "*"` matches every rule (its `file`, `line`, `match` and `message` still narrow it, and it still needs a `reason`). In `file`, a backslash makes the next `*`, `?`, `[`, `]`, `{`, `}` or `\` literal; `escapeSuppressionPath(path)` writes a path that way, and `matchSuppressionGlob(pattern, path)` matches a `/`-separated path against an entry.
 
 ### `extractIPSummary(content: string, options?: ExtractOptions): IPSummary`
 

@@ -5,12 +5,8 @@
 import { describe, expect, test } from 'bun:test';
 import { join as pathJoin } from 'path';
 import {
-  contentHash,
-  truncateForPreview,
-  MAX_PREVIEW_LENGTH,
   relativeToSuppressionFile,
   sameSuppressionEntry,
-  legacyToFileEntry,
   isoDate,
 } from '../src/services/suppressionHelpers';
 import {
@@ -23,168 +19,25 @@ import type { RuleResult } from '@sentriflow/core';
 import { readFileSync } from 'fs';
 import {
   SuppressionFileStore,
-  planLegacyMigration,
   entryDisplayPath,
 } from '../src/services/suppressionStore';
 import type { SuppressionFs } from '../src/services/suppressionStore';
 import {
+  ALL_RULES,
+  coveredByWrites,
   lineSuppressionEntry,
   fileSuppressionEntry,
   matchLineEndings,
+  planPathSuppressions,
+  rulesWithFindings,
+  suppressPathsMessage,
+  suppressionFileValue,
+  suppressionLabel,
+  suppressionPattern,
+  withoutSuppressedFindings,
 } from '../src/services/suppressionHelpers';
-
-// =============================================================================
-// contentHash Tests
-// =============================================================================
-
-describe('contentHash', () => {
-  test('returns consistent hash for same content', () => {
-    const hash1 = contentHash('no ip domain-lookup');
-    const hash2 = contentHash('no ip domain-lookup');
-    expect(hash1).toBe(hash2);
-  });
-
-  test('ignores leading whitespace', () => {
-    const hash1 = contentHash('  no ip domain-lookup');
-    const hash2 = contentHash('no ip domain-lookup');
-    expect(hash1).toBe(hash2);
-  });
-
-  test('ignores trailing whitespace', () => {
-    const hash1 = contentHash('no ip domain-lookup  ');
-    const hash2 = contentHash('no ip domain-lookup');
-    expect(hash1).toBe(hash2);
-  });
-
-  test('ignores mixed leading/trailing whitespace', () => {
-    const hash1 = contentHash('  no ip domain-lookup  ');
-    const hash2 = contentHash('no ip domain-lookup');
-    expect(hash1).toBe(hash2);
-  });
-
-  test('ignores tabs in leading/trailing whitespace', () => {
-    const hash1 = contentHash('\t\tno ip domain-lookup\t');
-    const hash2 = contentHash('no ip domain-lookup');
-    expect(hash1).toBe(hash2);
-  });
-
-  test('different content produces different hash', () => {
-    const hash1 = contentHash('line A');
-    const hash2 = contentHash('line B');
-    expect(hash1).not.toBe(hash2);
-  });
-
-  test('preserves internal whitespace differences', () => {
-    const hash1 = contentHash('no  ip domain-lookup'); // two spaces
-    const hash2 = contentHash('no ip domain-lookup'); // one space
-    expect(hash1).not.toBe(hash2);
-  });
-
-  test('returns string in base36 format', () => {
-    const hash = contentHash('test line');
-    // base36 contains only 0-9 and a-z
-    expect(hash).toMatch(/^[0-9a-z]+$/);
-  });
-
-  test('handles empty string', () => {
-    const hash = contentHash('');
-    expect(typeof hash).toBe('string');
-    expect(hash.length).toBeGreaterThan(0);
-  });
-
-  test('handles whitespace-only string', () => {
-    const hash1 = contentHash('   ');
-    const hash2 = contentHash('');
-    expect(hash1).toBe(hash2); // trimmed to empty
-  });
-
-  test('handles unicode characters', () => {
-    const hash1 = contentHash('interface 日本語');
-    const hash2 = contentHash('interface 日本語');
-    expect(hash1).toBe(hash2);
-  });
-
-  test('handles long lines', () => {
-    const longLine = 'a'.repeat(10000);
-    const hash = contentHash(longLine);
-    expect(typeof hash).toBe('string');
-    expect(hash.length).toBeGreaterThan(0);
-  });
-
-  test('case sensitive', () => {
-    const hash1 = contentHash('Interface GigabitEthernet0/0');
-    const hash2 = contentHash('interface GigabitEthernet0/0');
-    expect(hash1).not.toBe(hash2);
-  });
-
-  test('handles special characters', () => {
-    const hash1 = contentHash('ip access-list extended BLOCK_RFC1918');
-    const hash2 = contentHash('ip access-list extended BLOCK_RFC1918');
-    expect(hash1).toBe(hash2);
-  });
-
-  test('stability across multiple calls', () => {
-    // Test that the hash function is deterministic
-    const input = 'service password-encryption';
-    const hashes = new Set<string>();
-
-    for (let i = 0; i < 100; i++) {
-      hashes.add(contentHash(input));
-    }
-
-    expect(hashes.size).toBe(1); // All hashes should be identical
-  });
-});
-
-// =============================================================================
-// truncateForPreview Tests
-// =============================================================================
-
-describe('truncateForPreview', () => {
-  test('returns unchanged text when under max length', () => {
-    const short = 'no ip domain-lookup';
-    expect(truncateForPreview(short)).toBe(short);
-  });
-
-  test('trims leading whitespace', () => {
-    const text = '  no ip domain-lookup';
-    expect(truncateForPreview(text)).toBe('no ip domain-lookup');
-  });
-
-  test('trims trailing whitespace', () => {
-    const text = 'no ip domain-lookup  ';
-    expect(truncateForPreview(text)).toBe('no ip domain-lookup');
-  });
-
-  test('truncates long text with ellipsis', () => {
-    const longText = 'a'.repeat(100);
-    const result = truncateForPreview(longText);
-    expect(result.length).toBe(MAX_PREVIEW_LENGTH);
-    expect(result.endsWith('...')).toBe(true);
-  });
-
-  test('respects custom max length', () => {
-    const text = 'This is a test string for truncation';
-    const result = truncateForPreview(text, 20);
-    expect(result.length).toBe(20);
-    expect(result.endsWith('...')).toBe(true);
-  });
-
-  test('handles exact max length', () => {
-    const text = 'a'.repeat(MAX_PREVIEW_LENGTH);
-    const result = truncateForPreview(text);
-    expect(result.length).toBe(MAX_PREVIEW_LENGTH);
-    expect(result.endsWith('...')).toBe(false); // No truncation needed
-  });
-
-  test('handles empty string', () => {
-    expect(truncateForPreview('')).toBe('');
-  });
-
-  test('handles whitespace-only string', () => {
-    expect(truncateForPreview('   ')).toBe('');
-  });
-});
+import { win32 } from 'path';
+import { matchSuppressionGlob } from '@sentriflow/core';
 
 // =============================================================================
 // Shared suppression file helpers
@@ -199,42 +52,6 @@ describe('relativeToSuppressionFile', () => {
   });
   test('returns undefined outside the directory', () => {
     expect(relativeToSuppressionFile(file, pathJoin('/', 'elsewhere', 'r1.cfg'))).toBeUndefined();
-  });
-});
-
-describe('legacyToFileEntry', () => {
-  test('file-level suppression becomes a whole-file entry', () => {
-    const entry = legacyToFileEntry(
-      { type: 'file', filePath: 'r1.cfg', ruleId: 'NET-1', timestamp: Date.UTC(2026, 0, 2) },
-      'r1.cfg',
-      'legacy'
-    );
-    expect(entry).toEqual({ ruleId: 'NET-1', file: 'r1.cfg', reason: 'legacy', created: '2026-01-02' });
-  });
-
-  test('line suppression becomes a match entry; a truncated preview is cut to whole words', () => {
-    const entry = legacyToFileEntry(
-      {
-        type: 'line',
-        filePath: 'r1.cfg',
-        ruleId: 'NET-1',
-        timestamp: 0,
-        contentHash: 'x',
-        lineText: 'snmp-server community verylongstring...',
-      },
-      'r1.cfg',
-      'legacy'
-    );
-    // "verylongstring" may itself be truncated, and match does not split words.
-    expect(entry?.match).toBe('snmp-server community');
-    // The produced entry validates against the shared schema.
-    expect(() => loadSuppressionFile(formatSuppressionFile(entry ? [entry] : []))).not.toThrow();
-  });
-
-  test('line suppression without preview text cannot be migrated', () => {
-    expect(
-      legacyToFileEntry({ type: 'line', filePath: 'r1.cfg', ruleId: 'NET-1', timestamp: 0 }, 'r1.cfg', 'x')
-    ).toBeNull();
   });
 });
 
@@ -477,48 +294,6 @@ describe('suppress this occurrence on duplicate lines (review)', () => {
   });
 });
 
-describe('planLegacyMigration', () => {
-  const target = (s: { filePath: string }) => ({
-    suppressionFile: SFILE,
-    absPath: pathJoin(ROOT, s.filePath),
-  });
-
-  test('converts line and file suppressions, dedupes and skips unmigratable ones', () => {
-    const plan = planLegacyMigration(
-      [
-        { type: 'file', filePath: 'configs/r1.cfg', ruleId: 'NET-1', timestamp: 0 },
-        { type: 'file', filePath: 'configs/r1.cfg', ruleId: 'NET-1', timestamp: 1 },
-        { type: 'line', filePath: 'configs/r1.cfg', ruleId: 'NET-2', timestamp: 0, contentHash: 'h', lineText: 'enable password x' },
-        { type: 'line', filePath: 'configs/r1.cfg', ruleId: 'NET-3', timestamp: 0, contentHash: 'h' },
-      ],
-      target,
-      'migrated'
-    );
-    expect(plan.migrated).toHaveLength(3);
-    expect(plan.skipped.map((s) => s.ruleId)).toEqual(['NET-3']);
-    const entries = plan.entries.get(SFILE) ?? [];
-    expect(entries.map((e) => [e.ruleId, e.file, e.match])).toEqual([
-      ['NET-1', 'configs/r1.cfg', undefined],
-      ['NET-2', 'configs/r1.cfg', 'enable password x'],
-    ]);
-    // The planned file is valid for the CLI.
-    expect(() => loadSuppressionFile(formatSuppressionFile(entries))).not.toThrow();
-  });
-
-  test('files outside the suppression file directory or without a target are skipped', () => {
-    const plan = planLegacyMigration(
-      [
-        { type: 'file', filePath: '../outside.cfg', ruleId: 'NET-1', timestamp: 0 },
-        { type: 'file', filePath: 'r1.cfg', ruleId: 'NET-1', timestamp: 0 },
-      ],
-      (s) => (s.filePath === 'r1.cfg' ? undefined : target(s)),
-      'x'
-    );
-    expect(plan.migrated).toHaveLength(0);
-    expect(plan.skipped).toHaveLength(2);
-  });
-});
-
 describe('entryDisplayPath', () => {
   test('shows entries relative to the workspace folder', () => {
     const nested = pathJoin(ROOT, 'site', '.sentriflow-suppressions.json');
@@ -537,5 +312,311 @@ describe('bundled JSON schema', () => {
       'utf-8'
     );
     expect(JSON.parse(bundled)).toEqual(JSON.parse(core));
+  });
+});
+
+// =============================================================================
+// Suppress from the Explorer: files, folders and workspace roots
+// =============================================================================
+
+describe('suppressionPattern', () => {
+  const w = pathJoin('/', 'w');
+  test('a file is its relative path, a folder <rel>/**, the root itself **', () => {
+    expect(suppressionPattern(w, { absPath: pathJoin(w, 'configs', 'a.cfg'), isDirectory: false })).toBe('configs/a.cfg');
+    expect(suppressionPattern(w, { absPath: pathJoin(w, 'configs'), isDirectory: true })).toBe('configs/**');
+    expect(suppressionPattern(w, { absPath: pathJoin(w, 'configs', 'site'), isDirectory: true })).toBe('configs/site/**');
+    expect(suppressionPattern(w, { absPath: w, isDirectory: true })).toBe('**');
+  });
+  test('paths outside the root are refused; a name that starts like the root is not inside it', () => {
+    expect(suppressionPattern(w, { absPath: pathJoin('/', 'elsewhere', 'a.cfg'), isDirectory: false })).toBeUndefined();
+    expect(suppressionPattern(w, { absPath: pathJoin('/', 'w2', 'a.cfg'), isDirectory: false })).toBeUndefined();
+    expect(suppressionPattern(w, { absPath: pathJoin('/', 'w2'), isDirectory: true })).toBeUndefined();
+    expect(suppressionPattern(w, { absPath: pathJoin('/'), isDirectory: true })).toBeUndefined();
+  });
+  test('a file or folder whose name starts with two dots is inside', () => {
+    expect(suppressionPattern(w, { absPath: pathJoin(w, '..lab'), isDirectory: true })).toBe('..lab/**');
+  });
+});
+
+describe('planPathSuppressions', () => {
+  const w1 = pathJoin('/', 'w1');
+  const w2 = pathJoin('/', 'w2');
+  const locate = (root: string): string => pathJoin(root, '.sentriflow-suppressions.json');
+
+  test('each path goes to the file of the folder that owns it; outside paths are refused', () => {
+    const plan = planPathSuppressions(
+      [
+        { absPath: pathJoin(w1, 'a.cfg'), isDirectory: false },
+        { absPath: pathJoin(w2, 'site'), isDirectory: true },
+        { absPath: w2, isDirectory: true },
+        { absPath: pathJoin('/', 'tmp', 'x.cfg'), isDirectory: false },
+      ],
+      [w1, w2],
+      locate
+    );
+    expect(plan.writes).toEqual([
+      { suppressionFile: locate(w1), root: w1, file: 'a.cfg' },
+      { suppressionFile: locate(w2), root: w2, file: 'site/**' },
+      { suppressionFile: locate(w2), root: w2, file: '**' },
+    ]);
+    expect(plan.refused).toEqual([pathJoin('/', 'tmp', 'x.cfg')]);
+  });
+
+  test('nested workspace folders: the innermost owns the path, whatever the order', () => {
+    const w = pathJoin('/', 'w');
+    const inner = pathJoin(w, 'inner');
+    for (const roots of [[w, inner], [inner, w]]) {
+      const plan = planPathSuppressions([{ absPath: pathJoin(inner, 'a.cfg'), isDirectory: false }], roots, locate);
+      expect(plan.writes).toEqual([{ suppressionFile: locate(inner), root: inner, file: 'a.cfg' }]);
+      const root = planPathSuppressions([{ absPath: inner, isDirectory: true }], roots, locate);
+      expect(root.writes).toEqual([{ suppressionFile: locate(inner), root: inner, file: '**' }]);
+    }
+  });
+
+  test('the same target twice is one write; no roots refuses everything', () => {
+    const t = { absPath: pathJoin(w1, 'a.cfg'), isDirectory: false };
+    expect(planPathSuppressions([t, t], [w1], locate).writes).toHaveLength(1);
+    expect(planPathSuppressions([t, t], [], locate)).toEqual({ writes: [], refused: [t.absPath] });
+  });
+});
+
+describe('rulesWithFindings', () => {
+  const w = pathJoin('/', 'w');
+  const diagnostics = [
+    { absPath: pathJoin(w, 'configs', 'a.cfg'), ruleIds: ['R1', 'R1', 'R2'] },
+    { absPath: pathJoin(w, 'other', 'b.cfg'), ruleIds: ['R3'] },
+    { absPath: pathJoin(w, 'configsx', 'c.cfg'), ruleIds: ['R4'] },
+  ];
+  test('counts the findings under a folder, most first, then by id', () => {
+    expect(rulesWithFindings(diagnostics, [{ absPath: pathJoin(w, 'configs'), isDirectory: true }])).toEqual([
+      { ruleId: 'R1', findings: 2 },
+      { ruleId: 'R2', findings: 1 },
+    ]);
+  });
+  test('a file target counts that file only; several targets add up; ties sort by id', () => {
+    expect(
+      rulesWithFindings(diagnostics, [
+        { absPath: pathJoin(w, 'other', 'b.cfg'), isDirectory: false },
+        { absPath: pathJoin(w, 'configsx', 'c.cfg'), isDirectory: false },
+      ])
+    ).toEqual([
+      { ruleId: 'R3', findings: 1 },
+      { ruleId: 'R4', findings: 1 },
+    ]);
+    expect(rulesWithFindings(diagnostics, [{ absPath: w, isDirectory: true }]).map((r) => r.ruleId)).toEqual([
+      'R1',
+      'R2',
+      'R3',
+      'R4',
+    ]);
+    expect(rulesWithFindings(diagnostics, [{ absPath: pathJoin(w, 'configs'), isDirectory: false }])).toEqual([]);
+  });
+});
+
+describe('suppressionLabel', () => {
+  test('* reads All rules with its path; any other id is itself', () => {
+    expect(ALL_RULES).toBe('*');
+    expect(suppressionLabel('*', 'configs/**')).toBe('All rules \u2014 configs/**');
+    expect(suppressionLabel('NET-001', 'a.cfg')).toBe('NET-001');
+  });
+});
+
+describe('suppressPathsMessage', () => {
+  test('says how many rules for which paths, or that they were there already', () => {
+    expect(suppressPathsMessage(['NET-1'], ['a.cfg'], { added: 1, existing: 0 })).toBe(
+      'SentriFlow: Suppressed 1 rule for a.cfg'
+    );
+    expect(suppressPathsMessage(['NET-1', 'NET-2'], ['a.cfg', 'lab/**'], { added: 3, existing: 1 })).toBe(
+      'SentriFlow: Suppressed 2 rules for a.cfg, lab/** (1 entry was already there)'
+    );
+    expect(suppressPathsMessage(['*'], ['**'], { added: 1, existing: 0 })).toBe('SentriFlow: Suppressed all rules for **');
+    expect(suppressPathsMessage(['NET-1'], ['a.cfg'], { added: 0, existing: 1 })).toBe(
+      'SentriFlow: Already suppressed: 1 rule for a.cfg'
+    );
+  });
+});
+
+describe('the findings a new suppression hides at once', () => {
+  const w = pathJoin('/', 'w');
+  const inner = pathJoin(w, 'inner');
+  const locate = (root: string): string => pathJoin(root, '.sentriflow-suppressions.json');
+
+  test('coveredByWrites matches files the way a scan applies the entries', () => {
+    const { writes } = planPathSuppressions(
+      [
+        { absPath: pathJoin(w, 'lab'), isDirectory: true },
+        { absPath: pathJoin(w, 'r1.cfg'), isDirectory: false },
+      ],
+      [w, inner],
+      locate
+    );
+    expect(coveredByWrites(pathJoin(w, 'lab', 'x', 'a.cfg'), writes, [w, inner])).toBe(true);
+    expect(coveredByWrites(pathJoin(w, 'r1.cfg'), writes, [w, inner])).toBe(true);
+    expect(coveredByWrites(pathJoin(w, 'r2.cfg'), writes, [w, inner])).toBe(false);
+    expect(coveredByWrites(pathJoin(w, 'labx', 'a.cfg'), writes, [w, inner])).toBe(false);
+    const root = planPathSuppressions([{ absPath: w, isDirectory: true }], [w, inner], locate).writes;
+    expect(coveredByWrites(pathJoin(w, 'any', 'b.cfg'), root, [w, inner])).toBe(true);
+    // inner has a suppression file of its own, which a scan of its files uses
+    expect(coveredByWrites(pathJoin(inner, 'b.cfg'), root, [w, inner])).toBe(false);
+    expect(coveredByWrites(pathJoin('/', 'elsewhere', 'b.cfg'), root, [w, inner])).toBe(false);
+  });
+
+  test('withoutSuppressedFindings drops only SentriFlow findings of the rules, all of them for *', () => {
+    const diags = [
+      { source: 'SentriFlow', code: 'R1' },
+      { source: 'SentriFlow', code: { value: 'r2', target: 'https://example.invalid' } },
+      { source: 'SentriFlow', code: 'R3' },
+      { source: 'sentriflow-vendor', code: 'vendor-undetected' },
+      { source: 'other', code: 'R1' },
+    ];
+    expect(withoutSuppressedFindings(diags, ['R1', 'R2'])).toEqual(diags.slice(2));
+    expect(withoutSuppressedFindings(diags, ['*'])).toEqual(diags.slice(3));
+    // a SentriFlow diagnostic without a rule id is not a rule finding
+    const noRule = [{ source: 'SentriFlow' }, { source: 'SentriFlow', code: 'R1' }];
+    expect(withoutSuppressedFindings(noRule, ['*'])).toEqual(noRule.slice(0, 1));
+    expect(withoutSuppressedFindings(diags, [])).toEqual(diags);
+  });
+});
+
+describe('SuppressionFileStore with * entries', () => {
+  test('add, duplicate, remove and a file the CLI accepts', () => {
+    const fs = memFs();
+    const store = new SuppressionFileStore(fs, NOW);
+    const entry = { ruleId: '*', file: 'configs/**', reason: 'r' };
+    expect(store.add(SFILE, entry)).toBe(true);
+    expect(store.add(SFILE, { ...entry, reason: 'another' })).toBe(false);
+    expect(store.add(SFILE, { ...entry, file: '**' })).toBe(true);
+    const text = fs.files.get(SFILE) ?? '';
+    expect(loadSuppressionFile(text).entries).toEqual([entry, { ...entry, file: '**' }]);
+    const out = store.apply([fail('NET-1', 0), fail('NET-2', 0)], {
+      text: 'hostname r1',
+      absPath: pathJoin(ROOT, 'configs', 'r1.cfg'),
+      suppressionFile: SFILE,
+    });
+    expect(out.kept).toEqual([]);
+    expect(store.remove(SFILE, (e) => sameSuppressionEntry(e, entry))).toBe(1);
+    expect(store.load(SFILE).all).toEqual([{ ...entry, file: '**' }]);
+  });
+});
+
+describe('names with glob characters are written escaped', () => {
+  const w = pathJoin('/', 'w');
+  const sf = pathJoin(w, '.sentriflow-suppressions.json');
+  const locate = (root: string): string => pathJoin(root, '.sentriflow-suppressions.json');
+
+  test('suppressionPattern escapes *, ?, [, ], {, } and \\ in names; the /** suffix stays a glob', () => {
+    expect(suppressionPattern(w, { absPath: pathJoin(w, 'a?'), isDirectory: true })).toBe('a\\?/**');
+    expect(suppressionPattern(w, { absPath: pathJoin(w, '*'), isDirectory: true })).toBe('\\*/**');
+    expect(suppressionPattern(w, { absPath: pathJoin(w, '[x]'), isDirectory: true })).toBe('\\[x\\]/**');
+    expect(suppressionPattern(w, { absPath: pathJoin(w, '{a,b}'), isDirectory: true })).toBe('\\{a,b\\}/**');
+    expect(suppressionPattern(w, { absPath: pathJoin(w, 'r*.cfg'), isDirectory: false })).toBe('r\\*.cfg');
+    // on POSIX a backslash is part of the name
+    expect(suppressionPattern(w, { absPath: pathJoin(w, 'a\\b.cfg'), isDirectory: false })).toBe('a\\\\b.cfg');
+    expect(suppressionPattern(w, { absPath: pathJoin(w, 'lab', 'r1.cfg'), isDirectory: false })).toBe('lab/r1.cfg');
+  });
+
+  test('each written pattern matches its own path and not its siblings', () => {
+    const cases: [string, boolean, string, string][] = [
+      // [name, isDirectory, a path under it, a sibling]
+      ['a?', true, 'a?/x.cfg', 'ab/x.cfg'],
+      ['*', true, '*/x.cfg', 'prod/x.cfg'],
+      ['[x]', true, '[x]/y.cfg', 'x/y.cfg'],
+      ['r*.cfg', false, 'r*.cfg', 'r1.cfg'],
+      ['a\\b.cfg', false, 'a\\b.cfg', 'a/b.cfg'],
+    ];
+    for (const [name, isDirectory, inside, sibling] of cases) {
+      const pattern = suppressionPattern(w, { absPath: pathJoin(w, name), isDirectory }) ?? '';
+      expect({ name, inside: matchSuppressionGlob(pattern, inside) }).toEqual({ name, inside: true });
+      expect({ name, sibling: matchSuppressionGlob(pattern, sibling) }).toEqual({ name, sibling: false });
+      const { writes } = planPathSuppressions([{ absPath: pathJoin(w, name), isDirectory }], [w], locate);
+      expect(coveredByWrites(pathJoin(w, ...inside.split('/')), writes, [w])).toBe(true);
+      expect(coveredByWrites(pathJoin(w, ...sibling.split('/')), writes, [w])).toBe(false);
+    }
+  });
+
+  test('the editor actions write the file escaped; a scan matches it against the raw path', () => {
+    const file = pathJoin(w, 'lab', 'r*.cfg');
+    expect(suppressionFileValue(sf, file)).toBe('lab/r\\*.cfg');
+    expect(relativeToSuppressionFile(sf, file)).toBe('lab/r*.cfg');
+    expect(matchSuppressionGlob(suppressionFileValue(sf, file) ?? '', relativeToSuppressionFile(sf, file) ?? '')).toBe(true);
+    expect(matchSuppressionGlob(suppressionFileValue(sf, file) ?? '', 'lab/r1.cfg')).toBe(false);
+  });
+
+  test('a name that starts with two dots is inside, for writing and for scanning', () => {
+    expect(relativeToSuppressionFile(sf, pathJoin(w, '..lab', 'x.cfg'))).toBe('..lab/x.cfg');
+    expect(relativeToSuppressionFile(sf, pathJoin(w, '..', 'x.cfg'))).toBeUndefined();
+    const { writes } = planPathSuppressions([{ absPath: pathJoin(w, '..lab'), isDirectory: true }], [w], locate);
+    expect(writes.map((x) => x.file)).toEqual(['..lab/**']);
+    expect(matchSuppressionGlob('..lab/**', relativeToSuppressionFile(sf, pathJoin(w, '..lab', 'x.cfg')) ?? '')).toBe(true);
+  });
+
+  test('Windows: backslash separators become / before escaping, never escapes', () => {
+    const root = 'C:\\w';
+    expect(suppressionPattern(root, { absPath: 'C:\\w\\lab\\r1.cfg', isDirectory: false }, win32)).toBe('lab/r1.cfg');
+    expect(suppressionPattern(root, { absPath: 'C:\\w\\site\\[x]', isDirectory: true }, win32)).toBe('site/\\[x\\]/**');
+    expect(suppressionPattern(root, { absPath: 'C:\\w', isDirectory: true }, win32)).toBe('**');
+    expect(suppressionPattern(root, { absPath: 'D:\\w\\a.cfg', isDirectory: false }, win32)).toBeUndefined();
+    expect(suppressionPattern(root, { absPath: 'C:\\w2\\a.cfg', isDirectory: false }, win32)).toBeUndefined();
+    expect(suppressionPattern(root, { absPath: 'C:\\w\\..lab', isDirectory: true }, win32)).toBe('..lab/**');
+    const wsf = 'C:\\w\\.sentriflow-suppressions.json';
+    expect(relativeToSuppressionFile(wsf, 'C:\\w\\lab\\[1].cfg', win32)).toBe('lab/[1].cfg');
+    expect(suppressionFileValue(wsf, 'C:\\w\\lab\\[1].cfg', win32)).toBe('lab/\\[1\\].cfg');
+    expect(matchSuppressionGlob('lab/\\[1\\].cfg', 'lab/[1].cfg')).toBe(true);
+    expect(relativeToSuppressionFile(wsf, 'C:\\other\\x.cfg', win32)).toBeUndefined();
+  });
+});
+
+describe('the store with message, expiry and escapes', () => {
+  test('entries that differ only in message are different: add writes both, remove takes one', () => {
+    const fs = memFs();
+    const store = new SuppressionFileStore(fs, NOW);
+    const snmp = { ruleId: '*', file: 'lab/**', message: 'SNMP', reason: 'r' };
+    const telnet = { ...snmp, message: 'Telnet' };
+    expect(store.add(SFILE, snmp)).toBe(true);
+    expect(store.add(SFILE, telnet)).toBe(true);
+    // a narrower entry does not make the whole-file entry "already there"
+    expect(store.add(SFILE, { ruleId: '*', file: 'lab/**', reason: 'r' })).toBe(true);
+    expect(store.remove(SFILE, (e) => sameSuppressionEntry(e, snmp))).toBe(1);
+    expect(store.load(SFILE).all.map((e) => e.message)).toEqual(['Telnet', undefined]);
+  });
+
+  test('an expired * entry is listed but not applied, and adding it again replaces it', () => {
+    const expired = { ruleId: '*', file: '**', reason: 'old', expires: '2026-01-01' };
+    const fs = memFs({ [SFILE]: formatSuppressionFile([expired]) });
+    const store = new SuppressionFileStore(fs, NOW);
+    expect(store.load(SFILE).all).toHaveLength(1);
+    expect(store.load(SFILE).active).toHaveLength(0);
+    const out = store.apply([fail('NET-1', 0), fail('NET-2', 0)], {
+      text: 'hostname r1',
+      absPath: pathJoin(ROOT, 'r1.cfg'),
+      suppressionFile: SFILE,
+    });
+    expect(out.kept).toHaveLength(2);
+    expect(store.add(SFILE, { ruleId: '*', file: '**', reason: 'new' })).toBe(true);
+    expect(store.load(SFILE).all).toEqual([{ ruleId: '*', file: '**', reason: 'new' }]);
+    // an active one stays "already there"
+    expect(store.add(SFILE, { ruleId: '*', file: '**', reason: 'again' })).toBe(false);
+  });
+
+  test('display paths keep escapes; a nested suppression file prefixes its folder', () => {
+    expect(entryDisplayPath(ROOT, SFILE, { ruleId: '*', file: 'a\\?/**', reason: 'x' })).toBe('a\\?/**');
+    const nested = pathJoin(ROOT, 'si?e', '.sentriflow-suppressions.json');
+    expect(entryDisplayPath(ROOT, nested, { ruleId: '*', file: '**', reason: 'x' })).toBe('si\\?e/**');
+  });
+
+  test('a symbolic link in place of the suppression file is not written through', async () => {
+    const { mkdtempSync, symlinkSync, existsSync: exists, rmSync } = await import('fs');
+    const { tmpdir } = await import('os');
+    const dir = mkdtempSync(pathJoin(tmpdir(), 'sf-link-'));
+    try {
+      const target = pathJoin(dir, 'outside-target.json');
+      const file = pathJoin(dir, '.sentriflow-suppressions.json');
+      symlinkSync(target, file);
+      const store = new SuppressionFileStore(undefined, NOW);
+      expect(() => store.add(file, { ruleId: '*', file: '**', reason: 'r' })).toThrow(/symbolic link/);
+      expect(exists(target)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

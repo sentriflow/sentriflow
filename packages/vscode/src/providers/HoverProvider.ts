@@ -1,16 +1,20 @@
 import * as vscode from 'vscode';
 import type { IRule } from '@sentriflow/core';
 import { ruleIdOf } from '../services/diagnosticCode';
+import { frameworkIndex, isBuiltInRule } from '../frameworks/bundled';
+import type { FrameworkIndex } from '../frameworks/frameworkIndex';
+import { relatedControlsMarkdown } from '../frameworks/frameworkText';
 
 /**
  * Hover provider for SentriFlow diagnostics.
- * Shows category, tags, description, and remediation when hovering over violations.
+ * Shows category, tags, related controls, description, and remediation when hovering over violations.
  * Handles multiple stacked diagnostics at the same position.
  */
 export class SentriFlowHoverProvider implements vscode.HoverProvider {
   constructor(
     private diagnosticCollection: vscode.DiagnosticCollection,
-    private getRuleById: (id: string) => IRule | undefined
+    private getRuleById: (id: string) => IRule | undefined,
+    private frameworks: FrameworkIndex = frameworkIndex
   ) {}
 
   provideHover(
@@ -76,6 +80,14 @@ export class SentriFlowHoverProvider implements vscode.HoverProvider {
           markdown.appendMarkdown(`- \`${tag.type}\`: **${tag.label}**${text}${score}\n`);
         }
         markdown.appendMarkdown('\n');
+      }
+
+      // Related controls (decision 0022: related, never an assessment), for
+      // built-in rules only: a custom rule or another extension's rule that
+      // reuses a mapped id was never checked against the frameworks
+      const related = isBuiltInRule(rule) ? relatedControlsMarkdown(this.frameworks.controlsForRule(rule.id)) : undefined;
+      if (related !== undefined) {
+        markdown.appendMarkdown(`${related}\n`);
       }
 
       // Description

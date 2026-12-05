@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-05
+
+### Added
+
+- **`sentriflow version`:** prints the CLI, core engine and Node.js versions and the number of built-in rules. `-v` or `--vendor` without a value keeps its error and exit code and now adds a hint (the same hint follows an unknown vendor given with `-v` when scanning one file or stdin, with `sanitize`, or with no file; directory and multi-file scans report the unknown vendor per file, without it) that `-v` is short for `--vendor` and the version is printed by `-V`, `--version` or `sentriflow version`. `sentriflow --help` starts with the version. `-V` and `--version` are unchanged and still print the bare version number. A file named `version` in the current directory is scanned as `./version`, like `sanitize`.
+- **`"ruleId": "*"` in `.sentriflow-suppressions.json`** suppresses every rule for the entry's files (through `@sentriflow/core`): suppressed findings do not count towards `--fail-on`, and SARIF marks each with an `external` suppression and the entry's reason. A `reason` is still required. 0.14.0 and earlier ignore such an entry.
+- **Escaped names in `.sentriflow-suppressions.json`** (through `@sentriflow/core`): `\` before `*`, `?`, `[`, `]`, `{`, `}` or `\` makes it literal, so an entry can name a file or folder such as `lab?` exactly. 0.14.0 and earlier read the escaping backslash as a folder separator, so such an entry for one rule does not apply to the path it names there and applies to other paths instead (`lab\?/**` reads as `lab/?/**`); upgrade before relying on such entries. On Linux and macOS a backslash in a file name is part of the name. A folder whose name starts with two dots (`..lab`) is now inside the suppression file's directory; such entries were ignored.
+
+### Changed
+
+- **A `\` separator right before `*`, `?`, `[`, `]`, `{`, `}` or `\` in a suppression-file `file` value is now an escape** (through `@sentriflow/core`): `configs\*.cfg` and `sub\**` no longer match `configs/r1.cfg` or `sub/deep/r1.cfg`; write `configs/*.cfg` and `sub/**`.
+- **`sentriflow -v <file>` or `-v <unknown>` with nothing else** now reports the unknown vendor with the hint and exits 2; it printed the help and exited 0.
+
 ## [0.14.0] - 2026-12-05
 
 See the root CHANGELOG for the rule changes in this release. Several rules now report settings that are missing, and some findings changed level, so `--fail-on` results can change (see Breaking there).

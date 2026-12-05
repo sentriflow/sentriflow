@@ -388,7 +388,7 @@ export class CustomRulesLoader {
       // Show warning message with option to view details
       vscode.window
         .showWarningMessage(
-          `${duplicates.length} duplicate custom rule ID(s) found. Later files override earlier ones.`,
+          `SentriFlow: ${duplicates.length} duplicate custom rule ID(s) found. Later files override earlier ones.`,
           'View Details'
         )
         .then(choice => {

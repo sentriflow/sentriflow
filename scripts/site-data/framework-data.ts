@@ -4,10 +4,10 @@
 // The mapping files are validated against this repository's rules. The site
 // may be built from an older engine (the latest release tag, while content
 // comes from main), so the mappings are first restricted to the rules the
-// engine root has (preflight A5). A CIS mapping whose rule runs on none of the
-// benchmark's platforms is a mapping error and fails the build (preflight E4).
+// engine root has. A CIS mapping whose rule runs on none of the
+// benchmark's platforms is a mapping error and fails the build.
 
-import { REVIEWED_FRAMEWORKS } from '../../packages/site/src/lib/flags.mjs';
+import { REVIEWED_FRAMEWORKS } from '../../packages/rules-default/src/reviewed-frameworks.mjs';
 import { SiteDataError } from './engine';
 import { benchmarkVendorProblems, filterToRules, frameworkRefsByRule, listingSource, type Framework } from './frameworks';
 import type { SiteFramework, SiteRule } from './types';
@@ -20,8 +20,7 @@ export const FRAMEWORK_PAGE_MIN_RULES = 5;
  * `frameworks` with its refs, and returns the site data frameworks. `flag` is
  * FRAMEWORKS_PUBLISHED: a framework is published when it is on, its slug is in
  * `reviewed` (REVIEWED_FRAMEWORKS: its independent review has passed, decisions
- * 0022 and 0025) and it has at least FRAMEWORK_PAGE_MIN_RULES related rules
- * (preflight A7).
+ * 0022 and 0025) and it has at least FRAMEWORK_PAGE_MIN_RULES related rules.
  */
 export function buildFrameworks(frameworks: Framework[], rules: SiteRule[], flag: boolean, reviewed: readonly string[] = REVIEWED_FRAMEWORKS): SiteFramework[] {
     const live = filterToRules(frameworks, new Set(rules.map((r) => r.id)));

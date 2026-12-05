@@ -50,6 +50,9 @@ sentriflow --list-categories
 # Print a copy of a config that is safe to share
 sentriflow sanitize router.conf > router.sanitised.cfg
 
+# Print the CLI, core engine and Node.js versions and the rule count
+sentriflow version
+
 # Read from stdin
 cat router.conf | sentriflow -
 ```
@@ -57,20 +60,37 @@ cat router.conf | sentriflow -
 ## Usage
 
 ```
-Usage: sentriflow [options] [files...]
+Usage: sentriflow [options] [command] [files...]
 
-SentriFlow Network Configuration Validator
+SentriFlow Network Configuration Validator, version 0.14.0
 
 Arguments:
   files                           Path(s) to configuration file(s) (supports
                                   multiple files)
 
-Options:
-  -V, --version                   output the version number
-  -h, --help                      display help for command
+Commands:
+  sanitize [options] <file>       Print a config with secrets and identity
+                                  replaced, and a report by category on stderr
+  version                         Print the CLI, core engine and Node.js
+                                  versions and the number of built-in rules
 ```
 
-Use `-` as the file to read from stdin.
+The head of `sentriflow --help` is shown above; run it for every option. Use `-` as the file to read from stdin.
+
+### Version
+
+`sentriflow -V` (or `--version`) prints the CLI version number and nothing else. `sentriflow version` adds the core engine and Node.js versions and the number of built-in rules, which is what to paste into a bug report:
+
+<!-- rule-sample:start -->
+```
+SentriFlow CLI    0.14.0
+@sentriflow/core  0.14.0
+Built-in rules    598
+Node.js           22.23.5
+```
+<!-- rule-sample:end -->
+
+Under Bun, the last line also names the Bun version, for example `Node.js           24.3.0 (Bun 1.3.4)`. `-v` is short for `--vendor`, not for the version: without a value the CLI prints a hint pointing to `-V`. A file named `version` in the current directory is scanned as `./version`; `--` does not escape the word, so `sentriflow -- version` still prints the version block and scans nothing.
 
 ### Output Options
 
@@ -183,7 +203,7 @@ snmp-server community public RO
 
 Directives: `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable` / `sentriflow-enable` ranges and `sentriflow-disable-file`. When a rule reports several findings on one line, `RULE:word` (inline) or the `message` field (suppression file) targets the finding whose message contains that word; a bare rule ID suppresses all of them. `sentriflow-enable RULE` also ends `RULE:word` ranges.
 
-The suppression file is read from the current working directory only (`--suppressions <path>` picks another; `--no-suppressions` ignores all suppressions). Suppressed findings do not affect the exit code and are counted on stderr. See the [suppressions guide](https://docs.sentriflow.com.au/cli/suppressions).
+In the suppression file, `"file": "lab/**"` applies to every file under `lab`, `"file": "**"` to every file under the file's directory, and `"ruleId": "*"` to every rule (also rules added later, so use it sparingly). A backslash before `*`, `?`, `[`, `]`, `{`, `}` or `\` makes it literal, for names that contain them (`"lab\\?/**"` applies to the folder `lab?` only); use `/` between folders. 0.14.0 and earlier read that backslash as a folder separator, so such an entry does not apply to the path it names there; use 0.15.0 or later with them. The suppression file is read from the current working directory only (`--suppressions <path>` picks another; `--no-suppressions` ignores all suppressions). Suppressed findings do not affect the exit code and are counted on stderr. See the [suppressions guide](https://docs.sentriflow.com.au/cli/suppressions).
 
 ## Output Formats
 

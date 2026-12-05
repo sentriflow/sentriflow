@@ -2,7 +2,7 @@
   "name": "sentriflow-vscode",
   "displayName": "SentriFlow — Network Config Linter",
   "description": "Finds security and operational issues in network device configurations from Cisco, Juniper, Arista, Palo Alto, Fortinet and more.",
-  "version": "0.6.1",
+  "version": "0.8.0",
   "license": "Apache-2.0",
   "icon": "images/icon.png",
   "galleryBanner": {
@@ -10,6 +10,10 @@
     "theme": "dark"
   },
   "homepage": "https://www.sentriflow.com.au",
+  "author": {
+    "name": "Evgeny Danilchenko",
+    "email": "support@sentriflow.com.au"
+  },
   "bugs": {
     "url": "https://github.com/sentriflow/sentriflow/issues"
   },
@@ -197,10 +201,22 @@
         "icon": "$(filter)"
       },
       {
+        "command": "sentriflow.filterByFramework",
+        "title": "Filter by Framework...",
+        "category": "SentriFlow",
+        "icon": "$(filter)"
+      },
+      {
         "command": "sentriflow.focusRulesView",
         "title": "Show Rules Panel",
         "category": "SentriFlow",
         "icon": "$(list-tree)"
+      },
+      {
+        "command": "sentriflow.getStarted",
+        "title": "Get Started",
+        "category": "SentriFlow",
+        "icon": "$(book)"
       },
       {
         "command": "sentriflow.disableTreeItem",
@@ -305,6 +321,10 @@
         "icon": "$(file-code)"
       },
       {
+        "command": "sentriflow.suppressInExplorer",
+        "title": "SentriFlow: Suppress..."
+      },
+      {
         "command": "sentriflow.removeSuppression",
         "title": "Remove Suppression",
         "category": "SentriFlow",
@@ -327,12 +347,6 @@
         "title": "Show Suppressions",
         "category": "SentriFlow",
         "icon": "$(circle-slash)"
-      },
-      {
-        "command": "sentriflow.migrateSuppressions",
-        "title": "Migrate Suppressions to Shared File",
-        "category": "SentriFlow",
-        "icon": "$(git-commit)"
       }
     ],
     "menus": {
@@ -358,6 +372,11 @@
           "command": "sentriflow.scanBulk",
           "group": "navigation",
           "when": "resourceExtname =~ /^\\.(conf|config|cfg|ios|junos|txt|eos|nxos|routeros|vyos|panos|sros|vrp|exos|voss)$/"
+        },
+        {
+          "command": "sentriflow.suppressInExplorer",
+          "group": "navigation@9",
+          "when": "explorerResourceIsFolder || resourceExtname =~ /^\\.(conf|config|cfg|ios|junos|txt|eos|nxos|routeros|vyos|panos|sros|vrp|exos|voss)$/"
         }
       ],
       "commandPalette": [
@@ -430,6 +449,10 @@
           "when": "false"
         },
         {
+          "command": "sentriflow.suppressInExplorer",
+          "when": "false"
+        },
+        {
           "command": "sentriflow.removeSuppression",
           "when": "false"
         },
@@ -450,6 +473,16 @@
           "group": "navigation@2"
         },
         {
+          "command": "sentriflow.filterByFramework",
+          "when": "view == sentriflowRules",
+          "group": "navigation@3"
+        },
+        {
+          "command": "sentriflow.getStarted",
+          "when": "view == sentriflowRules",
+          "group": "9_help@1"
+        },
+        {
           "command": "sentriflow.refreshIPTree",
           "when": "view == sentriflowIPAddresses",
           "group": "navigation@1"
@@ -468,12 +501,12 @@
       "view/item/context": [
         {
           "command": "sentriflow.disableTreeItem",
-          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-enabled$/",
+          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|framework|control|rule)(-custom)?-(enabled|partial)$/",
           "group": "inline@1"
         },
         {
           "command": "sentriflow.enableTreeItem",
-          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-disabled$/",
+          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|framework|control|rule)(-custom)?-(disabled|partial)$/",
           "group": "inline@1"
         },
         {
@@ -483,12 +516,12 @@
         },
         {
           "command": "sentriflow.disableTreeItem",
-          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-enabled$/",
+          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|framework|control|rule)(-custom)?-(enabled|partial)$/",
           "group": "1_toggle@1"
         },
         {
           "command": "sentriflow.enableTreeItem",
-          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|rule)(-custom)?-disabled$/",
+          "when": "view == sentriflowRules && viewItem =~ /^(pack|vendor|category|framework|control|rule)(-custom)?-(disabled|partial)$/",
           "group": "1_toggle@1"
         },
         {
@@ -614,6 +647,11 @@
           "default": true,
           "description": "Show detected vendor name in the status bar"
         },
+        "sentriflow.revealResultsOnScan": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open the Problems view when a scan you start finds issues. Scans that run as you open, edit or save a file never open it."
+        },
         "sentriflow.enableDefaultRules": {
           "type": "boolean",
           "default": true,
@@ -625,12 +663,12 @@
             "type": "string"
           },
           "default": [],
-          "description": "List of rule pack names to block from loading (e.g., [\"acme-security\"])"
+          "description": "Names of rule packs that are turned off (e.g., [\"acme-security\"]). Their rules do not run and their disables requests stop applying. A pack from another extension stays listed in the Rules view and 'SentriFlow: Show Rule Packs' as disabled, and Enable there takes it off this list."
         },
-        "sentriflow.packVendorOverrides": {
+        "sentriflow.packOverrides": {
           "type": "object",
           "default": {},
-          "description": "Per-pack vendor settings. Use the 'SentriFlow: Show Rule Packs' command to manage.",
+          "description": "Vendors and categories turned off per rule pack, keyed by pack name. A vendor applies to files of that vendor; a category applies to the whole pack. Managed from the Rules view and the 'SentriFlow: Show Rule Packs' command.",
           "additionalProperties": {
             "type": "object",
             "properties": {
@@ -638,9 +676,18 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "description": "Vendor ids whose rules in this pack do not run on files of that vendor ('common' for rules that name no vendor)."
+              },
+              "disabledCategories": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Categories whose rules in this pack do not run ('Uncategorized' for rules that name none)."
               }
-            }
+            },
+            "additionalProperties": false
           }
         },
         "sentriflow.disabledRules": {
@@ -657,16 +704,18 @@
             "vendor",
             "category",
             "category-vendor",
-            "vendor-category"
+            "vendor-category",
+            "framework"
           ],
           "enumDescriptions": [
             "Pack → Vendor → Rules (default)",
             "Pack → Category → Rules",
             "Pack → Category → Vendor → Rules",
-            "Pack → Vendor → Category → Rules"
+            "Pack → Vendor → Category → Rules",
+            "Pack → Framework → Control → Rules (rules related to each control)"
           ],
           "default": "vendor",
-          "description": "How to group rules in the tree view. Category groups by compliance framework (NIST, PCI-DSS, etc.) if rules have category metadata."
+          "description": "How to group rules in the Rules view."
         },
         "sentriflow.showTagsSection": {
           "type": "boolean",
@@ -691,6 +740,21 @@
           ],
           "default": "all",
           "description": "Filter tags by type in the 'By Tag' section. Choose 'all' to show all tags, or select a specific type."
+        },
+        "sentriflow.frameworkFilter": {
+          "type": "string",
+          "enum": [
+            "all",
+            "nist-csf",
+            "pci-dss"
+          ],
+          "enumDescriptions": [
+            "Show every rule",
+            "Show only the rules related to NIST Cybersecurity Framework 2.0 controls",
+            "Show only the rules related to PCI DSS v4.0.1 controls"
+          ],
+          "default": "all",
+          "description": "Rules view: show only the rules related to one framework's controls. Scanning is not affected; it runs every enabled rule. These are related controls, not an assessment."
         },
         "sentriflow.ipAddresses.filterSpecialRanges": {
           "type": "boolean",
@@ -731,61 +795,93 @@
       {
         "id": "sentriflow.welcome",
         "title": "Get Started with SentriFlow",
-        "description": "Learn how to check network configurations for security and operational issues",
+        "description": "Check network device configurations for security and operational issues, step by step.",
         "steps": [
           {
-            "id": "openFile",
-            "title": "Open a Configuration File",
-            "description": "Open a network configuration file (.conf, .cfg, .ios, or .junos) to get started.\n\n[Open File](command:workbench.action.files.openFile)",
+            "id": "openConfig",
+            "title": "Open or paste a configuration",
+            "description": "Open a router, switch or firewall configuration, or paste one into a new file and save it as `.cfg` or `.conf`: SentriFlow scans saved files.\n[Open File](command:workbench.action.files.openFile)\n[New File](command:workbench.action.files.newUntitledFile)\nFor a file with another extension, set its language to Network Config.\n[Set as Network Config](command:sentriflow.setLanguage)",
             "media": {
-              "markdown": "Open any network device configuration file. SentriFlow will automatically detect the vendor and start scanning."
+              "markdown": "walkthrough/open-config.md"
             },
             "completionEvents": [
-              "onLanguage:network-config"
+              "onCommand:workbench.action.files.openFile",
+              "onCommand:workbench.action.files.newUntitledFile",
+              "onCommand:sentriflow.setLanguage"
+            ]
+          },
+          {
+            "id": "vendor",
+            "title": "Check the detected vendor",
+            "description": "SentriFlow detects the vendor from the file's content and shows it in the status bar. When it is wrong or undetected, choose one.\n[Select Vendor](command:sentriflow.selectVendor)\n[Default Vendor Setting](command:workbench.action.openSettings?%5B%22sentriflow.defaultVendor%22%5D)",
+            "media": {
+              "markdown": "walkthrough/vendor.md"
+            },
+            "completionEvents": [
+              "onCommand:sentriflow.selectVendor",
+              "onSettingChanged:sentriflow.defaultVendor"
             ]
           },
           {
             "id": "scan",
-            "title": "Scan for Issues",
-            "description": "SentriFlow automatically scans your configuration. You can also manually trigger a scan.\n\n[Scan Now](command:sentriflow.scan)",
+            "title": "Scan and find the results",
+            "description": "SentriFlow scans as you open and edit a file. Findings appear as underlines, in the Problems panel and in the status bar; a scan you start also opens the Problems panel when it finds something.\n[Scan Now](command:sentriflow.scan)",
             "media": {
-              "markdown": "Issues are shown as inline diagnostics in the editor and in the Problems panel."
+              "markdown": "walkthrough/scan.md"
             },
             "completionEvents": [
-              "onCommand:sentriflow.scan"
+              "onCommand:sentriflow.scan",
+              "onCommand:sentriflow.scanSelection",
+              "onCommand:sentriflow.scanBulk"
             ]
           },
           {
-            "id": "selectVendor",
-            "title": "Select Your Vendor",
-            "description": "SentriFlow auto-detects vendors, but you can override the selection if needed.\n\n[Select Vendor](command:sentriflow.selectVendor)",
+            "id": "readFinding",
+            "title": "Read and handle a finding",
+            "description": "Hover over a finding to see what it means and how to fix it. Press `Ctrl+.` (`Cmd+.` on macOS) to suppress a finding you accept, with a reason.\n[Show Suppressions](command:sentriflow.focusSuppressionsView)",
             "media": {
-              "markdown": "Choose from Cisco IOS/NX-OS, Juniper JunOS, Aruba, Arista, and more."
+              "markdown": "walkthrough/read-finding.md"
             },
             "completionEvents": [
-              "onCommand:sentriflow.selectVendor"
+              "onCommand:sentriflow.suppressOccurrence",
+              "onCommand:sentriflow.suppressRuleInFile"
             ]
           },
           {
-            "id": "manageRules",
-            "title": "Manage Rules",
-            "description": "Browse and toggle rules in the SentriFlow sidebar. Enable or disable rules, vendors, or entire packs.\n\n[Open Rules Panel](command:sentriflow.focusRulesView)",
+            "id": "suppressPaths",
+            "title": "Suppress findings for a file or folder",
+            "description": "Right-click a configuration file, a folder or the workspace root in the Explorer and choose \"SentriFlow: Suppress...\". Pick the rules, or All rules, and give a reason. The entries go to `.sentriflow-suppressions.json`, which the CLI reads too (All rules from CLI 0.15.0).\n[Show Suppressions](command:sentriflow.focusSuppressionsView)",
             "media": {
-              "markdown": "The Rules TreeView shows all available rules organized by Pack > Vendor > Rule. Click the toggle icon to enable or disable."
+              "markdown": "walkthrough/suppress-paths.md"
             },
             "completionEvents": [
-              "onView:sentriflowRules"
+              "onCommand:sentriflow.suppressInExplorer"
             ]
           },
           {
-            "id": "customizeSettings",
-            "title": "Customize Settings",
-            "description": "Configure SentriFlow to match your environment using the Settings panel.\n\n[Open Settings](command:sentriflowSettings.focus)",
+            "id": "rules",
+            "title": "Turn rules on and off",
+            "description": "The Rules panel turns packs, vendors, categories, frameworks, controls and single rules on and off. Group it by vendor, category or framework, or filter it to one framework.\n[Open Rules Panel](command:sentriflow.focusRulesView)\n[Change Grouping](command:workbench.action.openSettings?%5B%22sentriflow.treeGrouping%22%5D)\n[Filter by Framework](command:sentriflow.filterByFramework)",
             "media": {
-              "markdown": "The Settings panel provides a visual interface for all configuration options."
+              "markdown": "walkthrough/rules.md"
             },
             "completionEvents": [
-              "onView:sentriflowSettings"
+              "onCommand:sentriflow.disableTreeItem",
+              "onCommand:sentriflow.enableTreeItem",
+              "onCommand:sentriflow.filterByFramework",
+              "onSettingChanged:sentriflow.treeGrouping"
+            ]
+          },
+          {
+            "id": "customise",
+            "title": "Custom rules and settings",
+            "description": "Write your own checks in a JSON rules file, and adjust SentriFlow in its Settings panel.\n[Create Custom Rules File](command:sentriflow.createCustomRulesFile)\n[Open Settings Panel](command:sentriflowSettings.focus)",
+            "media": {
+              "markdown": "walkthrough/customise.md"
+            },
+            "completionEvents": [
+              "onCommand:sentriflow.createCustomRulesFile",
+              "onCommand:sentriflowSettings.focus"
             ]
           }
         ]

@@ -41,6 +41,8 @@ import {
   IPTreeItem,
 } from './providers/IPAddressesTreeProvider';
 import { SuppressionsTreeProvider } from './providers/SuppressionsTreeProvider';
+import { frameworkIndex } from './frameworks/bundled';
+import { unknownFilterWarning } from './frameworks/frameworkText';
 import { SentriFlowCodeActionProvider } from './providers/CodeActionProvider';
 import { CustomRulesLoader } from './providers/CustomRulesLoader';
 import { CustomRulesCompletionProvider } from './providers/CustomRulesCompletionProvider';
@@ -63,9 +65,11 @@ import { initState, getState, disposeState } from './state/context';
 
 // Import services - these replace local implementations
 import { scheduleScan, runScan, rescanActiveEditor } from './services/scanner';
-import { getDisabledRulesSet, getAllRules, getRuleById } from './services/ruleManager';
-import { handlePackDisables } from './services/packManager';
+import { getDisabledRulesSet, getAllRules, getRuleById, readDisableSources } from './services/ruleManager';
+import { addRegisteredPack } from './services/packManager';
 import { SuppressionManager } from './services/suppressionManager';
+import { rememberEditor } from './services/recentEditor';
+import { WALKTHROUGH_SHOWN_KEY, shouldOpenWalkthrough, walkthroughRef } from './services/firstRun';
 
 // Import handlers
 import { onDocumentChange, onDocumentClose, onActiveEditorChange, onConfigurationChange } from './handlers/events';
@@ -93,6 +97,7 @@ import {
   cmdEnableRuleById,
   cmdShowDisabled,
   cmdFilterTagType,
+  cmdFilterByFramework,
   cmdFilterByCategory,
   cmdSelectVendor,
   // Custom rules commands
@@ -103,12 +108,11 @@ import {
   // Suppression commands
   cmdSuppressOccurrence,
   cmdSuppressRuleInFile,
+  cmdSuppressInExplorer,
   cmdRemoveSuppression,
   cmdClearFileSuppressions,
   cmdClearAllSuppressions,
   cmdFocusSuppressionsView,
-  cmdMigrateSuppressions,
-  offerSuppressionMigration,
 } from './commands';
 
 // Re-export parseCommaSeparated for external consumers (testing)
@@ -196,6 +200,18 @@ interface RegisteredPackState {
 
 
 /**
+ * Open the Get Started walkthrough on the first activation only. The flag is
+ * set before the walkthrough opens, so a failure to open it is not retried.
+ */
+async function openWalkthroughOnce(): Promise<void> {
+  if (!shouldOpenWalkthrough(extensionContext.globalState.get<boolean>(WALKTHROUGH_SHOWN_KEY))) {
+    return;
+  }
+  await extensionContext.globalState.update(WALKTHROUGH_SHOWN_KEY, true);
+  await vscode.commands.executeCommand('sentriflow.getStarted');
+}
+
+/**
  * Prompt user about default rules preference on first activation.
  * Uses globalState to persist the "already asked" flag across VS Code restarts.
  */
@@ -213,7 +229,7 @@ async function promptDefaultRulesOnce(): Promise<void> {
 
   // Show the prompt
   const result = await vscode.window.showInformationMessage(
-    'SENTRIFLOW: Would you like to enable the built-in default rules for configuration validation?',
+    'SentriFlow: Would you like to enable the built-in default rules for configuration validation?',
     { modal: false },
     'Yes, Enable',
     'No, Disable'
@@ -231,7 +247,7 @@ async function promptDefaultRulesOnce(): Promise<void> {
     );
     log('Default rules disabled by user choice during first activation');
     vscode.window.showInformationMessage(
-      'SENTRIFLOW: Default rules disabled. You can re-enable them in settings.'
+      'SentriFlow: Default rules disabled. You can re-enable them in settings.'
     );
     rulesTreeProvider.refresh();
     rescanActiveEditor();
@@ -299,7 +315,7 @@ const engine = new RuleEngine({
     onRuleDisabled: (ruleId: string, reason: string) => {
       log(`Rule ${ruleId} auto-disabled: ${reason}`);
       vscode.window.showWarningMessage(
-        `SENTRIFLOW: Rule ${ruleId} was auto-disabled due to slow performance`
+        `SentriFlow: Rule ${ruleId} was auto-disabled due to slow performance`
       );
     },
     onError: (ruleId: string, nodeId: string, error: unknown) => {
@@ -410,7 +426,7 @@ export function activate(context: vscode.ExtensionContext) {
       () => defaultPack,
       () => registeredPacks,
       () => allRules,
-      getDisabledRulesSet,
+      readDisableSources,
       () => customRulesLoader?.getRulesForDisplay() ?? [] // ignores enabled setting for tree display
     );
     const rulesTreeView = vscode.window.createTreeView('sentriflowRules', {
@@ -418,6 +434,12 @@ export function activate(context: vscode.ExtensionContext) {
       showCollapseAll: true,
     });
     context.subscriptions.push(rulesTreeView);
+    // The view's description shows the framework filter
+    rulesTreeProvider.attachView(rulesTreeView);
+    const startFilter = rulesTreeProvider.currentFilter();
+    if (startFilter.kind === 'unknown') {
+      vscode.window.showWarningMessage(unknownFilterWarning(startFilter.value));
+    }
 
     // Create and register Settings Webview
     settingsWebviewProvider = new SettingsWebviewProvider(context.extensionUri);
@@ -556,10 +578,9 @@ export function activate(context: vscode.ExtensionContext) {
 
     // Initialize suppression manager (must be after initState)
     suppressionManager
-      .initialize(context)
+      .initialize()
       .then(() => {
         updateSuppressionContext();
-        return offerSuppressionMigration();
       })
       .catch((err) => {
         log(`Failed to initialize suppression manager: ${(err as Error).message}`);
@@ -652,13 +673,29 @@ export function activate(context: vscode.ExtensionContext) {
         'sentriflow.filterTagType',
         cmdFilterTagType
       ),
+      vscode.commands.registerCommand('sentriflow.filterByFramework', () =>
+        cmdFilterByFramework()
+      ),
       vscode.commands.registerCommand(
         'sentriflow.filterByCategory',
         cmdFilterByCategory
       ),
       vscode.commands.registerCommand('sentriflow.focusRulesView', () =>
         vscode.commands.executeCommand('sentriflowRules.focus')
-      )
+      ),
+      vscode.commands.registerCommand('sentriflow.getStarted', async () => {
+        // The walkthrough opens as a preview tab in the active group, and a
+        // preview tab replaces the group's preview tab (a file opened with a
+        // single click). Pin the active editor first so the file stays open
+        // for the walkthrough's Scan Now, Select Vendor and Set as Network
+        // Config buttons.
+        await vscode.commands.executeCommand('workbench.action.keepEditor');
+        await vscode.commands.executeCommand(
+          'workbench.action.openWalkthrough',
+          walkthroughRef(context.extension.id),
+          false
+        );
+      })
     );
 
     // Register Custom Rules commands
@@ -692,6 +729,10 @@ export function activate(context: vscode.ExtensionContext) {
         cmdSuppressRuleInFile
       ),
       vscode.commands.registerCommand(
+        'sentriflow.suppressInExplorer',
+        cmdSuppressInExplorer
+      ),
+      vscode.commands.registerCommand(
         'sentriflow.removeSuppression',
         cmdRemoveSuppression
       ),
@@ -706,10 +747,6 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.commands.registerCommand(
         'sentriflow.focusSuppressionsView',
         cmdFocusSuppressionsView
-      ),
-      vscode.commands.registerCommand(
-        'sentriflow.migrateSuppressions',
-        cmdMigrateSuppressions
       )
     );
 
@@ -728,10 +765,10 @@ export function activate(context: vscode.ExtensionContext) {
           await vscode.env.clipboard.writeText(allIPs);
           const counts = ipAddressesTreeProvider.getCounts();
           vscode.window.showInformationMessage(
-            `Copied ${counts.total} IP addresses/subnets to clipboard.`
+            `SentriFlow: Copied ${counts.total} IP addresses/subnets to clipboard.`
           );
         } else {
-          vscode.window.showInformationMessage('No IP addresses to copy.');
+          vscode.window.showInformationMessage('SentriFlow: No IP addresses to copy.');
         }
       }),
       vscode.commands.registerCommand(
@@ -739,7 +776,7 @@ export function activate(context: vscode.ExtensionContext) {
         async (ipValue: string) => {
           if (ipValue) {
             await vscode.env.clipboard.writeText(ipValue);
-            vscode.window.showInformationMessage(`Copied: ${ipValue}`);
+            vscode.window.showInformationMessage(`SentriFlow: Copied ${ipValue}`);
           }
         }
       ),
@@ -760,7 +797,7 @@ export function activate(context: vscode.ExtensionContext) {
                 .replace(/-/g, ' ')
                 .replace(/ipv(\d)/g, 'IPv$1');
               vscode.window.showInformationMessage(
-                `Copied ${count} ${categoryLabel} to clipboard.`
+                `SentriFlow: Copied ${count} ${categoryLabel} to clipboard.`
               );
             }
           }
@@ -787,15 +824,20 @@ export function activate(context: vscode.ExtensionContext) {
     );
 
     // Initial scan of active editor
+    rememberEditor(vscode.window.activeTextEditor);
     if (vscode.window.activeTextEditor) {
       scheduleScan(vscode.window.activeTextEditor.document, 0);
     }
 
-    // Prompt user about default rules (once per installation)
-    promptDefaultRulesOnce();
+    // First activation: open the walkthrough, then ask about the default rules (each once)
+    void openWalkthroughOnce()
+      .catch((error: unknown) => logInfo(`Could not open the walkthrough: ${String(error)}`))
+      .finally(() => promptDefaultRulesOnce())
+      .catch((error: unknown) => logInfo(`Default rules prompt failed: ${String(error)}`));
 
-    logInfo('SENTRIFLOW extension activated');
+    logInfo('SentriFlow extension activated');
     logInfo(`Available vendors: ${getAvailableVendors().join(', ')}`);
+    logInfo(`Framework mappings: ${frameworkIndex.frameworks.map((f) => f.label).join(', ') || 'none'}`);
 
     // Return API for other extensions to register rules and packs
     return {
@@ -811,8 +853,17 @@ export function activate(context: vscode.ExtensionContext) {
        * - Disable default rules by vendor, by rule ID, or entirely
        * - Be prioritized (higher priority packs win on rule ID conflicts)
        *
+       * A pack named in `sentriflow.blockedPacks` is registered turned off: it
+       * is listed as disabled and its rules and `disables` requests do not
+       * apply until it is enabled. Its rules still count toward the limit of
+       * MAX_EXTERNAL_RULES, because they are held in memory and come into use
+       * when the pack is enabled, without registering it again.
+       *
        * @param pack The rule pack to register
-       * @returns true if registration succeeded, false otherwise
+       * @returns true when the pack is registered, also when
+       *   `sentriflow.blockedPacks` holds it turned off (its rules do not run
+       *   until it is enabled); false when it is invalid, would pass the rule
+       *   limit or registration is rate limited
        *
        * @example
        * ```typescript
@@ -838,16 +889,16 @@ export function activate(context: vscode.ExtensionContext) {
           // SEC-003: Rate limit API calls to prevent DoS
           if (!apiRateLimiter.check()) {
             const msg = 'Too many registration attempts. Please try again.';
-            console.error(`SENTRIFLOW: ${msg}`);
-            vscode.window.showErrorMessage(`SENTRIFLOW: ${msg}`);
+            console.error(`SentriFlow: ${msg}`);
+            vscode.window.showErrorMessage(`SentriFlow: ${msg}`);
             return false;
           }
 
           const validationError = validateRulePack(pack, DEFAULT_PACK_NAME);
           if (validationError) {
-            console.error(`SENTRIFLOW: Invalid rule pack - ${validationError}`);
+            console.error(`SentriFlow: Invalid rule pack - ${validationError}`);
             vscode.window.showErrorMessage(
-              `SENTRIFLOW: Invalid rule pack - ${validationError}`
+              `SentriFlow: Invalid rule pack - ${validationError}`
             );
             return false;
           }
@@ -855,54 +906,26 @@ export function activate(context: vscode.ExtensionContext) {
           // After validation, we know pack is a valid RulePack
           const validPack = pack as RulePack;
 
-          // Check if pack is blocked by configuration
-          const config = vscode.workspace.getConfiguration('sentriflow');
-          const blockedPacks = config.get<string[]>('blockedPacks', []);
-          if (blockedPacks.includes(validPack.name)) {
-            const msg = `Pack '${validPack.name}' is blocked by configuration`;
-            console.error(`SENTRIFLOW: ${msg}`);
-            vscode.window.showWarningMessage(`SENTRIFLOW: ${msg}`);
+          // A pack named in sentriflow.blockedPacks is registered turned off,
+          // so it stays visible and can be enabled again
+          const added = addRegisteredPack(validPack, MAX_EXTERNAL_RULES);
+          if (!added.ok) {
+            console.error(`SentriFlow: ${added.error}`);
+            vscode.window.showErrorMessage(`SentriFlow: ${added.error}`);
             return false;
           }
-
-          // Check if pack already exists
-          if (registeredPacks.has(validPack.name)) {
-            log(`Warning: Replacing existing pack '${validPack.name}'`);
-          }
-
-          // Check total rule count limit
-          const currentRuleCount = Array.from(registeredPacks.values()).reduce(
-            (sum, p) => sum + p.rules.length,
-            0
-          );
-          if (currentRuleCount + validPack.rules.length > MAX_EXTERNAL_RULES) {
-            const msg = `Pack '${validPack.name}' has too many rules (${
-              validPack.rules.length
-            }). Maximum allowed: ${MAX_EXTERNAL_RULES - currentRuleCount}`;
-            console.error(`SENTRIFLOW: ${msg}`);
-            vscode.window.showErrorMessage(`SENTRIFLOW: ${msg}`);
-            return false;
-          }
-
-          registeredPacks.set(validPack.name, validPack);
           logInfo(
-            `Registered rule pack '${validPack.name}' v${validPack.version} (${validPack.rules.length} rules, priority ${validPack.priority})`
+            `Registered rule pack '${validPack.name}' v${validPack.version} (${validPack.rules.length} rules, priority ${validPack.priority})${
+              added.blocked ? ', turned off by sentriflow.blockedPacks' : ''
+            }`
           );
-
-          rulesTreeProvider.refresh();
-          rescanActiveEditor();
-
-          // Handle disables config (async, don't block registration)
-          if (validPack.disables) {
-            handlePackDisables(validPack);
-          }
 
           return true;
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Unknown error';
-          console.error(`SENTRIFLOW: Failed to register rule pack - ${msg}`);
+          console.error(`SentriFlow: Failed to register rule pack - ${msg}`);
           vscode.window.showErrorMessage(
-            `SENTRIFLOW: Failed to register rule pack - ${msg}`
+            `SentriFlow: Failed to register rule pack - ${msg}`
           );
           return false;
         }
@@ -1094,6 +1117,7 @@ export function activate(context: vscode.ExtensionContext) {
         if (count > 0) {
           log(`Disabled ${count} rule(s) via legacy API`);
           rescanActiveEditor();
+          rulesTreeProvider.refresh();
         }
 
         return count;
@@ -1126,6 +1150,7 @@ export function activate(context: vscode.ExtensionContext) {
         if (count > 0) {
           log(`Enabled ${count} rule(s)`);
           rescanActiveEditor();
+          rulesTreeProvider.refresh();
         }
 
         return count;
@@ -1166,8 +1191,8 @@ export function activate(context: vscode.ExtensionContext) {
       getAvailableVendorInfo: () => getAvailableVendorInfo(),
     };
   } catch (error) {
-    console.error('SENTRIFLOW Activation Error:', error);
-    vscode.window.showErrorMessage('SENTRIFLOW Extension failed to activate.');
+    console.error('SentriFlow: Activation error:', error);
+    vscode.window.showErrorMessage('SentriFlow: The extension failed to activate.');
     return undefined;
   }
 }
