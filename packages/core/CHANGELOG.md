@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-05
+
 ### Added
 
 - Escapes in suppression-file `file` values: a backslash makes the next `*`, `?`, `[`, `]`, `{`, `}` or `\` literal, so `lab\?/**` matches the folder `lab?` only. Any other backslash is still a path separator. New `escapeSuppressionPath(path)` writes such a value. A host on `@sentriflow/core` 0.14.0 or earlier (CLI 0.14.0, VS Code extension 0.7.6) reads the escaping backslash as a folder separator, so an escaped entry for one rule does not apply to the path it names and applies to other paths instead (`lab\?/**` reads as `lab/?/**`). For example, with `{ "ruleId": "NET-DOC-001", "file": "lab\\?/**" }` and the files `lab?/r1.cfg` and `lab/x/r1.cfg`, CLI 0.14.0 suppresses the finding in `lab/x/r1.cfg` and reports it in `lab?/r1.cfg`; 0.15.0 does the reverse. Use 0.15.0 to read such entries.
