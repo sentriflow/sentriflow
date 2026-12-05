@@ -51,12 +51,22 @@ function normalizePattern(pattern: string): string {
 
 const escapeRegExp = (c: string): string => c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
-const globCache = new Map<string, RegExp>();
-const GLOB_CACHE_LIMIT = 500;
+/** Whether a normalised pattern has a wildcard outside escape pairs. */
+function hasWildcard(pattern: string): boolean {
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === '\\') i += 1;
+    else if (c === '*' || c === '?') return true;
+  }
+  return false;
+}
+
+/** A normalised pattern without wildcards, as the literal path it names. */
+function unescapeLiteral(pattern: string): string {
+  return pattern.replace(/\\(.)/g, '$1');
+}
 
 function globToRegExp(pattern: string): RegExp {
-  const cached = globCache.get(pattern);
-  if (cached) return cached;
   let re = '';
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i] ?? '';
@@ -83,11 +93,42 @@ function globToRegExp(pattern: string): RegExp {
       re += escapeRegExp(c);
     }
   }
-  const compiled = new RegExp(`^${re}$`);
-  if (globCache.size >= GLOB_CACHE_LIMIT) globCache.clear();
-  globCache.set(pattern, compiled);
-  return compiled;
+  return new RegExp(`^${re}$`);
 }
+
+/**
+ * A pattern as it is matched: the literal path for a pattern without
+ * wildcards (compared as a string), otherwise its regular expression.
+ */
+type Matcher = string | RegExp;
+
+/**
+ * Matchers by raw pattern, least recently used first. When full, the least
+ * recently used one is dropped, so a suppression file with more entries than
+ * this still keeps its most used patterns compiled.
+ */
+const matcherCache = new Map<string, Matcher>();
+const MATCHER_CACHE_LIMIT = 4096;
+
+function matcherOf(pattern: string): Matcher {
+  const cached = matcherCache.get(pattern);
+  if (cached !== undefined) {
+    matcherCache.delete(pattern);
+    matcherCache.set(pattern, cached);
+    return cached;
+  }
+  const normalized = normalizePattern(pattern);
+  const matcher: Matcher = hasWildcard(normalized) ? globToRegExp(normalized) : unescapeLiteral(normalized);
+  if (matcherCache.size >= MATCHER_CACHE_LIMIT) {
+    const oldest = matcherCache.keys().next().value;
+    if (oldest !== undefined) matcherCache.delete(oldest);
+  }
+  matcherCache.set(pattern, matcher);
+  return matcher;
+}
+
+/** Characters that make a raw pattern need the matcher: wildcards and escapes. */
+const PLAIN_NEEDS_MATCHER = /[*?\\]/;
 
 /**
  * Tests whether a repo-relative path (`/` separators) matches a
@@ -95,5 +136,10 @@ function globToRegExp(pattern: string): RegExp {
  * Matching is case-sensitive.
  */
 export function matchSuppressionGlob(pattern: string, path: string): boolean {
-  return globToRegExp(normalizePattern(pattern)).test(normalizeSuppressionPath(path));
+  const target = normalizeSuppressionPath(path);
+  // A plain path (no wildcard, no backslash) is compared as it is, uncached:
+  // most entries are, and a large suppression file must not churn the cache.
+  if (!PLAIN_NEEDS_MATCHER.test(pattern)) return normalizeSuppressionPath(pattern) === target;
+  const matcher = matcherOf(pattern);
+  return typeof matcher === 'string' ? matcher === target : matcher.test(target);
 }
