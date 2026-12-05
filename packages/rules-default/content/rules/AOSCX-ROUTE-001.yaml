@@ -4,7 +4,7 @@ checks: |
 
   HPE's AOS-CX 10.13 CLI guide for the 9300 documents `router-id` in both contexts (OSPFv2 p. 1307, OSPFv3 pp. 1378-1379).
 why: |
-  Open Shortest Path First (OSPF) tells routers apart by a 32-bit router ID, which no other router in the autonomous system may share (RFC 2328, section 1.2). With no `router-id` in an AOS-CX process, the 9300 CLI guide says the switch picks the ID itself: it takes the highest loopback address, or the highest address of an active interface when there is no loopback. If no interface has an address, OSPF forms no adjacency (p. 1307). The ID therefore depends on which addresses the switch has. RFC 2328 asks a router whose ID changes to restart its OSPF software, and to flush the link-state advertisements it originated before doing so; otherwise they can remain in the routing domain until they reach their maximum age (section 5).
+  Open Shortest Path First (OSPF) tells routers apart by a 32-bit router ID, which no other router in the autonomous system may share (RFC 2328, section 1.2). With no `router-id` in an AOS-CX process, the 9300 CLI guide says the switch picks the ID itself: it takes the highest loopback address, or the highest address of an active interface when there is no loopback. If no interface has an address, OSPF forms no adjacency (p. 1307). RFC 2328 asks a router whose ID changes to restart its OSPF software, and to flush the link-state advertisements it originated before doing so; otherwise they can remain in the routing domain until they reach their maximum age (section 5).
 sources:
   - title: "AOS-CX 10.13 CLI Guide (9300): router-id (OSPFv2), p. 1307"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
@@ -12,4 +12,7 @@ sources:
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
   - title: "RFC 2328: OSPF Version 2"
     url: https://www.rfc-editor.org/rfc/rfc2328
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  date: 2026-12-05
 topic: ospf-router-id

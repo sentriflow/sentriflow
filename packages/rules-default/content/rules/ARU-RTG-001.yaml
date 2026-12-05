@@ -6,7 +6,7 @@ checks: |
 
   The guide lists these types for the interface (p. 1283) but gives no area-level `authentication` command for OSPFv2; the only area form it documents is `area <area> authentication ipsec`, for OSPFv3 (p. 1333). The rule still counts the area line in `router ospf`.
 why: |
-  Every Open Shortest Path First (OSPF) packet header carries an authentication type, which RFC 2328 lets you set for each interface (appendix D). Null authentication checks nothing (appendix D.1). A simple password is the same 64-bit value in clear text in every packet, so whoever can physically reach the network can read it; RFC 2328 credits it only with stopping a router from joining the routing domain by mistake (appendix D.2). Cryptographic authentication appends a digest computed from the packet and a key that the routers share, so the key itself never travels on the wire, and a sequence number in each packet limits replay (appendix D.3). RFC 5709 lets that mechanism use HMAC with SHA-1, SHA-256, SHA-384 or SHA-512 instead of keyed MD5, and HMAC with SHA-256 is the one every implementation must support (section 3). In the 9300 CLI guide, `ip ospf authentication` chooses `message-digest`, `keychain`, one of the four `hmac-sha-*` types, `simple-text` or `null` (p. 1283).
+  Every Open Shortest Path First (OSPF) packet header carries an authentication type, which RFC 2328 lets you set for each interface (appendix D). With null authentication, routing exchanges are not authenticated: the authentication field is not examined when a packet arrives (appendix D.1). A simple password is the same 64-bit value in clear text in every packet on the network, so whoever can physically reach the network can read it; RFC 2328 says it guards against a router joining the routing domain by mistake, and that it is open to passive attacks (appendix D.2). Cryptographic authentication appends a digest computed from the packet and a key that the routers share, so the key itself never travels on the wire, and a sequence number in each packet limits replay (appendix D.3). RFC 5709 adds HMAC with SHA-1, SHA-256, SHA-384 or SHA-512 to keyed MD5 as algorithms for that mechanism, and HMAC with SHA-256 is the one every implementation of RFC 5709 must support (section 3). In the 9300 CLI guide, `ip ospf authentication` chooses `message-digest`, `keychain`, one of the four `hmac-sha-*` types, `simple-text` or `null` (p. 1283).
 sources:
   - title: "AOS-CX 10.13 CLI Guide (9300): ip ospf area, p. 1282"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
@@ -28,4 +28,7 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc2328
   - title: "RFC 5709: OSPFv2 HMAC-SHA Cryptographic Authentication"
     url: https://www.rfc-editor.org/rfc/rfc5709
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  date: 2026-12-05
 topic: ospf-authentication

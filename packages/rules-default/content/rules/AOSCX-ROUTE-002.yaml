@@ -8,4 +8,7 @@ sources:
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
   - title: "RFC 4271: A Border Gateway Protocol 4 (BGP-4)"
     url: https://www.rfc-editor.org/rfc/rfc4271
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  date: 2026-12-05
 topic: bgp-router-id

@@ -16,4 +16,7 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc3410
   - title: "RFC 3414: User-based Security Model (USM) for version 3 of the Simple Network Management Protocol (SNMPv3)"
     url: https://www.rfc-editor.org/rfc/rfc3414
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  date: 2026-12-05
 topic: snmpv3
