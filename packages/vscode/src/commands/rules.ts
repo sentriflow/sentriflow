@@ -16,7 +16,7 @@ import {
   readDisableSources,
   toggleRule as toggleRuleService,
 } from '../services/ruleManager';
-import { CUSTOM_RULES_PACK, ruleVendors } from '../services/ruleState';
+import { CUSTOM_RULES_PACK, packRuleVendors, ruleVendors } from '../services/ruleState';
 import type { RuleState } from '../services/ruleState';
 import { disableNode, enableNode, packNodeState } from './ruleToggles';
 import { scheduleScan, runScan } from '../services/scanner';
@@ -250,14 +250,15 @@ export async function cmdToggleVendor(): Promise<void> {
     isEnabled: boolean;
   }
 
-  const overrides = readDisableSources().packOverrides;
+  const sources = readDisableSources();
+  const overrides = sources.packOverrides;
 
   const items: VendorPickItem[] = [];
 
-  // Collect vendors from default pack
+  // Collect vendors from default pack (those whose scans run its rules)
   const defaultVendors = new Set<string>();
   for (const rule of allRules) {
-    ruleVendors(rule).forEach((v) => defaultVendors.add(v));
+    packRuleVendors(rule, DEFAULT_PACK_NAME, DEFAULT_PACK_NAME, sources).forEach((v) => defaultVendors.add(v));
   }
 
   const defaultDisabled = new Set(

@@ -53,6 +53,13 @@ export interface DisableSources {
      */
     readonly vendorRuleIds?: ReadonlyMap<string, ReadonlySet<string>>;
   };
+  /**
+   * For each built-in rule object, the vendors whose scans run it
+   * (getRulesByVendor). A built-in rule counts under a vendor only when that
+   * vendor's scan runs it, so the Rules view never shows a vendor the scan
+   * skips. Without it, the vendors a rule names are used.
+   */
+  readonly builtInVendors?: ReadonlyMap<IRule, readonly string[]>;
 }
 
 /** How a rule or a group of rules shows: on for every vendor, off for every vendor, or in between. */
@@ -62,6 +69,27 @@ export type RuleState = 'enabled' | 'disabled' | 'partial';
 export function ruleVendors(rule: Pick<IRule, 'vendor'>): string[] {
   const vendors = Array.isArray(rule.vendor) ? rule.vendor : rule.vendor ? [rule.vendor] : [];
   return vendors.length > 0 ? [...new Set<string>(vendors)] : [COMMON_VENDOR];
+}
+
+/**
+ * The vendors a rule of `pack` counts under. For the built-in pack, a named
+ * vendor counts only when that vendor's scan runs the rule
+ * (`sources.builtInVendors`), since that is what the scan selects; `common`
+ * is kept. A rule that no named vendor's scan runs keeps the names it gives
+ * (no built-in rule does).
+ */
+export function packRuleVendors(
+  rule: IRule,
+  pack: string,
+  defaultPack: string,
+  sources: Pick<DisableSources, 'builtInVendors'>,
+): string[] {
+  const named = ruleVendors(rule);
+  if (pack !== defaultPack) return named;
+  const scanned = sources.builtInVendors?.get(rule);
+  if (scanned === undefined) return named;
+  const kept = named.filter((vendor) => vendor === COMMON_VENDOR || scanned.includes(vendor));
+  return kept.length > 0 ? kept : named;
 }
 
 /**
@@ -105,7 +133,7 @@ function activeOn(rule: IRule, pack: string, defaultPack: string, sources: Disab
   if (override) {
     const categoriesOff = override.disabledCategories;
     if (categoriesOff && ruleCategories(rule).some((c) => categoriesOff.includes(c))) return false;
-    if (vendorSwitchOff(ruleVendors(rule), override.disabledVendors, target)) return false;
+    if (vendorSwitchOff(packRuleVendors(rule, pack, defaultPack, sources), override.disabledVendors, target)) return false;
   }
 
   if (pack === defaultPack) {
@@ -153,7 +181,7 @@ function combine(states: Iterable<RuleState>): RuleState {
  * that vendor's files).
  */
 export function ruleState(rule: IRule, pack: string, defaultPack: string, sources: DisableSources): RuleState {
-  const vendors = ruleVendors(rule);
+  const vendors = packRuleVendors(rule, pack, defaultPack, sources);
   const targets: Target[] = [];
   for (const vendor of vendors) {
     targets.push(vendor === COMMON_VENDOR ? { other: true } : { vendorId: vendor });
@@ -401,7 +429,7 @@ export function enableGroupPlan(
         ? activeOn(rule, pack, defaultPack, sources, { vendorId: scope })
         : ruleState(rule, pack, defaultPack, sources) === 'enabled';
     if (on) continue;
-    for (const vendor of ruleVendors(rule)) {
+    for (const vendor of packRuleVendors(rule, pack, defaultPack, sources)) {
       if (scope !== undefined && vendor !== scope && vendor !== COMMON_VENDOR) continue;
       if (override.disabledVendors?.includes(vendor)) add(enableVendors, vendor);
     }

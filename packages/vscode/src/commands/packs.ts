@@ -13,7 +13,7 @@ import {
   readDisableSources,
   updatePackOverride,
 } from '../services/ruleManager';
-import { ruleState, ruleVendors } from '../services/ruleState';
+import { packRuleVendors, ruleState, ruleVendors } from '../services/ruleState';
 import type { RuleState } from '../services/ruleState';
 import { disableNode, enableNode, packNodeState } from './ruleToggles';
 import { rescanActiveEditor } from '../services/scanner';
@@ -364,7 +364,7 @@ async function showPackRules(
         ? '$(warning)'
         : '$(info)';
     const statusIcon = STATUS_ICONS[state];
-    const vendor = ruleVendors(rule).join(', ');
+    const vendor = packRuleVendors(rule, packName, DEFAULT_PACK_NAME, sources).join(', ');
 
     return {
       label: `${statusIcon} ${levelIcon} ${rule.id}`,

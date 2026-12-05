@@ -6,10 +6,10 @@ import {
   groupStateOf,
   groupStateOfEntries,
   namesNoVendor,
+  packRuleVendors,
   packStateOf,
   ruleCategories,
   ruleState,
-  ruleVendors,
   vendorGroupStateOf,
 } from '../services/ruleState';
 import type { DisableSources, PackedRule, RuleState } from '../services/ruleState';
@@ -358,9 +358,10 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
    * of `packName`, narrowed to `vendorId` and `categoryId` when given.
    */
   getNodeRules(packName: string, vendorId?: string, categoryId?: string): IRule[] {
+    const sources = this.currentSources();
     return this.getPackRules(packName).filter(
       (rule) =>
-        (vendorId === undefined || ruleVendors(rule).includes(vendorId)) &&
+        (vendorId === undefined || packRuleVendors(rule, packName, this.defaultPackName(), sources).includes(vendorId)) &&
         (categoryId === undefined || ruleCategories(rule).includes(categoryId))
     );
   }
@@ -634,11 +635,16 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
     });
   }
 
-  /** Group rules by vendor (`common` for rules that name none). */
-  private groupByVendor(rules: readonly IRule[]): Map<string, IRule[]> {
+  /**
+   * Group rules of `packName` by vendor (`common` for rules that name none). A
+   * built-in rule is listed under a vendor only when that vendor's scan runs it.
+   */
+  private groupByVendor(packName: string, rules: readonly IRule[]): Map<string, IRule[]> {
+    const sources = this.currentSources();
+    const defaultPack = this.defaultPackName();
     const vendorRules = new Map<string, IRule[]>();
     for (const rule of rules) {
-      for (const vendor of ruleVendors(rule)) {
+      for (const vendor of packRuleVendors(rule, packName, defaultPack, sources)) {
         const list = vendorRules.get(vendor);
         if (list) list.push(rule);
         else vendorRules.set(vendor, [rule]);
@@ -663,7 +669,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   /** Vendor nodes for `rules` of a pack; `categoryId` is the parent category in `category-vendor`. */
   private vendorNodes(packName: string, rules: readonly IRule[], categoryId: string | undefined): RuleTreeItem[] {
     const sources = this.currentSources();
-    const vendorRules = this.groupByVendor(rules);
+    const vendorRules = this.groupByVendor(packName, rules);
     return Array.from(vendorRules.keys()).sort().map((vendor) => {
       const vendorRuleList = vendorRules.get(vendor) ?? [];
       const item = new RuleTreeItem(

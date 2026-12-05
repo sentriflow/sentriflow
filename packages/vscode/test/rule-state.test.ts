@@ -21,6 +21,7 @@ import {
   namesNoVendor,
   normalizePackOverrides,
   packOverridesForScope,
+  packRuleVendors,
   planComeBack,
   ruleCategories,
   ruleState,
@@ -476,5 +477,39 @@ describe('setting writers', () => {
     ).toEqual({ P: { disabledVendors: ['cisco-ios'] }, R: { disabledCategories: ['B'] } });
     expect(normalizePackOverrides(['P'])).toEqual({});
     expect(normalizePackOverrides(undefined)).toEqual({});
+  });
+});
+
+describe('built-in rules count under the vendors whose scans run them', () => {
+  /** R2 names IOS and NX-OS, but only the IOS scan runs it (like NET-IP-001 and the Aruba platforms). */
+  const builtInVendors = new Map<IRule, readonly string[]>([
+    [R1, ['cisco-ios']],
+    [R2, ['cisco-ios']],
+    [RC, ['cisco-ios', 'cisco-nxos']],
+  ]);
+  const withScans = (o: SourceOverrides = {}): DisableSources => ({ ...sources(o), builtInVendors });
+
+  it('packRuleVendors keeps only scanned vendors for the built-in pack', () => {
+    expect(packRuleVendors(R2, DEFAULT, DEFAULT, withScans())).toEqual(['cisco-ios']);
+    expect(packRuleVendors(R2, P, DEFAULT, withScans())).toEqual(['cisco-ios', 'cisco-nxos']);
+    expect(packRuleVendors(R2, DEFAULT, DEFAULT, sources())).toEqual(['cisco-ios', 'cisco-nxos']);
+    expect(packRuleVendors(RC, DEFAULT, DEFAULT, withScans())).toEqual(['common']);
+    // a rule the map does not know keeps its names
+    expect(packRuleVendors(R4, DEFAULT, DEFAULT, withScans())).toEqual(['cisco-ios']);
+  });
+
+  it('a vendor switch the scan never reaches does not change the rule state', () => {
+    const off = withScans({ packOverrides: { [DEFAULT]: { disabledVendors: ['cisco-nxos'] } } });
+    expect(ruleState(R2, DEFAULT, DEFAULT, off)).toBe('enabled');
+    expect(isRuleActive(R2, DEFAULT, DEFAULT, off, 'cisco-ios')).toBe(true);
+    // without the scan map, the named NX-OS vendor counts
+    expect(ruleState(R2, DEFAULT, DEFAULT, sources({ packOverrides: { [DEFAULT]: { disabledVendors: ['cisco-nxos'] } } }))).toBe('partial');
+    // another pack's rule keeps every vendor it names
+    expect(ruleState(R2, P, DEFAULT, withScans({ packOverrides: { [P]: { disabledVendors: ['cisco-nxos'] } } }))).toBe('partial');
+  });
+
+  it('Enable never turns on a vendor switch the scan never reaches', () => {
+    const off = withScans({ disabledRules: ['R2'], packOverrides: { [DEFAULT]: { disabledVendors: ['cisco-nxos'] } } });
+    expect(enableRulePlan(R2, DEFAULT, DEFAULT, [R1, R2], off).enableVendors).toEqual([]);
   });
 });

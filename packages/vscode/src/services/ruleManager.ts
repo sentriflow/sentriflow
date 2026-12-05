@@ -6,7 +6,7 @@
  */
 
 import * as vscode from 'vscode';
-import { compileJsonRule } from '@sentriflow/core';
+import { compileJsonRule, getAvailableVendors } from '@sentriflow/core';
 import type { IRule } from '@sentriflow/core';
 import { allRules, getRulesByVendor } from '@sentriflow/rules-default';
 import { getState } from '../state/context';
@@ -58,6 +58,28 @@ export function settingsTarget(): vscode.ConfigurationTarget {
     : vscode.ConfigurationTarget.Global;
 }
 
+let builtInVendorsCache: ReadonlyMap<IRule, readonly string[]> | undefined;
+
+/**
+ * For each built-in rule object, the vendors whose scans run it: the same
+ * getRulesByVendor lists the scan selects from. The built-in rules do not
+ * change while the extension runs, so this is built once.
+ */
+export function builtInVendors(): ReadonlyMap<IRule, readonly string[]> {
+  if (builtInVendorsCache === undefined) {
+    const map = new Map<IRule, string[]>();
+    for (const vendor of getAvailableVendors()) {
+      for (const rule of getRulesByVendor(vendor)) {
+        const list = map.get(rule);
+        if (list === undefined) map.set(rule, [vendor]);
+        else if (!list.includes(vendor)) list.push(vendor);
+      }
+    }
+    builtInVendorsCache = map;
+  }
+  return builtInVendorsCache;
+}
+
 /**
  * Read every disable source from settings and extension state. The scan
  * (getAllRules) and the Rules view (RulesTreeProvider.currentSources) both
@@ -103,6 +125,7 @@ export function readDisableSources(): DisableSources {
     packOverrides: normalizePackOverrides(config.get<unknown>('packOverrides', {})),
     packsOff,
     defaultRequests: { all, rules: requestedRules, vendors: requestedVendors, vendorRuleIds },
+    builtInVendors: builtInVendors(),
   };
 }
 

@@ -1120,3 +1120,59 @@ describe('framework and control nodes', () => {
     expect(failed()).toContain(IOS_RULE);
   });
 });
+
+describe('built-in rules sit under the vendors whose scans run them', () => {
+  const ARUBA = ['aruba-aoscx', 'aruba-aosswitch', 'aruba-wlc'];
+  /** A built-in rule that names vendors whose scans do not run it (NET-IP-001 names the Aruba platforms). */
+  const gap = allRules.find((r) => {
+    const named = Array.isArray(r.vendor) ? r.vendor : [];
+    return named.some((v) => typeof v === 'string' && v !== 'common' && !getRulesByVendor(v).includes(r));
+  });
+
+  it('NET-IP-001 is not under the Aruba vendor nodes, which its scans skip', () => {
+    const netIp = find(allRules, (r) => r.id === 'NET-IP-001', 'NET-IP-001');
+    grouping('vendor');
+    for (const vendor of ARUBA) {
+      expect(getRulesByVendor(vendor).includes(netIp)).toBe(false);
+      expect(tree.getChildren(vendorNode(vendor)).some((n) => n.rule === netIp)).toBe(false);
+      expect(tree.getNodeRules(DEFAULT, vendor).includes(netIp)).toBe(false);
+    }
+    // it stays under the vendors whose scans run it
+    expect(tree.getChildren(vendorNode('cisco-ios')).some((n) => n.rule === netIp)).toBe(true);
+    grouping('vendor-category');
+    for (const vendor of ARUBA) {
+      const categories = tree.getChildren(vendorNode(vendor));
+      expect(categories.some((c) => tree.getChildren(c).some((n) => n.rule === netIp))).toBe(false);
+    }
+  });
+
+  it('turning an Aruba vendor off leaves NET-IP-001 enabled, as every scan that runs it does', async () => {
+    grouping('vendor');
+    await commands.cmdDisableTreeItem(vendorNode('aruba-wlc'));
+    expect(ruleNode('NET-IP-001', 'cisco-ios').state).toBe('enabled');
+    const netIp = find(allRules, (r) => r.id === 'NET-IP-001', 'NET-IP-001');
+    const runs = ruleManager.builtInVendors().get(netIp) ?? [];
+    expect(runs.length).toBeGreaterThan(0);
+    for (const vendor of runs) expect(scanIds(vendor)).toContain('NET-IP-001');
+  });
+
+  it('every built-in rule is listed exactly under the vendors whose scans run it', () => {
+    grouping('vendor');
+    const listed = new Map<IRule, string[]>();
+    for (const node of tree.getChildren(packNode())) {
+      for (const item of tree.getChildren(node)) {
+        if (item.rule) listed.set(item.rule, [...(listed.get(item.rule) ?? []), node.vendorId ?? '']);
+      }
+    }
+    expect(gap?.id).toBe('NET-IP-001');
+    for (const r of allRules) {
+      const named = Array.isArray(r.vendor) ? r.vendor : r.vendor !== undefined ? [r.vendor] : [];
+      const where = listed.get(r) ?? [];
+      for (const vendor of where) {
+        if (vendor === 'common') continue;
+        expect({ id: r.id, vendor, scanned: getRulesByVendor(vendor).includes(r) }).toEqual({ id: r.id, vendor, scanned: true });
+      }
+      if (named.length > 0 && !named.includes('common')) expect({ id: r.id, listed: where.length > 0 }).toEqual({ id: r.id, listed: true });
+    }
+  });
+});

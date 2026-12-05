@@ -35,6 +35,7 @@ Published as pre-releases for testing (0.7.0, 0.7.1); the stable release follows
 - **Enable** on the built-in or custom rules pack also takes its name off a hand-edited `sentriflow.blockedPacks`, and says so.
 - The warning about rules that another rule pack asks to disable no longer names a pack that is turned off.
 - After a pack is turned back on, its message counts rules still off for some of their vendors apart from rules that stay fully off.
+- A built-in rule is listed in the Rules view only under the vendors whose scans run it, and only those vendors' switches change its state. `NET-IP-001`, which names the Aruba platforms that do not run it, no longer shows under them.
 - The Rules view now redraws when `sentriflow.treeGrouping`, `sentriflow.showTagsSection` or `sentriflow.tagTypeFilter` changes; it kept the old layout until something else refreshed it.
 
 ## [0.6.1] - 2026-12-04
