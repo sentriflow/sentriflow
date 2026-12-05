@@ -150,9 +150,15 @@ export function unknownFilterWarning(value: string): string {
 
 /**
  * The end of a pack, vendor or category node's tooltip while a framework
- * filter is on: its switch still acts on every rule it holds.
+ * filter is on: its Enable and Disable still act on every rule it holds.
  */
-export const FILTERED_SCOPE_NOTE = 'Disabling this applies to all its rules, including rules the framework filter hides.';
+export const FILTERED_SCOPE_NOTE = 'Enable and Disable apply to all its rules, including rules the framework filter hides.';
+
+/**
+ * The end of a tag node's tooltip while a framework filter is on: a tag has
+ * no Enable or Disable, but its state is that of every rule with the tag.
+ */
+export const FILTERED_TAG_NOTE = 'Its state includes rules the framework filter hides.';
 
 /** Filter by Framework in a build with no framework mappings. */
 export const NO_FRAMEWORK_MAPPINGS_MESSAGE = 'SENTRIFLOW: No framework mappings are available in this build.';

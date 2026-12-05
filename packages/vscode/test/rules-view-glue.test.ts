@@ -26,7 +26,7 @@ const { buildFrameworkIndex } = await import('../src/frameworks/frameworkIndex')
 const { SentriFlowHoverProvider } = await import('../src/providers/HoverProvider');
 const { RuleEngine, SchemaAwareParser, getVendor, compileJsonRule } = await import('@sentriflow/core');
 const { onConfigurationChange } = await import('../src/handlers/events');
-const { FILTERED_SCOPE_NOTE } = await import('../src/frameworks/frameworkText');
+const { FILTERED_SCOPE_NOTE, FILTERED_TAG_NOTE } = await import('../src/frameworks/frameworkText');
 
 const DEFAULT = 'sf-default';
 const defaultPack: RulePack = { name: DEFAULT, version: '0', publisher: '', priority: 0, rules: [] };
@@ -1350,7 +1350,7 @@ describe('the framework filter', () => {
     const tip = (item: Item): string => (typeof item.tooltip === 'string' ? item.tooltip : ((item.tooltip as { value?: string } | undefined)?.value ?? ''));
     filter(PCI);
     grouping('vendor-category');
-    expect(tip(packNode())).toBe(`Pack: ${DEFAULT} (enabled) ${FILTERED_SCOPE_NOTE}`);
+    expect(tip(packNode())).toBe(`Pack: ${DEFAULT} (enabled) Enable and Disable apply to all its rules, including rules the framework filter hides.`);
     expect(tip(vendorNode('cisco-ios')).endsWith(`for those vendors. ${FILTERED_SCOPE_NOTE}`)).toBe(true);
     const category = find(tree.getChildren(vendorNode('cisco-ios')), (n) => n.itemType === 'category', 'a category');
     expect(tip(category).endsWith(` ${FILTERED_SCOPE_NOTE}`)).toBe(true);
@@ -1361,11 +1361,37 @@ describe('the framework filter', () => {
       if (['framework', 'control', 'note', 'tag', 'tags-section', 'rule'].includes(item.itemType)) {
         expect({ type: item.itemType, note: tip(item).includes(FILTERED_SCOPE_NOTE) }).toEqual({ type: item.itemType, note: false });
       }
+      // a tag has no toggle: its tooltip says only that its state includes the hidden rules
+      const tagNote = item.itemType === 'tag';
+      expect({ type: item.itemType, tagNote: tip(item).endsWith(`\n\n${FILTERED_TAG_NOTE}`) }).toEqual({ type: item.itemType, tagNote });
     }
     filter('all');
     grouping('vendor-category');
     expect(tip(packNode())).toBe(`Pack: ${DEFAULT} (enabled)`);
     expect(tip(vendorNode('cisco-ios'))).not.toContain(FILTERED_SCOPE_NOTE);
+    const tags = tree.getChildren(find(tree.getChildren(undefined), (n) => n.itemType === 'tags-section', 'By Tag'));
+    expect(tags.some((t) => tip(t).includes(FILTERED_TAG_NOTE))).toBe(false);
+  });
+
+  it('a tag partly disabled by a hidden rule says why', () => {
+    const tip = (item: Item): string => (item.tooltip as { value?: string } | undefined)?.value ?? '';
+    const pciTags = new Set(pciRules.flatMap((r) => (r.metadata.tags ?? []).map((t) => t.label)));
+    const hidden = find(allRules, (r) => !pciIds.has(r.id) && (r.metadata.tags ?? []).some((t) => pciTags.has(t.label)), 'a hidden rule sharing a tag with a PCI DSS rule');
+    const tag = find(hidden.metadata.tags ?? [], (t) => pciTags.has(t.label), 'the shared tag').label;
+    scopes.workspace['disabledRules'] = [hidden.id];
+    filter(PCI);
+    const section = find(tree.getChildren(undefined), (n) => n.itemType === 'tags-section', 'By Tag');
+    const node = find(tree.getChildren(section), (n) => n.tagId === tag, tag);
+    expect(node.state).toBe('partial');
+    expect(tree.getChildren(node).every((r) => r.state === 'enabled')).toBe(true);
+    expect(tip(node)).toStartWith(`**${tag}** [`);
+    expect(tip(node)).toContain('(partly disabled)');
+    expect(tip(node).endsWith(`\n\n${FILTERED_TAG_NOTE}`)).toBe(true);
+    // exactly the tooltip the tag has without the filter, plus the note as a new paragraph
+    filter('all');
+    const plain = find(tree.getChildren(find(tree.getChildren(undefined), (n) => n.itemType === 'tags-section', 'By Tag')), (n) => n.tagId === tag, tag);
+    filter(PCI);
+    expect(tip(find(tree.getChildren(section), (n) => n.tagId === tag, tag))).toBe(`${tip(plain)}\n\n${FILTERED_TAG_NOTE}`);
   });
 
   /** Runs `steps` once without and once with the PCI DSS filter; both must write and say the same. */
@@ -1383,7 +1409,7 @@ describe('the framework filter', () => {
   }
 
   it('Enable and Disable under the filter write exactly what they write without it', async () => {
-    // a vendor: its switch covers the hidden rules
+    // a vendor: its switch acts on the hidden rules too
     await sameWithFilter(async () => {
       await commands.cmdDisableTreeItem(vendorNode('cisco-ios'));
       expect(scanIds('cisco-ios')).not.toContain(HIDDEN.id);
@@ -1430,10 +1456,17 @@ describe('the framework filter', () => {
     const section = (): Item => find(tree.getChildren(undefined), (n) => n.itemType === 'tags-section', 'By Tag');
     filter('all');
     const all = tree.getChildren(section()).length;
-    scopes.workspace['frameworkFilter'] = PCI; // no refresh
-    const tags = tree.getChildren(section());
-    expect(tags.length).toBeLessThan(all);
-    for (const tagItem of tags) for (const r of tree.getChildren(tagItem)) expect(pciIds.has(r.rule?.id ?? '')).toBe(true);
+    const nistIds = FRAMEWORKS.relatedRuleIds(NIST);
+    const tagsOf = (ids: ReadonlySet<string>): string[] =>
+      [...new Set(allRules.filter((r) => ids.has(r.id)).flatMap((r) => (r.metadata.tags ?? []).map((t) => t.label)))].sort();
+    expect(tagsOf(pciIds)).not.toEqual(tagsOf(nistIds));
+    // one framework to another, then back to all, never refreshed in between
+    for (const [value, ids] of [[PCI, pciIds], [NIST, nistIds], [PCI, pciIds]] as const) {
+      scopes.workspace['frameworkFilter'] = value; // no refresh
+      const tags = tree.getChildren(section());
+      expect({ value, tags: tags.map((t) => t.tagId ?? '').sort() }).toEqual({ value, tags: tagsOf(ids) });
+      for (const tagItem of tags) for (const r of tree.getChildren(tagItem)) expect({ value, id: r.rule?.id, related: ids.has(r.rule?.id ?? '') }).toMatchObject({ related: true });
+    }
     delete scopes.workspace['frameworkFilter'];
     expect(tree.getChildren(section()).length).toBe(all);
   });
@@ -1588,6 +1621,16 @@ describe('the framework filter', () => {
       const select = webviewView.webview.html.match(/<select id="frameworkFilter">([\s\S]*?)<\/select>/)?.[1] ?? '';
       expect(select.split('\n').map((l) => l.trim()).filter(Boolean)).toEqual([...expected]);
       expect(webviewView.webview.html).toContain('Rules view only; scanning is unchanged');
+      // the page script: the select writes frameworkFilter, and shows the stored value
+      const script = webviewView.webview.html;
+      const listener = script.match(/frameworkFilterSelect\.addEventListener\('change', \(\) => \{([\s\S]*?)\}\);/)?.[1] ?? '';
+      expect(listener).toContain("command: 'updateSetting'");
+      expect(listener).toContain("key: 'frameworkFilter'");
+      expect(listener).toContain('value: frameworkFilterSelect.value');
+      expect(listener).not.toContain('tagTypeFilter');
+      expect(script).toContain("const frameworkFilterSelect = document.getElementById('frameworkFilter');");
+      expect(script).toContain("frameworkFilterSelect.value = data.settings.frameworkFilter || 'all';");
+      expect(script.match(/frameworkFilterSelect\.value = /g)?.length).toBe(1);
       // after Tag Type Filter
       expect(webviewView.webview.html.indexOf('id="frameworkFilter"')).toBeGreaterThan(webviewView.webview.html.indexOf('id="tagTypeFilter"'));
 

@@ -197,7 +197,10 @@ describe('sentriflow.frameworkFilter', () => {
     const attached = source.indexOf('rulesTreeProvider.attachView(rulesTreeView)');
     expect(created).toBeGreaterThan(0);
     expect(attached).toBeGreaterThan(created);
-    const after = source.slice(attached, attached + 400);
-    expect(after).toMatch(/rulesTreeProvider\.currentFilter\(\)[\s\S]*kind === 'unknown'[\s\S]*showWarningMessage\(unknownFilterWarning\(/);
+    // the exact statements, in order, right after attachView: a disabled condition fails this
+    const after = source.slice(attached, attached + 400).replace(/\r\n/g, '\n');
+    expect(after).toMatch(
+      /^rulesTreeProvider\.attachView\(rulesTreeView\);\n\s*const startFilter = rulesTreeProvider\.currentFilter\(\);\n\s*if \(startFilter\.kind === 'unknown'\) \{\n\s*vscode\.window\.showWarningMessage\(unknownFilterWarning\(startFilter\.value\)\);\n\s*\}/,
+    );
   });
 });

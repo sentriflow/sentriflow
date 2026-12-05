@@ -24,6 +24,7 @@ import type {
 } from '../frameworks/frameworkIndex';
 import {
   FILTERED_SCOPE_NOTE,
+  FILTERED_TAG_NOTE,
   NO_RELATED_CONTROLS_LABEL,
   controlNodeTooltip,
   filterViewDescription,
@@ -136,9 +137,9 @@ export class RuleTreeItem extends vscode.TreeItem {
   /** Rule items: the rule's related controls, listed in its tooltip. */
   public relatedControls?: readonly RelatedControl[];
   /**
-   * Pack, vendor and category nodes while a framework filter is on: the
-   * sentence that ends their tooltip, because their switch still acts on the
-   * rules the filter hides.
+   * Pack, vendor, category and tag nodes while a framework filter is on: the
+   * sentence that ends their tooltip, because their state (and for all but a
+   * tag, their Enable and Disable) takes in the rules the filter hides.
    */
   public scopeNote?: string;
 
@@ -283,7 +284,7 @@ export class RuleTreeItem extends vscode.TreeItem {
         break;
     }
 
-    if (this.scopeNote !== undefined && ['pack', 'vendor', 'category'].includes(this.itemType)) {
+    if (this.scopeNote !== undefined && ['pack', 'vendor', 'category', 'tag'].includes(this.itemType)) {
       this.tooltip = withNote(this.tooltip, this.scopeNote);
     }
   }
@@ -516,9 +517,9 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   }
 
   /**
-   * Under a framework filter: pack, vendor and category labels carry no rule
-   * count (it would count rules related to a framework), and their tooltips
-   * end with FILTERED_SCOPE_NOTE.
+   * Under a framework filter: pack, vendor, category and tag labels carry no
+   * rule count (it would count rules related to a framework), and their
+   * tooltips end with FILTERED_SCOPE_NOTE (FILTERED_TAG_NOTE on a tag).
    */
   private static filtering(filter: FrameworkFilter): boolean {
     return filter.kind === 'framework';
@@ -996,6 +997,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
         );
         item.tagId = tagLabel;
         item.tagMeta = tagMeta;
+        if (RulesTreeProvider.filtering(filter)) item.scopeNote = FILTERED_TAG_NOTE;
         item.applyGroupState(groupStateOfEntries(entries, defaultPackName, sources));
         return item;
       });

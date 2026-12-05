@@ -199,7 +199,7 @@ Show only the rules related to one framework's controls in the Rules tree, under
 | `nist-csf` | The rules related to NIST Cybersecurity Framework 2.0 controls |
 | `pci-dss` | The rules related to PCI DSS v4.0.1 controls |
 
-Only built-in rules have related controls, so other packs and custom rules are hidden while a framework is chosen. A value that names no framework shows every rule, and the extension warns about it. With `tagTypeFilter`, the "By Tag" section lists the tags of that type that have a related rule.
+Only built-in rules have related controls, so other packs and custom rules are hidden while a framework is chosen. Nodes keep the state of all their rules, and **Enable** and **Disable** on a pack, vendor or category node also act on the rules the filter hides; the node's tooltip says so. A value that names no framework shows every rule, and the extension warns about it. With `tagTypeFilter`, the "By Tag" section lists the tags of that type that have a related rule.
 
 ## IP Addresses View
 
