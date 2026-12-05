@@ -1193,7 +1193,7 @@ describe('known issues (review I7)', () => {
   const catalogue = read('rules/index.html');
 
   test('the data marks the never-failing rules, the JUN-MGMT-008 false positive and the AOSCX-L2-003 gap, and they keep their pages and rows', () => {
-    expect(known.map((r) => r.id).sort()).toEqual(['AOSCX-L2-003', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-WLAN-001', 'CUM-CMD-001', 'CUM-CMD-002', 'JUN-MGMT-008']);
+    expect(known.map((r) => r.id).sort()).toEqual(['AOSCX-L2-003', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CUM-CMD-001', 'CUM-CMD-002', 'JUN-MGMT-008']);
     for (const r of known) expect(existsSync(join(DIST, pageFile(`/rules/${r.id}/`)))).toBe(true);
   });
 
