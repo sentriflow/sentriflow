@@ -1,8 +1,8 @@
-title: "A port with an access VLAN should set its switchport mode"
+title: "A port with an access VLAN should not be left in a dynamic switchport mode"
 checks: |
-  Reads each interface on Cisco IOS. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line. An interface with a `switchport access vlan` line and no `switchport mode` line is a `warning`, at the interface line.
+  Reads each interface on Cisco IOS. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line. An interface with a `switchport access vlan` line is a `warning`, at the interface line, when it has no `switchport mode` line or when its mode is `dynamic auto` or `dynamic desirable`.
 
-  Any `switchport mode` line counts, so `switchport mode trunk` or `switchport mode dynamic auto` next to an access VLAN passes. An interface without an access VLAN passes. The VLAN of a port in `switchport mode access` is checked by NET-ACCESS-002.
+  A mode that does not negotiate a trunk passes: `switchport mode access`, `switchport mode trunk`, or another fixed mode such as `switchport mode dot1q-tunnel`, whose ports also carry an access VLAN. When an interface has more than one `switchport mode` line, the last one counts. Statements are read word by word, in any letter case and with any spacing. An interface without an access VLAN passes. The VLAN of a port in `switchport mode access` is checked by NET-ACCESS-002.
 why: |
   Cisco's VLAN configuration guide gives `dynamic auto` as the default switchport mode for all Ethernet interfaces. A port in that mode becomes a trunk if the port at the other end is set to trunk or desirable, so a port with only a `switchport access vlan` line can still become a trunk.
 

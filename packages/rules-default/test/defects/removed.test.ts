@@ -1,5 +1,5 @@
 // packages/rules-default/test/defects/removed.test.ts
-// Nine rules from the rule defect register could not fail. They are removed, and
+// Rules from the rule defect register that could not fail are removed, and
 // content/removed-rules.yaml records each with its replacement where one exists.
 
 import { describe, expect, test } from 'bun:test';
@@ -17,6 +17,7 @@ const REPLACEMENTS: Record<string, string | undefined> = {
     'JUN-SEC-001': undefined,
     'NOKIA-BGP-004': 'NOKIA-BGP-006',
     'FGT-PROF-003': 'FGT-POL-002',
+    'NET-VLAN-001': undefined,
 };
 
 describe('rules that could not fail are removed', () => {

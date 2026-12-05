@@ -94,9 +94,11 @@ export const RULE_EXAMPLES: Readonly<Record<string, RuleExample>> = {
     },
     'JSON-CISCO-002': {
         vendor: 'cisco',
+        // "spanning-tree portfast disable" is not PortFast.
         fail: `interface GigabitEthernet1/0/2
  switchport mode access
  switchport access vlan 10
+ spanning-tree portfast disable
 `,
         // BPDU guard too, so NET-ACCESS-004 passes this config as well.
         pass: `interface GigabitEthernet1/0/2
@@ -1395,11 +1397,15 @@ interface GigabitEthernet1/0/5
     },
     'NET-TRUNK-002': {
         vendor: 'cisco',
+        // "native vlan tag" tags native traffic; the native VLAN is still 1.
         fail: `interface GigabitEthernet1/0/2
  switchport mode trunk
+ switchport trunk native vlan tag
+ switchport trunk native vlan 1
 `,
         pass: `interface GigabitEthernet1/0/2
  switchport mode trunk
+ switchport trunk native vlan tag
  switchport trunk native vlan 999
 `,
     },
@@ -1415,8 +1421,10 @@ interface GigabitEthernet1/0/5
     },
     'NET-ACCESS-001': {
         vendor: 'cisco',
+        // The default dynamic auto mode can still become a trunk.
         fail: `interface GigabitEthernet1/0/5
  switchport access vlan 10
+ switchport mode dynamic auto
 `,
         pass: `interface GigabitEthernet1/0/5
  switchport mode access
@@ -1435,36 +1443,31 @@ interface GigabitEthernet1/0/5
     },
     'NET-ACCESS-004': {
         vendor: 'cisco',
-        fail: `interface GigabitEthernet1/0/7
+        // "bpduguard disable" turns BPDU guard off, even with the global default.
+        fail: `spanning-tree portfast bpduguard default
+interface GigabitEthernet1/0/7
  switchport mode access
  switchport access vlan 10
  spanning-tree portfast
+ spanning-tree bpduguard disable
 `,
-        pass: `interface GigabitEthernet1/0/7
+        // The global default gives BPDU guard to every PortFast port.
+        pass: `spanning-tree portfast bpduguard default
+interface GigabitEthernet1/0/7
  switchport mode access
  switchport access vlan 10
  spanning-tree portfast
- spanning-tree bpduguard enable
 `,
     },
     'NET-VLAN-004': {
         vendor: 'cisco',
-        // The rule reports only "vtp version 1"; the domain is not judged.
-        fail: `vtp version 1
+        // Versions 1 and 2 fail unless VTP is in transparent or off mode.
+        fail: `vtp domain EXAMPLE
+vtp version 2
 `,
         pass: `vtp domain EXAMPLE
-vtp version 3
-`,
-    },
-    'NET-VLAN-001': {
-        vendor: 'cisco',
-        // The rule reports a "name" line with no value; a VLAN with no
-        // "name" line passes.
-        fail: `vlan 10
- name
-`,
-        pass: `vlan 10
- name USERS
+vtp mode transparent
+vtp version 2
 `,
     },
     // ---- TS: Cisco IOS, ported rules ---

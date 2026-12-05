@@ -28,7 +28,6 @@ import {
   isNxosInterfaceEnabled,
   isPhysicalPort,
   isTrunkPort,
-  isAccessPort,
   isExternalFacing,
   isEndpointPort,
   isPhoneOrAP,
@@ -128,8 +127,67 @@ export const TrunkNoDTP: IRule = {
   },
 };
 
+// ============================================================================
+// Layer 2 statement readers
+// ============================================================================
+//
+// The Layer 2 rules below read a statement by its words: split on any run of
+// spaces or tabs and compared without regard to case, so
+// `Spanning-Tree  PortFast` reads as `spanning-tree portfast`. A prefix match
+// would also take `spanning-tree portfast disable` for PortFast.
+
+/** The lower-case words of a statement. */
+const wordsOf = (node: ConfigNode): string[] => node.params.map((p) => p.toLowerCase());
+
+/** Whether `words` begins with the words of `lead`. */
+const startsWithWords = (words: readonly string[], lead: readonly string[]): boolean =>
+  lead.every((word, i) => words[i] === word);
+
+/**
+ * The words after `lead` in the last child of `node` that begins with `lead`,
+ * or undefined when no child does. IOS keeps one line for each of these
+ * settings; in a hand-edited file the last line wins.
+ */
+const lastChildArgs = (node: ConfigNode, lead: readonly string[]): string[] | undefined => {
+  let found: string[] | undefined;
+  for (const child of node.children) {
+    const words = wordsOf(child);
+    if (startsWithWords(words, lead)) found = words.slice(lead.length);
+  }
+  return found;
+};
+
+/** The words after `switchport mode` (for example `['dynamic', 'auto']`), or undefined without a mode line. */
+const switchportModeOf = (node: ConfigNode): string[] | undefined => lastChildArgs(node, ['switchport', 'mode']);
+
+const globalWordsCache = new WeakMap<ConfigNode[], string[][]>();
+
+/** The top-level statements of the configuration as lower-case words; empty without a syntax tree. */
+const globalWordsOf = (context: Context | undefined): string[][] => {
+  const ast = context?.getAst?.();
+  if (!ast) return [];
+  const cached = globalWordsCache.get(ast);
+  if (cached) return cached;
+  const statements: string[][] = [];
+  for (const node of ast) {
+    if (node.type === 'virtual_root') statements.push(...node.children.map(wordsOf));
+    else if (node.type !== 'comment') statements.push(wordsOf(node));
+  }
+  globalWordsCache.set(ast, statements);
+  return statements;
+};
+
+/** Whether a top-level statement is exactly one of `forms`. */
+const hasGlobalStatement = (context: Context | undefined, forms: readonly (readonly string[])[]): boolean =>
+  globalWordsOf(context).some((words) => forms.some((form) => words.length === form.length && startsWithWords(words, form)));
+
 /**
  * NET-TRUNK-002: Native VLAN must not be VLAN 1
+ *
+ * The last `switchport trunk native vlan <number>` line gives the native
+ * VLAN. `switchport trunk native vlan tag` only tags native VLAN traffic; it
+ * does not change the VLAN ID, so it is not read.
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
  */
 export const TrunkNativeVlanNotOne: IRule = {
   id: 'NET-TRUNK-002',
@@ -147,12 +205,20 @@ export const TrunkNativeVlanNotOne: IRule = {
       return { passed: true, message: 'Not applicable.', ruleId: 'NET-TRUNK-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    if (!isTrunkPort(node)) {
+    if (switchportModeOf(node)?.[0] !== 'trunk') {
       return { passed: true, message: 'Not a trunk port.', ruleId: 'NET-TRUNK-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const nativeVlanCmd = getChildCommand(node, 'switchport trunk native vlan');
-    if (!nativeVlanCmd) {
+    let nativeVlan: string | undefined;
+    for (const child of node.children) {
+      const words = wordsOf(child);
+      const vlan = words[4];
+      if (words.length === 5 && startsWithWords(words, ['switchport', 'trunk', 'native', 'vlan']) && vlan !== undefined && /^\d+$/.test(vlan)) {
+        nativeVlan = vlan;
+      }
+    }
+
+    if (nativeVlan === undefined) {
       return {
         passed: false,
         message: `Trunk port "${node.params.slice(1).join(' ')}" uses default native VLAN 1. Configure explicit native VLAN.`,
@@ -163,8 +229,7 @@ export const TrunkNativeVlanNotOne: IRule = {
       };
     }
 
-    const vlanNum = nativeVlanCmd.params[4];
-    if (vlanNum && isDefaultVlan(vlanNum)) {
+    if (isDefaultVlan(nativeVlan)) {
       return {
         passed: false,
         message: `Trunk port "${node.params.slice(1).join(' ')}" explicitly uses native VLAN 1. Use a different VLAN.`,
@@ -234,7 +299,15 @@ export const TrunkAllowedVlans: IRule = {
 // ============================================================================
 
 /**
- * NET-ACCESS-001: Access ports must be explicitly configured as mode access
+ * NET-ACCESS-001: A port with an access VLAN must set a fixed switchport mode
+ *
+ * The default mode of a Catalyst Ethernet port is dynamic auto, which becomes
+ * a trunk when the other end asks for one; dynamic desirable asks for one
+ * itself. So a port with an access VLAN passes only with a mode that does not
+ * negotiate: access, trunk, or another fixed mode such as dot1q-tunnel, whose
+ * ports also carry a `switchport access vlan` line.
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/lyr2/b_1712_lyr2_9300_cg/configuring_ieee_802_1q_tunneling.html
  */
 export const AccessExplicitMode: IRule = {
   id: 'NET-ACCESS-001',
@@ -252,13 +325,16 @@ export const AccessExplicitMode: IRule = {
       return { passed: true, message: 'Not applicable.', ruleId: 'NET-ACCESS-001', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const hasAccessVlan = hasChildCommand(node, 'switchport access vlan');
-    const hasExplicitMode = hasChildCommand(node, 'switchport mode');
+    if (lastChildArgs(node, ['switchport', 'access', 'vlan']) === undefined) {
+      return { passed: true, message: 'No access VLAN is configured.', ruleId: 'NET-ACCESS-001', nodeId: node.id, level: 'info', loc: node.loc };
+    }
 
-    if (hasAccessVlan && !hasExplicitMode) {
+    const name = node.params.slice(1).join(' ');
+    const mode = switchportModeOf(node);
+    if (mode === undefined || mode.length === 0) {
       return {
         passed: false,
-        message: `Interface "${node.params.slice(1).join(' ')}" has access VLAN but no explicit mode. Add "switchport mode access".`,
+        message: `Interface "${name}" has access VLAN but no explicit mode. Add "switchport mode access".`,
         ruleId: 'NET-ACCESS-001',
         nodeId: node.id,
         level: 'warning',
@@ -266,12 +342,26 @@ export const AccessExplicitMode: IRule = {
       };
     }
 
-    return { passed: true, message: 'Access mode is explicit or not applicable.', ruleId: 'NET-ACCESS-001', nodeId: node.id, level: 'info', loc: node.loc };
+    if (mode[0] === 'dynamic') {
+      return {
+        passed: false,
+        message: `Interface "${name}" has an access VLAN but "switchport mode ${mode.join(' ')}", which can become a trunk. Use "switchport mode access".`,
+        ruleId: 'NET-ACCESS-001',
+        nodeId: node.id,
+        level: 'warning',
+        loc: node.loc,
+      };
+    }
+
+    return { passed: true, message: `Switchport mode is fixed (${mode.join(' ')}).`, ruleId: 'NET-ACCESS-001', nodeId: node.id, level: 'info', loc: node.loc };
   },
 };
 
 /**
- * NET-ACCESS-002: Access ports must have VLAN assignment, not VLAN 1
+ * NET-ACCESS-002: Ports set to access mode must use a VLAN other than VLAN 1
+ *
+ * Judges only ports with `switchport mode access`. A port in the default
+ * dynamic mode is NET-ACCESS-001's finding.
  */
 export const AccessVlanNotOne: IRule = {
   id: 'NET-ACCESS-002',
@@ -289,12 +379,13 @@ export const AccessVlanNotOne: IRule = {
       return { passed: true, message: 'Not applicable.', ruleId: 'NET-ACCESS-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    if (!isAccessPort(node)) {
-      return { passed: true, message: 'Not an access port.', ruleId: 'NET-ACCESS-002', nodeId: node.id, level: 'info', loc: node.loc };
+    if (switchportModeOf(node)?.[0] !== 'access') {
+      return { passed: true, message: 'Not set to access mode.', ruleId: 'NET-ACCESS-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const accessVlanCmd = getChildCommand(node, 'switchport access vlan');
-    if (!accessVlanCmd) {
+    const accessVlan = lastChildArgs(node, ['switchport', 'access', 'vlan']);
+    const vlanNum = accessVlan?.[0];
+    if (vlanNum === undefined) {
       return {
         passed: false,
         message: `Access port "${node.params.slice(1).join(' ')}" uses default VLAN 1. Configure explicit VLAN assignment.`,
@@ -305,8 +396,7 @@ export const AccessVlanNotOne: IRule = {
       };
     }
 
-    const vlanNum = accessVlanCmd.params[3];
-    if (vlanNum && isDefaultVlan(vlanNum)) {
+    if (isDefaultVlan(vlanNum)) {
       return {
         passed: false,
         message: `Access port "${node.params.slice(1).join(' ')}" explicitly uses VLAN 1. Use a different VLAN.`,
@@ -321,8 +411,48 @@ export const AccessVlanNotOne: IRule = {
   },
 };
 
+/** Global lines that turn PortFast on for every nontrunking port. */
+const PORTFAST_DEFAULT_FORMS = [
+  ['spanning-tree', 'portfast', 'default'],
+  ['spanning-tree', 'portfast', 'edge', 'default'],
+] as const;
+
+/** Global lines that turn BPDU guard on for every port in the PortFast state. */
+const BPDUGUARD_DEFAULT_FORMS = [
+  ['spanning-tree', 'portfast', 'bpduguard', 'default'],
+  ['spanning-tree', 'portfast', 'edge', 'bpduguard', 'default'],
+] as const;
+
+/**
+ * Where a port gets PortFast from, or undefined when it does not have it.
+ *
+ * Interface forms that turn it on: `spanning-tree portfast`, `... edge` and,
+ * on any port, `... trunk` or `... edge trunk`; on a trunk port only the
+ * `trunk` forms work. Any other `spanning-tree portfast` interface line
+ * (`disable`, `network`) leaves it off. Without an interface line, a port in
+ * `switchport mode access` gets PortFast from a global
+ * `spanning-tree portfast [edge] default`, which covers nontrunking ports.
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/lyr2/b_1712_lyr2_9300_cg/configuring_optional_spanning_tree_features.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960x/software/15-2_4_e/command_reference/b_1524e_consolidated_2960x_cr/b_1524e_consolidated_2960x_cr_chapter_0101.html
+ */
+const portfastSourceOf = (node: ConfigNode, context: Context | undefined): 'interface' | 'global' | undefined => {
+  const mode = switchportModeOf(node)?.[0];
+  const args = lastChildArgs(node, ['spanning-tree', 'portfast']);
+  if (args !== undefined) {
+    const rest = args[0] === 'edge' ? args.slice(1) : args;
+    const on = rest.length === 0 ? mode !== 'trunk' : rest.length === 1 && rest[0] === 'trunk';
+    return on ? 'interface' : undefined;
+  }
+  return mode === 'access' && hasGlobalStatement(context, PORTFAST_DEFAULT_FORMS) ? 'global' : undefined;
+};
+
 /**
  * NET-ACCESS-004: PortFast ports must have BPDU Guard
+ *
+ * BPDU guard is on with `spanning-tree bpduguard enable`, or, without an
+ * interface line, from a global `spanning-tree portfast [edge] bpduguard
+ * default`. `spanning-tree bpduguard disable` turns it off whatever the
+ * global line says.
  */
 export const AccessBpduGuard: IRule = {
   id: 'NET-ACCESS-004',
@@ -335,29 +465,31 @@ export const AccessBpduGuard: IRule = {
     owner: 'NetOps',
     remediation: 'Add "spanning-tree bpduguard enable" on PortFast-enabled ports.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     if (!isPhysicalPort(node.id) || isShutdown(node)) {
       return { passed: true, message: 'Not applicable.', ruleId: 'NET-ACCESS-004', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const hasPortfast = hasChildCommand(node, 'spanning-tree portfast');
-    if (!hasPortfast) {
+    const portfast = portfastSourceOf(node, context);
+    if (portfast === undefined) {
       return { passed: true, message: 'PortFast not enabled.', ruleId: 'NET-ACCESS-004', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const hasBpduGuard = hasChildCommand(node, 'spanning-tree bpduguard');
-    if (!hasBpduGuard) {
-      return {
-        passed: false,
-        message: `Interface "${node.params.slice(1).join(' ')}" has PortFast but no BPDU Guard. Add "spanning-tree bpduguard enable".`,
-        ruleId: 'NET-ACCESS-004',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+    const guard = lastChildArgs(node, ['spanning-tree', 'bpduguard'])?.[0];
+    if (guard === 'enable') {
+      return { passed: true, message: 'BPDU Guard enabled on PortFast port.', ruleId: 'NET-ACCESS-004', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+    if (guard !== 'disable' && hasGlobalStatement(context, BPDUGUARD_DEFAULT_FORMS)) {
+      return { passed: true, message: 'BPDU Guard applies from the global "spanning-tree portfast bpduguard default".', ruleId: 'NET-ACCESS-004', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    return { passed: true, message: 'BPDU Guard enabled on PortFast port.', ruleId: 'NET-ACCESS-004', nodeId: node.id, level: 'info', loc: node.loc };
+    const name = node.params.slice(1).join(' ');
+    const from = portfast === 'global' ? ' (from the global "spanning-tree portfast default")' : '';
+    const message =
+      guard === 'disable'
+        ? `Interface "${name}" has PortFast${from} but "spanning-tree bpduguard disable" turns BPDU Guard off. Use "spanning-tree bpduguard enable".`
+        : `Interface "${name}" has PortFast${from} but no BPDU Guard. Add "spanning-tree bpduguard enable".`;
+    return { passed: false, message, ruleId: 'NET-ACCESS-004', nodeId: node.id, level: 'warning', loc: node.loc };
   },
 };
 
@@ -366,7 +498,15 @@ export const AccessBpduGuard: IRule = {
 // ============================================================================
 
 /**
- * NET-VLAN-004: VTP must have domain set and version 2 or 3
+ * NET-VLAN-004: VTP versions 1 and 2 only in transparent or off mode
+ *
+ * With VTP versions 1 and 2, a device that joins the domain with a higher
+ * configuration revision number can erase the domain's VLANs; version 3 does
+ * not erase them. Transparent and off modes disable VTP on the device, so a
+ * `vtp version 1` or `2` line fails unless the last `vtp mode` line is
+ * `transparent` or `off` (for VLANs). Without a `vtp version` line the rule
+ * gives no finding.
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
  */
 export const VtpConfiguration: IRule = {
   id: 'NET-VLAN-004',
@@ -377,26 +517,36 @@ export const VtpConfiguration: IRule = {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure VTP with domain name and version 2 or 3.',
+    remediation: 'Use VTP version 3 or transparent mode.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const cmd = node.id;
-
-    if (startsWithIgnoreCase(cmd, 'vtp version')) {
-      const version = node.params[2];
-      if (version === '1') {
-        return {
-          passed: false,
-          message: 'VTP version 1 is not allowed. Use version 2 or 3.',
-          ruleId: 'NET-VLAN-004',
-          nodeId: node.id,
-          level: 'warning',
-          loc: node.loc,
-        };
-      }
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const words = wordsOf(node);
+    if (words.length !== 3 || !startsWithWords(words, ['vtp', 'version'])) {
+      return { passed: true, message: 'Not a VTP version line.', ruleId: 'NET-VLAN-004', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    return { passed: true, message: 'VTP configuration check passed.', ruleId: 'NET-VLAN-004', nodeId: node.id, level: 'info', loc: node.loc };
+    const version = words[2];
+    if (version !== '1' && version !== '2') {
+      return { passed: true, message: `VTP version ${version ?? ''} does not erase VLANs on a revision mismatch.`, ruleId: 'NET-VLAN-004', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
+    let mode: string[] | undefined;
+    for (const statement of globalWordsOf(context)) {
+      if (startsWithWords(statement, ['vtp', 'mode'])) mode = statement.slice(2);
+    }
+    const vtpOff = (mode?.[0] === 'transparent' || mode?.[0] === 'off') && (mode.length === 1 || (mode.length === 2 && mode[1] === 'vlan'));
+    if (vtpOff) {
+      return { passed: true, message: `VTP version ${version} with VTP mode ${mode?.[0] ?? ''}: the device does not take VLAN updates.`, ruleId: 'NET-VLAN-004', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
+    return {
+      passed: false,
+      message: `VTP version ${version} outside transparent or off mode: a device that joins with a higher revision number can erase the domain's VLANs. Use VTP version 3 or transparent mode.`,
+      ruleId: 'NET-VLAN-004',
+      nodeId: node.id,
+      level: 'warning',
+      loc: node.loc,
+    };
   },
 };
 
@@ -1291,56 +1441,6 @@ export const FhrpAuthentication: IRule = {
     }
 
     return { passed: true, message: 'HSRP has authentication configured.', ruleId: 'NET-FHRP-002', nodeId: node.id, level: 'info', loc: node.loc };
-  },
-};
-
-// ============================================================================
-// VLAN Rules
-// ============================================================================
-
-/**
- * NET-VLAN-001: VLAN must have a valid name
- * Detects VLAN definitions with empty or missing name values
- */
-export const VlanNameRequired: IRule = {
-  id: 'NET-VLAN-001',
-  selector: 'vlan',
-  vendor: ['cisco-ios', 'cisco-nxos'],
-  category: 'Documentation',
-  metadata: {
-    level: 'error',
-    obu: 'Network Engineering',
-    owner: 'NetOps',
-    remediation: 'Configure a descriptive name for the VLAN: "name <description>".',
-  },
-  check: (node: ConfigNode): RuleResult => {
-    // Only check VLAN definition sections (vlan <id>), not vlan commands inside interfaces
-    if (node.type !== 'section') {
-      return { passed: true, message: 'Not a VLAN section.', ruleId: 'NET-VLAN-001', nodeId: node.id, level: 'info', loc: node.loc };
-    }
-
-    // Find the name command in VLAN children
-    const nameCmd = node.children.find((child) => child.id.toLowerCase().startsWith('name'));
-
-    if (!nameCmd) {
-      // No name configured - this could be a warning, but some configs don't require it
-      return { passed: true, message: 'VLAN has no name configured.', ruleId: 'NET-VLAN-001', nodeId: node.id, level: 'info', loc: node.loc };
-    }
-
-    // Check if name is empty (only "name" keyword with no value)
-    if (nameCmd.params.length < 2 || nameCmd.params[1]?.trim() === '') {
-      const vlanId = node.params[1] || 'unknown';
-      return {
-        passed: false,
-        message: `VLAN ${vlanId} has empty name. The "name" keyword requires a value.`,
-        ruleId: 'NET-VLAN-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: nameCmd.loc,
-      };
-    }
-
-    return { passed: true, message: 'VLAN has a valid name.', ruleId: 'NET-VLAN-001', nodeId: node.id, level: 'info', loc: node.loc };
   },
 };
 
@@ -3605,7 +3705,6 @@ export const allCiscoRules: IRule[] = [
   CdpDisabledOnExternal,
   LldpDisabledOnExternal,
   FhrpAuthentication,
-  VlanNameRequired,
   NoIpSourceRoute,
   EnableSecretStrong,
   CiscoNoPlaintextPasswords,

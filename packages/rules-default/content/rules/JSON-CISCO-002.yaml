@@ -1,6 +1,8 @@
 title: "Access ports should have spanning-tree portfast enabled"
 checks: |
-  Reads each interface on Cisco IOS that has a `switchport mode access` line. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line. An access port with no line starting `spanning-tree portfast` is `info`, at the interface line. Any such line passes, including `spanning-tree portfast disable`. The global `spanning-tree portfast default` command is not read, so a port that gets PortFast from it is still reported.
+  Reads each interface on Cisco IOS that has a `switchport mode access` line. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line. An access port is `info`, at the interface line, unless it has `spanning-tree portfast` or `spanning-tree portfast edge`, with or without `trunk` after it. `spanning-tree portfast disable` and `spanning-tree portfast network` do not count. Lines are matched in any letter case and with any spacing.
+
+  This is a JSON rule, and its check reads only the interface, so the global `spanning-tree portfast default` command is not read: a port that gets PortFast from it is still reported, and the message says that the global line is not read.
 
   NET-ACCESS-004 checks the opposite side: it reports PortFast without BPDU guard. This rule passes an access port that has PortFast and no BPDU guard, and NET-ACCESS-004 reports that port.
 why: |

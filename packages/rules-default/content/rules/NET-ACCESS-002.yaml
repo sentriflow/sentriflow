@@ -1,10 +1,10 @@
-title: "Access ports must be assigned a VLAN other than VLAN 1"
+title: "Ports set to access mode must use a VLAN other than VLAN 1"
 checks: |
-  Reads each interface that has a `switchport mode access` line, on Cisco IOS and NX-OS. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line.
+  Reads each interface whose last `switchport mode` line is `switchport mode access`, on Cisco IOS and NX-OS. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line.
 
-  An access port with no `switchport access vlan` line is an `error`, with the message that it uses the default VLAN 1, and so is `switchport access vlan 1`. Any other VLAN passes.
+  An access port with no `switchport access vlan` line is an `error`, with the message that it uses the default VLAN 1, and so is `switchport access vlan 1`. Any other VLAN passes. Statements are read word by word, in any letter case and with any spacing.
 
-  A port with an access VLAN but no `switchport mode` line is not an access port to this rule. NET-ACCESS-001 reports it.
+  A port with no `switchport mode` line, or in a dynamic mode, passes as not set to access mode, even when it is in VLAN 1. NET-ACCESS-001 reports such a port when it has an access VLAN; a factory-default port, with neither line, is reported by neither rule.
 why: |
   Cisco's VLAN configuration guide says VLAN 1 is the factory-default VLAN on Cisco switches, and all switch ports are initially members of it. So an access port without `switchport access vlan` is in VLAN 1.
 

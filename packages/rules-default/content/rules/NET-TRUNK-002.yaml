@@ -1,8 +1,8 @@
 title: "Trunks must set a native VLAN other than VLAN 1"
 checks: |
-  Reads each interface that has a `switchport mode trunk` line, on Cisco IOS and NX-OS. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line.
+  Reads each interface whose last `switchport mode` line is `switchport mode trunk`, on Cisco IOS and NX-OS. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line.
 
-  A trunk with no `switchport trunk native vlan` line is an `error`, with the message that it uses the default native VLAN 1. `switchport trunk native vlan 1` is an `error` too. Any other native VLAN passes. Only the first `switchport trunk native vlan` line is read, and a word in place of the number, as in `switchport trunk native vlan tag`, passes.
+  A trunk with no `switchport trunk native vlan <number>` line is an `error`, with the message that it uses the default native VLAN 1. A native VLAN of 1 is an `error` too, and any other native VLAN passes. When a trunk has more than one such line, the last one counts. `switchport trunk native vlan tag` is not read: it tags native VLAN traffic and does not change the native VLAN. Statements are read word by word, in any letter case and with any spacing.
 
   Whether native VLAN traffic is tagged, and whether the native VLAN matches at the other end of the link, is not checked.
 why: |
