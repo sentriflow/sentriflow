@@ -168,7 +168,7 @@ let under = true;
 let tipTimer: ReturnType<typeof setTimeout> | undefined;
 /** The input last used, and the one that opened the popup (its note's words): a key, a mouse or a touch. */
 let how: 'key' | 'mouse' | 'touch' = 'key';
-let tipHow = how;
+let tipHow: 'key' | 'mouse' | 'touch' = how;
 /** Whether the press that opened the gesture landed on the mark whose popup was open: a tap opens, the next one goes to the list. */
 let wasOpen = false;
 /** A press inside the popup (to select its text): the focus it takes from the mark comes back on release. */
@@ -609,7 +609,7 @@ gutter.addEventListener('pointerout', (e) => {
 tip.addEventListener('pointerover', stay);
 tip.addEventListener('pointerleave', leave);
 // A popup that lets the pointer through gets no pointer events: whether the pointer is over it comes from its box.
-addEventListener('pointermove', (e) => {
+window.addEventListener('pointermove', (e) => {
   px = e.clientX;
   py = e.clientY;
   hovered();
