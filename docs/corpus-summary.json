@@ -1,8 +1,8 @@
 {
  "schemaVersion": 1,
  "run": {
-  "date": "2026-12-04",
-  "engineCommit": "4dfeff191d12"
+  "date": "2026-12-05",
+  "engineCommit": "82af4f808048"
  },
  "totals": {
   "deviceFiles": 947,
@@ -285,13 +285,6 @@
     "findings": 0
    }
   },
-  "ARI-SEC-001": {
-   "arista-eos": {
-    "applicableFiles": 226,
-    "filesFired": 0,
-    "findings": 0
-   }
-  },
   "ARI-SEC-002": {
    "arista-eos": {
     "applicableFiles": 226,
@@ -316,22 +309,22 @@
   "ARI-SYS-002": {
    "arista-eos": {
     "applicableFiles": 226,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 133,
+    "findings": 133
    }
   },
   "ARI-SYS-003": {
    "arista-eos": {
     "applicableFiles": 226,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 224,
+    "findings": 224
    }
   },
   "ARI-SYS-004": {
    "arista-eos": {
     "applicableFiles": 226,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 224,
+    "findings": 224
    }
   },
   "ARI-VRF-001": {
@@ -358,8 +351,8 @@
   "ARISTA-BGP-001": {
    "arista-eos": {
     "applicableFiles": 226,
-    "filesFired": 125,
-    "findings": 297
+    "filesFired": 129,
+    "findings": 303
    }
   },
   "ARISTA-BGP-002": {
@@ -393,8 +386,8 @@
   "ARISTA-CTRL-001": {
    "arista-eos": {
     "applicableFiles": 226,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 225,
+    "findings": 225
    }
   },
   "ARISTA-CTRL-002": {
@@ -408,7 +401,7 @@
    "arista-eos": {
     "applicableFiles": 226,
     "filesFired": 15,
-    "findings": 16
+    "findings": 23
    }
   },
   "ARISTA-CTRL-004": {
@@ -435,8 +428,8 @@
   "ARISTA-DATA-004": {
    "arista-eos": {
     "applicableFiles": 226,
-    "filesFired": 12,
-    "findings": 12
+    "filesFired": 86,
+    "findings": 656
    }
   },
   "ARISTA-HA-001": {
@@ -488,13 +481,6 @@
     "findings": 0
    }
   },
-  "ARISTA-MGMT-004": {
-   "arista-eos": {
-    "applicableFiles": 226,
-    "filesFired": 0,
-    "findings": 0
-   }
-  },
   "ARISTA-MGMT-005": {
    "arista-eos": {
     "applicableFiles": 226,
@@ -512,8 +498,8 @@
   "ARISTA-MGMT-007": {
    "arista-eos": {
     "applicableFiles": 226,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 225,
+    "findings": 225
    }
   },
   "ARISTA-MGMT-008": {
@@ -527,7 +513,7 @@
    "arista-eos": {
     "applicableFiles": 226,
     "filesFired": 2,
-    "findings": 3
+    "findings": 4
    }
   },
   "ARISTA-MGMT-010": {
@@ -554,8 +540,8 @@
   "ARISTA-MGMT-013": {
    "arista-eos": {
     "applicableFiles": 226,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 225,
+    "findings": 225
    }
   },
   "ARISTA-MGMT-014": {
@@ -1020,13 +1006,6 @@
     "findings": 2
    }
   },
-  "ARUWLC-WLAN-002": {
-   "aruba-wlc": {
-    "applicableFiles": 2,
-    "filesFired": 0,
-    "findings": 0
-   }
-  },
   "ARUWLC-WLAN-003": {
    "aruba-wlc": {
     "applicableFiles": 2,
@@ -1092,8 +1071,8 @@
   "CISCO-CTRL-002": {
    "cisco-ios": {
     "applicableFiles": 165,
-    "filesFired": 7,
-    "findings": 10
+    "filesFired": 64,
+    "findings": 114
    }
   },
   "CISCO-CTRL-003": {
@@ -1151,8 +1130,8 @@
   "CISCO-MGMT-004": {
    "cisco-ios": {
     "applicableFiles": 165,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 13,
+    "findings": 13
    }
   },
   "CISCO-MGMT-008": {
@@ -1240,8 +1219,8 @@
   "CISCO-SVC-002": {
    "cisco-ios": {
     "applicableFiles": 165,
-    "filesFired": 1,
-    "findings": 1
+    "filesFired": 0,
+    "findings": 0
    }
   },
   "CUM-BGP-001": {
@@ -1916,13 +1895,6 @@
     "findings": 0
    }
   },
-  "FGT-PROF-003": {
-   "fortinet-fortigate": {
-    "applicableFiles": 7,
-    "filesFired": 0,
-    "findings": 0
-   }
-  },
   "FGT-PROF-004": {
    "fortinet-fortigate": {
     "applicableFiles": 7,
@@ -2033,13 +2005,6 @@
     "applicableFiles": 13,
     "filesFired": 6,
     "findings": 6
-   }
-  },
-  "HUAWEI-AAA-002": {
-   "huawei-vrp": {
-    "applicableFiles": 13,
-    "filesFired": 0,
-    "findings": 0
    }
   },
   "HUAWEI-AAA-003": {
@@ -2192,15 +2157,15 @@
   "HUAWEI-LOG-001": {
    "huawei-vrp": {
     "applicableFiles": 13,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 9,
+    "findings": 9
    }
   },
   "HUAWEI-LOG-002": {
    "huawei-vrp": {
     "applicableFiles": 13,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 11,
+    "findings": 11
    }
   },
   "HUAWEI-NTP-001": {
@@ -2211,13 +2176,6 @@
    }
   },
   "HUAWEI-OSPF-001": {
-   "huawei-vrp": {
-    "applicableFiles": 13,
-    "filesFired": 0,
-    "findings": 0
-   }
-  },
-  "HUAWEI-OSPF-002": {
    "huawei-vrp": {
     "applicableFiles": 13,
     "filesFired": 0,
@@ -2238,13 +2196,6 @@
     "findings": 4
    }
   },
-  "HUAWEI-SSH-001": {
-   "huawei-vrp": {
-    "applicableFiles": 13,
-    "filesFired": 0,
-    "findings": 0
-   }
-  },
   "HUAWEI-SSH-002": {
    "huawei-vrp": {
     "applicableFiles": 13,
@@ -2262,8 +2213,8 @@
   "HUAWEI-SYS-002": {
    "huawei-vrp": {
     "applicableFiles": 13,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 11,
+    "findings": 11
    }
   },
   "HUAWEI-SYS-003": {
@@ -2318,8 +2269,8 @@
   "HUAWEI-VTY-003": {
    "huawei-vrp": {
     "applicableFiles": 13,
-    "filesFired": 10,
-    "findings": 24
+    "filesFired": 0,
+    "findings": 0
    }
   },
   "HUAWEI-VTY-004": {
@@ -2330,13 +2281,6 @@
    }
   },
   "JSON-CISCO-001": {
-   "cisco-ios": {
-    "applicableFiles": 165,
-    "filesFired": 0,
-    "findings": 0
-   }
-  },
-  "JSON-CISCO-002": {
    "cisco-ios": {
     "applicableFiles": 165,
     "filesFired": 0,
@@ -2395,15 +2339,15 @@
   "JUN-BGP-001": {
    "juniper-junos": {
     "applicableFiles": 314,
-    "filesFired": 178,
-    "findings": 317
+    "filesFired": 91,
+    "findings": 135
    }
   },
   "JUN-BGP-002": {
    "juniper-junos": {
     "applicableFiles": 314,
-    "filesFired": 134,
-    "findings": 265
+    "filesFired": 8,
+    "findings": 10
    }
   },
   "JUN-BGP-003": {
@@ -2557,7 +2501,7 @@
    "juniper-junos": {
     "applicableFiles": 314,
     "filesFired": 13,
-    "findings": 13
+    "findings": 15
    }
   },
   "JUN-MGMT-006": {
@@ -2600,13 +2544,6 @@
     "applicableFiles": 314,
     "filesFired": 278,
     "findings": 278
-   }
-  },
-  "JUN-SEC-001": {
-   "juniper-junos": {
-    "applicableFiles": 314,
-    "filesFired": 0,
-    "findings": 0
    }
   },
   "JUN-SEC-002": {
@@ -3018,8 +2955,8 @@
   "NET-AAA-003": {
    "cisco-ios": {
     "applicableFiles": 165,
-    "filesFired": 6,
-    "findings": 6
+    "filesFired": 8,
+    "findings": 8
    }
   },
   "NET-ACCESS-001": {
@@ -3046,6 +2983,13 @@
     "applicableFiles": 165,
     "filesFired": 2,
     "findings": 10
+   }
+  },
+  "NET-ACCESS-005": {
+   "cisco-ios": {
+    "applicableFiles": 165,
+    "filesFired": 0,
+    "findings": 0
    }
   },
   "NET-DOC-001": {
@@ -3135,13 +3079,8 @@
    },
    "juniper-junos": {
     "applicableFiles": 314,
-    "filesFired": 0,
-    "findings": 0
-   },
-   "paloalto-panos": {
-    "applicableFiles": 27,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 1,
+    "findings": 1
    },
    "arista-eos": {
     "applicableFiles": 226,
@@ -3153,16 +3092,6 @@
     "filesFired": 0,
     "findings": 0
    },
-   "fortinet-fortigate": {
-    "applicableFiles": 7,
-    "filesFired": 0,
-    "findings": 0
-   },
-   "extreme-exos": {
-    "applicableFiles": 0,
-    "filesFired": 0,
-    "findings": 0
-   },
    "extreme-voss": {
     "applicableFiles": 0,
     "filesFired": 0,
@@ -3170,11 +3099,6 @@
    },
    "huawei-vrp": {
     "applicableFiles": 13,
-    "filesFired": 0,
-    "findings": 0
-   },
-   "mikrotik-routeros": {
-    "applicableFiles": 4,
     "filesFired": 0,
     "findings": 0
    },
@@ -3304,8 +3228,8 @@
   "NET-SVC-002": {
    "cisco-ios": {
     "applicableFiles": 165,
-    "filesFired": 0,
-    "findings": 0
+    "filesFired": 164,
+    "findings": 164
    }
   },
   "NET-SVC-005": {
@@ -3363,18 +3287,6 @@
     "findings": 0
    }
   },
-  "NET-VLAN-001": {
-   "cisco-ios": {
-    "applicableFiles": 165,
-    "filesFired": 0,
-    "findings": 0
-   },
-   "cisco-nxos": {
-    "applicableFiles": 53,
-    "filesFired": 0,
-    "findings": 0
-   }
-  },
   "NET-VLAN-004": {
    "cisco-ios": {
     "applicableFiles": 165,
@@ -3406,13 +3318,6 @@
     "applicableFiles": 41,
     "filesFired": 22,
     "findings": 23
-   }
-  },
-  "NOKIA-BGP-004": {
-   "nokia-sros": {
-    "applicableFiles": 41,
-    "filesFired": 0,
-    "findings": 0
    }
   },
   "NOKIA-BGP-005": {
@@ -3593,8 +3498,8 @@
   "NOKIA-MGMT-002": {
    "nokia-sros": {
     "applicableFiles": 41,
-    "filesFired": 33,
-    "findings": 33
+    "filesFired": 34,
+    "findings": 34
    }
   },
   "NOKIA-MGMT-003": {
@@ -3712,8 +3617,8 @@
   "NOKIA-SYS-003": {
    "nokia-sros": {
     "applicableFiles": 41,
-    "filesFired": 1,
-    "findings": 1
+    "filesFired": 33,
+    "findings": 33
    }
   },
   "NOKIA-URPF-001": {
@@ -4503,8 +4408,8 @@
   "VYOS-FW-001": {
    "vyos": {
     "applicableFiles": 57,
-    "filesFired": 1,
-    "findings": 1
+    "filesFired": 2,
+    "findings": 12
    }
   },
   "VYOS-FW-002": {
