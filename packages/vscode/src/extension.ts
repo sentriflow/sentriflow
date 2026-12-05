@@ -65,7 +65,7 @@ import { initState, getState, disposeState } from './state/context';
 // Import services - these replace local implementations
 import { scheduleScan, runScan, rescanActiveEditor } from './services/scanner';
 import { getDisabledRulesSet, getAllRules, getRuleById, readDisableSources } from './services/ruleManager';
-import { handlePackDisables } from './services/packManager';
+import { addRegisteredPack } from './services/packManager';
 import { SuppressionManager } from './services/suppressionManager';
 
 // Import handlers
@@ -857,47 +857,19 @@ export function activate(context: vscode.ExtensionContext) {
           // After validation, we know pack is a valid RulePack
           const validPack = pack as RulePack;
 
-          // Check if pack is blocked by configuration
-          const config = vscode.workspace.getConfiguration('sentriflow');
-          const blockedPacks = config.get<string[]>('blockedPacks', []);
-          if (blockedPacks.includes(validPack.name)) {
-            const msg = `Pack '${validPack.name}' is blocked by configuration`;
-            console.error(`SENTRIFLOW: ${msg}`);
-            vscode.window.showWarningMessage(`SENTRIFLOW: ${msg}`);
+          // A pack named in sentriflow.blockedPacks is registered turned off,
+          // so it stays visible and can be enabled again
+          const added = addRegisteredPack(validPack, MAX_EXTERNAL_RULES);
+          if (!added.ok) {
+            console.error(`SENTRIFLOW: ${added.error}`);
+            vscode.window.showErrorMessage(`SENTRIFLOW: ${added.error}`);
             return false;
           }
-
-          // Check if pack already exists
-          if (registeredPacks.has(validPack.name)) {
-            log(`Warning: Replacing existing pack '${validPack.name}'`);
-          }
-
-          // Check total rule count limit
-          const currentRuleCount = Array.from(registeredPacks.values()).reduce(
-            (sum, p) => sum + p.rules.length,
-            0
-          );
-          if (currentRuleCount + validPack.rules.length > MAX_EXTERNAL_RULES) {
-            const msg = `Pack '${validPack.name}' has too many rules (${
-              validPack.rules.length
-            }). Maximum allowed: ${MAX_EXTERNAL_RULES - currentRuleCount}`;
-            console.error(`SENTRIFLOW: ${msg}`);
-            vscode.window.showErrorMessage(`SENTRIFLOW: ${msg}`);
-            return false;
-          }
-
-          registeredPacks.set(validPack.name, validPack);
           logInfo(
-            `Registered rule pack '${validPack.name}' v${validPack.version} (${validPack.rules.length} rules, priority ${validPack.priority})`
+            `Registered rule pack '${validPack.name}' v${validPack.version} (${validPack.rules.length} rules, priority ${validPack.priority})${
+              added.blocked ? ', turned off by sentriflow.blockedPacks' : ''
+            }`
           );
-
-          rulesTreeProvider.refresh();
-          rescanActiveEditor();
-
-          // Handle disables config (async, don't block registration)
-          if (validPack.disables) {
-            handlePackDisables(validPack);
-          }
 
           return true;
         } catch (err) {

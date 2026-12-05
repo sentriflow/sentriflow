@@ -20,6 +20,7 @@ import {
 } from '../services/ruleManager';
 import {
   CUSTOM_RULES_PACK,
+  groupStateOf,
   namesNoVendor,
   planComeBack,
   ruleState,
@@ -174,6 +175,17 @@ function explainStillOff(
 }
 
 /**
+ * A pack's state as its Rules view node shows it: disabled when its own
+ * switch is off, otherwise the state of its rules.
+ */
+export function packNodeState(packName: string): RuleState {
+  const state = getState();
+  const sources = readDisableSources();
+  if (sources.packsOff.has(packName)) return 'disabled';
+  return groupStateOf(state.rulesTreeProvider.getPackRules(packName), packName, state.defaultPack.name, sources);
+}
+
+/**
  * Enable a pack, vendor, category or rule.
  *
  * - A pack whose own switch is off: only that switch comes back on, so the
@@ -227,14 +239,41 @@ export async function enableNode(target: ToggleTarget): Promise<void> {
   }
 
   if (switchOff) {
-    await setPackSwitch(packName, true);
+    const written = await setPackSwitch(packName, true);
     const after = readDisableSources();
-    const stillOff = rules.filter((rule) => ruleState(rule, packName, state.defaultPack.name, after) !== 'enabled');
-    const kept =
-      stillOff.length > 0
-        ? ` - its own vendor, category and rule switches keep ${rulesCount(stillOff.length)} off; Enable the pack again to turn them on`
-        : '';
-    vscode.window.showInformationMessage(`SENTRIFLOW: ${what} enabled${kept}`);
+    if (written.length === 0 || after.packsOff.has(packName)) {
+      vscode.window.showWarningMessage(
+        `SENTRIFLOW: ${what} could not be turned on. Check sentriflow.blockedPacks${
+          packName === state.defaultPack.name
+            ? ' and sentriflow.enableDefaultRules'
+            : packName === CUSTOM_RULES_PACK
+              ? ' and sentriflow.customRules.enabled'
+              : ''
+        } in your user and workspace settings.`
+      );
+    } else {
+      // Count the rules the pack's own switches keep off; rules kept off by
+      // another pack's request or an empty vendor list are explained apart
+      const withoutRequests: DisableSources = {
+        ...after,
+        defaultRequests: { all: false, rules: new Set(), vendors: new Set() },
+      };
+      const ownOff = rules.filter(
+        (rule) =>
+          !namesNoVendor(rule) &&
+          ruleState(rule, packName, state.defaultPack.name, withoutRequests) !== 'enabled'
+      );
+      const unblocked =
+        written.includes('blockedPacks') && (packName === state.defaultPack.name || packName === CUSTOM_RULES_PACK)
+          ? ' (removed from sentriflow.blockedPacks)'
+          : '';
+      const kept =
+        ownOff.length > 0
+          ? ` - its own vendor, category and rule switches keep ${rulesCount(ownOff.length)} off; Enable the pack again to turn them on`
+          : '';
+      vscode.window.showInformationMessage(`SENTRIFLOW: ${what} enabled${unblocked}${kept}`);
+      explainStillOff(rules, packName, after, undefined);
+    }
   } else {
     const comeBack = planComeBack(plan, rules, packName, state.defaultPack.name, packRules, sources);
     await writeEnablePlan(packName, plan);
@@ -259,7 +298,7 @@ export async function disableNode(target: ToggleTarget): Promise<void> {
 
   switch (target.itemType) {
     case 'pack': {
-      const changed = await setPackSwitch(packName, false);
+      const changed = (await setPackSwitch(packName, false)).length > 0;
       const text = !changed
         ? `Pack '${packName}' is already disabled`
         : packName === state.defaultPack.name

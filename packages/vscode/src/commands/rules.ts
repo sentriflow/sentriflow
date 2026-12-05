@@ -16,9 +16,9 @@ import {
   readDisableSources,
   toggleRule as toggleRuleService,
 } from '../services/ruleManager';
-import { ruleVendors } from '../services/ruleState';
+import { CUSTOM_RULES_PACK, ruleVendors } from '../services/ruleState';
 import type { RuleState } from '../services/ruleState';
-import { disableNode, enableNode } from './ruleToggles';
+import { disableNode, enableNode, packNodeState } from './ruleToggles';
 import { scheduleScan, runScan } from '../services/scanner';
 import { updateVendorStatusBar } from '../ui/statusBar';
 import { saveDocumentVendorOverrides } from '../extension';
@@ -189,37 +189,36 @@ export async function cmdTogglePack(): Promise<void> {
 
   interface PackPickItem extends vscode.QuickPickItem {
     packName: string;
-    isEnabled: boolean;
+    packState: RuleState;
   }
 
-  const config = vscode.workspace.getConfiguration('sentriflow');
-  const enableDefaultRules = config.get<boolean>('enableDefaultRules', true);
-  const blockedPacks = new Set(config.get<string[]>('blockedPacks', []));
+  const ICONS: Record<RuleState, string> = {
+    enabled: '$(check)',
+    partial: '$(circle-large-outline)',
+    disabled: '$(circle-slash)',
+  };
+  const DESCRIPTIONS: Record<RuleState, string> = {
+    enabled: 'Enabled',
+    partial: 'Partly disabled',
+    disabled: 'Disabled',
+  };
 
-  const items: PackPickItem[] = [];
-
-  // Default pack
-  items.push({
-    label: `${
-      enableDefaultRules ? '$(check)' : '$(circle-slash)'
-    } ${DEFAULT_PACK_NAME}`,
-    description: enableDefaultRules ? 'Enabled' : 'Disabled',
-    detail: `${allRules.length} rules`,
-    packName: DEFAULT_PACK_NAME,
-    isEnabled: enableDefaultRules,
-  });
-
-  // External packs
-  for (const [name, pack] of state.registeredPacks) {
-    const isEnabled = !blockedPacks.has(name);
-    items.push({
-      label: `${isEnabled ? '$(check)' : '$(circle-slash)'} ${name}`,
-      description: isEnabled ? 'Enabled' : 'Disabled',
-      detail: `${pack.rules.length} rules | ${pack.publisher}`,
+  // The same packs and states as the Rules view's pack nodes
+  const packNames = [DEFAULT_PACK_NAME, ...state.registeredPacks.keys()];
+  if (state.rulesTreeProvider.getPackRules(CUSTOM_RULES_PACK).length > 0) {
+    packNames.push(CUSTOM_RULES_PACK);
+  }
+  const items: PackPickItem[] = packNames.map((name) => {
+    const packState = packNodeState(name);
+    const pack = state.registeredPacks.get(name);
+    return {
+      label: `${ICONS[packState]} ${name}`,
+      description: DESCRIPTIONS[packState],
+      detail: `${state.rulesTreeProvider.getPackRules(name).length} rules${pack ? ` | ${pack.publisher}` : ''}`,
       packName: name,
-      isEnabled,
-    });
-  }
+      packState,
+    };
+  });
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Select a pack to toggle',
@@ -228,23 +227,12 @@ export async function cmdTogglePack(): Promise<void> {
 
   if (!selected) return;
 
-  // Create a synthetic tree item to reuse toggle logic
-  const item = new RuleTreeItem(
-    selected.packName,
-    vscode.TreeItemCollapsibleState.None,
-    'pack',
-    selected.packName,
-    undefined,
-    undefined,
-    undefined,
-    selected.isEnabled
-  );
-
-  // Toggle: if enabled, disable it; if disabled, enable it
-  if (selected.isEnabled) {
-    await cmdDisableTreeItem(item);
+  // A disabled pack is enabled; an enabled or partly disabled pack is
+  // turned off (its own switch), so toggling twice is a round trip
+  if (selected.packState === 'disabled') {
+    await enableNode({ itemType: 'pack', packName: selected.packName });
   } else {
-    await cmdEnableTreeItem(item);
+    await disableNode({ itemType: 'pack', packName: selected.packName });
   }
 }
 

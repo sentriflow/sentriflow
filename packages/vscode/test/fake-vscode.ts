@@ -20,6 +20,22 @@ export const messages: { kind: 'info' | 'warning' | 'error'; text: string }[] = 
 /** Whether a folder is open (workspace settings can only be written then). */
 export const env = { folderOpen: true };
 
+/** A quick pick item as the tests see it. */
+export interface PickItem {
+  readonly label: string;
+  readonly description?: string;
+  readonly [key: string]: unknown;
+}
+
+/**
+ * Scripted quick picks: `answer` chooses from the items shown (undefined
+ * cancels), and `shown` records the items of the last quick pick.
+ */
+export const quickPick: {
+  answer: (items: readonly PickItem[]) => PickItem | undefined;
+  shown: readonly PickItem[];
+} = { answer: () => undefined, shown: [] };
+
 const DEFAULTS: Record<string, unknown> = {
   disabledRules: [],
   'customRules.disabledRules': [],
@@ -39,6 +55,8 @@ export function resetFake(): void {
   scopes.workspace = {};
   messages.length = 0;
   env.folderOpen = true;
+  quickPick.answer = () => undefined;
+  quickPick.shown = [];
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -197,6 +215,10 @@ export const fake = {
     showInformationMessage: say('info'),
     showWarningMessage: say('warning'),
     showErrorMessage: say('error'),
+    showQuickPick: async (items: readonly PickItem[]): Promise<PickItem | undefined> => {
+      quickPick.shown = items;
+      return quickPick.answer(items);
+    },
     createOutputChannel: () => ({ appendLine() {}, show() {}, clear() {}, dispose() {} }),
   },
   workspace: {

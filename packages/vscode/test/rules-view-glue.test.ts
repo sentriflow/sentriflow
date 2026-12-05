@@ -5,7 +5,7 @@
  * fake `vscode` module in fake-vscode.ts.
  */
 import { describe, it, expect, beforeEach } from 'bun:test';
-import { effective, env, messages, resetFake, scopes } from './fake-vscode';
+import { effective, env, messages, quickPick, resetFake, scopes } from './fake-vscode';
 import type { IRule, JsonRule, RulePack } from '@sentriflow/core';
 import type { ExtensionState } from '../src/state/context';
 import type { RuleTreeItem as RuleTreeItemType } from '../src/providers/RulesTreeProvider';
@@ -15,6 +15,7 @@ const ruleManager = await import('../src/services/ruleManager');
 const { RulesTreeProvider } = await import('../src/providers/RulesTreeProvider');
 const commands = await import('../src/commands/rules');
 const toggles = await import('../src/commands/ruleToggles');
+const packManager = await import('../src/services/packManager');
 const { allRules, getRulesByVendor } = await import('@sentriflow/rules-default');
 
 const DEFAULT = 'sf-default';
@@ -51,6 +52,8 @@ const state = {
   scanVersions: new Map<string, number>(),
   debounceTimers: new Map<string, unknown>(),
   documentVendorOverrides: new Map<string, string>(),
+  // a rule pack's disables prompt counts as already answered
+  context: { workspaceState: { get: () => true, update: async () => undefined } },
 };
 initState(state as unknown as ExtensionState);
 
@@ -535,5 +538,127 @@ describe('rule and vendor scope', () => {
     expect(ruleNode(R_SHARED.id, 'cisco-ios').state).toBe('partial');
     expect(warnings()).toEqual([]);
     expect(infos()).toEqual([`SENTRIFLOW: Vendor 'cisco-ios' in pack '${DEFAULT}' enabled - vendor 'cisco-ios' enabled`]);
+  });
+});
+
+describe('blocked packs and their requests', () => {
+  const asker = (disables: RulePack['disables']): RulePack => ({
+    name: 'Asker',
+    version: '1',
+    publisher: 't',
+    priority: 10,
+    rules: [rule('ASKER-1', 'cisco-ios', 'A')],
+    disables,
+  });
+
+  it('blocking a pack stops its disables.rules request at once, unblocking restores it', async () => {
+    registeredPacks.set('Asker', asker({ rules: [R_IOS.id] }));
+    expect(scanIds('cisco-ios')).not.toContain(R_IOS.id);
+    expect(packNode().state).toBe('partial');
+    await toggles.disableNode({ itemType: 'pack', packName: 'Asker' });
+    expect(effective('blockedPacks')).toEqual(['Asker']);
+    expect(scanIds('cisco-ios')).toContain(R_IOS.id);
+    expect(scanIds('cisco-ios')).not.toContain('ASKER-1');
+    expect(packNode().state).toBe('enabled');
+    await toggles.enableNode({ itemType: 'pack', packName: 'Asker' });
+    expect(scanIds('cisco-ios')).not.toContain(R_IOS.id);
+    expect(scanIds('cisco-ios')).toContain('ASKER-1');
+  });
+
+  it('blocking a pack stops its disables.all request at once, unblocking restores it', async () => {
+    registeredPacks.set('Asker', asker({ all: true }));
+    expect(scanIds('cisco-ios')).toEqual(['ASKER-1']);
+    expect(packNode().state).toBe('disabled');
+    await toggles.disableNode({ itemType: 'pack', packName: 'Asker' });
+    expect(scanIds('cisco-ios')).toContain(R_IOS.id);
+    expect(packNode().state).toBe('enabled');
+    await toggles.enableNode({ itemType: 'pack', packName: 'Asker' });
+    expect(scanIds('cisco-ios')).toEqual(['ASKER-1']);
+  });
+
+  it('the remedy in the request warning works without a reload', async () => {
+    registeredPacks.set('Asker', asker({ rules: [R_IOS.id] }));
+    await commands.cmdEnableTreeItem(ruleNode(R_IOS.id, 'cisco-ios'));
+    expect(warnings()[0]).toContain('Disable that pack to run it');
+    await toggles.disableNode({ itemType: 'pack', packName: 'Asker' });
+    expect(ruleNode(R_IOS.id, 'cisco-ios').state).toBe('enabled');
+  });
+
+  it('Toggle Pack offers Enable, not Disable, on a pack another pack keeps disabled, and writes nothing', async () => {
+    registeredPacks.set('Asker', asker({ all: true }));
+    quickPick.answer = (items) => items.find((i) => i['packName'] === DEFAULT);
+    const before = JSON.stringify(scopes);
+    await commands.cmdTogglePack();
+    expect(find(quickPick.shown, (i) => i['packName'] === DEFAULT, 'sf-default item').description).toBe('Disabled');
+    expect(JSON.stringify(scopes)).toBe(before);
+    expect(effective('enableDefaultRules')).toBe(true);
+    expect(infos()).toEqual([]);
+    expect(warnings()[0]).toContain("'Asker'");
+  });
+
+  it('Toggle Pack twice is a round trip on a partly disabled pack', async () => {
+    scopes.workspace['disabledRules'] = [R_IOS.id];
+    quickPick.answer = (items) => items.find((i) => i['packName'] === DEFAULT);
+    await commands.cmdTogglePack();
+    expect(packNode().state).toBe('disabled');
+    await commands.cmdTogglePack();
+    expect(packNode().state).toBe('partial');
+    expect(effective('disabledRules')).toEqual([R_IOS.id]);
+  });
+
+  it('after a pack switch flip the message counts own switches and requests apart', async () => {
+    registeredPacks.set('Asker', asker({ rules: [R_IOS.id] }));
+    scopes.workspace['disabledRules'] = [R_IOS2.id];
+    await commands.cmdDisableTreeItem(packNode());
+    messages.length = 0;
+    await commands.cmdEnableTreeItem(packNode());
+    expect(infos()).toEqual([
+      "SENTRIFLOW: Pack 'sf-default' enabled - its own vendor, category and rule switches keep 1 rule off; Enable the pack again to turn them on",
+    ]);
+    expect(warnings()).toEqual([
+      "SENTRIFLOW: 1 built-in rule stays off because the rule pack 'Asker' asks to disable it. Disable that pack to run it.",
+    ]);
+  });
+
+  it('a hand-edited blockedPacks naming the built-in pack is removed by Enable, which says so', async () => {
+    scopes.user['blockedPacks'] = [DEFAULT, 'Other'];
+    expect(packNode().state).toBe('disabled');
+    await commands.cmdEnableTreeItem(packNode());
+    expect(effective('blockedPacks')).toEqual(['Other']);
+    expect(packNode().state).toBe('enabled');
+    expect(infos()).toEqual(["SENTRIFLOW: Pack 'sf-default' enabled (removed from sentriflow.blockedPacks)"]);
+  });
+
+  it('a blocked pack from another extension is registered turned off, stays visible and can be enabled', async () => {
+    scopes.workspace['blockedPacks'] = ['X'];
+    const x: RulePack = {
+      name: 'X',
+      version: '1',
+      publisher: 't',
+      priority: 300,
+      rules: [rule('X-1', 'cisco-ios', 'A')],
+      disables: { rules: [R_IOS.id] },
+    };
+    expect(packManager.addRegisteredPack(x, 10_000)).toEqual({ ok: true, blocked: true });
+    expect(registeredPacks.get('X')).toBe(x);
+    expect(packNode('X').state).toBe('disabled');
+    expect(packNode('X').contextValue).toBe('pack-disabled');
+    expect(toggles.packNodeState('X')).toBe('disabled');
+    expect(scanIds('cisco-ios')).not.toContain('X-1');
+    // its request does not apply while it is blocked
+    expect(scanIds('cisco-ios')).toContain(R_IOS.id);
+    quickPick.answer = () => undefined;
+    await commands.cmdTogglePack();
+    expect(find(quickPick.shown, (i) => i['packName'] === 'X', 'X item').description).toBe('Disabled');
+    await commands.cmdEnableTreeItem(packNode('X'));
+    expect(effective('blockedPacks')).toEqual([]);
+    expect(scanIds('cisco-ios')).toContain('X-1');
+    expect(scanIds('cisco-ios')).not.toContain(R_IOS.id);
+  });
+
+  it('a pack over the rule limit is refused', () => {
+    const big: RulePack = { name: 'Big', version: '1', publisher: 't', priority: 1, rules: [rule('B-1', 'cisco-ios', 'A'), rule('B-2', 'cisco-ios', 'A')] };
+    expect(packManager.addRegisteredPack(big, 1)).toEqual({ ok: false, error: "Pack 'Big' has too many rules (2). Maximum allowed: 1" });
+    expect(registeredPacks.has('Big')).toBe(false);
   });
 });

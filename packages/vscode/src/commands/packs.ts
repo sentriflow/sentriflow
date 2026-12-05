@@ -13,9 +13,9 @@ import {
   readDisableSources,
   updatePackOverride,
 } from '../services/ruleManager';
-import { groupStateOf, ruleState, ruleVendors } from '../services/ruleState';
+import { ruleState, ruleVendors } from '../services/ruleState';
 import type { RuleState } from '../services/ruleState';
-import { disableNode, enableNode } from './ruleToggles';
+import { disableNode, enableNode, packNodeState } from './ruleToggles';
 import { rescanActiveEditor } from '../services/scanner';
 import {
   formatPackDetails,
@@ -174,9 +174,7 @@ async function showPackActions(packName: string): Promise<void> {
   // The pack's state from every disable source, as its Rules view node shows it
   const sources = readDisableSources();
   const packRules = isDefault ? allRules : pack.rules;
-  const packState: RuleState = sources.packsOff.has(packName)
-    ? 'disabled'
-    : groupStateOf(packRules, packName, DEFAULT_PACK_NAME, sources);
+  const packState: RuleState = packNodeState(packName);
 
   interface ActionItem extends vscode.QuickPickItem {
     action: 'details' | 'vendors' | 'rules' | 'disable' | 'enable' | 'back';

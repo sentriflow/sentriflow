@@ -14,7 +14,8 @@ Published as pre-releases for testing (0.7.0, 0.7.1); the stable release follows
 - A vendor switch now applies per file vendor, also in packs from other extensions: turning off `cisco-ios` stops a rule shared by IOS and NX-OS on IOS files only (such a rule was skipped only when all its vendors were off).
 - `sentriflow.disabledRules` now also turns off custom rules, and `sentriflow.customRules.disabledRules` turns off a rule of any pack: both lists are one set of disabled rule ids.
 - The By Tag section now lists the rules of a pack that is turned off, shown as disabled, instead of leaving them out.
-- Pack nodes in the Rules view show the state of their rules (enabled, partly disabled or disabled), not only the pack switch. **Enable** on a pack that is turned off only turns it back on, keeping its vendor, category and rule switches; on a pack that is on but partly disabled it turns all its rules on, including rules disabled one by one. **SentriFlow: Show Rule Packs** and **Toggle Pack** do the same as the Rules view: **Disable Pack** on a pack from another extension now turns the pack off instead of turning off each of its vendors.
+- Pack nodes in the Rules view show the state of their rules (enabled, partly disabled or disabled), not only the pack switch. **Enable** on a pack that is turned off only turns it back on, keeping its vendor, category and rule switches; on a pack that is on but partly disabled it turns all its rules on, including rules disabled one by one. **SentriFlow: Show Rule Packs** and **Toggle Pack** do the same as the Rules view, and decide from the same state: **Disable Pack** on a pack from another extension now turns the pack off instead of turning off each of its vendors, and **Toggle Pack** enables a pack the Rules view shows as disabled.
+- A pack from another extension named in `sentriflow.blockedPacks` is now registered turned off instead of refused, so it stays in the Rules view and **SentriFlow: Show Rule Packs** after a reload, shown as disabled, and **Enable** turns it back on.
 - An **Enable** that cannot turn anything on (because another rule pack asks to disable the rules, the pack is off, or a custom rule names no vendor) changes no setting and says why.
 
 ### Fixed
@@ -22,6 +23,8 @@ Published as pre-releases for testing (0.7.0, 0.7.1); the stable release follows
 - Turning off a category in the Rules view now works: its rules stop running and show as disabled under every grouping, and vendors and tags holding them show *partly disabled*.
 - Enabling a vendor that is turned off in user settings now works while a folder is open: the Rules view writes the full value to the workspace settings instead of removing the workspace value.
 - A custom rule with an empty vendor list (`"vendor": []`) shows as disabled, with the reason in its tooltip; it never runs.
+- Turning off a pack now also stops its `disables` requests at once; they applied until the window was reloaded. Turning it back on restores them.
+- **Enable** on the built-in or custom rules pack also takes its name off a hand-edited `sentriflow.blockedPacks`, and says so.
 
 ## [0.6.1] - 2026-12-04
 

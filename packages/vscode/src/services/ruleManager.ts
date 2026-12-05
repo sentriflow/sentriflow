@@ -84,7 +84,9 @@ export function readDisableSources(): DisableSources {
   const requestedRules = new Set<string>();
   const requestedVendors = new Set<string>();
   for (const pack of state.registeredPacks.values()) {
-    if (!pack.disables) continue;
+    // A pack that is turned off (blockedPacks) makes no requests: they stop
+    // at once when it is blocked and come back when it is unblocked
+    if (!pack.disables || packsOff.has(pack.name)) continue;
     if (pack.disables.all) all = true;
     for (const id of pack.disables.rules ?? []) requestedRules.add(id);
     for (const vendor of pack.disables.vendors ?? []) requestedVendors.add(vendor);
@@ -245,24 +247,29 @@ export async function writeEnablePlan(packName: string, plan: EnableRulePlan): P
 /**
  * Turn a pack's own switch on or off: `enableDefaultRules` for the built-in
  * pack, `customRules.enabled` for custom rules, `blockedPacks` for the others.
- * The pack's vendor, category and rule switches are left as they are, so
- * off then on is an exact round trip. Returns whether the setting changed.
+ * Turning the built-in or custom pack on also takes its name off a
+ * hand-edited `blockedPacks`. The pack's vendor, category and rule switches
+ * are left as they are, so off then on is an exact round trip. Returns the
+ * settings written (none when nothing changed).
  */
-export async function setPackSwitch(packName: string, on: boolean): Promise<boolean> {
+export async function setPackSwitch(packName: string, on: boolean): Promise<string[]> {
   const config = vscode.workspace.getConfiguration('sentriflow');
+  const written: string[] = [];
   const key =
     packName === getState().defaultPack.name
       ? 'enableDefaultRules'
       : packName === CUSTOM_RULES_PACK
         ? 'customRules.enabled'
         : undefined;
-  if (key) {
-    if (config.get<boolean>(key, true) === on) return false;
+  if (key && config.get<boolean>(key, true) !== on) {
     await config.update(key, on, settingsTarget());
-    return true;
+    written.push(key);
   }
-  const blocked = updateDisabledRules(config.get<string[]>('blockedPacks', []), [packName], !on);
-  return writeListSetting('blockedPacks', blocked);
+  if (!key || on) {
+    const blocked = updateDisabledRules(config.get<string[]>('blockedPacks', []), [packName], !on);
+    if (await writeListSetting('blockedPacks', blocked)) written.push('blockedPacks');
+  }
+  return written;
 }
 
 // ============================================================================

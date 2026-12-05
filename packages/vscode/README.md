@@ -214,7 +214,7 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 | `sentriflow.showVendorInStatusBar` | Show the detected vendor in the status bar | `true` |
 | `sentriflow.enableDefaultRules` | Run the built-in rules; set to `false` to use only custom rules and packs from other extensions | `true` |
 | `sentriflow.disabledRules` | Rule ids to disable everywhere | `[]` |
-| `sentriflow.blockedPacks` | Rule pack names that are not loaded | `[]` |
+| `sentriflow.blockedPacks` | Rule packs turned off: their rules and their `disables` requests do not apply. A pack from another extension stays listed as disabled, and **Enable** turns it back on | `[]` |
 | `sentriflow.packOverrides` | Vendors (`disabledVendors`) and categories (`disabledCategories`) turned off per pack; managed from the Rules view, the Settings view and **SentriFlow: Show Rule Packs** | `{}` |
 | `sentriflow.treeGrouping` | Rules view grouping under each pack: `vendor`, `category`, `category-vendor` or `vendor-category` | `vendor` |
 | `sentriflow.showTagsSection` | Show the By Tag section in the Rules view | `true` |
@@ -224,7 +224,7 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 | `sentriflow.customRules.disabledRules` | Custom rule ids to disable | `[]` |
 | `sentriflow.debug` | Write debug output to the SentriFlow output channel | `false` |
 
-When a folder is open, enabling or disabling from the Rules view, the Settings view or **SentriFlow: Show Rule Packs** writes the full value of the setting to the workspace settings, including entries that came from your user settings: VS Code does not merge list or object settings across user and workspace settings.
+When a folder is open, enabling or disabling from the Rules view, the Settings view's vendor chips or **SentriFlow: Show Rule Packs** writes to the workspace settings. VS Code replaces list settings across user and workspace settings, and the lists inside `sentriflow.packOverrides`, while it merges objects key by key. So a toggle writes the whole list (`disabledRules`, `customRules.disabledRules`, `blockedPacks`) to the workspace settings, including entries from your user settings, or `[]` when it empties a list your user settings still fill. For `packOverrides` it writes every pack's `disabledVendors` and `disabledCategories` in full, with an empty list where it turns off a switch your user settings still hold.
 
 `sentriflow.disabledRules` also accepts comma-separated ids in one entry:
 
@@ -258,7 +258,7 @@ api?.registerRulePack({
 });
 ```
 
-The API also provides `unregisterRulePack`, `getRegisteredPacks` and `getPackInfo`. Packs appear in the Rules view and can be blocked with `sentriflow.blockedPacks`.
+The API also provides `unregisterRulePack`, `getRegisteredPacks` and `getPackInfo`. Packs appear in the Rules view and can be turned off there or with `sentriflow.blockedPacks`; a turned-off pack stays listed as disabled, and its rules and `disables` requests stop applying at once.
 
 ## Privacy
 
