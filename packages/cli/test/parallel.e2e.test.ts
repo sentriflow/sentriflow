@@ -336,7 +336,8 @@ describe('--jobs validation', () => {
   });
 
   test('--jobs auto is accepted', () => {
-    writeFileSync(join(dir, 'r.cfg'), 'hostname r\n');
+    // `no ip source-route`: a whole IOS configuration without it fails NET-SVC-002 (error).
+    writeFileSync(join(dir, 'r.cfg'), 'hostname r\nno ip source-route\n');
     const r = run(dir, ['r.cfg', '--no-config', '-v', 'cisco-ios', '--jobs', 'auto']);
     expect(r.code).toBe(0);
   });
