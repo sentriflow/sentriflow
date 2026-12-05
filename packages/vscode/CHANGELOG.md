@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Published as pre-releases for testing (0.7.0 to 0.7.3); the stable release follows when the remaining work on this branch is done. 0.7.1 fixes turning a pack off and on again, which in 0.7.0 cleared the pack's own rule, vendor and category switches. 0.7.2 adds grouping by framework and bundles the 0.14.0 rules. 0.7.3 adds Filter by Framework to the Rules view.
+Published as pre-releases for testing (0.7.0 to 0.7.4); the stable release follows when the remaining work on this branch is done. 0.7.1 fixes turning a pack off and on again, which in 0.7.0 cleared the pack's own rule, vendor and category switches. 0.7.2 adds grouping by framework and bundles the 0.14.0 rules. 0.7.3 adds Filter by Framework to the Rules view. 0.7.4 shows the results of a scan you start: a notification, and the Problems view.
 
 ### Added
 - Grouping by framework in the Rules view: `sentriflow.treeGrouping` `framework` (also in the Settings view) lists each pack's rules as Pack → Framework → Control → Rules for NIST Cybersecurity Framework 2.0 and PCI DSS v4.0.1, then a **No related controls** node with the pack's other rules. Only built-in rules have related controls: other packs, and custom rules that reuse a built-in rule's id, list their rules under **No related controls**. The PCI DSS node shows, as its first line, that its requirement titles are SentriFlow's own short labels. Framework and control nodes put their state first in the description and in the tooltip.
