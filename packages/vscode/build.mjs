@@ -3,6 +3,9 @@ import { readFileSync } from 'fs';
 import { frameworkDefine } from './scripts/framework-data.ts';
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'));
+// The engine and the built-in rules are bundled, so their versions are fixed here (shown in the Settings view's About section).
+const corePkg = JSON.parse(readFileSync(new URL('../core/package.json', import.meta.url), 'utf-8'));
+const rulesPkg = JSON.parse(readFileSync(new URL('../rules-default/package.json', import.meta.url), 'utf-8'));
 
 const isWatch = process.argv.includes('--watch');
 const isDev = process.argv.includes('--dev');
@@ -16,6 +19,8 @@ const buildOptions = {
   platform: 'node',
   define: {
     __VERSION__: JSON.stringify(pkg.version),
+    __CORE_VERSION__: JSON.stringify(corePkg.version),
+    __RULES_VERSION__: JSON.stringify(rulesPkg.version),
     // The published framework mappings (scripts/framework-data.ts; read by src/frameworks/bundled.ts).
     ...frameworkDefine(),
   },

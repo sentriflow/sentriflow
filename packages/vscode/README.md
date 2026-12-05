@@ -119,6 +119,8 @@ Lists the suppressions that apply in the workspace and removes them individually
 
 A form for the common settings: default vendor, opening Problems after a scan, tree grouping, tag options, the IP filter, blocked packs, per-pack vendors and the list of disabled rules. Its pack switches and the Blocked packs field turn packs off and on exactly as **Disable** and **Enable** on the pack in the Rules view do.
 
+The **About** section at the end of the Settings view shows the extension, engine and rule set versions and the number of built-in rules, with a contact address and buttons for the website, the documentation, the GitHub repository, email and **Get Started**.
+
 ## Suppressions
 
 Some findings are accepted risks. Hover a finding or open the quick fix menu (`Ctrl+.`) and choose **Suppress This Occurrence** or **Suppress Rule in This File**. The extension asks for a reason and writes the entry to `.sentriflow-suppressions.json` at the root of the workspace folder, the same file the CLI reads when run from that folder. With a single file open and no folder, it asks you to open the folder that holds the file first (**File > Open Folder...**). Commit it so CI honours the suppression too.

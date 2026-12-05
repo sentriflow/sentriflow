@@ -10,6 +10,10 @@
     "theme": "dark"
   },
   "homepage": "https://www.sentriflow.com.au",
+  "author": {
+    "name": "Evgeny Danilchenko",
+    "email": "support@sentriflow.com.au"
+  },
   "bugs": {
     "url": "https://github.com/sentriflow/sentriflow/issues"
   },

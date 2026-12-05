@@ -39,6 +39,8 @@ export const editors: { active: unknown; visible: unknown[]; tabs: unknown[]; do
 };
 /** Whether a folder is open (workspace settings can only be written then). */
 export const env = { folderOpen: true };
+/** The URIs passed to `env.openExternal`, as strings, in order. */
+export const openedExternal: string[] = [];
 
 /** A quick pick item as the tests see it. */
 export interface PickItem {
@@ -80,6 +82,7 @@ export function resetFake(): void {
   messages.length = 0;
   executed.length = 0;
   executedArgs.length = 0;
+  openedExternal.length = 0;
   notification.answer = () => undefined;
   editors.active = undefined;
   editors.visible = [];
@@ -279,7 +282,10 @@ export const fake = {
   RelativePattern: stub('RelativePattern'),
   Selection: stub('Selection'),
   SnippetString: stub('SnippetString'),
-  Uri: stub('Uri'),
+  // Uri.parse keeps the text, so tests can read what was opened; the rest is a stub
+  Uri: new Proxy({ parse: (value: string) => ({ toString: () => value }) } as Record<string, unknown>, {
+    get: (t, p) => (typeof p === 'string' && p in t ? t[p] : stub(`Uri.${String(p)}`)),
+  }),
   commands,
   languages: new Proxy(
     {
@@ -291,7 +297,15 @@ export const fake = {
     } as Record<string, unknown>,
     { get: (t, p) => (typeof p === 'string' && p in t ? t[p] : stub(`languages.${String(p)}`)) },
   ),
-  env: stub('env'),
+  env: new Proxy(
+    {
+      openExternal: async (uri: { toString(): string }): Promise<boolean> => {
+        openedExternal.push(uri.toString());
+        return true;
+      },
+    } as Record<string, unknown>,
+    { get: (t, p) => (typeof p === 'string' && p in t ? t[p] : stub(`env.${String(p)}`)) },
+  ),
   window: {
     showInformationMessage: say('info'),
     showWarningMessage: say('warning'),

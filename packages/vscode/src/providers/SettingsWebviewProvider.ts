@@ -1,11 +1,18 @@
+declare const __VERSION__: string;
+declare const __CORE_VERSION__: string;
+declare const __RULES_VERSION__: string;
+
 import * as vscode from 'vscode';
 import * as crypto from 'crypto';
 import type { IRule, RulePack, RuleVendor } from '@sentriflow/core';
+import { builtInRuleIds } from '@sentriflow/rules-default';
 import { readDisableSources, updatePackOverride, updateRuleIds } from '../services/ruleManager';
 import { packNodeState, setBlockedPacks, togglePack } from '../commands/ruleToggles';
 import { frameworkIndex } from '../frameworks/bundled';
 import type { FrameworkIndex } from '../frameworks/frameworkIndex';
 import { FILTER_SETTING_HINT, frameworkFilterOptions } from '../frameworks/frameworkText';
+import { ABOUT_BUTTONS, ABOUT_LINKS, SUPPORT_EMAIL, aboutRows, isAboutLinkId } from '../services/about';
+import type { AboutInfo } from '../services/about';
 
 /** Text for HTML: `&`, `<`, `>`, `"` and `'` escaped. */
 function escapeHtml(text: string): string {
@@ -15,6 +22,16 @@ function escapeHtml(text: string): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+/** This build's versions: build-time defines (build.mjs), or 'unknown' when run from source. */
+function buildInfo(): AboutInfo {
+  return {
+    extensionVersion: typeof __VERSION__ === 'undefined' ? 'unknown' : __VERSION__,
+    coreVersion: typeof __CORE_VERSION__ === 'undefined' ? 'unknown' : __CORE_VERSION__,
+    rulesVersion: typeof __RULES_VERSION__ === 'undefined' ? 'unknown' : __RULES_VERSION__,
+    builtInRules: builtInRuleIds.size,
+  };
 }
 
 /**
@@ -99,6 +116,12 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
           break;
         case 'setBlockedPacks':
           await this._setBlockedPacks(message.packs);
+          break;
+        case 'openLink':
+          await this._openLink(message.id);
+          break;
+        case 'getStarted':
+          await vscode.commands.executeCommand('sentriflow.getStarted');
           break;
       }
     });
@@ -269,12 +292,29 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     await this._sendSettings();
   }
 
+  /** An About button: open the link with that id from the fixed list; anything else is ignored. */
+  private async _openLink(id: unknown): Promise<void> {
+    if (!isAboutLinkId(id)) return;
+    await vscode.env.openExternal(vscode.Uri.parse(ABOUT_LINKS[id]));
+  }
+
   private _getHtmlContent(webview: vscode.Webview): string {
     const nonce = this._getNonce();
     // The framework filter's choices: All rules, then each bundled framework
     const frameworkOptions = frameworkFilterOptions(this._frameworks)
       .map((option) => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`)
       .join('\n      ');
+    // The About rows and the buttons that open a link (each by id; the host holds the URLs)
+    const aboutRowsHtml = aboutRows(buildInfo())
+      .map(
+        (row) =>
+          `<div class="setting-row">\n    <div class="about-label">${escapeHtml(row.label)}</div>\n    <div class="about-value">${escapeHtml(row.value)}</div>\n  </div>`,
+      )
+      .join('\n  ');
+    const aboutButtonsHtml = ABOUT_BUTTONS.map((button) => {
+      const target = button.id === 'email' ? SUPPORT_EMAIL : ABOUT_LINKS[button.id];
+      return `<button class="about-button" data-link="${escapeHtml(button.id)}" title="${escapeHtml(target)}">${escapeHtml(button.label)}</button>`;
+    }).join('\n    ');
 
     // Note: This HTML is static and safe. Dynamic content is handled via
     // postMessage and DOM APIs in the script, using textContent for text
@@ -433,6 +473,30 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     .remove-btn:hover {
       background: var(--vscode-inputValidation-errorBackground);
     }
+    .about-label { flex: 1; font-size: 12px; }
+    .about-value {
+      font-size: 12px;
+      color: var(--vscode-descriptionForeground);
+      text-align: right;
+      overflow-wrap: anywhere;
+    }
+    .about-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .about-button {
+      background: var(--vscode-button-secondaryBackground, var(--vscode-button-background));
+      color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground));
+      border: 1px solid var(--vscode-button-border, transparent);
+      padding: 4px 10px;
+      font-size: 12px;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+    .about-button:hover { background: var(--vscode-button-secondaryHoverBackground, var(--vscode-button-hoverBackground)); }
+    .about-button:focus { outline: 1px solid var(--vscode-focusBorder); }
     .empty-state {
       text-align: center;
       padding: 16px;
@@ -533,6 +597,13 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     <div class="empty-state">No rules disabled</div>
   </div>
 
+  <h3>About</h3>
+  ${aboutRowsHtml}
+  <div class="about-buttons">
+    ${aboutButtonsHtml}
+    <button class="about-button" id="aboutGetStarted">Get Started</button>
+  </div>
+
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     let currentSettings = {};
@@ -626,6 +697,16 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
         key: 'ipAddresses.filterSpecialRanges',
         value: newValue,
       });
+    });
+
+    // About: each button sends its link id (never a URL); the extension opens the page
+    document.querySelectorAll('[data-link]').forEach((button) => {
+      button.addEventListener('click', () => {
+        vscode.postMessage({ command: 'openLink', id: button.getAttribute('data-link') });
+      });
+    });
+    document.getElementById('aboutGetStarted').addEventListener('click', () => {
+      vscode.postMessage({ command: 'getStarted' });
     });
 
     blockedPacksInput.addEventListener('change', () => {

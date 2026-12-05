@@ -1,0 +1,215 @@
+/**
+ * The About section of the Settings view: its rows and links (pure, from
+ * src/services/about.ts), where the links come from, where the author's name
+ * may appear, and the Settings view's About HTML and message handling on the
+ * fake `vscode` module.
+ */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { executed, openedExternal, resetFake } from './fake-vscode';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import type { ExtensionState } from '../src/state/context';
+import {
+  ABOUT_BUTTONS,
+  ABOUT_LINKS,
+  AUTHOR,
+  SUPPORT_EMAIL,
+  aboutRows,
+  isAboutLinkId,
+} from '../src/services/about';
+
+const PKG_DIR = join(import.meta.dir, '..');
+const REPO_ROOT = join(PKG_DIR, '..', '..');
+const pkg = JSON.parse(readFileSync(join(PKG_DIR, 'package.json'), 'utf8')) as {
+  homepage: string;
+  repository: { url: string };
+  author?: unknown;
+};
+
+describe('About', () => {
+  test('about rows', () => {
+    expect(aboutRows({ extensionVersion: '0.6.1', coreVersion: '0.13.0', rulesVersion: '0.13.0', builtInRules: 608 })).toEqual([
+      { label: 'Extension', value: '0.6.1' },
+      { label: 'Engine', value: '@sentriflow/core 0.13.0' },
+      { label: 'Built-in rules', value: '608 (rule set 0.13.0)' },
+      { label: 'Author', value: 'Evgeny Danilchenko' },
+      { label: 'Contact', value: 'support@sentriflow.com.au' },
+    ]);
+  });
+
+  test('links come from the repo', () => {
+    expect(pkg.homepage).toBe(ABOUT_LINKS.website);
+    expect(pkg.repository.url.replace(/\.git$/, '')).toBe(ABOUT_LINKS.github);
+    expect(ABOUT_LINKS.github).toBe('https://github.com/sentriflow/sentriflow');
+    expect(readFileSync(join(PKG_DIR, 'README.md'), 'utf8')).toContain(`(${ABOUT_LINKS.docs})`);
+    const site = readFileSync(join(REPO_ROOT, 'packages', 'site', 'src', 'lib', 'site.ts'), 'utf8');
+    expect(site).toContain(`export const SUPPORT_EMAIL = '${SUPPORT_EMAIL}';`);
+    expect(ABOUT_LINKS.email).toBe(`mailto:${SUPPORT_EMAIL}`);
+    for (const url of Object.values(ABOUT_LINKS)) expect(url).toMatch(/^(https:\/\/|mailto:)/);
+  });
+
+  test('isAboutLinkId accepts only the fixed ids', () => {
+    for (const id of ['website', 'docs', 'github', 'email']) expect(isAboutLinkId(id)).toBe(true);
+    for (const value of ['https://evil.example', undefined, null, 1, '__proto__', 'toString', 'constructor', 'hasOwnProperty', '', 'Website', ABOUT_LINKS.website]) {
+      expect({ value, ok: isAboutLinkId(value) }).toEqual({ value, ok: false });
+    }
+  });
+
+  test('the buttons name each link once', () => {
+    expect(ABOUT_BUTTONS.map((b) => [b.id, b.label])).toEqual([
+      ['website', 'Website'],
+      ['docs', 'Documentation'],
+      ['github', 'GitHub'],
+      ['email', 'Email'],
+    ]);
+  });
+
+  test('author in package.json', () => {
+    expect(pkg.author).toEqual({ name: AUTHOR, email: SUPPORT_EMAIL });
+  });
+
+  test('the name appears only in the manifest and the About module', () => {
+    const grep = spawnSync('git', ['grep', '--untracked', '-l', 'Danilchenko', '--', '.'], { cwd: REPO_ROOT, encoding: 'utf8' });
+    expect(grep.status).toBe(0);
+    expect(grep.stdout.trim().split('\n').sort()).toEqual([
+      'packages/vscode/package.json',
+      'packages/vscode/src/services/about.ts',
+      'packages/vscode/test/about.test.ts',
+    ]);
+  });
+
+  test('build defines the engine and rules versions', () => {
+    const build = readFileSync(join(PKG_DIR, 'build.mjs'), 'utf8');
+    expect(build).toContain('__CORE_VERSION__');
+    expect(build).toContain('__RULES_VERSION__');
+    expect(build).toContain("'../core/package.json'");
+    expect(build).toContain("'../rules-default/package.json'");
+  });
+});
+
+// The Settings view, with this build's versions as the bundle defines them
+const globals = globalThis as Record<string, unknown>;
+const savedGlobals = { core: globals['__CORE_VERSION__'], rules: globals['__RULES_VERSION__'] };
+globals['__CORE_VERSION__'] = '9.8.7';
+globals['__RULES_VERSION__'] = '1.2<3>&"\'';
+const { SettingsWebviewProvider } = await import('../src/providers/SettingsWebviewProvider');
+const { builtInRuleIds } = await import('@sentriflow/rules-default');
+const { initState, disposeState, getState, isStateInitialized } = await import('../src/state/context');
+
+/** The extension state the Settings view reads: no packs from other extensions, nothing disabled. */
+function makeState(): ExtensionState {
+  return {
+    defaultPack: { name: 'sf-default', version: '0', publisher: '', priority: 0, rules: [] },
+    registeredPacks: new Map(),
+    disabledRuleIds: new Set<string>(),
+    customRulesLoader: { getRules: () => [], getRulesForDisplay: () => [] },
+    rulesTreeProvider: { refresh() {}, getPackRules: () => [] },
+  } as unknown as ExtensionState;
+}
+
+// Another test file may have set the extension state up: put it back afterwards
+let previous: ExtensionState | null = null;
+beforeAll(() => {
+  if (isStateInitialized()) {
+    previous = getState();
+    disposeState();
+  }
+  initState(makeState());
+});
+afterAll(() => {
+  disposeState();
+  if (previous) initState(previous);
+  globals['__CORE_VERSION__'] = savedGlobals.core;
+  globals['__RULES_VERSION__'] = savedGlobals.rules;
+});
+
+/** Resolve the Settings view; returns its HTML and its message handler. */
+function settingsView(): { html: string; send: (message: unknown) => Promise<void> } {
+  const view = new SettingsWebviewProvider(undefined as never);
+  let handler: (message: unknown) => Promise<void> = async () => undefined;
+  const webviewView = {
+    webview: {
+      options: {},
+      html: '',
+      onDidReceiveMessage: (h: (message: unknown) => Promise<void>) => {
+        handler = h;
+        return { dispose() {} };
+      },
+      postMessage: async () => true,
+    },
+  };
+  view.resolveWebviewView(webviewView as never, {} as never, {} as never);
+  return { html: webviewView.webview.html, send: (message) => handler(message) };
+}
+
+describe('About section in the Settings view', () => {
+  test('is the last section, with the rows escaped', () => {
+    resetFake();
+    const { html } = settingsView();
+    const headings = Array.from(html.matchAll(/<h3>([^<]*)/g), (m) => m[1]);
+    expect(headings[headings.length - 1]).toBe('About');
+    const about = html.slice(html.indexOf('<h3>About</h3>'), html.indexOf('<script'));
+    const rows = Array.from(
+      about.matchAll(/<div class="about-label">([^<]*)<\/div>\s*<div class="about-value">([^<]*)<\/div>/g),
+      (m) => [m[1], m[2]],
+    );
+    expect(rows).toEqual([
+      ['Extension', '0.0.0-test'],
+      ['Engine', '@sentriflow/core 9.8.7'],
+      ['Built-in rules', `${builtInRuleIds.size} (rule set 1.2&lt;3&gt;&amp;&quot;&#39;)`],
+      ['Author', 'Evgeny Danilchenko'],
+      ['Contact', 'support@sentriflow.com.au'],
+    ]);
+    expect(builtInRuleIds.size).toBeGreaterThan(500);
+    const buttons = Array.from(about.matchAll(/<button ([^>]*)>([^<]*)<\/button>/g), (m) => [m[1], m[2]]);
+    expect(buttons).toEqual([
+      ['class="about-button" data-link="website" title="https://www.sentriflow.com.au"', 'Website'],
+      ['class="about-button" data-link="docs" title="https://docs.sentriflow.com.au"', 'Documentation'],
+      ['class="about-button" data-link="github" title="https://github.com/sentriflow/sentriflow"', 'GitHub'],
+      ['class="about-button" data-link="email" title="support@sentriflow.com.au"', 'Email'],
+      ['class="about-button" id="aboutGetStarted"', 'Get Started'],
+    ]);
+  });
+
+  test('keeps the content security policy and sends ids, never URLs', () => {
+    resetFake();
+    const { html } = settingsView();
+    const nonce = html.match(/script-src 'nonce-([^']+)'/)?.[1];
+    expect(nonce).toBeDefined();
+    expect(html).toContain(
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">`,
+    );
+    expect(html.match(/<script/g)?.length).toBe(1);
+    expect(html).toContain(`<script nonce="${nonce}">`);
+    expect(html).not.toMatch(/\son[a-z]+=/i); // no inline event handlers
+    expect(html).not.toMatch(/<a\s/i);
+    expect(html).toContain("vscode.postMessage({ command: 'openLink', id: button.getAttribute('data-link') });");
+    expect(html).toContain("vscode.postMessage({ command: 'getStarted' });");
+    expect(html).not.toContain("command: 'openLink', url");
+  });
+
+  test('openLink opens the fixed link for a known id, and nothing else', async () => {
+    resetFake();
+    const { send } = settingsView();
+    for (const id of ['website', 'docs', 'github', 'email'] as const) {
+      openedExternal.length = 0;
+      await send({ command: 'openLink', id });
+      expect(openedExternal).toEqual([ABOUT_LINKS[id]]);
+    }
+    openedExternal.length = 0;
+    for (const id of ['https://evil.example', '__proto__', 'toString', undefined, 3, { toString: () => 'website' }]) {
+      await send({ command: 'openLink', id });
+    }
+    await send({ command: 'openLink', url: 'https://evil.example' });
+    await send({ command: 'openLink', id: 'website', url: 'https://evil.example' });
+    expect(openedExternal).toEqual([ABOUT_LINKS.website]);
+  });
+
+  test('Get Started runs the walkthrough command', async () => {
+    resetFake();
+    const { send } = settingsView();
+    await send({ command: 'getStarted' });
+    expect(executed).toEqual(['sentriflow.getStarted']);
+  });
+});
