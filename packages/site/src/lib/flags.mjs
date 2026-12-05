@@ -9,9 +9,9 @@
 export const ABOUT_PLACEHOLDER = false;
 
 /**
- * True once the playground (/play/) exists (plan 1B Task 4). It turns on the
+ * True once the playground (/play/) exists. It turns on the
  * links to it: "Open in the playground" on rule pages that have an example
- * (ruling C5a) and "/play/?vendor=<id>" on vendor pages.
+ * and "/play/?vendor=<id>" on vendor pages.
  * @type {boolean}
  */
 export const PLAYGROUND = true;
@@ -25,7 +25,7 @@ export const PLAYGROUND = true;
 export const VENDOR_PAGES = true;
 
 /**
- * True once the CI page (/ci/) exists (plan 1b Task 9). Off, the playground's
+ * True once the CI page (/ci/) exists. Off, the playground's
  * "Add it to CI" and the home page's "Set up CI" link to the docs CI guide.
  * @type {boolean}
  */
@@ -33,7 +33,7 @@ export const CI_PAGE = true;
 
 /**
  * True once the Marketplace extension whose findings link each rule id to its
- * page is published (plan 1b Task 8, step 6). Turned on with extension 0.6.0
+ * page is published. Turned on with extension 0.6.0
  * (0.6.1 is also published). Off, the home page's VS Code card would keep the
  * plain sentence and claim 2 would not say the extension links to the rule
  * pages.
@@ -57,13 +57,13 @@ export const SHARE_CONFIG = true;
 
 /**
  * On: the independent review of a sample of the framework mappings is done
- * (decision 0022 §5, plan 1C Task 10) for the frameworks in REVIEWED_FRAMEWORKS.
+ * (decision 0022 §5) for the frameworks in REVIEWED_FRAMEWORKS.
  * Off, nothing about the mappings is shown. It is read when the site data is
- * written: a framework is published (site data `frameworks[].published`,
- * preflight A7) when this is on, it is in REVIEWED_FRAMEWORKS and it has at
+ * written: a framework is published (site data `frameworks[].published`)
+ * when this is on, it is in REVIEWED_FRAMEWORKS and it has at
  * least five related rules. Rule pages show the "Related
  * controls" of published frameworks only, linked to /frameworks/<slug>/.
- * SITE_FRAMEWORKS_PUBLISHED=1 or =0 overrides it for one build (preflight B12).
+ * SITE_FRAMEWORKS_PUBLISHED=1 or =0 overrides it for one build.
  * @type {boolean}
  */
 export const FRAMEWORKS_PUBLISHED = envFlag('SITE_FRAMEWORKS_PUBLISHED', true);

@@ -83,7 +83,7 @@ export async function buildSiteData(engineRoot: string, contentDir: string, home
     // Content dates come from the repo the content is read from, not the engine root.
     const rules = buildRules(engine, content, corpus, history, releaseDate, REPO);
     // Mappings are checked against this repository's rules and then restricted to the
-    // engine root's (preflight A5): a mapping to a rule added after the release is left out.
+    // engine root's: a mapping to a rule added after the release is left out.
     const repoRuleIds = resolve(engineRoot) === REPO ? active : (await loadEngine(REPO)).rules.map((r) => r.id);
     // A mapping file whose slug is not in REVIEWED_FRAMEWORKS fails the build; only listed frameworks are published.
     const mappings = loadFrameworks(join(contentDir, 'frameworks'), new Set(repoRuleIds), new Set(content.vendors.map((v) => v.id)), REVIEWED_FRAMEWORKS);
