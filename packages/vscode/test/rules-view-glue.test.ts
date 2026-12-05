@@ -405,7 +405,7 @@ describe('pack Enable', () => {
     expect(scanIds('cisco-ios').length).toBe(iosBefore);
     expect(packNode().state).toBe('partial');
     expect(infos()).toHaveLength(1);
-    expect(infos()[0]).toMatch(/^SENTRIFLOW: Pack 'sf-default' enabled - its own vendor, category and rule switches keep \d+ rules off; Enable the pack again to turn them on$/);
+    expect(infos()[0]).toMatch(/^SENTRIFLOW: Pack 'sf-default' enabled - its own vendor, category and rule switches keep \d+ rules? off(?: and \d+ rules? partly off \(off for some of their vendors\))?; Enable the pack again to turn them on$/);
 
     messages.length = 0;
     await commands.cmdEnableTreeItem(packNode());

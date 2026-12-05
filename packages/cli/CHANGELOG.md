@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`sentriflow version`:** prints the CLI, core engine and Node.js versions and the number of built-in rules. `-v` or `--vendor` without a value keeps its error and exit code and now adds a hint (the same hint follows an unknown vendor given with `-v`) that `-v` is short for `--vendor` and the version is printed by `-V`, `--version` or `sentriflow version`. `sentriflow --help` starts with the version. `-V` and `--version` are unchanged and still print the bare version number. A file named `version` in the current directory is scanned as `./version`, like `sanitize`.
 
+## [0.14.0] - 2026-12-05
+
+See the root CHANGELOG for the rule changes in this release. Several rules now report settings that are missing, and some findings changed level, so `--fail-on` results can change (see Breaking there).
+
 ## [0.13.0] - 2026-12-04
 
 See the root CHANGELOG for the new NX-OS rules, the rules that now also run on NX-OS, and the parser and vendor-detection changes. They can raise new findings on NX-OS configurations (see Breaking there).

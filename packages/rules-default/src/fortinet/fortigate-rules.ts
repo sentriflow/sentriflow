@@ -25,7 +25,7 @@ import {
   hasAnyService,
   hasSecurityProfile,
   getInterfaceAllowAccess,
-  hasTelnetAccess,
+  getTelnetAccessSettings,
   hasHttpManagement,
   isHAEnabled,
   getHAMode,
@@ -318,9 +318,10 @@ export const AdminTimeoutRequired: IRule = {
 };
 
 /**
- * FGT-SYS-005: Strong admin password policy should be enabled
+ * FGT-SYS-005: Admin lockout threshold should be 5 or less and strong crypto enabled
  *
- * admin-lockout-threshold defaults to 3 and strong-crypto to enable (FortiOS
+ * Judges only these two `config system global` settings; the password policy
+ * itself (`config system password-policy`) is FGT-MGMT-004. admin-lockout-threshold defaults to 3 and strong-crypto to enable (FortiOS
  * CLI Reference 6.4-7.6), so absent settings pass; an explicit weaker
  * threshold or "strong-crypto disable" is an error.
  */
@@ -333,7 +334,7 @@ export const PasswordPolicyRequired: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Enable strong password policy under "config system global" using "set admin-lockout-threshold", "set strong-crypto enable".',
+    remediation: 'Under "config system global" set "admin-lockout-threshold" to 5 or less and "strong-crypto" to enable.',
     security: {
       cwe: ['CWE-307', 'CWE-327'],
     },
@@ -347,9 +348,9 @@ export const PasswordPolicyRequired: IRule = {
       issues.push(`Admin lockout threshold is ${lockout.value ?? 'invalid'}; it should be 5 or less failed attempts.`);
     }
 
-    const strongCrypto = getEffectiveSetting(node, 'strong-crypto', undefined, 'system global').value;
-    if (!isFeatureEnabled(strongCrypto)) {
-      issues.push('Strong crypto should be enabled for secure communications.');
+    const strong = getEffectiveSetting(node, 'strong-crypto', undefined, 'system global');
+    if (!isFeatureEnabled(strong.value)) {
+      issues.push('Strong crypto should be enabled ("set strong-crypto enable") for secure communications.');
     }
 
     if (issues.length > 0) {
@@ -365,7 +366,7 @@ export const PasswordPolicyRequired: IRule = {
 
     return {
       passed: true,
-      message: 'Password policy settings are properly configured.',
+      message: `Admin lockout threshold is ${lockoutValue}${lockout.explicit ? '' : ' (FortiOS default)'}; strong crypto is enabled${strong.explicit ? '' : ' (FortiOS default)'}.`,
       ruleId: 'FGT-SYS-005',
       nodeId: node.id,
       level: 'info',
@@ -546,9 +547,10 @@ export const NoTelnetAccess: IRule = {
     const findings: RuleResult[] = [];
 
     for (const iface of interfaces) {
-      if (hasTelnetAccess(iface)) {
+      const settings = getTelnetAccessSettings(iface);
+      if (settings.length > 0) {
         const ifName = getEditEntryName(iface);
-        findings.push(offenderResult('FGT-IF-001', iface, `Interface "${ifName}" allows Telnet access. Telnet is insecure and should be disabled.`, 'error'));
+        findings.push(offenderResult('FGT-IF-001', iface, `Interface "${ifName}" allows Telnet access ("${settings.join('", "')}"). Telnet is insecure and should be disabled.`, 'error'));
       }
     }
 
@@ -1269,47 +1271,6 @@ export const IpsSensorRequired: IRule = {
       passed: true,
       message: `${sensors.length} IPS sensor(s) configured.`,
       ruleId: 'FGT-PROF-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
-};
-
-/**
- * FGT-PROF-003: Web filter profile should be configured
- */
-export const WebFilterProfileRequired: IRule = {
-  id: 'FGT-PROF-003',
-  selector: 'config webfilter profile',
-  vendor: 'fortinet-fortigate',
-  category: 'Security-Profiles',
-  metadata: {
-    level: 'warning',
-    obu: 'Security',
-    owner: 'SecOps',
-    remediation: 'Configure at least one web filter profile for URL filtering.',
-    security: {
-      cwe: ['CWE-693'],
-    },
-  },
-  check: (node: ConfigNode): RuleResult => {
-    const profiles = getEditEntries(node);
-    if (profiles.length === 0) {
-      return {
-        passed: false,
-        message: 'No web filter profiles are configured.',
-        ruleId: 'FGT-PROF-003',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: `${profiles.length} web filter profile(s) configured.`,
-      ruleId: 'FGT-PROF-003',
       nodeId: node.id,
       level: 'info',
       loc: node.loc,
@@ -2271,7 +2232,6 @@ export const allFortinetRules: IRule[] = [
   SyslogRequired,
   AntivirusProfileRequired,
   IpsSensorRequired,
-  WebFilterProfileRequired,
   ApplicationListRequired,
   UsbAutoInstallDisabled,
   AdminMaintainerDisabled,

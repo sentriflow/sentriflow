@@ -17,11 +17,9 @@ import {
   getTermAction,
   isFilterTermDrop,
   getInsecureServices,
-  getSshRootLogin,
   hasTacacsServer,
   hasRadiusServer,
   getAuthenticationOrder,
-  hasSnmpV3,
   hasNtpAuthentication,
   getNtpServersWithoutKey,
   hasConsoleLogoutOnDisconnect,
@@ -35,7 +33,7 @@ import {
   bgpPeerHas,
   hasBgpFamily,
   hasBgpPrefixLimit,
-  hasRpkiValidation,
+  getRpkiValidation,
   hasGracefulRestart,
   hasNsr,
   hasGres,
@@ -45,10 +43,11 @@ import {
   hasOspfInterfaceAuth,
   hasSecurityZones,
   hasSecurityPolicies,
-  hasSecurityLogging,
+  getSecurityLog,
   hasRemoteSyslog,
+  junosStatements,
 } from '@sentriflow/core/helpers/juniper';
-import type { JunosBgpPeer } from '@sentriflow/core/helpers/juniper';
+import type { JunosBgpPeer, JunosStatement } from '@sentriflow/core/helpers/juniper';
 import {
   ANY_WORD,
   isPlaceholderSecret,
@@ -107,6 +106,166 @@ const isRoutingProtocolsStanza = (node: ConfigNode, context: Context | undefined
 const NOT_TOP_LEVEL_SYSTEM = 'Not the top-level system stanza.';
 const NOT_ROUTING_PROTOCOLS = 'Not the protocols stanza of the device, a logical system, a tenant system or a routing instance.';
 const GROUP_CONTENT = 'Configuration group content is not judged.';
+
+/**
+ * A statement's text without the `protect:` prefix Junos prints on protected
+ * statements ("All protected hierarchies or statements are prefixed with a
+ * protect: string", Junos CLI guide, Protecting the Junos OS Configuration).
+ */
+const bareId = (node: ConfigNode): string => node.id.trim().replace(/^protect:\s+/i, '');
+
+/** Children that are `<keyword>` blocks or one-line `<keyword> ...` statements, `protect:` or not. */
+const statementsNamed = (nodes: readonly ConfigNode[], keyword: string): ConfigNode[] => {
+  const pattern = new RegExp(`^${keyword}(\\s|;|$)`, 'i');
+  return nodes.filter((child) => pattern.test(bareId(child)));
+};
+
+/**
+ * True when a `keyword` statement directly under `node` (a block, a one-line
+ * statement or set lines, written out by junosStatements) matches the
+ * pattern. Only the `keyword` statements are written out, so the cost does
+ * not grow with the rest of the stanza (thousands of static routes).
+ */
+const hasStatement = (node: ConfigNode, keyword: string, pattern: RegExp): boolean =>
+  junosStatements(statementsNamed(node.children, keyword)).some((statement) => pattern.test(statement.path));
+
+/** A name without the double quotes Junos writes around a name with spaces. */
+const unquote = (name: string): string => name.replace(/^"(.*)"$/, '$1');
+
+/** A statement name in a path: a quoted name with spaces, or one word. */
+const NAME = '("[^"]*"|\\S+)';
+const BGP_LOCAL_AS = new RegExp(`^protocols bgp local-as \\S+`, 'i');
+const BGP_GROUP = new RegExp(`^protocols bgp group ${NAME}(?: (.*))?$`, 'i');
+
+/**
+ * True when every BGP session of an instance takes its AS from `local-as`:
+ * `local-as` at the `bgp` level, or on every group, or, for a group without
+ * one, on every neighbour of that group (a group with no neighbour needs its
+ * own). `nodes` are the statements of the instance. False without groups.
+ * The `local-as` reference lists the bgp, group and neighbor levels.
+ */
+const bgpLocalAsEverywhere = (nodes: readonly ConfigNode[]): boolean => {
+  const paths = junosStatements(statementsNamed(nodes, 'protocols'))
+    .map((statement) => statement.path)
+    .filter((path) => /^protocols bgp(\s|$)/i.test(path));
+  if (paths.some((path) => BGP_LOCAL_AS.test(path))) return true;
+  const groups = new Map<string, { local: boolean; neighbors: Map<string, boolean> }>();
+  for (const path of paths) {
+    const match = path.match(BGP_GROUP);
+    const name = match?.[1];
+    if (!name) continue;
+    const group = groups.get(name) ?? { local: false, neighbors: new Map<string, boolean>() };
+    groups.set(name, group);
+    const rest = match[2] ?? '';
+    if (/^local-as \S+/i.test(rest)) group.local = true;
+    const neighbor = rest.match(/^neighbor (\S+)(?: (.*))?$/i);
+    if (neighbor?.[1]) {
+      const local = /^local-as \S+/i.test(neighbor[2] ?? '');
+      group.neighbors.set(neighbor[1], (group.neighbors.get(neighbor[1]) ?? false) || local);
+    }
+  }
+  if (groups.size === 0) return false;
+  return [...groups.values()].every(
+    (group) => group.local || (group.neighbors.size > 0 && [...group.neighbors.values()].every(Boolean))
+  );
+};
+
+const LOCAL_AS_ADVICE =
+  "Juniper's local-as reference advises also setting routing-options autonomous-system, because some BGP features use that number even when the sessions take their AS from local-as.";
+
+/** Top-level nodes with `virtual_root` wrappers opened. */
+const topLevelNodes = (context: Context): ConfigNode[] =>
+  (context.getAst?.() ?? []).flatMap((n) => (n.type === 'virtual_root' ? n.children : [n]));
+
+/**
+ * The routing protocols an instance runs: the first word of each statement
+ * in its `protocols` block (`bgp`, `ospf`, `ospf3`, ...), and of one-line
+ * `protocols bgp ...;` statements. `nodes` are the statements of the instance
+ * (the top level, a logical system or a routing instance). An `inactive:` or
+ * deactivated protocol is not in the tree.
+ */
+const instanceProtocols = (nodes: readonly ConfigNode[]): Set<string> => {
+  const found = new Set<string>();
+  for (const node of nodes) {
+    const text = bareId(node);
+    const oneLine = text.match(/^protocols\s+([\w-]+)/i)?.[1];
+    if (oneLine) {
+      found.add(oneLine.toLowerCase());
+      continue;
+    }
+    if (!/^protocols;?$/i.test(text)) continue;
+    for (const child of node.children) {
+      const word = bareId(child).match(/^[\w-]+/)?.[0];
+      if (word) found.add(word.toLowerCase());
+    }
+  }
+  return found;
+};
+
+/**
+ * Where a `routing-options` stanza outside configuration groups sits.
+ * `instance`: a routing instance's (`routing-instances <name>
+ * routing-options`, also inside a logical system, a tenant system or a
+ * dynamic profile, whose `routing-instances "$junos-routing-instance"` is
+ * the template of a subscriber's routing instance). `main`: the top-level
+ * stanza, a logical system's or a tenant system's, or one elsewhere.
+ * `siblings` are the statements of the same instance (its `protocols`),
+ * `instances` the routing instances defined beside a main stanza (for the
+ * device, also those of its dynamic profiles), and `outer` for an instance
+ * the statements of the device or the logical system whose number it uses
+ * (none for a tenant system).
+ */
+interface RoutingOptionsPlace {
+  kind: 'main' | 'instance';
+  siblings: ConfigNode[];
+  instances: ConfigNode[];
+  /** Instance name for messages: "CUST", "CUST (logical system LS1)". */
+  name: string;
+  outer?: ConfigNode[];
+  /** "the top-level routing-options" or "the routing-options of logical system LS1". */
+  outerLabel: string;
+}
+
+const routingInstancesIn = (nodes: readonly ConfigNode[]): ConfigNode[] =>
+  nodes
+    .filter((n) => equalsIgnoreCase(bareId(n), 'routing-instances'))
+    .flatMap((n) => n.children.filter((c) => c.type !== 'comment'));
+
+const routingOptionsPlace = (node: ConfigNode, context: Context): RoutingOptionsPlace => {
+  const path = enclosingBlocks(node, context).filter((n) => n.type !== 'virtual_root');
+  const place: RoutingOptionsPlace = { kind: 'main', siblings: [], instances: [], name: '', outerLabel: 'the top-level routing-options' };
+  let prefix: ConfigNode[] = [];
+  let rest = path;
+  const head = path[0] ? bareId(path[0]).toLowerCase() : '';
+  if ((head === 'logical-systems' || head === 'tenants' || head === 'dynamic-profiles') && path.length >= 2) {
+    prefix = path.slice(0, 2);
+    rest = path.slice(2);
+  }
+  const system = prefix[1];
+  const systemName = system ? bareId(system) : '';
+  const systemLabel =
+    head === 'tenants' ? `tenant system ${systemName}` : head === 'dynamic-profiles' ? `dynamic profile ${systemName}` : `logical system ${systemName}`;
+  // A logical system has its own main instance; a dynamic profile's routing
+  // instance is created on the device, beside the top-level one.
+  const ownMain = head === 'logical-systems';
+  const outer = ownMain && system ? system.children : topLevelNodes(context);
+  const instanceNode = rest[1];
+  if (rest.length === 2 && instanceNode && equalsIgnoreCase(bareId(rest[0] ?? instanceNode), 'routing-instances')) {
+    return {
+      kind: 'instance',
+      siblings: instanceNode.children,
+      instances: [],
+      name: system ? `${bareId(instanceNode)} (${systemLabel})` : bareId(instanceNode),
+      outer: head === 'tenants' ? undefined : outer,
+      outerLabel: ownMain ? `the routing-options of ${systemLabel}` : 'the top-level routing-options',
+    };
+  }
+  const parent = path.at(-1);
+  const siblings = parent ? parent.children : topLevelNodes(context);
+  // The device's routing instances include those its dynamic profiles create.
+  const profiles = parent ? [] : siblings.filter((n) => equalsIgnoreCase(bareId(n), 'dynamic-profiles')).flatMap((n) => n.children);
+  return { ...place, siblings, instances: [...routingInstancesIn(siblings), ...profiles.flatMap((profile) => routingInstancesIn(profile.children))] };
+};
 
 /**
  * A failed result for one offending entry, anchored on its header line.
@@ -446,7 +605,35 @@ export const JunosBgpRouterId: IRule = {
     if (inGroup(node, context)) {
       return passResult('JUN-BGP-001', node, GROUP_CONTENT);
     }
-    const hasRouterId = hasChildCommand(node, 'router-id');
+    const hasRouterId = hasStatement(node, 'router-id', /^router-id \S+/i);
+    const place = routingOptionsPlace(node, context);
+    if (place.kind === 'instance') {
+      // Juniper: "You must configure a router-id in order for BGP and OSPF to
+      // function in a routing instance"; the main instance's is not inherited
+      // for OSPFv3 or IPv6 BGP (CLI reference, router-id).
+      const protocols = instanceProtocols(place.siblings);
+      const running = (
+        [
+          ['bgp', 'BGP'],
+          ['ospf', 'OSPF'],
+          ['ospf3', 'OSPFv3'],
+        ] as const
+      )
+        .filter(([word]) => protocols.has(word))
+        .map(([, label]) => label);
+      if (running.length === 0) {
+        return passResult('JUN-BGP-001', node, `Routing instance ${place.name} runs no BGP, OSPF or OSPFv3, so its router-id is not judged.`);
+      }
+      if (!hasRouterId) {
+        return failResult(
+          'JUN-BGP-001',
+          node,
+          `Routing instance ${place.name} runs ${running.join(' and ')} but has no router-id in its routing-options. Configure one in the instance.`,
+          'warning'
+        );
+      }
+      return passResult('JUN-BGP-001', node, 'Router-id is configured.');
+    }
     if (!hasRouterId) {
       return {
         passed: false,
@@ -487,43 +674,80 @@ export const JunosBgpAsNumber: IRule = {
     if (inGroup(node, context)) {
       return passResult('JUN-BGP-002', node, GROUP_CONTENT);
     }
-    // Only check if BGP is configured
     const ast = context.getAst?.();
     if (!ast) {
       return { passed: true, message: 'Cannot check without AST context.', ruleId: 'JUN-BGP-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
-
-    // Look for protocols { bgp { ... } }
-    let hasBgp = false;
-    const findBgp = (nodes: ConfigNode[]) => {
-      for (const n of nodes) {
-        if (equalsIgnoreCase(n.id, 'protocols')) {
-          if (hasChildCommand(n, 'bgp')) {
-            hasBgp = true;
-            return;
-          }
-        }
-        if (n.children.length > 0) {
-          findBgp(n.children);
-        }
+    // BGP runs where a `protocols` block of the device, a logical system or a
+    // routing instance has `bgp`; an SRX zone's `host-inbound-traffic
+    // protocols { bgp; }` only accepts BGP traffic.
+    const hasAs = (stanza: ConfigNode): boolean => hasStatement(stanza, 'autonomous-system', /^autonomous-system \S+/i);
+    const place = routingOptionsPlace(node, context);
+    if (place.kind === 'instance') {
+      if (!instanceProtocols(place.siblings).has('bgp')) {
+        return passResult('JUN-BGP-002', node, `Routing instance ${place.name} runs no BGP.`);
       }
-    };
-    findBgp(ast);
-
-    if (!hasBgp) {
-      return { passed: true, message: 'BGP not configured.', ruleId: 'JUN-BGP-002', nodeId: node.id, level: 'info', loc: node.loc };
+      if (hasAs(node)) return passResult('JUN-BGP-002', node, 'Autonomous-system is configured.');
+      // A routing instance without its own number uses the main instance's
+      // ("the global AS number defined in the master instance", Juniper,
+      // Autonomous Systems for BGP Sessions).
+      if (place.outer && statementsNamed(place.outer, 'routing-options').some((stanza) => hasAs(stanza) || /^routing-options autonomous-system \S+/i.test(bareId(stanza)))) {
+        return passResult('JUN-BGP-002', node, `Routing instance ${place.name} sets no autonomous-system; the one in ${place.outerLabel} applies.`);
+      }
+      // Sessions that all take their AS from local-as run (Junos commits it),
+      // but Juniper advises setting the global number too.
+      if (bgpLocalAsEverywhere(place.siblings)) {
+        return failResult(
+          'JUN-BGP-002',
+          node,
+          place.outer
+            ? `BGP in routing instance ${place.name} takes its AS from local-as, and autonomous-system is set neither in its routing-options nor in ${place.outerLabel}. ${LOCAL_AS_ADVICE}`
+            : `BGP in routing instance ${place.name} takes its AS from local-as, and its routing-options has no autonomous-system. ${LOCAL_AS_ADVICE}`,
+          'info'
+        );
+      }
+      // The device's number is not taken for a tenant system's routing instance.
+      if (!place.outer) {
+        return failResult('JUN-BGP-002', node, `BGP runs in routing instance ${place.name} but its routing-options has no autonomous-system.`, 'error');
+      }
+      return failResult(
+        'JUN-BGP-002',
+        node,
+        `BGP runs in routing instance ${place.name} but autonomous-system is set neither in its routing-options nor in ${place.outerLabel}.`,
+        'error'
+      );
     }
-
-    const hasAs = hasChildCommand(node, 'autonomous-system');
-    if (!hasAs) {
-      return {
-        passed: false,
-        message: 'BGP configured but autonomous-system not defined in routing-options.',
-        ruleId: 'JUN-BGP-002',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
+    const ownBgp = instanceProtocols(place.siblings).has('bgp');
+    const bgpInstances = place.instances.filter((instance) => instanceProtocols(instance.children).has('bgp'));
+    // Instances with routing-options of their own are judged at that stanza.
+    const relying = bgpInstances.filter((instance) => statementsNamed(instance.children, 'routing-options').length === 0);
+    if (!ownBgp && relying.length === 0) {
+      return passResult(
+        'JUN-BGP-002',
+        node,
+        bgpInstances.length > 0 ? 'BGP runs only in routing instances with routing-options of their own, which are judged there.' : 'BGP not configured.'
+      );
+    }
+    if (!hasAs(node)) {
+      const names = relying.map((instance) => bareId(instance)).join(', ');
+      if ((!ownBgp || bgpLocalAsEverywhere(place.siblings)) && relying.every((instance) => bgpLocalAsEverywhere(instance.children))) {
+        return failResult(
+          'JUN-BGP-002',
+          node,
+          ownBgp
+            ? `BGP takes its AS from local-as, and autonomous-system is not defined in routing-options. ${LOCAL_AS_ADVICE}`
+            : `BGP runs in routing instance ${names} without routing-options of its own and takes its AS from local-as, and autonomous-system is not defined in routing-options. ${LOCAL_AS_ADVICE}`,
+          'info'
+        );
+      }
+      return failResult(
+        'JUN-BGP-002',
+        node,
+        ownBgp
+          ? 'BGP configured but autonomous-system not defined in routing-options.'
+          : `BGP runs in routing instance ${names} without routing-options of its own, but autonomous-system is not defined in routing-options.`,
+        'error'
+      );
     }
 
     return {
@@ -829,56 +1053,6 @@ export const JunosSnmpNoCommunity: IRule = {
 // Protocol Security Rules
 // ============================================================================
 
-/**
- * JUN-SEC-001: LLDP should be disabled on external interfaces
- */
-export const JunosLldpExternal: IRule = {
-  id: 'JUN-SEC-001',
-  selector: 'protocols',
-  vendor: 'juniper-junos',
-  category: 'Protocol-Security',
-  metadata: {
-    level: 'info',
-    obu: 'Security',
-    owner: 'SecOps',
-    remediation: 'Disable LLDP on external-facing interfaces.',
-    security: {
-      cwe: ['CWE-200'],
-    },
-  },
-  check: (node: ConfigNode): RuleResult => {
-    const lldp = findStanza(node, 'lldp');
-    if (!lldp) {
-      return { passed: true, message: 'LLDP not configured.', ruleId: 'JUN-SEC-001', nodeId: node.id, level: 'info', loc: node.loc };
-    }
-
-    // Check if "interface all" is configured without any disable statements
-    const hasInterfaceAll = lldp.children.some(
-      (child) => equalsIgnoreCase(child.id.trim(), 'interface all')
-    );
-
-    if (hasInterfaceAll) {
-      return {
-        passed: true,
-        message: 'LLDP enabled on all interfaces. Consider disabling on external-facing interfaces.',
-        ruleId: 'JUN-SEC-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'LLDP configuration reviewed.',
-      ruleId: 'JUN-SEC-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
-};
-
 // ============================================================================
 // Ported rules
 // ============================================================================
@@ -1009,7 +1183,7 @@ export const JunosInsecureServices: IRule = {
 };
 
 /**
- * JUN-MGMT-003: SSH must not accept root logins
+ * JUN-MGMT-003: SSH must not accept root password logins
  */
 export const JunosSshRootLogin: IRule = {
   id: 'JUN-MGMT-003',
@@ -1021,7 +1195,7 @@ export const JunosSshRootLogin: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation:
-      'Configure "root-login deny" (or "deny-password") under system services ssh explicitly; never "root-login allow".',
+      'Configure "root-login deny" (or "deny-password", which still accepts key logins) under system services ssh explicitly; never "root-login allow".',
     security: {
       cwe: ['CWE-250'],
       cvssScore: 7.5,
@@ -1033,18 +1207,21 @@ export const JunosSshRootLogin: IRule = {
     if (!isTopLevel(node, context)) {
       return passResult('JUN-MGMT-003', node, 'Not the top-level system stanza.');
     }
-    const services = findStanza(node, 'services');
+    // Blocks, one-line statements and set lines alike; the last root-login wins.
+    const statements = junosStatements(statementsNamed(node.children, 'services'));
     // A missing SSH service is reported by JUN-SYS-002, SSHv1 by JSON-JUNOS-001.
-    if (!services || !findStanza(services, 'ssh')) {
+    if (!statements.some((statement) => /^services ssh(\s|$)/i.test(statement.path))) {
       return passResult('JUN-MGMT-003', node, 'SSH service not configured.');
     }
-    const rootLogin = getSshRootLogin(services);
+    let last: JunosStatement | undefined;
+    for (const statement of statements) {
+      if (/^services ssh root-login [\w-]+$/i.test(statement.path)) last = statement;
+    }
+    const rootLogin = last?.path.split(' ').at(-1)?.toLowerCase();
     if (rootLogin === 'allow') {
-      const ssh = findStanza(services, 'ssh');
-      const statement = ssh?.children.find((c) => /^root-login\s/i.test(c.id.trim()));
       return offenderResult(
         'JUN-MGMT-003',
-        statement ?? node,
+        last?.nodes.at(-1) ?? node,
         'SSH accepts root logins with a password ("root-login allow"). Configure "root-login deny".',
         'error'
       );
@@ -1058,7 +1235,14 @@ export const JunosSshRootLogin: IRule = {
         'info'
       );
     }
-    return passResult('JUN-MGMT-003', node, `SSH root login is restricted (root-login ${rootLogin}).`);
+    if (rootLogin === 'deny-password') {
+      // deny-password refuses root logins only for methods that need a password.
+      return passResult('JUN-MGMT-003', node, 'SSH root password logins are denied (root-login deny-password); key logins remain possible.');
+    }
+    if (rootLogin === 'deny') {
+      return passResult('JUN-MGMT-003', node, 'SSH root logins are denied (root-login deny).');
+    }
+    return passResult('JUN-MGMT-003', node, `SSH root-login is ${rootLogin}.`);
   },
 };
 
@@ -1133,25 +1317,25 @@ export const JunosSnmpV3Required: IRule = {
     },
     tags: generalTags('snmp', 'encryption'),
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (!isTopLevel(node, context)) {
-      return passResult('JUN-MGMT-005', node, 'Not the top-level snmp stanza.');
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    // A community is a written statement, so a configuration group's is reported too.
+    const path = enclosingBlocks(node, context);
+    const grouped = path.length === 2 && idIs(path[0], 'groups');
+    if (!isTopLevel(node, context) && !grouped) {
+      return passResult('JUN-MGMT-005', node, 'Not the top-level snmp stanza or a configuration group.');
     }
-    const communities = findStanzas(node, /^community\s/i);
-    // Default community names ("public", "private") are reported by JUN-SNMP-001.
-    if (communities.length > 0 && !hasSnmpV3(node)) {
-      return failResult(
-        'JUN-MGMT-005',
-        node,
-        'SNMP communities (v1/v2c) configured without SNMPv3. Migrate to SNMPv3 with authPriv.',
-        'warning'
-      );
+    // One finding per community, at its line. Default community names
+    // ("public", "private") are reported by JUN-SNMP-001.
+    const communities = node.children.filter((child) => /^community\s+\S/i.test(bareId(child)));
+    if (communities.length === 0) {
+      return passResult('JUN-MGMT-005', node, 'No SNMPv1/v2c communities configured.');
     }
-    return passResult(
-      'JUN-MGMT-005',
-      node,
-      communities.length > 0 ? 'SNMPv3 is configured.' : 'No SNMPv1/v2c communities configured.'
-    );
+    const snmpStanzas = grouped ? [node, ...statementsNamed(topLevelNodes(context), 'snmp')] : [node];
+    const v3 = snmpStanzas.some((snmp) => statementsNamed(snmp.children, 'v3').length > 0);
+    const message = v3
+      ? 'SNMP community (v1/v2c) still configured although SNMPv3 is also configured; the community is sent in plain text. Remove it and use SNMPv3 with authPriv.'
+      : 'SNMP community (v1/v2c) configured without SNMPv3. Migrate to SNMPv3 with authPriv.';
+    return communities.map((community) => offenderResult('JUN-MGMT-005', community, message, 'warning'));
   },
 };
 
@@ -1652,15 +1836,33 @@ export const JunosRpkiValidation: IRule = {
     if (!publicPeer) {
       return passResult('JUN-BGP-007', node, 'No eBGP peer in a public AS.');
     }
-    if (!hasRpkiValidation(node)) {
+    // Origin validation needs data: a session to an RPKI cache server
+    // (`validation group <g> session <address>`) or static records.
+    const validation = getRpkiValidation(node);
+    if (validation.session) {
+      return passResult(
+        'JUN-BGP-007',
+        node,
+        `RPKI validation has a cache server session (group ${validation.session.group} session ${validation.session.address}).`
+      );
+    }
+    if (validation.staticRecords) {
+      return passResult('JUN-BGP-007', node, 'RPKI validation has static records ("validation static record").');
+    }
+    if (validation.configured) {
       return failResult(
         'JUN-BGP-007',
         node,
-        'RPKI validation not configured. Consider implementing for BGP route origin validation.',
+        'The validation statement under routing-options has no RPKI cache server session ("group <name> session <address>") and no static record. Configure a session to an RPKI cache server.',
         'info'
       );
     }
-    return passResult('JUN-BGP-007', node, 'RPKI validation is configured.');
+    return failResult(
+      'JUN-BGP-007',
+      node,
+      'RPKI validation not configured. Consider implementing for BGP route origin validation.',
+      'info'
+    );
   },
 };
 
@@ -1972,7 +2174,24 @@ export const JunosIkeDhGroup: IRule = {
 };
 
 /**
- * JUN-VPN-002: IPsec should use AES-256 encryption
+ * Proposal sets that hold DES or 3DES proposals, with what their proposal
+ * names say (Junos OS 12.1X47 reference, proposal-set (Security IPsec)).
+ */
+const WEAK_IPSEC_SETS: ReadonlyMap<string, string> = new Map([
+  ['basic', 'whose proposals by name use DES (nopfs-esp-des-sha, nopfs-esp-des-md5)'],
+  [
+    'compatible',
+    'whose proposals by name use 3DES or DES (nopfs-esp-3des-sha, nopfs-esp-3des-md5, nopfs-esp-des-sha, nopfs-esp-des-md5)',
+  ],
+  ['standard', 'which by name includes a 3DES proposal (g2-esp-3des-sha) beside an AES-128 one (g2-esp-aes128-sha)'],
+]);
+const WEAK_IPSEC_ALGORITHMS: ReadonlyMap<string, string> = new Map([
+  ['des-cbc', 'DES'],
+  ['3des-cbc', '3DES'],
+]);
+
+/**
+ * JUN-VPN-002: IPsec proposals must not use DES or 3DES
  */
 export const JunosIpsecEncryption: IRule = {
   id: 'JUN-VPN-002',
@@ -1983,42 +2202,51 @@ export const JunosIpsecEncryption: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Use AES-256 encryption in IPsec proposals.',
+    remediation:
+      'Use AES (CBC or GCM) in IPsec proposals instead of DES or 3DES, and do not use the basic, compatible or standard proposal sets.',
     security: {
       cwe: ['CWE-327'],
     },
     tags: generalTags('ipsec', 'encryption'),
   },
   check: (node: ConfigNode): RuleCheckResult => {
-    const ipsec = findStanza(node, 'ipsec');
-    if (!ipsec) {
+    const ipsec = statementsNamed(node.children, 'ipsec');
+    if (ipsec.length === 0) {
       return passResult('JUN-VPN-002', node, 'IPsec not configured.');
     }
-    // One finding per offending proposal or proposal-set, at its own line.
+    // Blocks, one-line statements and set lines alike; for each proposal the
+    // last encryption-algorithm wins, for each policy the last proposal-set.
+    const algorithms = new Map<string, { algorithm: string; anchor: ConfigNode }>();
+    const sets = new Map<string, { set: string; anchor: ConfigNode }>();
+    for (const statement of junosStatements(ipsec)) {
+      // A name may be quoted ("my p"); the message shows it without quotes.
+      const algorithm = statement.path.match(/^ipsec proposal ("[^"]*"|\S+) encryption-algorithm (\S+)$/i);
+      if (algorithm?.[1] && algorithm[2]) {
+        const at = statement.prefixes.findIndex((prefix) => /^ipsec proposal ("[^"]*"|\S+)/i.test(prefix));
+        const anchor = statement.nodes[at] ?? statement.nodes[0] ?? node;
+        algorithms.set(algorithm[1], { algorithm: algorithm[2].toLowerCase(), anchor });
+        continue;
+      }
+      const set = statement.path.match(/^ipsec policy ("[^"]*"|\S+) proposal-set (\S+)$/i);
+      if (set?.[1] && set[2]) sets.set(set[1], { set: set[2].toLowerCase(), anchor: statement.nodes.at(-1) ?? node });
+    }
+    // One finding per offending proposal or proposal set, at its own line.
+    const advice = 'Use AES (CBC or GCM).';
     const findings: RuleResult[] = [];
-    const advice = 'Use AES-256-CBC or AES-256-GCM.';
-    for (const proposal of findStanzas(ipsec, /^proposal\s/i)) {
-      const proposalName = proposal.id.replace(/^proposal\s+/i, '').trim();
-      const weak = getChildCommands(proposal, 'encryption-algorithm')
-        .map((child) => (child.id.trim().split(/\s+/)[1] ?? '').replace(/;$/, '').toLowerCase())
-        .find((algorithm) => algorithm.includes('des') || algorithm === 'aes-128-cbc');
-      if (weak) {
-        findings.push(
-          offenderResult('JUN-VPN-002', proposal, `IPsec proposal "${proposalName}" uses weak encryption (${weak}). ${advice}`, 'warning')
-        );
+    for (const [name, { algorithm, anchor }] of algorithms) {
+      const label = WEAK_IPSEC_ALGORITHMS.get(algorithm);
+      if (label) {
+        findings.push(offenderResult('JUN-VPN-002', anchor, `IPsec proposal "${unquote(name)}" uses ${algorithm} (${label}). ${advice}`, 'warning'));
       }
     }
-    for (const policy of findStanzas(ipsec, /^policy\s/i)) {
-      const set = policy.children.find((c) => WEAK_PROPOSAL_SET.test(c.id.trim()));
-      if (set) {
-        const policyName = policy.id.replace(/^policy\s+/i, '').trim();
-        findings.push(
-          offenderResult('JUN-VPN-002', set, `IPsec policy "${policyName}" uses "${set.id.trim()}" (DES/3DES). ${advice}`, 'warning')
-        );
+    for (const [name, { set, anchor }] of sets) {
+      const holds = WEAK_IPSEC_SETS.get(set);
+      if (holds) {
+        findings.push(offenderResult('JUN-VPN-002', anchor, `IPsec policy "${unquote(name)}" uses "proposal-set ${set}", ${holds}. ${advice}`, 'warning'));
       }
     }
     if (findings.length > 0) return findings;
-    return passResult('JUN-VPN-002', node, 'IPsec proposals use acceptable encryption.');
+    return passResult('JUN-VPN-002', node, 'No IPsec proposal or proposal set uses DES or 3DES.');
   },
 };
 
@@ -2636,15 +2864,39 @@ export const JunosSyslogLocalFile: IRule = {
   },
 };
 
+/** Syslog severities, as a facility's level in `system syslog host <h> <facility> <severity>`. */
+const SYSLOG_SEVERITY = /^\S+ (any|emergency|alert|critical|error|warning|notice|info|none)$/i;
+
 /**
- * JUN-LOG-002: Security logging should be enabled (SRX)
+ * The top-level `system syslog host` destinations, each with its filters:
+ * `<facility> <severity>` and `match` statements, in order.
+ */
+const syslogHosts = (context: Context): Map<string, string[]> => {
+  const hosts = new Map<string, string[]>();
+  for (const statement of junosStatements(statementsNamed(topLevelNodes(context), 'system'))) {
+    const match = statement.path.match(/^system syslog host ("[^"]*"|\S+)(?: (.*))?$/i);
+    if (!match?.[1]) continue;
+    const filters = hosts.get(match[1]) ?? [];
+    hosts.set(match[1], filters);
+    const rest = match[2] ?? '';
+    if (SYSLOG_SEVERITY.test(rest) || /^match\s/i.test(rest)) filters.push(rest);
+  }
+  return hosts;
+};
+
+/**
+ * JUN-LOG-002: SRX security logs should be sent to a log host
  *
  * SRX only, gated the same way as JUN-ZONE-001.
  *
- * Without a `security log` stanza the SRX keeps its default logging mode
- * (event or stream, by platform) and no `stream` host is configured. The
- * finding says only that no log stream to a log host is configured; event
- * mode logs on the device (see docs/vendor-defaults.md).
+ * Juniper: security logs "can be saved locally (event mode) or sent to an
+ * external server (stream mode)", and stream mode is the default (Configure
+ * System Logging for Security Devices). A stream sends to a file or a host.
+ * In event mode the logs also go to the external system log destinations
+ * ("security logs are also sent to that destination even if you are using
+ * event-mode security logging"); Juniper's eventd setup uses
+ * `host <address> any any`, and a host with another filter gets the logs its
+ * filter selects.
  */
 export const JunosSecurityLogging: IRule = {
   id: 'JUN-LOG-002',
@@ -2656,14 +2908,15 @@ export const JunosSecurityLogging: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation:
-      'Configure "security log mode stream" with a "stream" host. Event-mode security logs stay on the device unless forwarded.',
+      'Configure "security log mode stream" with a "stream" that has a "host". Event-mode security logs stay on the device unless a system syslog host receives them through eventd.',
     tags: generalTags('logging', 'monitoring'),
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     if (!isSrxSecurityStanza(node, context)) {
       return passResult('JUN-LOG-002', node, 'Not an SRX security stanza.');
     }
-    if (!hasSecurityLogging(node)) {
+    const log = getSecurityLog(node);
+    if (!log.configured) {
       return failResult(
         'JUN-LOG-002',
         node,
@@ -2671,7 +2924,65 @@ export const JunosSecurityLogging: IRule = {
         'warning'
       );
     }
-    return passResult('JUN-LOG-002', node, 'Security logging is configured.');
+    if (log.disable) {
+      return offenderResult('JUN-LOG-002', log.disable, 'Security logging is disabled for the device ("log disable").', 'warning');
+    }
+    if (log.mode === 'event') {
+      const anchor = log.modeNode ?? node;
+      if (!isTopLevel(node, context)) {
+        return offenderResult(
+          'JUN-LOG-002',
+          anchor,
+          "Security logs are in event mode: event mode keeps security logs on the device (stream hosts apply in stream mode). The device's system syslog hosts are not read for a logical system.",
+          'warning'
+        );
+      }
+      // Juniper: with system logs sent to an external destination, security
+      // logs go there too, also in event mode; the eventd setup uses `any any`.
+      const hosts = syslogHosts(context);
+      const everything = [...hosts].find(([, filters]) => filters.some((filter) => /^any any$/i.test(filter)))?.[0];
+      if (everything) {
+        return passResult(
+          'JUN-LOG-002',
+          node,
+          `Security logs are in event mode and system syslog host ${everything} logs "any any", so eventd sends them to that host.`
+        );
+      }
+      if (hosts.size > 0) {
+        const named = [...hosts].map(([host, filters]) => `${host} (${filters.length > 0 ? filters.join(', ') : 'no facility and severity'})`).join('; ');
+        return offenderResult(
+          'JUN-LOG-002',
+          anchor,
+          `Security logs are in event mode. Juniper also sends them to external system log destinations, so they reach system syslog host ${named} only if its filter includes them.`,
+          'info'
+        );
+      }
+      return offenderResult(
+        'JUN-LOG-002',
+        anchor,
+        'Security logs are in event mode: event mode keeps security logs on the device (stream hosts apply in stream mode), and no system syslog host is configured to receive them.',
+        'warning'
+      );
+    }
+    const stream = log.streamHosts[0];
+    if (!stream) {
+      return offenderResult(
+        'JUN-LOG-002',
+        log.logNode ?? node,
+        'No security log stream sends to a host, so no security log stream to a log host is configured.',
+        'warning'
+      );
+    }
+    if (log.mode === undefined) {
+      // The `mode` reference names event mode as the default on some SRX
+      // models and vSRX, stream mode on others (docs/vendor-defaults.md).
+      return passResult(
+        'JUN-LOG-002',
+        node,
+        `A security log stream has a host (stream ${stream.stream}, host ${stream.host}). No mode is set, so the platform's default mode applies; Juniper names event mode as the default on some SRX models and vSRX.`
+      );
+    }
+    return passResult('JUN-LOG-002', node, `Security logs are streamed to a host (stream ${stream.stream}, host ${stream.host}).`);
   },
 };
 
@@ -2691,7 +3002,6 @@ export const allJuniperRules: IRule[] = [
   JunosPolicyAction,
   JunosFirewallDefaultDeny,
   JunosSnmpNoCommunity,
-  JunosLldpExternal,
   // Ported rules
   JunosInsecureServices,
   JunosSshRootLogin,

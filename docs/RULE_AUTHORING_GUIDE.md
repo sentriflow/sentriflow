@@ -750,7 +750,7 @@ type RuleCheckResult = RuleResult | RuleResult[];  // one result, or one per fin
 
 The `category` field works the same as in JSON rules - use it to group rules by compliance framework or custom categories in the VS Code tree view.
 
-A rule runs on every node whose `id` starts (case-insensitively) with `selector` or with one of `selectors`; a rule with neither runs on every node. Use `selectors` when one check covers lines that start differently, for example `selector: 'service', selectors: ['ip finger', 'ip bootp server', 'boot network']`. A selector is a prefix, so `service` also matches `service-policy`. `validateRule()` rejects `selectors` that is not an array of non-empty strings.
+A rule runs on every node whose `id` starts (case-insensitively) with `selector` or with one of `selectors`; a rule with neither runs on every node. Use `selectors` when one check covers lines that start differently, for example `selector: 'service', selectors: ['ip finger', 'ip bootp server']`. A selector is a prefix, so `service` also matches `service-policy`. `validateRule()` rejects `selectors` that is not an array of non-empty strings.
 
 ### RuleResult Return Type
 
@@ -865,7 +865,6 @@ import {
   isTrunkPort,
   isAccessPort,
   isTrunkToNonCisco,
-  hasOspfAuthentication,
   getBgpNeighbors,
 } from '@sentriflow/core/helpers/cisco';
 
@@ -1189,7 +1188,6 @@ export const NoMulticastBroadcastIp: IRule = {
 | `isTrunkToNonCisco(node)` | Trunk to non-Cisco device |
 | `isExternalFacing(node)` | WAN/external-facing interface (whole description words) |
 | `isEndpointPort(node)` | Connected to user device |
-| `hasOspfAuthentication(node)` | OSPF auth configured |
 | `hasBgpNeighborPassword(cmds)` | BGP neighbor has password |
 | `hasVtyAccessClass(node)` | VTY has access-class |
 | `getSshVersion(node)` | Returns SSH version (1 or 2) |

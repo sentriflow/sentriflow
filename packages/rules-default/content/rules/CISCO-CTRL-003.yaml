@@ -2,7 +2,7 @@ title: "HSRP groups with authentication should use MD5"
 checks: |
   Reads each `interface` on Cisco IOS that has an HSRP group, that is a line `standby [group] ip [address]`. For each group with a `standby [group] authentication` line, authentication that is not `md5` is a `warning`, at that line: `standby 1 authentication text <string>`, and also `standby 1 authentication <string>` without a keyword. A line without a group number belongs to group 0, and when a group has several authentication lines the last one counts. `md5 key-string` and `md5 key-chain` pass. The message does not show the key.
 
-  A group with no authentication line passes here: NET-FHRP-002 reports HSRP without authentication, so the two rules are complementary. NET-FHRP-002 judges the interface as a whole, though, so a second group without authentication next to an authenticated one, or a group written as `standby 1 ip` with no address, is reported by neither rule.
+  A group with no authentication line passes here: NET-FHRP-002 reports HSRP groups without authentication, group by group, so the two rules are complementary.
 why: |
   With text authentication, Hot Standby Router Protocol (HSRP) packets are authenticated with a plain text string. Cisco's IOS XE HSRP guide says MD5 authentication provides greater security than plain text and protects against the threat from HSRP-spoofing software. Each group member uses a secret key to put a keyed MD5 hash in its packets, and a packet whose hash does not match is ignored.
 
@@ -14,5 +14,5 @@ sources:
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ntw-servs/b-network-services/m_fhp-hsrp-md5.html
-  date: 2026-12-04
+  date: 2026-12-05
 topic: fhrp-authentication

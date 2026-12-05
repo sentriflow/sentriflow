@@ -1,2 +1,2 @@
-title: "VTY lines should have idle timeout configured"
+title: "User-interface idle timeout should not be disabled or too long"
 topic: session-timeout

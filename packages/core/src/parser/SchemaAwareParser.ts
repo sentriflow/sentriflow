@@ -947,6 +947,11 @@ export class SchemaAwareParser {
                   );
                   if (Number.isFinite(deeperDepth)) {
                     blockStarterDepth = deeperDepth;
+                  } else {
+                    // Deeper than every defined depth (FortiOS `config` table in
+                    // a table inside an `edit`): a child of the section it is
+                    // indented under, not a new top-level block
+                    blockStarterDepth = expectedChildDepth;
                   }
                 }
               } else if (

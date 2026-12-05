@@ -134,6 +134,8 @@ New releases can add findings to a configuration that passed before. 0.8.0, for 
 
 FortiGate rules about a block that is missing entirely (for example no `config system password-policy`) report once at `config system global`. A file without `config system global` is treated as a fragment and gets no such findings.
 
+Arista EOS rules about a setting that is missing entirely (no `ntp server`, no `logging host`, no login banner, no `management console` idle timeout, no `aaa authentication login default`, no control-plane ACL) report once, at the first statement of the file. A file without a top-level `hostname` line is treated as a fragment and gets no such findings.
+
 Run the new version once and review its findings before you upgrade CI. To accept a finding, see [Suppressions](/cli/suppressions).
 
 ## Output Format Issues

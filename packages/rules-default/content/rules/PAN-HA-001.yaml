@@ -1,14 +1,16 @@
 title: "High availability should be configured"
 checks: |
-  Reads each `deviceconfig` stanza on Palo Alto PAN-OS. A stanza without a `high-availability` block, or with an empty one, is an `info` finding. Any setting inside the block passes, even `enabled no`. A `deviceconfig` stanza inside a Panorama `template` or `template-stack` is not judged: a template holds only the settings it pushes.
+  Reads each `deviceconfig` stanza on Palo Alto PAN-OS. HA counts only when the last `enabled` statement of the `high-availability` block is `yes` and a peer is named: on a firewall every `group` has a `peer-ip`; on Panorama, which sets up HA with an Enable HA switch and a Peer HA IP Address instead of groups, the block has a `peer` with an `ip-address` (`set deviceconfig high-availability peer ip-address <ip>`). Palo Alto's documentation names the field but shows no command path; this path comes from one published Panorama configuration export, so Palo Alto does not confirm it. A stanza without the block, or with an empty one, with `enabled no`, with `enabled` not set (no Palo Alto page documents a default), or without a peer, is an `info` finding. Each finding says which of these applies. PAN-HA-002 and PAN-HA-003 judge HA only under the same `enabled yes` condition. A `deviceconfig` stanza inside a Panorama `template` or `template-stack` is not judged: a template holds only the settings it pushes.
 
   Backup HA links are checked by PAN-HA-002, and link and path monitoring by PAN-HA-003.
 why: |
-  Palo Alto Networks' documentation describes two firewalls set up as an HA pair, with their configuration synchronized, to prevent a single point of failure: when one fails, a peer firewall takes over. HA provides redundancy to ensure business continuity.
+  Palo Alto Networks' documentation describes two firewalls set up as an HA pair that keep their configuration in step, so that losing one firewall does not take the service down: its peer takes over. HA provides redundancy to ensure business continuity.
 sources:
   - title: "Palo Alto Networks Next-Generation Firewall: High Availability"
     url: https://docs.paloaltonetworks.com/ngfw/administration/high-availability
+  - title: "Palo Alto Networks Panorama: High Availability (web interface help)"
+    url: https://docs.paloaltonetworks.com/ngfw/help/11-1/panorama-web-interface/panorama-high-availability
 checked:
   against: https://docs.paloaltonetworks.com/ngfw/administration/high-availability
-  date: 2026-12-03
+  date: 2026-12-05
 topic: high-availability

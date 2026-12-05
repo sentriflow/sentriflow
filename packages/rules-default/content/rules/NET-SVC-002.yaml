@@ -1,16 +1,16 @@
-title: "IP source routing must not be turned on with ip source-route"
+title: "IP source routing must be disabled"
 checks: |
-  Reads `ip source-route` lines on Cisco IOS. The line `ip source-route` is an `error`, at that line.
+  Judges the whole configuration once on Cisco IOS. The last `ip source-route` or `no ip source-route` line decides: a final `ip source-route` is an `error` at that line, and a final `no ip source-route` passes. With neither line, `ip options drop` passes, because it drops every packet with IP options, source-routed ones included; `ip options ignore` does not count. Otherwise the configuration is a `warning` at its first line, marked as a missing setting, because IOS turns source routing on by default and does not print it.
 
-  `no ip source-route` is not read, and a configuration with no `ip source-route` line gets no result. Because IOS enables source routing by default, a device that leaves it on without the line in its configuration is not found.
+  The missing line is reported only when the file shows that it is a whole IOS or IOS XE configuration: a top-level `version <major>.<minor>` line, `boot-start-marker` or `service timestamps`. A fragment, or a file detected as IOS only by its generic commands (an ASA or IOS XR export, for example), passes with a message saying it was not judged.
 why: |
   IP source routing uses the Loose Source Route or Strict Source Route option, with the Record Route option, so that the sender of an IP datagram can choose the path the packet takes through the network. Cisco's IOS hardening guide says this can be used to route traffic around security controls, and that disabling source routing is important unless the IP Options Selective Drop feature already disables IP options completely.
 
-  The guide says IP source routing is enabled by default in all Cisco IOS releases, and is disabled with `no ip source-route`.
+  The guide says every Cisco IOS release turns IP source routing on by default; `no ip source-route` turns it off.
 sources:
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
 checked:
   against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
-  date: 2026-12-04
+  date: 2026-12-05
 topic: source-routing

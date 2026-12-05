@@ -83,9 +83,9 @@ The head of `sentriflow --help` is shown above; run it for every option. Use `-`
 
 <!-- rule-sample:start -->
 ```
-SentriFlow CLI    0.13.0
-@sentriflow/core  0.13.0
-Built-in rules    608
+SentriFlow CLI    0.14.0
+@sentriflow/core  0.14.0
+Built-in rules    598
 Node.js           22.23.5
 ```
 <!-- rule-sample:end -->
@@ -218,9 +218,9 @@ The suppression file is read from the current working directory only (`--suppres
   "results": [
     {
       "passed": false,
-      "message": "Default SNMP community string \"public\" detected. Use a complex string.",
+      "message": "Default SNMP community string \"****\" detected. Use a complex string.",
       "ruleId": "NET-SNMP-002",
-      "nodeId": "snmp-server community public RO",
+      "nodeId": "snmp-server community ****",
       "level": "error",
       "loc": { "startLine": 25, "endLine": 25 },
       "category": "Protocol-Security",

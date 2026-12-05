@@ -39,7 +39,6 @@ import {
   isManagementInterface,
   isExternalInterface,
   hasNoIpRedirects,
-  hasRoutingProtocolAuth,
   isAccessPort,
   getStormControlStatus,
   hasPortSecurity,
@@ -62,6 +61,7 @@ import {
   walkStatements,
   type SecretFinding,
 } from '../common/secret-storage';
+import { absentFinding, judgeOnce, statementsMatching } from '../common/whole-config';
 
 /**
  * `compute` of a whole configuration, once per AST: rules that recomputed it
@@ -75,67 +75,6 @@ const perConfig = <T extends object>(compute: (ast: ConfigNode[]) => T): ((ast: 
     const value = compute(ast);
     cache.set(ast, value);
     return value;
-  };
-};
-
-interface GlobalSetting {
-  /** Top-level lines with the rule's prefix, in configuration order. */
-  lines: Set<ConfigNode>;
-  /** One of them sets the value. */
-  present: boolean;
-}
-
-const globalSettingCache = new WeakMap<ConfigNode[], Map<string, GlobalSetting>>();
-
-/**
- * A rule's top-level lines, found once per configuration and rule: searching
- * for each matched line made ARI-SYS-002 and ARI-SYS-003 quadratic.
- */
-const globalSettingOf = (ast: ConfigNode[], opts: { ruleId: string; prefix: RegExp; present: RegExp }): GlobalSetting => {
-  let byRule = globalSettingCache.get(ast);
-  if (!byRule) {
-    byRule = new Map();
-    globalSettingCache.set(ast, byRule);
-  }
-  let setting = byRule.get(opts.ruleId);
-  if (!setting) {
-    const lines = new Set(ast.filter((n) => opts.prefix.test(n.id)));
-    setting = { lines, present: [...lines].some((n) => opts.present.test(n.id)) };
-    byRule.set(opts.ruleId, setting);
-  }
-  return setting;
-};
-
-/**
- * For a rule about one global setting whose selector also matches unrelated
- * lines (e.g. "ntp local-interface" for an NTP-server rule): only top-level
- * lines are considered, and a missing setting is reported once per
- * configuration, on the first such line.
- */
-const checkGlobalSetting = (
-  node: ConfigNode,
-  context: Context,
-  opts: { ruleId: string; prefix: RegExp; present: RegExp; ok: string; missing: string; level: RuleResult['level'] }
-): RuleResult => {
-  const pass = (message: string): RuleResult => ({
-    passed: true,
-    message,
-    ruleId: opts.ruleId,
-    nodeId: maskSecretLine(node),
-    level: 'info',
-    loc: node.loc,
-  });
-  const { lines, present } = globalSettingOf(context.getAst?.() ?? [node], opts);
-  if (!lines.has(node)) return pass('Not a global command.');
-  if (present) return pass(opts.ok);
-  if (lines.values().next().value !== node) return pass('Already reported for this configuration.');
-  return {
-    passed: false,
-    message: opts.missing,
-    ruleId: opts.ruleId,
-    nodeId: maskSecretLine(node),
-    level: opts.level,
-    loc: node.loc,
   };
 };
 
@@ -186,10 +125,13 @@ export const HostnameRequired: IRule = {
 
 /**
  * ARI-SYS-002: NTP must be configured for time synchronization
+ * EOS synchronizes its clock only when running-config holds at least one NTP
+ * server (https://www.arista.com/assets/data/docs/Manuals/EOS-4.20.1F-Manual.pdf):
+ * a configuration without an "ntp server" line, in any VRF form, has no time
+ * source. Judged once for the whole configuration.
  */
 export const NtpRequired: IRule = {
   id: 'ARI-SYS-002',
-  selector: 'ntp',
   vendor: 'arista-eos',
   category: 'Time-Synchronization',
   metadata: {
@@ -198,23 +140,28 @@ export const NtpRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure NTP server: ntp server <ip-address>',
   },
-  check: (node: ConfigNode, context: Context): RuleResult =>
-    checkGlobalSetting(node, context, {
-      ruleId: 'ARI-SYS-002',
-      prefix: /^ntp\s/i,
-      present: /^ntp\s+server\s/i,
-      ok: 'NTP server is configured.',
-      missing: 'NTP server is not configured. Time synchronization is critical for logging and certificates.',
-      level: 'warning',
-    }),
+  check: judgeOnce((statements, anchor) => {
+    // "ntp server <host>" or "ntp server vrf <name> <host>"
+    const first = statementsMatching(statements, /^ntp\s+server\s/i)[0];
+    if (!first) {
+      return absentFinding(
+        'ARI-SYS-002',
+        anchor,
+        'warning',
+        'No NTP server is configured: EOS synchronizes its clock only when the configuration has an "ntp server" line. Time synchronization is critical for logging and certificates.'
+      );
+    }
+    return passResult('ARI-SYS-002', first, 'NTP server is configured.');
+  }),
 };
 
 /**
  * ARI-SYS-003: Logging server should be configured
+ * Without a "logging host" line (or "logging vrf <name> host") EOS sends its
+ * syslog messages to no remote host. Judged once for the whole configuration.
  */
 export const LoggingRequired: IRule = {
   id: 'ARI-SYS-003',
-  selector: 'logging',
   vendor: 'arista-eos',
   category: 'Logging',
   metadata: {
@@ -223,24 +170,28 @@ export const LoggingRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure logging host: logging host <ip-address>',
   },
-  check: (node: ConfigNode, context: Context): RuleResult =>
-    checkGlobalSetting(node, context, {
-      ruleId: 'ARI-SYS-003',
-      prefix: /^logging\s/i,
-      // "logging host <ip>" or "logging vrf <name> host <ip>"
-      present: /^logging\s+(vrf\s+\S+\s+)?host\s/i,
-      ok: 'Logging host is configured.',
-      missing: 'Remote logging host is not configured. Centralized logging is recommended.',
-      level: 'warning',
-    }),
+  check: judgeOnce((statements, anchor) => {
+    // "logging host <ip>" or "logging vrf <name> host <ip>"
+    const first = statementsMatching(statements, /^logging\s+(vrf\s+\S+\s+)?host\s/i)[0];
+    if (!first) {
+      return absentFinding(
+        'ARI-SYS-003',
+        anchor,
+        'warning',
+        'No remote logging host is configured ("logging host" or "logging vrf <name> host"): EOS sends its syslog messages to no remote host. Centralized logging is recommended.'
+      );
+    }
+    return passResult('ARI-SYS-003', first, 'Logging host is configured.');
+  }),
 };
 
 /**
  * ARI-SYS-004: Login banner should be configured
+ * EOS shows a login or MOTD banner only when one is configured. Judged once
+ * for the whole configuration.
  */
 export const BannerRequired: IRule = {
   id: 'ARI-SYS-004',
-  selector: 'banner',
   vendor: 'arista-eos',
   category: 'Documentation',
   metadata: {
@@ -249,27 +200,18 @@ export const BannerRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure login banner: banner login / banner motd',
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (/^banner\s+(login|motd)/i.test(node.id)) {
-      return {
-        passed: true,
-        message: 'Banner is configured.',
-        ruleId: 'ARI-SYS-004',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+  check: judgeOnce((statements, anchor) => {
+    const first = statementsMatching(statements, /^banner\s+(login|motd)\b/i)[0];
+    if (!first) {
+      return absentFinding(
+        'ARI-SYS-004',
+        anchor,
+        'info',
+        'No login or MOTD banner is configured: EOS shows none unless "banner login" or "banner motd" is set. Consider adding a legal warning banner.'
+      );
     }
-
-    return {
-      passed: false,
-      message: 'Login/MOTD banner is not configured. Consider adding a legal warning banner.',
-      ruleId: 'ARI-SYS-004',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+    return passResult('ARI-SYS-004', first, 'Banner is configured.');
+  }),
 };
 
 // ============================================================================
@@ -821,46 +763,6 @@ export const SpanningTreeMode: IRule = {
 // ============================================================================
 
 /**
- * ARI-SEC-001: AAA should be configured
- */
-export const AaaConfigured: IRule = {
-  id: 'ARI-SEC-001',
-  selector: 'aaa',
-  vendor: 'arista-eos',
-  category: 'Authentication',
-  metadata: {
-    level: 'warning',
-    obu: 'Security',
-    owner: 'SecOps',
-    remediation: 'Configure AAA authentication: aaa authentication login default ...',
-    security: {
-      cwe: ['CWE-287'],
-    },
-  },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (startsWithIgnoreCase(node.id, 'aaa ')) {
-      return {
-        passed: true,
-        message: 'AAA is configured.',
-        ruleId: 'ARI-SEC-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: false,
-      message: 'AAA configuration not found.',
-      ruleId: 'ARI-SEC-001',
-      nodeId: node.id,
-      level: 'warning',
-      loc: node.loc,
-    };
-  },
-};
-
-/**
  * ARI-SEC-002: Management SSH should be enabled
  */
 export const ManagementSshEnabled: IRule = {
@@ -1119,23 +1021,24 @@ const bgpAuthFinding = (
   id: string,
   remoteAs: string,
   fix: string,
-  where: string
+  where: string,
+  noun = 'neighbor'
 ): { level: RuleResult['level']; message: string } => {
   const missing = 'has no session authentication.';
   switch (kind) {
     case 'ibgp':
-      return { level: 'info', message: `iBGP neighbor ${id} ${missing} Optional inside one AS; consider ${fix}.` };
+      return { level: 'info', message: `iBGP ${noun} ${id} ${missing} Optional inside one AS; consider ${fix}.` };
     case 'confederation':
       return {
         level: 'warning',
-        message: `Confederation eBGP neighbor ${id} (member AS ${remoteAs}) ${missing} Configure ${fix} ${where}.`,
+        message: `Confederation eBGP ${noun} ${id} (member AS ${remoteAs}) ${missing} Configure ${fix} ${where}.`,
       };
     case 'ebgp':
-      return { level: 'warning', message: `eBGP neighbor ${id} (AS ${remoteAs}) ${missing} Configure ${fix} ${where}.` };
+      return { level: 'warning', message: `eBGP ${noun} ${id} (AS ${remoteAs}) ${missing} Configure ${fix} ${where}.` };
     case 'unknown':
       return {
         level: 'warning',
-        message: `BGP neighbor ${id} (session type unknown, treated as eBGP) ${missing} Configure ${fix} ${where}.`,
+        message: `BGP ${noun} ${id} (session type unknown, treated as eBGP) ${missing} Configure ${fix} ${where}.`,
       };
   }
 };
@@ -1296,34 +1199,6 @@ export const EosHttpServerDisabled: IRule = {
   },
 };
 
-/**
- * ARISTA-MGMT-004: SSH version 2 must be used
- */
-export const EosSshVersion2: IRule = {
-  id: 'ARISTA-MGMT-004',
-  selector: 'ip ssh',
-  vendor: 'arista-eos',
-  category: 'Protocol-Security',
-  metadata: {
-    level: 'error',
-    obu: 'Security',
-    owner: 'SecOps',
-    remediation: 'Configure SSH version 2: ip ssh version 2',
-    security: {
-      cwe: ['CWE-327'],
-      cvssScore: 7.5,
-      cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N',
-    },
-    tags: generalTags('ssh', 'cryptography'),
-  },
-  check: (node: ConfigNode): RuleResult => {
-    if (/^ip\s+ssh\s+version\s+1\b/i.test(node.id)) {
-      return failResult('ARISTA-MGMT-004', node, 'SSH version 1 is insecure and deprecated. Use version 2.', 'error');
-    }
-    return passResult('ARISTA-MGMT-004', node, 'SSH version 1 is not configured.');
-  },
-};
-
 const WEAK_SSH_CIPHERS = ['3des-cbc', 'aes128-cbc', 'aes192-cbc', 'aes256-cbc', 'blowfish-cbc'];
 
 /**
@@ -1385,21 +1260,55 @@ export const EosTelnetDisabled: IRule = {
     },
     tags: generalTags('telnet', 'unencrypted-transport'),
   },
-  check: (node: ConfigNode): RuleResult => {
-    // Telnet is shut down by default on EOS; only "no shutdown" turns it on.
-    if (node.children.some((child) => equalsIgnoreCase(child.id, 'no shutdown'))) {
-      return failResult('ARISTA-MGMT-006', node, 'Telnet management is enabled. Disable it for security.', 'error');
+  check: (node: ConfigNode): RuleCheckResult => {
+    // Telnet is shut down by default on EOS; only "no shutdown" turns it on, under
+    // "management telnet" itself or inside a "vrf <name>" sub-section.
+    const enabled: Array<{ line: ConfigNode; vrf: string | undefined }> = [];
+    const scan = (block: ConfigNode, vrf: string | undefined): void => {
+      let last: ConfigNode | undefined;
+      for (const child of block.children) {
+        const words = child.params.map((p) => p.toLowerCase());
+        const text = words.join(' ');
+        if (text === 'no shutdown') last = child;
+        else if (text === 'shutdown') last = undefined;
+        else if (words[0] === 'vrf' && child.params[1] !== undefined) scan(child, child.params[1]);
+        else scan(child, vrf);
+      }
+      if (last) enabled.push({ line: last, vrf });
+    };
+    scan(node, undefined);
+    if (enabled.length === 0) {
+      return passResult('ARISTA-MGMT-006', node, 'No "no shutdown" under management telnet: Telnet stays disabled.');
     }
-    return passResult('ARISTA-MGMT-006', node, 'Telnet is disabled.');
+    return enabled
+      .sort((a, b) => a.line.loc.startLine - b.line.loc.startLine)
+      .map(({ line, vrf }) =>
+        failResult(
+          'ARISTA-MGMT-006',
+          line,
+          vrf === undefined
+            ? 'Telnet management is enabled. Disable it for security.'
+            : `Telnet management is enabled in VRF ${vrf}. Disable it for security.`,
+          'error'
+        )
+      );
   },
 };
 
 /**
- * ARISTA-MGMT-007: Login authentication should not be local-only
+ * ARISTA-MGMT-007: Login authentication should not be local-only or fall back to none
+ * When the default login list is not configured, EOS sets it to local
+ * (https://www.arista.com/assets/data/docs/Manuals/EOS-4.20.1F-Manual.pdf):
+ * a configuration without an "aaa authentication login default" line
+ * authenticates locally only, like an explicit local-only list. The manual
+ * says of the method "none" that all access attempts succeed, so a default
+ * list that starts with "none" (or is only "none") lets every login in, and
+ * "none" after a server group does so when the servers do not answer. A
+ * later default list replaces an earlier one, so the last line is judged.
+ * Judged once for the whole configuration.
  */
 export const EosAaaCentralAuthentication: IRule = {
   id: 'ARISTA-MGMT-007',
-  selector: 'aaa authentication',
   vendor: 'arista-eos',
   category: 'Authentication',
   metadata: {
@@ -1414,21 +1323,49 @@ export const EosAaaCentralAuthentication: IRule = {
     },
     tags: generalTags('authentication', 'aaa'),
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (/^aaa\s+authentication\s+login\s+default\s/i.test(node.id)) {
-      const words = node.params.slice(4).map((p) => p.toLowerCase());
-      const central = words.some((w) => w === 'tacacs+' || w === 'radius' || w === 'group');
-      if (words.includes('local') && !central) {
-        return failResult(
-          'ARISTA-MGMT-007',
-          node,
-          'AAA uses local-only authentication. Configure centralized authentication (TACACS+/RADIUS).',
-          'warning'
-        );
-      }
+  check: judgeOnce((statements, anchor) => {
+    const id = 'ARISTA-MGMT-007';
+    const lists = statementsMatching(statements, /^aaa\s+authentication\s+login\s+default\s/i);
+    const list = lists[lists.length - 1];
+    if (!list) {
+      return absentFinding(
+        id,
+        anchor,
+        'warning',
+        'No "aaa authentication login default" line: EOS then authenticates logins against local accounts only. Configure centralized authentication (TACACS+/RADIUS).'
+      );
     }
-    return passResult('ARISTA-MGMT-007', node, 'AAA authentication configuration checked.');
-  },
+    const words = list.params.slice(4).map((p) => p.toLowerCase());
+    if (words[0] === 'none') {
+      return failResult(
+        id,
+        list,
+        'The default login list is "none", which EOS counts as success for every access attempt: any user gets in without credentials being checked. Name a real method first, for example "group tacacs+ local".',
+        'error'
+      );
+    }
+    const central = words.some((w) => w === 'tacacs+' || w === 'radius' || w === 'group');
+    const noneFallback = words.includes('none');
+    if (noneFallback && central) {
+      return failResult(
+        id,
+        list,
+        'The default login list has "none" after a server group: when the servers do not answer, EOS lets every login attempt in without checking credentials. Remove "none" and keep "local" as the fallback.',
+        'warning'
+      );
+    }
+    if (words.includes('local') && !central) {
+      return failResult(
+        id,
+        list,
+        noneFallback
+          ? 'AAA uses local-only authentication and ends in "none", a method that lets every login attempt in once the earlier methods are passed over. Configure centralized authentication (TACACS+/RADIUS) and remove "none".'
+          : 'AAA uses local-only authentication. Configure centralized authentication (TACACS+/RADIUS).',
+        'warning'
+      );
+    }
+    return passResult(id, list, 'The default login authentication list is not local-only.');
+  }),
 };
 
 /** Top-level "aaa" lines: server-based login or exec AAA, and command or exec accounting. */
@@ -1485,6 +1422,68 @@ export const EosAaaAccounting: IRule = {
 };
 
 /**
+ * "snmp-server host <host> [vrf <v>] [informs|traps] [version 1|2c|3 [auth|noauth|priv]] <community|user>":
+ * a host with version 1, 2c or no version sends with a community string; version 3 needs "priv".
+ * Returns the failure, or a pass for a host the line does not make unsafe.
+ */
+// EOS 4.20.1F manual, snmp-server host: "VERSION ... <no parameter> SNMPv2c (default)".
+const snmpHostResult = (node: ConfigNode, words: string[]): RuleResult => {
+  const host = node.params[2] ?? '';
+  let version: string | undefined;
+  let level: string | undefined;
+  let i = 3;
+  while (i < words.length) {
+    const word = words[i];
+    if (word === 'vrf') {
+      i += 2;
+    } else if (word === 'informs' || word === 'traps') {
+      i += 1;
+    } else if (word === 'version') {
+      version = words[i + 1]?.replace(/^v/, '');
+      i += 2;
+      const next = words[i];
+      if (version === '3' && (next === 'auth' || next === 'noauth' || next === 'priv')) {
+        level = next;
+        i += 1;
+      }
+    } else {
+      break;
+    }
+  }
+  if (version === '3') {
+    if (level === 'priv') return passResult('ARISTA-MGMT-009', node, 'SNMP configuration checked.');
+    return failResult(
+      'ARISTA-MGMT-009',
+      node,
+      `SNMP host ${host} uses SNMPv3 without privacy ("version 3${level ? ` ${level}` : ''}"). Use "version 3 priv".`,
+      'error'
+    );
+  }
+  if (version !== undefined && version !== '1' && version !== '2' && version !== '2c') {
+    return passResult('ARISTA-MGMT-009', node, 'SNMP configuration checked.');
+  }
+  const community = words[i];
+  if (community === 'public' || community === 'private') {
+    return failResult(
+      'ARISTA-MGMT-009',
+      node,
+      `Default SNMP community "${community}" detected on host ${host}. Use SNMPv3 with auth and priv.`,
+      'error'
+    );
+  }
+  const sends =
+    version === undefined
+      ? 'names no "version", so it sends SNMPv2c (the default) with a community string'
+      : `sends SNMPv${version === '1' ? '1' : '2c'} with a community string`;
+  return failResult(
+    'ARISTA-MGMT-009',
+    node,
+    `SNMP host ${host} ${sends}. Migrate to SNMPv3 with authentication and privacy.`,
+    'error'
+  );
+};
+
+/**
  * ARISTA-MGMT-009: SNMPv1/v2c communities should be replaced by SNMPv3 auth-priv
  */
 export const EosSnmpV3Required: IRule = {
@@ -1522,6 +1521,9 @@ export const EosSnmpV3Required: IRule = {
         'SNMPv1/v2c community string detected. Migrate to SNMPv3 with authentication and privacy.',
         'error'
       );
+    }
+    if (words[1] === 'host' && node.params[2] !== undefined) {
+      return snmpHostResult(node, words);
     }
     if (words[1] === 'group' && words[3] === 'v3' && !words.slice(4).includes('priv')) {
       return failResult(
@@ -1652,10 +1654,13 @@ export const EosBannerNoInfoDisclosure: IRule = {
 
 /**
  * ARISTA-MGMT-013: Console idle timeout must be configured
+ * The console idle timeout defaults to zero, which disables it
+ * (https://www.arista.com/assets/data/docs/Manuals/EOS-4.20.1F-Manual.pdf):
+ * a configuration without a "management console" section never closes an
+ * idle console session. Judged once for the whole configuration.
  */
 export const EosConsoleIdleTimeout: IRule = {
   id: 'ARISTA-MGMT-013',
-  selector: 'management console',
   vendor: 'arista-eos',
   category: 'Session-Management',
   metadata: {
@@ -1670,45 +1675,64 @@ export const EosConsoleIdleTimeout: IRule = {
     },
     tags: generalTags('session-management'),
   },
-  check: (node: ConfigNode): RuleResult => {
-    const timeouts = node.children
-      .map((child) => child.id.match(/^idle-timeout\s+(\d+)/i)?.[1])
-      .filter((v): v is string => v !== undefined)
-      .map((v) => parseInteger(v));
-    if (timeouts.length === 0) {
-      return failResult(
-        'ARISTA-MGMT-013',
-        node,
-        'Console idle timeout is not configured. Set appropriate timeout (e.g., 5 minutes).',
-        'warning'
+  check: judgeOnce((statements, anchor) => {
+    const id = 'ARISTA-MGMT-013';
+    const sections = statements.filter((s) => /^management\s+console$/i.test(s.id.trim()));
+    if (sections.length === 0) {
+      return absentFinding(
+        id,
+        anchor,
+        'warning',
+        'No "management console" section: the console idle timeout keeps its default of 0, which never closes an idle session. Set a timeout (e.g., 5 minutes).'
       );
     }
-    for (const timeout of timeouts) {
-      if (timeout === 0) {
-        return failResult('ARISTA-MGMT-013', node, 'Console idle timeout is disabled (0). Set a timeout.', 'warning');
-      }
-      if (timeout !== null && timeout > 15) {
+    return sections.map((node) => {
+      const timeouts = node.children
+        .map((child) => child.id.match(/^idle-timeout\s+(\d+)/i)?.[1])
+        .filter((v): v is string => v !== undefined)
+        .map((v) => parseInteger(v));
+      if (timeouts.length === 0) {
         return failResult(
-          'ARISTA-MGMT-013',
+          id,
           node,
-          `Console idle timeout of ${timeout} minutes is too long. Recommend 5-10 minutes.`,
+          'Console idle timeout is not configured: it keeps its default of 0, which never closes an idle session. Set a timeout (e.g., 5 minutes).',
           'warning'
         );
       }
-    }
-    return passResult('ARISTA-MGMT-013', node, 'Console idle timeout is configured.');
-  },
+      for (const timeout of timeouts) {
+        if (timeout === 0) {
+          return failResult(id, node, 'Console idle timeout is disabled (0). Set a timeout.', 'warning');
+        }
+        if (timeout !== null && timeout > 15) {
+          return failResult(
+            id,
+            node,
+            `Console idle timeout of ${timeout} minutes is too long. Recommend 5-10 minutes.`,
+            'warning'
+          );
+        }
+      }
+      return passResult(id, node, 'Console idle timeout is configured.');
+    });
+  }),
 };
+
+/** The read-only ACL EOS applies to a control plane that has no ACL assigned. */
+const DEFAULT_CP_ACL = 'default-control-plane-acl';
 
 /**
  * ARISTA-CTRL-001: Control-plane ACL should be configured
- * Without an `ip access-group ... in` line EOS applies the read-only
- * default-control-plane-acl, which permits SSH, Telnet, HTTP(S), SNMP and BGP
- * from any source; a custom ACL limits them to management networks.
+ * Without an `ip access-group <acl> in` line (no "vrf", which sets a
+ * user-defined VRF's ACL; "ipv6 access-group" sets the IPv6 one) the default
+ * VRF's IPv4 control plane uses the read-only default-control-plane-acl,
+ * which permits SSH, Telnet, HTTP(S), SNMP and BGP from any source; a custom
+ * ACL limits them to management networks. The ACL sits in a
+ * "system control-plane" section, or a "control-plane" section on older
+ * releases (https://www.arista.com/assets/data/docs/Manuals/EOS-4.20.1F-Manual.pdf).
+ * Judged once for the whole configuration.
  */
 export const EosControlPlaneAcl: IRule = {
   id: 'ARISTA-CTRL-001',
-  selector: 'system control-plane',
   vendor: 'arista-eos',
   category: 'Service-Hardening',
   metadata: {
@@ -1723,25 +1747,71 @@ export const EosControlPlaneAcl: IRule = {
     },
     tags: generalTags('access-control', 'control-plane'),
   },
-  check: (node: ConfigNode): RuleResult => {
-    // "ip access-group <acl> in" or, per VRF, "ip access-group <acl> vrf <vrf> in".
-    const hasAcl = node.children.some((child) =>
-      /^(ip|ipv6)\s+access-group\s+\S+(\s+vrf\s+\S+)?\s+in\b/i.test(child.id)
+  check: judgeOnce((statements, anchor) => {
+    const id = 'ARISTA-CTRL-001';
+    // The section can nest under a preceding empty section ("system
+    // control-plane" is not a parser block starter), so look at any depth.
+    const sections: ConfigNode[] = [];
+    walkStatements(statements, (node) => {
+      if (/^(system\s+)?control-plane$/i.test(node.id.trim())) sections.push(node);
+    });
+    const lines = sections.flatMap((section) =>
+      section.children.map((line) => ({ section, line, text: line.id.trim().replace(/\s+/g, ' ') }))
     );
-    if (!hasAcl) {
+    // "ip access-group <acl> in" without "vrf" sets the default VRF's IPv4
+    // control-plane ACL; the "vrf <name>" form sets a user-defined VRF's, and
+    // "ipv6 access-group" the IPv6 one.
+    const defaultVrf = lines.filter((l) => /^ip access-group \S+ in$/i.test(l.text));
+    const named = (l: { text: string }) => l.text.split(' ')[2]?.toLowerCase();
+    const custom = defaultVrf.find((l) => named(l) !== DEFAULT_CP_ACL);
+    if (custom) {
+      return passResult(id, custom.line, 'A custom IPv4 control-plane ACL is applied in the default VRF.');
+    }
+    const risk = 'which permits SSH, Telnet, HTTP(S), SNMP and BGP from any source. Apply an ACL that limits them to trusted sources.';
+    const explicitDefault = defaultVrf[0];
+    if (explicitDefault) {
       return failResult(
-        'ARISTA-CTRL-001',
-        node,
-        'No custom control-plane ACL: EOS applies default-control-plane-acl, which permits SSH, Telnet, HTTP(S), SNMP and BGP from any source. Apply an ACL that limits them to trusted sources.',
+        id,
+        explicitDefault.line,
+        `"${explicitDefault.text}" applies the default ACL: the default VRF's IPv4 control plane uses default-control-plane-acl, ${risk}`,
         'warning'
       );
     }
-    return passResult('ARISTA-CTRL-001', node, 'Control-plane ACL is configured.');
-  },
+    const vrfOnly = lines.filter((l) => /^ip access-group \S+ vrf \S+ in$/i.test(l.text));
+    const firstVrf = vrfOnly[0];
+    if (firstVrf) {
+      const vrfs = [...new Set(vrfOnly.map((l) => l.text.split(' ')[4] ?? ''))].join(', ');
+      return failResult(
+        id,
+        firstVrf.section,
+        `The IPv4 control-plane ACL is applied only in VRF ${vrfs}: the default VRF's IPv4 control plane uses default-control-plane-acl, ${risk}`,
+        'warning'
+      );
+    }
+    const ipv6 = lines.find((l) => /^ipv6 access-group \S+ (vrf \S+ )?in$/i.test(l.text));
+    if (ipv6) {
+      return failResult(
+        id,
+        ipv6.section,
+        `Only an IPv6 control-plane ACL is applied: the default VRF's IPv4 control plane uses default-control-plane-acl, ${risk}`,
+        'warning'
+      );
+    }
+    const message = `No custom control-plane ACL: EOS applies default-control-plane-acl, ${risk}`;
+    const section = sections[0];
+    if (section) return failResult(id, section, message, 'warning');
+    return absentFinding(id, anchor, 'warning', message);
+  }),
 };
 
+/** Description words that mark an interface as external (see isExternalInterface in the core helpers). */
+const EXTERNAL_DESCRIPTION_WORDS = ['wan', 'internet', 'isp', 'external', 'peering'] as const;
+
+/** The message of an interface the description-based rules do not judge, with the words they read. */
+const NOT_JUDGED_MESSAGE = `Not judged: the description does not mark this interface as WAN or external (words: ${EXTERNAL_DESCRIPTION_WORDS.join(', ')})`;
+
 /**
- * ARISTA-CTRL-002: External interfaces should disable ICMP redirects
+ * ARISTA-CTRL-002: Interfaces described as WAN or external should disable ICMP redirects
  */
 export const EosNoIcmpRedirects: IRule = {
   id: 'ARISTA-CTRL-002',
@@ -1765,7 +1835,7 @@ export const EosNoIcmpRedirects: IRule = {
       return passResult('ARISTA-CTRL-002', node, 'Interface is shutdown.');
     }
     if (!isExternalInterface(node)) {
-      return passResult('ARISTA-CTRL-002', node, 'Not identified as external interface.');
+      return passResult('ARISTA-CTRL-002', node, NOT_JUDGED_MESSAGE);
     }
     if (!hasNoIpRedirects(node)) {
       return failResult(
@@ -1779,16 +1849,291 @@ export const EosNoIcmpRedirects: IRule = {
   },
 };
 
-/** Any interface in the configuration carries a line matching `pattern`. */
-/** Whether any interface has a child line matching `pattern`, computed once per configuration. */
-const anyInterfaceHas = (pattern: RegExp): ((context: Context) => boolean) => {
-  const has = perConfig((ast) => ({
-    value: ast.some((n) => /^interface\s/i.test(n.id) && n.children.some((child) => pattern.test(child.id))),
-  }));
-  return (context) => has(context.getAst?.() ?? []).value;
+/** Every `interface` section of the configuration, in order, computed once per configuration. */
+const interfaceSections = perConfig((ast) => {
+  const list: ConfigNode[] = [];
+  const visit = (n: ConfigNode): void => {
+    if (n.params[0]?.toLowerCase() === 'interface' && n.params[1] !== undefined) list.push(n);
+    else n.children.forEach(visit);
+  };
+  ast.forEach(visit);
+  return { list };
+});
+
+const lowerWords = (node: ConfigNode): string[] => node.params.map((p) => p.toLowerCase());
+
+/** True when `words` start with `prefix`. */
+const startsWords = (words: readonly string[], prefix: readonly string[]): boolean =>
+  prefix.every((w, i) => words[i] === w);
+
+/** The VRF an interface belongs to ("vrf <name>" or "vrf forwarding <name>"); '' for the default VRF. */
+const interfaceVrf = (iface: ConfigNode): string => {
+  for (const child of iface.children) {
+    const words = lowerWords(child);
+    if (words[0] !== 'vrf') continue;
+    const name = words[1] === 'forwarding' ? child.params[2] : child.params[1];
+    if (name !== undefined) return name;
+  }
+  return '';
 };
-const ospfAuthOnInterface = anyInterfaceHas(/^ip\s+ospf\s+authentication\b/i);
-const isisAuthOnInterface = anyInterfaceHas(/^isis\s+authentication\b/i);
+
+/** An IPv4 address in dotted form as a number; undefined when `text` is not one. */
+const ipv4Number = (text: string): number | undefined => {
+  const parts = text.split('.');
+  if (parts.length !== 4 || !parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255)) return undefined;
+  return parts.reduce((acc, p) => acc * 256 + Number(p), 0);
+};
+
+/** Network mask for a prefix length (0 to 32). */
+const maskOf = (length: number): number => (length === 0 ? 0 : (0xffffffff << (32 - length)) >>> 0);
+
+/** An address range as [network, mask]: "a.b.c.d/len", or "a.b.c.d" with a dotted mask or (leading 0) wildcard. */
+const ipv4Range = (first: string, second: string | undefined): [number, number] | undefined => {
+  const slash = first.split('/');
+  const net = ipv4Number(slash[0] ?? '');
+  if (net === undefined) return undefined;
+  if (slash.length === 2) {
+    const length = Number(slash[1]);
+    return Number.isInteger(length) && length >= 0 && length <= 32 ? [net, maskOf(length)] : undefined;
+  }
+  const other = second === undefined ? undefined : ipv4Number(second);
+  if (other === undefined) return undefined;
+  const wildcard = second?.startsWith('0.') === true || second === '0.0.0.0';
+  return [net, wildcard ? (~other >>> 0) : other];
+};
+
+/** How a line sets a protocol's authentication: message-digest, plain text, off ("null"), another type, or not at all. */
+type OspfAuthKind = 'strong' | 'plain' | 'off' | 'other' | 'none';
+interface OspfAuth {
+  kind: OspfAuthKind;
+  /** The line that set it, as written. */
+  via: string;
+}
+
+/**
+ * The authentication set by the lines of `lines` that start with `prefix` ("ip ospf authentication"), read in order: a later line replaces an earlier one and a
+ * "no <prefix> ..." line removes it.
+ */
+const ospfAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): OspfAuth => {
+  let auth: OspfAuth = { kind: 'none', via: '' };
+  for (const line of lines) {
+    const words = lowerWords(line);
+    if (words[0] === 'no' && startsWords(words.slice(1), prefix)) {
+      auth = { kind: 'none', via: '' };
+    } else if (startsWords(words, prefix) && words.length >= prefix.length) {
+      const arg = words[prefix.length];
+      const kind: OspfAuthKind =
+        arg === undefined ? 'plain' : arg === 'message-digest' ? 'strong' : arg === 'null' ? 'off' : 'other';
+      auth = { kind, via: line.params.join(' ') };
+    }
+  }
+  return auth;
+};
+
+/** The interfaces a process makes passive: a predicate read from its "passive-interface" lines once. */
+const ospfPassiveOf = (process: ConfigNode): ((name: string) => boolean) => {
+  let byDefault = false;
+  const passive = new Set<string>();
+  const active = new Set<string>();
+  for (const line of process.children) {
+    const words = lowerWords(line);
+    if (startsWords(words, ['passive-interface'])) {
+      if (words[1] === 'default') byDefault = true;
+      else if (words[1] !== undefined) passive.add(words[1]);
+    } else if (startsWords(words, ['no', 'passive-interface']) && words[2] !== undefined) {
+      active.add(words[2]);
+    }
+  }
+  return (name) => passive.has(name) || (byDefault && !active.has(name));
+};
+
+/**
+ * One finding for every interface of one "router ospf" process that is not authenticated with
+ * message-digest. An interface is in the process when it has "ip ospf area" or an address inside a
+ * "network" range, and is in the process's VRF. Its own "ip ospf authentication" line decides: the
+ * EOS manual configures OSPFv2 authentication per interface only and lists no "area <id>
+ * authentication" command (EOS 4.20.1F "Configuring Authentication"; the OSPFv2 pages of the
+ * current manual on arista.com describe the same per-interface commands), so an area line is not read.
+ * Loopbacks and passive interfaces form no adjacency and are not judged. The process lines are read
+ * once, and a "network" range is looked up by mask length, so the work is linear in the
+ * interfaces plus the process lines.
+ */
+const ospfFindings = (process: ConfigNode, context: Context): RuleResult[] => {
+  const label = process.params.slice(2).join(' ');
+  const vrfAt = process.params.findIndex((p, i) => i >= 2 && p.toLowerCase() === 'vrf');
+  const processVrf = vrfAt < 0 ? '' : (process.params[vrfAt + 1] ?? '');
+  const isPassive = ospfPassiveOf(process);
+  // network ranges by mask: mask -> set of masked network addresses
+  const networks = new Map<number, Set<number>>();
+  for (const line of process.children) {
+    const words = lowerWords(line);
+    const at = words.indexOf('area');
+    if (words[0] !== 'network' || at < 0 || line.params[at + 1] === undefined) continue;
+    const range = ipv4Range(line.params[1] ?? '', at > 2 ? line.params[2] : undefined);
+    if (!range) continue;
+    const [net, mask] = range;
+    const set = networks.get(mask) ?? new Set<number>();
+    set.add((net & mask) >>> 0);
+    networks.set(mask, set);
+  }
+  const inNetworks = (address: number): boolean => {
+    for (const [mask, set] of networks) if (set.has((address & mask) >>> 0)) return true;
+    return false;
+  };
+  const results: RuleResult[] = [];
+  let judged = 0;
+  for (const iface of interfaceSections(context.getAst?.() ?? []).list) {
+    const name = (iface.params[1] ?? '').toLowerCase();
+    if (/^loopback/.test(name) || interfaceVrf(iface) !== processVrf || isPassive(name)) continue;
+    let member = false;
+    for (const child of iface.children) {
+      const words = lowerWords(child);
+      if (startsWords(words, ['ip', 'ospf', 'area']) && child.params[3] !== undefined) member = true;
+      else if (!member && startsWords(words, ['ip', 'address'])) {
+        const number = ipv4Number((child.params[2] ?? '').split('/')[0] ?? '');
+        if (number !== undefined && inNetworks(number)) member = true;
+      }
+    }
+    if (!member) continue;
+    judged += 1;
+    const auth = ospfAuthFrom(iface.children, ['ip', 'ospf', 'authentication']);
+    const where = `OSPF interface ${iface.params[1]} (process ${label})`;
+    const fix = 'Use "ip ospf authentication message-digest" with "ip ospf message-digest-key".';
+    const message =
+      auth.kind === 'strong'
+        ? undefined
+        : auth.kind === 'plain'
+          ? `${where} uses plain text (simple) authentication ("${auth.via}"): the key is sent unprotected. ${fix}`
+          : auth.kind === 'off'
+            ? `${where} has authentication switched off ("${auth.via}"). ${fix}`
+            : auth.kind === 'other'
+              ? `${where} does not use message-digest authentication ("${auth.via}"). ${fix}`
+              : `${where} has no authentication. Configure "ip ospf authentication message-digest" with "ip ospf message-digest-key <id> md5 <key>" on the interface.`;
+    if (message !== undefined) results.push(failResult('ARISTA-CTRL-003', iface, message, 'error'));
+  }
+  if (results.length > 0) return results;
+  if (judged === 0) {
+    return [
+      passResult(
+        'ARISTA-CTRL-003',
+        process,
+        `No non-passive interface joins OSPF process ${label} ("ip ospf area" or a matching "network" statement), so there is nothing to authenticate.`
+      ),
+    ];
+  }
+  return [passResult('ARISTA-CTRL-003', process, `All ${judged} OSPF interface(s) of process ${label} use message-digest authentication.`)];
+};
+
+/** IS-IS authentication per level: none, plain text, or a keyed mode. */
+type IsisKind = 'none' | 'text' | 'strong';
+interface IsisAuth {
+  kinds: [IsisKind, IsisKind];
+  /** The line that set each level, as written. */
+  via: [string, string];
+  lines: [ConfigNode | undefined, ConfigNode | undefined];
+}
+
+/**
+ * The IS-IS authentication set by the lines of `lines` that start with `prefix`
+ * ("isis authentication mode" on an interface, "authentication mode" under the instance),
+ * read in order. "level-1" or "level-2" at the end limits a line to that level; a
+ * "no <prefix> ..." line removes it.
+ */
+const isisAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): IsisAuth => {
+  const auth: IsisAuth = { kinds: ['none', 'none'], via: ['', ''], lines: [undefined, undefined] };
+  for (const line of lines) {
+    const words = lowerWords(line);
+    const negated = words[0] === 'no';
+    const head = negated ? words.slice(1) : words;
+    if (!startsWords(head, prefix)) continue;
+    const mode = head[prefix.length];
+    if (!negated && mode === undefined) continue;
+    const levels: Array<0 | 1> = head.includes('level-1') ? [0] : head.includes('level-2') ? [1] : [0, 1];
+    for (const level of levels) {
+      auth.kinds[level] = negated ? 'none' : mode === 'text' ? 'text' : 'strong';
+      auth.via[level] = negated ? '' : line.params.join(' ');
+      auth.lines[level] = negated ? undefined : line;
+    }
+  }
+  return auth;
+};
+
+/** The levels a "level-1" / "level-2" / "level-1-2" word stands for, as [level-1, level-2]. */
+const isisLevels = (word: string | undefined): [boolean, boolean] =>
+  word === 'level-1' ? [true, false] : word === 'level-2' ? [false, true] : [true, true];
+
+/** The last "<prefix> level-..." line of `lines` as levels; both levels when there is none ("no <prefix>" resets). */
+const isisLevelsFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): [boolean, boolean] => {
+  let levels: [boolean, boolean] = [true, true];
+  for (const line of lines) {
+    const words = lowerWords(line);
+    if (startsWords(words, prefix)) levels = isisLevels(words[prefix.length]);
+    else if (words[0] === 'no' && startsWords(words.slice(1), prefix)) levels = [true, true];
+  }
+  return levels;
+};
+
+/**
+ * One finding for every interface that enables one "router isis" instance without keyed
+ * authentication. An interface's own "isis authentication mode" decides, per level; where it
+ * sets none, the instance's "authentication mode" does. Loopbacks and "isis passive" interfaces
+ * form no adjacency and are not judged. Only the levels the instance ("is-type") and the interface
+ * ("isis circuit-type") both run are required to be authenticated; with no common level the
+ * interface forms no adjacency and is not judged. An instance with plain text authentication and
+ * no interface is reported at that line.
+ */
+const isisFindings = (instance: ConfigNode, context: Context): RuleResult[] => {
+  const name = instance.params[2] ?? '';
+  const inherited = isisAuthFrom(instance.children, ['authentication', 'mode']);
+  const instanceLevels = isisLevelsFrom(instance.children, ['is-type']);
+  const results: RuleResult[] = [];
+  let judged = 0;
+  for (const iface of interfaceSections(context.getAst?.() ?? []).list) {
+    const enable = iface.children.find((child) => {
+      const words = lowerWords(child);
+      return startsWords(words, ['isis', 'enable']) && words[2] === name.toLowerCase();
+    });
+    if (!enable) continue;
+    if (/^loopback/i.test(iface.params[1] ?? '') || iface.children.some((c) => lowerWords(c).join(' ') === 'isis passive')) continue;
+    const circuit = isisLevelsFrom(iface.children, ['isis', 'circuit-type']);
+    const run = [instanceLevels[0] && circuit[0], instanceLevels[1] && circuit[1]];
+    if (!run[0] && !run[1]) continue;
+    judged += 1;
+    const own = isisAuthFrom(iface.children, ['isis', 'authentication', 'mode']);
+    const levels = ([0, 1] as const).filter((l) => run[l]);
+    const kinds = levels.map((l) => (own.kinds[l] !== 'none' ? own.kinds[l] : inherited.kinds[l]));
+    const vias = levels.map((l) => (own.kinds[l] !== 'none' ? own.via[l] : inherited.via[l]));
+    const missingAt = kinds.findIndex((k) => k === 'none');
+    const missing = missingAt < 0 ? -1 : (levels[missingAt] ?? 0);
+    const where = `IS-IS interface ${iface.params[1]}`;
+    let message: string | undefined;
+    if (missing >= 0 && kinds.some((k) => k !== 'none')) {
+      message = `${where} is authenticated for one level only: level-${missing + 1} has no authentication. Set the mode without a level, or for both levels.`;
+    } else if (missing >= 0) {
+      message = `${where} has no authentication: instance ${name} sets no "authentication mode" and the interface sets no "isis authentication mode". Configure "isis authentication mode sha key-id <id>" on the interface or "authentication mode sha key-id <id>" under "router isis ${name}".`;
+    } else if (kinds.includes('text')) {
+      message = `${where} uses plain text authentication ("${vias[kinds.indexOf('text')]}"): the key is sent unprotected. Use "isis authentication mode sha key-id <id>" or md5.`;
+    }
+    if (message !== undefined) results.push(failResult('ARISTA-CTRL-004', iface, message, 'error'));
+  }
+  if (results.length > 0) return results;
+  if (judged === 0) {
+    const text = inherited.kinds.indexOf('text');
+    const line = text < 0 ? undefined : inherited.lines[text as 0 | 1];
+    if (line) {
+      return [
+        failResult(
+          'ARISTA-CTRL-004',
+          line,
+          `IS-IS instance ${name} uses plain text authentication ("${line.params.join(' ')}"): the key is sent unprotected. Use "authentication mode sha key-id <id>" or md5.`,
+          'error'
+        ),
+      ];
+    }
+    return [passResult('ARISTA-CTRL-004', instance, `No non-passive interface enables IS-IS instance ${name}, so there is nothing to authenticate.`)];
+  }
+  return [passResult('ARISTA-CTRL-004', instance, `All ${judged} IS-IS interface(s) of instance ${name} have "authentication mode" set, on the interface or on the instance.`)];
+};
 
 /**
  * ARISTA-CTRL-003: OSPF must use authentication
@@ -1811,17 +2156,10 @@ export const EosOspfAuthentication: IRule = {
     },
     tags: generalTags('routing', 'authentication', 'ospf'),
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    // EOS usually configures OSPF authentication on the interfaces.
-    if (hasRoutingProtocolAuth(node) || ospfAuthOnInterface(context)) {
-      return passResult('ARISTA-CTRL-003', node, 'OSPF authentication is configured.');
-    }
-    return failResult(
-      'ARISTA-CTRL-003',
-      node,
-      'OSPF authentication is not configured. Enable MD5 or SHA-256 authentication.',
-      'error'
-    );
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    // "router ospfv3" shares the selector prefix; OSPFv3 authenticates with IPsec and is not judged here.
+    if (node.params[1]?.toLowerCase() !== 'ospf') return [];
+    return ospfFindings(node, context);
   },
 };
 
@@ -1846,17 +2184,7 @@ export const EosIsisAuthentication: IRule = {
     },
     tags: generalTags('routing', 'authentication', 'isis'),
   },
-  check: (node: ConfigNode, context: Context): RuleResult => {
-    if (hasRoutingProtocolAuth(node) || isisAuthOnInterface(context)) {
-      return passResult('ARISTA-CTRL-004', node, 'IS-IS authentication is configured.');
-    }
-    return failResult(
-      'ARISTA-CTRL-004',
-      node,
-      'IS-IS authentication is not configured. Enable SHA-256 authentication.',
-      'error'
-    );
-  },
+  check: (node: ConfigNode, context: Context): RuleCheckResult => isisFindings(node, context),
 };
 
 /**
@@ -1913,6 +2241,42 @@ export const EosStormControl: IRule = {
 };
 
 /**
+ * The switchport mode of an "interface Ethernet" section. A port prints no "switchport mode"
+ * line in the default access mode, so a port without one is an access port unless it is
+ * routed ("no switchport"), a subinterface, addressed ("ip address"), or a channel-group
+ * member (its mode comes from the Port-Channel), or the configuration sets
+ * "switchport default mode routed" (EOS 4.18 and later). A "switchport mode" line decides on its own:
+ * "access" is an access port, any other mode (trunk, routed, dot1q-tunnel, tap, tool) is not.
+ */
+const switchportMode = (node: ConfigNode, routedDefault: boolean): 'access' | 'member' | 'other' => {
+  let explicit: string | undefined;
+  for (const child of node.children) {
+    const words = child.params.map((p) => p.toLowerCase());
+    if (words[0] === 'switchport' && words[1] === 'mode' && words[2] !== undefined) explicit = words[2];
+  }
+  if (explicit !== undefined) return explicit === 'access' ? 'access' : 'other';
+  const words = node.children.map((child) => child.params.map((p) => p.toLowerCase()));
+  // "switchport default mode routed" makes a port routed unless it carries a bare "switchport".
+  if (routedDefault && !words.some((w) => w.length === 1 && w[0] === 'switchport')) return 'other';
+  if (/\.\d+$/.test(node.params[1] ?? '')) return 'other';
+  if (words.some((w) => w[0] === 'no' && w[1] === 'switchport' && w.length === 2)) return 'other';
+  if (words.some((w) => w[0] === 'ip' && w[1] === 'address')) return 'other';
+  return words.some((w) => w[0] === 'channel-group') ? 'member' : 'access';
+};
+
+/** Whether the configuration sets "switchport default mode routed" (the last default line wins), once per configuration. */
+const routedDefault = perConfig((ast) => {
+  let routed = false;
+  const visit = (n: ConfigNode): void => {
+    const words = n.params.map((p) => p.toLowerCase());
+    if (words[0] === 'switchport' && words[1] === 'default' && words[2] === 'mode') routed = words[3] === 'routed';
+    n.children.forEach(visit);
+  };
+  ast.forEach(visit);
+  return { value: routed };
+});
+
+/**
  * ARISTA-DATA-004: Port security on access ports
  */
 export const EosPortSecurity: IRule = {
@@ -1930,9 +2294,12 @@ export const EosPortSecurity: IRule = {
     },
     tags: generalTags('mac-flooding', 'access-control'),
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (isShutdown(node) || !isAccessPort(node)) {
-      return passResult('ARISTA-DATA-004', node, 'Not an active access port.');
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const mode = switchportMode(node, routedDefault(context.getAst?.() ?? []).value);
+    if (mode === 'other') return passResult('ARISTA-DATA-004', node, 'Not an access port.');
+    if (isShutdown(node)) return passResult('ARISTA-DATA-004', node, 'Interface is shut down.');
+    if (mode === 'member') {
+      return passResult('ARISTA-DATA-004', node, 'Channel-group member: its switchport mode comes from the Port-Channel.');
     }
     if (!hasPortSecurity(node)) {
       return failResult(
@@ -1944,6 +2311,61 @@ export const EosPortSecurity: IRule = {
     }
     return passResult('ARISTA-DATA-004', node, 'Port security is configured.');
   },
+};
+
+/** A peer group that accepts sessions from a listen range or from interfaces, so it has no "neighbor <address>" line. */
+interface DynamicPeerGroup {
+  /** The "bgp listen range" or "neighbor interface" line. */
+  line: ConfigNode;
+  group: string;
+  noun: string;
+  /** What the line accepts, as written: "listen range 10.0.0.0/24" or "interfaces Ethernet1-4". */
+  scope: string;
+  /** The remote AS on the line, if it names one ("peer-filter" names none). */
+  remoteAs: string | undefined;
+}
+
+/**
+ * Peer groups created by "bgp listen range <prefix> [peer-id include router-id] peer-group <g>
+ * (remote-as <n> | peer-filter <f>)" and "neighbor interface <range> peer-group <g> [remote-as <n>]",
+ * at any depth (vrf sections included). Negated lines are not peers.
+ */
+const dynamicPeerGroups = (routerBgp: ConfigNode): DynamicPeerGroup[] => {
+  const found: DynamicPeerGroup[] = [];
+  const visit = (section: ConfigNode): void => {
+    for (const line of section.children) {
+      const words = line.params.map((p) => p.toLowerCase());
+      const group = (from: number): string | undefined => {
+        const at = words.indexOf('peer-group', from);
+        return at < 0 ? undefined : line.params[at + 1];
+      };
+      const remoteAs = (): string | undefined => {
+        const at = words.indexOf('remote-as');
+        return at < 0 ? undefined : line.params[at + 1];
+      };
+      const cancel = (scope: string): void => {
+        for (let i = found.length - 1; i >= 0; i--) if (found[i]?.scope === scope) found.splice(i, 1);
+      };
+      if (words[0] === 'no' && words[1] === 'bgp' && words[2] === 'listen' && words[3] === 'range' && line.params[4] !== undefined) {
+        cancel(`listen range ${line.params[4]}`);
+      } else if (words[0] === 'no' && words[1] === 'neighbor' && words[2] === 'interface' && line.params[3] !== undefined) {
+        cancel(`interfaces ${line.params[3]}`);
+      } else if (words[0] === 'bgp' && words[1] === 'listen' && words[2] === 'range' && line.params[3] !== undefined) {
+        const g = group(4);
+        if (g !== undefined) {
+          found.push({ line, group: g, noun: 'listen-range peer group', scope: `listen range ${line.params[3]}`, remoteAs: remoteAs() });
+        }
+      } else if (words[0] === 'neighbor' && words[1] === 'interface' && line.params[2] !== undefined) {
+        const g = group(3);
+        if (g !== undefined) {
+          found.push({ line, group: g, noun: 'interface peer group', scope: `interfaces ${line.params[2]}`, remoteAs: remoteAs() });
+        }
+      }
+      visit(line);
+    }
+  };
+  visit(routerBgp);
+  return found;
 };
 
 /**
@@ -1971,7 +2393,8 @@ export const EosBgpNeighborAuthentication: IRule = {
   check: (node: ConfigNode): RuleCheckResult => {
     // "password <key>" (TCP MD5) or "password shared-secret profile <p> algorithm <a>" (TCP-AO);
     // a password set on the peer group covers its members.
-    const findings = bgpPeers(node)
+    const peers = bgpPeers(node);
+    const findings = peers
       .filter((p) => !findBgpNeighborCommand(p.lines, 'password'))
       .map((p) => {
         const { level, message } = bgpAuthFinding(
@@ -1983,8 +2406,33 @@ export const EosBgpNeighborAuthentication: IRule = {
         );
         return neighborResult('ARISTA-BGP-001', node, p.id, p.lines, message, level);
       });
+    // Dynamic peer groups have no neighbor line: the group's own lines are the session's settings.
+    const table = resolveBgpNeighbors(node);
+    const dynamic = dynamicPeerGroups(node);
+    for (const d of dynamic) {
+      const groupLines = table.peerGroups.get(d.group) ?? table.neighbors.get(d.group) ?? [];
+      if (findBgpNeighborCommand(groupLines, 'password')) continue;
+      const remoteAs = d.remoteAs ?? findBgpNeighborCommand(groupLines, 'remote-as')?.params[3] ?? '';
+      const { level, message } = bgpAuthFinding(
+        bgpSessionKind(node, { lines: [d.line, ...groupLines], remoteAs }),
+        d.group,
+        remoteAs,
+        `TCP MD5 ("neighbor ${d.group} password <key>") or TCP-AO ("neighbor ${d.group} password shared-secret profile <profile> algorithm aes-128-cmac-96")`,
+        `on the peer group (${d.scope})`,
+        d.noun
+      );
+      findings.push({ passed: false, message, ruleId: 'ARISTA-BGP-001', nodeId: d.line.id, level, loc: locOf(d.line) });
+    }
     if (findings.length > 0) return findings;
-    return passResult('ARISTA-BGP-001', node, 'All BGP neighbors have authentication configured.');
+    const judged = peers.length + dynamic.length;
+    if (judged === 0) {
+      return passResult('ARISTA-BGP-001', node, 'No BGP neighbor with a remote AS, listen range or interface peer to judge.');
+    }
+    return passResult(
+      'ARISTA-BGP-001',
+      node,
+      `Authentication is configured on all ${judged} BGP peer(s) judged (neighbors, listen ranges and interface peers).`
+    );
   },
 };
 
@@ -2175,7 +2623,7 @@ export const EosRpkiOriginValidation: IRule = {
 };
 
 /**
- * ARISTA-SPOOF-001: External interfaces should have uRPF configured
+ * ARISTA-SPOOF-001: Interfaces described as WAN or external should have uRPF configured
  */
 export const EosExternalUrpf: IRule = {
   id: 'ARISTA-SPOOF-001',
@@ -2199,7 +2647,7 @@ export const EosExternalUrpf: IRule = {
       return passResult('ARISTA-SPOOF-001', node, 'Interface is shutdown.');
     }
     if (!isExternalInterface(node)) {
-      return passResult('ARISTA-SPOOF-001', node, 'Not identified as external interface.');
+      return passResult('ARISTA-SPOOF-001', node, NOT_JUDGED_MESSAGE);
     }
     const urpf = getUrpfMode(node);
     if (!urpf.enabled) {
@@ -2649,14 +3097,12 @@ export const allAristaRules: IRule[] = [
   BgpRouterId,
   EvpnConfigured,
   SpanningTreeMode,
-  AaaConfigured,
   ManagementSshEnabled,
   VrfDescription,
   // Ported rules
   EosUsernamePasswordEncryption,
   EosEnableSecretEncryption,
   EosHttpServerDisabled,
-  EosSshVersion2,
   EosSshStrongCiphers,
   EosTelnetDisabled,
   EosAaaCentralAuthentication,

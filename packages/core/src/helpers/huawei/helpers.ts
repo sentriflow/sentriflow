@@ -304,6 +304,23 @@ export const getIdleTimeout = (node: ConfigNode): number | undefined => {
 };
 
 /**
+ * Get the idle timeout as written, in minutes and seconds: `idle-timeout 0 30`
+ * is 0 minutes 30 seconds, `idle-timeout 10` is 10 minutes 0 seconds. When the
+ * block has several `idle-timeout` lines the last one counts (a later line
+ * replaces an earlier one). Returns undefined when there is none or its values
+ * are not numbers.
+ */
+export const getIdleTimeoutParts = (
+  node: ConfigNode
+): { minutes: number; seconds: number } | undefined => {
+  const lines = getChildCommands(node, 'idle-timeout');
+  const last = lines[lines.length - 1];
+  const match = last?.rawText?.match(/^\s*idle-timeout\s+(\d+)(?:\s+(\d+))?(?:\s|$)/i);
+  if (!match?.[1]) return undefined;
+  return { minutes: parseInt(match[1], 10), seconds: match[2] ? parseInt(match[2], 10) : 0 };
+};
+
+/**
  * Check if ACL is applied inbound on user-interface
  */
 export const hasAclInbound = (node: ConfigNode): boolean => {

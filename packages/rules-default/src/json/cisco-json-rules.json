@@ -48,45 +48,6 @@
       "failureMessage": "Trunk port {nodeId} should have explicit allowed VLAN list"
     },
     {
-      "id": "JSON-CISCO-002",
-      "selector": "interface",
-      "vendor": "cisco-ios",
-      "category": "Network-Segmentation",
-      "metadata": {
-        "level": "info",
-        "obu": "Network Engineering",
-        "owner": "NetOps",
-        "description": "Access ports should have spanning-tree portfast enabled",
-        "remediation": "Add 'spanning-tree portfast' to access ports connected to end devices"
-      },
-      "check": {
-        "type": "and",
-        "conditions": [
-          {
-            "type": "helper",
-            "helper": "cisco.isAccessPort",
-            "args": [{ "$ref": "node" }]
-          },
-          {
-            "type": "helper",
-            "helper": "cisco.isPhysicalPort",
-            "args": [{ "$ref": "node.id" }]
-          },
-          {
-            "type": "helper",
-            "helper": "isShutdown",
-            "args": [{ "$ref": "node" }],
-            "negate": true
-          },
-          {
-            "type": "child_not_exists",
-            "selector": "spanning-tree portfast"
-          }
-        ]
-      },
-      "failureMessage": "Access port {nodeId} should have spanning-tree portfast enabled"
-    },
-    {
       "id": "JSON-CISCO-004",
       "selector": "interface",
       "vendor": "cisco-ios",

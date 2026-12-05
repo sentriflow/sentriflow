@@ -293,7 +293,7 @@ describe('Juniper Firewall Rules', () => {
 
 describe('Juniper Rules Integration', () => {
   test('allJuniperRules array should contain expected rules', () => {
-    expect(allJuniperRules.length).toBe(44);
+    expect(allJuniperRules.length).toBe(43);
 
     const ruleIds = allJuniperRules.map((r) => r.id);
     expect(ruleIds).toContain('JUN-SYS-001');
@@ -424,7 +424,7 @@ system {
     expect(fails(JunosAaaRequired, `system {\n    authentication-order [ radius password ];\n${servers}`)).toEqual([]);
   });
 
-  test('JUN-MGMT-005: default community names are JUN-SNMP-001 findings; v3 passes', () => {
+  test('JUN-MGMT-005: a community beside SNMPv3 is still reported', () => {
     const config = `snmp {
     community s3cret {
         authorization read-only;
@@ -437,7 +437,9 @@ system {
         }
     }
 }`;
-    expect(fails(JunosSnmpV3Required, config)).toEqual([]);
+    expect(messages(JunosSnmpV3Required, config)).toEqual([
+      'SNMP community (v1/v2c) still configured although SNMPv3 is also configured; the community is sent in plain text. Remove it and use SNMPv3 with authPriv.',
+    ]);
   });
 
   test('JUN-MGMT-006: missing NTP is JUN-SYS-004; every server needs a key', () => {
@@ -826,9 +828,9 @@ ${body}`;
     expect(messages(JunosIkeDhGroup, config)).toEqual([
       'IKE policy "IKE-POL" uses "proposal-set standard" (DH group 1 or 2).',
     ]);
+    // AES-128 is not weak in either mode; the compatible set holds 3DES and DES proposals.
     expect(messages(JunosIpsecEncryption, config)).toEqual([
-      'IPsec proposal "CBC128" uses weak encryption (aes-128-cbc). Use AES-256-CBC or AES-256-GCM.',
-      'IPsec policy "IPSEC-POL" uses "proposal-set compatible" (DES/3DES). Use AES-256-CBC or AES-256-GCM.',
+      'IPsec policy "IPSEC-POL" uses "proposal-set compatible", whose proposals by name use 3DES or DES (nopfs-esp-3des-sha, nopfs-esp-3des-md5, nopfs-esp-des-sha, nopfs-esp-des-md5). Use AES (CBC or GCM).',
     ]);
   });
 

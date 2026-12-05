@@ -1,2 +1,2 @@
-title: "Strong admin password policy should be enabled"
+title: "Admin lockout threshold should be 5 or less and strong crypto enabled"
 topic: password-complexity
