@@ -11,13 +11,19 @@ import {
     getAuthenticationOrder,
     getBgpPeers,
     getNtpServersWithoutKey,
+    getRpkiValidation,
+    getSecurityLog,
     hasBgpPrefixLimit,
     hasHttpWebManagement,
     hasIsisInterfaceAuth,
     hasIsisLevelHelloAuth,
     hasRpfCheck,
+    hasRpkiValidation,
+    hasSecurityLogging,
     isAuxPortDisabled,
+    isBgpGroupExternal,
     isSshV2Only,
+    junosStatements,
 } from '../src/helpers/juniper';
 
 const parse = (config: string): ConfigNode[] => new SchemaAwareParser({ vendor: JuniperJunOSSchema }).parse(config);
@@ -178,5 +184,71 @@ describe('isSshV2Only', () => {
 
     test('no SSH service is not "SSH v2 only"', () => {
         expect(isSshV2Only(services('system {\n    services {\n        telnet;\n    }\n}'))).toBe(false);
+    });
+});
+
+describe('junosStatements', () => {
+    test('a block, one-line statements and set lines give the same paths', () => {
+        const brace = 'log {\n    stream S {\n        host {\n            192.0.2.1;\n            port 514;\n        }\n    }\n}';
+        const oneLine = 'log {\n    stream S host 192.0.2.1;\n    stream S host port 514;\n}';
+        const set = 'set log stream S host 192.0.2.1\nset log stream S host port 514';
+        for (const config of [brace, oneLine, set]) {
+            expect(junosStatements(parse(config)).map((s) => s.path)).toEqual(['log stream S host 192.0.2.1', 'log stream S host port 514']);
+        }
+    });
+
+    test('protect: prefixes and trailing semicolons are left out; inactive: statements are not in the tree', () => {
+        const config = 'protect: log {\n    protect: mode event;\n    inactive: disable;\n}';
+        const [statement] = junosStatements(parse(config));
+        expect(statement?.path).toBe('log mode event');
+        expect(statement?.prefixes).toEqual(['log', 'log mode event']);
+        expect(statement?.nodes.map((n) => n.id)).toEqual(['protect: log', 'protect: mode event']);
+    });
+});
+
+describe('isBgpGroupExternal', () => {
+    const group = (config: string): ConfigNode => {
+        const node = getBgpPeers(at(config, 'protocols', 'bgp'))[0]?.groupNode;
+        if (!node) throw new Error('no group');
+        return node;
+    };
+    test('only the type statement counts, the last one wins', () => {
+        const wrap = (body: string) => `protocols {\n    bgp {\n        group G {\n${body}\n        }\n    }\n}`;
+        expect(isBgpGroupExternal(group(wrap('            type external;')))).toBe(true);
+        expect(isBgpGroupExternal(group(wrap('            protect: type external;')))).toBe(true);
+        expect(isBgpGroupExternal(group(wrap('            type internal;\n            description "type external";')))).toBe(false);
+        expect(isBgpGroupExternal(group('set protocols bgp group G type external\nset protocols bgp group G type internal'))).toBe(false);
+        expect(isBgpGroupExternal(group('set protocols bgp group G type internal\nset protocols bgp group G type external'))).toBe(true);
+    });
+});
+
+describe('getRpkiValidation / hasRpkiValidation', () => {
+    const ro = (body: string) => at(`routing-options {\n${body}\n}`, 'routing-options');
+    test('traceoptions alone has no data', () => {
+        const node = ro('    validation {\n        traceoptions {\n            file rpki.log;\n        }\n    }');
+        expect(getRpkiValidation(node)).toEqual({ configured: true, staticRecords: false });
+        expect(hasRpkiValidation(node)).toBe(false);
+    });
+    test('a session needs an address; static records need an origin', () => {
+        expect(getRpkiValidation(ro('    validation { group G { session 192.0.2.8 { port 3323; } } }')).session).toEqual({ group: 'G', address: '192.0.2.8' });
+        expect(hasRpkiValidation(ro('    validation { group G { session port; } }'))).toBe(false);
+        expect(hasRpkiValidation(ro('    validation { static { record 192.0.2.0/24 { maximum-length 24 { origin-autonomous-system 64496; } } } }'))).toBe(true);
+        expect(hasRpkiValidation(ro('    validation { static { record 192.0.2.0/24; } }'))).toBe(false);
+        expect(hasRpkiValidation(ro('    autonomous-system 65000;'))).toBe(false);
+    });
+});
+
+describe('getSecurityLog / hasSecurityLogging', () => {
+    const security = (config: string): ConfigNode => at(config, 'security');
+    test('a stream host in stream mode (the default) counts', () => {
+        const node = security('security {\n    log {\n        stream S {\n            host {\n                192.0.2.1;\n            }\n        }\n    }\n}');
+        expect(getSecurityLog(node).streamHosts).toEqual([{ stream: 'S', host: '192.0.2.1' }]);
+        expect(hasSecurityLogging(node)).toBe(true);
+    });
+    test('event mode, disable and a stream without a host do not', () => {
+        expect(hasSecurityLogging(security('security {\n    log {\n        mode event;\n        stream S { host { 192.0.2.1; } }\n    }\n}'))).toBe(false);
+        expect(hasSecurityLogging(security('security {\n    log {\n        disable;\n        stream S { host { 192.0.2.1; } }\n    }\n}'))).toBe(false);
+        expect(hasSecurityLogging(security('security {\n    log {\n        stream S { host { port 514; } }\n    }\n}'))).toBe(false);
+        expect(getSecurityLog(security('set security log mode event\nset security log mode stream')).mode).toBe('stream');
     });
 });

@@ -445,14 +445,61 @@ export const hasSshAccess = (interfaceNode: ConfigNode): boolean => {
 };
 
 /**
- * Check if Telnet is allowed on an interface (insecure)
+ * The management-access list `key` of `node` after its statements ran in
+ * order: `set` and `select` replace the list, `append` adds to it, `unselect`
+ * removes values and `unset` empties it (FortiOS multi-option settings).
+ */
+const accessList = (node: ConfigNode, key: string): string[] => {
+  let list: string[] = [];
+  for (const child of node.children ?? []) {
+    const params = child.params ?? [];
+    const verb = params[0]?.toLowerCase();
+    if (params[1]?.toLowerCase() !== key) continue;
+    const values = params.slice(2).map((v) => v.replace(/^["']|["']$/g, '').replace(/,$/, '').toLowerCase());
+    if (verb === 'set' || verb === 'select') list = values;
+    else if (verb === 'append') list = [...list, ...values];
+    else if (verb === 'unselect') list = list.filter((v) => !values.includes(v));
+    else if (verb === 'unset') list = [];
+  }
+  return list;
+};
+
+/**
+ * The settings of an interface edit entry through which Telnet is allowed:
+ * `allowaccess`, `ip6-allowaccess` (under `config ipv6`) and the `allowaccess`
+ * of each `config secondaryip` entry (FortiOS 7.6.0 CLI reference, `config system
+ * interface`). Empty when none
+ * allows it. A later `unset`, `unselect` or `set` without Telnet removes it.
+ * @param interfaceNode The interface edit entry ConfigNode
+ * @returns The setting names that allow Telnet, without duplicates
+ */
+export const getTelnetAccessSettings = (interfaceNode: ConfigNode): string[] => {
+  const found = new Set<string>();
+  const allowsTelnet = (node: ConfigNode, key: string): boolean => accessList(node, key).includes('telnet');
+  if (allowsTelnet(interfaceNode, 'allowaccess')) found.add('allowaccess');
+  for (const child of interfaceNode.children ?? []) {
+    const kind = child.params?.slice(0, 2).join(' ').toLowerCase();
+    if (kind === 'config ipv6' && allowsTelnet(child, 'ip6-allowaccess')) found.add('ip6-allowaccess');
+    if (kind === 'config secondaryip') {
+      for (const entry of child.children ?? []) {
+        if (allowsTelnet(entry, 'allowaccess')) {
+          found.add('secondaryip allowaccess');
+        }
+      }
+    }
+  }
+  return [...found];
+};
+
+/**
+ * Check if Telnet is allowed on an interface (insecure): in its IPv4
+ * `allowaccess`, its IPv6 `ip6-allowaccess` (`config ipv6`) or a secondary
+ * address (`config secondaryip`)
  * @param interfaceNode The interface edit entry ConfigNode
  * @returns true if Telnet access is allowed
  */
-export const hasTelnetAccess = (interfaceNode: ConfigNode): boolean => {
-  const access = getInterfaceAllowAccess(interfaceNode);
-  return access.some((a) => a.toLowerCase() === 'telnet');
-};
+export const hasTelnetAccess = (interfaceNode: ConfigNode): boolean =>
+  getTelnetAccessSettings(interfaceNode).length > 0;
 
 /**
  * Get the schedule for a firewall policy

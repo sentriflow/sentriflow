@@ -11,6 +11,117 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The website playground shows a line's findings from the gutter:** after a check, hovering over or focusing the severity icon beside a line number opens a popup beside that line with its findings, worst first (severity, rule id and the exact message): up to three, as many as fit without covering the line, then how many more there are. Clicking the icon, or pressing Enter or Space, narrows the findings list to that line ("Line 8 · 6 findings", with "Show all" to go back) and moves focus to its first finding; the severity filters still apply, and the list says how many of the line's findings they hide. On a touch screen a tap opens the popup and a second tap narrows the list. The icons are one tab stop: the arrow keys, Home and End move between the lines with findings. Each icon is a button named by its counts, such as "Line 8: 5 warnings, 1 info. Show findings"; the line numbers stay hidden from screen readers.
 
+## [0.14.0] - 2026-12-05
+
+### Breaking
+
+New findings that can fail a CI run with `--fail-on`. A setting that is missing is reported once per configuration, marked absent, usually at its first statement; a fragment (no `hostname` or the platform's equivalent) is not reported for it.
+
+- `ARI-SYS-002` (`warning`): a configuration with no `ntp server` line is reported, at the first statement rather than the first `ntp` line.
+- `ARI-SYS-003` (`warning`): a configuration with no `logging host` line is reported, at the first statement rather than the first `logging` line.
+- `ARI-SYS-004` (`info`): a configuration with neither `banner login` nor `banner motd` is reported; `banner exec` alone does not count.
+- `ARISTA-MGMT-013` (`warning`): a configuration with no `management console` section is reported, because the console idle timeout then defaults to 0 (never).
+- `ARISTA-MGMT-007` (`warning`): a missing `aaa authentication login default` line is reported as local-only login. A default list that starts with `none` is an `error`, and `none` after a server group is a `warning`.
+- `ARISTA-CTRL-001` (`warning`): passes only with an `ip access-group <acl> in` for the default VRF that names an ACL other than `default-control-plane-acl`. A configuration without one is reported.
+- `ARISTA-CTRL-003` (`error`): every OSPF interface in the process's VRF needs `ip ospf authentication message-digest`, one finding per interface. Loopback and passive interfaces are not judged.
+- `ARISTA-CTRL-004` (`error`): every `isis enable` interface needs authentication for each level it runs, one finding per interface. `mode text` is reported.
+- `ARISTA-BGP-001` (`warning` for eBGP, `info` for iBGP): peer groups created by `bgp listen range` or `neighbor interface` need a `password`.
+- `ARISTA-MGMT-006` (`error`): `no shutdown` in a `vrf` of `management telnet` is reported, once per VRF.
+- `ARISTA-DATA-004` (`info`): an Ethernet port left in the default switchport mode is an access port and needs `switchport port-security`. This adds many findings; `ARISTA-DATA-001` is unchanged.
+- `ARISTA-MGMT-009` (`error`): `snmp-server host` lines with SNMPv1, v2c, no version, or v3 without `priv` are reported.
+- `HUAWEI-SSH-002` (`warning`, was `info`): `telnet server enable` and `telnet ipv6 server enable` are reported at their line; the last enable or `undo` line of each decides.
+- `HUAWEI-LOG-001` (`warning`): `undo info-center enable` is reported unless a later `info-center enable` turns logging back on.
+- `HUAWEI-LOG-002` (`warning`): a configuration with no `info-center loghost` line is reported.
+- `HUAWEI-SYS-002` (`warning`): a configuration with no NTP unicast server is reported, and `ntp-service disable` is reported at its line.
+- `HUAWEI-VTY-003` (`warning`): `idle-timeout 0 0`, which turns the timeout off, is reported at its line, as is a timeout over 30 minutes. Title: "User-interface idle timeout should not be disabled or too long".
+- `HUAWEI-ISIS-001` and `HUAWEI-ISIS-002` (`warning`): an authentication mode with `all-send-only` is reported, because received packets are then not checked.
+- `HUAWEI-SYS-004`: every `snmp-agent community` line is reported at its line, as a `warning` while SNMPv1 or v2c can run, and as `info` when only SNMPv3 runs or the agent is off.
+- `PAN-HA-001` (`info`): HA counts only with `enabled yes` and a configured peer. `enabled no`, no `enabled` statement and a missing peer are reported.
+- `PAN-SYS-004` (`error`): a `permitted-ip` entry of `any` or a `/0` prefix is reported. One-line and bracket-list forms are read entry by entry.
+- `PAN-UPD-001` (`warning`): an update schedule with `action download-only`, or with no `action`, is reported.
+- `FGT-IF-001` (`error`): Telnet in `ip6-allowaccess` or in a secondary IP entry is reported, and `append`, `unset` and `unselect` lines are followed.
+- `NOKIA-MGMT-002` (`warning`): a `system security` block without an `ssh` block is reported, because the default cipher list includes CBC and 3DES ciphers.
+- `NOKIA-SYS-003` (`warning`): NTP passes only when it is enabled and has a server, and a configuration with no `system time ntp` is reported. Title: "NTP should be enabled with a time server".
+- `MIK-SEC-010` (`warning`): `ddns-enabled=auto`, or no `ddns-enabled` line, with Back To Home enabled is reported, because DDNS is then on.
+- `MIK-SEC-009` (`warning`): a neighbour discovery interface list of `WAN` is reported.
+- `VYOS-FW-001` (`warning`): `default-action accept` in a custom ruleset is reported at its line. Title: "Firewall rulesets should not use default-action accept".
+- `AOSSW-SEC-001` (`error`) and `AOSSW-SEC-002` (`warning`): in a configuration saved with `include-credentials`, a missing manager or operator password is reported.
+- `AOSSW-MGMT-002` (`warning`): a console timer set to 0 is reported at its line, and a configuration with no console timer is reported.
+- `NET-IP-001` (`error`): VRP, Junos, VyOS, SR OS and Cumulus Linux interface addresses are read, and Class E and 127.0.0.0/8 addresses are reported.
+- `JUN-LOG-002` (`warning`): `log disable`, and `mode event` with no syslog host, are reported; `mode event` with filtered hosts is `info`. Title: "An SRX should send its security logs to a log host".
+- `JUN-BGP-007` (`info`): a `validation` statement passes only with an RPKI cache session or static records.
+- `JUN-MGMT-005` (`warning`): each SNMP `community` is reported at its own line, also when SNMPv3 is configured.
+- `JUN-VPN-002` and `JUN-MGMT-003`: statements on one line, in `set` form or with a `protect:` prefix are read as well as blocks, which can add findings.
+- `EXOS-MGMT-008` (`info`): a configuration with no line that enables or disables SNMPv1/v2c access gets a hint, because the default differs between releases.
+- `NET-AAA-003`: `enable secret` type 4 is an `error` and type 5 a `warning`; types 8 and 9 pass.
+- `NET-SEC-004`: `username ... nopassword` is an `error`, and a user with no password, secret or key is a `warning`.
+- `CISCO-MGMT-004` (`error`): with SSH in use and no `ip ssh version 2`, a configuration with an IOS marker (`version`, `boot-start-marker` or `service timestamps`) is reported. IOS XE 17.10 and later pass.
+- `NET-SVC-002`: a final `ip source-route` line is an `error` at that line. A configuration with an IOS marker and no `no ip source-route` is a `warning`, because IOS enables source routing by default.
+- `CISCO-SNMP-003` (`warning`): `snmp-server group <name> v3 noauth` and `auth` lines are reported.
+- `CISCO-MGMT-008` (`warning`): a word written straight after the `^C` banner delimiter is matched.
+- `NET-ACCESS-001` (`warning`): a port with an access VLAN in `dynamic auto` or `dynamic desirable` mode is reported.
+- `NET-ACCESS-004` (`warning`): `spanning-tree bpduguard disable` no longer counts as BPDU guard, and ports that get PortFast from the global default are judged.
+- `NET-ACCESS-005` (`info`): `spanning-tree portfast disable` and `portfast network` no longer count as PortFast.
+- `NET-TRUNK-002` (`error`): the last native VLAN line decides, and `switchport trunk native vlan tag` is not read as a VLAN.
+- `NET-VLAN-004` (`warning`): VTP version 2 is reported as well as version 1 unless the mode is transparent or off. On NX-OS with no `vtp mode` line it is `info`.
+- `CISCO-CTRL-002` (`warning`): an interface enabled by a `network` statement of an OSPF process in its own VRF is judged. Loopback, shut-down and passive interfaces pass.
+- `NET-FHRP-002` (`warning`): each HSRP group needs its own authentication line, one finding per group.
+- `NET-ROUTE-001` (`warning`): `ipv6 router ospf` processes and each NX-OS OSPF `vrf` section need a router ID.
+- `NET-OSPF-001` (`warning`): a `network` statement that covers only a secondary address is reported.
+
+### Changed
+
+- `JSON-CISCO-002` is now `NET-ACCESS-005`, a TypeScript rule, so the `JSON-` prefix no longer fits.
+- Messages change for most rules named in this release, so the SARIF fingerprints of their results change.
+- `ARISTA-CTRL-003` no longer judges `router ospfv3`.
+- `ARISTA-MGMT-007` is titled "Login authentication should not be local-only or fall back to none".
+- `PAN-HA-002` and `PAN-HA-003` judge HA only when `enabled yes` is set, as `PAN-HA-001` does, which gives fewer findings.
+- `FGT-SYS-005` is titled "Admin lockout threshold should be 5 or less and strong crypto enabled", the two settings it reads. The password policy is `FGT-MGMT-004`.
+- `NOKIA-MGMT-003` checks for the default names `public` and `private` only on a community saved without a hash.
+- `NET-IP-001` runs on the twelve platforms whose addresses it reads, and no longer on FortiOS, PAN-OS, RouterOS and EXOS.
+- `JUN-VPN-002` is titled "IPsec proposals must not use DES or 3DES", `JUN-MGMT-003` "SSH must not accept root password logins", `JUN-BGP-001` "Routing-options should set router-id, in a routing instance once it runs BGP or OSPF" and `JUN-BGP-002` "BGP should have an autonomous-system number in routing-options".
+- `CISCO-DATA-001`, `CISCO-DATA-002`, `CISCO-DATA-003`, `CISCO-DATA-004`, `NET-SVC-006`, `ARISTA-CTRL-002`, `ARISTA-SPOOF-001` and `HUAWEI-IF-009` say in their titles and pass messages that they judge only interfaces described as WAN or external. Their findings do not change.
+- `CISCO-MGMT-004` is titled "SSH must be set to version 2" and `NET-SVC-002` "IP source routing must be disabled".
+- `NET-SEC-004` is titled "Local users need a credential (password, secret or key), never cleartext or type 7", and `CISCO-SVC-002` "No line may turn on small servers, finger, BOOTP, PAD or the other listed services".
+- `NET-ACCESS-002` is titled "Ports set to access mode must use a VLAN other than VLAN 1", `NET-ACCESS-001` "A port with an access VLAN should not be left in a dynamic switchport mode" and `NET-VLAN-004` "VTP versions 1 and 2 should run only in transparent or off mode".
+- `CISCO-CTRL-002` is titled "Interfaces that run OSPF should use message-digest or key-chain authentication" and `NET-OSPF-001` "OSPF network statements should match an interface's primary address".
+- `CISCO-DATA-005` has a message of its own for the access-list form (see Fixed).
+
+### Fixed
+
+- `HUAWEI-VTY-003` no longer reports a `user-interface` without `idle-timeout`, since VRP applies a default timeout.
+- `ARISTA-CTRL-003` and `ARISTA-CTRL-004` no longer report a process that no interface uses, nor an IS-IS interface that shares no level with its instance.
+- `ARI-SYS-004` no longer reports `banner exec` when a login or MOTD banner is configured.
+- `ARISTA-CTRL-001` reads the EOS 4.20 `control-plane` section as well as `system control-plane`.
+- `VYOS-FW-001` no longer reports a ruleset without `default-action`, which VyOS treats as drop.
+- `JUN-VPN-002` no longer reports `aes-128-cbc`.
+- `JUN-BGP-001` judges a routing instance's `routing-options` only when the instance runs BGP or OSPF.
+- `JUN-BGP-002` judges `routing-options` only where BGP runs, and is `info` rather than `error` when every BGP session takes its AS from `local-as`.
+- `JUN-BGP-004`, `JUN-BGP-005` and `JUN-BGP-006` no longer take a group with "type external" in its description as external.
+- `CISCO-SVC-002` no longer reports `service call-home` or `boot network`.
+- `NET-ACCESS-004` no longer reports a port protected by the global BPDU guard default, a port with `portfast disable` or `portfast network`, or plain PortFast on a trunk.
+- `NET-ACCESS-005` no longer reports an access port that gets PortFast from the global default.
+- `NET-VLAN-004` no longer reports `vtp version 1` in transparent or off mode.
+- `NET-ROUTE-005` no longer counts a neighbour as shut down for a description containing `shutdown` or for `shutdown graceful`.
+- `CISCO-DATA-005` reports `ip directed-broadcast <acl>` as `info` rather than `error`; the bare form stays an `error`.
+- `CISCO-CTRL-002` no longer judges an interface whose only OSPF lines are `ip ospf network` or timers.
+- `NXOS-NTP-003` judges a sanitised configuration as it judges the original: `sentriflow sanitize` keeps NTP key numbers of up to ten digits.
+
+### Removed
+
+These rules could not fail on a real configuration. Their ids stay in the removed-rules list, and their pages link to the replacement where there is one.
+
+- `ARUWLC-WLAN-002`: never reported an open SSID. No replacement.
+- `HUAWEI-SSH-001`: always passed. Replaced by `HUAWEI-SSH-002`.
+- `HUAWEI-AAA-002`: always passed. No replacement.
+- `HUAWEI-OSPF-002`: always passed. Replaced by `HUAWEI-OSPF-003`.
+- `ARI-SEC-001`: passed any `aaa` line. Replaced by `ARISTA-MGMT-007`.
+- `ARISTA-MGMT-004`: read a command EOS does not have. `ARISTA-MGMT-005` reports weak SSH ciphers.
+- `JUN-SEC-001`: always passed. No replacement.
+- `NOKIA-BGP-004`: always passed. Replaced by `NOKIA-BGP-006`.
+- `FGT-PROF-003`: always passed. Replaced by `FGT-POL-002`.
+- `NET-VLAN-001`: matched only a line IOS rejects. No replacement.
+
 ## [0.13.0] - 2026-12-04
 
 ### Breaking

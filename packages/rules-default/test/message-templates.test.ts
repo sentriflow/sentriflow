@@ -31,7 +31,7 @@ describe('JSON rule failure message templates', () => {
         if (/\b(\w+) \1\b/i.test(message)) offenders.push(`${rule.id}: ${message}`);
       }
     }
-    expect(checked).toBeGreaterThanOrEqual(9);
+    expect(checked).toBeGreaterThanOrEqual(8);
     expect(offenders).toEqual([]);
   });
 });

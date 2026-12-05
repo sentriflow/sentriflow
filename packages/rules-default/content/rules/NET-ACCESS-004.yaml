@@ -1,22 +1,26 @@
 title: "PortFast interfaces should have BPDU guard enabled"
 checks: |
-  Reads each interface on Cisco IOS. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line. An interface with a line starting `spanning-tree portfast` and no line starting `spanning-tree bpduguard` is a `warning`, at the interface line. The port mode does not matter, so a trunk with `spanning-tree portfast trunk` is read too. An interface without PortFast passes.
+  Reads each interface on Cisco IOS. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line. A port has PortFast when it has `spanning-tree portfast` or `spanning-tree portfast edge`; on a trunk port, including `switchport mode private-vlan trunk`, only the forms ending in `trunk` count. Without such a line, a port in a fixed mode that does not trunk (`access`, `dot1q-tunnel`, `private-vlan host` or `private-vlan promiscuous`) gets PortFast from the global `spanning-tree portfast default` or `spanning-tree portfast edge default`. `spanning-tree portfast disable` and `spanning-tree portfast network` leave it off.
 
-  Lines are matched by how they start, so `spanning-tree portfast disable` counts as PortFast and `spanning-tree bpduguard disable` counts as BPDU guard. The global commands are not read: a port that gets PortFast from `spanning-tree portfast default` is not seen as a PortFast port, and a PortFast port that relies on `spanning-tree portfast bpduguard default` is still reported.
+  A PortFast port passes with `spanning-tree bpduguard enable`, or with the global `spanning-tree portfast bpduguard default` (or its `edge` form) and no `spanning-tree bpduguard disable` line. Otherwise it is a `warning`, at the interface line: `spanning-tree bpduguard disable` turns BPDU guard off even when the global line is there. Statements are read word by word, in any letter case and with any spacing. When a port has more than one line of a kind, the last one counts. A port with no `switchport mode` line, or in a dynamic mode, is not counted as getting PortFast from the global line, although that line covers every port that is not trunking.
 
-  JSON-CISCO-002 checks the opposite side: it reports an access port without PortFast and passes PortFast without BPDU guard, which this rule reports.
+  NET-ACCESS-005 checks the opposite side: it reports an access port without PortFast and passes PortFast without BPDU guard, which this rule reports.
 why: |
-  PortFast moves a port straight from blocking to forwarding, bypassing the spanning tree listening and learning states. Cisco's Catalyst 9300 Layer 2 configuration guide says to use it only on ports connected to a single end station. Enabled on a port connected to a switch or hub, it could prevent spanning tree from detecting and disabling loops, which could cause broadcast storms and address-learning problems.
+  PortFast moves a port straight from blocking to forwarding, bypassing the spanning tree listening and learning states. Cisco's Catalyst 9300 Layer 2 configuration guide says to use it only on ports connected to a single end station. On a port that leads to a switch or hub, it can stop spanning tree from finding and blocking loops, and those loops can cause broadcast storms and problems with address learning.
 
-  In a valid configuration, PortFast ports do not receive bridge protocol data units (BPDUs). The guide says receiving one means an invalid configuration, such as the connection of an unauthorised device. BPDU guard then puts the port in the error-disabled state, and you must put it back in service by hand.
+  In a valid configuration, PortFast ports do not receive bridge protocol data units (BPDUs). The guide reads the arrival of one as a sign of a configuration fault, for example an unauthorised device plugged into the port. BPDU guard then puts the port in the error-disabled state, and you must put it back in service by hand.
 
-  Cisco's campus design guide recommends BPDU guard to keep unauthorised bridging devices, such as a switch or a PC running bridging software, out of the network. It adds that you should use BPDU guard only if you can intervene and re-enable error-disabled ports.
+  Cisco's campus design guide recommends BPDU guard to stop unauthorised devices that bridge traffic, for example a switch or a computer running bridging software, from joining the network. It adds that you should use BPDU guard only if you can intervene and re-enable error-disabled ports.
 sources:
   - title: "Cisco: Configuring Optional Spanning-Tree Features, Layer 2 Configuration Guide, IOS XE 17.12 (Catalyst 9300)"
     url: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/lyr2/b_1712_lyr2_9300_cg/configuring_optional_spanning_tree_features.html
   - title: "Cisco: Campus Network for High Availability Design Guide"
     url: https://www.cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html
+  - title: "Cisco: Configuring Optional Spanning-Tree Features, Layer 2 Configuration Guide, IOS 15.2(7)E (Catalyst 2960-L)"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960l/software/15-2_7_e/configuration_guide/lyr2/b_1527e_layer2_2960l_cg/configuring_optional_spanning_tree_features.html
+  - title: "Cisco: Catalyst 2960-X Switch Command Reference, spanning-tree commands, IOS 15.2(4)E"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960x/software/15-2_4_e/command_reference/b_1524e_consolidated_2960x_cr/b_1524e_consolidated_2960x_cr_chapter_0101.html
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/lyr2/b_1712_lyr2_9300_cg/configuring_optional_spanning_tree_features.html
-  date: 2026-12-04
+  date: 2026-12-05
 topic: bpdu-guard

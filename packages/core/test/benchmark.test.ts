@@ -5,6 +5,7 @@ import { RuleEngine } from '../src/engine/Runner';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import type { IRule, RuleResult, Context } from '../src/types/IRule';
 import type { ConfigNode } from '../src/types/ConfigNode';
+import { medianMs } from './helpers/timing';
 
 // ============================================================================
 // Test Data Generators
@@ -298,9 +299,8 @@ describe('Performance Benchmarks', () => {
     const engine = new RuleEngine();
     engine.buildIndex(rules);
 
-    const start = performance.now();
-    engine.run(nodes);
-    const elapsed = performance.now() - start;
+    // Median of 11 runs after a warm-up run, so one descheduled run cannot fail the limit
+    const elapsed = medianMs(() => engine.run(nodes), 11);
 
     console.log(`Large config + 500 rules: ${elapsed.toFixed(2)}ms`);
 

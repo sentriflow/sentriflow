@@ -309,7 +309,7 @@ export interface IRule {
 
     /**
      * Optional: more selectors, for a rule that applies to nodes of several
-     * kinds (e.g. `['service', 'ip finger', 'boot network']`). The rule runs
+     * kinds (e.g. `['service', 'ip finger', 'ip bootp server']`). The rule runs
      * on nodes matching `selector` or any of these. A rule with neither runs
      * on every node.
      */

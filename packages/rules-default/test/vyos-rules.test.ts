@@ -503,7 +503,22 @@ set interfaces ethernet eth5 duplex auto
 
 describe('VyOS Firewall Rules', () => {
   describe('VYOS-FW-001: Firewall Default Action', () => {
-    test('should fail when ruleset has no default-action', () => {
+    test('should fail when a custom ruleset defaults to accept', () => {
+      const config = `firewall {
+    name WAN_IN {
+        default-action accept
+        rule 10 {
+            action drop
+        }
+    }
+}`;
+      const results = runRule(VyosFirewallDefaultAction, config);
+      const failures = results.filter((r) => !r.passed);
+      expect(failures.length).toBe(1);
+      expect(failures[0]?.message).toContain('default-action accept');
+    });
+
+    test('should pass when a ruleset has no default-action (VyOS drops in a custom rule set)', () => {
       const config = `firewall {
     name WAN_IN {
         rule 10 {
@@ -512,12 +527,11 @@ describe('VyOS Firewall Rules', () => {
     }
 }`;
       const results = runRule(VyosFirewallDefaultAction, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('default-action');
+      expect(results.filter((r) => !r.passed).length).toBe(0);
+      expect(results.length).toBe(1);
     });
 
-    test('should pass when ruleset has default-action', () => {
+    test('should pass when ruleset has default-action drop', () => {
       const config = `firewall {
     name WAN_IN {
         default-action drop

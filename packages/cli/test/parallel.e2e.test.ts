@@ -336,7 +336,8 @@ describe('--jobs validation', () => {
   });
 
   test('--jobs auto is accepted', () => {
-    writeFileSync(join(dir, 'r.cfg'), 'hostname r\n');
+    // `no ip source-route` keeps NET-SVC-002 quiet, so the exit code reflects only --jobs.
+    writeFileSync(join(dir, 'r.cfg'), 'hostname r\nno ip source-route\n');
     const r = run(dir, ['r.cfg', '--no-config', '-v', 'cisco-ios', '--jobs', 'auto']);
     expect(r.code).toBe(0);
   });

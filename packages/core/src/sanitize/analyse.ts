@@ -75,11 +75,26 @@ const isSecretDataMarker = (value: string): boolean => value === '##' || value.t
 
 const NO_POLICY: readonly Span[] = [];
 
-/** One to three digits. */
-const isSmallNumber = (value: string): boolean => {
-  if (value.length > 3) return false;
+/** One to `max` digits. */
+const isNumberUpTo = (value: string, max: number): boolean => {
+  if (value.length > max) return false;
   for (let i = 0; i < value.length; i++) if (value.charCodeAt(i) < 48 || value.charCodeAt(i) > 57) return false;
   return value !== '';
+};
+
+/** One to three digits. */
+const isSmallNumber = (value: string): boolean => isNumberUpTo(value, 3);
+
+/** Digits of an NTP key number: IOS allows up to 4294967295, NX-OS up to 65535. */
+const NTP_KEY_DIGITS = 10;
+
+/**
+ * The value at `start` follows the word `key` on an NTP line (`ntp server A key 12345`): it names
+ * a key by number, it does not hold one, however many digits it has. Never `key=<value>`.
+ */
+const isNtpKeyNumber = (text: string, start: number): boolean => {
+  const [from, to] = wordBefore(text, start);
+  return text[to] !== '=' && text.slice(from, to).toLowerCase() === 'key' && NTP_WORD.test(text);
 };
 
 /** A word after offset `from` is a placeholder already: the line was sanitised before. */
@@ -474,7 +489,10 @@ export class Analyser {
         const [from, to] = wordBefore(text, span.start);
         if (text[to] === '=' && text.slice(from, to).toLowerCase() === 'name') continue;
       }
-      const keyId = isSmallNumber(text.slice(span.start, span.end)) && this.#isKeyId(text, span.start, span.end, spans[k - 1]?.end ?? -1, k + 1 < spans.length);
+      const value = text.slice(span.start, span.end);
+      const keyId =
+        (isSmallNumber(value) && this.#isKeyId(text, span.start, span.end, spans[k - 1]?.end ?? -1, k + 1 < spans.length)) ||
+        (isNumberUpTo(value, NTP_KEY_DIGITS) && isNtpKeyNumber(text, span.start));
       this.#secret(claims, text, span.start, span.end, span.kind, keyId);
     }
     // Junos marks a line that holds a secret itself: when the tables found none in it, the value before the marker is one

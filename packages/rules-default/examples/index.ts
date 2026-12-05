@@ -92,18 +92,21 @@ export const RULE_EXAMPLES: Readonly<Record<string, RuleExample>> = {
  switchport trunk allowed vlan 10,20
 `,
     },
-    'JSON-CISCO-002': {
+    'NET-ACCESS-005': {
         vendor: 'cisco',
+        // "spanning-tree portfast disable" is not PortFast.
         fail: `interface GigabitEthernet1/0/2
  switchport mode access
  switchport access vlan 10
+ spanning-tree portfast disable
 `,
-        // BPDU guard too, so NET-ACCESS-004 passes this config as well.
-        pass: `interface GigabitEthernet1/0/2
+        // PortFast from the global default; global BPDU guard too, so
+        // NET-ACCESS-004 passes this config as well.
+        pass: `spanning-tree portfast default
+spanning-tree portfast bpduguard default
+interface GigabitEthernet1/0/2
  switchport mode access
  switchport access vlan 10
- spanning-tree portfast
- spanning-tree bpduguard enable
 `,
     },
     'JSON-CISCO-004': {
@@ -752,7 +755,8 @@ policy-options {
     }
 }`,
     },
-    // Any routing-options outside a configuration group is judged, BGP or not.
+    // The top-level routing-options is always judged; a routing instance's only
+    // when that instance runs BGP, OSPF or OSPFv3.
     'JUN-BGP-001': {
         vendor: 'junos',
         fail: `routing-options {
@@ -763,7 +767,8 @@ policy-options {
     autonomous-system 64512;
 }`,
     },
-    // Judged once BGP runs anywhere in the configuration.
+    // Judged where BGP runs: the instance's own protocols, or a routing instance
+    // that has no routing-options and so uses this autonomous-system.
     'JUN-BGP-002': {
         vendor: 'junos',
         fail: `routing-options {
@@ -1183,14 +1188,20 @@ routing-options {
 }`,
     },
     // ---- TS: Cisco routing ------------------------------------------------
+    // An IPv6 process is judged like an IPv4 one.
     'NET-ROUTE-001': {
         vendor: 'cisco',
         fail: `router ospf 1
  network 192.0.2.0 0.0.0.255 area 0
+ipv6 router ospf 1
+ log-adjacency-changes
 `,
+        failCount: 2,
         pass: `router ospf 1
  router-id 192.0.2.1
  network 192.0.2.0 0.0.0.255 area 0
+ipv6 router ospf 1
+ router-id 192.0.2.1
 `,
     },
     'NET-ROUTE-005': {
@@ -1199,10 +1210,13 @@ routing-options {
  neighbor 192.0.2.2 remote-as 64513
  neighbor 192.0.2.2 shutdown
 `,
+        // A description that contains the word, and a graceful shutdown that
+        // is still draining, do not shut a neighbour down.
         pass: `router bgp 64512
  neighbor 192.0.2.2 remote-as 64513
- neighbor 192.0.2.2 shutdown
+ neighbor 192.0.2.2 description shutdown-test
  neighbor 198.51.100.2 remote-as 64514
+ neighbor 198.51.100.2 shutdown graceful 600 community 64512:0
 `,
     },
     'NET-ROUTE-006': {
@@ -1229,16 +1243,22 @@ routing-options {
     },
     'NET-SEC-004': {
         vendor: 'cisco',
+        // A reversible type 7 password, and a user that needs no password at all.
         fail: `username admin privilege 15 password 7 0822455D0A16
+username guest privilege 1 nopassword
 `,
+        failCount: 2,
         pass: `username admin privilege 15 algorithm-type scrypt secret cisco123
 `,
     },
     // ---- TS: Cisco rules in the website's home demonstration ----
     'NET-AAA-003': {
         vendor: 'cisco',
-        fail: `enable password EXAMPLE-ONLY
+        // An MD5 (type 5) enable secret is a warning; an enable password an error.
+        fail: `enable secret 5 $1$abcd$abcdefghijklmnopqrstu.
+enable password EXAMPLE-ONLY
 `,
+        failCount: 2,
         pass: `enable algorithm-type scrypt secret EXAMPLE-ONLY
 `,
     },
@@ -1292,6 +1312,21 @@ ip http secure-server
         pass: `no ip http server
 no ip http secure-server
 ip http client source-interface Loopback0
+`,
+    },
+    'NET-SVC-002': {
+        vendor: 'cisco',
+        // IOS enables source routing by default and does not print the line.
+        fail: `version 15.2
+hostname R1
+interface GigabitEthernet0/0
+ ip address 192.0.2.1 255.255.255.0
+`,
+        pass: `version 15.2
+hostname R1
+no ip source-route
+interface GigabitEthernet0/0
+ ip address 192.0.2.1 255.255.255.0
 `,
     },
     'NET-SVC-005': {
@@ -1374,11 +1409,15 @@ interface GigabitEthernet1/0/5
     },
     'NET-TRUNK-002': {
         vendor: 'cisco',
+        // "native vlan tag" tags native traffic; the native VLAN is still 1.
         fail: `interface GigabitEthernet1/0/2
  switchport mode trunk
+ switchport trunk native vlan tag
+ switchport trunk native vlan 1
 `,
         pass: `interface GigabitEthernet1/0/2
  switchport mode trunk
+ switchport trunk native vlan tag
  switchport trunk native vlan 999
 `,
     },
@@ -1394,8 +1433,10 @@ interface GigabitEthernet1/0/5
     },
     'NET-ACCESS-001': {
         vendor: 'cisco',
+        // The default dynamic auto mode can still become a trunk.
         fail: `interface GigabitEthernet1/0/5
  switchport access vlan 10
+ switchport mode dynamic auto
 `,
         pass: `interface GigabitEthernet1/0/5
  switchport mode access
@@ -1414,51 +1455,53 @@ interface GigabitEthernet1/0/5
     },
     'NET-ACCESS-004': {
         vendor: 'cisco',
-        fail: `interface GigabitEthernet1/0/7
+        // "bpduguard disable" turns BPDU guard off, even with the global default.
+        fail: `spanning-tree portfast bpduguard default
+interface GigabitEthernet1/0/7
  switchport mode access
  switchport access vlan 10
  spanning-tree portfast
+ spanning-tree bpduguard disable
 `,
-        pass: `interface GigabitEthernet1/0/7
+        // The global default gives BPDU guard to every PortFast port.
+        pass: `spanning-tree portfast bpduguard default
+interface GigabitEthernet1/0/7
  switchport mode access
  switchport access vlan 10
  spanning-tree portfast
- spanning-tree bpduguard enable
 `,
     },
     'NET-VLAN-004': {
         vendor: 'cisco',
-        // The rule reports only "vtp version 1"; the domain is not judged.
-        fail: `vtp version 1
+        // Versions 1 and 2 fail unless VTP is in transparent or off mode.
+        fail: `vtp domain EXAMPLE
+vtp version 2
 `,
         pass: `vtp domain EXAMPLE
-vtp version 3
-`,
-    },
-    'NET-VLAN-001': {
-        vendor: 'cisco',
-        // The rule reports a "name" line with no value; a VLAN with no
-        // "name" line passes.
-        fail: `vlan 10
- name
-`,
-        pass: `vlan 10
- name USERS
+vtp mode transparent
+vtp version 2
 `,
     },
     // ---- TS: Cisco IOS, ported rules ---
     'CISCO-MGMT-004': {
         vendor: 'cisco',
-        fail: `ip ssh version 1
+        // SSH is in use and no "ip ssh version 2": IOS runs SSH 1.99, which accepts SSHv1.
+        fail: `version 15.2
+hostname R1
+line vty 0 4
+ transport input ssh
 `,
-        pass: `ip ssh version 2
+        pass: `version 15.2
+hostname R1
+ip ssh version 2
+line vty 0 4
+ transport input ssh
 `,
     },
     'CISCO-MGMT-008': {
         vendor: 'cisco',
-        fail: `banner login ^C
-Cisco IOS version 15.2 - authorized access only
-^C
+        // The platform name written straight after the ^C delimiter.
+        fail: `banner login ^CIOS-XE 17.3 router - authorized access only^C
 `,
         // "previous" and "various" must not count as "ios".
         pass: `banner login ^C
@@ -1475,9 +1518,13 @@ Authorized access only. All previous and various sessions are logged.
     },
     'CISCO-SNMP-003': {
         vendor: 'cisco',
-        fail: `snmp-server user monitor authors v3 auth sha AuthPass1
+        // A group at the auth level, and a user with authentication but no privacy.
+        fail: `snmp-server group OPS v3 auth
+snmp-server user monitor OPS v3 auth sha example-auth
 `,
-        pass: `snmp-server user monitor OPS v3 auth sha AuthPass1 priv aes 256 PrivPass1
+        failCount: 2,
+        pass: `snmp-server group OPS v3 priv
+snmp-server user monitor OPS v3 auth sha example-auth priv aes 256 example-priv
 `,
     },
     'CISCO-SVC-002': {
@@ -1488,26 +1535,50 @@ Authorized access only. All previous and various sessions are logged.
 `,
     },
     // MD5 authentication, so CISCO-CTRL-003 passes this config as well.
+    // Each group needs its own authentication line: group 1's does not cover
+    // groups 2 and 3.
     'NET-FHRP-002': {
         vendor: 'cisco',
         fail: `interface Vlan10
  ip address 192.0.2.2 255.255.255.0
- standby 1 ip 192.0.2.1
-`,
-        pass: `interface Vlan10
- ip address 192.0.2.2 255.255.255.0
+ standby version 2
  standby 1 ip 192.0.2.1
  standby 1 authentication md5 key-string Example-Key-1
+ standby 2 ip 192.0.2.254
+ standby 3 ipv6 autoconfig
+`,
+        failCount: 2,
+        pass: `interface Vlan10
+ ip address 192.0.2.2 255.255.255.0
+ standby version 2
+ standby 1 ip 192.0.2.1
+ standby 1 authentication md5 key-string Example-Key-1
+ standby 2 ip 192.0.2.254
+ standby 2 authentication md5 key-string Example-Key-2
 `,
     },
-    // A host address that is the subnet's broadcast address.
+    // A host address that is the subnet's network address.
     'NET-IP-001': {
-        vendor: 'cisco',
-        fail: `interface GigabitEthernet0/1
- ip address 192.0.2.255 255.255.255.0
+        vendor: 'junos',
+        fail: `interfaces {
+    ge-0/0/1 {
+        unit 0 {
+            family inet {
+                address 192.0.2.0/24;
+            }
+        }
+    }
+}
 `,
-        pass: `interface GigabitEthernet0/1
- ip address 192.0.2.1 255.255.255.0
+        pass: `interfaces {
+    ge-0/0/1 {
+        unit 0 {
+            family inet {
+                address 192.0.2.1/24;
+            }
+        }
+    }
+}
 `,
     },
     'CISCO-CTRL-003': {
@@ -1523,32 +1594,51 @@ Authorized access only. All previous and various sessions are logged.
  standby 1 authentication md5 key-string hsrpkey
 `,
     },
+    // Plain-text authentication, and an interface in OSPF only by a network
+    // statement; the pass config authenticates one interface itself and the
+    // other through its area.
     'CISCO-CTRL-002': {
         vendor: 'cisco',
         fail: `interface GigabitEthernet0/1
  ip address 192.0.2.1 255.255.255.252
- ip ospf network point-to-point
+ ip ospf authentication
+ ip ospf authentication-key example
+interface GigabitEthernet0/2
+ ip address 198.51.100.1 255.255.255.252
+router ospf 1
+ network 192.0.2.0 0.0.0.3 area 0
+ network 198.51.100.0 0.0.0.3 area 0
 `,
+        failCount: 2,
         pass: `interface GigabitEthernet0/1
  ip address 192.0.2.1 255.255.255.252
- ip ospf network point-to-point
  ip ospf authentication message-digest
- ip ospf message-digest-key 1 md5 OspfKey1
+ ip ospf message-digest-key 1 md5 example-key
+interface GigabitEthernet0/2
+ ip address 198.51.100.1 255.255.255.252
+ ip ospf message-digest-key 1 md5 example-key
 interface Loopback0
- ip address 198.51.100.1 255.255.255.255
- ip ospf network point-to-point
+ ip address 203.0.113.1 255.255.255.255
+router ospf 1
+ network 192.0.2.0 0.0.0.3 area 0
+ network 198.51.100.0 0.0.0.3 area 1
+ network 203.0.113.1 0.0.0.0 area 0
+ area 1 authentication message-digest
 `,
     },
     'NET-OSPF-001': {
         vendor: 'cisco',
+        // The last statement covers only a secondary address.
         fail: `interface Loopback0
  ip address 192.0.2.1 255.255.255.255
+ ip address 203.0.113.1 255.255.255.255 secondary
 router ospf 1
  network 192.0.2.1 0.0.0.0 area 0
  network 192.0.2.2 0.0.0.0 area 0
  network 198.51.100.0 0.0.0.7 area 1
+ network 203.0.113.1 0.0.0.0 area 0
 `,
-        failCount: 2,
+        failCount: 3,
         pass: `interface Loopback0
  ip address 192.0.2.1 255.255.255.255
 router ospf 1
@@ -1780,6 +1870,38 @@ interface Ethernet1
    spanning-tree bpduguard enable
 `,
     },
+    // A whole configuration (it has a hostname line) without an NTP server.
+    'ARI-SYS-002': {
+        vendor: 'arista',
+        fail: `hostname sw1
+logging host 192.0.2.10
+`,
+        pass: `hostname sw1
+ntp server vrf MGMT 192.0.2.1
+`,
+    },
+    // A whole configuration without a remote log host.
+    'ARI-SYS-003': {
+        vendor: 'arista',
+        fail: `hostname sw1
+ntp server 192.0.2.1
+`,
+        pass: `hostname sw1
+logging vrf MGMT host 192.0.2.10
+`,
+    },
+    // A whole configuration without a login or MOTD banner.
+    'ARI-SYS-004': {
+        vendor: 'arista',
+        fail: `hostname sw1
+ntp server 192.0.2.1
+`,
+        pass: `hostname sw1
+banner login
+Authorized access only
+EOF
+`,
+    },
     // ---- TS: Arista EOS, ported rules --
     // ---- TS: Arista, more ported rules -----
     'ARI-API-001': {
@@ -1831,13 +1953,6 @@ username admin ssh-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample admin@host
         pass: `ip http client source-interface Management1
 `,
     },
-    'ARISTA-MGMT-004': {
-        vendor: 'arista',
-        fail: `ip ssh version 1
-`,
-        pass: `ip ssh version 2
-`,
-    },
     'ARISTA-MGMT-005': {
         vendor: 'arista',
         fail: `management ssh
@@ -1851,10 +1966,16 @@ username admin ssh-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample admin@host
         vendor: 'arista',
         fail: `management telnet
    no shutdown
+   vrf MGMT
+      no shutdown
 `,
-        // Telnet is shut down by default.
+        // One finding for the default instance and one for the VRF.
+        failCount: 2,
+        // Telnet is shut down by default, also inside a VRF.
         pass: `management telnet
    idle-timeout 5
+   vrf MGMT
+      shutdown
 `,
     },
     'ARISTA-MGMT-007': {
@@ -1875,8 +1996,12 @@ aaa accounting commands all default start-stop group tacacs+
     'ARISTA-MGMT-009': {
         vendor: 'arista',
         fail: `snmp-server community public ro
+snmp-server host 192.0.2.5 version 2c MonitorKey1
 `,
+        // A community line and a v2c trap host.
+        failCount: 2,
         pass: `snmp-server group OPS v3 priv
+snmp-server host 192.0.2.5 version 3 priv NMSUSER
 `,
     },
     'ARISTA-MGMT-010': {
@@ -1922,7 +2047,9 @@ EOF
         fail: `system control-plane
    tcp mss ceiling ipv4 1344
 `,
+        // The vrf form covers only that VRF: the default VRF needs its own line.
         pass: `system control-plane
+   ip access-group CPP-ACL in
    ip access-group CPP-ACL vrf MGMT in
 `,
     },
@@ -1942,24 +2069,58 @@ EOF
     },
     'ARISTA-CTRL-003': {
         vendor: 'arista',
-        fail: `router ospf 1
-   router-id 10.255.0.1
-`,
-        // Interface-level authentication counts.
-        pass: `interface Ethernet1
+        fail: `interface Ethernet1
    no switchport
+   ip address 192.0.2.1/31
    ip ospf authentication message-digest
    ip ospf message-digest-key 1 md5 7 OspfKey1
+interface Ethernet2
+   no switchport
+   ip address 192.0.2.3/31
 router ospf 1
    router-id 10.255.0.1
+   network 192.0.2.0/24 area 0.0.0.0
+`,
+        // Ethernet1 is authenticated, Ethernet2 is not: one finding for it.
+        failCount: 1,
+        // Every OSPF interface has its own message-digest authentication.
+        pass: `interface Ethernet1
+   no switchport
+   ip address 192.0.2.1/31
+   ip ospf authentication message-digest
+   ip ospf message-digest-key 1 md5 7 OspfKey1
+interface Ethernet2
+   no switchport
+   ip address 192.0.2.3/31
+   ip ospf authentication message-digest
+   ip ospf message-digest-key 1 md5 7 OspfKey2
+router ospf 1
+   router-id 10.255.0.1
+   network 192.0.2.0/24 area 0.0.0.0
 `,
     },
     'ARISTA-CTRL-004': {
         vendor: 'arista',
-        fail: `router isis CORE
+        fail: `interface Ethernet1
+   no switchport
+   isis enable CORE
+   isis authentication mode sha key-id 1
+interface Ethernet2
+   no switchport
+   isis enable CORE
+router isis CORE
    net 49.0001.0000.0000.0001.00
 `,
-        pass: `router isis CORE
+        // Ethernet1 is authenticated, Ethernet2 is not: one finding for it.
+        failCount: 1,
+        // The instance's mode covers both interfaces.
+        pass: `interface Ethernet1
+   no switchport
+   isis enable CORE
+interface Ethernet2
+   no switchport
+   isis enable CORE
+router isis CORE
    net 49.0001.0000.0000.0001.00
    authentication mode sha key-id 1
 `,
@@ -1992,11 +2153,21 @@ router ospf 1
         fail: `interface Ethernet10
    switchport mode access
    switchport access vlan 10
+interface Ethernet11
+   switchport access vlan 10
 `,
+        // Ethernet11 prints no "switchport mode": the default is access.
+        failCount: 2,
         pass: `interface Ethernet10
    switchport mode access
    switchport access vlan 10
    switchport port-security
+interface Ethernet11
+   switchport access vlan 10
+   switchport port-security
+interface Ethernet12
+   no switchport
+   ip address 192.0.2.1/31
 `,
     },
     'ARISTA-BGP-001': {
@@ -2009,9 +2180,11 @@ router ospf 1
    neighbor 192.0.2.5 password 7 BgpKey2
    neighbor 192.0.2.9 remote-as 65003
    neighbor 10.0.0.2 remote-as 65000
+   neighbor LEAVES peer group
+   bgp listen range 198.51.100.0/24 peer-group LEAVES remote-as 65004
 `,
-        // Two eBGP peers without authentication (errors) and an iBGP peer (info hint).
-        failCount: 3,
+        // Two eBGP peers and a listen-range group without authentication, and an iBGP peer (info hint).
+        failCount: 4,
         // The member inherits the password of its peer group; TCP-AO counts as authentication.
         pass: `router bgp 65000
    neighbor UNDERLAY peer group
@@ -2020,6 +2193,9 @@ router ospf 1
    neighbor 192.0.2.1 peer group UNDERLAY
    neighbor 192.0.2.9 remote-as 65003
    neighbor 192.0.2.9 password shared-secret profile BGP algorithm aes-128-cmac-96
+   neighbor LEAVES peer group
+   neighbor LEAVES password 7 BgpKey3
+   bgp listen range 198.51.100.0/24 peer-group LEAVES remote-as 65004
 `,
     },
     'ARISTA-BGP-002': {
@@ -2840,7 +3016,7 @@ set enabled=no
     'MIK-SEC-009': {
         vendor: 'mikrotik',
         fail: `/ip neighbor discovery-settings
-set discover-interface-list=all
+set discover-interface-list=WAN
 `,
         pass: `/ip neighbor discovery-settings
 set discover-interface-list=LAN
@@ -2849,10 +3025,10 @@ set discover-interface-list=LAN
     'MIK-SEC-010': {
         vendor: 'mikrotik',
         fail: `/ip cloud
-set ddns-enabled=yes
+set ddns-enabled=auto back-to-home-vpn=enabled
 `,
         pass: `/ip cloud
-set ddns-enabled=no update-time=no
+set ddns-enabled=auto
 `,
     },
     'MIK-SEC-011': {
@@ -3281,7 +3457,10 @@ end
     next
     edit "port3"
         set alias "dmz"
-        set allowaccess telnet
+        set allowaccess ping https
+        config ipv6
+            set ip6-allowaccess ping telnet
+        end
     next
 end
 `,
@@ -3837,23 +4016,20 @@ end
         vendor: 'vyos',
         fail: `firewall {
     name WAN_IN {
+        default-action accept
+    }
+    name LAN_IN {
+        default-action drop
+    }
+}`,
+        pass: `firewall {
+    name WAN_IN {
         default-action drop
     }
     name LAN_IN {
         rule 10 {
             action accept
         }
-    }
-    name DMZ_IN {
-        rule 10 {
-            action accept
-        }
-    }
-}`,
-        failCount: 2,
-        pass: `firewall {
-    name WAN_IN {
-        default-action drop
     }
 }`,
     },
@@ -4229,6 +4405,7 @@ ospf 1 router-id 10.255.0.1
         vendor: 'huawei',
         fail: `isis 1
  network-entity 49.0001.0100.0000.0001.00
+ area-authentication-mode md5 cipher %^%#key%^%# all-send-only
 `,
         pass: `isis 1
  is-level level-1
@@ -4240,11 +4417,72 @@ ospf 1 router-id 10.255.0.1
         vendor: 'huawei',
         fail: `isis 1
  network-entity 49.0001.0100.0000.0001.00
- domain-authentication-mode simple cipher %^%#key%^%#
+ domain-authentication-mode md5 cipher %^%#key%^%# all-send-only
 `,
         pass: `isis 1
  network-entity 49.0001.0100.0000.0001.00
  domain-authentication-mode hmac-sha256 key-id 1 cipher %^%#key%^%#
+`,
+    },
+    'HUAWEI-SSH-002': {
+        vendor: 'huawei',
+        fail: `sysname R1
+telnet server enable
+`,
+        pass: `sysname R1
+telnet server enable
+undo telnet server enable
+`,
+    },
+    'HUAWEI-LOG-001': {
+        vendor: 'huawei',
+        fail: `sysname R1
+undo info-center enable
+`,
+        pass: `sysname R1
+undo info-center enable
+info-center enable
+`,
+    },
+    'HUAWEI-LOG-002': {
+        vendor: 'huawei',
+        fail: `sysname R1
+info-center enable
+`,
+        pass: `sysname R1
+info-center loghost 192.0.2.10
+`,
+    },
+    'HUAWEI-SYS-002': {
+        vendor: 'huawei',
+        fail: `sysname R1
+ntp-service enable
+`,
+        pass: `sysname R1
+ntp-service unicast-server 192.0.2.1
+`,
+    },
+    'HUAWEI-SYS-004': {
+        vendor: 'huawei',
+        fail: `snmp-agent
+snmp-agent community read cipher %^%#key1%^%#
+snmp-agent community write cipher %^%#key2%^%#
+`,
+        failCount: 2,
+        pass: `snmp-agent
+snmp-agent sys-info version v3
+snmp-agent usm-user v3 admin
+`,
+    },
+    'HUAWEI-VTY-003': {
+        vendor: 'huawei',
+        fail: `user-interface vty 0 4
+ authentication-mode aaa
+ idle-timeout 0 0
+`,
+        pass: `user-interface vty 0 4
+ authentication-mode aaa
+ idle-timeout 10 0
 `,
     },
     'HUAWEI-VRRP-001': {
@@ -4427,26 +4665,15 @@ header login information "Authorized access only"
     },
     'NOKIA-MGMT-002': {
         vendor: 'nokia',
+        // No ssh block: the default cipher list applies (a warning); a weak
+        // cipher in a configured list is an error.
         fail: `configure {
     system {
         security {
-            ssh {
-                server-cipher-list-v2 {
-                    cipher 190 {
-                        name aes256-ctr
-                    }
-                    cipher 205 {
-                        name 3des-cbc
-                    }
-                    cipher 210 {
-                        name blowfish-cbc
-                    }
-                }
-            }
+            telnet-server false
         }
     }
 }`,
-        failCount: 2,
         pass: `configure {
     system {
         security {
@@ -4458,6 +4685,31 @@ header login information "Authorized access only"
                     cipher 192 {
                         name aes192-ctr
                     }
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-SYS-003': {
+        vendor: 'nokia',
+        // NTP is configured, but without admin-state enable it is off.
+        fail: `configure {
+    system {
+        time {
+            ntp {
+                server 192.0.2.1 router-instance "Base" {
+                }
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    system {
+        time {
+            ntp {
+                admin-state enable
+                server 192.0.2.1 router-instance "Base" {
                 }
             }
         }
@@ -5706,11 +5958,36 @@ profile-group {
     software { network { layer3 [ ethernet1/5 ]; } enable-user-identification yes; }
 }`,
     },
-    'PAN-HA-001': {
+    'PAN-SYS-004': {
         vendor: 'paloalto',
+        // an all-addresses entry restricts nothing
         fail: `deviceconfig {
     system {
         hostname fw-edge-01;
+        permitted-ip {
+            0.0.0.0/0;
+        }
+    }
+}`,
+        pass: `deviceconfig {
+    system {
+        hostname fw-edge-01;
+        permitted-ip {
+            192.0.2.0/24;
+            198.51.100.0/24;
+        }
+    }
+}`,
+    },
+    'PAN-HA-001': {
+        vendor: 'paloalto',
+        // a stanza that switches HA off is no HA
+        fail: `deviceconfig {
+    system {
+        hostname fw-edge-01;
+    }
+    high-availability {
+        enabled no;
     }
 }`,
         pass: `deviceconfig {
@@ -5816,11 +6093,13 @@ profile-group {
     },
     'PAN-UPD-001': {
         vendor: 'paloalto',
+        // threats and anti-virus are downloaded and never installed
         fail: `deviceconfig {
     system {
         update-schedule {
-            threats { recurring { daily { at 01:00; action download-and-install; } } }
-            anti-virus { recurring { none; } }
+            threats { recurring { every-30-mins { at 5; action download-only; } } }
+            anti-virus { recurring { hourly { at 10; action download-only; } } }
+            wildfire { recurring { real-time; } }
         }
     }
 }`,
@@ -7986,6 +8265,42 @@ no ip ssh
 `,
         pass: `hostname "SW1"
 module 1 type j9728a
+`,
+    },
+    'AOSSW-SEC-001': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+include-credentials
+password operator user-name "ops" sha1 "abc"
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+include-credentials
+password manager user-name "admin" sha1 "abc"
+`,
+    },
+    'AOSSW-SEC-002': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+include-credentials
+password manager user-name "admin" sha1 "abc"
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+include-credentials
+password operator user-name "ops" sha1 "abc"
+`,
+    },
+    'AOSSW-MGMT-002': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+console inactivity-timer 5
 `,
     },
     'AOSSW-TIME-001': {

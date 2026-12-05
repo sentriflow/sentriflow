@@ -6,7 +6,7 @@
 // `template`. These tests pin, per rule, which of those it judges.
 
 import { describe, test, expect } from 'bun:test';
-import { JuniperJunOSSchema, PaloAltoPANOSSchema } from '@sentriflow/core';
+import { JuniperJunOSSchema, PaloAltoPANOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
 import type { IRule, RuleResult } from '@sentriflow/core';
 import {
   RootAuthRequired,
@@ -397,7 +397,10 @@ describe('Junos rules that report a missing statement do not judge group content
       });
 
       test(`${id} (${form}): a logical system's own stanza is judged`, () => {
-        const config = [under(LOGICAL_SYSTEM, stanza, form), ...rest].join('\n');
+        // What the stanza depends on sits in the same logical system: JUN-BGP-002
+        // judges a stanza only where BGP runs in that instance.
+        const both: Stanza = needs ? { set: [...stanza.set, ...needs.set], brace: `${stanza.brace}\n${needs.brace}` } : stanza;
+        const config = under(LOGICAL_SYSTEM, both, form);
         const found = junosFailures(rule, config);
         expect(found).toHaveLength(1);
         expect(found[0]?.loc?.startLine).toBeLessThan(under(LOGICAL_SYSTEM, stanza, form).split('\n').length);
@@ -490,6 +493,7 @@ const COMPLETE_FIREWALL_SET = [
   'set deviceconfig system permitted-ip 192.0.2.0/24',
   'set deviceconfig system login-banner "Authorised use only"',
   'set deviceconfig high-availability enabled yes',
+  'set deviceconfig high-availability group peer-ip 192.0.2.2',
   'set shared log-settings system match-list all send-syslog siem',
 ].join('\n');
 
@@ -513,6 +517,9 @@ const COMPLETE_FIREWALL_BRACE = `deviceconfig {
     }
     high-availability {
         enabled yes;
+        group {
+            peer-ip 192.0.2.2;
+        }
     }
 }
 shared {
@@ -669,6 +676,9 @@ const PANORAMA_XML = `<?xml version="1.0"?>
         </system>
         <high-availability>
           <enabled>yes</enabled>
+          <peer>
+            <ip-address>192.0.2.2</ip-address>
+          </peer>
         </high-availability>
       </deviceconfig>
       <template>
@@ -743,6 +753,17 @@ describe('PAN-OS rules on device settings do not judge a Panorama template', () 
       expect(found[0]?.loc?.startLine).toBeGreaterThanOrEqual(TEMPLATE_BRACE.split('\n').length);
     });
   }
+
+  test('PAN-HA-001: Panorama HA has no group; its peer HA IP address is what makes the pair', () => {
+    const passes = new RuleEngine()
+      .run(new SchemaAwareParser({ vendor: PaloAltoPANOSSchema }).parse(PANORAMA_XML), [HARecommended])
+      .filter((r) => r.ruleId === 'PAN-HA-001');
+    expect(passes.filter((r) => !r.passed)).toEqual([]);
+    expect(passes.map((r) => r.message)).toContain('High Availability is enabled and a peer is configured.');
+    const withoutPeer = PANORAMA_XML.replace('          <peer>\n            <ip-address>192.0.2.2</ip-address>\n          </peer>\n', '');
+    expect(withoutPeer).not.toBe(PANORAMA_XML);
+    expect(panFailures(HARecommended, withoutPeer)).toHaveLength(1);
+  });
 
   test('PAN-MGMT-004: a statement a template writes is still reported', () => {
     const config = 'set template T1 config deviceconfig system service disable-telnet no';

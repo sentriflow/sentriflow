@@ -1,8 +1,8 @@
-title: "External interfaces should have proxy ARP disabled"
+title: "Interfaces described as WAN or external should have proxy ARP disabled"
 checks: |
-  Reads each `interface` on Cisco IOS that is not `shutdown` or a Loopback. Only external interfaces are judged, recognised by a whole word of their `description`: `wan`, `internet`, `isp`, `external`, `outside`, `border`, `edge`, `dmz` or `perimeter`. An external interface without `no ip proxy-arp` is a `warning`.
+  Reads each `interface` on Cisco IOS that is not `shutdown` or a Loopback. Only an interface described as WAN or external is judged: a whole word of its `description` is `wan`, `internet`, `isp`, `external`, `outside`, `border`, `edge`, `dmz` or `perimeter`. Such an interface without `no ip proxy-arp` is a `warning`.
 
-  Interfaces without such a description are not judged. ICMP redirects are checked by CISCO-DATA-002 and ICMP unreachables by CISCO-DATA-003.
+  Interfaces without such a description are not judged, whatever their address; the result is a pass whose message says "Not judged" and lists these words. ICMP redirects are checked by CISCO-DATA-002 and ICMP unreachables by CISCO-DATA-003.
 why: |
   With proxy ARP, the router answers ARP requests meant for other hosts and forwards the traffic itself. Cisco's IOS hardening guide lists its drawbacks: more ARP traffic on the segment, memory exhaustion when an attacker sends many ARP requests, and man-in-the-middle attacks. It is turned off per interface with `no ip proxy-arp`.
 sources:
@@ -10,5 +10,5 @@ sources:
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
 checked:
   against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
-  date: 2026-12-03
+  date: 2026-12-05
 topic: proxy-arp

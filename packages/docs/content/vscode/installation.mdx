@@ -1,6 +1,6 @@
 ---
 title: "Install SentriFlow VS Code Extension from Marketplace"
-description: "Install the SentriFlow VS Code extension from the Visual Studio Marketplace, VSIX file, or command line. Configure file associations, vendor detection, and workspace settings for real-time network config validation."
+description: "Install the SentriFlow VS Code extension from the Visual Studio Marketplace, Open VSX, a VSIX file, or the command line. Configure file associations, vendor detection, and workspace settings for real-time network config validation."
 ---
 
 import { Callout, Steps, Tabs } from 'nextra/components'
@@ -17,7 +17,7 @@ The extension bundles the SentriFlow engine; it needs no separate Node.js instal
 
 ## Installation Methods
 
-<Tabs items={['VS Code Marketplace', 'VSIX File', 'Command Line']}>
+<Tabs items={['VS Code Marketplace', 'Open VSX', 'VSIX File', 'Command Line']}>
 
 <Tabs.Tab>
 
@@ -49,6 +49,30 @@ Click **Reload** when prompted to activate the extension.
 
 <Tabs.Tab>
 
+### Open VSX
+
+For VSCodium, Cursor, Windsurf, Gitpod and other editors that use the [Open VSX Registry](https://open-vsx.org/extension/sentriflow/sentriflow-vscode) instead of the Visual Studio Marketplace:
+
+<Steps>
+
+### Open Extensions View
+
+Press `Ctrl+Shift+X` (Windows/Linux) or `Cmd+Shift+X` (macOS).
+
+### Search and Install
+
+Search for "SentriFlow" and click **Install**. The extension is published to Open VSX with every release, under the same id, `sentriflow.sentriflow-vscode`.
+
+### Reload
+
+Click **Reload** when prompted.
+
+</Steps>
+
+</Tabs.Tab>
+
+<Tabs.Tab>
+
 ### VSIX File Installation
 
 For offline or restricted environments:
@@ -57,7 +81,7 @@ For offline or restricted environments:
 
 ### Download VSIX
 
-Download the latest `.vsix` file from the [GitHub Releases](https://github.com/sentriflow/sentriflow-vscode/releases) page.
+Download the `.vsix` file from the extension's [Open VSX page](https://open-vsx.org/extension/sentriflow/sentriflow-vscode) (the **Download** button), or from the [GitHub releases tagged `vscode-v`](https://github.com/sentriflow/sentriflow/releases?q=vscode-v&expanded=true).
 
 ### Install via Command Palette
 
@@ -79,8 +103,9 @@ Click **Reload** when prompted.
 ### Command Line Installation
 
 ```bash
-# Install from marketplace
+# Install from the marketplace your editor uses (Visual Studio Marketplace or Open VSX)
 code --install-extension sentriflow.sentriflow-vscode
+codium --install-extension sentriflow.sentriflow-vscode
 
 # Install from VSIX file
 code --install-extension sentriflow-vscode-<version>.vsix

@@ -23,7 +23,8 @@ const samplesDir = join(root, 'tests/fixtures/site');
 const samples = (Bun.YAML.parse(readFileSync(join(samplesDir, 'samples.yaml'), 'utf-8')) as { name: string; file: string }[]).map(
   (s) => ({ name: s.name, path: join(samplesDir, s.file) })
 );
-const GZIP_BUDGET = 225_000;
+// Owner decision 2026-12-05: raised from 225,000 to leave room for new rules.
+const GZIP_BUDGET = 250_000;
 /** The sanitiser module the worker imports on the first sanitise request (ruling A14; 52,053 B gzip at gzipSync default level when set). */
 const SANITIZE_GZIP_BUDGET = 56_000;
 

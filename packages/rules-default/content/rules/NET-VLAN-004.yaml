@@ -1,20 +1,26 @@
-title: "VTP should not be set to version 1"
+title: "VTP versions 1 and 2 should run only in transparent or off mode"
 checks: |
-  Reads each line that starts with `vtp`, on Cisco IOS and NX-OS. `vtp version 1` is a `warning`, at that line. Every other `vtp` line passes, including `vtp version 2` and `vtp version 3`.
+  Reads each `vtp version` line on Cisco IOS and NX-OS. `vtp version 1` and `vtp version 2` are a `warning`, at that line, unless the last `vtp mode` line of the configuration is `vtp mode transparent` or `vtp mode off`, alone or for VLANs. `vtp version 3` passes, and so do the other `vtp` lines. Lines are read word by word, in any letter case and with any spacing.
 
-  The VTP domain, mode and password are not judged. A configuration with `vtp version 2` and no `vtp domain` passes, and one with no `vtp` line gets no result, so a switch that runs version 1 without a `vtp version 1` line is not found. `vtp version 1` is reported in transparent mode too.
+  On NX-OS, Cisco's guides do not agree on the default VTP mode, and a configuration with no `vtp mode` line does not show which applies: the Nexus 9000 10.5 guide gives transparent, while the Nexus 7000 5.x guide gives transparent in its table of defaults and server, from release 5.1(1), in its text. So on NX-OS, `vtp version 1` or `vtp version 2` with no `vtp mode` line is an `info` finding that asks you to write `vtp mode transparent` or `vtp mode off`. An explicit `transparent` or `off` mode passes, and `server` or `client` is judged as on IOS. A configuration is read as NX-OS when it has NX-OS statements such as `feature vtp`, which NX-OS needs before any `vtp` command.
+
+  A configuration with no `vtp version` line gets no finding, so a switch that runs the default version 1 without a `vtp version` line is not found. The VTP domain and password are not judged.
 why: |
-  VLAN Trunking Protocol (VTP) sends a change made to the VLAN configuration on a VTP server to every device in the VTP domain. Cisco's VLAN configuration guide says VTP operates in version 1 by default, and versions 2 and 3 are disabled by default.
+  VLAN Trunking Protocol (VTP) copies each VLAN change made on a VTP server to every device in its VTP domain. Cisco's VLAN configuration guide says VTP operates in version 1 by default, and versions 2 and 3 are disabled by default.
 
   Version 2 adds VLAN consistency checks, such as on VLAN names and values, when you enter new information through the command line or SNMP, and it passes on type-length-value (TLV) entries it cannot parse. Version 3 adds hidden or secret passwords, a primary server whose database updates every device honours, and propagation of the extended-range VLANs 1006 to 4094.
 
-  With versions 1 and 2, adding a switch whose configuration revision number is higher than the domain's can erase all VLAN information from the VTP server and the domain; with version 3, the guide says the VLAN information is not erased. Cisco's campus design guide recommends VTP transparent mode, and says to consider VTP version 3 if you need a common, centrally managed VLAN database.
+  With versions 1 and 2, adding a switch whose configuration revision number is higher than the domain's can wipe out the VLANs on the VTP server and across the domain; with version 3, the guide says the VLAN information is not erased. Cisco's campus design guide recommends VTP transparent mode, and says to consider VTP version 3 if you need a common, centrally managed VLAN database.
 sources:
   - title: "Cisco: VLAN Configuration Guide (Catalyst 9000)"
     url: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
   - title: "Cisco: Campus Network for High Availability Design Guide"
     url: https://www.cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html
+  - title: "Cisco Nexus 9000 NX-OS Layer 2 Switching Guide 10.5: Configuring VTP"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/layer-2-switching/cisco-nexus-9000-series-nx-os-layer-2-switching-configuration-guide-105x/m-configuring-vtp.html
+  - title: "Cisco Nexus 7000 NX-OS Layer 2 Switching Guide, Release 5.x: Configuring VTP"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/sw/nx-os/layer2/configuration/guide/b_Cisco_Nexus_7000_Series_NX-OS_Layer_2_Switching_Configuration_Guide_Release_5-x/b_Cisco_Nexus_7000_Series_NX-OS_Layer_2_Switching_Configuration_Guide_Release_5-x_chapter_0101.html
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
-  date: 2026-12-04
+  date: 2026-12-05
 topic: vtp-version

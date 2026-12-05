@@ -11,8 +11,6 @@ import {
     AccessBpduGuard,
     // VTP
     VtpConfiguration,
-    // VLAN
-    VlanNameRequired,
     // Management
     VtyNoTelnet,
     VtyExecTimeout,
@@ -405,92 +403,6 @@ vtp version 3
         const failures = results.filter(r => !r.passed);
 
         expect(failures).toHaveLength(0);
-    });
-});
-
-// ============================================================================
-// VLAN Tests
-// ============================================================================
-
-describe('VLAN Rules (NET-VLAN-001)', () => {
-    const parser = new SchemaAwareParser();
-    const engine = new RuleEngine();
-    const rules = [VlanNameRequired];
-
-    test('should fail when VLAN has empty name', () => {
-        const config = `
-vlan 110
- name
-!
-`;
-        const nodes = parser.parse(config);
-        const results = engine.run(nodes, rules);
-        const failures = results.filter(r => !r.passed);
-
-        expect(failures).toHaveLength(1);
-        expect(failures[0]?.ruleId).toBe('NET-VLAN-001');
-        expect(failures[0]?.message).toContain('VLAN 110');
-        expect(failures[0]?.message).toContain('empty name');
-    });
-
-    test('should fail when VLAN has name keyword with only whitespace', () => {
-        const config = `
-vlan 200
- name
-!
-`;
-        const nodes = parser.parse(config);
-        const results = engine.run(nodes, rules);
-        const failures = results.filter(r => !r.passed);
-
-        expect(failures).toHaveLength(1);
-        expect(failures[0]?.ruleId).toBe('NET-VLAN-001');
-    });
-
-    test('should pass when VLAN has valid name', () => {
-        const config = `
-vlan 100
- name USER_NETWORK
-!
-`;
-        const nodes = parser.parse(config);
-        const results = engine.run(nodes, rules);
-        const failures = results.filter(r => !r.passed);
-
-        expect(failures).toHaveLength(0);
-    });
-
-    test('should pass when VLAN has no name configured', () => {
-        const config = `
-vlan 300
-!
-`;
-        const nodes = parser.parse(config);
-        const results = engine.run(nodes, rules);
-        const failures = results.filter(r => !r.passed);
-
-        expect(failures).toHaveLength(0);
-    });
-
-    test('should detect multiple VLANs with empty names', () => {
-        const config = `
-vlan 10
- name
-!
-vlan 20
- name VALID_NAME
-!
-vlan 30
- name
-!
-`;
-        const nodes = parser.parse(config);
-        const results = engine.run(nodes, rules);
-        const failures = results.filter(r => !r.passed);
-
-        expect(failures).toHaveLength(2);
-        expect(failures.some(f => f.message.includes('VLAN 10'))).toBe(true);
-        expect(failures.some(f => f.message.includes('VLAN 30'))).toBe(true);
     });
 });
 
@@ -1131,7 +1043,7 @@ interface Vlan100
 
         expect(failures).toHaveLength(1);
         expect(failures[0]?.ruleId).toBe('NET-FHRP-002');
-        expect(failures[0]?.message).toContain('HSRP without authentication');
+        expect(failures[0]?.message).toContain('HSRP group 100 on interface "Vlan100" has no authentication line');
     });
 
     test('should pass when HSRP has authentication', () => {
@@ -1248,7 +1160,7 @@ describe('Cisco Rules Integration', () => {
     const engine = new RuleEngine();
 
     test('allCiscoRules array should contain all expected rules', () => {
-        // 24 open rules + 14 ported rules
+        // 23 open rules (NET-VLAN-001 removed) + NET-ACCESS-005 (was the JSON rule JSON-CISCO-002) + 14 ported rules
         // + 5 reference rules on the symbol table
         // + 2 secret storage rules
         // + 2 more ported rules
@@ -1493,9 +1405,13 @@ username admin password 7 0822455D0A16
             'username admin secret 9 $9$abcdefghijklmnop$qrstuvwxyz0123456789',
             'username admin privilege 15 algorithm-type scrypt secret cisco123',
             'username admin password 8 $8$abcdefghijklmnop$qrstuvwxyz0123456789',
-            'username guest nopassword',
         ])('passes for %s', (line) => {
             expect(failuresOf(CiscoNoPlaintextUsernamePasswords, `\n${line}\n`)).toHaveLength(0);
+        });
+
+        test('nopassword is an error: the user logs in without a password', () => {
+            const failures = failuresOf(CiscoNoPlaintextUsernamePasswords, '\nusername guest nopassword\n');
+            expect(failures.map((r) => r.level)).toEqual(['error']);
         });
     });
 });

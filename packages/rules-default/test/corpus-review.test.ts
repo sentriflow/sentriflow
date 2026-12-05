@@ -61,14 +61,14 @@ describe('Arista EOS', () => {
     test('ARI-SYS-002: other ntp lines do not hide a configured server; missing server reported once', () => {
         const ok = 'ntp local-interface vrf MGMT Management1\nntp server vrf MGMT 10.0.0.1 prefer\n';
         expect(failures(AristaNtpRequired, ok, AristaEOSSchema)).toEqual([]);
-        const missing = 'ntp local-interface vrf MGMT Management1\nntp authenticate\n';
+        const missing = 'hostname sw1\nntp local-interface vrf MGMT Management1\nntp authenticate\n';
         expect(failures(AristaNtpRequired, missing, AristaEOSSchema)).toHaveLength(1);
     });
 
     test('ARI-SYS-003: other logging lines do not hide a configured host; missing host reported once', () => {
         const ok = 'logging buffered 10000\nlogging host 10.0.0.9\nlogging format timestamp high-resolution\n';
         expect(failures(LoggingRequired, ok, AristaEOSSchema)).toEqual([]);
-        const missing = 'logging buffered 10000\nlogging console errors\n';
+        const missing = 'hostname sw1\nlogging buffered 10000\nlogging console errors\n';
         expect(failures(LoggingRequired, missing, AristaEOSSchema)).toHaveLength(1);
     });
 
@@ -81,12 +81,13 @@ describe('Arista EOS', () => {
         for (const [rule, line, present, other] of cases) {
             const lines = Array.from({ length: 10_000 }, (_, i) => `${line} ${i}`);
             for (const [last, failed] of [[present, 0], [other, 1]] as const) {
-                const nodes = new SchemaAwareParser({ vendor: AristaEOSSchema }).parse([...lines, last].join('\n'));
+                const nodes = new SchemaAwareParser({ vendor: AristaEOSSchema }).parse(['hostname sw1', ...lines, last].join('\n'));
                 const start = performance.now();
                 const results = new RuleEngine().run(nodes, [rule]);
                 const ms = performance.now() - start;
                 expect(results.filter((r) => !r.passed)).toHaveLength(failed);
-                expect(results).toHaveLength(10_001);
+                // Judged once for the whole configuration.
+                expect(results).toHaveLength(1);
                 expect(ms).toBeLessThan(500);
             }
         }

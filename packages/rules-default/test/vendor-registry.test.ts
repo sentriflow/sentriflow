@@ -54,7 +54,6 @@ describe('Cisco NX-OS rule set (decision 0002 point 5)', () => {
         'NET-SVC-006',
         'NET-TRUNK-002',
         'NET-TRUNK-003',
-        'NET-VLAN-001',
         'NET-VLAN-004',
     ])('%s runs on NX-OS', (id) => {
         expect(nxosIds.has(id)).toBe(true);

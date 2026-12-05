@@ -1,2 +1,6 @@
-title: "External interfaces should have LLDP disabled"
+title: "Interfaces described as WAN or external should have LLDP disabled"
+checks: |
+  Reads each `interface` on Huawei VRP that is not `shutdown`, except Vlanif, LoopBack, NULL, Tunnel, Eth-Trunk, NVE and VBDIF interfaces. Only an interface described as WAN or external is judged: its `description` contains the word `wan`, `isp`, `external`, `uplink` or `internet` (`-` and `_` count as spaces, so `To-ISP-A` matches and `SWAN-LAKE-OFFICE` does not). Such an interface without `undo lldp enable` (or `lldp disable`, or `lldp admin-status disable`) is an `info` finding, unless a global `undo lldp enable` line is present.
+
+  Interfaces without such a description are not judged, whatever their address; the result is a pass whose message says "Not judged" and lists these words.
 topic: neighbor-discovery

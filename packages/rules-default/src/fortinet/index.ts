@@ -6,7 +6,7 @@ export * from './fortigate-rules';
 // Re-export helpers from @sentriflow/core for backward compatibility
 export * from '@sentriflow/core/helpers/fortinet';
 
-import type { IRule } from '@sentriflow/core';
+import { ruleAppliesToVendor, type IRule } from '@sentriflow/core';
 import { allFortinetRules } from './fortigate-rules';
 import { allCommonRules } from '../common/network-rules';
 
@@ -15,5 +15,6 @@ import { allCommonRules } from '../common/network-rules';
  * @returns Array of all applicable rules for FortiGate firewalls
  */
 export function getRulesByFortinetVendor(): IRule[] {
-  return [...allCommonRules, ...allFortinetRules];
+  // A common rule that names its platforms (NET-IP-001) is left out of the others.
+  return [...allCommonRules.filter((rule) => ruleAppliesToVendor(rule, 'fortinet-fortigate')), ...allFortinetRules];
 }

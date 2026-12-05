@@ -197,14 +197,14 @@ sentriflow --list-rules
 ```text
 ID                CATEGORY              VENDOR          LEVEL    OBU
 ─────────────────────────────────────────────────────────────────────────────────────
-NET-IP-001        IP-Addressing         common          error    Network Engineering
+NET-IP-001        IP-Addressing         cisco-ios       error    Network Engineering
 NET-DOC-001       Documentation         common          warning  Network Engineering
 NET-TRUNK-001     Network-Segmentation  cisco-ios       warning  Network Engineering
 NET-TRUNK-002     Network-Segmentation  cisco-ios       error    Network Engineering
 NET-TRUNK-003     Network-Segmentation  cisco-ios       warning  Network Engineering
 ...
 ─────────────────────────────────────────────────────────────────────────────────────
-Total: 608 rules
+Total: 598 rules
 ```
 {/* rule-sample:end */}
 
@@ -219,11 +219,25 @@ sentriflow --list-rules --list-format json
   {
     "id": "NET-IP-001",
     "category": "IP-Addressing",
-    "vendor": "common",
+    "vendor": [
+      "cisco-ios",
+      "cisco-nxos",
+      "juniper-junos",
+      "arista-eos",
+      "vyos",
+      "aruba-aoscx",
+      "aruba-aosswitch",
+      "aruba-wlc",
+      "extreme-voss",
+      "huawei-vrp",
+      "nokia-sros",
+      "cumulus-linux"
+    ],
     "level": "error",
     "obu": "Network Engineering",
-    "description": "Ensure IP addresses are not Multicast, Broadcast, or Network ID addresses."
-  }
+    "description": "Ensure IP addresses are not Multicast, Broadcast, Class E, loopback or Network ID addresses."
+  },
+  ...
 ]
 ```
 
@@ -526,7 +540,7 @@ fi
 sentriflow router.conf
 ```
 
-Single file output:
+Single file output (abridged to one of its results):
 
 ```json
 {
@@ -537,9 +551,9 @@ Single file output:
   "results": [
     {
       "passed": false,
-      "message": "Default SNMP community string \"public\" detected. Use a complex string.",
+      "message": "Default SNMP community string \"****\" detected. Use a complex string.",
       "ruleId": "NET-SNMP-002",
-      "nodeId": "snmp-server community public RO",
+      "nodeId": "snmp-server community ****",
       "level": "error",
       "loc": { "startLine": 25, "endLine": 25 },
       "category": "Protocol-Security",
@@ -598,13 +612,15 @@ Prints failed results only, one per line, and a summary:
 ```text
 /path/to/router.conf
   8:1       error    SSH version 1 is insecure and deprecated. Configure "ip ssh version 2".  CISCO-MGMT-004
+  6:1       warning  Enable secret uses type 5 (MD5). Use type 9 ("enable algorithm-type scrypt secret") or type 8 ("enable algorithm-type sha256 secret").  NET-AAA-003
   11:1      warning  VTY lines have no transport input; the default allows Telnet on many IOS/IOS XE releases. Configure "transport input ssh".  NET-MGMT-001
   11:1      error    "line vty 0 4" is missing access-class for SSH access control  JSON-CISCO-005
   12:1      error    Plaintext password detected in line password. Line passwords cannot use strong storage: use "login local" with "username <name> secret" (type 8/9) or AAA instead.  NET-SEC-001
-  20:1      info     Access port interface GigabitEthernet0/1 should have spanning-tree portfast enabled  JSON-CISCO-002
-  26:1      error    Default SNMP community string "public" detected. Use a complex string.  NET-SNMP-002
+  20:1      info     Access port interface GigabitEthernet0/1 should have spanning-tree portfast enabled  NET-ACCESS-005
+  26:1      error    Default SNMP community string "****" detected. Use a complex string.  NET-SNMP-002
 
-✖ 6 problems (4 errors, 1 warning, 1 info)
+✖ 7 problems (4 errors, 2 warnings, 1 info)
+
 ```
 
 ### SARIF Format

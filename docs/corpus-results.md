@@ -2,7 +2,7 @@
 
 Results from the real-world configuration corpus. It measures, per vendor, how often SentriFlow detects the vendor correctly, parses the file without warnings or crashes, and how many findings each rule produces per thousand lines (kLOC). It feeds decision 0002 (which newly exported rules are noisy) and decision 0013 (vendor tiers, and the order of the parser fixes #47, #46 and #64). The vendor tiers below are published in the [README](../README.md#supported-vendors).
 
-Current run: 2026-12-04 against the NX-OS rules (unreleased, after 0.12.0), on the same 2,512 files from 16 public repositories: 39 new NX-OS rules, seven Cisco IOS rules that now also run on NX-OS, and the NX-OS detection and parser changes (see "NX-OS rules" below). Previous runs: 2026-12-04 against the 0.11.0 release (`f66477e`; every count identical to the 0.11.0-rc.3 run, and 0.12.0 changed no rule or parser), 2026-12-03 against 0.11.0-rc.3, 2026-12-03 against 0.11.0-rc.2 (the 0.11 follow-ups with the EdgeOS set-form detection fix), the same code before that fix (the 0.11 follow-ups: five new rules and the rule fixes, with the VyOS top-level stanza fix), the same follow-ups without the VyOS top-level stanza fix and `1c32327` (the 0.11.0 code with the CDP/LLDP and console-line fixes, which changed no finding), 2026-12-02 against `82c3d06` (the 0.11.0 integration code with the milestone review fixes: 11 rules added, three rule changes), `4ef9234` (the 0.11.0 code before the milestone review), `ee503a1` (part 5), part 4 ( the 1,652 files of the earlier runs at the same pins, the netutils ArubaOS sample, and 859 files from 7 new sources), `a2671f5` (part 3) and part 2. Baseline: 2026-12-01 against `c397f45` (part 1). Earlier numbers are quoted below where they changed.
+Current run: 2026-12-05 against the rule defect fixes (unreleased, after 0.13.0, engine `958790e4329d`), on the same 2,512 files from 16 public repositories: rules fixed so that each fails what its title names, narrowed or removed (see "Rule defect fixes" below). Previous runs: 2026-12-04 against the NX-OS rules (`4dfeff191d12`; 0.13.0 changed no rule count since), 2026-12-04 against the 0.11.0 release (`f66477e`; every count identical to the 0.11.0-rc.3 run, and 0.12.0 changed no rule or parser), 2026-12-03 against 0.11.0-rc.3, 2026-12-03 against 0.11.0-rc.2 (the 0.11 follow-ups with the EdgeOS set-form detection fix), the same code before that fix (the 0.11 follow-ups: five new rules and the rule fixes, with the VyOS top-level stanza fix), the same follow-ups without the VyOS top-level stanza fix and `1c32327` (the 0.11.0 code with the CDP/LLDP and console-line fixes, which changed no finding), 2026-12-02 against `82c3d06` (the 0.11.0 integration code with the milestone review fixes: 11 rules added, three rule changes), `4ef9234` (the 0.11.0 code before the milestone review), `ee503a1` (part 5), part 4 ( the 1,652 files of the earlier runs at the same pins, the netutils ArubaOS sample, and 859 files from 7 new sources), `a2671f5` (part 3) and part 2. Baseline: 2026-12-01 against `c397f45` (part 1). Earlier numbers are quoted below where they changed.
 
 ## How to reproduce
 
@@ -19,7 +19,7 @@ For every file the runner:
 
 1. runs `detectVendorWithConfidence` and compares the result with the vendor the manifest expects (for `unsupported` sets, such as Cisco ASA and IOS-XR, the correct answer is "no vendor");
 2. parses the file with the expected vendor, counting parser warnings by code, crashes and parse time;
-3. runs every rule defined in `packages/rules-default/src` on the vendors it applies to (NX-OS gets the IOS rules, as the vendor registry does), and counts failed results per rule. Since 0.7.0 every defined rule is in `allRules` (608 in this run), so the "shipped" and "all defined" columns of the report are the same.
+3. runs every rule defined in `packages/rules-default/src` on the vendors it applies to (NX-OS gets the IOS rules, as the vendor registry does), and counts failed results per rule. Since 0.7.0 every defined rule is in `allRules` (598 in this run), so the "shipped" and "all defined" columns of the report are the same.
 
 Files are tagged `device` (complete device configurations) or `syntax` (parser test snippets, mostly Batfish grammar tests). Rule-noise statistics use device files only, because snippets lack whole-device context and trip every "X is not configured" rule.
 
@@ -179,7 +179,60 @@ Parser test snippets: the SRX gate change removes the JUN-ZONE-001, JUN-ZONE-002
 
 **CDP/LLDP and console-line fixes** (NET-SVC-005 and NET-SVC-006 pass every interface when CDP or LLDP is off globally, NET-SVC-006 reports `info` on IOS when neither `lldp run` nor `no lldp run` is set, NET-SEC-001 treats `line con`, `line tty` and absolute `line <n>` as lines). Re-run on the same 2,512 files (engine `1c32327`): no rule's finding count or file count changed, device or snippet, and `docs/corpus-summary.json` changes only in its run date and engine commit. The one corpus file with a global `no cdp run` or `no lldp run` is an Aruba AOS-Switch Oxidized fixture, which these Cisco rules do not read; no NX-OS device file has a NET-SVC-005 or NET-SVC-006 finding to lose; none of the IOS files with a NET-SVC-006 finding has a global LLDP line, so those findings are `info` (the generated report counts findings, not levels); and the 4 NET-SEC-001 findings, all on one Cisco IOS parser test snippet, are unchanged in number.
 
-### 0.12.0 to the NX-OS rules (this run)
+### 0.13.0 to the rule defect fixes (this run)
+
+#### Rule defect fixes
+
+Same 2,512 files and pins, engine `958790e4329d` (unreleased, after 0.13.0). The changes fix rules so that each fails what its title names, narrows the titles and messages of rules that cannot judge more, and removes ten rules that could not fail (608 to 598 rules; `JSON-CISCO-002` is now `NET-ACCESS-005`). Counts below are compared with `c7b7a9b`, the 0.12.0 code the branch started from; the other differences from `c7b7a9b` are the NX-OS rules of the section below (39 `NXOS-*` rules and `CISCO-BGP-003` to `CISCO-BGP-005` on NX-OS), which this branch does not change. The counts of the NX-OS rules equal those of the NX-OS run.
+
+**Detection and parsing.** No detection or parse figure changed on any file. The FortiOS parser fix (a `config` table inside a nested table entry stays in its block) changes the tree of six FortiOS files and no finding count. The sanitiser fix (NTP key numbers of more than three digits are kept) makes sanitiser parity clean on the corpus again: 0 differences outside the listed exceptions.
+
+**Findings.** Findings per kLOC with every defined rule, device files: Arista EOS 56.5 to 93.7, Cisco IOS 71.0 to 79.5, Huawei VRP 294.8 to 300.9, Juniper Junos 66.8 to 65.3, Nokia SR OS 36.3 to 38.0, VyOS 24.0 to 24.8; no other vendor moved. "Device files" counts the files of the rule's vendor; "Snippets" counts findings on parser test snippets.
+
+| Rule | Device files fired | Device findings | Snippets | Why |
+|---|---|---|---|---|
+| ARI-SYS-002 | 0 → 133 / 226 | 0 → 133 | 0 → 119 | No `ntp server` line in any VRF form: the EOS lab captures and AVD fabrics without a time source. Absent finding, once per file; snippets with a `hostname` line are judged whole. |
+| ARI-SYS-003 | 0 → 224 / 226 | 0 → 224 | 0 → 118 | No `logging host` or `logging vrf <name> host` line. |
+| ARI-SYS-004 | 0 → 224 / 226 | 0 → 224 | 1 → 118 | No `banner login` or `banner motd` (`info`); the old snippet finding was a `banner exec` beside a login banner. |
+| ARISTA-MGMT-013 | 0 → 225 / 226 | 0 → 225 | 0 → 119 | No `management console` section, so the console idle timeout is the default 0. |
+| ARISTA-MGMT-007 | 0 → 225 / 226 | 0 → 225 | 0 → 119 | No `aaa authentication login default` line, so logins are checked against local accounts only. No corpus file has a `none` method. |
+| ARISTA-CTRL-001 | 0 → 225 / 226 | 0 → 225 | 0 → 119 | No control-plane ACL of the default VRF for IPv4, so `default-control-plane-acl` applies. |
+| ARISTA-BGP-001 | 125 → 129 | 297 → 303 | 43 → 61 | Peer groups made by `bgp listen range` and `neighbor interface` without a `password`; a later `no` line cancels one. |
+| ARISTA-CTRL-003 | 15 → 15 | 16 → 23 | 8 → 5 | One finding per OSPF interface without message-digest authentication, not one per process; processes that no interface uses are no longer reported. |
+| ARISTA-CTRL-004 | 0 → 0 | 0 → 0 | 1 → 0 | The one snippet runs IS-IS at level 2 only, which its authentication covers. |
+| ARISTA-DATA-004 | 12 → 86 | 12 → 656 | 4 → 28 | Ethernet ports in the default switchport mode, which is access on EOS, without port security (`info`). Channel-group members, subinterfaces and ports with an address are skipped. |
+| ARISTA-MGMT-009 | 2 → 2 | 3 → 4 | 3 → 6 | `snmp-server host` lines with version 2c or no version (EOS then sends SNMPv2c). |
+| HUAWEI-LOG-001 | 0 → 9 / 13 | 0 → 9 | 0 | `undo info-center enable` lines. |
+| HUAWEI-LOG-002 | 0 → 11 / 13 | 0 → 11 | 0 | No `info-center loghost` line (absent). |
+| HUAWEI-SYS-002 | 0 → 11 / 13 | 0 → 11 | 0 | No NTP unicast server (absent); a YunShan `ntp unicast-server` counts. |
+| HUAWEI-VTY-003 | 10 → 0 | 24 → 0 | 0 | No corpus file has an `idle-timeout` line; a missing timeout is no longer reported, and `user-interface maximum-vty` gives no result. |
+| JUN-BGP-001 | 178 → 91 | 317 → 135 | 111 → 90 | Routing instances that run neither BGP nor OSPF are no longer judged (99 with no protocols, 96 with EVPN only, 8 dynamic-profile templates). |
+| JUN-BGP-002 | 134 → 8 | 265 → 10 | 4 → 1 | A `routing-options` stanza is judged only where BGP runs; the 11 left take their AS from `local-as` and are `info`. |
+| JUN-MGMT-005 | 13 → 13 | 13 → 15 | 2 → 6 | One finding per `community` line, also beside SNMPv3 and in a configuration group. |
+| JUN-VPN-002 | 3 → 3 | 3 → 3 | 7 → 5 | `aes-128-cbc` is no longer reported. |
+| PAN-HA-001 | 27 → 27 | 27 → 27 | 170 → 173 | Three Batfish fixtures with an HA group but no `enabled` and no peer, which passed as configured. |
+| PAN-HA-002, PAN-HA-003 | 0 → 0 | 0 → 0 | 3 → 0 each | The same three fixtures: HA is not on without `enabled yes`, so links and monitoring are not judged. |
+| NOKIA-MGMT-002 | 33 → 34 | 33 → 34 | 1 → 1 | netutils `sros_baseconfig_sent.txt`: a `system security` block without an `ssh` block, so the default cipher list with `3des-cbc` applies. |
+| NOKIA-SYS-003 | 1 → 33 / 41 | 1 → 33 | 0 → 15 | The 32 lab-validation SR OS 26.3 exports are judged whole by their local users and have no NTP; Batfish snippets with a node name and no NTP. |
+| VYOS-FW-001 | 1 → 2 | 1 → 12 | 0 | `default-action accept` in custom rule sets; the old finding (no `default-action`, which drops) is gone. |
+| AOSSW-MGMT-002 | 0 → 0 | 0 → 0 | 0 → 1 | Oxidized `procurve#include-credentials#output.txt`: no console timer line. |
+| NET-IP-001 | 1 → 2 | 1 → 2 | 0 → 5 | Address forms now read (VRP mask lengths, Junos, VyOS, SR OS and Cumulus prefixes) that hold network or broadcast addresses. |
+| NET-AAA-003 | 6 → 8 | 6 → 8 | 0 → 1 | `enable secret 5` lines (`warning`). |
+| NET-SEC-004 | 120 → 120 | 125 → 125 | 0 → 2 | Users with `nopassword` or no credential, in parser test snippets. |
+| CISCO-MGMT-004 | 0 → 13 / 165 | 0 → 13 | 0 → 0 | SSH in use (also `transport input all`) without `ip ssh version 2`, so IOS accepts SSHv1. The missing line is reported only in a file with an IOS marker (`version <major>.<minor>`, `boot-start-marker` or `service timestamps`), which the one parser-test file `ios-line` lacks. |
+| NET-SVC-002 | 0 → 163 / 165 | 0 → 163 | 0 → 13 | No `no ip source-route`, and IOS enables source routing by default (absent, `warning`). Reported only in a file with an IOS marker (`version <major>.<minor>`, `boot-start-marker` or `service timestamps`): 13 of the 175 parser-test files with a `hostname` line have one. Of the two device files without a finding, one has `no ip source-route` and the other, pybatfish `snmp_communities_clients/configs/ios`, is a `hostname` and SNMP sample with no IOS marker. No corpus file has an explicit `ip source-route` (`error`). |
+| CISCO-SVC-002 | 1 → 0 | 1 → 0 | 0 | `service call-home` and `boot network` are no longer reported. |
+| NET-ACCESS-004 | 2 → 2 | 10 → 10 | 1 → 0 | A Catalyst 9200L snippet with the global `spanning-tree portfast bpduguard default`. |
+| NET-VLAN-004 | 0 → 0 | 0 → 0 | 1 → 0 | The same snippet runs `vtp mode transparent`. |
+| JSON-CISCO-002 → NET-ACCESS-005 | 0 → 0 | 0 → 0 | 5 → 5 | Renamed; the same five findings in the same three snippets. |
+| CISCO-CTRL-002 | 7 → 64 / 165 | 10 → 114 | 16 → 17 | Interfaces in OSPF by a `network` statement only, without authentication (121 new findings in all); 16 interfaces with only `ip ospf network` or timer lines and no OSPF membership dropped. A `network` statement reaches only interfaces in its process's VRF; no corpus finding is on an interface in a VRF or shut down, so neither change moves the count. |
+| NET-ROUTE-001 | 24 → 24 | 24 → 24 | 65 → 67 | Two NX-OS `vrf` sections inside `router ospf` without their own `router-id`. |
+
+No other rule's count moved. Every count was explained and the new findings sampled by hand when the rule changed.
+
+**Decision 0002 justification.** The absent findings of `ARI-SYS-003`, `ARI-SYS-004`, `ARISTA-MGMT-013`, `ARISTA-MGMT-007` and `ARISTA-CTRL-001` fire on more than 99% of their vendor's device files, `NET-SVC-002` on 98.8%, and `HUAWEI-LOG-001`, `HUAWEI-LOG-002`, `HUAWEI-SYS-002`, `NOKIA-SYS-003`, `ARI-SYS-002`, `ARISTA-DATA-004` and `CISCO-CTRL-002` on more than 20%. None is noise: in each reported file the line that makes the rule pass is missing, and each default the finding relies on is in `docs/vendor-defaults.md`. The device files are lab captures, generated fabrics and fixtures, which set little management hardening. The levels follow the evidence: the banner and port-security findings are `info`, `NET-SVC-002` reports the missing line as a `warning`, as `NXOS-DATA-001` does on NX-OS, and keeps an explicit `ip source-route` an `error`.
+
+### 0.12.0 to the NX-OS rules
 
 #### NX-OS rules
 
@@ -243,7 +296,7 @@ Same 2,512 files and pins (a re-run of the 0.12.0 code on this cache reproduces 
 - The 14 `NXOS-*` rules above the bar report a setting that is absent from the file, or (NXOS-AAA-001) a line that turns a default protection off. For each, the line that makes the rule pass was searched for in all 53 device files: no reported file has it, and every file that has it passes. Each default the finding relies on is sourced in `docs/vendor-defaults.md`. The rates are high because 50 of the 53 files are lab-validation NX-OS 9.2 captures of virtual switches built only for routing tests, with no management hardening, and the other 3 are fixtures; production configurations are expected to set more of these.
 - **NXOS-SNMP-002 (53 / 53), NXOS-DATA-001 (53 / 53) and NXOS-DATA-002 (52 / 53)** are true absences: no file has `snmp-server globalEnforcePriv`, every file configures SNMP (the lab captures keep the default `admin` SNMPv3 user), no file has `no ip source-route`, and every reported interface is a Layer 3 interface in service without `no ip redirects`. The Cisco guide to securing NX-OS says the agent accepts SNMPv3 messages without authentication and encryption, that source routing is on in all releases, and that NX-OS sends redirects, by default. NXOS-SNMP-002 is already `info`. NXOS-DATA-001 and NXOS-DATA-002 stay `warning`: both are on by default and both are named hardening steps in that guide.
 - **The levels already follow the evidence.** Where the default is documented but the risk is low (no MOTD banner, timestamps in seconds, failed logins not logged, the default SSH key, SNMPv3 privacy not enforced) the finding is `info`; where the default is undocumented (BGP neighbour-change logging) it is `info` too. The `warning` rules report a documented default that leaves a management or data-plane protection off.
-- **CISCO-BGP-003 and CISCO-BGP-004** fire on NX-OS at about their IOS rates (IOS 53.3% and 66.7% of device files in this run, NX-OS 43.4% and 66.0%): no NX-OS file configures GTSM or a prefix limit, and both are posture checks that the IOS noise review kept. **CISCO-BGP-005** fires on 34 of the 35 NX-OS files with `router bgp` and on no IOS file, because all 114 IOS device files with `router bgp` write `bgp log-neighbor-changes` and only netutils writes the NX-OS `log-neighbor-changes`. Whether NX-OS logs neighbour changes when the line is absent is not documented (`docs/vendor-defaults.md`), so the finding stays `info` and asks for the line to be set explicitly; if Cisco documents that it is on by default, the NX-OS branch should pass instead.
+- **CISCO-BGP-003 and CISCO-BGP-004** fire on NX-OS at about their IOS rates (IOS 53.3% and 66.7% of device files in the NX-OS run, NX-OS 43.4% and 66.0%): no NX-OS file configures GTSM or a prefix limit, and both are posture checks that the IOS noise review kept. **CISCO-BGP-005** fires on 34 of the 35 NX-OS files with `router bgp` and on no IOS file, because all 114 IOS device files with `router bgp` write `bgp log-neighbor-changes` and only netutils writes the NX-OS `log-neighbor-changes`. Whether NX-OS logs neighbour changes when the line is absent is not documented (`docs/vendor-defaults.md`), so the finding stays `info` and asks for the line to be set explicitly; if Cisco documents that it is on by default, the NX-OS branch should pass instead.
 
 **Interface rules on ports not in service.** NX-OS `show running-config` lists every port, and an unused port is a bare `interface Ethernet1/10` line, down by default on Nexus 9000 switches (the Nexus 9000 interfaces guide gives "Shutdown" as the default administrative status). None of the new or extended interface rules reports one: each of the 196 findings of NXOS-DATA-002 (164), NXOS-DATA-003 (2), NXOS-OSPF-001 (8), NXOS-EIGRP-001 (9), NXOS-FHRP-001 (10) and NXOS-L2-002 (3), device and snippet, is on an interface with `no shutdown` (for example netutils `interface Ethernet1/1`, line 146, `no shutdown` at line 150; napalm `interface Ethernet2/1`, line 76, `no shutdown` at line 80; lab-validation `a10_static_route/configs/external` `interface Vlan10`, line 36, `no shutdown` at line 37). NXOS-L2-001, CISCO-DATA-001 and CISCO-DATA-005 report nothing on NX-OS. The interface rules shared with Cisco IOS still read an Ethernet port without `shutdown` as in service, as before: all 20 NET-TRUNK-002 device findings (10 files, such as lab-validation `checkpoint_bond_vlan/configs/inside` `interface Ethernet1/1`, line 49) are on trunk ports without `no shutdown`, and NET-DOC-001 reports the bare ports (Rule noise below). This is a known gap on the NX-OS vendor page. So is the reverse case: on platforms whose Ethernet ports are enabled by default, such as the Nexus 5000 family ("The Ethernet interfaces are enabled by default", Cisco Nexus 5000 Layer 2 switching guide, 5.1(3)N1(1)), a port in service need not have `no shutdown`, and the NX-OS interface rules, CISCO-DATA-001 and CISCO-DATA-005 skip it.
 
@@ -523,7 +576,7 @@ Published in the [README](../README.md#supported-vendors). Tier 1 means the vend
 
 Output of `bun scripts/corpus/run.ts` for the current run, unedited.
 
-Generated 2026-12-04T19:49:54.653Z against engine commit `4dfeff191d12`.
+Generated 2026-12-05T05:00:56.675Z against engine commit `958790e4329d`.
 
 ### Sources
 
@@ -550,20 +603,20 @@ Generated 2026-12-04T19:49:54.653Z against engine commit `4dfeff191d12`.
 
 | Vendor | Files | kLOC | Sources | Detection correct | Parse clean | Crashes | Parser warnings (files) | Parse ms p50 / p95 | Findings/kLOC (shipped rules) | Findings/kLOC (all defined rules) | Tier |
 |---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---|
-| arista-eos | 226 | 51.5 | 5 | 99.6% | 100.0% | 0 | – | 0.33 / 5.84 | 56.5 | 56.5 | Tier 1 |
-| aruba-aoscx | 7 | 2.3 | 3 | 100.0% | 100.0% | 0 | – | 0.36 / 1.90 | 432.8 | 432.8 | Experimental (sample too small (7 files from 3 sources)) |
-| aruba-aosswitch | 1 | 0.1 | 1 | 100.0% | 100.0% | 0 | – | 0.37 / 0.37 | 72.0 | 72.0 | Experimental (sample too small (1 files from 1 source)) |
-| aruba-wlc | 2 | 1.7 | 2 | 100.0% | 100.0% | 0 | – | 0.42 / 6.38 | 21.5 | 21.5 | Experimental (sample too small (2 files from 2 sources)) |
-| cisco-ios | 165 | 33.0 | 7 | 100.0% | 100.0% | 0 | – | 0.40 / 7.40 | 71.0 | 71.0 | Tier 1 |
-| cisco-nxos | 53 | 16.2 | 4 | 98.1% | 100.0% | 0 | – | 0.57 / 8.50 | 435.3 | 435.3 | Tier 1 |
-| cumulus-linux | 30 | 2.7 | 2 | 100.0% | 100.0% | 0 | – | 0.23 / 1.03 | 167.2 | 167.2 | Tier 1 |
-| fortinet-fortigate | 7 | 33.7 | 4 | 100.0% | 100.0% | 0 | – | 11.2 / 53.9 | 3.8 | 3.8 | Experimental (sample too small (7 files from 4 sources)) |
-| huawei-vrp | 13 | 1.1 | 3 | 92.3% | 100.0% | 0 | – | 0.33 / 0.92 | 294.8 | 294.8 | Experimental (detection 92.3% < 95%; sample too small (13 files from 3 sources)) |
-| juniper-junos | 314 | 283.0 | 7 | 100.0% | 100.0% | 0 | – | 1.83 / 17.8 | 66.8 | 66.8 | Tier 1 |
-| mikrotik-routeros | 4 | 0.5 | 2 | 100.0% | 100.0% | 0 | – | 1.06 / 1.13 | 174.2 | 174.2 | Experimental (sample too small (4 files from 2 sources)) |
-| nokia-sros | 41 | 19.1 | 3 | 100.0% | 90.2% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (4) | 0.87 / 4.85 | 36.3 | 36.3 | Experimental (parse clean 90.2% < 99%) |
-| paloalto-panos | 27 | 13.7 | 3 | 100.0% | 100.0% | 0 | – | 2.18 / 10.9 | 24.9 | 24.9 | Tier 1 |
-| vyos | 57 | 14.9 | 3 | 100.0% | 100.0% | 0 | – | 0.69 / 7.65 | 24.0 | 24.0 | Tier 1 |
+| arista-eos | 226 | 51.5 | 5 | 99.6% | 100.0% | 0 | – | 0.34 / 6.09 | 93.7 | 93.7 | Tier 1 |
+| aruba-aoscx | 7 | 2.3 | 3 | 100.0% | 100.0% | 0 | – | 0.33 / 1.59 | 432.8 | 432.8 | Experimental (sample too small (7 files from 3 sources)) |
+| aruba-aosswitch | 1 | 0.1 | 1 | 100.0% | 100.0% | 0 | – | 0.33 / 0.33 | 72.0 | 72.0 | Experimental (sample too small (1 files from 1 source)) |
+| aruba-wlc | 2 | 1.7 | 2 | 100.0% | 100.0% | 0 | – | 4.36 / 5.22 | 21.5 | 21.5 | Experimental (sample too small (2 files from 2 sources)) |
+| cisco-ios | 165 | 33.0 | 7 | 100.0% | 100.0% | 0 | – | 0.32 / 4.53 | 79.5 | 79.5 | Tier 1 |
+| cisco-nxos | 53 | 16.2 | 4 | 98.1% | 100.0% | 0 | – | 0.57 / 4.46 | 435.3 | 435.3 | Tier 1 |
+| cumulus-linux | 30 | 2.7 | 2 | 100.0% | 100.0% | 0 | – | 0.21 / 0.36 | 167.2 | 167.2 | Tier 1 |
+| fortinet-fortigate | 7 | 33.7 | 4 | 100.0% | 100.0% | 0 | – | 12.2 / 63.6 | 3.8 | 3.8 | Experimental (sample too small (7 files from 4 sources)) |
+| huawei-vrp | 13 | 1.1 | 3 | 92.3% | 100.0% | 0 | – | 0.29 / 2.45 | 300.9 | 300.9 | Experimental (detection 92.3% < 95%; sample too small (13 files from 3 sources)) |
+| juniper-junos | 314 | 283.0 | 7 | 100.0% | 100.0% | 0 | – | 2.09 / 17.0 | 65.3 | 65.3 | Tier 1 |
+| mikrotik-routeros | 4 | 0.5 | 2 | 100.0% | 100.0% | 0 | – | 1.05 / 1.24 | 174.2 | 174.2 | Experimental (sample too small (4 files from 2 sources)) |
+| nokia-sros | 41 | 19.1 | 3 | 100.0% | 90.2% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (4) | 0.86 / 7.65 | 38.0 | 38.0 | Experimental (parse clean 90.2% < 99%) |
+| paloalto-panos | 27 | 13.7 | 3 | 100.0% | 100.0% | 0 | – | 3.12 / 15.4 | 24.9 | 24.9 | Tier 1 |
+| vyos | 57 | 14.9 | 3 | 100.0% | 100.0% | 0 | – | 1.11 / 10.3 | 24.8 | 24.8 | Tier 1 |
 
 No device configurations in the corpus: extreme-exos, extreme-voss.
 
@@ -573,18 +626,18 @@ Snippets exercise syntax, not whole devices: detection is expected to be weaker 
 
 | Vendor | Files | kLOC | Detection correct | Parse clean | Crashes | Parser warnings (files) | Parse ms p50 / p95 |
 |---|---:|---:|---:|---:|---:|---|---:|
-| arista-eos | 121 | 6.0 | 54.5% | 100.0% | 0 | – | 0.09 / 2.06 |
-| aruba-aoscx | 4 | 0.6 | 100.0% | 100.0% | 0 | – | 0.09 / 0.18 |
-| aruba-aosswitch | 2 | 0.1 | 0.0% | 100.0% | 0 | – | 0.10 / 0.16 |
-| cisco-ios | 175 | 4.5 | 77.1% | 100.0% | 0 | – | 0.08 / 0.68 |
-| cisco-nxos | 150 | 5.3 | 43.3% | 100.0% | 0 | – | 0.07 / 1.13 |
-| cumulus-linux | 54 | 1.4 | 88.9% | 100.0% | 0 | – | 0.14 / 0.41 |
-| fortinet-fortigate | 56 | 2.8 | 100.0% | 100.0% | 0 | – | 0.24 / 0.51 |
-| juniper-junos | 631 | 9.5 | 99.4% | 99.0% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (3), SET_LINES_IN_BRACE_FORMAT (2), UNBALANCED_BRACES (1) | 0.13 / 1.07 |
-| mikrotik-routeros | 1 | 0.0 | 100.0% | 100.0% | 0 | – | 5.14 / 5.14 |
-| nokia-sros | 32 | 1.4 | 100.0% | 93.8% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (2) | 0.17 / 1.15 |
-| paloalto-panos | 172 | 6.1 | 99.4% | 96.5% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (4), UNBALANCED_BRACES (2) | 0.35 / 8.05 |
-| vyos | 1 | 0.1 | 100.0% | 100.0% | 0 | – | 0.78 / 0.78 |
+| arista-eos | 121 | 6.0 | 54.5% | 100.0% | 0 | – | 0.07 / 1.96 |
+| aruba-aoscx | 4 | 0.6 | 100.0% | 100.0% | 0 | – | 0.06 / 0.14 |
+| aruba-aosswitch | 2 | 0.1 | 0.0% | 100.0% | 0 | – | 0.09 / 0.10 |
+| cisco-ios | 175 | 4.5 | 77.1% | 100.0% | 0 | – | 0.09 / 1.77 |
+| cisco-nxos | 150 | 5.3 | 43.3% | 100.0% | 0 | – | 0.07 / 1.92 |
+| cumulus-linux | 54 | 1.4 | 88.9% | 100.0% | 0 | – | 0.06 / 0.52 |
+| fortinet-fortigate | 56 | 2.8 | 100.0% | 100.0% | 0 | – | 0.20 / 3.62 |
+| juniper-junos | 631 | 9.5 | 99.4% | 99.0% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (3), SET_LINES_IN_BRACE_FORMAT (2), UNBALANCED_BRACES (1) | 0.13 / 2.37 |
+| mikrotik-routeros | 1 | 0.0 | 100.0% | 100.0% | 0 | – | 0.78 / 0.78 |
+| nokia-sros | 32 | 1.4 | 100.0% | 93.8% | 0 | FLAT_FORMAT_UNSTRUCTURED_LINES (2) | 0.13 / 2.26 |
+| paloalto-panos | 172 | 6.1 | 99.4% | 96.5% | 0 | SET_FORMAT_UNSTRUCTURED_LINES (4), UNBALANCED_BRACES (2) | 0.29 / 5.64 |
+| vyos | 1 | 0.1 | 100.0% | 100.0% | 0 | – | 0.74 / 0.74 |
 
 ### Construct prevalence in device configurations (decision 0013 review trigger)
 
@@ -625,10 +678,10 @@ Snippets exercise syntax, not whole devices: detection is expected to be weaker 
 | JUN-IF-001 | juniper-junos | yes | warning | 297 / 314 (94.6%) | 9579 | 33.9 |
 | HUAWEI-IF-006 | huawei-vrp | yes | warning | 6 / 13 (46.2%) | 25 | 21.7 |
 | HUAWEI-IF-007 | huawei-vrp | yes | info | 6 / 13 (46.2%) | 25 | 21.7 |
-| HUAWEI-VTY-003 | huawei-vrp | yes | warning | 10 / 13 (76.9%) | 24 | 20.9 |
 | NET-DOC-001 | common | yes | warning | 346 / 937 (36.9%) | 7493 | 16.0 |
 | HUAWEI-IF-005 | huawei-vrp | yes | warning | 4 / 13 (30.8%) | 18 | 15.7 |
 | HUAWEI-IF-008 | huawei-vrp | yes | info | 4 / 13 (30.8%) | 18 | 15.7 |
+| ARISTA-DATA-004 | arista-eos | yes | info | 86 / 226 (38.1%) | 656 | 12.7 |
 | HUAWEI-VTY-004 | huawei-vrp | yes | warning | 10 / 13 (76.9%) | 13 | 11.3 |
 | CUM-IF-002 | cumulus-linux | yes | warning | 14 / 30 (46.7%) | 28 | 10.5 |
 | CUM-IF-003 | cumulus-linux | yes | info | 14 / 30 (46.7%) | 28 | 10.5 |
@@ -636,15 +689,15 @@ Snippets exercise syntax, not whole devices: detection is expected to be weaker 
 | HUAWEI-SYS-005 | huawei-vrp | yes | info | 12 / 13 (92.3%) | 12 | 10.4 |
 | HUAWEI-VTY-001 | huawei-vrp | yes | error | 9 / 13 (69.2%) | 12 | 10.4 |
 | HUAWEI-VTY-002 | huawei-vrp | yes | error | 9 / 13 (69.2%) | 12 | 10.4 |
+| HUAWEI-LOG-002 | huawei-vrp | yes | warning | 11 / 13 (84.6%) | 11 | 9.6 |
+| HUAWEI-SYS-002 | huawei-vrp | yes | warning | 11 / 13 (84.6%) | 11 | 9.6 |
 | CISCO-BGP-002 | cisco-ios, cisco-nxos | yes | warning | 148 / 218 (67.9%) | 421 | 8.6 |
 | JSON-CISCO-005 | cisco-ios | yes | error | 164 / 165 (99.4%) | 281 | 8.5 |
 | CISCO-BGP-004 | cisco-ios, cisco-nxos | yes | warning | 145 / 218 (66.5%) | 415 | 8.4 |
 | VYOS-IF-001 | vyos | yes | warning | 56 / 57 (98.2%) | 123 | 8.2 |
 | NXOS-DATA-002 | cisco-nxos | yes | warning | 52 / 53 (98.1%) | 129 | 8.0 |
+| HUAWEI-LOG-001 | huawei-vrp | yes | warning | 9 / 13 (69.2%) | 9 | 7.8 |
 | ARISTA-BGP-002 | arista-eos | yes | warning | 157 / 226 (69.5%) | 368 | 7.1 |
-| JUN-BGP-003 | juniper-junos | yes | warning | 240 / 314 (76.4%) | 1816 | 6.4 |
-| ARISTA-BGP-001 | arista-eos | yes | warning | 125 / 226 (55.3%) | 297 | 5.8 |
-| CISCO-BGP-003 | cisco-ios, cisco-nxos | yes | warning | 111 / 218 (50.9%) | 267 | 5.4 |
 
 ### Rules firing on more than 90% of their vendor's device files (likely false positives or posture defaults)
 
@@ -658,7 +711,13 @@ Snippets exercise syntax, not whole devices: detection is expected to be weaker 
 | NXOS-SNMP-002 | cisco-nxos | yes | info | 53 / 53 (100.0%) | 53 | 3.3 |
 | PAN-HA-001 | paloalto-panos | yes | info | 27 / 27 (100.0%) | 27 | 2.0 |
 | PAN-SYS-004 | paloalto-panos | yes | error | 27 / 27 (100.0%) | 27 | 2.0 |
+| ARISTA-CTRL-001 | arista-eos | yes | warning | 225 / 226 (99.6%) | 225 | 4.4 |
+| ARISTA-MGMT-007 | arista-eos | yes | warning | 225 / 226 (99.6%) | 225 | 4.4 |
+| ARISTA-MGMT-013 | arista-eos | yes | warning | 225 / 226 (99.6%) | 225 | 4.4 |
 | JSON-CISCO-005 | cisco-ios | yes | error | 164 / 165 (99.4%) | 281 | 8.5 |
+| ARI-SYS-003 | arista-eos | yes | warning | 224 / 226 (99.1%) | 224 | 4.3 |
+| ARI-SYS-004 | arista-eos | yes | info | 224 / 226 (99.1%) | 224 | 4.3 |
+| NET-SVC-002 | cisco-ios | yes | error | 163 / 165 (98.8%) | 163 | 4.9 |
 | VYOS-IF-001 | vyos | yes | warning | 56 / 57 (98.2%) | 123 | 8.2 |
 | NXOS-AAA-001 | cisco-nxos | yes | warning | 52 / 53 (98.1%) | 52 | 3.2 |
 | NXOS-DATA-002 | cisco-nxos | yes | warning | 52 / 53 (98.1%) | 129 | 8.0 |
@@ -687,7 +746,7 @@ Snippets exercise syntax, not whole devices: detection is expected to be weaker 
 
 None.
 
-Rules with fewer than 10 applicable device files (not assessed): 223.
+Rules with fewer than 10 applicable device files (not assessed): 221.
 
 ### Rule execution errors
 
