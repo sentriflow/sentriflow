@@ -88,6 +88,11 @@ export function lineNote(total: number, shown: number): string {
   return `${n}, ${total === 1 ? '' : 'all '}hidden by the severity filter`;
 }
 
+/** A gutter mark's description, its line's findings in full: "error NET-SEC-004: Plaintext password … warning …". */
+export function lineDescription(f: readonly UiFinding[]): string {
+  return f.map((x) => `${x.level} ${x.ruleId}: ${x.message}`).join(' ');
+}
+
 /** A gutter mark's accessible name: "Line 12: 1 error, 1 warning. Show findings". */
 export function markLabel(line: number, f: readonly UiFinding[]): string {
   return `Line ${line}: ${counts(f)}. Show findings`;

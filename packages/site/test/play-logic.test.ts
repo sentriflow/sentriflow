@@ -10,6 +10,7 @@ import {
   skippedLines,
   testedOn,
   findingsByLine,
+  lineDescription,
   lineNote,
   markLabel,
   lineRange,
@@ -87,6 +88,13 @@ test('lineNote counts a line\'s findings and says how many the severity filter h
   expect(lineNote(6, 2)).toBe('6 findings, 4 hidden by the severity filter');
   expect(lineNote(1, 0)).toBe('1 finding, hidden by the severity filter');
   expect(lineNote(3, 0)).toBe('3 findings, all hidden by the severity filter');
+});
+
+test('lineDescription lists every finding of a line in full, in order', () => {
+  expect(lineDescription([{ ruleId: 'A-1', level: 'error', message: 'Use "x <y>".', line: 3 }, { ruleId: 'B-2', level: 'info', message: 'm', line: 3 }])).toBe(
+    'error A-1: Use "x <y>". info B-2: m',
+  );
+  expect(lineDescription([])).toBe('');
 });
 
 test('markLabel names the line and its counts per level', () => {
