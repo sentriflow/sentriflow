@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-05
+
 ### Breaking
 
 New findings that can fail a CI run with `--fail-on`. A setting that is missing is reported once per configuration, marked absent, usually at its first statement; a fragment (no `hostname` or the platform's equivalent) is not reported for it.

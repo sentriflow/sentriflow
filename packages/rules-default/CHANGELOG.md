@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-05
+
 The root CHANGELOG.md lists every rule change in this release, with the ten rules that are removed (`ARUWLC-WLAN-002`, `HUAWEI-SSH-001`, `HUAWEI-AAA-002`, `HUAWEI-OSPF-002`, `ARI-SEC-001`, `ARISTA-MGMT-004`, `JUN-SEC-001`, `NOKIA-BGP-004`, `FGT-PROF-003`, `NET-VLAN-001`).
 
 ## [0.13.0] - 2026-12-04
