@@ -8478,6 +8478,7 @@ interface 1/1/1
 `,
         pass: `hostname core-sw-01
 ntp server 192.0.2.1
+ntp enable
 interface 1/1/1
     no shutdown
 `,
@@ -8519,6 +8520,46 @@ interface 1/1/1
 aaa authentication login default group tacacs local
 interface 1/1/1
     no shutdown
+`,
+    },
+    // ---- Aruba: shared SNMP community, Telnet and server key checks
+    'ARU-SEC-002': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+snmp-server vrf mgmt
+snmp-server community public
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+snmp-server vrf mgmt
+snmp-server community ops-ro
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-SEC-003': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+no telnet-server
+`,
+    },
+    'ARU-RAD-001': {
+        vendor: 'aoscx',
+        fail: `radius-server host 192.0.2.30 vrf mgmt
+`,
+        pass: `radius-server host 192.0.2.30 key ciphertext AQBapQ== vrf mgmt
+`,
+    },
+    'ARU-TAC-001': {
+        vendor: 'aoscx',
+        fail: `tacacs-server host 192.0.2.30 vrf mgmt
+`,
+        pass: `tacacs-server host 192.0.2.30 key ciphertext AQBapQ== vrf mgmt
 `,
     },
     'AOSSW-SEC-003': {
