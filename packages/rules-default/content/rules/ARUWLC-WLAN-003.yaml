@@ -1,1 +1,9 @@
-title: "SSID profiles should have ESSID configured"
+title: "SSID profiles should set an ESSID"
+checks: |
+  Reads each AOS 8 service set identifier (SSID) profile (`wlan ssid-profile`) and reports an `error` on the profile when it has no line starting with `essid` followed by a name. An empty name (`essid ""`) is reported too; any other name passes, with or without quotation marks.
+
+  In HPE's AOS 8 CLI reference, `essid` sets the extended service set identifier (ESSID), the name that identifies the wireless network, at most 32 characters long; the entry lists no default value for it (p. 3937).
+sources:
+  - title: "AOS-8 CLI Reference Guide: wlan ssid-profile essid, p. 3937"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+topic: ssid-name

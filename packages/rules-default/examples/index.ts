@@ -6921,6 +6921,145 @@ no web-management plaintext
 `,
     },
     // ---- Aruba WLC (ArubaOS): ported rules
+    'ARUWLC-WLAN-001': {
+        vendor: 'arubawlc',
+        fail: `wlan ssid-profile "guest"
+   essid "Guest"
+   opmode opensystem
+!
+`,
+        pass: `wlan ssid-profile "guest"
+   essid "Guest"
+   opmode wpa2-aes
+!
+`,
+    },
+    'ARUWLC-WLAN-003': {
+        vendor: 'arubawlc',
+        fail: `wlan ssid-profile "corp"
+   opmode wpa2-aes
+!
+`,
+        pass: `wlan ssid-profile "corp"
+   essid "Corp"
+   opmode wpa2-aes
+!
+`,
+    },
+    'ARUWLC-VAP-001': {
+        vendor: 'arubawlc',
+        fail: `wlan virtual-ap "corp"
+   ssid-profile "corp"
+   vlan 10
+!
+`,
+        pass: `wlan virtual-ap "corp"
+   aaa-profile "corp-aaa"
+   ssid-profile "corp"
+   vlan 10
+!
+`,
+    },
+    'ARUWLC-VAP-002': {
+        vendor: 'arubawlc',
+        fail: `wlan virtual-ap "corp"
+   aaa-profile "corp-aaa"
+   vlan 10
+!
+`,
+        pass: `wlan virtual-ap "corp"
+   aaa-profile "corp-aaa"
+   ssid-profile "corp"
+   vlan 10
+!
+`,
+    },
+    'ARUWLC-VAP-003': {
+        vendor: 'arubawlc',
+        fail: `wlan virtual-ap "corp"
+   aaa-profile "corp-aaa"
+   ssid-profile "corp"
+!
+`,
+        pass: `wlan virtual-ap "corp"
+   aaa-profile "corp-aaa"
+   ssid-profile "corp"
+   vlan 10
+!
+`,
+    },
+    'ARUWLC-AAA-001': {
+        vendor: 'arubawlc',
+        fail: `aaa authentication-server radius "rad1"
+   key ********
+!
+`,
+        pass: `aaa authentication-server radius "rad1"
+   host 192.0.2.20
+   key ********
+!
+`,
+    },
+    'ARUWLC-AAA-002': {
+        vendor: 'arubawlc',
+        fail: `aaa authentication-server radius "rad1"
+   host 192.0.2.20
+!
+`,
+        pass: `aaa authentication-server radius "rad1"
+   host 192.0.2.20
+   key ********
+!
+`,
+    },
+    'ARUWLC-AAA-003': {
+        vendor: 'arubawlc',
+        fail: `aaa server-group "corp-sg"
+   allow-fail-through
+!
+`,
+        pass: `aaa server-group "corp-sg"
+   auth-server rad1
+   allow-fail-through
+!
+`,
+    },
+    'ARUWLC-AP-001': {
+        vendor: 'arubawlc',
+        fail: `ap-group "campus"
+   regulatory-domain-profile "AU"
+!
+`,
+        pass: `ap-group "campus"
+   virtual-ap "corp"
+   regulatory-domain-profile "AU"
+!
+`,
+    },
+    'ARUWLC-AP-002': {
+        vendor: 'arubawlc',
+        fail: `ap-group "campus"
+   virtual-ap "corp"
+!
+`,
+        pass: `ap-group "campus"
+   virtual-ap "corp"
+   regulatory-domain-profile "AU"
+!
+`,
+    },
+    'ARUWLC-RF-002': {
+        vendor: 'arubawlc',
+        fail: `rf dot11a-radio-profile "a-radio"
+   beacon-period 100
+!
+`,
+        pass: `rf dot11a-radio-profile "a-radio"
+   arm-profile "arm-default"
+   beacon-period 100
+!
+`,
+    },
     'ARU-WLC-001': {
         vendor: 'arubawlc',
         fail: `control-plane-security
