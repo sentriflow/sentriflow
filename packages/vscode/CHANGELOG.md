@@ -14,7 +14,8 @@ Published as pre-release 0.7.0 for testing; the stable release follows when the 
 - A vendor switch now applies per file vendor, also in packs from other extensions: turning off `cisco-ios` stops a rule shared by IOS and NX-OS on IOS files only (such a rule was skipped only when all its vendors were off).
 - `sentriflow.disabledRules` now also turns off custom rules, and `sentriflow.customRules.disabledRules` turns off a rule of any pack: both lists are one set of disabled rule ids.
 - The By Tag section now lists the rules of a pack that is turned off, shown as disabled, instead of leaving them out.
-- Pack nodes in the Rules view show the state of their rules (enabled, partly disabled or disabled), not only the pack switch, and **Enable** on a pack turns all its rules back on.
+- Pack nodes in the Rules view show the state of their rules (enabled, partly disabled or disabled), not only the pack switch. **Enable** on a pack that is turned off only turns it back on, keeping its vendor, category and rule switches; on a pack that is on but partly disabled it turns all its rules on, including rules disabled one by one. **SentriFlow: Show Rule Packs** and **Toggle Pack** do the same as the Rules view: **Disable Pack** on a pack from another extension now turns the pack off instead of turning off each of its vendors.
+- An **Enable** that cannot turn anything on (because another rule pack asks to disable the rules, the pack is off, or a custom rule names no vendor) changes no setting and says why.
 
 ### Fixed
 - Turning off a vendor in the built-in `sf-default` pack now stops its rules in scans; it was saved but ignored.

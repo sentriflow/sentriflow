@@ -125,7 +125,9 @@ export class RuleTreeItem extends vscode.TreeItem {
 
       case 'category':
         this.iconPath = new vscode.ThemeIcon('shield', color);
-        this.tooltip = `Category: ${this.categoryId} (${words})\n\nThe switch applies to the whole pack, under every vendor.`;
+        this.tooltip = this.vendorId !== undefined && this.vendorId !== COMMON_VENDOR
+          ? `Category: ${this.categoryId} (${words} for ${this.vendorId} files)\n\nEnable turns its ${this.vendorId} rules on for ${this.vendorId} files. Disable turns the category off for the whole pack, under every vendor.`
+          : `Category: ${this.categoryId} (${words})\n\nThe switch applies to the whole pack, under every vendor.`;
         break;
 
       case 'rule': {
@@ -495,7 +497,12 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
         vendorId, // Store parent vendor (vendor-category mode)
         category,
       );
-      item.applyGroupState(this.stateOf(categoryRuleList, packName, sources));
+      // Under a vendor node, the state for that vendor's files, like the vendor node
+      item.applyGroupState(
+        vendorId !== undefined
+          ? vendorGroupStateOf(categoryRuleList, packName, this.defaultPackName(), sources, vendorId)
+          : this.stateOf(categoryRuleList, packName, sources)
+      );
       return item;
     });
   }

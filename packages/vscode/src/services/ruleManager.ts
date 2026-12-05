@@ -18,7 +18,6 @@ import {
   listForScope,
   normalizePackOverrides,
   packOverridesForScope,
-  planComeBack,
   selectActiveRules,
   updateDisabledRules,
 } from './ruleState';
@@ -204,36 +203,32 @@ function idsOfOtherPacks(packName: string): Set<string> {
   return ids;
 }
 
-/** What enabling a group did: the plan written, and the other rules that came back with it. */
-export interface EnableResult {
-  readonly plan: EnableRulePlan;
-  /** Other rules of the pack whose state went up (partly disabled ones come fully back). */
-  readonly comeBack: readonly string[];
-  /** Whether any setting changed. */
-  readonly changed: boolean;
-}
-
 /**
- * Turn `rules` of `packName` fully on (a pack, a rule, or the rules of a
- * vendor or category node): the plan from `enableGroupPlan`, written as one
- * `packOverrides` update and one update per disabled-rules setting. Pass
- * `vendorId` for a vendor node, whose rules are turned on for that vendor's
- * files. Ids that another pack also provides are never added to the
- * disabled list (it is global by id).
+ * The plan that turns `rules` of `packName` fully on (see `enableGroupPlan`),
+ * computed against `sources`. Pass `vendorId` for a vendor node, or a
+ * category node under one, whose rules are turned on for that vendor's files.
+ * Ids that another pack also provides are never added to the disabled list
+ * (it is global by id).
  */
-export async function enableRulesInPack(
+export function planEnable(
   packName: string,
   rules: readonly IRule[],
   packRules: readonly IRule[],
+  sources: DisableSources,
   vendorId?: string
-): Promise<EnableResult> {
-  const state = getState();
-  const sources = readDisableSources();
-  const plan = enableGroupPlan(rules, packName, state.defaultPack.name, packRules, sources, {
+): EnableRulePlan {
+  return enableGroupPlan(rules, packName, getState().defaultPack.name, packRules, sources, {
     vendorId,
     otherPackIds: idsOfOtherPacks(packName),
   });
-  const comeBack = planComeBack(plan, rules, packName, state.defaultPack.name, packRules, sources);
+}
+
+/**
+ * Write an enable plan: one `packOverrides` update for the switches, one
+ * update per disabled-rules setting for the ids. Returns whether anything
+ * changed.
+ */
+export async function writeEnablePlan(packName: string, plan: EnableRulePlan): Promise<boolean> {
   let changed = false;
   if (plan.enableVendors.length > 0 || plan.enableCategories.length > 0) {
     changed = await updatePackOverride(packName, {
@@ -241,10 +236,33 @@ export async function enableRulesInPack(
       enableCategories: plan.enableCategories,
     });
   }
-  changed =
+  return (
     (await updateRuleIds(packName, { enable: plan.enableRules, disable: plan.disableRules })) ||
-    changed;
-  return { plan, comeBack, changed };
+    changed
+  );
+}
+
+/**
+ * Turn a pack's own switch on or off: `enableDefaultRules` for the built-in
+ * pack, `customRules.enabled` for custom rules, `blockedPacks` for the others.
+ * The pack's vendor, category and rule switches are left as they are, so
+ * off then on is an exact round trip. Returns whether the setting changed.
+ */
+export async function setPackSwitch(packName: string, on: boolean): Promise<boolean> {
+  const config = vscode.workspace.getConfiguration('sentriflow');
+  const key =
+    packName === getState().defaultPack.name
+      ? 'enableDefaultRules'
+      : packName === CUSTOM_RULES_PACK
+        ? 'customRules.enabled'
+        : undefined;
+  if (key) {
+    if (config.get<boolean>(key, true) === on) return false;
+    await config.update(key, on, settingsTarget());
+    return true;
+  }
+  const blocked = updateDisabledRules(config.get<string[]>('blockedPacks', []), [packName], !on);
+  return writeListSetting('blockedPacks', blocked);
 }
 
 // ============================================================================

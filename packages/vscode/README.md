@@ -89,8 +89,9 @@ Rules are listed by pack, then by vendor (or by category; see `sentriflow.treeGr
 <!-- rule-sample:end -->
 
 - Use the inline toggle to enable or disable a pack, a vendor within a pack, a category within a pack or a single rule. A vendor switch applies to files of that vendor: turning off `cisco-ios` stops a rule shared by IOS and NX-OS on IOS files only. A category switch applies to the whole pack, also when you use it under a vendor.
-- Every pack, category and tag node shows the effective state of its rules, whichever way they were turned off (by rule, vendor, category or pack): *enabled*, *disabled* or *partly disabled*. A vendor node shows the state for that vendor's files, so it shows *disabled* when its switch is off even while rules it shares with other vendors still run for them. A partly disabled node offers both **Enable** and **Disable**, and a rule that runs for some of its vendors only is marked `(partly disabled)`.
-- **Enable** turns every rule under the node fully on (on a vendor node, for that vendor's files). Enabling one rule under a disabled vendor or category turns that vendor or category back on and adds the group's other fully disabled rules to `sentriflow.disabledRules`, so they stay off. Rules shared with other vendors, which were off only on that vendor's files, come back on with it, because `sentriflow.disabledRules` applies to every vendor. The message says how many rules come back and how many stay off.
+- Every pack, category and tag node shows the effective state of its rules, whichever way they were turned off (by rule, vendor, category or pack): *enabled*, *disabled* or *partly disabled*. A vendor node, and a category under a vendor node, shows the state for that vendor's files, so a vendor node shows *disabled* when its switch is off even while rules it shares with other vendors still run for them. A partly disabled node offers both **Enable** and **Disable**, and a rule that runs for some of its vendors only is marked `(partly disabled)`.
+- **Enable** turns every rule under the node fully on (on a vendor node, and on a category under a vendor node, for that vendor's files). Enabling one rule under a disabled vendor or category turns that vendor or category back on and adds the group's other fully disabled rules to `sentriflow.disabledRules`, so they stay off. Rules that were off only on that vendor's files, and rules whose id another pack also provides, come back on with it, because `sentriflow.disabledRules` applies to every vendor and every pack. Enabling a rule that is off for another of its vendors turns that vendor back on too. The message says what was turned on, how many rules come back and how many stay off.
+- **Disable** then **Enable** on a pack is a round trip: while a pack is turned off, Enable only turns it back on and keeps its vendor, category and rule switches. Enable on a pack that is on but partly disabled turns all its rules on, including rules disabled one by one. An Enable that cannot turn anything on (for example because another rule pack asks to disable those rules) changes nothing and says why.
 - Right-click a rule to copy its id, copy it to your custom rules or view its details.
 - The **By Tag** section groups rules by tag; a rule with several tags appears under each. Hide it with `sentriflow.showTagsSection` or narrow it with **SentriFlow: Filter Tags by Type...**.
 
@@ -222,6 +223,8 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 | `sentriflow.customRules.enabled` | Load custom rules from `~/.sentriflow/rules/*.json` | `true` |
 | `sentriflow.customRules.disabledRules` | Custom rule ids to disable | `[]` |
 | `sentriflow.debug` | Write debug output to the SentriFlow output channel | `false` |
+
+When a folder is open, enabling or disabling from the Rules view, the Settings view or **SentriFlow: Show Rule Packs** writes the full value of the setting to the workspace settings, including entries that came from your user settings: VS Code does not merge list or object settings across user and workspace settings.
 
 `sentriflow.disabledRules` also accepts comma-separated ids in one entry:
 

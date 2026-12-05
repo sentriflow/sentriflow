@@ -8,31 +8,18 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { getAvailableVendorInfo, getVendor, detectVendorWithConfidence } from '@sentriflow/core';
-import type { IRule } from '@sentriflow/core';
 import { allRules } from '@sentriflow/rules-default';
 import { RuleTreeItem } from '../providers/RulesTreeProvider';
 import { getState } from '../state/context';
 import {
   getDisabledRulesSet,
-  enableRulesInPack,
   readDisableSources,
-  settingsTarget,
   toggleRule as toggleRuleService,
-  updatePackOverride,
-  updateRuleIds,
-  writeListSetting,
 } from '../services/ruleManager';
-import type { EnableResult } from '../services/ruleManager';
-import {
-  CUSTOM_RULES_PACK,
-  namesNoVendor,
-  ruleState,
-  ruleVendors,
-  updateDisabledRules,
-  vendorGroupStateOf,
-} from '../services/ruleState';
-import type { DisableSources, RuleState } from '../services/ruleState';
-import { rescanActiveEditor, scheduleScan, runScan } from '../services/scanner';
+import { ruleVendors } from '../services/ruleState';
+import type { RuleState } from '../services/ruleState';
+import { disableNode, enableNode } from './ruleToggles';
+import { scheduleScan, runScan } from '../services/scanner';
 import { updateVendorStatusBar } from '../ui/statusBar';
 import { saveDocumentVendorOverrides } from '../extension';
 import { formatSelectors, getUniqueCategoriesFromRules } from '../utils/helpers';
@@ -63,236 +50,20 @@ const STATE_LABELS: Record<RuleState, string> = {
   partial: 'Partly disabled',
 };
 
-/** `'a'`, `'a' and 'b'`, `'a', 'b' and 'c'`. */
-function quotedList(values: readonly string[]): string {
-  const quoted = values.map((v) => `'${v}'`);
-  if (quoted.length <= 1) return quoted.join('');
-  return `${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1] ?? ''}`;
-}
-
-/** `1 other rule` / `3 other rules`. */
-function otherRules(count: number): string {
-  return `${count} other ${count === 1 ? 'rule' : 'rules'}`;
-}
-
 /**
- * What an enable did, for the confirmation message: the switches turned back
- * on, how many other rules come back with them (rules that were off only on
- * that vendor's files run again everywhere, since the disabled list is global
- * by id), and how many other rules stay disabled.
- */
-function describeEnable(result: EnableResult): string {
-  const { plan, comeBack } = result;
-  const parts: string[] = [];
-  if (plan.enableVendors.length > 0) {
-    parts.push(`${plan.enableVendors.length > 1 ? 'vendors' : 'vendor'} ${quotedList(plan.enableVendors)} enabled`);
-  }
-  if (plan.enableCategories.length > 0) {
-    parts.push(`${plan.enableCategories.length > 1 ? 'categories' : 'category'} ${quotedList(plan.enableCategories)} enabled`);
-  }
-  if (comeBack.length > 0) {
-    parts.push(`${otherRules(comeBack.length)} ${comeBack.length === 1 ? 'comes' : 'come'} back with it`);
-  }
-  if (plan.disableRules.length > 0) {
-    parts.push(`${otherRules(plan.disableRules.length)} ${plan.disableRules.length === 1 ? 'stays' : 'stay'} disabled`);
-  }
-  return parts.length > 0 ? ` - ${parts.join(', ')}` : '';
-}
-
-/** Whether `rule` is on: for `vendorId`'s files on a vendor node, otherwise for every vendor. */
-function isOn(rule: IRule, packName: string, sources: DisableSources, vendorId: string | undefined): boolean {
-  const defaultPack = getState().defaultPack.name;
-  const state =
-    vendorId !== undefined
-      ? vendorGroupStateOf([rule], packName, defaultPack, sources, vendorId)
-      : ruleState(rule, packName, defaultPack, sources);
-  return state === 'enabled';
-}
-
-/**
- * After an enable, say why rules that are still off cannot be turned on from
- * here: they name no vendor, their pack is off, or a registered pack's
- * `disables` request names them. Returns whether every rule is on.
- */
-function explainStillOff(rules: readonly IRule[], packName: string, vendorId?: string): boolean {
-  const state = getState();
-  const sources = readDisableSources();
-  const off = rules.filter((rule) => !isOn(rule, packName, sources, vendorId));
-  if (off.length === 0) return true;
-
-  const noVendor = off.filter(namesNoVendor);
-  if (noVendor.length > 0) {
-    vscode.window.showWarningMessage(
-      `SENTRIFLOW: ${quotedList(noVendor.map((r) => r.id))} ${noVendor.length === 1 ? 'names' : 'name'} no vendor ("vendor": []), so ${noVendor.length === 1 ? 'it never runs' : 'they never run'}. Name the vendors in the custom rules file, or remove the empty list.`
-    );
-  }
-  if (sources.packsOff.has(packName)) {
-    vscode.window.showWarningMessage(
-      `SENTRIFLOW: Pack '${packName}' is disabled, so its rules do not run. Enable the pack to run them.`
-    );
-  } else if (packName === state.defaultPack.name) {
-    const withoutRequests: DisableSources = {
-      ...sources,
-      defaultRequests: { all: false, rules: new Set(), vendors: new Set() },
-    };
-    const requested = off.filter((rule) => isOn(rule, packName, withoutRequests, vendorId));
-    if (requested.length > 0) {
-      // Name the packs whose own request keeps one of these rules off
-      const askers = Array.from(state.registeredPacks.values())
-        .filter((pack) => {
-          const d = pack.disables;
-          if (!d) return false;
-          const only: DisableSources = {
-            ...withoutRequests,
-            defaultRequests: {
-              all: d.all === true,
-              rules: new Set(d.rules ?? []),
-              vendors: new Set<string>(d.vendors ?? []),
-              vendorRuleIds: sources.defaultRequests.vendorRuleIds,
-            },
-          };
-          return requested.some((rule) => !isOn(rule, packName, only, vendorId));
-        })
-        .map((pack) => pack.name);
-      const one = requested.length === 1;
-      vscode.window.showWarningMessage(
-        `SENTRIFLOW: ${requested.length} built-in ${one ? 'rule stays' : 'rules stay'} off because the rule pack ${quotedList(askers)} ${askers.length > 1 ? 'ask' : 'asks'} to disable ${one ? 'it' : 'them'}. Disable that pack to run ${one ? 'it' : 'them'}.`
-      );
-    }
-  }
-  return false;
-}
-
-/**
- * Disable a tree item (pack, vendor, category or rule). Vendor and category
- * switches are pack-wide: a vendor switch applies to that vendor's files, a
- * category switch to the whole pack, also when the node sits under a vendor.
- * Nothing is written, and the message says so, when the switch is already off.
+ * Disable a tree item (pack, vendor, category or rule); see `disableNode`.
  */
 export async function cmdDisableTreeItem(item: RuleTreeItem): Promise<void> {
   if (!item) return;
-
-  const state = getState();
-  const packName = item.packName;
-
-  switch (item.itemType) {
-    case 'pack': {
-      if (!packName) return;
-      if (!(await setPackSwitch(packName, false))) {
-        vscode.window.showInformationMessage(`SENTRIFLOW: Pack '${packName}' is already disabled`);
-      } else if (packName === DEFAULT_PACK_NAME) {
-        vscode.window.showInformationMessage(`SENTRIFLOW: Default rules disabled`);
-      } else if (packName === CUSTOM_RULES_PACK) {
-        vscode.window.showInformationMessage(`SENTRIFLOW: Custom rules disabled`);
-      } else {
-        vscode.window.showInformationMessage(`SENTRIFLOW: Pack '${packName}' disabled`);
-      }
-      break;
-    }
-
-    case 'vendor': {
-      const vendorId = item.vendorId;
-      if (!packName || !vendorId) return;
-      const changed = await updatePackOverride(packName, { disableVendors: [vendorId] });
-      vscode.window.showInformationMessage(
-        changed
-          ? `SENTRIFLOW: Vendor '${vendorId}' in pack '${packName}' disabled (applies to ${vendorId} files)`
-          : `SENTRIFLOW: Vendor '${vendorId}' in pack '${packName}' is already disabled`
-      );
-      break;
-    }
-
-    case 'category': {
-      const categoryId = item.categoryId;
-      if (!packName || !categoryId) return;
-      const changed = await updatePackOverride(packName, { disableCategories: [categoryId] });
-      vscode.window.showInformationMessage(
-        changed
-          ? `SENTRIFLOW: Category '${categoryId}' in pack '${packName}' disabled (applies to the whole pack)`
-          : `SENTRIFLOW: Category '${categoryId}' in pack '${packName}' is already disabled`
-      );
-      break;
-    }
-
-    case 'rule': {
-      if (!item.rule) return;
-      await updateRuleIds(packName, { disable: [item.rule.id] });
-      break;
-    }
-  }
-  state.rulesTreeProvider.refresh();
-  rescanActiveEditor();
+  await disableNode(item);
 }
 
 /**
- * Turn a pack's own switch on or off: `enableDefaultRules` for the built-in
- * pack, `customRules.enabled` for custom rules, `blockedPacks` for the others.
- * Returns whether the setting changed.
- */
-async function setPackSwitch(packName: string, on: boolean): Promise<boolean> {
-  const config = vscode.workspace.getConfiguration('sentriflow');
-  const key =
-    packName === DEFAULT_PACK_NAME
-      ? 'enableDefaultRules'
-      : packName === CUSTOM_RULES_PACK
-        ? 'customRules.enabled'
-        : undefined;
-  if (key) {
-    if (config.get<boolean>(key, true) === on) return false;
-    await config.update(key, on, settingsTarget());
-    return true;
-  }
-  const blocked = updateDisabledRules(config.get<string[]>('blockedPacks', []), [packName], !on);
-  return writeListSetting('blockedPacks', blocked);
-}
-
-/**
- * Enable a tree item (pack, vendor, category or rule). The item's rules are
- * turned fully on (a vendor node's for that vendor's files): the pack switch
- * and the vendor and category switches they need come back on, their ids
- * leave the disabled list, and the other rules that were fully off and would
- * come on through those switches are added to the disabled list, so they stay
- * off. Rules that were off only on that vendor's files come back too, because
- * the disabled list is global by id; the message counts them.
+ * Enable a tree item (pack, vendor, category or rule); see `enableNode`.
  */
 export async function cmdEnableTreeItem(item: RuleTreeItem): Promise<void> {
   if (!item) return;
-
-  const state = getState();
-  const packName = item.packName;
-  if (!packName) return;
-  if (!['pack', 'vendor', 'category', 'rule'].includes(item.itemType)) return;
-
-  const provider = state.rulesTreeProvider;
-  const packRules = provider.getPackRules(packName);
-  const switchChanged = item.itemType === 'pack' ? await setPackSwitch(packName, true) : false;
-  const rules =
-    item.itemType === 'pack'
-      ? packRules
-      : item.rule
-        ? [item.rule]
-        : provider.getNodeRules(packName, item.vendorId, item.categoryId);
-  const vendorScope = item.itemType === 'vendor' ? item.vendorId : undefined;
-  const result = await enableRulesInPack(packName, rules, packRules, vendorScope);
-
-  const what =
-    item.itemType === 'pack'
-      ? `Pack '${packName}'`
-      : item.itemType === 'rule'
-        ? `Rule '${item.rule?.id ?? item.label}'`
-        : item.itemType === 'vendor'
-          ? `Vendor '${item.vendorId ?? item.label}' in pack '${packName}'`
-          : `Category '${item.categoryId ?? item.label}' in pack '${packName}'`;
-
-  const allOn = explainStillOff(rules, packName, vendorScope);
-  if (switchChanged || result.changed) {
-    vscode.window.showInformationMessage(`SENTRIFLOW: ${what} enabled${describeEnable(result)}`);
-  } else if (allOn) {
-    vscode.window.showInformationMessage(`SENTRIFLOW: ${what} is already enabled`);
-  }
-
-  state.rulesTreeProvider.refresh();
-  rescanActiveEditor();
+  await enableNode(item);
 }
 
 /**

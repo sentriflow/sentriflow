@@ -14,6 +14,7 @@ const { initState } = await import('../src/state/context');
 const ruleManager = await import('../src/services/ruleManager');
 const { RulesTreeProvider } = await import('../src/providers/RulesTreeProvider');
 const commands = await import('../src/commands/rules');
+const toggles = await import('../src/commands/ruleToggles');
 const { allRules, getRulesByVendor } = await import('@sentriflow/rules-default');
 
 const DEFAULT = 'sf-default';
@@ -278,7 +279,19 @@ describe('vendor switches', () => {
     expect(ruleNode(R_COMMON.id, 'common').state).toBe('enabled');
     registeredPacks.set('Asker', { name: 'Asker', version: '1', publisher: 't', priority: 10, rules: [], disables: { vendors: ['cisco-ios'] } });
     expect(ruleNode(R_COMMON.id, 'common').state).toBe('partial');
+    // the common vendor node holds rules for every vendor: partly disabled too
+    expect(vendorNode('common').state).toBe('partial');
     expect(scanIds('cisco-ios')).not.toContain(R_COMMON.id);
+  });
+
+  it('a vendor node of a registered pack turns its common switch on when its rules need it', async () => {
+    const both = rule('X-BOTH', ['cisco-ios', 'common'], 'A');
+    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [both] });
+    scopes.workspace['packOverrides'] = { X: { disabledVendors: ['common'] } };
+    expect(vendorNode('cisco-ios', 'X').state).toBe('disabled');
+    await commands.cmdEnableTreeItem(vendorNode('cisco-ios', 'X'));
+    expect(effective('packOverrides')).toEqual({});
+    expect(scanIds('cisco-ios')).toContain('X-BOTH');
   });
 });
 
@@ -352,5 +365,175 @@ describe('rule ids shared between packs', () => {
     expect(scan('cisco-ios')).toContain(xVersion);
     const kept = effective('disabledRules');
     expect(Array.isArray(kept) && kept.includes(R_IOS2.id)).toBe(false);
+  });
+});
+
+describe('pack Enable', () => {
+  const tuned = (): void => {
+    scopes.workspace['packOverrides'] = {
+      [DEFAULT]: { disabledVendors: ['juniper-junos'], disabledCategories: ['Documentation'] },
+    };
+    scopes.workspace['disabledRules'] = [R_IOS.id, R_IOS2.id];
+  };
+
+  it('Disable then Enable on a pack is a round trip, and a second Enable turns every rule on', async () => {
+    tuned();
+    const before = JSON.stringify(scopes.workspace);
+    const iosBefore = scanIds('cisco-ios').length;
+    expect(packNode().state).toBe('partial');
+    await commands.cmdDisableTreeItem(packNode());
+    expect(packNode().state).toBe('disabled');
+    expect(scan('cisco-ios')).toEqual([]);
+    messages.length = 0;
+    await commands.cmdEnableTreeItem(packNode());
+    const { enableDefaultRules, ...rest } = scopes.workspace;
+    expect(enableDefaultRules).toBe(true);
+    expect(JSON.stringify(rest)).toBe(before);
+    expect(scanIds('cisco-ios').length).toBe(iosBefore);
+    expect(packNode().state).toBe('partial');
+    expect(infos()).toHaveLength(1);
+    expect(infos()[0]).toMatch(/^SENTRIFLOW: Pack 'sf-default' enabled - its own vendor, category and rule switches keep \d+ rules off; Enable the pack again to turn them on$/);
+
+    messages.length = 0;
+    await commands.cmdEnableTreeItem(packNode());
+    expect(packNode().state).toBe('enabled');
+    expect(effective('disabledRules')).toEqual([]);
+    expect(effective('packOverrides')).toEqual({});
+    expect(infos()[0]).toBe(
+      "SENTRIFLOW: Pack 'sf-default' enabled - vendor 'juniper-junos' enabled, category 'Documentation' enabled, 2 individually disabled rules enabled"
+    );
+  });
+
+  it('Show Rule Packs and Toggle Pack use the same Enable as the tree', async () => {
+    tuned();
+    await toggles.disableNode({ itemType: 'pack', packName: DEFAULT });
+    await toggles.enableNode({ itemType: 'pack', packName: DEFAULT });
+    expect(effective('disabledRules')).toEqual([R_IOS.id, R_IOS2.id]);
+    expect(packNode().state).toBe('partial');
+  });
+
+  it('pack Disable and Enable with no folder write to user settings', async () => {
+    env.folderOpen = false;
+    await commands.cmdDisableTreeItem(packNode());
+    expect(scopes.user['enableDefaultRules']).toBe(false);
+    await commands.cmdEnableTreeItem(packNode());
+    expect(scopes.user['enableDefaultRules']).toBe(true);
+    expect(scopes.workspace).toEqual({});
+    expect(infos()).toEqual(['SENTRIFLOW: Default rules disabled', "SENTRIFLOW: Pack 'sf-default' enabled"]);
+  });
+
+  it('Enable writes nothing when a rule pack asks to disable every built-in rule', async () => {
+    registeredPacks.set('Asker', { name: 'Asker', version: '1', publisher: 't', priority: 10, rules: [], disables: { all: true } });
+    scopes.user['disabledRules'] = [R_IOS.id];
+    scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledVendors: ['juniper-junos'] } };
+    scopes.workspace['enableDefaultRules'] = false;
+    const before = JSON.stringify(scopes);
+    await commands.cmdEnableTreeItem(packNode());
+    expect(JSON.stringify(scopes)).toBe(before);
+    expect(infos()).toEqual([]);
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0]).toContain("'Asker'");
+    // and with the pack switch on
+    delete scopes.workspace['enableDefaultRules'];
+    messages.length = 0;
+    await commands.cmdEnableTreeItem(packNode());
+    expect(scopes.workspace['packOverrides']).toEqual({ [DEFAULT]: { disabledVendors: ['juniper-junos'] } });
+    expect(infos()).toEqual([]);
+  });
+
+  it('a registered pack already blocked says so and writes nothing', async () => {
+    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [rule('X-1', 'cisco-ios', 'A')] });
+    scopes.workspace['blockedPacks'] = ['X'];
+    const before = JSON.stringify(scopes);
+    await toggles.disableNode({ itemType: 'pack', packName: 'X' });
+    expect(JSON.stringify(scopes)).toBe(before);
+    expect(infos()).toEqual(["SENTRIFLOW: Pack 'X' is already disabled"]);
+    await toggles.enableNode({ itemType: 'pack', packName: 'X' });
+    expect(effective('blockedPacks')).toEqual([]);
+    expect(scanIds('cisco-ios')).toContain('X-1');
+  });
+});
+
+describe('Enable that cannot turn anything on', () => {
+  it('a rule a rule pack asks to disable: nothing is written, the vendor stays off', async () => {
+    registeredPacks.set('Asker', { name: 'Asker', version: '1', publisher: 't', priority: 10, rules: [], disables: { rules: [R_IOS.id] } });
+    scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledVendors: ['cisco-ios'] } };
+    const before = JSON.stringify(scopes);
+    await commands.cmdEnableTreeItem(ruleNode(R_IOS.id, 'cisco-ios'));
+    expect(JSON.stringify(scopes)).toBe(before);
+    expect(infos()).toEqual([]);
+    expect(warnings()).toEqual([
+      "SENTRIFLOW: 1 built-in rule stays off because the rule pack 'Asker' asks to disable it. Disable that pack to run it.",
+    ]);
+  });
+
+  it('a vendor under a switched-off pack: nothing is written, the pack is named', async () => {
+    await commands.cmdDisableTreeItem(vendorNode('cisco-ios'));
+    await commands.cmdDisableTreeItem(packNode());
+    const before = JSON.stringify(scopes);
+    messages.length = 0;
+    await commands.cmdEnableTreeItem(vendorNode('cisco-ios'));
+    expect(JSON.stringify(scopes)).toBe(before);
+    expect(infos()).toEqual([]);
+    expect(warnings()).toEqual([
+      "SENTRIFLOW: Pack 'sf-default' is disabled, so its rules do not run. Enable the pack to run them.",
+    ]);
+  });
+});
+
+describe('categories under a vendor node', () => {
+  it('show and enable the state for that vendor\u2019s files', async () => {
+    const category = String(R_SHARED.category);
+    scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledVendors: ['cisco-nxos'] } };
+    grouping('vendor-category');
+    const node = (): Item =>
+      find(tree.getChildren(vendorNode('cisco-ios')), (n) => n.categoryId === category, `category ${category}`);
+    // the shared rule is off on NX-OS files only: for IOS files the category is on
+    expect(node().state).toBe('enabled');
+    scopes.workspace['disabledRules'] = [R_SHARED.id];
+    expect(node().state).not.toBe('enabled');
+    await commands.cmdEnableTreeItem(node());
+    expect(effective('disabledRules')).toEqual([]);
+    expect(effective('packOverrides')).toEqual({ [DEFAULT]: { disabledVendors: ['cisco-nxos'] } });
+    expect(node().state).toBe('enabled');
+    // a rule keeps one state in every view: partly disabled (off on NX-OS)
+    expect(find(tree.getChildren(node()), (n) => n.rule?.id === R_SHARED.id, 'shared rule').state).toBe('partial');
+  });
+});
+
+describe('registered packs whose ids are built-in', () => {
+  it('enabling a rule in pack X never keeps a built-in id off', async () => {
+    const xOwn = rule('X-OWN', 'cisco-ios', 'A');
+    const xMirror = rule(R_IOS2.id, 'cisco-ios', 'A');
+    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [xOwn, xMirror] });
+    scopes.workspace['packOverrides'] = { X: { disabledVendors: ['cisco-ios'] } };
+    expect(scan('cisco-ios')).toContain(R_IOS2);
+    await commands.cmdEnableTreeItem(ruleNode('X-OWN', 'cisco-ios', 'X'));
+    expect(effective('disabledRules')).toEqual([]);
+    expect(scan('cisco-ios')).toContain(xMirror);
+    expect(infos()[0]).toBe("SENTRIFLOW: Rule 'X-OWN' enabled - vendor 'cisco-ios' enabled, 1 other rule comes back with it");
+  });
+});
+
+describe('rule and vendor scope', () => {
+  it('a rule under a vendor node is enabled for every vendor it names', async () => {
+    scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledVendors: ['cisco-nxos'] } };
+    const node = ruleNode(R_SHARED.id, 'cisco-ios');
+    expect(node.state).toBe('partial');
+    await commands.cmdEnableTreeItem(node);
+    expect(effective('packOverrides')).toEqual({});
+    expect(scanIds('cisco-nxos')).toContain(R_SHARED.id);
+    expect(ruleNode(R_SHARED.id, 'cisco-ios').state).toBe('enabled');
+  });
+
+  it('a vendor node Enable warns only about rules still off for its own files', async () => {
+    registeredPacks.set('Asker', { name: 'Asker', version: '1', publisher: 't', priority: 10, rules: [], disables: { vendors: ['cisco-nxos'] } });
+    scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledVendors: ['cisco-ios'] } };
+    await commands.cmdEnableTreeItem(vendorNode('cisco-ios'));
+    expect(vendorNode('cisco-ios').state).toBe('enabled');
+    // shared IOS and NX-OS rules stay off on NX-OS files, which this node does not show
+    expect(ruleNode(R_SHARED.id, 'cisco-ios').state).toBe('partial');
+    expect(warnings()).toEqual([]);
+    expect(infos()).toEqual([`SENTRIFLOW: Vendor 'cisco-ios' in pack '${DEFAULT}' enabled - vendor 'cisco-ios' enabled`]);
   });
 });
