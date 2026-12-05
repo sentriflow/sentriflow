@@ -2,6 +2,11 @@ name: Release VS Code Extension
 
 on:
   workflow_dispatch:
+    inputs:
+      pre-release:
+        description: 'Publish as a pre-release (Marketplace and Open VSX pre-release channel, GitHub pre-release)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -40,13 +45,13 @@ jobs:
         working-directory: packages/vscode
         run: |
           bun run build
-          vsce package --no-dependencies
+          vsce package --no-dependencies ${{ inputs.pre-release && '--pre-release' || '' }}
 
       - name: Publish to VS Code Marketplace
         working-directory: packages/vscode
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: vsce publish --no-dependencies --packagePath sentriflow-vscode-${{ steps.version.outputs.version }}.vsix
+        run: vsce publish --no-dependencies ${{ inputs.pre-release && '--pre-release' || '' }} --packagePath sentriflow-vscode-${{ steps.version.outputs.version }}.vsix
 
       - name: Publish to Open VSX
         working-directory: packages/vscode
@@ -56,7 +61,7 @@ jobs:
           VSIX=sentriflow-vscode-${{ steps.version.outputs.version }}.vsix
           # The namespace has to exist once; creating it again fails, so a failure here is not fatal.
           npx --yes ovsx@1.4.0 create-namespace sentriflow -p "$OVSX_PAT" || echo "namespace sentriflow already exists"
-          npx --yes ovsx@1.4.0 publish "$VSIX" -p "$OVSX_PAT"
+          npx --yes ovsx@1.4.0 publish "$VSIX" ${{ inputs.pre-release && '--pre-release' || '' }} -p "$OVSX_PAT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -64,11 +69,12 @@ jobs:
           tag_name: ${{ steps.version.outputs.tag }}
           name: VS Code Extension ${{ steps.version.outputs.version }}
           files: packages/vscode/*.vsix
+          prerelease: ${{ inputs.pre-release }}
           body: |
             ## SentriFlow VS Code Extension ${{ steps.version.outputs.version }}
 
             ### Install from Marketplace
-            Search for "SentriFlow" in VS Code Extensions, or:
+            Search for "SentriFlow" in VS Code Extensions${{ inputs.pre-release && ' and choose **Switch to Pre-Release Version**' || '' }}, or:
             ```
             code --install-extension sentriflow.sentriflow-vscode
             ```

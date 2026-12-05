@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Published as pre-release 0.7.0 for testing; the stable release follows when the remaining work on this branch is done.
+
 ### Changed
 - `sentriflow.packVendorOverrides` is renamed `sentriflow.packOverrides`, and each pack entry now also holds `disabledCategories`. The old setting is not read; turn the vendors off again in the Rules view.
 - A vendor switch now applies per file vendor, also in packs from other extensions: turning off `cisco-ios` stops a rule shared by IOS and NX-OS on IOS files only (such a rule was skipped only when all its vendors were off).
