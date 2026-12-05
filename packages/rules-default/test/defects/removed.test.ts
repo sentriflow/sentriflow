@@ -1,5 +1,5 @@
 // packages/rules-default/test/defects/removed.test.ts
-// Rules from the rule defect register that could not fail are removed, and
+// Rules that could not fail are removed, and
 // content/removed-rules.yaml records each with its replacement where one exists.
 
 import { describe, expect, test } from 'bun:test';

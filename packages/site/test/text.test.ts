@@ -127,7 +127,7 @@ describe('platformsPhrase', () => {
   });
 });
 
-describe('ruleDescription range (ruling C2: 110 to 155 characters)', () => {
+describe('ruleDescription range (110 to 155 characters)', () => {
   const ids = ['A-1', 'NET-ACCESS-002', 'ARISTA-MGMT-013', 'ARISTA-VERY-LONG-RULE-ID-01'];
   for (const count of [2, 3, 12, 50, 99]) {
     for (const nameLength of [4, 26, 60]) {

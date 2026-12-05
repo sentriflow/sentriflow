@@ -60,6 +60,12 @@ export interface JudgeOnceOptions {
    * when a platform's exports have no one line that all of them carry.
    */
   alsoMarkers?: readonly AlsoMarker[];
+  /**
+   * The pass message that stands in for dropped absent findings. Default: a
+   * message saying the input is a fragment. A rule whose marker is a platform
+   * marker rather than a whole-configuration line says so here.
+   */
+  notWholeMessage?: string;
 }
 
 /** A marker statement, the statement it must sit directly under, and optionally that statement's own parent. */
@@ -158,7 +164,7 @@ export const judgeOnce =
     return [
       {
         passed: true,
-        message: FRAGMENT_MESSAGE,
+        message: options.notWholeMessage ?? FRAGMENT_MESSAGE,
         ruleId: first?.ruleId ?? '',
         nodeId: maskSecretLine(anchor),
         level: 'info',

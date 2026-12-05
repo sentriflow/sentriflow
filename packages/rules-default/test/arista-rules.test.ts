@@ -531,6 +531,8 @@ describe('Arista rules on many matching lines', () => {
 // ARISTA-CTRL-003 judged each interface against every line of the process: the
 // time grew with interfaces times process lines.
 describe('ARISTA-CTRL-003 and ARISTA-CTRL-004 scale with interfaces and process lines together', () => {
+  // 4,000 distinct /24 networks do not fit in the documentation ranges, so this
+  // timing input numbers them from 10.0.0.0/8.
   const build = (n: number, kind: 'ospf' | 'isis'): string => {
     const lines: string[] = [];
     for (let i = 0; i < n; i++) {

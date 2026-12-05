@@ -1,8 +1,8 @@
 title: "IP source routing must be disabled"
 checks: |
-  Judges the whole configuration once on Cisco IOS. An `ip source-route` line is an `error`, at that line. Otherwise a configuration with no `no ip source-route` line is an `error` at its first line, marked as a missing setting, because IOS turns source routing on by default and does not print it. `no ip source-route` passes, and so does `ip options drop`, which drops every packet with IP options, source-routed ones included; `ip options ignore` does not count.
+  Judges the whole configuration once on Cisco IOS. The last `ip source-route` or `no ip source-route` line decides: a final `ip source-route` is an `error` at that line, and a final `no ip source-route` passes. With neither line, `ip options drop` passes, because it drops every packet with IP options, source-routed ones included; `ip options ignore` does not count. Otherwise the configuration is a `warning` at its first line, marked as a missing setting, because IOS turns source routing on by default and does not print it.
 
-  A fragment with no `hostname` or `version` line is not reported for the missing line.
+  The missing line is reported only when the file shows that it is a whole IOS or IOS XE configuration: a top-level `version <major>.<minor>` line, `boot-start-marker` or `service timestamps`. A fragment, or a file detected as IOS only by its generic commands (an ASA or IOS XR export, for example), passes with a message saying it was not judged.
 why: |
   IP source routing uses the Loose Source Route or Strict Source Route option, with the Record Route option, so that the sender of an IP datagram can choose the path the packet takes through the network. Cisco's IOS hardening guide says this can be used to route traffic around security controls, and that disabling source routing is important unless the IP Options Selective Drop feature already disables IP options completely.
 

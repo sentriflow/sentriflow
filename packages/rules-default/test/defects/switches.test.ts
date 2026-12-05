@@ -1,6 +1,6 @@
 // packages/rules-default/test/defects/switches.test.ts
-// Switch rules from the rule defect register (HPE Aruba AOS-Switch, Extreme EXOS) and
-// the common address rule NET-IP-001. The register's reproductions are kept verbatim;
+// Switch rules (HPE Aruba AOS-Switch, Extreme EXOS) and
+// the common address rule NET-IP-001. Each rule has a reproduction config;
 // the other cases pin the fixed behaviour with the full message, level and line of every
 // outcome, and the exact pass message.
 
@@ -8,6 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import { ArubaAOSSwitchSchema, RuleEngine, applySuppressions, parseInlineDirectives, ruleAppliesToVendor } from '@sentriflow/core';
 import { allRules } from '../../src/index';
 import { parseExample, runExample, type ExampleVendor } from '../../examples';
+import { scalingRatio } from '../../../core/test/helpers/timing';
 import { defectSuite, type DefectCase } from './cases';
 
 const ruleOf = (id: string) => {
@@ -40,7 +41,7 @@ const bad = (line: number, message: string, level: string, absent = false): Outc
 });
 const good = (line: number, message: string): Outcome => ({ ok: true, level: undefined, line, absent: false, message });
 
-// ---- Register reproductions ---------------------------------------------------
+// ---- Reproduction configs ---------------------------------------------------
 
 const NONE = 'hostname "SW1"\nmodule 1 type j9728a\n';
 const cases: DefectCase[] = [
@@ -102,7 +103,7 @@ const cases: DefectCase[] = [
     ge-0/0/0 {
         unit 0 {
             family inet {
-                address 192.168.1.0/24;
+                address 203.0.113.0/24;
             }
         }
     }
@@ -114,7 +115,7 @@ const cases: DefectCase[] = [
         rule: 'NET-IP-001',
         vendor: 'huawei',
         name: 'vrp-masklen',
-        config: 'interface GigabitEthernet0/0/1\n ip address 192.168.1.0 24\n',
+        config: 'interface GigabitEthernet0/0/1\n ip address 203.0.113.0 24\n',
         expect: { fail: 1, level: 'error' },
     },
     {
@@ -128,11 +129,11 @@ const cases: DefectCase[] = [
         rule: 'NET-IP-001',
         vendor: 'cisco',
         name: 'network-address',
-        config: 'interface GigabitEthernet0/0\n ip address 192.168.1.0 255.255.255.0\n',
+        config: 'interface GigabitEthernet0/0\n ip address 203.0.113.0 255.255.255.0\n',
         expect: { fail: 1, level: 'error' },
     },
 ];
-defectSuite('Switch rules: register reproductions', cases);
+defectSuite('Switch rules: reproduction configs', cases);
 
 // ---- AOSSW-SEC-001 and AOSSW-SEC-002 ---------------------------------------------
 
@@ -389,11 +390,11 @@ const loop = (token: string) => `Invalid assignment: ${token} is in the loopback
 describe('NET-IP-001: every address form it reads', () => {
     test('Cisco IOS mask form: network ID, broadcast, Class E, loopback, multicast', () => {
         const cfg = (a: string) => `interface GigabitEthernet0/0\n ip address ${a}\n`;
-        expect(failures('cisco', cfg('192.168.1.0 255.255.255.0'))).toEqual([
-            bad(1, netId('192.168.1.0', '255.255.255.0'), 'error'),
+        expect(failures('cisco', cfg('203.0.113.0 255.255.255.0'))).toEqual([
+            bad(1, netId('203.0.113.0', '255.255.255.0'), 'error'),
         ]);
-        expect(failures('cisco', cfg('192.168.1.255 255.255.255.0'))).toEqual([
-            bad(1, bcast('192.168.1.255', '255.255.255.0'), 'error'),
+        expect(failures('cisco', cfg('203.0.113.255 255.255.255.0'))).toEqual([
+            bad(1, bcast('203.0.113.255', '255.255.255.0'), 'error'),
         ]);
         expect(failures('cisco', cfg('240.0.0.1 255.255.255.0'))).toEqual([bad(1, classE('240.0.0.1'), 'error')]);
         expect(failures('cisco', cfg('254.1.1.1 255.255.255.0'))).toEqual([bad(1, classE('254.1.1.1'), 'error')]);
@@ -428,7 +429,7 @@ describe('NET-IP-001: every address form it reads', () => {
 
     test('Huawei VRP mask length: network ID, broadcast, Class E, loopback, bad length', () => {
         const cfg = (a: string) => `interface GigabitEthernet0/0/1\n ip address ${a}\n`;
-        expect(failures('huawei', cfg('192.168.1.0 24'))).toEqual([bad(1, netId('192.168.1.0', '/24'), 'error')]);
+        expect(failures('huawei', cfg('203.0.113.0 24'))).toEqual([bad(1, netId('203.0.113.0', '/24'), 'error')]);
         expect(failures('huawei', cfg('198.51.100.255 24'))).toEqual([bad(1, bcast('198.51.100.255', '/24'), 'error')]);
         expect(failures('huawei', cfg('240.0.0.1 24'))).toEqual([bad(1, classE('240.0.0.1'), 'error')]);
         expect(failures('huawei', cfg('127.0.0.1 24'))).toEqual([bad(1, loop('127.0.0.1'), 'error')]);
@@ -465,7 +466,7 @@ describe('NET-IP-001: every address form it reads', () => {
     }
 }
 `;
-        expect(failures('junos', cfg('192.168.1.0/24'))).toEqual([bad(4, netId('192.168.1.0/24', '/24'), 'error')]);
+        expect(failures('junos', cfg('203.0.113.0/24'))).toEqual([bad(4, netId('203.0.113.0/24', '/24'), 'error')]);
         expect(failures('junos', cfg('198.51.100.255/24'))).toEqual([bad(4, bcast('198.51.100.255/24', '/24'), 'error')]);
         expect(failures('junos', cfg('240.0.0.1/24'))).toEqual([bad(4, classE('240.0.0.1/24'), 'error')]);
         expect(failures('junos', cfg('127.0.0.1/24'))).toEqual([bad(4, loop('127.0.0.1/24'), 'error')]);
@@ -477,7 +478,7 @@ describe('NET-IP-001: every address form it reads', () => {
 
     test('Junos display set form gives the same findings as the brace form', () => {
         const set = (a: string) => `set interfaces ge-0/0/0 unit 0 family inet address ${a}\n`;
-        expect(failures('junos', set('192.168.1.0/24'))).toEqual([bad(0, netId('192.168.1.0/24', '/24'), 'error')]);
+        expect(failures('junos', set('203.0.113.0/24'))).toEqual([bad(0, netId('203.0.113.0/24', '/24'), 'error')]);
         expect(failures('junos', set('240.0.0.1/24'))).toEqual([bad(0, classE('240.0.0.1/24'), 'error')]);
         expect(ipOut('junos', set('192.0.2.1/24'))).toEqual([good(0, 'IP address 192.0.2.1/24 is valid.')]);
     });
@@ -550,7 +551,7 @@ describe('NET-IP-001: every address form it reads', () => {
 security {
     address-book {
         global {
-            address h1 10.0.0.0/8;
+            address h1 198.51.100.0/24;
             address h2 192.0.2.0/24;
         }
     }
@@ -567,7 +568,7 @@ security {
 `;
         expect(ipOut('junos', cfg)).toEqual([]);
         const set =
-            'set security address-book global address h1 10.0.0.0/8\nset interfaces ge-0/0/0 unit 0 family inet6 address 2001:db8::/64\n';
+            'set security address-book global address h1 198.51.100.0/24\nset interfaces ge-0/0/0 unit 0 family inet6 address 2001:db8::/64\n';
         expect(ipOut('junos', set)).toEqual([]);
         // proxy-arp names an interface and lists prefixes (real export form)
         const proxyArp = 'set security nat proxy-arp interface ge-0/0/2.0 address 192.0.2.0/24\n';
@@ -592,7 +593,7 @@ security {
 firewall {
     group {
         address-group G {
-            address 10.0.0.0/8
+            address 198.51.100.0/24
         }
     }
 }
@@ -605,7 +606,7 @@ firewall {
 set interfaces ethernet eth0 address dhcp
 set interfaces ethernet eth0 address 240.0.0.1/24
 set interfaces ethernet eth0 vif 10 address 192.0.2.1/24
-set firewall group address-group G address 10.0.0.0/8
+set firewall group address-group G address 198.51.100.0/24
 `;
         expect(failures('vyos', set)).toEqual([
             bad(0, netId('192.0.2.0/24', '/24'), 'error'),
@@ -672,6 +673,7 @@ describe('NET-IP-001: what must keep passing', () => {
     const cfg = (a: string) => `interface GigabitEthernet0/0\n ip address ${a}\n`;
 
     test('documentation, private, shared, link-local, benchmark and other special-use ranges are valid hosts', () => {
+        // The private (RFC 1918) addresses are the point of this test: each range must pass as a host.
         for (const a of [
             '192.0.2.1 255.255.255.0',
             '198.51.100.1 255.255.255.0',
@@ -751,17 +753,16 @@ describe('NET-IP-001: vendors it runs on', () => {
         const build = (n: number) =>
             Array.from(
                 { length: n },
-                (_, i) => `interface Ethernet${i}\n ip address 10.${i >> 8}.${i & 255}.1 255.255.255.0\n`
+                (_, i) => `interface Ethernet${i}\n ip address 198.51.100.${(i % 250) + 1} 255.255.255.0\n`
             ).join('');
-        const time = (n: number) => {
-            const text = build(n);
-            const start = performance.now();
-            runExample(ruleOf('NET-IP-001'), 'cisco', text);
-            return performance.now() - start;
-        };
-        time(200);
-        const small = Math.max(time(1000), 1);
-        const large = time(4000);
-        expect(large / small).toBeLessThan(10);
+        const rule = ruleOf('NET-IP-001');
+        const small = build(1000);
+        const large = build(4000);
+        const { ratio } = scalingRatio(
+            () => runExample(rule, 'cisco', small),
+            () => runExample(rule, 'cisco', large),
+            3
+        );
+        expect(ratio).toBeLessThan(10);
     });
 });

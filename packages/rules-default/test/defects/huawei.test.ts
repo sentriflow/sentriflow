@@ -1,13 +1,14 @@
 // packages/rules-default/test/defects/huawei.test.ts
-// Huawei VRP rules from the rule defect register: Telnet, logging, NTP, idle
-// timeout, IS-IS authentication and SNMP. The register's reproductions are
-// kept verbatim; the other cases pin the fixed behaviour around them, with
+// Huawei VRP rules: Telnet, logging, NTP, idle timeout, IS-IS
+// authentication and SNMP. Each rule has a reproduction config; the other
+// cases pin the fixed behaviour around it, with
 // the full message, level and line of every outcome.
 
 import { describe, expect, test } from 'bun:test';
 import { HuaweiVRPSchema, applySuppressions, parseInlineDirectives } from '@sentriflow/core';
 import { allRules } from '../../src/index';
 import { runExample } from '../../examples';
+import { scalingRatio } from '../../../core/test/helpers/timing';
 import { defectSuite, type DefectCase } from './cases';
 
 const ruleOf = (id: string) => {
@@ -84,7 +85,7 @@ const MSG = {
 
 const exact = (text: string): RegExp => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
 
-// ---- Register reproductions and the brief's table --------------------------
+// ---- Reproduction configs ---------------------------------------------------
 
 const cases: DefectCase[] = [
     { rule: 'HUAWEI-SSH-002', vendor: 'huawei', name: 'telnet-on', config: 'sysname R1\ntelnet server enable\n', expect: { fail: 1, level: 'warning', message: exact(MSG.telnet('')), lines: [1], results: 1 } },
@@ -105,7 +106,7 @@ const cases: DefectCase[] = [
     { rule: 'HUAWEI-SYS-004', vendor: 'huawei', name: 'v2c-and-v3', config: 'snmp-agent\nsnmp-agent community read cipher %^%#abc%^%#\nsnmp-agent sys-info version v2c v3\nsnmp-agent usm-user v3 admin\n', expect: { fail: 1, level: 'warning', message: exact(MSG.snmpV3('read-only')), lines: [1], results: 1 } },
     { rule: 'HUAWEI-SYS-004', vendor: 'huawei', name: 'two communities', config: 'snmp-agent\nsnmp-agent community read cipher %^%#a%^%#\nsnmp-agent community write cipher %^%#b%^%#\n', expect: { fail: 2, level: 'warning', lines: [1, 2], results: 2 } },
 ];
-defectSuite('Huawei VRP defect register rows', cases);
+defectSuite('Huawei VRP rules: reproduction configs', cases);
 
 // ---- HUAWEI-SSH-002 --------------------------------------------------------
 
@@ -549,12 +550,6 @@ describe('HUAWEI-SYS-002: ntp-service disable', () => {
 // ---- Linear time ------------------------------------------------------------
 
 describe('Huawei defect rules scale linearly', () => {
-    const time = (id: string, config: string): number => {
-        const rule = ruleOf(id);
-        const start = performance.now();
-        runExample(rule, 'huawei', config);
-        return performance.now() - start;
-    };
     const build = (n: number): Record<string, string> => ({
         'HUAWEI-SSH-002': 'sysname R1\n' + 'telnet server enable\nundo telnet server enable\n'.repeat(n),
         'HUAWEI-LOG-001': 'sysname R1\n' + 'undo info-center enable\ninfo-center enable\n'.repeat(n),
@@ -567,10 +562,13 @@ describe('Huawei defect rules scale linearly', () => {
         test(`${id}: 4x the lines takes well under 10x as long`, () => {
             const small = build(1000)[id] ?? '';
             const large = build(4000)[id] ?? '';
-            time(id, small);
-            const a = Math.max(time(id, small), 1);
-            const b = time(id, large);
-            expect(b / a).toBeLessThan(10);
+            const rule = ruleOf(id);
+            const { ratio } = scalingRatio(
+                () => runExample(rule, 'huawei', small),
+                () => runExample(rule, 'huawei', large),
+                3
+            );
+            expect(ratio).toBeLessThan(10);
         });
     }
 });

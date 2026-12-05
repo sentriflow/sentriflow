@@ -2,7 +2,7 @@ title: "SSH must be set to version 2"
 checks: |
   Judges the whole configuration once on Cisco IOS. SSH counts as in use when there is an `ip ssh` line, a `crypto key generate` line, or a `line vty` whose `transport input` names `ssh` or `all` (the rule counts `all` as including SSH), in any order. With SSH in use and no `ip ssh version 2` line, the rule reports an `error` at the first line of the configuration, marked as a missing setting. `ip ssh version 1` is an `error` at that line, and `ip ssh version 2` passes.
 
-  A configuration whose `version` line is 17.10 or later passes without the line, because those IOS XE releases do not support SSH 1.99. A configuration with no sign of SSH gets no result. A fragment with no `hostname` or `version` line is not reported for the missing line. Which transports the VTY lines accept is checked by NET-MGMT-001.
+  A configuration whose `version` line is 17.10 or later passes without the line, because those IOS XE releases do not support SSH 1.99. A configuration with no sign of SSH gets no result. The missing line is reported only when the file shows that it is a whole IOS or IOS XE configuration: a top-level `version <major>.<minor>` line, `boot-start-marker` or `service timestamps`. A fragment, or a file detected as IOS only by its generic commands, passes with a message saying it was not judged. Which transports the VTY lines accept is checked by NET-MGMT-001.
 why: |
   Cisco's IOS hardening guide says SSH version 1 (SSHv1) is insecure and not standardised, and is not recommended if SSH version 2 (SSHv2) is an option. If `ip ssh version 2` is not configured explicitly, Cisco IOS enables SSH version 1.99, which allows both SSHv1 and SSHv2 connections.
 

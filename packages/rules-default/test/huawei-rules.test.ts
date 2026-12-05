@@ -99,7 +99,7 @@ ntp-service
     // Each ntp-service line scanned the whole configuration: 4.4 s for
     // 10,000 lines.
     test('is linear in the number of ntp-service lines', () => {
-      const lines = ['sysname R1', ...Array.from({ length: 10_000 }, (_, i) => `ntp-service unicast-peer 10.${(i >> 8) & 255}.${i & 255}.1`)];
+      const lines = ['sysname R1', ...Array.from({ length: 10_000 }, (_, i) => `ntp-service unicast-peer 198.51.100.${(i % 250) + 1}`)];
       for (const [last, failed] of [['ntp-service unicast-server 10.0.0.10', 0], ['ntp-service source-interface LoopBack0', 1]] as const) {
         const ast = parseHuawei([...lines, last].join('\n'));
         const start = performance.now();

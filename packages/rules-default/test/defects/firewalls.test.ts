@@ -1,9 +1,9 @@
 // packages/rules-default/test/defects/firewalls.test.ts
-// PAN-OS and FortiOS rules from the rule defect register: HA, management
+// PAN-OS and FortiOS rules: HA, management
 // access and content updates on PAN-OS; Telnet on FortiOS interfaces and the
-// admin lockout / strong crypto rule. The register's reproductions are kept
-// verbatim; the other cases pin the fixed behaviour with full messages, levels
-// and lines. PAN-OS cases also run as XML and set display (Review Focus 3).
+// admin lockout / strong crypto rule. Each rule has a reproduction config;
+// the other cases pin the fixed behaviour with full messages, levels
+// and lines. PAN-OS cases also run as XML and set display.
 
 import { describe, expect, test } from 'bun:test';
 import { allRules } from '../../src/index';
@@ -75,7 +75,7 @@ const fgtTelnet = (name: string, settings: string) =>
 
 const haStanza = (body: string): string =>
     `deviceconfig {\n    system {\n        hostname fw-edge-01;\n    }\n    high-availability {\n${body}    }\n}\n`;
-const HA_OFF = haStanza('        enabled no;\n'); // register: enabled-no
+const HA_OFF = haStanza('        enabled no;\n'); // reproduction config: enabled-no
 const HA_OK = haStanza('        enabled yes;\n        group {\n            group-id 1;\n            peer-ip 192.0.2.2;\n        }\n');
 const HA_NO_PEER = haStanza('        enabled yes;\n        group {\n            group-id 1;\n        }\n');
 const HA_NO_GROUP = haStanza('        enabled yes;\n        interface {\n            ha1 {\n                port ethernet1/15;\n            }\n        }\n');
@@ -89,7 +89,7 @@ const HA_TEMPLATE = `template {\n    branch {\n        config {\n            dev
 
 const permitted = (entries: string[]): string =>
     `deviceconfig {\n    system {\n        hostname fw;\n        permitted-ip {\n${entries.map((e) => `            ${e};\n`).join('')}        }\n    }\n}\n`;
-const SYS4_ANY = permitted(['0.0.0.0/0']); // register: any
+const SYS4_ANY = permitted(['0.0.0.0/0']); // reproduction config: any
 const templateWith = (inner: string): string =>
     `template {\n    branch {\n        config {\n            devices {\n                localhost.localdomain {\n                    deviceconfig {\n                        system {\n${inner}                        }\n                    }\n                }\n            }\n        }\n    }\n}\n`;
 
@@ -99,18 +99,18 @@ const INSTALL_T = 'every-30-mins { at 5; action download-and-install; }';
 const INSTALL_A = 'hourly { at 10; action download-and-install; }';
 const DL_T = 'every-30-mins { at 5; action download-only; }';
 const DL_A = 'hourly { at 10; action download-only; }';
-const UPD_DL = schedule(DL_T, DL_A, 'real-time;'); // register: download-only
+const UPD_DL = schedule(DL_T, DL_A, 'real-time;'); // reproduction config: download-only
 
 const fgtIface = (body: string, name = 'port1'): string =>
     `config system interface\n    edit "${name}"\n${body}    next\nend\n`;
 const FGT_IP6_TELNET = fgtIface(
     '        set allowaccess ping https ssh\n        config ipv6\n            set ip6-allowaccess ping telnet\n        end\n'
-); // register: ip6-telnet
-const FGT_HTTP = fgtIface('        set allowaccess ping http\n'); // register: http
+); // reproduction config: ip6-telnet
+const FGT_HTTP = fgtIface('        set allowaccess ping http\n'); // reproduction config: http
 const GLOBAL = (body: string): string => `config system global\n    set hostname "fw"\n${body}end\n`;
-const FGT_NO_POLICY = GLOBAL(''); // register: no-password-policy
+const FGT_NO_POLICY = GLOBAL(''); // reproduction config: no-password-policy
 
-// ---- Register reproductions and the brief's table --------------------------
+// ---- Reproduction configs ---------------------------------------------------
 
 const cases: DefectCase[] = [
     { rule: 'PAN-HA-001', vendor: 'paloalto', name: 'enabled-no', config: HA_OFF, expect: { fail: 1, level: 'info', message: exact(HA.off), lines: [4], results: 1 } },
@@ -120,7 +120,7 @@ const cases: DefectCase[] = [
     { rule: 'FGT-IF-001', vendor: 'fortinet', name: 'http', config: FGT_HTTP, expect: { pass: true, message: exact('No interfaces have Telnet access enabled.') } },
     { rule: 'FGT-SYS-005', vendor: 'fortinet', name: 'no-password-policy', config: FGT_NO_POLICY, expect: { pass: true, message: exact('Admin lockout threshold is 3 (FortiOS default); strong crypto is enabled (FortiOS default).'), notMessage: /password policy/i } },
 ];
-defectSuite('Firewall defects: register reproductions', cases);
+defectSuite('Firewall rules: reproduction configs', cases);
 
 // ---- PAN-HA-001 ------------------------------------------------------------
 
@@ -383,11 +383,11 @@ describe('PAN-HA-001: a Panorama HA pair has no group', () => {
 
 describe('PAN-SYS-004: any /0 prefix is every address', () => {
     const run = (config: string) => outcomes('PAN-SYS-004', 'paloalto', config);
-    for (const entry of ['192.0.2.1/0', '2001:db8::/0', '0.0.0.0/00', '10.0.0.0/0']) {
+    for (const entry of ['192.0.2.1/0', '2001:db8::/0', '0.0.0.0/00', '198.51.100.0/0']) {
         test(entry, () => expect(run(permitted([entry]))).toEqual([bad('error', 4, open(entry))]));
     }
     test('a prefix that only looks open stays a restriction', () =>
-        expect(run(permitted(['0.0.0.0/10', '10.0.0.0/8', '2001:db8::/32']))).toEqual([good(0, SYS4_PASS)]));
+        expect(run(permitted(['0.0.0.0/10', '198.51.100.0/8', '2001:db8::/32']))).toEqual([good(0, SYS4_PASS)]));
     test('a bracket list holding an open entry', () =>
         expect(run('deviceconfig {\n    system {\n        hostname fw;\n        permitted-ip [ 192.0.2.0/24 0.0.0.0/0 ];\n    }\n}\n')).toEqual([
             bad('error', 3, open('0.0.0.0/0')),

@@ -881,6 +881,8 @@ type OspfAreaAuth = 'plain' | 'message-digest';
  */
 interface OspfProcess {
   process: string;
+  /** The VRF of `router ospf <process> vrf <name>`, or '' for the global routing table. */
+  vrf: string;
   networks: { address: number; wildcard: number; area: string }[];
   areaAuth: Map<string, OspfAreaAuth>;
   passiveDefault: boolean;
@@ -929,7 +931,8 @@ const ospfIndexOf = (ast: ConfigNode[]): OspfIndex => {
     }
     const process = header[2];
     if (header[0] !== 'router' || header[1] !== 'ospf' || !process) continue;
-    const entry: OspfProcess = { process, networks: [], areaAuth: new Map(), passiveDefault: false, passive: new Set(), notPassive: new Set() };
+    const vrf = header[3] === 'vrf' ? (section.params[4] ?? '') : '';
+    const entry: OspfProcess = { process, vrf, networks: [], areaAuth: new Map(), passiveDefault: false, passive: new Set(), notPassive: new Set() };
     for (const child of section.children) {
       const words = wordsOf(child);
       if (words[0] === 'network' && words[3] === 'area' && words[4]) {
@@ -972,10 +975,34 @@ const ospfMatchAddress = (iface: ConfigNode, index: OspfIndex): number | null =>
 };
 
 /**
+ * The VRF an interface forwards in: the name of its `vrf forwarding <name>`
+ * or `ip vrf forwarding <name>` line (VRF names are case-sensitive), or ''
+ * for the global routing table. An `ip unnumbered` interface is in the VRF of
+ * its own line, whatever the VRF of the interface it borrows the address from.
+ */
+const interfaceVrf = (iface: ConfigNode): string => {
+  let vrf = '';
+  for (const child of iface.children) {
+    const words = wordsOf(child);
+    if (words[0] === 'vrf' && words[1] === 'forwarding' && child.params[2]) vrf = child.params[2];
+    else if (words[0] === 'ip' && words[1] === 'vrf' && words[2] === 'forwarding' && child.params[3]) vrf = child.params[3];
+  }
+  return vrf;
+};
+
+/**
  * The OSPF process and area an interface is in: `ip ospf <process> area <id>`
  * on the interface (which supersedes `network` statements), else the
  * `network` statement that covers its address (see ospfMatchAddress).
  * Undefined when it is in neither.
+ *
+ * A `network` statement only reaches interfaces of its process's routing
+ * table. Cisco's OSPF command reference gives `router ospf <id> vrf <name>`
+ * to tie a process to one VRF, and the MPLS Multi-VRF (VRF-Lite) guide gives
+ * each VRF its own interfaces and its own routing tables, with the interface
+ * put in a VRF by `ip vrf forwarding`. So a process without `vrf` matches
+ * only interfaces in the global table, and a process with `vrf <name>` only
+ * interfaces with that VRF's forwarding line.
  *
  * Where statements overlap, the OSPF command reference says the earliest
  * statement in the list decides the area. IOS is reported to sort that list
@@ -995,8 +1022,10 @@ const ospfMembership = (
   }
   const primary = ospfMatchAddress(iface, index);
   if (primary === null) return undefined;
+  const vrf = interfaceVrf(iface);
   let best: { process: string; area: string; hostBits: number } | undefined;
   for (const p of index.processes) {
+    if (p.vrf !== vrf) continue;
     for (const n of p.networks) {
       if (!networkCovers(n.address, n.wildcard, primary)) continue;
       const hostBits = n.wildcard.toString(2).replace(/0/g, '').length;
@@ -1705,12 +1734,28 @@ export const FhrpAuthentication: IRule = {
 // ============================================================================
 
 /**
+ * A top-level line that Cisco IOS and IOS XE print in a running
+ * configuration and the IOS-like dialects do not: `version <major>.<minor>`
+ * (NX-OS adds a release in parentheses, ASA writes `ASA Version`),
+ * `boot-start-marker`, or `service timestamps`. Rules that report an IOS
+ * default the configuration does not print need one, so that a file only
+ * guessed to be IOS (an ASA, IOS XR or other export detected with low
+ * confidence) is not reported for a default it does not have.
+ */
+const IOS_MARKER = /^(?:version\s+\d{1,2}\.\d{1,2}\s*$|boot-start-marker\s*$|service\s+timestamps\b)/i;
+const IOS_NOT_JUDGED =
+  'Not judged for the missing line: no "version", "boot-start-marker" or "service timestamps" line shows a whole Cisco IOS configuration, so the IOS default is not assumed.';
+
+/**
  * NET-SVC-002: IP source routing must be disabled
  *
  * IOS enables IP source routing by default and does not print the default,
- * so the rule judges the whole configuration once: an explicit
- * `ip source-route` line is an error at that line, and a configuration with no
- * `no ip source-route` line is an absent error at its first statement.
+ * so the rule judges the whole configuration once. The last `ip source-route`
+ * or `no ip source-route` line wins, as on NX-OS (NXOS-DATA-001): a final
+ * `ip source-route` is an error at that line, a final `no ip source-route`
+ * passes. With neither line, `ip options drop` passes, and otherwise the
+ * missing line is an absent warning at the first statement, reported only
+ * when the configuration carries an IOS marker (see IOS_MARKER).
  */
 export const NoIpSourceRoute: IRule = {
   id: 'NET-SVC-002',
@@ -1729,35 +1774,38 @@ export const NoIpSourceRoute: IRule = {
       { type: 'general', label: 'routing' },
     ],
   },
-  check: judgeOnce((statements, anchor) => {
-    const explicit = statementsMatching(statements, /^ip\s+source-route$/i);
-    if (explicit.length > 0) {
-      return explicit.map((node) => ({
-        passed: false,
-        message: 'IP source-route is enabled. Disable with "no ip source-route".',
-        ruleId: 'NET-SVC-002',
-        nodeId: node.id,
-        level: 'error' as const,
-        loc: locOf(node),
-      }));
-    }
-    const disabled = statementsMatching(statements, /^no\s+ip\s+source-route$/i)[0];
-    // IP Options Selective Drop: "ip options drop" drops every packet that
-    // carries IP options, source-routed packets included.
-    const optionsDrop = statementsMatching(statements, /^ip\s+options\s+drop$/i)[0];
-    if (!disabled && optionsDrop) {
-      return passResult('NET-SVC-002', optionsDrop, 'Packets with IP options, source routes included, are dropped ("ip options drop").');
-    }
-    if (!disabled) {
+  check: judgeOnce(
+    (statements, anchor) => {
+      const last = statementsMatching(statements, /^(?:no\s+)?ip\s+source-route$/i).pop();
+      if (last && !/^no\s/i.test(last.id.trim())) {
+        return {
+          passed: false,
+          message: 'IP source-route is enabled. Disable with "no ip source-route".',
+          ruleId: 'NET-SVC-002',
+          nodeId: last.id,
+          level: 'error',
+          loc: locOf(last),
+        };
+      }
+      if (last) return passResult('NET-SVC-002', last, 'IP source routing is disabled ("no ip source-route").');
+      // IP Options Selective Drop: "ip options drop" drops every packet that
+      // carries IP options, source-routed packets included.
+      const optionsDrop = statementsMatching(statements, /^ip\s+options\s+drop$/i)[0];
+      if (optionsDrop) {
+        return passResult('NET-SVC-002', optionsDrop, 'Packets with IP options, source routes included, are dropped ("ip options drop").');
+      }
       return absentFinding(
         'NET-SVC-002',
         anchor,
-        'error',
+        'warning',
         'No "no ip source-route" line: IOS enables IP source routing by default, so the device forwards packets that carry a source route. Configure "no ip source-route".'
       );
+    },
+    {
+      wholeMarker: IOS_MARKER,
+      notWholeMessage: IOS_NOT_JUDGED,
     }
-    return passResult('NET-SVC-002', disabled, 'IP source routing is disabled ("no ip source-route").');
-  }),
+  ),
 };
 
 /**
@@ -2336,6 +2384,8 @@ const isIosXe1710OrLater = (statement: ConfigNode): boolean => {
  * `ssh`) a missing line is an absent error. `ip ssh version 1` is an error at
  * that line. IOS XE 17.10 and later do not support SSH 1.99, so a
  * configuration whose `version` line is 17.10 or later passes without the line.
+ * The missing line is reported only when the configuration carries an IOS
+ * marker (see IOS_MARKER).
  */
 export const CiscoSshVersion2: IRule = {
   id: 'CISCO-MGMT-004',
@@ -2389,6 +2439,9 @@ export const CiscoSshVersion2: IRule = {
       'error',
       'SSH is in use and there is no "ip ssh version 2" line: IOS then runs SSH 1.99, which also accepts SSH version 1 connections. Configure "ip ssh version 2".'
     );
+  }, {
+    wholeMarker: IOS_MARKER,
+    notWholeMessage: IOS_NOT_JUDGED,
   }),
 };
 
@@ -2671,7 +2724,8 @@ const hasOspfAuthLine = (iface: ConfigNode): boolean =>
  * CISCO-CTRL-002: OSPF interfaces must have authentication
  *
  * An interface is in OSPF by `ip ospf <process> area <id>` or by a `network`
- * statement that covers its primary address. When the configuration has no
+ * statement of a process in the interface's VRF that covers its primary
+ * address. Loopback, shut-down and passive interfaces pass. When the configuration has no
  * `router ospf` section (one interface linted on its own), an interface with
  * its own OSPF authentication lines is judged on them. The interface's
  * `ip ospf authentication` type overrides its area's; message-digest needs an
@@ -2708,6 +2762,10 @@ export const CiscoOspfInterfaceAuthentication: IRule = {
     // A loopback never forms an adjacency, so there is nothing to authenticate.
     if (isLoopbackInterface(node.id)) {
       return passResult('CISCO-CTRL-002', node, 'Loopback interface forms no OSPF adjacency.');
+    }
+    // Nor does an interface that is administratively down.
+    if (isShutdown(node)) {
+      return passResult('CISCO-CTRL-002', node, 'Shut-down interface forms no OSPF adjacency.');
     }
     // `ip ospf shutdown`: OSPF neither advertises the interface nor forms
     // adjacencies over it.

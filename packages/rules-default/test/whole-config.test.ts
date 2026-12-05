@@ -92,6 +92,13 @@ describe('judgeOnce', () => {
         expect(results.map((r) => [r.passed, r.message])).toEqual([[true, FRAGMENT_MESSAGE]]);
     });
 
+    test('the stand-in pass message can be set per rule', () => {
+        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing');
+        const rule: IRule = { ...ruleWith(judge), check: judgeOnce(judge, { wholeMarker: /^sysname\s+\S/i, notWholeMessage: 'no platform marker' }) };
+        const results = new RuleEngine().run(parseExample('arista', 'hostname sw1\n'), [rule]);
+        expect(results.map((r) => [r.passed, r.level, r.message])).toEqual([[true, 'info', 'no platform marker']]);
+    });
+
     test('the marker can be set per rule', () => {
         const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing');
         const rule: IRule = { ...ruleWith(judge), check: judgeOnce(judge, { wholeMarker: /^sysname\s+\S/i }) };

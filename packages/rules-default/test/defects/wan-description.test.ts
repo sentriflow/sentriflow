@@ -1,6 +1,6 @@
 // packages/rules-default/test/defects/wan-description.test.ts
 // The seven rules that judge an interface only when its description marks it as
-// WAN or external (register section 5). The logic is unchanged: an undescribed
+// WAN or external. The logic is unchanged: an undescribed
 // interface is not judged, and its pass message says so and names the words
 // the rule reads. Every case asserts the full message and the line.
 
@@ -56,7 +56,7 @@ ${extra}`;
 
 describe('CISCO-DATA-001 judges only interfaces described as WAN', () => {
     const id = 'CISCO-DATA-001';
-    test('register case: undescribed public interface is not judged', () => {
+    test('reproduction config: undescribed public interface is not judged', () => {
         expect(outcomes(id, 'cisco', ios(undefined))).toEqual([pass(0, notJudged(DATA_001_WORDS))]);
     });
     test('a description without a marker word is not judged', () => {
@@ -107,7 +107,7 @@ describe('CISCO-DATA-002, -003 and -004 judge only interfaces described as WAN o
         ['CISCO-DATA-004', 'no ip proxy-arp', 'Proxy ARP disabled.'],
     ];
     for (const [id, command, ok] of cases) {
-        test(`${id} register case: undescribed public interface is not judged`, () => {
+        test(`${id} reproduction config: undescribed public interface is not judged`, () => {
             expect(outcomes(id, 'cisco', ios(undefined))).toEqual([pass(0, notJudged(EXTERNAL_WORDS))]);
         });
         test(`${id} described interface without the command fails`, () => {
@@ -127,7 +127,7 @@ describe('CISCO-DATA-002, -003 and -004 judge only interfaces described as WAN o
 describe('NET-SVC-006 states which interfaces it judges', () => {
     const id = 'NET-SVC-006';
     const notJudgedPort = `${notJudged(SVC_006_WORDS)} and it is not an endpoint port.`;
-    test('register case: undescribed public interface is not judged', () => {
+    test('reproduction config: undescribed public interface is not judged', () => {
         const config = `lldp run\n${ios(undefined)}`;
         expect(outcomes(id, 'cisco', config)).toEqual([pass(1, notJudgedPort)]);
     });
@@ -185,7 +185,7 @@ describe('ARISTA-CTRL-002 and ARISTA-SPOOF-001 judge only interfaces described a
         ],
     ];
     for (const [id, fix, failure, ok] of cases) {
-        test(`${id} register case: undescribed routed interface is not judged`, () => {
+        test(`${id} reproduction config: undescribed routed interface is not judged`, () => {
             expect(outcomes(id, 'arista', eos(undefined))).toEqual([pass(0, notJudged(ARISTA_WORDS))]);
         });
         test(`${id} "uplink" is not a marker word on EOS`, () => {
@@ -205,7 +205,7 @@ describe('ARISTA-CTRL-002 and ARISTA-SPOOF-001 judge only interfaces described a
 
 describe('HUAWEI-IF-009 judges only interfaces described as WAN or external', () => {
     const id = 'HUAWEI-IF-009';
-    test('register case: undescribed interface is not judged', () => {
+    test('reproduction config: undescribed interface is not judged', () => {
         expect(outcomes(id, 'huawei', vrp(undefined))).toEqual([pass(0, notJudged(HUAWEI_WORDS))]);
     });
     test('"SWAN" is not "WAN"', () => {

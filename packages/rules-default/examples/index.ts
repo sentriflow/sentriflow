@@ -1317,11 +1317,13 @@ ip http client source-interface Loopback0
     'NET-SVC-002': {
         vendor: 'cisco',
         // IOS enables source routing by default and does not print the line.
-        fail: `hostname R1
+        fail: `version 15.2
+hostname R1
 interface GigabitEthernet0/0
  ip address 192.0.2.1 255.255.255.0
 `,
-        pass: `hostname R1
+        pass: `version 15.2
+hostname R1
 no ip source-route
 interface GigabitEthernet0/0
  ip address 192.0.2.1 255.255.255.0
@@ -1484,11 +1486,13 @@ vtp version 2
     'CISCO-MGMT-004': {
         vendor: 'cisco',
         // SSH is in use and no "ip ssh version 2": IOS runs SSH 1.99, which accepts SSHv1.
-        fail: `hostname R1
+        fail: `version 15.2
+hostname R1
 line vty 0 4
  transport input ssh
 `,
-        pass: `hostname R1
+        pass: `version 15.2
+hostname R1
 ip ssh version 2
 line vty 0 4
  transport input ssh

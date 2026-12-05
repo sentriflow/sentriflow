@@ -80,7 +80,6 @@ SentriFlow auto-detects the vendor and applies the appropriate rule set. You'll 
 
 ```text
 /path/to/router.conf
-  4:1       error    No "no ip source-route" line: IOS enables IP source routing by default, so the device forwards packets that carry a source route. Configure "no ip source-route".  NET-SVC-002
   8:1       error    SSH version 1 is insecure and deprecated. Configure "ip ssh version 2".  CISCO-MGMT-004
   6:1       warning  Enable secret uses type 5 (MD5). Use type 9 ("enable algorithm-type scrypt secret") or type 8 ("enable algorithm-type sha256 secret").  NET-AAA-003
   11:1      warning  VTY lines have no transport input; the default allows Telnet on many IOS/IOS XE releases. Configure "transport input ssh".  NET-MGMT-001
@@ -89,7 +88,7 @@ SentriFlow auto-detects the vendor and applies the appropriate rule set. You'll 
   20:1      info     Access port interface GigabitEthernet0/1 should have spanning-tree portfast enabled  NET-ACCESS-005
   26:1      error    Default SNMP community string "****" detected. Use a complex string.  NET-SNMP-002
 
-✖ 8 problems (5 errors, 2 warnings, 1 info)
+✖ 7 problems (4 errors, 2 warnings, 1 info)
 
 ```
 

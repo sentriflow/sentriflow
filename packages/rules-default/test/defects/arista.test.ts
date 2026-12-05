@@ -1,7 +1,6 @@
 // packages/rules-default/test/defects/arista.test.ts
-// Arista rules from the rule defect register: each case reproduces a register
-// row (the configurations are the register's reproductions) or pins the fixed
-// behaviour around it.
+// Arista rules fixed so that each fails what its title names: each case is a
+// reproduction config for a rule or pins the fixed behaviour around it.
 
 import { describe, expect, test } from 'bun:test';
 import { AristaEOSSchema, applySuppressions, parseInlineDirectives } from '@sentriflow/core';
@@ -9,7 +8,7 @@ import { allRules } from '../../src/index';
 import { runExample } from '../../examples';
 import { defectSuite, type DefectCase, type Expect } from './cases';
 
-// Register appendix A reproductions.
+// Reproduction configs.
 const NO_NTP = 'hostname sw1\nlogging host 192.0.2.10\n';
 const NO_LOGGING = 'hostname sw1\nntp server 192.0.2.1\n';
 const NO_BANNER = 'hostname sw1\nntp server 192.0.2.1\n';
@@ -86,7 +85,7 @@ const present = (line: number, message: string): Expect => ({
 });
 const passes = (message: string): Expect => ({ pass: true, message: exact(message) });
 
-const task1: DefectCase[] = [
+const absenceCases: DefectCase[] = [
     // ARI-SYS-002: NTP server
     { rule: 'ARI-SYS-002', vendor: 'arista', name: 'no-ntp', config: NO_NTP, expect: absent('warning', MSG.ntpAbsent) },
     { rule: 'ARI-SYS-002', vendor: 'arista', name: 'vrf server', config: 'hostname sw1\nntp server vrf MGMT 192.0.2.1\n', expect: passes(MSG.ntpPass) },
@@ -343,7 +342,7 @@ const task1: DefectCase[] = [
     },
 ];
 
-defectSuite('Arista absence rules (Task 1)', task1);
+defectSuite('Arista absence rules', absenceCases);
 
 const ruleOf = (id: string) => {
     const rule = allRules.find((r) => r.id === id);
@@ -404,7 +403,7 @@ describe('Arista absence rules: inline suppression', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Task 2: protocol rules read every interface, peer and VRF
+// Protocol rules read every interface, peer and VRF
 // ---------------------------------------------------------------------------
 
 interface Outcome {
@@ -443,15 +442,15 @@ const OSPF = {
 };
 
 const OSPF_ONE_OF_TWO =
-    'interface Ethernet1\n   no switchport\n   ip address 10.0.0.1/31\n   ip ospf authentication message-digest\n   ip ospf message-digest-key 1 md5 7 abc\n' +
-    'interface Ethernet2\n   no switchport\n   ip address 10.0.1.1/31\n   ip ospf area 0.0.0.0\n' +
-    'router ospf 1\n   network 10.0.0.0/8 area 0.0.0.0\n';
+    'interface Ethernet1\n   no switchport\n   ip address 198.51.100.1/31\n   ip ospf authentication message-digest\n   ip ospf message-digest-key 1 md5 7 abc\n' +
+    'interface Ethernet2\n   no switchport\n   ip address 198.51.100.3/31\n   ip ospf area 0.0.0.0\n' +
+    'router ospf 1\n   network 198.51.100.0/24 area 0.0.0.0\n';
 const OSPF_PLAINTEXT =
-    'interface Ethernet1\n   no switchport\n   ip address 10.0.0.1/31\n   ip ospf authentication\n   ip ospf authentication-key 7 abc\n' +
-    'router ospf 1\n   network 10.0.0.0/8 area 0.0.0.0\n';
-/** One OSPF interface in 10.0.0.0/8 (line 0) with `extra` lines, and a process `body`. */
-const ospf1 = (extra: string, body = '   network 10.0.0.0/8 area 0.0.0.0\n'): string =>
-    `interface Ethernet1\n   no switchport\n   ip address 10.0.0.1/31\n${extra}router ospf 1\n${body}`;
+    'interface Ethernet1\n   no switchport\n   ip address 198.51.100.1/31\n   ip ospf authentication\n   ip ospf authentication-key 7 abc\n' +
+    'router ospf 1\n   network 198.51.100.0/24 area 0.0.0.0\n';
+/** One OSPF interface in 198.51.100.0/24 (line 0) with `extra` lines, and a process `body`. */
+const ospf1 = (extra: string, body = '   network 198.51.100.0/24 area 0.0.0.0\n'): string =>
+    `interface Ethernet1\n   no switchport\n   ip address 198.51.100.1/31\n${extra}router ospf 1\n${body}`;
 
 describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
     test('one-of-two: the interface without authentication fails, at its own line', () => {
@@ -466,9 +465,9 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
     });
     test('three interfaces without authentication give three findings, one per line', () => {
         const config =
-            'interface Ethernet0\n   no switchport\n   ip address 10.9.0.1/31\n' +
+            'interface Ethernet0\n   no switchport\n   ip address 198.51.100.9/31\n' +
             ospf1('') +
-            'interface Ethernet2\n   no switchport\n   ip address 10.0.1.1/31\n';
+            'interface Ethernet2\n   no switchport\n   ip address 198.51.100.3/31\n';
         expect(outcomes('ARISTA-CTRL-003', config)).toEqual([
             bad('error', 0, OSPF.missing('Ethernet0', '1')),
             bad('error', 3, OSPF.missing('Ethernet1', '1')),
@@ -479,12 +478,12 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
     // an "area <id> authentication" line authenticates nothing, in any area spelling.
     test('an area authentication line does not authenticate the interface (area written as 0 or 0.0.0.0)', () => {
         for (const area of ['0', '0.0.0.0']) {
-            const config = ospf1('', `   network 10.0.0.0/8 area ${area}\n   area ${area} authentication message-digest\n`);
+            const config = ospf1('', `   network 198.51.100.0/24 area ${area}\n   area ${area} authentication message-digest\n`);
             expect(outcomes('ARISTA-CTRL-003', config)).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
         }
     });
     test('interface message-digest passes beside an area line, and interface null still fails', () => {
-        const area = '   network 10.0.0.0/8 area 0.0.0.0\n   area 0.0.0.0 authentication message-digest\n';
+        const area = '   network 198.51.100.0/24 area 0.0.0.0\n   area 0.0.0.0 authentication message-digest\n';
         expect(outcomes('ARISTA-CTRL-003', ospf1('   ip ospf authentication message-digest\n', area))).toEqual([good(4, OSPF.pass(1, '1'))]);
         expect(outcomes('ARISTA-CTRL-003', ospf1('   ip ospf authentication null\n', area))).toEqual([
             bad('error', 0, OSPF.off('Ethernet1', '1', 'ip ospf authentication null')),
@@ -492,8 +491,8 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
     });
     test('decimal and dotted area ids in network and ip ospf area place the interface alike', () => {
         for (const area of ['0', '0.0.0.0']) {
-            expect(outcomes('ARISTA-CTRL-003', ospf1('', `   network 10.0.0.0/8 area ${area}\n`))).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
-            const config = `interface Ethernet1\n   no switchport\n   ip ospf area ${area}\nrouter ospf 1\n   router-id 10.255.0.1\n`;
+            expect(outcomes('ARISTA-CTRL-003', ospf1('', `   network 198.51.100.0/24 area ${area}\n`))).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
+            const config = `interface Ethernet1\n   no switchport\n   ip ospf area ${area}\nrouter ospf 1\n   router-id 203.0.113.1\n`;
             expect(outcomes('ARISTA-CTRL-003', config)).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
         }
     });
@@ -516,7 +515,7 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
         expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(4, OSPF.pass(1, '1'))]);
     });
     test('an interface with "ip ospf area" is judged without any network statement', () => {
-        const config = 'interface Ethernet1\n   no switchport\n   ip address 192.0.2.1/31\n   ip ospf area 0.0.0.5\nrouter ospf 1\n   router-id 10.255.0.1\n';
+        const config = 'interface Ethernet1\n   no switchport\n   ip address 192.0.2.1/31\n   ip ospf area 0.0.0.5\nrouter ospf 1\n   router-id 203.0.113.1\n';
         expect(outcomes('ARISTA-CTRL-003', config)).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
     });
     test('network statements in wildcard form place the interface', () => {
@@ -526,29 +525,29 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
         expect(outcomes('ARISTA-CTRL-003', outside)).toEqual([good(3, OSPF.none('1'))]);
     });
     test('a loopback has no neighbor: it needs no authentication', () => {
-        const config = 'interface Loopback0\n   ip address 10.255.0.1/32\n   ip ospf area 0.0.0.0\n' + ospf1('   ip ospf authentication message-digest\n');
+        const config = 'interface Loopback0\n   ip address 203.0.113.1/32\n   ip ospf area 0.0.0.0\n' + ospf1('   ip ospf authentication message-digest\n');
         expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(7, OSPF.pass(1, '1'))]);
     });
     test('a passive interface is not judged, "passive-interface default" with "no passive-interface" is', () => {
-        const passive = ospf1('', '   network 10.0.0.0/8 area 0.0.0.0\n   passive-interface Ethernet1\n');
+        const passive = ospf1('', '   network 198.51.100.0/24 area 0.0.0.0\n   passive-interface Ethernet1\n');
         expect(outcomes('ARISTA-CTRL-003', passive)).toEqual([good(3, OSPF.none('1'))]);
-        const byDefault = ospf1('', '   network 10.0.0.0/8 area 0.0.0.0\n   passive-interface default\n');
+        const byDefault = ospf1('', '   network 198.51.100.0/24 area 0.0.0.0\n   passive-interface default\n');
         expect(outcomes('ARISTA-CTRL-003', byDefault)).toEqual([good(3, OSPF.none('1'))]);
-        const opened = ospf1('', '   network 10.0.0.0/8 area 0.0.0.0\n   passive-interface default\n   no passive-interface Ethernet1\n');
+        const opened = ospf1('', '   network 198.51.100.0/24 area 0.0.0.0\n   passive-interface default\n   no passive-interface Ethernet1\n');
         expect(outcomes('ARISTA-CTRL-003', opened)).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
     });
     test('a process without interfaces says so instead of claiming authentication', () => {
-        expect(outcomes('ARISTA-CTRL-003', 'router ospf 1\n   router-id 10.255.0.1\n')).toEqual([good(0, OSPF.none('1'))]);
+        expect(outcomes('ARISTA-CTRL-003', 'router ospf 1\n   router-id 203.0.113.1\n')).toEqual([good(0, OSPF.none('1'))]);
     });
     test('a shut down interface is still judged', () => {
         expect(outcomes('ARISTA-CTRL-003', ospf1('   shutdown\n'))).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
     });
     test('VRF processes: an interface belongs to the process of its own VRF', () => {
         const config =
-            'interface Ethernet1\n   no switchport\n   ip address 10.0.0.1/31\n   ip ospf authentication message-digest\n   ip ospf area 0.0.0.0\n' +
-            'interface Ethernet2\n   no switchport\n   vrf RED\n   ip address 10.0.1.1/31\n   ip ospf area 0.0.0.0\n' +
-            'router ospf 1\n   router-id 10.255.0.1\n' +
-            'router ospf 2 vrf RED\n   router-id 10.255.0.2\n';
+            'interface Ethernet1\n   no switchport\n   ip address 198.51.100.1/31\n   ip ospf authentication message-digest\n   ip ospf area 0.0.0.0\n' +
+            'interface Ethernet2\n   no switchport\n   vrf RED\n   ip address 198.51.100.3/31\n   ip ospf area 0.0.0.0\n' +
+            'router ospf 1\n   router-id 203.0.113.1\n' +
+            'router ospf 2 vrf RED\n   router-id 203.0.113.2\n';
         expect(outcomes('ARISTA-CTRL-003', config)).toEqual([
             good(10, OSPF.pass(1, '1')),
             bad('error', 5, OSPF.missing('Ethernet2', '2 vrf RED')),
@@ -847,8 +846,8 @@ const BGP = {
 
 describe('ARISTA-BGP-001 judges listen ranges and interface peers', () => {
     test('listen-range: an unauthenticated dynamic peer group fails at its listen line', () => {
-        const config = 'router bgp 65001\n   bgp listen range 10.0.0.0/24 peer-group LEAVES remote-as 65002\n   neighbor LEAVES peer group\n';
-        expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('warning', 1, BGP.listen('LEAVES', '65002', '10.0.0.0/24'))]);
+        const config = 'router bgp 65001\n   bgp listen range 192.0.2.0/24 peer-group LEAVES remote-as 65002\n   neighbor LEAVES peer group\n';
+        expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('warning', 1, BGP.listen('LEAVES', '65002', '192.0.2.0/24'))]);
     });
     test('interface-peer: neighbor interface with a peer group fails', () => {
         const config = 'router bgp 65001\n   neighbor interface Ethernet1-4 peer-group FABRIC remote-as 65002\n';
@@ -859,7 +858,7 @@ describe('ARISTA-BGP-001 judges listen ranges and interface peers', () => {
         expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('warning', 1, BGP.neighbor('192.0.2.1', '65002'))]);
     });
     test('a password on the group authenticates the listen range and says how many peers were judged', () => {
-        const config = 'router bgp 65001\n   bgp listen range 10.0.0.0/24 peer-group LEAVES remote-as 65002\n   neighbor LEAVES peer group\n   neighbor LEAVES password 7 abc\n';
+        const config = 'router bgp 65001\n   bgp listen range 192.0.2.0/24 peer-group LEAVES remote-as 65002\n   neighbor LEAVES peer group\n   neighbor LEAVES password 7 abc\n';
         expect(outcomes('ARISTA-BGP-001', config)).toEqual([good(0, BGP.pass(1))]);
     });
     test('a password on an undeclared interface peer group authenticates it', () => {
@@ -868,55 +867,55 @@ describe('ARISTA-BGP-001 judges listen ranges and interface peers', () => {
     });
     test('TCP-AO on the group authenticates the listen range', () => {
         const config =
-            'router bgp 65001\n   bgp listen range 10.0.0.0/24 peer-group LEAVES remote-as 65002\n   neighbor LEAVES peer group\n   neighbor LEAVES password shared-secret profile P algorithm aes-128-cmac-96\n';
+            'router bgp 65001\n   bgp listen range 192.0.2.0/24 peer-group LEAVES remote-as 65002\n   neighbor LEAVES peer group\n   neighbor LEAVES password shared-secret profile P algorithm aes-128-cmac-96\n';
         expect(outcomes('ARISTA-BGP-001', config)).toEqual([good(0, BGP.pass(1))]);
     });
     test('a password on a different group does not cover the listen range', () => {
         const config =
-            'router bgp 65001\n   bgp listen range 10.0.0.0/24 peer-group LEAVES remote-as 65002\n   neighbor LEAVES peer group\n   neighbor OTHER peer group\n   neighbor OTHER password 7 abc\n';
-        expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('warning', 1, BGP.listen('LEAVES', '65002', '10.0.0.0/24'))]);
+            'router bgp 65001\n   bgp listen range 192.0.2.0/24 peer-group LEAVES remote-as 65002\n   neighbor LEAVES peer group\n   neighbor OTHER peer group\n   neighbor OTHER password 7 abc\n';
+        expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('warning', 1, BGP.listen('LEAVES', '65002', '192.0.2.0/24'))]);
     });
     test('two listen ranges of two groups: only the unauthenticated group fails', () => {
         const config =
-            'router bgp 65001\n   bgp listen range 10.0.0.0/24 peer-group LEAVES remote-as 65002\n   bgp listen range 10.0.1.0/24 peer-group SPINES remote-as 65003\n' +
+            'router bgp 65001\n   bgp listen range 192.0.2.0/24 peer-group LEAVES remote-as 65002\n   bgp listen range 198.51.100.0/24 peer-group SPINES remote-as 65003\n' +
             '   neighbor LEAVES peer group\n   neighbor LEAVES password 7 abc\n   neighbor SPINES peer group\n';
-        expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('warning', 2, BGP.listen('SPINES', '65003', '10.0.1.0/24'))]);
+        expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('warning', 2, BGP.listen('SPINES', '65003', '198.51.100.0/24'))]);
     });
     test('two listen ranges of one unauthenticated group give one finding per line', () => {
         const config =
-            'router bgp 65001\n   bgp listen range 10.0.0.0/24 peer-group LEAVES remote-as 65002\n   bgp listen range 10.0.1.0/24 peer-group LEAVES remote-as 65002\n   neighbor LEAVES peer group\n';
+            'router bgp 65001\n   bgp listen range 192.0.2.0/24 peer-group LEAVES remote-as 65002\n   bgp listen range 198.51.100.0/24 peer-group LEAVES remote-as 65002\n   neighbor LEAVES peer group\n';
         expect(outcomes('ARISTA-BGP-001', config)).toEqual([
-            bad('warning', 1, BGP.listen('LEAVES', '65002', '10.0.0.0/24')),
-            bad('warning', 2, BGP.listen('LEAVES', '65002', '10.0.1.0/24')),
+            bad('warning', 1, BGP.listen('LEAVES', '65002', '192.0.2.0/24')),
+            bad('warning', 2, BGP.listen('LEAVES', '65002', '198.51.100.0/24')),
         ]);
     });
     test('a listen range with the local AS is iBGP (info)', () => {
-        const config = 'router bgp 65001\n   bgp listen range 10.0.0.0/24 peer-group LEAVES remote-as 65001\n   neighbor LEAVES peer group\n';
+        const config = 'router bgp 65001\n   bgp listen range 192.0.2.0/24 peer-group LEAVES remote-as 65001\n   neighbor LEAVES peer group\n';
         expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('info', 1, BGP.listenIbgp('LEAVES'))]);
     });
     test('a listen range with a peer-filter has no AS: treated as eBGP, warning', () => {
-        const config = 'router bgp 65001\n   bgp listen range 10.0.0.0/24 peer-group LEAVES peer-filter LEAF-AS\n   neighbor LEAVES peer group\n';
-        expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('warning', 1, BGP.listenUnknown('LEAVES', '10.0.0.0/24'))]);
+        const config = 'router bgp 65001\n   bgp listen range 192.0.2.0/24 peer-group LEAVES peer-filter LEAF-AS\n   neighbor LEAVES peer group\n';
+        expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('warning', 1, BGP.listenUnknown('LEAVES', '192.0.2.0/24'))]);
     });
     test('the AS is read from the group when the listen line names none', () => {
-        const config = 'router bgp 65001\n   bgp listen range 10.0.0.0/24 peer-group LEAVES\n   neighbor LEAVES peer group\n   neighbor LEAVES remote-as 65002\n';
-        expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('warning', 1, BGP.listen('LEAVES', '65002', '10.0.0.0/24'))]);
+        const config = 'router bgp 65001\n   bgp listen range 192.0.2.0/24 peer-group LEAVES\n   neighbor LEAVES peer group\n   neighbor LEAVES remote-as 65002\n';
+        expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('warning', 1, BGP.listen('LEAVES', '65002', '192.0.2.0/24'))]);
     });
     test('a listen range inside a vrf section is judged, with the vrf local-as', () => {
-        const config = 'router bgp 65001\n   vrf RED\n      local-as 65002\n      bgp listen range 10.0.0.0/24 peer-group LEAVES remote-as 65002\n';
+        const config = 'router bgp 65001\n   vrf RED\n      local-as 65002\n      bgp listen range 192.0.2.0/24 peer-group LEAVES remote-as 65002\n';
         expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('info', 3, BGP.listenIbgp('LEAVES'))]);
     });
     test('a negated listen range is not a peer', () => {
-        const config = 'router bgp 65001\n   no bgp listen range 10.0.0.0/24 peer-group LEAVES remote-as 65002\n';
+        const config = 'router bgp 65001\n   no bgp listen range 192.0.2.0/24 peer-group LEAVES remote-as 65002\n';
         expect(outcomes('ARISTA-BGP-001', config)).toEqual([good(0, BGP.none)]);
     });
     test('a group-level local-as decides the session type of a dynamic peer', () => {
         const config =
-            'router bgp 65001\n   bgp listen range 10.0.0.0/24 peer-group LEAVES remote-as 65002\n   neighbor LEAVES peer group\n   neighbor LEAVES local-as 65002\n';
+            'router bgp 65001\n   bgp listen range 192.0.2.0/24 peer-group LEAVES remote-as 65002\n   neighbor LEAVES peer group\n   neighbor LEAVES local-as 65002\n';
         expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('info', 1, BGP.listenIbgp('LEAVES'))]);
     });
     test('a later "no" form cancels the matching listen range and interface peer line', () => {
-        const listen = 'router bgp 65001\n   bgp listen range 10.0.0.0/24 peer-group LEAVES remote-as 65002\n   no bgp listen range 10.0.0.0/24 peer-group LEAVES\n';
+        const listen = 'router bgp 65001\n   bgp listen range 192.0.2.0/24 peer-group LEAVES remote-as 65002\n   no bgp listen range 192.0.2.0/24 peer-group LEAVES\n';
         expect(outcomes('ARISTA-BGP-001', listen)).toEqual([good(0, BGP.none)]);
         const iface = 'router bgp 65001\n   neighbor interface Ethernet1-4 peer-group FABRIC remote-as 65002\n   no neighbor interface Ethernet1-4 peer-group FABRIC\n';
         expect(outcomes('ARISTA-BGP-001', iface)).toEqual([good(0, BGP.none)]);
@@ -929,6 +928,6 @@ describe('ARISTA-BGP-001 judges listen ranges and interface peers', () => {
         expect(outcomes('ARISTA-BGP-001', config)).toEqual([bad('warning', 3, BGP.iface('FABRIC', '65003', 'Ethernet1-4'))]);
     });
     test('a router bgp section without any peer does not claim authentication', () => {
-        expect(outcomes('ARISTA-BGP-001', 'router bgp 65001\n   router-id 10.255.0.1\n')).toEqual([good(0, BGP.none)]);
+        expect(outcomes('ARISTA-BGP-001', 'router bgp 65001\n   router-id 203.0.113.1\n')).toEqual([good(0, BGP.none)]);
     });
 });

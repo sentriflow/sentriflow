@@ -11,7 +11,7 @@ const entry = resolve(import.meta.dir, '../index.ts');
 const root = mkdtempSync(join(tmpdir(), 'suppress-'));
 
 // r1.cfg fails NET-AAA-003 (error) on line 2 ("enable password cisco"), and no other error rule
-// (`no ip source-route` keeps NET-SVC-002 from reporting the whole configuration).
+// (`no ip source-route` keeps NET-SVC-002 from reporting the IOS default).
 const CONFIG = 'hostname r1\nenable password cisco\nsnmp-server community Xy7-monitoring RO\nno ip source-route\n';
 
 interface Run {

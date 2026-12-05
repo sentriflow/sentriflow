@@ -1,12 +1,12 @@
 // packages/rules-default/test/defects/junos.test.ts
-// Juniper Junos rules from the rule defect register: IPsec encryption
+// Juniper Junos rules: IPsec encryption
 // (JUN-VPN-002), RPKI origin validation (JUN-BGP-007), router-id and
 // autonomous-system in routing instances (JUN-BGP-001, JUN-BGP-002), SNMP
 // communities beside SNMPv3 (JUN-MGMT-005), SSH root password logins
-// (JUN-MGMT-003) and SRX security logs (JUN-LOG-002). The register's
-// reproductions are kept verbatim; the other cases pin the fixed behaviour
-// with full messages, levels and lines, in brace form and in `set` form
-// (Review Focus 3), with the forms a device prints: `protect:` and
+// (JUN-MGMT-003) and SRX security logs (JUN-LOG-002). Each rule has a
+// reproduction config; the other cases pin the fixed behaviour
+// with full messages, levels and lines, in brace form and in `set` form,
+// with the forms a device prints: `protect:` and
 // `inactive:` prefixes, one-line statements, configuration groups, routing
 // instances and logical systems, repeated statements and `deactivate`.
 
@@ -137,7 +137,7 @@ const LOG = {
     notSrx: 'Not an SRX security stanza.',
 };
 
-// ---- Register configurations (appendix A, verbatim) ------------------------
+// ---- Reproduction configs ---------------------------------------------------
 
 const VPN_AES128_CBC = `security {
     ipsec {
@@ -175,7 +175,7 @@ protocols {
     }
 }`;
 const RI_RO = `routing-options {
-    router-id 10.0.0.1;
+    router-id 192.0.2.1;
     autonomous-system 65000;
 }
 routing-instances {
@@ -183,7 +183,7 @@ routing-instances {
         instance-type vrf;
         routing-options {
             static {
-                route 0.0.0.0/0 next-hop 10.1.1.1;
+                route 0.0.0.0/0 next-hop 192.0.2.254;
             }
         }
     }
@@ -192,7 +192,7 @@ protocols {
     bgp {
         group IBGP {
             type internal;
-            neighbor 10.0.0.2;
+            neighbor 192.0.2.2;
         }
     }
 }`;
@@ -232,23 +232,23 @@ const EVENT_MODE = `security {
     }
 }`;
 
-// ---- The brief's table -----------------------------------------------------
+// ---- More cases --------------------------------------------------------------
 
 const cases: DefectCase[] = [
     { rule: 'JUN-VPN-002', vendor: 'junos', name: 'aes128-cbc', config: VPN_AES128_CBC, expect: 'pass' },
     { rule: 'JUN-VPN-002', vendor: 'junos', name: 'aes128-gcm', config: VPN_AES128_GCM, expect: 'pass' },
-    // already red-green before the fix (preflight R8): kept as a regression row
+    // already red-green before the fix kept as a regression row
     { rule: 'JUN-VPN-002', vendor: 'junos', name: '3des', config: VPN_3DES, expect: { fail: 1, level: 'warning', message: /3des/, lines: [2] } },
     { rule: 'JUN-BGP-007', vendor: 'junos', name: 'validation-no-session', config: BGP7_NO_SESSION, expect: { fail: 1, level: 'info', message: exact(RPKI.empty), lines: [0], results: 1 } },
     { rule: 'JUN-BGP-001', vendor: 'junos', name: 'routing-instance-ro', config: RI_RO, expect: 'no-failure' },
     { rule: 'JUN-BGP-002', vendor: 'junos', name: 'routing-instance-ro', config: RI_RO, expect: 'no-failure' },
-    // already failing before the fix (preflight R8): kept as a regression row
+    // already failing before the fix kept as a regression row
     { rule: 'JUN-BGP-001', vendor: 'junos', name: 'routing-instance-ro with bgp in CUST', config: RI_RO_BGP, expect: { fail: 1, message: /router-id/, lines: [7] } },
     { rule: 'JUN-MGMT-005', vendor: 'junos', name: 'community-plus-v3', config: COMMUNITY_PLUS_V3, expect: { fail: 1, level: 'warning', message: /SNMPv3/, lines: [1], results: 1 } },
     { rule: 'JUN-MGMT-003', vendor: 'junos', name: 'deny-password', config: DENY_PASSWORD, expect: { pass: true, message: /key/ } },
     { rule: 'JUN-LOG-002', vendor: 'junos', name: 'event-mode', config: EVENT_MODE, expect: { fail: 1, level: 'warning', message: /event/, results: 1 } },
 ];
-defectSuite('Junos defects: register reproductions', cases);
+defectSuite('Junos rules: reproduction configs', cases);
 
 // ---- JUN-VPN-002 -----------------------------------------------------------
 
@@ -551,7 +551,7 @@ describe('JUN-BGP-002: autonomous-system where BGP runs', () => {
         expect(run(instance(['router-id 192.0.2.1;'], [], TOP_BGP))).toEqual([bad('error', 0, ASN.missing)]);
         expect(run(instance(['autonomous-system 65000;'], [], TOP_BGP))).toEqual([good(0, ASN.pass)]);
     });
-    test('the register case: an instance without BGP is not judged', () =>
+    test('reproduction config: an instance without BGP is not judged', () =>
         expect(run(RI_RO)).toEqual([good(0, ASN.pass), good(7, ASN.instanceNoBgp('CUST'))]));
     test('an instance running BGP uses the top-level number, or its own', () => {
         expect(run(RI_RO_BGP)).toEqual([good(0, ASN.pass), good(7, ASN.inherited('CUST', TOP))]);
@@ -846,7 +846,7 @@ describe('JUN-LOG-002: security logs must reach a log host', () => {
     });
 });
 
-// ---- Review Focus 3: display set gives the brace findings -------------------
+// ---- display set gives the brace findings -----------------------------------
 
 describe('Junos rules: set form gives the brace findings', () => {
     const configs: Record<string, string[]> = {
@@ -890,7 +890,7 @@ describe('Junos rules: set form gives the brace findings', () => {
             }
         });
     }
-    test('the register reproductions fail in set form as in brace form', () => {
+    test('the reproduction configs fail in set form as in brace form', () => {
         expect(failures('JUN-BGP-007', asSet(BGP7_NO_SESSION))).toEqual([`info ${RPKI.empty}`]);
         expect(failures('JUN-LOG-002', asSet(EVENT_MODE))).toEqual([`warning ${LOG.event}`]);
         expect(failures('JUN-MGMT-005', asSet(COMMUNITY_PLUS_V3))).toEqual([`warning ${SNMP.withV3}`]);

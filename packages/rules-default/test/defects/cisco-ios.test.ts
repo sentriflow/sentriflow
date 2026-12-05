@@ -1,14 +1,13 @@
 // packages/rules-default/test/defects/cisco-ios.test.ts
-// Cisco IOS management, secrets and SNMP rules from the rule defect register:
+// Cisco IOS management, secrets and SNMP rules:
 // enable secret types, local users without a credential, the SSH version,
 // IP source routing, the dangerous-services list, login banner delimiters,
-// SNMPv3 security levels and read-write communities. The register's
-// reproductions are kept verbatim; the other cases pin the fixed behaviour
-// around them.
+// SNMPv3 security levels and read-write communities. Each rule has a
+// reproduction config; the other cases pin the fixed behaviour around it.
 
 import { defectSuite, type DefectCase } from './cases';
 
-// ---- Register appendix A reproductions (verbatim) ---------------------------
+// ---- Reproduction configs ---------------------------------------------------
 
 const NO_ENABLE_AT_ALL = `hostname R1
 username admin privilege 15 secret 9 $9$abc
@@ -24,10 +23,12 @@ const NOPASSWORD = `username admin privilege 15 nopassword
 `;
 const NO_CREDENTIAL = `username guest privilege 1
 `;
-const NO_VERSION_LINE = `hostname R1
+const NO_VERSION_LINE = `version 15.2
+hostname R1
 ip ssh time-out 60
 `;
-const DEFAULT_ON = `hostname R1
+const DEFAULT_ON = `version 15.2
+hostname R1
 interface GigabitEthernet0/0
  ip address 192.0.2.1 255.255.255.0
 `;
@@ -204,14 +205,14 @@ const cases: DefectCase[] = [
         rule: 'CISCO-MGMT-004',
         vendor: 'cisco',
         name: 'a VTY line that accepts SSH is SSH in use',
-        config: 'hostname R1\nline vty 0 4\n transport input  telnet\tSSH\n',
+        config: 'version 15.2\nhostname R1\nline vty 0 4\n transport input  telnet\tSSH\n',
         expect: { fail: 1, level: 'error', absent: true },
     },
-    { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'transport input all is SSH in use', config: 'hostname R1\nline vty 0 4\n transport input all\n', expect: { fail: 1, level: 'error', absent: true, lines: [0] } },
+    { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'transport input all is SSH in use', config: 'version 15.2\nhostname R1\nline vty 0 4\n transport input all\n', expect: { fail: 1, level: 'error', absent: true, lines: [0] } },
     { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'transport input all with ip ssh version 2 passes', config: 'hostname R1\nip ssh version 2\nline vty 0 4\n transport input all\n', expect: 'pass' },
-    { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'transport input ssh telnet, either order', config: 'hostname R1\nline vty 0 4\n transport input ssh telnet\nline vty 5 15\n transport input telnet ssh\n', expect: { fail: 1, level: 'error', absent: true } },
+    { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'transport input ssh telnet, either order', config: 'version 15.2\nhostname R1\nline vty 0 4\n transport input ssh telnet\nline vty 5 15\n transport input telnet ssh\n', expect: { fail: 1, level: 'error', absent: true } },
     { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'transport input none is not SSH in use', config: 'hostname R1\nline vty 0 4\n transport input none\n', expect: 'silent' },
-    { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'crypto key generate is SSH in use', config: 'hostname R1\ncrypto key generate rsa modulus 2048\n', expect: { fail: 1, level: 'error', absent: true } },
+    { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'crypto key generate is SSH in use', config: 'version 15.2\nhostname R1\ncrypto key generate rsa modulus 2048\n', expect: { fail: 1, level: 'error', absent: true } },
     { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'a VTY line with telnet only is not SSH in use', config: 'hostname R1\nline vty 0 4\n transport input telnet\n', expect: 'no-failure' },
     {
         rule: 'CISCO-MGMT-004',
@@ -222,9 +223,14 @@ const cases: DefectCase[] = [
     },
     { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'IOS XE 17.9 still runs SSH 1.99', config: 'version 17.9\nhostname R1\nip ssh time-out 60\n', expect: { fail: 1, level: 'error', absent: true } },
     { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'a fragment is not judged absent', config: 'ip ssh time-out 60\n', expect: 'no-failure' },
+    // The missing line is an IOS default: it is reported only with an IOS marker.
+    { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'a hostname without an IOS marker is not judged absent', config: 'hostname R1\nip ssh time-out 60\n', expect: { pass: true, message: /^Not judged for the missing line: no "version", "boot-start-marker" or "service timestamps" line/ } },
+    { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'a Dell OS10 style export guessed as IOS is not judged absent', config: '! Version 10.5.2.3\nhostname os10-leaf1\nip ssh server enable\ninterface ethernet1/1/1\n no shutdown\n', expect: { pass: true, message: /^Not judged/ } },
+    { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'boot-start-marker is an IOS marker', config: 'hostname R1\nboot-start-marker\nboot-end-marker\nip ssh time-out 60\n', expect: { fail: 1, level: 'error', absent: true, lines: [0] } },
+    { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'ip ssh version 1 is an error without an IOS marker too', config: 'ip ssh version 1\n', expect: { fail: 1, level: 'error', absent: false, lines: [0] } },
 
     // ---- NET-SVC-002: IP source routing ------------------------------------
-    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'default-on', config: DEFAULT_ON, expect: { fail: 1, level: 'error', absent: true, lines: [0] } },
+    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'default-on', config: DEFAULT_ON, expect: { fail: 1, level: 'warning', absent: true, lines: [0] } },
     { rule: 'NET-SVC-002', vendor: 'cisco', name: 'no ip source-route passes', config: 'hostname R1\nno ip source-route\n', expect: 'pass' },
     { rule: 'NET-SVC-002', vendor: 'cisco', name: 'an explicit ip source-route line is an error at that line', config: 'hostname R1\nip source-route\n', expect: { fail: 1, level: 'error', absent: false, lines: [1] } },
     {
@@ -234,9 +240,22 @@ const cases: DefectCase[] = [
         config: 'hostname R1\nip options drop\n',
         expect: { pass: true, message: /"ip options drop"/ },
     },
-    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'ip options ignore does not count', config: 'hostname R1\nip options ignore\n', expect: { fail: 1, level: 'error', absent: true } },
+    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'ip options ignore does not count', config: 'version 15.2\nhostname R1\nip options ignore\n', expect: { fail: 1, level: 'warning', absent: true } },
     { rule: 'NET-SVC-002', vendor: 'cisco', name: 'an explicit ip source-route still fails with ip options drop', config: 'hostname R1\nip options drop\nip source-route\n', expect: { fail: 1, level: 'error', absent: false, lines: [2] } },
     { rule: 'NET-SVC-002', vendor: 'cisco', name: 'a fragment is not judged absent', config: 'interface GigabitEthernet0/0\n ip address 192.0.2.1 255.255.255.0\n', expect: 'no-failure' },
+    // The last ip source-route or no ip source-route line wins, as for NXOS-DATA-001.
+    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'no ip source-route after ip source-route passes', config: 'version 15.2\nhostname R\nip source-route\nno ip source-route\n', expect: { pass: true, message: /disabled/ } },
+    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'ip source-route after no ip source-route is an error at the last line', config: 'version 15.2\nhostname R\nno ip source-route\nip source-route\n', expect: { fail: 1, level: 'error', absent: false, lines: [3], results: 1 } },
+    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'two ip source-route lines give one error, at the last', config: 'version 15.2\nhostname R\nip source-route\nip source-route\n', expect: { fail: 1, level: 'error', absent: false, lines: [3], results: 1 } },
+    // The missing line is an IOS default: it is reported only with an IOS marker.
+    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'boot-start-marker is an IOS marker', config: 'hostname R1\nboot-start-marker\nboot-end-marker\n', expect: { fail: 1, level: 'warning', absent: true, lines: [0] } },
+    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'service timestamps is an IOS marker', config: 'hostname R1\nservice timestamps log datetime msec\n', expect: { fail: 1, level: 'warning', absent: true, lines: [0] } },
+    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'an IOS XE version line is an IOS marker', config: 'version 17.9\nhostname R1\n', expect: { fail: 1, level: 'warning', absent: true, message: /^No "no ip source-route" line: IOS enables IP source routing by default/ } },
+    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'a hostname without an IOS marker is not judged absent', config: 'hostname R1\ninterface GigabitEthernet0/0\n ip address 192.0.2.1 255.255.255.0\n', expect: { pass: true, message: /^Not judged for the missing line: no "version", "boot-start-marker" or "service timestamps" line shows a whole Cisco IOS configuration/ } },
+    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'an ASA export guessed as IOS is not judged absent', config: 'ASA Version 9.8(2)\n!\nhostname asa1\ninterface GigabitEthernet0/0\n nameif outside\n ip address 192.0.2.1 255.255.255.0\n', expect: { pass: true, message: /^Not judged/ } },
+    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'an IOS XR export guessed as IOS is not judged absent', config: 'hostname xr1\ninterface GigabitEthernet0/0/0/0\n ipv4 address 192.0.2.1 255.255.255.0\n!\nend\n', expect: { pass: true, message: /^Not judged/ } },
+    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'an NX-OS style version line is not an IOS marker', config: 'version 9.3(8)\nhostname n1\n', expect: { pass: true, message: /^Not judged/ } },
+    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'an explicit ip source-route is an error without an IOS marker too', config: 'ip source-route\n', expect: { fail: 1, level: 'error', absent: false, lines: [0] } },
 
     // ---- CISCO-SVC-002: the listed services --------------------------------
     { rule: 'CISCO-SVC-002', vendor: 'cisco', name: 'call-home', config: CALL_HOME, expect: 'no-failure' },
@@ -309,13 +328,13 @@ const cases: DefectCase[] = [
     { rule: 'NET-SNMP-004', vendor: 'cisco', name: 'mixed-case Rw after a view, double spaces', config: 'snmp-server community abc  view  ALL  Rw\n', expect: { fail: 1, level: 'warning' } },
 ];
 
-defectSuite('Cisco IOS management, secrets and SNMP rules (register)', cases);
+defectSuite('Cisco IOS management, secrets and SNMP rules', cases);
 
-// ---- Cisco IOS switching (Task 11) -----------------------------------------
-// Access mode, PortFast, BPDU guard, the native VLAN and VTP. The register's
-// reproductions are kept verbatim; the other cases pin the fixed behaviour,
-// including mixed case, double spaces and tabs inside the statements
-// (Review Focus 2). A double space inside the selector's own words
+// ---- Cisco IOS switching ---------------------------------------------------
+// Access mode, PortFast, BPDU guard, the native VLAN and VTP. Each rule has a
+// reproduction config; the other cases pin the fixed behaviour,
+// including mixed case, double spaces and tabs inside the statements.
+// A double space inside the selector's own words
 // (`interface`, `vtp`) is an engine selector limit and is not tested here.
 
 const DYNAMIC_DESIRABLE = `interface GigabitEthernet0/1
@@ -508,12 +527,12 @@ const switchingCases: DefectCase[] = [
     { rule: 'NET-VLAN-004', vendor: 'cisco', name: 'the last mode line wins', config: 'vtp mode transparent\nvtp mode client\nvtp version 2\n', expect: { fail: 1, level: 'warning' } },
 ];
 
-defectSuite('Cisco IOS switching rules (register)', switchingCases);
+defectSuite('Cisco IOS switching rules', switchingCases);
 
-// ---- Cisco IOS routing and interfaces (Task 12) ------------------------------
+// ---- Cisco IOS routing and interfaces ---------------------------------------
 // OSPF interface authentication, HSRP groups, the OSPF router ID, BGP neighbour
-// shutdown, OSPF network statements and directed broadcast. The register's
-// reproductions are kept verbatim; the other cases pin the fixed behaviour
+// shutdown, OSPF network statements and directed broadcast. Each rule
+// has a reproduction config; the other cases pin the fixed behaviour
 // around them, including mixed case and tabs inside the statements.
 
 const OSPF_NULL = `interface GigabitEthernet0/0
@@ -528,41 +547,41 @@ const OSPF_MDKEY_ONLY = `interface GigabitEthernet0/0
  ip ospf message-digest-key 1 md5 7 0822455D0A16
 `;
 const OSPF_NETWORK_ONLY = `interface GigabitEthernet0/0
- ip address 10.0.0.1 255.255.255.0
+ ip address 192.0.2.1 255.255.255.0
 router ospf 1
- network 10.0.0.0 0.0.0.255 area 0
+ network 192.0.2.0 0.0.0.255 area 0
 `;
 const HSRP_SECOND_GROUP = `interface Vlan10
- ip address 10.0.0.2 255.255.255.0
- standby 1 ip 10.0.0.1
+ ip address 192.0.2.2 255.255.255.0
+ standby 1 ip 192.0.2.1
  standby 1 authentication md5 key-string 7 abc
- standby 2 ip 10.0.0.254
+ standby 2 ip 192.0.2.254
 `;
 const HSRP_IPV6_GROUP = `interface Vlan10
  standby version 2
  standby 1 ipv6 autoconfig
 `;
 const HSRP_BARE_IP = `interface Vlan10
- ip address 10.0.0.2 255.255.255.0
+ ip address 192.0.2.2 255.255.255.0
  standby 1 ip
 `;
 const IPV6_ROUTER_OSPF = `ipv6 router ospf 1
  log-adjacency-changes
 `;
 const VRF_NO_RID = `router ospf 1
-  router-id 10.0.0.1
+  router-id 192.0.2.1
   vrf RED
-    area 0 range 10.1.0.0/16
+    area 0 range 198.51.100.0/24
 `;
 const DESC_SHUTDOWN = `router bgp 65001
  neighbor 192.0.2.1 remote-as 65002
  neighbor 192.0.2.1 description shutdown-test
 `;
 const OSPF_SECONDARY = `interface GigabitEthernet0/0
- ip address 10.0.0.1 255.255.255.0
- ip address 10.9.9.1 255.255.255.0 secondary
+ ip address 192.0.2.1 255.255.255.0
+ ip address 198.51.100.1 255.255.255.0 secondary
 router ospf 1
- network 10.9.9.0 0.0.0.255 area 0
+ network 198.51.100.0 0.0.0.255 area 0
 `;
 const DIRECTED_BROADCAST_ACL = `interface GigabitEthernet0/0
  ip address 192.0.2.1 255.255.255.0
@@ -627,12 +646,29 @@ const routingCases: DefectCase[] = [
     { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'a loopback in OSPF passes', config: 'interface Loopback0\n ip address 192.0.2.1 255.255.255.255\n ip ospf 1 area 0\n', expect: 'no-failure' },
     { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'mixed case and tabs: message-digest with a key passes', config: 'interface GigabitEthernet0/1\n IP OSPF 1 Area 0\n Ip  Ospf  Authentication\tMessage-Digest\n IP OSPF Message-Digest-Key 1 MD5 example-key\n', expect: 'pass' },
     { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'mixed case and double spaces: null fails', config: 'interface GigabitEthernet0/1\n ip ospf 1 area 0\n Ip  Ospf  Authentication  NULL\n', expect: { fail: 1, level: 'warning', message: /null/ } },
+    // VRFs: a process's network statements reach only interfaces in its own routing table.
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'a global process does not cover an interface in a VRF (vrf forwarding)', config: 'hostname R1\nvrf definition CUST\n address-family ipv4\ninterface GigabitEthernet0/1\n ip address 192.0.2.1 255.255.255.0\n ip ospf authentication message-digest\n ip ospf message-digest-key 1 md5 example-key\ninterface GigabitEthernet0/2\n vrf forwarding CUST\n ip address 198.51.100.1 255.255.255.0\nrouter ospf 1\n network 0.0.0.0 255.255.255.255 area 0\n', expect: { pass: true, notMessage: /no authentication/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'a global process does not cover an interface in a VRF (ip vrf forwarding)', config: 'hostname R1\nip vrf CUST\ninterface GigabitEthernet0/2\n ip vrf forwarding CUST\n ip address 198.51.100.1 255.255.255.0\nrouter ospf 1\n network 198.51.100.0 0.0.0.255 area 0\n', expect: { pass: true, message: /not configured/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'a VRF process covers an interface in the same VRF', config: 'hostname R1\nvrf definition CUST\n address-family ipv4\ninterface GigabitEthernet0/2\n vrf forwarding CUST\n ip address 198.51.100.1 255.255.255.0\nrouter ospf 10 vrf CUST\n network 198.51.100.0 0.0.0.255 area 0\n', expect: { fail: 1, level: 'warning', message: /GigabitEthernet0\/2" has OSPF enabled but no authentication/, lines: [3] } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'a VRF process covers an ip vrf forwarding interface of the same VRF', config: 'hostname R1\nip vrf CUST\ninterface GigabitEthernet0/2\n ip vrf forwarding CUST\n ip address 198.51.100.1 255.255.255.0\nrouter ospf 10 vrf CUST\n network 198.51.100.0 0.0.0.255 area 0\n', expect: { fail: 1, level: 'warning', lines: [2] } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'a VRF process does not cover a global interface', config: 'hostname R1\ninterface GigabitEthernet0/1\n ip address 192.0.2.1 255.255.255.0\nrouter ospf 10 vrf CUST\n network 192.0.2.0 0.0.0.255 area 0\n', expect: { pass: true, message: /not configured/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'a VRF process does not cover an interface of another VRF', config: 'hostname R1\ninterface GigabitEthernet0/1\n vrf forwarding OTHER\n ip address 192.0.2.1 255.255.255.0\nrouter ospf 10 vrf CUST\n network 192.0.2.0 0.0.0.255 area 0\n', expect: { pass: true, message: /not configured/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'VRF names are case-sensitive', config: 'hostname R1\ninterface GigabitEthernet0/1\n vrf forwarding cust\n ip address 192.0.2.1 255.255.255.0\nrouter ospf 10 vrf CUST\n network 192.0.2.0 0.0.0.255 area 0\n', expect: { pass: true, message: /not configured/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'two VRFs with the same addresses: each interface takes its own VRF process and area', config: 'hostname R1\ninterface GigabitEthernet0/1\n vrf forwarding A\n ip address 192.0.2.1 255.255.255.0\n ip ospf message-digest-key 1 md5 example-key\ninterface GigabitEthernet0/2\n vrf forwarding B\n ip address 192.0.2.1 255.255.255.0\n ip ospf message-digest-key 1 md5 example-key\nrouter ospf 10 vrf A\n network 192.0.2.0 0.0.0.255 area 0\n area 0 authentication message-digest\nrouter ospf 20 vrf B\n network 192.0.2.0 0.0.0.255 area 0\n', expect: { fail: 1, level: 'warning', message: /GigabitEthernet0\/2" has an OSPF message-digest-key but no message-digest authentication/, lines: [5], results: 2 } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'two VRFs with the same addresses: passive-interface of one process does not cover the other', config: 'hostname R1\ninterface GigabitEthernet0/1\n vrf forwarding A\n ip address 192.0.2.1 255.255.255.0\ninterface GigabitEthernet0/2\n vrf forwarding B\n ip address 192.0.2.1 255.255.255.0\nrouter ospf 10 vrf A\n network 192.0.2.0 0.0.0.255 area 0\n passive-interface GigabitEthernet0/2\nrouter ospf 20 vrf B\n network 192.0.2.0 0.0.0.255 area 0\n passive-interface GigabitEthernet0/1\n', expect: { fail: 2, level: 'warning', lines: [1, 4] } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'an unnumbered interface is matched in its own VRF, not the lender\'s', config: 'hostname R1\ninterface Loopback0\n ip address 192.0.2.1 255.255.255.255\ninterface Serial0/0\n vrf forwarding CUST\n ip unnumbered Loopback0\nrouter ospf 1\n network 192.0.2.1 0.0.0.0 area 0\nrouter ospf 10 vrf CUST\n network 192.0.2.1 0.0.0.0 area 0\n', expect: { fail: 1, level: 'warning', message: /Serial0\/0/, lines: [3] } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'an unnumbered VRF interface is not covered by the global process', config: 'hostname R1\ninterface Loopback0\n ip address 192.0.2.1 255.255.255.255\ninterface Serial0/0\n vrf forwarding CUST\n ip unnumbered Loopback0\nrouter ospf 1\n network 192.0.2.1 0.0.0.0 area 0\n', expect: 'no-failure' },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'ip ospf area on a VRF interface applies directly', config: 'hostname R1\ninterface GigabitEthernet0/2\n vrf forwarding CUST\n ip address 198.51.100.1 255.255.255.0\n ip ospf 10 area 0\nrouter ospf 10 vrf CUST\n', expect: { fail: 1, level: 'warning', lines: [1] } },
+    // An interface that is administratively down forms no adjacency.
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'a shut-down interface passes', config: ospfByNetwork(' shutdown\n'), expect: { pass: true, message: /^Shut-down interface forms no OSPF adjacency\.$/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'a shut-down interface with ip ospf area passes', config: 'interface GigabitEthernet0/1\n ip ospf 1 area 0\n shutdown\n', expect: { pass: true, message: /Shut-down/ } },
+    { rule: 'CISCO-CTRL-002', vendor: 'cisco', name: 'no shutdown is still judged', config: ospfByNetwork(' no shutdown\n'), expect: { fail: 1, level: 'warning' } },
 
     // ---- NET-FHRP-002: HSRP authentication per group --------------------------
     { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'second-group', config: HSRP_SECOND_GROUP, expect: { fail: 1, message: /group 2/ } },
     { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'ipv6-group', config: HSRP_IPV6_GROUP, expect: { fail: 1 } },
     { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'bare-ip', config: HSRP_BARE_IP, expect: { fail: 1 } },
-    { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'second-group with a third group: one finding per group at its own line', config: `${HSRP_SECOND_GROUP} standby 3 ip 10.0.0.253\n`, expect: { fail: 2, lines: [4, 5] } },
+    { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'second-group with a third group: one finding per group at its own line', config: `${HSRP_SECOND_GROUP} standby 3 ip 192.0.2.253\n`, expect: { fail: 2, lines: [4, 5] } },
     { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'two groups, each authenticated', config: `${HSRP_SECOND_GROUP} standby 2 authentication md5 key-string example-key\n`, expect: 'pass' },
     { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'a group is found at its first line, not its ip line', config: 'interface Vlan10\n standby 2 priority 110\n standby 2 ip 192.0.2.1\n', expect: { fail: 1, level: 'warning', message: /group 2/, lines: [1] } },
     { rule: 'NET-FHRP-002', vendor: 'cisco', name: 'a line without a group number is group 0', config: 'interface Vlan10\n standby ip 192.0.2.1\n', expect: { fail: 1, level: 'warning', message: /group 0/ } },
@@ -684,4 +720,4 @@ const routingCases: DefectCase[] = [
     { rule: 'CISCO-DATA-005', vendor: 'cisco', name: 'no ip directed-broadcast passes', config: 'interface GigabitEthernet0/0\n no ip directed-broadcast\n', expect: 'pass' },
 ];
 
-defectSuite('Cisco IOS routing and interface rules (register)', routingCases);
+defectSuite('Cisco IOS routing and interface rules', routingCases);

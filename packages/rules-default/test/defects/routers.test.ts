@@ -1,13 +1,14 @@
 // packages/rules-default/test/defects/routers.test.ts
-// Router rules from the rule defect register: SR OS SSH, SNMP and NTP,
+// Router rules: SR OS SSH, SNMP and NTP,
 // RouterOS neighbour discovery and IP Cloud, VyOS firewall default action.
-// The register's reproductions are kept verbatim; the other cases pin the fixed
-// behaviour around them, with the full message, level and line of every outcome.
+// Each rule has a reproduction config; the other cases pin the fixed
+// behaviour around it, with the full message, level and line of every outcome.
 
 import { describe, expect, test } from 'bun:test';
 import { NokiaSROSSchema, applySuppressions, parseInlineDirectives } from '@sentriflow/core';
 import { allRules } from '../../src/index';
 import { runExample, type ExampleVendor } from '../../examples';
+import { scalingRatio } from '../../../core/test/helpers/timing';
 import { defectSuite, type DefectCase } from './cases';
 
 const ruleOf = (id: string) => {
@@ -40,7 +41,7 @@ const bad = (line: number, message: string, absent = false, level = 'warning'): 
 });
 const good = (line: number, message: string): Outcome => ({ ok: true, level: undefined, line, absent: false, message });
 
-// ---- Register reproductions (appendix A, verbatim) --------------------------
+// ---- Reproduction configs ---------------------------------------------------
 
 const NO_SSH_BLOCK = `configure {
     system {
@@ -132,7 +133,7 @@ const cases: DefectCase[] = [
     { rule: 'VYOS-FW-001', vendor: 'vyos', name: 'accept', config: ACCEPT, expect: { fail: 1, level: 'warning' } },
     { rule: 'VYOS-FW-001', vendor: 'vyos', name: 'no-default-action', config: NO_DEFAULT_ACTION, expect: 'pass' },
 ];
-defectSuite('Router rules: register reproductions', cases);
+defectSuite('Router rules: reproduction configs', cases);
 
 // ---- NOKIA-MGMT-002 ---------------------------------------------------------
 
@@ -285,7 +286,7 @@ describe('NOKIA-MGMT-003: a hashed community has no readable name', () => {
     const classic = (line: string, extra = '') =>
         `configure\n    system\n        security\n            snmp\n                ${line}\n${extra}            exit\n        exit\n    exit\nexit`;
 
-    test('hashed (register): warning at the community line with the privacy message', () => {
+    test('hashed (reproduction config): warning at the community line with the privacy message', () => {
         expect(outcomes(id, 'nokia', HASHED)).toEqual([bad(4, noPrivacy)]);
     });
     test('cleartext public stays an error', () => {
@@ -506,15 +507,15 @@ exit`;
 // ---- Linear time ------------------------------------------------------------
 
 describe('Nokia rules are linear in the configuration', () => {
-    const time = (id: string, config: string): number => {
-        const start = performance.now();
-        runExample(ruleOf(id), 'nokia', config);
-        return performance.now() - start;
-    };
     const ratio = (id: string, build: (n: number) => string): number => {
-        time(id, build(100));
-        const small = Math.max(time(id, build(1000)), 1);
-        return time(id, build(4000)) / small;
+        const rule = ruleOf(id);
+        const small = build(1000);
+        const large = build(4000);
+        return scalingRatio(
+            () => runExample(rule, 'nokia', small),
+            () => runExample(rule, 'nokia', large),
+            3
+        ).ratio;
     };
     test('NOKIA-MGMT-002 with many system sections', () => {
         const build = (n: number) =>

@@ -103,7 +103,7 @@ describe('site-data.ts output', () => {
 
     it('exits non-zero when the home sample yields no error', () => {
         const clean = join(dir, 'clean.cfg');
-        // "no ip source-route": without it NET-SVC-002 reports the IOS default.
+        // "no ip source-route": without it NET-SVC-002 can report the IOS default.
         writeFileSync(clean, 'hostname clean-rtr\nno ip source-route\n!\nend\n');
         const r = run(['--out', join(dir, 'never.json'), '--home-sample', clean]);
         expect(r.code).not.toBe(0);
