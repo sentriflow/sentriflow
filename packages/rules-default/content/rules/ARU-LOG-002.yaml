@@ -1,1 +1,17 @@
-title: "SNMPv3 user must have auth and priv"
+title: "SNMPv3 users should have both authentication and privacy"
+checks: |
+  Reads each AOS-CX `snmpv3 user <name>` statement. After the user name, a statement without the word `auth` is a `warning` for missing authentication, and one with `auth` but without `priv` is a `warning` for missing privacy; one with both passes. The protocols are not judged, so `auth md5` with `priv des` passes as `auth sha` with `priv aes` does.
+
+  The rule does not read `snmpv3 security-level` (HPE's AOS-CX 10.13 CLI guide for the 9300, pp. 1967-1969). Its default, `auth-privacy`, admits only users that have authentication and privacy together, so neither kind of user that this rule reports can connect by default. A user with authentication but no privacy needs the level lowered to `auth`; a user with neither needs `no snmpv3 security-level auth-privacy`, which lets any Simple Network Management Protocol (SNMP) user connect (p. 1968).
+why: |
+  RFC 3414 defines the User-based Security Model of Simple Network Management Protocol version 3 (SNMPv3). Its goals are to verify that a message was not changed on the way and which user it claims to come from, to detect messages that are not recent, and, where needed, to keep the contents from being disclosed (section 1.2). In that model, a keyed hash protects data integrity and data origin, which also defends against masquerade, while encryption protects against disclosure (RFC 3410, section 7.8). In HPE's 9300 CLI guide, `auth` on an `snmpv3 user` line sets the protocol that validates the user's logins, and `priv` sets the privacy protocol, the encryption method (pp. 1969-1970).
+sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): snmpv3 user, pp. 1969-1971"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): snmpv3 security-level, pp. 1967-1968"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "RFC 3414: User-based Security Model (USM) for version 3 of the Simple Network Management Protocol (SNMPv3)"
+    url: https://www.rfc-editor.org/rfc/rfc3414
+  - title: "RFC 3410: Introduction and Applicability Statements for Internet-Standard Management Framework"
+    url: https://www.rfc-editor.org/rfc/rfc3410
+topic: snmpv3

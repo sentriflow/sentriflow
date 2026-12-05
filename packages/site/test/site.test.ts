@@ -1192,8 +1192,8 @@ describe('known issues (review I7)', () => {
   const known = DATA.rules.filter((r) => r.knownIssue !== undefined);
   const catalogue = read('rules/index.html');
 
-  test('the data marks the never-failing rules, the JUN-MGMT-008 false positive, the AOSCX-L2-003 gap and the ARU-MGMT-004 conflict, and they keep their pages and rows', () => {
-    expect(known.map((r) => r.id).sort()).toEqual(['AOSCX-L2-003', 'ARU-MGMT-004', 'CUM-CMD-001', 'CUM-CMD-002', 'JUN-MGMT-008']);
+  test('the data marks the never-failing rules, the JUN-MGMT-008 false positive, the AOSCX-L2-003 gap, the ARU-MGMT-004 conflict and the ARU-HA-001 default-VRF finding, and they keep their pages and rows', () => {
+    expect(known.map((r) => r.id).sort()).toEqual(['AOSCX-L2-003', 'ARU-HA-001', 'ARU-MGMT-004', 'CUM-CMD-001', 'CUM-CMD-002', 'JUN-MGMT-008']);
     for (const r of known) expect(existsSync(join(DIST, pageFile(`/rules/${r.id}/`)))).toBe(true);
   });
 

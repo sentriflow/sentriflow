@@ -1,1 +1,15 @@
-title: "MACsec should use secure cipher suites"
+title: "MACsec cipher-suite lines should not list a suite whose name ends in -128"
+checks: |
+  Reads each AOS-CX statement that starts with `macsec policy`. Only the first line in the policy that starts with `cipher-suite` is read: every suite on it whose name ends in `-128` (`gcm-aes-128`, `gcm-aes-xpn-128`) is named in one `warning` on that line. A line that lists only `gcm-aes-256` and `gcm-aes-xpn-256` passes. The rule does not check whether the policy is applied to an interface.
+
+  A policy with no `cipher-suite` line passes, and the message says it uses gcm-aes-xpn-256. HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 says that without the line the switch considers every supported suite during negotiation, `gcm-aes-128` and `gcm-aes-xpn-128` included, and gives gcm-aes-xpn-256 priority (pp. 459-460). The rule also judges suites by name only: the same guide labels gcm-aes-xpn-256, its most secure suite, as "AES-128 encryption with Galois/Counter mode and extended packet numbering" (pp. 449, 460). The guide lists the `cipher-suite` command for the 6200 and 6300 (pp. 460-461).
+why: |
+  Media Access Control security (MACsec) protects an Ethernet link at layer 2: a receiver discards any frame that fails its integrity check, and the payload of each frame travels encrypted. HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 presents it as a defence against eavesdropping, man-in-the-middle and other layer 2 attacks (p. 447). In a `macsec policy`, `cipher-suite` sets the suites from which the switch, when it is the key server, generates the Secure Authentication Key (SAK), as the guide calls it. When several are listed, negotiation tries the most secure first (p. 459). Among its best practices, the guide asks you to configure the most secure suite that the switches at both ends of the link support (p. 455), and it names gcm-aes-xpn-256 as the most secure (p. 460).
+sources:
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): MACsec, pp. 447-449"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): MACsec best practices, p. 455"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): cipher-suite, pp. 459-461"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+topic: macsec-cipher-suite
