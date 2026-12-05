@@ -18,4 +18,7 @@ sources:
     url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
   - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): E Commands, exec-timeout"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_e_cmds.html
+checked:
+  against: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  date: 2026-12-05
 topic: session-timeout

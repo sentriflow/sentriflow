@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Rule pages:** explanations of 43 rules reworded in SentriFlow's own words.
 - **Rule pages:** the check description of ARU-SEC-001 now gives the AOS-CX SSH defaults as HPE's AOS-CX 10.13 Security Guide states them, and ARU-SEC-001 and ARU-LOG-001 cite the current HPE AOS-CX 10.13 guides.
-- **Rule pages (Cisco NX-OS):** 8 NX-OS rules described from Cisco's Nexus 9000 NX-OS 10.6(x) guides and the NX-OS Hardening Guide, 0 with a checked explanation; 0 marked with a known issue; the NX-OS sentences of seven IOS rules that also run on NX-OS checked against the same guides.
+- **Rule pages (Cisco NX-OS):** 8 NX-OS rules described from Cisco's Nexus 9000 NX-OS 10.6(x) guides and the NX-OS Hardening Guide, 7 with a checked explanation; 0 marked with a known issue.
 
 ## [0.15.0] - 2026-12-05
 

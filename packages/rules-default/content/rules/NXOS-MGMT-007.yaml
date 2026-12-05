@@ -4,7 +4,7 @@ checks: |
 
   `banner exec` does not count: the NX-OS 10.6(3) command reference lists it as a separate command from `banner motd`. The Hardening Guide's section on warning banners names `banner login`, which that command reference does not list.
 why: |
-  The NX-OS Hardening Guide explains that in some jurisdictions you can prosecute or lawfully monitor people who misuse a system only after they have been told they may not use it, and that a login banner is one way to tell them. It leaves the wording to legal counsel, since what the law asks for changes from one place and case to another.
+  The NX-OS Hardening Guide explains that in some jurisdictions you can prosecute or lawfully monitor people who misuse a system only after they have been told they may not use it, and that a login banner is one way to tell them. It asks you to discuss the wording with legal counsel, since what the law asks for changes from one place and case to another.
 
   Cisco's NX-OS 10.6(x) Fundamentals Configuration Guide says a Nexus 9000 switch displays its message of the day (MOTD) banner ahead of the login prompt, and gives "User Access Verification" as the default banner text.
 sources:
@@ -18,4 +18,7 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_b_cmds.html
   - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): B Commands, banner exec"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_b_cmds.html
+checked:
+  against: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  date: 2026-12-05
 topic: login-banner

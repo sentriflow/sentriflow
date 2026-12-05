@@ -2,7 +2,7 @@ title: "SSH must allow at most 3 login attempts per session (NX-OS)"
 checks: |
   Reads the last top-level `ssh login-attempts` line of a Cisco NX-OS configuration; a later `no ssh login-attempts` line returns the setting to its default. A value above 3 is a `warning`, at that line. A value of 3 or less passes, and so does a configuration with no such line, since the switch then keeps its default. A line without a number also passes. Every line is read, so a pasted fragment is judged too.
 
-  The limit of 3 is Cisco's default, not a number SentriFlow chose; Cisco's Security Configuration Guide allows values from 1 to 10. The setting counts the attempts a user gets to log in to one Secure Shell (SSH) session. A quiet period after repeated failures is checked by NXOS-MGMT-004.
+  The limit of 3 is Cisco's default, not a number SentriFlow chose; Cisco's Security Configuration Guide allows values from 1 to 10. The setting caps the attempts a user gets to log in to one Secure Shell (SSH) session; past it, the session disconnects. A quiet period after repeated failures is checked by NXOS-MGMT-004.
 sources:
   - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring SSH and Telnet, Configure a maximum number of SSH login attempts"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-ssh-and-telnet.html

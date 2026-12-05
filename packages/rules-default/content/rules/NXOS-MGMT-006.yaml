@@ -4,9 +4,9 @@ checks: |
 
   The rule does not check that the named access control list (ACL) exists or what it permits, and a configuration without a `line vty` section gets no result. Control-plane policing (CoPP) and interface ACLs, the other ways the Hardening Guide names to limit VTY access, are not read.
 why: |
-  On NX-OS every remote management session, whether Secure Shell (SSH), Secure Copy (SCP) or Telnet, runs on a virtual terminal (VTY) line, and the NX-OS Hardening Guide points out that these lines are limited in number. When all of them are taken, no one can open a new management session, which amounts to a denial of service. The guide names the `access-class` commands as one way to control VTY access, beside control-plane policing (CoPP) and access lists on interfaces.
+  The NX-OS Hardening Guide says every remote connection to the switch, whether Secure Shell (SSH), Secure Copy (SCP) or Telnet, uses a virtual terminal (VTY) line, and that these lines are limited in number. When all of them are taken, no one can open a new management session, which amounts to a denial of service. The guide names the `access-class` commands as one way to control VTY access, beside control-plane policing (CoPP) and access lists on interfaces.
 
-  Cisco's NX-OS 10.6(x) Security Configuration Guide applies a VTY access control list (ACL) under `line vty` with `ip access-class` or `ipv6 access-class`, inbound or outbound. One VTY ACL governs all VTY lines; you cannot give different lines different restrictions.
+  Cisco's NX-OS 10.6(x) Security Configuration Guide applies a VTY access control list (ACL) under `line vty` with `ip access-class` or `ipv6 access-class`, inbound or outbound. A VTY ACL applies to all VTY lines at once; you cannot give different lines different restrictions.
 sources:
   - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring IP ACLs, Create a VTY ACL"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-ip-acls.html
@@ -16,4 +16,7 @@ sources:
     url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
   - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): I Commands, ip access-class"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_i_cmds.html
+checked:
+  against: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  date: 2026-12-05
 topic: management-access-acl
