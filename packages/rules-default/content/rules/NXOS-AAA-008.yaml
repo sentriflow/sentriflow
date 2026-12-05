@@ -2,14 +2,15 @@ title: "Failed-login logging must be turned on (NX-OS)"
 checks: |
   Reads the top-level `[no] login on-failure log` lines of a Cisco NX-OS configuration; the last of them decides. When it is `login on-failure log`, the rule passes at that line, in a pasted fragment too. On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a configuration without the line, or whose last line is `no login on-failure log`, gets one `info`, marked absent, at its first line. A pasted fragment without the line is not reported. `login on-success log` does not count.
 
-  `logging level authpriv` is not read. Cisco's NX-OS 10.6(x) Security Configuration Guide says the messages of `login on-failure log` reach the syslog server only at logging level 6, and this rule's own finding says `logging level authpriv 6` is needed as well, yet `login on-failure log` with no `logging level authpriv` line passes. The same step of the guide shows the message that follows a failed login as `AUTHPRIV-3-SYSTEM_MSG`, a severity 3 message, and its note says that extra Linux kernel messages appear at authpriv level 6 and that a value of 3 leaves them out. Whether a syslog server is configured is not read here either; NXOS-LOG-001 reads that.
+  `logging level authpriv` is not read. Cisco's NX-OS 10.6(x) Security Configuration Guide says the messages of `login on-failure log` reach the syslog server only at logging level 6, and this rule's own finding says `logging level authpriv 6` is needed as well, yet `login on-failure log` with no `logging level authpriv` line passes. The same step of the guide shows the message that follows a failed login as `AUTHPRIV-3-SYSTEM_MSG`, and its note says that extra Linux kernel messages appear at authpriv level 6 and that a value of 3 leaves them out. Whether a syslog server is configured is not read here either; NXOS-LOG-001 reads that.
 
   The finding says failed logins are not logged. The guide describes what the command sends to the syslog server, not what the switch records without it.
 why: |
-  Cisco's NX-OS 10.6(x) Security Configuration Guide says `login on-failure log` reports each failed authentication to the syslog server you have set up, and its example message names the user and the address the attempt came from. The NX-OS Hardening Guide says that making sense of the events behind security incidents, past, present or emerging, takes one plan for collecting and correlating the logs of every device in the network.
+  Cisco's NX-OS 10.6(x) Security Configuration Guide says `login on-failure log` reports each failed authentication to the syslog server you have set up, provided the logging level is 6, and its example message names the user and the address the attempt came from.
 sources:
   - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring AAA, Log successful and failed login attempts"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
-  - title: "Cisco NX-OS Software Hardening Guide: Centralize Log Collection and Monitoring"
-    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+  date: 2026-12-05
 topic: login-failure-logging

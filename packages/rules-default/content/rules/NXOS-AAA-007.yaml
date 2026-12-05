@@ -4,11 +4,11 @@ checks: |
 
   Without a global key, the `tacacs-server host <host> ...` and `radius-server host <host> ...` lines are grouped by host, written as on the line with letter case counted, since a host can take one line per option. A host passes when any of its lines has the word `key`, so `key radsec`, the key in Cisco's RadSec procedure, counts. Only a bare `no tacacs-server host <host>` or `no radius-server host <host>` drops a host's earlier lines. On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, each host left without a key is an `error` at its first line. In a pasted fragment such a host passes with a message saying it is not judged, because the global key may sit in the part that was not pasted. With nothing to report, the rule passes once, at the first line.
 
-  TACACS+ over TLS (Transport Layer Security) hosts are not told apart. Cisco's NX-OS 10.6(x) Security Configuration Guide sets them up with `tacacs-server secure tls` and `tacacs-server host <host> tls client-trustpoint <trustpoint>`, says each side proves its identity to the other with a TLS certificate, and shows such a host with no key in its verification output. On that output the rule reports an `error` whose message says the switch cannot authenticate to the server. The key's value and how it is stored are not judged here; CISCO-SEC-002 judges the storage.
+  TACACS+ over TLS (Transport Layer Security) hosts are not told apart. Cisco's NX-OS 10.6(x) Security Configuration Guide sets them up with `tacacs-server secure tls` and `tacacs-server host <host> tls client-trustpoint <trustpoint>`, says each side proves its identity to the other with a TLS certificate, and shows such a host with no key in its verification output. On that output the rule reports an `error` whose message says the switch cannot authenticate to the server. The NX-OS Hardening Guide calls TACACS+ before TLS 1.3 obsolete, because it obfuscates with MD5, and strongly recommends TACACS+ over TLS 1.3. The key's value and how it is stored are not judged here; CISCO-SEC-002 judges the storage.
 why: |
   Cisco's NX-OS 10.6(x) Security Configuration Guide makes a TACACS+ (Terminal Access Controller Access-Control System Plus) secret key a requirement, since the switch uses it to prove itself to the server, and says neither TACACS+ nor RADIUS (Remote Authentication Dial-In User Service) has a key by default. A key given on a host line replaces the global key for that server.
 
-  RFC 8907 uses the shared secret to obfuscate the body of every TACACS+ packet. It asks clients to insist on a secret for every server they are given, and servers to have one set for every client that connects. RFC 2865 has a RADIUS server ignore, without answering, any client it holds no shared secret for, and uses the secret to hide the user's password in an Access-Request.
+  RFC 8907 uses the shared secret to obfuscate the body of every TACACS+ packet. It asks clients not to accept a server configured without a secret, and requires a server to hold one for every client that connects. RFC 2865 has a RADIUS server ignore, without answering, any client it holds no shared secret for, and uses the secret to hide the user's password in an Access-Request.
 sources:
   - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring TACACS+, Default TACACS+ server obfuscation type and secret key"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
@@ -26,9 +26,14 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-radius.html
   - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring RADIUS, Configure RadSec"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-radius.html
+  - title: "Cisco NX-OS Software Hardening Guide: TACACS+ Over TLS 1.3"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
   - title: "RFC 8907: The Terminal Access Controller Access-Control System Plus (TACACS+) Protocol"
     url: https://www.rfc-editor.org/rfc/rfc8907
   - title: "RFC 2865: Remote Authentication Dial In User Service (RADIUS)"
     url: https://www.rfc-editor.org/rfc/rfc2865
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
+  date: 2026-12-05
 topic: aaa-server-key
-knownIssue: "Cisco's NX-OS 10.6(x) Security Configuration Guide shows a TACACS+ over TLS server set up with a client trustpoint and no key, each side proving its identity with a TLS certificate, and this rule reports such a host as an error whose message says the switch cannot authenticate to the server."
+knownIssue: "Cisco's NX-OS 10.6(x) Security Configuration Guide shows, in its TACACS+ over TLS configuration verification, a server set up with a client trustpoint and no key, each side proving its identity with a TLS certificate as its Configure TACACS+ over TLS section says, and this rule reports such a host, when no global tacacs-server key is set, as an error whose message says the switch cannot authenticate to the server."
